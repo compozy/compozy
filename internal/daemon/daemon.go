@@ -25,6 +25,7 @@ import (
 	"github.com/compozy/compozy/internal/heartbeat"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 
 	"github.com/compozy/compozy/internal/observe"
 	profilepkg "github.com/compozy/compozy/internal/profile"
@@ -37,7 +38,6 @@ import (
 	"github.com/compozy/compozy/internal/soul"
 	"github.com/compozy/compozy/internal/store"
 
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/toolruntime"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/windowmanager"
@@ -96,7 +96,6 @@ type Registry interface {
 	daemonWorkspaceRegistry
 	daemonAttentionWorkspaceMuteRegistry
 	store.SkillExposureRepository
-	core.TaskDesignationStore
 	store.OnboardingStore
 	looppkg.ReconciliationStore
 	VerifyDefaultProfile(context.Context) error
@@ -180,7 +179,7 @@ type extensionManagerDeps struct {
 	Worktrees         *worktree.Service
 	Clarify           toolspkg.ClarifyBroker
 	Automation        func() extensionpkg.HostAPIAutomationManager
-	Tasks             taskpkg.Manager
+	LoopExecutions    execution.Reader
 	ModelCatalog      core.ModelCatalogService
 	Observer          Observer
 	SkillsRegistry    *skills.Registry

@@ -17,7 +17,7 @@ func worktreeRecordBundle(item WorktreeRecord) outputBundle {
 				{Label: worktreeBranchLabel, Value: stringOrDash(item.Branch)},
 				{Label: "Path", Value: stringOrDash(item.Path)},
 				{Label: authoredContextStateValue, Value: stringOrDash(item.State)},
-				{Label: taskOriginValue, Value: stringOrDash(item.Origin)},
+				{Label: cliOriginValue, Value: stringOrDash(item.Origin)},
 				{Label: "Agent Activity", Value: stringOrDash(item.AgentActivity)},
 			}), nil
 		},
@@ -25,7 +25,7 @@ func worktreeRecordBundle(item WorktreeRecord) outputBundle {
 			return renderToonObject(
 				"worktree",
 				[]string{"id", profileNameOutputKey, automationNameKey, worktreeBranchKey, automationPathKey, stateKey,
-					taskOriginKey, "agent_activity"},
+					cliOriginKey, "agent_activity"},
 				[]string{
 					item.ID,
 					item.ProfileName,
@@ -53,7 +53,7 @@ func worktreeListBundle(items []WorktreeRecord) outputBundle {
 			"Dirty", "Ahead", "Behind", authoredContextAgentValue},
 		"worktrees",
 		[]string{"id", profileNameOutputKey, automationNameKey, worktreeBranchKey, automationPathKey, stateKey,
-			taskOriginKey, "dirty", "ahead", "behind", "agent_activity"},
+			cliOriginKey, "dirty", "ahead", "behind", "agent_activity"},
 		func(item WorktreeRecord) []string {
 			return []string{
 				item.ID, item.ProfileName, item.Name, item.Branch, item.State, formatOptionalBool(item.Dirty),

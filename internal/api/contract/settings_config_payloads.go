@@ -77,8 +77,7 @@ type SettingsRedactPayload struct {
 }
 
 type SettingsRolesConfigPayload struct {
-	Coordinator SettingsCoordinatorRoleConfigPayload `json:"coordinator"`
-	AutoTitle   SettingsRoleConfigPayload            `json:"auto_title"`
+	AutoTitle SettingsRoleConfigPayload `json:"auto_title"`
 }
 
 type SettingsRoleConfigPayload struct {
@@ -90,13 +89,6 @@ type SettingsRoleConfigPayload struct {
 	Speed           *Speed                        `json:"speed,omitzero"`
 	ACPOptions      []AgentACPOptionSelection     `json:"acp_options"`
 	FallbackChain   []SettingsRoleFallbackPayload `json:"fallback_chain"`
-}
-
-type SettingsCoordinatorRoleConfigPayload struct {
-	SettingsRoleConfigPayload
-	TTL                           string `json:"ttl"`
-	MaxChildren                   int    `json:"max_children"`
-	MaxActiveSessionsPerWorkspace int    `json:"max_active_sessions_per_workspace"`
 }
 
 type SettingsRoleFallbackPayload struct {

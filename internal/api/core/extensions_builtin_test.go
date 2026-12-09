@@ -9,26 +9,25 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gin-gonic/gin"
-
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	diagnosticcontract "github.com/compozy/compozy/internal/diagnosticcontract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
+	"github.com/gin-gonic/gin"
 )
 
 // restoreStub adds the restore and removed-listing capabilities to the shared extension stub.
 type restoreStub struct {
 	extensionServiceStub
-	restoreFn func(context.Context, string, taskpkg.ActorContext) (contract.ExtensionRestorePayload, error)
+	restoreFn func(context.Context, string, actorpkg.Context) (contract.ExtensionRestorePayload, error)
 	listFn    func(context.Context) ([]contract.ExtensionRemovedBuiltinPayload, error)
 }
 
 func (s restoreStub) RestoreBuiltin(
 	ctx context.Context,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionRestorePayload, error) {
 	return s.restoreFn(ctx, name, actor)
 }
@@ -57,7 +56,7 @@ func TestRestoreExtensionStatusCodes(t *testing.T) {
 		service := restoreStub{restoreFn: func(
 			_ context.Context,
 			name string,
-			_ taskpkg.ActorContext,
+			_ actorpkg.Context,
 		) (contract.ExtensionRestorePayload, error) {
 			return contract.ExtensionRestorePayload{
 				Name:    name,
@@ -86,7 +85,7 @@ func TestRestoreExtensionStatusCodes(t *testing.T) {
 		service := restoreStub{restoreFn: func(
 			context.Context,
 			string,
-			taskpkg.ActorContext,
+			actorpkg.Context,
 		) (contract.ExtensionRestorePayload, error) {
 			return contract.ExtensionRestorePayload{}, errors.Join(extensionpkg.ErrExtensionBuiltinNotRemoved)
 		}}
@@ -99,7 +98,7 @@ func TestRestoreExtensionStatusCodes(t *testing.T) {
 		service := restoreStub{restoreFn: func(
 			context.Context,
 			string,
-			taskpkg.ActorContext,
+			actorpkg.Context,
 		) (contract.ExtensionRestorePayload, error) {
 			return contract.ExtensionRestorePayload{}, extensionpkg.ErrExtensionExists
 		}}
@@ -118,7 +117,7 @@ func TestRestoreExtensionStatusCodes(t *testing.T) {
 		service := restoreStub{restoreFn: func(
 			context.Context,
 			string,
-			taskpkg.ActorContext,
+			actorpkg.Context,
 		) (contract.ExtensionRestorePayload, error) {
 			return contract.ExtensionRestorePayload{}, errors.Join(
 				extensionpkg.ErrExtensionRestoreFailed,
@@ -135,7 +134,7 @@ func TestRestoreExtensionStatusCodes(t *testing.T) {
 		service := restoreStub{restoreFn: func(
 			context.Context,
 			string,
-			taskpkg.ActorContext,
+			actorpkg.Context,
 		) (contract.ExtensionRestorePayload, error) {
 			return contract.ExtensionRestorePayload{}, errors.Join(
 				extensionpkg.ErrExtensionRestoreFailed,
@@ -151,7 +150,7 @@ func TestRestoreExtensionStatusCodes(t *testing.T) {
 		service := restoreStub{restoreFn: func(
 			context.Context,
 			string,
-			taskpkg.ActorContext,
+			actorpkg.Context,
 		) (contract.ExtensionRestorePayload, error) {
 			return contract.ExtensionRestorePayload{}, &extensionpkg.ExtensionNotFoundError{Name: "missing"}
 		}}

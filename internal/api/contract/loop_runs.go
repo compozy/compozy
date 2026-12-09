@@ -77,6 +77,7 @@ type LoopRunPayload struct {
 	TokensUsed        int64                 `json:"tokens_used"`
 	ParentLoopRunID   string                `json:"parent_loop_run_id,omitempty"`
 	PauseRequested    bool                  `json:"pause_requested"`
+	PauseReason       string                `json:"pause_reason,omitempty"`
 	Inputs            map[string]any        `json:"inputs,omitempty"`
 	Attention         *LoopRunAttention     `json:"attention,omitzero"`
 	Progress          LoopRunProgress       `json:"progress"`
@@ -204,7 +205,7 @@ type LoopGenerationOutput struct {
 	ItemIndex       int                  `json:"item_index,omitzero"`
 	Status          string               `json:"status"`
 	OutputRef       string               `json:"output_ref,omitempty"`
-	TaskRunID       string               `json:"task_run_id,omitempty"`
+	ExecutionID     string               `json:"execution_id,omitempty"`
 	SessionID       string               `json:"session_id,omitempty"`
 	ChildLoopRunID  string               `json:"child_loop_run_id,omitempty"`
 	ResolvedRuntime *LoopResolvedRuntime `json:"resolved_runtime,omitzero"`

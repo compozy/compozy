@@ -8,11 +8,11 @@ import (
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
-const terminalRunCommandGuardMessage = "task run terminal command in progress"
+const terminalCommandGuardMessage = "loop execution terminal command in progress"
 
 func sqliteConstraintCode(err error) (int, bool) {
 	sqliteErr, ok := errors.AsType[*sqlite.Error](err)
@@ -55,9 +55,9 @@ func mapProfileAdmissionConstraint(profileID string, err error) error {
 	return err
 }
 
-// mapTerminalRunCommandGuardError translates the SQLite trigger ABI into the domain error once.
+// mapTerminalCommandGuardError translates the SQLite trigger ABI into the domain error once.
 // SQLite exposes RAISE(ABORT) identity only as the trigger constraint code plus its exact message.
-func mapTerminalRunCommandGuardError(err error) error {
+func mapTerminalCommandGuardError(err error) error {
 	if err == nil {
 		return nil
 	}
@@ -65,9 +65,9 @@ func mapTerminalRunCommandGuardError(err error) error {
 	if !ok || sqliteErr == nil || sqliteErr.Code() != sqlite3.SQLITE_CONSTRAINT_TRIGGER {
 		return err
 	}
-	wantSuffix := fmt.Sprintf(": %s (%d)", terminalRunCommandGuardMessage, sqlite3.SQLITE_CONSTRAINT_TRIGGER)
+	wantSuffix := fmt.Sprintf(": %s (%d)", terminalCommandGuardMessage, sqlite3.SQLITE_CONSTRAINT_TRIGGER)
 	if !strings.HasSuffix(sqliteErr.Error(), wantSuffix) {
 		return err
 	}
-	return fmt.Errorf("%w: %w", taskpkg.ErrTerminalRunCommandInProgress, err)
+	return fmt.Errorf("%w: %w", execution.ErrTerminalCommandInProgress, err)
 }

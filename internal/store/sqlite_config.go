@@ -14,13 +14,14 @@ const (
 	// DefaultSQLiteBusyTimeoutMS is the shared SQLite busy timeout in milliseconds.
 	DefaultSQLiteBusyTimeoutMS = defaultBusyTimeoutMS
 
-	sqliteDriverName      = "sqlite"
-	sqliteFileScheme      = "file"
-	defaultBusyTimeoutMS  = 5000
-	defaultMaxOpenConns   = 8
-	defaultMaxIdleConns   = 8
-	defaultSQLiteCacheKB  = -16384
-	maxSQLiteReadMapBytes = 64 << 20
+	sqliteDriverName                  = "sqlite"
+	sqliteFileScheme                  = "file"
+	defaultBusyTimeoutMS              = 5000
+	defaultReadOnlyProbeBusyTimeoutMS = 2000
+	defaultMaxOpenConns               = 8
+	defaultMaxIdleConns               = 8
+	defaultSQLiteCacheKB              = -16384
+	maxSQLiteReadMapBytes             = 64 << 20
 )
 
 func sqliteDSN(path string, extraPragmas ...string) string {
@@ -55,6 +56,32 @@ func sqliteReadOnlyDSN(path string) string {
 	}
 	query := u.Query()
 	query.Set("mode", "ro")
+	query.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", defaultReadOnlyProbeBusyTimeoutMS))
+	u.RawQuery = query.Encode()
+	return u.String()
+}
+
+func sqliteImmutableReadOnlyDSN(path string) string {
+	u := url.URL{
+		Scheme: sqliteFileScheme,
+		Path:   SqliteFilePath(path),
+	}
+	query := u.Query()
+	query.Set("mode", "ro")
+	query.Set("immutable", "1")
+	query.Add("_pragma", "query_only(ON)")
+	u.RawQuery = query.Encode()
+	return u.String()
+}
+
+func sqliteFoldCopyDSN(path string) string {
+	u := url.URL{
+		Scheme: sqliteFileScheme,
+		Path:   SqliteFilePath(path),
+	}
+	query := u.Query()
+	query.Set("mode", "rw")
+	query.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", defaultBusyTimeoutMS))
 	u.RawQuery = query.Encode()
 	return u.String()
 }

@@ -83,7 +83,7 @@ const BEAT_REGISTER: Record<LoopTimelineEntry["kind"], BeatRegister> = {
   node_paused: { tone: "neutral", icon: "paused" },
   node_resumed: { tone: "info", icon: "resumed" },
   node_canceled: { tone: "neutral", icon: "canceled" },
-  node_quarantined: { tone: "destructive", icon: "quarantined" },
+  node_quarantined: { tone: "attn", icon: "quarantined" },
   node_requeued: { tone: "info", icon: "requeued" },
   node_amended: { tone: "info", icon: "amended" },
   // Waiting on people or on the world
@@ -115,6 +115,9 @@ const BEAT_REGISTER: Record<LoopTimelineEntry["kind"], BeatRegister> = {
   target_breaker_transition: { tone: "warning", icon: "breaker-open" },
   stale_schedule_dropped: { tone: "neutral", icon: "suppressed" },
   late_arrival: { tone: "neutral", icon: "suppressed" },
+  // Execution lifecycle
+  "execution.completed": { tone: "success", icon: "node-done" },
+  "execution.failed": { tone: "destructive", icon: "node-failed" },
 };
 
 const DEFAULT_REGISTER: BeatRegister = { tone: "neutral", icon: "started" };
@@ -138,7 +141,7 @@ const FALLBACK_TITLES: Record<string, string> = {
   node_paused: "A step was paused",
   node_resumed: "A step resumed",
   node_canceled: "A step was canceled",
-  node_quarantined: "A step was quarantined",
+  node_quarantined: "A step needs a decision",
   node_requeued: "A step was queued again",
   node_amended: "A step was amended",
   needs_approval: "An approval opened",
@@ -154,6 +157,8 @@ const FALLBACK_TITLES: Record<string, string> = {
   route_taken: "The run chose a route",
   branch_pruned: "A branch was dropped",
   run_forked: "The run was forked",
+  "execution.completed": "An attempt finished",
+  "execution.failed": "An attempt failed",
 };
 
 function fallbackTitle(kind: string): string {

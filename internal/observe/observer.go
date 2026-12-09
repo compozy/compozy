@@ -15,7 +15,6 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/version"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -35,12 +34,6 @@ type Registry interface {
 	ListTokenStats(ctx context.Context, query store.TokenStatsQuery) ([]store.TokenStats, error)
 	WritePermissionLog(ctx context.Context, entry store.PermissionLogEntry) error
 	ListPermissionLog(ctx context.Context, query store.PermissionLogQuery) ([]store.PermissionLogEntry, error)
-
-	ListTasks(ctx context.Context, query taskpkg.Query) ([]taskpkg.Summary, error)
-	CountDependencies(ctx context.Context, taskID string) (int, error)
-	ListTaskRuns(ctx context.Context, query taskpkg.RunQuery) ([]taskpkg.Run, error)
-	ListTaskEvents(ctx context.Context, query taskpkg.EventQuery) ([]taskpkg.Event, error)
-	ListTaskTriageStates(ctx context.Context, actor taskpkg.ActorIdentity) ([]taskpkg.TriageState, error)
 	Path() string
 	Close(ctx context.Context) error
 }
@@ -88,29 +81,18 @@ type observedSession struct {
 	spawnDepth           int
 }
 
-// TaskHealthConfig controls task-run stuck detection in the read-side health view.
-type TaskHealthConfig struct {
+// ExecutionHealthConfig controls Loop-execution stuck detection in the health view.
+type ExecutionHealthConfig struct {
 	ClaimedStuckAfter  time.Duration
 	StartingStuckAfter time.Duration
 	RunningStuckAfter  time.Duration
 }
 
-// TaskDashboardConfig controls task dashboard freshness/backlog thresholds and active-run list size.
-type TaskDashboardConfig struct {
-	ActiveRunLimit   int
-	BacklogWarnAfter time.Duration
-	StaleAfter       time.Duration
-}
+const defaultOverviewFreshnessStaleAfter = 2 * time.Minute
 
 // AgentProbeTargetSource resolves the currently configured ACP-compatible
 // agent/provider commands that should be checked in observe health.
 type AgentProbeTargetSource func(ctx context.Context) ([]acp.ProbeTarget, error)
-
-type taskDashboardConfig struct {
-	activeRunLimit   int
-	backlogWarnAfter time.Duration
-	staleAfter       time.Duration
-}
 
 // Observer implements session.Notifier and exposes query/health helpers for global observability.
 type Observer struct {
@@ -124,31 +106,31 @@ type Observer struct {
 	dailyBudgetDirtyGeneration      uint64
 	dailyBudgetReconciledGeneration uint64
 
-	registry            Registry
-	homePaths           compozyconfig.HomePaths
-	sessionSource       SessionSource
-	resolveProviderAuth ProviderAuthModeResolver
-	agentResolver       session.AgentResolver
-	costCatalog         CostCatalog
-	workspaceResolver   workspacepkg.RuntimeResolver
-	now                 func() time.Time
-	startedAt           time.Time
-	logger              *slog.Logger
-	versionSource       VersionSource
-	sessions            map[string]observedSession
-	recoverySkipped     map[string]struct{}
-	hookCatalogSource   HookCatalogSource
-	openHookStore       HookStoreOpener
-	taskHealthConfig    TaskHealthConfig
-	taskDashboardConfig taskDashboardConfig
-	retention           RetentionConfig
-	retentionHealth     RetentionHealth
-	retentionRun        *retentionRun
-	retentionMu         sync.RWMutex
-	agentProbeSource    AgentProbeTargetSource
-	agentProbeTimeout   time.Duration
-	eventMetrics        EventMetrics
-	toolCalls           toolCallDedup
+	registry              Registry
+	homePaths             compozyconfig.HomePaths
+	sessionSource         SessionSource
+	resolveProviderAuth   ProviderAuthModeResolver
+	agentResolver         session.AgentResolver
+	costCatalog           CostCatalog
+	workspaceResolver     workspacepkg.RuntimeResolver
+	now                   func() time.Time
+	startedAt             time.Time
+	logger                *slog.Logger
+	versionSource         VersionSource
+	sessions              map[string]observedSession
+	recoverySkipped       map[string]struct{}
+	hookCatalogSource     HookCatalogSource
+	openHookStore         HookStoreOpener
+	executionHealthConfig ExecutionHealthConfig
+	freshnessStaleAfter   time.Duration
+	retention             RetentionConfig
+	retentionHealth       RetentionHealth
+	retentionRun          *retentionRun
+	retentionMu           sync.RWMutex
+	agentProbeSource      AgentProbeTargetSource
+	agentProbeTimeout     time.Duration
+	eventMetrics          EventMetrics
+	toolCalls             toolCallDedup
 }
 
 var _ session.Notifier = (*Observer)(nil)
@@ -233,19 +215,20 @@ func WithHookStoreOpener(opener HookStoreOpener) Option {
 	}
 }
 
-// WithTaskHealthConfig overrides the task-run stuck thresholds used by the
-// observer health view.
-func WithTaskHealthConfig(cfg TaskHealthConfig) Option {
+// WithExecutionHealthConfig overrides the Loop-execution stuck thresholds used by
+// the observer health view.
+func WithExecutionHealthConfig(cfg ExecutionHealthConfig) Option {
 	return func(observer *Observer) {
-		observer.taskHealthConfig = cfg
+		observer.executionHealthConfig = cfg
 	}
 }
 
-// WithTaskDashboardConfig overrides the dashboard thresholds and active-run
-// list sizing used by the observer task dashboard view.
-func WithTaskDashboardConfig(cfg TaskDashboardConfig) Option {
+// WithOverviewFreshnessStaleAfter overrides the overview freshness stale threshold.
+func WithOverviewFreshnessStaleAfter(staleAfter time.Duration) Option {
 	return func(observer *Observer) {
-		observer.taskDashboardConfig = normalizeTaskDashboardConfig(observer.taskDashboardConfig, cfg)
+		if staleAfter > 0 {
+			observer.freshnessStaleAfter = staleAfter
+		}
 	}
 }
 
@@ -271,29 +254,12 @@ func WithAgentProbeSource(source AgentProbeTargetSource, timeout time.Duration) 
 	}
 }
 
-func defaultTaskDashboardConfig() taskDashboardConfig {
-	return taskDashboardConfig{
-		activeRunLimit:   4,
-		backlogWarnAfter: 10 * time.Minute,
-		staleAfter:       2 * time.Minute,
+func defaultExecutionHealthConfig() ExecutionHealthConfig {
+	return ExecutionHealthConfig{
+		ClaimedStuckAfter:  5 * time.Minute,
+		StartingStuckAfter: 5 * time.Minute,
+		RunningStuckAfter:  30 * time.Minute,
 	}
-}
-
-func normalizeTaskDashboardConfig(base taskDashboardConfig, cfg TaskDashboardConfig) taskDashboardConfig {
-	normalized := base
-	if normalized.activeRunLimit <= 0 {
-		normalized = defaultTaskDashboardConfig()
-	}
-	if cfg.ActiveRunLimit > 0 {
-		normalized.activeRunLimit = cfg.ActiveRunLimit
-	}
-	if cfg.BacklogWarnAfter > 0 {
-		normalized.backlogWarnAfter = cfg.BacklogWarnAfter
-	}
-	if cfg.StaleAfter > 0 {
-		normalized.staleAfter = cfg.StaleAfter
-	}
-	return normalized
 }
 
 // New constructs an Observer and opens the global Compozy database when needed.
@@ -312,15 +278,11 @@ func New(ctx context.Context, opts ...Option) (*Observer, error) {
 		now: func() time.Time {
 			return time.Now().UTC()
 		},
-		logger:        slog.Default(),
-		versionSource: version.Current,
-		sessions:      make(map[string]observedSession),
-		taskHealthConfig: TaskHealthConfig{
-			ClaimedStuckAfter:  5 * time.Minute,
-			StartingStuckAfter: 5 * time.Minute,
-			RunningStuckAfter:  30 * time.Minute,
-		},
-		taskDashboardConfig: defaultTaskDashboardConfig(),
+		logger:                slog.Default(),
+		versionSource:         version.Current,
+		sessions:              make(map[string]observedSession),
+		executionHealthConfig: defaultExecutionHealthConfig(),
+		freshnessStaleAfter:   defaultOverviewFreshnessStaleAfter,
 	}
 
 	for _, opt := range opts {

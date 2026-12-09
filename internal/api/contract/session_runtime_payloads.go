@@ -286,7 +286,6 @@ type RecapSnapshotPayload struct {
 // RecapPayload is a deterministic session recap composed from persisted daemon state.
 type RecapPayload struct {
 	Session        SessionPayload            `json:"session"`
-	ActiveRun      *TaskRunPayload           `json:"active_run,omitzero"`
 	RecentMarkers  []TranscriptMarkerPayload `json:"recent_markers"`
 	RecentMessages []transcript.UIMessage    `json:"recent_messages"`
 	PendingInputs  int                       `json:"pending_inputs"`

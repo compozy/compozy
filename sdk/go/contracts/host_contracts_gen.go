@@ -101,33 +101,9 @@ var HostAPIAutomationRunsContract = HostAPIMethodContract[AutomationRunsParams, 
 	Method:         HostAPIMethodAutomationRuns,
 	OptionalParams: true,
 }
-var HostAPITasksContract = HostAPIMethodContract[TasksParams, TasksResponse]{
-	Method:         HostAPIMethodTasks,
-	OptionalParams: true,
-}
-var HostAPITasksGetContract = HostAPIMethodContract[TaskTargetParams, TaskDetail]{Method: HostAPIMethodTasksGet}
-var HostAPITasksTimelineContract = HostAPIMethodContract[TaskTimelineParams, []TaskTimelineItem]{Method: HostAPIMethodTasksTimeline}
-var HostAPITasksTreeContract = HostAPIMethodContract[TaskTreeParams, TaskTree]{Method: HostAPIMethodTasksTree}
-var HostAPITasksDashboardContract = HostAPIMethodContract[TaskDashboardParams, TaskDashboard]{
-	Method:         HostAPIMethodTasksDashboard,
-	OptionalParams: true,
-}
-var HostAPITasksInboxContract = HostAPIMethodContract[TaskInboxParams, TaskInbox]{
-	Method:         HostAPIMethodTasksInbox,
-	OptionalParams: true,
-}
-var HostAPITasksCreateContract = HostAPIMethodContract[TaskCreateParams, Task]{Method: HostAPIMethodTasksCreate}
-var HostAPITasksUpdateContract = HostAPIMethodContract[TaskUpdateParams, Task]{Method: HostAPIMethodTasksUpdate}
-var HostAPITasksCancelContract = HostAPIMethodContract[TaskCancelParams, Task]{Method: HostAPIMethodTasksCancel}
-var HostAPITasksRunsContract = HostAPIMethodContract[TaskRunsParams, []TaskRun]{Method: HostAPIMethodTasksRuns}
-var HostAPITasksRunsGetContract = HostAPIMethodContract[TaskRunGetParams, TaskRunDetail]{Method: HostAPIMethodTasksRunsGet}
-var HostAPITasksRunsResultContract = HostAPIMethodContract[TaskRunResultParams, TaskRunResultPage]{Method: HostAPIMethodTasksRunsResult}
-var HostAPITasksRunsEnqueueContract = HostAPIMethodContract[TaskRunEnqueueParams, TaskRun]{Method: HostAPIMethodTasksRunsEnqueue}
-var HostAPITasksRunsStartContract = HostAPIMethodContract[TaskRunStartParams, TaskRun]{Method: HostAPIMethodTasksRunsStart}
-var HostAPITasksRunsAttachSessionContract = HostAPIMethodContract[TaskRunAttachSessionParams, TaskRun]{Method: HostAPIMethodTasksRunsAttachSession}
-var HostAPITasksRunsCompleteContract = HostAPIMethodContract[TaskRunCompleteParams, TaskRun]{Method: HostAPIMethodTasksRunsComplete}
-var HostAPITasksRunsFailContract = HostAPIMethodContract[TaskRunFailParams, TaskRun]{Method: HostAPIMethodTasksRunsFail}
-var HostAPITasksRunsCancelContract = HostAPIMethodContract[TaskRunCancelParams, TaskRun]{Method: HostAPIMethodTasksRunsCancel}
+var HostAPILoopsExecutionsListContract = HostAPIMethodContract[LoopExecutionsParams, LoopExecutionsResponse]{Method: HostAPIMethodLoopsExecutionsList}
+var HostAPILoopsExecutionsGetContract = HostAPIMethodContract[LoopExecutionParams, LoopExecutionResponse]{Method: HostAPIMethodLoopsExecutionsGet}
+var HostAPILoopsExecutionsResultContract = HostAPIMethodContract[LoopExecutionResultParams, LoopExecutionResultResponse]{Method: HostAPIMethodLoopsExecutionsResult}
 var HostAPIResourcesListContract = HostAPIMethodContract[ResourcesListParams, []ResourceRecord]{
 	Method:         HostAPIMethodResourcesList,
 	OptionalParams: true,

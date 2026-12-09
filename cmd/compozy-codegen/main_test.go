@@ -813,9 +813,12 @@ func TestAppSDKArtifacts(t *testing.T) {
 			"getSessionChangePatches": {`"path": ["path"]`, `Path: []string{"path"}`},
 			"listOpenAIModels":        {`client.New(ctx, client.WithBaseURL("http://127.0.0.1:2123"))`},
 			"listProviders":           {"client.New(ctx)"},
-			"listTasks":               {"compozy.tasks.listTasks({ query", "c.ListTasks(ctx"},
+			"listLoopExecutionsAggregate": {
+				"compozy.loops.listLoopExecutionsAggregate({ query",
+				"c.ListLoopExecutionsAggregate(ctx",
+			},
 			"sendSessionPrompt":       {"compozy.prompt(", "c.Prompt("},
-			"streamTask":              {"compozy.events(\"streamTask\"", "Next()"},
+			"streamSession":           {"compozy.events(\"streamSession\"", "Next()"},
 			"createSession":           {"client.CreateSessionRequest{ /* request fields */ }"},
 			"resolveWorkspace":        {"client.ResolveWorkspaceRequest{ /* request fields */ }"},
 			"uploadSessionAttachment": {"&client.UploadFile{ /* name, content type, reader */ }"},
@@ -828,8 +831,8 @@ func TestAppSDKArtifacts(t *testing.T) {
 			}
 		}
 		for id, resource := range map[string]string{
-			"listTasks": "tasks", "createAppToken": "appTokens", "sendSessionPrompt": "sessions",
-			"streamTask": "tasks", "streamWindowManager": "workspaces",
+			"listLoopExecutionsAggregate": "loops", "createAppToken": "appTokens", "sendSessionPrompt": "sessions",
+			"streamSession": "sessions", "streamWindowManager": "workspaces",
 		} {
 			if got := manifest.Operations[id].Resource; got != resource {
 				t.Fatalf("sample %s resource = %q, want %q", id, got, resource)

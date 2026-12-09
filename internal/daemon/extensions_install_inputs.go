@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // Runs inside the lifecycle instance lock. Staging is already validated; no installed files change before Prepare.
@@ -14,7 +14,7 @@ func (s *daemonExtensionService) commitPreparedInstallWithInputs(
 	ctx context.Context,
 	prepared preparedDaemonExtensionInstall,
 	req contract.InstallExtensionRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	event extensionpkg.LifecycleEvent,
 	item *contract.ExtensionPayload,
 ) error {

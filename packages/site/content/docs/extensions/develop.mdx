@@ -489,23 +489,25 @@ These methods return bounded envelopes, not bare arrays. Continue with the curso
 while keeping the same workspace and filters, and read the collection field together with its page
 metadata.
 
-| Host API method       | Result envelope                                                 |
-| --------------------- | --------------------------------------------------------------- |
-| `tasks`               | `TasksResponse` with `tasks`, `page`, and `facets`              |
-| `automation/jobs`     | `AutomationJobsResult` with `jobs` and `page`                   |
-| `automation/triggers` | `AutomationTriggersResult` with redacted `triggers` and `page`  |
-| `tasks/inbox`         | `TaskInbox` with `groups`, `page`, facets, and aggregate totals |
+| Host API method         | Result envelope                                                |
+| ----------------------- | -------------------------------------------------------------- |
+| `loops/executions/list` | `LoopExecutionsResponse` with `executions` and `page`          |
+| `automation/jobs`       | `AutomationJobsResult` with `jobs` and `page`                  |
+| `automation/triggers`   | `AutomationTriggersResult` with redacted `triggers` and `page` |
 
 The generated SDK contracts bind these result types, so code that expects an array fails at compile
 time instead of silently dropping pagination metadata.
 
-### Paged task-run results
+### Paged Loop execution results
 
-Declare `tasks/runs/result` when an extension needs the exact bytes behind a task-run `result_ref`.
-It belongs to `task:read` and accepts the workspace, run ID, byte offset, and page limit. The
-`TaskRunResultPage` response carries base64 bytes, exact byte counts, optional `next_offset`, and
-`eof`. Keep the same workspace and run while paging, and decode after joining bytes when the result
-is UTF-8 text.
+Declare `loops/executions/list`, `loops/executions/get`, and `loops/executions/result` when an
+extension inspects Loop execution attempts or reads the exact bytes behind an execution's
+`result_ref`. All three belong to `loop:read` and bind strictly to the extension instance's owning
+profile and workspace (explicit scope overrides are rejected). `loops/executions/result` accepts
+`workspace_id`, `run_id`, `execution_id`, byte `offset`, and `limit` (up to `65536`), returning
+`LoopExecutionResultResponse` with `data_base64`, `offset`, `next_offset`, `eof`, and
+`total_bytes`. Decode after joining bytes when the result is UTF-8 text. Calling retired `tasks/*`
+methods returns `host_api_retired`.
 
 ### Read one session's conversation
 

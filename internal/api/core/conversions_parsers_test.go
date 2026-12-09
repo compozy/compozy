@@ -20,7 +20,6 @@ import (
 	"github.com/compozy/compozy/internal/skills"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/gin-gonic/gin"
 )
 
@@ -909,7 +908,7 @@ func TestJobPayloadFromJobCopiesNestedOptionalFields(t *testing.T) {
 		now := time.Date(2026, 4, 3, 12, 0, 0, 0, time.UTC)
 		nextRun := now.Add(time.Hour)
 		schedule := automationpkg.ScheduleSpec{Mode: automationpkg.ScheduleModeEvery, Interval: "10m"}
-		owner := taskpkg.Ownership{Kind: taskpkg.OwnerKindPool, Ref: "triage"}
+		owner := automationpkg.JobTaskOwnership{Kind: "pool", Ref: "triage"}
 		jobTask := automationpkg.JobTaskConfig{
 			Title: "Review queue",
 			Owner: &owner,

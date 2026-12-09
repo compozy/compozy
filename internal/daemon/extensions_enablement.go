@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cmdpalette"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func (s *daemonExtensionService) ListEnablement(
@@ -44,7 +44,7 @@ func (s *daemonExtensionService) SetEnablement(
 	ctx context.Context,
 	name string,
 	req contract.SetExtensionEnablementRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionEnablementPayload, error) {
 	if err := s.checkProfileEnablementReady(); err != nil {
 		return contract.ExtensionEnablementPayload{}, err
@@ -97,7 +97,7 @@ func (s *daemonExtensionService) SetEnablement(
 
 // Profile enablement is restored if publishing the selected package or its lifecycle event fails.
 func (s *daemonExtensionService) applyProfileEnablement(
-	ctx context.Context, name, profileID, profileName string, enabled bool, actor taskpkg.ActorContext,
+	ctx context.Context, name, profileID, profileName string, enabled bool, actor actorpkg.Context,
 ) error {
 	previous, err := s.registry.IsEnabledForProfile(name, profileID)
 	if err != nil {
@@ -144,25 +144,25 @@ func (s *daemonExtensionService) applyProfileEnablement(
 // bindExtensionEnablementActor resolves persisted workspace ownership before changing enablement.
 func (s *daemonExtensionService) bindExtensionEnablementActor(
 	ctx context.Context,
-	actor taskpkg.ActorContext,
-) (taskpkg.ActorContext, error) {
-	if actor.Actor.Kind.Normalize() != taskpkg.ActorKindAgentSession ||
+	actor actorpkg.Context,
+) (actorpkg.Context, error) {
+	if actor.Actor.Kind.Normalize() != actorpkg.KindAgentSession ||
 		strings.TrimSpace(actor.ReadScope.ProfileID) != "" || actor.ReadScope.AllProfiles {
 		return actor, nil
 	}
 	if s.sessions == nil {
-		return taskpkg.ActorContext{}, errors.New("daemon: extension enablement session profile lookup is unavailable")
+		return actorpkg.Context{}, errors.New("daemon: extension enablement session profile lookup is unavailable")
 	}
 	sessionID := strings.TrimSpace(actor.Scope.SessionID)
 	if sessionID == "" {
-		return taskpkg.ActorContext{}, errors.New("daemon: extension enablement agent session is missing")
+		return actorpkg.Context{}, errors.New("daemon: extension enablement agent session is missing")
 	}
 	info, err := s.sessions.Status(ctx, sessionID)
 	if err != nil {
-		return taskpkg.ActorContext{}, fmt.Errorf("daemon: resolve extension enablement session profile: %w", err)
+		return actorpkg.Context{}, fmt.Errorf("daemon: resolve extension enablement session profile: %w", err)
 	}
 	if info == nil || strings.TrimSpace(info.ProfileID) == "" {
-		return taskpkg.ActorContext{}, errors.New("daemon: extension enablement session has no bound profile")
+		return actorpkg.Context{}, errors.New("daemon: extension enablement session has no bound profile")
 	}
 	actor.ReadScope = store.ReadScope{ProfileID: strings.TrimSpace(info.ProfileID)}
 	return actor, actor.Validate()
@@ -203,7 +203,7 @@ func (s *daemonExtensionService) checkProfileEnablementReady() error {
 
 func (s *daemonExtensionService) recordExtensionEnablementChanged(
 	ctx context.Context,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	extensionName string,
 	profileID string,
 	profileName string,

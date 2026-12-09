@@ -5,8 +5,6 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
-
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // DefaultTimezone is the default schedule timezone used by automation config.
@@ -55,6 +53,8 @@ const (
 	// TargetKindLoop starts a declared Loop through loop.Service.Start.
 	TargetKindLoop          TargetKind = "loop"
 	TargetKindAgentInstance TargetKind = "agent_instance"
+	// TargetKindRetired marks a preserved, inert automation targeting a permanently retired surface (such as job.task).
+	TargetKindRetired TargetKind = "retired_target"
 )
 
 // ScheduleMode identifies how a scheduled job determines its next fire time.
@@ -140,11 +140,17 @@ const (
 	ActivationSourceExtension ActivationSource = "extension"
 )
 
-// JobTaskConfig configures direct automation-to-task materialization for one job.
+// JobTaskOwnership preserves historical job.task owner metadata on decode without importing internal/task.
+type JobTaskOwnership struct {
+	Kind string `json:"kind,omitempty" toml:"kind,omitempty"`
+	Ref  string `json:"ref,omitempty"  toml:"ref,omitempty"`
+}
+
+// JobTaskConfig preserves historical direct automation-to-task config for load-time retirement decoding.
 type JobTaskConfig struct {
-	Title       string             `json:"title,omitempty"       toml:"title,omitempty"`
-	Description string             `json:"description,omitempty" toml:"description,omitempty"`
-	Owner       *taskpkg.Ownership `json:"owner,omitempty"       toml:"owner,omitempty"`
+	Title       string            `json:"title,omitempty"       toml:"title,omitempty"`
+	Description string            `json:"description,omitempty" toml:"description,omitempty"`
+	Owner       *JobTaskOwnership `json:"owner,omitempty"       toml:"owner,omitempty"`
 }
 
 // LoopTarget configures an automation fire to start a Loop instead of an agent session.
@@ -164,24 +170,25 @@ type LoopTarget struct {
 
 // Job is the canonical scheduled automation definition used by runtime and storage layers.
 type Job struct {
-	GrantCeiling string          `json:"grant_ceiling"`
-	ID           string          `json:"id"`
-	ProfileID    string          `json:"profile_id"`
-	Scope        Scope           `json:"scope"`
-	Name         string          `json:"name"`
-	TargetKind   TargetKind      `json:"target_kind"`
-	AgentName    string          `json:"agent_name"`
-	WorkspaceID  string          `json:"workspace_id,omitempty"`
-	Prompt       string          `json:"prompt"`
-	Schedule     *ScheduleSpec   `json:"schedule,omitempty"`
-	Task         *JobTaskConfig  `json:"task,omitempty"`
-	LoopTarget   *LoopTarget     `json:"loop_target,omitempty"`
-	Enabled      bool            `json:"enabled"`
-	Retry        RetryConfig     `json:"retry"`
-	FireLimit    FireLimitConfig `json:"fire_limit"`
-	Source       JobSource       `json:"source"`
-	CreatedAt    time.Time       `json:"created_at"`
-	UpdatedAt    time.Time       `json:"updated_at"`
+	GrantCeiling  string          `json:"grant_ceiling"`
+	ID            string          `json:"id"`
+	ProfileID     string          `json:"profile_id"`
+	Scope         Scope           `json:"scope"`
+	Name          string          `json:"name"`
+	TargetKind    TargetKind      `json:"target_kind"`
+	AgentName     string          `json:"agent_name"`
+	WorkspaceID   string          `json:"workspace_id,omitempty"`
+	Prompt        string          `json:"prompt"`
+	Schedule      *ScheduleSpec   `json:"schedule,omitempty"`
+	Task          *JobTaskConfig  `json:"task,omitempty"`
+	RetiredTarget bool            `json:"retired_target,omitempty"`
+	LoopTarget    *LoopTarget     `json:"loop_target,omitempty"`
+	Enabled       bool            `json:"enabled"`
+	Retry         RetryConfig     `json:"retry"`
+	FireLimit     FireLimitConfig `json:"fire_limit"`
+	Source        JobSource       `json:"source"`
+	CreatedAt     time.Time       `json:"created_at"`
+	UpdatedAt     time.Time       `json:"updated_at"`
 }
 
 // ScheduleSpec describes how a job should be scheduled.

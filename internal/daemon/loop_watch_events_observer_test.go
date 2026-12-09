@@ -4,15 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 	watchpkg "github.com/compozy/compozy/internal/loop/watch"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func TestLoopWatchEventsObserverShouldMatchAndWake(t *testing.T) {
@@ -38,9 +42,9 @@ func TestLoopWatchEventsObserverShouldMatchAndWake(t *testing.T) {
 			subscription.WorkspaceID = tc.subscriber
 			watchStore.setParked([]looppkg.ParkedWatchEventSubscription{subscription})
 			observer := newLoopWatchEventsObserverForTest(t, watchStore, &recordingWatchEventsBackstop{}, fixedNow)
-			payload := watchEventsTaskStatusPayloadForTest(tc.event, "task-target", "blocked", fixedNow)
+			payload := watchEventsLoopNodeTerminalPayloadForTest(tc.event, "node-target", "failed", fixedNow)
 			payload.ProfileID = tc.eventProfile
-			if err := observer.OnTaskStatusChanged(t.Context(), payload); err != nil {
+			if err := observer.OnLoopNodeTerminal(t.Context(), payload); err != nil {
 				t.Fatal(err)
 			}
 			if got := len(watchStore.snapshotWakes()); got != tc.want {
@@ -56,25 +60,25 @@ func TestLoopWatchEventsObserverShouldMatchAndWake(t *testing.T) {
 		watchStore := newRecordingLoopWatchEventsStore()
 		watchStore.setParked([]looppkg.ParkedWatchEventSubscription{
 			watchEventsParkedSubscriptionForTest(
-				`event.task_id == inputs.target_task_id && event.payload.to_status == "blocked"`,
+				`event.loop_run_id == inputs.target_loop_run_id && event.payload.run_status == "failed"`,
 			),
 		})
 		backstop := &recordingWatchEventsBackstop{}
 		observer := newLoopWatchEventsObserverForTest(t, watchStore, backstop, fixedNow)
 
-		payload := watchEventsTaskStatusPayloadForTest("ws-1", "task-target", "blocked", fixedNow)
-		if err := observer.OnTaskStatusChanged(t.Context(), payload); err != nil {
-			t.Fatalf("OnTaskStatusChanged(first) error = %v", err)
+		payload := watchEventsLoopNodeTerminalPayloadForTest("ws-1", "node-target", "failed", fixedNow)
+		if err := observer.OnLoopNodeTerminal(t.Context(), payload); err != nil {
+			t.Fatalf("OnLoopNodeTerminal(first) error = %v", err)
 		}
-		if err := observer.OnTaskStatusChanged(t.Context(), payload); err != nil {
-			t.Fatalf("OnTaskStatusChanged(second) error = %v", err)
+		if err := observer.OnLoopNodeTerminal(t.Context(), payload); err != nil {
+			t.Fatalf("OnLoopNodeTerminal(second) error = %v", err)
 		}
 
 		wakes := watchStore.snapshotWakes()
 		if got, want := len(wakes), 2; got != want {
 			t.Fatalf("wake calls = %d, want %d", got, want)
 		}
-		if got, want := wakes[0].idempotencyKey, "loop.coordinator.watch_events.loop-run-1.watch_tasks"; got != want {
+		if got, want := wakes[0].idempotencyKey, "loop.coordinator.watch_events.loop-run-1.watch_loops"; got != want {
 			t.Fatalf("wake key = %q, want %q", got, want)
 		}
 		if got, want := backstop.callCount(), 1; got != want {
@@ -100,21 +104,22 @@ func TestLoopWatchEventsObserverShouldMatchAndWake(t *testing.T) {
 		watchStore := newRecordingLoopWatchEventsStore()
 		subscription := watchEventsParkedSubscriptionForTest("")
 		subscription.NodeID = "wait_for_event"
-		subscription.Cursors[looppkg.WatchEventsTaskStream] = 41
+		subscription.Cursors[looppkg.WatchEventsLoopStream] = 41
 		subscription.Wait = &looppkg.ParkedNodeWaitEvent{ItemIndex: 2, AdmissionAttempts: 4}
 		watchStore.setWaits([]looppkg.ParkedWatchEventSubscription{subscription})
 		watchStore.setWaitResumeResult(looppkg.WaitResumeResult{
 			Won: true,
-			Coordinator: &taskpkg.Run{
+			Coordinator: &execution.Execution{
 				ID: "coordinator-after-wait",
 			},
 		})
 		backstop := &recordingWatchEventsBackstop{}
 		observer := newLoopWatchEventsObserverForTest(t, watchStore, backstop, fixedNow)
 		event := looppkg.WatchEvent{
-			Kind: string(hookspkg.HookTaskStatusChanged), Seq: 42,
-			Stream: looppkg.WatchEventsTaskStream, At: fixedNow.Format(time.RFC3339Nano),
-			WorkspaceID: "ws-1", TaskID: "task-target", Payload: map[string]any{"to_status": "blocked"},
+			Kind: string(hookspkg.HookLoopNodeTerminal), Seq: 42,
+			Stream: looppkg.WatchEventsLoopStream, At: fixedNow.Format(time.RFC3339Nano),
+			WorkspaceID: "ws-1", LoopRunID: "loop-run-source",
+			Payload: map[string]any{"run_status": "failed"},
 		}
 
 		if err := observer.matchAndWake(t.Context(), event); err != nil {
@@ -125,8 +130,9 @@ func TestLoopWatchEventsObserverShouldMatchAndWake(t *testing.T) {
 			t.Fatalf("wait resume calls = %d, want 1", len(resumes))
 		}
 		resume := resumes[0]
+		wantClaimedBy := looppkg.WatchEventsLoopStream + ":42"
 		if resume.RunID != "loop-run-1" || resume.NodeID != "wait_for_event" || resume.ItemIndex != 2 ||
-			resume.ClaimedByKind != "event" || resume.ClaimedByID != "task_events:42" ||
+			resume.ClaimedByKind != "event" || resume.ClaimedByID != wantClaimedBy ||
 			resume.AdmissionAttempts != 4 {
 			t.Fatalf("wait resume mutation = %#v, want durable event provenance", resume)
 		}
@@ -149,7 +155,7 @@ func TestLoopWatchEventsObserverShouldMatchAndWake(t *testing.T) {
 		watchStore := newRecordingLoopWatchEventsStore()
 		subscription := watchEventsParkedSubscriptionForTest("")
 		subscription.Wait = &looppkg.ParkedNodeWaitEvent{ItemIndex: 0, AdmissionAttempts: 3}
-		subscription.Cursors[looppkg.WatchEventsTaskStream] = 42
+		subscription.Cursors[looppkg.WatchEventsLoopStream] = 42
 		watchStore.setWaits([]looppkg.ParkedWatchEventSubscription{subscription})
 		observer := newLoopWatchEventsObserverForTest(
 			t,
@@ -159,8 +165,8 @@ func TestLoopWatchEventsObserverShouldMatchAndWake(t *testing.T) {
 		)
 
 		if err := observer.matchAndWake(t.Context(), looppkg.WatchEvent{
-			Kind: string(hookspkg.HookTaskStatusChanged), Seq: 42,
-			Stream: looppkg.WatchEventsTaskStream, WorkspaceID: "ws-1", TaskID: "task-target",
+			Kind: string(hookspkg.HookLoopNodeTerminal), Seq: 42,
+			Stream: looppkg.WatchEventsLoopStream, WorkspaceID: "ws-1", LoopRunID: "loop-run-source",
 		}); err != nil {
 			t.Fatalf("matchAndWake(cursor-fenced event) error = %v", err)
 		}
@@ -179,17 +185,17 @@ func TestLoopWatchEventsObserverShouldApplyDoorbellIsolation(t *testing.T) {
 		fixedNow := time.Date(2026, 7, 8, 17, 15, 0, 0, time.UTC)
 		watchStore := newRecordingLoopWatchEventsStore()
 		watchStore.setParked([]looppkg.ParkedWatchEventSubscription{
-			watchEventsParkedSubscriptionForTest(`event.task_id == inputs.target_task_id`),
+			watchEventsParkedSubscriptionForTest(`event.loop_run_id == inputs.target_loop_run_id`),
 		})
 		observer := newLoopWatchEventsObserverForTest(t, watchStore, &recordingWatchEventsBackstop{}, fixedNow)
 
-		foreign := watchEventsTaskStatusPayloadForTest("ws-2", "task-target", "blocked", fixedNow)
-		if err := observer.OnTaskStatusChanged(t.Context(), foreign); err != nil {
-			t.Fatalf("OnTaskStatusChanged(foreign) error = %v", err)
+		foreign := watchEventsLoopNodeTerminalPayloadForTest("ws-2", "node-target", "failed", fixedNow)
+		if err := observer.OnLoopNodeTerminal(t.Context(), foreign); err != nil {
+			t.Fatalf("OnLoopNodeTerminal(foreign) error = %v", err)
 		}
-		user := watchEventsTaskStatusPayloadForTest("", "task-target", "blocked", fixedNow)
-		if err := observer.OnTaskStatusChanged(t.Context(), user); err != nil {
-			t.Fatalf("OnTaskStatusChanged(user) error = %v", err)
+		user := watchEventsLoopNodeTerminalPayloadForTest("", "node-target", "failed", fixedNow)
+		if err := observer.OnLoopNodeTerminal(t.Context(), user); err != nil {
+			t.Fatalf("OnLoopNodeTerminal(user) error = %v", err)
 		}
 
 		if got := len(watchStore.snapshotWakes()); got != 0 {
@@ -207,9 +213,9 @@ func TestLoopWatchEventsObserverShouldApplyDoorbellIsolation(t *testing.T) {
 		})
 		observer := newLoopWatchEventsObserverForTest(t, watchStore, &recordingWatchEventsBackstop{}, fixedNow)
 
-		payload := watchEventsTaskStatusPayloadForTest("ws-1", "unrelated-task", "ready", fixedNow)
-		if err := observer.OnTaskStatusChanged(t.Context(), payload); err != nil {
-			t.Fatalf("OnTaskStatusChanged(nodes filter) error = %v", err)
+		payload := watchEventsLoopNodeTerminalPayloadForTest("ws-1", "unrelated-node", "completed", fixedNow)
+		if err := observer.OnLoopNodeTerminal(t.Context(), payload); err != nil {
+			t.Fatalf("OnLoopNodeTerminal(nodes filter) error = %v", err)
 		}
 		if got, want := len(watchStore.snapshotWakes()), 1; got != want {
 			t.Fatalf("wake calls = %d, want kind-only match", got)
@@ -226,15 +232,15 @@ func TestLoopWatchEventsObserverShouldNormalizeWakeErrors(t *testing.T) {
 		fixedNow := time.Date(2026, 7, 8, 17, 45, 0, 0, time.UTC)
 		watchStore := newRecordingLoopWatchEventsStore()
 		watchStore.setParked([]looppkg.ParkedWatchEventSubscription{watchEventsParkedSubscriptionForTest("")})
-		watchStore.setWakeError(taskpkg.ErrConflict)
+		watchStore.setWakeError(execution.ErrConflict)
 		observer := newLoopWatchEventsObserverForTest(t, watchStore, &recordingWatchEventsBackstop{}, fixedNow)
 
-		err := observer.OnTaskStatusChanged(
+		err := observer.OnLoopNodeTerminal(
 			t.Context(),
-			watchEventsTaskStatusPayloadForTest("ws-1", "task-target", "blocked", fixedNow),
+			watchEventsLoopNodeTerminalPayloadForTest("ws-1", "node-target", "failed", fixedNow),
 		)
 		if err != nil {
-			t.Fatalf("OnTaskStatusChanged(conflict) error = %v, want nil", err)
+			t.Fatalf("OnLoopNodeTerminal(conflict) error = %v, want nil", err)
 		}
 		if got := countWatchEventSummaries(watchStore.snapshotSummaries(), loopWatchEventsWakeErrorEvent); got != 0 {
 			t.Fatalf("wake_error summaries = %d, want 0", got)
@@ -251,12 +257,12 @@ func TestLoopWatchEventsObserverShouldNormalizeWakeErrors(t *testing.T) {
 		watchStore.setWakeError(errWake)
 		observer := newLoopWatchEventsObserverForTest(t, watchStore, &recordingWatchEventsBackstop{}, fixedNow)
 
-		err := observer.OnTaskStatusChanged(
+		err := observer.OnLoopNodeTerminal(
 			t.Context(),
-			watchEventsTaskStatusPayloadForTest("ws-1", "task-target", "blocked", fixedNow),
+			watchEventsLoopNodeTerminalPayloadForTest("ws-1", "node-target", "failed", fixedNow),
 		)
 		if !errors.Is(err, errWake) {
-			t.Fatalf("OnTaskStatusChanged(unexpected) error = %v, want %v", err, errWake)
+			t.Fatalf("OnLoopNodeTerminal(unexpected) error = %v, want %v", err, errWake)
 		}
 		if got, want := countWatchEventSummaries(
 			watchStore.snapshotSummaries(),
@@ -277,44 +283,43 @@ func TestLoopWatchEventsObserverShouldRefreshIndex(t *testing.T) {
 		watchStore := newRecordingLoopWatchEventsStore()
 		observer := newLoopWatchEventsObserverForTest(t, watchStore, &recordingWatchEventsBackstop{}, fixedNow)
 
-		payload := watchEventsTaskStatusPayloadForTest("ws-1", "task-target", "blocked", fixedNow)
-		if err := observer.OnTaskStatusChanged(t.Context(), payload); err != nil {
-			t.Fatalf("OnTaskStatusChanged(empty index) error = %v", err)
+		payload := watchEventsLoopNodeTerminalPayloadForTest("ws-1", "node-target", "failed", fixedNow)
+		if err := observer.OnLoopNodeTerminal(t.Context(), payload); err != nil {
+			t.Fatalf("OnLoopNodeTerminal(empty index) error = %v", err)
 		}
 		watchStore.setParked([]looppkg.ParkedWatchEventSubscription{watchEventsParkedSubscriptionForTest("")})
-		coordinatorRunKind := taskpkg.RunKindCoordinator.String()
-		if err := observer.OnTaskRunTerminal(t.Context(), hookspkg.TaskRunLeasePayload{
-			Event: hookspkg.HookTaskRunCompleted, Timestamp: fixedNow,
+		if err := observer.OnLoopExecutionTerminal(t.Context(), hookspkg.LoopExecutionTerminalPayload{
+			Event:       hookspkg.HookLoopExecutionCompleted,
+			Timestamp:   fixedNow,
 			WorkspaceID: "ws-1",
-			TaskID:      "coordinator-task",
-			RunID:       "coordinator-run",
-			RunKind:     &coordinatorRunKind,
+			ExecutionID: "coordinator-exec",
+			Kind:        string(execution.KindCoordinator),
 			LoopRunID:   "loop-run-1",
-			RunStatus:   taskpkg.TaskRunStatusCompleted.String(),
+			Status:      string(execution.StatusCompleted),
 		}); err != nil {
-			t.Fatalf("OnTaskRunTerminal(park refresh) error = %v", err)
+			t.Fatalf("OnLoopExecutionTerminal(park refresh) error = %v", err)
 		}
-		if err := observer.OnTaskStatusChanged(t.Context(), payload); err != nil {
-			t.Fatalf("OnTaskStatusChanged(hydrated) error = %v", err)
+		if err := observer.OnLoopNodeTerminal(t.Context(), payload); err != nil {
+			t.Fatalf("OnLoopNodeTerminal(hydrated) error = %v", err)
 		}
 		if got, want := len(watchStore.snapshotWakes()), 1; got != want {
 			t.Fatalf("wake calls after hydrate = %d, want %d", got, want)
 		}
 
 		watchStore.setParked(nil)
-		if err := observer.OnTaskRunTerminal(t.Context(), hookspkg.TaskRunLeasePayload{
-			Event: hookspkg.HookTaskRunCompleted, Timestamp: fixedNow,
+		if err := observer.OnLoopExecutionTerminal(t.Context(), hookspkg.LoopExecutionTerminalPayload{
+			Event:       hookspkg.HookLoopExecutionCompleted,
+			Timestamp:   fixedNow,
 			WorkspaceID: "ws-1",
-			TaskID:      "coordinator-task",
-			RunID:       "coordinator-run-2",
-			RunKind:     &coordinatorRunKind,
+			ExecutionID: "coordinator-exec-2",
+			Kind:        string(execution.KindCoordinator),
 			LoopRunID:   "loop-run-1",
-			RunStatus:   taskpkg.TaskRunStatusCompleted.String(),
+			Status:      string(execution.StatusCompleted),
 		}); err != nil {
-			t.Fatalf("OnTaskRunTerminal(unpark refresh) error = %v", err)
+			t.Fatalf("OnLoopExecutionTerminal(unpark refresh) error = %v", err)
 		}
-		if err := observer.OnTaskStatusChanged(t.Context(), payload); err != nil {
-			t.Fatalf("OnTaskStatusChanged(removed index) error = %v", err)
+		if err := observer.OnLoopNodeTerminal(t.Context(), payload); err != nil {
+			t.Fatalf("OnLoopNodeTerminal(removed index) error = %v", err)
 		}
 		if got, want := len(watchStore.snapshotWakes()), 1; got != want {
 			t.Fatalf("wake calls after removal = %d, want unchanged %d", got, want)
@@ -332,16 +337,16 @@ func TestLoopWatchEventsObserverShouldRefreshIndex(t *testing.T) {
 		watchStore := newRecordingLoopWatchEventsStore()
 		watchStore.setParked([]looppkg.ParkedWatchEventSubscription{watchEventsParkedSubscriptionForTest("")})
 		observer := newLoopWatchEventsObserverForTest(t, watchStore, &recordingWatchEventsBackstop{}, fixedNow)
-		workerRunKind := taskpkg.RunKindWorker.String()
 
-		if err := observer.OnTaskRunTerminal(t.Context(), hookspkg.TaskRunLeasePayload{
-			Event: hookspkg.HookTaskRunCompleted, Timestamp: fixedNow,
+		if err := observer.OnLoopExecutionTerminal(t.Context(), hookspkg.LoopExecutionTerminalPayload{
+			Event:       hookspkg.HookLoopExecutionCompleted,
+			Timestamp:   fixedNow,
 			WorkspaceID: "ws-1",
-			RunID:       "worker-run",
-			RunKind:     &workerRunKind,
+			ExecutionID: "worker-exec",
+			Kind:        string(execution.KindWorker),
 			LoopRunID:   "loop-run-1",
 		}); err != nil {
-			t.Fatalf("OnTaskRunTerminal(worker) error = %v", err)
+			t.Fatalf("OnLoopExecutionTerminal(worker) error = %v", err)
 		}
 		globalCalls, scopedCalls := watchStore.snapshotListCalls()
 		if globalCalls != 1 || scopedCalls != 0 {
@@ -367,8 +372,8 @@ func TestLoopWatchEventsObserverShouldRefreshIndex(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("OnLoopTerminal() error = %v", err)
 		}
-		if got := observer.subscriptionsForKind(hookspkg.HookTaskStatusChanged); len(got) != 0 {
-			t.Fatalf("task status subscriptions = %#v, want terminal loop removed", got)
+		if got := observer.subscriptionsForKind(hookspkg.HookLoopNodeTerminal); len(got) != 0 {
+			t.Fatalf("loop node subscriptions = %#v, want terminal loop removed", got)
 		}
 		globalCalls, scopedCalls := watchStore.snapshotListCalls()
 		if globalCalls != 1 || scopedCalls != 0 {
@@ -377,6 +382,37 @@ func TestLoopWatchEventsObserverShouldRefreshIndex(t *testing.T) {
 				globalCalls,
 				scopedCalls,
 			)
+		}
+	})
+
+	t.Run("Should paginate across multiple pages and skip wait entries when wait store is present", func(t *testing.T) {
+		t.Parallel()
+
+		fixedNow := time.Date(2026, 7, 8, 18, 28, 0, 0, time.UTC)
+		watchStore := newRecordingLoopWatchEventsStore()
+		entries := make([]looppkg.ParkedWatchEventSubscription, 0, loopWatchEventsHydratePageSize+6)
+		for idx := range loopWatchEventsHydratePageSize + 5 {
+			entry := watchEventsParkedSubscriptionForTest("")
+			entry.LoopRunID = fmt.Sprintf("loop-run-%04d", idx)
+			entry.NodeID = fmt.Sprintf("watch_%04d", idx)
+			entries = append(entries, entry)
+		}
+		waitEntry := watchEventsParkedSubscriptionForTest("")
+		waitEntry.LoopRunID = "loop-run-wait"
+		waitEntry.NodeID = "wait_node"
+		waitEntry.Wait = &looppkg.ParkedNodeWaitEvent{ItemIndex: 0, AdmissionAttempts: 1}
+		entries = append(entries, waitEntry)
+		watchStore.setParked(entries)
+		watchStore.setWaits([]looppkg.ParkedWatchEventSubscription{waitEntry})
+
+		observer := newLoopWatchEventsObserverForTest(t, watchStore, &recordingWatchEventsBackstop{}, fixedNow)
+		got := observer.subscriptionsForKind(hookspkg.HookLoopNodeTerminal)
+		if want := loopWatchEventsHydratePageSize + 6; len(got) != want {
+			t.Fatalf("indexed subscriptions = %d, want %d without double-indexing wait entry", len(got), want)
+		}
+		globalCalls, scopedCalls := watchStore.snapshotListCalls()
+		if globalCalls != 2 || scopedCalls != 0 {
+			t.Fatalf("parked index reads = global %d scoped %d, want global 2 scoped 0", globalCalls, scopedCalls)
 		}
 	})
 }
@@ -393,87 +429,43 @@ func TestLoopWatchEventsObserverShouldWakeForTypedWatchEvents(t *testing.T) {
 		dispatch func(context.Context, *loopWatchEventsObserver) error
 	}{
 		{
-			name:   "Should wake from a task blocked payload",
-			kind:   hookspkg.HookTaskBlocked,
-			stream: looppkg.WatchEventsTaskStream,
-			filter: `event.payload.kind == "dependency" && event.payload.details.owner == "planner"`,
+			name:   "Should wake from a completed loop execution payload",
+			kind:   hookspkg.HookLoopExecutionCompleted,
+			stream: looppkg.WatchEventsLoopStream,
+			filter: `event.payload.execution_id == "exec-done" && event.loop_run_id == "loop-run-source"`,
 			dispatch: func(ctx context.Context, observer *loopWatchEventsObserver) error {
-				return observer.OnTaskBlocked(ctx, hookspkg.TaskBlockedPayload{
-					Event: hookspkg.HookTaskBlocked, Timestamp: fixedNow,
-					TaskContext: watchEventsTaskContextForTest("task-target"),
-					BlockID:     "block-1",
-					Kind:        "dependency",
-					Reason:      "waiting",
-					Details:     json.RawMessage(`{"owner":"planner"}`),
-				})
-			},
-		},
-		{
-			name:   "Should wake from a task unblocked payload",
-			kind:   hookspkg.HookTaskUnblocked,
-			stream: looppkg.WatchEventsTaskStream,
-			filter: `event.payload.clear_note == "resolved" && event.payload.cleared_at != ""`,
-			dispatch: func(ctx context.Context, observer *loopWatchEventsObserver) error {
-				return observer.OnTaskUnblocked(ctx, hookspkg.TaskUnblockedPayload{
-					Event: hookspkg.HookTaskUnblocked, Timestamp: fixedNow,
-					TaskContext: watchEventsTaskContextForTest("task-target"),
-					BlockID:     "block-1",
-					Kind:        "dependency",
-					Reason:      "waiting",
-					ClearedAt:   fixedNow,
-					ClearNote:   "resolved",
-				})
-			},
-		},
-		{
-			name:   "Should wake from a task needs-attention payload",
-			kind:   hookspkg.HookTaskNeedsAttention,
-			stream: looppkg.WatchEventsTaskStream,
-			filter: `event.payload.reason == "stalled" && event.payload.at != ""`,
-			dispatch: func(ctx context.Context, observer *loopWatchEventsObserver) error {
-				return observer.OnTaskNeedsAttention(ctx, hookspkg.TaskNeedsAttentionPayload{
-					Event: hookspkg.HookTaskNeedsAttention, Timestamp: fixedNow,
-					TaskContext: watchEventsTaskContextForTest("task-target"),
-					Reason:      "stalled",
-					Note:        "needs review",
-					At:          fixedNow,
-				})
-			},
-		},
-		{
-			name:   "Should wake from a task recovered payload",
-			kind:   hookspkg.HookTaskRecovered,
-			stream: looppkg.WatchEventsTaskStream,
-			filter: `event.payload.note == "resolved"`,
-			dispatch: func(ctx context.Context, observer *loopWatchEventsObserver) error {
-				return observer.OnTaskRecovered(ctx, hookspkg.TaskRecoveredPayload{
-					Event:       hookspkg.HookTaskRecovered,
-					TaskContext: watchEventsTaskContextForTest("task-target"),
-					Reason:      "manual_clear",
-					Note:        "resolved",
-				})
-			},
-		},
-		{
-			name:   "Should wake from a failed task-run terminal payload",
-			kind:   hookspkg.HookTaskRunFailed,
-			stream: looppkg.WatchEventsTaskStream,
-			filter: `event.payload.error == "boom" && event.loop_run_id == "loop-run-source"`,
-			dispatch: func(ctx context.Context, observer *loopWatchEventsObserver) error {
-				return observer.OnTaskRunTerminal(ctx, hookspkg.TaskRunLeasePayload{
+				return observer.OnLoopExecutionTerminal(ctx, hookspkg.LoopExecutionTerminalPayload{
+					Event:       hookspkg.HookLoopExecutionCompleted,
 					Timestamp:   fixedNow,
 					WorkspaceID: "ws-1",
-					TaskID:      "task-target",
-					RunID:       "run-failed",
-					RunStatus:   taskpkg.TaskRunStatusFailed.String(),
+					ExecutionID: "exec-done",
 					LoopRunID:   "loop-run-source",
+					LoopName:    "delivery",
+					NodeID:      "node-1",
+					Kind:        string(execution.KindWorker),
+					Status:      string(execution.StatusCompleted),
 					SessionID:   "session-1",
-
-					Error:             "boom",
-					PreviousRunStatus: "claimed",
-					PreviousSessionID: "session-old",
-					RecoveryAction:    "none",
-					RecoveryReason:    "none",
+				})
+			},
+		},
+		{
+			name:   "Should wake from a failed loop execution payload",
+			kind:   hookspkg.HookLoopExecutionFailed,
+			stream: looppkg.WatchEventsLoopStream,
+			filter: `event.payload.error == "boom" && event.loop_run_id == "loop-run-source"`,
+			dispatch: func(ctx context.Context, observer *loopWatchEventsObserver) error {
+				return observer.OnLoopExecutionTerminal(ctx, hookspkg.LoopExecutionTerminalPayload{
+					Event:       hookspkg.HookLoopExecutionFailed,
+					Timestamp:   fixedNow,
+					WorkspaceID: "ws-1",
+					ExecutionID: "exec-failed",
+					LoopRunID:   "loop-run-source",
+					LoopName:    "delivery",
+					NodeID:      "node-1",
+					Kind:        string(execution.KindWorker),
+					Status:      string(execution.StatusFailed),
+					SessionID:   "session-1",
+					Error:       "boom",
 				})
 			},
 		},
@@ -502,8 +494,7 @@ func TestLoopWatchEventsObserverShouldWakeForTypedWatchEvents(t *testing.T) {
 				return observer.OnLoopNodeTerminal(ctx, hookspkg.LoopNodeTerminalPayload{
 					Event: hookspkg.HookLoopNodeTerminal, Timestamp: fixedNow,
 					LoopContext: watchEventsLoopContextForTest("node-1"),
-					TaskStatus:  "blocked",
-					RunStatus:   taskpkg.TaskRunStatusFailed.String(),
+					RunStatus:   string(execution.StatusFailed),
 					Error:       "boom",
 					Details:     json.RawMessage(`{"attempt":"first"}`),
 				})
@@ -526,90 +517,20 @@ func TestLoopWatchEventsObserverShouldWakeForTypedWatchEvents(t *testing.T) {
 				})
 			},
 		},
-
 		{
-			name:   "Should wake from a stopped coordinator payload",
-			kind:   hookspkg.HookCoordinatorStopped,
-			stream: looppkg.WatchEventsObserveStream,
-			filter: `event.session_id == "coord-1" && event.payload.stop_reason == "complete"`,
+			name:   "Should wake from an automation run failure payload",
+			kind:   hookspkg.HookAutomationRunFailed,
+			stream: looppkg.WatchEventsAutomationStream,
+			filter: `event.run_id == "run-auto-fail" && event.payload.error == "boom"`,
 			dispatch: func(ctx context.Context, observer *loopWatchEventsObserver) error {
-				return observer.OnCoordinatorStopped(ctx, hookspkg.CoordinatorStoppedPayload{
-					Event:                hookspkg.HookCoordinatorStopped,
-					Timestamp:            fixedNow,
-					WorkspaceID:          "ws-1",
-					AgentName:            "planner",
-					CoordinatorSessionID: "coord-1",
-					TaskID:               "task-target",
-					RunID:                "run-coord",
-					WorkflowID:           "workflow-1",
-					Provider:             "native",
-					DecisionKind:         "terminal",
-					Decision:             "stop",
-					StopReason:           "complete",
-				})
-			},
-		},
-		{
-			name:   "Should wake from a spawned coordinator payload",
-			kind:   hookspkg.HookCoordinatorSpawned,
-			stream: looppkg.WatchEventsObserveStream,
-			filter: `event.session_id == "coord-1" && event.payload.decision_kind == "spawn"`,
-			dispatch: func(ctx context.Context, observer *loopWatchEventsObserver) error {
-				return observer.OnCoordinatorSpawned(ctx, hookspkg.CoordinatorSpawnedPayload{
-					Event:                hookspkg.HookCoordinatorSpawned,
-					Timestamp:            fixedNow,
-					WorkspaceID:          "ws-1",
-					AgentName:            "planner",
-					CoordinatorSessionID: "coord-1",
-					TaskID:               "task-target",
-					RunID:                "run-coord",
-					WorkflowID:           "workflow-1",
-					Provider:             "native",
-					DecisionKind:         "spawn",
-					Decision:             "launch",
-				})
-			},
-		},
-		{
-			name:   "Should wake from a coordinator decision payload",
-			kind:   hookspkg.HookCoordinatorDecision,
-			stream: looppkg.WatchEventsObserveStream,
-			filter: `event.session_id == "coord-1" && event.payload.decision == "continue"`,
-			dispatch: func(ctx context.Context, observer *loopWatchEventsObserver) error {
-				return observer.OnCoordinatorDecision(ctx, hookspkg.CoordinatorDecisionPayload{
-					Event:                hookspkg.HookCoordinatorDecision,
-					Timestamp:            fixedNow,
-					WorkspaceID:          "ws-1",
-					AgentName:            "planner",
-					CoordinatorSessionID: "coord-1",
-					TaskID:               "task-target",
-					RunID:                "run-coord",
-					WorkflowID:           "workflow-1",
-					Provider:             "native",
-					DecisionKind:         "next",
-					Decision:             "continue",
-				})
-			},
-		},
-		{
-			name:   "Should wake from a failed coordinator payload",
-			kind:   hookspkg.HookCoordinatorFailed,
-			stream: looppkg.WatchEventsObserveStream,
-			filter: `event.session_id == "coord-1" && event.payload.error == "boom"`,
-			dispatch: func(ctx context.Context, observer *loopWatchEventsObserver) error {
-				return observer.OnCoordinatorFailed(ctx, hookspkg.CoordinatorFailedPayload{
-					Event:                hookspkg.HookCoordinatorFailed,
-					Timestamp:            fixedNow,
-					WorkspaceID:          "ws-1",
-					AgentName:            "planner",
-					CoordinatorSessionID: "coord-1",
-					TaskID:               "task-target",
-					RunID:                "run-coord",
-					WorkflowID:           "workflow-1",
-					Provider:             "native",
-					DecisionKind:         "terminal",
-					Decision:             "fail",
-					Error:                "boom",
+				return observer.OnAutomationRunFailed(ctx, hookspkg.AutomationRunFailedPayload{
+					RunID:       "run-auto-fail",
+					JobID:       "job-auto",
+					AgentName:   "researcher",
+					WorkspaceID: "ws-1",
+					SessionID:   "sess-auto",
+					Attempt:     1,
+					Error:       "boom",
 				})
 			},
 		},
@@ -669,49 +590,50 @@ func TestLoopWatchEventsObserverShouldWakeForTypedWatchEvents(t *testing.T) {
 func TestHooksNotifierWatchEventsObserversShouldFailOpen(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should continue later task status observers after an earlier panic", func(t *testing.T) {
+	t.Run("Should continue later loop execution terminal observers after an earlier panic", func(t *testing.T) {
 		t.Parallel()
 
 		notifier := newHooksNotifier(discardLogger(), time.Now)
 		notifier.setRuntime(&fakeHookRuntime{}, nil)
-		notifier.AddTaskStatusChangedObserver(panickingTaskStatusObserver{})
-		recorder := &recordingTaskStatusObserver{}
-		notifier.AddTaskStatusChangedObserver(recorder)
+		notifier.AddLoopExecutionTerminalObserver(panickingLoopExecutionTerminalObserver{})
+		recorder := &recordingLoopExecutionTerminalObserver{}
+		notifier.AddLoopExecutionTerminalObserver(recorder)
 
-		if _, err := notifier.DispatchTaskStatusChanged(t.Context(), hookspkg.TaskStatusChangedPayload{
-			Event: hookspkg.HookTaskStatusChanged, Timestamp: time.Now().UTC(),
+		if _, err := notifier.DispatchLoopExecutionCompleted(t.Context(), hookspkg.LoopExecutionTerminalPayload{
+			Event:       hookspkg.HookLoopExecutionCompleted,
+			Timestamp:   time.Now().UTC(),
 			WorkspaceID: "ws-1",
-			TaskID:      "task-1",
-			FromStatus:  "pending",
-			ToStatus:    "blocked",
+			ExecutionID: "exec-1",
+			LoopRunID:   "loop-run-1",
+			Kind:        string(execution.KindWorker),
+			Status:      string(execution.StatusCompleted),
 		}); err != nil {
-			t.Fatalf("DispatchTaskStatusChanged() error = %v", err)
+			t.Fatalf("DispatchLoopExecutionCompleted() error = %v", err)
 		}
 		if !recorder.called {
-			t.Fatal("later task status observer did not run after earlier observer panic")
+			t.Fatal("later loop execution terminal observer did not run after earlier observer panic")
 		}
 	})
 
-	t.Run("Should continue later task lifecycle observers after an earlier panic", func(t *testing.T) {
+	t.Run("Should continue later loop node terminal observers after an earlier panic", func(t *testing.T) {
 		t.Parallel()
 
 		notifier := newHooksNotifier(discardLogger(), time.Now)
 		notifier.setRuntime(&fakeHookRuntime{}, nil)
-		notifier.AddTaskLifecycleWatchObserver(panickingTaskLifecycleObserver{})
-		recorder := &recordingTaskLifecycleObserver{}
-		notifier.AddTaskLifecycleWatchObserver(recorder)
+		notifier.AddLoopNodeTerminalObserver(panickingLoopNodeTerminalObserver{})
+		recorder := &recordingLoopNodeTerminalObserver{}
+		notifier.AddLoopNodeTerminalObserver(recorder)
 
-		if _, err := notifier.DispatchTaskBlocked(t.Context(), hookspkg.TaskBlockedPayload{
-			Event: hookspkg.HookTaskBlocked, Timestamp: time.Now().UTC(),
-			TaskContext: watchEventsTaskContextForTest("task-1"),
-			BlockID:     "block-1",
-			Kind:        "dependency",
-			Reason:      "waiting",
+		if _, err := notifier.DispatchLoopNodeTerminal(t.Context(), hookspkg.LoopNodeTerminalPayload{
+			Event:       hookspkg.HookLoopNodeTerminal,
+			Timestamp:   time.Now().UTC(),
+			LoopContext: watchEventsLoopContextForTest("node-1"),
+			RunStatus:   string(execution.StatusFailed),
 		}); err != nil {
-			t.Fatalf("DispatchTaskBlocked() error = %v", err)
+			t.Fatalf("DispatchLoopNodeTerminal() error = %v", err)
 		}
-		if !recorder.blocked {
-			t.Fatal("later task lifecycle observer did not run after earlier observer panic")
+		if !recorder.called {
+			t.Fatal("later loop node terminal observer did not run after earlier observer panic")
 		}
 	})
 
@@ -756,8 +678,8 @@ func newLoopWatchEventsObserverForTest(
 
 func watchEventsParkedSubscriptionForTest(filter string) looppkg.ParkedWatchEventSubscription {
 	return watchEventsParkedSubscriptionForKindForTest(
-		hookspkg.HookTaskStatusChanged,
-		looppkg.WatchEventsTaskStream,
+		hookspkg.HookLoopNodeTerminal,
+		looppkg.WatchEventsLoopStream,
 		filter,
 	)
 }
@@ -772,9 +694,12 @@ func watchEventsParkedSubscriptionForKindForTest(
 		ProfileID:   "profile-marketing",
 		LoopRunID:   "loop-run-1",
 		LoopName:    "delivery",
-		NodeID:      "watch_tasks",
+		NodeID:      "watch_loops",
 		Generation:  1,
-		Inputs:      map[string]any{"target_task_id": "task-target"},
+		Inputs: map[string]any{
+			"target_loop_run_id": "loop-run-source",
+			"target_node_id":     "node-target",
+		},
 		Subscriptions: []watchpkg.EventSubscriptionRef{{
 			Kind:   string(kind),
 			Filter: filter,
@@ -794,40 +719,32 @@ func watchEventsContractsForKindForTest(
 	return map[hookspkg.HookEvent]looppkg.WatchEventsContract{kind: contract}
 }
 
-func watchEventsTaskContextForTest(taskID string) hookspkg.TaskContext {
-	return hookspkg.TaskContext{
-		WorkspaceID:  "ws-1",
-		TaskID:       taskID,
-		ParentTaskID: "parent-task",
-	}
-}
-
 func watchEventsLoopContextForTest(nodeID string) hookspkg.LoopContext {
 	return hookspkg.LoopContext{
 		WorkspaceID: "ws-1",
 		LoopRunID:   "loop-run-source",
 		LoopName:    "delivery",
 		Generation:  1,
-		TaskID:      "task-target",
-		RunID:       "run-loop-node",
+		ExecutionID: "exec-loop-node",
+		RunID:       "exec-loop-node",
 		NodeID:      nodeID,
 		SessionID:   "session-1",
 	}
 }
 
-func watchEventsTaskStatusPayloadForTest(
+func watchEventsLoopNodeTerminalPayloadForTest(
 	workspaceID string,
-	taskID string,
-	toStatus string,
+	nodeID string,
+	runStatus string,
 	at time.Time,
-) hookspkg.TaskStatusChangedPayload {
-	return hookspkg.TaskStatusChangedPayload{
-		Event: hookspkg.HookTaskStatusChanged, Timestamp: at,
-		WorkspaceID:  workspaceID,
-		TaskID:       taskID,
-		ParentTaskID: "parent-task",
-		FromStatus:   "pending",
-		ToStatus:     toStatus,
+) hookspkg.LoopNodeTerminalPayload {
+	ctx := watchEventsLoopContextForTest(nodeID)
+	ctx.WorkspaceID = workspaceID
+	return hookspkg.LoopNodeTerminalPayload{
+		Event:       hookspkg.HookLoopNodeTerminal,
+		Timestamp:   at,
+		LoopContext: ctx,
+		RunStatus:   runStatus,
 	}
 }
 
@@ -849,7 +766,7 @@ type recordingLoopWatchEventsStore struct {
 type recordingWatchEventsWake struct {
 	loopRunID      string
 	idempotencyKey string
-	origin         taskpkg.Origin
+	origin         actorpkg.Origin
 	now            time.Time
 }
 
@@ -860,7 +777,17 @@ func newRecordingLoopWatchEventsStore() *recordingLoopWatchEventsStore {
 func (s *recordingLoopWatchEventsStore) setParked(entries []looppkg.ParkedWatchEventSubscription) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.parked = cloneParkedWatchEventSubscriptionsForTest(entries)
+	cloned := cloneParkedWatchEventSubscriptionsForTest(entries)
+	slices.SortFunc(cloned, func(a, b looppkg.ParkedWatchEventSubscription) int {
+		if cmp := strings.Compare(a.WorkspaceID, b.WorkspaceID); cmp != 0 {
+			return cmp
+		}
+		if cmp := strings.Compare(a.LoopRunID, b.LoopRunID); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.NodeID, b.NodeID)
+	})
+	s.parked = cloned
 }
 
 func (s *recordingLoopWatchEventsStore) setWaits(entries []looppkg.ParkedWatchEventSubscription) {
@@ -882,12 +809,38 @@ func (s *recordingLoopWatchEventsStore) setWakeError(err error) {
 }
 
 func (s *recordingLoopWatchEventsStore) ListParkedWatchEventSubscriptions(
-	context.Context,
+	_ context.Context,
+	cursor looppkg.ParkedWatchEventScanCursor,
+	limit int,
 ) ([]looppkg.ParkedWatchEventSubscription, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.globalListCalls++
-	return cloneParkedWatchEventSubscriptionsForTest(s.parked), nil
+	var page []looppkg.ParkedWatchEventSubscription
+	hasCursor := cursor.WorkspaceID != "" || cursor.LoopRunID != "" || cursor.NodeID != ""
+	for i := range s.parked {
+		if hasCursor && compareParkedCursor(s.parked[i], cursor) <= 0 {
+			continue
+		}
+		page = append(page, cloneParkedWatchEventSubscription(&s.parked[i]))
+		if limit > 0 && len(page) >= limit {
+			break
+		}
+	}
+	return page, nil
+}
+
+func compareParkedCursor(
+	entry looppkg.ParkedWatchEventSubscription,
+	cursor looppkg.ParkedWatchEventScanCursor,
+) int {
+	if cmp := strings.Compare(entry.WorkspaceID, cursor.WorkspaceID); cmp != 0 {
+		return cmp
+	}
+	if cmp := strings.Compare(entry.LoopRunID, cursor.LoopRunID); cmp != 0 {
+		return cmp
+	}
+	return strings.Compare(entry.NodeID, cursor.NodeID)
 }
 
 func (s *recordingLoopWatchEventsStore) ListParkedWatchEventSubscriptionsForLoopRun(
@@ -961,9 +914,9 @@ func (s *recordingLoopWatchEventsStore) EnqueueLoopCoordinatorWake(
 	_ context.Context,
 	loopRunID string,
 	idempotencyKey string,
-	origin taskpkg.Origin,
+	origin actorpkg.Origin,
 	now time.Time,
-) (taskpkg.Run, bool, error) {
+) (execution.Execution, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.wakes = append(s.wakes, recordingWatchEventsWake{
@@ -973,13 +926,13 @@ func (s *recordingLoopWatchEventsStore) EnqueueLoopCoordinatorWake(
 		now:            now,
 	})
 	if s.wakeErr != nil {
-		return taskpkg.Run{}, false, s.wakeErr
+		return execution.Execution{}, false, s.wakeErr
 	}
 	if _, ok := s.seenKeys[idempotencyKey]; ok {
-		return taskpkg.Run{ID: "run-coalesced", LoopRunID: loopRunID}, false, nil
+		return execution.Execution{ID: "exec-coalesced", LoopRunID: loopRunID}, false, nil
 	}
 	s.seenKeys[idempotencyKey] = struct{}{}
-	return taskpkg.Run{ID: "run-watch-events", LoopRunID: loopRunID}, true, nil
+	return execution.Execution{ID: "exec-watch-events", LoopRunID: loopRunID}, true, nil
 }
 
 func (s *recordingLoopWatchEventsStore) WriteEventSummary(
@@ -1018,7 +971,7 @@ type recordingWatchEventsBackstop struct {
 func (r *recordingWatchEventsBackstop) RunLoopCoordinatorBackstop(
 	context.Context,
 	time.Time,
-	taskpkg.ActorContext,
+	actorpkg.Context,
 ) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -1032,69 +985,45 @@ func (r *recordingWatchEventsBackstop) callCount() int {
 	return r.calls
 }
 
-type panickingTaskStatusObserver struct{}
+type panickingLoopExecutionTerminalObserver struct{}
 
-func (panickingTaskStatusObserver) OnTaskStatusChanged(
+func (panickingLoopExecutionTerminalObserver) OnLoopExecutionTerminal(
 	context.Context,
-	hookspkg.TaskStatusChangedPayload,
+	hookspkg.LoopExecutionTerminalPayload,
 ) error {
-	panic("task status observer failed")
+	panic("loop execution terminal observer failed")
 }
 
-type panickingTaskLifecycleObserver struct{}
-
-func (panickingTaskLifecycleObserver) OnTaskBlocked(context.Context, hookspkg.TaskBlockedPayload) error {
-	panic("task blocked observer failed")
-}
-
-func (panickingTaskLifecycleObserver) OnTaskUnblocked(context.Context, hookspkg.TaskUnblockedPayload) error {
-	panic("task unblocked observer failed")
-}
-
-func (panickingTaskLifecycleObserver) OnTaskNeedsAttention(
-	context.Context,
-	hookspkg.TaskNeedsAttentionPayload,
-) error {
-	panic("task needs-attention observer failed")
-}
-
-func (panickingTaskLifecycleObserver) OnTaskRecovered(context.Context, hookspkg.TaskRecoveredPayload) error {
-	panic("task recovered observer failed")
-}
-
-type recordingTaskStatusObserver struct {
+type recordingLoopExecutionTerminalObserver struct {
 	called bool
 }
 
-func (r *recordingTaskStatusObserver) OnTaskStatusChanged(
+func (r *recordingLoopExecutionTerminalObserver) OnLoopExecutionTerminal(
 	context.Context,
-	hookspkg.TaskStatusChangedPayload,
+	hookspkg.LoopExecutionTerminalPayload,
 ) error {
 	r.called = true
 	return nil
 }
 
-type recordingTaskLifecycleObserver struct {
-	blocked bool
-}
+type panickingLoopNodeTerminalObserver struct{}
 
-func (r *recordingTaskLifecycleObserver) OnTaskBlocked(context.Context, hookspkg.TaskBlockedPayload) error {
-	r.blocked = true
-	return nil
-}
-
-func (r *recordingTaskLifecycleObserver) OnTaskUnblocked(context.Context, hookspkg.TaskUnblockedPayload) error {
-	return nil
-}
-
-func (r *recordingTaskLifecycleObserver) OnTaskNeedsAttention(
+func (panickingLoopNodeTerminalObserver) OnLoopNodeTerminal(
 	context.Context,
-	hookspkg.TaskNeedsAttentionPayload,
+	hookspkg.LoopNodeTerminalPayload,
 ) error {
-	return nil
+	panic("loop node terminal observer failed")
 }
 
-func (r *recordingTaskLifecycleObserver) OnTaskRecovered(context.Context, hookspkg.TaskRecoveredPayload) error {
+type recordingLoopNodeTerminalObserver struct {
+	called bool
+}
+
+func (r *recordingLoopNodeTerminalObserver) OnLoopNodeTerminal(
+	context.Context,
+	hookspkg.LoopNodeTerminalPayload,
+) error {
+	r.called = true
 	return nil
 }
 
@@ -1136,8 +1065,8 @@ func cloneParkedWatchEventSubscriptionsForTest(
 		return nil
 	}
 	cloned := make([]looppkg.ParkedWatchEventSubscription, 0, len(entries))
-	for _, entry := range entries {
-		cloned = append(cloned, cloneParkedWatchEventSubscription(entry))
+	for i := range entries {
+		cloned = append(cloned, cloneParkedWatchEventSubscription(&entries[i]))
 	}
 	return cloned
 }

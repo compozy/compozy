@@ -18,11 +18,22 @@ func (h *BaseHandlers) DiffLoopRun(c *gin.Context) {
 	if !ok {
 		return
 	}
+	readScope, err := h.resolveProfileReadScope(c)
+	if err != nil {
+		h.respondProfileReadScopeError(c, err)
+		return
+	}
 	if !h.requireLoopRunProfile(c, service, false) {
 		return
 	}
-	query := looppkg.DiffQuery{AgainstRunID: looppkg.RunID(strings.TrimSpace(c.Query("against_run")))}
-	var err error
+	againstRun := strings.TrimSpace(c.Query("against_run"))
+	if againstRun != "" && !h.requireLoopRunProfileByID(c, service, againstRun, false) {
+		return
+	}
+	query := looppkg.DiffQuery{
+		ReadScope:    readScope,
+		AgainstRunID: looppkg.RunID(againstRun),
+	}
 	query.Generation, err = parseLoopGenerationQuery(c.Query("generation"))
 	if err != nil {
 		h.respondLoopError(c, err)
@@ -55,9 +66,9 @@ func (h *BaseHandlers) RerunLoopRun(c *gin.Context) {
 		return
 	}
 	workspaceID := c.Param("workspace_id")
-	actor, err := h.taskActorContextForWorkspace(c, loopActionTimeTravel, workspaceID)
+	actor, err := h.actorContextForWorkspace(c, loopActionTimeTravel, workspaceID)
 	if err != nil {
-		h.respondError(c, StatusForTaskError(err), err)
+		h.respondError(c, StatusForActorError(err), err)
 		return
 	}
 	response, err := service.RerunLoopRun(
@@ -84,9 +95,9 @@ func (h *BaseHandlers) ForkLoopRun(c *gin.Context) {
 		return
 	}
 	workspaceID := c.Param("workspace_id")
-	actor, err := h.taskActorContextForWorkspace(c, loopActionTimeTravel, workspaceID)
+	actor, err := h.actorContextForWorkspace(c, loopActionTimeTravel, workspaceID)
 	if err != nil {
-		h.respondError(c, StatusForTaskError(err), err)
+		h.respondError(c, StatusForActorError(err), err)
 		return
 	}
 	response, err := service.ForkLoopRun(

@@ -686,3 +686,18 @@ func seedStagedSideDaemonFixture(
 	}
 	return meta.ID
 }
+
+func mustReadSessionMeta(
+	t testing.TB,
+	harness *e2etest.RuntimeHarness,
+	sessionID string,
+) store.SessionMeta {
+	t.Helper()
+
+	metaPath := store.SessionMetaFile(filepath.Join(harness.HomePaths.SessionsDir, strings.TrimSpace(sessionID)))
+	meta, err := store.ReadSessionMeta(metaPath)
+	if err != nil {
+		t.Fatalf("ReadSessionMeta(%q) error = %v", metaPath, err)
+	}
+	return meta
+}

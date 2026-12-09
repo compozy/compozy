@@ -46,17 +46,17 @@ const INITIAL: WindowManagerLayoutState = {
           {
             id: "tab-main",
             pinned: false,
-            root: { id: "leaf-one", kind: "leaf", windowId: "app:tasks" },
+            root: { id: "leaf-one", kind: "leaf", windowId: "app:loops" },
           },
         ],
       },
     ],
     windows: {
-      "app:tasks": {
-        id: "app:tasks",
-        app: "tasks",
+      "app:loops": {
+        id: "app:loops",
+        app: "loops",
         instanceKey: null,
-        route: { pathname: "/tasks", search: {} },
+        route: { pathname: "/loops", search: {} },
         navStack: [],
         desktopId: "desktop-one",
         tabId: "tab-main",
@@ -85,7 +85,7 @@ const SPLIT_DOCUMENT = {
             axis: "horizontal",
             weights: [0.5, 0.5],
             children: [
-              { id: "leaf-one", kind: "leaf", windowId: "app:tasks" },
+              { id: "leaf-one", kind: "leaf", windowId: "app:loops" },
               {
                 id: "split-inner",
                 kind: "split",
@@ -259,7 +259,7 @@ describe("LayoutReviewBar", () => {
           "leaf-4",
           "leaf-5",
         ],
-        windowIds: ["app:tasks", "app:terminal", "app:files", "app:a", "app:b", "app:c"],
+        windowIds: ["app:loops", "app:terminal", "app:files", "app:a", "app:b", "app:c"],
       }),
       summary: "Checked · changes 2 desktops, 5 tabs, 2 splits, 6 windows",
     },

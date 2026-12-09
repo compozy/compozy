@@ -38,10 +38,10 @@ type handlerConfig struct {
 	sessionMonitors       core.SessionMonitorService
 	sessionProcesses      core.SessionProcessService
 	sessionCatalog        core.SessionCatalog
-	taskDesignations      core.TaskDesignationStore
 	skillExposureStore    store.SkillExposureRepository
 	skillExposureEvents   store.EventSummaryStore
-	tasks                 core.TaskService
+	scheduler             core.SchedulerService
+	finishedSessions      core.FinishedSessionSummarizer
 	observer              core.Observer
 	schemaStreams         core.SchemaStreamStatusReader
 	resources             core.ResourceService
@@ -82,7 +82,6 @@ type handlerConfig struct {
 	providerUsage         core.ProviderUsageService
 	marketplaceCatalog    core.MarketplaceCatalogService
 	agentContext          core.AgentContextService
-	coordinatorRole       core.CoordinatorRoleResolver
 	roles                 core.RolesStatusProvider
 	soulAuthoring         core.SoulAuthoringService
 	agentMemory           *agentmemory.Store
@@ -202,8 +201,8 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		SessionMonitors:        cfg.sessionMonitors,
 		SessionProcesses:       cfg.sessionProcesses,
 		SessionCatalog:         cfg.sessionCatalog,
-		TaskDesignations:       cfg.taskDesignations,
-		Tasks:                  cfg.tasks,
+		Scheduler:              cfg.scheduler,
+		FinishedSessions:       cfg.finishedSessions,
 		Observer:               cfg.observer,
 		SchemaStreams:          cfg.schemaStreams,
 		Resources:              cfg.resources,
@@ -247,7 +246,6 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		ProviderUsage:          cfg.providerUsage,
 		MarketplaceCatalog:     cfg.marketplaceCatalog,
 		AgentContextService:    cfg.agentContext,
-		CoordinatorRole:        cfg.coordinatorRole,
 		Roles:                  cfg.roles,
 		SessionHealth:          cfg.sessionHealth,
 		SkillsRegistry:         cfg.skillsRegistry,

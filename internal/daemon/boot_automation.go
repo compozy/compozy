@@ -8,7 +8,6 @@ import (
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/resources"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/jonboulle/clockwork"
 )
 
@@ -58,19 +57,14 @@ func (d *Daemon) automationManagerDependencies(
 	state *bootState,
 	store automationpkg.Store,
 ) automationManagerDeps {
-	var tasks taskpkg.Manager
 	var waitForSignIn func(context.Context) error
 	if service := state.runtimeWorkers.account; service != nil {
 		waitForSignIn = service.WaitForWorkAdmission
-	}
-	if state.tasks != nil {
-		tasks = state.tasks.manager
 	}
 	return automationManagerDeps{
 		InstanceEvents:    automationInstanceEventSink(state),
 		Store:             store,
 		Sessions:          state.sessions,
-		Tasks:             tasks,
 		WorkspaceResolver: state.workspaceResolver,
 		Config:            resolvedAutomationConfig(&state.cfg),
 		Hooks:             state.hooks,

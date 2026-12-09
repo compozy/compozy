@@ -192,10 +192,10 @@ func TestRegisteredHookValidate(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name: "sync task status changed hook fails",
+			name: "sync loop started hook fails",
 			hook: func() RegisteredHook {
 				hook := base
-				hook.Event = HookTaskStatusChanged
+				hook.Event = HookLoopStarted
 				return hook
 			}(),
 			wantErr: true,

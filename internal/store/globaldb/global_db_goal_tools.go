@@ -28,7 +28,7 @@ func (g *GoalRepo) FindGoalReportTarget(
 
 func findGoalReportTargetWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	workspaceID looppkg.WorkspaceID,
 	sessionID string,
 ) (target goal.ToolReportTarget, found bool, err error) {
@@ -122,7 +122,7 @@ func (g *GoalRepo) RecordGoalReport(
 	}
 	now := g.now()
 	var intent goal.ReportIntent
-	err = g.withTaskImmediateTransaction(ctx, "record Goal tool report", func(exec taskSQLExecutor) error {
+	err = g.withImmediateTransaction(ctx, "record Goal tool report", func(exec globalSQLExecutor) error {
 		current, found, err := findGoalReportTargetWithExecutor(
 			ctx,
 			exec,

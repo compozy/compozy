@@ -57,9 +57,9 @@ func (h *BaseHandlers) RunLoop(c *gin.Context) {
 		h.respondProfileReadScopeError(c, err)
 		return
 	}
-	actor, err := h.taskActorContextForWorkspace(c, loopActionRun, c.Param("workspace_id"))
+	actor, err := h.actorContextForWorkspace(c, loopActionRun, c.Param("workspace_id"))
 	if err != nil {
-		h.respondError(c, StatusForTaskError(err), err)
+		h.respondError(c, StatusForActorError(err), err)
 		return
 	}
 	response, err := service.RunLoop(
@@ -144,7 +144,7 @@ func (h *BaseHandlers) GetLoopRun(c *gin.Context) {
 		h.respondProfileReadScopeError(c, err)
 		return
 	}
-	response, err := service.GetLoopRun(c.Request.Context(), c.Param("workspace_id"), c.Param("run_id"))
+	response, err := service.GetLoopRun(c.Request.Context(), c.Param("workspace_id"), c.Param("run_id"), readScope)
 	if err != nil {
 		h.respondLoopError(c, err)
 		return
@@ -164,7 +164,7 @@ func (h *BaseHandlers) GetLoopRun(c *gin.Context) {
 func (h *BaseHandlers) PauseLoopRun(c *gin.Context) {
 	h.mutateLoopRun(c, func(service LoopService) error {
 		workspaceID := c.Param("workspace_id")
-		actor, err := h.taskActorContextForWorkspace(c, loopActionPause, workspaceID)
+		actor, err := h.actorContextForWorkspace(c, loopActionPause, workspaceID)
 		if err != nil {
 			return err
 		}
@@ -176,7 +176,7 @@ func (h *BaseHandlers) PauseLoopRun(c *gin.Context) {
 func (h *BaseHandlers) ResumeLoopRun(c *gin.Context) {
 	h.mutateLoopRun(c, func(service LoopService) error {
 		workspaceID := c.Param("workspace_id")
-		actor, err := h.taskActorContextForWorkspace(c, loopActionResume, workspaceID)
+		actor, err := h.actorContextForWorkspace(c, loopActionResume, workspaceID)
 		if err != nil {
 			return err
 		}
@@ -199,9 +199,9 @@ func (h *BaseHandlers) ApproveLoopRun(c *gin.Context) {
 		return
 	}
 	workspaceID := c.Param("workspace_id")
-	actor, err := h.taskActorContextForWorkspace(c, loopActionApprove, workspaceID)
+	actor, err := h.actorContextForWorkspace(c, loopActionApprove, workspaceID)
 	if err != nil {
-		h.respondError(c, StatusForTaskError(err), err)
+		h.respondError(c, StatusForActorError(err), err)
 		return
 	}
 	if err := service.ApproveLoopRun(c.Request.Context(), workspaceID, c.Param("run_id"), req, actor); err != nil {

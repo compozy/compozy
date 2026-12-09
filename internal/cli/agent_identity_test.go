@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func TestResolveAgentCallerFromEnv(t *testing.T) {
@@ -60,8 +60,8 @@ func TestResolveAgentCallerFromEnv(t *testing.T) {
 				if err != nil {
 					t.Fatalf("resolveAgentCallerFromEnv() error = %v", err)
 				}
-				if caller.Actor.Actor.Kind != taskpkg.ActorKindAgentSession ||
-					caller.Actor.Origin.Kind != taskpkg.OriginKindCLI {
+				if caller.Actor.Actor.Kind != actor.KindAgentSession ||
+					caller.Actor.Origin.Kind != actor.OriginKindCLI {
 					t.Fatalf("caller.Actor = %#v, want agent-session actor with CLI origin", caller.Actor)
 				}
 			},
@@ -175,8 +175,8 @@ func TestAgentCommandErrorRendering(t *testing.T) {
 		exitCode, stdout, stderr := executeRootCommandWithExit(
 			t,
 			deps,
-			"task",
-			"next",
+			"me",
+			"context",
 			"-o",
 			"jsonl",
 		)

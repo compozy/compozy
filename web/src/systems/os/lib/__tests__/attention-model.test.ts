@@ -3,13 +3,12 @@
 // never from a row page; bell sections split needs-you from finished-unseen and
 // order each by newest transition; a stale source counts for nothing while its
 // rows stay jumpable; loop-node rows appear only when a presence probe is true.
-// Boundary IN: attention summary, session rows, task dashboard/list, loop-node
+// Boundary IN: attention summary, session rows, loop-node
 // probes, attention derivation, ordering, and the dock adapter.
 // Boundary OUT: query polling/stream transport and rendered popover/dock behavior.
 import { describe, expect, it } from "vitest";
 
 import type { SessionPayload } from "@/systems/session";
-import type { TaskDashboardView, TaskListItem } from "@/systems/tasks";
 import { pendingAskRequest } from "@/systems/loops/mocks/fixture-graph-eng-requests";
 
 import { dockBadgeFor } from "../os-dock-model";
@@ -18,8 +17,10 @@ import {
   attentionCount,
   deriveAttentionBadges,
   deriveAttentionSections,
+  hasBulkClearableNotifications,
   type DeriveAttentionSectionsInput,
   type OsLoopNodeAttentionRow,
+  type OsRetiredHookAttentionRow,
 } from "../attention-model";
 import { attentionBand, compareAttentionFirst, sortAttentionFirst } from "../attention-order";
 import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
@@ -73,28 +74,6 @@ function session(overrides: Partial<SessionPayload> = {}): SessionPayload {
   };
 }
 
-function task(overrides: Partial<TaskListItem> = {}): TaskListItem {
-  return {
-    id: "task-1",
-    title: "Approve deploy",
-    identifier: "CompozyOS-42",
-    status: "ready",
-    scope: "workspace",
-    origin: { kind: "web", ref: "operator" },
-    created_at: "2026-07-20T12:00:00Z",
-    updated_at: "2026-07-20T12:01:00Z",
-    created_by: { kind: "human", ref: "operator" },
-    approval_state: "pending",
-    ...overrides,
-  } as TaskListItem;
-}
-
-function dashboard(awaitingApprovalTasks: number): TaskDashboardView {
-  return {
-    totals: { awaiting_approval_tasks: awaitingApprovalTasks },
-  } as TaskDashboardView;
-}
-
 function sectionsInput(
   overrides: Partial<DeriveAttentionSectionsInput> = {}
 ): DeriveAttentionSectionsInput {
@@ -103,8 +82,6 @@ function sectionsInput(
     sessionRowsStale: false,
     workspaceLabels: new Map([["workspace-1", "compozy"]]),
     mutedWorkspaceIds: new Set(),
-    tasks: [],
-    taskRowsStale: false,
     loopWaitingPresent: false,
     loopAttentionPresent: false,
     ...overrides,
@@ -117,29 +94,25 @@ describe("OS attention badges", () => {
     const badges = deriveAttentionBadges({
       summary: { needsYou: 137, finished: 5 },
       summaryStale: false,
-      dashboard: dashboard(4),
-      tasksStale: false,
       loopsPending: 7,
     });
 
-    expect(badges).toEqual({ sessions: 137, tasks: 4, loops: 7 });
+    expect(badges).toEqual({ sessions: 137, loops: 7 });
     expect(dockBadgeFor(OS_APPS.session, badges)).toBe(137);
-    expect(dockBadgeFor(OS_APPS.tasks, badges)).toBe(4);
+    expect(dockBadgeFor(OS_APPS.loops, badges)).toBe(7);
     expect(dockBadgeFor(OS_APPS.terminal, { ...badges, terminal: 2 })).toBe(2);
     expect(dockBadgeFor(OS_APPS.dashboard, badges)).toBeUndefined();
-    expect(attentionCount(badges)).toBe(148);
-    expect(attentionCount({ ...badges, terminal: 2 })).toBe(150);
+    expect(attentionCount(badges)).toBe(144);
+    expect(attentionCount({ ...badges, terminal: 2 })).toBe(146);
   });
 
   it("Should keep finished-unseen work out of the badge (UT-052)", () => {
     const badges = deriveAttentionBadges({
       summary: { needsYou: 0, finished: 9 },
       summaryStale: false,
-      dashboard: dashboard(0),
-      tasksStale: false,
     });
 
-    expect(badges).toEqual({ sessions: undefined, tasks: undefined });
+    expect(badges).toEqual({ sessions: undefined });
     expect(attentionCount(badges)).toBe(0);
   });
 
@@ -148,19 +121,15 @@ describe("OS attention badges", () => {
       deriveAttentionBadges({
         summary: { needsYou: 3, finished: 1 },
         summaryStale: true,
-        dashboard: dashboard(0),
-        tasksStale: false,
       })
-    ).toEqual({ sessions: undefined, tasks: undefined });
+    ).toEqual({ sessions: undefined });
 
     expect(
       deriveAttentionBadges({
         summary: null,
         summaryStale: false,
-        dashboard: dashboard(12),
-        tasksStale: true,
       })
-    ).toEqual({ sessions: undefined, tasks: undefined });
+    ).toEqual({ sessions: undefined });
   });
 });
 
@@ -196,18 +165,16 @@ describe("OS attention sections", () => {
     expect(sections.finished.map(row => row.id)).toEqual(["s-done-new", "s-done-old"]);
   });
 
-  it("Should keep task approvals in the needs-you section beside sessions (UT-052)", () => {
+  it("Should keep Loop nodes in the needs-you section beside sessions (UT-052)", () => {
     const sections = deriveAttentionSections(
       sectionsInput({
         sessions: [session({ id: "s-auth" })],
-        tasks: [task(), task({ id: "task-done", approval_state: "approved" })],
         loopWaitingPresent: true,
       })
     );
 
     expect(sections.needsYou.map(row => `${row.kind}:${row.id}`)).toEqual([
       "session:s-auth",
-      "task:task-1",
       "loop-node:waiting",
     ]);
     expect(sections.finished).toEqual([]);
@@ -296,16 +263,26 @@ describe("OS attention sections", () => {
     expect(sections.needsYou[0]).toMatchObject({ stale: true });
   });
 
-  it("Should suppress task rows independently when the task source is stale (UT-053)", () => {
-    const sections = deriveAttentionSections(
-      sectionsInput({
-        sessions: [session({ id: "s-auth" })],
-        tasks: [task()],
-        taskRowsStale: true,
-      })
-    );
+  it("Should treat retired safety-hook rows as non-clearable by Clear all", () => {
+    const retiredHook: OsRetiredHookAttentionRow = {
+      kind: "retired-hook",
+      id: "retired_task_pre_claim_hook",
+      notificationId: "retired-hook:1",
+      title: "Safety hook retired: task.run.pre_claim",
+      workspaceId: "",
+      workspaceLabel: "User",
+      reason: "Migrate to loop.execution.pre_claim.",
+      occurredAt: "2026-11-13T09:00:00Z",
+      stale: false,
+    };
 
-    expect(sections.needsYou.map(row => row.kind)).toEqual(["session"]);
+    expect(hasBulkClearableNotifications({ needsYou: [retiredHook], finished: [] })).toBe(false);
+    expect(
+      hasBulkClearableNotifications({
+        needsYou: [retiredHook, LOOP_NODE_ROWS[0]!],
+        finished: [],
+      })
+    ).toBe(true);
   });
 
   it("Should append only the probed loop-node rows and keep their deep-link state", () => {

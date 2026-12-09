@@ -344,8 +344,8 @@ func automationEvidenceStep(run automationRunStory) transcriptStep {
 		}
 	default:
 		return transcriptStep{
-			Kind: stepTool, ToolName: toolTaskList, ToolKind: toolKindRead,
-			ToolInput:  `{"workspace_id":"$WORKSPACE_ID","status":["blocked","ready","in_progress"]}`,
+			Kind: stepTool, ToolName: toolLoopExecutions, ToolKind: toolKindRead,
+			ToolInput:  `{"workspace_id":"$WORKSPACE_ID","run_id":"` + loopApprovalRunID + `"}`,
 			ToolResult: `{"content":"Blocked: Mexico partner replay gap. Ready: rollback monitor."}`,
 		}
 	}

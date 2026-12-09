@@ -16,7 +16,7 @@ func configureAccountGate(root *cobra.Command, deps commandDeps) {
 		return
 	}
 	for _, cmd := range root.Commands() {
-		if !isRemovedGatewayCommand(cmd.Name()) {
+		if !isRemovedGatewayCommand(cmd.Name()) && cmd.Name() != retiredTaskCommandKey {
 			installAccountGate(cmd, deps)
 		}
 	}
@@ -120,9 +120,10 @@ func accountCommandClass(cmd *cobra.Command, deps commandDeps) cliAccountClass {
 	switch path {
 	case "account login", "account status", "account logout", "version", "help", statusCommandKey,
 		"install", lifecycleUninstallKey, "service install", "service uninstall", "service status",
-		"remote status", "daemon start", "daemon stop", "daemon restart", "daemon bootstrap":
+		"remote status", "daemon start", "daemon stop", "daemon restart", "daemon bootstrap",
+		"tasks-archive export":
 		return accountCommandBootstrap
-	case "me", "notify", "task start", "task heartbeat", "task complete", "task fail", "task release":
+	case "me", "notify":
 		if credentials := agentCredentialsFromEnv(deps); credentials.SessionID != "" &&
 			credentials.AgentName != "" {
 			return accountCommandContinuation

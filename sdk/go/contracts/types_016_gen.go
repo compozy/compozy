@@ -7,7 +7,9 @@ import (
 	"time"
 )
 
-type Priority string
+type PickFilesEffect struct {
+	Directories bool `json:"directories,omitempty"`
+}
 
 type ProbeResult struct {
 	AgentName  string    `json:"agent_name,omitempty"`

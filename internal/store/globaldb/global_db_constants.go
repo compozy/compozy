@@ -5,5 +5,4 @@ const (
 	globalDBSessionStateStarting = "starting"
 	globalDBSessionStateActive   = "active"
 	globalDBSessionStateStopped  = "stopped"
-	globalDBTaskRunStatusFilter  = "tr.status = ?"
 )

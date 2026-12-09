@@ -122,8 +122,8 @@ func appendRuntimeSections(
 	payload *contract.AgentContextPayload,
 ) ([]renderedSection, error) {
 	var err error
-	if payload.Task.Available {
-		sections, err = appendRenderedSection(sections, "task", payload.Task)
+	if payload.LoopExecution.Available {
+		sections, err = appendRenderedSection(sections, "loop_execution", payload.LoopExecution)
 		if err != nil {
 			return nil, err
 		}
@@ -213,7 +213,7 @@ func hasListSection(payload contract.AgentContextSectionMetaPayload) bool {
 func hasLimits(payload contract.AgentLimitsPayload) bool {
 	return payload.MaxChildren > 0 ||
 		payload.MaxSpawnDepth > 0 ||
-		payload.MaxActiveTaskLeases > 0 ||
+		payload.MaxActiveExecutionLeases > 0 ||
 		payload.ContextSectionLimit > 0
 }
 

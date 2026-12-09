@@ -7,11 +7,11 @@ import (
 	"maps"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -295,7 +295,11 @@ func (n *daemonNativeTools) loopStatus(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	response, err := n.loopService().GetLoopRun(ctx, workspaceID, runID)
+	readScope, err := n.nativeProfileReadScope(ctx, scope)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	response, err := n.loopService().GetLoopRun(ctx, workspaceID, runID, readScope)
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeLoopToolError(req.ToolID, err)
 	}
@@ -463,7 +467,7 @@ func (n *daemonNativeTools) loopRunMutation(
 	ctx context.Context,
 	scope toolspkg.Scope,
 	req toolspkg.CallRequest,
-	mutate func(context.Context, string, string, taskpkg.ActorContext) error,
+	mutate func(context.Context, string, string, actorpkg.Context) error,
 	preview string,
 ) (toolspkg.ToolResult, error) {
 	var input nativeLoopRunIDInput

@@ -34,7 +34,6 @@ import {
   resolveWorkspaceOptions,
   savedOneShotTime,
   scheduleForMode,
-  taskOwnerFor,
 } from "../lib/automation-form-edits";
 import {
   scheduleReadout,
@@ -44,7 +43,7 @@ import {
 import {
   automationSentenceIsIncomplete,
   describeAutomation,
-  type AutomationDoes,
+  type AutomationFormDoes,
   type AutomationStart,
 } from "../lib/automation-sentence";
 import { localInputToDate, parseCron, parseDuration } from "../lib/cron-engine";
@@ -62,9 +61,6 @@ import {
   useLoopTargetCatalog,
 } from "@/systems/loops";
 import { useAgentIdentityResolverView } from "@/systems/agent/hooks/use-agent-identity-view";
-
-type JobTask = NonNullable<AutomationFormDraft["task"]>;
-type JobOwnerKind = NonNullable<JobTask["owner"]>["kind"];
 
 const SECOND_MS = 1_000;
 const MINUTE_MS = 60_000;
@@ -125,7 +121,7 @@ function useScheduleClock(draft: AutomationFormDraft) {
 function useFormLoopTarget(
   draft: AutomationFormDraft,
   activeWorkspaceId: string | null | undefined,
-  does: AutomationDoes
+  does: AutomationFormDoes
 ) {
   const effectiveScope = automationFormScope(draft);
   const loopWorkspaceId = loopTargetWorkspaceId(
@@ -203,13 +199,12 @@ export function useAutomationForm({
     clock.touch();
     patch({ schedule: { ...draft.schedule, ...next } });
   };
-  const patchTask = (next: Partial<JobTask>) => patch({ task: { ...draft.task, ...next } });
 
   const handleStart = (start: AutomationStart) => {
     if (canSwitchStart(mode, draft.start, start)) onChange(setAutomationFormStart(draft, start));
   };
 
-  const handleDoes = (next: AutomationDoes) => {
+  const handleDoes = (next: AutomationFormDoes) => {
     if (canSwitchDoes(draft, { mode, lockedLoop, current: does }, next)) {
       onChange(setAutomationFormDoes(draft, next, loopWorkspaceId));
     }
@@ -238,10 +233,6 @@ export function useAutomationForm({
 
   const handleEventCard = (card: EditorEventCardId) => {
     onChange(setAutomationFormEvent(draft, editorEventIdFor(card, selection)));
-  };
-
-  const handleOwnerKind = (kind: JobOwnerKind | "") => {
-    patchTask({ owner: taskOwnerFor(kind, draft.task?.owner?.ref ?? "") });
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -319,18 +310,8 @@ export function useAutomationForm({
       ),
     onLoopTargetChange: (next: LoopTargetDraft) =>
       patch({ loop_target: { ...next, workspace_id: loopWorkspaceId } }),
-    onTaskTitle: (title: string) => patchTask({ title }),
-    onTaskDescription: (description: string) => patchTask({ description }),
-    onOwnerKind: handleOwnerKind,
-    onOwnerRef: (ref: string) => {
-      const owner = draft.task?.owner;
-      if (owner) patchTask({ owner: { ...owner, ref } });
-    },
 
-    onRetryChange: (next: AutomationRetry) => {
-      // A task owns its retries; the automation's own retry stays off.
-      if (does !== "task") patch({ retry: next });
-    },
+    onRetryChange: (next: AutomationRetry) => patch({ retry: next }),
     onFireLimitChange: (next: AutomationFireLimit) => patch({ fire_limit: next }),
     onEnabledChange: (enabled: boolean) => patch({ enabled }),
     onCatchUpPolicyChange: (policy: AutomationCatchUpPolicy | undefined) =>

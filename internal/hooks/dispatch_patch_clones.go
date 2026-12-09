@@ -74,10 +74,6 @@ func coordinatorSpawnPatchDenied(patch CoordinatorSpawnPatch) bool {
 	return patch.Deny
 }
 
-func taskRunPreClaimPatchDenied(patch TaskRunPreClaimPatch) bool {
-	return patch.Deny
-}
-
 func loopControlPatchDenied(patch LoopControlPatch) bool {
 	return patch.Deny
 }

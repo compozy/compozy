@@ -2,145 +2,7 @@
 
 package contracts
 
-import (
-	"encoding/json"
-	"time"
-)
-
-type ExtensionCommandSpec struct {
-	Verb    string            `json:"verb"`
-	Summary string            `json:"summary"`
-	Example string            `json:"example,omitempty"`
-	Flags   map[string]string `json:"flags,omitempty"`
-}
-
-type ExtensionManifestSummary struct {
-	Name              string   `json:"name"`
-	Version           string   `json:"version"`
-	Description       string   `json:"description,omitempty"`
-	MinCompozyVersion string   `json:"min_compozy_version"`
-	Provides          []string `json:"provides"`
-	Permissions       []string `json:"permissions"`
-}
-
-type ExtensionProvideToolsResponse struct {
-	Tools []ExtensionToolRuntimeDescriptor `json:"tools"`
-}
-
-type ExtensionSessionTurn struct {
-	ID    string `json:"id"`
-	State string `json:"state"`
-}
-
-type ExtensionToolCallRequest struct {
-	ToolID           ToolID                       `json:"tool_id"`
-	Handler          string                       `json:"handler"`
-	SessionID        string                       `json:"session_id,omitempty"`
-	InvocationID     string                       `json:"invocation_id,omitempty"`
-	Caller           ToolCaller                   `json:"caller,omitzero"`
-	SubjectSessionID string                       `json:"subject_session_id,omitempty"`
-	TrustedWorkspace *ExtensionToolWorkspaceScope `json:"trusted_workspace,omitempty"`
-	Input            json.RawMessage              `json:"input"`
-}
-
-type ExtensionToolCallResponse struct {
-	Result ToolResult `json:"result"`
-}
-
-type ExtensionToolRuntimeDescriptor struct {
-	Profile             string                `json:"profile,omitempty"`
-	ID                  ToolID                `json:"id"`
-	Handler             string                `json:"handler"`
-	Description         string                `json:"description,omitempty"`
-	FriendlyVerb        string                `json:"friendly_verb,omitempty"`
-	Preview             string                `json:"preview,omitempty"`
-	InputSchema         json.RawMessage       `json:"input_schema,omitempty"`
-	OutputSchema        json.RawMessage       `json:"output_schema,omitempty"`
-	InputSchemaDigest   string                `json:"input_schema_digest"`
-	OutputSchemaDigest  string                `json:"output_schema_digest,omitempty"`
-	ReadOnly            bool                  `json:"read_only"`
-	Risk                RiskClass             `json:"risk"`
-	RequiresInteraction bool                  `json:"requires_interaction"`
-	Capabilities        []string              `json:"capabilities,omitempty"`
-	Command             *ExtensionCommandSpec `json:"command,omitempty"`
-}
-
-type ExtensionToolWorkspaceScope struct {
-	ID   string `json:"id"`
-	Root string `json:"root"`
-}
-
-type ExtensionValidatePayload struct {
-	Inputs       []MarketplaceInputPayload      `json:"inputs,omitempty"`
-	Status       string                         `json:"status"`
-	Format       string                         `json:"format"`
-	Name         string                         `json:"name,omitempty"`
-	Version      string                         `json:"version,omitempty"`
-	WouldIngest  []ExtensionValidationComponent `json:"would_ingest,omitempty"`
-	Manifest     *ExtensionManifestSummary      `json:"manifest,omitempty"`
-	Issues       []ValidationIssue              `json:"issues"`
-	ConsentAreas []ConsentArea                  `json:"consent_areas,omitempty"`
-}
-
-type ExtensionValidationComponent struct {
-	Kind      string `json:"kind"`
-	Name      string `json:"name"`
-	Transport string `json:"transport,omitempty"`
-}
-
-type FailureHealth struct {
-	Status string                 `json:"status"`
-	Total  int                    `json:"total"`
-	ByKind map[FailureKind]int    `json:"by_kind,omitempty"`
-	Recent []SessionFailureHealth `json:"recent,omitempty"`
-}
-
-type FailureKind string
-
-type FireLimitConfig struct {
-	Max    int    `json:"max"`
-	Window string `json:"window"`
-}
-
-type ForgeCapabilitiesRequest struct {
-	RemoteURLs []string `json:"remote_urls"`
-}
-
-type ForgeCapabilitiesResponse struct {
-	SupportsPRDiscovery bool       `json:"supports_pr_discovery,omitempty"`
-	Served              bool       `json:"served"`
-	Available           bool       `json:"available"`
-	Winner              string     `json:"winner,omitempty"`
-	Provider            string     `json:"provider,omitempty"`
-	ServedRemote        string     `json:"served_remote,omitempty"`
-	RequestNoun         string     `json:"request_noun,omitempty"`
-	OpenActionLabel     string     `json:"open_action_label,omitempty"`
-	ViewActionLabel     string     `json:"view_action_label,omitempty"`
-	SupportsDraft       bool       `json:"supports_draft,omitempty"`
-	CompareURLTemplate  string     `json:"compare_url_template,omitempty"`
-	TemplatePaths       []string   `json:"template_paths,omitempty"`
-	CredentialSource    string     `json:"credential_source,omitempty"`
-	DefaultBranch       string     `json:"default_branch,omitempty"`
-	Cause               string     `json:"cause,omitempty"`
-	RetryAfter          *time.Time `json:"retry_after,omitempty"`
-}
-
-type ForgeChecks struct {
-	State       string   `json:"state"`
-	Passed      int      `json:"passed"`
-	Failed      int      `json:"failed"`
-	Pending     int      `json:"pending"`
-	FailedNames []string `json:"failed_names"`
-}
-
-type ForgePRCandidate struct {
-	HeadRepository string `json:"head_repository,omitempty"`
-	Number         int    `json:"number"`
-	Title          string `json:"title,omitempty"`
-	URL            string `json:"url"`
-	Branch         string `json:"branch"`
-	State          string `json:"state"`
-}
+import "time"
 
 type ForgePRCreateRequest struct {
 	RemoteURLs []string `json:"remote_urls"`
@@ -188,4 +50,146 @@ type ForgeReview struct {
 type ForgeReviewThread struct {
 	ID     string `json:"id"`
 	Commit string `json:"commit,omitempty"`
+}
+
+type ForgeReviews struct {
+	Items             []ForgeReview       `json:"items"`
+	Threads           []ForgeReviewThread `json:"threads,omitempty"`
+	UnresolvedThreads int                 `json:"unresolved_threads"`
+	Truncated         bool                `json:"truncated,omitempty"`
+}
+
+type ForgeStatusRequest struct {
+	RemoteURLs []string `json:"remote_urls"`
+	Branch     string   `json:"branch"`
+	Base       string   `json:"base,omitempty"`
+	HeadSHA    string   `json:"head_sha,omitempty"`
+}
+
+type ForgeStatusResponse struct {
+	Title              string        `json:"title,omitempty"`
+	Checks             *ForgeChecks  `json:"checks,omitempty"`
+	Reviews            *ForgeReviews `json:"reviews,omitempty"`
+	ReviewsUnavailable bool          `json:"reviews_unavailable,omitempty"`
+	ReviewDecision     string        `json:"review_decision,omitempty"`
+	Mergeable          string        `json:"mergeable,omitempty"`
+	UpdatedAt          *time.Time    `json:"updated_at,omitempty"`
+	Selection          string        `json:"selection,omitempty"`
+	RetryAfter         *time.Time    `json:"retry_after,omitempty"`
+	Provider           string        `json:"provider"`
+	PRNumber           *int          `json:"pr_number,omitempty"`
+	PRState            *string       `json:"pr_state,omitempty"`
+	PRURL              string        `json:"pr_url,omitempty"`
+	Head               string        `json:"head,omitempty"`
+	Base               string        `json:"base,omitempty"`
+	HeadSHA            string        `json:"head_sha,omitempty"`
+	Draft              *bool         `json:"draft,omitempty"`
+	Merged             *bool         `json:"merged,omitempty"`
+	FetchedAt          time.Time     `json:"fetched_at"`
+	Cause              string        `json:"cause,omitempty"`
+}
+
+type FormBody struct {
+	Fields   []FormField `json:"fields"`
+	Submit   *RowAction  `json:"submit,omitempty"`
+	OnSubmit string      `json:"on_submit,omitempty"`
+}
+
+type FormField struct {
+	ID          string            `json:"id"`
+	Type        string            `json:"type"`
+	Label       string            `json:"label"`
+	Placeholder string            `json:"placeholder,omitempty"`
+	Required    bool              `json:"required,omitempty"`
+	Options     []string          `json:"options,omitempty"`
+	Directories bool              `json:"directories,omitempty"`
+	Default     any               `json:"default,omitempty"`
+	Error       string            `json:"error,omitempty"`
+	EmptyHint   string            `json:"empty_hint,omitempty"`
+	OnChange    string            `json:"on_change,omitempty"`
+	OnBlur      string            `json:"on_blur,omitempty"`
+	EventCount  int64             `json:"event_count,omitempty"`
+	Requires    map[string]string `json:"requires,omitempty"`
+	Fallback    string            `json:"fallback,omitempty"`
+}
+
+type GridBody struct {
+	Sections []GridSection `json:"sections"`
+}
+
+type GridSection struct {
+	Title string     `json:"title,omitempty"`
+	Tiles []GridTile `json:"tiles"`
+}
+
+type GridTile struct {
+	ID       string            `json:"id"`
+	Title    string            `json:"title"`
+	Image    Image             `json:"image"`
+	Badge    *ViewBadge        `json:"badge,omitempty"`
+	Actions  []RowAction       `json:"actions,omitempty"`
+	Requires map[string]string `json:"requires,omitempty"`
+	Fallback string            `json:"fallback,omitempty"`
+}
+
+type HeartbeatActorKind string
+
+type HeartbeatActorPayload struct {
+	Kind HeartbeatActorKind `json:"kind"`
+	Ref  string             `json:"ref,omitempty"`
+}
+
+type HeartbeatAuthorityPayload struct {
+	ReadOnlyTools map[string][]string `json:"read_only_tools,omitempty"`
+	Actions       []ActionDecl        `json:"actions"`
+	Digest        string              `json:"digest"`
+	Status        string              `json:"status"`
+	CheckIns      CheckInsPolicy      `json:"check_ins"`
+}
+
+type HeartbeatConfigProvenancePayload struct {
+	Digest string                       `json:"digest"`
+	Subset HeartbeatConfigSubsetPayload `json:"subset"`
+}
+
+type HeartbeatConfigSubsetPayload struct {
+	Enabled                      bool   `json:"enabled"`
+	MaxBodyBytes                 int64  `json:"max_body_bytes"`
+	ContextProjectionBytes       int64  `json:"context_projection_bytes"`
+	MinInterval                  string `json:"min_interval"`
+	DefaultInterval              string `json:"default_interval"`
+	WakeCooldown                 string `json:"wake_cooldown"`
+	MaxWakesPerCycle             int    `json:"max_wakes_per_cycle"`
+	ActiveSessionOnly            bool   `json:"active_session_only"`
+	AllowActiveHoursPreferences  bool   `json:"allow_active_hours_preferences"`
+	WakeEventRetention           string `json:"wake_event_retention"`
+	SessionHealthStaleAfter      string `json:"session_health_stale_after"`
+	SessionHealthHookMinInterval string `json:"session_health_hook_min_interval"`
+}
+
+type HeartbeatContextProjectionPayload struct {
+	Sources []Ref    `json:"sources,omitempty"`
+	Include []string `json:"include,omitzero"`
+}
+
+type HeartbeatDeleteRequest struct {
+	WorkspaceID    string `json:"workspace_id,omitempty"`
+	AgentName      string `json:"agent_name"`
+	ExpectedDigest string `json:"expected_digest"`
+}
+
+type HeartbeatFrontmatterPayload struct {
+	Actions     []ActionDecl                           `json:"actions"`
+	CheckIns    CheckInsPolicy                         `json:"check_ins"`
+	Version     int                                    `json:"version"`
+	Enabled     bool                                   `json:"enabled"`
+	Summary     string                                 `json:"summary,omitempty"`
+	Preferences HeartbeatFrontmatterPreferencesPayload `json:"preferences"`
+	Context     HeartbeatContextProjectionPayload      `json:"context"`
+}
+
+type HeartbeatFrontmatterPreferencesPayload struct {
+	MinInterval  string                       `json:"min_interval,omitempty"`
+	ActiveHours  []HeartbeatTimeWindowPayload `json:"active_hours,omitempty"`
+	QuietWindows []HeartbeatTimeWindowPayload `json:"quiet_windows,omitempty"`
 }

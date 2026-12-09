@@ -32,10 +32,10 @@ func (g *GoalRepo) FinalizeSessionBindingCreation(
 	var binding goal.SessionBinding
 	stopped := false
 	var activationErr error
-	err := g.withTaskImmediateTransaction(
+	err := g.withImmediateTransaction(
 		ctx,
 		"finalize Goal session binding creation",
-		func(exec taskSQLExecutor) error {
+		func(exec globalSQLExecutor) error {
 			current, err := getSessionBindingAttemptWithExecutor(ctx, exec, req.Key, req.ExpectedBindingEpoch)
 			if err != nil {
 				return err
@@ -107,7 +107,7 @@ func (g *GoalRepo) ActivateSessionBinding(
 		req.ActivatedAt = g.now()
 	}
 	var activated goal.SessionBinding
-	err := g.withTaskImmediateTransaction(ctx, "activate goal session binding", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "activate goal session binding", func(exec globalSQLExecutor) error {
 		var err error
 		activated, err = activateSessionBindingWithExecutor(ctx, exec, req)
 		return err
@@ -120,7 +120,7 @@ func (g *GoalRepo) ActivateSessionBinding(
 
 func activateSessionBindingWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.ActivateBindingRequest,
 ) (goal.SessionBinding, error) {
 	if err := validateBindingRunWorkspace(ctx, exec, req.Key); err != nil {
@@ -191,7 +191,7 @@ func activateSessionBindingWithExecutor(
 
 func resetGoalRecoveryAfterBindingActivation(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.ActivateBindingRequest,
 ) error {
 	if req.CheckpointKey == nil {
@@ -213,7 +213,7 @@ func resetGoalRecoveryAfterBindingActivation(
 
 func retireGoalBinding(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.ActivateBindingRequest,
 	current goal.SessionBinding,
 	nextState goal.BindingState,
@@ -247,7 +247,7 @@ func retireGoalBinding(
 
 func activateGoalBindingRow(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.ActivateBindingRequest,
 ) error {
 	affected, err := sqlcgen.New(exec).ActivateGoalBinding(ctx, sqlcgen.ActivateGoalBindingParams{
@@ -262,7 +262,7 @@ func activateGoalBindingRow(
 
 func consumeGoalReseedGrant(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.ActivateBindingRequest,
 ) error {
 	query := `UPDATE loop_goal_checkpoints
@@ -307,7 +307,7 @@ func (g *GoalRepo) CloseSessionBinding(ctx context.Context, req goal.CloseBindin
 	if req.ClosedAt.IsZero() {
 		req.ClosedAt = g.now()
 	}
-	return g.withTaskImmediateTransaction(ctx, "close goal session binding", func(exec taskSQLExecutor) error {
+	return g.withImmediateTransaction(ctx, "close goal session binding", func(exec globalSQLExecutor) error {
 		if err := validateBindingRunWorkspace(ctx, exec, req.Key); err != nil {
 			return err
 		}
@@ -371,7 +371,7 @@ func (g *GoalRepo) GetSessionBindingAttempt(
 
 func validateReseedGrantForActivation(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.ActivateBindingRequest,
 	current goal.SessionBinding,
 	currentFound bool,

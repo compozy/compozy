@@ -16,7 +16,7 @@ SET judge_attempt_id = ?1, updated_at = CAST(?2 AS TEXT)
 WHERE loop_run_id = ?3 AND generation = ?4
   AND node_id = ?5 AND item_index = ?6
   AND control_epoch = ?7 AND binding_epoch = ?8
-  AND phase = 'judging' AND task_run_id = ?9 AND prompt_id = ?10
+  AND phase = 'judging' AND execution_id = ?9 AND prompt_id = ?10
   AND (judge_attempt_id IS NULL OR judge_attempt_id = ?1)
 `
 
@@ -29,7 +29,7 @@ type AttachGoalJudgeAttemptParams struct {
 	ItemIndex      int64          `json:"item_index"`
 	ControlEpoch   int64          `json:"control_epoch"`
 	BindingEpoch   sql.NullInt64  `json:"binding_epoch"`
-	TaskRunID      sql.NullString `json:"task_run_id"`
+	ExecutionID    sql.NullString `json:"execution_id"`
 	PromptID       sql.NullString `json:"prompt_id"`
 }
 
@@ -43,7 +43,7 @@ func (q *Queries) AttachGoalJudgeAttempt(ctx context.Context, arg AttachGoalJudg
 		arg.ItemIndex,
 		arg.ControlEpoch,
 		arg.BindingEpoch,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.PromptID,
 	)
 	if err != nil {
@@ -652,7 +652,7 @@ SET pending_compaction = ?1,
 WHERE loop_run_id = ?12 AND generation = ?13
   AND node_id = ?14 AND item_index = ?15
   AND control_epoch = ?16 AND binding_epoch = ?17
-  AND task_run_id = ?18 AND queue_entry_id = ?19
+  AND execution_id = ?18 AND queue_entry_id = ?19
   AND prompt_id = ?20 AND phase IN ('prompting','judging','persisting')
 `
 
@@ -674,7 +674,7 @@ type UpdateGoalCheckpointAfterTurnParams struct {
 	ItemIndex          int64          `json:"item_index"`
 	ControlEpoch       int64          `json:"control_epoch"`
 	BindingEpoch       sql.NullInt64  `json:"binding_epoch"`
-	TaskRunID          sql.NullString `json:"task_run_id"`
+	ExecutionID        sql.NullString `json:"execution_id"`
 	QueueEntryID       sql.NullString `json:"queue_entry_id"`
 	PromptID           sql.NullString `json:"prompt_id"`
 }
@@ -698,7 +698,7 @@ func (q *Queries) UpdateGoalCheckpointAfterTurn(ctx context.Context, arg UpdateG
 		arg.ItemIndex,
 		arg.ControlEpoch,
 		arg.BindingEpoch,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.QueueEntryID,
 		arg.PromptID,
 	)

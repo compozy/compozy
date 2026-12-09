@@ -68,9 +68,9 @@ describe("settings openapi contract", () => {
     >();
 
     expectTypeOf<GetSettingsRolesResponse["scope"]>().toEqualTypeOf<"user" | "workspace">();
-    expectTypeOf<keyof NonNullable<UpdateSettingsRolesBody["config"]>>().toEqualTypeOf<
-      "auto_title" | "coordinator"
-    >();
+    expectTypeOf<
+      keyof NonNullable<UpdateSettingsRolesBody["config"]>
+    >().toEqualTypeOf<"auto_title">();
 
     expectTypeOf<PutSettingsMCPServerQuery["scope"]>().toEqualTypeOf<
       "user" | "profile" | "workspace" | undefined

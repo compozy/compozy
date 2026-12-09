@@ -7,7 +7,7 @@ import (
 	"time"
 
 	looppkg "github.com/compozy/compozy/internal/loop"
-	taskpkg "github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 type waitDueCell struct {
@@ -25,18 +25,18 @@ func (g *LoopRepo) ResumeDueLoopWaitsPage(
 	now time.Time,
 	cursor looppkg.WaitDueCursor,
 	limit int,
-) ([]taskpkg.Run, looppkg.WaitDueCursor, error) {
+) ([]execution.Execution, looppkg.WaitDueCursor, error) {
 	cells, next, err := g.listDueLoopWaits(ctx, now, cursor, limit)
 	if err != nil {
 		return nil, looppkg.WaitDueCursor{}, err
 	}
-	runs := make([]taskpkg.Run, 0, len(cells))
+	execs := make([]execution.Execution, 0, len(cells))
 	definitions := make(map[looppkg.RunID]*looppkg.ResolvedDefinition)
 	completed := cursor
 	for _, cell := range cells {
 		admissionAttempts, configErr := g.waitDueAdmissionAttempts(ctx, cell, definitions)
 		if configErr != nil {
-			return runs, completed, configErr
+			return execs, completed, configErr
 		}
 		result, resumeErr := g.ResumeWait(ctx, looppkg.WaitResumeMutation{
 			WorkspaceID: cell.workspaceID, RunID: cell.runID, Generation: cell.generation,
@@ -49,14 +49,14 @@ func (g *LoopRepo) ResumeDueLoopWaitsPage(
 			continue
 		}
 		if resumeErr != nil {
-			return runs, completed, resumeErr
+			return execs, completed, resumeErr
 		}
 		if result.Won && result.Coordinator != nil {
-			runs = append(runs, *result.Coordinator)
+			execs = append(execs, *result.Coordinator)
 		}
 		completed = waitDueCursorForCell(cell)
 	}
-	return runs, next, nil
+	return execs, next, nil
 }
 
 func (g *LoopRepo) waitDueAdmissionAttempts(

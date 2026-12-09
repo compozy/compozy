@@ -1,10 +1,14 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { buildHooksDisplayRows } from "@/systems/settings/lib/retired-hooks";
+import type { HookCatalogEntry } from "@/systems/settings/types";
+
 import { useSettingsHooksPage } from "../use-settings-hooks-page";
 
 const scope = vi.hoisted(() => ({ destination: "marketing" }));
 const workspace = vi.hoisted(() => ({ activeWorkspaceId: "ws-a" as string | null }));
+const catalog = vi.hoisted(() => ({ hooks: [] as HookCatalogEntry[] }));
 const mutations = vi.hoisted(() => ({
   putHook: vi.fn(),
 }));
@@ -26,12 +30,20 @@ vi.mock("@/systems/workspace", () => ({
 
 vi.mock("@/systems/settings", () => ({
   SettingsApiError: Error,
+  buildHooksDisplayRows: (...args: Parameters<typeof buildHooksDisplayRows>) =>
+    buildHooksDisplayRows(...args),
+  useHookCatalog: () => ({
+    data: { hooks: catalog.hooks },
+    error: null,
+    isLoading: false,
+    refetch: vi.fn(),
+  }),
   usePutSettingsHook: () => ({ error: null, mutate: mutations.putHook }),
   useSettingsHooks: () => ({
     data: {
       hooks: [
         {
-          declaration: { enabled: false, event: "task.completed", matcher: {} },
+          declaration: { enabled: false, event: "loop.execution.completed", matcher: {} },
           name: "build",
         },
       ],
@@ -52,6 +64,7 @@ describe("useSettingsHooksPage", () => {
   beforeEach(() => {
     scope.destination = "marketing";
     workspace.activeWorkspaceId = "ws-a";
+    catalog.hooks = [];
     for (const mutation of Object.values(mutations)) mutation.mockReset();
   });
 
@@ -79,5 +92,25 @@ describe("useSettingsHooksPage", () => {
 
     act(() => secondSettled());
     expect(result.current.pendingHookName).toBeNull();
+  });
+
+  it("Should count retired catalog hooks separately from live hooks", () => {
+    catalog.hooks = [
+      {
+        name: "legacy-notify",
+        event: "task.run.completed",
+        mode: "async",
+        source: "config",
+        order: 0,
+        priority: 100,
+        required: false,
+        matcher: {},
+        retired: true,
+        retirement_replacement: "loop.execution.completed",
+      },
+    ];
+    const { result } = renderHook(() => useSettingsHooksPage());
+    expect(result.current.hooksCounts).toEqual({ enabled: 0, retired: 1, total: 1 });
+    expect(result.current.catalogHooks).toHaveLength(1);
   });
 });

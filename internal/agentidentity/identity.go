@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/session"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -32,15 +32,15 @@ type ResolveOptions struct {
 	ExpectedWorkspaceID string
 	ExpectedProfileID   string
 	WorkspaceAccess     workspaceaccess.Policy
-	OriginKind          taskpkg.OriginKind
+	OriginKind          actorpkg.OriginKind
 	OriginRef           string
 }
 
-// Caller is a validated agent-session caller and its task-domain actor context.
+// Caller is a validated agent-session caller and its actor context.
 type Caller struct {
 	Credentials Credentials
 	Session     SessionSnapshot
-	Actor       taskpkg.ActorContext
+	Actor       actorpkg.Context
 }
 
 // Resolve validates untrusted caller credentials against the daemon session lookup.
@@ -200,28 +200,28 @@ func deriveActorContext(
 	sessionID string,
 	workspaceID string,
 	profileID string,
-	originKind taskpkg.OriginKind,
+	originKind actorpkg.OriginKind,
 	originRef string,
-) (taskpkg.ActorContext, error) {
+) (actorpkg.Context, error) {
 	originKind = originKind.Normalize()
 	if originKind == "" {
-		originKind = taskpkg.OriginKindAgentSession
+		originKind = actorpkg.OriginKindAgentSession
 	}
 	originRef = strings.TrimSpace(originRef)
 	if originRef == "" {
 		originRef = originRefForKind(originKind)
 	}
 	if workspaceID == "" {
-		return taskpkg.DeriveUserSessionActorContextForOrigin(sessionID, profileID, originKind, originRef)
+		return actorpkg.DeriveUserSessionContextForOrigin(sessionID, profileID, originKind, originRef)
 	}
-	return taskpkg.DeriveAgentSessionActorContextForOrigin(sessionID, workspaceID, originKind, originRef)
+	return actorpkg.DeriveAgentSessionContextForOrigin(sessionID, workspaceID, originKind, originRef)
 }
 
-func originRefForKind(kind taskpkg.OriginKind) string {
+func originRefForKind(kind actorpkg.OriginKind) string {
 	switch kind.Normalize() {
-	case taskpkg.OriginKindCLI:
+	case actorpkg.OriginKindCLI:
 		return "agent.cli"
-	case taskpkg.OriginKindUDS:
+	case actorpkg.OriginKindUDS:
 		return "agent.uds"
 	default:
 		return "agent.session"

@@ -95,11 +95,7 @@ func (r *roleResolver) projectRoleIdentity(
 ) (contract.RoleResolutionMode, *string, []contract.RoleDiagnostic, error) {
 	agentName := strings.TrimSpace(configuredAgent)
 	if agentName == "" {
-		var inherit bool
-		agentName, inherit = defaultRoleIdentity(role)
-		if inherit || agentName == "" {
-			return contract.RoleResolutionModeInherit, nil, []contract.RoleDiagnostic{}, nil
-		}
+		return contract.RoleResolutionModeInherit, nil, []contract.RoleDiagnostic{}, nil
 	}
 	mode := contract.RoleResolutionModeCatalog
 	if _, builtin := compozyconfig.BuiltinAgentDef(agentName); builtin {

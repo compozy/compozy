@@ -12,12 +12,13 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/loop/execution"
 	compozystore "github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	globalseed "github.com/compozy/compozy/internal/testutil/storeseed/global"
 	compozyworkspace "github.com/compozy/compozy/internal/workspace"
@@ -1128,195 +1129,190 @@ func TestManagedHeartbeatAuthoringServiceSafetyBoundaries(t *testing.T) {
 		assertHeartbeatFileContent(t, externalHeartbeatPath, "external sentinel")
 	})
 
-	t.Run("Should preserve session health, wake audit, and task leases across authoring writes", func(t *testing.T) {
-		t.Parallel()
+	t.Run(
+		"Should preserve session health, wake audit, and execution leases across authoring writes",
+		func(t *testing.T) {
+			t.Parallel()
 
-		fixture := newHeartbeatFixture(t)
-		session := compozystore.SessionInfo{
-			ID:            "sess-authoring",
-			AgentName:     "coder",
-			Provider:      "claude",
-			WorkspaceID:   fixture.workspaceID,
-			ProfileID:     compozystore.DefaultProfileID,
-			RuntimeStatus: compozystore.SessionRuntimeUnbound,
-			State:         "active",
-			CreatedAt:     fixture.now,
-			UpdatedAt:     fixture.now,
-		}
-		if err := fixture.db.RegisterSession(fixture.ctx, &(session)); err != nil {
-			t.Fatalf("RegisterSession() error = %v", err)
-		}
-		healthBefore, err := fixture.db.UpsertSessionHealth(
-			fixture.ctx,
-			managedHeartbeatSessionHealth(fixture.workspaceID, session.ID, fixture.now.Add(time.Minute)),
-		)
-		if err != nil {
-			t.Fatalf("UpsertSessionHealth(before) error = %v", err)
-		}
+			fixture := newHeartbeatFixture(t)
+			session := compozystore.SessionInfo{
+				ID:            "sess-authoring",
+				AgentName:     "coder",
+				Provider:      "claude",
+				WorkspaceID:   fixture.workspaceID,
+				ProfileID:     compozystore.DefaultProfileID,
+				RuntimeStatus: compozystore.SessionRuntimeUnbound,
+				State:         "active",
+				CreatedAt:     fixture.now,
+				UpdatedAt:     fixture.now,
+			}
+			if err := fixture.db.RegisterSession(fixture.ctx, &(session)); err != nil {
+				t.Fatalf("RegisterSession() error = %v", err)
+			}
+			healthBefore, err := fixture.db.UpsertSessionHealth(
+				fixture.ctx,
+				managedHeartbeatSessionHealth(fixture.workspaceID, session.ID, fixture.now.Add(time.Minute)),
+			)
+			if err != nil {
+				t.Fatalf("UpsertSessionHealth(before) error = %v", err)
+			}
 
-		claimedBy := taskpkg.ActorIdentity{Kind: taskpkg.ActorKindAgentSession, Ref: session.ID}
-		origin := taskpkg.Origin{Kind: taskpkg.OriginKindCLI, Ref: "test"}
-		taskRecord := taskpkg.Task{
-			ID:          "task-authoring",
-			ProfileID:   compozystore.DefaultProfileID,
-			Scope:       taskpkg.ScopeWorkspace,
-			WorkspaceID: fixture.workspaceID,
-			Title:       "Heartbeat authoring safety",
-			Status:      taskpkg.TaskStatusInProgress,
-			CreatedBy:   taskpkg.ActorIdentity{Kind: taskpkg.ActorKindHuman, Ref: "tester"},
-			Origin:      origin,
-		}
-		if err := fixture.db.CreateTask(fixture.ctx, taskRecord); err != nil {
-			t.Fatalf("CreateTask() error = %v", err)
-		}
-		claimedAt := time.Date(2026, 5, 2, 14, 0, 0, 0, time.UTC)
-		taskRun := seedHeartbeatLeasedRunningTaskRun(
-			fixture.ctx,
-			t,
-			fixture.db,
-			taskRecord,
-			session.ID,
-			claimedBy,
-			origin,
-			claimedAt,
-		)
+			claimedAt := time.Date(2026, 5, 2, 14, 0, 0, 0, time.UTC)
+			execRecord := seedHeartbeatLeasedRunningExecution(
+				fixture.ctx,
+				t,
+				fixture.db,
+				fixture.workspaceID,
+				session.ID,
+				claimedAt,
+			)
 
-		first, err := fixture.authoring.Put(fixture.ctx, heartbeat.PutRequest{
-			Target: fixture.target,
-			Body:   validHeartbeatBody("Initial safety policy", "Initial policy does not touch runtime state."),
-		})
-		if err != nil {
-			t.Fatalf("Put(first) error = %v", err)
-		}
-		second, err := fixture.authoring.Put(fixture.ctx, heartbeat.PutRequest{
-			Target: fixture.target,
-			Body: validHeartbeatBody(
-				"Updated safety policy",
-				"Updated policy remains advisory and does not touch runtime state.",
-			),
-			ExpectedDigest: first.Policy.Digest,
-		})
-		if err != nil {
-			t.Fatalf("Put(second) error = %v", err)
-		}
-		if second.Policy.Digest == first.Policy.Digest {
-			t.Fatalf("Put(second).Policy.Digest = %q, want changed digest", second.Policy.Digest)
-		}
+			first, err := fixture.authoring.Put(fixture.ctx, heartbeat.PutRequest{
+				Target: fixture.target,
+				Body:   validHeartbeatBody("Initial safety policy", "Initial policy does not touch runtime state."),
+			})
+			if err != nil {
+				t.Fatalf("Put(first) error = %v", err)
+			}
+			second, err := fixture.authoring.Put(fixture.ctx, heartbeat.PutRequest{
+				Target: fixture.target,
+				Body: validHeartbeatBody(
+					"Updated safety policy",
+					"Updated policy remains advisory and does not touch runtime state.",
+				),
+				ExpectedDigest: first.Policy.Digest,
+			})
+			if err != nil {
+				t.Fatalf("Put(second) error = %v", err)
+			}
+			if second.Policy.Digest == first.Policy.Digest {
+				t.Fatalf("Put(second).Policy.Digest = %q, want changed digest", second.Policy.Digest)
+			}
 
-		healthAfter, err := fixture.db.GetSessionHealth(fixture.ctx, session.ID)
-		if err != nil {
-			t.Fatalf("GetSessionHealth(after) error = %v", err)
-		}
-		if healthAfter.Health != healthBefore.Health ||
-			healthAfter.State != healthBefore.State ||
-			healthAfter.ActivePrompt != healthBefore.ActivePrompt ||
-			healthAfter.EligibleForWake != healthBefore.EligibleForWake ||
-			!healthAfter.UpdatedAt.Equal(healthBefore.UpdatedAt) {
-			t.Fatalf("session health after authoring = %#v, want unchanged %#v", healthAfter, healthBefore)
-		}
-		states, err := fixture.db.ListHeartbeatWakeState(fixture.ctx, heartbeat.WakeStateListQuery{
-			WorkspaceID: fixture.workspaceID,
-			AgentName:   "coder",
-		})
-		if err != nil {
-			t.Fatalf("ListHeartbeatWakeState() error = %v", err)
-		}
-		if got := len(states); got != 0 {
-			t.Fatalf("len(ListHeartbeatWakeState()) = %d, want 0", got)
-		}
-		events, err := fixture.db.ListHeartbeatWakeEvents(fixture.ctx, heartbeat.WakeEventListQuery{
-			WorkspaceID: fixture.workspaceID,
-			AgentName:   "coder",
-		})
-		if err != nil {
-			t.Fatalf("ListHeartbeatWakeEvents() error = %v", err)
-		}
-		if got := len(events); got != 0 {
-			t.Fatalf("len(ListHeartbeatWakeEvents()) = %d, want 0", got)
-		}
-		gotRun, err := fixture.db.GetTaskRun(fixture.ctx, taskRun.ID)
-		if err != nil {
-			t.Fatalf("GetTaskRun() error = %v", err)
-		}
-		if gotRun.Status != taskRun.Status ||
-			gotRun.SessionID != taskRun.SessionID ||
-			gotRun.ClaimTokenHash != taskRun.ClaimTokenHash ||
-			!gotRun.LeaseUntil.Equal(taskRun.LeaseUntil) ||
-			!gotRun.HeartbeatAt.Equal(taskRun.HeartbeatAt) ||
-			gotRun.ClaimedBy == nil ||
-			*gotRun.ClaimedBy != claimedBy {
-			t.Fatalf("task run after authoring = %#v, want ownership and lease unchanged", gotRun)
-		}
-	})
+			healthAfter, err := fixture.db.GetSessionHealth(fixture.ctx, session.ID)
+			if err != nil {
+				t.Fatalf("GetSessionHealth(after) error = %v", err)
+			}
+			if healthAfter.Health != healthBefore.Health ||
+				healthAfter.State != healthBefore.State ||
+				healthAfter.ActivePrompt != healthBefore.ActivePrompt ||
+				healthAfter.EligibleForWake != healthBefore.EligibleForWake ||
+				!healthAfter.UpdatedAt.Equal(healthBefore.UpdatedAt) {
+				t.Fatalf("session health after authoring = %#v, want unchanged %#v", healthAfter, healthBefore)
+			}
+			states, err := fixture.db.ListHeartbeatWakeState(fixture.ctx, heartbeat.WakeStateListQuery{
+				WorkspaceID: fixture.workspaceID,
+				AgentName:   "coder",
+			})
+			if err != nil {
+				t.Fatalf("ListHeartbeatWakeState() error = %v", err)
+			}
+			if got := len(states); got != 0 {
+				t.Fatalf("len(ListHeartbeatWakeState()) = %d, want 0", got)
+			}
+			events, err := fixture.db.ListHeartbeatWakeEvents(fixture.ctx, heartbeat.WakeEventListQuery{
+				WorkspaceID: fixture.workspaceID,
+				AgentName:   "coder",
+			})
+			if err != nil {
+				t.Fatalf("ListHeartbeatWakeEvents() error = %v", err)
+			}
+			if got := len(events); got != 0 {
+				t.Fatalf("len(ListHeartbeatWakeEvents()) = %d, want 0", got)
+			}
+			gotExec, err := fixture.db.GetExecution(fixture.ctx, execRecord.ID)
+			if err != nil {
+				t.Fatalf("GetExecution() error = %v", err)
+			}
+			if gotExec.Status != execRecord.Status ||
+				gotExec.SessionID != execRecord.SessionID ||
+				gotExec.ClaimTokenHash != execRecord.ClaimTokenHash ||
+				!gotExec.LeaseUntil.Equal(execRecord.LeaseUntil) ||
+				!gotExec.HeartbeatAt.Equal(execRecord.HeartbeatAt) ||
+				gotExec.ClaimedBy != execRecord.ClaimedBy {
+				t.Fatalf("execution after authoring = %#v, want ownership and lease unchanged", gotExec)
+			}
+		},
+	)
 }
 
-func seedHeartbeatLeasedRunningTaskRun(
+func seedHeartbeatLeasedRunningExecution(
 	ctx context.Context,
 	t *testing.T,
 	db *globaldb.GlobalDB,
-	taskRecord taskpkg.Task,
+	workspaceID string,
 	sessionID string,
-	claimedBy taskpkg.ActorIdentity,
-	origin taskpkg.Origin,
 	claimedAt time.Time,
-) taskpkg.Run {
+) execution.Execution {
 	t.Helper()
 
-	var current taskpkg.Run
-	var claimToken string
-	err := db.WithTaskExecutionTransaction(ctx, func(store taskpkg.ExecutionMutationStore) error {
-		_, run, _, reserveErr := store.ReserveQueuedRun(ctx, taskpkg.QueueRunReservation{
-			TaskID:   taskRecord.ID,
-			RunID:    "run-authoring",
-			Origin:   origin,
-			QueuedAt: claimedAt.Add(-time.Minute),
-		})
-		current = run
-		return reserveErr
-	})
-	if err != nil {
-		t.Fatalf("ReserveQueuedRun() error = %v", err)
-	}
-	err = db.WithLeaseSettlementTransaction(
+	const runID = "looprun-authoring"
+	ts := compozystore.FormatTimestamp(claimedAt.Add(-2 * time.Minute))
+	if _, err := db.DB().ExecContext(
 		ctx,
-		"seed heartbeat leased run",
-		func(store taskpkg.LeaseSettlementMutationStore) error {
-			claim, claimErr := store.ClaimNextRun(ctx, taskpkg.ClaimCriteria{
-				RunID:            current.ID,
-				Scope:            taskRecord.Scope,
-				WorkspaceID:      taskRecord.WorkspaceID,
-				ClaimerSessionID: sessionID,
-				ClaimedBy:        &claimedBy,
-				LeaseDuration:    time.Hour,
-				Now:              claimedAt,
-			})
-			current = claim.Run
-			claimToken = claim.ClaimToken
-			return claimErr
-		},
+		`INSERT INTO loop_runs (
+			id, profile_id, workspace_id, loop_name, status,
+			generation, last_progress_at, inputs_json, created_at, started_at
+		) VALUES (?, ?, ?, ?, 'running', 1, ?, '{}', ?, ?)`,
+		runID, compozystore.DefaultProfileID, workspaceID, "heartbeat-safety", ts, ts, ts,
+	); err != nil {
+		t.Fatalf("insert loop_run %q: %v", runID, err)
+	}
+	svc, err := execution.NewService(
+		execution.WithStore(db),
+		execution.WithClock(func() time.Time { return claimedAt }),
 	)
 	if err != nil {
-		t.Fatalf("ClaimNextRun() error = %v", err)
+		t.Fatalf("execution.NewService() error = %v", err)
 	}
-	actor, err := taskpkg.DeriveDaemonActorContext("heartbeat-fixture", "heartbeat.authoring-fixture")
+	principal, err := actorpkg.DeriveDaemonContext("heartbeat-fixture", "heartbeat.authoring-fixture")
 	if err != nil {
-		t.Fatalf("DeriveDaemonActorContext() error = %v", err)
+		t.Fatalf("DeriveDaemonContext() error = %v", err)
 	}
-	manager, err := taskpkg.NewManager(
-		taskpkg.WithStore(db),
-		taskpkg.WithManagerNow(func() time.Time { return claimedAt }),
-	)
+	key := execution.Key{
+		ReadScope:   actorpkg.ReadScope{ProfileID: compozystore.DefaultProfileID},
+		WorkspaceID: workspaceID,
+		RunID:       runID,
+		ExecutionID: "exec-authoring",
+	}
+	gen := int64(1)
+	idx := int64(0)
+	if _, err := svc.Reserve(ctx, execution.Reservation{
+		Key:            key,
+		Kind:           execution.KindWorker,
+		Generation:     &gen,
+		NodeID:         "work",
+		ItemIndex:      &idx,
+		Origin:         principal.Origin,
+		IdempotencyKey: "heartbeat-fixture-reserve",
+		QueuedAt:       claimedAt.Add(-time.Minute),
+	}, principal); err != nil {
+		t.Fatalf("Reserve() error = %v", err)
+	}
+	claim, err := svc.Claim(ctx, execution.ClaimRequest{
+		Key:           key,
+		LeaseDuration: time.Hour,
+		At:            claimedAt,
+	}, principal)
 	if err != nil {
-		t.Fatalf("NewManager() error = %v", err)
+		t.Fatalf("Claim() error = %v", err)
 	}
-	running, err := manager.StartRun(ctx, current.ID, taskpkg.StartRun{
-		ClaimToken:     claimToken,
-		IdempotencyKey: "heartbeat-fixture-start:" + current.ID,
-	}, actor)
+	fence := execution.Fence{
+		Key:        key,
+		CellEpoch:  claim.Lease.CellEpoch,
+		ClaimToken: claim.ClaimToken,
+	}
+	if _, err := svc.StartAction(ctx, fence, principal); err != nil {
+		t.Fatalf("StartAction() error = %v", err)
+	}
+	if err := svc.BindSession(ctx, fence, sessionID); err != nil {
+		t.Fatalf("BindSession() error = %v", err)
+	}
+	got, err := db.GetExecution(ctx, key.ExecutionID)
 	if err != nil {
-		t.Fatalf("StartRun() error = %v", err)
+		t.Fatalf("GetExecution(seed) error = %v", err)
 	}
-	return *running
+	return got
 }
 
 func TestManagedHeartbeatStatusService(t *testing.T) {
@@ -2261,7 +2257,10 @@ func managedHeartbeatStaleSessionHealth(
 	return health
 }
 
-type heartbeatPolicyResolverFunc func(context.Context, heartbeat.AuthoringTarget) (heartbeat.ResolvedPolicy, bool, error)
+type heartbeatPolicyResolverFunc func(
+	context.Context,
+	heartbeat.AuthoringTarget,
+) (heartbeat.ResolvedPolicy, bool, error)
 
 func (f heartbeatPolicyResolverFunc) ResolveHeartbeatPolicy(
 	ctx context.Context,

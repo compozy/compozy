@@ -197,19 +197,19 @@ function withWindows(
   };
 }
 
-/** Two single-window tabs on desktop:one: Tasks, then the active Agents tab. */
+/** Two single-window tabs on desktop:one: Loops, then the active Agents tab. */
 function snapshotWithTabPair(pinned: readonly string[] = []): WindowManagerSnapshot {
   const snapshot = withWindows([
-    testWindow("app:tasks", "tasks", { pathname: "/tasks", search: {} }),
+    testWindow("app:loops", "loops", { pathname: "/loops", search: {} }),
     testWindow("app:agents", "agents"),
   ]);
   return {
     ...snapshot,
-    desktops: tabsOnDesktopOne(snapshot.desktops, ["app:tasks", "app:agents"], pinned),
+    desktops: tabsOnDesktopOne(snapshot.desktops, ["app:loops", "app:agents"], pinned),
   };
 }
 
-/** One split tab on desktop:one holding Tasks beside Agents. */
+/** One split tab on desktop:one holding Loops beside Agents. */
 function snapshotWithSplitTab(): WindowManagerSnapshot {
   const tabId = "tab:split";
   return {
@@ -229,7 +229,7 @@ function snapshotWithSplitTab(): WindowManagerSnapshot {
                   axis: "horizontal",
                   weights: [0.7, 0.3],
                   children: [
-                    { id: "leaf:tasks", kind: "leaf", windowId: "app:tasks" },
+                    { id: "leaf:loops", kind: "leaf", windowId: "app:loops" },
                     { id: "leaf:agents", kind: "leaf", windowId: "app:agents" },
                   ],
                 },
@@ -239,7 +239,7 @@ function snapshotWithSplitTab(): WindowManagerSnapshot {
         : desktop
     ),
     windows: {
-      "app:tasks": testWindow("app:tasks", "tasks", undefined, { tabId }),
+      "app:loops": testWindow("app:loops", "loops", undefined, { tabId }),
       "app:agents": testWindow("app:agents", "agents", undefined, { tabId }),
     },
   };
@@ -264,7 +264,7 @@ describe("WindowManagerRuntime", () => {
     const queryKey = windowManagerKeys.snapshot("workspace:test", "marketing");
     const snapshot = withWindows([
       testWindow("app:agents", "agents"),
-      testWindow("app:tasks", "tasks"),
+      testWindow("app:loops", "loops"),
     ]);
     queryClient.setQueryData(queryKey, snapshot);
     queryClient.setQueryData(TEST_CONFIG_KEY, SETTINGS_SECTION);
@@ -272,19 +272,19 @@ describe("WindowManagerRuntime", () => {
     runtime.bind({ workspaceId: "workspace:test", profileId: "marketing", clientId: "client:web" });
     runtime.start();
     const renderAgents = vi.fn();
-    const renderTasks = vi.fn();
+    const renderLoops = vi.fn();
     const agents = renderHook(() => {
       const window = useAtom(runtime.projectionAtom, state => state.windows["app:agents"]);
       renderAgents();
       return window;
     });
-    const tasks = renderHook(() => {
-      const window = useAtom(runtime.projectionAtom, state => state.windows["app:tasks"]);
-      renderTasks();
+    const loops = renderHook(() => {
+      const window = useAtom(runtime.projectionAtom, state => state.windows["app:loops"]);
+      renderLoops();
       return window;
     });
     renderAgents.mockClear();
-    renderTasks.mockClear();
+    renderLoops.mockClear();
     try {
       act(() => {
         queryClient.setQueryData(queryKey, {
@@ -301,12 +301,12 @@ describe("WindowManagerRuntime", () => {
       });
 
       expect(agents.result.current?.route.pathname).toBe("/agents/release");
-      expect(tasks.result.current?.route.pathname).toBe("/tasks");
+      expect(loops.result.current?.route.pathname).toBe("/loops");
       expect(renderAgents).toHaveBeenCalled();
-      expect(renderTasks).not.toHaveBeenCalled();
+      expect(renderLoops).not.toHaveBeenCalled();
     } finally {
       agents.unmount();
-      tasks.unmount();
+      loops.unmount();
       runtime.stop();
     }
   });
@@ -513,7 +513,7 @@ describe("WindowManagerRuntime", () => {
     const focusSnapshot: WindowManagerSnapshot = {
       ...SNAPSHOT,
       desktops: tabsOnDesktopOne(SNAPSHOT.desktops, FOCUS_IDS),
-      windows: Object.fromEntries(FOCUS_IDS.map(id => [id, testWindow(id, "tasks")])),
+      windows: Object.fromEntries(FOCUS_IDS.map(id => [id, testWindow(id, "loops")])),
     };
     const baseClient = {
       ...CLIENT_VIEW_DEFAULTS,
@@ -836,7 +836,7 @@ describe("WindowManagerRuntime", () => {
   });
 
   describe("directional focus behind an answer", () => {
-    // Tasks on the left of Agents in one split tab; this client starts on Tasks.
+    // Loops on the left of Agents in one split tab; this client starts on Loops.
     const splitSnapshot = snapshotWithSplitTab();
     const splitView = (windowId: string, presentationRevision: number) => ({
       ...CLIENT_VIEW_DEFAULTS,
@@ -876,7 +876,7 @@ describe("WindowManagerRuntime", () => {
         profileId: "marketing",
         clientId: "client:web",
       });
-      runtime.setClient(splitView("app:tasks", 1));
+      runtime.setClient(splitView("app:loops", 1));
       onTestFinished(() => runtime.stop());
       return runtime;
     }
@@ -895,42 +895,42 @@ describe("WindowManagerRuntime", () => {
       await waitForCommand(2);
       expect(answers).toHaveLength(2);
       expect(runtime.getState().focusedId).toBe("app:agents");
-      // Right again starts from Tasks, where the operator already is (E2E-010).
+      // Right again starts from Loops, where the operator already is (E2E-010).
       runtime.focusDirection("right");
-      answers[1]!(splitAnswer(splitView("app:tasks", 3)));
+      answers[1]!(splitAnswer(splitView("app:loops", 3)));
       await waitForCommand(3);
       expect(answers).toHaveLength(3);
       answers[2]!(splitAnswer(splitView("app:agents", 4)));
 
       await vi.waitFor(() => expect(runtime.getState().focusedId).toBe("app:agents"));
-      expect(sentCommands()).toEqual(["focus app:agents", "focus app:tasks", "focus app:agents"]);
+      expect(sentCommands()).toEqual(["focus app:agents", "focus app:loops", "focus app:agents"]);
     });
 
     it("Should swap the focused window with its neighbour on that side and never wrap [#1658]", async () => {
       const { answers, waitForCommand } = deferCommandAnswers();
       const runtime = startSplitRuntime();
 
-      // Focus wrap is on, yet nothing lies left of Tasks: a swap that way sends nothing.
+      // Focus wrap is on, yet nothing lies left of Loops: a swap that way sends nothing.
       runtime.swapDirection("left");
       runtime.swapDirection("right");
       await waitForCommand(1);
       expect(answers).toHaveLength(1);
-      answers[0]!(splitAnswer(splitView("app:tasks", 2)));
+      answers[0]!(splitAnswer(splitView("app:loops", 2)));
 
       expect(sentCommands()).toEqual(["window.swap"]);
       expect(vi.mocked(executeWindowManagerCommand).mock.calls[0]![4].payload).toEqual({
-        first_window_id: "app:tasks",
+        first_window_id: "app:loops",
         second_window_id: "app:agents",
       });
       // `window.swap` leaves focus alone: the moved window keeps it.
-      await vi.waitFor(() => expect(runtime.getState().focusedId).toBe("app:tasks"));
+      await vi.waitFor(() => expect(runtime.getState().focusedId).toBe("app:loops"));
     });
 
     it("Should resolve a swap pressed behind another against the layout that one leaves [#1658]", async () => {
       const { answers, waitForCommand } = deferCommandAnswers();
       const runtime = startSplitRuntime();
       // The first swap's answer: the daemon keeps both leaves and exchanges their windows, so
-      // Agents | Tasks and nothing lies right of Tasks any more.
+      // Agents | Loops and nothing lies right of Loops any more.
       const swapped: WindowManagerSnapshot = {
         ...splitSnapshot,
         revision: splitSnapshot.revision + 1,
@@ -943,8 +943,8 @@ describe("WindowManagerRuntime", () => {
                   root: {
                     ...tab.root,
                     children: [
-                      { id: "leaf:tasks", kind: "leaf" as const, windowId: "app:agents" },
-                      { id: "leaf:agents", kind: "leaf" as const, windowId: "app:tasks" },
+                      { id: "leaf:loops", kind: "leaf" as const, windowId: "app:agents" },
+                      { id: "leaf:agents", kind: "leaf" as const, windowId: "app:loops" },
                     ],
                   },
                 }
@@ -957,7 +957,7 @@ describe("WindowManagerRuntime", () => {
       runtime.swapDirection("right");
       await waitForCommand(1);
       expect(answers).toHaveLength(1);
-      answers[0]!({ ...splitAnswer(splitView("app:tasks", 2)), snapshot: swapped });
+      answers[0]!({ ...splitAnswer(splitView("app:loops", 2)), snapshot: swapped });
 
       // The second press reads the swapped layout and has no neighbour: it does not swap back.
       const left = () => {
@@ -974,13 +974,13 @@ describe("WindowManagerRuntime", () => {
       const runtime = startSplitRuntime();
       const leftmost = () =>
         [...runtime.directionalCandidates()].sort((a, b) => a.rect.x - b.rect.x)[0]?.id;
-      expect(leftmost()).toBe("app:tasks");
+      expect(leftmost()).toBe("app:loops");
 
       // An unanswered Swap right already counts for the next directional press, and a command
       // that leaves window places alone keeps it...
       runtime.swapDirection("right");
       expect(leftmost()).toBe("app:agents");
-      runtime.pinWindow("app:tasks", true);
+      runtime.pinWindow("app:loops", true);
       expect(leftmost()).toBe("app:agents");
       // A work-area resize moves every pixel but not the leaves: the swap still counts.
       windowManagerStore.trigger.workAreaMeasured({
@@ -989,7 +989,7 @@ describe("WindowManagerRuntime", () => {
       expect(leftmost()).toBe("app:agents");
       // ...until an Undo queued behind it makes the outcome unknowable here.
       runtime.undoLayout();
-      expect(leftmost()).toBe("app:tasks");
+      expect(leftmost()).toBe("app:loops");
     });
 
     it("Should count an unanswered Shift-drop swap for the next directional press [#1658]", async () => {
@@ -998,9 +998,9 @@ describe("WindowManagerRuntime", () => {
       const leftmost = () =>
         [...runtime.directionalCandidates()].sort((a, b) => a.rect.x - b.rect.x)[0]?.id;
 
-      runtime.swapWindows("app:tasks", "app:agents");
+      runtime.swapWindows("app:loops", "app:agents");
       expect(leftmost()).toBe("app:agents");
-      // Tasks now stands on the right: a Swap right from it has nothing to trade with.
+      // Loops now stands on the right: a Swap right from it has nothing to trade with.
       runtime.swapDirection("right");
       await waitForCommand(1);
       expect(sentCommands()).toHaveLength(1);
@@ -1034,7 +1034,7 @@ describe("WindowManagerRuntime", () => {
       expect(answers).toHaveLength(1);
       // The daemon publishes the client event before it answers: the view waits behind the focus.
       runtime.setClient(splitView("app:agents", 2));
-      expect(runtime.getState().focusedId).toBe("app:tasks");
+      expect(runtime.getState().focusedId).toBe("app:loops");
       // The answer shows the same view; only the held view's release can report it, so the URL
       // follows the new pane (use-desktop-chrome wires this listener to the coordinator).
       answers[0]!(splitAnswer(splitView("app:agents", 2)));
@@ -1823,17 +1823,17 @@ describe("WindowManagerRuntime", () => {
     runtime.stop();
   });
 
-  it("[UT-040] Should open a distinct opaque Tasks instance when the caller explicitly requests one", async () => {
-    const existingId = "w-existing-tasks-instance";
+  it("[UT-040] Should open a distinct opaque Loops instance when the caller explicitly requests one", async () => {
+    const existingId = "w-existing-loops-instance";
     const snapshot: WindowManagerSnapshot = {
       ...SNAPSHOT,
       desktops: tabsOnDesktopOne(SNAPSHOT.desktops, [existingId]),
       windows: {
         [existingId]: {
           id: existingId,
-          app: "tasks",
+          app: "loops",
           instanceKey: null,
-          route: { pathname: "/tasks", search: {} },
+          route: { pathname: "/loops", search: {} },
           navStack: [],
           desktopId: "desktop:one",
           tabId: tabIdFor(existingId),
@@ -1866,9 +1866,9 @@ describe("WindowManagerRuntime", () => {
     });
 
     const outcome = runtime.openOrFocus({
-      app: "tasks",
+      app: "loops",
       forceNewInstance: true,
-      route: { pathname: "/tasks", search: { view: "board" } },
+      route: { pathname: "/loops", search: { view: "board" } },
     });
 
     expect(outcome.accepted).toBe(true);
@@ -1883,9 +1883,9 @@ describe("WindowManagerRuntime", () => {
         commandId: "window.open",
         payload: expect.objectContaining({
           window: expect.objectContaining({
-            app: "tasks",
+            app: "loops",
             id: expect.stringMatching(/^w-[0-9a-f]{26}$/),
-            route: { pathname: "/tasks", search: { view: "board" } },
+            route: { pathname: "/loops", search: { view: "board" } },
           }),
         }),
       }),
@@ -1933,46 +1933,46 @@ describe("WindowManagerRuntime", () => {
       return (command?.payload as { window: Record<string, unknown> } | undefined)?.window;
     };
 
-    const plain = await openedWindow({ app: "tasks", forceNewInstance: true });
+    const plain = await openedWindow({ app: "loops", forceNewInstance: true });
     expect(plain).toMatchObject({ desktop_id: "desktop:one" });
     // Retired floating fields never travel: every new window is a tab or a split member.
     expect(plain).not.toHaveProperty("floating");
     expect(plain).not.toHaveProperty("floating_rect");
     expect(plain).not.toHaveProperty("insert_tiled");
     expect(
-      await openedWindow({ app: "tasks", forceNewInstance: true, placement: "split" })
+      await openedWindow({ app: "loops", forceNewInstance: true, placement: "split" })
     ).toMatchObject({ insert_tiled: true });
     expect(
-      await openedWindow({ app: "tasks", forceNewInstance: true, afterWindowId: "app:tasks" })
-    ).toMatchObject({ stack_target_window_id: "app:tasks", desktop_id: "desktop:one" });
+      await openedWindow({ app: "loops", forceNewInstance: true, afterWindowId: "app:loops" })
+    ).toMatchObject({ stack_target_window_id: "app:loops", desktop_id: "desktop:one" });
     expect(
-      await openedWindow({ app: "tasks", forceNewInstance: true, desktopId: "desktop:two" })
+      await openedWindow({ app: "loops", forceNewInstance: true, desktopId: "desktop:two" })
     ).toMatchObject({ desktop_id: "desktop:two" });
     runtime.stop();
   });
 
-  it("[UT-041] Should keep another Tasks instance's route intent after closing its sibling", async () => {
-    const firstId = "w-tasks-first";
-    const secondId = "w-tasks-second";
-    const secondRoute = { pathname: "/tasks", search: { view: "board", owner: "me" } };
+  it("[UT-041] Should keep another Loops instance's route intent after closing its sibling", async () => {
+    const firstId = "w-loops-first";
+    const secondId = "w-loops-second";
+    const secondRoute = { pathname: "/loops", search: { view: "board", owner: "me" } };
     const snapshot: WindowManagerSnapshot = {
       ...SNAPSHOT,
       desktops: tabsOnDesktopOne(SNAPSHOT.desktops, [firstId, secondId]),
       windows: {
         [firstId]: {
           id: firstId,
-          app: "tasks",
+          app: "loops",
           instanceKey: null,
-          route: { pathname: "/tasks", search: { view: "list" } },
+          route: { pathname: "/loops", search: { view: "list" } },
           navStack: [],
           desktopId: "desktop:one",
           tabId: tabIdFor(firstId),
         },
         [secondId]: {
           id: secondId,
-          app: "tasks",
+          app: "loops",
           instanceKey: null,
-          route: { pathname: "/tasks", search: { view: "calendar" } },
+          route: { pathname: "/loops", search: { view: "calendar" } },
           navStack: [],
           desktopId: "desktop:one",
           tabId: tabIdFor(secondId),
@@ -2012,7 +2012,7 @@ describe("WindowManagerRuntime", () => {
       connectedAt: "2026-07-22T00:00:00Z",
     });
     windowManagerStore.trigger.routeIntentSet({
-      intent: { id: "intent:tasks-second", windowId: secondId, route: secondRoute },
+      intent: { id: "intent:loops-second", windowId: secondId, route: secondRoute },
     });
     runtime.setLoadError(null);
 
@@ -2021,7 +2021,7 @@ describe("WindowManagerRuntime", () => {
     expect(runtime.getState().windows[firstId]).toBeUndefined();
     expect(runtime.getState().windows[secondId]?.route).toEqual(secondRoute);
     expect(windowManagerStore.getSnapshot().context.routeIntents[secondId]).toEqual({
-      id: "intent:tasks-second",
+      id: "intent:loops-second",
       windowId: secondId,
       route: secondRoute,
     });
@@ -2031,15 +2031,15 @@ describe("WindowManagerRuntime", () => {
   it("[UT-003] Should focus an already open single-instance window and make its tab the caller's active tab instead of opening another", async () => {
     const queryClient = new QueryClient();
     const tasksRoute = {
-      pathname: "/tasks",
+      pathname: "/loops",
       search: { filters: { owner: "me", state: "open" }, panel: "activity" },
     };
-    // Two tabs; the caller starts on Vault, so the Tasks tab is not the active one.
+    // Two tabs; the caller starts on Vault, so the Loops tab is not the active one.
     const snapshot: WindowManagerSnapshot = {
       ...SNAPSHOT,
-      desktops: tabsOnDesktopOne(SNAPSHOT.desktops, ["app:tasks", "app:vault"]),
+      desktops: tabsOnDesktopOne(SNAPSHOT.desktops, ["app:loops", "app:vault"]),
       windows: {
-        "app:tasks": testWindow("app:tasks", "tasks", tasksRoute),
+        "app:loops": testWindow("app:loops", "loops", tasksRoute),
         "app:vault": testWindow("app:vault", "vault"),
       },
     };
@@ -2056,7 +2056,7 @@ describe("WindowManagerRuntime", () => {
     };
     queryClient.setQueryData(windowManagerKeys.snapshot("workspace:test", "marketing"), snapshot);
     queryClient.setQueryData(TEST_CONFIG_KEY, SETTINGS_SECTION);
-    // The daemon focuses the window: same topology, the caller's active tab moves to Tasks.
+    // The daemon focuses the window: same topology, the caller's active tab moves to Loops.
     vi.mocked(executeWindowManagerCommand).mockResolvedValue({
       snapshot: { ...snapshot, revision: 8 },
       applied: true,
@@ -2065,9 +2065,9 @@ describe("WindowManagerRuntime", () => {
       client: {
         ...client,
         presentationRevision: 2,
-        focusedWindowId: "app:tasks",
-        focusOrder: ["app:tasks", "app:vault"],
-        activeTab: { "desktop:one": tabIdFor("app:tasks") },
+        focusedWindowId: "app:loops",
+        focusOrder: ["app:loops", "app:vault"],
+        activeTab: { "desktop:one": tabIdFor("app:loops") },
       },
       deprecations: [],
       rebasedFrom: null,
@@ -2079,9 +2079,9 @@ describe("WindowManagerRuntime", () => {
     expect(runtime.getState().activeTabIds["desktop:one"]).toBe(tabIdFor("app:vault"));
 
     const outcome = runtime.openOrFocus({
-      app: "tasks",
+      app: "loops",
       route: {
-        pathname: "/tasks",
+        pathname: "/loops",
         search: { panel: "activity", filters: { state: "open", owner: "me" } },
       },
     });
@@ -2095,16 +2095,16 @@ describe("WindowManagerRuntime", () => {
       7,
       {
         commandId: "window.focus",
-        payload: { window_id: "app:tasks", direction: "" },
-        rebase: { windowId: "app:tasks" },
+        payload: { window_id: "app:loops", direction: "" },
+        rebase: { windowId: "app:loops" },
       },
       expect.any(AbortSignal)
     );
     const state = runtime.getState();
-    expect(Object.keys(state.windows).sort()).toEqual(["app:tasks", "app:vault"]);
+    expect(Object.keys(state.windows).sort()).toEqual(["app:loops", "app:vault"]);
     expect(state.desktops.find(desktop => desktop.id === "desktop:one")?.tabs).toHaveLength(2);
-    expect(state.activeTabIds["desktop:one"]).toBe(tabIdFor("app:tasks"));
-    expect(state.focusedId).toBe("app:tasks");
+    expect(state.activeTabIds["desktop:one"]).toBe(tabIdFor("app:loops"));
+    expect(state.focusedId).toBe("app:loops");
     runtime.stop();
   });
 
@@ -2338,8 +2338,8 @@ describe("WindowManagerRuntime", () => {
     });
 
     const outcome = runtime.openOrFocus({
-      app: "tasks",
-      route: { pathname: "/tasks", search: {} },
+      app: "loops",
+      route: { pathname: "/loops", search: {} },
     });
 
     await expect(outcome.completion).resolves.toBe(false);
@@ -2435,8 +2435,8 @@ describe("WindowManagerRuntime", () => {
     });
 
     const outcome = runtime.openOrFocus({
-      app: "tasks",
-      route: { pathname: "/tasks", search: {} },
+      app: "loops",
+      route: { pathname: "/loops", search: {} },
     });
 
     // Invariant: a known conflict refuses admission before publishing an optimistic route.
@@ -2487,10 +2487,10 @@ describe("WindowManagerRuntime", () => {
     });
 
     const reorder = runtime.reorderTab("app:agents", 0);
-    const activate = runtime.activateTab("app:tasks");
+    const activate = runtime.activateTab("app:loops");
     const move = runtime.moveWindow("app:agents", {
       destinationDesktopId: "desktop:one",
-      targetWindowId: "app:tasks",
+      targetWindowId: "app:loops",
       placement: "right",
     });
 
@@ -2505,14 +2505,14 @@ describe("WindowManagerRuntime", () => {
       }),
       expect.objectContaining({
         commandId: "window.tab.activate",
-        payload: { window_id: "app:tasks" },
+        payload: { window_id: "app:loops" },
       }),
       expect.objectContaining({
         commandId: "window.move",
         payload: {
           window_id: "app:agents",
           destination_desktop_id: "desktop:one",
-          target_window_id: "app:tasks",
+          target_window_id: "app:loops",
           placement: "right",
           move_group: false,
         },
@@ -2543,18 +2543,18 @@ describe("WindowManagerRuntime", () => {
       clientId: "client:web",
       presentationRevision: 1,
       activeDesktopId: "desktop:one",
-      focusedWindowId: "app:tasks",
-      focusOrder: ["app:tasks"],
+      focusedWindowId: "app:loops",
+      focusOrder: ["app:loops"],
       connectedAt: "2026-07-22T00:00:00Z",
     });
 
-    runtime.moveWindowToDesktop("app:tasks", "desktop:two");
+    runtime.moveWindowToDesktop("app:loops", "desktop:two");
     await flushCommandQueue();
 
     expect(vi.mocked(executeWindowManagerCommand).mock.calls[0]?.[4]).toEqual({
       commandId: "window.move",
       payload: {
-        window_id: "app:tasks",
+        window_id: "app:loops",
         destination_desktop_id: "desktop:two",
         placement: "tab",
         move_group: true,
@@ -2588,8 +2588,8 @@ describe("WindowManagerRuntime", () => {
       clientId: "client:web",
       presentationRevision: 1,
       activeDesktopId: "desktop:one",
-      focusedWindowId: "app:tasks",
-      focusOrder: ["app:tasks"],
+      focusedWindowId: "app:loops",
+      focusOrder: ["app:loops"],
       connectedAt: "2026-07-22T00:00:00Z",
     });
 
@@ -2612,21 +2612,21 @@ describe("WindowManagerRuntime", () => {
     {
       anchor: "app:board",
       preset: "columns" as const,
-      windowIds: ["app:board", "app:tasks", "app:agents"],
+      windowIds: ["app:board", "app:loops", "app:agents"],
     },
     {
       anchor: "app:agents",
       preset: "two-up" as const,
-      windowIds: ["app:agents", "app:tasks"],
+      windowIds: ["app:agents", "app:loops"],
     },
   ])(
     "Should arrange the anchor with one window per other tab ($preset from $anchor)",
     async ({ anchor, preset, windowIds }) => {
       const queryClient = new QueryClient();
       const snapshot = withWindows([
-        testWindow("app:tasks", "tasks"),
+        testWindow("app:loops", "loops"),
         testWindow("app:agents", "agents"),
-        testWindow("app:board", "tasks", { pathname: "/tasks", search: { view: "board" } }),
+        testWindow("app:board", "loops", { pathname: "/loops", search: { view: "board" } }),
       ]);
       queryClient.setQueryData(windowManagerKeys.snapshot("workspace:test", "marketing"), snapshot);
       queryClient.setQueryData(TEST_CONFIG_KEY, SETTINGS_SECTION);
@@ -2698,8 +2698,8 @@ describe("WindowManagerRuntime", () => {
       clientId: "client:web",
       presentationRevision: 1,
       activeDesktopId: "desktop:one",
-      focusedWindowId: "app:tasks",
-      focusOrder: ["app:tasks"],
+      focusedWindowId: "app:loops",
+      focusOrder: ["app:loops"],
       connectedAt: "2026-07-22T00:00:00Z",
     });
 
@@ -2744,8 +2744,8 @@ describe("WindowManagerRuntime", () => {
         clientId: "client:web",
         presentationRevision: 1,
         activeDesktopId: "desktop:one",
-        focusedWindowId: "app:tasks",
-        focusOrder: ["app:tasks"],
+        focusedWindowId: "app:loops",
+        focusOrder: ["app:loops"],
         connectedAt: "2026-07-22T00:00:00Z",
       });
       const inFlight = send(runtime);
@@ -3002,23 +3002,23 @@ describe("WindowManagerRuntime guarded close", () => {
       presentationRevision: 1,
       activeDesktopId: "desktop:one",
       focusedWindowId: "app:agents",
-      focusOrder: ["app:agents", "app:tasks"],
+      focusOrder: ["app:agents", "app:loops"],
       connectedAt: "2026-07-22T00:00:00Z",
     });
     return { runtime, queryClient, key, snapshot };
   }
 
   it.each([
-    ["tab", ["app:tasks"]],
-    ["group", ["app:tasks"]],
+    ["tab", ["app:loops"]],
+    ["group", ["app:loops"]],
     ["others", ["app:agents"]],
     ["right", ["app:agents"]],
-    ["all", ["app:tasks", "app:agents"]],
+    ["all", ["app:loops", "app:agents"]],
   ] as const)("Should confirm only targets in the %s scope", async (scope, ids) => {
     const { runtime } = setup();
     const guard = vi.fn<WindowCloseGuard>(async () => false);
     runtime.setCloseGuard(guard);
-    await expect(runtime.closeWindowScoped("app:tasks", scope)).resolves.toBe(false);
+    await expect(runtime.closeWindowScoped("app:loops", scope)).resolves.toBe(false);
     expect(guard).toHaveBeenCalledTimes(1);
     const [targets, isCurrent] = guard.mock.calls[0]!;
     expect(targets.map(target => target.id)).toEqual(ids);
@@ -3035,7 +3035,7 @@ describe("WindowManagerRuntime guarded close", () => {
     });
     const guard = vi.fn(async () => true);
     runtime.setCloseGuard(guard);
-    await expect(runtime.closeWindowScoped("app:tasks", "others")).resolves.toBe(false);
+    await expect(runtime.closeWindowScoped("app:loops", "others")).resolves.toBe(false);
     expect(guard).not.toHaveBeenCalled();
     runtime.stop();
   });
@@ -3050,14 +3050,14 @@ describe("WindowManagerRuntime guarded close", () => {
         })
     );
     runtime.setCloseGuard(guard);
-    const pending = runtime.closeWindow("app:tasks");
-    await expect(runtime.closeWindow("app:tasks")).resolves.toBe(false);
+    const pending = runtime.closeWindow("app:loops");
+    await expect(runtime.closeWindow("app:loops")).resolves.toBe(false);
     queryClient.setQueryData(key, {
       ...snapshot,
       revision: snapshot.revision + 1,
       windows: {
         ...snapshot.windows,
-        "app:tasks": { ...snapshot.windows["app:tasks"], instanceKey: "changed" },
+        "app:loops": { ...snapshot.windows["app:loops"], instanceKey: "changed" },
       },
     });
     finish(true);
@@ -3079,7 +3079,7 @@ describe("WindowManagerRuntime guarded close", () => {
       deprecations: [],
       rebasedFrom: null,
     });
-    await expect(runtime.closeWindowScoped("app:tasks", "group")).resolves.toBe(true);
+    await expect(runtime.closeWindowScoped("app:loops", "group")).resolves.toBe(true);
     expect(executeWindowManagerCommand).toHaveBeenCalledWith(
       "workspace:test",
       "marketing",
@@ -3088,7 +3088,7 @@ describe("WindowManagerRuntime guarded close", () => {
       expect.objectContaining({
         expectedRevision: snapshot.revision,
         payload: {
-          window_id: "app:tasks",
+          window_id: "app:loops",
           scope: "group",
         },
       }),
@@ -3110,7 +3110,7 @@ describe("WindowManagerRuntime guarded close", () => {
       deprecations: [],
       rebasedFrom: null,
     });
-    await expect(runtime.closeWindow("app:tasks", true)).resolves.toBe(true);
+    await expect(runtime.closeWindow("app:loops", true)).resolves.toBe(true);
     // The guard is what terminates a running terminal; a view-only close never asks it.
     expect(guard).not.toHaveBeenCalled();
     expect(executeWindowManagerCommand).toHaveBeenCalledWith(
@@ -3121,7 +3121,7 @@ describe("WindowManagerRuntime guarded close", () => {
       // Fenced: a command that repurposes the window first makes the daemon refuse this close.
       expect.objectContaining({
         expectedRevision: snapshot.revision,
-        payload: { window_id: "app:tasks" },
+        payload: { window_id: "app:loops" },
       }),
       expect.any(AbortSignal)
     );
@@ -3138,7 +3138,7 @@ describe("WindowManagerRuntime guarded close", () => {
         })
     );
     const pending = runtime.closeWindow("app:agents");
-    await expect(runtime.closeWindow("app:tasks", true)).resolves.toBe(false);
+    await expect(runtime.closeWindow("app:loops", true)).resolves.toBe(false);
     expect(executeWindowManagerCommand).not.toHaveBeenCalled();
     finish(false);
     await pending;
@@ -3174,10 +3174,10 @@ describe("WindowManagerRuntime guarded close", () => {
       const { runtime, unsaved, terminal } = guarded();
       const tasksEdits = { entityName: "Memory", discard: vi.fn() };
       const agentsEdits = { entityName: "coder", discard: vi.fn() };
-      unsaved.hold("app:tasks", tasksEdits);
+      unsaved.hold("app:loops", tasksEdits);
       unsaved.hold("app:agents", agentsEdits);
 
-      const pending = runtime.closeWindowScoped("app:tasks", "all");
+      const pending = runtime.closeWindowScoped("app:loops", "all");
       await vi.waitFor(() => expect(unsaved.question.get()).not.toBeNull());
       expect(unsaved.question.get()).toMatchObject({ presenter: tasksEdits, windowCount: 2 });
       expect(terminal).not.toHaveBeenCalled();
@@ -3196,9 +3196,9 @@ describe("WindowManagerRuntime guarded close", () => {
       const { runtime, unsaved, terminal } = guarded();
       terminal.mockResolvedValueOnce(false);
       const edits = { entityName: "Memory", discard: vi.fn() };
-      unsaved.hold("app:tasks", edits);
+      unsaved.hold("app:loops", edits);
 
-      const pending = runtime.closeWindowScoped("app:tasks", "tab");
+      const pending = runtime.closeWindowScoped("app:loops", "tab");
       await vi.waitFor(() => expect(unsaved.question.get()).not.toBeNull());
       unsaved.question.get()!.answer(true);
 
@@ -3214,7 +3214,7 @@ describe("WindowManagerRuntime guarded close", () => {
       const release = unsaved.hold("app:agents", { entityName: "coder", discard: vi.fn() });
       release();
 
-      await expect(runtime.closeWindowScoped("app:tasks", "all")).resolves.toBe(true);
+      await expect(runtime.closeWindowScoped("app:loops", "all")).resolves.toBe(true);
       expect(unsaved.question.get()).toBeNull();
       expect(terminal).toHaveBeenCalledTimes(1);
       runtime.stop();
@@ -3222,9 +3222,9 @@ describe("WindowManagerRuntime guarded close", () => {
 
     it("Should cancel the close when an edited window lets its edits go while asked", async () => {
       const { runtime, unsaved } = guarded();
-      const release = unsaved.hold("app:tasks", { entityName: "Memory", discard: vi.fn() });
+      const release = unsaved.hold("app:loops", { entityName: "Memory", discard: vi.fn() });
 
-      const pending = runtime.closeWindowScoped("app:tasks", "tab");
+      const pending = runtime.closeWindowScoped("app:loops", "tab");
       await vi.waitFor(() => expect(unsaved.question.get()).not.toBeNull());
       release();
 

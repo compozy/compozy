@@ -25,7 +25,7 @@ import {
 describe("openWindowCommand", () => {
   it("Should open a tab with no retired floating fields", () => {
     const command = openWindowCommand(
-      { app: "tasks", route: { pathname: "/tasks", search: {} } },
+      { app: "loops", route: { pathname: "/loops", search: {} } },
       "window:new",
       "desktop:a"
     );
@@ -35,8 +35,8 @@ describe("openWindowCommand", () => {
       payload: {
         window: {
           id: "window:new",
-          app: "tasks",
-          route: { pathname: "/tasks", search: {} },
+          app: "loops",
+          route: { pathname: "/loops", search: {} },
           desktop_id: "desktop:a",
         },
       },
@@ -45,10 +45,10 @@ describe("openWindowCommand", () => {
 
   it("Should open after a named window's tab, or split beside focus", () => {
     expect(
-      openWindowCommand({ app: "tasks", afterWindowId: "window:a" }, "w", "desktop:a").payload
+      openWindowCommand({ app: "loops", afterWindowId: "window:a" }, "w", "desktop:a").payload
     ).toMatchObject({ window: { stack_target_window_id: "window:a" } });
     expect(
-      openWindowCommand({ app: "tasks", placement: "split" }, "w", "desktop:a").payload
+      openWindowCommand({ app: "loops", placement: "split" }, "w", "desktop:a").payload
     ).toMatchObject({ window: { insert_tiled: true } });
     expect(
       openWindowCommand(
@@ -58,7 +58,7 @@ describe("openWindowCommand", () => {
       ).payload
     ).toMatchObject({ window: { insert_tiled: true, insert_edge: "bottom" } });
     expect(
-      openWindowCommand({ app: "tasks", splitEdge: "bottom" }, "w", "desktop:a").payload
+      openWindowCommand({ app: "loops", splitEdge: "bottom" }, "w", "desktop:a").payload
     ).not.toHaveProperty("window.insert_edge");
   });
 });

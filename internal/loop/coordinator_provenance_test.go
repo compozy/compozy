@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/actor"
 )
 
 func TestCoordinatorRunnerProvenanceParentSessionID(t *testing.T) {
@@ -26,7 +26,7 @@ func TestCoordinatorRunnerProvenanceParentSessionID(t *testing.T) {
 		t.Parallel()
 		run := Run{
 			ID: "looprun-inline", WorkspaceID: workspaceID,
-			StartedBy: task.ActorIdentity{Kind: task.ActorKindAgentSession, Ref: "sess-starter"},
+			StartedBy: actor.Identity{Kind: actor.KindAgentSession, Ref: "sess-starter"},
 			Origin:    &RunOrigin{Kind: RunOriginSession, SessionID: "sess-inline"},
 		}
 		got, err := newRunner(nil).provenanceParentSessionID(t.Context(), run)
@@ -56,7 +56,7 @@ func TestCoordinatorRunnerProvenanceParentSessionID(t *testing.T) {
 		t.Parallel()
 		run := Run{
 			ID: "looprun-catalog", WorkspaceID: workspaceID,
-			StartedBy: task.ActorIdentity{Kind: task.ActorKindAgentSession, Ref: "sess-starter"},
+			StartedBy: actor.Identity{Kind: actor.KindAgentSession, Ref: "sess-starter"},
 			Origin:    &RunOrigin{Kind: RunOriginCatalog},
 		}
 		got, err := newRunner(nil).provenanceParentSessionID(t.Context(), run)
@@ -69,17 +69,17 @@ func TestCoordinatorRunnerProvenanceParentSessionID(t *testing.T) {
 		t.Parallel()
 		root := Run{
 			ID: "looprun-root", WorkspaceID: workspaceID,
-			StartedBy: task.ActorIdentity{Kind: task.ActorKindAgentSession, Ref: "sess-root"},
+			StartedBy: actor.Identity{Kind: actor.KindAgentSession, Ref: "sess-root"},
 			Origin:    &RunOrigin{Kind: RunOriginCatalog},
 		}
 		parent := Run{
 			ID: "looprun-parent", WorkspaceID: workspaceID, ParentLoopRunID: root.ID,
-			StartedBy: task.ActorIdentity{Kind: task.ActorKindDaemon, Ref: "loop-runner"},
+			StartedBy: actor.Identity{Kind: actor.KindDaemon, Ref: "loop-runner"},
 			Origin:    &RunOrigin{Kind: RunOriginCatalog},
 		}
 		child := Run{
 			ID: "looprun-child", WorkspaceID: workspaceID, ParentLoopRunID: parent.ID,
-			StartedBy: task.ActorIdentity{Kind: task.ActorKindDaemon, Ref: "loop-runner"},
+			StartedBy: actor.Identity{Kind: actor.KindDaemon, Ref: "loop-runner"},
 			Origin:    &RunOrigin{Kind: RunOriginCatalog},
 		}
 		got, err := newRunner(map[RunID]Run{root.ID: root, parent.ID: parent}).
@@ -93,7 +93,7 @@ func TestCoordinatorRunnerProvenanceParentSessionID(t *testing.T) {
 		t.Parallel()
 		run := Run{
 			ID: "looprun-operator", WorkspaceID: workspaceID,
-			StartedBy: task.ActorIdentity{Kind: task.ActorKindHuman, Ref: "operator"},
+			StartedBy: actor.Identity{Kind: actor.KindHuman, Ref: "operator"},
 			Origin:    &RunOrigin{Kind: RunOriginCatalog},
 		}
 		got, err := newRunner(nil).provenanceParentSessionID(t.Context(), run)
@@ -106,7 +106,7 @@ func TestCoordinatorRunnerProvenanceParentSessionID(t *testing.T) {
 		t.Parallel()
 		run := Run{
 			ID: "looprun-missing-child", WorkspaceID: workspaceID, ParentLoopRunID: "looprun-missing",
-			StartedBy: task.ActorIdentity{Kind: task.ActorKindDaemon, Ref: "loop-runner"},
+			StartedBy: actor.Identity{Kind: actor.KindDaemon, Ref: "loop-runner"},
 			Origin:    &RunOrigin{Kind: RunOriginCatalog},
 		}
 		got, err := newRunner(map[RunID]Run{}).provenanceParentSessionID(t.Context(), run)
@@ -119,12 +119,12 @@ func TestCoordinatorRunnerProvenanceParentSessionID(t *testing.T) {
 		t.Parallel()
 		first := Run{
 			ID: "looprun-cycle-a", WorkspaceID: workspaceID, ParentLoopRunID: "looprun-cycle-b",
-			StartedBy: task.ActorIdentity{Kind: task.ActorKindDaemon, Ref: "loop-runner"},
+			StartedBy: actor.Identity{Kind: actor.KindDaemon, Ref: "loop-runner"},
 			Origin:    &RunOrigin{Kind: RunOriginCatalog},
 		}
 		second := Run{
 			ID: "looprun-cycle-b", WorkspaceID: workspaceID, ParentLoopRunID: first.ID,
-			StartedBy: task.ActorIdentity{Kind: task.ActorKindDaemon, Ref: "loop-runner"},
+			StartedBy: actor.Identity{Kind: actor.KindDaemon, Ref: "loop-runner"},
 			Origin:    &RunOrigin{Kind: RunOriginCatalog},
 		}
 		_, err := newRunner(map[RunID]Run{first.ID: first, second.ID: second}).
@@ -138,12 +138,12 @@ func TestCoordinatorRunnerProvenanceParentSessionID(t *testing.T) {
 		t.Parallel()
 		parent := Run{
 			ID: "looprun-foreign", WorkspaceID: "ws-foreign",
-			StartedBy: task.ActorIdentity{Kind: task.ActorKindAgentSession, Ref: "sess-foreign"},
+			StartedBy: actor.Identity{Kind: actor.KindAgentSession, Ref: "sess-foreign"},
 			Origin:    &RunOrigin{Kind: RunOriginCatalog},
 		}
 		child := Run{
 			ID: "looprun-local", WorkspaceID: workspaceID, ParentLoopRunID: parent.ID,
-			StartedBy: task.ActorIdentity{Kind: task.ActorKindDaemon, Ref: "loop-runner"},
+			StartedBy: actor.Identity{Kind: actor.KindDaemon, Ref: "loop-runner"},
 			Origin:    &RunOrigin{Kind: RunOriginCatalog},
 		}
 		_, err := newRunner(map[RunID]Run{parent.ID: parent}).
@@ -157,7 +157,7 @@ func TestCoordinatorRunnerProvenanceParentSessionID(t *testing.T) {
 		t.Parallel()
 		child := Run{
 			ID: "looprun-local", WorkspaceID: workspaceID, ParentLoopRunID: "looprun-parent",
-			StartedBy: task.ActorIdentity{Kind: task.ActorKindDaemon, Ref: "loop-runner"},
+			StartedBy: actor.Identity{Kind: actor.KindDaemon, Ref: "loop-runner"},
 			Origin:    &RunOrigin{Kind: RunOriginCatalog},
 		}
 		runner := newRunner(nil)
@@ -175,7 +175,7 @@ func TestCoordinatorRunnerProvenanceParentSessionID(t *testing.T) {
 		storeErr := errors.New("store unavailable")
 		child := Run{
 			ID: "looprun-local", WorkspaceID: workspaceID, ParentLoopRunID: "looprun-parent",
-			StartedBy: task.ActorIdentity{Kind: task.ActorKindDaemon, Ref: "loop-runner"},
+			StartedBy: actor.Identity{Kind: actor.KindDaemon, Ref: "loop-runner"},
 			Origin:    &RunOrigin{Kind: RunOriginCatalog},
 		}
 		runner := newRunner(nil)
@@ -199,7 +199,7 @@ func TestCoordinatorRunnerProvenanceParentSessionID(t *testing.T) {
 			}
 			runs[id] = Run{
 				ID: id, WorkspaceID: workspaceID, ParentLoopRunID: parentID,
-				StartedBy: task.ActorIdentity{Kind: task.ActorKindDaemon, Ref: "loop-runner"},
+				StartedBy: actor.Identity{Kind: actor.KindDaemon, Ref: "loop-runner"},
 				Origin:    &RunOrigin{Kind: RunOriginCatalog},
 			}
 		}

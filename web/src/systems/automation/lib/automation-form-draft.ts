@@ -22,11 +22,9 @@ import {
   automationTriggerToDraft,
   automationTriggerUpdateFromDraft,
   createAutomationJobDraft,
-  emptyJobTask,
   emptyLoopTarget,
   AGENT_INSTANCE_TARGET_KIND,
   LOOP_TARGET_KIND,
-  retryDraftForStrategy,
 } from "./automation-drafts";
 import {
   buildAutomationJobRequest,
@@ -36,7 +34,7 @@ import {
   type AutomationEditorMode,
   type AutomationRequestProjection,
 } from "./automation-requests";
-import type { AutomationDoes, AutomationDraft, AutomationStart } from "./automation-sentence";
+import type { AutomationDraft, AutomationFormDoes, AutomationStart } from "./automation-sentence";
 import { localInputToDate, toRfc3339 } from "./cron-engine";
 import { getEventDef } from "./trigger-catalog";
 import { parseEventSelection } from "./trigger-event-id";
@@ -99,7 +97,7 @@ function retainValidConditions(
 
 /**
  * Shared fields once (name, target, location, reliability), the job's
- * `schedule`/`task`, and the trigger's event, conditions and link identity.
+ * `schedule`, and the trigger's event, conditions and link identity.
  * `event` is the event start's runtime id and is never `webhook`; a link start
  * is its own Starts choice. `scope`/`workspace_id` keep the home location even
  * while a link start forces User, so switching back restores it.
@@ -200,11 +198,10 @@ export function automationFormEntity(draft: Pick<AutomationFormDraft, "start">):
   return draft.start === "schedule" ? "job" : "trigger";
 }
 
-/** What the automation does: a task body wins on schedules, then the Loop discriminator. */
+/** What the automation does: always-on, Loop, or ask an agent. */
 export function automationFormDoes(
-  draft: Pick<AutomationFormDraft, "start" | "target_kind" | "task">
-): AutomationDoes {
-  if (draft.start === "schedule" && draft.task) return "task";
+  draft: Pick<AutomationFormDraft, "target_kind">
+): AutomationFormDoes {
   if (draft.target_kind === AGENT_INSTANCE_TARGET_KIND) return "always-on";
   return automationTargetMode(draft) === "loop" ? "loop" : "agent";
 }
@@ -215,18 +212,14 @@ export function automationFormEvent(draft: Pick<AutomationFormDraft, "start" | "
 }
 
 /**
- * Switches Starts. Task targets exist only on schedules, so leaving a schedule
- * moves a task selection to Ask an agent; conditions that no longer fit the new
- * event are dropped, as the trigger form always did.
+ * Switches Starts. Conditions that no longer fit the new event are dropped, as
+ * the trigger form always did.
  */
 export function setAutomationFormStart(
   draft: AutomationFormDraft,
   start: AutomationStart
 ): AutomationFormDraft {
   const next: AutomationFormDraft = { ...draft, start };
-  if (start !== "schedule" && next.task) {
-    next.task = undefined;
-  }
   // Scheduled jobs cannot reach an always-on agent; they ask the agent instead.
   if (start === "schedule" && next.target_kind === AGENT_INSTANCE_TARGET_KIND) {
     next.target_kind = "agent";
@@ -248,16 +241,15 @@ export function setAutomationFormEvent(
   return { ...draft, event, conditions: retainValidConditions(draft.conditions, def) };
 }
 
-/** Switches Does. A task forces retries off: the task owns its own retries. */
+/** Switches Does between asking an agent, telling an always-on agent, and starting a Loop. */
 export function setAutomationFormDoes(
   draft: AutomationFormDraft,
-  does: AutomationDoes,
+  does: AutomationFormDoes,
   loopWorkspaceId: string
 ): AutomationFormDraft {
   if (does === "loop") {
     return {
       ...draft,
-      task: undefined,
       target_kind: LOOP_TARGET_KIND,
       loop_target: draft.loop_target ?? emptyLoopTarget(loopWorkspaceId),
     };
@@ -265,26 +257,17 @@ export function setAutomationFormDoes(
   if (does === "always-on") {
     return {
       ...draft,
-      task: undefined,
       target_kind: AGENT_INSTANCE_TARGET_KIND,
       target_instance_scope: draft.target_instance_scope ?? "",
       loop_target: undefined,
     };
   }
-  const agentDraft: AutomationFormDraft = {
+  return {
     ...draft,
     target_kind: "agent",
     target_instance_scope: undefined,
     loop_target: undefined,
   };
-  if (does === "task" && draft.start === "schedule") {
-    return {
-      ...agentDraft,
-      task: draft.task ?? emptyJobTask(),
-      retry: retryDraftForStrategy("none"),
-    };
-  }
-  return { ...agentDraft, task: undefined };
 }
 
 /** The job create draft, only meaningful for schedule starts. */
@@ -298,7 +281,6 @@ export function automationFormJobDraft(draft: AutomationFormDraft): CreateAutoma
     target_kind: draft.target_kind,
     loop_target: draft.loop_target,
     workspace_id: draft.workspace_id,
-    task: draft.task,
     enabled: draft.enabled,
     retry: draft.retry,
     fire_limit: draft.fire_limit,
@@ -417,9 +399,6 @@ export function automationFormSentenceDraft(
       prompt: draft.prompt,
       loopName: draft.loop_target?.loop_name,
       loopInputs: draft.loop_target?.inputs,
-      // The daemon titles an untitled task after the automation.
-      taskTitle: draft.task?.title?.trim() ? draft.task.title : draft.name,
-      taskOwner: draft.task?.owner?.ref,
     },
     workspaceId: draft.scope === "workspace" ? draft.workspace_id : undefined,
   };

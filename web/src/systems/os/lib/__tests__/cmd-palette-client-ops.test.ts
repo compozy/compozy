@@ -314,7 +314,7 @@ describe("cmd-palette client-op table — daemon view/navigate/url", () => {
     expect(() => run("view.open", context, { action: { kind: "view" } })).toThrow(
       "malformed view.open payload"
     );
-    expect(() => run("navigate", context, { action: { kind: "tool", app: "tasks" } })).toThrow(
+    expect(() => run("navigate", context, { action: { kind: "tool", app: "loops" } })).toThrow(
       "malformed navigate payload"
     );
     expect(() => run("url.open", context, null)).toThrow("malformed url.open payload");

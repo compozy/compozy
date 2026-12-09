@@ -1,0 +1,235 @@
+{
+    "format_version": 1,
+    "definition_version": 1,
+    "definition": {
+        "apiVersion": "compozy.loop/v1",
+        "kind": "Loop",
+        "meta": {
+            "name": "fixture-watch-retired",
+            "version": 1,
+            "catalog": {}
+        },
+        "concurrency": "forbid",
+        "inputs": {
+            "target_task_id": {
+                "type": "string"
+            },
+            "target_run_id": {
+                "type": "string"
+            },
+            "workflow_id": {
+                "type": "string"
+            }
+        },
+        "contract": {
+            "goal": "",
+            "definition_of_done": "",
+            "iteration_cap": 3,
+            "no_progress": {
+                "window": 2
+            },
+            "budget": {
+                "tokens": 50000,
+                "wall_clock_sec": 1800,
+                "on_exceeded": "halt"
+            }
+        },
+        "graph": {
+            "nodes": [
+                {
+                    "id": "watch_task_done",
+                    "class": "source",
+                    "kind": "watch-events",
+                    "events": [
+                        {
+                            "kind": "task.run.completed",
+                            "filter": "event.task_id == inputs.target_task_id"
+                        }
+                    ]
+                },
+                {
+                    "id": "watch_coord_spawn",
+                    "class": "source",
+                    "kind": "watch-events",
+                    "events": [
+                        {
+                            "kind": "coordinator.spawned",
+                            "filter": "event.payload.workflow_id == inputs.workflow_id"
+                        }
+                    ]
+                },
+                {
+                    "id": "watch_mixed",
+                    "class": "source",
+                    "kind": "watch-events",
+                    "events": [
+                        {
+                            "kind": "task.blocked",
+                            "filter": "event.task_id == inputs.target_task_id"
+                        },
+                        {
+                            "kind": "loop.node.terminal",
+                            "filter": "event.payload.run_status == \"completed\""
+                        }
+                    ]
+                },
+                {
+                    "id": "watch_retired_field",
+                    "class": "source",
+                    "kind": "watch-events",
+                    "events": [
+                        {
+                            "kind": "loop.node.terminal",
+                            "filter": "event.payload.task_run_id == inputs.target_run_id"
+                        }
+                    ]
+                },
+                {
+                    "id": "watch_live_status",
+                    "class": "source",
+                    "kind": "watch-events",
+                    "events": [
+                        {
+                            "kind": "loop.node.terminal",
+                            "filter": "event.payload.run_status == \"completed\""
+                        }
+                    ]
+                },
+                {
+                    "id": "after_watch",
+                    "class": "action",
+                    "kind": "transform",
+                    "params": {
+                        "map": {
+                            "ok": {
+                                "value": true
+                            }
+                        }
+                    }
+                }
+            ],
+            "edges": [
+                {
+                    "from": "watch_task_done",
+                    "to": "after_watch"
+                },
+                {
+                    "from": "watch_coord_spawn",
+                    "to": "after_watch"
+                },
+                {
+                    "from": "watch_mixed",
+                    "to": "after_watch"
+                },
+                {
+                    "from": "watch_retired_field",
+                    "to": "after_watch"
+                },
+                {
+                    "from": "watch_live_status",
+                    "to": "after_watch"
+                }
+            ]
+        }
+    },
+    "resolved_defaults": {
+        "fan_out_batch_size": 10,
+        "run_loop_mode": "await",
+        "concurrency": "forbid"
+    },
+    "effective_config": {
+        "human_gate_enabled": false,
+        "reattempt_strategy": "failed_only",
+        "enabled_checks_json": {},
+        "iteration_cap": 3,
+        "budget_tokens": 50000,
+        "budget_wall_sec": 1800,
+        "budget_on_exceeded": "halt",
+        "no_progress_window": 2,
+        "fan_out_width": 4,
+        "gate_max_revisions": 3,
+        "runtime_defaults": {},
+        "runtime_rules": [],
+        "run_runtime_rules": [],
+        "environment": {
+            "mode": ""
+        },
+        "lifecycle": {
+            "RetryMaxAttempts": 3,
+            "RetryBackoffBase": 1000000000,
+            "RetryBackoffMax": 30000000000,
+            "LivenessSilenceWindow": 1800000000000,
+            "ResumeDeathStreakLimit": 3,
+            "PredicateCostLimit": 10000,
+            "WaitAdmissionAttempts": 3,
+            "WaitAdmissionInterval": 60000000000,
+            "AdmissionHorizon": 604800000000000,
+            "Autopause": []
+        },
+        "request_expire_after": ""
+    },
+    "tool_schemas": {},
+    "watch_events_contracts": {
+        "coordinator.spawned": {
+            "kind": "coordinator.spawned",
+            "stream": "event_summaries",
+            "ledger_types": ["coordinator.spawned"],
+            "payload_fields": [
+                "agent_name",
+                "coordinator_session_id",
+                "provider",
+                "model",
+                "workflow_id",
+                "decision_kind",
+                "decision"
+            ],
+            "required_vars": []
+        },
+        "loop.node.terminal": {
+            "kind": "loop.node.terminal",
+            "stream": "loop_run_events",
+            "ledger_types": ["node_succeeded", "node_failed"],
+            "payload_fields": [
+                "node_id",
+                "generation",
+                "item_index",
+                "task_id",
+                "task_run_id",
+                "status",
+                "run_status",
+                "error",
+                "details",
+                "output_ref"
+            ],
+            "required_vars": []
+        },
+        "task.blocked": {
+            "kind": "task.blocked",
+            "stream": "task_events",
+            "ledger_types": ["task.blocked"],
+            "payload_fields": ["block_id", "kind", "reason", "details", "parent_task_id"],
+            "required_vars": []
+        },
+        "task.run.completed": {
+            "kind": "task.run.completed",
+            "stream": "task_events",
+            "ledger_types": ["task.run.completed"],
+            "payload_fields": [
+                "previous_run_status",
+                "previous_session_id",
+                "recovery_action",
+                "recovery_reason"
+            ],
+            "required_vars": []
+        }
+    },
+    "template_sources": {},
+    "condition_sources": {
+        "nodes.watch_coord_spawn.events.0.filter": "event.payload.workflow_id == inputs.workflow_id",
+        "nodes.watch_live_status.events.0.filter": "event.payload.run_status == \"completed\"",
+        "nodes.watch_mixed.events.0.filter": "event.task_id == inputs.target_task_id",
+        "nodes.watch_mixed.events.1.filter": "event.payload.run_status == \"completed\"",
+        "nodes.watch_retired_field.events.0.filter": "event.payload.task_run_id == inputs.target_run_id",
+        "nodes.watch_task_done.events.0.filter": "event.task_id == inputs.target_task_id"
+    }
+}

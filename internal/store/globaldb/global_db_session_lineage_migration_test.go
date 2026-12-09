@@ -476,7 +476,7 @@ func TestGlobalDBSessionAnnotationMigration(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		ctx := globalMigrationTestContext(t)
-		rootPage := seedSessionAnnotationMigration(t, path, "00239_schema.sql")
+		rootPage := seedSessionAnnotationMigration(t, path, "00240_schema.sql")
 		for range 2 {
 			db, err := openGlobalMigrationUpgrade(t, path)
 			if err != nil {
@@ -574,7 +574,7 @@ func sessionTableRootPage(t *testing.T, db *sql.DB) int {
 func TestGlobalDBSessionStopFactsMigration(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-	rootPage := seedSessionAnnotationMigration(t, path, "00240_schema.sql")
+	rootPage := seedSessionAnnotationMigration(t, path, "00241_schema.sql")
 	ctx := globalMigrationTestContext(t)
 	for range 2 {
 		db, err := openGlobalMigrationUpgrade(t, path)
@@ -607,7 +607,7 @@ func TestGlobalDBSessionToolGrantMigration(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00241_schema.sql"))
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00242_schema.sql"))
 		if err != nil {
 			t.Fatal(err)
 		}

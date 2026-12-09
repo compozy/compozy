@@ -130,21 +130,6 @@ func (m HookMatcher) MatchesTask(payload TaskContext) bool {
 	)
 }
 
-// MatchesTaskRun matches task-run-family hooks.
-func (m HookMatcher) MatchesTaskRun(payload TaskRunContext) bool {
-	return m.matchTaskAutonomyFields(
-		payload.AgentName,
-		payload.WorkspaceID,
-		payload.TaskID,
-		payload.RunID,
-		payload.LoopRunID,
-		"",
-		"",
-		payload.WorkflowID,
-		payload.ReleaseReason,
-	)
-}
-
 // MatchesLoop matches loop-family hooks.
 func (m HookMatcher) MatchesLoop(payload LoopContext) bool {
 	return m.matchTaskAutonomyFields(

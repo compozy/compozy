@@ -41,34 +41,6 @@ func (h *RuntimeHarness) CaptureAutomationRuns(ctx context.Context, query url.Va
 	return h.Artifacts.CaptureJSON(ArtifactKindAutomationRuns, response.Runs)
 }
 
-// CaptureTasks stores the current task projection.
-func (h *RuntimeHarness) CaptureTasks(ctx context.Context, query url.Values) error {
-	var response compozycontract.TasksResponse
-	if err := h.UDSJSON(ctx, http.MethodGet, "/api/tasks"+encodeQuery(query), nil, &response); err != nil {
-		return err
-	}
-	return h.Artifacts.CaptureJSON(ArtifactKindTasks, response.Tasks)
-}
-
-// CaptureTaskRuns stores the task-run projection for one task.
-func (h *RuntimeHarness) CaptureTaskRuns(
-	ctx context.Context,
-	taskID string,
-	query url.Values,
-) error {
-	var response compozycontract.TaskRunsResponse
-	if err := h.UDSJSON(
-		ctx,
-		http.MethodGet,
-		"/api/tasks/"+taskID+"/runs"+encodeQuery(query),
-		nil,
-		&response,
-	); err != nil {
-		return err
-	}
-	return h.Artifacts.CaptureJSON(ArtifactKindTaskRuns, response.Runs)
-}
-
 // CaptureProviderCallsFile stores provider call markers or logs as a raw artifact.
 func (h *RuntimeHarness) CaptureProviderCallsFile(path string, mediaType string) error {
 	return h.Artifacts.CaptureFile(ArtifactKindProviderCalls, path, mediaType)

@@ -178,6 +178,7 @@ func newEffectivePolicyEvaluator(
 	toolsets ToolsetCatalog,
 	normalizedUniverse []ToolID,
 ) (*EffectivePolicyEvaluator, error) {
+	inputs, _ = dropRetiredPolicyInputs(inputs, toolsets, normalizedUniverse)
 	if err := validatePolicyInputs(inputs); err != nil {
 		return nil, err
 	}

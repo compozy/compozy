@@ -1,5 +1,14 @@
 package tools
 
+import (
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/compozy/compozy/internal/retired"
+)
+
 // RetiredMemoryToolIDs are tombstones and must never be reused.
 var RetiredMemoryToolIDs = []ToolID{
 	"compozy__memory_admin_history",
@@ -39,4 +48,144 @@ var RetiredMemoryToolIDs = []ToolID{
 	"compozy__memory_show",
 }
 
+// RetiredMemoryToolsetIDs are tombstones and must never be reused.
 var RetiredMemoryToolsetIDs = []ToolsetID{"compozy__memory", "compozy__memory_admin"}
+
+// ToolPolicy retains authored references until boundary validation resolves them.
+type ToolPolicy struct {
+	Tools     []string
+	Toolsets  []string
+	DenyTools []string
+}
+
+// IsRetiredToolID reports whether id is a permanently recognized retired tool tombstone.
+func IsRetiredToolID(id ToolID) bool {
+	return isRetiredPolicyTool(id)
+}
+
+// IsRetiredToolsetID reports whether id is a permanently recognized retired toolset tombstone.
+func IsRetiredToolsetID(id ToolsetID) bool {
+	return isRetiredPolicyToolset(id)
+}
+
+// DropRetiredToolReferences ignores only explicitly retired references without mutating the input.
+func DropRetiredToolReferences(policy ToolPolicy) (filtered ToolPolicy, dropped []string) {
+	filter := func(values []string, toolsets bool) []string {
+		if values == nil {
+			return nil
+		}
+		result := make([]string, 0, len(values))
+		for _, raw := range values {
+			id := strings.TrimSpace(raw)
+			removed := isRetiredPolicyTool(ToolID(id))
+			if toolsets {
+				removed = isRetiredPolicyToolset(ToolsetID(id))
+			}
+			if removed {
+				if !slices.Contains(dropped, id) {
+					dropped = append(dropped, id)
+				}
+				continue
+			}
+			result = append(result, raw)
+		}
+		return result
+	}
+	filtered.Toolsets = filter(policy.Toolsets, true)
+	filtered.Tools = filter(policy.Tools, false)
+	filtered.DenyTools = filter(policy.DenyTools, false)
+	return filtered, dropped
+}
+
+var retiredToolPolicyWarnings sync.Map
+
+// WarnRetiredToolReferences reports retired tool/toolset references once per owner per process.
+func WarnRetiredToolReferences(owner string, dropped []string) {
+	if len(dropped) == 0 {
+		return
+	}
+	key := strings.TrimSpace(owner)
+	if _, loaded := retiredToolPolicyWarnings.LoadOrStore(key, struct{}{}); loaded {
+		return
+	}
+	slog.Warn(
+		"retired.reference_ignored",
+		"owner", key,
+		"surface", string(retired.Tool),
+		"ids", dropped,
+	)
+}
+
+// dropRetiredPolicyInputs strips retired tools/toolsets that are not present in the live
+// universe or toolset catalog, preserving Agent.Enforced so retired-only policies never widen.
+func dropRetiredPolicyInputs(
+	inputs PolicyInputs,
+	toolsets ToolsetCatalog,
+	normalizedUniverse []ToolID,
+) (PolicyInputs, []string) {
+	var dropped []string
+	recordDropped := func(id string) {
+		if id != "" && !slices.Contains(dropped, id) {
+			dropped = append(dropped, id)
+		}
+	}
+	shouldDropTool := func(id ToolID) bool {
+		if !isRetiredPolicyTool(id) {
+			return false
+		}
+		// Auto-activating Phase-1 seam: keep live Task tools until Phase 4 removes them from the universe.
+		return !slices.Contains(normalizedUniverse, id)
+	}
+	shouldDropToolset := func(id ToolsetID) bool {
+		if !isRetiredPolicyToolset(id) {
+			return false
+		}
+		// Auto-activating Phase-1 seam: keep live Task toolsets until Phase 4 removes them from the catalog.
+		_, live := toolsets.Get(id)
+		return !live
+	}
+	filterPatterns := func(values []ToolPattern) []ToolPattern {
+		return slices.DeleteFunc(slices.Clone(values), func(pattern ToolPattern) bool {
+			id, exact := pattern.exactID()
+			if exact && shouldDropTool(id) {
+				recordDropped(string(id))
+				return true
+			}
+			return false
+		})
+	}
+	filterToolsets := func(values []ToolsetID) []ToolsetID {
+		return slices.DeleteFunc(slices.Clone(values), func(id ToolsetID) bool {
+			if shouldDropToolset(id) {
+				recordDropped(string(id))
+				return true
+			}
+			return false
+		})
+	}
+	inputs.AllowTools = filterPatterns(inputs.AllowTools)
+	inputs.DenyTools = filterPatterns(inputs.DenyTools)
+	inputs.AllowToolsets = filterToolsets(inputs.AllowToolsets)
+	inputs.Agent.Enforced = inputs.Agent.Enforced || len(inputs.Agent.Tools) > 0 || len(inputs.Agent.Toolsets) > 0
+	inputs.Agent.Tools = filterPatterns(inputs.Agent.Tools)
+	inputs.Agent.DenyTools = filterPatterns(inputs.Agent.DenyTools)
+	inputs.Agent.Toolsets = filterToolsets(inputs.Agent.Toolsets)
+	inputs.Session.Tools = slices.DeleteFunc(slices.Clone(inputs.Session.Tools), func(id ToolID) bool {
+		if shouldDropTool(id) {
+			recordDropped(string(id))
+			return true
+		}
+		return false
+	})
+	return inputs, dropped
+}
+
+func isRetiredPolicyTool(id ToolID) bool {
+	_, removed := retired.Lookup(retired.Tool, string(id))
+	return removed
+}
+
+func isRetiredPolicyToolset(id ToolsetID) bool {
+	_, removed := retired.Lookup(retired.Toolset, string(id))
+	return removed
+}

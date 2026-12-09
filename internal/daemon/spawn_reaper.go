@@ -9,9 +9,10 @@ import (
 	"sync"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 const (
@@ -23,11 +24,11 @@ const (
 )
 
 type spawnLeaseReleaser interface {
-	ReleaseSessionRunLeases(
+	ReleaseSession(
 		context.Context,
-		taskpkg.SessionLeaseRelease,
-		taskpkg.ActorContext,
-	) ([]taskpkg.SessionLeaseReleaseResult, error)
+		execution.SessionRelease,
+		actorpkg.Context,
+	) ([]execution.Key, error)
 }
 
 // spawnReaperTTLStopper lets the concrete session manager classify prompt
@@ -48,15 +49,15 @@ var (
 )
 
 type spawnReaper struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	sessions SessionManager
-	tasks    spawnLeaseReleaser
-	hooks    session.SpawnHooks
-	logger   *slog.Logger
-	now      func() time.Time
-	interval time.Duration
-	wg       sync.WaitGroup
+	ctx        context.Context
+	cancel     context.CancelFunc
+	sessions   SessionManager
+	executions spawnLeaseReleaser
+	hooks      session.SpawnHooks
+	logger     *slog.Logger
+	now        func() time.Time
+	interval   time.Duration
+	wg         sync.WaitGroup
 }
 
 type spawnReaperReport struct {
@@ -77,7 +78,7 @@ type spawnReapCandidate struct {
 func newSpawnReaper(
 	ctx context.Context,
 	sessions SessionManager,
-	tasks spawnLeaseReleaser,
+	executions spawnLeaseReleaser,
 	hooks session.SpawnHooks,
 	logger *slog.Logger,
 	now func() time.Time,
@@ -89,8 +90,8 @@ func newSpawnReaper(
 	if sessions == nil {
 		return nil, errors.New("daemon: spawn reaper requires session manager")
 	}
-	if tasks == nil {
-		return nil, errors.New("daemon: spawn reaper requires task lease releaser")
+	if executions == nil {
+		return nil, errors.New("daemon: spawn reaper requires execution lease releaser")
 	}
 	if logger == nil {
 		logger = slog.Default()
@@ -103,14 +104,14 @@ func newSpawnReaper(
 	}
 	reaperCtx, cancel := context.WithCancel(ctx)
 	return &spawnReaper{
-		ctx:      reaperCtx,
-		cancel:   cancel,
-		sessions: sessions,
-		tasks:    tasks,
-		hooks:    hooks,
-		logger:   logger,
-		now:      now,
-		interval: interval,
+		ctx:        reaperCtx,
+		cancel:     cancel,
+		sessions:   sessions,
+		executions: executions,
+		hooks:      hooks,
+		logger:     logger,
+		now:        now,
+		interval:   interval,
 	}, nil
 }
 
@@ -301,7 +302,7 @@ func (r *spawnReaper) reap(
 	switch freshness {
 	case spawnCandidateEnded:
 		// The child stopped on its own since the snapshot: it needs no stop, but its
-		// task-run leases still go back now rather than at lease expiry.
+		// Execution leases return now rather than at lease expiry.
 		released, releaseErr := r.releaseChildLeases(ctx, child, reason)
 		if report != nil {
 			report.ReleasedLeases += released
@@ -406,14 +407,13 @@ func (r *spawnReaper) finishReap(
 }
 
 func (r *spawnReaper) releaseChildLeases(ctx context.Context, child *session.Info, reason string) (int, error) {
-	actor, err := taskpkg.DeriveDaemonActorContext("spawn-reaper", "daemon.spawn_reaper")
+	actor, err := actorpkg.DeriveDaemonContext("spawn-reaper", "daemon.spawn_reaper")
 	if err != nil {
 		return 0, err
 	}
-	results, err := r.tasks.ReleaseSessionRunLeases(ctx, taskpkg.SessionLeaseRelease{
-		SessionID: child.ID,
-		Reason:    reason,
-		Now:       r.now().UTC(),
+	results, err := r.executions.ReleaseSession(ctx, execution.SessionRelease{
+		ReadScope: actorpkg.ReadScope{ProfileID: child.ProfileID}, WorkspaceID: child.WorkspaceID,
+		SessionID: child.ID, Reason: reason,
 	}, actor)
 	if err != nil {
 		return 0, err

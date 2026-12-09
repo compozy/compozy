@@ -169,6 +169,7 @@ func (d *Daemon) applyCoreDefaults() {
 				path,
 				globaldb.WithClock(d.now),
 				globaldb.WithOperatorHomeDir(operatorHome),
+				globaldb.WithDaemonUpgradeAuthority(d.homePaths),
 				globaldb.WithMigrationProgress(d.migrationProgressReporter()),
 				globaldb.WithSessionEventMetadataOpener(
 					sessiondb.NewEventMetadataOpener(d.homePaths.SessionsDir),

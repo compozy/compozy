@@ -28,6 +28,7 @@ import type {
 } from "../../lib/loop-run-registers-view";
 import type { LoopInspectLane } from "./inspect/loop-run-inspect-register";
 import type { LoopFanoutRollup, LoopRosterNode } from "../../types";
+import type { LoopExecutionTarget } from "./executions/loop-execution-sheet";
 import { LoopRunAboutRail } from "./loop-run-about-rail";
 import { LoopRunBriefing } from "./loop-run-briefing";
 import { LoopRunPageFrame } from "./loop-run-page-frame";
@@ -43,6 +44,8 @@ export type { LoopRunStoryPaging } from "./loop-run-story";
 import { LoopRunLineageSection } from "./loop-run-lineage-section";
 import { LoopRunNeedsYouCard } from "./loop-run-needs-you-card";
 import type { LoopRunStoryPaging } from "./loop-run-story";
+import { LoopUpgradePauseBanner } from "./loop-upgrade-pause-banner";
+import type { LoopQuarantineGroupAction } from "./recovery/loop-quarantine-rows";
 import type { LoopRunRequestState } from "./requests/loop-request-questionnaire";
 import { LoopRunUsageRail } from "./loop-run-usage-rail";
 
@@ -147,8 +150,24 @@ export interface LoopRunPageBodyProps extends Omit<ComponentProps<"div">, "child
   prunedSessionIds?: ReadonlySet<string>;
   /** Renders the verb cluster for a node opened in the operator register. */
   renderNodeActions?: (node: LoopNodeLifecycle) => ReactNode;
+  /** Opens the S5 execution detail sheet for a step. */
+  onOpenExecution?: (target: LoopExecutionTarget) => void;
   /** Opens the quarantine entry sheet for the quarantined node id. */
   onOpenQuarantine?: (nodeId: string) => void;
+  /** Opens the grouped quarantine sheet for one quarantine reason. */
+  onOpenQuarantineGroup?: (reason: string) => void;
+  /** Starts a bulk quarantine action (requeue, cancel, or amend) for one cause group. */
+  onQuarantineGroupAction?: (request: LoopQuarantineGroupAction) => void;
+  /** Opens the watch amend dialog for a single watch-quarantined step. */
+  onSingleWatchAmend?: (node: LoopNodeLifecycle) => void;
+  /** Triggers a single-step retry or cancel from a single-node upgrade cause row. */
+  onSingleNodeVerb?: (verb: "requeue" | "cancel", node: LoopNodeLifecycle) => void;
+  /** True while a bulk quarantine mutation is in flight. */
+  isQuarantinePending?: boolean;
+  /** Run-level controls wired into the S9 upgrade pause banner. */
+  onResumeRun?: () => void;
+  onCancelRun?: () => void;
+  pendingRunVerb?: "pause" | "resume" | "cancel";
   onDecision: (decision: LoopGateDecision, gateId: string) => void;
 
   requests?: readonly LoopRequestView[];
@@ -197,7 +216,16 @@ export function LoopRunPageBody({
   onNodeSelectionChange,
   prunedSessionIds,
   renderNodeActions,
+  onOpenExecution,
   onOpenQuarantine,
+  onOpenQuarantineGroup,
+  onQuarantineGroupAction,
+  onSingleWatchAmend,
+  onSingleNodeVerb,
+  isQuarantinePending,
+  onResumeRun,
+  onCancelRun,
+  pendingRunVerb,
   onDecision,
   requests = NO_REQUESTS,
   requestFocus,
@@ -236,6 +264,13 @@ export function LoopRunPageBody({
                 <LoopRunBriefingSkeleton />
               </SkeletonRegion>
             ) : null}
+            <LoopUpgradePauseBanner
+              onCancel={onCancelRun}
+              onResume={onResumeRun}
+              pendingRunVerb={pendingRunVerb}
+              quarantinedCount={quarantinedNodes.length}
+              run={run}
+            />
             {status === "needs-approval" || quarantinedNodes.length > 0 || requests.length > 0 ? (
               // The anchor, and only the anchor. `LoopRunNeedsYouCard` owns the
               // `loop-run-needs-you` test id and the labelled region; repeating
@@ -245,8 +280,13 @@ export function LoopRunPageBody({
                 <LoopRunNeedsYouCard
                   fallbackFacts={approvalFallbackFacts}
                   isPending={pendingAction === "approve"}
+                  isQuarantinePending={isQuarantinePending}
                   onDecision={onDecision}
                   onOpenQuarantine={onOpenQuarantine}
+                  onOpenQuarantineGroup={onOpenQuarantineGroup}
+                  onQuarantineGroupAction={onQuarantineGroupAction}
+                  onSingleNodeVerb={onSingleNodeVerb}
+                  onSingleWatchAmend={onSingleWatchAmend}
                   quarantinedNodes={quarantinedNodes}
                   request={approvalRequest}
                   requestState={requestState}
@@ -286,6 +326,7 @@ export function LoopRunPageBody({
               nodeLifecycles={nodeLifecycles ?? []}
               isLoadingMoreRoster={isLoadingMoreRoster}
               onLoadMoreRoster={onLoadMoreRoster}
+              onOpenExecution={onOpenExecution}
               renderNodeActions={renderNodeActions}
               graph={graph}
               isLive={isLive}

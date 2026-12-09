@@ -2,7 +2,7 @@ import { createStoreLogic, type EnqueueObject, type TriggerObject } from "@xstat
 
 import { notifyUser } from "@/lib/user-feedback";
 
-export type HomeAttentionResolvedKind = "approved" | "rejected";
+export type HomeAttentionResolvedKind = "requeued";
 
 export type HomeAttentionOperation =
   | { requestId: number; status: "pending" }
@@ -14,32 +14,18 @@ export interface HomeAttentionActionsContext {
 }
 
 interface HomeAttentionExecution {
-  execute: (id: string) => Promise<unknown>;
-  refreshOverview: () => Promise<void>;
+  execute: () => Promise<unknown>;
+  refresh: () => Promise<unknown>;
 }
 
-type HomeAttentionIntent = "approve" | "reject" | "retry";
-
-const intentOutcome: Record<
-  HomeAttentionIntent,
-  { failure: string; resolved: HomeAttentionResolvedKind | null }
-> = {
-  approve: { failure: "Failed to approve task", resolved: "approved" },
-  reject: { failure: "Failed to reject task", resolved: "rejected" },
-  retry: { failure: "Failed to retry run", resolved: null },
-};
-
 type HomeAttentionActionsEventPayloadMap = {
-  approveRequested: HomeAttentionExecution & { id: string };
-  rejectRequested: HomeAttentionExecution & { id: string };
   retryRequested: HomeAttentionExecution & { id: string };
-  overviewRefreshFailed: { message: string };
-  rowOperationCompleted: { id: string; refreshOverview: () => Promise<void>; requestId: number };
+  refreshFailed: { message: string };
   rowOperationFailed: { error: string; id: string; requestId: number };
   rowResolved: {
     id: string;
     kind: HomeAttentionResolvedKind;
-    refreshOverview: () => Promise<void>;
+    refresh: () => Promise<unknown>;
     requestId: number;
   };
 };
@@ -56,19 +42,10 @@ export function createHomeAttentionActionsLogic() {
   return createStoreLogic<HomeAttentionActionsContext, HomeAttentionActionsEventPayloadMap>({
     context: { nextRequestId: 0, operations: {} },
     on: {
-      approveRequested: (context, event, enqueue) =>
-        startOperation(context, event, "approve", enqueue),
-      rejectRequested: (context, event, enqueue) =>
-        startOperation(context, event, "reject", enqueue),
-      retryRequested: (context, event, enqueue) => startOperation(context, event, "retry", enqueue),
-      overviewRefreshFailed: (context, event, enqueue) => {
+      retryRequested: (context, event, enqueue) => startOperation(context, event, enqueue),
+      refreshFailed: (context, event, enqueue) => {
         enqueue.effect(() => notifyUser({ message: event.message, tone: "error" }));
         return context;
-      },
-      rowOperationCompleted: (context, event, enqueue) => {
-        if (!matchingOperation(context, event)) return;
-        enqueueOverviewRefresh(enqueue, event.refreshOverview);
-        return { ...context, operations: withoutOperation(context, event.id) };
       },
       rowOperationFailed: (context, event, enqueue) => {
         if (!matchingOperation(context, event)) return;
@@ -78,7 +55,7 @@ export function createHomeAttentionActionsLogic() {
       rowResolved: (context, event, enqueue) => {
         const operation = matchingOperation(context, event);
         if (!operation) return;
-        enqueueOverviewRefresh(enqueue, event.refreshOverview);
+        enqueueRefresh(enqueue, event.refresh);
         return {
           ...context,
           operations: {
@@ -98,14 +75,13 @@ export function createHomeAttentionActionsLogic() {
 function startOperation(
   context: HomeAttentionActionsContext,
   event: HomeAttentionExecution & { id: string },
-  kind: HomeAttentionIntent,
   enqueue: HomeAttentionActionsEnqueue
 ): HomeAttentionActionsContext | undefined {
   const { id } = event;
   if (!id || context.operations[id]?.status === "pending") return;
   const requestId = context.nextRequestId + 1;
   enqueue.effect(async ({ trigger }) => {
-    await executeOperation(trigger, event, id, requestId, kind);
+    await executeOperation(trigger, event, id, requestId);
   });
   return {
     ...context,
@@ -121,40 +97,31 @@ async function executeOperation(
   trigger: HomeAttentionActionsTrigger,
   execution: HomeAttentionExecution,
   id: string,
-  requestId: number,
-  kind: HomeAttentionIntent
+  requestId: number
 ): Promise<void> {
-  const outcome = intentOutcome[kind];
   try {
-    await execution.execute(id);
-    if (outcome.resolved !== null) {
-      trigger.rowResolved({
-        id,
-        kind: outcome.resolved,
-        refreshOverview: execution.refreshOverview,
-        requestId,
-      });
-    } else {
-      trigger.rowOperationCompleted({ id, refreshOverview: execution.refreshOverview, requestId });
-    }
+    await execution.execute();
+    trigger.rowResolved({
+      id,
+      kind: "requeued",
+      refresh: execution.refresh,
+      requestId,
+    });
   } catch (error) {
     trigger.rowOperationFailed({
-      error: errorMessage(error, outcome.failure),
+      error: errorMessage(error, "Failed to retry Loop step"),
       id,
       requestId,
     });
   }
 }
 
-function enqueueOverviewRefresh(
-  enqueue: HomeAttentionActionsEnqueue,
-  refreshOverview: () => Promise<void>
-) {
+function enqueueRefresh(enqueue: HomeAttentionActionsEnqueue, refresh: () => Promise<unknown>) {
   enqueue.effect(async ({ trigger }) => {
     try {
-      await refreshOverview();
+      await refresh();
     } catch (error) {
-      trigger.overviewRefreshFailed({
+      trigger.refreshFailed({
         message: errorMessage(error, "Failed to refresh dashboard"),
       });
     }

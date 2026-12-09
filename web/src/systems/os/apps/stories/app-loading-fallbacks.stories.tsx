@@ -70,19 +70,6 @@ export const SettingsProviders: Story = {
   args: { app: "settings", pathname: "/settings/providers" },
 };
 
-export const TasksList: Story = { args: { app: "tasks", pathname: "/tasks" } };
-export const TasksBoard: Story = {
-  args: { app: "tasks", pathname: "/tasks", search: { mode: "kanban" } },
-};
-export const TasksInbox: Story = {
-  args: { app: "tasks", pathname: "/tasks", search: { mode: "inbox" } },
-};
-export const TasksDashboard: Story = {
-  args: { app: "tasks", pathname: "/tasks", search: { mode: "dashboard" } },
-};
-export const TaskDetail: Story = { args: { app: "tasks", pathname: "/tasks/task-1" } };
-export const TaskRun: Story = { args: { app: "tasks", pathname: "/tasks/task-1/runs/run-1" } };
-
 export const LoopsCatalog: Story = { args: { app: "loops", pathname: "/loops" } };
 export const LoopsCatalogCards: Story = {
   args: { app: "loops", pathname: "/loops", search: { view: "cards" } },

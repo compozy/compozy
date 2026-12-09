@@ -14,6 +14,7 @@ import (
 
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/retired"
 
 	"github.com/compozy/compozy/internal/subprocess"
 )
@@ -78,7 +79,28 @@ func methodNotFoundRPCError(method string) error {
 	)
 }
 
+func hostAPIRetiredRPCError(retiredErr *ErrHostAPIRetiredError) error {
+	if retiredErr == nil {
+		return subprocess.NewRPCError(HostAPIRetiredCode, ErrCodeHostAPIRetired, map[string]string{
+			"code": ErrCodeHostAPIRetired,
+		})
+	}
+	data := map[string]string{
+		"code":              ErrCodeHostAPIRetired,
+		hostAPIMethodKey:    strings.TrimSpace(retiredErr.Method),
+		"removed_in":        retired.RemovalVersion,
+		extensionStateError: retiredErr.Error(),
+	}
+	if replacement := strings.TrimSpace(retiredErr.Replacement); replacement != "" {
+		data["replacement"] = replacement
+	}
+	return subprocess.NewRPCError(HostAPIRetiredCode, retiredErr.Error(), data)
+}
+
 func rpcCapabilityDenied(err error) error {
+	if retiredErr, ok := errors.AsType[*ErrHostAPIRetiredError](err); ok {
+		return hostAPIRetiredRPCError(retiredErr)
+	}
 	denied, ok := errors.AsType[*ErrCapabilityDenied](err)
 	if !ok {
 		return err

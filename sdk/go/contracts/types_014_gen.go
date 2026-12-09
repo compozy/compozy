@@ -4,10 +4,11 @@ package contracts
 
 import "encoding/json"
 
-type Ownership struct {
-	Kind OwnerKind `json:"kind"`
-	Ref  string    `json:"ref"`
+type OpenURLEffect struct {
+	URL string `json:"url"`
 }
+
+type OriginKind string
 
 type Pagination struct {
 	HasMore  bool `json:"has_more"`
@@ -207,10 +208,4 @@ type PanelRowSession struct {
 	Model        string `json:"model,omitempty"`
 	WorktreeID   string `json:"worktree_id,omitempty"`
 	LastActivity string `json:"last_activity,omitempty"`
-}
-
-type PanelSegment struct {
-	Value float64 `json:"value"`
-	Tone  string  `json:"tone"`
-	Label string  `json:"label"`
 }

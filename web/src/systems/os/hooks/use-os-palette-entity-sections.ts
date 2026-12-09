@@ -5,19 +5,16 @@ import {
   useAutomationTriggers,
 } from "@/systems/automation";
 import { useLoops } from "@/systems/loops";
-import { useTasks } from "@/systems/tasks";
 import { useActiveWorkspace, useWorktrees } from "@/systems/workspace";
 
 import {
   agentRoute,
   loopRoute,
-  paletteTaskFilters,
   paletteWorkspaceCatalogFilters,
   paletteAutomationViews,
   projectAutomationRows,
   rowSeed,
   section,
-  taskRoute,
   projectWorktreeRows,
   workspaceLabel,
   type OsPaletteDomainSection,
@@ -44,7 +41,6 @@ export function useOsPaletteEntitySections(
   return [
     useWorktreeSection(context, catalogs),
     useAgentSection(context, catalogs),
-    useTaskSection(context),
     useLoopSection(context, catalogs),
     useAutomationSection(context),
   ];
@@ -119,37 +115,6 @@ function useAgentSection(context: OsPaletteDomainContext, catalogs: OsPaletteWor
     context.query,
     context.signals,
     { limit: context.domainLimit, catalogTotal: rows.length }
-  );
-}
-
-function useTaskSection(context: OsPaletteDomainContext) {
-  const enabled = paletteDomainEnabled(context, "Tasks");
-  const tasks = useTasks(paletteTaskFilters(context.scope), { enabled });
-  usePaletteInfiniteCatalog(tasks, enabled);
-  if (context.signals === null) return EMPTY_SECTION("Tasks");
-  return section(
-    "Tasks",
-    tasks.data.map(task =>
-      rowSeed(
-        "Tasks",
-        {
-          key: `task:${task.id}`,
-          label: task.title,
-          detail: task.identifier,
-          status: task.status,
-          workspaceLabel: workspaceLabel(context.scope, task.workspace_id, context.workspaceNames),
-          app: "tasks",
-          route: taskRoute(task.id),
-          ...(task.workspace_id ? { workspaceId: task.workspace_id } : {}),
-        },
-        task.identifier ? [task.identifier] : []
-      )
-    ),
-    tasks,
-    enabled,
-    context.query,
-    context.signals,
-    { limit: context.domainLimit, catalogTotal: tasks.total }
   );
 }
 

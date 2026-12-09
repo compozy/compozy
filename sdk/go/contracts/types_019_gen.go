@@ -7,10 +7,6 @@ import (
 	"time"
 )
 
-type SessionCreateResult struct {
-	SessionID string `json:"session_id"`
-}
-
 type SessionDerivationPayload struct {
 	Kind                  LineageKind `json:"kind"`
 	SourceSessionID       string      `json:"source_session_id"`
@@ -257,4 +253,14 @@ type SessionPanelManifest struct {
 	Program     bool             `json:"program,omitzero"`
 	Source      PanelSource      `json:"source"`
 	DefaultSize string           `json:"default_size,omitempty"`
+}
+
+type SessionPostCreatePatch struct {
+	Deny        bool    `json:"deny,omitempty"`
+	DenyReason  string  `json:"deny_reason,omitempty"`
+	SessionName *string `json:"session_name,omitempty"`
+	SessionType *string `json:"session_type,omitempty"`
+	AgentName   *string `json:"agent_name,omitempty"`
+	WorkspaceID *string `json:"workspace_id,omitempty"`
+	Workspace   *string `json:"workspace,omitempty"`
 }

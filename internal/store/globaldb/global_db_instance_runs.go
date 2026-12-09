@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 const instancePauseActorPrefix = "agent_instance:"
@@ -87,13 +87,13 @@ func recordInstanceRunPause(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	runID string,
-	actor taskpkg.ActorContext,
+	actorCtx actor.Context,
 	now time.Time,
 ) error {
-	if actor.Actor.Kind.Normalize() != taskpkg.ActorKindDaemon {
+	if actorCtx.Actor.Kind.Normalize() != actor.KindDaemon {
 		return nil
 	}
-	id, ok := strings.CutPrefix(actor.Actor.Ref, instancePauseActorPrefix)
+	id, ok := strings.CutPrefix(actorCtx.Actor.Ref, instancePauseActorPrefix)
 	if !ok {
 		return nil
 	}

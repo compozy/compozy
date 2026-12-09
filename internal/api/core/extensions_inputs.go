@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/gin-gonic/gin"
 )
 
@@ -25,14 +25,14 @@ type ExtensionInputsService interface {
 		ctx context.Context,
 		name string,
 		scope string,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) (contract.ExtensionInputsPayload, error)
 	SetExtensionInputs(
 		ctx context.Context,
 		name string,
 		scope string,
 		req contract.SetExtensionInputsRequest,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) (contract.ExtensionInputsPayload, error)
 }
 

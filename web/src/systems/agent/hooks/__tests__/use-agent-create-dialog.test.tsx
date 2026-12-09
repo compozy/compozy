@@ -250,7 +250,7 @@ describe("useAgentCreateDialog", () => {
         prompt: "Own release readiness.",
         tools: ["compozy__skill_view"],
         toolsets: ["compozy__catalog"],
-        denyTools: ["compozy__task_*"],
+        denyTools: ["compozy__loop_*"],
         disabledSkills: ["copywriting"],
         permissions: "approve-reads",
       });
@@ -282,7 +282,7 @@ describe("useAgentCreateDialog", () => {
             reasoning_effort: "high",
             tools: ["compozy__skill_view"],
             toolsets: ["compozy__catalog"],
-            deny_tools: ["compozy__task_*"],
+            deny_tools: ["compozy__loop_*"],
             permissions: "approve-reads",
             category_path: ["Engineering", "Release"],
             skills: { disabled: ["copywriting"] },

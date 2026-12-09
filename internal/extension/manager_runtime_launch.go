@@ -16,6 +16,7 @@ import (
 
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/retired"
 	"github.com/compozy/compozy/internal/store"
 
 	"github.com/compozy/compozy/internal/subprocess"
@@ -109,6 +110,18 @@ func (m *Manager) registerRuntimeHostMethods(
 			),
 		); err != nil {
 			return fmt.Errorf("register host method %q: %w", method, err)
+		}
+	}
+	for _, method := range retired.Names(retired.HostMethod) {
+		if _, exists := m.hostMethods[method]; exists {
+			continue
+		}
+		replacement, _ := retired.Lookup(retired.HostMethod, method)
+		retiredErr := &ErrHostAPIRetiredError{Method: method, Replacement: replacement}
+		if err := process.HandleMethod(method, func(context.Context, json.RawMessage) (any, error) {
+			return nil, hostAPIRetiredRPCError(retiredErr)
+		}); err != nil {
+			return fmt.Errorf("register retired host method %q: %w", method, err)
 		}
 	}
 	return nil

@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -119,7 +119,7 @@ func (n *daemonNativeTools) extensionInfo(
 	}).result(req.View, &contract.InstallExtensionResponse{Extension: item})
 }
 
-func nativeExtensionDefaultRead(actor taskpkg.ActorContext) bool {
+func nativeExtensionDefaultRead(actor actorpkg.Context) bool {
 	profileID := strings.TrimSpace(actor.ReadScope.ProfileID)
 	return strings.TrimSpace(actor.Scope.WorkspaceID) == "" && (profileID == "" || profileID == store.DefaultProfileID)
 }

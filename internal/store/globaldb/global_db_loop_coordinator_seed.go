@@ -2,192 +2,125 @@ package globaldb
 
 import (
 	"context"
-	"encoding/json"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
-	taskpkg "github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-func (g *LoopRepo) reserveLoopCoordinatorRunWithExecutor(
+const loopCoordinatorActorRef = "loop-coordinator"
+
+func (g *LoopRepo) reserveLoopCoordinatorExecutionWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
-	origin taskpkg.Origin,
+	origin actor.Origin,
 	now time.Time,
-	runID string,
+	executionID string,
 	idempotencyKey string,
-) (taskpkg.Run, bool, error) {
-	taskID, err := g.ensureLoopCoordinatorTaskWithExecutor(ctx, exec, run, now)
-	if err != nil {
-		return taskpkg.Run{}, false, err
-	}
-	return g.reserveCoordinatorRun(
-		ctx,
-		exec,
-		taskID,
-		string(run.ID),
-		strings.TrimSpace(runID),
-		strings.TrimSpace(idempotencyKey),
-		origin,
-		now,
-	)
+) (execution.Execution, bool, error) {
+	return reserveLoopCoordinatorExecution(ctx, exec, run, origin, now, executionID, idempotencyKey)
 }
 
-func (g *LoopRepo) reserveOrReuseOpenLoopCoordinatorRunWithExecutor(
+func reserveLoopCoordinatorExecution(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
-	origin taskpkg.Origin,
+	origin actor.Origin,
+	now time.Time,
+	executionID string,
+	idempotencyKey string,
+) (execution.Execution, bool, error) {
+	execID := strings.TrimSpace(executionID)
+	if execID == "" {
+		generated, err := store.NewID("exec")
+		if err != nil {
+			return execution.Execution{}, false, fmt.Errorf("store: generate loop coordinator execution id: %w", err)
+		}
+		execID = generated
+	}
+	res := execution.Reservation{
+		ReadScope:      actor.ReadScope{ProfileID: strings.TrimSpace(run.ProfileID)},
+		WorkspaceID:    string(run.WorkspaceID),
+		RunID:          string(run.ID),
+		ExecutionID:    execID,
+		Kind:           execution.KindCoordinator,
+		Origin:         origin,
+		IdempotencyKey: strings.TrimSpace(idempotencyKey),
+		QueuedAt:       now.UTC(),
+	}
+	reserved, created, err := reserveLoopExecutionWithExecutor(ctx, exec, &res)
+	if err != nil {
+		return execution.Execution{}, false, err
+	}
+	return created, !reserved.Existing, nil
+}
+
+func (g *LoopRepo) reserveOrReuseOpenLoopCoordinatorExecutionWithExecutor(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	run looppkg.Run,
+	origin actor.Origin,
 	now time.Time,
 	idempotencyKey string,
-) (taskpkg.Run, error) {
-	coordinator, _, err := g.reserveLoopCoordinatorRunWithExecutor(
-		ctx,
-		exec,
-		run,
-		origin,
-		now,
-		"",
-		idempotencyKey,
+) (execution.Execution, error) {
+	return reserveOrReuseOpenLoopCoordinatorExecution(ctx, exec, run, origin, now, idempotencyKey)
+}
+
+func reserveOrReuseOpenLoopCoordinatorExecution(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	run looppkg.Run,
+	origin actor.Origin,
+	now time.Time,
+	idempotencyKey string,
+) (execution.Execution, error) {
+	openID, err := findOpenCoordinatorExecutionIDWithExecutor(ctx, exec, string(run.ID))
+	if err != nil {
+		return execution.Execution{}, err
+	}
+	if openID != "" {
+		return getLoopExecutionByIDWithExecutor(ctx, exec, openID)
+	}
+	created, _, err := reserveLoopCoordinatorExecution(
+		ctx, exec, run, origin, now, "", idempotencyKey,
 	)
 	if err == nil {
-		return coordinator, nil
+		return created, nil
 	}
-	if !errors.Is(err, taskpkg.ErrInvalidStatusTransition) {
-		return taskpkg.Run{}, err
+	if !errors.Is(err, execution.ErrConflict) {
+		return execution.Execution{}, err
 	}
-
-	taskID := loopCoordinatorTaskID(run.ID)
-	openRunID, lookupErr := g.tasks.findOpenRunIDForQueuedRunReservation(ctx, exec, taskID, "")
-	if lookupErr != nil {
-		return taskpkg.Run{}, lookupErr
+	openID, lookupErr := findOpenCoordinatorExecutionIDWithExecutor(ctx, exec, string(run.ID))
+	if lookupErr != nil || openID == "" {
+		if lookupErr != nil {
+			return execution.Execution{}, lookupErr
+		}
+		return execution.Execution{}, err
 	}
-	if openRunID == "" {
-		return taskpkg.Run{}, err
-	}
-	openRun, lookupErr := g.tasks.getTaskRunWithExecutor(ctx, exec, openRunID)
-	if lookupErr != nil {
-		return taskpkg.Run{}, lookupErr
-	}
-	if openRun.TaskID != taskID ||
-		openRun.RunKind.Normalize() != taskpkg.RunKindCoordinator ||
-		openRun.LoopRunID != string(run.ID) ||
-		openRun.WorkspaceID != string(run.WorkspaceID) ||
-		taskpkg.IsTerminalRunStatus(openRun.Status) {
-		return taskpkg.Run{}, fmt.Errorf(
-			"%w: open run %q is not the active coordinator for loop %q",
-			taskpkg.ErrInvalidStatusTransition,
-			openRun.ID,
-			run.ID,
-		)
-	}
-	return openRun, nil
+	return getLoopExecutionByIDWithExecutor(ctx, exec, openID)
 }
 
-func (g *LoopRepo) ensureLoopCoordinatorTaskWithExecutor(
+func findOpenCoordinatorExecutionIDWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
-	run looppkg.Run,
-	now time.Time,
+	exec globalSQLExecutor,
+	loopRunID string,
 ) (string, error) {
-	taskID := loopCoordinatorTaskID(run.ID)
-	if _, err := g.tasks.getTaskWithExecutor(ctx, exec, taskID); err == nil {
-		return taskID, nil
-	} else if !errorsIsTaskNotFound(err) {
-		return "", err
+	id, err := sqlcgen.New(exec).FindOpenCoordinatorExecutionID(ctx, strings.TrimSpace(loopRunID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
 	}
-	taskRecord, err := loopCoordinatorTaskRecordForRun(run, taskID, now)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("store: find open coordinator execution for loop %q: %w", loopRunID, err)
 	}
-	taskRecord, err = g.tasks.normalizeTaskForCreate(taskRecord)
-	if err != nil {
-		return "", err
-	}
-	if err := insertTaskWithExecutor(ctx, exec, taskRecord); err != nil {
-		return "", fmt.Errorf("store: create loop coordinator task %q: %w", taskRecord.ID, err)
-	}
-	return taskID, nil
-}
-
-func (g *LoopRepo) repairLoopCoordinatorTaskWithExecutor(
-	ctx context.Context,
-	exec taskSQLExecutor,
-	run looppkg.Run,
-	taskID string,
-	now time.Time,
-) error {
-	expectedTaskID := loopCoordinatorTaskID(run.ID)
-	if strings.TrimSpace(taskID) != expectedTaskID {
-		return fmt.Errorf(
-			"%w: coordinator task %q does not own loop run %q",
-			taskpkg.ErrValidation,
-			taskID,
-			run.ID,
-		)
-	}
-	taskRecord, err := g.tasks.getTaskWithExecutor(ctx, exec, expectedTaskID)
-	if err != nil {
-		return err
-	}
-	if taskRecord.Status.Normalize() != taskpkg.TaskStatusCanceled || run.Status.Terminal() {
-		return nil
-	}
-	taskRecord.Status = taskpkg.TaskStatusInProgress
-	taskRecord.UpdatedAt = now.UTC()
-	taskRecord.ClosedAt = time.Time{}
-	actor := taskpkg.ActorContext{
-		Actor:     taskRecord.CreatedBy,
-		Origin:    taskRecord.Origin,
-		Authority: taskpkg.FullAccessAuthority(),
-	}
-	if err := g.tasks.updateTaskWithExecutor(ctx, exec, taskRecord, actor); err != nil {
-		return fmt.Errorf("store: reactivate loop coordinator task %q: %w", expectedTaskID, err)
-	}
-	return nil
-}
-
-func loopCoordinatorTaskRecordForRun(run looppkg.Run, taskID string, now time.Time) (taskpkg.Task, error) {
-	origin := loopCoordinatorStartOrigin()
-	metadata, err := json.Marshal(map[string]string{
-		columnLoopRunID: string(run.ID), columnLoopName: run.LoopName,
-		watchEventsContentWorkspaceIDKey: string(run.WorkspaceID),
-	})
-	if err != nil {
-		return taskpkg.Task{}, fmt.Errorf("store: marshal Loop coordinator metadata: %w", err)
-	}
-	scope := taskpkg.ScopeWorkspace
-	if run.WorkspaceID == "" {
-		scope = taskpkg.ScopeGlobal
-	}
-	return taskpkg.Task{
-		ID:                 taskID,
-		ProfileID:          run.ProfileID,
-		Scope:              scope,
-		WorkspaceID:        string(run.WorkspaceID),
-		Title:              fmt.Sprintf("Loop coordinator %s", strings.TrimSpace(run.LoopName)),
-		Priority:           taskpkg.DefaultPriority,
-		Status:             taskpkg.TaskStatusReady,
-		ApprovalPolicy:     taskpkg.ApprovalPolicyNone,
-		ApprovalState:      taskpkg.ApprovalStateNotRequired,
-		AutoEnqueueOnReady: false,
-		CreatedBy: taskpkg.ActorIdentity{
-			Kind: taskpkg.ActorKindDaemon,
-			Ref:  loopCoordinatorActorRef,
-		},
-		Origin:    origin,
-		Metadata:  metadata,
-		CreatedAt: now,
-		UpdatedAt: now,
-	}, nil
-}
-
-func loopCoordinatorTaskID(loopRunID looppkg.RunID) string {
-	return fmt.Sprintf("loop.%s.coordinator", strings.TrimSpace(string(loopRunID)))
+	return strings.TrimSpace(id), nil
 }
 
 func loopCoordinatorRunID(loopRunID looppkg.RunID, generation int) string {
@@ -201,20 +134,16 @@ func loopCoordinatorIdempotencyKey(loopRunID looppkg.RunID, generation int) stri
 func loopCoordinatorRecoveryIdempotencyKey(
 	loopRunID looppkg.RunID,
 	generation int,
-	previousRunID string,
+	previousExecutionID string,
 ) string {
 	return fmt.Sprintf(
 		"loop.coordinator.recovery.%s.%d.%s",
 		strings.TrimSpace(string(loopRunID)),
 		generation,
-		strings.TrimSpace(previousRunID),
+		strings.TrimSpace(previousExecutionID),
 	)
 }
 
-func loopCoordinatorStartOrigin() taskpkg.Origin {
-	return taskpkg.Origin{Kind: taskpkg.OriginKindDaemon, Ref: loopCoordinatorActorRef}
-}
-
-func errorsIsTaskNotFound(err error) bool {
-	return errors.Is(err, taskpkg.ErrTaskNotFound)
+func loopCoordinatorStartOrigin() actor.Origin {
+	return actor.Origin{Kind: actor.OriginKindDaemon, Ref: loopCoordinatorActorRef}
 }

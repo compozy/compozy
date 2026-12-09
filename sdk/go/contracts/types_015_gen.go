@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+type PanelSegment struct {
+	Value float64 `json:"value"`
+	Tone  string  `json:"tone"`
+	Label string  `json:"label"`
+}
+
 type PanelSessionContext struct {
 	ID         string          `json:"id"`
 	Workspace  string          `json:"workspace"`
@@ -252,8 +258,4 @@ type PersistenceHealth struct {
 	Status             string `json:"status"`
 	GlobalDBSizeBytes  int64  `json:"global_db_size_bytes"`
 	SessionDBSizeBytes int64  `json:"session_db_size_bytes"`
-}
-
-type PickFilesEffect struct {
-	Directories bool `json:"directories,omitempty"`
 }

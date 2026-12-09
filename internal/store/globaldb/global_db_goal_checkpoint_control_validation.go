@@ -76,7 +76,7 @@ func goalControlCheckpointOwnerMatches(
 	return checkpoint.ControlEpoch == req.ExpectedControlEpoch &&
 		checkpoint.BindingEpoch == req.ExpectedBindingEpoch &&
 		checkpoint.Phase == strings.TrimSpace(req.ExpectedPhase) &&
-		checkpoint.TaskRunID == strings.TrimSpace(req.TaskRunID) &&
+		checkpoint.ExecutionID == strings.TrimSpace(req.ExecutionID) &&
 		checkpoint.QueueEntryID == strings.TrimSpace(req.QueueEntryID) &&
 		checkpoint.PromptID == strings.TrimSpace(req.PromptID)
 }

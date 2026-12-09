@@ -64,7 +64,6 @@ var enumValuesRegistry = map[reflect.Type][]string{
 	reflect.TypeFor[apicontract.HeartbeatWakeSource]():              apicontract.HeartbeatWakeSourceValues(),
 	reflect.TypeFor[apicontract.HeartbeatWakeResult]():              apicontract.HeartbeatWakeResultValues(),
 	reflect.TypeFor[apicontract.HeartbeatWakeReason]():              apicontract.HeartbeatWakeReasonValues(),
-	reflect.TypeFor[apicontract.LoopProvenanceRole]():               apicontract.LoopProvenanceRoleValues(),
 	reflect.TypeFor[extensionprotocol.HostAPIMethod]():              hostAPIMethodValues(),
 	reflect.TypeFor[hooks.HookEvent]():                              hookEventValues(),
 	reflect.TypeFor[hooks.HookEventFamily]():                        hookEventFamilyValues(),

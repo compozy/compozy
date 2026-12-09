@@ -195,8 +195,8 @@ describe("SDK options per client", () => {
   });
 
   it("reads multi-line union options from the TypeScript types", () => {
-    expect(names("listTasks", "ts")).toContain("status");
-    expect(names("listTasks", "go")).toContain("Status");
+    expect(names("listLoopExecutions", "ts")).toContain("status");
+    expect(names("listLoopExecutions", "go")).toContain("Status");
   });
 
   it("names prompt options from PromptInput and drops what neither client takes", () => {

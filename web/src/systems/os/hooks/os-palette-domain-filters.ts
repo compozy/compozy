@@ -16,7 +16,7 @@ export function filterLabel(filter: string): string {
 }
 
 export function domainChips(
-  title: string,
+  _title: string,
   rows: readonly OsPaletteDomainRow[]
 ): readonly PaletteDomainChip[] {
   const counts = new Map<string, number>();
@@ -24,13 +24,9 @@ export function domainChips(
     const id = domainFilter(row);
     if (id !== "all") counts.set(id, (counts.get(id) ?? 0) + 1);
   }
-  const ordered =
-    title === "Tasks"
-      ? ["queued", "running", "needs-approval", "done", "failed"]
-      : [...counts.keys()].sort();
+  const ordered = [...counts.keys()].sort();
   const chips: PaletteDomainChip[] = [{ id: "all", label: "All", count: rows.length }];
   for (const id of ordered) {
-    if (title !== "Tasks" && !counts.has(id)) continue;
     chips.push({ id, label: filterLabel(id), count: counts.get(id) ?? 0 });
   }
   return chips;

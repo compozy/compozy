@@ -6,10 +6,10 @@ import (
 	"log/slog"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	profilepkg "github.com/compozy/compozy/internal/profile"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func reconcileDeclaredExtensionProfiles(
@@ -53,7 +53,7 @@ func reconcileDeclaredExtensionProfiles(
 
 func (s *daemonExtensionService) recordDeclaredProfileCreatedEvents(
 	ctx context.Context,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	extensionName string,
 	results []extensionpkg.DeclaredProfileApplyResult,
 ) error {

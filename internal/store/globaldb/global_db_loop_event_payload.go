@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/diagnostics"
 	looppkg "github.com/compozy/compozy/internal/loop"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func normalizeLoopRunEventPayload(kind string, payload any) (json.RawMessage, error) {
@@ -52,10 +52,10 @@ func normalizeLoopTokenTickEventPayload(raw json.RawMessage) (json.RawMessage, e
 	if err := json.Unmarshal(raw, &tick); err != nil {
 		return nil, fmt.Errorf("%w: token_tick payload is invalid: %w", looppkg.ErrValidation, err)
 	}
-	var taskRunID string
-	if taskRunRaw := tick[loopRunEventPayloadKeyTaskRunID]; len(bytes.TrimSpace(taskRunRaw)) > 0 {
-		if err := json.Unmarshal(taskRunRaw, &taskRunID); err != nil {
-			return nil, fmt.Errorf("%w: token_tick payload task_run_id is invalid: %w", looppkg.ErrValidation, err)
+	var executionID string
+	if execRaw := tick[loopRunEventPayloadKeyExecutionID]; len(bytes.TrimSpace(execRaw)) > 0 {
+		if err := json.Unmarshal(execRaw, &executionID); err != nil {
+			return nil, fmt.Errorf("%w: token_tick payload execution_id is invalid: %w", looppkg.ErrValidation, err)
 		}
 	}
 	tokensUsedRaw := tick[columnTokensUsed]
@@ -73,9 +73,9 @@ func normalizeLoopTokenTickEventPayload(raw json.RawMessage) (json.RawMessage, e
 		}
 	}
 	data, err := json.Marshal(map[string]any{
-		loopRunEventPayloadKeyTaskRunID: strings.TrimSpace(taskRunID),
-		columnTokensUsed:                tokensUsed,
-		loopRunEventPayloadKeyTerminal:  terminal,
+		loopRunEventPayloadKeyExecutionID: strings.TrimSpace(executionID),
+		columnTokensUsed:                  tokensUsed,
+		loopRunEventPayloadKeyTerminal:    terminal,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("store: marshal token_tick loop run event payload: %w", err)
@@ -84,7 +84,7 @@ func normalizeLoopTokenTickEventPayload(raw json.RawMessage) (json.RawMessage, e
 }
 
 func boundedLoopRunEventTextPayload(value string) (json.RawMessage, error) {
-	bounded := diagnostics.RedactAndBound(taskpkg.RedactClaimTokens(value), maxLoopRunEventPayloadBytes/2)
+	bounded := diagnostics.RedactAndBound(actor.RedactClaimTokens(value), maxLoopRunEventPayloadBytes/2)
 	data, err := json.Marshal(map[string]any{
 		loopRunEventPayloadKeyText: bounded,
 		"truncated":                true,

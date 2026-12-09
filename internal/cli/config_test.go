@@ -1651,7 +1651,7 @@ func TestConfigSetPreservesOverriddenFeedbackAfterDaemonReload(t *testing.T) {
 		}
 		if err := os.WriteFile(
 			workspaceConfig,
-			[]byte("[task.orchestration]\ncontext_recent_events = 17\n"),
+			[]byte("[loops.defaults.delivery]\niteration_cap = 17\n"),
 			0o644,
 		); err != nil {
 			t.Fatalf("WriteFile(workspace config) error = %v", err)
@@ -1662,7 +1662,7 @@ func TestConfigSetPreservesOverriddenFeedbackAfterDaemonReload(t *testing.T) {
 			deps,
 			"config",
 			"set",
-			"task.orchestration.context_recent_events",
+			"loops.defaults.delivery.iteration_cap",
 			"9",
 			"--scope",
 			"user",
@@ -1715,6 +1715,9 @@ func TestConfigSetRejectsRemovedMutationPaths(t *testing.T) {
 		{name: "Should reject legacy defaults environment", path: "defaults.environment"},
 		{name: "Should reject legacy environment profile", path: "environments.dev.backend"},
 		{name: "Should reject recall signal metrics", path: "memory.recall.signals.metrics_enabled"},
+		{name: "Should reject retired task config", path: "task.orchestration.context_recent_events"},
+		{name: "Should reject retired coordinator role", path: "roles.coordinator.enabled"},
+		{name: "Should reject retired autonomy config", path: "autonomy.enabled"},
 	}
 
 	for _, tt := range tests {
@@ -1731,6 +1734,35 @@ func TestConfigSetRejectsRemovedMutationPaths(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should allow config unset to remove retired task and coordinator keys [UT-029]", func(t *testing.T) {
+		t.Parallel()
+
+		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+		homePaths, err := deps.resolveHome()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(homePaths.ConfigFile), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		initial := "[task]\nenabled = true\n[roles.coordinator]\nenabled = true\n"
+		if err := os.WriteFile(homePaths.ConfigFile, []byte(initial), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, retiredPath := range []string{"task", "roles.coordinator"} {
+			if _, _, err := executeRootCommand(t, deps, "config", "unset", retiredPath, "-o", "json"); err != nil {
+				t.Fatalf("config unset %s error = %v", retiredPath, err)
+			}
+		}
+		data, err := os.ReadFile(homePaths.ConfigFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), "[task]") || strings.Contains(string(data), "coordinator") {
+			t.Fatalf("config file still contains retired tables:\n%s", string(data))
+		}
+	})
 }
 
 func TestConfigValidateRepairEnvRepairsWorkspaceDotEnvWithoutLeakingValues(t *testing.T) {
@@ -2006,7 +2038,7 @@ func TestConfigCommandsUseWorkspaceScopeAndValidateBeforeWriting(t *testing.T) {
 		deps,
 		"config",
 		"set",
-		"task.orchestration.context_recent_events",
+		"loops.defaults.delivery.iteration_cap",
 		"12",
 		"--scope",
 		"workspace",
@@ -2035,18 +2067,19 @@ func TestConfigCommandsUseWorkspaceScopeAndValidateBeforeWriting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadFile(workspace config) error = %v", err)
 	}
-	if !strings.Contains(string(contents), "context_recent_events = 12") {
-		t.Fatalf("workspace config = %s, want task context_recent_events 12", string(contents))
+	if !strings.Contains(string(contents), "iteration_cap = 12") {
+		t.Fatalf("workspace config = %s, want loops iteration_cap 12", string(contents))
 	}
 	loaded, err := compozyconfig.LoadForHome(homePaths, compozyconfig.WithWorkspaceRoot(workspaceRoot))
 	if err != nil {
 		t.Fatalf("LoadForHome() error = %v", err)
 	}
-	if got, want := loaded.Task.Orchestration.ContextRecentEvents, 12; got != want {
-		t.Fatalf("Task.Orchestration.ContextRecentEvents = %d, want %d", got, want)
+	if got, want := loaded.Loops.Defaults.Delivery.IterationCap, 12; got != want {
+		t.Fatalf("Loops.Defaults.Delivery.IterationCap = %d, want %d", got, want)
 	}
-	if got, want := loaded.Task.Orchestration.ContextPriorAttempts, compozyconfig.DefaultTaskConfig().Orchestration.ContextPriorAttempts; got != want {
-		t.Fatalf("Task.Orchestration.ContextPriorAttempts = %d, want default %d", got, want)
+	wantRevisions := compozyconfig.DefaultLoopsConfig().Defaults.Delivery.Gates.MaxRevisions
+	if got := loaded.Loops.Defaults.Delivery.Gates.MaxRevisions; got != wantRevisions {
+		t.Fatalf("Loops.Defaults.Delivery.Gates.MaxRevisions = %d, want default %d", got, wantRevisions)
 	}
 	if !loaded.Terminal.Recording {
 		t.Fatal("Terminal.Recording = false, want workspace config set value")
@@ -2337,7 +2370,7 @@ func TestConfigCommandsResolveContextBeforeSelectingOverlays(t *testing.T) {
 			deps,
 			"config",
 			"set",
-			"task.orchestration.context_recent_events",
+			"loops.defaults.delivery.iteration_cap",
 			"12",
 			"--scope",
 			"workspace",
@@ -2349,7 +2382,7 @@ func TestConfigCommandsResolveContextBeforeSelectingOverlays(t *testing.T) {
 			deps,
 			"config",
 			"get",
-			"task.orchestration.context_recent_events",
+			"loops.defaults.delivery.iteration_cap",
 			"-o",
 			"json",
 		)
@@ -2684,14 +2717,14 @@ func TestConfigRenderingAndMutationHelpers(t *testing.T) {
 		foundCanonical := false
 		for _, entry := range flattened {
 			switch entry.Path {
-			case "roles.coordinator.enabled":
+			case "roles.auto_title.enabled":
 				foundCanonical = true
-			case "roles.coordinator.roleconfig.enabled":
+			case "roles.auto_title.roleconfig.enabled":
 				t.Fatalf("config list exposed embedded Go field path %q", entry.Path)
 			}
 		}
 		if !foundCanonical {
-			t.Fatal("config list omitted canonical path roles.coordinator.enabled")
+			t.Fatal("config list omitted canonical path roles.auto_title.enabled")
 		}
 	})
 
@@ -2930,12 +2963,6 @@ func TestConfigRenderingAndMutationHelpers(t *testing.T) {
 				name:        "Should allow auto title role model",
 				path:        "roles.auto_title.model",
 				wantKind:    configSetString,
-				wantAllowed: true,
-			},
-			{
-				name:        "Should allow coordinator role TTL",
-				path:        "roles.coordinator.ttl",
-				wantKind:    configSetDuration,
 				wantAllowed: true,
 			},
 			{

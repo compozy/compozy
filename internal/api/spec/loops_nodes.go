@@ -31,8 +31,50 @@ func loopNodeLifecycleOperations() []OperationSpec {
 			"/requeue",
 			contract.LoopNodeMutationRequest{},
 		),
+		bulkLoopNodeMutationOperation(
+			"bulkRequeueLoopNodes",
+			"Bulk requeue quarantined Loop nodes by reason",
+			"/requeue",
+			contract.LoopBulkNodeReasonRequest{},
+		),
+		bulkLoopNodeMutationOperation(
+			"bulkCancelLoopNodes",
+			"Bulk cancel quarantined Loop nodes by reason",
+			"/cancel",
+			contract.LoopBulkNodeReasonRequest{},
+		),
+		bulkLoopNodeMutationOperation(
+			"bulkAmendLoopNodes",
+			"Bulk amend quarantined Loop watch nodes by reason",
+			"/amend",
+			contract.LoopBulkNodeAmendRequest{},
+		),
 		listLoopNodesOperation(),
 	}
+}
+
+func bulkLoopNodeMutationOperation(
+	operationID string,
+	summary string,
+	suffix string,
+	request any,
+) OperationSpec {
+	return loopOperation(
+		httpMethodPost,
+		loopRunPath()+"/nodes"+suffix,
+		operationID,
+		summary,
+		request,
+		withProfileSelector(workspaceIDParam(), loopRunIDParam()),
+		[]ResponseSpec{
+			ok(contract.LoopBulkNodeResponse{}),
+			badRequest(),
+			notFound(specLoopRunNotFound),
+			loopUnprocessable(),
+			loopUnavailable(),
+			internalError(),
+		},
+	)
 }
 
 func loopRunLifecycleMutation(operationID string, summary string, suffix string) OperationSpec {
@@ -73,7 +115,8 @@ func listLoopNodesOperation() OperationSpec {
 		nil,
 		withProfileScope(
 			workspaceIDParam(),
-			queryParam("state", "Node inventory state", true),
+			boolQueryParam("attention", "Filter to nodes requiring operator action, including quarantined nodes"),
+			queryParam("state", "Node inventory state", false),
 			queryParam("loop", "Filter by Loop name", false),
 			queryParam("run_id", "Filter by Loop run id", false),
 			queryParam("cursor", "Opaque continuation cursor", false),

@@ -108,8 +108,54 @@ func TestHooksListCommandRendersHumanAndToon(t *testing.T) {
 	if err != nil {
 		t.Fatalf("executeRootCommand(hooks list toon) error = %v", err)
 	}
-	if !strings.Contains(toonOut, "hooks[1]{order,name,event,source,skill_source,mode,required,priority}:") {
+	if !strings.Contains(toonOut, "hooks[1]{order,name,event,source,skill_source,mode,required,priority,state}:") {
 		t.Fatalf("toon output = %q, want TOON header", toonOut)
+	}
+}
+
+func TestHooksListRendersRetiredHookState(t *testing.T) {
+	t.Parallel()
+
+	deps := newWorkspaceTestDeps(t, &stubClient{
+		hookCatalogFn: func(context.Context, HookCatalogQuery) ([]HookCatalogRecord, error) {
+			return []HookCatalogRecord{
+				{
+					Order:                 1,
+					Name:                  "legacy-task-done",
+					Event:                 "task.completed",
+					Source:                "config",
+					Mode:                  "async",
+					Retired:               true,
+					RetirementReplacement: "loop.execution.completed",
+				},
+				{
+					Order:   2,
+					Name:    "legacy-no-replacement",
+					Event:   "task.review.approved",
+					Source:  "config",
+					Mode:    "async",
+					Retired: true,
+				},
+			}, nil
+		},
+	})
+
+	humanOut, _, err := executeRootCommand(t, deps, "hooks", "list", "-o", "human")
+	if err != nil {
+		t.Fatalf("executeRootCommand(hooks list human) error = %v", err)
+	}
+	for _, want := range []string{"retired (use loop.execution.completed)", "legacy-no-replacement", "retired"} {
+		if !strings.Contains(humanOut, want) {
+			t.Fatalf("human output missing %q:\n%s", want, humanOut)
+		}
+	}
+
+	infoOut, _, err := executeRootCommand(t, deps, "hooks", "info", "legacy-task-done", "-o", "human")
+	if err != nil {
+		t.Fatalf("executeRootCommand(hooks info human) error = %v", err)
+	}
+	if !strings.Contains(infoOut, "retired (use loop.execution.completed)") {
+		t.Fatalf("hooks info output missing retired state:\n%s", infoOut)
 	}
 }
 

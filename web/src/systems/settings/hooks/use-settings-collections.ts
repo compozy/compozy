@@ -2,6 +2,7 @@ import type { ComputerId } from "@/lib/computer-scope";
 import { useQuery } from "@tanstack/react-query";
 
 import {
+  settingsHookCatalogOptions,
   settingsHooksListOptions,
   settingsMCPServersListOptions,
   settingsMCPServerDetailOptions,
@@ -10,6 +11,7 @@ import {
   settingsRuntimeMCPInventoryOptions,
 } from "../lib/query-options";
 import type {
+  HookCatalogFilter,
   SettingsHookListFilter,
   SettingsMCPServerListFilter,
   SettingsMCPServerGetFilter,
@@ -35,6 +37,10 @@ export function useSettingsProvider(name: string, options: QueryEnabledOptions =
 
 export function useSettingsHooks(filter: SettingsHookListFilter = {}) {
   return useQuery(settingsHooksListOptions(filter));
+}
+
+export function useHookCatalog(filter: HookCatalogFilter = {}) {
+  return useQuery(settingsHookCatalogOptions(filter));
 }
 
 export function useSettingsMCPServer(

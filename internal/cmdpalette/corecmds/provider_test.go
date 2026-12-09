@@ -326,7 +326,7 @@ func TestProviderAbsorption(t *testing.T) {
 		commands := mustCommands(t)
 		want := []string{
 			"agents", "automations", "extensions", "loops", "marketplace",
-			"profiles", "sessions", "tasks", "vault", "worktrees",
+			"profiles", "sessions", "vault", "worktrees",
 		}
 		actual := make([]string, 0, len(want))
 		seen := make(map[string]int, len(want))

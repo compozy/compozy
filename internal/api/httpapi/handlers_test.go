@@ -22,6 +22,7 @@ import (
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 
 	"github.com/compozy/compozy/internal/acp"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
@@ -33,11 +34,11 @@ import (
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/observe"
 	profilepkg "github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/retired"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionprocess"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/transcript"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -176,9 +177,6 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"DELETE /api/workspaces/:workspace_id/sessions/:session_id/parent",
 		"DELETE /api/workspaces/:workspace_id/sessions/:session_id/runtime",
 		"DELETE /api/workspaces/:workspace_id/terminals/:id",
-		"DELETE /api/tasks/:id",
-		"DELETE /api/tasks/:id/dependencies/:depends_on_id",
-		"DELETE /api/tasks/:id/execution-profile",
 		"DELETE /api/vault/secrets",
 		"DELETE /api/workspaces/:workspace_id",
 		"DELETE /api/workspaces/:workspace_id/worktrees/:worktree_id",
@@ -215,7 +213,6 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/workspaces/:workspace_id/terminals/:id/wait",
 		"POST /api/workspaces/:workspace_id/terminals/exec",
 		"GET /api/agent/context",
-		"GET /api/agent/coordinator/config",
 		"GET /api/agent/me",
 		"GET /api/agent/soul",
 		"GET /api/agents",
@@ -318,8 +315,6 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/agent-instances/:id/resume",
 		"POST /api/agent-instances/adopt",
 
-		"GET /api/observe/tasks/dashboard",
-		"GET /api/observe/tasks/inbox",
 		"GET /api/openai/v1/models",
 		"GET /api/model-catalog/*catalog_path",
 		"GET /api/provider-usage",
@@ -333,6 +328,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/sessions",
 		"GET /api/sessions/attention-summary",
 		"GET /api/sessions/facets",
+		"GET /api/sessions/finished-summary",
 		"GET /api/sessions/history-cleanup",
 		"GET /api/sessions/catalog-stream",
 		"GET /api/sessions/:session_id",
@@ -433,22 +429,6 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/skills/:name/content",
 		"GET /api/skills/:name/shadows",
 		"GET /api/scheduler",
-		"GET /api/scheduler/backlog",
-		"GET /api/tasks",
-		"GET /api/tasks/:id",
-		"GET /api/tasks/:id/blocks",
-		"GET /api/tasks/:id/inspect",
-		"GET /api/tasks/:id/execution-profile",
-		"GET /api/tasks/:id/reviews",
-		"GET /api/tasks/:id/stream",
-		"GET /api/tasks/:id/timeline",
-		"GET /api/tasks/:id/tree",
-		"GET /api/tasks/:id/runs",
-		"GET /api/runs/:id/inspect",
-		"GET /api/task-runs/:id",
-		"GET /api/task-runs/:id/result",
-		"GET /api/task-runs/:id/reviews",
-		"GET /api/task-reviews/:id",
 		"GET /api/tools",
 		"GET /api/tools/approvals/:id",
 		"GET /api/tools/:id",
@@ -470,6 +450,9 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/workspaces/:workspace_id/loop-runs/:run_id/events",
 		"GET /api/workspaces/:workspace_id/loop-runs/:run_id/briefing",
 		"GET /api/workspaces/:workspace_id/loop-runs/:run_id/nodes",
+		"GET /api/workspaces/:workspace_id/loop-runs/:run_id/executions",
+		"GET /api/workspaces/:workspace_id/loop-runs/:run_id/executions/:execution_id",
+		"GET /api/workspaces/:workspace_id/loop-runs/:run_id/executions/:execution_id/result",
 		"GET /api/workspaces/:workspace_id/loop-runs/:run_id/nodes/:node_id/request",
 		"GET /api/workspaces/:workspace_id/loop-runs/:run_id/timeline",
 		"GET /api/workspaces/:workspace_id/loop-runs/:run_id/turns",
@@ -477,6 +460,9 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/workspaces/:workspace_id/loops",
 		"GET /api/loops",
 		"GET /api/loop-runs",
+		"GET /api/loop-executions",
+		"GET /api/loop-executions/summary",
+		"GET /api/loop-nodes",
 		"GET /api/agents/aggregate",
 		"GET /api/automation/suggestions",
 		"GET /api/terminals",
@@ -502,20 +488,13 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"PATCH /api/settings/observability",
 		"PATCH /api/settings/roles",
 		"PATCH /api/settings/skills",
-		"PATCH /api/tasks/:id",
 		"PATCH /api/workspaces/:workspace_id",
 		"PATCH /api/workspaces/:workspace_id/loops/:name",
 		"PATCH /api/workspaces/:workspace_id/sessions/:session_id",
 		"POST /api/agent/notify",
 		"POST /api/agent/soul/validate",
 		"POST /api/agent/spawn",
-		"POST /api/agent/tasks/:run_id/complete",
-		"POST /api/agent/tasks/:run_id/fail",
-		"POST /api/agent/tasks/:run_id/heartbeat",
-		"POST /api/agent/tasks/:run_id/release",
-		"POST /api/agent/tasks/:run_id/start",
 		"POST /api/agents/:name/duplicate",
-		"POST /api/agent/tasks/claim-next",
 		"POST /api/agents",
 		"POST /api/agents/draft-instructions",
 		"POST /api/agents/:name/heartbeat/rollback",
@@ -547,18 +526,15 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/marketplace/refresh",
 		"POST /api/model-catalog/*catalog_path",
 		"POST /api/providers/:provider_id/auth/probe",
-		"POST /api/runs/:id/fail",
-		"POST /api/runs/:id/release",
-		"POST /api/runs/:id/recover",
-		"POST /api/runs/:id/retry",
-		"POST /api/runs/bulk/fail",
-		"POST /api/runs/bulk/release",
 		"POST /api/scheduler/drain",
 		"POST /api/scheduler/pause",
 		"POST /api/scheduler/resume",
 		"POST /api/workspaces/:workspace_id/loop-runs/:run_id/approve",
 		"POST /api/workspaces/:workspace_id/loop-runs/:run_id/cancel",
 		"POST /api/workspaces/:workspace_id/loop-runs/:run_id/fork",
+		"POST /api/workspaces/:workspace_id/loop-runs/:run_id/nodes/requeue",
+		"POST /api/workspaces/:workspace_id/loop-runs/:run_id/nodes/cancel",
+		"POST /api/workspaces/:workspace_id/loop-runs/:run_id/nodes/amend",
 		"POST /api/workspaces/:workspace_id/loop-runs/:run_id/nodes/:node_id/cancel",
 		"POST /api/workspaces/:workspace_id/loop-runs/:run_id/nodes/:node_id/amend",
 		"POST /api/workspaces/:workspace_id/loop-runs/:run_id/nodes/:node_id/pause",
@@ -644,31 +620,6 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/skills/:name/enable",
 		"POST /api/skills/:name/expose",
 		"POST /api/skills/:name/unexpose",
-		"POST /api/task-runs/:id/attach-session",
-		"POST /api/task-runs/:id/cancel",
-		"POST /api/task-runs/:id/complete",
-		"POST /api/task-runs/:id/fail",
-		"POST /api/task-runs/:id/reviews",
-		"POST /api/task-runs/:id/start",
-		"POST /api/task-reviews/:id/verdict",
-		"POST /api/tasks",
-		"POST /api/tasks/:id/approve",
-		"POST /api/tasks/:id/blocks",
-		"POST /api/tasks/:id/blocks/:block_id/clear",
-		"POST /api/tasks/:id/cancel",
-		"POST /api/tasks/:id/children",
-		"POST /api/tasks/:id/dependencies",
-		"POST /api/tasks/:id/pause",
-		"POST /api/tasks/:id/publish",
-		"POST /api/tasks/:id/recover",
-		"POST /api/tasks/:id/reject",
-		"POST /api/tasks/:id/resume",
-		"POST /api/tasks/:id/runs",
-		"POST /api/tasks/:id/runs/fan-out",
-		"POST /api/tasks/:id/start",
-		"POST /api/tasks/:id/triage/archive",
-		"POST /api/tasks/:id/triage/dismiss",
-		"POST /api/tasks/:id/triage/read",
 		"POST /api/cmd-palette/commands/:id/invoke",
 		"POST /api/cmd-palette/view-sessions/:session/events",
 		"POST /api/cmd-palette/views/:id/open",
@@ -705,8 +656,6 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"PUT /api/workspaces/:workspace_id/loops/:name/config",
 		"PUT /api/workspaces/:workspace_id/loops/:name/input-defaults",
 		"PUT /api/workspaces/:workspace_id/loops/:name/input-defaults/:key",
-		"PUT /api/tasks/:id/execution-profile",
-		"PATCH /api/tasks/:id/execution-profile/worktree",
 		"PUT /api/vault/secrets",
 		"PUT /api/workspaces/:workspace_id/sessions/:session_id/prompt/queue/:queue_entry_id",
 		"PUT /api/workspaces/:workspace_id/sessions/:session_id/parent",
@@ -824,396 +773,35 @@ func TestRegisterRoutesRejectsLegacyProviderModelCatalogSurfaces(t *testing.T) {
 	}
 }
 
-func TestTaskBlockHandlersReturnStatusAndBodies(t *testing.T) {
+func TestRetiredTaskRoutesReturnGoneHTTP(t *testing.T) {
 	t.Parallel()
 
-	now := time.Date(2026, 7, 3, 14, 0, 0, 0, time.UTC)
-	const rawClaimToken = "compozy_claim_secret"
-
-	newEngine := func(t *testing.T, manager *apitestutil.StubTaskManager) *gin.Engine {
-		t.Helper()
-
-		return newTestRouter(t, newTestHandlersWithAutomationTasksAndWorkspace(
-			t,
-			&stubSessionManager{},
-			stubObserver{},
-			nil,
-			manager,
-
-			stubWorkspaceService{},
-			newTestHomePaths(t),
-		))
-	}
-
-	t.Run("Should create a block response without leaking raw claim tokens", func(t *testing.T) {
-		t.Parallel()
-
-		var blockReq taskpkg.BlockRequest
-		engine := newEngine(t, &apitestutil.StubTaskManager{
-			BlockTaskFn: func(_ context.Context, req taskpkg.BlockRequest, actor taskpkg.ActorContext) (taskpkg.TaskBlock, error) {
-				blockReq = req
-				return taskpkg.TaskBlock{
-					ID:        "block-1",
-					TaskID:    req.TaskID,
-					Kind:      req.Kind,
-					Reason:    "waiting on " + rawClaimToken,
-					Details:   json.RawMessage(`{"note":"` + rawClaimToken + `"}`),
-					CreatedBy: actor.Actor,
-					CreatedAt: now,
-				}, nil
-			},
-		})
-
-		recorder := performRequestWithHeaders(
-			t,
-			engine,
-			http.MethodPost,
-			"/api/tasks/task-1/blocks",
-			[]byte(`{"kind":"needs_input","reason":"creator decision","run_id":"run-1"}`),
-			map[string]string{"X-Compozy-Claim-Token": rawClaimToken},
-		)
-		if recorder.Code != http.StatusCreated {
-			t.Fatalf("block status = %d, want %d; body=%s", recorder.Code, http.StatusCreated, recorder.Body.String())
-		}
-		if blockReq.TaskID != "task-1" || blockReq.RunID != "run-1" || blockReq.ClaimToken != rawClaimToken {
-			t.Fatalf("block request = %#v, want task/run/claim token propagated", blockReq)
-		}
-		if strings.Contains(recorder.Body.String(), rawClaimToken) {
-			t.Fatalf("block response leaked raw claim token: %s", recorder.Body.String())
-		}
-		var response contract.TaskBlockResponse
-		decodeJSONResponse(t, recorder, &response)
-		if response.Block.ID != "block-1" || response.Block.TaskID != "task-1" {
-			t.Fatalf("block response = %#v, want block-1 for task-1", response.Block)
-		}
-	})
-
-	t.Run("Should list blocks with include cleared and redact raw claim tokens", func(t *testing.T) {
-		t.Parallel()
-
-		listIncludeCleared := false
-		engine := newEngine(t, &apitestutil.StubTaskManager{
-			ListTaskBlocksFn: func(
-				_ context.Context,
-				taskID string,
-				includeCleared bool,
-				_ taskpkg.ActorContext,
-			) ([]taskpkg.TaskBlock, error) {
-				listIncludeCleared = includeCleared
-				return []taskpkg.TaskBlock{{
-					ID:        "block-1",
-					TaskID:    taskID,
-					Kind:      taskpkg.BlockKindNeedsInput,
-					Reason:    "waiting on " + rawClaimToken,
-					Details:   json.RawMessage(`{"note":"` + rawClaimToken + `"}`),
-					CreatedAt: now,
-				}}, nil
-			},
-		})
-
-		recorder := performRequest(t, engine, http.MethodGet, "/api/tasks/task-1/blocks?include_cleared=true", nil)
-		if recorder.Code != http.StatusOK {
-			t.Fatalf("list status = %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
-		}
-		if !listIncludeCleared {
-			t.Fatal("ListTaskBlocks includeCleared = false, want true")
-		}
-		if strings.Contains(recorder.Body.String(), rawClaimToken) {
-			t.Fatalf("list response leaked raw claim token: %s", recorder.Body.String())
-		}
-		var response contract.TaskBlocksResponse
-		decodeJSONResponse(t, recorder, &response)
-		if len(response.Blocks) != 1 || response.Blocks[0].ID != "block-1" {
-			t.Fatalf("list response = %#v, want block-1", response.Blocks)
-		}
-	})
-
-	for _, tc := range []struct {
-		name   string
-		blocks []taskpkg.TaskBlock
+	engine := newTestRouter(t, newTestHandlers(t, &stubSessionManager{}, stubObserver{}, newTestHomePaths(t)))
+	cases := []struct {
+		method string
+		path   string
 	}{
-		{name: "Should serialize a nil block inventory as an empty array"},
-		{name: "Should preserve an empty block inventory as an array", blocks: []taskpkg.TaskBlock{}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			engine := newEngine(t, &apitestutil.StubTaskManager{
-				ListTaskBlocksFn: func(context.Context, string, bool, taskpkg.ActorContext) ([]taskpkg.TaskBlock, error) {
-					return tc.blocks, nil
-				},
-			})
-			recorder := performRequest(t, engine, http.MethodGet, "/api/tasks/task-1/blocks", nil)
-			if recorder.Code != http.StatusOK {
-				t.Fatalf("list status = %d, want 200; body=%s", recorder.Code, recorder.Body.String())
-			}
-			var response contract.TaskBlocksResponse
-			decodeJSONResponse(t, recorder, &response)
-			if response.Blocks == nil || len(response.Blocks) != 0 {
-				t.Fatalf("list response = %s, want an empty blocks array", recorder.Body.String())
-			}
-		})
+		{http.MethodGet, "/api/tasks"},
+		{http.MethodPost, "/api/tasks/task-1/blocks"},
+		{http.MethodGet, "/api/task-runs/run-1"},
+		{http.MethodGet, "/api/observe/tasks/dashboard"},
+		{http.MethodPost, "/api/agent/tasks/claim-next"},
+		{http.MethodGet, "/api/agent/coordinator/config"},
+		{http.MethodGet, "/api/scheduler/backlog"},
 	}
-
-	t.Run("Should get blocked task details without leaking raw claim tokens", func(t *testing.T) {
-		t.Parallel()
-
-		engine := newEngine(t, &apitestutil.StubTaskManager{
-			GetTaskFn: func(_ context.Context, id string, _ taskpkg.ActorContext) (*taskpkg.View, error) {
-				blockedReasons := []taskpkg.BlockedReason{{
-					Source:  taskpkg.BlockedSourceBlock,
-					Kind:    taskpkg.BlockKindNeedsInput,
-					Reason:  "waiting on " + rawClaimToken,
-					BlockID: "block-1",
-				}}
-				return &taskpkg.View{
-					Summary: taskpkg.Summary{
-						ID:             id,
-						ProfileID:      store.DefaultProfileID,
-						Title:          "Blocked task " + rawClaimToken,
-						Status:         taskpkg.TaskStatusBlocked,
-						PausedReason:   "paused on " + rawClaimToken,
-						NeedsAttention: &taskpkg.NeedsAttention{Reason: "attention " + rawClaimToken},
-						BlockedReasons: &blockedReasons,
-					},
-					Task: taskpkg.Task{
-						ID:           id,
-						ProfileID:    store.DefaultProfileID,
-						Title:        "Blocked task " + rawClaimToken,
-						Description:  "description " + rawClaimToken,
-						Status:       taskpkg.TaskStatusBlocked,
-						WakeCreator:  true,
-						Paused:       true,
-						PausedReason: "paused on " + rawClaimToken,
-						NeedsAttention: &taskpkg.NeedsAttention{
-							Reason: "attention " + rawClaimToken,
-						},
-						Metadata: json.RawMessage(`{"note":"` + rawClaimToken + `"}`),
-					},
-				}, nil
-			},
-		})
-
-		recorder := performRequest(t, engine, http.MethodGet, "/api/tasks/task-1", nil)
-		if recorder.Code != http.StatusOK {
-			t.Fatalf("get status = %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
-		}
-		if strings.Contains(recorder.Body.String(), rawClaimToken) {
-			t.Fatalf("get response leaked raw claim token: %s", recorder.Body.String())
-		}
-		if !strings.Contains(recorder.Body.String(), "compozy_claim_[REDACTED]") {
-			t.Fatalf("get response = %s, want redacted claim token marker", recorder.Body.String())
-		}
-		var response contract.TaskDetailResponse
-		decodeJSONResponse(t, recorder, &response)
-		if got := response.Task.Task.BlockedReasons; len(got) != 1 || got[0].BlockID != "block-1" {
-			t.Fatalf("get blocked_reasons = %#v, want block-1", got)
-		}
-	})
-
-	t.Run("Should clear a task block and return clear metadata", func(t *testing.T) {
-		t.Parallel()
-
-		clearNote := ""
-		engine := newEngine(t, &apitestutil.StubTaskManager{
-			ClearTaskBlockFn: func(
-				_ context.Context,
-				taskID string,
-				blockID string,
-				note string,
-				actor taskpkg.ActorContext,
-			) (taskpkg.TaskBlock, error) {
-				clearNote = note
-				return taskpkg.TaskBlock{
-					ID:        blockID,
-					TaskID:    taskID,
-					Kind:      taskpkg.BlockKindNeedsInput,
-					Reason:    "creator answered",
-					CreatedAt: now.Add(-time.Minute),
-					ClearedAt: now,
-					ClearedBy: actor.Actor,
-					ClearNote: note,
-				}, nil
-			},
-		})
-
-		recorder := performRequest(
-			t,
-			engine,
-			http.MethodPost,
-			"/api/tasks/task-1/blocks/block-1/clear",
-			mustJSONBody(t, contract.ClearTaskBlockRequest{Note: "resolved"}),
-		)
-		if recorder.Code != http.StatusOK {
-			t.Fatalf("clear status = %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
-		}
-		if clearNote != "resolved" {
-			t.Fatalf("clear note = %q, want resolved", clearNote)
-		}
-		var response contract.TaskBlockResponse
-		decodeJSONResponse(t, recorder, &response)
-		if response.Block.ClearedAt == nil || response.Block.ClearedBy == nil {
-			t.Fatalf("clear response = %#v, want clear metadata", response.Block)
-		}
-	})
-
-	t.Run("Should recover a task and return the ready task", func(t *testing.T) {
-		t.Parallel()
-
-		recoverNote := ""
-		engine := newEngine(t, &apitestutil.StubTaskManager{
-			RecoverTaskFn: func(
-				_ context.Context,
-				id string,
-				note string,
-				_ taskpkg.ActorContext,
-			) (*taskpkg.Task, error) {
-				recoverNote = note
-				return &taskpkg.Task{
-					ID:          id,
-					Title:       "Recovered task",
-					Status:      taskpkg.TaskStatusReady,
-					WakeCreator: true,
-				}, nil
-			},
-		})
-
-		recorder := performRequest(
-			t,
-			engine,
-			http.MethodPost,
-			"/api/tasks/task-1/recover",
-			mustJSONBody(t, contract.RecoverTaskRequest{Note: "operator reviewed"}),
-		)
-		if recorder.Code != http.StatusOK {
-			t.Fatalf("recover status = %d, want %d; body=%s", recorder.Code, http.StatusOK, recorder.Body.String())
-		}
-		if recoverNote != "operator reviewed" {
-			t.Fatalf("recover note = %q, want operator reviewed", recoverNote)
-		}
-		var response contract.TaskResponse
-		decodeJSONResponse(t, recorder, &response)
-		if response.Task.ID != "task-1" || response.Task.Status != taskpkg.TaskStatusReady {
-			t.Fatalf("recover response task = %#v, want ready task-1", response.Task)
-		}
-	})
-}
-
-func TestTaskBlockHandlersReturnDeterministicErrorBodies(t *testing.T) {
-	t.Parallel()
-
-	homePaths := newTestHomePaths(t)
-	tests := []struct {
-		name       string
-		method     string
-		path       string
-		body       []byte
-		manager    *apitestutil.StubTaskManager
-		wantStatus int
-	}{
-		{
-			name:   "block missing task",
-			method: http.MethodPost,
-			path:   "/api/tasks/missing/blocks",
-			body:   []byte(`{"kind":"needs_input","reason":"missing task"}`),
-			manager: &apitestutil.StubTaskManager{
-				BlockTaskFn: func(context.Context, taskpkg.BlockRequest, taskpkg.ActorContext) (taskpkg.TaskBlock, error) {
-					return taskpkg.TaskBlock{}, taskpkg.ErrTaskNotFound
-				},
-			},
-			wantStatus: http.StatusNotFound,
-		},
-		{
-			name:   "block invalid kind or reason",
-			method: http.MethodPost,
-			path:   "/api/tasks/task-1/blocks",
-			body:   []byte(`{"kind":"missing","reason":"bad kind"}`),
-			manager: &apitestutil.StubTaskManager{
-				BlockTaskFn: func(context.Context, taskpkg.BlockRequest, taskpkg.ActorContext) (taskpkg.TaskBlock, error) {
-					return taskpkg.TaskBlock{}, errors.Join(taskpkg.ErrValidation, errors.New("invalid task block"))
-				},
-			},
-			wantStatus: http.StatusUnprocessableEntity,
-		},
-		{
-			name:   "clear already cleared block",
-			method: http.MethodPost,
-			path:   "/api/tasks/task-1/blocks/block-1/clear",
-			body:   []byte(`{"note":"again"}`),
-			manager: &apitestutil.StubTaskManager{
-				ClearTaskBlockFn: func(
-					context.Context,
-					string,
-					string,
-					string,
-					taskpkg.ActorContext,
-				) (taskpkg.TaskBlock, error) {
-					return taskpkg.TaskBlock{}, taskpkg.ErrConflict
-				},
-			},
-			wantStatus: http.StatusConflict,
-		},
-		{
-			name:   "list returns 404 body when service reports task not found",
-			method: http.MethodGet,
-			path:   "/api/tasks/foreign-task/blocks?include_cleared=true",
-			manager: &apitestutil.StubTaskManager{
-				ListTaskBlocksFn: func(
-					_ context.Context,
-					taskID string,
-					includeCleared bool,
-					_ taskpkg.ActorContext,
-				) ([]taskpkg.TaskBlock, error) {
-					if taskID != "foreign-task" || !includeCleared {
-						t.Fatalf("ListTaskBlocks task/include = %q/%v, want foreign-task/true", taskID, includeCleared)
-					}
-					return nil, taskpkg.ErrTaskNotFound
-				},
-			},
-			wantStatus: http.StatusNotFound,
-		},
-		{
-			name:   "recover non escalated task",
-			method: http.MethodPost,
-			path:   "/api/tasks/task-1/recover",
-			body:   []byte(`{"note":"too soon"}`),
-			manager: &apitestutil.StubTaskManager{
-				RecoverTaskFn: func(context.Context, string, string, taskpkg.ActorContext) (*taskpkg.Task, error) {
-					return nil, taskpkg.ErrInvalidStatusTransition
-				},
-			},
-			wantStatus: http.StatusConflict,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run("Should "+tc.name, func(t *testing.T) {
+	for _, tc := range cases {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
 			t.Parallel()
-
-			engine := newTestRouter(t, newTestHandlersWithAutomationTasksAndWorkspace(
-				t,
-				&stubSessionManager{},
-				stubObserver{},
-				nil,
-				tc.manager,
-
-				stubWorkspaceService{},
-				homePaths,
-			))
-			recorder := performRequest(t, engine, tc.method, tc.path, tc.body)
-			if recorder.Code != tc.wantStatus {
-				t.Fatalf(
-					"%s %s status = %d, want %d; body=%s",
-					tc.method,
-					tc.path,
-					recorder.Code,
-					tc.wantStatus,
-					recorder.Body.String(),
-				)
+			recorder := performRequest(t, engine, tc.method, tc.path, nil)
+			if recorder.Code != http.StatusGone {
+				t.Fatalf("status = %d, want 410; body=%s", recorder.Code, recorder.Body.String())
 			}
-			var payload contract.ErrorPayload
+			var payload contract.RetiredSurfaceErrorPayload
 			decodeJSONResponse(t, recorder, &payload)
-			if payload.Error == "" {
-				t.Fatalf("error payload = %#v, want message", payload)
+			if payload.Code != core.RetiredTaskSurfaceCode ||
+				!strings.Contains(payload.Message, retired.RemovalVersion) ||
+				payload.Replacement == "" {
+				t.Fatalf("retired payload = %#v", payload)
 			}
 		})
 	}
@@ -1410,7 +998,7 @@ func TestSettingsAndExtensionMutationsReturnForbiddenOnNonLoopbackHost(t *testin
 			},
 		},
 		stubExtensionService{
-			InstallFn: func(context.Context, contract.InstallExtensionRequest, taskpkg.ActorContext) (contract.ExtensionPayload, error) {
+			InstallFn: func(context.Context, contract.InstallExtensionRequest, actorpkg.Context) (contract.ExtensionPayload, error) {
 				t.Fatal("Install should not be called when HTTP mutations are blocked")
 				return contract.ExtensionPayload{}, nil
 			},
@@ -1418,7 +1006,7 @@ func TestSettingsAndExtensionMutationsReturnForbiddenOnNonLoopbackHost(t *testin
 				context.Context,
 				string,
 				contract.SetExtensionEnablementRequest,
-				taskpkg.ActorContext,
+				actorpkg.Context,
 			) (contract.ExtensionEnablementPayload, error) {
 				t.Fatal("SetEnablement should not be called when HTTP mutations are blocked")
 				return contract.ExtensionEnablementPayload{}, nil
@@ -1670,7 +1258,7 @@ func TestSettingsAndExtensionMutationsReachHandlersOnLoopbackHost(t *testing.T) 
 		settingsService,
 		restartController,
 		stubExtensionService{
-			InstallFn: func(_ context.Context, req contract.InstallExtensionRequest, _ taskpkg.ActorContext) (contract.ExtensionPayload, error) {
+			InstallFn: func(_ context.Context, req contract.InstallExtensionRequest, _ actorpkg.Context) (contract.ExtensionPayload, error) {
 				installedReq = req
 				return contract.ExtensionPayload{Name: "demo", State: "registered"}, nil
 			},
@@ -1678,7 +1266,7 @@ func TestSettingsAndExtensionMutationsReachHandlersOnLoopbackHost(t *testing.T) 
 				_ context.Context,
 				name string,
 				req contract.SetExtensionEnablementRequest,
-				_ taskpkg.ActorContext,
+				_ actorpkg.Context,
 			) (contract.ExtensionEnablementPayload, error) {
 				enablementName = name
 				enablementReq = req
@@ -3571,8 +3159,8 @@ func TestPromptSessionHandlerReturnsStructuredGoalDecision(t *testing.T) {
 		if got := recorder.Header().Get("Content-Type"); got != "application/json; charset=utf-8" {
 			t.Fatalf("Content-Type = %q", got)
 		}
-		if !gotOpts.AllowCommands || gotOpts.Caller.Kind != string(taskpkg.ActorKindHuman) ||
-			gotOpts.Caller.ID != "local-user" || gotOpts.Caller.Source != string(taskpkg.OriginKindHTTP) {
+		if !gotOpts.AllowCommands || gotOpts.Caller.Kind != string(actorpkg.KindHuman) ||
+			gotOpts.Caller.ID != "local-user" || gotOpts.Caller.Source != string(actorpkg.OriginKindHTTP) {
 			t.Fatalf("SendPrompt() authenticated opts = %#v", gotOpts)
 		}
 		var decoded contract.SendPromptResultResponse
@@ -4399,7 +3987,7 @@ func TestExtensionKitAndSecretsRoutesReachHTTPService(t *testing.T) {
 		ListSecretsFn: func(
 			_ context.Context,
 			name string,
-			actor taskpkg.ActorContext,
+			actor actorpkg.Context,
 		) (contract.ExtensionSecretsPayload, error) {
 			if name != "kit" || !actor.Authority.Read {
 				t.Fatalf("ListExtensionSecrets() name=%q actor=%#v", name, actor)
@@ -4410,7 +3998,7 @@ func TestExtensionKitAndSecretsRoutesReachHTTPService(t *testing.T) {
 			_ context.Context,
 			name string,
 			req contract.SetExtensionSecretsRequest,
-			actor taskpkg.ActorContext,
+			actor actorpkg.Context,
 		) (contract.ExtensionSecretsPayload, error) {
 			if name != "kit" || !actor.Authority.Write || len(req.Bindings) != 1 ||
 				req.Bindings[0].EnvName != "API_KEY" || req.Bindings[0].Value == nil {
@@ -4422,7 +4010,7 @@ func TestExtensionKitAndSecretsRoutesReachHTTPService(t *testing.T) {
 				BoundEnvKeys: []string{"API_KEY"},
 			}, nil
 		},
-		DeleteSecretFn: func(_ context.Context, name, envName string, actor taskpkg.ActorContext) error {
+		DeleteSecretFn: func(_ context.Context, name, envName string, actor actorpkg.Context) error {
 			if name != "kit" || envName != "API_KEY" || !actor.Authority.Write {
 				t.Fatalf("DeleteExtensionSecret() name=%q env=%q actor=%#v", name, envName, actor)
 			}
@@ -5452,7 +5040,7 @@ func TestExtensionEnablementValidationFailure(t *testing.T) {
 			t.Parallel()
 			handlers := newTestHandlersWithSettingsAndExtensions(t, "127.0.0.1",
 				&stubSettingsService{}, &stubSettingsRestartController{}, stubExtensionService{
-					SetEnablementFn: func(context.Context, string, contract.SetExtensionEnablementRequest, taskpkg.ActorContext) (contract.ExtensionEnablementPayload, error) {
+					SetEnablementFn: func(context.Context, string, contract.SetExtensionEnablementRequest, actorpkg.Context) (contract.ExtensionEnablementPayload, error) {
 						return contract.ExtensionEnablementPayload{}, test.err
 					},
 				}, newTestHomePaths(t))

@@ -3526,7 +3526,7 @@ func TestGlobalDBSubagentMigration(t *testing.T) {
 		}
 		now := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
 		old := &GlobalDB{db: prefix, readDB: prefix, path: path, now: func() time.Time { return now }}
-		old.initializeRepositories(openConfig{})
+		old.initializeRepositories(&openConfig{})
 		workspaceID := registerWorkspaceForGlobalTests(
 			t,
 			old,

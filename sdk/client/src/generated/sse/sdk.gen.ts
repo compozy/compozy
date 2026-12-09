@@ -61,10 +61,6 @@ import type {
   StreamSettingsObservabilityLogTailErrors,
   StreamSettingsObservabilityLogTailResponse,
   StreamSettingsObservabilityLogTailResponses,
-  StreamTaskData,
-  StreamTaskErrors,
-  StreamTaskResponse,
-  StreamTaskResponses,
   StreamTerminalCatalogData,
   StreamTerminalCatalogErrors,
   StreamTerminalCatalogResponse,
@@ -290,18 +286,6 @@ export const streamSettingsObservabilityLogTail = <ThrowOnError extends boolean 
   >({
     responseStyle: "data",
     url: "/api/settings/observability/log-tail",
-    ...options,
-  });
-
-/**
- * Stream task-native live events for one task
- */
-export const streamTask = <ThrowOnError extends boolean = true>(
-  options: Options<StreamTaskData, ThrowOnError, StreamTaskResponse>
-): Promise<ServerSentEventsResult<StreamTaskResponses>> =>
-  (options.client ?? client).sse.get<StreamTaskResponses, StreamTaskErrors, ThrowOnError, "data">({
-    responseStyle: "data",
-    url: "/api/tasks/{id}/stream",
     ...options,
   });
 

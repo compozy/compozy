@@ -4,38 +4,6 @@ package contracts
 
 import "time"
 
-type AutomationJobTriggerParams struct {
-	ID      string         `json:"id"`
-	Payload map[string]any `json:"payload,omitempty"`
-}
-
-type AutomationJobUpdateParams struct {
-	ID               string           `json:"id"`
-	Name             *string          `json:"name,omitempty"`
-	Prompt           *string          `json:"prompt,omitempty"`
-	Schedule         *ScheduleSpec    `json:"schedule,omitempty"`
-	Task             *JobTaskConfig   `json:"task,omitempty"`
-	LoopTarget       *LoopTarget      `json:"loop_target,omitempty"`
-	LoopInputCommand *string          `json:"loop_input_command,omitempty"`
-	Enabled          *bool            `json:"enabled,omitempty"`
-	Retry            *RetryConfig     `json:"retry,omitempty"`
-	FireLimit        *FireLimitConfig `json:"fire_limit,omitempty"`
-}
-
-type AutomationJobsParams struct {
-	Scope       Scope  `json:"scope,omitempty"`
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	Enabled     *bool  `json:"enabled,omitempty"`
-	Query       string `json:"q,omitempty"`
-	Cursor      string `json:"cursor,omitempty"`
-	Limit       int    `json:"limit,omitempty"`
-}
-
-type AutomationJobsResult struct {
-	Jobs []Job                    `json:"jobs"`
-	Page CountedCursorPagePayload `json:"page"`
-}
-
 type AutomationLastRunPayload struct {
 	ID         string              `json:"id"`
 	Status     RunStatus           `json:"status"`
@@ -207,3 +175,29 @@ type BackendRef struct {
 }
 
 type Badge string
+
+type CheckInsPolicy struct {
+	AllowWrites   []string `json:"allow_writes,omitempty"`
+	MaxToolCalls  *int     `json:"max_tool_calls,omitempty"`
+	MaxWriteCalls *int     `json:"max_write_calls,omitempty"`
+}
+
+type Chip struct {
+	ID       string            `json:"id"`
+	Label    string            `json:"label"`
+	Count    *int              `json:"count,omitempty"`
+	Requires map[string]string `json:"requires,omitempty"`
+	Fallback string            `json:"fallback,omitempty"`
+}
+
+type ClarifyAnswer struct {
+	Choice   *int   `json:"choice"`
+	Text     string `json:"text"`
+	Fallback bool   `json:"fallback"`
+}
+
+type ClarifyAskParams struct {
+	InvocationID string   `json:"invocation_id"`
+	Question     string   `json:"question"`
+	Choices      []string `json:"choices,omitempty"`
+}

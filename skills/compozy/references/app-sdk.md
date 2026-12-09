@@ -8,11 +8,11 @@ Do not interchange their packages or lifecycle assumptions.
 
 - TypeScript: install the exact daemon-matching version of `@compozy/client`; call
   `await Compozy.connect()`. Resource methods retain operation IDs, for example
-  `compozy.tasks.listTasks({ query: { status: "in_progress" } })`. Arguments use wire field names in
+  `compozy.loops.listLoopExecutions({ query: { status: "running" } })`. Arguments use wire field names in
   `path`, `query`, and `body`; methods return the primary 2xx body and throw `CompozyApiError` on
   daemon errors. Import generated types from the public package, not its internal files.
 - Go: use `github.com/compozy/compozy/sdk/go/client`, call `client.New(ctx)`, and invoke generated
-  methods such as `c.ListTasks(ctx, client.ListTasksParams{})`. The package is standard-library-only
+  methods such as `c.ListLoopExecutions(ctx, client.ListLoopExecutionsParams{})`. The package is standard-library-only
   and shares the `sdk/go/v<version>` release tag.
 - Node-only lifecycle: `Compozy.start({ home })` from `@compozy/client/node` connects to an existing
   daemon or starts one. `close({ stopDaemon: true })` stops only the same daemon this client started;
@@ -67,7 +67,7 @@ compozy app-token update apt_example --origin https://app.example.com -o json
 compozy app-token revoke apt_example -o json
 ```
 
-Creation returns `app_token` metadata and `token` once. Never put the secret in task results, logs,
+Creation returns `app_token` metadata and `token` once. Never put the secret in execution results, logs,
 source files, or retained evidence; redact it. List returns `app_tokens` with `id`, `name`, `origins`,
 `created_at`, `last_used_at`, and `revoked_at`. Update returns `app_token`; revoke also returns
 `changed` and the stream closure count `canceled`. Confirm mutations through a structured list.

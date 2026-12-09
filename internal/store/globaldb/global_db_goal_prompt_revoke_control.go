@@ -13,11 +13,11 @@ import (
 
 func advanceRevokedGoalCheckpoint(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	checkpoint goal.Checkpoint,
 	request goal.RevokePromptRequest,
 ) error {
-	taskRunID := strings.TrimSpace(request.TaskRunID)
+	executionID := strings.TrimSpace(request.ExecutionID)
 	queueEntryID := strings.TrimSpace(request.QueueEntryID)
 	promptID := strings.TrimSpace(request.PromptID)
 	if checkpoint.JudgeAttemptID != "" {
@@ -46,7 +46,7 @@ func advanceRevokedGoalCheckpoint(
 		ItemIndex:    int64(request.Key.ItemIndex),
 		ControlEpoch: request.ExpectedControlEpoch,
 		BindingEpoch: goalNullableInt64(&request.ExpectedBindingEpoch),
-		TaskRunID:    goalNullableString(taskRunID),
+		ExecutionID:  goalNullableString(executionID),
 		QueueEntryID: goalNullableString(queueEntryID),
 		PromptID:     goalNullableString(promptID),
 	})
@@ -58,7 +58,7 @@ func advanceRevokedGoalCheckpoint(
 
 func markGoalRunCleared(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	request goal.RevokePromptRequest,
 ) error {
 	if request.ProjectionCause != goal.SessionOutboxCauseClear {
@@ -76,7 +76,7 @@ func markGoalRunCleared(
 
 func enqueueRevokedGoalProjection(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	checkpoint goal.Checkpoint,
 	request goal.RevokePromptRequest,
 ) error {

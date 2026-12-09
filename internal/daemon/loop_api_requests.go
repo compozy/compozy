@@ -8,10 +8,10 @@ import (
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	looppkg "github.com/compozy/compozy/internal/loop"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func (s *daemonLoopAPIService) ListLoopRequests(
@@ -55,7 +55,11 @@ func (s *daemonLoopAPIService) GetLoopRequest(
 	generation int,
 	nodeID string,
 	itemIndex int,
+	readScope actorpkg.ReadScope,
 ) (contract.LoopRequestPayload, error) {
+	if _, err := s.requireLoopRunScope(ctx, workspaceID, runID, readScope); err != nil {
+		return contract.LoopRequestPayload{}, err
+	}
 	ws, err := normalizeLoopWorkspaceID(workspaceID)
 	if err != nil {
 		return contract.LoopRequestPayload{}, err
@@ -78,8 +82,11 @@ func (s *daemonLoopAPIService) RespondLoopRequest(
 	runID string,
 	nodeID string,
 	req contract.RespondLoopRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.RespondLoopRequestResponse, error) {
+	if err := s.requireLoopRunMutationScope(ctx, workspaceID, runID, actor); err != nil {
+		return contract.RespondLoopRequestResponse{}, err
+	}
 	if req.Generation < 1 {
 		return contract.RespondLoopRequestResponse{}, fmt.Errorf(
 			"%w: request generation is invalid",

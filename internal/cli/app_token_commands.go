@@ -75,7 +75,7 @@ func newAppTokenListCommand(deps commandDeps) *cobra.Command {
 		Args:  appTokenCommandArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			switch state {
-			case "active", cliRevokedValue, cliAllValue:
+			case cliActiveKey, cliRevokedValue, cliAllValue:
 			default:
 				return newCLIUsageError("--state must be active, revoked, or all")
 			}
@@ -90,7 +90,7 @@ func newAppTokenListCommand(deps commandDeps) *cobra.Command {
 			return writeCommandOutput(cmd, appTokensOutput(result, deps.now))
 		},
 	}
-	cmd.Flags().StringVar(&state, appTokenStateFlag, "active", "Token state: active, revoked, or all")
+	cmd.Flags().StringVar(&state, appTokenStateFlag, cliActiveKey, "Token state: active, revoked, or all")
 	return cmd
 }
 

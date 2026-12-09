@@ -247,30 +247,6 @@ func (c *Client) AddSessionWorkLink(ctx context.Context, params AddSessionWorkLi
 	return &out, nil
 }
 
-// AddTaskDependencyParams carries the path, query, and header parameters.
-type AddTaskDependencyParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// AddTaskDependency Add one task dependency
-func (c *Client) AddTaskDependency(ctx context.Context, params AddTaskDependencyParams, body AddTaskDependencyRequest) (*TaskDetailResponse, error) {
-	path := "/api/tasks/{id}/dependencies"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskDetailResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
 // AdmitCmdPaletteViewSessionEventParams carries the path, query, and header parameters.
 type AdmitCmdPaletteViewSessionEventParams struct {
 	Session             string `url:"session"`
@@ -447,4 +423,21 @@ type ApproveAgentHeartbeatAuthorityParams struct {
 	Name        string  `url:"name"`
 	WorkspaceID *string `url:"workspace_id"`
 	Profile     *string `url:"profile"`
+}
+
+// ApproveAgentHeartbeatAuthority approve check-in authority
+func (c *Client) ApproveAgentHeartbeatAuthority(ctx context.Context, params ApproveAgentHeartbeatAuthorityParams, body HeartbeatScriptApprovalRequest) error {
+	path := "/api/agents/{name}/heartbeat/authority/approve"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
 }

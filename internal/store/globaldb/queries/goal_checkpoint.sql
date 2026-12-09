@@ -1,14 +1,14 @@
 -- name: GetGoalDatabaseNow :one
 SELECT CAST(strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AS TEXT);
 
--- name: FlushGoalTaskUsage :execrows
-UPDATE task_runs
+-- name: FlushGoalExecutionUsage :execrows
+UPDATE loop_executions
 SET tokens_used = CASE
     WHEN sqlc.arg(tokens_reported) = 1 AND sqlc.arg(live_tokens_used) > tokens_used
       THEN sqlc.arg(live_tokens_used)
     ELSE tokens_used
 END
-WHERE task_runs.id = sqlc.arg(id) AND task_runs.loop_run_id = sqlc.arg(task_loop_run_id)
+WHERE loop_executions.id = sqlc.arg(id) AND loop_executions.loop_run_id = sqlc.arg(execution_loop_run_id)
   AND EXISTS (
       SELECT 1 FROM loop_goal_checkpoints AS checkpoint
       WHERE checkpoint.loop_run_id = sqlc.arg(checkpoint_loop_run_id)
@@ -18,7 +18,7 @@ WHERE task_runs.id = sqlc.arg(id) AND task_runs.loop_run_id = sqlc.arg(task_loop
         AND checkpoint.control_epoch = sqlc.arg(control_epoch)
         AND COALESCE(checkpoint.binding_epoch, 0) = sqlc.arg(binding_epoch)
         AND checkpoint.phase = sqlc.arg(phase)
-        AND COALESCE(checkpoint.task_run_id, '') = sqlc.arg(task_run_id)
+        AND COALESCE(checkpoint.execution_id, '') = sqlc.arg(execution_id)
         AND COALESCE(checkpoint.queue_entry_id, '') = sqlc.arg(queue_entry_id)
         AND COALESCE(checkpoint.prompt_id, '') = sqlc.arg(prompt_id)
   );
@@ -43,7 +43,7 @@ INSERT INTO loop_goal_checkpoints (
     wait_deferrals, pending_compaction, wait_started_at,
     loop_run_id, generation, node_id, item_index, control_epoch,
     control_actor_kind, control_actor_id, control_requested_at, phase, goal_status, control_cause,
-    turns_used, turn_limit, broken_streak, recovery_streak, task_run_id,
+    turns_used, turn_limit, broken_streak, recovery_streak, execution_id,
     queue_entry_id, prompt_id, prompt_kind, prompt_attempt, context_state,
     usage_sequence, usage_pending_after_sequence, compaction_baseline_used,
     compaction_recovery_required, session_id, binding_handle, binding_epoch,
@@ -57,7 +57,7 @@ INSERT INTO loop_goal_checkpoints (
     sqlc.narg(control_actor_kind), sqlc.narg(control_actor_id), CAST(sqlc.narg(control_requested_at) AS TEXT),
     sqlc.arg(phase), sqlc.arg(goal_status), sqlc.narg(control_cause),
     sqlc.arg(turns_used), sqlc.arg(turn_limit), sqlc.arg(broken_streak), sqlc.arg(recovery_streak),
-    sqlc.narg(task_run_id), sqlc.narg(queue_entry_id), sqlc.narg(prompt_id), sqlc.narg(prompt_kind),
+    sqlc.narg(execution_id), sqlc.narg(queue_entry_id), sqlc.narg(prompt_id), sqlc.narg(prompt_kind),
     sqlc.arg(prompt_attempt), sqlc.arg(context_state), sqlc.narg(usage_sequence),
     sqlc.narg(usage_pending_after_sequence), sqlc.narg(compaction_baseline_used),
     sqlc.arg(compaction_recovery_required), sqlc.narg(session_id), sqlc.narg(binding_handle),
@@ -108,7 +108,7 @@ WHERE loop_run_id = sqlc.arg(loop_run_id) AND generation = sqlc.arg(generation)
   AND control_epoch = sqlc.arg(control_epoch)
   AND COALESCE(binding_epoch, 0) = sqlc.arg(binding_epoch)
   AND phase = sqlc.arg(expected_phase)
-  AND COALESCE(task_run_id, '') = sqlc.arg(task_run_id)
+  AND COALESCE(execution_id, '') = sqlc.arg(execution_id)
   AND COALESCE(queue_entry_id, '') = sqlc.arg(queue_entry_id)
   AND COALESCE(prompt_id, '') = sqlc.arg(prompt_id);
 
@@ -139,7 +139,7 @@ SET compaction_cancel_prompt_id = sqlc.narg(compaction_cancel_prompt_id),
 WHERE loop_run_id = sqlc.arg(loop_run_id) AND generation = sqlc.arg(generation)
   AND node_id = sqlc.arg(node_id) AND item_index = sqlc.arg(item_index)
   AND control_epoch = sqlc.arg(control_epoch) AND binding_epoch = sqlc.arg(binding_epoch)
-  AND phase = 'compacting' AND task_run_id = sqlc.arg(task_run_id)
+  AND phase = 'compacting' AND execution_id = sqlc.arg(execution_id)
   AND queue_entry_id = sqlc.arg(queue_entry_id) AND prompt_id = sqlc.arg(prompt_id)
   AND compaction_cancel_cause IS NULL;
 
@@ -170,7 +170,7 @@ WHERE loop_run_id = sqlc.arg(loop_run_id) AND generation = sqlc.arg(generation)
 -- name: GetAwaitingGoalControl :one
 SELECT c.generation, c.node_id, c.item_index, c.control_epoch, c.goal_status,
        COALESCE(c.control_cause, '') AS control_cause,
-       c.turns_used, c.turn_limit, COALESCE(c.task_run_id, '') AS task_run_id,
+       c.turns_used, c.turn_limit, COALESCE(c.execution_id, '') AS execution_id,
        COALESCE(c.queue_entry_id, '') AS queue_entry_id,
        COALESCE(c.prompt_id, '') AS prompt_id, COALESCE(c.prompt_kind, '') AS prompt_kind,
        EXISTS (
@@ -180,7 +180,7 @@ SELECT c.generation, c.node_id, c.item_index, c.control_epoch, c.goal_status,
              AND t.result_status IS NULL
        ) AS open_turn,
        l.status AS run_status, l.active_gate_id, o.status AS output_status,
-       COALESCE(o.task_run_id, '') AS output_task_run,
+       COALESCE(o.execution_id, '') AS output_execution_id,
        c.control_grant_id, c.control_grant_kind, c.control_grant_cause,
        c.control_grant_turn, c.control_grant_scope, c.control_grant_consumed
 FROM loop_goal_checkpoints c
@@ -197,7 +197,7 @@ LIMIT 1;
 SELECT c.generation, c.node_id, c.item_index, c.control_epoch, c.goal_status,
        c.control_requested_at, c.updated_at,
        COALESCE(c.control_cause, '') AS control_cause,
-       c.turns_used, c.turn_limit, COALESCE(c.task_run_id, '') AS task_run_id,
+       c.turns_used, c.turn_limit, COALESCE(c.execution_id, '') AS execution_id,
        COALESCE(c.queue_entry_id, '') AS queue_entry_id,
        COALESCE(c.prompt_id, '') AS prompt_id, COALESCE(c.prompt_kind, '') AS prompt_kind,
        EXISTS (
@@ -207,7 +207,7 @@ SELECT c.generation, c.node_id, c.item_index, c.control_epoch, c.goal_status,
              AND t.result_status IS NULL
        ) AS open_turn,
        l.status AS run_status, l.active_gate_id, o.status AS output_status,
-       COALESCE(o.task_run_id, '') AS output_task_run,
+       COALESCE(o.execution_id, '') AS output_execution_id,
        c.control_grant_id, c.control_grant_kind, c.control_grant_cause,
        c.control_grant_turn, c.control_grant_scope, c.control_grant_consumed
 FROM loop_goal_checkpoints c
@@ -223,7 +223,7 @@ WHERE c.loop_run_id = sqlc.arg(loop_run_id) AND l.workspace_id = sqlc.arg(worksp
 UPDATE loop_goal_checkpoints
 SET control_epoch = sqlc.arg(next_control_epoch), phase = sqlc.arg(phase),
     goal_status = 'active', control_cause = NULL, turn_limit = sqlc.arg(turn_limit),
-    task_run_id = sqlc.narg(successor_task_run_id),
+    execution_id = sqlc.narg(successor_execution_id),
     queue_entry_id = CASE WHEN sqlc.arg(clear_operation) = 1 THEN NULL ELSE queue_entry_id END,
     prompt_id = CASE WHEN sqlc.arg(clear_operation) = 1 THEN NULL ELSE prompt_id END,
     prompt_kind = CASE WHEN sqlc.arg(clear_operation) = 1 THEN NULL ELSE prompt_kind END,
@@ -237,11 +237,11 @@ SET control_epoch = sqlc.arg(next_control_epoch), phase = sqlc.arg(phase),
 WHERE loop_run_id = sqlc.arg(loop_run_id) AND generation = sqlc.arg(generation)
   AND node_id = sqlc.arg(node_id) AND item_index = sqlc.arg(item_index)
   AND control_epoch = sqlc.arg(expected_control_epoch) AND phase = 'awaiting_control'
-  AND task_run_id = sqlc.arg(expected_task_run_id);
+  AND execution_id = sqlc.arg(expected_execution_id);
 
 -- name: UpdateGoalPromptOwnerForReentry :execrows
 UPDATE session_input_queue
-SET task_run_id = sqlc.arg(successor_task_run_id), owner_epoch = sqlc.narg(next_owner_epoch),
+SET execution_id = sqlc.arg(successor_execution_id), owner_epoch = sqlc.narg(next_owner_epoch),
     fence_kind = CASE
       WHEN sqlc.arg(clear_control_fence) = 1 AND fence_kind = 'control-fenced' THEN NULL ELSE fence_kind END,
     fence_disposition = CASE
@@ -253,15 +253,15 @@ SET task_run_id = sqlc.arg(successor_task_run_id), owner_epoch = sqlc.narg(next_
     updated_at = CAST(sqlc.arg(updated_at) AS TEXT)
 WHERE id = sqlc.arg(id) AND loop_run_id = sqlc.arg(loop_run_id)
   AND prompt_id = sqlc.arg(prompt_id) AND owner_kind = 'goal'
-  AND owner_epoch = sqlc.arg(expected_owner_epoch) AND task_run_id = sqlc.arg(expected_task_run_id);
+  AND owner_epoch = sqlc.arg(expected_owner_epoch) AND execution_id = sqlc.arg(expected_execution_id);
 
 -- name: UpdateGoalOutputForReentry :execrows
 UPDATE loop_generation_outputs
-SET status = 'enqueued', task_run_id = sqlc.narg(successor_task_run_id), goal_status = 'active',
+SET status = 'enqueued', execution_id = sqlc.narg(successor_execution_id), goal_status = 'active',
     goal_turns_used = sqlc.narg(goal_turns_used), goal_turn_limit = sqlc.narg(goal_turn_limit)
 WHERE loop_run_id = sqlc.arg(loop_run_id) AND generation = sqlc.arg(generation)
   AND node_id = sqlc.arg(node_id) AND item_index = sqlc.arg(item_index)
-  AND status = sqlc.arg(expected_status) AND task_run_id = sqlc.arg(expected_task_run_id);
+  AND status = sqlc.arg(expected_status) AND execution_id = sqlc.arg(expected_execution_id);
 
 -- name: ClearGoalRunControlActor :exec
 UPDATE loop_runs
@@ -276,7 +276,7 @@ SET phase = sqlc.arg(phase), goal_status = sqlc.arg(goal_status),
 WHERE loop_run_id = sqlc.arg(loop_run_id) AND generation = sqlc.arg(generation)
   AND node_id = sqlc.arg(node_id) AND item_index = sqlc.arg(item_index)
   AND control_epoch = sqlc.arg(control_epoch) AND binding_epoch = sqlc.arg(binding_epoch)
-  AND session_id = sqlc.arg(session_id) AND task_run_id = sqlc.arg(task_run_id)
+  AND session_id = sqlc.arg(session_id) AND execution_id = sqlc.arg(execution_id)
   AND phase = sqlc.arg(expected_phase) AND phase IN ('idle','waiting','preparing')
   AND prompt_id IS NULL AND queue_entry_id IS NULL
   AND control_actor_kind IS NULL AND control_actor_id IS NULL;

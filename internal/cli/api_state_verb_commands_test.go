@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/resources"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -288,32 +287,6 @@ func TestAPIStateTransitionCommandsCallDaemonClient(t *testing.T) {
 		}
 		if payload.Approval.ApprovalToken != "compozy_tool_approval_test" {
 			t.Fatalf("tool approval payload = %#v", payload)
-		}
-	})
-
-	t.Run("ShouldDeleteAndRejectTasksThroughUDSClient", func(t *testing.T) {
-		t.Parallel()
-
-		var calls []string
-		client := &stubClient{
-			deleteTaskFn: func(_ context.Context, id string) error {
-				calls = append(calls, "delete:"+id)
-				return nil
-			},
-			rejectTaskFn: func(_ context.Context, id string) (TaskRecord, error) {
-				calls = append(calls, "reject:"+id)
-				return TaskRecord{ID: id, ApprovalState: taskpkg.ApprovalStateRejected}, nil
-			},
-		}
-		deps := newWorkspaceTestDeps(t, client)
-		if _, stderr, err := executeRootCommand(t, deps, "task", "delete", "task-1", "-o", "json"); err != nil {
-			t.Fatalf("task delete error = %v; stderr=%s", err, stderr)
-		}
-		if _, stderr, err := executeRootCommand(t, deps, "task", "reject", "task-1", "-o", "json"); err != nil {
-			t.Fatalf("task reject error = %v; stderr=%s", err, stderr)
-		}
-		if want := []string{"delete:task-1", "reject:task-1"}; !reflect.DeepEqual(calls, want) {
-			t.Fatalf("task calls = %#v, want %#v", calls, want)
 		}
 	})
 }
