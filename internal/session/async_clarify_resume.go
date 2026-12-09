@@ -99,6 +99,15 @@ func (m *Manager) handleAsyncClarifyResume(
 		return fmt.Errorf("session: bind async resume run: %w", err)
 	}
 
+	// Pair the turn.start hook with the turn.end the pump always dispatches at
+	// finalization, so extensions observing the new resume turn see a complete
+	// start/end pair for its turn ID. Dispatch before opening the sink so a hook
+	// failure rolls the run identity back without a producer to close.
+	if err := m.dispatchTurnStart(ctx, turnState); err != nil {
+		rollback(boundRun)
+		return fmt.Errorf("session: dispatch async resume turn start: %w", err)
+	}
+
 	source, finishSink, err := starter.BeginExternalTurn(
 		lifeCtx, turnState.turnID, turnState.runID, turnState.generation,
 	)
@@ -133,6 +142,7 @@ func (m *Manager) prepareAsyncResumeTurn(
 	}
 
 	lifeCtx, cancelExecution := context.WithCancel(m.fallbackLifecycleContext())
+	resumeMessage := asyncResumeRecoveryMessage(answerText)
 	req := promptRequest{
 		target:     sess.ID,
 		turnID:     turnID,
@@ -151,7 +161,7 @@ func (m *Manager) prepareAsyncResumeTurn(
 	recovery := &promptRecoveryState{
 		authReady:       make(chan struct{}, 1),
 		executionCtx:    lifeCtx,
-		originalMessage: asyncResumeRecoveryMessage(answerText),
+		originalMessage: resumeMessage,
 		request:         acp.PromptRequest{TurnID: turnID, RunID: runID, Generation: generation},
 	}
 	turnState := &promptTurnDispatchState{
@@ -161,6 +171,7 @@ func (m *Manager) prepareAsyncResumeTurn(
 		generation:       generation,
 		turnSource:       TurnSourceSynthetic,
 		inputClass:       inputClassForTurnSource(TurnSourceSynthetic),
+		userMessage:      resumeMessage,
 		reportMessageIDs: []string{},
 		recovery:         recovery,
 	}

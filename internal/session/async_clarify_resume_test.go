@@ -10,6 +10,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -347,6 +348,126 @@ func TestHandleAsyncClarifyResumeSyntheticDoneReleasesRun(t *testing.T) {
 	}
 	if got := sess.CurrentTurnID(); got != "" {
 		t.Fatalf("currentTurnID after synthetic Done = %q, want cleared", got)
+	}
+}
+
+// TestHandleAsyncClarifyResumeDispatchesTurnStartAndEndPair locks the hook
+// contract for the synthetic resume turn: the pump emits turn.end for the new
+// turn ID, so turn.start must be dispatched first for the same ID. Extensions
+// that track work from turn.start otherwise observe an end without a start.
+func TestHandleAsyncClarifyResumeDispatchesTurnStartAndEndPair(t *testing.T) {
+	t.Parallel()
+
+	var (
+		hookMu sync.Mutex
+		starts []hookspkg.TurnStartPayload
+		ends   []hookspkg.TurnEndPayload
+		order  []string
+	)
+	dispatcher := &spyHookDispatcher{}
+	dispatcher.dispatchTurnStartFn = func(_ context.Context, payload hookspkg.TurnStartPayload) (hookspkg.TurnStartPayload, error) {
+		hookMu.Lock()
+		defer hookMu.Unlock()
+		starts = append(starts, payload)
+		order = append(order, "start:"+payload.TurnID)
+		return payload, nil
+	}
+	dispatcher.dispatchTurnEndFn = func(_ context.Context, payload hookspkg.TurnEndPayload) (hookspkg.TurnEndPayload, error) {
+		hookMu.Lock()
+		defer hookMu.Unlock()
+		ends = append(ends, payload)
+		order = append(order, "end:"+payload.TurnID)
+		return payload, nil
+	}
+
+	starter := &resumeFakeStarter{}
+	h := newHarness(t, WithHookSet(fullHookSet(dispatcher)))
+	sess := resumeTestSession(t, h)
+
+	const answer = "Use the tests I just wrote"
+	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, answer); err != nil {
+		t.Fatalf("handleAsyncClarifyResume() error = %v", err)
+	}
+
+	starter.mu.Lock()
+	if len(starter.begun) != 1 {
+		starter.mu.Unlock()
+		t.Fatalf("BeginExternalTurn calls = %d, want 1", len(starter.begun))
+	}
+	turnID := starter.begun[0].turnID
+	events := starter.events
+	starter.mu.Unlock()
+
+	events <- acp.AgentEvent{
+		Type:             acp.EventTypeDone,
+		SessionID:        sess.ID,
+		TurnID:           turnID,
+		Timestamp:        time.Now().UTC(),
+		StopReason:       string(acp.PromptStopReasonEndTurn),
+		PromptStopReason: acp.PromptStopReasonEndTurn,
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		hookMu.Lock()
+		endCount := 0
+		for _, p := range ends {
+			if p.TurnID == turnID {
+				endCount++
+			}
+		}
+		hookMu.Unlock()
+		if endCount == 1 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	hookMu.Lock()
+	defer hookMu.Unlock()
+	var startCount, endCount int
+	var startMsg, endMsg string
+	var startClass, endClass string
+	for _, p := range starts {
+		if p.TurnID == turnID {
+			startCount++
+			startMsg = p.UserMessage
+			startClass = p.InputClass
+		}
+	}
+	for _, p := range ends {
+		if p.TurnID == turnID {
+			endCount++
+			endMsg = p.UserMessage
+			endClass = p.InputClass
+		}
+	}
+	if startCount != 1 {
+		t.Fatalf("turn.start events for resume turn = %d, want 1 (starts=%d)", startCount, len(starts))
+	}
+	if endCount != 1 {
+		t.Fatalf("turn.end events for resume turn = %d, want 1 (ends=%d)", endCount, len(ends))
+	}
+	if startMsg != answer {
+		t.Fatalf("turn.start user message = %q, want the answer %q", startMsg, answer)
+	}
+	if endMsg != answer {
+		t.Fatalf("turn.end user message = %q, want the answer %q", endMsg, answer)
+	}
+	if startClass != hookInputClassSynthetic || endClass != hookInputClassSynthetic {
+		t.Fatalf("input class start=%q end=%q, want %q", startClass, endClass, hookInputClassSynthetic)
+	}
+	startPos, endPos := -1, -1
+	for i, ev := range order {
+		if ev == "start:"+turnID && startPos < 0 {
+			startPos = i
+		}
+		if ev == "end:"+turnID && endPos < 0 {
+			endPos = i
+		}
+	}
+	if startPos < 0 || endPos < 0 || startPos > endPos {
+		t.Fatalf("start/end ordering invalid: order=%v startPos=%d endPos=%d", order, startPos, endPos)
 	}
 }
 
