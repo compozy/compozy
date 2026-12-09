@@ -52,7 +52,6 @@ replace github.com/compozy/compozy/sdk/go => `+filepath.ToSlash(filepath.Join(re
 import (
   "context"
   "encoding/json"
- "errors"
   "fmt"
   "os"
 
