@@ -5,7 +5,9 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 )
 
-const sessionPromptOriginSchema = `{"type":"object","oneOf":[` + sessionSenderOriginSchema +
+// The union has no top-level "type": each closed branch is an object, and compact result views
+// reject an open top-level object.
+const sessionPromptOriginSchema = `{"oneOf":[` + sessionSenderOriginSchema +
 	`,` + componentSenderOriginSchema + `]}`
 
 const sessionSenderOriginSchema = `{
