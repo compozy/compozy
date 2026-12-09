@@ -35,35 +35,35 @@ describe("operator quit", () => {
     const requestClose = vi.fn(async () => answers.shift() ?? true);
     const requestQuit = operatorQuit(() => ({ requestClose }), quit, { error: vi.fn() });
 
-    requestQuit();
-    // A macrotask lets the whole Stay answer settle, including its pending-request reset.
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await requestQuit();
     expect(requestClose).toHaveBeenCalledTimes(1);
     expect(quit).not.toHaveBeenCalled();
 
-    requestQuit();
-    await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(1));
+    await requestQuit();
     expect(requestClose).toHaveBeenCalledTimes(2);
+    expect(quit).toHaveBeenCalledTimes(1);
   });
 
-  it("Should ignore a Quit that arrives while the page is still answering", async () => {
-    let answer: (leave: boolean) => void = () => {};
-    const requestClose = vi.fn(() => new Promise<boolean>(resolve => (answer = resolve)));
+  it("Should join a Quit that arrives while the page is still answering", async () => {
+    const answer = Promise.withResolvers<boolean>();
+    const requestClose = vi.fn(() => answer.promise);
     const quit = vi.fn(async () => {});
     const requestQuit = operatorQuit(() => ({ requestClose }), quit, { error: vi.fn() });
 
-    requestQuit();
-    requestQuit();
-    answer(true);
+    const first = requestQuit();
+    const second = requestQuit();
+    expect(second).toBe(first);
+    answer.resolve(true);
+    await first;
 
-    await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(1));
     expect(requestClose).toHaveBeenCalledTimes(1);
+    expect(quit).toHaveBeenCalledTimes(1);
   });
 
   it("Should quit at once when no product window can ask", async () => {
     const quit = vi.fn(async () => {});
-    operatorQuit(() => null, quit, { error: vi.fn() })();
+    await operatorQuit(() => null, quit, { error: vi.fn() })();
 
-    await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(1));
+    expect(quit).toHaveBeenCalledTimes(1);
   });
 });

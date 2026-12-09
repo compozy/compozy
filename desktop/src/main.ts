@@ -269,7 +269,7 @@ async function start(): Promise<void> {
     openConfig: async () => await shell.openPath(paths.config),
     openExternal: async url => await shell.openExternal(url),
     targetVersion: () => statePublisher.snapshot().to_version,
-    quit: requestQuit,
+    quit: () => void requestQuit(),
     forward: async (method, params) => await controlHandler(method, params),
   });
   ipcMain.handle("boot:control", async (_event, method: unknown, params: unknown) =>
@@ -493,6 +493,6 @@ if (!app.requestSingleInstanceLock()) {
   app.on("before-quit", event => {
     if (cleanupComplete) return;
     event.preventDefault();
-    if (!installerOwnsQuit) requestQuit();
+    if (!installerOwnsQuit) void requestQuit();
   });
 }
