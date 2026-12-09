@@ -194,6 +194,7 @@ func testReconcileStall(t *testing.T) {
 	member := snapshot(id, "sess-api", roleMember, "api", "idle")
 	addLiveReconcileMember(t, c, id)
 	setReconcileCatalog(t, host, lead, member)
+	badges := capturePanelBadges(host)
 	now := time.Now()
 	requireReconciliation(t, p, c, now)
 	requireReconciliation(t, p, c, now.Add(5*time.Minute))
@@ -206,16 +207,17 @@ func testReconcileStall(t *testing.T) {
 		number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text = ?", stallNotice) != 1 {
 		t.Fatalf("stall = %+v, %v; prompts = %v", r, err, host.prompts)
 	}
-	badge := sdk.HostAPIMethod(contracts.HostAPIMethodPanelsBadge)
-	if !slices.Equal(host.retired, []sdk.HostAPIMethod{badge}) {
-		t.Fatalf("badge updates = %v", host.retired)
+	restarted.refreshPanels(t.Context(), c.workspace, host)
+	if badge := badges[lead.ID]; badge.Count != 1 || badge.Tone != "attention" {
+		t.Fatalf("stall badge = %+v", badge)
 	}
 	member.Activity = "working"
 	setReconcileCatalog(t, host, lead, member)
 	requireReconciliation(t, restarted, c, now.Add(12*time.Minute))
 	r, err = readStatus(t.Context(), c.db, id)
-	if err != nil || r.Stalled || !slices.Equal(host.retired, []sdk.HostAPIMethod{badge, badge}) {
-		t.Fatalf("stall did not clear: %+v, %v, %v", r, err, host.retired)
+	restarted.refreshPanels(t.Context(), c.workspace, host)
+	if badge := badges[lead.ID]; err != nil || r.Stalled || badge.Count != 0 || badge.Tone != "neutral" {
+		t.Fatalf("stall did not clear: %+v, %v, badge = %+v", r, err, badge)
 	}
 }
 

@@ -91,36 +91,31 @@ export interface AnnotatedGroupSummary {
 }
 
 /**
- * The panel mark of a session. The panel projection (session panels) is not in the catalog yet,
- * so the mark derives from the annotation: the group head (an annotated session that does not
- * fold itself) carries it. The icon is the generic extension glyph until the panel icon token
- * reaches the catalog.
- */
-export function sessionPanelMarkIcon(session: SessionPayload): LucideIcon | null {
-  const annotation = session.annotation;
-  if (!annotation || annotation.fold) return null;
-  return Puzzle;
-}
-
-/**
  * The summary line of an annotated group head, from the catalog's `annotated` rollup: every
  * active descendant of the same group, helpers included. `null` for any other row.
  */
-export function annotatedGroupSummary(session: SessionPayload): AnnotatedGroupSummary | null {
-  const icon = sessionPanelMarkIcon(session);
+export function annotatedGroupSummary(
+  session: SessionPayload,
+  panel?: { icon: LucideIcon; count?: number }
+): AnnotatedGroupSummary | null {
   const rollup = session.annotated;
-  if (icon === null || !rollup) return null;
+  if (!session.annotation || session.annotation.fold || !rollup) return null;
+  const needsYou = panel?.count ?? rollup.needs_you;
   return {
-    icon,
+    icon: panel?.icon ?? Puzzle,
     total: rollup.total,
-    needsYou: rollup.needs_you,
-    text: annotatedSummaryText(rollup),
+    needsYou,
+    text: annotatedSummaryText({ ...rollup, needs_you: needsYou }),
   };
 }
 
 function annotatedSummaryText(rollup: NonNullable<SessionPayload["annotated"]>): string {
-  if (rollup.total === 0) return "No live members";
-  const base = rollup.total === 1 ? "1 member" : `${rollup.total} members`;
+  const base =
+    rollup.total === 0
+      ? "No live members"
+      : rollup.total === 1
+        ? "1 member"
+        : `${rollup.total} members`;
   if (rollup.needs_you > 0) {
     return `${base} · ${rollup.needs_you} ${rollup.needs_you === 1 ? "needs you" : "need you"}`;
   }

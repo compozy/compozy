@@ -49,6 +49,11 @@ type statusResult struct {
 	Wakes         wakeCounts       `json:"wakes"`
 	Usage         usage            `json:"usage"`
 	KeptWorktrees []keptWorktree   `json:"kept_worktrees"`
+	createdAt     string
+	finalSummary  string
+	stalledSince  string
+	lastMessageAt string
+	spendSince    string
 }
 
 type listResult struct {
@@ -77,6 +82,8 @@ type usage struct {
 	TotalTokens    int64    `json:"total_tokens"`
 	Complete       bool     `json:"complete"`
 	MissingMembers []string `json:"missing_members,omitempty"`
+	cost           float64
+	costCurrency   string
 }
 
 type keptWorktree struct {
@@ -98,6 +105,10 @@ type memberSummary struct {
 	BlockedOn       []string `json:"blocked_on,omitempty"`
 	OperatorStopped bool     `json:"operator_stopped,omitempty"`
 	blockedText     string
+	pending         int
+	providerError   string
+	lastTurnAt      string
+	addStartedMS    int64
 	Runtime         *contracts.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
 	Assignment      *assignment                              `json:"assignment,omitempty"`
 	Uncommitted     *int                                     `json:"uncommitted,omitempty"`
@@ -121,9 +132,6 @@ func status(ctx context.Context, c call, input statusInput) (statusResult, error
 		return statusResult{}, err
 	}
 	r.Usage = usageForStatus(summary, r.Members)
-	if r.State == statePaused && r.PauseCause == spendLimitCause {
-		r.Counts.NeedsOperator++
-	}
 	if r.State == stateFinished && len(r.KeptWorktrees) == 0 {
 		return r, nil
 	}
@@ -141,17 +149,30 @@ func status(ctx context.Context, c call, input statusInput) (statusResult, error
 	if r.State == stateFinished {
 		return r, nil
 	}
+	r.applySessionActivity(catalog)
+	r.Counts.NeedsOperator = operatorAttention(r).count
+	return r, nil
+}
+
+func (r *statusResult) applySessionActivity(catalog map[string]contracts.AnnotatedSessionSummary) {
+	if r.State == stateFinished {
+		return
+	}
 	for i := range r.Members {
 		m := &r.Members[i]
-		if row, ok := catalog[m.SessionID]; ok && m.State == stateLive {
+		if m.State != stateLive {
+			continue
+		}
+		if row, ok := catalog[m.SessionID]; ok && row.Annotation.Key == r.SwarmID {
 			m.Activity = activity(row)
+			m.pending = row.Pending.Questions + row.Pending.Approvals
+			m.providerError = row.LastProviderError
 			m.OperatorStopped = m.OperatorStopped || row.StoppedBy == "human" && row.Activity == "stopped"
 		}
-		if m.State == stateLive && m.Kind != roleLead {
+		if m.Kind != roleLead {
 			r.Counts.countActivity(m.Activity)
 		}
 	}
-	return r, nil
 }
 
 func loadBlockedOn(members []memberSummary) {
@@ -207,8 +228,6 @@ func (c *counts) countActivity(current string) {
 		c.Working++
 	case "standing_by":
 		c.StandingBy++
-	case "needs_operator":
-		c.NeedsOperator++
 	}
 }
 
@@ -252,24 +271,32 @@ func list(ctx context.Context, c call, input listInput) (result listResult, err 
 	if input.State != "" && input.State != stateOpen && input.State != statePaused && input.State != stateFinished {
 		return result, invalid("state", "use open, paused, or finished")
 	}
-	entries, owners, err := listSwarms(ctx, c.db, input)
+	entries, err := listSwarms(ctx, c.db, input)
 	if err != nil {
 		return result, err
 	}
 	if input.SwarmID != "" && len(entries) == 0 && input.State == "" {
 		return result, swarmNotFound()
 	}
-	if len(owners) > 0 {
+	if input.State != stateFinished && len(entries) > 0 {
 		catalog, err := annotatedSessions(ctx, c, input.SwarmID)
 		if err != nil {
 			return result, err
 		}
-		for sessionID, index := range owners {
-			if row, ok := catalog[sessionID]; ok {
-				entries[index].Counts.countActivity(activity(row))
+		for i := range entries {
+			if entries[i].State == stateFinished {
+				continue
 			}
+			r, err := readStatus(ctx, c.db, entries[i].SwarmID)
+			if err != nil {
+				return result, err
+			}
+			r.applySessionActivity(catalog)
+			r.Counts.NeedsOperator = operatorAttention(r).count
+			entries[i].Counts = r.Counts
 		}
 	}
+
 	result.Swarms = entries
 	return result, nil
 }

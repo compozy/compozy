@@ -1,4 +1,4 @@
-import { Dock, Skeleton, StateGlyph, Time } from "@compozy/ui";
+import { AgentAvatar, Dock, Skeleton, StateGlyph, Time } from "@compozy/ui";
 import { Lock } from "@compozy/ui/icons";
 import { useState } from "react";
 
@@ -12,6 +12,7 @@ import type { PanelBlock, PanelItem } from "../../types";
 import { AttentionSessionAsk } from "./attention-session-ask";
 import { PanelActionButton } from "./panel-action-button";
 import { usePanelBlockHost } from "./panel-block-context";
+import { PanelSpanRun } from "./text-block";
 
 /** A program item (a stall, a reached limit): text and actions that run the program's tools. */
 function AttentionProgramItem({ item, first }: { item: PanelItem; first: boolean }) {
@@ -28,7 +29,16 @@ function AttentionProgramItem({ item, first }: { item: PanelItem; first: boolean
             {item.text}
           </Dock.Title>
           <span className="inline-flex items-center gap-1.5 text-micro text-subtle">
-            <span className="truncate">{extensionName}</span>
+            {item.author ? (
+              <AgentAvatar
+                appearance={{ avatar: "generated", seed: item.author }}
+                label={item.author}
+                quietIdle
+                size={18}
+                still
+              />
+            ) : null}
+            <span className="truncate">{item.author || extensionName}</span>
             {item.since ? (
               <>
                 <span aria-hidden="true">·</span>
@@ -38,8 +48,9 @@ function AttentionProgramItem({ item, first }: { item: PanelItem; first: boolean
           </span>
         </span>
       </Dock.Head>
-      {actions.length > 0 ? (
+      {actions.length > 0 || item.spans?.length ? (
         <Dock.Actions className="flex-wrap justify-end border-t border-line pt-2.5">
+          {item.spans?.length ? <PanelSpanRun spans={item.spans} /> : null}
           {actions.map(action => (
             <PanelActionButton action={action} key={action.id} size="sm" />
           ))}

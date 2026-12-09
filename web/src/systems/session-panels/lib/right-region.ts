@@ -111,7 +111,12 @@ export function openedRightRegion(
   const target = panel || value.panel;
   if (!target) return value;
   if (value.kind === "extension" && value.panel === target) return value;
-  return { ...value, kind, panel: target };
+  return {
+    ...value,
+    kind,
+    panel: target,
+    auto_opened: { ...value.auto_opened, [target]: true },
+  };
 }
 
 /** Closes the region; with `kind` (and `panel`) only when that surface is the open one. */

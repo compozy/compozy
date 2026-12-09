@@ -77,8 +77,15 @@ describe("panel actions [UT-048]", () => {
     expect(invoke).not.toHaveBeenCalled();
     expect(actionDeps.store.getSnapshot().context.confirming?.action.id).toBe("publish");
 
-    await runPanelAction(actionDeps, PUBLISH_ACTION, { confirmed: true });
-    expect(invoke).toHaveBeenCalledWith(expect.objectContaining({ confirmed: true }));
+    const confirmed = actionDeps.store.getSnapshot().context.confirming;
+    actionDeps.revision = () => "r8";
+    await runPanelAction(actionDeps, PUBLISH_ACTION, {
+      confirmed: true,
+      revision: confirmed?.revision,
+    });
+    expect(invoke).toHaveBeenCalledWith(
+      expect.objectContaining({ confirmed: true, revision: "r7" })
+    );
   });
 
   it("Should send no second request while the action is in flight", async () => {

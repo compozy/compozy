@@ -198,6 +198,15 @@ and `reset`. Await each call to observe acceptance or rejection by the host.
 Every block may have an ID and a fallback block. A panel can declare `requires` for the protocol
 features or blocks it needs. Use the host capabilities from the open request to choose what to send.
 
+A header can use `filters` to offer alternate views of the same subject. Set the header ID to
+the selected option's ID. The host sends a `filter` event with `["history", option_id]` when
+the operator selects an option. Header child blocks sit below the metrics. Direct `form` children
+appear after the header's menu actions and open in host dialogs. Their submit bindings use the
+same revision and declared fields as any other form action.
+
+A text span of type `time` displays the ISO timestamp in its `text` field in the viewer's time
+zone. A span of type `tab` uses its `id` to link to a root tab when that tab is available.
+
 ## In the session window
 
 The session head shows one toggle for each panel, after **Side chats**. Toggles are in order of

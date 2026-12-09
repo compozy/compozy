@@ -22,6 +22,7 @@ export interface RunPanelActionDeps {
 export interface RunPanelActionOptions {
   fields?: Record<string, unknown>;
   confirmed?: boolean;
+  revision?: string;
 }
 
 /**
@@ -35,12 +36,12 @@ export async function runPanelAction(
 ): Promise<boolean> {
   const { store } = deps;
   if (actionIsRunning(store.getSnapshot().context, action.id)) return false;
+  const revision = options.revision ?? deps.revision();
+  if (!revision) return false;
   if (action.confirm && !options.confirmed) {
-    store.trigger.confirmRequested({ action, fields: options.fields });
+    store.trigger.confirmRequested({ action, fields: options.fields, revision });
     return false;
   }
-  const revision = deps.revision();
-  if (!revision) return false;
   store.trigger.started({ actionId: action.id });
   try {
     await deps.invoke(
@@ -92,7 +93,13 @@ export function usePanelActions(input: {
     confirm: () => {
       const pending = store.getSnapshot().context.confirming;
       store.trigger.confirmClosed();
-      if (pending) void run(pending.action, { fields: pending.fields, confirmed: true });
+      if (pending) {
+        void run(pending.action, {
+          fields: pending.fields,
+          confirmed: true,
+          revision: pending.revision,
+        });
+      }
     },
     cancelConfirm: () => store.trigger.confirmClosed(),
   };

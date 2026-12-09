@@ -1,6 +1,6 @@
 {
     "capabilities": {
-        "provides": ["session.subscriber", "tool.provider"]
+        "provides": ["session.subscriber", "tool.provider", "view.provider"]
     },
     "extension": {
         "description": "Coordinate named member sessions around one objective.",
@@ -24,6 +24,7 @@
             "sessions/status",
             "sessions/stop",
             "sessions/usage/summary",
+            "view/patch",
             "worktrees/get",
             "worktrees/remove"
         ]
@@ -32,6 +33,25 @@
         "agents": [
             {
                 "path": "agents"
+            }
+        ],
+        "session_panels": [
+            {
+                "id": "swarm",
+                "kind": "blocks",
+                "title": "Swarm",
+                "icon": "network",
+                "activation": {
+                    "annotation": {
+                        "namespace": "swarm",
+                        "kinds": ["lead", "member"]
+                    }
+                },
+                "program": true,
+                "source": {
+                    "tool": "ext__swarm__panel_read"
+                },
+                "default_size": "45%"
             }
         ],
         "skills": [
@@ -211,6 +231,43 @@
                         "state": {
                             "type": "string",
                             "enum": ["open", "paused", "finished"]
+                        },
+                        "swarm_id": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": true,
+                "risk": "read",
+                "visibility": "model"
+            },
+            "panel_read": {
+                "backend": {
+                    "handler": "panel_read",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Read the Swarm panel for a session.",
+                "handler": "panel_read",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["session_id"],
+                    "properties": {
+                        "session_id": {
+                            "type": "string"
+                        },
+                        "tab": {
+                            "type": "string"
+                        },
+                        "after": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "limit": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 200
                         },
                         "swarm_id": {
                             "type": "string"

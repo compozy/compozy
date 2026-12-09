@@ -92,7 +92,7 @@ function RuntimeField({
 
 /** `form`: the five v1 field types; submit runs the bound action with the field values only. */
 export function FormBlock({ block }: { block: PanelBlock }) {
-  const { runAction } = usePanelBlockHost();
+  const { runAction, renderBlocks } = usePanelBlockHost();
   const baseId = useId();
   const fields = block.fields ?? [];
   const submit = block.submit?.action;
@@ -217,6 +217,7 @@ export function FormBlock({ block }: { block: PanelBlock }) {
           <PanelActionNote actionId={submit.id} />
         </div>
       ) : null}
+      {renderBlocks(block.blocks)}
     </form>
   );
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sessionpanel"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
@@ -79,6 +80,7 @@ func TestDaemonSwarmStartAddAndRestore(t *testing.T) {
 				return err == nil && transcriptHasText(page.Entries, "user", swarmIntegrationBrief) &&
 					transcriptHasText(page.Entries, "assistant", "Billing brief received.")
 			})
+			assertSwarmPanel(t, ctx, h, lead.ID, swarmID)
 			runSwarmCLI(t, ctx, h, "extension", "remove", swarm.Name, "--permanent")
 			runSwarmCLI(t, ctx, h, "extension", "restore", swarm.Name)
 			assertSwarmCommand(t, ctx, h, lead.ID)
@@ -88,6 +90,45 @@ func TestDaemonSwarmStartAddAndRestore(t *testing.T) {
 			}
 		},
 	)
+}
+
+// The end-to-end fixture exercises manifest activation, the fixed source input, and both tree validators.
+func assertSwarmPanel(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, lead, swarmID string) {
+	t.Helper()
+	const panelID = "ext.swarm.swarm"
+	root := "/api/workspaces/" + url.PathEscape(h.WorkspaceID) + "/sessions/" + url.PathEscape(lead) + "/panels"
+	var panels sessionpanel.PanelListResponse
+	if err := h.HTTPJSON(ctx, http.MethodGet, root, nil, &panels); err != nil {
+		t.Fatal(err)
+	}
+	if len(panels.Panels) != 1 || panels.Panels[0].ID != panelID || panels.Panels[0].Icon != "network" {
+		t.Fatalf("Swarm panel projection = %+v", panels)
+	}
+
+	var read sessionpanel.PanelReadResponse
+	path := root + "/" + panelID
+	if err := h.HTTPJSON(ctx, http.MethodGet, path+"?tab=overview", nil, &read); err != nil {
+		t.Fatal(err)
+	}
+	client := registerViewProgramClient(t, ctx, h, "swarm-panel-test")
+	var open sessionpanel.PanelOpenResponse
+	err := h.HTTPJSON(ctx, http.MethodPost, path+"/open", sessionpanel.PanelOpenRequest{
+		AttachmentToken: client.AttachmentToken, ProtocolVersion: 1, Capabilities: []string{"resync"},
+	}, &open)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeViewProgram(t, ctx, h, open.ViewSession, client.AttachmentToken)
+	if read.Tree == nil || read.Tree.Header == nil || open.FirstFrame.Payload == nil ||
+		open.FirstFrame.Payload.Panel == nil || open.FirstFrame.Payload.Panel.Header == nil {
+		t.Fatalf("missing tree in read = %+v or open = %+v", read, open)
+	}
+	fromSource, fromProgram := read.Tree.Header, open.FirstFrame.Payload.Panel.Header
+	if fromSource.ID != swarmID || fromProgram.ID != swarmID || fromSource.Title != fromProgram.Title ||
+		len(fromProgram.Menu) != 1 || fromProgram.Menu[0].Tool != "ext__swarm__stop" ||
+		fromProgram.Menu[0].Confirm == nil {
+		t.Fatalf("Swarm panel headers: source = %+v; program = %+v", fromSource, fromProgram)
+	}
 }
 
 func configureSwarmFixture(

@@ -149,6 +149,7 @@ export function SessionPanelHost({
     runAction: actions.run,
     renderBlocks: (blocks: readonly PanelBlock[] | undefined) => <PanelBlockList blocks={blocks} />,
     headerCondensed: headerCondensedFor(tabs, currentTab),
+    onTabLink: id => (tabs.some(tab => tab.id === id) ? () => selectTab(id) : undefined),
     onOpenSession: links.onOpenSession,
     sendEvent: connection.sendEvent,
     assetUrl: (asset, attempt) => extensionAssetUrl(scope, descriptor.extension, asset, attempt),

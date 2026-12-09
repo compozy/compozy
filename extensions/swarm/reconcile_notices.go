@@ -5,17 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
-
-	sdk "github.com/compozy/compozy/sdk/go"
-	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
 const stallNotice = "The swarm has been standing by. Review the feed and decide whether to continue or finish."
 
 type stallCheck struct {
-	lead    string
 	open    bool
 	quiet   bool
 	stalled bool
@@ -25,14 +20,11 @@ type stallCheck struct {
 }
 
 func reconcileNotices(ctx context.Context, c call, id string, now time.Time) error {
-	var before, after stallCheck
 	err := c.db.write(ctx, func(tx *sql.Tx) error {
-		var err error
-		before, err = readStallCheck(ctx, tx, id)
+		after, err := readStallCheck(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		after = before
 		if err := evaluateStall(ctx, tx, id, &after, now); err != nil {
 			return err
 		}
@@ -41,14 +33,11 @@ func reconcileNotices(ctx context.Context, c call, id string, now time.Time) err
 	if err != nil {
 		return err
 	}
-	if before.stalled != after.stalled {
-		updateStallBadge(ctx, c, id, after)
-	}
 	return sendWakeNotice(ctx, c, id, now)
 }
 
 func readStallCheck(ctx context.Context, tx *sql.Tx, id string) (s stallCheck, err error) {
-	err = tx.QueryRowContext(ctx, `SELECT lead_session_id, state = 'open', stalled_since IS NOT NULL,
+	err = tx.QueryRowContext(ctx, `SELECT state = 'open', stalled_since IS NOT NULL,
 		stall_minutes, quiet_since_ms, last_stall_notice_at,
 		NOT EXISTS (SELECT 1 FROM members m WHERE m.swarm_id = s.id AND (
 			m.state IN ('adding', 'retiring') OR (m.state = 'live' AND (
@@ -59,7 +48,7 @@ func readStallCheck(ctx context.Context, tx *sql.Tx, id string) (s stallCheck, e
 			)))) AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.swarm_id = s.id
 				AND o.state IN ('pending', 'held', 'sending', 'admitted'))
 		FROM swarms s WHERE s.id = ?`, id).
-		Scan(&s.lead, &s.open, &s.stalled, &s.minutes, &s.since, &s.notice, &s.quiet)
+		Scan(&s.open, &s.stalled, &s.minutes, &s.since, &s.notice, &s.quiet)
 	return s, err
 }
 
@@ -122,17 +111,4 @@ func queueUnreadReportNotice(ctx context.Context, tx *sql.Tx, id string) error {
 		return err
 	}
 	return queueProviderNotice(ctx, tx, id, fmt.Sprintf("unread:%d", seq), fmt.Sprintf("Unread reports through #%d.", seq))
-}
-
-func updateStallBadge(ctx context.Context, c call, id string, s stallCheck) {
-	if c.host == nil {
-		return
-	}
-	params := contracts.PanelsBadgeParams{WorkspaceID: c.workspace, SessionID: s.lead, Panel: "swarm", Tone: "neutral"}
-	if s.stalled {
-		params.Count, params.Tone = 1, "attention"
-	}
-	if err := c.host.Request(ctx, sdk.HostAPIMethod(contracts.HostAPIMethodPanelsBadge), params, &struct{}{}); err != nil {
-		slog.DebugContext(ctx, "Could not publish swarm stall badge", "swarm_id", id, "error", err)
-	}
 }

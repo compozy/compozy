@@ -19,5 +19,6 @@ export {
   type SessionPanelsHost,
   type SessionPanelsHostInput,
 } from "./hooks/use-session-panels-host";
+export { panelIcon } from "./lib/panel-icon";
 export { sessionPanelKeys, sessionPanelsOptions } from "./lib/query-options";
 export type { PanelBlock, PanelDescriptor, PanelTree } from "./types";

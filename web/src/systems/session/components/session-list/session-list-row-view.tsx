@@ -12,7 +12,7 @@ import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lif
 import type { SessionDragHandlers, SessionRowDropEdge } from "../../hooks/use-session-list-dnd";
 import type { SessionRuntimeLabel } from "../../hooks/use-session-runtime-label";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
-import { annotatedGroupSummary } from "../../lib/session-annotated-fold";
+import { useAnnotatedGroupSummary } from "../../hooks/use-annotated-group-summary";
 import { sessionBadgeSignal } from "../../lib/session-badge";
 import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
 import {
@@ -129,12 +129,12 @@ function runtimeNextModelLabel(runtime: SessionRuntimeLabel): string {
  * An annotated group head (US-018): line 2 carries its summary instead of the model, and its
  * leading mark shows a group session that needs you.
  */
-function rowModelView(
+function useRowModelView(
   session: SessionPayload,
   runtime: SessionRuntimeLabel,
   descendantsEscalation: SessionDescendantsEscalation | null | undefined
 ) {
-  const group = annotatedGroupSummary(session);
+  const group = useAnnotatedGroupSummary(session);
   if (!group) {
     return {
       model: runtimeModelLabel(runtime),
@@ -266,7 +266,7 @@ function SessionListRowBody({
 }: SessionListRowBodyProps) {
   const title = useSessionDisplayTitle(session);
   const signal = sessionBadgeSignal(session.badge, sessionWaitingOn(session));
-  const modelView = rowModelView(session, runtime, descendantsEscalation);
+  const modelView = useRowModelView(session, runtime, descendantsEscalation);
   const { keyboardFocus, focusHandlers } = useKeyboardFocusToken();
   const actionsVisible = showActions && !selection?.mode;
   const agent = useAgentIdentityView(session.agent_name, {

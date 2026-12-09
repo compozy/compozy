@@ -31,10 +31,13 @@ type sessionHost interface {
 }
 
 type provider struct {
-	stores  *stores
-	locks   [64]sync.Mutex
-	seed    maphash.Seed
-	changes chan sdk.SessionChangedNotification
+	stores       *stores
+	locks        [64]sync.Mutex
+	seed         maphash.Seed
+	changes      chan sdk.SessionChangedNotification
+	panelChanges chan string
+	panelViews   sync.Map
+	panelBadges  map[string]contracts.PanelsBadgeParams
 }
 
 type call struct {
@@ -45,6 +48,7 @@ type call struct {
 	invocation    string
 	caller        sdk.ToolCaller
 	subject       string
+	sessionID     string
 }
 
 func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
@@ -52,8 +56,9 @@ func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 		Name: Name, Version: "0.1.0",
 		Description: "Coordinate named member sessions around one objective.",
 		Resources: sdk.DescribeResources{
-			Skills: []sdk.DescribeResourcePath{{Path: "skills/swarm/SKILL.md"}},
-			Agents: []sdk.DescribeResourcePath{{Path: "agents"}},
+			Skills:        []sdk.DescribeResourcePath{{Path: "skills/swarm/SKILL.md"}},
+			Agents:        []sdk.DescribeResourcePath{{Path: "agents"}},
+			SessionPanels: []contracts.SessionPanelManifest{swarmPanelManifest()},
 		},
 		Subprocess: sdk.DescribeSubprocess{
 			Command: "{{compozy_executable}}",
@@ -66,6 +71,7 @@ func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 			sdk.HostAPIMethodSessionsStatus,
 			sdk.HostAPIMethodSessionsEvents,
 			sdk.HostAPIMethod(contracts.HostAPIMethodPanelsBadge),
+			sdk.HostAPIMethod(contracts.HostAPIMethodViewPatch),
 			sdk.HostAPIMethodSessionsUsageSummary,
 			sdk.HostAPIMethodSessionsChildrenCreate,
 			sdk.HostAPIMethodSessionsPrompt,
@@ -82,6 +88,9 @@ func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 		return nil, err
 	}
 	if err := sdk.SessionSubscriber(ext, p.sessionChanged); err != nil {
+		return nil, err
+	}
+	if err := ext.SessionPanel(Name, p.panelHandlers()); err != nil {
 		return nil, err
 	}
 	return ext, nil
@@ -105,6 +114,7 @@ func RunProvider(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer)
 			paths: config.HomePaths{ExtensionDataRoot: root}, profile: profile, opened: make(map[string]*swarmStore),
 		},
 		seed: maphash.MakeSeed(), changes: make(chan sdk.SessionChangedNotification, 32),
+		panelChanges: make(chan string, 32),
 	}
 	defer func() { err = errors.Join(err, p.stores.close()) }()
 	ext, err := newProvider(p, sdk.WithStdio(stdin, stdout), sdk.WithStderr(stderr))
@@ -148,8 +158,11 @@ func register[I, O any](
 		}
 		result, err := handle(ctx, call{
 			db: db, host: req.Host, workspace: workspace, workspaceRoot: req.TrustedWorkspace.Root,
-			invocation: req.InvocationID, caller: req.Caller, subject: req.SubjectSessionID,
+			invocation: req.InvocationID, caller: req.Caller, subject: req.SubjectSessionID, sessionID: req.SessionID,
 		}, req.Input)
+		if !readOnly {
+			p.queuePanelRefresh(workspace)
+		}
 		if err != nil {
 			return sdk.EmptyResult(), err
 		}

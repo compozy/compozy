@@ -42,6 +42,8 @@ func (p *provider) runReconciliation(ctx context.Context, host *sdk.HostAPI, _ s
 			p.reconcileStoredWorkspaces(ctx, background)
 		case frame := <-p.changes:
 			p.checkWorkspace(ctx, frame.WorkspaceID, background, &frame)
+		case workspace := <-p.panelChanges:
+			p.checkPanels(ctx, workspace, background)
 		}
 	}
 }
@@ -78,8 +80,16 @@ func (p *provider) checkWorkspace(
 	ctx context.Context, workspace string, host sessionHost, frame *sdk.SessionChangedNotification,
 ) {
 	check, cancel := context.WithTimeout(ctx, reconcileInterval)
-	defer cancel()
-	if err := p.reconcileWorkspace(check, workspace, host, time.Now(), frame); err != nil && ctx.Err() == nil {
+	err := p.reconcileWorkspace(check, workspace, host, time.Now(), frame)
+	cancel()
+	if err != nil && ctx.Err() == nil {
 		slog.WarnContext(ctx, "Could not reconcile swarms", "workspace_id", workspace, "error", err)
 	}
+	p.checkPanels(ctx, workspace, host)
+}
+
+func (p *provider) checkPanels(ctx context.Context, workspace string, host sessionHost) {
+	check, cancel := context.WithTimeout(ctx, reconcileInterval)
+	defer cancel()
+	p.refreshPanels(check, workspace, host)
 }

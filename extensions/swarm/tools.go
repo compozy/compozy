@@ -58,6 +58,12 @@ func registerTools(ext *sdk.Extension, p *provider) error {
 					"default_live_members":{"type":"integer"},"default_spend_tokens":{"type":["integer","null"]},
 					"helpers":{"type":"boolean"},"stall_minutes":{"type":"integer"}}}}
 		}`), false, configure),
+		register(ext, p, "panel_read", "Read the Swarm panel for a session.", json.RawMessage(`{
+			"type":"object","additionalProperties":false,"required":["session_id"],
+			"properties":{"session_id":{"type":"string"},"tab":{"type":"string"},
+				"after":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":200},
+				"swarm_id":{"type":"string"}}
+		}`), true, panelRead),
 		registerLifecycleTools(ext, p),
 	)
 }

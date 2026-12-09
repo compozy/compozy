@@ -4,8 +4,8 @@ import { TreeBranch, TreeBranchNode } from "@compozy/ui";
 
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 
+import { useAnnotatedGroupSummary } from "../../hooks/use-annotated-group-summary";
 import {
-  annotatedGroupSummary,
   annotatedThreadBranches,
   foldsByDefault as branchFoldsByDefault,
   sessionBranchFolded,
@@ -354,7 +354,7 @@ function SessionListBranchRow({
 }) {
   const rowKey = sessionRowKeyFor(session);
   const subagentCounts = sessionSubagentCounts(session);
-  const summary = annotatedGroupSummary(session);
+  const summary = useAnnotatedGroupSummary(session);
   const segment = sessionThreadSegment({
     hasChildren: childSessions.length > 0,
     hasSubagents: subagentCounts !== null,

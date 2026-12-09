@@ -45,6 +45,7 @@ func generate(check bool) error {
 		"permissions":  map[string]any{"requires": definition.Permissions},
 		"resources": map[string]any{
 			"skills": definition.Resources.Skills, "agents": definition.Resources.Agents, "tools": tools,
+			"session_panels": definition.Resources.SessionPanels,
 		},
 		"subprocess": definition.Subprocess,
 	}

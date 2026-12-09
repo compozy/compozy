@@ -23,7 +23,9 @@ type PanelOpenRequest struct {
 	Panel       string
 	Session     PanelSessionContext
 	Host        PanelHostCapabilities
-	Updates     PanelSession
+	// HostAPI is the extension Host API, with its usual instance and permission scope.
+	HostAPI *HostAPI
+	Updates PanelSession
 }
 
 // PanelEvent carries the host's event and a handle scoped to this callback's response.
@@ -124,7 +126,7 @@ func (e *Extension) openPanel(
 
 	tree, err := handlers.Open(ctx, PanelOpenRequest{
 		ViewSession: req.ViewSession, Panel: req.View, Session: *req.Session, Host: *req.Host,
-		Updates: panelUpdates{state: state, ctx: lifetime},
+		HostAPI: extension.Host, Updates: panelUpdates{state: state, ctx: lifetime},
 	})
 	if err != nil {
 		e.removePanelSession(req.ViewSession)

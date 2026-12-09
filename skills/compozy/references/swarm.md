@@ -7,6 +7,8 @@ In an operator-created session, send `/swarm <objective>` or `/swarm:swarm <obje
 - `ext__swarm__add` creates an annotated child session, records the brief, and admits its first prompt. Choose `workspace: "own"` to work from the caller's current commit in a separate working copy, or `"shared"` to use the caller's checkout. Retry an interrupted call from the same session with its original request ID.
 - `ext__swarm__status` reads the roster, usage, and limits. Check `usage.complete` and `usage.missing_members` before treating the token total as complete. Supply `swarm_id` if your session is outside the swarm. An operator can also select a participant with `compozy tool invoke ... --session <id>`.
 - `ext__swarm__list` lists swarms in the current workspace and profile.
+- `ext__swarm__panel_read` returns the experimental panel tree for a lead or member `session_id`.
+  Supply `swarm_id` to select an earlier swarm of that session. A finished swarm's tree is read-only.
 - `ext__swarm__settings` gets or sets operator defaults for future swarms.
 - `ext__swarm__pause` holds wakes and lets current turns finish. `ext__swarm__resume` delivers held wakes. `ext__swarm__stop` also ends running member turns.
 - `ext__swarm__stop_member` stops one member's running turn. `ext__swarm__set_runtime` saves the member's runtime selection.

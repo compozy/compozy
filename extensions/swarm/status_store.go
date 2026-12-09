@@ -20,10 +20,15 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 	}()
 	err = tx.QueryRowContext(ctx, `SELECT title, state, lead_session_id, objective, objective_line,
 		limit_live_members, limit_spend_tokens, helpers_enabled, state = 'open' AND stalled_since IS NOT NULL,
-		COALESCE(pause_cause, '')
-		FROM swarms WHERE id = ? AND state <> 'starting'`, id).
+		COALESCE(pause_cause, ''), created_at, COALESCE(final_summary, ''), COALESCE(stalled_since, ''),
+		COALESCE((SELECT time FROM messages WHERE swarm_id = swarms.id ORDER BY seq DESC LIMIT 1), ''),
+		COALESCE((SELECT time FROM messages WHERE swarm_id = swarms.id AND kind = 'system'
+			AND text = ?
+			ORDER BY seq DESC LIMIT 1), '')
+		FROM swarms WHERE id = ? AND state <> 'starting'`, spendLimitMessage, id).
 		Scan(&r.Title, &r.State, &r.LeadSessionID, &r.Objective, &r.ObjectiveLine,
-			&r.Limits.LiveMembers, &r.Limits.SpendTokens, &r.Limits.Helpers, &r.Stalled, &r.PauseCause)
+			&r.Limits.LiveMembers, &r.Limits.SpendTokens, &r.Limits.Helpers, &r.Stalled, &r.PauseCause,
+			&r.createdAt, &r.finalSummary, &r.stalledSince, &r.lastMessageAt, &r.spendSince)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, swarmNotFound()
 	}
@@ -72,7 +77,10 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		json_extract(report.post_receipt, '$.worktree.uncommitted'), COALESCE(m.added_by, ''),
 		COALESCE(m.runtime_json, 'null'), COALESCE(m.worktree_id, ''), m.activity, m.operator_stopped,
 		COALESCE((SELECT f.text FROM messages f WHERE f.swarm_id = m.swarm_id AND f.author_name = m.name
-			AND f.kind = 'blocked' AND f.seq > COALESCE(m.done_summary_seq, 0) ORDER BY f.seq DESC LIMIT 1), '')
+			AND f.kind = 'blocked' AND f.seq > COALESCE(m.done_summary_seq, 0) ORDER BY f.seq DESC LIMIT 1), ''),
+		m.pending_questions + m.pending_approvals, COALESCE(m.last_provider_error, ''), m.add_started_ms,
+		COALESCE((SELECT MAX(MAX(COALESCE(t.started_at, ''), COALESCE(t.ended_at, '')))
+			FROM turn_spans t WHERE t.swarm_id = m.swarm_id AND t.member_name = m.name), '')
 		FROM members m LEFT JOIN messages report ON report.swarm_id = m.swarm_id
 			AND report.seq = m.done_summary_seq AND m.assignment_state = 'finished'
 		WHERE m.swarm_id = ? ORDER BY m.kind <> 'lead', m.rowid`, r.SwarmID)
@@ -88,7 +96,8 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		var runtime string
 		if err := rows.Scan(&member.Name, &member.Kind, &member.State, &member.Group, &member.SessionID,
 			&work.Title, &work.State, &worktree.Path, &worktree.Reason, &member.Uncommitted, &member.AddedBy,
-			&runtime, &worktree.worktreeID, &member.Activity, &member.OperatorStopped, &member.blockedText); err != nil {
+			&runtime, &worktree.worktreeID, &member.Activity, &member.OperatorStopped, &member.blockedText,
+			&member.pending, &member.providerError, &member.addStartedMS, &member.lastTurnAt); err != nil {
 			return err
 		}
 		if err := json.Unmarshal([]byte(runtime), &member.Runtime); err != nil {
@@ -123,45 +132,23 @@ func (r *statusResult) countMember(m *memberSummary, work *assignment) {
 	}
 }
 
-func listSwarms(
-	ctx context.Context, db *swarmStore, input listInput,
-) (swarms []swarmSummary, owners map[string]int, err error) {
+func listSwarms(ctx context.Context, db *swarmStore, input listInput) (swarms []swarmSummary, err error) {
 	rows, err := db.QueryContext(ctx, `SELECT s.id, s.title, s.state, s.lead_session_id,
-		COALESCE(m.state, ''), COALESCE(m.session_id, '') FROM swarms s
-		LEFT JOIN members m ON m.swarm_id = s.id AND m.kind <> 'lead' AND m.state IN ('live', 'retired')
+		COUNT(*) FILTER (WHERE m.state = 'live'), COUNT(*) FILTER (WHERE m.state = 'retired')
+		FROM swarms s LEFT JOIN members m ON m.swarm_id = s.id AND m.kind <> 'lead'
 		WHERE s.state <> 'starting' AND (? = '' OR s.state = ?) AND (? = '' OR s.id = ?)
-		ORDER BY s.created_at DESC, s.rowid DESC, m.rowid`, input.State, input.State, input.SwarmID, input.SwarmID)
+		GROUP BY s.id ORDER BY s.created_at DESC, s.rowid DESC`, input.State, input.State, input.SwarmID, input.SwarmID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	swarms, owners = make([]swarmSummary, 0), make(map[string]int)
+	swarms = make([]swarmSummary, 0)
 	for rows.Next() {
 		var s swarmSummary
-		var memberState, memberSession string
-		if err := rows.Scan(
-			&s.SwarmID,
-			&s.Title,
-			&s.State,
-			&s.LeadSessionID,
-			&memberState,
-			&memberSession,
-		); err != nil {
-			return nil, nil, err
+		if err := rows.Scan(&s.SwarmID, &s.Title, &s.State, &s.LeadSessionID, &s.Counts.Live, &s.Counts.Retired); err != nil {
+			return nil, err
 		}
-		if len(swarms) == 0 || swarms[len(swarms)-1].SwarmID != s.SwarmID {
-			swarms = append(swarms, s)
-		}
-		i := len(swarms) - 1
-		switch memberState {
-		case stateLive:
-			swarms[i].Counts.Live++
-			if s.State != stateFinished && memberSession != "" {
-				owners[memberSession] = i
-			}
-		case stateRetired:
-			swarms[i].Counts.Retired++
-		}
+		swarms = append(swarms, s)
 	}
-	return swarms, owners, rows.Err()
+	return swarms, rows.Err()
 }

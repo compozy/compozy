@@ -2,7 +2,6 @@ package swarm
 
 import (
 	"context"
-	"database/sql"
 	"math"
 	"time"
 
@@ -11,14 +10,17 @@ import (
 )
 
 const (
-	spendLimitCause  = "spend_limit"
-	usageHostTimeout = 10 * time.Second
+	spendLimitCause   = "spend_limit"
+	spendLimitMessage = "Swarm paused because it reached its spend limit. Raise or remove the limit to resume."
+	usageHostTimeout  = 10 * time.Second
 )
 
 type usageCheck struct {
-	totalTokens int64
-	complete    bool
-	reported    map[string]struct{}
+	totalTokens  int64
+	complete     bool
+	reported     map[string]struct{}
+	cost         float64
+	costCurrency string
 }
 
 func readSwarmUsage(ctx context.Context, c call, id string) (usageCheck, error) {
@@ -32,13 +34,23 @@ func readSwarmUsage(ctx context.Context, c call, id string) (usageCheck, error) 
 		return usageCheck{}, err
 	}
 	result := usageCheck{complete: summary.Complete, reported: make(map[string]struct{}, len(summary.Sessions))}
+	costComplete := true
 	for _, row := range summary.Sessions {
-		tokens := row.Usage.TotalTokens
-		if tokens == nil {
+		if tokens := row.Usage.TotalTokens; tokens != nil {
+			result.reported[row.SessionID] = struct{}{}
+			result.totalTokens += min(max(*tokens, 0), math.MaxInt64-result.totalTokens)
+		}
+		currency := row.Usage.CostCurrency
+		if row.Usage.TotalCost == nil || currency == "" ||
+			(result.costCurrency != "" && result.costCurrency != currency) {
+			costComplete = false
 			continue
 		}
-		result.reported[row.SessionID] = struct{}{}
-		result.totalTokens += min(max(*tokens, 0), math.MaxInt64-result.totalTokens)
+		result.cost += *row.Usage.TotalCost
+		result.costCurrency = currency
+	}
+	if !costComplete {
+		result.costCurrency = ""
 	}
 	return result, nil
 }
@@ -51,6 +63,9 @@ func usageForStatus(summary usageCheck, members []memberSummary) usage {
 			result.Complete = false
 			result.MissingMembers = append(result.MissingMembers, member.Name)
 		}
+	}
+	if result.Complete {
+		result.cost, result.costCurrency = summary.cost, summary.costCurrency
 	}
 	return result
 }
@@ -84,19 +99,6 @@ func checkSpendLimit(ctx context.Context, c call, id string, knownTokens *int64)
 		return pauseSwarm(ctx, c, id, spendLimitCause, nil)
 	}
 	return nil
-}
-
-func recordSpendPause(ctx context.Context, tx *sql.Tx, id string, update sql.Result) error {
-	changed, err := update.RowsAffected()
-	if err != nil || changed == 0 {
-		return err
-	}
-	return appendSystemMessage(
-		ctx,
-		tx,
-		id,
-		"Swarm paused because it reached its spend limit. Raise or remove the limit to resume.",
-	)
 }
 
 func allowSpendResume(ctx context.Context, c call, id, state string, limit *int64) error {

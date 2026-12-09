@@ -60,6 +60,9 @@ export function SectionBlock({ block }: { block: PanelBlock }) {
             )}
           />
           <Eyebrow className="text-muted-foreground group-hover:text-fg">{block.title}</Eyebrow>
+          {block.subtitle ? (
+            <span className="ml-auto text-micro text-subtle">{block.subtitle}</span>
+          ) : null}
         </button>
       ) : null}
       {collapsed ? null : (

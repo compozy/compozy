@@ -45,4 +45,16 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
    after one quiet interval, then verify `stalled: true` after another. Start a
    member turn and verify the flag clears.
 
+8. In a fresh lead session, start a swarm with the right region empty. Verify
+   that Swarm opens automatically once. Close it, trigger a member question,
+   and verify the count appears without reopening the panel. Open Swarm, compare
+   the header and Overview counts with `status.counts.needs_operator`, and
+   answer the member in Overview. Verify the count clears.
+9. Inspect assignment groups and the receipts blocker from step 3 in Overview.
+   Pause and resume from the header. Verify the menu order and confirmation
+   copy. Set and remove a token limit from Limits. Finish with a summary, then
+   start another swarm in that lead session and select the finished swarm by
+   its title. Verify that the summary and assignments remain readable and that
+   live controls are absent.
+
 S26 owns the integrated walk and evidence.

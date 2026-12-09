@@ -1,0 +1,145 @@
+package swarm
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+
+	sdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/contracts"
+	"github.com/compozy/compozy/sdk/go/panel"
+)
+
+const overviewTab = "overview"
+
+type panelReadInput struct {
+	sdk.PanelReadRequest
+	SwarmID string `json:"swarm_id,omitempty"`
+}
+
+func swarmPanelManifest() contracts.SessionPanelManifest {
+	return contracts.SessionPanelManifest{
+		ID: Name, Kind: "blocks", Title: "Swarm", Icon: "network", DefaultSize: "45%", Program: true,
+		Source: contracts.PanelSource{Tool: "ext__swarm__panel_read"},
+		Activation: &contracts.PanelActivation{
+			Annotation: contracts.PanelAnnotationMatch{Namespace: Name, Kinds: []string{roleLead, roleMember}},
+		},
+	}
+}
+
+func panelRead(ctx context.Context, c call, input panelReadInput) (contracts.PanelSourceResult, error) {
+	if strings.TrimSpace(input.SessionID) == "" {
+		return contracts.PanelSourceResult{}, invalid("session_id", "select a lead or member session")
+	}
+	if input.After < 0 || input.Limit < 0 || input.Limit > 200 {
+		return contracts.PanelSourceResult{}, invalid("range", "use a nonnegative cursor and a limit up to 200")
+	}
+	if err := authorizePanelRead(ctx, c, &input); err != nil {
+		return contracts.PanelSourceResult{}, err
+	}
+	tree, err := renderSwarmPanel(ctx, c, input)
+	return contracts.PanelSourceResult{Tree: &tree}, err
+}
+
+func authorizePanelRead(ctx context.Context, c call, in *panelReadInput) error {
+	switch c.caller.Kind {
+	case "human":
+		return nil
+	case callerSession:
+		a, err := c.actor(ctx)
+		if err != nil {
+			return err
+		}
+		if a.hasRoster() {
+			if a.role == roleLead && in.SessionID == c.caller.SessionID {
+				return nil
+			}
+			in.SwarmID, err = resolveSwarm(a, in.SwarmID)
+			return err
+		}
+	case "daemon":
+		if c.sessionID == in.SessionID {
+			return nil
+		}
+	}
+	if in.SwarmID == "" {
+		return invalid("swarm_id", "provide the swarm ID for the selected session")
+	}
+	return nil
+}
+
+func renderSwarmPanel(ctx context.Context, c call, in panelReadInput) (contracts.Panel, error) {
+	id, err := selectPanelSwarm(ctx, c.db, in.SessionID, in.SwarmID)
+	if err != nil {
+		return contracts.Panel{}, err
+	}
+	r, err := readStatus(ctx, c.db, id)
+	if err != nil {
+		return contracts.Panel{}, err
+	}
+	if r.State != stateFinished {
+		catalog, err := annotatedSessions(ctx, c, id)
+		if err != nil {
+			return contracts.Panel{}, err
+		}
+		r.applySessionActivity(catalog)
+	}
+	summary, err := readSwarmUsage(ctx, c, id)
+	if err != nil && ctx.Err() != nil {
+		return contracts.Panel{}, ctx.Err()
+	}
+	r.Usage = usageForStatus(summary, r.Members)
+	history, err := panelHistory(ctx, c.db, in.SessionID)
+	if err != nil {
+		return contracts.Panel{}, err
+	}
+	attention := operatorAttention(r)
+	return panel.New(panelHeader(r, attention.count, history), panel.Tabs(swarmPanelTabs(r, attention)...)), nil
+}
+
+func swarmPanelTabs(r statusResult, attention swarmAttention) []contracts.PanelTab {
+	overview := panel.Tab(overviewTab, "Overview", panelOverview(r, attention)...)
+	if attention.count > 0 {
+		overview.Badge = &attention.count
+	}
+	return []contracts.PanelTab{overview}
+}
+
+func selectPanelSwarm(ctx context.Context, db *swarmStore, sessionID, requested string) (string, error) {
+	var id string
+	err := db.QueryRowContext(ctx, `SELECT s.id FROM swarms s
+		JOIN members m ON m.swarm_id = s.id
+		WHERE m.session_id = ? AND s.state <> 'starting' AND (? = '' OR s.id = ?)
+		ORDER BY s.state = 'finished', s.created_at DESC, s.rowid DESC LIMIT 1`,
+		sessionID, requested, requested).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", swarmNotFound()
+	}
+	return id, err
+}
+
+func panelHistory(ctx context.Context, db *swarmStore, sessionID string) (options []contracts.PanelFilter, err error) {
+	rows, err := db.QueryContext(ctx, `SELECT id, title, COALESCE(finished_at, '') FROM swarms
+		WHERE lead_session_id = ? AND state <> 'starting'
+		ORDER BY state = 'finished', created_at DESC, rowid DESC`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var option contracts.PanelFilter
+		var finished string
+		if err := rows.Scan(&option.ID, &option.Label, &finished); err != nil {
+			return nil, err
+		}
+		if len(finished) >= len("2006-01-02") {
+			option.Label += " · " + finished[:len("2006-01-02")]
+		}
+		options = append(options, option)
+	}
+	if len(options) < 2 {
+		options = nil
+	}
+	return options, rows.Err()
+}

@@ -24,6 +24,34 @@ An operator-authored `/swarm` command grants that session access to Swarm tools
 when the agent's own tool list omits them. Start in a session you created.
 A session with tool restrictions imposed by a parent keeps those restrictions.
 
+## Open the Swarm panel
+
+Select **Swarm** in the header of a lead or member session. The panel opens
+automatically on the first swarm in the lead session when its right side is
+free. After you close it, the toggle keeps the count of items that need you.
+
+**Overview** starts with pending questions and approvals. Answer them in place.
+Failed starts, failed member turns, a stalled swarm and a reached spend limit
+also appear here. Below that, review who is waiting on another member and
+expand the assignment groups to see progress. The header shows usage and
+reports how many wakes were lost or refused.
+
+Use **Pause swarm** to hold new wakes while current turns finish, or **Resume
+swarm** to deliver held wakes. In the menu, **Stop swarm** also stops running
+member turns. **Finish swarm** asks for a final summary and confirmation
+before retiring the remaining members. Use **Limits** to change the live-member
+limit, set or remove a token limit, or allow members to add helpers.
+
+When the lead starts another swarm, select an earlier swarm from the title
+menu to review its summary and assignments. Finished swarms are read-only.
+
+Read the same panel as data through the experimental panel interface:
+
+```bash
+compozy session panel read <session-id> ext.swarm.swarm -o json
+compozy tool invoke ext__swarm__panel_read --input '{"session_id":"<session-id>","swarm_id":"<earlier-swarm-id>"}' -o json
+```
+
 ## Inspect a swarm
 
 ```bash

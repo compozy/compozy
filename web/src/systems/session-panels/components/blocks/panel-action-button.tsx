@@ -10,6 +10,7 @@ import {
 } from "@compozy/ui";
 import { MoreHorizontal, ShieldOff } from "@compozy/ui/icons";
 import { useSelector } from "@xstate/store-react";
+import type { ReactNode } from "react";
 
 import { panelSignalTone } from "../../lib/panel-format";
 import type { PanelAction } from "../../types";
@@ -86,14 +87,16 @@ export function PanelActionMenu({
   items,
   label,
   iconOnly = false,
+  trailing,
 }: {
   items: readonly PanelAction[];
   label: string;
   iconOnly?: boolean;
+  trailing?: ReactNode;
 }) {
   const { actions, runAction } = usePanelBlockHost();
   const byAction = useSelector(actions, snapshot => snapshot.context.byAction);
-  if (items.length === 0) return null;
+  if (items.length === 0 && !trailing) return null;
   const regular = items.filter(item => panelSignalTone(item.tone) !== "danger");
   const danger = items.filter(item => panelSignalTone(item.tone) === "danger");
   const blocked = (item: PanelAction) => {
@@ -128,9 +131,18 @@ export function PanelActionMenu({
           {iconOnly ? null : <span>{label}</span>}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {regular.map(item)}
-          {regular.length > 0 && danger.length > 0 ? <DropdownMenuSeparator /> : null}
-          {danger.map(item)}
+          {trailing ? (
+            <>
+              {items.map(item)}
+              {trailing}
+            </>
+          ) : (
+            <>
+              {regular.map(item)}
+              {regular.length > 0 && danger.length > 0 ? <DropdownMenuSeparator /> : null}
+              {danger.map(item)}
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       {items.map(entry => (

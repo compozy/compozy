@@ -72,7 +72,7 @@ export interface PanelActionsContext {
   /** Per action id. No entry: the action is idle. */
   byAction: Record<string, PanelActionStatus>;
   /** The action whose host-drawn confirmation is open. */
-  confirming: { action: PanelAction; fields?: Record<string, unknown> } | null;
+  confirming: { action: PanelAction; revision: string; fields?: Record<string, unknown> } | null;
 }
 
 export const INITIAL_PANEL_ACTIONS: PanelActionsContext = { byAction: {}, confirming: null };
@@ -91,10 +91,10 @@ function withStatus(
 export const panelActionTransitions = {
   confirmRequested: (
     context: PanelActionsContext,
-    event: { action: PanelAction; fields?: Record<string, unknown> }
+    event: { action: PanelAction; revision: string; fields?: Record<string, unknown> }
   ): PanelActionsContext => ({
     ...context,
-    confirming: { action: event.action, fields: event.fields },
+    confirming: { action: event.action, fields: event.fields, revision: event.revision },
   }),
   confirmClosed: (context: PanelActionsContext): PanelActionsContext =>
     context.confirming ? { ...context, confirming: null } : context,

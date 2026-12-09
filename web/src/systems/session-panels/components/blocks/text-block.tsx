@@ -5,6 +5,7 @@ import { useRouter } from "@tanstack/react-router";
 import { isSameOriginPath } from "../../lib/panel-format";
 import type { PanelBlock, PanelSpan } from "../../types";
 import { usePanelBlockHost } from "./panel-block-context";
+import { PanelClockTime } from "./panel-clock-time";
 
 /** A same-origin link; it navigates inside the app and never leaves it. */
 function PanelPathLink({ path, label }: { path: string; label: string }) {
@@ -112,6 +113,10 @@ export function PanelSpanRun({ spans, className, onCite, onMention }: PanelSpanR
               </button>
             );
           }
+          case "tab":
+            return <PanelTabLink id={span.id} label={text} key={key} />;
+          case "time":
+            return <PanelClockTime iso={text} key={key} />;
           case "code":
             return (
               <code className={cn(CHIP, "font-mono text-mono-id text-fg")} key={key}>
@@ -132,10 +137,21 @@ export function PanelSpanRun({ spans, className, onCite, onMention }: PanelSpanR
   );
 }
 
+function PanelTabLink({ id, label }: { id?: string; label: string }) {
+  const { onTabLink } = usePanelBlockHost();
+  const open = id ? onTabLink?.(id) : undefined;
+  if (!open) return <span>{label}</span>;
+  return (
+    <button className="underline underline-offset-3" onClick={open} type="button">
+      {label}
+    </button>
+  );
+}
+
 /** `text`: plain `text` or a run of spans. */
 export function TextBlock({ block }: { block: PanelBlock }) {
   return (
-    <p className="m-0" data-slot="panel-text-block">
+    <p className="m-0" data-slot="panel-text-block" title={block.hint}>
       {block.spans && block.spans.length > 0 ? (
         <PanelSpanRun spans={block.spans} />
       ) : (

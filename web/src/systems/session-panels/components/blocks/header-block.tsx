@@ -1,16 +1,34 @@
-import { Button, cn, StateGlyph, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
-import { ChevronDown, ChevronUp } from "@compozy/ui/icons";
-import { useState } from "react";
+import {
+  Button,
+  cn,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  StateGlyph,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@compozy/ui";
+import { Check, ChevronDown, ChevronUp } from "@compozy/ui/icons";
+import { Fragment, useState } from "react";
 
 import { panelMetricValue, panelSignalTone, panelToneTextClass } from "../../lib/panel-format";
 import type { PanelAction, PanelBlock, PanelMetric } from "../../types";
 import { PanelActionButton, PanelActionMenu } from "./panel-action-button";
-import { usePanelBlockHost } from "./panel-block-context";
+import { PanelBlockHostContext, usePanelBlockHost } from "./panel-block-context";
 
 const NO_ACTIONS: readonly PanelAction[] = [];
 const NO_METRICS: readonly PanelMetric[] = [];
 
 function stateGlyph(tone: string | undefined) {
+  if (tone === "success") return "done";
+  if (tone === "idle") return "idle";
   const signal = panelSignalTone(tone);
   if (signal === "attention") return "attention";
   if (signal === "danger") return "failed";
@@ -76,6 +94,11 @@ function HeaderControls({
   condensed: boolean;
   expandToggle: { expanded: boolean; onToggle: () => void } | null;
 }) {
+  const [formId, setFormId] = useState<string>();
+  const forms = block.blocks?.filter(child => child.type === "form" && child.id) ?? [];
+  const selectedForm = forms.find(form => form.id === formId);
+  const formEntries =
+    forms.length > 0 ? <HeaderFormEntries forms={forms} onSelect={setFormId} /> : undefined;
   const actions = block.actions ?? NO_ACTIONS;
   const menu = block.menu ?? NO_ACTIONS;
   return (
@@ -83,7 +106,15 @@ function HeaderControls({
       {condensed
         ? null
         : actions.map(action => <PanelActionButton action={action} key={action.id} />)}
-      <PanelActionMenu iconOnly items={condensed ? [...actions, ...menu] : menu} label="More" />
+      <PanelActionMenu
+        iconOnly
+        items={condensed ? [...actions, ...menu] : menu}
+        label="More"
+        trailing={formEntries}
+      />
+      {selectedForm ? (
+        <HeaderForm form={selectedForm} onClose={() => setFormId(undefined)} />
+      ) : null}
       {expandToggle ? (
         <HeaderExpandToggle expanded={expandToggle.expanded} onToggle={expandToggle.onToggle} />
       ) : null}
@@ -114,16 +145,14 @@ function HeaderMetrics({ metrics }: { metrics: readonly PanelMetric[] }) {
  * 44 px row that expands in place.
  */
 export function HeaderBlock({ block }: { block: PanelBlock }) {
-  const { headerCondensed } = usePanelBlockHost();
+  const { headerCondensed, renderBlocks } = usePanelBlockHost();
   const [expanded, setExpanded] = useState(false);
   const condensed = headerCondensed && !expanded;
 
   const topRow = (
     <div className={cn("flex items-center gap-2", condensed ? "h-11 px-4" : "min-h-7")}>
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        <h2 className="m-0 min-w-0 truncate text-item-title font-semibold tracking-tight text-fg-strong">
-          {block.title}
-        </h2>
+        <HeaderTitle block={block} />
         <HeaderStateWord state={block.state} />
       </div>
       <HeaderControls
@@ -151,11 +180,112 @@ export function HeaderBlock({ block }: { block: PanelBlock }) {
     >
       {topRow}
       {block.subtitle ? (
-        <p className="m-0 truncate text-meta text-muted-foreground" title={block.subtitle}>
+        <p
+          className={cn(
+            "m-0 text-meta text-muted-foreground",
+            block.state?.tone === "success"
+              ? "max-h-24 overflow-y-auto whitespace-pre-wrap"
+              : "truncate"
+          )}
+          title={block.subtitle}
+        >
           {block.subtitle}
         </p>
       ) : null}
       <HeaderMetrics metrics={block.metrics ?? NO_METRICS} />
+      {renderBlocks(block.blocks?.filter(child => child.type !== "form"))}
     </header>
+  );
+}
+
+function HeaderTitle({ block }: { block: PanelBlock }) {
+  const { sendEvent } = usePanelBlockHost();
+  const title = (
+    <span
+      className="min-w-0 truncate text-item-title font-semibold tracking-tight text-fg-strong"
+      title={block.title}
+    >
+      {block.title}
+    </span>
+  );
+  if (!sendEvent || !block.filters?.length) {
+    return <h2 className="m-0 min-w-0 truncate">{title}</h2>;
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`${block.title ?? "Panel"} history`}
+        render={<Button className="min-w-0 justify-start" size="xs" variant="quiet" />}
+      >
+        {title}
+        <ChevronDown aria-hidden="true" className="size-3 shrink-0" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        {block.filters.map(option => (
+          <DropdownMenuItem
+            aria-current={block.id === option.id ? "true" : undefined}
+            key={option.id}
+            onClick={() => sendEvent("filter", ["history", option.id])}
+          >
+            <span className="flex-1">{option.label}</span>
+            {block.id === option.id ? <Check aria-hidden="true" className="size-3.5" /> : null}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function HeaderFormEntries({
+  forms,
+  onSelect,
+}: {
+  forms: readonly PanelBlock[];
+  onSelect: (id: string | undefined) => void;
+}) {
+  return forms.map((form, index) => (
+    <Fragment key={form.id ?? index}>
+      {index > 0 &&
+      panelSignalTone(forms[index - 1]?.tone) === "danger" &&
+      panelSignalTone(form.tone) !== "danger" ? (
+        <DropdownMenuSeparator />
+      ) : null}
+      <DropdownMenuItem
+        className={cn(panelSignalTone(form.tone) === "danger" && "text-destructive")}
+        onClick={() => onSelect(form.id)}
+      >
+        {form.title}
+      </DropdownMenuItem>
+    </Fragment>
+  ));
+}
+
+function HeaderForm({ form, onClose }: { form: PanelBlock; onClose: () => void }) {
+  const host = usePanelBlockHost();
+  return (
+    <Dialog
+      onOpenChange={open => {
+        if (!open) onClose();
+      }}
+      open
+    >
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{form.title}</DialogTitle>
+        </DialogHeader>
+        <PanelBlockHostContext
+          value={{
+            ...host,
+            runAction: async (action, options) => {
+              const saved = await host.runAction(action, options);
+              if (saved) onClose();
+              return saved;
+            },
+          }}
+        >
+          {host.renderBlocks([form])}
+        </PanelBlockHostContext>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -62,6 +62,7 @@ func applyLimits(ctx context.Context, tx *sql.Tx, id string, in limitsInput, res
 	if err != nil {
 		return err
 	}
+	previous := *result
 	if in.LiveMembers != nil {
 		if err := validateLiveLimit(ctx, tx, id, *in.LiveMembers); err != nil {
 			return err
@@ -69,20 +70,30 @@ func applyLimits(ctx context.Context, tx *sql.Tx, id string, in limitsInput, res
 		result.LiveMembers = *in.LiveMembers
 	}
 	if len(in.SpendTokens) != 0 {
-		if err := json.Unmarshal(in.SpendTokens, &result.SpendTokens); err != nil ||
-			(result.SpendTokens != nil && *result.SpendTokens <= 0) {
+		var spendTokens *int64
+		if err := json.Unmarshal(in.SpendTokens, &spendTokens); err != nil ||
+			(spendTokens != nil && *spendTokens <= 0) {
 			return invalid("spend_tokens", "use a positive integer or null")
 		}
+		result.SpendTokens = spendTokens
 	}
 	if in.Helpers != nil {
 		result.Helpers = *in.Helpers
 	}
-	if in.LiveMembers == nil && len(in.SpendTokens) == 0 && in.Helpers == nil {
+	if previous.LiveMembers == result.LiveMembers && previous.Helpers == result.Helpers &&
+		sameSpendLimit(previous.SpendTokens, result.SpendTokens) {
 		return nil
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE swarms SET limit_live_members = ?, limit_spend_tokens = ?,
 		helpers_enabled = ? WHERE id = ?`, result.LiveMembers, result.SpendTokens, result.Helpers, id)
-	return err
+	if err != nil {
+		return err
+	}
+	return appendSystemMessage(ctx, tx, id, "Swarm limits updated.")
+}
+
+func sameSpendLimit(left, right *int64) bool {
+	return left == right || (left != nil && right != nil && *left == *right)
 }
 
 func validateLiveLimit(ctx context.Context, tx *sql.Tx, id string, limit int) error {

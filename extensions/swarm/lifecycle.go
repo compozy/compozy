@@ -62,13 +62,8 @@ func pause(ctx context.Context, c call, in controlInput) (pauseResult, error) {
 
 // pauseSwarm runs under the lifecycle gate shared with wake delivery.
 func pauseSwarm(ctx context.Context, c call, id, cause string, summary *string) error {
-	var previous stallCheck
 	err := c.db.write(ctx, func(tx *sql.Tx) error {
 		if _, err := mutableSwarm(ctx, tx, id); err != nil {
-			return err
-		}
-		if err := tx.QueryRowContext(ctx, "SELECT lead_session_id, stalled_since IS NOT NULL FROM swarms WHERE id = ?",
-			id).Scan(&previous.lead, &previous.stalled); err != nil {
 			return err
 		}
 		update, err := tx.ExecContext(ctx, `UPDATE swarms SET state = 'paused', epoch = epoch + 1, pause_cause = ?,
@@ -79,10 +74,8 @@ func pauseSwarm(ctx context.Context, c call, id, cause string, summary *string) 
 		if err != nil {
 			return err
 		}
-		if cause == spendLimitCause {
-			if err := recordSpendPause(ctx, tx, id, update); err != nil {
-				return err
-			}
+		if err := recordPause(ctx, tx, id, cause, update); err != nil {
+			return err
 		}
 		if summary != nil {
 			_, err := tx.ExecContext(ctx, `UPDATE members SET finish_member = 1,
@@ -100,10 +93,28 @@ func pauseSwarm(ctx context.Context, c call, id, cause string, summary *string) 
 	if err != nil {
 		return err
 	}
-	if previous.stalled {
-		updateStallBadge(ctx, c, id, stallCheck{lead: previous.lead})
-	}
 	return takeBackQueuedWakes(ctx, c, id)
+}
+
+func recordPause(ctx context.Context, tx *sql.Tx, id, cause string, update sql.Result) error {
+	changed, err := update.RowsAffected()
+	if err != nil || changed == 0 {
+		return err
+	}
+	var message string
+	switch cause {
+	case spendLimitCause:
+		message = spendLimitMessage
+	case "manual":
+		message = "Swarm paused."
+	case "operator_stopped":
+		message = "Swarm paused because the lead session stopped."
+	case "stop":
+		message = "Swarm paused and is stopping its running member turns."
+	default:
+		return nil
+	}
+	return appendSystemMessage(ctx, tx, id, message)
 }
 
 func wakeCount(ctx context.Context, db *swarmStore, id, state string) (pauseResult, error) {
@@ -153,8 +164,13 @@ func reopenSwarm(ctx context.Context, c call, id string) error {
 	if err := takeBackQueuedWakes(ctx, c, id); err != nil {
 		return err
 	}
-	_, err = c.db.ExecContext(ctx, "UPDATE swarms SET state = 'open', pause_cause = NULL WHERE id = ?", id)
-	return err
+	return c.db.write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE swarms SET state = 'open', pause_cause = NULL WHERE id = ?", id)
+		if err != nil {
+			return err
+		}
+		return appendSystemMessage(ctx, tx, id, "Swarm resumed.")
+	})
 }
 
 type stopResult struct {
