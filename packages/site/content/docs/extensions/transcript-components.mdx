@@ -126,7 +126,7 @@ attempt per call.
 
 While a component renders, a skeleton appears under the completed tool row. The card replaces
 the skeleton when rendering succeeds. The tool row keeps its usual output behind the expand
-control. CompozyOS sets the card footer to "From {Extension}".
+control. CompozyOS sets the card footer to "From `{Extension}`".
 
 - **Standalone card.** When the provider does not forward the tool call ID, the card appears as
   its own row in the turn where the call started.
@@ -134,7 +134,7 @@ control. CompozyOS sets the card footer to "From {Extension}".
   summary line, each card stays visible below that line in call order. Its header names the tool
   that produced it, for example "from `linear.get_issue`".
 - **Render failure.** A failed render shows one muted line under the tool row instead of a card.
-  The line reads "Couldn't show {component title}: {reason}." The reasons are:
+  The line reads "Couldn't show `{component title}`: `{reason}`." The reasons are:
 
 | Cause                                               | Reason                                       |
 | --------------------------------------------------- | -------------------------------------------- |
