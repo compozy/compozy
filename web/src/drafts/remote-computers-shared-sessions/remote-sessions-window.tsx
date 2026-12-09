@@ -295,11 +295,11 @@ function remoteSessionTopbar({
   | "activeComputer"
   | "topbarContext"
   | "topbarStatus"
-  | "computerChipOpen"
-  | "entitlementPaused"
   | "canOperateTerminal"
   | "onViewChange"
 > & {
+  computerChipOpen: boolean;
+  entitlementPaused: boolean;
   isOffline: boolean;
   isDrawer: boolean;
   composerDisabled: boolean;
