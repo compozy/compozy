@@ -47,3 +47,10 @@ transition used synthetic `visibilitychange`, not a real Electron hide.
 QA impact 2026-10-17 (web performance): Removed the shell pending-approval page and Loop-node probes whose outputs were unused. The title/notification source and exact task/Loop aggregate owners remain unchanged. Re-walk nonzero/zero and route transitions in CI; initial empty-shell browser observation is not a populated-count revalidation.
 
 Scope, measured results, and verification limits: [Web performance report](../reports/2026-10-17-web-performance.md). Historical scenario verdicts above are not new verification of this revision. Heavy local gates are deferred to CI by explicit user instruction.
+
+QA impact 2026-12-09 issue 2208: the desktop app mirrors the same count onto its app icon through
+the product bridge (`attention.set_badge`). On macOS, check the Dock badge: background the app,
+raise one needs-you item, and confirm the badge shows `1`. Acknowledge it and confirm the badge
+clears. Stop the runtime and confirm the badge clears while the app shows the boot window. On Linux,
+check a LauncherEntry-capable dock. Windows shows no count. Not walked yet: local Electron labs are
+deferred to the operator by explicit instruction.
