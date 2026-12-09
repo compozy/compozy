@@ -32,13 +32,19 @@ func isWindowsBatchFile(path string) bool {
 	}
 }
 
-// quoteWindowsCommandToken escapes one argument for a Windows command line
-// using the CRT rules implemented by the Go standard library's
-// syscall.EscapeArg/appendEscapeArg (Go 1.27). It is ported here instead of
-// calling syscall.EscapeArg directly because that symbol is Windows-only and
-// the shaping must compile and run its table tests on every host.
+// quoteWindowsCommandToken encodes one argument for the cmd.exe /c command
+// line built by windowsBatchLaunchCommand. It combines two parsing layers:
 //
-// A token is wrapped in double quotes only when it contains a space or tab.
+//   - CRT/CommandLineToArgvW escaping, ported from the Go 1.27 standard library
+//     syscall.EscapeArg/appendEscapeArg (syscall.EscapeArg is Windows-only,
+//     while the table tests must run on every host): backslashes immediately
+//     before a quote are doubled and embedded quotes are escaped.
+//   - cmd.exe quoting: a token is wrapped in double quotes when it contains
+//     whitespace or a cmd metacharacter (& | < > ^ ( )), so characters such
+//     as the '&' in a URL query are not read as command separators after the
+//     outer /c wrapper quotes are stripped. The CRT layer removes the quotes
+//     when the child process reads its argv.
+//
 // Backslashes immediately before a quote (or before the closing quote) are
 // doubled so the CRT parser preserves the trailing backslashes and treats the
 // quote as intended.
@@ -48,26 +54,27 @@ func quoteWindowsCommandToken(s string) string {
 	}
 
 	needsBackslash := false
-	hasSpace := false
+	needsQuoting := false
 	for i := 0; i < len(s); i++ {
 		switch s[i] {
 		case '"', '\\':
 			needsBackslash = true
-		case ' ', '\t':
-			hasSpace = true
+		case ' ', '\t', '&', '|', '<', '>', '^', '(', ')':
+			needsQuoting = true
 		}
 	}
-	if !needsBackslash && !hasSpace {
+	if !needsBackslash && !needsQuoting {
 		return s
 	}
 	if !needsBackslash {
-		// Whitespace only: wrap without escaping anything inside.
+		// No backslashes or embedded quotes: wrapping is sufficient for both
+		// whitespace and cmd metacharacters.
 		return `"` + s + `"`
 	}
 
 	var b strings.Builder
 	b.Grow(len(s) + 2)
-	if hasSpace {
+	if needsQuoting {
 		b.WriteByte('"')
 	}
 
@@ -88,7 +95,7 @@ func quoteWindowsCommandToken(s string) string {
 		b.WriteByte(c)
 	}
 
-	if hasSpace {
+	if needsQuoting {
 		for ; slashes > 0; slashes-- {
 			b.WriteByte('\\')
 		}

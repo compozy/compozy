@@ -66,6 +66,12 @@ func TestQuoteWindowsCommandToken(t *testing.T) {
 			`a\"b`,
 			`a\\\"b`,
 		},
+		{
+			"Should quote a token containing a cmd ampersand",
+			`--url=https://host/?a=1&b=2`,
+			`"--url=https://host/?a=1&b=2"`,
+		},
+		{"Should quote tokens containing cmd pipe and redirect", `a|b>c`, `"a|b>c"`},
 	}
 
 	for _, tc := range cases {
