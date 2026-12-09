@@ -63,13 +63,9 @@ func (m *Manager) RenderComponentSnapshot(
 	if m == nil {
 		return snapshot, ErrManagerRequired
 	}
-	if len(request.Props) > transcriptblock.MaxPropsSize {
-		return snapshot, fmt.Errorf("%w: /: exceeds 64 KiB", ErrComponentPropsInvalid)
-	}
-	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(request.Props))
-	props, isObject := value.(map[string]any)
-	if err != nil || !isObject {
-		return snapshot, fmt.Errorf("%w: /: expected object", ErrComponentPropsInvalid)
+	props, err := decodeComponentProps(request.Props)
+	if err != nil {
+		return snapshot, err
 	}
 
 	callCtx, cancel := context.WithTimeout(ctx, componentRenderTimeout)
@@ -121,12 +117,13 @@ func (m *Manager) callComponentRenderer(
 		return snapshot, err
 	}
 	snapshot.ExtensionVersion, snapshot.Title, snapshot.Live = version, component.Title, component.Live
-	compiled, err := compileTranscriptPropsSchema(component.PropsSchema)
-	if err != nil {
-		return snapshot, fmt.Errorf("%w: %w", ErrComponentPropsInvalid, err)
+	if request.Context.Origin == transcriptblock.OriginAgent {
+		if err := validateAgentComponentArgs(component, props); err != nil {
+			return snapshot, err
+		}
 	}
-	if err := compiled.Validate(props); err != nil {
-		return snapshot, formatComponentPropsError(err)
+	if err := validateComponentPropsSchema(component.PropsSchema, props); err != nil {
+		return snapshot, err
 	}
 
 	var response struct {
@@ -166,6 +163,29 @@ func (m *Manager) transcriptComponentForProcess(
 		}
 	}
 	return extensioncontract.TranscriptComponent{}, "", fmt.Errorf("%w: %q", ErrComponentUnknown, id)
+}
+
+func decodeComponentProps(raw json.RawMessage) (map[string]any, error) {
+	if len(raw) > transcriptblock.MaxPropsSize {
+		return nil, fmt.Errorf("%w: /: exceeds 64 KiB", ErrComponentPropsInvalid)
+	}
+	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	props, ok := value.(map[string]any)
+	if err != nil || !ok {
+		return nil, fmt.Errorf("%w: /: expected object", ErrComponentPropsInvalid)
+	}
+	return props, nil
+}
+
+func validateComponentPropsSchema(schema json.RawMessage, props map[string]any) error {
+	compiled, err := compileTranscriptPropsSchema(schema)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrComponentPropsInvalid, err)
+	}
+	if err := compiled.Validate(props); err != nil {
+		return formatComponentPropsError(err)
+	}
+	return nil
 }
 
 func compileTranscriptPropsSchema(schema json.RawMessage) (*jsonschema.Schema, error) {

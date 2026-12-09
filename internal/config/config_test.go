@@ -1386,6 +1386,31 @@ func TestSessionMessagingConfigDefaultsAndValidation(t *testing.T) {
 	}
 }
 
+func TestLoadSessionComponentCatalog(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want bool
+	}{
+		{"Should enable the startup component catalog by default [UT-019]", "", true},
+		{"Should honor an explicit false component catalog overlay [UT-019]", "[session]\ncomponent_catalog = false\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("COMPOZY_HOME", home)
+			writeFile(t, filepath.Join(home, ConfigName), tc.body)
+
+			cfg, err := Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.Session.ComponentCatalog; got != tc.want {
+				t.Fatalf("Session.ComponentCatalog = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestLoadSessionDeriveConfig(t *testing.T) {
 	load := func(t *testing.T, workspaceTOML string) (Config, error) {
 		t.Helper()

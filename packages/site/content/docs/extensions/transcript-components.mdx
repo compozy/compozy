@@ -225,3 +225,31 @@ Action kinds are `url` with `url`, `copy` with `content`, `tool` with `tool` and
 requires a live frame. A `prompt_session` action requires the `sessions/prompt` grant and an
 operator confirmation. To copy or send the selected draft body, specify `"$active_draft"` as
 the action's content.
+
+## Compose a block in an agent message
+
+An agent can write an `openui` fence for a structured summary. Each line assigns a component
+to a name. The `root` assignment selects what appears in the transcript. Pass positional
+arguments in the order shown in the session's catalog. Use `null` to skip an optional position.
+
+````markdown
+```openui
+root = Card("Release summary", [Stat("Merged PRs", "12"), issue, links])
+issue = Ext_Linear_IssueCard("ENG-142")
+links = Actions([Link("Open the issue", "https://linear.app/acme/issue/ENG-142")])
+```
+````
+
+Enabled extension components with `args` appear under `Ext_<Extension>_<Name>`. The daemon
+resolves each extension node once per message position and keeps its snapshot in the transcript.
+Use `Link(title, url)` and `Copy(title, text)` for agent-authored actions and HTTPS URLs for images.
+The fence supports static composition. OpenUI queries, mutations, runtime actions, and state
+variables produce no output.
+
+The session's library and resolver are available over HTTP and UDS at
+`GET /api/sessions/{session_id}/components/library` and
+`POST /api/sessions/{session_id}/components/resolve`. For a linked computer, prefix the route
+with `/c/{computer_id}` and use a link with `sessions:operate` access. The library response lists
+agent-callable extension components by `openui_name`, `id`, `title`, `args`, `live`, and `status`.
+Disabled extensions appear with `status: "extension_inactive"` in the descriptors. Their
+components are omitted from `library_schema`.

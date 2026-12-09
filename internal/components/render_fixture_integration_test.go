@@ -36,6 +36,7 @@ import (
 )
 
 type renderFixture struct {
+	ctx       context.Context
 	registry  *extensionpkg.Registry
 	extension *extensionpkg.Manager
 	service   *components.Service
@@ -68,6 +69,7 @@ func newRenderFixture(t *testing.T) *renderFixture {
 		}
 	})
 	f := &renderFixture{
+		ctx:      ctx,
 		registry: extensionpkg.NewRegistry(index.DB(), extensionpkg.WithRegistryReadDB(index.ReadDB())),
 		owner:    store.SessionDBOwner{SessionID: fixtureSession, WorkspaceID: "ws-fixture"},
 		counter:  filepath.Join(t.TempDir(), "render.log"),
@@ -178,6 +180,15 @@ func (f *renderFixture) ClaimComponent(
 		return store.ComponentRecord{}, false, fmt.Errorf("unexpected component session %q", id)
 	}
 	return f.db.ClaimComponent(ctx, record)
+}
+
+func (f *renderFixture) ComponentByDedupeKey(
+	ctx context.Context, id, key string,
+) (store.ComponentRecord, error) {
+	if id != f.owner.SessionID {
+		return store.ComponentRecord{}, fmt.Errorf("unexpected component session %q", id)
+	}
+	return f.db.ComponentByDedupeKey(ctx, key)
 }
 
 func (f *renderFixture) FinalizeComponent(ctx context.Context, id string, record store.ComponentRecord) error {
@@ -295,11 +306,12 @@ func (f *renderFixture) transcript(t *testing.T, db *sessiondb.SessionDB) contra
 
 type transcriptSessions struct {
 	core.SessionManager
-	db *sessiondb.SessionDB
+	db          *sessiondb.SessionDB
+	workspaceID string
 }
 
 func (s transcriptSessions) Status(context.Context, string) (*session.Info, error) {
-	return &session.Info{ID: fixtureSession, ProfileID: store.DefaultProfileID}, nil
+	return &session.Info{ID: fixtureSession, ProfileID: store.DefaultProfileID, WorkspaceID: s.workspaceID}, nil
 }
 
 func (s transcriptSessions) TranscriptPage(

@@ -12,15 +12,16 @@ const DefaultMCPClientMetadataURL = "https://compozy.com/.well-known/mcp-client.
 // DefaultWithHome returns the built-in default configuration for the supplied Compozy home.
 func defaultSessionConfig() SessionConfig {
 	return SessionConfig{
-		Restart:      DefaultSessionRestartConfig(),
-		AuthRecovery: DefaultSessionAuthRecoveryConfig(),
-		Stop:         DefaultSessionStopConfig(),
-		Limits:       SessionLimitsConfig{},
-		Supervision:  DefaultSessionSupervisionConfig(),
-		BusyInput:    DefaultSessionBusyInputConfig(),
-		Messaging:    DefaultSessionMessagingConfig(),
-		Derive:       DefaultSessionDeriveConfig(),
-		Attachments:  DefaultSessionAttachmentsConfig(),
+		ComponentCatalog: true,
+		Restart:          DefaultSessionRestartConfig(),
+		AuthRecovery:     DefaultSessionAuthRecoveryConfig(),
+		Stop:             DefaultSessionStopConfig(),
+		Limits:           SessionLimitsConfig{},
+		Supervision:      DefaultSessionSupervisionConfig(),
+		BusyInput:        DefaultSessionBusyInputConfig(),
+		Messaging:        DefaultSessionMessagingConfig(),
+		Derive:           DefaultSessionDeriveConfig(),
+		Attachments:      DefaultSessionAttachmentsConfig(),
 	}
 }
 

@@ -16,8 +16,14 @@ const (
 	ComponentRenderInterrupted = "component_render_interrupted"
 )
 
+// MaxAgentComponentsPerEntry bounds distinct agent snapshots across all fences in one message.
+const MaxAgentComponentsPerEntry = 20
+
 // ErrComponentClaimLost reports a claim that was cleared or already finalized.
 var ErrComponentClaimLost = errors.New("store: component claim is no longer pending")
+
+// ErrComponentResolveLimit reports that a message already owns its maximum number of snapshots.
+var ErrComponentResolveLimit = errors.New("component_resolve_limit")
 
 // ComponentRecord is the durable claim or snapshot for a component in one session.
 type ComponentRecord struct {

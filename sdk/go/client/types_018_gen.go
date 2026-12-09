@@ -10,6 +10,20 @@ import (
 // ResolutionStatus is a daemon API value.
 type ResolutionStatus string
 
+// ResolveSessionComponentRequest is a daemon API value.
+type ResolveSessionComponentRequest struct {
+	EntryKey   string          `json:"entry_key"`
+	FenceIndex int64           `json:"fence_index"`
+	NodePath   string          `json:"node_path"`
+	Component  string          `json:"component"`
+	Props      json.RawMessage `json:"props"`
+}
+
+// ResolveSessionComponentResponse is a daemon API value.
+type ResolveSessionComponentResponse struct {
+	Record SessionComponentRecord `json:"record"`
+}
+
 // ResolveToolApprovalRequest is a daemon API value.
 type ResolveToolApprovalRequest struct {
 	Decision ApprovalOutcome `json:"decision"`
@@ -417,31 +431,4 @@ type RunOutcome struct {
 	NodeID     NodeID    `json:"node_id,omitempty"`
 	Message    string    `json:"message,omitempty"`
 	At         time.Time `json:"at"`
-}
-
-// RunPayload is a daemon API value.
-type RunPayload struct {
-	WorkspaceID     *string        `json:"workspace_id,omitempty"`
-	Attribution     string         `json:"attribution"`
-	ID              string         `json:"id"`
-	ProfileID       string         `json:"profile_id"`
-	ProfileName     string         `json:"profile_name"`
-	ProfileColor    string         `json:"profile_color,omitempty"`
-	ProfileIcon     string         `json:"profile_icon,omitempty"`
-	JobID           string         `json:"job_id,omitempty"`
-	TriggerID       string         `json:"trigger_id,omitempty"`
-	SessionID       string         `json:"session_id,omitempty"`
-	TaskID          string         `json:"task_id,omitempty"`
-	TaskRunID       string         `json:"task_run_id,omitempty"`
-	LoopRunID       string         `json:"loop_run_id,omitempty"`
-	FireID          string         `json:"fire_id,omitempty"`
-	Status          RunStatus      `json:"status"`
-	Attempt         int            `json:"attempt"`
-	ScheduledAt     *time.Time     `json:"scheduled_at,omitempty"`
-	StartedAt       *time.Time     `json:"started_at,omitempty"`
-	EndedAt         *time.Time     `json:"ended_at,omitempty"`
-	Error           string         `json:"error,omitempty"`
-	DeliveryError   string         `json:"delivery_error,omitempty"`
-	DeliveryErrorAt *time.Time     `json:"delivery_error_at,omitempty"`
-	Metadata        map[string]any `json:"metadata,omitempty"`
 }

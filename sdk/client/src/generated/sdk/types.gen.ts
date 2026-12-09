@@ -7340,6 +7340,18 @@ export type Resolution = {
   status: "applied" | "unsupported" | "rejected";
 };
 
+export type ResolveSessionComponentRequest = {
+  component: string;
+  entry_key: string;
+  fence_index: number;
+  node_path: string;
+  props: unknown;
+};
+
+export type ResolveSessionComponentResponse = {
+  record: SessionComponentRecord;
+};
+
 export type ResolveToolApprovalRequest = {
   decision: "approved" | "denied";
 };
@@ -8278,6 +8290,36 @@ export type SessionCompactionPayload = {
   status: string;
   trigger: string;
   turn_id: string;
+};
+
+export type SessionComponentDescriptor = {
+  args: Array<string>;
+  id: string;
+  live: boolean;
+  openui_name: string;
+  status: "ok" | "extension_inactive" | "name_conflict";
+  title: string;
+};
+
+export type SessionComponentLibraryResponse = {
+  components: Array<SessionComponentDescriptor>;
+  library_schema: unknown;
+  root: string;
+};
+
+export type SessionComponentRecord = {
+  block?: Block | null;
+  block_id: string;
+  component_id: string;
+  error_code?: string;
+  extension: string;
+  fence_index: number;
+  live: boolean;
+  node_path: string;
+  openui_name: string;
+  origin: string;
+  status: string;
+  title: string;
 };
 
 export type SessionConfigOptionPayload = {
@@ -30270,6 +30312,91 @@ export type GetSessionByIDResponses = {
 };
 
 export type GetSessionByIDResponse = GetSessionByIDResponses[keyof GetSessionByIDResponses];
+
+export type GetSessionComponentLibraryData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/library";
+};
+
+export type GetSessionComponentLibraryErrors = {
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+};
+
+export type GetSessionComponentLibraryError =
+  GetSessionComponentLibraryErrors[keyof GetSessionComponentLibraryErrors];
+
+export type GetSessionComponentLibraryResponses = {
+  /**
+   * OK
+   */
+  200: SessionComponentLibraryResponse;
+};
+
+export type GetSessionComponentLibraryResponse =
+  GetSessionComponentLibraryResponses[keyof GetSessionComponentLibraryResponses];
+
+export type ResolveSessionComponentData = {
+  /**
+   * JSON request body
+   */
+  body: ResolveSessionComponentRequest;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/resolve";
+};
+
+export type ResolveSessionComponentErrors = {
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * component_extension_inactive
+   */
+  409: ErrorPayload;
+  /**
+   * component_unknown, component_props_invalid or component_resolve_limit
+   */
+  422: ErrorPayload;
+};
+
+export type ResolveSessionComponentError =
+  ResolveSessionComponentErrors[keyof ResolveSessionComponentErrors];
+
+export type ResolveSessionComponentResponses = {
+  /**
+   * Finalized snapshot
+   */
+  200: ResolveSessionComponentResponse;
+};
+
+export type ResolveSessionComponentResponse2 =
+  ResolveSessionComponentResponses[keyof ResolveSessionComponentResponses];
 
 export type ListGlobalSessionEventsData = {
   body?: never;

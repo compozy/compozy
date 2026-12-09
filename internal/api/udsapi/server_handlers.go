@@ -31,6 +31,7 @@ func udsCoreHandlerConfig(cfg *handlerConfig) *core.BaseHandlerConfig {
 		Subagents:                    cfg.subagents,
 		SessionMonitors:              cfg.sessionMonitors,
 		SessionProcesses:             cfg.sessionProcesses,
+		SessionComponents:            cfg.sessionComponents,
 		SessionCatalog:               cfg.sessionCatalog,
 		TaskDesignations:             cfg.taskDesignations,
 		Tasks:                        cfg.tasks,

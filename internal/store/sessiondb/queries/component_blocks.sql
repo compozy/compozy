@@ -29,3 +29,9 @@ SELECT EXISTS (
 
 -- name: ClearComponentBlocks :exec
 DELETE FROM component_blocks;
+
+-- name: CountAgentComponentBlocks :one
+SELECT COUNT(*) FROM component_blocks WHERE origin = 'agent' AND entry_key = ?;
+
+-- name: GetComponentEntryByMessageID :one
+SELECT entry_key, turn_id FROM transcript_entries WHERE message_id = ? AND kind = 'assistant';

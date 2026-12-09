@@ -16,6 +16,7 @@ func (s *Server) handlerDependencies() *handlerConfig {
 		subagents:             s.subagents,
 		sessionMonitors:       s.sessionMonitors,
 		sessionProcesses:      s.sessionProcesses,
+		sessionComponents:     s.sessionComponents,
 		sessionCatalog:        s.sessionCatalog,
 		taskDesignations:      s.taskDesignations,
 		skillExposureStore:    s.skillExposureStore,

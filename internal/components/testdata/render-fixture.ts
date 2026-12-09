@@ -21,8 +21,16 @@ const extension = new Extension({
           name: "IssueCard",
           title: "Fixture issue",
           description: "An issue preview with a title",
-          props_schema: { type: "object", properties: { title: { type: "string" } } },
-          args: ["title"],
+          args: ["id", "title", "status", "assignee"],
+          props_schema: {
+            type: "object",
+            properties: {
+              assignee: { type: "string" },
+              status: { type: "string" },
+              title: { type: "string" },
+              id: { type: "string" },
+            },
+          },
         },
       ],
     },

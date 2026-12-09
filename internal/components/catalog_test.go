@@ -1,6 +1,10 @@
 package components
 
 import (
+	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
+	"fmt"
 	"reflect"
 	"regexp"
 	"slices"
@@ -117,5 +121,106 @@ func catalogExtension(name string, enabled bool, names ...string) *extensionpkg.
 				Transcript: &extensionpkg.TranscriptConfig{Components: components},
 			},
 		},
+	}
+}
+
+func TestOpenUICatalog(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should serialize only positional properties in argument order [UT-050]", func(t *testing.T) {
+		t.Parallel()
+		source := catalogTestDeclaration("IssueCard")
+		extension := catalogExtension("linear", true, "IssueCard", "ToolOnly")
+		definitions := extension.Manifest.Resources.Transcript.Components
+		definitions[0] = source
+		definitions[1].Args = nil
+		c, err := buildSessionCatalog([]*extensionpkg.Extension{extension})
+		if err != nil {
+			t.Fatal(err)
+		}
+		library, err := c.library()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(library.Components) != 1 || library.Root != openUIRoot {
+			t.Fatalf("library descriptors = %+v", library.Components)
+		}
+		if descriptor := library.Components[0]; descriptor.Status != contract.ExtensionComponentOK ||
+			descriptor.Title != source.Title {
+			t.Fatalf("enabled component descriptor = %+v", descriptor)
+		}
+
+		var schema struct {
+			Defs map[string]struct {
+				Properties jsontext.Value `json:"properties"`
+			} `json:"$defs"`
+		}
+		// Marshal the envelope using the same serialization as the HTTP response.
+		wire, err := json.Marshal(map[string]json.RawMessage{"library_schema": library.LibrarySchema})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var envelope map[string]json.RawMessage
+		if err := jsonv2.Unmarshal(wire, &envelope); err != nil {
+			t.Fatal(err)
+		}
+		if err := jsonv2.Unmarshal(envelope["library_schema"], &schema); err != nil {
+			t.Fatal(err)
+		}
+		const expected = `{"id":{"type":"string"},"title":{"type":"string"},"status":{"type":"string"},"assignee":{"type":"string"}}`
+		const name = "Ext_Linear_IssueCard"
+		if got := string(schema.Defs[name].Properties); got != expected {
+			t.Fatalf("properties = %s, want %s", got, expected)
+		}
+		if _, present := schema.Defs["Ext_Linear_ToolOnly"]; present {
+			t.Fatal("tool-only component leaked into the parser schema")
+		}
+	})
+
+	t.Run("Should preserve the built-in prompt and omit whole signatures at the budget [UT-020]", func(t *testing.T) {
+		t.Parallel()
+		sources := make([]extensionpkg.TranscriptComponent, 34)
+		for i := range sources {
+			sources[i] = catalogTestDeclaration(fmt.Sprintf("Issue%02d", i))
+			sources[i].Description = strings.Repeat("x", 280)
+		}
+		slices.Reverse(sources)
+		extension := catalogExtension("linear", true)
+		extension.Manifest.Resources.Transcript.Components = sources
+		c, err := buildSessionCatalog([]*extensionpkg.Extension{extension})
+		if err != nil {
+			t.Fatal(err)
+		}
+		prompt := c.prompt()
+		if len(prompt) > catalogBudget || !strings.Contains(prompt, "- Card(title, children, subtitle, icon, badge)") {
+			t.Fatalf("catalog of %d bytes lost the built-in block or exceeded the budget", len(prompt))
+		}
+		listed := strings.Count(prompt, "- Ext_Linear_Issue")
+		if listed < 2 || listed >= len(sources) {
+			t.Fatalf("listed %d of %d components", listed, len(sources))
+		}
+		last := -1
+		for i := range listed {
+			next := strings.Index(prompt, fmt.Sprintf("- Ext_Linear_Issue%02d(id, title, status, assignee)", i))
+			if next <= last {
+				t.Fatalf("catalog lost ascending signature order at index %d", i)
+			}
+			last = next
+		}
+		suffix := fmt.Sprintf("%d more components available via the library route\n</compozy-component-catalog>",
+			len(sources)-listed)
+		if !strings.HasSuffix(prompt, suffix) {
+			t.Fatalf("catalog should end with %q", suffix)
+		}
+	})
+}
+
+func catalogTestDeclaration(name string) extensionpkg.TranscriptComponent {
+	return extensionpkg.TranscriptComponent{
+		ID: strings.ToLower(name), Name: name, Title: "Linear issue",
+		Args: []string{"id", "title", "status", "assignee"},
+		PropsSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{
+			"assignee":{"type":"string"},"title":{"type":"string"},"id":{"type":"string"},
+			"status":{"type":"string"},"team":{"type":"string"}}}`),
 	}
 }

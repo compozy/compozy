@@ -52,3 +52,20 @@ through the real extension runtime.
 
 E2E-001 and E2E-005 (`web/e2e/__tests__/transcript-components.spec.ts`) cover steps 2, 5, and 6
 against the acpmock lab.
+
+## Compose an OpenUI fence
+
+1. Enable the TypeScript fixture and start a fresh session with the default component catalog.
+   Ask the agent to write an `openui` fence with a `Card`, a `Stat`, and
+   `Ext_Fixture_IssueCard("ENG-142")`. Repeat with `session.component_catalog = false`
+   and confirm the new session omits the catalog from its startup prompt.
+2. Open the transcript in two windows. Confirm built-ins appear as the response streams and both
+   windows replace the extension placeholder with the same issue card.
+3. Disable the extension and reopen the original transcript. Confirm it still shows the saved card.
+   In a fresh browser context, open a message with an unresolved fixture component. Confirm it
+   shows "Fixture issue unavailable: the extension is disabled."
+4. Re-enable the extension and stream a new message with 21 distinct extension placements
+   spread across two fences. Confirm the first 20 resolve and the last shows the limit fallback.
+5. In a linked computer's session, repeat the fence with the extension enabled on that computer.
+   Confirm the rendered card belongs to that session and the resolve uses the link's
+   `sessions:operate` scope.

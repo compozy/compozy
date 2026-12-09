@@ -44,7 +44,7 @@ type Service struct {
 	logger     *slog.Logger
 
 	mu       sync.Mutex
-	inFlight map[renderKey]struct{}
+	inFlight map[renderKey]*resolveFlight
 	closing  bool
 	drained  chan struct{}
 }
@@ -56,8 +56,17 @@ func NewService(
 ) *Service {
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	return &Service{
-		ctx: lifetime, cancel: cancel, lifetimeID: lifetimeID, store: storage, renderer: renderer,
-		logger: cmp.Or(logger, slog.Default()), inFlight: make(map[renderKey]struct{}), drained: make(chan struct{}),
+		ctx:        lifetime,
+		cancel:     cancel,
+		lifetimeID: lifetimeID,
+		store:      storage,
+		renderer:   renderer,
+		logger: cmp.Or(
+			logger,
+			slog.Default(),
+		),
+		inFlight: make(map[renderKey]*resolveFlight),
+		drained:  make(chan struct{}),
 	}
 }
 
@@ -72,7 +81,7 @@ func (s *Service) RenderForTool(_ context.Context, req mcp.ToolComponentRequest)
 	if _, running := s.inFlight[key]; running || s.closing {
 		return
 	}
-	s.inFlight[key] = struct{}{}
+	s.inFlight[key] = nil
 	go func() {
 		defer s.finish(key)
 		if err := s.renderForTool(req, dedupeKey); err != nil && !errors.Is(err, context.Canceled) &&
@@ -140,7 +149,17 @@ func (s *Service) renderForTool(req mcp.ToolComponentRequest, dedupeKey string) 
 	case invalidProps:
 		record.ErrorCode = extensionpkg.ErrComponentPropsInvalid.Error()
 	default:
-		record.ErrorCode = s.renderSnapshot(req, props, &record)
+		record.ErrorCode = s.renderSnapshot(
+			extensionpkg.ProfileInstanceKey(binding.Extension, req.ProfileID, req.WorkspaceID),
+			extensionpkg.ComponentRenderRequest{
+				Component: binding.Component, Props: props,
+				Context: extensionpkg.ComponentContext{
+					SessionID: req.SessionID, Workspace: req.WorkspaceID, Origin: transcriptblock.OriginTool,
+					ToolCallID: req.ToolCallID,
+				},
+			},
+			&record,
+		)
 		if record.ErrorCode == "" {
 			record.Status = store.ComponentOK
 		}
@@ -149,22 +168,14 @@ func (s *Service) renderForTool(req mcp.ToolComponentRequest, dedupeKey string) 
 }
 
 func (s *Service) renderSnapshot(
-	req mcp.ToolComponentRequest, props json.RawMessage, record *store.ComponentRecord,
+	key extensionpkg.InstanceKey, req extensionpkg.ComponentRenderRequest, record *store.ComponentRecord,
 ) string {
 	unavailable := extensionpkg.ErrComponentExtensionUnavailable.Error()
 	renderer := s.renderer()
 	if renderer == nil {
 		return unavailable
 	}
-	key := extensionpkg.ProfileInstanceKey(req.Binding.Extension, req.ProfileID, req.WorkspaceID)
-	snapshot, err := renderer.RenderComponentSnapshot(s.ctx, key, extensionpkg.ComponentRenderRequest{
-		Component: req.Binding.Component,
-		Props:     props,
-		Context: extensionpkg.ComponentContext{
-			SessionID: req.SessionID, Workspace: req.WorkspaceID, Origin: transcriptblock.OriginTool,
-			ToolCallID: req.ToolCallID,
-		},
-	})
+	snapshot, err := renderer.RenderComponentSnapshot(s.ctx, key, req)
 	if snapshot.ExtensionVersion != "" {
 		record.ExtensionVersion, record.Title, record.Live = snapshot.ExtensionVersion, snapshot.Title, snapshot.Live
 	}
@@ -174,6 +185,7 @@ func (s *Service) renderSnapshot(
 		}
 		for _, code := range []error{
 			extensionpkg.ErrComponentRenderTimeout,
+			extensionpkg.ErrComponentUnknown,
 			extensionpkg.ErrComponentPropsInvalid,
 			extensionpkg.ErrComponentExtensionInactive,
 		} {
@@ -183,7 +195,7 @@ func (s *Service) renderSnapshot(
 		}
 		return unavailable
 	}
-	snapshot.Block.Footer = "From " + extensionDisplayName(req.Binding.Extension)
+	snapshot.Block.Footer = "From " + extensionDisplayName(key.Name)
 	raw, err := jsonv2.Marshal(snapshot.Block, json.DefaultOptionsV1())
 	if err != nil || len(raw) > transcriptblock.MaxBlockSize {
 		return transcriptblock.InvalidCode

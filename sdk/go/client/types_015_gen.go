@@ -214,10 +214,13 @@ type OperatorNotificationEventPayload struct {
 type OptionalStringList = json.RawMessage
 
 // Origin is a daemon API value.
-type Origin struct {
-	Kind OriginKind `json:"kind"`
-	Ref  string     `json:"ref"`
-}
+type Origin string
+
+const (
+	OriginTool    Origin = "tool"
+	OriginAgent   Origin = "agent"
+	OriginPreview Origin = "preview"
+)
 
 // OriginKind is a daemon API value.
 type OriginKind string

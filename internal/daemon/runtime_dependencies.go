@@ -37,6 +37,7 @@ func (d *Daemon) runtimeDeps(
 		Subagents:             state.subagents,
 		SessionMonitors:       sessionMonitorService(state),
 		SessionProcesses:      sessionProcessService(state),
+		SessionComponents:     sessionComponentService(state),
 		SessionAttachments:    state.sessionAttachments,
 		ToolArtifacts:         state.toolArtifacts,
 		SessionFiles:          newSessionFileIndex(state.logger),

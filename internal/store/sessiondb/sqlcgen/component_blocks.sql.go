@@ -7,6 +7,7 @@ package sqlcgen
 
 import (
 	"context"
+	"database/sql"
 )
 
 const claimComponentBlock = `-- name: ClaimComponentBlock :execrows
@@ -73,6 +74,17 @@ DELETE FROM component_blocks
 func (q *Queries) ClearComponentBlocks(ctx context.Context) error {
 	_, err := q.db.ExecContext(ctx, clearComponentBlocks)
 	return err
+}
+
+const countAgentComponentBlocks = `-- name: CountAgentComponentBlocks :one
+SELECT COUNT(*) FROM component_blocks WHERE origin = 'agent' AND entry_key = ?
+`
+
+func (q *Queries) CountAgentComponentBlocks(ctx context.Context, entryKey string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countAgentComponentBlocks, entryKey)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const finalizeComponentBlock = `-- name: FinalizeComponentBlock :execrows
@@ -174,6 +186,22 @@ func (q *Queries) GetComponentBlockByDedupeKey(ctx context.Context, dedupeKey st
 		&i.BlockJson,
 		&i.CreatedAt,
 	)
+	return i, err
+}
+
+const getComponentEntryByMessageID = `-- name: GetComponentEntryByMessageID :one
+SELECT entry_key, turn_id FROM transcript_entries WHERE message_id = ? AND kind = 'assistant'
+`
+
+type GetComponentEntryByMessageIDRow struct {
+	EntryKey string `json:"entry_key"`
+	TurnID   string `json:"turn_id"`
+}
+
+func (q *Queries) GetComponentEntryByMessageID(ctx context.Context, messageID sql.NullString) (GetComponentEntryByMessageIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getComponentEntryByMessageID, messageID)
+	var i GetComponentEntryByMessageIDRow
+	err := row.Scan(&i.EntryKey, &i.TurnID)
 	return i, err
 }
 

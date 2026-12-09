@@ -10,6 +10,9 @@ import (
 var sessionLimitsTimeoutDeprecation sync.Once
 
 func (o sessionOverlay) Apply(dst *SessionConfig) {
+	if o.ComponentCatalog != nil {
+		dst.ComponentCatalog = *o.ComponentCatalog
+	}
 	o.Restart.Apply(&dst.Restart)
 	o.AuthRecovery.Apply(&dst.AuthRecovery)
 	if o.Stop.CooperativeGrace != nil {

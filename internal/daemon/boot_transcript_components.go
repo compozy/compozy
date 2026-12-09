@@ -5,6 +5,7 @@ import (
 
 	"github.com/oklog/ulid/v2"
 
+	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/components"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 )
@@ -42,4 +43,11 @@ func (s *bootState) hostedComponentTurnID(ctx context.Context, sessionID, runID 
 		return ""
 	}
 	return active.TurnID
+}
+
+func sessionComponentService(state *bootState) core.SessionComponentService {
+	if state.transcriptComponents == nil {
+		return nil
+	}
+	return state.transcriptComponents
 }

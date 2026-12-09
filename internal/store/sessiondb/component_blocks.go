@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
@@ -38,6 +39,18 @@ func (s *SessionDB) FinalizeComponent(ctx context.Context, record store.Componen
 // ComponentBlock reads a persisted component by its session-local ID.
 func (s *SessionDB) ComponentBlock(ctx context.Context, blockID string) (store.ComponentRecord, error) {
 	row, err := sqlcgen.New(s.readDB).GetComponentBlock(ctx, blockID)
+	if err != nil {
+		return store.ComponentRecord{}, err
+	}
+	return componentRecordFromSQL(row)
+}
+
+// ComponentByDedupeKey reads a persisted snapshot or claim.
+func (s *SessionDB) ComponentByDedupeKey(ctx context.Context, key string) (store.ComponentRecord, error) {
+	row, err := sqlcgen.New(s.readDB).GetComponentBlockByDedupeKey(ctx, key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return store.ComponentRecord{}, nil
+	}
 	if err != nil {
 		return store.ComponentRecord{}, err
 	}
@@ -87,19 +100,47 @@ func (s *SessionDB) writeComponentClaim(
 ) (stored store.ComponentRecord, inserted bool, err error) {
 	record.Status = store.ComponentPending
 	record.CreatedAt = s.now()
-	_, safe, err := redactComponentRecord(record)
+	_, candidate, err := redactComponentRecord(record)
 	if err != nil {
 		return stored, false, err
 	}
 	err = store.ExecuteWrite(ctx, s.db, func(ctx context.Context, tx *store.WriteTx) error {
+		safe := candidate
 		queries := sqlcgen.New(tx)
+		if safe.Origin == transcriptblock.OriginAgent {
+			row, err := queries.GetComponentBlockByDedupeKey(ctx, safe.DedupeKey)
+			if err == nil {
+				stored, err = componentRecordFromSQL(row)
+				return err
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if err := prepareAgentComponentClaim(ctx, queries, &safe); err != nil {
+				return err
+			}
+		}
 		count, err := queries.ClaimComponentBlock(ctx, sqlcgen.ClaimComponentBlockParams{
-			BlockID: safe.BlockID, DedupeKey: safe.DedupeKey, Origin: string(safe.Origin),
-			ComponentID: safe.ComponentID, Title: safe.Title, Extension: safe.Extension,
-			ExtensionVersion: safe.ExtensionVersion, ToolCallID: safe.ToolCallID, HostedCallID: safe.HostedCallID,
-			TurnID: safe.TurnID, OpenuiName: safe.OpenUIName, FenceIndex: safe.FenceIndex,
-			NodePath: safe.NodePath, EntryKey: safe.EntryKey, ClaimOwner: safe.ClaimOwner,
-			Live: boolToSQLite(safe.Live), PropsJson: string(safe.Props), CreatedAt: store.FormatTimestamp(safe.CreatedAt),
+			BlockID:          safe.BlockID,
+			DedupeKey:        safe.DedupeKey,
+			Origin:           string(safe.Origin),
+			ComponentID:      safe.ComponentID,
+			Title:            safe.Title,
+			Extension:        safe.Extension,
+			ExtensionVersion: safe.ExtensionVersion,
+			ToolCallID:       safe.ToolCallID,
+			HostedCallID:     safe.HostedCallID,
+			TurnID:           safe.TurnID,
+			OpenuiName:       safe.OpenUIName,
+			FenceIndex:       safe.FenceIndex,
+			NodePath:         safe.NodePath,
+			EntryKey:         safe.EntryKey,
+			ClaimOwner:       safe.ClaimOwner,
+			Live: boolToSQLite(
+				safe.Live,
+			),
+			PropsJson: string(safe.Props),
+			CreatedAt: store.FormatTimestamp(safe.CreatedAt),
 		})
 		if err != nil {
 			return fmt.Errorf("store: insert component claim: %w", err)
@@ -117,6 +158,26 @@ func (s *SessionDB) writeComponentClaim(
 		return err
 	})
 	return stored, inserted, err
+}
+
+func prepareAgentComponentClaim(
+	ctx context.Context, queries *sqlcgen.Queries, record *store.ComponentRecord,
+) error {
+	// The client supplies the public message ID. Events use the projection's internal entry key.
+	entry, err := queries.GetComponentEntryByMessageID(ctx, sql.NullString{String: record.EntryKey, Valid: true})
+	if err == nil {
+		record.EntryKey, record.TurnID = entry.EntryKey, entry.TurnID
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	count, err := queries.CountAgentComponentBlocks(ctx, record.EntryKey)
+	if err != nil {
+		return err
+	}
+	if count >= store.MaxAgentComponentsPerEntry {
+		return store.ErrComponentResolveLimit
+	}
+	return nil
 }
 
 func (s *SessionDB) writeComponentFinalize(
@@ -161,7 +222,8 @@ func redactComponentRecord(record store.ComponentRecord) (string, store.Componen
 	if err != nil {
 		return "", store.ComponentRecord{}, fmt.Errorf("store: encode component record: %w", err)
 	}
-	content, ok := redact.ProcessEngine().RedactJSONStringWithFieldSet(string(raw), componentEventContentFields, nil, nil)
+	content, ok := redact.ProcessEngine().
+		RedactJSONStringWithFieldSet(string(raw), componentEventContentFields, nil, nil)
 	if !ok {
 		return "", store.ComponentRecord{}, errors.New("store: component record is not valid JSON")
 	}
@@ -178,11 +240,26 @@ func componentRecordFromSQL(row sqlcgen.ComponentBlock) (store.ComponentRecord, 
 		return store.ComponentRecord{}, fmt.Errorf("store: parse component claim timestamp: %w", err)
 	}
 	return store.ComponentRecord{
-		BlockID: row.BlockID, DedupeKey: row.DedupeKey, Origin: transcriptblock.Origin(row.Origin),
-		ComponentID: row.ComponentID, Title: row.Title, Extension: row.Extension, ExtensionVersion: row.ExtensionVersion,
-		ToolCallID: row.ToolCallID, HostedCallID: row.HostedCallID, TurnID: row.TurnID, OpenUIName: row.OpenuiName,
-		FenceIndex: row.FenceIndex, NodePath: row.NodePath, EntryKey: row.EntryKey, Status: row.Status,
-		ClaimOwner: row.ClaimOwner, ErrorCode: row.ErrorCode, Live: row.Live != 0, CreatedAt: createdAt,
-		Props: json.RawMessage(row.PropsJson), Block: json.RawMessage(row.BlockJson),
+		BlockID:          row.BlockID,
+		DedupeKey:        row.DedupeKey,
+		Origin:           transcriptblock.Origin(row.Origin),
+		ComponentID:      row.ComponentID,
+		Title:            row.Title,
+		Extension:        row.Extension,
+		ExtensionVersion: row.ExtensionVersion,
+		ToolCallID:       row.ToolCallID,
+		HostedCallID:     row.HostedCallID,
+		TurnID:           row.TurnID,
+		OpenUIName:       row.OpenuiName,
+		FenceIndex:       row.FenceIndex,
+		NodePath:         row.NodePath,
+		EntryKey:         row.EntryKey,
+		Status:           row.Status,
+		ClaimOwner:       row.ClaimOwner,
+		ErrorCode:        row.ErrorCode,
+		Live:             row.Live != 0,
+		CreatedAt:        createdAt,
+		Props:            json.RawMessage(row.PropsJson),
+		Block:            json.RawMessage(row.BlockJson),
 	}, nil
 }

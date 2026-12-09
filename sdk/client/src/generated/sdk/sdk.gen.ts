@@ -710,6 +710,9 @@ import type {
   GetSessionCommandsData,
   GetSessionCommandsErrors,
   GetSessionCommandsResponses,
+  GetSessionComponentLibraryData,
+  GetSessionComponentLibraryErrors,
+  GetSessionComponentLibraryResponses,
   GetSessionData,
   GetSessionErrors,
   GetSessionGoalData,
@@ -1568,6 +1571,9 @@ import type {
   ResolvePendingToolApprovalData,
   ResolvePendingToolApprovalErrors,
   ResolvePendingToolApprovalResponses,
+  ResolveSessionComponentData,
+  ResolveSessionComponentErrors,
+  ResolveSessionComponentResponses,
   ResolveWorkspaceData,
   ResolveWorkspaceErrors,
   ResolveWorkspaceResponses,
@@ -9295,6 +9301,60 @@ export class sessions extends HeyApiClient {
       responseStyle: "data",
       url: "/api/sessions/{session_id}",
       ...options,
+    });
+  }
+
+  /**
+   * Get the OpenUI library for the session's workspace and profile
+   *
+   * @stability experimental
+   */
+  public getSessionComponentLibrary<ThrowOnError extends boolean = true>(
+    options: Options<GetSessionComponentLibraryData, ThrowOnError>
+  ): RequestResult<
+    GetSessionComponentLibraryResponses,
+    GetSessionComponentLibraryErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetSessionComponentLibraryResponses,
+      GetSessionComponentLibraryErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/library",
+      ...options,
+    });
+  }
+
+  /**
+   * Resolve and persist one OpenUI extension node
+   *
+   * @stability experimental
+   */
+  public resolveSessionComponent<ThrowOnError extends boolean = true>(
+    options: Options<ResolveSessionComponentData, ThrowOnError>
+  ): RequestResult<
+    ResolveSessionComponentResponses,
+    ResolveSessionComponentErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ResolveSessionComponentResponses,
+      ResolveSessionComponentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/resolve",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 

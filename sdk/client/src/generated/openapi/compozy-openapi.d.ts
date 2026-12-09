@@ -3850,6 +3850,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/sessions/{session_id}/components/library": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the OpenUI library for the session's workspace and profile */
+    get: operations["getSessionComponentLibrary"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/components/resolve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Resolve and persist one OpenUI extension node */
+    post: operations["resolveSessionComponent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sessions/{session_id}/events": {
     parameters: {
       query?: never;
@@ -16456,6 +16490,17 @@ export interface components {
       /** @enum {string} */
       status: "applied" | "unsupported" | "rejected";
     };
+    ResolveSessionComponentRequest: {
+      component: string;
+      entry_key: string;
+      /** Format: int64 */
+      fence_index: number;
+      node_path: string;
+      props: unknown;
+    };
+    ResolveSessionComponentResponse: {
+      record: components["schemas"]["SessionComponentRecord"];
+    };
     ResolveToolApprovalRequest: {
       /** @enum {string} */
       decision: "approved" | "denied";
@@ -17437,6 +17482,35 @@ export interface components {
       status: string;
       trigger: string;
       turn_id: string;
+    };
+    SessionComponentDescriptor: {
+      args: string[];
+      id: string;
+      live: boolean;
+      openui_name: string;
+      /** @enum {string} */
+      status: "ok" | "extension_inactive" | "name_conflict";
+      title: string;
+    };
+    SessionComponentLibraryResponse: {
+      components: components["schemas"]["SessionComponentDescriptor"][];
+      library_schema: unknown;
+      root: string;
+    };
+    SessionComponentRecord: {
+      block?: components["schemas"]["Block"] | null;
+      block_id: string;
+      component_id: string;
+      error_code?: string;
+      extension: string;
+      /** Format: int64 */
+      fence_index: number;
+      live: boolean;
+      node_path: string;
+      openui_name: string;
+      origin: string;
+      status: string;
+      title: string;
     };
     SessionConfigOptionPayload: {
       category?: string;
@@ -46044,6 +46118,99 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getSessionComponentLibrary: {
+    parameters: {
+      query?: {
+        /** @description Profile owning the session */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionComponentLibraryResponse"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  resolveSessionComponent: {
+    parameters: {
+      query?: {
+        /** @description Profile owning the session */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ResolveSessionComponentRequest"];
+      };
+    };
+    responses: {
+      /** @description Finalized snapshot */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ResolveSessionComponentResponse"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description component_extension_inactive */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description component_unknown, component_props_invalid or component_resolve_limit */
+      422: {
         headers: {
           [name: string]: unknown;
         };

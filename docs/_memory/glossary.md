@@ -174,6 +174,12 @@ or appears as a standalone row in its turn when the call ID is absent.
 The closed set of nodes that CompozyOS draws in a component block, including cards, tables,
 charts, and actions.
 
+### OpenUI fence
+
+An agent-authored Markdown fence with language `openui`. It composes built-in nodes and
+agent-callable extension components through positional arguments. The startup component
+catalog teaches agents the syntax and lists signatures for their session.
+
 ### Marketplace category
 
 One entry of the fixed, CompozyOS-owned taxonomy that groups the Marketplace catalog (ADR-001 of spec `marketplace-plugin-catalog`): `productivity`, `communication`, `design`, `development`, `data`, `cloud`, `finance`, `sales-marketing`, `research`, `security`, `ai-agents`, `more`, plus the reserved `featured` section. Every catalog entry resolves to exactly one category: a CompozyOS-curated source's explicit `x-compozy.category`, else the source's free-text `category` through a case-insensitive alias table, else `more`. Ids and labels come from `internal/marketplace/category.go`; labels are copy reviewed in `COPY.md`. Not a source, a kind, or a tag: Browse never groups by source, and third-party sources cannot set a category or feature their entries.

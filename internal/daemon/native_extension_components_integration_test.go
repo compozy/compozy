@@ -64,7 +64,7 @@ func TestNativeExtensionComponentViews(t *testing.T) {
 		want["title"] = "Fixture issue"
 		want["description"] = "An issue preview with a title"
 		want["tools"] = []any{"ext__fixture__get_issue"}
-		want["args"] = []any{"title"}
+		want["args"] = []any{"id", "title", "status", "assignee"}
 		if got := nativeTranscriptComponent(t, full.Structured); !reflect.DeepEqual(got, want) {
 			t.Fatalf("full component = %v, want %v", got, want)
 		}

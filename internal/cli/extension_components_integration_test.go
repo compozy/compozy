@@ -43,7 +43,7 @@ func TestCLIExtensionComponents(t *testing.T) {
 			!slices.Equal(
 				item.Tools,
 				[]string{"ext__fixture__get_issue"},
-			) || !slices.Equal(item.Args, []string{"title"}) {
+			) || !slices.Equal(item.Args, []string{"id", "title", "status", "assignee"}) {
 			t.Fatalf("component list item = %+v", item)
 		}
 

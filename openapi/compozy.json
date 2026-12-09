@@ -26294,6 +26294,43 @@
         ],
         "type": "object"
       },
+      "ResolveSessionComponentRequest": {
+        "properties": {
+          "component": {
+            "type": "string"
+          },
+          "entry_key": {
+            "type": "string"
+          },
+          "fence_index": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "node_path": {
+            "type": "string"
+          },
+          "props": {}
+        },
+        "required": [
+          "component",
+          "entry_key",
+          "fence_index",
+          "node_path",
+          "props"
+        ],
+        "type": "object"
+      },
+      "ResolveSessionComponentResponse": {
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/SessionComponentRecord"
+          }
+        },
+        "required": [
+          "record"
+        ],
+        "type": "object"
+      },
       "ResolveToolApprovalRequest": {
         "additionalProperties": false,
         "properties": {
@@ -29887,6 +29924,129 @@
           "status",
           "trigger",
           "turn_id"
+        ],
+        "type": "object"
+      },
+      "SessionComponentDescriptor": {
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "openui_name": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "extension_inactive",
+              "name_conflict"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "args",
+          "id",
+          "live",
+          "openui_name",
+          "status",
+          "title"
+        ],
+        "type": "object"
+      },
+      "SessionComponentLibraryResponse": {
+        "properties": {
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/SessionComponentDescriptor"
+            },
+            "type": "array"
+          },
+          "library_schema": {},
+          "root": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "components",
+          "library_schema",
+          "root"
+        ],
+        "type": "object"
+      },
+      "SessionComponentRecord": {
+        "properties": {
+          "block": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Block"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "block_id": {
+            "type": "string"
+          },
+          "component_id": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "extension": {
+            "type": "string"
+          },
+          "fence_index": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "node_path": {
+            "type": "string"
+          },
+          "openui_name": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "block_id",
+          "component_id",
+          "extension",
+          "fence_index",
+          "live",
+          "node_path",
+          "openui_name",
+          "origin",
+          "status",
+          "title"
         ],
         "type": "object"
       },
@@ -84849,6 +85009,149 @@
           "http",
           "uds"
         ]
+      }
+    },
+    "/api/sessions/{session_id}/components/library": {
+      "get": {
+        "operationId": "getSessionComponentLibrary",
+        "parameters": [
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Profile owning the session",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionComponentLibraryResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session not found"
+          }
+        },
+        "summary": "Get the OpenUI library for the session's workspace and profile",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/sessions/{session_id}/components/resolve": {
+      "post": {
+        "operationId": "resolveSessionComponent",
+        "parameters": [
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Profile owning the session",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveSessionComponentRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolveSessionComponentResponse"
+                }
+              }
+            },
+            "description": "Finalized snapshot"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "component_extension_inactive"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "component_unknown, component_props_invalid or component_resolve_limit"
+          }
+        },
+        "summary": "Resolve and persist one OpenUI extension node",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ],
+        "x-stability": "experimental"
       }
     },
     "/api/sessions/{session_id}/events": {

@@ -263,6 +263,13 @@ bound tools, argument order, and status. Run `compozy extension component render
 --props @props.json --json` or pass inline JSON to preview the validated block without saving it.
 If the CLI reports `component_props_invalid`, fix the property named by the JSON pointer.
 
+In agent messages, use an `openui` fence with positional arguments and a `root` assignment.
+For example, `root = Card("Issue", [Ext_Linear_IssueCard("ENG-142")])`. The startup component
+catalog lists available extension signatures. Use `Link(title, url)` and `Copy(title, text)`
+for actions written directly in a fence. The session retains resolved snapshots across reopen,
+including after an extension update or disable. Set `session.component_catalog = false` to
+omit the startup catalog from new sessions.
+
 ## Command Palette Contributions
 
 Set `resources.cmd_palette` in the SDK definition to add commands, default shortcut suggestions, and

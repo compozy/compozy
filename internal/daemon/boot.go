@@ -360,7 +360,11 @@ func (d *Daemon) bootHarnessPromptRuntime(
 	)
 	state.harnessRecorder = newHarnessLifecycleRecorder(state.logger, d.now)
 	state.agentMemory = agentmemory.NewStore(d.homePaths.HomeDir)
+	if state.agentProbeConfig == nil {
+		state.agentProbeConfig = newAgentProbeConfigState(&state.cfg)
+	}
 	state.promptAssembler = NewComposedAssembler(
+		WithPromptSectionDescriptors(startupComponentCatalogDescriptor(state)),
 		WithSectionSelector(NewSectionSelector(state.harnessResolver, state.harnessRecorder)),
 		WithPromptSectionDescriptors(lateAgentMemoryPromptDescriptor(
 			state.agentMemory,

@@ -16,6 +16,8 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 		sessions.POST("/:session_id/pull-request/refresh", handlers.RefreshSessionPullRequest)
 		sessions.GET("/:session_id/owner", handlers.GetSessionOwner)
 		registerSessionReadRoutes(sessions, handlers)
+		sessions.GET("/:session_id/components/library", handlers.SessionComponentLibrary)
+		sessions.POST("/:session_id/components/resolve", handlers.ResolveSessionComponent)
 		sessions.POST("", handlers.CreateSession)
 	}
 	registerSubagentRoutes(api, handlers)
