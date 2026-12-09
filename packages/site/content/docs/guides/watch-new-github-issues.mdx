@@ -84,16 +84,16 @@ citing its item key. Stay quiet for covered issues.
 
 What each part does:
 
-| Part                  | Meaning                                                                                                                 |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `include: []`         | No built-in facts. Only the source can make this agent check in.                                                        |
-| `id: new-issues`      | Your local name for the source. Lowercase letters, digits and `-`, starting with a letter.                              |
-| `kind`                | The source to use, written `<extension>/<kind>`.                                                                        |
-| `with.repo`           | The repository as `owner/repo`. Leave it out to use the workspace's GitHub `origin` remote.                             |
-| `with.exclude_labels` | Skip issues carrying any of these labels. `labels` does the opposite: it keeps only issues carrying every listed label. |
-| `with.assignee`       | Keep issues assigned to this GitHub login. Use the literal `none` to keep only unassigned issues.                      |
-| `with.exclude_assignee` | Skip issues assigned to this GitHub login, even if the issue also matches `with.assignee`.                         |
-| The body              | Standing guidance for the check. It only runs when the source returned something new.                                   |
+| Part                    | Meaning                                                                                                                 |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `include: []`           | No built-in facts. Only the source can make this agent check in.                                                        |
+| `id: new-issues`        | Your local name for the source. Lowercase letters, digits and `-`, starting with a letter.                              |
+| `kind`                  | The source to use, written `<extension>/<kind>`.                                                                        |
+| `with.repo`             | The repository as `owner/repo`. Leave it out to use the workspace's GitHub `origin` remote.                             |
+| `with.exclude_labels`   | Skip issues carrying any of these labels. `labels` does the opposite: it keeps only issues carrying every listed label. |
+| `with.assignee`         | Keep issues assigned to this GitHub login. Use the literal `none` to keep only unassigned issues.                       |
+| `with.exclude_assignee` | Skip issues assigned to this GitHub login, even if the issue also matches `with.assignee`.                              |
+| The body                | Standing guidance for the check. It only runs when the source returned something new.                                   |
 
 Login comparisons ignore case. All configured filters apply on regular polls and during backfill.
 
