@@ -2,7 +2,11 @@ import { Activity } from "@compozy/ui/icons";
 import { use } from "react";
 
 import { MessageMarkdown } from "@/systems/session/components/message-markdown";
-import { SessionOpenUIMessageContext, useSessionOpenUIHost } from "@/systems/session";
+import {
+  SessionOpenUIActionScope,
+  SessionOpenUIMessageContext,
+  useSessionOpenUIHost,
+} from "@/systems/session";
 import { Marker, MarkerMeta, type OpenUIFenceHost, type StreamMarkdownSlots } from "@compozy/ui";
 
 export function SessionMessageText({
@@ -45,7 +49,8 @@ interface SessionAnswerTextProps {
 }
 
 function SessionOpenUIAnswerText({ partId, text, streaming }: SessionAnswerTextProps) {
-  const openUI = useSessionOpenUIHost(partId, text);
+  const host = useSessionOpenUIHost(partId, text);
+  const openUI = host ? { ...host, ActionScope: SessionOpenUIActionScope } : undefined;
   return <SessionMessageText text={text} streaming={streaming} reveal openUI={openUI} />;
 }
 

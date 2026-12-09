@@ -13,9 +13,9 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { LiveBadge } from "../live-badge";
 import {
   BlockActionsContext,
+  blockActionsValue,
   BlockDraftContext,
   BlockSourcesContext,
-  DEFAULT_ACTION_KINDS,
 } from "./block-context";
 import { BlockIcon } from "./block-icon";
 import { BlockChildren, BlockNodeView } from "./component-block-node";
@@ -23,34 +23,23 @@ import { childNodes, findDraft, findSources } from "./component-block-tree";
 import { BadgeNodeView } from "./nodes/badge-node";
 import { ProvenanceFooter } from "./provenance-footer";
 import type {
-  ActionKind,
-  BlockAction,
   BlockIconToken,
   CardNode,
-  ComponentActionFeedback,
+  ComponentBlockActionProps,
   ComponentLiveState,
   ComponentProvenance,
   TranscriptBlock,
 } from "./types";
 
-export interface ComponentBlockProps {
+export interface ComponentBlockProps extends ComponentBlockActionProps {
   block: TranscriptBlock;
-  /**
-   * Runs `tool`, `navigate`, `prompt_session`, and `handler` actions. `url` and `copy` actions run
-   * in the renderer. `copy`/`prompt_session` content of `$active_draft` arrives already resolved.
-   */
-  onAction?: (action: BlockAction) => void;
-  /** Action kinds the host can run here. Others are not shown. Defaults to `url` and `copy`. */
-  availableActionKinds?: readonly ActionKind[];
   /** Host-resolved provenance. Without it, the footer shows `block.footer`. */
   provenance?: ComponentProvenance;
   live?: ComponentLiveState;
-  actionFeedback?: ComponentActionFeedback;
   className?: string;
 }
 
 const LIVE_IDLE: ComponentLiveState = { status: "none" };
-const FEEDBACK_IDLE: ComponentActionFeedback = { status: "idle" };
 
 function liveStatusBadge(live: ComponentLiveState): ReactNode {
   if (live.status === "connected") return <LiveBadge label="Live" pulse tone="success" />;
@@ -158,21 +147,14 @@ function CardHeaderView({
 
 export function ComponentBlock({
   block,
-  onAction,
-  availableActionKinds = DEFAULT_ACTION_KINDS,
   provenance,
   live = LIVE_IDLE,
-  actionFeedback = FEEDBACK_IDLE,
   className,
+  ...actionProps
 }: ComponentBlockProps) {
   const [selectedVariant, setSelectedVariant] = useState<string | null>(null);
   const root = block.root;
-  const actions = {
-    available: new Set(availableActionKinds),
-    onAction,
-    feedback: actionFeedback,
-    extensionStatus: provenance?.status ?? "active",
-  };
+  const actions = blockActionsValue(actionProps, provenance?.status ?? "active");
   const draft = { draft: findDraft(root), selectedId: selectedVariant, select: setSelectedVariant };
   const isCard = root.type === "card";
   const body = isCard ? childNodes(root) : [];

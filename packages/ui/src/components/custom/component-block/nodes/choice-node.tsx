@@ -1,8 +1,8 @@
 /**
  * `choice` node (AffectUI `decision-card-clean.tsx`): a question with 2–5 numbered options and an
- * optional "Recommended" chip. When the host runs `prompt_session` actions, an option press (or
- * keys `1`–`5`) sends a `prompt_session` action with the option title; the host opens the
- * send-to-session confirm. Otherwise the options are static rows.
+ * optional "Recommended" chip. When the host takes choices (`onChoose`), an option press (or keys
+ * `1`–`5`) hands the option to the host, which opens the send-to-session confirm with its title.
+ * Otherwise the options are static rows.
  */
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
@@ -135,25 +135,12 @@ function InteractiveChoice({
 }
 
 export function ChoiceNodeView({ question, options }: ChoiceNode["props"]) {
-  const { available, onAction } = useBlockActions();
+  const { onChoose } = useBlockActions();
   const capped = options.slice(0, 5);
   if (capped.length === 0) return null;
 
-  if (onAction && available.has("prompt_session")) {
-    return (
-      <InteractiveChoice
-        onChoose={option =>
-          onAction({
-            id: `choice:${option.id}`,
-            title: option.title,
-            kind: "prompt_session",
-            content: option.title,
-          })
-        }
-        options={capped}
-        question={question}
-      />
-    );
+  if (onChoose) {
+    return <InteractiveChoice onChoose={onChoose} options={capped} question={question} />;
   }
 
   return (

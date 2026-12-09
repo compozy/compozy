@@ -43,7 +43,7 @@ const STRIPE: ComponentProvenance = {
 const meta: Meta<typeof ComponentBlock> = {
   title: "components/custom/ComponentBlock",
   component: ComponentBlock,
-  args: { onAction: fn(), availableActionKinds: [...ALL_KINDS] },
+  args: { onAction: fn(), onChoose: fn(), availableActionKinds: [...ALL_KINDS] },
   parameters: {
     layout: "padded",
     docs: {
@@ -123,6 +123,11 @@ export const ActionResolved: Story = {
     provenance: LINEAR,
     actionFeedback: { status: "resolved", actionId: "assign", summary: "Assigned ENG-142 to you." },
   },
+};
+
+/** The daemon allows only some host-run actions: the others are absent, not disabled. */
+export const ActionsFilteredByDaemon: Story = {
+  args: { block: LINEAR_ISSUE, provenance: LINEAR, availableActionIds: ["assign"] },
 };
 
 /** An inactive extension or an archived session: only `url` and `copy` actions remain. */

@@ -78,6 +78,7 @@ export function sessionOpenUIMessage(message: {
       status: component.status,
       ...(component.status === "error" ? { errorCode: componentNoticeCode(component) } : {}),
       block: component.block,
+      blockId: component.blockId,
     });
   }
   return { entryKey: message.id, snapshots, fenceOffsets };
@@ -89,7 +90,7 @@ export function resolvedRecordOutcome(record: SessionComponentRecord): OpenUIRes
     ...record,
     origin: record.origin || "agent",
   });
-  if (part?.block) return { kind: "block", block: part.block };
+  if (part?.block) return { kind: "block", block: part.block, blockId: part.blockId };
   return {
     kind: "notice",
     code: part ? componentNoticeCode(part) : "component_block_invalid",

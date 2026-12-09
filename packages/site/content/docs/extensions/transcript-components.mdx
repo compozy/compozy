@@ -242,6 +242,13 @@ with `origin.kind = "component"`, `origin.provenance = "component:<component_id>
 `"$active_draft"` as the action content to copy or send the selected draft body. A `choice`
 option uses the session's normal operator composer flow after confirmation.
 
+The Web shows a `tool`, `navigate`, or `prompt_session` button only when the availability
+route lists its action id. Other buttons are absent, not disabled. One action runs at a time
+per block, and a second press while it runs sends nothing. A `tool` action that needs approval
+opens the approval prompt, and the Web shows **Done** after the tool completes. A refused action
+shows a toast with the reason. The operator message from a `prompt_session` action shows
+**via** and the component title below it.
+
 The experimental operator routes work over HTTP and UDS. Both use the session's profile. On a
 linked computer, prefix the route with `/c/{computer_id}` and use a link with `sessions:operate` access.
 

@@ -15,12 +15,18 @@ import {
   DropdownMenuTrigger,
 } from "../../../dropdown-menu";
 import { Spinner } from "../../../spinner";
-import { resolveActionContent, type BlockDraftValue } from "../block-context";
+import {
+  actionDraftVariant,
+  isActionAvailable,
+  resolveActionContent,
+  type BlockActionsValue,
+  type BlockDraftValue,
+} from "../block-context";
 import { BlockIcon } from "../block-icon";
 import { isHttpsUrl } from "../block-utils";
 import { useBlockActions, useBlockDraft } from "../hooks/use-block-context";
 import { useCopyFeedback } from "../hooks/use-copy-feedback";
-import type { BlockAction, ExtensionStatus } from "../types";
+import type { BlockAction, BlockActionHandler, ExtensionStatus } from "../types";
 
 const MAX_VISIBLE_ACTIONS = 3;
 
@@ -204,12 +210,12 @@ function OverflowMenu({
 /** Actions the host can run here, minus unsafe links and the action the feedback resolved. */
 function runnableActions(
   items: readonly BlockAction[],
-  available: ReadonlySet<BlockAction["kind"]>,
+  actions: BlockActionsValue,
   resolvedId: string | undefined
 ): BlockAction[] {
   const runnable: BlockAction[] = [];
   for (const item of items) {
-    if (!available.has(item.kind)) continue;
+    if (!isActionAvailable(item, actions)) continue;
     if (item.kind === "url" && !isHttpsUrl(item.url)) continue;
     if (resolvedId !== undefined && item.id === resolvedId) continue;
     runnable.push(item);
@@ -221,7 +227,7 @@ interface TriggerContext {
   draft: BlockDraftValue;
   extensionStatus: ExtensionStatus;
   copy: (key: string, text: string) => Promise<boolean>;
-  onAction?: (action: BlockAction) => void;
+  onAction?: BlockActionHandler;
 }
 
 /** Copies and opens links in the renderer; sends every other runnable kind to the host. */
@@ -236,7 +242,8 @@ function triggerAction(action: BlockAction, context: TriggerContext) {
     return;
   }
   if (isBlocked(action, context.extensionStatus)) return;
-  context.onAction?.({ ...action, content });
+  const draftVariant = actionDraftVariant(action, context.draft);
+  context.onAction?.({ ...action, content }, draftVariant === undefined ? {} : { draftVariant });
 }
 
 function ResolvedActionStatus({ summary }: { summary: string }) {
@@ -255,13 +262,14 @@ function ResolvedActionStatus({ summary }: { summary: string }) {
 }
 
 export function ActionsNodeView({ items }: { items: readonly BlockAction[] }) {
-  const { available, onAction, feedback, extensionStatus } = useBlockActions();
+  const actions = useBlockActions();
+  const { onAction, feedback, extensionStatus } = actions;
   const draft = useBlockDraft();
   const { copied, copy } = useCopyFeedback(1400);
 
   const resolved = feedback.status === "resolved" ? feedback : null;
   const pendingId = feedback.status === "pending" ? feedback.actionId : null;
-  const runnable = runnableActions(items, available, resolved?.actionId);
+  const runnable = runnableActions(items, actions, resolved?.actionId);
   if (runnable.length === 0 && !resolved) return null;
 
   const visible = runnable.slice(0, MAX_VISIBLE_ACTIONS);

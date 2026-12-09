@@ -374,6 +374,37 @@ export type ComponentLiveState =
   | { status: "paused" }
   | { status: "closed"; updatedLabel: string };
 
+/** What the renderer knows about an action press beyond the action itself. */
+export interface BlockActionContext {
+  /** The draft variant the operator picked, set when the action content is `$active_draft`. */
+  draftVariant?: string;
+}
+
+/** Runs a `tool`, `navigate`, `prompt_session`, or `handler` action for the host. */
+export type BlockActionHandler = (action: BlockAction, context: BlockActionContext) => void;
+
+/**
+ * The host action wiring of one block: who runs actions, which ones it can run, the pending or
+ * resolved feedback, and where a `choice` option goes.
+ */
+export interface ComponentBlockActionProps {
+  /**
+   * Runs `tool`, `navigate`, `prompt_session`, and `handler` actions. `url` and `copy` actions run
+   * in the renderer. `copy`/`prompt_session` content of `$active_draft` arrives already resolved.
+   */
+  onAction?: BlockActionHandler;
+  /** Action kinds the host can run here. Others are not shown. Defaults to `url` and `copy`. */
+  availableActionKinds?: readonly ActionKind[];
+  /**
+   * Ids of the host-run actions the daemon allows now. When set, a `tool`, `navigate`,
+   * `prompt_session`, or `handler` action shows only if its id is in the list.
+   */
+  availableActionIds?: readonly string[];
+  actionFeedback?: ComponentActionFeedback;
+  /** Sends a picked `choice` option. Without it, `choice` options are static rows. */
+  onChoose?: (option: ChoiceOption) => void;
+}
+
 export type ComponentActionFeedback =
   | { status: "idle" }
   | { status: "pending"; actionId: string }

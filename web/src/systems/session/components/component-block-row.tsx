@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { componentNoticeCode, type SessionComponentPart } from "../lib/component-part";
 import { componentProvenance } from "../lib/component-provenance";
+import { ComponentBlockActionScope } from "./component-block-action-scope";
 
 export interface ComponentBlockRowProps {
   part: SessionComponentPart;
@@ -16,7 +17,8 @@ export interface ComponentBlockRowProps {
 /**
  * One transcript component from its persisted snapshot (`_uiux.md` S1, S2): the
  * card, the card-sized skeleton while the daemon renders, or one quiet notice when
- * the render failed. It never contacts the extension.
+ * the render failed. Drawing it never contacts the extension; its actions run
+ * through the daemon (S4, S5).
  */
 export function ComponentBlockRow({ part, toolName }: ComponentBlockRowProps) {
   const provenance = componentProvenance(part, toolName);
@@ -29,7 +31,16 @@ export function ComponentBlockRow({ part, toolName }: ComponentBlockRowProps) {
       />
     );
   } else if (part.block) {
-    body = <ComponentBlock block={part.block} provenance={provenance} />;
+    const block = part.block;
+    body = (
+      <ComponentBlockActionScope
+        block={block}
+        blockId={part.blockId}
+        {...(part.title ? { title: part.title } : {})}
+      >
+        {actions => <ComponentBlock {...actions} block={block} provenance={provenance} />}
+      </ComponentBlockActionScope>
+    );
   } else {
     body = (
       <ComponentBlockNotice

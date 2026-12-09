@@ -8,7 +8,7 @@ import type { ResolveEntry } from "./resolve-store";
 
 export type OpenUISlotOutcome =
   | { kind: "loading"; componentId: string; title: string }
-  | { kind: "block"; componentId: string; block: TranscriptBlock }
+  | { kind: "block"; componentId: string; block: TranscriptBlock; blockId?: string }
   | { kind: "notice"; title: string; code: ComponentBlockErrorCode }
   | { kind: "limit" }
   | { kind: "none" };
@@ -19,7 +19,12 @@ const LIMIT: OpenUISlotOutcome = { kind: "limit" };
 function snapshotOutcome(state: Extract<OpenUISlotState, { kind: "snapshot" }>): OpenUISlotOutcome {
   const { snapshot } = state;
   if (snapshot.status === "ok" && snapshot.block) {
-    return { kind: "block", componentId: snapshot.componentId, block: snapshot.block };
+    return {
+      kind: "block",
+      componentId: snapshot.componentId,
+      block: snapshot.block,
+      ...(snapshot.blockId ? { blockId: snapshot.blockId } : {}),
+    };
   }
   return {
     kind: "notice",
@@ -36,7 +41,12 @@ function resolvedOutcome(
   if (entry === undefined || entry === "pending") return { kind: "loading", componentId, title };
   switch (entry.kind) {
     case "block":
-      return { kind: "block", componentId, block: entry.block };
+      return {
+        kind: "block",
+        componentId,
+        block: entry.block,
+        ...(entry.blockId ? { blockId: entry.blockId } : {}),
+      };
     case "notice":
       return { kind: "notice", title, code: entry.code };
     case "limit":

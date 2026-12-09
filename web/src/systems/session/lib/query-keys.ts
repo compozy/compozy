@@ -154,6 +154,12 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     /** The agent-callable component library one profile sees for this session. */
     componentLibrary: (ws: string, id: string, profile: string) =>
       [...detail(ws, id), "component-library", profile.trim()] as const,
+    /** The snapshot action ids one profile can run now on a persisted component block. */
+    componentActions: (ws: string, id: string, profile: string, blockId: string) =>
+      [...detail(ws, id), "component-actions", profile.trim(), blockId] as const,
+    /** A tool approval one component action opened. */
+    componentApproval: (ws: string, id: string, profile: string, approvalId: string) =>
+      [...detail(ws, id), "component-approval", profile.trim(), approvalId] as const,
     contextReset: (ws: string, id: string) => [...detail(ws, id), "context-reset"] as const,
     toolArtifact: (ws: string, artifactURI: string) =>
       [...workspace(ws), "tool-artifact", artifactURI] as const,

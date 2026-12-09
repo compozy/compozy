@@ -1,12 +1,14 @@
 import {
   apiClientFor,
+  apiErrorCode,
   apiRequestFailed,
+  defaultApiErrorMessage,
   requireResponseData,
   type ComputerId,
 } from "@/lib/api-client";
 
 import type { components } from "@compozy/client";
-import { throwSessionRequestError } from "./session-api-errors";
+import { SessionApiError, throwSessionRequestError } from "./session-api-errors";
 
 export type SessionComponentLibraryResponse =
   components["schemas"]["SessionComponentLibraryResponse"];
@@ -70,4 +72,116 @@ export async function resolveSessionComponent(
     throwSessionRequestError(response, error, fallback, sessionId);
   }
   return requireResponseData(data, response, fallback).record;
+}
+
+export type SessionComponentActionResult = components["schemas"]["SessionComponentActionResult"];
+export type RunSessionComponentActionRequest =
+  components["schemas"]["RunSessionComponentActionRequest"];
+export type ComponentToolApprovalStatus = components["schemas"]["ToolApprovalStatusResponse"];
+export type ComponentToolApprovalDecision =
+  components["schemas"]["ResolveToolApprovalRequest"]["decision"];
+
+/**
+ * A refused action call. `code` is the daemon code (`component_action_forbidden`,
+ * `component_extension_inactive`, …). A 404 keeps its component code instead of reading as a
+ * missing session.
+ */
+function throwComponentActionError(response: Response, error: unknown, fallback: string): never {
+  throw new SessionApiError(
+    defaultApiErrorMessage(fallback, response, error),
+    response.status,
+    undefined,
+    {
+      code: apiErrorCode(error),
+    }
+  );
+}
+
+/** The snapshot action ids the operator can run now on one persisted component block. */
+export async function fetchSessionComponentActions(
+  sessionId: string,
+  blockId: string,
+  profile: string | undefined,
+  signal?: AbortSignal,
+  computerId?: ComputerId
+): Promise<string[]> {
+  const { data, error, response } = await apiClientFor(computerId).GET(
+    "/api/sessions/{session_id}/components/{block_id}/actions",
+    {
+      params: {
+        path: { session_id: sessionId, block_id: blockId },
+        ...(profile ? { query: { profile } } : {}),
+      },
+      signal,
+    }
+  );
+  const fallback = `Failed to load the actions of component "${blockId}"`;
+  if (apiRequestFailed(response, error)) throwComponentActionError(response, error, fallback);
+  return requireResponseData(data, response, fallback).available_action_ids;
+}
+
+/**
+ * Runs one snapshot action through the daemon. The daemon reads the action definition from its
+ * stored block; the body only selects the `$active_draft` variant. A `tool` action that needs
+ * approval answers `202` with an `approval_id`.
+ */
+export async function runSessionComponentAction(
+  sessionId: string,
+  blockId: string,
+  actionId: string,
+  profile: string | undefined,
+  body: RunSessionComponentActionRequest,
+  computerId?: ComputerId
+): Promise<SessionComponentActionResult> {
+  const { data, error, response } = await apiClientFor(computerId).POST(
+    "/api/sessions/{session_id}/components/{block_id}/actions/{action_id}",
+    {
+      params: {
+        path: { session_id: sessionId, block_id: blockId, action_id: actionId },
+        ...(profile ? { query: { profile } } : {}),
+      },
+      body,
+    }
+  );
+  const fallback = `Failed to run the action "${actionId}"`;
+  if (apiRequestFailed(response, error)) throwComponentActionError(response, error, fallback);
+  return requireResponseData(data, response, fallback).result;
+}
+
+/** The status of a component tool approval, read on the session's computer. */
+export async function fetchComponentToolApproval(
+  approvalId: string,
+  profile: string | undefined,
+  signal?: AbortSignal,
+  computerId?: ComputerId
+): Promise<ComponentToolApprovalStatus> {
+  const { data, error, response } = await apiClientFor(computerId).GET(
+    "/api/tools/approvals/{id}",
+    {
+      params: { path: { id: approvalId }, ...(profile ? { query: { profile } } : {}) },
+      signal,
+    }
+  );
+  const fallback = "Failed to load approval";
+  if (apiRequestFailed(response, error)) throwComponentActionError(response, error, fallback);
+  return requireResponseData(data, response, fallback);
+}
+
+/** Approves or denies a component tool approval on the session's computer. */
+export async function resolveComponentToolApproval(
+  approvalId: string,
+  profile: string | undefined,
+  decision: ComponentToolApprovalDecision,
+  computerId?: ComputerId
+): Promise<ComponentToolApprovalStatus> {
+  const { data, error, response } = await apiClientFor(computerId).POST(
+    "/api/tools/approvals/{id}/resolve",
+    {
+      params: { path: { id: approvalId }, ...(profile ? { query: { profile } } : {}) },
+      body: { decision },
+    }
+  );
+  const fallback = "Failed to record approval decision";
+  if (apiRequestFailed(response, error)) throwComponentActionError(response, error, fallback);
+  return requireResponseData(data, response, fallback);
 }

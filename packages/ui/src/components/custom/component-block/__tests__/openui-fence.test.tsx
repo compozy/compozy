@@ -10,7 +10,7 @@ import type {
   OpenUIResolveResult,
   OpenUISnapshot,
 } from "../openui/types";
-import type { TranscriptBlock } from "../types";
+import type { ActionKind, BlockActionHandler, TranscriptBlock } from "../types";
 
 const runtime = vi.hoisted(() => ({
   createQueryManager: vi.fn(),
@@ -140,6 +140,24 @@ function resolver(
 
 function host(overrides: Partial<OpenUIFenceHost> = {}): OpenUIFenceHost {
   return { library: LINEAR_LIBRARY, ...overrides };
+}
+
+const ALL_ACTION_KINDS: readonly ActionKind[] = [
+  "tool",
+  "url",
+  "copy",
+  "navigate",
+  "prompt_session",
+  "handler",
+];
+
+/** A host action scope that runs every kind and records the block ids it wraps. */
+function actionScope(onAction: BlockActionHandler, scopedIds: (string | null)[] = []) {
+  const ActionScope: NonNullable<OpenUIFenceHost["ActionScope"]> = ({ blockId, children }) => {
+    scopedIds.push(blockId);
+    return children({ onAction, availableActionKinds: ALL_ACTION_KINDS });
+  };
+  return ActionScope;
 }
 
 const ISSUE_FENCE = [
@@ -272,7 +290,9 @@ describe("OpenUIFence", () => {
     const code = [
       'root = Card("Links", [Text("Body"), Link("Open", "https://a.b"), Tool("x")])',
     ].join("\n");
-    const { container } = render(<OpenUIFence code={code} host={host({ onAction })} />);
+    const { container } = render(
+      <OpenUIFence code={code} host={host({ ActionScope: actionScope(onAction) })} />
+    );
 
     const link = screen.getByRole("link", { name: /Open/ });
     expect(link).toHaveAttribute("href", "https://a.b");
@@ -306,6 +326,23 @@ describe("OpenUIFence", () => {
 
     expect(screen.getByRole("heading", { name: "ENG-142 Fix login redirect" })).toBeVisible();
     expect(resolveExtensionNode).not.toHaveBeenCalled();
+  });
+
+  it("wraps the fence card and each persisted extension render in the host action scope", () => {
+    const scopedIds: (string | null)[] = [];
+    render(
+      <OpenUIFence
+        code={ISSUE_FENCE}
+        host={host({
+          library: library(),
+          snapshots: [{ ...snapshot("root/1", "ENG-142 Fix login redirect"), blockId: "cb_1" }],
+          ActionScope: actionScope(vi.fn(), scopedIds),
+        })}
+      />
+    );
+
+    expect(screen.getByRole("heading", { name: "ENG-142 Fix login redirect" })).toBeVisible();
+    expect(new Set(scopedIds)).toEqual(new Set([null, "cb_1"]));
   });
 
   it("UT-044: replays a snapshot through an incompatible schema and drops an unsnapshotted node", () => {
@@ -346,7 +383,10 @@ describe("OpenUIFence", () => {
       "$count = 0",
     ].join("\n");
     const { container } = render(
-      <OpenUIFence code={code} host={host({ onAction, resolveExtensionNode })} />
+      <OpenUIFence
+        code={code}
+        host={host({ ActionScope: actionScope(onAction), resolveExtensionNode })}
+      />
     );
 
     expect(screen.getByText("Built-in stays")).toBeInTheDocument();

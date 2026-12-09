@@ -103,7 +103,14 @@ import {
   sessionContextUsageFixture,
 } from "../../mocks/context-fixtures";
 import { fetchSessionUsage, fetchSessionUsageTurns } from "../session-history-api";
-import { fetchSessionComponentLibrary, resolveSessionComponent } from "../session-component-api";
+import {
+  fetchComponentToolApproval,
+  fetchSessionComponentActions,
+  fetchSessionComponentLibrary,
+  resolveComponentToolApproval,
+  resolveSessionComponent,
+  runSessionComponentAction,
+} from "../session-component-api";
 
 const mockSession = {
   id: "sess-001",
@@ -2194,6 +2201,45 @@ describe("computer-scoped folder, pin, Later and lifecycle adapters (T-F1)", () 
             undefined,
             computerId
           ),
+      },
+      {
+        // UT-052: the component action routes and the approvals an action opens.
+        name: "fetchSessionComponentActions",
+        method: "GET",
+        path: "/api/sessions/sess-001/components/cb_1/actions?profile=default",
+        response: { available_action_ids: ["assign", "fix"] },
+        call: computerId =>
+          fetchSessionComponentActions("sess-001", "cb_1", "default", undefined, computerId),
+      },
+      {
+        name: "runSessionComponentAction",
+        method: "POST",
+        path: "/api/sessions/sess-001/components/cb_1/actions/fix?profile=default",
+        response: { result: { kind: "prompt_session", input_id: "in_1" } },
+        call: computerId =>
+          runSessionComponentAction(
+            "sess-001",
+            "cb_1",
+            "fix",
+            "default",
+            { draft_variant: "warm" },
+            computerId
+          ),
+      },
+      {
+        name: "fetchComponentToolApproval",
+        method: "GET",
+        path: "/api/tools/approvals/appr_1?profile=default",
+        response: { approval_status: "pending" },
+        call: computerId => fetchComponentToolApproval("appr_1", "default", undefined, computerId),
+      },
+      {
+        name: "resolveComponentToolApproval",
+        method: "POST",
+        path: "/api/tools/approvals/appr_1/resolve?profile=default",
+        response: { approval_status: "approved", execution_status: "dispatching" },
+        call: computerId =>
+          resolveComponentToolApproval("appr_1", "default", "approved", computerId),
       },
       {
         name: "stopSession",

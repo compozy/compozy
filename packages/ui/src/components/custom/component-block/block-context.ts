@@ -10,7 +10,10 @@ import { createContext, type ReactNode } from "react";
 import type {
   ActionKind,
   BlockAction,
+  BlockActionHandler,
+  ChoiceOption,
   ComponentActionFeedback,
+  ComponentBlockActionProps,
   DraftNode,
   ExtensionStatus,
   SourceItem,
@@ -23,16 +26,49 @@ export const DEFAULT_ACTION_KINDS: readonly ActionKind[] = ["url", "copy"];
 
 export interface BlockActionsValue {
   available: ReadonlySet<ActionKind>;
-  onAction?: (action: BlockAction) => void;
+  /** Host-run action ids the daemon allows now; `null` when the host does not filter by id. */
+  availableIds: ReadonlySet<string> | null;
+  onAction?: BlockActionHandler;
+  onChoose?: (option: ChoiceOption) => void;
   feedback: ComponentActionFeedback;
   extensionStatus: ExtensionStatus;
 }
 
+const FEEDBACK_IDLE: ComponentActionFeedback = { status: "idle" };
+
 export const BlockActionsContext = createContext<BlockActionsValue>({
   available: new Set(DEFAULT_ACTION_KINDS),
-  feedback: { status: "idle" },
+  availableIds: null,
+  feedback: FEEDBACK_IDLE,
   extensionStatus: "active",
 });
+
+/** The actions context of one block from its host wiring. */
+export function blockActionsValue(
+  props: ComponentBlockActionProps,
+  extensionStatus: ExtensionStatus
+): BlockActionsValue {
+  return {
+    available: new Set(props.availableActionKinds ?? DEFAULT_ACTION_KINDS),
+    availableIds: props.availableActionIds ? new Set(props.availableActionIds) : null,
+    onAction: props.onAction,
+    onChoose: props.onChoose,
+    feedback: props.actionFeedback ?? FEEDBACK_IDLE,
+    extensionStatus,
+  };
+}
+
+/** `url` and `copy` run in the renderer; every other kind runs through the host. */
+export function isHostRunAction(action: BlockAction): boolean {
+  return action.kind !== "url" && action.kind !== "copy";
+}
+
+/** True when the host can run the action now: its kind is available and, if filtered, its id. */
+export function isActionAvailable(action: BlockAction, value: BlockActionsValue): boolean {
+  if (!value.available.has(action.kind)) return false;
+  if (!isHostRunAction(action) || value.availableIds === null) return true;
+  return value.availableIds.has(action.id);
+}
 
 export const BlockSourcesContext = createContext<readonly SourceItem[] | null>(null);
 
@@ -55,6 +91,15 @@ export function activeDraftBody(value: BlockDraftValue): string | null {
   const variants = draft.variants ?? [];
   const picked = variants.find(variant => variant.id === selectedId) ?? variants[0];
   return picked?.body ?? draft.body;
+}
+
+/** The variant id the daemon reads for `$active_draft` content; absent for other content. */
+export function actionDraftVariant(
+  action: BlockAction,
+  draft: BlockDraftValue
+): string | undefined {
+  if (action.content !== ACTIVE_DRAFT_TOKEN) return undefined;
+  return draft.selectedId ?? undefined;
 }
 
 /** Resolves `$active_draft` in an action's `content`. */

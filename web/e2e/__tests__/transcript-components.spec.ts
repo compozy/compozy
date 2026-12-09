@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { Page } from "@playwright/test";
+
 import { sessionWindow } from "../fixtures/os-navigation";
 import type { BrowserRuntime, RuntimePaths } from "../fixtures/runtime";
 import { runBrowserRuntimeCLIJSON } from "../fixtures/scenario-contracts";
@@ -20,12 +22,10 @@ const extensionSource = path.join(repoRoot, "internal/components/testdata/render
 const agentName = "transcript-components-agent";
 const buildTimeoutMs = 300_000;
 
+const seed = { mockAgents: [{ fixturePath: agentFixture, fixtureAgent: agentName }] };
+
 test.use({
-  runtimeOptions: {
-    extensionsAllowUnverified: true,
-    toolsExternalDefault: "enabled",
-    seed: { mockAgents: [{ fixturePath: agentFixture, fixtureAgent: agentName }] },
-  },
+  runtimeOptions: { extensionsAllowUnverified: true, toolsExternalDefault: "enabled", seed },
 });
 
 function requireLaunchPaths(runtime: BrowserRuntime): RuntimePaths {
@@ -75,9 +75,35 @@ async function installFixtureExtension(runtime: BrowserRuntime, root: string, co
     .toBe("active");
 }
 
-async function renderCount(counterPath: string): Promise<number> {
+async function counterLines(counterPath: string, line: string): Promise<number> {
   const log = await readFile(counterPath, "utf8").catch(() => "");
-  return log.split("\n").filter(line => line === "render").length;
+  return log.split("\n").filter(entry => entry === line).length;
+}
+
+function renderCount(counterPath: string): Promise<number> {
+  return counterLines(counterPath, "render");
+}
+
+/** Installs the fixture, opens a new session of the mock agent, and returns its window. */
+async function openFixtureSession(
+  appPage: Page,
+  runtime: BrowserRuntime,
+  root: string,
+  counterPath: string
+) {
+  await installFixtureExtension(runtime, root, counterPath);
+  await completeOnboardingIfPrompted(appPage);
+  const workspace = await runtime.resolveWorkspace(requireLaunchPaths(runtime).workspaceDir);
+  const created = await runtime.requestJSON<{ session: { id: string } }>("/api/sessions", {
+    method: "POST",
+    body: JSON.stringify({ agent_name: agentName, workspace: workspace.id }),
+  });
+  const sessionId = created.session.id;
+  await appPage.goto(runtime.url(`/agents/${agentName}/sessions/${sessionId}`));
+  const window = sessionWindow(appPage, sessionId);
+  const ui = sessionWindowSelectors(window, appPage);
+  await expect(window).toBeVisible({ timeout: 20_000 });
+  return { window, ui };
 }
 
 test("tool cards and agent openui fences render, survive reload, and note a failed render", async ({
@@ -89,18 +115,7 @@ test("tool cards and agent openui fences render, survive reload, and note a fail
   const root = await mkdtemp(path.join(os.tmpdir(), "compozy-transcript-components-"));
   const counterPath = path.join(root, "render.log");
   try {
-    await installFixtureExtension(runtime, root, counterPath);
-    await completeOnboardingIfPrompted(appPage);
-    const workspace = await runtime.resolveWorkspace(requireLaunchPaths(runtime).workspaceDir);
-    const created = await runtime.requestJSON<{ session: { id: string } }>("/api/sessions", {
-      method: "POST",
-      body: JSON.stringify({ agent_name: agentName, workspace: workspace.id }),
-    });
-    const sessionId = created.session.id;
-    await appPage.goto(runtime.url(`/agents/${agentName}/sessions/${sessionId}`));
-    const window = sessionWindow(appPage, sessionId);
-    const ui = sessionWindowSelectors(window, appPage);
-    await expect(window).toBeVisible({ timeout: 20_000 });
+    const { window, ui } = await openFixtureSession(appPage, runtime, root, counterPath);
 
     // E2E-001 (US-001, US-002). Invariant: a completed bound tool call shows the extension's
     // card with daemon provenance, and a reload draws the persisted snapshot without a render.
@@ -167,4 +182,72 @@ test("tool cards and agent openui fences render, survive reload, and note a fail
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test.describe("card actions", () => {
+  // The tool policy asks first, so a card's tool action goes through the approval prompt.
+  test.use({
+    runtimeOptions: { extensionsAllowUnverified: true, toolsExternalDefault: "ask", seed },
+  });
+
+  test("a card runs an approved tool action and sends a confirmed message", async ({
+    appPage,
+    runtime,
+  }) => {
+    test.setTimeout(600_000);
+    requireLaunchPaths(runtime);
+    const root = await mkdtemp(path.join(os.tmpdir(), "compozy-transcript-actions-"));
+    const counterPath = path.join(root, "render.log");
+    try {
+      const { window, ui } = await openFixtureSession(appPage, runtime, root, counterPath);
+
+      // E2E-003 (US-006, US-007). Invariant: a card's tool action runs only after the
+      // approval prompt, and a prompt_session action sends the exact confirmed text as the
+      // operator's message, labeled with the component. Owner: session transcript browser
+      // actions; canonical suite: this file.
+      await ui.composerTextarea.fill("show action fence");
+      await ui.composerTextarea.press("Enter");
+      const card = window
+        .locator('[data-slot="component-block-root"]')
+        .filter({ has: appPage.getByRole("heading", { name: "ENG-142 Fix login redirect" }) });
+      const assign = card.getByRole("button", { name: "Assign to me" });
+      await expect(assign).toBeVisible({ timeout: 30_000 });
+
+      await assign.click();
+      const approval = appPage.getByRole("dialog", { name: 'Run "Assign to me"?' });
+      await expect(approval).toBeVisible({ timeout: 15_000 });
+      expect(await counterLines(counterPath, "assign")).toBe(0);
+      await approval.getByTestId("component-action-approve").click();
+      await expect(appPage.locator("[data-sonner-toast]").filter({ hasText: "Done" })).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(approval).toBeHidden();
+      expect(await counterLines(counterPath, "assign")).toBe(1);
+
+      const message = "Investigate and fix ENG-142: Fix login redirect";
+      await card.getByRole("button", { name: "Ask agent to fix" }).click();
+      const confirm = appPage.getByRole("dialog", { name: "Send this message?" });
+      await expect(confirm.getByTestId("send-to-session-message")).toHaveText(message);
+      await confirm.getByRole("button", { name: "Cancel" }).click();
+      await expect(confirm).toBeHidden();
+      await expect(
+        window.getByTestId("user-message-bubble").filter({ hasText: message })
+      ).toHaveCount(0);
+
+      await card.getByRole("button", { name: "Ask agent to fix" }).click();
+      await expect(confirm.getByTestId("send-to-session-message")).toHaveText(message);
+      await confirm.getByTestId("send-to-session-confirm").click();
+      await expect(confirm).toBeHidden({ timeout: 15_000 });
+      await expect(window.getByText("I will check the login redirect.")).toBeVisible({
+        timeout: 30_000,
+      });
+      const sent = window
+        .locator('[data-testid="user-message-bubble"]')
+        .filter({ hasText: message });
+      await expect(sent).toHaveCount(1);
+      await expect(window.getByTestId("component-message-via")).toHaveText(/via\s*Fixture issue/);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });

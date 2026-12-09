@@ -3,9 +3,10 @@
  * host supplies the session library, the persisted snapshots of the message, and the resolver
  * that persists extension nodes. Only `Link` and `Copy` actions exist in agent fences.
  */
+import type { ComponentType, ReactNode } from "react";
+
 import type {
-  ActionKind,
-  BlockAction,
+  ComponentBlockActionProps,
   ComponentBlockErrorCode,
   ComponentProvenance,
   TranscriptBlock,
@@ -49,6 +50,8 @@ export interface OpenUISnapshot {
   /** Daemon error code of a failed render. */
   errorCode?: ComponentBlockErrorCode;
   block: TranscriptBlock | null;
+  /** The persisted block id that action routes address. */
+  blockId?: string;
 }
 
 /** The body of `POST …/components/resolve`, without the host-owned entry key. */
@@ -69,7 +72,7 @@ export interface OpenUIResolveRequest {
  * invalid.
  */
 export type OpenUIResolveResult =
-  | { kind: "block"; block: TranscriptBlock }
+  | { kind: "block"; block: TranscriptBlock; blockId?: string }
   | { kind: "notice"; code: ComponentBlockErrorCode }
   | { kind: "limit" }
   | { kind: "dropped" };
@@ -93,8 +96,22 @@ export interface OpenUIFenceHost {
   fenceIndexOffset?: number;
   resolveExtensionNode?: OpenUIResolveExtensionNode;
   provenance?: OpenUIProvenanceResolver;
-  /** Runs extension-render actions beyond `url` and `copy`; agent fences have only those two. */
-  onAction?: (action: BlockAction) => void;
-  /** Action kinds the host runs; defaults to `url` and `copy`. */
-  availableActionKinds?: readonly ActionKind[];
+  /**
+   * Host action wiring, rendered around the fence card and around each persisted extension
+   * render. Without it, only `url` and `copy` actions run and `choice` options stay static.
+   */
+  ActionScope?: ComponentType<OpenUIActionScopeProps>;
+}
+
+/**
+ * One block's action scope. `blockId` is the persisted extension render the action routes
+ * address, or `null` for the fence's own built-in nodes, which have only `url`, `copy`, and
+ * `choice`.
+ */
+export interface OpenUIActionScopeProps {
+  blockId: string | null;
+  block: TranscriptBlock;
+  /** Full component id of an extension render, for example `ext.linear.issue_card`. */
+  componentId?: string;
+  children: (actions: ComponentBlockActionProps) => ReactNode;
 }

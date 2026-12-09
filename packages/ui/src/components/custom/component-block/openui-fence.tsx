@@ -8,7 +8,12 @@
 import type { ReactNode } from "react";
 
 import { CodeBlock } from "../code-block";
-import { BlockSlotsContext, BlockSourcesContext } from "./block-context";
+import {
+  BlockActionsContext,
+  blockActionsValue,
+  BlockSlotsContext,
+  BlockSourcesContext,
+} from "./block-context";
 import { ComponentBlock } from "./component-block";
 import { BlockNodeView, NestedCardSection } from "./component-block-node";
 import {
@@ -22,7 +27,7 @@ import type { OpenUISlotState } from "./openui/model";
 import { slotOutcome } from "./openui/outcome";
 import type { ResolveEntry } from "./openui/resolve-store";
 import type { OpenUIFenceHost } from "./openui/types";
-import type { ComponentProvenance, TranscriptBlock } from "./types";
+import type { ComponentBlockActionProps, ComponentProvenance, TranscriptBlock } from "./types";
 
 export interface OpenUIFenceProps {
   /** The fence body, without the backtick lines. */
@@ -35,28 +40,57 @@ export interface OpenUIFenceProps {
   className?: string;
 }
 
+const NO_ACTIONS: ComponentBlockActionProps = {};
+
+/** Renders one block with the host's action wiring, or with renderer-only actions. */
+function WithBlockActions({
+  host,
+  blockId,
+  block,
+  componentId,
+  children,
+}: {
+  host: OpenUIFenceHost;
+  blockId: string | null;
+  block: TranscriptBlock;
+  componentId?: string;
+  children: (actions: ComponentBlockActionProps) => ReactNode;
+}) {
+  if (!host.ActionScope) return children(NO_ACTIONS);
+  return (
+    <host.ActionScope block={block} blockId={blockId} {...(componentId ? { componentId } : {})}>
+      {children}
+    </host.ActionScope>
+  );
+}
+
 /** An extension render inside the fence card: a hairline section, never a second card. */
 function NestedExtensionBlock({
   block,
   provenance,
+  actions,
 }: {
   block: TranscriptBlock;
   provenance?: ComponentProvenance;
+  actions: ComponentBlockActionProps;
 }) {
   const root = block.root;
+  const actionsValue = blockActionsValue(actions, provenance?.status ?? "active");
   return (
-    <BlockSourcesContext value={findSources(root)}>
-      {root.type === "card" ? (
-        <NestedCardSection node={root} path="nested" provenance={provenance} />
-      ) : (
-        <section
-          className="flex min-w-0 flex-col gap-3 border-t border-line-soft pt-3.5"
-          data-slot="component-block-nested-card"
-        >
-          <BlockNodeView node={root} path="nested" />
-        </section>
-      )}
-    </BlockSourcesContext>
+    <BlockActionsContext value={actionsValue}>
+      <BlockSourcesContext value={findSources(root)}>
+        {root.type === "card" ? (
+          <NestedCardSection node={root} path="nested" provenance={provenance} />
+        ) : (
+          <section
+            className="flex min-w-0 flex-col gap-3 border-t border-line-soft pt-3.5"
+            data-slot="component-block-nested-card"
+          >
+            <BlockNodeView node={root} path="nested" />
+          </section>
+        )}
+      </BlockSourcesContext>
+    </BlockActionsContext>
   );
 }
 
@@ -83,15 +117,27 @@ function OpenUISlot({ state, results, host, nested, className }: SlotProps) {
       );
     case "block": {
       const provenance = host.provenance?.(outcome.componentId, outcome.block);
-      if (nested) return <NestedExtensionBlock block={outcome.block} provenance={provenance} />;
+      const block = outcome.block;
       return (
-        <ComponentBlock
-          availableActionKinds={host.availableActionKinds}
-          block={outcome.block}
-          className={className}
-          onAction={host.onAction}
-          provenance={provenance}
-        />
+        <WithBlockActions
+          block={block}
+          blockId={outcome.blockId ?? null}
+          componentId={outcome.componentId}
+          host={host}
+        >
+          {actions =>
+            nested ? (
+              <NestedExtensionBlock actions={actions} block={block} provenance={provenance} />
+            ) : (
+              <ComponentBlock
+                {...actions}
+                block={block}
+                className={className}
+                provenance={provenance}
+              />
+            )
+          }
+        </WithBlockActions>
       );
     }
     case "notice":
@@ -157,14 +203,12 @@ export function OpenUIFence({
       />
     );
   }
+  const block: TranscriptBlock = { block: "v1", root: model.root };
   return (
     <BlockSlotsContext value={fenceSlots(model.slots, results, host)}>
-      <ComponentBlock
-        availableActionKinds={host.availableActionKinds}
-        block={{ block: "v1", root: model.root }}
-        className={className}
-        onAction={host.onAction}
-      />
+      <WithBlockActions block={block} blockId={null} host={host}>
+        {actions => <ComponentBlock {...actions} block={block} className={className} />}
+      </WithBlockActions>
     </BlockSlotsContext>
   );
 }

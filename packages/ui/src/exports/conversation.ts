@@ -113,9 +113,12 @@ export {
 export type {
   ActionKind as ComponentBlockActionKind,
   BlockAction as ComponentBlockAction,
+  BlockActionContext as ComponentBlockActionContext,
   BlockNode as ComponentBlockNode,
   BlockTone as ComponentBlockTone,
+  ChoiceOption as ComponentBlockChoiceOption,
   ComponentActionFeedback,
+  ComponentBlockActionProps,
   ComponentBlockErrorCode,
   ComponentLiveState,
   ComponentProvenance,
@@ -127,6 +130,7 @@ export {
 } from "../components/custom/component-block/openui-fence";
 export { scanOpenUIFences } from "../components/custom/component-block/openui/fences";
 export type {
+  OpenUIActionScopeProps,
   OpenUIComponentDescriptor,
   OpenUIComponentStatus,
   OpenUIFenceHost,

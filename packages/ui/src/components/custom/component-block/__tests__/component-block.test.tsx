@@ -275,19 +275,79 @@ describe("ComponentBlock", () => {
     );
   });
 
-  it("Should send a chosen option to the session as a prompt_session action", () => {
+  it("Should hand a chosen option to the host and keep options static without one", () => {
+    const onChoose = vi.fn();
+    const choice: BlockNode = {
+      type: "choice",
+      props: {
+        question: "Which release window?",
+        options: [
+          { id: "fri", title: "Ship Friday", recommended: true },
+          { id: "mon", title: "Ship Monday" },
+        ],
+      },
+    };
+    const { unmount } = render(<ComponentBlock block={cardBlock([choice])} onChoose={onChoose} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Ship Monday/ }));
+    expect(onChoose).toHaveBeenCalledExactlyOnceWith({ id: "mon", title: "Ship Monday" });
+
+    unmount();
+    render(<ComponentBlock block={cardBlock([choice])} />);
+    expect(screen.queryByRole("button", { name: /Ship Monday/ })).toBeNull();
+    expect(screen.getByText("Ship Monday")).toBeInTheDocument();
+  });
+
+  it("Should show host-run actions only when the daemon lists their ids", () => {
+    render(
+      <ComponentBlock
+        availableActionIds={["assign"]}
+        availableActionKinds={["tool", "url", "copy", "navigate", "prompt_session"]}
+        block={cardBlock([
+          {
+            type: "actions",
+            props: {
+              items: [
+                { id: "assign", title: "Assign to me", kind: "tool", tool: "assign_issue" },
+                { id: "nav", title: "Open app", kind: "navigate", app: "tasks" },
+                { id: "fix", title: "Ask agent", kind: "prompt_session", content: "Fix it" },
+                { id: "copy", title: "Copy ID", kind: "copy", content: "ENG-1" },
+              ],
+            },
+          },
+        ])}
+        onAction={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole("button", { name: /Assign to me/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Copy ID/ })).toBeInTheDocument();
+    expect(screen.queryByText("Open app")).toBeNull();
+    expect(screen.queryByText("Ask agent")).toBeNull();
+  });
+
+  it("Should send the picked variant with a $active_draft prompt action", () => {
     const onAction = vi.fn();
     render(
       <ComponentBlock
         availableActionKinds={["url", "copy", "prompt_session"]}
         block={cardBlock([
           {
-            type: "choice",
+            type: "draft",
             props: {
-              question: "Which release window?",
-              options: [
-                { id: "fri", title: "Ship Friday", recommended: true },
-                { id: "mon", title: "Ship Monday" },
+              kind: "message",
+              body: "Short.",
+              variants: [
+                { id: "short", label: "Short", body: "Short." },
+                { id: "warm", label: "Warm", body: "Warm hello." },
+              ],
+            },
+          },
+          {
+            type: "actions",
+            props: {
+              items: [
+                { id: "send", title: "Send", kind: "prompt_session", content: "$active_draft" },
               ],
             },
           },
@@ -296,12 +356,12 @@ describe("ComponentBlock", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Ship Monday/ }));
-    expect(onAction).toHaveBeenCalledTimes(1);
-    expect(onAction.mock.calls[0]?.[0]).toMatchObject({
-      kind: "prompt_session",
-      content: "Ship Monday",
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Warm" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Send$/ }));
+    expect(onAction).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: "send", content: "Warm hello." }),
+      { draftVariant: "warm" }
+    );
   });
 
   it("Should link a [n] marker in sibling markdown to source n", async () => {
