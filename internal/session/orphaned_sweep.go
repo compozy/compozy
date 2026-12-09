@@ -83,7 +83,7 @@ func (m *Manager) SweepOrphanedSessions(ctx context.Context) (OrphanedSessionSwe
 			result.RetainedBudget = append(result.RetainedBudget, id)
 			continue
 		}
-		handled, finish, deleteErr := m.deleteMissingSession(ctx, id, nil)
+		handled, finish, deleteErr := m.deleteMissingSession(ctx, id, sessionDeleteOptions{})
 		if handled && finish != nil {
 			finish(deleteErr == nil)
 		}
