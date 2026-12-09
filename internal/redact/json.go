@@ -81,6 +81,14 @@ type JSONFieldSet struct {
 	names map[string]struct{}
 }
 
+type jsonRedaction struct {
+	fields        *JSONFieldSet
+	secrets       []string
+	textSnapshot  *SecretSnapshot
+	protectString func(path []string, value string) bool
+	protectObject func(path []string, value any) bool
+}
+
 // NewJSONFieldSet precomputes a reusable field set for RedactJSONStringWithFieldSet.
 func NewJSONFieldSet(fields []string) *JSONFieldSet {
 	if len(fields) == 0 {
@@ -102,25 +110,37 @@ func (e *Engine) RedactJSONStringWithFieldSet(
 	protectString func(path []string, value string) bool,
 	protectObject func(path []string, value any) bool,
 ) (string, bool) {
+	return e.redactJSONString(content, jsonRedaction{
+		fields: fields, secrets: dynamicSecrets.valuesSnapshot(),
+		protectString: protectString, protectObject: protectObject,
+	})
+}
+
+// RedactJSONText applies secret protection to string leaves, preserving keys, nonstrings and protocol strings.
+func (e *Engine) RedactJSONText(
+	content string,
+	fields *JSONFieldSet,
+	secrets *SecretSnapshot,
+	protectString func(path []string, value string) bool,
+) (string, bool) {
+	return e.redactJSONString(content, jsonRedaction{
+		fields: fields, secrets: secrets.values, textSnapshot: secrets, protectString: protectString,
+	})
+}
+
+func (e *Engine) redactJSONString(content string, policy jsonRedaction) (string, bool) {
 	raw := json.RawMessage(content)
 	value, err := decodeJSONDocument(raw)
 	if err != nil {
 		return "", false
 	}
-	var namedFields map[string]struct{}
-	if fields != nil {
-		namedFields = fields.names
-	}
-	secrets := dynamicSecrets.valuesSnapshot()
-	redactedValue, changed := e.redactJSONValueWithSecrets(
-		value, nil, namedFields, false, secrets, protectString, protectObject,
-	)
+	redactedValue, changed := e.walkJSON(value, nil, false, false, policy)
 	if !changed && raw.IsValid(jsontext.AllowInvalidUTF8(true)) {
 		return content, true
 	}
 	encoded, err := json.Marshal(redactedValue)
 	if err != nil {
-		return content, true
+		return "", false
 	}
 	return string(encoded), true
 }
@@ -137,17 +157,10 @@ func (e *Engine) redactJSONDocument(
 		return bytes.Clone(raw)
 	}
 
-	var namedFields map[string]struct{}
-	if len(fields) > 0 {
-		namedFields = make(map[string]struct{}, len(fields))
-		for _, field := range fields {
-			namedFields[normalizeFieldName(field)] = struct{}{}
-		}
-	}
-	secrets := dynamicSecrets.valuesSnapshot()
-	redactedValue, changed := e.redactJSONValueWithSecrets(
-		value, nil, namedFields, heuristic, secrets, protectString, protectObject,
-	)
+	redactedValue, changed := e.walkJSON(value, nil, heuristic, false, jsonRedaction{
+		fields: NewJSONFieldSet(fields), secrets: dynamicSecrets.valuesSnapshot(),
+		protectString: protectString, protectObject: protectObject,
+	})
 	redacted, err := marshalRedactedDocument(raw, redactedValue, changed)
 	if err != nil {
 		return bytes.Clone(raw)
@@ -158,63 +171,62 @@ func (e *Engine) redactJSONDocument(
 func (e *Engine) redactJSONValue(
 	value any,
 	path []string,
-	namedFields map[string]struct{},
+	fields *JSONFieldSet,
 	heuristic bool,
 	protectString func(path []string, value string) bool,
 	protectObject func(path []string, value any) bool,
 ) (any, bool) {
-	return e.redactJSONValueWithSecrets(
-		value, path, namedFields, heuristic, dynamicSecrets.valuesSnapshot(), protectString, protectObject,
-	)
+	return e.walkJSON(value, path, heuristic, false, jsonRedaction{
+		fields:        fields,
+		secrets:       dynamicSecrets.valuesSnapshot(),
+		protectString: protectString,
+		protectObject: protectObject,
+	})
 }
 
-func (e *Engine) redactJSONValueWithSecrets(
+func (e *Engine) walkJSON(
 	value any,
 	path []string,
-	namedFields map[string]struct{},
 	heuristic bool,
-	secrets []string,
-	protectString func(path []string, value string) bool,
-	protectObject func(path []string, value any) bool,
+	sensitive bool,
+	policy jsonRedaction,
 ) (any, bool) {
-	key := ""
+	var key string
 	if len(path) > 0 {
 		key = path[len(path)-1]
 	}
 	normalizedKey := normalizeFieldName(key)
-	protected := isProtectedEnvelopeKey(normalizedKey)
-	if !protected {
-		if key != "" && IsSensitiveKey(key) && (protectObject == nil || !protectObject(path, value)) {
-			return redactSensitiveJSONValue(value)
-		}
-		if len(namedFields) > 0 {
-			if _, ok := namedFields[normalizedKey]; ok {
-				heuristic = true
-			}
+	protected := policy.textSnapshot == nil && isProtectedEnvelopeKey(normalizedKey)
+	if !protected && !sensitive {
+		sensitive = policy.isSensitiveField(key, path, value)
+		if policy.fields != nil {
+			_, named := policy.fields.names[normalizedKey]
+			heuristic = heuristic || named
 		}
 	}
 
 	changed := false
 	switch typed := value.(type) {
 	case string:
-		return e.redactJSONStringValue(typed, path, protected, heuristic, secrets, protectString)
+		return e.redactJSONStringValue(typed, path, protected, heuristic, sensitive, policy)
+	case json.Number:
+		// A numeric PIN or password under a sensitive key is as secret as a string one.
+		if sensitive && policy.textSnapshot == nil {
+			return Marker, true
+		}
 	case []any:
 		if protected {
 			path = append(path, "")
 		}
 		for i, item := range typed {
-			next, modified := e.redactJSONValueWithSecrets(
-				item, path, namedFields, heuristic, secrets, protectString, protectObject,
-			)
+			next, modified := e.walkJSON(item, path, heuristic, sensitive, policy)
 			if modified {
 				typed[i], changed = next, true
 			}
 		}
 	case map[string]any:
 		for childKey, item := range typed {
-			next, modified := e.redactJSONValueWithSecrets(
-				item, append(path, childKey), namedFields, heuristic, secrets, protectString, protectObject,
-			)
+			next, modified := e.walkJSON(item, append(path, childKey), heuristic, sensitive, policy)
 			if modified {
 				typed[childKey], changed = next, true
 			}
@@ -223,52 +235,38 @@ func (e *Engine) redactJSONValueWithSecrets(
 	return value, changed
 }
 
+func (p jsonRedaction) isSensitiveField(key string, path []string, value any) bool {
+	return IsSensitiveKey(key) && (p.protectObject == nil || !p.protectObject(path, value))
+}
+
 func (e *Engine) redactJSONStringValue(
 	typed string,
 	path []string,
 	protected bool,
 	heuristic bool,
-	secrets []string,
-	protectString func(path []string, value string) bool,
+	sensitive bool,
+	policy jsonRedaction,
 ) (string, bool) {
-	if protected || (protectString != nil && protectString(path, typed)) {
+	if (!sensitive || policy.textSnapshot != nil) &&
+		(protected || (policy.protectString != nil && policy.protectString(path, typed))) {
 		return typed, false
 	}
-	if heuristic {
-		next := e.redactStringWithSecrets(typed, secrets)
-		return next, next != typed
-	}
-	next := exactRedactStringWithSecrets(typed, secrets)
-	return next, next != typed
-}
-
-func redactSensitiveJSONValue(value any) (any, bool) {
-	changed := false
-	switch typed := value.(type) {
-	case string:
+	if sensitive {
 		if alreadyRedacted(typed) {
 			return typed, false
 		}
 		return Marker, true
-	case json.Number:
-		// A numeric PIN or password under a sensitive key is as secret as a string one.
-		return Marker, true
-	case []any:
-		for i, item := range typed {
-			next, modified := redactSensitiveJSONValue(item)
-			if modified {
-				typed[i], changed = next, true
-			}
-		}
-	case map[string]any:
-		for key, item := range typed {
-			next, modified := redactSensitiveJSONValue(item)
-			if modified {
-				typed[key], changed = next, true
-			}
-		}
 	}
-	return value, changed
+	var next string
+	if heuristic {
+		next = e.redactStringWithSecrets(typed, policy.secrets)
+	} else {
+		next = exactRedactStringWithSecrets(typed, policy.secrets)
+	}
+	if policy.textSnapshot != nil {
+		next = policy.textSnapshot.ExactBinaryString(next)
+	}
+	return next, next != typed
 }
 
 func normalizeFieldName(key string) string {

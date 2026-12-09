@@ -59,7 +59,7 @@ func applyTranscriptFrameLocked(v *viewSession, frame *ViewFrame) error {
 	}
 	secrets := redact.RegisteredSecretSnapshot()
 	published := *block
-	blockRedacted, err := redactTranscriptValue(&published, secrets)
+	blockRedacted, err := redactTranscriptValue(&published, secrets, transcriptblock.ProtectProtocolString)
 	if err != nil {
 		return err
 	}
@@ -67,8 +67,7 @@ func applyTranscriptFrameLocked(v *viewSession, frame *ViewFrame) error {
 		return err
 	}
 	if !full && !blockRedacted {
-		patch := *frame.Patch
-		full, err = redactTranscriptValue(&patch, secrets)
+		full, err = transcriptPatchNeedsRedaction(frame.Patch, secrets)
 		if err != nil {
 			return err
 		}

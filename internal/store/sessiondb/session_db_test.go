@@ -2413,6 +2413,7 @@ func readInlineTranscriptFixture(t *testing.T, db *sql.DB) transcript.Page {
 
 func TestSessionDBTranscriptProjection(t *testing.T) {
 	t.Run("Should append tool components without resetting the active entry [IT-029]", testComponentProjection)
+	t.Run("Should preserve block structure when redacting component snapshots [IT-030]", testComponentRedaction)
 
 	t.Run("Should count retained conversation entries before taking the latest window", func(t *testing.T) {
 		t.Parallel()

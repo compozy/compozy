@@ -13,26 +13,16 @@ var (
 	errTranscriptRedaction    = errors.New("transcript view: frame could not be redacted")
 )
 
-func redactTranscriptValue[T any](value *T, secrets *redact.SecretSnapshot) (bool, error) {
+func redactTranscriptValue[T any](
+	value *T, secrets *redact.SecretSnapshot, protectString func([]string, string) bool,
+) (bool, error) {
 	wire, err := json.Marshal(value)
 	if err != nil {
 		return false, errTranscriptRedaction
 	}
-	safe, ok := redact.ProcessEngine().RedactJSONStringWithFieldSet(string(wire), transcriptFrameTextFields, nil, nil)
+	safe, ok := redact.ProcessEngine().RedactJSONText(string(wire), transcriptFrameTextFields, secrets, protectString)
 	if !ok {
 		return false, errTranscriptRedaction
-	}
-	// The field-aware pass preserves identifier fields and object keys, which can also carry bound secrets.
-	needsExact, err := secrets.NeedsBinaryJSONRedaction(json.RawMessage(safe))
-	if err != nil {
-		return false, errTranscriptRedaction
-	}
-	if needsExact {
-		exact, err := secrets.ExactBinaryJSON(json.RawMessage(safe))
-		if err != nil {
-			return false, errTranscriptRedaction
-		}
-		safe = string(exact)
 	}
 	if safe == string(wire) {
 		return false, nil
@@ -50,6 +40,23 @@ func redactTranscriptValue[T any](value *T, secrets *redact.SecretSnapshot) (boo
 	return true, nil
 }
 
+func transcriptPatchNeedsRedaction(patch *ViewPatch, secrets *redact.SecretSnapshot) (bool, error) {
+	for _, op := range patch.Ops {
+		if len(op.Value) == 0 {
+			continue
+		}
+		content := string(op.Value)
+		safe, ok := redact.ProcessEngine().RedactJSONText(content, transcriptFrameTextFields, secrets, nil)
+		if !ok {
+			return false, errTranscriptRedaction
+		}
+		if safe != content {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func redactTranscriptFrameEnvelope(frame *ViewFrame, secrets *redact.SecretSnapshot) error {
 	// Revision, handler, and effect IDs must still identify the same events on both sides.
 	if secrets.ExactBinaryString(frame.Revision) != frame.Revision {
@@ -63,15 +70,13 @@ func redactTranscriptFrameEnvelope(frame *ViewFrame, secrets *redact.SecretSnaps
 	if len(frame.Effects) == 0 {
 		return nil
 	}
-	effects := frame.Effects
-	if _, err := redactTranscriptValue(&effects, secrets); err != nil {
-		return err
-	}
-	for i := range effects {
-		if effects[i].ID != frame.Effects[i].ID {
+	for _, effect := range frame.Effects {
+		if secrets.ExactBinaryString(effect.ID) != effect.ID {
 			return errTranscriptRedaction
 		}
 	}
-	frame.Effects = effects
-	return nil
+	_, err := redactTranscriptValue(&frame.Effects, secrets, func(path []string, _ string) bool {
+		return path[0] == "id" || path[len(path)-1] == "tone"
+	})
+	return err
 }

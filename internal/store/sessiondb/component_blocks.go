@@ -271,7 +271,7 @@ func redactComponentRecord(record store.ComponentRecord) (string, store.Componen
 		return "", store.ComponentRecord{}, fmt.Errorf("store: encode component record: %w", err)
 	}
 	content, ok := redact.ProcessEngine().
-		RedactJSONStringWithFieldSet(string(raw), componentEventContentFields, nil, nil)
+		RedactJSONText(string(raw), componentEventContentFields, redact.RegisteredSecretSnapshot(), protectComponentProtocolString)
 	if !ok {
 		return "", store.ComponentRecord{}, errors.New("store: component record is not valid JSON")
 	}
@@ -280,6 +280,17 @@ func redactComponentRecord(record store.ComponentRecord) (string, store.Componen
 		return "", store.ComponentRecord{}, fmt.Errorf("store: decode redacted component record: %w", err)
 	}
 	return content, safe, nil
+}
+
+func protectComponentProtocolString(path []string, value string) bool {
+	switch path[0] {
+	case "block":
+		return transcriptblock.ProtectProtocolString(path[1:], value)
+	case "props", "title":
+		return false
+	default:
+		return true
+	}
 }
 
 func componentRecordFromSQL(row sqlcgen.ComponentBlock) (store.ComponentRecord, error) {

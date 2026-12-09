@@ -45,8 +45,9 @@ func DisplayJSON(raw json.RawMessage) (json.RawMessage, error) {
 		return nil, err
 	}
 	value, claimsChanged := redactClaimTokensJSONValue(value)
-	secrets := dynamicSecrets.valuesSnapshot()
-	value, displayChanged := processRedactor().redactJSONValueWithSecrets(value, nil, nil, true, secrets, nil, nil)
+	value, displayChanged := processRedactor().walkJSON(value, nil, true, false, jsonRedaction{
+		secrets: dynamicSecrets.valuesSnapshot(),
+	})
 	return marshalRedactedDocument(raw, value, claimsChanged || displayChanged)
 }
 

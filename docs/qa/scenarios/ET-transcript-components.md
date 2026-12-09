@@ -115,9 +115,10 @@ and attribution. The integrated QA walk verifies this scenario with a live provi
 5. Repeat on a linked computer with only `sessions:operate`. Confirm the handler updates the card.
    Disconnect the link, then restore it while the card remains visible. Confirm the snapshot
    appears quietly during the interruption and the live updates resume after reconnection.
-6. Bind a test secret to a fixture that echoes the value in its live card and a copy effect.
-   Confirm the initial card, the updated card, and the clipboard show `[REDACTED]` in place of the
-   secret. Reconnect and confirm the latest card still shows the redacted text.
+6. Bind the test value `children` to a fixture that echoes it in its live card and a copy effect.
+   Confirm the card opens with its child nodes and that the initial card, updated card, and
+   clipboard show `[REDACTED]` in place of the echoed value. Reconnect and confirm the latest
+   card still shows the redacted text.
 
 IT-013, IT-014, IT-027, IT-028, IT-031, and IT-032 cover the daemon and linked computer contracts.
 During the integrated walk, open a globally installed live fixture from a workspace in both the

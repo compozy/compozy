@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb/sqlcgen"
 	"github.com/compozy/compozy/internal/testutil"
@@ -235,6 +236,46 @@ func testComponentProjection(t *testing.T) {
 		t.Fatalf("tool route created after the claim changed the component placement: %+v, %v", resolved, err)
 	}
 	assertStandaloneComponent(t, resolved.Entries[1], third.BlockID, store.ComponentOK, "")
+}
+
+func testComponentRedaction(t *testing.T) {
+	t.Parallel()
+	t.Cleanup(redact.RegisterDynamicSecret(string(transcriptblock.NodeMarkdown)))
+	ctx := t.Context()
+	db := openTestSessionDB(t, "sess-component-redaction")
+	record, _, err := db.ClaimComponent(ctx, componentStorageRecord("cb_redacted", "dl_current"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Status = store.ComponentOK
+	record.Block = json.RawMessage(`{"block":"v1","root":{"type":"markdown","props":{"content":"Show markdown"}}}`)
+	finalized, err := db.FinalizeComponent(ctx, record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := db.ComponentBlock(ctx, record.BlockID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := transcriptblock.Decode(saved.Block, transcriptblock.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Status != store.ComponentOK || block.Root.Type != transcriptblock.NodeMarkdown ||
+		string(block.Root.Props) != `{"content":"Show [REDACTED]"}` {
+		t.Fatal("saved component did not preserve the node type and redact its content")
+	}
+	events, err := db.Query(ctx, store.EventQuery{Limit: 5, Forward: true})
+	if err != nil || len(events) != 2 || events[1].ID != finalized.ID {
+		t.Fatalf("expected the component claim and finalization events, got %d events and error %v", len(events), err)
+	}
+	var eventRecord store.ComponentRecord
+	if err := json.Unmarshal([]byte(events[1].Content), &eventRecord); err != nil {
+		t.Fatal(err)
+	}
+	if eventRecord.Status != saved.Status || string(eventRecord.Block) != string(saved.Block) {
+		t.Fatal("stored event and component row disagree on the redacted snapshot")
+	}
 }
 
 func TestSessionDBComponentClaimRecovery(t *testing.T) {

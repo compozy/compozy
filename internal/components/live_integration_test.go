@@ -41,7 +41,7 @@ const (
 	liveForbiddenCode  = "component_live_forbidden"
 	liveNewAction      = "live-task"
 	liveSecretEnv      = "TRANSCRIPT_FIXTURE_SECRET"
-	liveSecretValue    = "Q7~Z!"
+	liveSecretValue    = "children"
 )
 
 func TestTranscriptComponentLive(t *testing.T) {
@@ -117,7 +117,7 @@ func TestTranscriptComponentLive(t *testing.T) {
 			liveComponentRequest(t, f.h, http.MethodDelete, path, opened.LiveToken, nil, http.StatusOK, `"closed":true`)
 			assertLiveLimit(t, f)
 		})
-	t.Run("Should redact a bound secret on HTTP, UDS and live streams", func(t *testing.T) {
+	t.Run("Should redact a bound secret that matches a block key on HTTP, UDS and live streams", func(t *testing.T) {
 		t.Parallel()
 		f := newLiveActionHarness(t, liveSecretValue)
 		path, opened := openLiveFixture(t, f)
@@ -199,6 +199,9 @@ func assertLiveSecretBlock(t *testing.T, frame *contract.SessionComponentLiveFra
 	if frame.Revision != revision || frame.Patch != nil || frame.Block == nil || len(frame.Block.Root.Children) != 2 {
 		t.Fatalf("expected complete redacted block at %s, got revision %s", revision, frame.Revision)
 	}
+	if _, err := transcriptblock.Validate(*frame.Block, transcriptblock.Options{AllowHandlers: true}); err != nil {
+		t.Fatal(err)
+	}
 	var props struct{ Content string }
 	if err := json.Unmarshal(frame.Block.Root.Children[1].Props, &props); err != nil {
 		t.Fatal(err)
@@ -236,7 +239,8 @@ func assertLiveSecretStream(t *testing.T, client *http.Client, stream string, af
 		if event.Event != liveFrameEvent {
 			return nil
 		}
-		if bytes.Contains(event.Data, []byte(liveSecretValue)) {
+		withoutBlockKeys := bytes.ReplaceAll(event.Data, []byte(`"`+liveSecretValue+`":`), nil)
+		if bytes.Contains(withoutBlockKeys, []byte(liveSecretValue)) {
 			return errors.New("live frame exposed the bound secret")
 		}
 		frame = contract.SessionComponentLiveFrame{}

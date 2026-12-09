@@ -65,8 +65,8 @@ func TestTranscriptViewSession(t *testing.T) {
 	t.Parallel()
 	t.Run("Should resync redacted patches and resume incremental delivery from a clean base", func(t *testing.T) {
 		t.Parallel()
-		const secret = "Q8/C~z!"
-		t.Cleanup(redact.RegisterRequiredSecret(secret))
+		const secret = "Q8/C~z!9"
+		t.Cleanup(redact.RegisterDynamicSecret(secret))
 		service := testProgramViewService(t, nil, transcriptProgramStub{newViewProgramProviderStub()})
 		owner := ViewSessionOwner{Kind: ViewOwnerTranscriptBlock, SessionID: liveTestSession, BlockID: liveTestBlock}
 		opened := openTranscriptProgram(t, service, owner)
@@ -106,6 +106,9 @@ func TestTranscriptViewSession(t *testing.T) {
 			from = to
 			select {
 			case frame := <-stream:
+				if frame.Revision != to {
+					t.Fatalf("broadcast revision = %s, want %s", frame.Revision, to)
+				}
 				return frame
 			default:
 				t.Fatalf("no frame broadcast for %s", to)
