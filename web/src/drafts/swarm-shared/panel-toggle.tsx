@@ -1,5 +1,5 @@
 /**
- * Session head panel toggle modeled on `SessionSideToggle` (`_uiux.md` §S1).
+ * Session head panel toggle modeled on `SessionPanelToggle` (`_uiux.md` §S1).
  * Carries icon, name, optional count, attention glyph, chord tooltip, and optional
  * unhealthy reason. Pressed/open renders the brand glyph with no gray plate.
  */

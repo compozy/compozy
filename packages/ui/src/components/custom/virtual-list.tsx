@@ -1,0 +1,63 @@
+"use client";
+
+import type { ComponentProps, ReactNode } from "react";
+
+import { cn } from "../../lib/utils";
+import type { VirtualListController } from "./hooks/use-virtual-list";
+
+export interface VirtualListProps<T> extends Omit<
+  ComponentProps<"div">,
+  "children" | "onScroll" | "ref"
+> {
+  /** The controller from `useVirtualList`, which also owns `scrollToKey` and `scrollToEnd`. */
+  list: VirtualListController<T>;
+  renderItem: (item: T, index: number) => ReactNode;
+  /** Content above the first row inside the scroller, such as a "Load older" button. */
+  header?: ReactNode;
+}
+
+/**
+ * A windowed vertical list: only the rows near the viewport mount, and each row is measured.
+ * Pair it with `useVirtualList`, which keeps the view anchored when rows are prepended, follows
+ * the end when rows are appended there, and jumps to a row by key.
+ */
+export function VirtualList<T>({
+  list,
+  renderItem,
+  header,
+  className,
+  ...props
+}: VirtualListProps<T>) {
+  const { virtualizer, items, getKey } = list;
+  // The controller reads the rows on every render: the virtualizer instance is stable, so a
+  // compiled reader of it would keep its first, unmeasured output.
+  return (
+    <div
+      className={cn("min-h-0 overflow-y-auto", className)}
+      data-slot="virtual-list"
+      onScroll={list.handleScroll}
+      ref={list.scrollRef}
+      {...props}
+    >
+      {header}
+      <div className="relative w-full" style={{ height: list.totalSize }}>
+        {list.virtualItems.map(row => {
+          const item = items[row.index];
+          if (item === undefined) return null;
+          return (
+            <div
+              className="absolute top-0 left-0 w-full"
+              data-index={row.index}
+              data-slot="virtual-list-row"
+              key={getKey(item)}
+              ref={virtualizer.measureElement}
+              style={{ transform: `translateY(${row.start}px)` }}
+            >
+              {renderItem(item, row.index)}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

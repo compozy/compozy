@@ -1,6 +1,6 @@
 /**
  * Generic session head toggle for any extension panel (`_uiux.md` §S1, US-019, US-028).
- * Mirrors `SessionSideToggle` anatomy: icon, count (capped at 99+), attention glyph,
+ * Mirrors `SessionPanelToggle` anatomy: icon, count (capped at 99+), attention glyph,
  * chord tooltip, and unhealthy tooltip reason. Open uses brand glyph with no gray plate.
  */
 import type { LucideIcon } from "@compozy/ui/icons";

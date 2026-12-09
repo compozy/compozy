@@ -6,13 +6,22 @@
  */
 import { ChevronDown, ChevronRight, Columns2 } from "@compozy/ui/icons";
 
-import { Button, Time, Tooltip, TooltipContent, TooltipTrigger, cn } from "@compozy/ui";
+import {
+  Button,
+  MediaStrip,
+  type MediaStripItem,
+  type MediaStripItemState,
+  Time,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  cn,
+} from "@compozy/ui";
 
 import { AgentAvatar } from "../../always-on-agents-shared/agent-avatar";
 import type { SwarmCapture, SwarmCaptureSeries } from "../model";
 import { NumberTicker } from "../number-ticker";
 import { FeedClockTime, dayKeyForIso } from "../swarm-time";
-import { MediaStrip, type MediaStripItem, type MediaStripItemState } from "./media-strip";
 import { clampMediaStripIndex, formatMediaMonthDayClock } from "./media-strip-model";
 import { ProgressCaptureFoot } from "./progress-capture-foot";
 import { ProgressCapturePreview } from "./progress-capture-preview";
@@ -76,7 +85,15 @@ function SeriesDateClock({ iso }: { iso: string }) {
   );
 }
 
-function SeriesTimeRange({ firstIso, lastIso, count }: { firstIso: string; lastIso: string; count: number }) {
+function SeriesTimeRange({
+  firstIso,
+  lastIso,
+  count,
+}: {
+  firstIso: string;
+  lastIso: string;
+  count: number;
+}) {
   if (count <= 1) return <FeedClockTime iso={firstIso} />;
   const sameDay = dayKeyForIso(firstIso) === dayKeyForIso(lastIso);
   return (

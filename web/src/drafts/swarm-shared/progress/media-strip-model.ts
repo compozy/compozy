@@ -1,26 +1,10 @@
 /**
- * Pure model helpers and visual tokens for the generic `MediaStrip` primitive.
- * Ports the index clamp and hatched lifecycle states from Worqio `ui/media-frame-model.ts`
- * onto Compozy design tokens (no raw hex or rgba literals).
+ * Media helpers for the Progress drafts around the `@compozy/ui` `MediaStrip` and
+ * `ImageCompare` primitives: the index clamp, the hatched state plate and time formats.
  */
 import type { CSSProperties } from "react";
 
-export type MediaStripItemState = "ready" | "loading" | "unavailable" | "error";
-
-export interface MediaStripItem {
-  readonly id: string;
-  readonly src?: string;
-  readonly alt: string;
-  readonly caption?: string;
-  /** ISO 8601 timestamp rendered through `@compozy/ui` `<Time>`. */
-  readonly timestamp?: string;
-  /** Lifecycle state (`"ready"` default, `"loading"`, `"unavailable"`, or `"error"`). */
-  readonly state?: MediaStripItemState;
-  /** Optional short overlay tag rendered in the top-left corner (e.g. `"Before"`, `"After"`). */
-  readonly tag?: string;
-  readonly width?: number;
-  readonly height?: number;
-}
+export type { MediaStripItem, MediaStripItemState } from "@compozy/ui";
 
 /** Neutral token-backed 135 deg diagonal hatch for loading, unavailable, and failed frames. */
 export const MEDIA_HATCH_STYLE: CSSProperties = {
@@ -32,17 +16,6 @@ export const MEDIA_HATCH_STYLE: CSSProperties = {
 export function clampMediaStripIndex(index: number, length: number): number {
   if (length <= 0) return 0;
   return Math.max(0, Math.min(index, length - 1));
-}
-
-/** Resolves effective tile state, flipping `"ready"` to `"error"` when the image failed at runtime. */
-export function resolveMediaStripTileState(
-  item: MediaStripItem,
-  runtimeFailed: boolean
-): MediaStripItemState {
-  const declared = item.state ?? "ready";
-  if (declared === "ready" && runtimeFailed) return "error";
-  if (declared === "ready" && !item.src) return "unavailable";
-  return declared;
 }
 
 /** Formats pixel dimensions cleanly with a multiplication sign (`1440 × 900`). */

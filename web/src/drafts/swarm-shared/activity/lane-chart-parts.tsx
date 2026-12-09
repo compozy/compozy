@@ -1,5 +1,5 @@
 /**
- * Visual subparts for `LaneChart`: dashed SVG mention curves overlay (clipped strictly at the
+ * Visual subparts for `ActivityLaneChart`: dashed SVG mention curves overlay (clipped strictly at the
  * playhead so nothing draws into the future), Worqio-style legend, and milestone ticks.
  */
 import { useId } from "react";

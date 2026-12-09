@@ -11,8 +11,9 @@ import {
   type SessionPayload,
   sideChatHostRefusal,
   type SessionSideView,
-  SessionSideToggle,
+  SessionPanelToggle,
   SIDE_CHAT_COPY,
+  SIDE_CHAT_PANEL_TOGGLE,
   sessionWindowDrawerLogic,
   sideMainStatus,
   subscribeSessionSideToggle,
@@ -161,7 +162,8 @@ export function useSessionWindowSideChat({
     onCommandAction,
     /** The head toggle; absent where the session can't hold side chats. */
     control: supported ? (
-      <SessionSideToggle
+      <SessionPanelToggle
+        {...SIDE_CHAT_PANEL_TOGGLE}
         attention={list.attention}
         count={list.sides.length}
         onToggle={toggle}

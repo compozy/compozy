@@ -13,7 +13,7 @@ import { SessionListGroupToggle } from "@/systems/session/components/session-lis
 import { SessionListRowView } from "@/systems/session/components/session-list/session-list-row-view";
 import { SessionListToolbar } from "@/systems/session/components/session-list/session-list-toolbar";
 import { SessionPanelToggle } from "@/systems/session/components/session-panel-toggle";
-import { SessionSideToggle } from "@/systems/session/components/side-chat/session-side-toggle";
+import { SIDE_CHAT_PANEL_TOGGLE } from "@/systems/session/lib/session-side";
 import {
   SESSION_ENTRY_PRELOAD_FIXTURE,
   sessionLifecycleActionsFixture,
@@ -221,7 +221,8 @@ export function ReleaseWindow({
     actions: (
       <>
         <SessionPanelToggle onToggle={() => undefined} open={false} panel="review" />
-        <SessionSideToggle
+        <SessionPanelToggle
+          {...SIDE_CHAT_PANEL_TOGGLE}
           attention={false}
           count={0}
           onToggle={() => undefined}

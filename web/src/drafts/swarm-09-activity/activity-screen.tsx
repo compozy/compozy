@@ -19,7 +19,7 @@ import {
 } from "../swarm-shared/activity/graph-model";
 import { useActivityClock } from "../swarm-shared/activity/hooks/use-activity-clock";
 import { useActivityViewState } from "../swarm-shared/activity/hooks/use-activity-view-state";
-import { LaneChart } from "../swarm-shared/activity/lane-chart";
+import { ActivityLaneChart } from "../swarm-shared/activity/lane-chart";
 import { MentionGraph } from "../swarm-shared/activity/mention-graph";
 import { MentionMatrixTable } from "../swarm-shared/activity/mention-matrix-table";
 import { ReplayBar } from "../swarm-shared/activity/replay-bar";
@@ -91,8 +91,7 @@ function buildToolbarSummary({
 
   if (graphEdgeCount === 0) return "";
   if (view === "table") {
-    const mentionPhrase =
-      graphTotalMentions === 1 ? "1 mention" : `${graphTotalMentions} mentions`;
+    const mentionPhrase = graphTotalMentions === 1 ? "1 mention" : `${graphTotalMentions} mentions`;
     return `${graphNodeCount} participants · ${mentionPhrase}`;
   }
 
@@ -115,7 +114,10 @@ export function ActivityScreen({ preset }: { preset: ActivityPreset }) {
       ? fromMs
       : share >= 1
         ? toMs
-        : Math.min(toMs, Math.max(fromMs, fromMs + Math.round((rawPlayheadMs - fromMs) / 60_000) * 60_000));
+        : Math.min(
+            toMs,
+            Math.max(fromMs, fromMs + Math.round((rawPlayheadMs - fromMs) / 60_000) * 60_000)
+          );
   const initialPlayheadMs = snappedPlayheadMs;
 
   const viewState = useActivityViewState({
@@ -139,8 +141,7 @@ export function ActivityScreen({ preset }: { preset: ActivityPreset }) {
     : clock.isAtLive
       ? "live"
       : "paused";
-  const motionMode: "live" | "still" =
-    reducedMotion || clockState === "paused" ? "still" : "live";
+  const motionMode: "live" | "still" = reducedMotion || clockState === "paused" ? "still" : "live";
 
   const laneModel = buildLaneChartModel({
     swarm: preset.swarm,
@@ -205,7 +206,7 @@ export function ActivityScreen({ preset }: { preset: ActivityPreset }) {
         />
 
         {viewState.view === "lanes" ? (
-          <LaneChart
+          <ActivityLaneChart
             clockState={clockState}
             curves={laneModel.curves}
             fromMs={fromMs}

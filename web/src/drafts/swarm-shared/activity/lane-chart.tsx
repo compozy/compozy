@@ -30,7 +30,7 @@ import { LaneBlockPopover, NEEDS_YOU_FLAG_WIDTH_PX } from "./lane-block-popover"
 import { LaneLegend, LaneMilestoneTicks, MentionCurvesOverlay } from "./lane-chart-parts";
 import { LaneRetiredRow } from "./lane-retired-row";
 
-export interface LaneChartProps {
+export interface ActivityLaneChartProps {
   rows: readonly LaneRowModel[];
   curves: readonly MentionCurveModel[];
   scale: AxisScale;
@@ -52,7 +52,7 @@ function memberAvatarState(row: LaneRowModel): StateGlyphState | undefined {
   return undefined;
 }
 
-export function LaneChart({
+export function ActivityLaneChart({
   rows,
   curves,
   scale,
@@ -63,7 +63,7 @@ export function LaneChart({
   retiredPreviewSpans = [],
   motionMode,
   clockState,
-}: LaneChartProps) {
+}: ActivityLaneChartProps) {
   const trackBoxRef = useRef<HTMLDivElement>(null);
   const trackBox = useElementSize(trackBoxRef, {
     width: 320,
@@ -170,9 +170,7 @@ export function LaneChart({
                 >
                   +{collapsedText}
                 </TooltipTrigger>
-                <TooltipContent side="top">
-                  {collapsedText} idle stretch collapsed
-                </TooltipContent>
+                <TooltipContent side="top">{collapsedText} idle stretch collapsed</TooltipContent>
               </Tooltip>
             );
           })}

@@ -11,6 +11,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  ImageCompare,
+  type ImageCompareSide,
   Time,
   Tooltip,
   TooltipContent,
@@ -18,7 +20,6 @@ import {
 } from "@compozy/ui";
 
 import type { SwarmCapture } from "../model";
-import { ImageCompare, type ImageCompareSide } from "./image-compare";
 import { formatMediaClockTime, type MediaStripItemState } from "./media-strip-model";
 
 export interface ProgressSeriesCompareProps {
@@ -97,11 +98,7 @@ function CaptureSidePicker({
           const isSelected = cap.id === selected.id;
           const isOtherSide = cap.id === disabledId;
           return (
-            <DropdownMenuItem
-              disabled={isOtherSide}
-              key={cap.id}
-              onClick={() => onSelect(cap.id)}
-            >
+            <DropdownMenuItem disabled={isOtherSide} key={cap.id} onClick={() => onSelect(cap.id)}>
               <span className="w-5 shrink-0 text-micro text-subtle tabular-nums">{idx + 1}.</span>
               <span className="min-w-0 flex-1 truncate">{cap.caption}</span>
               <time
@@ -128,7 +125,6 @@ function toCompareSide(
   state: MediaStripItemState
 ): ImageCompareSide {
   return {
-    id: capture.id,
     src: capture.src,
     alt: capture.caption,
     label,

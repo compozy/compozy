@@ -1,7 +1,3 @@
-/**
- * Pointer-drag, natural-size measurement, and divider-value controller for `ImageCompare`.
- * Keeps the visual stage drag synchronized with `@compozy/ui` `<Slider>`.
- */
 import { useRef, useState, type PointerEvent, type SyntheticEvent } from "react";
 
 import { clampComparePercent, type ImageDimensions } from "../image-compare-model";
@@ -12,6 +8,16 @@ export interface UseImageCompareDragOptions {
   onValueChange?: (nextPercent: number) => void;
 }
 
+function naturalSize(event: SyntheticEvent<HTMLImageElement>): ImageDimensions | null {
+  const img = event.currentTarget;
+  if (img.naturalWidth <= 0 || img.naturalHeight <= 0) return null;
+  return { width: img.naturalWidth, height: img.naturalHeight };
+}
+
+/**
+ * Divider value, pointer drag on the stage and natural-size measurement for `ImageCompare`.
+ * A drag moves focus to the slider thumb so the keyboard continues from the dragged value.
+ */
 export function useImageCompareDrag({
   value: controlledValue,
   defaultValue = 50,
@@ -43,14 +49,13 @@ export function useImageCompareDrag({
     event.currentTarget.setPointerCapture(event.pointerId);
     setDragging(true);
     updateFromClientX(event.clientX);
-    sliderContainerRef.current?.querySelector<HTMLElement>('[role="slider"]')?.focus({
-      preventScroll: true,
-    });
+    sliderContainerRef.current
+      ?.querySelector<HTMLElement>('[role="slider"], input[type="range"]')
+      ?.focus({ preventScroll: true });
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (!dragging) return;
-    updateFromClientX(event.clientX);
+    if (dragging) updateFromClientX(event.clientX);
   };
 
   const handlePointerEnd = (event: PointerEvent<HTMLDivElement>) => {
@@ -62,17 +67,13 @@ export function useImageCompareDrag({
   };
 
   const handleBeforeLoad = (event: SyntheticEvent<HTMLImageElement>) => {
-    const img = event.currentTarget;
-    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-      setMeasuredBefore({ width: img.naturalWidth, height: img.naturalHeight });
-    }
+    const size = naturalSize(event);
+    if (size) setMeasuredBefore(size);
   };
 
   const handleAfterLoad = (event: SyntheticEvent<HTMLImageElement>) => {
-    const img = event.currentTarget;
-    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-      setMeasuredAfter({ width: img.naturalWidth, height: img.naturalHeight });
-    }
+    const size = naturalSize(event);
+    if (size) setMeasuredAfter(size);
   };
 
   return {

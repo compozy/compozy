@@ -9,7 +9,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { cn, type TopbarSlotValue } from "@compozy/ui";
 
 import { SessionPanelToggle } from "@/systems/session/components/session-panel-toggle";
-import { SessionSideToggle } from "@/systems/session/components/side-chat/session-side-toggle";
+import { SIDE_CHAT_PANEL_TOGGLE } from "@/systems/session/lib/session-side";
 import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
 
 import { DraftShell, type DraftTab } from "../always-on-agents-shared/draft-shell";
@@ -252,7 +252,8 @@ export function SwarmWindow({
       <>
         {topbar?.actions}
         <SessionPanelToggle onToggle={() => undefined} open={false} panel="review" />
-        <SessionSideToggle
+        <SessionPanelToggle
+          {...SIDE_CHAT_PANEL_TOGGLE}
           attention={false}
           count={sideChatsCount}
           onToggle={() => undefined}
@@ -300,7 +301,9 @@ export function SwarmWindow({
         app="sessions"
         className={cn("h-full", compactMenubar && SWARM_COMPACT_MENUBAR_CLASS)}
         glyph={<MessageSquare />}
-        leading={<WorkspaceBadge identity={{ kind: "project", name: "compozy" }} variant="chrome" />}
+        leading={
+          <WorkspaceBadge identity={{ kind: "project", name: "compozy" }} variant="chrome" />
+        }
         notifications={counts.needsOperator}
         overlay={overlay}
         scope="compozy"

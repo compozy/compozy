@@ -26,7 +26,7 @@ import {
 } from "@compozy/ui";
 
 import { SessionPanelToggle } from "@/systems/session/components/session-panel-toggle";
-import { SessionSideToggle } from "@/systems/session/components/side-chat/session-side-toggle";
+import { SIDE_CHAT_PANEL_TOGGLE } from "@/systems/session/lib/session-side";
 
 import { ExtensionPanelToggle } from "./extension-panel-toggle";
 import {
@@ -85,9 +85,7 @@ function NarrowOverflowMenu({
   return (
     <DropdownMenu defaultOpen={defaultOpen}>
       <DropdownMenuTrigger
-        aria-label={
-          hasCollapsedAttention ? "Session panels, needs you" : "Session panels"
-        }
+        aria-label={hasCollapsedAttention ? "Session panels, needs you" : "Session panels"}
         data-testid="session-head-overflow-trigger"
         render={
           <Button
@@ -99,7 +97,9 @@ function NarrowOverflowMenu({
         }
       >
         <MoreHorizontal aria-hidden="true" className="size-4" />
-        {hasCollapsedAttention ? <StateGlyph aria-hidden="true" size="sm" state="attention" /> : null}
+        {hasCollapsedAttention ? (
+          <StateGlyph aria-hidden="true" size="sm" state="attention" />
+        ) : null}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-56">
         <DropdownMenuItem
@@ -142,7 +142,9 @@ function NarrowOverflowMenu({
               ) : null}
               {panel.attention ? <StateGlyph size="sm" state="attention" /> : null}
               {isOpen ? <Check aria-hidden="true" className="size-3.5 text-brand-strong" /> : null}
-              {panel.shortcut ? <DropdownMenuShortcut>{panel.shortcut}</DropdownMenuShortcut> : null}
+              {panel.shortcut ? (
+                <DropdownMenuShortcut>{panel.shortcut}</DropdownMenuShortcut>
+              ) : null}
             </DropdownMenuItem>
           );
         })}
@@ -151,7 +153,9 @@ function NarrowOverflowMenu({
 
         <DropdownMenuItem onClick={() => onToggleRail?.()}>
           <PanelLeft aria-hidden="true" className="size-3.5" />
-          <span className="flex-1">{railOpen ? "Hide sessions sidebar" : "Show sessions sidebar"}</span>
+          <span className="flex-1">
+            {railOpen ? "Hide sessions sidebar" : "Show sessions sidebar"}
+          </span>
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => onToggleInspector?.()}>
           <PanelRight aria-hidden="true" className="size-3.5" />
@@ -207,7 +211,8 @@ export function SessionHeadActions({
         open={activeRightPanel === "review"}
         panel="review"
       />
-      <SessionSideToggle
+      <SessionPanelToggle
+        {...SIDE_CHAT_PANEL_TOGGLE}
         attention={sideChatsAttention}
         count={sideChatsCount}
         onToggle={() => onToggleSideChats?.()}
@@ -232,11 +237,7 @@ export function SessionHeadActions({
           />
         );
       })}
-      <SessionPanelToggle
-        onToggle={() => onToggleRail?.()}
-        open={railOpen}
-        panel="sidebar"
-      />
+      <SessionPanelToggle onToggle={() => onToggleRail?.()} open={railOpen} panel="sidebar" />
       <SessionPanelToggle
         onToggle={() => onToggleInspector?.()}
         open={inspectorOpen}
