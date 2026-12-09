@@ -198,6 +198,30 @@ and `reset`. Await each call to observe acceptance or rejection by the host.
 Every block may have an ID and a fallback block. A panel can declare `requires` for the protocol
 features or blocks it needs. Use the host capabilities from the open request to choose what to send.
 
+## In the session window
+
+The session head shows one toggle for each panel, after **Side chats**. Toggles are in order of
+extension name, then panel ID. A toggle shows the badge count, and an attention badge adds the
+needs-you mark. A panel whose extension does not run shows a muted toggle with the reason in its
+tooltip. Press <kbd>⌘</kbd><kbd>⌥</kbd><kbd>P</kbd> (<kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>P</kbd> on
+Linux and Windows) to toggle the last panel you used.
+
+The panel opens in the right region of the window, in place of Review or the context sidebar. It
+opens at the manifest `default_size`, or at 45% without one, and is at least 420 px wide. Below a
+window width of 900 px, the panel opens as a drawer over the session. Each session keeps the open
+panel, its width and its tab for every window that shows the session. A badge with `open_once`
+opens the panel one time per session, and only when the right region is empty.
+
+The web host sends the block types that it can draw in the open request. A block that the host
+cannot draw shows its `fallback`, or a quiet placeholder without one. A block that fails to draw
+shows an error in its place, and the other blocks stay live. When the extension stops, the panel
+keeps its last tree and reconnects. If the extension does not come back, the panel shows an error
+band with **Retry** above the dimmed tree. The session itself keeps running.
+
+The host draws the confirmation for an action with `confirm`. An action runs one time per press. A
+denied tool shows the action as unavailable with the reason. After `action_stale`, the panel loads
+the current tree and the action shows "This changed. Try again."
+
 ## Icon tokens
 
 Use a lowercase Lucide token. The registry includes `activity`, `arrow-down`, `arrow-left`,

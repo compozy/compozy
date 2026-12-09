@@ -145,6 +145,16 @@ export function toggledRightRegion(
     : openedRightRegion(value, kind, panel);
 }
 
+/**
+ * A panel whose badge asks to open once (`open_once`) opens by itself one time per session. It
+ * opens only into an empty region, so it never replaces Review or the Inspector, and it never
+ * opens again after the operator closes it.
+ */
+export function autoOpenedRightRegion(value: SessionRightRegion, panel: string): SessionRightRegion {
+  if (!panel || value.auto_opened[panel] || value.kind !== "none") return value;
+  return { ...value, kind: "extension", panel, auto_opened: { ...value.auto_opened, [panel]: true } };
+}
+
 /** Records a width: Review's without `panel`, else that extension panel's. */
 export function resizedRightRegion(
   value: SessionRightRegion,

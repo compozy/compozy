@@ -90,6 +90,29 @@ describe("SessionPanelToggle", () => {
     expect(screen.getByTestId("session-panel-toggle-count")).toHaveTextContent("99+");
   });
 
+  it("Should name the reason and hide the count when the panel is unhealthy", () => {
+    const onToggle = vi.fn();
+    render(
+      <SessionPanelToggle
+        count={3}
+        icon="network"
+        name="Swarm"
+        onToggle={onToggle}
+        open={false}
+        unhealthyReason="The extension stopped. It restarts in 4 s."
+      />
+    );
+
+    const toggle = screen.getByRole("button", {
+      name: "Swarm, unavailable: The extension stopped. It restarts in 4 s.",
+    });
+    expect(toggle).toHaveAttribute("data-unhealthy", "true");
+    expect(screen.getByTestId("session-panel-toggle-unhealthy")).toBeInTheDocument();
+    expect(screen.queryByTestId("session-panel-toggle-count")).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
   it("Should keep the open and close name of a fixed host panel", () => {
     render(<SessionPanelToggle onToggle={vi.fn()} open panel="sidebar" />);
 

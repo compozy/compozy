@@ -20,6 +20,8 @@ export interface UseSessionRightRegionResult {
   /** Review's width without `panel`, else that extension panel's. */
   resize: (size: string, panel?: string) => void;
   selectTab: (panel: string, tab: string) => void;
+  /** Opens `panel` by itself once per session (badge `open_once`). */
+  autoOpen: (panel: string) => void;
 }
 
 /** One session's right region. Every window that shows the session reads the same value. */
@@ -41,5 +43,6 @@ export function useSessionRightRegion(sessionId: string): UseSessionRightRegionR
     toggle: (kind, panel) => trigger.toggled({ sessionId, kind, panel }),
     resize: (size, panel) => trigger.resized({ sessionId, size, panel }),
     selectTab: (panel, tab) => trigger.tabSelected({ sessionId, panel, tab }),
+    autoOpen: panel => trigger.autoOpened({ sessionId, panel }),
   };
 }

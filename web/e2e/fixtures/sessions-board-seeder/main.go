@@ -5,6 +5,8 @@
 // Their board column comes from the daemon's own derivation: plain rows land in
 // Done, a failed child lands in Needs you. An annotated family (E2E-003) is a lead
 // with three members and one helper, annotated as an extension group.
+// --annotate-session annotates an existing live session as a lead instead, so a
+// session window can open it with an annotation-activated panel (E2E-004).
 package main
 
 import (
@@ -24,6 +26,7 @@ import (
 
 type options struct {
 	homeDir, workspaceID, agentName, prefix string
+	annotationNamespace, annotateSession    string
 	done, archived                          int
 	family, annotated                       bool
 }
@@ -36,6 +39,8 @@ type seeded struct {
 	Lead     string   `json:"lead,omitempty"`
 	Members  []string `json:"members,omitempty"`
 	Helper   string   `json:"helper,omitempty"`
+	// Annotated is the live session annotated as a lead by --annotate-session.
+	Annotated string `json:"annotated,omitempty"`
 }
 
 func main() {
@@ -145,27 +150,56 @@ func seedRows(
 		result.Parent, result.Children = parent, children
 	}
 	if parsed.annotated {
-		lead, members, helper, err := seedAnnotatedFamily(base, parsed.prefix, row, register)
+		lead, members, helper, err := seedAnnotatedFamily(
+			base, parsed.prefix, parsed.annotationNamespace, row, register,
+		)
 		if err != nil {
 			return seeded{}, err
 		}
 		result.Lead, result.Members, result.Helper = lead, members, helper
 	}
+	if parsed.annotateSession != "" {
+		if err := annotateLiveSession(ctx, database, parsed); err != nil {
+			return seeded{}, err
+		}
+		result.Annotated = parsed.annotateSession
+	}
 	return result, nil
+}
+
+// annotateLiveSession annotates an existing session row as the lead of a group.
+// A live session keeps its by-id read, so a session window can open it.
+func annotateLiveSession(ctx context.Context, database *globaldb.GlobalDB, parsed options) error {
+	err := database.CompareAndSetSessionAnnotation(ctx, store.SessionAnnotationUpdate{
+		SessionID:   parsed.annotateSession,
+		WorkspaceID: parsed.workspaceID,
+		ProfileID:   store.DefaultProfileID,
+		Namespace:   parsed.annotationNamespace,
+		Annotation: &store.SessionAnnotation{
+			Namespace: parsed.annotationNamespace,
+			Key:       parsed.prefix + "-group",
+			Kind:      "lead",
+			Name:      "lead",
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("annotate live session %q: %w", parsed.annotateSession, err)
+	}
+	return nil
 }
 
 // seedAnnotatedFamily writes an annotated group: a lead that does not fold, three
 // members that fold under it, and one helper that folds under the first member.
 func seedAnnotatedFamily(
 	base time.Time,
-	prefix string,
+	prefix, namespace string,
 	row func(id, name string, at time.Time) store.SessionInfo,
 	register func(store.SessionInfo) error,
 ) (string, []string, string, error) {
 	const group = "sw_e2e003"
 	annotate := func(info *store.SessionInfo, kind, name string, fold bool) {
 		info.Annotation = &store.SessionAnnotation{
-			Namespace: "swarm", Key: group, Kind: kind, Name: name, Fold: fold,
+			Namespace: namespace, Key: group, Kind: kind, Name: name, Fold: fold,
 		}
 	}
 	child := func(id, name, parentID string, depth int, at time.Time) store.SessionInfo {
@@ -257,6 +291,8 @@ func parseOptions(args []string) (options, error) {
 	flags.IntVar(&parsed.archived, "archived", 0, "archived sessions to seed")
 	flags.BoolVar(&parsed.family, "family", false, "seed a parent with three children, one failed")
 	flags.BoolVar(&parsed.annotated, "annotated", false, "seed an annotated lead with three members and a helper")
+	flags.StringVar(&parsed.annotationNamespace, "annotation-namespace", "swarm", "namespace of every seeded annotation")
+	flags.StringVar(&parsed.annotateSession, "annotate-session", "", "existing session id to annotate as a lead")
 	if err := flags.Parse(args); err != nil {
 		return options{}, err
 	}

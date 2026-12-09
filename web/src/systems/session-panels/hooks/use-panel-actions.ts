@@ -1,0 +1,102 @@
+import { useState } from "react";
+
+import {
+  invokeSessionPanelAction,
+  type PanelScope,
+} from "../adapters/session-panels-api";
+import {
+  actionIsRunning,
+  newIdempotencyKey,
+  panelActionFailure,
+  panelActionRequest,
+} from "../lib/panel-actions";
+import { createPanelActionStore, type PanelActionStore } from "../stores/panel-action-store";
+import type { PanelAction, PanelActionRequest, PanelActionResponse } from "../types";
+
+export interface RunPanelActionDeps {
+  store: PanelActionStore;
+  invoke: (body: PanelActionRequest) => Promise<PanelActionResponse>;
+  /** The panel revision that the operator sees now; null while no tree is drawn. */
+  revision: () => string | null;
+  /** `action_stale`: the host reloads the panel. */
+  onStale: () => void;
+}
+
+export interface RunPanelActionOptions {
+  fields?: Record<string, unknown>;
+  confirmed?: boolean;
+}
+
+/**
+ * Runs one panel action (ADR-007). A second run of an action in flight does nothing. An action
+ * with a confirmation opens the host-drawn dialog first. Returns true when the tool ran.
+ */
+export async function runPanelAction(
+  deps: RunPanelActionDeps,
+  action: PanelAction,
+  options: RunPanelActionOptions = {}
+): Promise<boolean> {
+  const { store } = deps;
+  if (actionIsRunning(store.getSnapshot().context, action.id)) return false;
+  if (action.confirm && !options.confirmed) {
+    store.trigger.confirmRequested({ action, fields: options.fields });
+    return false;
+  }
+  const revision = deps.revision();
+  if (!revision) return false;
+  store.trigger.started({ actionId: action.id });
+  try {
+    await deps.invoke(
+      panelActionRequest({
+        revision,
+        actionId: action.id,
+        fields: options.fields,
+        confirmed: Boolean(options.confirmed),
+        idempotencyKey: newIdempotencyKey(),
+      })
+    );
+    store.trigger.succeeded({ actionId: action.id });
+    return true;
+  } catch (error) {
+    const failure = panelActionFailure(error);
+    store.trigger.failed({ actionId: action.id, failure });
+    if (failure.kind === "stale") deps.onStale();
+    return false;
+  }
+}
+
+export interface UsePanelActionsResult {
+  store: PanelActionStore;
+  run: (action: PanelAction, options?: RunPanelActionOptions) => Promise<boolean>;
+  /** The operator accepted the open confirmation. */
+  confirm: () => void;
+  cancelConfirm: () => void;
+}
+
+/** The action runner of one open panel. */
+export function usePanelActions(input: {
+  scope: PanelScope;
+  panelId: string;
+  revision: () => string | null;
+  onStale: () => void;
+}): UsePanelActionsResult {
+  const [store] = useState(createPanelActionStore);
+  const deps: RunPanelActionDeps = {
+    store,
+    invoke: body => invokeSessionPanelAction(input.scope, input.panelId, body),
+    revision: input.revision,
+    onStale: input.onStale,
+  };
+  const run = (action: PanelAction, options?: RunPanelActionOptions) =>
+    runPanelAction(deps, action, options);
+  return {
+    store,
+    run,
+    confirm: () => {
+      const pending = store.getSnapshot().context.confirming;
+      store.trigger.confirmClosed();
+      if (pending) void run(pending.action, { fields: pending.fields, confirmed: true });
+    },
+    cancelConfirm: () => store.trigger.confirmClosed(),
+  };
+}

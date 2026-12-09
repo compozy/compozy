@@ -2,6 +2,7 @@ import { createStore } from "@xstate/store";
 import { persist, rehydrateStore } from "@xstate/store/persist";
 
 import {
+  autoOpenedRightRegion,
   closedRightRegion,
   EMPTY_RIGHT_REGION,
   isRecord,
@@ -69,6 +70,8 @@ export const sessionRightRegionTransitions = {
     context: SessionRightRegionContext,
     event: { sessionId: string; patch: RightRegionReviewPatch }
   ) => withSession(context, event.sessionId, value => patchedReviewPreference(value, event.patch)),
+  autoOpened: (context: SessionRightRegionContext, event: { sessionId: string; panel: string }) =>
+    withSession(context, event.sessionId, value => autoOpenedRightRegion(value, event.panel)),
   tabSelected: (
     context: SessionRightRegionContext,
     event: { sessionId: string; panel: string; tab: string }

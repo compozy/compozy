@@ -52,6 +52,12 @@ uses the binding from the requested revision and attributes the invocation to
 the operator, with the panel's session as the subject. On `action_stale`,
 refresh the panel before asking the operator to repeat the action.
 
+The web session window shows a head toggle for each listed panel and opens one
+panel at a time in the right region (a drawer below 900 px of window width). It
+advertises only the block types it draws, so send a `fallback` for any other
+type. The open panel, width and tab are per session and shared by every window.
+Use `open_once` on a badge to open the panel by itself one time per session.
+
 To author a panel, register its program with Go `Extension.SessionPanel` and
 the `sdk/go/panel` builders, or TypeScript `extension.sessionPanel` and
 `panelBlocks`. The React extension SDK exposes the same TypeScript builders.

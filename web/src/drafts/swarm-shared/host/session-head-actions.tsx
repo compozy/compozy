@@ -28,7 +28,7 @@ import {
 import { SessionPanelToggle } from "@/systems/session/components/session-panel-toggle";
 import { SIDE_CHAT_PANEL_TOGGLE } from "@/systems/session/lib/session-side";
 
-import { ExtensionPanelToggle } from "./extension-panel-toggle";
+import { PanelToggle } from "../panel-toggle";
 import {
   sortExtensionPanels,
   type ExtensionPanelSpec,
@@ -222,10 +222,9 @@ export function SessionHeadActions({
       {sortedPanels.map(panel => {
         const isOpen = activeRightPanel === panel.id;
         return (
-          <ExtensionPanelToggle
+          <PanelToggle
             attention={Boolean(panel.attention)}
             count={panel.count ?? 0}
-            defaultTooltipOpen={panel.defaultTooltipOpen}
             icon={panel.icon}
             key={panel.id}
             name={panel.title}

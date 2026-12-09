@@ -23,6 +23,8 @@ import { useSessionWindowController } from "./use-session-window-controller";
 import { useSessionWindowDerivedSessions } from "./hooks/use-session-window-derived-sessions";
 import { useSessionWindowReplacements } from "./hooks/use-session-window-replacements";
 import { useSessionWindowWorktreeDialogs } from "./hooks/use-session-window-worktree-dialogs";
+import { useSessionWindowPanels } from "./hooks/use-session-window-panels";
+import { SessionPanelLinksContext } from "@/systems/session-panels";
 import type { useSessionWindowDerive } from "./use-session-window-derive";
 import { sessionPromptCapability } from "@/systems/session/lib/session-prompt-capability";
 import { requestSessionInspectorSection } from "@/systems/session/hooks/use-session-inspector-focus";
@@ -96,6 +98,7 @@ export function SessionWindowContent({
   const { computerId, onOpenWorktreeContext, onResolveMissingWorktree } =
     useSessionWindowWorktreeDialogs();
   const { derive, sideChat } = useSessionWindowDerivedSessions({ windowId, session, workspaceId });
+  const panels = useSessionWindowPanels({ session, workspaceId, computerId });
   const page = useSessionWindowController({
     windowId,
     sessionId,
@@ -107,6 +110,8 @@ export function SessionWindowContent({
     origin: derive.origin,
     onOpenOriginSource: derive.onOpenOriginSource,
     sideChatsControl: sideChat.control,
+    panelsControl: panels.panelsControl,
+    activePanelIds: panels.activePanelIds,
   });
   const {
     controls,
@@ -156,6 +161,18 @@ export function SessionWindowContent({
     sideChatInterceptor: sideChat.submitInterceptor,
     openInThisWindow: sidebar.onSelectSession,
   });
+  const panelLinks = {
+    onOpenSession: (id: string) =>
+      sidebar.openSession(
+        {
+          sessionId: id,
+          agentName: "",
+          workspaceId,
+          ...(isRemoteComputerId(computerId) ? { computerId } : {}),
+        },
+        { newWindow: false }
+      ),
+  };
   const sessionTitle = session.name ?? sessionId;
   const workspaceName = session.workspace_path ?? workspaceId;
 
@@ -178,11 +195,13 @@ export function SessionWindowContent({
           <SessionSubagentDrawer openSession={sidebar.openSession} store={sideChat.store}>
             <SessionSideDrawer chat={sideChat} session={session} workspaceId={workspaceId}>
               <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+                <SessionPanelLinksContext value={panelLinks}>
                 <SessionWindowRightRegion
                   sessionId={sessionId}
                   workspaceId={workspaceId}
                   review={review}
                   inspector={inspector}
+                  extensionPanel={panels.extensionPanel}
                   inspectorProps={{
                     activitySource: {
                       session,
@@ -328,6 +347,7 @@ export function SessionWindowContent({
                     </div>
                   </SessionWindowRailLayout>
                 </SessionWindowRightRegion>
+                </SessionPanelLinksContext>
                 <SessionPullRequestExitSurface model={pullRequestExitSurface} />
                 <SessionLinkDialogHost
                   focused={focused}

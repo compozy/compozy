@@ -253,4 +253,27 @@ describe("right-region exclusivity [UT-041]", () => {
     toggleSessionPanel(sessionId, ["ext.a.one"]);
     expect(sessionRightRegion(sessionId)).toMatchObject({ kind: "extension", panel: "ext.a.one" });
   });
+
+  it("Should open a badge open_once panel by itself only once and only into an empty region", () => {
+    // The flag is per session and never resets, so a retry needs a session of its own.
+    const sessionId = `sess-auto-open-${crypto.randomUUID()}`;
+    const { result } = renderHook(() => useSessionRightRegion(sessionId));
+
+    act(() => result.current.open("review"));
+    act(() => result.current.autoOpen("ext.swarm.swarm"));
+    expect(sessionRightRegion(sessionId).kind).toBe("review");
+
+    act(() => result.current.close());
+    act(() => result.current.autoOpen("ext.swarm.swarm"));
+    expect(sessionRightRegion(sessionId)).toMatchObject({
+      kind: "extension",
+      panel: "ext.swarm.swarm",
+      auto_opened: { "ext.swarm.swarm": true },
+    });
+
+    // After the operator closes it, the same badge never opens it again.
+    act(() => result.current.close("extension"));
+    act(() => result.current.autoOpen("ext.swarm.swarm"));
+    expect(sessionRightRegion(sessionId).kind).toBe("none");
+  });
 });

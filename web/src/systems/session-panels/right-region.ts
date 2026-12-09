@@ -6,6 +6,7 @@
 
 export {
   EMPTY_RIGHT_REGION,
+  percentSize,
   RIGHT_REGION_DEFAULT_SIZE,
   rightRegionShows,
   rightRegionToggleTarget,

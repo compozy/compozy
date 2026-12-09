@@ -1,5 +1,12 @@
-import { Button, StateGlyph, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
-import { FileDiff, PanelLeft, PanelRight, Puzzle, type LucideIcon } from "@compozy/ui/icons";
+import { Button, cn, StateGlyph, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
+import {
+  AlertCircle,
+  FileDiff,
+  PanelLeft,
+  PanelRight,
+  Puzzle,
+  type LucideIcon,
+} from "@compozy/ui/icons";
 
 import { cmdPaletteIconRegistry } from "@/systems/os/lib/cmd-palette-icons";
 
@@ -34,6 +41,8 @@ interface NamedPanelToggleProps {
   attention?: boolean;
   /** The effective keymap chord, shown in the tooltip. */
   shortcut?: string;
+  /** The panel cannot run now; the tooltip explains why and the toggle reads muted. */
+  unhealthyReason?: string;
   open: boolean;
   onToggle: () => void;
   testId?: string;
@@ -50,7 +59,13 @@ function resolveIcon(token: string): { Glyph: LucideIcon; token: string } {
   return Glyph ? { Glyph, token } : { Glyph: Puzzle, token: UNLISTED_ICON };
 }
 
-function namedLabel(name: string, count: number, attention: boolean): string {
+function namedLabel(
+  name: string,
+  count: number,
+  attention: boolean,
+  unhealthyReason: string | undefined
+): string {
+  if (unhealthyReason) return `${name}, unavailable: ${unhealthyReason}`;
   const parts = [name];
   if (count > 0) parts.push(String(count));
   if (attention) parts.push("needs you");
@@ -63,13 +78,14 @@ function NamedPanelToggle({
   count = 0,
   attention = false,
   shortcut,
+  unhealthyReason,
   open,
   onToggle,
   testId = "session-panel-toggle",
 }: NamedPanelToggleProps) {
   const { Glyph, token } = resolveIcon(icon);
-  const hasCount = count > 0;
-  const size = hasCount ? "sm" : "icon-sm";
+  const hasCount = count > 0 && !unhealthyReason;
+  const size = hasCount || unhealthyReason ? "sm" : "icon-sm";
   return (
     <Tooltip>
       <TooltipTrigger
@@ -78,12 +94,14 @@ function NamedPanelToggle({
             type="button"
             variant="quiet"
             size={size}
-            aria-label={namedLabel(name, count, attention)}
+            aria-label={namedLabel(name, count, attention, unhealthyReason)}
+            className={cn(unhealthyReason && !open && "text-muted-foreground")}
             // Pressed reads as the glyph in brand ink with no plate, from the quiet variant.
             aria-pressed={open}
             data-state={open ? "open" : "closed"}
             data-size={size}
             data-attention={attention ? "true" : undefined}
+            data-unhealthy={unhealthyReason ? "true" : undefined}
             data-testid={testId}
             onClick={onToggle}
           />
@@ -95,7 +113,13 @@ function NamedPanelToggle({
             {count > MAX_SHOWN_COUNT ? `${MAX_SHOWN_COUNT}+` : count}
           </span>
         ) : null}
-        {attention ? (
+        {unhealthyReason ? (
+          <AlertCircle
+            aria-hidden="true"
+            className="size-3 shrink-0 text-destructive"
+            data-testid={`${testId}-unhealthy`}
+          />
+        ) : attention ? (
           <StateGlyph
             aria-hidden="true"
             data-testid={`${testId}-attention`}
@@ -104,7 +128,18 @@ function NamedPanelToggle({
           />
         ) : null}
       </TooltipTrigger>
-      <TooltipContent>{shortcut ? `${name} · ${shortcut}` : name}</TooltipContent>
+      <TooltipContent>
+        {unhealthyReason ? (
+          <span className="flex max-w-68 flex-col gap-0.5 whitespace-normal">
+            <span className="font-medium">{name}</span>
+            <span className="text-micro text-muted-foreground">{unhealthyReason}</span>
+          </span>
+        ) : shortcut ? (
+          `${name} · ${shortcut}`
+        ) : (
+          name
+        )}
+      </TooltipContent>
     </Tooltip>
   );
 }

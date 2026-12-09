@@ -1,6 +1,12 @@
-import { lazy, Suspense, type KeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, useState, type KeyboardEvent, type ReactNode } from "react";
 
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup, type Layout } from "@compozy/ui";
+import {
+  ResizableDrawer,
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+  type Layout,
+} from "@compozy/ui";
 
 import {
   requestSessionComposerFocus,
@@ -11,9 +17,10 @@ import {
   type UseSessionInspectorStateResult,
   type UseSessionReviewPanelStateResult,
 } from "@/systems/session";
-import { useSessionRightRegion } from "@/systems/session-panels/right-region";
+import { percentSize, useSessionRightRegion } from "@/systems/session-panels/right-region";
 
 import { loadSessionInspector } from "./session-window-module-loader";
+import { useMeasuredWidth } from "./use-measured-width";
 
 const SessionInspector = lazy(() =>
   loadSessionInspector().then(module => ({ default: module.SessionInspector }))
@@ -22,6 +29,9 @@ const SessionInspector = lazy(() =>
 const MAIN_PANEL_ID = "session-main";
 const REVIEW_PANEL_ID = "session-review";
 const EXTENSION_PANEL_ID = "session-extension-panel";
+/** Below this measured window width an extension panel opens as a drawer (ADR-011 decision 3). */
+export const SESSION_PANEL_DRAWER_BREAKPOINT = 900;
+const EXTENSION_PANEL_MIN_WIDTH = 420;
 
 function SessionWindowInspector({
   activitySource: source,
@@ -83,6 +93,8 @@ function SessionWindowExtensionSlot({
 export interface SessionWindowExtensionPanel {
   title: string;
   content: ReactNode;
+  /** The manifest's `default_size`; used until the operator resizes the panel. */
+  defaultSize?: string;
 }
 
 /**
@@ -110,66 +122,99 @@ export function SessionWindowRightRegion({
   children: ReactNode;
 }) {
   const region = useSessionRightRegion(sessionId);
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  const width = useMeasuredWidth(host);
   const extensionId = region.extensionPanel;
   const extension = extensionId ? extensionPanel : null;
+  const narrow = width !== null && width < SESSION_PANEL_DRAWER_BREAKPOINT;
+  // The first measurement runs before paint, so a narrow window never paints the inline form.
+  const inlineExtension = extensionId !== null && !narrow;
+  const drawerExtension = extensionId !== null && narrow;
+  const extensionSize =
+    (extensionId && region.value.sizes.extension[extensionId]) ||
+    percentSize(extension?.defaultSize) ||
+    region.extensionSize;
+  const closeExtension = () => region.close("extension");
   const onLayoutChanged = (layout: Layout, meta: { isUserInteraction: boolean }) => {
     if (!meta.isUserInteraction) return;
-    const percent = layout[extensionId ? EXTENSION_PANEL_ID : REVIEW_PANEL_ID];
+    const percent = layout[inlineExtension ? EXTENSION_PANEL_ID : REVIEW_PANEL_ID];
     if (percent === undefined) return;
     const size = `${Math.round(percent * 10) / 10}%`;
-    if (extensionId) region.resize(size, extensionId);
+    if (inlineExtension && extensionId) region.resize(size, extensionId);
     else review.setSize(size);
   };
+  const slot = extensionId ? (
+    <SessionWindowExtensionSlot sessionId={sessionId} panel={extensionId} onClose={closeExtension}>
+      {extension?.content}
+    </SessionWindowExtensionSlot>
+  ) : null;
   return (
     <>
-      <ResizablePanelGroup
-        orientation="horizontal"
-        className="min-h-0 min-w-0 flex-1"
-        onLayoutChanged={onLayoutChanged}
-        data-testid="session-window-split"
-      >
-        <ResizablePanel id={MAIN_PANEL_ID} minSize="25%" style={{ overflow: "hidden" }}>
-          <div className="flex h-full min-h-0 min-w-0 overflow-hidden">{children}</div>
-        </ResizablePanel>
-        {/* A session without a file root has no Review toggle and no viewer links, so it never opens. */}
-        {review.open ? (
-          <>
-            <ResizableHandle aria-label="Resize review panel" />
-            <ResizablePanel
-              id={REVIEW_PANEL_ID}
-              defaultSize={review.size}
-              minSize={360}
-              maxSize="75%"
-              style={{ overflow: "hidden" }}
-            >
-              <SessionReviewPanel sessionId={sessionId} workspaceId={workspaceId} review={review} />
+      <div ref={setHost} className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+        <ResizableDrawer
+          breakpointBasis="container"
+          inlineBreakpoint={SESSION_PANEL_DRAWER_BREAKPOINT}
+          minWidth={EXTENSION_PANEL_MIN_WIDTH}
+          modal={false}
+          open={drawerExtension}
+          onOpenChange={next => {
+            if (!next) closeExtension();
+          }}
+          width={EXTENSION_PANEL_MIN_WIDTH}
+          onWidthChange={() => undefined}
+          title={extension?.title ?? "Panel"}
+          // The panel frame draws its own title row and close button.
+          header={<></>}
+          content={drawerExtension ? slot : null}
+        >
+          <ResizablePanelGroup
+            orientation="horizontal"
+            className="min-h-0 min-w-0 flex-1"
+            onLayoutChanged={onLayoutChanged}
+            data-testid="session-window-split"
+          >
+            <ResizablePanel id={MAIN_PANEL_ID} minSize="25%" style={{ overflow: "hidden" }}>
+              <div className="flex h-full min-h-0 min-w-0 overflow-hidden">{children}</div>
             </ResizablePanel>
-          </>
-        ) : null}
-        {extensionId ? (
-          <>
-            <ResizableHandle
-              aria-label={extension ? `Resize ${extension.title} panel` : "Resize panel"}
-            />
-            <ResizablePanel
-              key={extensionId}
-              id={EXTENSION_PANEL_ID}
-              defaultSize={region.extensionSize}
-              minSize={420}
-              maxSize="75%"
-              style={{ overflow: "hidden" }}
-            >
-              <SessionWindowExtensionSlot
-                sessionId={sessionId}
-                panel={extensionId}
-                onClose={() => region.close("extension")}
-              >
-                {extension?.content}
-              </SessionWindowExtensionSlot>
-            </ResizablePanel>
-          </>
-        ) : null}
-      </ResizablePanelGroup>
+            {/* A session without a file root has no Review toggle and no viewer links, so it never opens. */}
+            {review.open ? (
+              <>
+                <ResizableHandle aria-label="Resize review panel" />
+                <ResizablePanel
+                  id={REVIEW_PANEL_ID}
+                  defaultSize={review.size}
+                  minSize={360}
+                  maxSize="75%"
+                  style={{ overflow: "hidden" }}
+                >
+                  <SessionReviewPanel
+                    sessionId={sessionId}
+                    workspaceId={workspaceId}
+                    review={review}
+                  />
+                </ResizablePanel>
+              </>
+            ) : null}
+            {inlineExtension ? (
+              <>
+                <ResizableHandle
+                  aria-label={extension ? `Resize ${extension.title} panel` : "Resize panel"}
+                />
+                <ResizablePanel
+                  key={extensionId}
+                  id={EXTENSION_PANEL_ID}
+                  defaultSize={extensionSize}
+                  minSize={EXTENSION_PANEL_MIN_WIDTH}
+                  maxSize="75%"
+                  style={{ overflow: "hidden" }}
+                >
+                  {slot}
+                </ResizablePanel>
+              </>
+            ) : null}
+          </ResizablePanelGroup>
+        </ResizableDrawer>
+      </div>
       {inspector.open ? (
         <Suspense fallback={null}>
           <SessionWindowInspector

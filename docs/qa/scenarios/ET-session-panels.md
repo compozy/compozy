@@ -4,7 +4,7 @@ area: ET
 title: Read and open an extension session panel
 persona: Bruno
 expected: An enabled panel follows its session annotation and resolves through the CLI, native tools, HTTP and UDS. Only the owning workspace and profile can reach the panel and its bound rows.
-entry_points: compozy session panel, compozy__session_panel_list, compozy__session_panel_read, session panel routes
+entry_points: compozy session panel, compozy__session_panel_list, compozy__session_panel_read, session panel routes, web session head panel toggles
 qa_status: untested
 ---
 
@@ -57,4 +57,29 @@ can use to exercise unavailable bound rows.
    view against the new generation and that both the open panel and the CLI read
    show the new text.
 
-Browser host and integrated Swarm journeys run with S19 and S26, respectively.
+## Web host
+
+Use the same test extension with two root tabs, an action with `confirm`, a
+form and a block type that the host does not draw.
+
+1. Open the annotated lead in the web app. Verify the head toggle after
+   **Side chats**, its badge count and the attention mark. Press ⌘⌥P
+   (Ctrl+Alt+P) and verify the panel opens at the manifest `default_size`.
+2. Open Review. Verify the panel closes and Review keeps its diff mode. Reopen
+   the panel, resize it and change the tab. Open the session in a second window
+   and reload. Verify the same panel, width and tab in both windows.
+3. Make the window narrower than 900 px. Verify the panel opens as a drawer and
+   Escape closes it. Press Escape in the composer with the panel docked and
+   verify the panel stays open.
+4. Verify the unknown block shows its fallback or the placeholder, and that a
+   block with bad data shows its own error while the other blocks stay live.
+5. Run the confirmed action. Verify the host dialog and one request per press.
+   Revoke the tool for the profile and verify the action reads unavailable with
+   the reason. Change the binding and verify "This changed. Try again."
+6. Set a badge with `open_once` on a session with an empty right region. Verify
+   the panel opens one time and stays closed after you close it.
+7. Stop the extension process. Verify the error band with Retry above the
+   dimmed last tree, and that the transcript still accepts a prompt. Disable the
+   extension and verify its toggle and panel go away.
+
+The integrated Swarm journey runs with S26.

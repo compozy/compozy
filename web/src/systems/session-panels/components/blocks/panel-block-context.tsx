@@ -1,0 +1,35 @@
+import { useSelector } from "@xstate/store-react";
+import { createContext, use, type ReactNode } from "react";
+
+import type { RunPanelActionOptions } from "../../hooks/use-panel-actions";
+import type { PanelActionStatus } from "../../lib/panel-actions";
+import type { PanelActionStore } from "../../stores/panel-action-store";
+import type { PanelAction, PanelBlock } from "../../types";
+
+/**
+ * What a block renderer may reach in its host: the action runner and its state, the nested
+ * block renderer, and the host links. Block renderers never call the daemon themselves.
+ */
+export interface PanelBlockHost {
+  extensionName: string;
+  actions: PanelActionStore;
+  runAction: (action: PanelAction, options?: RunPanelActionOptions) => Promise<boolean>;
+  /** Renders nested blocks through the registry, each under its own error boundary. */
+  renderBlocks: (blocks: readonly PanelBlock[] | undefined) => ReactNode;
+  /** The header block reads condensed off the panel's first tab (`_uiux.md` S2). */
+  headerCondensed: boolean;
+  onOpenSession?: (sessionId: string) => void;
+}
+
+export const PanelBlockHostContext = createContext<PanelBlockHost | null>(null);
+
+export function usePanelBlockHost(): PanelBlockHost {
+  const host = use(PanelBlockHostContext);
+  if (!host) throw new Error("A panel block renders only inside the panel host.");
+  return host;
+}
+
+export function usePanelActionStatus(actionId: string): PanelActionStatus | undefined {
+  const { actions } = usePanelBlockHost();
+  return useSelector(actions, snapshot => snapshot.context.byAction[actionId]);
+}
