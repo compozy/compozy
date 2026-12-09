@@ -156,6 +156,17 @@ Set `wait: "admission"` to return after acceptance or queueing. Set `when_busy: 
 deliver after the current turn. Send this field without `mode`. Read
 `sessions/prompt/status` with the workspace, session, and idempotency key after an uncertain
 delivery. Reuse the message identity and idempotency key when repeating the same admission.
+Pass `refuse_if_stopped_by: ["human"]` when a wake must respect an operator stop. The host
+returns `session_stopped` before starting a turn if the last stop actor matches.
+
+Declare `session.subscriber` and implement `sessions/changed` to receive the latest snapshot
+for sessions annotated with your extension’s namespace. Compare `stop_seq` and `stopped_by`
+even after a session resumes. Repair missed notices with `sessions/list` and include archives.
+
+Use `worktrees/get` with `session.read` to inspect a working copy your extension created.
+Use `worktrees/remove` with `session.write` for guarded removal, and pass
+`landed_in: { "session_id": "sess-…" }` when removal requires the commits to be present in
+another session’s checkout.
 
 ### Task-run result pages
 

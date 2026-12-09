@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+type HeartbeatRollbackRequest struct {
+	WorkspaceID    string `json:"workspace_id,omitempty"`
+	AgentName      string `json:"agent_name"`
+	RevisionID     string `json:"revision_id,omitempty"`
+	TargetDigest   string `json:"target_digest,omitempty"`
+	ExpectedDigest string `json:"expected_digest"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
 type HeartbeatSourceKind struct {
 	Kind         string          `json:"kind"`
 	Title        string          `json:"title"`
@@ -180,11 +189,4 @@ type IngressPayload struct {
 	ConfirmedEndpointGeneration uint64     `json:"confirmed_endpoint_generation,omitempty"`
 	ConfirmedAt                 *time.Time `json:"confirmed_at,omitempty"`
 	EnablePath                  string     `json:"enable_path,omitempty"`
-}
-
-type InitializeCapabilities struct {
-	Provides              []string        `json:"provides"`
-	GrantedPermissions    []HostAPIMethod `json:"granted_permissions"`
-	GrantedResourceKinds  []string        `json:"granted_resource_kinds"`
-	GrantedResourceScopes []string        `json:"granted_resource_scopes"`
 }

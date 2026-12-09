@@ -12,7 +12,11 @@ import (
 )
 
 // SessionSummary is the lightweight host-visible session listing shape.
+
 type SessionSummary struct {
+	Turn       *session.ExtensionSessionTurn     `json:"turn,omitempty"`
+	StoppedBy  string                            `json:"stopped_by,omitempty"`
+	StopSeq    int64                             `json:"stop_seq"`
 	ID         string                            `json:"id"`
 	Name       string                            `json:"name,omitempty"`
 	Agent      string                            `json:"agent"`

@@ -197,11 +197,23 @@ func TestHostAPIIntegrationAnnotatedSessionPages(t *testing.T) {
 		first := mustCreateHostTestChild(t, env, t.Context(), params)
 		params.Annotation.Name = "second"
 		second := mustCreateHostTestChild(t, env, t.Context(), params)
+		events, err := env.sessions.Prompt(t.Context(), second.SessionID, "Record a turn before archiving")
+		if err != nil {
+			t.Fatal(err)
+		}
+		drainAgentEvents(events)
 		if _, err := env.sessions.ArchiveWithStop(t.Context(), env.workspaceID, second.SessionID); err != nil {
 			t.Fatal(err)
 		}
-		query := extensioncontract.SessionsListParams{Workspace: env.workspaceID, Archive: "include", Limit: 1,
-			Annotation: &extensioncontract.SessionAnnotationFilter{Namespace: childTestExtension, Key: params.Annotation.Key}}
+		query := extensioncontract.SessionsListParams{
+			Workspace: env.workspaceID,
+			Archive:   "include",
+			Limit:     1,
+			Annotation: &extensioncontract.SessionAnnotationFilter{
+				Namespace: childTestExtension,
+				Key:       params.Annotation.Key,
+			},
+		}
 		page := childHostListPage(t, env, query)
 		if page.Complete || page.NextCursor == "" || len(page.Sessions) != 1 {
 			t.Fatalf("first page = %#v", page)
@@ -211,9 +223,16 @@ func TestHostAPIIntegrationAnnotatedSessionPages(t *testing.T) {
 		if !last.Complete || last.NextCursor != "" || len(last.Sessions) != 1 {
 			t.Fatalf("last page = %#v", last)
 		}
-		items := map[string]bool{page.Sessions[0].ID: page.Sessions[0].Archived, last.Sessions[0].ID: last.Sessions[0].Archived}
-		if archived, ok := items[first.SessionID]; !ok || archived || !items[second.SessionID] {
+		items := map[string]extensioncontract.AnnotatedSessionSummary{
+			page.Sessions[0].ID: page.Sessions[0], last.Sessions[0].ID: last.Sessions[0],
+		}
+		archived := items[second.SessionID]
+		if active, ok := items[first.SessionID]; !ok || active.Archived || !archived.Archived {
 			t.Fatalf("archive projection = %#v", items)
+		}
+		if archived.StoppedBy != "human" || archived.StopSeq != 1 || archived.Activity != "stopped" ||
+			archived.Turn == nil || archived.Turn.ID == "" || archived.Turn.State != "completed" {
+			t.Fatalf("archived annotation facts = %#v", archived)
 		}
 	})
 }
@@ -285,7 +304,11 @@ func newChildHostAPITestEnv(t *testing.T, trees *childHostTestTrees) *hostAPITes
 		trees.initialize(t, env)
 		WithHostAPISessionChildren(env.registry, env.sessions, trees.service)(env.handler)
 	}
-	env.grant(childTestExtension, []string{"sessions/children/create", "sessions/annotate", "sessions/list", "sessions/create"}, nil)
+	env.grant(
+		childTestExtension,
+		[]string{"sessions/children/create", "sessions/annotate", "sessions/list", "sessions/create"},
+		nil,
+	)
 	return env
 }
 
@@ -300,7 +323,11 @@ func childHostTestParent(t *testing.T, env *hostAPITestEnv, profileID string) st
 	return info.ID
 }
 
-func childHostTestParams(t *testing.T, env *hostAPITestEnv, sessionID string) extensioncontract.SessionsChildCreateParams {
+func childHostTestParams(
+	t *testing.T,
+	env *hostAPITestEnv,
+	sessionID string,
+) extensioncontract.SessionsChildCreateParams {
 	t.Helper()
 	return extensioncontract.SessionsChildCreateParams{
 		InvocationID: childInvocation(t, env, t.Context(), sessionID), Agent: "coder", Name: "Member",
@@ -316,7 +343,11 @@ func childInvocation(t *testing.T, env *hostAPITestEnv, ctx context.Context, ses
 	if !bound {
 		key = GlobalInstanceKey(childTestExtension)
 	}
-	id, finish, err := env.handler.BeginExtensionToolCall(ctx, key, toolspkg.ExtensionToolCallRequest{SessionID: sessionID})
+	id, finish, err := env.handler.BeginExtensionToolCall(
+		ctx,
+		key,
+		toolspkg.ExtensionToolCallRequest{SessionID: sessionID},
+	)
 	if err != nil || id == "" {
 		t.Fatalf("track invocation = %q, %v", id, err)
 	}
@@ -558,7 +589,10 @@ func (f *childHostTestTrees) ListWorktreeWorkspaces(context.Context) ([]worktree
 	return []worktree.Workspace{f.workspace}, nil
 }
 
-func (f *childHostTestTrees) ResolveSessionWorktree(ctx context.Context, workspaceID, ref string) (string, string, error) {
+func (f *childHostTestTrees) ResolveSessionWorktree(
+	ctx context.Context,
+	workspaceID, ref string,
+) (string, string, error) {
 	item, err := f.service.Resolve(ctx, workspaceID, ref)
 	if err != nil {
 		return "", "", err
@@ -566,7 +600,11 @@ func (f *childHostTestTrees) ResolveSessionWorktree(ctx context.Context, workspa
 	return item.ID, item.Path, nil
 }
 
-func childHostWorktreeParams(t *testing.T, env *hostAPITestEnv, parent string) extensioncontract.SessionsChildCreateParams {
+func childHostWorktreeParams(
+	t *testing.T,
+	env *hostAPITestEnv,
+	parent string,
+) extensioncontract.SessionsChildCreateParams {
 	t.Helper()
 	params := childHostTestParams(t, env, parent)
 	params.Worktree = &extensioncontract.SessionChildWorktree{

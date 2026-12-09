@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -227,5 +228,5 @@ func (d *Dispatcher) stopAutomationSession(
 	defer cancel()
 
 	cause, detail := dispatchStopCause(status, runErr)
-	return d.sessions.StopWithCause(stopCtx, trimmedSessionID, cause, detail)
+	return d.sessions.StopWithCause(session.WithAutomationStopActor(stopCtx), trimmedSessionID, cause, detail)
 }

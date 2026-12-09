@@ -1,5 +1,7 @@
+import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -23,8 +25,14 @@ import {
   ToolExecutionError,
 } from "../errors.js";
 import { canonicalJSON, schemaDigest } from "../schema-digest.js";
+import {
+  registerSessionSubscriber,
+  SESSION_CHANGED_METHOD,
+  type SessionChangedContext,
+} from "../session-subscriber.js";
 import { TestHarness } from "../testing/harness.js";
 import { createMockTransportPair } from "../testing/mock-transport.js";
+import { StdioTransport } from "../transport.js";
 import type { DescribePayload, InitializeRequest, JSONValue, ViewFrame } from "../types.js";
 import {
   VIEW_CLOSE_METHOD,
@@ -103,6 +111,53 @@ describe("Extension", () => {
       cmd_palette_views: ["browser"],
     });
     await expect(startPromise).resolves.toBeDefined();
+  });
+
+  it("delivers a session change notification without inventing a request ID or writing a response", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const transport = new StdioTransport({ input, output });
+    const write = vi.fn();
+    output.on("data", write);
+    const extension = new Extension({ name: "subscriber", version: "0.1.0" }, { transport });
+    const params = {
+      session_id: "sess-1",
+      stopped_by: "human",
+      stop_seq: 1,
+      turn: { id: "turn-1", state: "completed" },
+    };
+    const delivered = new Promise<{ context: SessionChangedContext; notification: unknown }>(
+      resolve => {
+        registerSessionSubscriber(extension, (context, notification) => {
+          resolve({ context, notification });
+        });
+      }
+    );
+
+    try {
+      const ready = extension.start();
+      const initialized = once(output, "data");
+      input.write(
+        `${JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: initializeFor(extension),
+        })}\n`
+      );
+      await Promise.all([ready, initialized]);
+      input.write(
+        `${JSON.stringify({ jsonrpc: "2.0", method: SESSION_CHANGED_METHOD, params })}\n`
+      );
+
+      const { context, notification } = await delivered;
+      expect(notification).toEqual(params);
+      expect(context.request).toMatchObject({ method: SESSION_CHANGED_METHOD });
+      expect(context).not.toHaveProperty("requestId");
+      expect(write).toHaveBeenCalledTimes(1);
+    } finally {
+      await transport.close();
+    }
   });
 
   it("handle routes inbound requests to the correct handler", async () => {

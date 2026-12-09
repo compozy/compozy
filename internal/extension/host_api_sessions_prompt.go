@@ -33,15 +33,16 @@ func (h *HostAPIHandler) handleSessionsPrompt(ctx context.Context, raw json.RawM
 		return nil, hostAPIPromptRPCError(err)
 	}
 	submission, err := h.submitPrompt(ctx, info.ID, hostAPIPromptRequest{
-		Message:        params.Message,
-		MessageID:      params.MessageID,
-		IdempotencyKey: params.IdempotencyKey,
-		Mode:           session.BusyInputMode(strings.TrimSpace(string(params.Mode))),
-		ExpectedTurnID: params.ExpectedTurnID,
-		Runtime:        hostAPIPromptRuntimeSelection(params.Runtime),
-		Origin:         origin,
-		AdmissionOnly:  params.Wait == extensioncontract.PromptWaitAdmission,
-		WhenBusyQueue:  params.WhenBusy == extensioncontract.PromptWhenBusyQueue,
+		Message:           params.Message,
+		MessageID:         params.MessageID,
+		IdempotencyKey:    params.IdempotencyKey,
+		Mode:              session.BusyInputMode(strings.TrimSpace(string(params.Mode))),
+		ExpectedTurnID:    params.ExpectedTurnID,
+		Runtime:           hostAPIPromptRuntimeSelection(params.Runtime),
+		Origin:            origin,
+		AdmissionOnly:     params.Wait == extensioncontract.PromptWaitAdmission,
+		RefuseIfStoppedBy: params.RefuseIfStoppedBy,
+		WhenBusyQueue:     params.WhenBusy == extensioncontract.PromptWhenBusyQueue,
 	})
 	if err != nil {
 		return nil, hostAPIPromptRPCError(err)
@@ -58,6 +59,11 @@ func validateHostAPIPrompt(params hostAPISessionPromptParams) error {
 	} {
 		if strings.TrimSpace(field.value) == "" {
 			return errors.New(field.name + " is required")
+		}
+	}
+	for _, actor := range params.RefuseIfStoppedBy {
+		if !session.ValidStopActor(actor) {
+			return errors.New("refuse_if_stopped_by contains an invalid stop actor")
 		}
 	}
 	mode := session.BusyInputMode(strings.TrimSpace(string(params.Mode)))
@@ -126,25 +132,21 @@ func (h *HostAPIHandler) hostAPIPromptOrigin(
 
 func hostAPIPromptRPCError(err error) error {
 	switch {
+	case errors.Is(err, session.ErrSessionStoppedByActor):
+		return hostAPICodedError(HostAPIInvalidParamsCode, "Invalid params", "session_stopped", err)
 	case errors.Is(err, errHostAPIInvocationNotFound):
-		return hostAPICodedPromptError(HostAPINotFoundCode, "Not found", "invocation_not_found", err)
+		return hostAPICodedError(HostAPINotFoundCode, "Not found", "invocation_not_found", err)
 	case errors.Is(err, session.ErrSessionMessageHopLimit):
-		return hostAPICodedPromptError(HostAPIInvalidParamsCode, "Invalid params",
+		return hostAPICodedError(HostAPIInvalidParamsCode, "Invalid params",
 			string(toolspkg.ErrorCodeSessionMessageHopLimit), err)
 	case errors.Is(err, session.ErrSessionMessageRateLimited):
-		return hostAPICodedPromptError(HostAPIRateLimitedCode, "Rate limited",
+		return hostAPICodedError(HostAPIRateLimitedCode, "Rate limited",
 			string(toolspkg.ErrorCodeSessionMessageRateLimited), err)
 	case errors.Is(err, session.ErrSessionMessageSelfTarget):
 		return invalidParamsRPCError(err)
 	default:
 		return err
 	}
-}
-
-func hostAPICodedPromptError(code int, message, reason string, err error) error {
-	return hostAPIStatusRPCError(code, message, map[string]string{
-		hostAPIErrorCodeKey: reason, extensionStateError: err.Error(),
-	})
 }
 
 func (h *HostAPIHandler) handleSessionsPromptStatus(ctx context.Context, raw json.RawMessage) (any, error) {

@@ -9231,6 +9231,8 @@ export type SessionPayload = {
     | "agent_crashed"
     | "hook_stopped"
     | "shutdown";
+  stop_seq?: number | null;
+  stopped_by?: string;
   subagent_summary?: SubagentSummaryPayload | null;
   supervision: SupervisionState | null;
   supports_source_replacement?: boolean;

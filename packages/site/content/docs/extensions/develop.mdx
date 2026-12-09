@@ -534,6 +534,11 @@ Declare `sessions/prompt` to submit a prompt. Send `workspace_id`, `session_id`,
 | `wait`          | Use `admission` to return after acceptance or queueing with the existing prompt result. The default `turn` waits for a turn started by the request.                                                                                                                   |
 | `when_busy`     | Use `queue` to deliver after the active turn. An idle, stopped, or released session can start a turn. Send either `when_busy` or `mode`.                                                                                                                              |
 
+Pass `refuse_if_stopped_by: ["human"]` to keep a stopped session stopped when the operator
+last stopped it. The host checks the recorded actor during admission and returns
+`session_stopped` without starting a turn. The list accepts `human`, `agent_session`,
+`extension:<name>`, `automation`, and `daemon`.
+
 Declare `sessions/prompt/status` to look up a prompt by its `workspace_id`, `session_id`, and
 `idempotency_key`. The host verifies workspace and profile ownership. The result includes `state`
 (`queued`, `running`, `completed`, `failed`, `canceled`, or `unknown`) and includes `turn_id`
@@ -544,6 +549,33 @@ Prompt refusals carry a stable `error.data.code`: `invocation_not_found` for an 
 foreign invocation, `message_hop_limit` for excessive forwarding, or `message_rate_limited` for
 an exhausted sender-to-target budget. An invalid `wait` or `when_busy`, or `mode` combined with
 `when_busy`, returns JSON-RPC invalid params (`-32602`).
+
+### Subscribe to session changes
+
+Declare `session.subscriber` in `capabilities.provides` to receive the JSON-RPC
+notification `sessions/changed`. The host sends notices for sessions annotated with the
+extension’s namespace in the provider’s scope. Each snapshot includes the activity,
+latest turn ID and state when available, runtime, pending question and approval counts,
+archive and deletion flags, and a revision for ordering. Use `SessionSubscriber` in Go or
+`registerSessionSubscriber` in TypeScript to register the handler.
+
+The host coalesces pending notices to the latest change per session. Delivery is at most once.
+Re-read `sessions/list` with your annotation namespace and `archive: "include"` to reconcile
+after startup or a missed notice. Use `stop_seq` with `stopped_by` to detect a stop that
+occurred before a session resumed. Existing sessions begin with a sequence of zero.
+
+### Manage an extension-owned worktree
+
+Declare `worktrees/get` with `session.read` to read the path, branch, base commit, ahead
+count, changed file count, and remote containment of a checkout the extension created.
+Both worktree methods take `workspace_id` and `worktree_id`.
+
+Declare `worktrees/remove` with `session.write` to remove the checkout. Pass
+`landed_in: { "session_id": "sess-…" }` to require the checkout’s HEAD to be an ancestor
+of the target session checkout’s HEAD. Unlanded changes return `worktree_unmerged`.
+Active or unarchived bound sessions, dirty files, and unpushed commits can also refuse removal.
+Use `GetWorktree` and `RemoveWorktree` in Go or `host.worktrees.get` and
+`host.worktrees.remove` in TypeScript.
 
 ### Identify the tool caller
 

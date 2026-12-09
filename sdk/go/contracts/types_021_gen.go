@@ -4,6 +4,17 @@ package contracts
 
 import "time"
 
+type SessionRuntimeSetParams struct {
+	WorkspaceID      string                         `json:"workspace_id"`
+	SessionID        string                         `json:"session_id"`
+	Runtime          SessionRuntimeSelectionPayload `json:"runtime"`
+	ExpectedRevision *int64                         `json:"expected_revision"`
+}
+
+type SessionRuntimeStatus string
+
+type SessionRuntimeTransition string
+
 type SessionSoulRefreshParams struct {
 	WorkspaceID    string `json:"workspace_id"`
 	SessionID      string `json:"session_id"`
@@ -62,6 +73,9 @@ type SessionStatusResponse struct {
 }
 
 type SessionSummary struct {
+	Turn       *ExtensionSessionTurn `json:"turn,omitempty"`
+	StoppedBy  string                `json:"stopped_by,omitempty"`
+	StopSeq    int64                 `json:"stop_seq"`
 	ID         string                `json:"id"`
 	Name       string                `json:"name,omitempty"`
 	Agent      string                `json:"agent"`
@@ -142,17 +156,18 @@ type SessionsListParams struct {
 }
 
 type SessionsPromptParams struct {
-	WorkspaceID    string                         `json:"workspace_id"`
-	SessionID      string                         `json:"session_id"`
-	Message        string                         `json:"message"`
-	MessageID      string                         `json:"message_id"`
-	IdempotencyKey string                         `json:"idempotency_key"`
-	Mode           PromptMode                     `json:"mode,omitempty"`
-	ExpectedTurnID string                         `json:"expected_turn_id,omitempty"`
-	Runtime        *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
-	InvocationID   string                         `json:"invocation_id,omitempty"`
-	Wait           PromptWait                     `json:"wait,omitempty"`
-	WhenBusy       PromptWhenBusy                 `json:"when_busy,omitempty"`
+	WorkspaceID       string                         `json:"workspace_id"`
+	SessionID         string                         `json:"session_id"`
+	Message           string                         `json:"message"`
+	MessageID         string                         `json:"message_id"`
+	IdempotencyKey    string                         `json:"idempotency_key"`
+	Mode              PromptMode                     `json:"mode,omitempty"`
+	ExpectedTurnID    string                         `json:"expected_turn_id,omitempty"`
+	Runtime           *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	InvocationID      string                         `json:"invocation_id,omitempty"`
+	Wait              PromptWait                     `json:"wait,omitempty"`
+	RefuseIfStoppedBy []string                       `json:"refuse_if_stopped_by,omitempty"`
+	WhenBusy          PromptWhenBusy                 `json:"when_busy,omitempty"`
 }
 
 type SessionsVerdictParams struct {
@@ -190,22 +205,4 @@ type ShutdownResponse struct {
 type SkillActivationPayload struct {
 	Active  bool                           `json:"active"`
 	Reasons []SkillActivationReasonPayload `json:"reasons,omitempty"`
-}
-
-type SkillActivationReasonCode string
-
-type SkillActivationReasonPayload struct {
-	Gate    string                    `json:"gate"`
-	Code    SkillActivationReasonCode `json:"code"`
-	Missing []string                  `json:"missing,omitempty"`
-	Message string                    `json:"message"`
-}
-
-type SkillSummary struct {
-	Name        string                 `json:"name"`
-	Description string                 `json:"description,omitempty"`
-	Source      string                 `json:"source"`
-	Origin      string                 `json:"origin"`
-	Enabled     bool                   `json:"enabled"`
-	Activation  SkillActivationPayload `json:"activation"`
 }

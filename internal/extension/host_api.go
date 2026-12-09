@@ -115,6 +115,8 @@ type HostAPIHandler struct {
 	modelCatalog     hostAPIModelCatalogService
 	loopRuns         hostAPILoopRunReader
 	workspaces       workspacepkg.RuntimeResolver
+	managedWorktrees hostAPIWorktreeService
+	worktreeSessions hostAPIWorktreeSessionReader
 	profiles         hostAPIProfileReader
 	resourceStore    resources.RawStore
 	resourceCodecs   *resources.CodecRegistry

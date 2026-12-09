@@ -40,6 +40,8 @@ func sessionInfoFromCatalog(info *store.SessionInfo) *Info {
 		Type:                     Type(strings.TrimSpace(info.SessionType)),
 		Lineage:                  store.CloneSessionLineage(info.Lineage),
 		State:                    State(strings.TrimSpace(info.State)),
+		StopActor:                info.StopActor,
+		StopSeq:                  info.StopSeq,
 		StopReason:               info.StopReason,
 		StopEscalated:            info.StopEscalated,
 		StopVerificationFailed:   info.StopVerificationFailed,

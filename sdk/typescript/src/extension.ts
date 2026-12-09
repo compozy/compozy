@@ -3,7 +3,6 @@ import {
   type HeartbeatSourceHandler,
   type HeartbeatSourceKind,
 } from "./heartbeat-source.js";
-import type { TransportLike } from "./transport.js";
 import {
   ExtensionWatchSources,
   WATCH_POLL_METHOD,
@@ -23,7 +22,8 @@ import type {
   JSONValue,
   ShutdownResponse,
 } from "./types.js";
-import { StdioTransport } from "./transport.js";
+import { StdioTransport, type TransportLike } from "./transport.js";
+import { dispatchSessionChange, SESSION_CHANGED_METHOD } from "./session-subscriber.js";
 import { PROVIDE_TOOLS_METHOD, TOOLS_CALL_METHOD, isToolProviderMethod } from "./capabilities.js";
 import {
   InvalidParamsError,
@@ -325,6 +325,15 @@ export class Extension {
     request: JSONRPCRequestEnvelope,
     signal: AbortSignal
   ): Promise<unknown> {
+    if (request.id === undefined && method === SESSION_CHANGED_METHOD) {
+      return dispatchSessionChange(this.handlers.get(method), params, {
+        request,
+        signal,
+        host: this.host,
+        stderr: this.stderr,
+        session: this.shutdownStarted ? undefined : this.session,
+      });
+    }
     const requestKey = this.requestKey(request);
     this.requestSignals.set(requestKey, signal);
     try {

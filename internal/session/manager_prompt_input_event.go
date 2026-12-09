@@ -33,6 +33,7 @@ type promptRequest struct {
 	inputRecorded          bool
 	releaseSlotBeforeHooks bool
 	resumeStopped          bool
+	refuseIfStoppedBy      []string
 	commitDispatch         func(context.Context) error
 	skillInvocations       []commandpkg.Invocation
 	// mentions are the verified @-mentions of authoredMessage, resolved against the target session.

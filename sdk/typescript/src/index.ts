@@ -1,6 +1,13 @@
 export { Extension } from "./extension.js";
 export { HostAPI } from "./host-api.js";
 export {
+  registerSessionSubscriber,
+  SESSION_CHANGED_METHOD,
+  SESSION_SUBSCRIBER_CAPABILITY,
+} from "./session-subscriber.js";
+export type { SessionChangedContext, SessionChangedHandler } from "./session-subscriber.js";
+export type { SessionChangedNotification } from "./types.js";
+export {
   DEFAULT_MAX_MESSAGE_BYTES,
   JSON_RPC_CANCEL_METHOD,
   JSON_RPC_VERSION,
@@ -295,6 +302,11 @@ export type {
   SessionsCreateParams,
   SessionsListParams,
   SessionsPromptParams,
+  WorktreeLandedIn,
+  WorktreesGetParams,
+  WorktreesGetResult,
+  WorktreesRemoveParams,
+  WorktreesRemoveResult,
   ShutdownRequest,
   ShutdownResponse,
   SkillSummary,

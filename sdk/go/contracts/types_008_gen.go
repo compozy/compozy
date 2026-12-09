@@ -11,6 +11,11 @@ type ExtensionProvideToolsResponse struct {
 	Tools []ExtensionToolRuntimeDescriptor `json:"tools"`
 }
 
+type ExtensionSessionTurn struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+}
+
 type ExtensionToolCallRequest struct {
 	ToolID           ToolID                       `json:"tool_id"`
 	Handler          string                       `json:"handler"`
@@ -181,27 +186,4 @@ type ForgeStatusRequest struct {
 	Branch     string   `json:"branch"`
 	Base       string   `json:"base,omitempty"`
 	HeadSHA    string   `json:"head_sha,omitempty"`
-}
-
-type ForgeStatusResponse struct {
-	Title              string        `json:"title,omitempty"`
-	Checks             *ForgeChecks  `json:"checks,omitempty"`
-	Reviews            *ForgeReviews `json:"reviews,omitempty"`
-	ReviewsUnavailable bool          `json:"reviews_unavailable,omitempty"`
-	ReviewDecision     string        `json:"review_decision,omitempty"`
-	Mergeable          string        `json:"mergeable,omitempty"`
-	UpdatedAt          *time.Time    `json:"updated_at,omitempty"`
-	Selection          string        `json:"selection,omitempty"`
-	RetryAfter         *time.Time    `json:"retry_after,omitempty"`
-	Provider           string        `json:"provider"`
-	PRNumber           *int          `json:"pr_number,omitempty"`
-	PRState            *string       `json:"pr_state,omitempty"`
-	PRURL              string        `json:"pr_url,omitempty"`
-	Head               string        `json:"head,omitempty"`
-	Base               string        `json:"base,omitempty"`
-	HeadSHA            string        `json:"head_sha,omitempty"`
-	Draft              *bool         `json:"draft,omitempty"`
-	Merged             *bool         `json:"merged,omitempty"`
-	FetchedAt          time.Time     `json:"fetched_at"`
-	Cause              string        `json:"cause,omitempty"`
 }

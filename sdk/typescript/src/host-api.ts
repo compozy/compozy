@@ -44,6 +44,10 @@ import type {
   SessionStatusGetParams,
   SessionStatusResponse,
   SessionSummary,
+  WorktreesGetParams,
+  WorktreesGetResult,
+  WorktreesRemoveParams,
+  WorktreesRemoveResult,
   SkillSummary,
   SkillsListParams,
   SessionsAnnotatedListResult,
@@ -83,6 +87,11 @@ async function callHostMethod<TMethod extends HostAPIMethod>(
 
 export class HostAPI {
   private readonly isReady: () => boolean;
+
+  public readonly worktrees: {
+    get: (params: WorktreesGetParams) => Promise<WorktreesGetResult>;
+    remove: (params: WorktreesRemoveParams) => Promise<WorktreesRemoveResult>;
+  };
 
   public readonly sessions: {
     list: (
@@ -151,6 +160,10 @@ export class HostAPI {
   ) {
     this.isReady = options.isReady ?? (() => true);
 
+    this.worktrees = {
+      get: async params => await this.request("worktrees/get", params),
+      remove: async params => await this.request("worktrees/remove", params),
+    };
     this.sessions = {
       list: async params => {
         const result = await this.request("sessions/list", params);

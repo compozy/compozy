@@ -40,10 +40,19 @@ func (h *HostAPIHandler) listAnnotatedSessions(
 		return result, invalidParamsRPCError(errors.New("workspace is required for an annotation filter"))
 	}
 	page, err := h.children.manager.ListPage(ctx, session.ListQuery{
-		WorkspaceID: workspaceID, ReadScope: store.ReadScope{ProfileID: hostAPIProfileID(ctx)},
-		AnnotationFilter: &store.SessionAnnotationFilter{Namespace: params.Annotation.Namespace, Key: params.Annotation.Key},
-		Archive:          archive, Later: session.LaterInclude, Subagents: "include", SkipTotal: true, SkipDecorations: true,
-		Cursor: strings.TrimSpace(params.Cursor), Limit: params.Limit,
+		WorkspaceID: workspaceID,
+		ReadScope:   store.ReadScope{ProfileID: hostAPIProfileID(ctx)},
+		AnnotationFilter: &store.SessionAnnotationFilter{
+			Namespace: params.Annotation.Namespace,
+			Key:       params.Annotation.Key,
+		},
+		Archive:         archive,
+		Later:           session.LaterInclude,
+		Subagents:       "include",
+		SkipTotal:       true,
+		SkipDecorations: true,
+		Cursor:          strings.TrimSpace(params.Cursor),
+		Limit:           params.Limit,
 	})
 	if errors.Is(err, session.ErrListCursorInvalid) || errors.Is(err, session.ErrListQueryInvalid) {
 		return result, invalidParamsRPCError(err)
@@ -59,6 +68,9 @@ func (h *HostAPIHandler) listAnnotatedSessions(
 				errors.New("annotated catalog row is missing its annotation")
 		}
 		summary := annotatedSessionSummary(info)
+		if err := h.populateSessionSummaryFacts(ctx, info, &summary.SessionSummary); err != nil {
+			return extensioncontract.SessionsAnnotatedListResult{}, err
+		}
 		if summary.Workspace == "" {
 			summary.Workspace = workspaceRoot
 		}
@@ -70,7 +82,7 @@ func (h *HostAPIHandler) listAnnotatedSessions(
 func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSessionSummary {
 	activity := "idle"
 	switch {
-	case info.Failure != nil:
+	case info.Failure != nil && info.Failure.Kind != store.FailureCanceled:
 		activity = "failed"
 	case info.State == session.StateStopped:
 		activity = "stopped"

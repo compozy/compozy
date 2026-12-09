@@ -84,7 +84,9 @@ export type HostAPIMethod =
   | "tasks/timeline"
   | "tasks/tree"
   | "tasks/update"
-  | "view/patch";
+  | "view/patch"
+  | "worktrees/get"
+  | "worktrees/remove";
 
 export interface AcceptedCapabilities {
   provides: string[];
@@ -3849,6 +3851,118 @@ export interface SessionAttentionChangedPayload {
 
 export type SessionAttentionObservationPatch = Record<string, never>;
 
+export interface SessionAnnotationPayload {
+  namespace: string;
+  key: string;
+  kind: string;
+  name: string;
+  fold: boolean;
+}
+
+export type SessionRuntimeStatus = string;
+
+export type SessionRuntimeTransition = string;
+
+export type SessionRuntimeRecoveryReason = "runtime_exit" | "provider_auth";
+
+export interface SessionRuntimeRecoveryPayload {
+  reason?: SessionRuntimeRecoveryReason;
+  attempt: number;
+  max_attempts: number;
+  generation: number;
+  started_at: ISODateTime;
+  last_attempt_at: ISODateTime;
+  next_attempt_at?: ISODateTime;
+  last_error?: string;
+}
+
+export type Speed = string;
+
+export interface AgentACPOptionSelection {
+  id: string;
+  value_id?: string;
+  bool_value?: boolean;
+}
+
+export interface PromptRuntimeSelectionPayload {
+  provider: string;
+  model?: string;
+  reasoning_effort?: ReasoningEffort;
+  speed?: Speed;
+  acp_options?: AgentACPOptionSelection[];
+}
+
+export type ResolutionStatus = string;
+
+export type ResolutionReason = string;
+
+export interface Resolution {
+  requested: Speed;
+  status: ResolutionStatus;
+  reason?: ResolutionReason;
+}
+
+export interface RuntimeSelectionPayload {
+  provider: string;
+  model?: string;
+  reasoning_effort?: ReasoningEffort;
+  speed?: Speed;
+  acp_options?: AgentACPOptionSelection[];
+  speed_resolution?: Resolution;
+}
+
+export interface ACPCapsPayload {
+  supports_load_session: boolean;
+  supports_fork_session: boolean;
+  supports_resume_session: boolean;
+  prompt_image: boolean;
+  prompt_audio: boolean;
+  prompt_embedded_context: boolean;
+  supported_modes?: string[];
+  config_options?: SessionConfigOptionPayload[];
+}
+
+export interface SessionRuntimePayload {
+  status: SessionRuntimeStatus;
+  transition?: SessionRuntimeTransition;
+  failure?: string;
+  generation?: number;
+  recovery?: SessionRuntimeRecoveryPayload;
+  selected?: PromptRuntimeSelectionPayload;
+  selection_revision: number;
+  effective?: RuntimeSelectionPayload;
+  requested?: PromptRuntimeSelectionPayload;
+  last_known?: RuntimeSelectionPayload;
+  acp_session_id?: string;
+  acp_caps?: ACPCapsPayload;
+}
+
+export interface ExtensionSessionTurn {
+  id: string;
+  state: string;
+}
+
+export interface SessionChangePending {
+  questions: number;
+  approvals: number;
+}
+
+export interface SessionChangedNotification {
+  session_id: string;
+  revision: number;
+  annotation: SessionAnnotationPayload;
+  runtime: SessionRuntimePayload;
+  activity: string;
+  turn?: ExtensionSessionTurn;
+  stopped_by?: string;
+  stop_seq: number;
+  released: boolean;
+  archived: boolean;
+  deleted: boolean;
+  pending: SessionChangePending;
+  last_provider_error?: string;
+}
+
 export interface SessionContext {
   lineage_kind?: string;
   parent_session_id?: string;
@@ -3947,22 +4061,6 @@ export type SteerDeliveryMode =
 export type PromptMode = string;
 
 export type PromptDelivery = string;
-
-export type Speed = string;
-
-export interface AgentACPOptionSelection {
-  id: string;
-  value_id?: string;
-  bool_value?: boolean;
-}
-
-export interface PromptRuntimeSelectionPayload {
-  provider: string;
-  model?: string;
-  reasoning_effort?: ReasoningEffort;
-  speed?: Speed;
-  acp_options?: AgentACPOptionSelection[];
-}
 
 export interface SessionInput {
   steer_delivery?: SteerDeliveryMode;
@@ -4434,68 +4532,6 @@ export interface SessionSoulRefreshRequest {
   idempotency_key?: string;
 }
 
-export type SessionRuntimeStatus = string;
-
-export type SessionRuntimeTransition = string;
-
-export type SessionRuntimeRecoveryReason = "runtime_exit" | "provider_auth";
-
-export interface SessionRuntimeRecoveryPayload {
-  reason?: SessionRuntimeRecoveryReason;
-  attempt: number;
-  max_attempts: number;
-  generation: number;
-  started_at: ISODateTime;
-  last_attempt_at: ISODateTime;
-  next_attempt_at?: ISODateTime;
-  last_error?: string;
-}
-
-export type ResolutionStatus = string;
-
-export type ResolutionReason = string;
-
-export interface Resolution {
-  requested: Speed;
-  status: ResolutionStatus;
-  reason?: ResolutionReason;
-}
-
-export interface RuntimeSelectionPayload {
-  provider: string;
-  model?: string;
-  reasoning_effort?: ReasoningEffort;
-  speed?: Speed;
-  acp_options?: AgentACPOptionSelection[];
-  speed_resolution?: Resolution;
-}
-
-export interface ACPCapsPayload {
-  supports_load_session: boolean;
-  supports_fork_session: boolean;
-  supports_resume_session: boolean;
-  prompt_image: boolean;
-  prompt_audio: boolean;
-  prompt_embedded_context: boolean;
-  supported_modes?: string[];
-  config_options?: SessionConfigOptionPayload[];
-}
-
-export interface SessionRuntimePayload {
-  status: SessionRuntimeStatus;
-  transition?: SessionRuntimeTransition;
-  failure?: string;
-  generation?: number;
-  recovery?: SessionRuntimeRecoveryPayload;
-  selected?: PromptRuntimeSelectionPayload;
-  selection_revision: number;
-  effective?: RuntimeSelectionPayload;
-  requested?: PromptRuntimeSelectionPayload;
-  last_known?: RuntimeSelectionPayload;
-  acp_session_id?: string;
-  acp_caps?: ACPCapsPayload;
-}
-
 export type StopReason =
   | "completed"
   | "user_canceled"
@@ -4656,6 +4692,9 @@ export interface SessionStatusResponse {
 }
 
 export interface SessionSummary {
+  turn?: ExtensionSessionTurn;
+  stopped_by?: string;
+  stop_seq: number;
   id: string;
   name?: string;
   agent: string;
@@ -4684,14 +4723,6 @@ export interface SessionUsage {
   turn_count: number;
 }
 
-export interface SessionAnnotationPayload {
-  namespace: string;
-  key: string;
-  kind: string;
-  name: string;
-  fold: boolean;
-}
-
 export interface SessionsAnnotateParams {
   require_child_eligible?: boolean;
   invocation_id: string;
@@ -4711,6 +4742,9 @@ export interface SessionAnnotationPending {
 }
 
 export interface AnnotatedSessionSummary {
+  turn?: ExtensionSessionTurn;
+  stopped_by?: string;
+  stop_seq: number;
   id: string;
   name?: string;
   agent: string;
@@ -4798,6 +4832,7 @@ export interface SessionsPromptParams {
   runtime?: PromptRuntimeSelectionPayload;
   invocation_id?: string;
   wait?: PromptWait;
+  refuse_if_stopped_by?: string[];
   when_busy?: PromptWhenBusy;
 }
 
@@ -7387,6 +7422,35 @@ export interface WorktreePreRemovePayload {
   deny_reason?: string;
 }
 
+export interface WorktreesGetParams {
+  workspace_id: string;
+  worktree_id: string;
+}
+
+export interface WorktreesGetResult {
+  id: string;
+  path: string;
+  branch: string;
+  base_commit: string;
+  ahead: number;
+  changed_files: number;
+  exists_on_remote: boolean;
+}
+
+export interface WorktreeLandedIn {
+  session_id: string;
+}
+
+export interface WorktreesRemoveParams {
+  workspace_id: string;
+  worktree_id: string;
+  landed_in?: WorktreeLandedIn;
+}
+
+export interface WorktreesRemoveResult {
+  removed: boolean;
+}
+
 export interface HookPayloadByEvent {
   "agent.instance.created": AgentInstancePayload;
   "agent.instance.paused": AgentInstancePayload;
@@ -7635,6 +7699,14 @@ export interface HostAPIMethodMap {
   "sessions/prompt/status": {
     params: SessionPromptStatusParams;
     result: SessionPromptStatusResult;
+  };
+  "worktrees/get": {
+    params: WorktreesGetParams;
+    result: WorktreesGetResult;
+  };
+  "worktrees/remove": {
+    params: WorktreesRemoveParams;
+    result: WorktreesRemoveResult;
   };
   "sessions/runtime/set": {
     params: SessionRuntimeSetParams;
@@ -7951,6 +8023,7 @@ export const REQUIRED_METHODS_BY_PROVIDE = {
   "heartbeat.source": ["heartbeat/source_poll"],
   "loop.watch_source": ["watch/poll"],
   "model.source": ["models/list"],
+  "session.subscriber": ["sessions/changed"],
   "tool.provider": ["provide_tools", "tools/call"],
   "view.provider": ["view/close", "view/event", "view/open"],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
@@ -7971,6 +8044,10 @@ export const PUBLIC_PROVIDE_CONFORMANCE_FIXTURES: readonly ProvideConformanceFix
     required_methods: REQUIRED_METHODS_BY_PROVIDE["loop.watch_source"],
   },
   { provide: "model.source", required_methods: REQUIRED_METHODS_BY_PROVIDE["model.source"] },
+  {
+    provide: "session.subscriber",
+    required_methods: REQUIRED_METHODS_BY_PROVIDE["session.subscriber"],
+  },
   { provide: "tool.provider", required_methods: REQUIRED_METHODS_BY_PROVIDE["tool.provider"] },
   { provide: "view.provider", required_methods: REQUIRED_METHODS_BY_PROVIDE["view.provider"] },
 ];

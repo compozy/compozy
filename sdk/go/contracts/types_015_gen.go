@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+type PanelSourceResult struct {
+	Tree *Panel `json:"tree"`
+	More bool   `json:"more"`
+}
+
 type PanelSpan struct {
 	Type string `json:"type,omitempty"`
 	Text string `json:"text,omitempty"`
@@ -253,9 +258,4 @@ type ProbeResult struct {
 	Error      string    `json:"error,omitempty"`
 	CheckedAt  time.Time `json:"checked_at"`
 	DurationMS int64     `json:"duration_ms"`
-}
-
-type ProfileLens struct {
-	ID   ProfileLensID `json:"profile_lens_id"`
-	Name string        `json:"profile_name"`
 }

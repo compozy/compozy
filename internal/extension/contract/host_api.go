@@ -90,17 +90,18 @@ type SessionsVerdictParams struct {
 
 // SessionsPromptParams submits one prompt to an existing session.
 type SessionsPromptParams struct {
-	WorkspaceID    string                                     `json:"workspace_id"`
-	SessionID      string                                     `json:"session_id"`
-	Message        string                                     `json:"message"`
-	MessageID      string                                     `json:"message_id"`
-	IdempotencyKey string                                     `json:"idempotency_key"`
-	Mode           apicontract.PromptMode                     `json:"mode,omitempty"`
-	ExpectedTurnID string                                     `json:"expected_turn_id,omitempty"`
-	Runtime        *apicontract.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
-	InvocationID   string                                     `json:"invocation_id,omitempty"`
-	Wait           PromptWait                                 `json:"wait,omitempty"`
-	WhenBusy       PromptWhenBusy                             `json:"when_busy,omitempty"`
+	WorkspaceID       string                                     `json:"workspace_id"`
+	SessionID         string                                     `json:"session_id"`
+	Message           string                                     `json:"message"`
+	MessageID         string                                     `json:"message_id"`
+	IdempotencyKey    string                                     `json:"idempotency_key"`
+	Mode              apicontract.PromptMode                     `json:"mode,omitempty"`
+	ExpectedTurnID    string                                     `json:"expected_turn_id,omitempty"`
+	Runtime           *apicontract.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	InvocationID      string                                     `json:"invocation_id,omitempty"`
+	Wait              PromptWait                                 `json:"wait,omitempty"`
+	RefuseIfStoppedBy []string                                   `json:"refuse_if_stopped_by,omitempty"`
+	WhenBusy          PromptWhenBusy                             `json:"when_busy,omitempty"`
 }
 
 type PromptWait string

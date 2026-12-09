@@ -191,7 +191,10 @@ func (h *HostAPIHandler) handleSessionsStop(ctx context.Context, raw json.RawMes
 	if _, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID); err != nil {
 		return nil, err
 	}
-	if err := h.sessions.Stop(ctx, params.SessionID); err != nil {
+	if err := h.sessions.Stop(
+		session.WithExtensionStopActor(ctx, hostAPIExtensionNameFromContext(ctx)),
+		params.SessionID,
+	); err != nil {
 		return nil, err
 	}
 	return struct{}{}, nil

@@ -32,6 +32,20 @@ func testEventSummaryWithContent(summary store.EventSummary, content json.RawMes
 func TestSessionPayloadFromInfo(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should expose the last stop actor after resume and the initial zero sequence", func(t *testing.T) {
+		t.Parallel()
+		resumed := core.SessionPayloadFromInfo(
+			&session.Info{State: session.StateActive, StopActor: "human", StopSeq: 2},
+		)
+		if resumed.StoppedBy != "human" || resumed.StopSeq == nil || *resumed.StopSeq != 2 {
+			t.Fatalf("resumed session stop facts = %+v", resumed)
+		}
+		fresh := core.SessionPayloadFromStoreInfo(&store.SessionInfo{})
+		if fresh.StoppedBy != "" || fresh.StopSeq == nil || *fresh.StopSeq != 0 {
+			t.Fatalf("fresh session stop facts = %+v", fresh)
+		}
+	})
+
 	t.Run("Should expose effective permission degradation", func(t *testing.T) {
 		t.Parallel()
 		payload := core.SessionPayloadFromInfo(&session.Info{

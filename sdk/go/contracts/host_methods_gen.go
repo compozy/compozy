@@ -11,6 +11,8 @@ const (
 	HostAPIMethodSessionsAnnotate         HostAPIMethod = "sessions/annotate"
 	HostAPIMethodSessionsPrompt           HostAPIMethod = "sessions/prompt"
 	HostAPIMethodSessionsPromptStatus     HostAPIMethod = "sessions/prompt/status"
+	HostAPIMethodWorktreesGet             HostAPIMethod = "worktrees/get"
+	HostAPIMethodWorktreesRemove          HostAPIMethod = "worktrees/remove"
 	HostAPIMethodSessionsRuntimeSet       HostAPIMethod = "sessions/runtime/set"
 	HostAPIMethodSessionsRuntimeClear     HostAPIMethod = "sessions/runtime/clear"
 	HostAPIMethodSessionsInputsList       HostAPIMethod = "sessions/inputs/list"

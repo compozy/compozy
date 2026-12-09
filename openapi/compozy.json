@@ -33640,6 +33640,14 @@
             ],
             "type": "string"
           },
+          "stop_seq": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "stopped_by": {
+            "type": "string"
+          },
           "subagent_summary": {
             "oneOf": [
               {

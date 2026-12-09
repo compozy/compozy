@@ -76,6 +76,9 @@ type SessionMeta struct {
 	SessionType            string          `json:"session_type,omitempty"`
 	Lineage                *SessionLineage `json:"lineage,omitzero"`
 	State                  string          `json:"state"`
+	StopActor              string          `json:"stop_actor,omitempty"`
+	StopSeq                int64           `json:"stop_seq,omitempty"`
+	PendingStopActor       string          `json:"pending_stop_actor,omitempty"`
 	StopReason             *StopReason     `json:"stop_reason,omitzero"`
 	StopEscalated          bool            `json:"stop_escalated,omitzero"`
 	StopVerificationFailed bool            `json:"stop_verification_failed,omitzero"`

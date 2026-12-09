@@ -63,7 +63,11 @@ func (h *HostAPIHandler) handleSessionsList(ctx context.Context, raw json.RawMes
 		if !hostAPISessionMatchesWorkspace(info, filterWorkspaceID, filterWorkspaceRoot) {
 			continue
 		}
-		result = append(result, hostAPISummary(info))
+		summary := hostAPISummary(info)
+		if err := h.populateSessionSummaryFacts(ctx, info, &summary); err != nil {
+			return nil, err
+		}
+		result = append(result, summary)
 	}
 
 	return result, nil

@@ -62,6 +62,8 @@ func hostAPIMethodHandlers(handler *HostAPIHandler) map[string]hostAPIMethodFunc
 		string(extensioncontract.HostAPIMethodAgentsHeartbeatWake):     handler.handleAgentsHeartbeatWake,
 		hostAPISkillsListPath:                                          handler.handleSkillsList,
 	}
+	handlers[string(extensioncontract.HostAPIMethodWorktreesGet)] = handler.handleWorktreesGet
+	handlers[string(extensioncontract.HostAPIMethodWorktreesRemove)] = handler.handleWorktreesRemove
 	registerHostAPISessionMethodHandlers(handler, handlers)
 	registerHostAPIClarifyMethodHandler(handler, handlers)
 	registerHostAPIViewMethodHandler(handler, handlers)

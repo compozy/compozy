@@ -192,3 +192,15 @@ func (m *Manager) checkPromptAdmissionTarget(ctx context.Context, id string, tar
 	}
 	return nil
 }
+
+func (m *Manager) checkPromptAdmissionSuperseded(ctx context.Context, sessionID string) error {
+	if err := m.refuseReplacedSession(ctx, sessionID, false); err != nil {
+		return err
+	}
+	if reader, ok := m.promptAdmissionStore.(interface {
+		CheckSessionSuperseded(context.Context, string) error
+	}); ok {
+		return reader.CheckSessionSuperseded(ctx, sessionID)
+	}
+	return nil
+}

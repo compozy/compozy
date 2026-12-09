@@ -12,6 +12,8 @@ const (
 
 // Every Host API method must appear here. This table is deliberately explicit so registry drift fails closed.
 var hostAPIProjectionDecisions = map[extensionprotocol.HostAPIMethod]projectionDecision{
+	extensionprotocol.HostAPIMethodWorktreesGet:          {Reason: "checkout ownership is scoped to extensions"},
+	extensionprotocol.HostAPIMethodWorktreesRemove:       {Reason: "checkout ownership is scoped to extensions"},
 	extensionprotocol.HostAPIMethodSessionsVerdict:       {Reason: projectionReasonVerdictExcluded},
 	extensionprotocol.HostAPIMethodSessionsUsage:         {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsList:          {Publish: true},

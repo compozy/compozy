@@ -81,18 +81,19 @@ type SendPromptOpts struct {
 	Origin           *acp.PromptOriginMeta
 	NotifyOnComplete bool
 	// Supersede replaces the same sender's older queued entry to the same target.
-	Supersede       bool
-	Message         string
-	MessageID       string
-	IdempotencyKey  string
-	Mode            BusyInputMode
-	WhenBusyQueue   bool
-	Runtime         *RuntimeSelection
-	ExpectedTurnID  string
-	DeliveryContext context.Context
-	Caller          PromptCaller
-	AllowCommands   bool
-	Attachments     []AttachmentMeta
+	Supersede         bool
+	Message           string
+	MessageID         string
+	IdempotencyKey    string
+	Mode              BusyInputMode
+	RefuseIfStoppedBy []string
+	WhenBusyQueue     bool
+	Runtime           *RuntimeSelection
+	ExpectedTurnID    string
+	DeliveryContext   context.Context
+	Caller            PromptCaller
+	AllowCommands     bool
+	Attachments       []AttachmentMeta
 }
 
 // ReplyWatchRef identifies the optional reply watch registered by the admission owner.

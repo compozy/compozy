@@ -25,6 +25,9 @@ func (s *Session) beginExclusivePromptSetupForRequest(
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := checkStopActor(s.State, s.stopActor, s.pendingStopActor, req.refuseIfStoppedBy); err != nil {
+		return nil, err
+	}
 	proc, err := s.beginExclusivePromptSetupLocked()
 	if err != nil {
 		return nil, err

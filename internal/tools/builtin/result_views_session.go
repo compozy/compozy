@@ -18,6 +18,8 @@ const sessionCompactRecordSchema = `{
   "workspace_id": {"type":"string"},
   "worktree_id": {"type":"string"},
   "branch": {"type":"string"},
+  "stopped_by": {"type":"string"},
+  "stop_seq": {"type":"integer"},
   "stop_reason": {"type":"string"},
   "stop_detail": {"type":"string"},
   "stop_cause": {"type":"string"},

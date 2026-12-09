@@ -27,6 +27,8 @@ const (
 
 // Every Host API method must have an explicit workspace-binding decision.
 var hostAPIWorkspaceBindings = map[extensionprotocol.HostAPIMethod]HostAPIWorkspaceBinding{
+	extensionprotocol.HostAPIMethodWorktreesGet:             HostAPIWorkspaceBindingID,
+	extensionprotocol.HostAPIMethodWorktreesRemove:          HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSessionsList:             HostAPIWorkspaceBindingPath,
 	extensionprotocol.HostAPIMethodSessionsVerdict:          HostAPIWorkspaceBindingPath,
 	extensionprotocol.HostAPIMethodSessionsUsage:            HostAPIWorkspaceBindingID,

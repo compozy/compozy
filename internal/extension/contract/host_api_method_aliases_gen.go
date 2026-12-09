@@ -11,6 +11,8 @@ const (
 	HostAPIMethodSessionsAnnotate         = extensionprotocol.HostAPIMethodSessionsAnnotate
 	HostAPIMethodSessionsPrompt           = extensionprotocol.HostAPIMethodSessionsPrompt
 	HostAPIMethodSessionsPromptStatus     = extensionprotocol.HostAPIMethodSessionsPromptStatus
+	HostAPIMethodWorktreesGet             = extensionprotocol.HostAPIMethodWorktreesGet
+	HostAPIMethodWorktreesRemove          = extensionprotocol.HostAPIMethodWorktreesRemove
 	HostAPIMethodSessionsRuntimeSet       = extensionprotocol.HostAPIMethodSessionsRuntimeSet
 	HostAPIMethodSessionsRuntimeClear     = extensionprotocol.HostAPIMethodSessionsRuntimeClear
 	HostAPIMethodSessionsInputsList       = extensionprotocol.HostAPIMethodSessionsInputsList

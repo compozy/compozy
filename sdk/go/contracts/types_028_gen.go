@@ -7,6 +7,77 @@ import (
 	"time"
 )
 
+type ToolPostCallPayload struct {
+	Event            HookEvent       `json:"event"`
+	Timestamp        time.Time       `json:"timestamp"`
+	LineageKind      string          `json:"lineage_kind,omitempty"`
+	ParentSessionID  string          `json:"parent_session_id,omitempty"`
+	ProfileID        string          `json:"profile_id,omitempty"`
+	SessionID        string          `json:"session_id,omitempty"`
+	SessionName      string          `json:"session_name,omitempty"`
+	SessionType      string          `json:"session_type,omitempty"`
+	AgentName        string          `json:"agent_name,omitempty"`
+	WorkspaceID      string          `json:"workspace_id,omitempty"`
+	Workspace        string          `json:"workspace,omitempty"`
+	WorktreeID       string          `json:"worktree_id,omitempty"`
+	ACPSessionID     string          `json:"acp_session_id,omitempty"`
+	State            string          `json:"state,omitempty"`
+	SoulSnapshotID   string          `json:"soul_snapshot_id,omitempty"`
+	SoulDigest       string          `json:"soul_digest,omitempty"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+	TurnID           string          `json:"turn_id,omitempty"`
+	ComputerID       string          `json:"computer_id,omitempty"`
+	ToolCallID       string          `json:"tool_call_id,omitempty"`
+	ToolID           string          `json:"tool_id,omitempty"`
+	ReadOnly         bool            `json:"read_only,omitempty"`
+	HasResultViews   bool            `json:"has_result_views,omitempty"`
+	PinnedResultView string          `json:"pinned_result_view,omitempty"`
+	Title            string          `json:"title,omitempty"`
+	ToolInput        json.RawMessage `json:"tool_input,omitempty"`
+	ToolResult       json.RawMessage `json:"tool_result,omitempty"`
+	ResultView       string          `json:"result_view,omitempty"`
+}
+
+type ToolPostErrorPatch struct {
+	Deny       bool            `json:"deny,omitempty"`
+	DenyReason string          `json:"deny_reason,omitempty"`
+	Title      *string         `json:"title,omitempty"`
+	ToolResult json.RawMessage `json:"tool_result,omitempty"`
+	Error      *string         `json:"error,omitempty"`
+}
+
+type ToolPostErrorPayload struct {
+	Event            HookEvent       `json:"event"`
+	Timestamp        time.Time       `json:"timestamp"`
+	LineageKind      string          `json:"lineage_kind,omitempty"`
+	ParentSessionID  string          `json:"parent_session_id,omitempty"`
+	ProfileID        string          `json:"profile_id,omitempty"`
+	SessionID        string          `json:"session_id,omitempty"`
+	SessionName      string          `json:"session_name,omitempty"`
+	SessionType      string          `json:"session_type,omitempty"`
+	AgentName        string          `json:"agent_name,omitempty"`
+	WorkspaceID      string          `json:"workspace_id,omitempty"`
+	Workspace        string          `json:"workspace,omitempty"`
+	WorktreeID       string          `json:"worktree_id,omitempty"`
+	ACPSessionID     string          `json:"acp_session_id,omitempty"`
+	State            string          `json:"state,omitempty"`
+	SoulSnapshotID   string          `json:"soul_snapshot_id,omitempty"`
+	SoulDigest       string          `json:"soul_digest,omitempty"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+	TurnID           string          `json:"turn_id,omitempty"`
+	ComputerID       string          `json:"computer_id,omitempty"`
+	ToolCallID       string          `json:"tool_call_id,omitempty"`
+	ToolID           string          `json:"tool_id,omitempty"`
+	ReadOnly         bool            `json:"read_only,omitempty"`
+	HasResultViews   bool            `json:"has_result_views,omitempty"`
+	PinnedResultView string          `json:"pinned_result_view,omitempty"`
+	Title            string          `json:"title,omitempty"`
+	ToolInput        json.RawMessage `json:"tool_input,omitempty"`
+	Error            string          `json:"error,omitempty"`
+}
+
 type ToolPreCallPayload struct {
 	Event            HookEvent       `json:"event"`
 	Timestamp        time.Time       `json:"timestamp"`
@@ -260,35 +331,4 @@ type ViewFrame struct {
 	Resync      bool            `json:"resync,omitempty"`
 	Effects     []Effect        `json:"effects,omitempty"`
 	Handlers    []string        `json:"handlers"`
-}
-
-type ViewOpenRequest struct {
-	Session      *PanelSessionContext   `json:"session,omitempty"`
-	Host         *PanelHostCapabilities `json:"host,omitempty"`
-	ViewSession  string                 `json:"view_session"`
-	View         string                 `json:"view"`
-	ProfileLens  ProfileLens            `json:"profile_lens"`
-	Workspace    WorkspaceID            `json:"workspace"`
-	Client       ClientID               `json:"client"`
-	Args         map[string]any         `json:"args,omitempty"`
-	Capabilities []string               `json:"capabilities,omitempty"`
-}
-
-type ViewPatch struct {
-	ViewID string    `json:"view_id"`
-	From   string    `json:"from"`
-	To     string    `json:"to"`
-	Ops    []PatchOp `json:"ops"`
-}
-
-type ViewPayload struct {
-	Panel    *Panel      `json:"panel,omitempty"`
-	View     string      `json:"view"`
-	Chrome   *ViewChrome `json:"chrome,omitempty"`
-	Sections []Section   `json:"sections,omitempty"`
-	Chips    []Chip      `json:"chips,omitempty"`
-	Empty    *EmptyState `json:"empty,omitempty"`
-	Detail   *DetailBody `json:"detail,omitempty"`
-	Form     *FormBody   `json:"form,omitempty"`
-	Grid     *GridBody   `json:"grid,omitempty"`
 }

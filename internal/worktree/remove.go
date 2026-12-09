@@ -42,6 +42,8 @@ type HookPreRemovePayload struct {
 type removalMode struct {
 	force      bool
 	keepBranch bool
+	guarded    bool
+	landedIn   string
 }
 
 func (s *Service) Remove(
@@ -98,12 +100,15 @@ func (s *Service) remove(
 		return nil, ErrNotReady
 	}
 	if item.State == StateMissing {
+		if err := s.checkGuardedRemoval(ctx, *item, mode); err != nil {
+			return nil, err
+		}
 		return nil, s.removeMissing(ctx, *item)
 	}
 	if _, err := s.capability.Check(ctx); err != nil {
 		return nil, err
 	}
-	swapped, err := s.store.FenceRemoval(ctx, workspaceID, item.ID, mode.keepBranch, s.now().UTC())
+	swapped, err := s.fenceRemoval(ctx, *item, mode)
 	if err != nil {
 		return nil, fmt.Errorf("worktree: fence removal: %w", err)
 	}
@@ -308,6 +313,11 @@ func (s *Service) evaluateFencedRemoval(
 	if err != nil {
 		return false, RemovalRisk{}, nil, err
 	}
+	if presence == checkoutOrphaned {
+		if err := s.checkGuardedRemoval(ctx, item, mode); err != nil {
+			return false, RemovalRisk{}, nil, err
+		}
+	}
 	switch presence {
 	case checkoutAbsent:
 		if err := s.requireNoActiveSession(ctx, item); err != nil {
@@ -337,14 +347,14 @@ func (s *Service) authoritativeRemovalEvaluation(
 	if err := s.requireNoActiveSession(ctx, item); err != nil {
 		return RemovalRisk{}, nil, err
 	}
-	if mode.keepBranch {
+	if mode.keepBranch || mode.guarded {
 		if err := s.requireNoBoundSession(ctx, item); err != nil {
 			return RemovalRisk{}, nil, err
 		}
 	}
 	risk, err := s.removalRisk(ctx, item)
 	if err != nil {
-		return RemovalRisk{}, nil, fmt.Errorf("%w: %v", ErrSafetyCheckFailed, err)
+		return RemovalRisk{}, nil, fmt.Errorf("%w: %w", ErrSafetyCheckFailed, err)
 	}
 	classified := risk
 	if mode.keepBranch {
@@ -352,6 +362,9 @@ func (s *Service) authoritativeRemovalEvaluation(
 		classified.UnpushedCommits = 0
 	}
 	refusalResult, err := classifyRemovalRisk(classified, mode.force)
+	if err == nil && refusalResult == nil {
+		err = s.checkLandedRemoval(ctx, item, mode)
+	}
 	return risk, refusalResult, err
 }
 

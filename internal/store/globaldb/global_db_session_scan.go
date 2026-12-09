@@ -40,6 +40,7 @@ type sessionInfoRow struct {
 	originAgentName        string
 	archivedAt             sql.NullString
 	acpSessionID           sql.NullString
+	stopActor              sql.NullString
 	stopReason             sql.NullString
 	stopDetail             sql.NullString
 	failureKind            sql.NullString
@@ -83,6 +84,7 @@ func scanSessionInfo(scanner rowScanner) (store.SessionInfo, error) {
 	}
 
 	session := row.session
+	session.StopActor = row.stopActor.String
 	session.Annotation = row.annotation.value()
 	session.AnnotationIntent = row.annotationIntent.String
 	if row.name.Valid {
@@ -294,6 +296,8 @@ func scanSessionInfoRow(scanner rowScanner) (sessionInfoRow, error) {
 		&row.session.State,
 		&row.archivedAt,
 		&row.acpSessionID,
+		&row.stopActor,
+		&row.session.StopSeq,
 		&row.stopReason,
 		&row.session.StopEscalated, &row.session.StopVerificationFailed,
 		&row.stopDetail,

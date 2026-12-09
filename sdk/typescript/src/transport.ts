@@ -251,6 +251,7 @@ export class StdioTransport implements TransportLike {
         return;
       }
       if (!("id" in parsed) || parsed.id === undefined || parsed.id === null) {
+        void this.dispatchNotification(parsed);
         return;
       }
       this.startRequest(parsed);
@@ -262,6 +263,17 @@ export class StdioTransport implements TransportLike {
     }
 
     this.fail(new InvalidRequestError("invalid json-rpc envelope"));
+  }
+
+  private async dispatchNotification(notification: RequestFrame): Promise<void> {
+    const handler = this.handlers.get(notification.method.trim());
+    if (handler) {
+      try {
+        await handler(notification.params, notification, new AbortController().signal);
+      } catch {
+        // A notification has no response slot. SDK service handlers report their own errors.
+      }
+    }
   }
 
   private startRequest(request: RequestFrame): void {

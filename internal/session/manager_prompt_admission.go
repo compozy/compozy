@@ -154,6 +154,14 @@ func (m *Manager) submitAdmittedPromptByTarget(
 		replayed.TargetInLater = parked && replayed.Status == store.SessionPromptResultStatusQueued
 		return *replayed, nil
 	}
+	if err := checkPromptStopActor(
+		ctx,
+		State(target.meta.State),
+		target.meta.StopActor,
+		target.meta.PendingStopActor,
+	); err != nil {
+		return SendPromptResult{}, err
+	}
 	if !found && sender != "" {
 		if err := m.checkSessionMessageBudget(ctx, sender, req.target); err != nil {
 			return SendPromptResult{}, err
@@ -224,6 +232,9 @@ func (m *Manager) dispatchAdmittedPrompt(
 
 	session.worktreeBindingAdmissionMu.RLock()
 	defer session.worktreeBindingAdmissionMu.RUnlock()
+	if err := session.checkPromptStopActor(ctx); err != nil {
+		return SendPromptResult{}, err
+	}
 	if preparation.request.expectedTurnID != "" {
 		if _, err := requireExpectedActiveTurn(session, preparation.request.expectedTurnID); err != nil {
 			return SendPromptResult{}, err
@@ -484,16 +495,4 @@ func (m *Manager) interruptAdmittedPrompt(
 	result.Replayed = !created
 	m.replyWatchSendResult(ctx, admission, nil)
 	return result, nil
-}
-
-func (m *Manager) checkPromptAdmissionSuperseded(ctx context.Context, sessionID string) error {
-	if err := m.refuseReplacedSession(ctx, sessionID, false); err != nil {
-		return err
-	}
-	if reader, ok := m.promptAdmissionStore.(interface {
-		CheckSessionSuperseded(context.Context, string) error
-	}); ok {
-		return reader.CheckSessionSuperseded(ctx, sessionID)
-	}
-	return nil
 }

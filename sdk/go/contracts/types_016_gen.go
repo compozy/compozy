@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+type ProfileLens struct {
+	ID   ProfileLensID `json:"profile_lens_id"`
+	Name string        `json:"profile_name"`
+}
+
 type ProfileLensID string
 
 type PromptAdmissionState string
@@ -144,5 +149,3 @@ type Resolution struct {
 type ResolutionReason string
 
 type ResolutionStatus string
-
-type ResolvedWorktreeMode string

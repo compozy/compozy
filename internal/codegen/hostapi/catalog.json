@@ -83,6 +83,32 @@
         }
     },
     {
+        "constant": "HostAPIMethodWorktreesGet",
+        "wire": "worktrees/get",
+        "family": "core",
+        "params": {
+            "name": "WorktreesGetParams",
+            "value": "WorktreesGetParams{}"
+        },
+        "result": {
+            "name": "WorktreesGetResult",
+            "value": "WorktreesGetResult{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodWorktreesRemove",
+        "wire": "worktrees/remove",
+        "family": "core",
+        "params": {
+            "name": "WorktreesRemoveParams",
+            "value": "WorktreesRemoveParams{}"
+        },
+        "result": {
+            "name": "WorktreesRemoveResult",
+            "value": "WorktreesRemoveResult{}"
+        }
+    },
+    {
         "constant": "HostAPIMethodSessionsRuntimeSet",
         "wire": "sessions/runtime/set",
         "family": "core",

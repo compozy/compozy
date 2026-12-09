@@ -26,6 +26,9 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 	if ctx == nil {
 		return SendPromptResult{}, errors.New("session: prompt context is required")
 	}
+	if len(opts.RefuseIfStoppedBy) != 0 {
+		ctx = context.WithValue(ctx, promptStopActorsKey{}, opts.RefuseIfStoppedBy)
+	}
 	defer m.trackPromptAdmission(id)()
 	defer func() {
 		if err == nil {

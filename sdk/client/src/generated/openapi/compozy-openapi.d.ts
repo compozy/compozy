@@ -18431,6 +18431,9 @@ export interface components {
         | "agent_crashed"
         | "hook_stopped"
         | "shutdown";
+      /** Format: int64 */
+      stop_seq?: number | null;
+      stopped_by?: string;
       subagent_summary?: components["schemas"]["SubagentSummaryPayload"] | null;
       supervision: components["schemas"]["SupervisionState"] | null;
       supports_source_replacement?: boolean;

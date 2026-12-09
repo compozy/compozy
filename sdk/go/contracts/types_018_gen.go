@@ -4,6 +4,8 @@ package contracts
 
 import "time"
 
+type RunStatus string
+
 type RuntimeSelectionPayload struct {
 	Provider        string                    `json:"provider"`
 	Model           string                    `json:"model,omitempty"`
@@ -100,6 +102,27 @@ type SessionAttentionChangedPayload struct {
 
 type SessionAttentionObservationPatch struct{}
 
+type SessionChangePending struct {
+	Questions int `json:"questions"`
+	Approvals int `json:"approvals"`
+}
+
+type SessionChangedNotification struct {
+	SessionID         string                   `json:"session_id"`
+	Revision          int64                    `json:"revision"`
+	Annotation        SessionAnnotationPayload `json:"annotation"`
+	Runtime           SessionRuntimePayload    `json:"runtime"`
+	Activity          string                   `json:"activity"`
+	Turn              *ExtensionSessionTurn    `json:"turn,omitempty"`
+	StoppedBy         string                   `json:"stopped_by,omitempty"`
+	StopSeq           int64                    `json:"stop_seq"`
+	Released          bool                     `json:"released"`
+	Archived          bool                     `json:"archived"`
+	Deleted           bool                     `json:"deleted"`
+	Pending           SessionChangePending     `json:"pending"`
+	LastProviderError string                   `json:"last_provider_error,omitempty"`
+}
+
 type SessionChildWorktree struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
@@ -177,33 +200,4 @@ type SessionDerivationPayload struct {
 	InheritedMessageCount *int        `json:"inherited_message_count,omitzero"`
 	ReplayMessageCount    *int        `json:"replay_message_count,omitzero"`
 	ReplayOmittedCount    *int        `json:"replay_omitted_count,omitzero"`
-}
-
-type SessionEvent struct {
-	Type      string    `json:"type"`
-	Timestamp time.Time `json:"timestamp"`
-	Data      any       `json:"data,omitempty"`
-}
-
-type SessionEventsParams struct {
-	WorkspaceID string    `json:"workspace_id"`
-	SessionID   string    `json:"session_id"`
-	Type        string    `json:"type,omitempty"`
-	AgentName   string    `json:"agent_name,omitempty"`
-	TurnID      string    `json:"turn_id,omitempty"`
-	Limit       int       `json:"limit,omitempty"`
-	Offset      int64     `json:"offset,omitempty"`
-	Since       time.Time `json:"since,omitzero"`
-}
-
-type SessionFailureHealth struct {
-	SessionID       string      `json:"session_id"`
-	AgentName       string      `json:"agent_name,omitempty"`
-	Provider        string      `json:"provider,omitempty"`
-	WorkspaceID     string      `json:"workspace_id,omitempty"`
-	State           string      `json:"state,omitempty"`
-	FailureKind     FailureKind `json:"failure_kind"`
-	Summary         string      `json:"summary,omitempty"`
-	CrashBundlePath string      `json:"crash_bundle_path,omitempty"`
-	UpdatedAt       time.Time   `json:"updated_at"`
 }

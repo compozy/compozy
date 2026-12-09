@@ -95,6 +95,8 @@ type sessionStartSpec struct {
 	clearEventStoreOnOpen    bool
 	createdAt                time.Time
 	acpSessionID             string
+	stopActor                string
+	stopSeq                  int64
 	stopReason               store.StopReason
 	stopDetail               string
 	failure                  *store.SessionFailure

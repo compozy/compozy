@@ -393,7 +393,7 @@ INSERT INTO sessions (
   parent_session_id, root_session_id, spawn_depth, spawn_role, ttl_expires_at,
   auto_stop_on_parent, notify_creator, spawn_budget_json, permission_policy_json,
   lineage_kind, origin_message_id, origin_agent_name,
-  acp_session_id, stop_reason, stop_escalated, stop_verification_failed, stop_detail, failure_kind, failure_summary, crash_bundle_path,
+  acp_session_id, stop_actor, stop_seq, stop_reason, stop_escalated, stop_verification_failed, stop_detail, failure_kind, failure_summary, crash_bundle_path,
   subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason, activity_json,
   transcript_epoch, soul_snapshot_id, soul_digest, parent_soul_digest,
   annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold, annotation_intent,
@@ -414,14 +414,14 @@ INSERT INTO sessions (
   ?30, ?31, ?32, ?33,
   ?34, ?35, ?36, ?37,
   ?38, ?39, ?40,
-  ?41, ?42, ?43, ?44, ?45, ?46,
-  ?47, ?48, ?49,
-  ?50, ?51, ?52,
-  ?53, ?54, ?55,
-  ?56, ?57, ?58,
-  ?59, ?60, ?61,
-  ?62, ?63, ?64,
-  ?65, ?66
+  ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48,
+  ?49, ?50, ?51,
+  ?52, ?53, ?54,
+  ?55, ?56, ?57,
+  ?58, ?59, ?60,
+  ?61, ?62, ?63,
+  ?64, ?65, ?66,
+  ?67, ?68
 WHERE ?26 IS NULL
    OR EXISTS (
       SELECT 1
@@ -474,6 +474,8 @@ ON CONFLICT(id) DO UPDATE SET
   origin_message_id = excluded.origin_message_id,
   origin_agent_name = excluded.origin_agent_name,
   acp_session_id = excluded.acp_session_id,
+  stop_actor = excluded.stop_actor,
+  stop_seq = excluded.stop_seq,
   stop_reason = excluded.stop_reason,
   stop_escalated = excluded.stop_escalated,
   stop_verification_failed = excluded.stop_verification_failed,
@@ -538,6 +540,8 @@ type UpsertSessionParams struct {
 	OriginMessageID          sql.NullString `json:"origin_message_id"`
 	OriginAgentName          string         `json:"origin_agent_name"`
 	AcpSessionID             sql.NullString `json:"acp_session_id"`
+	StopActor                sql.NullString `json:"stop_actor"`
+	StopSeq                  int64          `json:"stop_seq"`
 	StopReason               sql.NullString `json:"stop_reason"`
 	StopEscalated            bool           `json:"stop_escalated"`
 	StopVerificationFailed   bool           `json:"stop_verification_failed"`
@@ -608,6 +612,8 @@ func (q *Queries) UpsertSession(ctx context.Context, arg UpsertSessionParams) (i
 		arg.OriginMessageID,
 		arg.OriginAgentName,
 		arg.AcpSessionID,
+		arg.StopActor,
+		arg.StopSeq,
 		arg.StopReason,
 		arg.StopEscalated,
 		arg.StopVerificationFailed,

@@ -3,6 +3,7 @@ package contract
 import "github.com/compozy/compozy/internal/hooks"
 
 var sdkHostControlTypes = []NamedType{
+	{Name: "SessionChangedNotification", Value: SessionChangedNotification{}},
 	{Name: "HostAPIMethod", Value: HostAPIMethod("")},
 	{Name: "HookEvent", Value: hooks.HookEvent("")},
 	{Name: "DescribePayload", Value: DescribePayload{}},

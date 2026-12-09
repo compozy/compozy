@@ -74,6 +74,7 @@ func (m *Manager) submitProfiledPromptRequest(
 	req promptRequest,
 	session *Session,
 ) (_ <-chan acp.AgentEvent, err error) {
+	req.refuseIfStoppedBy = promptStopActors(ctx)
 	promptExecutionCtx, cancelPromptExecution := m.promptExecutionContext(withActivationAdmission(ctx), false)
 	proc, err := session.beginExclusivePromptSetupForRequest(req, cancelPromptExecution)
 	if err != nil {

@@ -70,6 +70,9 @@ func buildHostAPIOptions(
 			},
 		))
 	}
+	if deps.Worktrees != nil {
+		opts = append(opts, extensionpkg.WithHostAPIWorktrees(deps.Worktrees, deps.Annotations))
+	}
 	return opts
 }
 

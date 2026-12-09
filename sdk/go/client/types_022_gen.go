@@ -351,6 +351,8 @@ type SessionPayload struct {
 	PinnedAt                  *time.Time                       `json:"pinned_at,omitempty"`
 	Later                     *SessionLaterPayload             `json:"later,omitempty"`
 	ReturnedFromLaterAt       *time.Time                       `json:"returned_from_later_at,omitempty"`
+	StoppedBy                 string                           `json:"stopped_by,omitempty"`
+	StopSeq                   *int64                           `json:"stop_seq,omitempty"`
 	StopReason                StopReason                       `json:"stop_reason,omitempty"`
 	StopCause                 string                           `json:"stop_cause,omitempty"`
 	Attention                 string                           `json:"attention,omitempty"`

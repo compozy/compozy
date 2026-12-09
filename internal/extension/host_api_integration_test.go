@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -28,6 +30,7 @@ import (
 	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 func withHostAPIHooks(hooks *hookspkg.Hooks) hostAPITestEnvOption {
@@ -1392,4 +1395,491 @@ func completeHeldHostPrompt(held heldHostAPIPrompt) {
 		Type: acp.EventTypeDone, TurnID: held.request.TurnID, PromptStopReason: acp.PromptStopReasonEndTurn,
 	}
 	close(held.events)
+}
+
+// IT-026. The Host API admission suite owns the refusal and the session facts exposed to providers.
+func TestHostAPIIntegrationStopActorAdmission(t *testing.T) {
+	t.Parallel()
+	env := newPromptAdmissionHostAPIEnv(t)
+	env.grant(
+		promptTestExtension,
+		[]string{"sessions/prompt", "sessions/prompt/status", "sessions/stop", "sessions/list"},
+		[]string{"session.read", "session.write"},
+	)
+	target, sender := env.createSession(t), env.createSession(t)
+	ctx := t.Context()
+	if err := env.sessions.Stop(ctx, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertHostStopFacts(t, env, target.ID, "human", 1)
+	guarded := promptHostAPIParams(target.ID, env.workspaceID, "stop-actor-refuse")
+	guarded.RefuseIfStoppedBy = []string{"human"}
+	guarded.WhenBusy = extensioncontract.PromptWhenBusyQueue
+	_, err := env.call(t, promptTestExtension, "sessions/prompt", guarded)
+	assertPromptHostError(t, err, HostAPIInvalidParamsCode, "session_stopped")
+	assertHostPromptState(t, env, guarded, session.PromptAdmissionUnknown, "", "")
+	if calls := env.driver.promptCalls(); len(calls) != 0 {
+		t.Fatalf("refusal started a prompt: %+v", calls)
+	}
+
+	restart := promptHostAPIParams(target.ID, env.workspaceID, "stop-actor-restart")
+	submitHostPrompt(t, env, restart)
+	assertHostStopFacts(t, env, target.ID, "human", 1)
+	if err := env.sessions.Stop(session.WithActingSession(ctx, sender.ID), target.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertHostStopFacts(t, env, target.ID, "agent_session", 2)
+	allowed := promptHostAPIParams(target.ID, env.workspaceID, "stop-actor-allow")
+	allowed.RefuseIfStoppedBy = guarded.RefuseIfStoppedBy
+	allowed.WhenBusy = extensioncontract.PromptWhenBusyQueue
+	if result := submitHostPrompt(t, env, allowed); result.TurnID == "" {
+		t.Fatalf("agent-stopped session did not start: %+v", result)
+	}
+	_, err = env.call(t, promptTestExtension, "sessions/stop", map[string]string{
+		"workspace_id": env.workspaceID, "session_id": target.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertHostStopFacts(t, env, target.ID, "extension:"+promptTestExtension, 3)
+}
+
+func assertHostStopFacts(t *testing.T, env *hostAPITestEnv, id, actor string, seq int64) {
+	t.Helper()
+	infos, err := env.registry.ListSessions(t.Context(), storepkg.SessionListQuery{
+		ID: id, ReadScope: storepkg.ReadScope{ProfileID: storepkg.DefaultProfileID},
+	})
+	if err != nil || len(infos) != 1 || infos[0].StopActor != actor || infos[0].StopSeq != seq {
+		t.Fatalf("durable stop facts = %+v, %v; want %s at %d", infos, err, actor, seq)
+	}
+	value, err := env.call(t, promptTestExtension, "sessions/list", map[string]string{"workspace": env.workspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var summaries []hostAPISessionSummary
+	decodeResult(t, value, &summaries)
+	for _, summary := range summaries {
+		if summary.ID == id && summary.StoppedBy == actor && summary.StopSeq == seq {
+			return
+		}
+	}
+	t.Fatalf("sessions/list = %+v; want %s stopped by %s at %d", summaries, id, actor, seq)
+}
+
+// IT-010. Drive the persistent session lifecycle and observe provider notification routing and coalescing.
+func TestHostAPIIntegrationSessionChangedLifecycle(t *testing.T) {
+	t.Parallel()
+	env := newPromptAdmissionHostAPIEnv(t)
+	target := env.createSession(t)
+	started := holdHostAPIPrompts(env)
+	capture := &sessionNoticeProcess{
+		frames:    make(chan extensioncontract.SessionChangedNotification, 32),
+		blockNext: make(chan sessionNoticeGate, 1),
+	}
+	manager := startSessionNoticeManager(t, env, capture)
+	annotateNoticeSession(t, env, target.ID, "subscriber")
+
+	params := promptHostAPIParams(target.ID, env.workspaceID, "session-changed")
+	params.Wait = extensioncontract.PromptWaitAdmission
+	submitHostPrompt(t, env, params)
+	held := testutil.Receive(t, "running prompt", 5*time.Second, started)
+	first := nextSessionNotice(t, capture, func(frame extensioncontract.SessionChangedNotification) bool {
+		return frame.Activity == "working" && frame.Turn != nil
+	})
+	if first.Turn.ID != held.request.TurnID || first.Turn.State != "running" {
+		t.Fatalf("started notice = %+v, want turn %s", first, held.request.TurnID)
+	}
+	completeHeldHostPrompt(held)
+	nextSessionNotice(t, capture, func(frame extensioncontract.SessionChangedNotification) bool {
+		return frame.Activity == "idle" && frame.Turn != nil && frame.Turn.State == "completed"
+	})
+
+	block := sessionNoticeGate{entered: make(chan struct{}), release: make(chan struct{})}
+	capture.blockNext <- block
+	env.sessions.PublishSessionCatalogChanged(t.Context(), target.ID)
+	testutil.Receive(t, "blocked subscriber", 5*time.Second, block.entered)
+	for range 50 {
+		env.sessions.PublishSessionCatalogChanged(t.Context(), target.ID)
+	}
+	if err := env.sessions.Stop(t.Context(), target.ID); err != nil {
+		t.Fatal(err)
+	}
+	manager.mu.Lock()
+	pending := len(manager.sessionChanges.pending)
+	manager.mu.Unlock()
+	close(block.release)
+	if pending != 1 {
+		t.Fatalf("coalescing retained %d pending notices for one session", pending)
+	}
+	stopped := nextSessionNotice(t, capture, func(frame extensioncontract.SessionChangedNotification) bool {
+		return frame.Activity == "stopped" && frame.StopSeq == 1
+	})
+	if stopped.StoppedBy != "human" || stopped.Turn == nil || stopped.Turn.ID != first.Turn.ID {
+		t.Fatalf("stopped notice = %+v", stopped)
+	}
+	if _, err := env.sessions.Archive(t.Context(), env.workspaceID, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	nextSessionNotice(
+		t,
+		capture,
+		func(frame extensioncontract.SessionChangedNotification) bool { return frame.Archived },
+	)
+	if err := env.sessions.Delete(t.Context(), target.ID); err != nil {
+		t.Fatal(err)
+	}
+	deleted := nextSessionNotice(
+		t,
+		capture,
+		func(frame extensioncontract.SessionChangedNotification) bool { return frame.Deleted },
+	)
+	if deleted.Turn == nil || deleted.Turn.ID != first.Turn.ID || deleted.StopSeq != 1 {
+		t.Fatalf("deleted notice = %+v", deleted)
+	}
+	assertSessionSubscriberScope(t, env, manager)
+}
+
+type sessionNoticeGate struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+type sessionNoticeProcess struct {
+	processHandle
+	frames    chan extensioncontract.SessionChangedNotification
+	blockNext chan sessionNoticeGate
+}
+
+func (p *sessionNoticeProcess) Notify(ctx context.Context, method string, params any) error {
+	if method != "sessions/changed" {
+		return fmt.Errorf("unexpected notification method %s", method)
+	}
+	frame, ok := params.(extensioncontract.SessionChangedNotification)
+	if !ok {
+		return fmt.Errorf("unexpected notification payload %T", params)
+	}
+	select {
+	case gate := <-p.blockNext:
+		close(gate.entered)
+		select {
+		case <-gate.release:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	default:
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case p.frames <- frame:
+		return nil
+	}
+}
+
+func startSessionNoticeManager(t *testing.T, env *hostAPITestEnv, capture *sessionNoticeProcess) *Manager {
+	t.Helper()
+	manager := NewManager(nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	manager.started, manager.lifecycleCtx = true, ctx
+	manager.extensions = map[string]*managedExtension{
+		"subscriber": {
+			key: GlobalInstanceKey("subscriber"), active: true, process: capture,
+			info:       ExtensionInfo{Capabilities: CapabilitiesConfig{Provides: []string{"session.subscriber"}}},
+			initialize: &subprocess.InitializeResponse{ImplementedMethods: []string{"sessions/changed"}},
+		},
+		"no-subscription": {
+			key: GlobalInstanceKey("no-subscription"), active: true,
+			process:    &sessionNoticeProcess{frames: make(chan extensioncontract.SessionChangedNotification, 8)},
+			initialize: &subprocess.InitializeResponse{ImplementedMethods: []string{"sessions/changed"}},
+		},
+	}
+	env.sessions.SetExtensionSessionCatalogObserver(func(event session.CatalogEvent) {
+		manager.QueueSessionChange(env.sessions, event)
+	})
+	t.Cleanup(func() {
+		env.sessions.SetExtensionSessionCatalogObserver(nil)
+		cancel()
+		manager.wg.Wait()
+	})
+	return manager
+}
+
+func annotateNoticeSession(t *testing.T, env *hostAPITestEnv, id, namespace string) {
+	t.Helper()
+	if err := env.registry.CompareAndSetSessionAnnotation(t.Context(), storepkg.SessionAnnotationUpdate{
+		SessionID: id, WorkspaceID: env.workspaceID, ProfileID: storepkg.DefaultProfileID, Namespace: namespace,
+		Annotation: &storepkg.SessionAnnotation{Namespace: namespace, Key: "roster", Kind: "member", Name: id},
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func nextSessionNotice(
+	t *testing.T, p *sessionNoticeProcess, match func(extensioncontract.SessionChangedNotification) bool,
+) extensioncontract.SessionChangedNotification {
+	t.Helper()
+	for {
+		frame := testutil.Receive(t, "session change notification", 5*time.Second, p.frames)
+		if match(frame) {
+			return frame
+		}
+	}
+}
+
+func assertSessionSubscriberScope(t *testing.T, env *hostAPITestEnv, manager *Manager) {
+	t.Helper()
+	for _, namespace := range []string{"other-namespace", "no-subscription"} {
+		other := env.createSession(t)
+		annotateNoticeSession(t, env, other.ID, namespace)
+		env.sessions.PublishSessionCatalogChanged(t.Context(), other.ID)
+	}
+	manager.wg.Wait()
+	for _, provider := range manager.extensions {
+		select {
+		case unexpected := <-noticeFrames(t, provider.process):
+			t.Fatalf("unscoped notification = %+v", unexpected)
+		default:
+		}
+	}
+}
+
+func noticeFrames(t *testing.T, process processHandle) <-chan extensioncontract.SessionChangedNotification {
+	t.Helper()
+	p, ok := process.(*sessionNoticeProcess)
+	if !ok {
+		t.Fatalf("unexpected session subscriber process %T", process)
+	}
+	return p.frames
+}
+
+// IT-009. This Host API boundary exercises production checkout operations against real Git and SQLite.
+func TestHostAPIIntegrationExtensionWorktreeFacts(t *testing.T) {
+	t.Parallel()
+	env, service, git := setupHostWorktreeFacts(t)
+	item, err := service.Create(t.Context(), env.workspaceID, worktree.CreateOptions{
+		ProfileID: storepkg.DefaultProfileID, Name: "extension-checkout",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := extensioncontract.WorktreesRemoveParams{WorkspaceID: env.workspaceID, WorktreeID: item.ID}
+	seedWorktreeOwner(t, env, item)
+	assertWorktreeRefusal(t, env, target, "worktree_session_active")
+	setHostWorktreeSessionState(t, env, item, string(session.StateStopped))
+	assertWorktreeRefusal(t, env, target, "worktree_session_bound")
+	if _, err := env.registry.SetSessionArchived(
+		t.Context(),
+		env.workspaceID,
+		"worktree-owner-"+item.ID,
+		true,
+	); err != nil {
+		t.Fatal(err)
+	}
+	assertUnreadableWorktreeRefusal(t, env, git, item, target)
+	if err := os.WriteFile(filepath.Join(item.Path, "member.txt"), []byte("member work\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	assertWorktreeRefusal(t, env, target, "worktree_dirty_requires_force")
+	_, err = env.call(t, "checkout-provider", "worktrees/remove", map[string]any{
+		"workspace_id": env.workspaceID, "worktree_id": item.ID, "force": true,
+	})
+	assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+	git(item.Path, "add", "member.txt")
+	git(item.Path, "commit", "-m", "member")
+	assertWorktreeRefusal(t, env, target, "worktree_unpushed_requires_force")
+
+	git(item.Path, "push", "origin", "HEAD:refs/heads/"+item.Branch)
+	assertHostWorktreeFacts(t, env, item)
+	target.LandedIn = &extensioncontract.WorktreeLandedIn{SessionID: "missing-landing-session"}
+	assertWorktreeRefusal(t, env, target, "worktree_safety_check_failed")
+	target.LandedIn.SessionID = "landing-session"
+	assertWorktreeRefusal(t, env, target, "worktree_unmerged")
+	git(env.workspace.RootDir, "merge", "--ff-only", item.Branch)
+	value, err := env.call(t, "checkout-provider", "worktrees/remove", target)
+	if err != nil || value != (extensioncontract.WorktreesRemoveResult{Removed: true}) {
+		t.Fatalf("remove landed worktree = %+v, error = %v", value, err)
+	}
+	if _, err := os.Stat(item.Path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("removed working copy remains: %v", err)
+	}
+}
+
+func setupHostWorktreeFacts(t *testing.T) (*hostAPITestEnv, *worktree.Service, func(string, ...string) string) {
+	t.Helper()
+	env := newHostAPITestEnv(t)
+	runner, err := worktree.NewRealGitRunner(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		stdout, stderr, err := runner.Run(t.Context(), dir, args...)
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, stderr)
+		}
+		return strings.TrimSpace(string(stdout))
+	}
+	root, remote := env.workspace.RootDir, t.TempDir()
+	git(root, "init", "-b", "main")
+	git(root, "config", "user.name", "Compozy Integration")
+	git(root, "config", "user.email", "integration@compozy.test")
+	git(root, "commit", "--allow-empty", "-m", "initial")
+	git(remote, "init", "--bare", "-b", "main")
+	git(root, "remote", "add", "origin", remote)
+	git(root, "push", "-u", "origin", "main")
+	service := worktree.NewService(env.registry.WorktreeStore(), runner,
+		worktree.WithWorkspaceResolver(hostWorktreeResolver{
+			workspace: worktree.Workspace{ID: env.workspaceID, Root: root, Name: env.workspace.Name},
+		}),
+		worktree.WithConfig(compozyconfig.DefaultWorktreesConfig(), t.TempDir()),
+		worktree.WithSessionGuard(hostWorktreeGuard{env: env}),
+	)
+	t.Cleanup(service.Close)
+	WithHostAPIWorktrees(service, env.registry)(env.handler)
+	env.grant(
+		"checkout-provider",
+		[]string{"worktrees/get", "worktrees/remove"},
+		[]string{"session.read", "session.write"},
+	)
+	return env, service, git
+}
+
+type hostWorktreeResolver struct{ workspace worktree.Workspace }
+
+func (r hostWorktreeResolver) ResolveWorktreeWorkspace(context.Context, string, string) (worktree.Workspace, error) {
+	return r.workspace, nil
+}
+
+func (r hostWorktreeResolver) ListWorktreeWorkspaces(context.Context) ([]worktree.Workspace, error) {
+	return []worktree.Workspace{r.workspace}, nil
+}
+
+type hostWorktreeGuard struct{ env *hostAPITestEnv }
+
+func (g hostWorktreeGuard) HasActiveSession(ctx context.Context, workspace, id string) (bool, error) {
+	return g.env.registry.HasActiveWorktreeSession(ctx, workspace, id)
+}
+
+func (g hostWorktreeGuard) HasUnarchivedSession(ctx context.Context, workspace, id string) (bool, error) {
+	return g.env.registry.HasUnarchivedWorktreeSession(ctx, workspace, id)
+}
+
+func (g hostWorktreeGuard) LandingSessionWorktree(ctx context.Context, workspace, profile, id string) (string, error) {
+	rows, err := g.env.registry.ListSessions(ctx, storepkg.SessionListQuery{
+		ID: id, WorkspaceID: workspace, ReadScope: storepkg.ReadScope{ProfileID: profile},
+	})
+	if err != nil {
+		return "", err
+	}
+	if len(rows) != 1 {
+		return "", worktree.ErrNotFound
+	}
+	return rows[0].WorktreeID, nil
+}
+
+func seedWorktreeOwner(t *testing.T, env *hostAPITestEnv, item *worktree.Worktree) {
+	t.Helper()
+	lead := storepkg.SessionInfo{
+		ID: "landing-session", ProfileID: storepkg.DefaultProfileID, WorkspaceID: env.workspaceID,
+		State: string(session.StateActive), SessionType: string(session.SessionTypeUser), AgentName: "coder",
+	}
+	owner := lead
+	owner.ID, owner.WorktreeID = "worktree-owner-"+item.ID, item.ID
+	owner.InitiatorKind, owner.InitiatorID = "extension", "checkout-provider"
+	owner.Annotation = &storepkg.SessionAnnotation{
+		Namespace: owner.InitiatorID,
+		Key:       "group",
+		Kind:      "member",
+		Name:      "worker",
+	}
+	owner.AnnotationIntent = fmt.Sprintf(`{"intent":{"worktree_id":%q}}`, item.ID)
+	for _, info := range []*storepkg.SessionInfo{&lead, &owner} {
+		if err := env.registry.RegisterSession(t.Context(), info); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func setHostWorktreeSessionState(t *testing.T, env *hostAPITestEnv, item *worktree.Worktree, state string) {
+	t.Helper()
+	if err := env.registry.UpdateSessionState(t.Context(), storepkg.SessionStateUpdate{
+		ID: "worktree-owner-" + item.ID, State: state,
+	}); err != nil {
+		t.Fatalf("update %s session state: %v", item.ID, err)
+	}
+}
+
+func assertHostWorktreeFacts(t *testing.T, env *hostAPITestEnv, item *worktree.Worktree) {
+	t.Helper()
+	value, err := env.call(t, "checkout-provider", "worktrees/get", extensioncontract.WorktreesGetParams{
+		WorkspaceID: env.workspaceID, WorktreeID: item.ID,
+	})
+	facts, ok := value.(extensioncontract.WorktreesGetResult)
+	if err != nil || !ok || facts.Ahead != 1 || facts.ChangedFiles != 0 || !facts.ExistsOnRemote ||
+		facts.BaseCommit != item.CreatedHead || facts.Branch != item.Branch {
+		t.Fatalf("checkout facts = %+v, error = %v", value, err)
+	}
+}
+
+func assertWorktreeRefusal(
+	t *testing.T, env *hostAPITestEnv, target extensioncontract.WorktreesRemoveParams, code string,
+) {
+	t.Helper()
+	_, err := env.call(t, "checkout-provider", "worktrees/remove", target)
+	assertPromptHostError(t, err, HostAPIInvalidParamsCode, code)
+}
+
+// IT-009. Existing safe removal allows a committed, published branch when landed_in is omitted.
+func TestHostAPIIntegrationWorktreeRemovalWithoutLanding(t *testing.T) {
+	t.Parallel()
+	env, service, git := setupHostWorktreeFacts(t)
+	item, err := service.Create(t.Context(), env.workspaceID, worktree.CreateOptions{
+		ProfileID: storepkg.DefaultProfileID, Name: "published-checkout",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	git(item.Path, "commit", "--allow-empty", "-m", "published but unmerged")
+	git(item.Path, "push", "origin", "HEAD:refs/heads/"+item.Branch)
+	seedWorktreeOwner(t, env, item)
+	setHostWorktreeSessionState(t, env, item, string(session.StateStopped))
+	if _, err := env.registry.SetSessionArchived(
+		t.Context(),
+		env.workspaceID,
+		"worktree-owner-"+item.ID,
+		true,
+	); err != nil {
+		t.Fatal(err)
+	}
+	target := extensioncontract.WorktreesRemoveParams{WorkspaceID: env.workspaceID, WorktreeID: item.ID}
+	env.grant("different-provider", []string{"worktrees/remove"}, []string{"session.write"})
+	_, err = env.call(t, "different-provider", "worktrees/remove", target)
+	assertPromptHostError(t, err, HostAPINotFoundCode, "worktree_not_found")
+	value, err := env.call(t, "checkout-provider", "worktrees/remove", target)
+	if err != nil || value != (extensioncontract.WorktreesRemoveResult{Removed: true}) {
+		t.Fatalf("remove published worktree = %+v, error = %v", value, err)
+	}
+	if _, err := os.Stat(item.Path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("removed working copy remains: %v", err)
+	}
+}
+
+func assertUnreadableWorktreeRefusal(
+	t *testing.T, env *hostAPITestEnv, git func(string, ...string) string,
+	item *worktree.Worktree, target extensioncontract.WorktreesRemoveParams,
+) {
+	t.Helper()
+	git(item.Path, "read-tree", "HEAD")
+	index := filepath.Join(item.GitDir, "index")
+	original, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(index, []byte("corrupt index"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	assertWorktreeRefusal(t, env, target, "worktree_status_unreadable")
+	if err := os.WriteFile(index, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }

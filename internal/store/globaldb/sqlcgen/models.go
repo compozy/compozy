@@ -1883,6 +1883,8 @@ type Session struct {
 	AnnotationName           sql.NullString `json:"annotation_name"`
 	AnnotationFold           sql.NullBool   `json:"annotation_fold"`
 	AnnotationIntent         sql.NullString `json:"annotation_intent"`
+	StopActor                sql.NullString `json:"stop_actor"`
+	StopSeq                  int64          `json:"stop_seq"`
 }
 
 type SessionCreationProfile struct {

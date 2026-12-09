@@ -312,14 +312,15 @@ func (t *StdioTransport) processLine(ctx context.Context, line []byte) {
 			t.cancelInbound(envelope.Params)
 			return
 		}
-		if len(envelope.ID) == 0 || bytes.Equal(envelope.ID, []byte("null")) {
-			return
-		}
 		request := JSONRPCRequestEnvelope{
 			JSONRPC: envelope.JSONRPC,
 			ID:      cloneRawMessage(envelope.ID),
 			Method:  envelope.Method,
 			Params:  cloneRawMessage(envelope.Params),
+		}
+		if len(envelope.ID) == 0 || bytes.Equal(envelope.ID, []byte("null")) {
+			t.dispatchNotification(ctx, request)
+			return
 		}
 		t.startRequest(ctx, request)
 		return

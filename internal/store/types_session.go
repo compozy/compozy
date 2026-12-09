@@ -93,6 +93,8 @@ type SessionInfo struct {
 	Lineage                *SessionLineage
 	State                  string
 	ACPSessionID           *string
+	StopActor              string
+	StopSeq                int64
 	StopReason             StopReason
 	StopEscalated          bool
 	StopVerificationFailed bool
@@ -334,6 +336,9 @@ type SessionStateUpdate struct {
 	SelectedRuntimeSet       bool
 	SelectedRuntime          *SessionRuntimeSelection
 	RuntimeSelectionRevision int64
+	StopFactsSet             bool
+	StopActor                string
+	StopSeq                  int64
 	StopReasonSet            bool
 	StopReason               *string
 	StopEscalated            bool

@@ -80,6 +80,8 @@ type Worktree struct {
 	// RemovalKeepsBranch marks a removing row whose removal keeps its branch, so an
 	// interrupted removal finishes in the same mode after a daemon restart.
 	RemovalKeepsBranch bool
+	RemovalGuarded     bool
+	RemovalLandedIn    string
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 }

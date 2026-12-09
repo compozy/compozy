@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+type ResolvedWorktreeMode string
+
 type ResourceGetParams struct {
 	Kind ResourceKind `json:"kind"`
 	ID   string       `json:"id"`
@@ -157,5 +159,3 @@ type RunDesignationSummary struct {
 	Index int    `json:"index"`
 	Brief string `json:"brief,omitempty"`
 }
-
-type RunStatus string

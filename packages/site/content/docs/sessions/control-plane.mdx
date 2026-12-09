@@ -75,7 +75,9 @@ subsequent busy admissions through Web, CLI, HTTP, UDS, and native tools.
 Session details expose `stop_cause` alongside `stop_reason`, `stop_detail`,
 `verified` and `escalated`. The cause distinguishes manual stop (`user_requested`),
 inactivity and other termination sources. An active session without a stop has no
-cause; a stopped session retains its classification after reload.
+cause. The last stop’s `stopped_by` and `stop_seq` survive reload and resume.
+An operator stop records `human`. Other actors include `agent_session`, `extension:<name>`,
+`automation`, and `daemon`. Each stop advances the sequence once.
 
 Turn cancellation commits `session.turn_quiesced` after verifying quiescence and
 completing any necessary provider rebind, before accepting the next turn. Its raw

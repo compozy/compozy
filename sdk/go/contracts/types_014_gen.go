@@ -4,6 +4,14 @@ package contracts
 
 import "encoding/json"
 
+type Panel struct {
+	ProtocolVersion int          `json:"protocol_version,omitzero"`
+	Requires        []string     `json:"requires,omitempty"`
+	Header          *PanelBlock  `json:"header,omitempty"`
+	Tabs            []PanelTab   `json:"tabs,omitempty"`
+	Blocks          []PanelBlock `json:"blocks,omitempty"`
+}
+
 type PanelAction struct {
 	ID      string                     `json:"id"`
 	Label   string                     `json:"label"`
@@ -206,9 +214,4 @@ type PanelSessionContext struct {
 
 type PanelSource struct {
 	Tool string `json:"tool"`
-}
-
-type PanelSourceResult struct {
-	Tree *Panel `json:"tree"`
-	More bool   `json:"more"`
 }

@@ -333,12 +333,24 @@ func (g *WorktreeRepo) FenceRemoval(
 	keepBranch bool,
 	updatedAt time.Time,
 ) (bool, error) {
-	if err := g.checkReady(ctx, "fence worktree removal"); err != nil {
-		return false, err
-	}
 	mode := ""
 	if keepBranch {
 		mode = worktreeRemovalKeepBranch
+	}
+	return g.fenceWorktreeRemoval(ctx, workspaceID, id, mode, updatedAt)
+}
+
+func (g *WorktreeRepo) FenceGuardedRemoval(
+	ctx context.Context, workspaceID, id, landedIn string, updatedAt time.Time,
+) (bool, error) {
+	return g.fenceWorktreeRemoval(ctx, workspaceID, id, worktreeRemovalGuardedPrefix+landedIn, updatedAt)
+}
+
+func (g *WorktreeRepo) fenceWorktreeRemoval(
+	ctx context.Context, workspaceID, id, mode string, updatedAt time.Time,
+) (bool, error) {
+	if err := g.checkReady(ctx, "fence worktree removal"); err != nil {
+		return false, err
 	}
 	count, err := executeWriteQueryResult(
 		ctx,

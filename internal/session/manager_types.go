@@ -214,12 +214,15 @@ type Manager struct {
 	resumeLifecycle               sessionResumeLifecycle
 	processWatchLifecycle         sessionProcessWatchLifecycle
 
-	soulLocksMu             sync.Mutex
-	soulLocks               map[string]chan struct{}
-	sessionHealthHookMu     sync.Mutex
-	sessionHealthHookLast   map[string]time.Time
-	streamEventsMu          sync.Mutex
-	streamEvents            *sessionEventBroadcaster
+	soulLocksMu           sync.Mutex
+	soulLocks             map[string]chan struct{}
+	sessionHealthHookMu   sync.Mutex
+	sessionHealthHookLast map[string]time.Time
+	streamEventsMu        sync.Mutex
+	streamEvents          *sessionEventBroadcaster
+
+	extensionCatalogObserver func(CatalogEvent)
+
 	catalogEventsMu         sync.Mutex
 	catalogEvents           *sessionCatalogBroadcaster
 	historyCleanupMu        sync.Mutex

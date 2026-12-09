@@ -72,7 +72,7 @@ func (c loopCancellationSessionController) StopLoopSession(ctx context.Context, 
 			return err
 		}
 	}
-	err := c.sessions.StopWithCause(ctx, id, session.CauseUserRequested, reason)
+	err := c.sessions.StopWithCause(session.WithDaemonStopActor(ctx), id, session.CauseUserRequested, reason)
 	if errors.Is(err, session.ErrSessionNotFound) || errors.Is(err, session.ErrSessionNotActive) {
 		return nil
 	}

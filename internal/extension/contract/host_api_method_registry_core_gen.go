@@ -40,6 +40,16 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Result: NamedType{Name: "SessionPromptStatusResult", Value: SessionPromptStatusResult{}},
 	},
 	{
+		Method: HostAPIMethod("worktrees/get"),
+		Params: NamedType{Name: "WorktreesGetParams", Value: WorktreesGetParams{}},
+		Result: NamedType{Name: "WorktreesGetResult", Value: WorktreesGetResult{}},
+	},
+	{
+		Method: HostAPIMethod("worktrees/remove"),
+		Params: NamedType{Name: "WorktreesRemoveParams", Value: WorktreesRemoveParams{}},
+		Result: NamedType{Name: "WorktreesRemoveResult", Value: WorktreesRemoveResult{}},
+	},
+	{
 		Method: HostAPIMethod("sessions/runtime/set"),
 		Params: NamedType{Name: "SessionRuntimeSetParams", Value: SessionRuntimeSetParams{}},
 		Result: NamedType{Name: "SessionStatus", Value: SessionStatus{}},

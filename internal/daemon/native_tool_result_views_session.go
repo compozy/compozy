@@ -34,6 +34,8 @@ type compactSessionRecord struct {
 	ArchivedAt             *time.Time                           `json:"archived_at"`
 	PinnedAt               *time.Time                           `json:"pinned_at,omitempty"`
 	Later                  *contract.SessionLaterPayload        `json:"later,omitempty"`
+	StoppedBy              string                               `json:"stopped_by,omitempty"`
+	StopSeq                *int64                               `json:"stop_seq,omitempty"`
 	StopReason             store.StopReason                     `json:"stop_reason,omitempty"`
 	StopCause              string                               `json:"stop_cause,omitempty"`
 	Attention              string                               `json:"attention,omitempty"`
@@ -89,6 +91,8 @@ func compactSession(p *contract.SessionPayload) compactSessionRecord {
 		ArchivedAt:             p.ArchivedAt,
 		PinnedAt:               p.PinnedAt,
 		Later:                  p.Later,
+		StoppedBy:              p.StoppedBy,
+		StopSeq:                p.StopSeq,
 		StopReason:             p.StopReason,
 		StopCause:              p.StopCause,
 		Attention:              p.Attention,

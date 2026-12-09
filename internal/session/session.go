@@ -54,6 +54,8 @@ const (
 
 // Info is the external read model returned by session list/get operations.
 type Info struct {
+	ActiveTurnID             string
+	DeletedTurn              *ExtensionSessionTurn
 	Annotation               *store.SessionAnnotation
 	Annotated                *store.SessionBoardCounts
 	ReplacedBySessionID      string
@@ -103,6 +105,8 @@ type Info struct {
 	State                  State
 	Prompting              bool
 	PendingPermission      bool
+	StopActor              string
+	StopSeq                int64
 	StopReason             store.StopReason
 	StopCause              StopCause
 	StopEscalated          bool
@@ -250,6 +254,9 @@ type Session struct {
 	daemonShutdownExit     bool
 	stopEscalated          bool
 	stopVerificationFailed bool
+	stopActor              string
+	stopSeq                int64
+	pendingStopActor       string
 	stopReason             store.StopReason
 	stopDetail             string
 	failure                *store.SessionFailure

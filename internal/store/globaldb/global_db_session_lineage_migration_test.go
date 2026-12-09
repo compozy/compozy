@@ -476,7 +476,7 @@ func TestGlobalDBSessionAnnotationMigration(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		ctx := globalMigrationTestContext(t)
-		rootPage := seedSessionAnnotationMigration(t, path)
+		rootPage := seedSessionAnnotationMigration(t, path, "00239_schema.sql")
 		for range 2 {
 			db, err := openGlobalMigrationUpgrade(t, path)
 			if err != nil {
@@ -495,10 +495,10 @@ func TestGlobalDBSessionAnnotationMigration(t *testing.T) {
 	})
 }
 
-func seedSessionAnnotationMigration(t *testing.T, path string) int {
+func seedSessionAnnotationMigration(t *testing.T, path, next string) int {
 	t.Helper()
 	ctx := globalMigrationTestContext(t)
-	db, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00239_schema.sql"))
+	db, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, next))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -569,4 +569,31 @@ func sessionTableRootPage(t *testing.T, db *sql.DB) int {
 		t.Fatal(err)
 	}
 	return rootPage
+}
+
+func TestGlobalDBSessionStopFactsMigration(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+	rootPage := seedSessionAnnotationMigration(t, path, "00240_schema.sql")
+	ctx := globalMigrationTestContext(t)
+	for range 2 {
+		db, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(t.Context())); err != nil {
+				t.Error(err)
+			}
+		})
+		assertSessionAnnotationUpgrade(t, db, rootPage)
+		var defaults int
+		if err := db.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sessions WHERE stop_actor IS NULL AND stop_seq = 0").
+			Scan(&defaults); err != nil || defaults != 2 {
+			t.Fatalf("legacy rows with default stop facts = %d, error = %v", defaults, err)
+		}
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
