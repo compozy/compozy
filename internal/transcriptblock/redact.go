@@ -1,6 +1,46 @@
 package transcriptblock
 
-import "slices"
+import (
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"errors"
+	"slices"
+
+	"github.com/compozy/compozy/internal/redact"
+)
+
+var (
+	blockTextFields = redact.NewJSONFieldSet([]string{"content", "message", "props", "url"})
+
+	// ErrRedaction reports a block that cannot be redacted and must not be sent.
+	ErrRedaction = errors.New("transcript block: block could not be redacted")
+)
+
+// RedactBlock removes registered secrets from a block.
+// It keeps keys, protocol strings, and ordinary numbers so that the block stays valid.
+// The flag is true when the returned block differs from the input block.
+func RedactBlock(block Block, secrets *redact.SecretSnapshot) (Block, bool, error) {
+	wire, err := json.Marshal(block)
+	if err != nil {
+		return Block{}, false, ErrRedaction
+	}
+	safe, ok := redact.ProcessEngine().RedactJSONText(
+		string(wire), blockTextFields, secrets, ProtectProtocolString, ClearSensitiveArray,
+	)
+	if !ok {
+		return Block{}, false, ErrRedaction
+	}
+	if safe == string(wire) {
+		return block, false, nil
+	}
+	var redacted Block
+	if err := jsonv2.Unmarshal(
+		[]byte(safe), &redacted, json.DefaultOptionsV1(), jsonv2.RejectUnknownMembers(true),
+	); err != nil {
+		return Block{}, false, ErrRedaction
+	}
+	return redacted, true, nil
+}
 
 // ProtectProtocolString identifies string values required to interpret a block.
 func ProtectProtocolString(path []string, _ string) bool {

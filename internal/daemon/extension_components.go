@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/components"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcriptblock"
 )
@@ -68,14 +69,19 @@ func (s *daemonExtensionService) RenderExtensionComponent(
 		if err != nil {
 			return response, previewRenderError(err)
 		}
-		raw, err := json.Marshal(snapshot.Block)
+		// Previews leave the daemon like saved cards and live frames, so bound secrets must not reach them.
+		block, _, err := transcriptblock.RedactBlock(snapshot.Block, redact.RegisteredSecretSnapshot())
+		if err != nil {
+			return response, fmt.Errorf("redact preview block: %w", err)
+		}
+		raw, err := json.Marshal(block)
 		if err != nil {
 			return response, fmt.Errorf("encode preview block: %w", err)
 		}
 		return contract.RenderExtensionComponentResponse{
 			Component: entry.ID,
-			Block:     snapshot.Block,
-			Nodes:     transcriptblock.NodeCount(snapshot.Block.Root),
+			Block:     block,
+			Nodes:     transcriptblock.NodeCount(block.Root),
 			Bytes:     len(raw),
 		}, nil
 	}

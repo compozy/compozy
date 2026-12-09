@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/sdk/go/transcript"
 )
 
@@ -301,5 +302,48 @@ func TestValidateVisualization(t *testing.T) {
 		)
 		items := strings.TrimSuffix(strings.Repeat(`{"title":"Item"},`, 51), ",")
 		requireOverflow(t, node(NodeList, `{"items":[`+items+`]}`), "items", 50, 1)
+	})
+}
+
+// Previews, saved cards, and live frames leave the daemon, so they share one block redaction.
+func TestRedactBlock(t *testing.T) {
+	t.Parallel()
+
+	const secret = "sk-preview-4f9c2a7e1b3d5f60"
+	t.Cleanup(redact.RegisterRequiredSecret(secret))
+	secrets := redact.RegisteredSecretSnapshot()
+
+	t.Run("Should remove a bound secret and keep the block protocol", func(t *testing.T) {
+		t.Parallel()
+		card := block(node(
+			NodeCard,
+			`{"title":"Deploy `+secret+`"}`,
+			node(NodeBadge, `{"label":"Ready","tone":"success"}`),
+			node(NodeText, `{"content":"token `+secret+`"}`),
+		))
+		safe, changed, err := RedactBlock(card, secrets)
+		if err != nil {
+			t.Fatalf("RedactBlock() error = %v", err)
+		}
+		wire, err := json.Marshal(safe)
+		if err != nil {
+			t.Fatalf("json.Marshal() error = %v", err)
+		}
+		if !changed || strings.Contains(string(wire), secret) {
+			t.Fatalf("RedactBlock() = %s, changed %v, want the secret removed", wire, changed)
+		}
+		if safe.Block != Version || safe.Root.Type != NodeCard || safe.Root.Children[0].Type != NodeBadge ||
+			!strings.Contains(string(safe.Root.Children[0].Props), `"tone":"success"`) {
+			t.Fatalf("RedactBlock() = %s, want version, node types, and tone kept", wire)
+		}
+	})
+
+	t.Run("Should return a block without secrets unchanged", func(t *testing.T) {
+		t.Parallel()
+		card := block(node(NodeCard, `{"title":"Issue"}`, node(NodeText, `{"content":"ENG-42"}`)))
+		safe, changed, err := RedactBlock(card, secrets)
+		if err != nil || changed || !reflect.DeepEqual(safe, card) {
+			t.Fatalf("RedactBlock() = %#v, changed %v, error %v, want the input unchanged", safe, changed, err)
+		}
 	})
 }
