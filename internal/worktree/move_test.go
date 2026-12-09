@@ -1,0 +1,555 @@
+package worktree
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/config"
+	"github.com/stretchr/testify/require"
+)
+
+type moveFixture struct {
+	t                    *testing.T
+	runner               *RealGitRunner
+	root, source, target string
+	ws                   Workspace
+}
+
+func newMoveFixture(t *testing.T) moveFixture {
+	t.Helper()
+	runner, err := NewRealGitRunner(10 * time.Second)
+	require.NoError(t, err)
+	root := t.TempDir()
+	runner.environ = func() []string {
+		return append(os.Environ(),
+			"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+filepath.Join(root, "gitconfig"))
+	}
+	f := moveFixture{t: t, runner: runner, root: root, source: filepath.Join(root, "source"), target: filepath.Join(root, "target")}
+	f.ws = Workspace{ID: "ws-move", Name: "Project", Root: f.target, WorktreesRoot: filepath.Join(root, "managed")}
+	f.git(root, "init", "-b", "main", f.source)
+	f.git(f.source, "config", "user.name", "Move Tests")
+	f.git(f.source, "config", "user.email", "move@example.test")
+	f.write(f.source, "a.txt", "before\n")
+	f.write(f.source, "b.txt", "before\n")
+	f.write(f.source, "c.txt", "before\n")
+	f.write(f.source, ".gitignore", ".env*\nnode_modules/\nlogs/\n")
+	f.git(f.source, "add", ".")
+	f.git(f.source, "commit", "-m", "base")
+	f.git(root, "clone", "--no-local", f.source, f.target)
+	f.git(f.source, "remote", "add", "origin", "https://example.invalid/project.git")
+	f.git(f.source, "update-ref", "refs/remotes/origin/main", f.git(f.source, "rev-parse", "HEAD"))
+	f.git(f.source, "branch", "-m", "topic")
+	return f
+}
+
+func (f moveFixture) git(dir string, args ...string) string {
+	f.t.Helper()
+	out, _, err := f.runner.Run(f.t.Context(), dir, args...)
+	require.NoError(f.t, err, "git %v", args)
+	return strings.TrimSuffix(string(out), "\n")
+}
+
+func (f moveFixture) write(dir, path, content string) {
+	f.t.Helper()
+	dest := filepath.Join(dir, filepath.FromSlash(path))
+	require.NoError(f.t, os.MkdirAll(filepath.Dir(dest), 0o700))
+	require.NoError(f.t, os.WriteFile(dest, []byte(content), 0o644))
+}
+
+func (f moveFixture) service(runner GitRunner, settings config.WorktreesConfig, extra ...Option) *Service {
+	f.t.Helper()
+	opts := []Option{WithWorkspaceResolver(staticWorkspaceResolver{workspaces: map[string]Workspace{f.ws.ID: f.ws}}),
+		WithConfig(settings, f.ws.WorktreesRoot), WithCapabilityGate(readyCapabilityGate())}
+	return NewService(newMemoryWorktreeStore(), runner, append(opts, extra...)...)
+}
+
+func (f moveFixture) capture(s *Service, source string, known ...string) MoveCapture {
+	f.t.Helper()
+	c, err := s.CaptureForMove(f.t.Context(), Worktree{Path: source}, CaptureOptions{
+		MoveID: "move-abc", BundlePath: filepath.Join(f.t.TempDir(), "move-abc.1.bundle"), KnownCommits: known,
+	})
+	require.NoError(f.t, err)
+	return c
+}
+
+func (f moveFixture) importInput(c MoveCapture) ImportInput {
+	f.t.Helper()
+	return ImportInput{Capture: c, Create: CreateOptions{ProfileID: testWorktreeProfileID, Name: "arrived"}}
+}
+
+func (f moveFixture) expectFile(dir, path, content string) {
+	f.t.Helper()
+	actual, err := os.ReadFile(filepath.Join(dir, path))
+	require.NoError(f.t, err)
+	require.True(f.t, bytes.Equal([]byte(content), actual), "%s: got %d bytes, want %d", path, len(actual), len(content))
+}
+
+type moveInterceptRunner struct {
+	*RealGitRunner
+	after    func(string, []string)
+	commands [][]string
+}
+
+func (r *moveInterceptRunner) runMoveGit(ctx context.Context, dir string, opts moveGitOptions, args ...string) error {
+	r.commands = append(r.commands, slices.Clone(args))
+	err := r.RealGitRunner.runMoveGit(ctx, dir, opts, args...)
+	if err == nil && r.after != nil {
+		r.after(dir, args)
+	}
+	return err
+}
+
+func TestMoveCapture(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep the real index and capture staged unstaged and untracked state", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		s := f.service(f.runner, config.DefaultWorktreesConfig())
+		f.git(f.source, "commit", "--allow-empty", "-m", "unpushed one")
+		f.git(f.source, "commit", "--allow-empty", "-m", "unpushed two")
+		f.write(f.source, "a.txt", "staged\n")
+		f.git(f.source, "add", "a.txt")
+		f.write(f.source, "b.txt", "unstaged B\n")
+		f.write(f.source, "c.txt", "unstaged C\n")
+		f.write(f.source, "new.txt", "untracked\n")
+		f.write(f.source, ".env", "ignored\n")
+		index := filepath.Join(f.source, ".git", "index")
+		before, err := os.ReadFile(index)
+		require.NoError(t, err)
+		stat, err := os.Stat(index)
+		require.NoError(t, err)
+		c := f.capture(s, f.source)
+		require.Equal(t, 2, c.UnpushedCommits)
+		require.Equal(t, 1, c.Staged)
+		require.Equal(t, 3, c.Unstaged)
+		require.Equal(t, "untracked", f.git(f.source, "show", c.WorktreeCommit+":new.txt"))
+		require.NotContains(t, f.git(f.source, "ls-tree", "-r", "--name-only", c.WorktreeCommit), ".env")
+		after, err := os.ReadFile(index)
+		require.NoError(t, err)
+		require.Equal(t, before, after)
+		current, err := os.Stat(index)
+		require.NoError(t, err)
+		require.Equal(t, stat.ModTime(), current.ModTime())
+	})
+}
+
+func TestMoveImport(t *testing.T) {
+	t.Parallel()
+	t.Run("Should transfer staged-only changes raw files modes and the index without pushing", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		runner := &moveInterceptRunner{RealGitRunner: f.runner}
+		s := f.service(runner, config.DefaultWorktreesConfig())
+		base := f.git(f.source, "rev-parse", "HEAD")
+		f.write(f.source, "a.txt", "stage only\n")
+		f.write(f.source, "added.txt", "new stage only\n")
+		require.NoError(t, os.Remove(filepath.Join(f.source, "b.txt")))
+		f.git(f.source, "add", "-u", "b.txt")
+		f.git(f.source, "add", "a.txt", "added.txt")
+		f.write(f.source, "c.txt", "#!/bin/sh\n")
+		if runtime.GOOS != "windows" {
+			require.NoError(t, os.Chmod(filepath.Join(f.source, "c.txt"), 0o755))
+		}
+		binary := strings.Repeat("\x00\xff\x81Z", (1<<18)+10)
+		f.write(f.source, "binary", binary)
+		f.write(f.source, ".env", "source-only\n")
+		c := f.capture(s, f.source, base)
+		before := f.git(f.target, "for-each-ref", "refs/remotes/origin")
+		item, err := s.ImportMove(t.Context(), f.ws, f.importInput(c))
+		require.NoError(t, err)
+		require.Equal(t, c.Head, f.git(item.Path, "rev-parse", "HEAD"))
+		require.Equal(t, "a.txt\nadded.txt\nb.txt", f.git(item.Path, "diff", "--cached", "--name-only"))
+		require.Equal(t, f.git(f.source, "status", "--porcelain"), f.git(item.Path, "status", "--porcelain"))
+		f.expectFile(item.Path, "a.txt", "stage only\n")
+		f.expectFile(item.Path, "added.txt", "new stage only\n")
+		f.expectFile(item.Path, "c.txt", "#!/bin/sh\n")
+		f.expectFile(item.Path, "binary", binary)
+		_, err = os.Stat(filepath.Join(item.Path, "b.txt"))
+		require.ErrorIs(t, err, os.ErrNotExist)
+		_, err = os.Stat(filepath.Join(item.Path, ".env"))
+		require.ErrorIs(t, err, os.ErrNotExist)
+		info, err := os.Stat(c.BundlePath)
+		require.NoError(t, err)
+		if runtime.GOOS != "windows" {
+			require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+			executable, err := os.Stat(filepath.Join(item.Path, "c.txt"))
+			require.NoError(t, err)
+			require.NotZero(t, executable.Mode()&0o100)
+		}
+		require.Equal(t, before, f.git(f.target, "for-each-ref", "refs/remotes/origin"))
+		require.Empty(t, f.git(f.target, "for-each-ref", "refs/compozy/move"))
+		for _, args := range runner.commands {
+			require.NotContains(t, args, "push")
+		}
+	})
+}
+
+func TestMoveCaptureStability(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name              string
+		repeat, untracked bool
+	}{
+		{name: "Should retry one rewrite after building the working tree"},
+		{name: "Should detect repeated same-size tracked rewrites", repeat: true},
+		{name: "Should detect repeated same-size untracked rewrites", repeat: true, untracked: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newMoveFixture(t)
+			path := "a.txt"
+			if tc.untracked {
+				path = "untracked"
+			}
+			f.write(f.source, path, "edited A\n")
+			status := f.git(f.source, "status", "--porcelain")
+			writes := 0
+			runner := &moveInterceptRunner{RealGitRunner: f.runner, after: func(dir string, args []string) {
+				if dir != f.source || !slices.Equal(args, []string{"write-tree"}) {
+					return
+				}
+				writes++
+				if writes == 2 || (tc.repeat && writes == 6) {
+					f.write(dir, path, fmt.Sprintf("edited %d\n", writes))
+					require.Equal(t, status, f.git(dir, "status", "--porcelain"))
+				}
+			}}
+			s := f.service(runner, config.DefaultWorktreesConfig())
+			capture, err := s.CaptureForMove(t.Context(), Worktree{Path: f.source}, CaptureOptions{
+				MoveID: "unstable", BundlePath: filepath.Join(f.root, "snapshot.bundle"),
+			})
+			if tc.repeat {
+				require.ErrorIs(t, err, ErrMoveCaptureUnstable)
+				require.Empty(t, f.git(f.source, "for-each-ref", "refs/compozy/move"))
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, "edited 2", f.git(f.source, "show", capture.WorktreeCommit+":"+path))
+			}
+			require.Equal(t, 8, writes)
+		})
+	}
+}
+
+func TestMoveSizeLimit(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reject an over-limit estimate and accept an exact bundle limit", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		s := f.service(f.runner, config.DefaultWorktreesConfig())
+		f.write(f.source, "large", strings.Repeat("x", (1<<20)+1))
+		est, err := s.EstimateMove(t.Context(), Worktree{Path: f.source}, 1<<20)
+		tooLarge, ok := errors.AsType[*ErrMoveBundleTooLarge](err)
+		require.True(t, ok, "estimate error: %v", err)
+		require.Equal(t, est.Bytes, tooLarge.Size)
+		require.Greater(t, est.Bytes, int64(1<<20))
+		require.True(t, tooLarge.Estimated)
+		path := filepath.Join(f.root, "exact.bundle")
+		require.NoError(t, os.WriteFile(path, make([]byte, 1<<20), 0o600))
+		size, _, err := moveBundleDigest(path, 1<<20)
+		require.NoError(t, err)
+		require.EqualValues(t, 1<<20, size)
+	})
+}
+
+func TestMoveRefusals(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		setup    func(moveFixture)
+		expected error
+	}{
+		{"Should refuse a detached checkout", func(f moveFixture) { f.git(f.source, "switch", "--detach") }, ErrMoveDetachedHead},
+		{"Should refuse a repository without origin", func(f moveFixture) { f.git(f.source, "remote", "remove", "origin") }, ErrMoveNoOrigin},
+		{"Should refuse a shallow checkout", func(f moveFixture) {
+			shallow := filepath.Join(f.root, "shallow")
+			f.git(f.root, "clone", "--no-local", "--depth=1", f.source, shallow)
+			require.NoError(f.t, os.Rename(f.source, f.source+"-full"))
+			require.NoError(f.t, os.Rename(shallow, f.source))
+		}, ErrMoveShallowRepository},
+		{"Should refuse an unpushed LFS pointer", func(f moveFixture) {
+			f.write(f.source, "asset", "version https://git-lfs.github.com/spec/v1\noid sha256:"+strings.Repeat("a", 64)+"\nsize 919\n")
+			f.git(f.source, "add", "asset")
+			f.git(f.source, "commit", "-m", "local LFS pointer")
+		}, ErrMoveLFSUnpushed},
+		{"Should refuse a dirty nested repository", func(f moveFixture) {
+			nested := filepath.Join(f.source, "vendor", "x")
+			f.git(f.source, "init", nested)
+			f.write(nested, "dirty", "new")
+		}, &ErrMoveNestedRepoDirty{Path: "vendor/x"}},
+		{"Should refuse a filesystem origin rewritten from HTTPS", func(f moveFixture) {
+			f.git(f.source, "config", "url.file:///tmp/.insteadOf", "https://example.invalid/")
+		}, &ErrMoveOriginTransportUnsupported{Scheme: "file"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newMoveFixture(t)
+			tc.setup(f)
+			s := f.service(f.runner, config.DefaultWorktreesConfig())
+			_, err := s.EstimateMove(t.Context(), Worktree{Path: f.source}, 0)
+			switch want := tc.expected.(type) {
+			case *ErrMoveNestedRepoDirty:
+				got, ok := errors.AsType[*ErrMoveNestedRepoDirty](err)
+				require.True(t, ok, "error: %v", err)
+				require.Equal(t, want.Path, got.Path)
+			case *ErrMoveOriginTransportUnsupported:
+				got, ok := errors.AsType[*ErrMoveOriginTransportUnsupported](err)
+				require.True(t, ok, "error: %v", err)
+				require.Equal(t, want.Scheme, got.Scheme)
+			default:
+				require.ErrorIs(t, err, want)
+			}
+		})
+	}
+}
+
+func TestMoveBranchUpdate(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, kind string
+	}{
+		{"Should create an absent branch", "absent"},
+		{"Should accept a branch at the incoming commit", "equal"},
+		{"Should fast-forward an ancestor", "ancestor"},
+		{"Should report both diverged tips", "diverged"},
+		{"Should refuse a branch held by another worktree", "held"},
+		{"Should reject an unexpected ref update", "race"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newMoveFixture(t)
+			s := f.service(f.runner, config.DefaultWorktreesConfig())
+			base := f.git(f.source, "rev-parse", "HEAD")
+			if tc.kind != "equal" {
+				f.git(f.source, "commit", "--allow-empty", "-m", "arriving tip")
+			}
+			c := f.capture(s, f.source, base)
+			switch tc.kind {
+			case "equal", "ancestor", "race":
+				f.git(f.target, "branch", "topic", base)
+			case "diverged":
+				f.git(f.target, "-c", "user.name=Test", "-c", "user.email=test@example.test",
+					"commit", "--allow-empty", "-m", "target change")
+				f.git(f.target, "branch", "topic")
+			case "held":
+				f.git(f.target, "worktree", "add", "-b", "topic", filepath.Join(f.root, "held"), base)
+			}
+			in := f.importInput(c)
+			if tc.kind == "race" {
+				in.BeforeBranchUpdate = func(_ context.Context, update MoveBranchUpdate) error {
+					f.git(f.target, "update-ref", "refs/heads/"+update.Branch, update.New, update.Old)
+					return nil
+				}
+			}
+			item, err := s.ImportMove(t.Context(), f.ws, in)
+			switch tc.kind {
+			case "diverged":
+				diverged, ok := errors.AsType[*ErrMoveBranchDiverged](err)
+				require.True(t, ok, "error: %v", err)
+				require.Equal(t, c.Head, diverged.Incoming)
+				require.Equal(t, f.git(f.target, "rev-parse", "refs/heads/topic"), diverged.Local)
+			case "held":
+				require.ErrorIs(t, err, ErrBranchHeld)
+				require.Contains(t, err.Error(), "held")
+			case "race":
+				require.ErrorIs(t, err, ErrMoveBranchRace)
+				require.Equal(t, c.Head, f.git(f.target, "rev-parse", "refs/heads/topic"))
+			default:
+				require.NoError(t, err)
+				require.Equal(t, StateReady, item.State)
+				require.Equal(t, c.Head, f.git(f.target, "rev-parse", "refs/heads/topic"))
+			}
+		})
+	}
+}
+
+func TestMoveBundlePrerequisites(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reject missing prerequisites and import a self-contained retry from the frozen snapshot", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		s := f.service(f.runner, config.DefaultWorktreesConfig())
+		f.git(f.source, "commit", "--allow-empty", "-m", "missing on target")
+		known := f.git(f.source, "rev-parse", "HEAD")
+		f.write(f.source, "untracked", "frozen\n")
+		c := f.capture(s, f.source, known)
+		require.NotEmpty(t, c.Prerequisites)
+		_, err := s.ImportMove(t.Context(), f.ws, f.importInput(c))
+		require.ErrorIs(t, err, ErrMoveBundlePrerequisiteMissing)
+		f.write(f.source, "untracked", "later edit\n")
+		c.BundlePath = filepath.Join(f.root, "move-abc.2.bundle")
+		retry, err := s.RebundleForMove(t.Context(), Worktree{Path: f.source}, c, nil)
+		require.NoError(t, err)
+		require.True(t, retry.SelfContained)
+		require.NotEqual(t, c.BundleSHA256, retry.BundleSHA256)
+		item, err := s.ImportMove(t.Context(), f.ws, f.importInput(retry))
+		require.NoError(t, err)
+		f.expectFile(item.Path, "untracked", "frozen\n")
+		require.NoError(t, s.DropMoveSnapshot(t.Context(), Worktree{Path: f.source}, c))
+		require.Empty(t, f.git(f.source, "for-each-ref", "refs/compozy/move"))
+	})
+	t.Run("Should negotiate exactly the commits available after fetch or already present on fetch failure", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		base := f.git(f.source, "rev-parse", "HEAD")
+		f.git(f.source, "commit", "--allow-empty", "-m", "on origin")
+		known := f.git(f.source, "rev-parse", "HEAD")
+		remote := filepath.Join(f.root, "remote.git")
+		f.git(f.root, "clone", "--bare", "--no-local", f.source, remote)
+		f.git(remote, "update-server-info")
+		server := httptest.NewServer(http.FileServer(http.Dir(remote)))
+		t.Cleanup(server.Close)
+		f.git(f.target, "remote", "set-url", "origin", server.URL)
+		s := f.service(f.runner, config.DefaultWorktreesConfig(), WithMoveLoopbackHTTPForTests())
+		result, err := s.CheckMovePrerequisites(t.Context(), f.ws, []string{known, strings.Repeat("f", len(known))})
+		require.NoError(t, err)
+		require.Equal(t, "ok", result.Fetch, result.FetchError)
+		require.Equal(t, []string{known}, result.KnownCommits)
+		server.Close()
+		result, err = s.CheckMovePrerequisites(t.Context(), f.ws, []string{known, base, strings.Repeat("f", len(known))})
+		require.NoError(t, err)
+		require.Equal(t, "failed", result.Fetch)
+		require.NotEmpty(t, result.FetchError)
+		require.Equal(t, []string{known, base}, result.KnownCommits)
+		capture := f.capture(s, f.source, result.KnownCommits...)
+		require.Equal(t, []string{known}, capture.Prerequisites)
+	})
+}
+
+func TestMoveRawBytes(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve CRLF and staged and unstaged filter bytes across Git settings", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		s := f.service(f.runner, config.DefaultWorktreesConfig())
+		f.git(f.source, "remote", "set-url", "origin", "https://example.invalid/project.git")
+		f.git(f.target, "config", "core.autocrlf", "false")
+		f.git(f.target, "config", "filter.raw.smudge", "sed 's/^/TARGET:/'")
+		f.git(f.target, "config", "filter.raw.clean", "sed 's/^TARGET://;s/^SOURCE://'")
+		f.git(f.source, "config", "core.autocrlf", "true")
+		f.git(f.source, "config", "filter.raw.smudge", "sed 's/^/SOURCE:/'")
+		f.git(f.source, "config", "filter.raw.clean", "sed 's/^SOURCE://'")
+		f.write(f.source, ".gitattributes", "*.raw filter=raw\n")
+		f.write(f.source, "stage.raw", "original\n")
+		f.write(f.source, "work.raw", "original\n")
+		f.git(f.source, "add", ".gitattributes", "stage.raw", "work.raw")
+		f.git(f.source, "commit", "-m", "filter settings")
+		f.write(f.source, "stage.raw", "SOURCE:staged\r\n")
+		f.git(f.source, "add", "stage.raw")
+		f.write(f.source, "work.raw", "SOURCE:unstaged\r\n")
+		f.write(f.source, "a.txt", "raw edit\r\n")
+		c := f.capture(s, f.source)
+		item, err := s.ImportMove(t.Context(), f.ws, f.importInput(c))
+		require.NoError(t, err)
+		f.expectFile(item.Path, "a.txt", "raw edit\r\n")
+		f.expectFile(item.Path, "stage.raw", "SOURCE:staged\r\n")
+		f.expectFile(item.Path, "work.raw", "SOURCE:unstaged\r\n")
+		require.Equal(t, "staged", f.git(item.Path, "show", ":stage.raw"))
+
+		local := f.newManaged(s)
+		f.write(local.Path, "a.txt", "one line\r\n")
+		localCapture, err := s.CaptureForMove(t.Context(), local, CaptureOptions{
+			MoveID: "crlf-removal", BundlePath: filepath.Join(f.root, "local.bundle"),
+		})
+		require.NoError(t, err)
+		f.write(local.Path, "a.txt", "one line\n")
+		outcome, err := s.RemoveIfMatchesSnapshot(t.Context(), local, localCapture.SnapshotExpectation(nil))
+		require.NoError(t, err)
+		require.True(t, outcome.Retained)
+		require.Equal(t, "changed_after_move", outcome.Reason)
+	})
+}
+
+func TestMoveDeferredSetup(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		fails bool
+	}{
+		{"Should run bootstrap and setup once after restoring the index and working projection", false},
+		{"Should return a ready checkout when setup fails", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if runtime.GOOS == "windows" {
+				t.Skip("fixture uses a POSIX shell setup command")
+			}
+			f := newMoveFixture(t)
+			settings := config.DefaultWorktreesConfig()
+			settings.CopyList = []string{".env"}
+			settings.SetupCommand = `if command -v sha256sum >/dev/null; then sha256sum package-lock.json; else shasum -a 256 package-lock.json; fi >> setup.log`
+			if tc.fails {
+				settings.SetupCommand += "\nexit 7"
+			}
+			s := f.service(f.runner, settings)
+			f.write(f.target, ".env", "from target\n")
+			const content = "restored bytes\n"
+			f.write(f.source, "package-lock.json", content)
+			f.git(f.source, "add", "package-lock.json")
+			in := f.importInput(f.capture(s, f.source))
+			var steps []string
+			in.OnStep = func(ctx context.Context, step string) error {
+				steps = append(steps, step)
+				if step == "restored" {
+					rows, err := s.store.List(ctx, f.ws.ID)
+					require.NoError(t, err)
+					require.Len(t, rows, 1)
+					require.Equal(t, StatePending, rows[0].State)
+					require.Equal(t, PhaseCopy, rows[0].PendingPhase)
+					require.NoFileExists(t, filepath.Join(rows[0].Path, ".env"))
+					require.NoFileExists(t, filepath.Join(rows[0].Path, "setup.log"))
+				}
+				return nil
+			}
+			item, err := s.ImportMove(t.Context(), f.ws, in)
+			require.NoError(t, err)
+			require.Equal(t, StateReady, item.State)
+			require.Equal(t, []string{"verifying", "importing", "restoring", "restored", "setup_running", "setup_done"}, steps)
+			if tc.fails {
+				require.Equal(t, SetupFailed, item.SetupState)
+				require.NotEmpty(t, item.SetupError)
+			} else {
+				require.Equal(t, SetupOK, item.SetupState)
+			}
+			state, _, err := s.RunDeferredSetup(t.Context(), f.ws.ID, item.ID)
+			require.NoError(t, err)
+			require.Equal(t, item.SetupState, state)
+			f.expectFile(item.Path, "setup.log", fmt.Sprintf("%x  package-lock.json\n", sha256.Sum256([]byte(content))))
+			f.expectFile(item.Path, ".env", "from target\n")
+		})
+	}
+}
+
+func TestMoveDerivedBranch(t *testing.T) {
+	t.Parallel()
+	t.Run("Should use the preflight derived branch without changing the target root branch", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		s := f.service(f.runner, config.DefaultWorktreesConfig())
+		f.git(f.source, "branch", "-m", "main")
+		f.git(f.source, "commit", "--allow-empty", "-m", "arrives only on derived branch")
+		rootHead := f.git(f.target, "rev-parse", "HEAD")
+		c := f.capture(s, f.source)
+		in := f.importInput(c)
+		branch, err := s.PlanMoveBranch(t.Context(), f.ws, c.Branch, c.MoveID)
+		require.NoError(t, err)
+		require.Regexp(t, "^main-moved-[0-9a-f]{4}$", branch)
+		in.TargetBranch = branch
+		item, err := s.ImportMove(t.Context(), f.ws, in)
+		require.NoError(t, err)
+		require.Equal(t, branch, item.Branch)
+		require.Equal(t, c.Head, f.git(item.Path, "rev-parse", "HEAD"))
+		require.Equal(t, rootHead, f.git(f.target, "rev-parse", "refs/heads/main"))
+	})
+}
