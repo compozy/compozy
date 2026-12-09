@@ -36,7 +36,11 @@ import {
   type ProviderSummary,
 } from "@/systems/providers";
 import { primarySessionFixture } from "@/systems/session/mocks";
-import { type WorkspaceDetailPayload, workspaceKeys } from "@/systems/workspace";
+import {
+  type WorkspaceDetailPayload,
+  USER_SCOPE_SELECTOR,
+  workspaceKeys,
+} from "@/systems/workspace";
 import { workspaceDetailFixture } from "@/systems/workspace/mocks";
 
 import {
@@ -821,5 +825,46 @@ describe("SessionPromptRuntimeProvider hydration", () => {
     expect(getSessionPromptRuntimeSnapshot(result.current)?.acp_options).toEqual([
       { id: "thinking", bool_value: false },
     ]);
+  });
+
+  it("Maps a User-scope session with an empty workspace_id to the @user runtime scope", () => {
+    // #2178: a User-scope session reports workspace_id empty; the runtime store
+    // must carry the reserved @user selector so the picker is enabled and the
+    // save goes through /api/workspaces/@user/sessions/:id/runtime (the same
+    // route the CLI uses via sessionWorkspaceRef).
+    const userSession: SessionPayload = {
+      ...primarySessionFixture,
+      scope: "user",
+      workspace_id: "",
+    };
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <SessionPromptRuntimeProvider session={userSession} canPrompt>
+        {children}
+      </SessionPromptRuntimeProvider>
+    );
+    const { result } = renderHook(() => useSessionPromptRuntimeContext(), { wrapper });
+
+    const input = result.current.getSnapshot().context.input;
+    expect(input.workspaceId).toBe(USER_SCOPE_SELECTOR);
+    expect(input.canPrompt).toBe(true);
+    expect(input.sessionId).toBe(userSession.id);
+  });
+
+  it("Keeps a project session's workspace id unchanged in the runtime store", () => {
+    const projectSession: SessionPayload = {
+      ...primarySessionFixture,
+      scope: "workspace",
+      workspace_id: "ws_project_42",
+    };
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <SessionPromptRuntimeProvider session={projectSession} canPrompt>
+        {children}
+      </SessionPromptRuntimeProvider>
+    );
+    const { result } = renderHook(() => useSessionPromptRuntimeContext(), { wrapper });
+
+    const input = result.current.getSnapshot().context.input;
+    expect(input.workspaceId).toBe("ws_project_42");
+    expect(input.canPrompt).toBe(true);
   });
 });

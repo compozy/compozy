@@ -644,6 +644,28 @@ describe("session runtime selection", () => {
     });
   });
 
+  it("routes an empty workspace id to the reserved @user scope", async () => {
+    // #2178: User-scope sessions report an empty workspace_id; the path helper
+    // maps it to @user, the same selector the CLI uses for these sessions.
+    // The path segment is percent-encoded on the wire (%40); the Gin route
+    // decodes it back to the reserved @user workspace ref.
+    mockJsonResponse({ session: mockSession });
+
+    await setSessionRuntime("", "sess-user-001", {
+      expected_revision: 0,
+      runtime: { provider: "claude", model: "claude-sonnet-5-5" },
+    });
+
+    await expectFetchRequest({
+      body: {
+        expected_revision: 0,
+        runtime: { provider: "claude", model: "claude-sonnet-5-5" },
+      },
+      method: "PUT",
+      path: "/api/workspaces/%40user/sessions/sess-user-001/runtime",
+    });
+  });
+
   it("clears the selection with an explicit revision fence", async () => {
     mockJsonResponse({ session: mockSession });
 

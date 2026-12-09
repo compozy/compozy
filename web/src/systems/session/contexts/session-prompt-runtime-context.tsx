@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 
 import { useStoreBinding } from "@/hooks/use-store-binding";
+import { sessionWorkspacePath } from "../adapters/session-workspace-path";
 import type { SessionPayload, SessionRuntimeEffective, SessionRuntimeSelection } from "../types";
 import {
   sessionPromptRuntimeInput,
@@ -86,12 +87,18 @@ export function SessionPromptRuntimeProvider({
   const effectiveACPOptions = session.runtime?.effective?.acp_options;
   const selectedACPOptions = session.runtime?.selected?.acp_options;
   const requestedRuntime = session.runtime.requested ?? undefined;
+  // A User-scope session reports an empty workspace_id; its runtime routes live
+  // under the reserved @user selector (the same mapping as the CLI
+  // sessionWorkspaceRef and the adapter path helper). Keying the store with
+  // @user keeps the runtime picker enabled and saves through
+  // /api/workspaces/@user/sessions/:id/runtime (#2178).
+  const promptWorkspaceId = sessionWorkspacePath(session.workspace_id ?? "");
   const { store } = useStoreBinding(session.id, () =>
     sessionPromptRuntimeStoreLogic.createStore(
       runtimeInputFromValues(
         session.agent_name,
         canPrompt,
-        session.workspace_id,
+        promptWorkspaceId,
         session.id,
         effectiveProvider,
         effectiveModel,
@@ -114,7 +121,7 @@ export function SessionPromptRuntimeProvider({
       runtimeInputFromValues(
         session.agent_name,
         canPrompt,
-        session.workspace_id,
+        promptWorkspaceId,
         session.id,
         effectiveProvider,
         effectiveModel,
@@ -146,7 +153,7 @@ export function SessionPromptRuntimeProvider({
     requestedRuntime,
     session.agent_name,
     session.id,
-    session.workspace_id,
+    promptWorkspaceId,
     store,
   ]);
 
