@@ -274,15 +274,21 @@ export class ProductWindow {
    * Leave, or the page did not answer before its deadline.
    */
   async requestClose(): Promise<boolean> {
-    const window = this.#window;
-    if (!window || window.isDestroyed()) return true;
+    if (!this.current()) return true;
     let saveFailure: unknown;
     try {
       await this.flushState();
     } catch (error) {
       saveFailure = error;
     }
-    const leave = await this.#askToClose(window);
+    // A runtime recovery can discard or replace the window during the save. A discarded window
+    // has nothing left to ask; a replaced one asks through its current window.
+    const current = this.current();
+    if (!current) {
+      if (saveFailure !== undefined) this.#closeFailure = saveFailure;
+      return true;
+    }
+    const leave = await this.#askToClose(current.window);
     if (!leave) {
       if (saveFailure !== undefined) this.#onError(asError(saveFailure));
       return false;
