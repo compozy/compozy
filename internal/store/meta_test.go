@@ -447,3 +447,30 @@ func TestUpgradeSessionLineageKind(t *testing.T) {
 		}
 	})
 }
+
+func TestSessionMetaRejectsCatalogOnlyOrphanedState(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "sessions", "sess-orphan", SessionMetaName)
+	meta := SessionMeta{
+		ID: "sess-orphan", AgentName: "coder", WorkspaceID: "ws-meta",
+		SessionType: "system", State: SessionStateOrphaned, RuntimeStatus: SessionRuntimeReady,
+	}
+	if err := WriteSessionMeta(path, &meta); err == nil {
+		t.Fatal("WriteSessionMeta(orphaned) error = nil, want catalog-only rejection")
+	}
+
+	payload, err := json.Marshal(meta)
+	if err != nil {
+		t.Fatalf("json.Marshal() error = %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadSessionMeta(path); err == nil {
+		t.Fatal("ReadSessionMeta(orphaned) error = nil, want catalog-only rejection")
+	}
+}

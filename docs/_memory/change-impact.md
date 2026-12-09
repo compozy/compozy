@@ -50,6 +50,30 @@
 - Catalog-wide and per-server digests use the same tool identity and schema inputs. Bound sessions keep their existing revision across the upgrade.
 - QA coverage includes MS-workspace-resolution-chain and the hosted MCP projection and redaction suites. The paired daemon exercise checks external tools on every live session.
 
+## Orphaned sessions — catalog row without a session directory
+
+Owner: branch `spec/orphaned-session`.
+
+- **Native tools / CLI / HTTP / UDS.** `GET /api/sessions/{id}` now returns `200` for a catalog row
+  whose directory is gone, with `state: "orphaned"` and diagnostic `session_directory_missing`
+  instead of `404 session_not_found`. `DELETE /api/workspaces/{ws}/sessions/{id}` and
+  `compozy session remove <id>` accept that row. No route, verb, flag, DTO or tool ID changes.
+- **State semantics.** `orphaned` becomes a declared session state (`internal/session`), catalog-only:
+  metadata with `state: orphaned` is refused, and start, resume, prompt, attach and wake treat the
+  row as non-live. `DeleteSession`/`cascade` still owns removal.
+- **Boot and recovery.** A boot step sweeps residual `orphaned` rows whose metadata and events
+  database are both absent. Rows that are an instance main or own a token receipt with
+  `ownership_unresolved = 1` are retained and reported by `compozy doctor`. A confirmed
+  `events.db` corruption is classified as `store.ErrSQLiteCorrupt`, diagnosed instead of aborting
+  boot, and keeps the retained history. Subagent results are exported to the audit ledger
+  (`session.subagents.exported`) before the cascade.
+- **Persistence and compatibility.** No schema or migration change: `sessions.state` accepts the
+  text value the reconciler already wrote and the `deleted_session_budget_lineage` trigger still
+  records lineage before deletion. Existing clients that already read `"orphaned"` are unaffected.
+- **Docs and QA.** `docs/runbooks/orphaned-session.md` covers inspection and removal; the session
+  detail diagnostic is part of the API reference. CLI, tool, hook, extension and config surfaces
+  are unchanged.
+
 ## Windows desktop distribution — 2026-11-04
 
 Production signing reuses the organization Azure identity. Repository access to the existing `AZURE_*` secrets and the public endpoint/publisher variables must be available before a signed release.

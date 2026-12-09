@@ -51,11 +51,12 @@ type BadgeInputs struct {
 // CanonicalBadge collapses runtime state, health, and failure classification into
 // the stable badge vocabulary used by API, CLI, and web clients.
 func CanonicalBadge(input BadgeInputs) Badge {
-	if (input.StopVerificationFailed || input.SupervisionAttention) && input.State != StateStopped {
+	if (input.StopVerificationFailed || input.SupervisionAttention) &&
+		input.State != StateStopped && input.State != StateOrphaned {
 		return BadgeNeedsAttention
 	}
 	failure := store.CloneSessionFailure(input.Failure)
-	terminal := input.State == StateStopped ||
+	terminal := input.State == StateStopped || input.State == StateOrphaned ||
 		(input.State == "" && input.HealthState == heartbeat.SessionHealthStateStopped)
 	if terminal && terminalFailureKind(failure) {
 		return seenFailureBadge(input)

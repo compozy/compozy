@@ -146,27 +146,28 @@ const (
 	CodeSchedulerPaused                    = "scheduler_paused"
 	CodeSchemaAhead                        = "schema_ahead"
 	// #nosec G101 -- diagnostic code label, not credential material.
-	CodeSecretsPermsWrong      = "secrets_perms_wrong"
-	CodeSessionBusy            = "session_busy"
-	CodeCompactionUnsupported  = "compaction_unsupported"
-	CodeSessionLocked          = "session_locked"
-	CodeSessionQueueFull       = "session_queue_full"
-	CodeSessionResumeAmbiguous = "session_resume_ambiguous"
-	CodeSkillRegistryReady     = "skill_registry_ready"
-	CodeSkillNotFound          = "skill_not_found"
-	CodeSocketPathUnwritable   = "socket_path_unwritable"
-	CodeTaskRunAlreadyTerminal = "task_run_already_terminal"
-	CodeTaskRunCrashed         = "task_run_crashed"
-	CodeTaskRunNotRecoverable  = "task_run_not_recoverable"
-	CodeTaskRunNotReleasable   = "task_run_not_releasable"
-	CodeTaskRunOrphan          = "task_run_orphan"
-	CodeTaskRunStaleLease      = "task_run_stale_lease"
-	CodeTaskRunStillActive     = "task_run_still_active"
-	CodeTaskRunStranded        = "task_run_stranded"
-	CodeTaskRunStuck           = "task_run_stuck"
-	CodeUnknownActorFormat     = "unknown_actor_format"
-	CodeUnknownComponent       = "unknown_component"
-	CodeVaultRefUnresolved     = "vault_ref_unresolved"
+	CodeSecretsPermsWrong       = "secrets_perms_wrong"
+	CodeSessionBusy             = "session_busy"
+	CodeSessionDirectoryMissing = "session_directory_missing"
+	CodeCompactionUnsupported   = "compaction_unsupported"
+	CodeSessionLocked           = "session_locked"
+	CodeSessionQueueFull        = "session_queue_full"
+	CodeSessionResumeAmbiguous  = "session_resume_ambiguous"
+	CodeSkillRegistryReady      = "skill_registry_ready"
+	CodeSkillNotFound           = "skill_not_found"
+	CodeSocketPathUnwritable    = "socket_path_unwritable"
+	CodeTaskRunAlreadyTerminal  = "task_run_already_terminal"
+	CodeTaskRunCrashed          = "task_run_crashed"
+	CodeTaskRunNotRecoverable   = "task_run_not_recoverable"
+	CodeTaskRunNotReleasable    = "task_run_not_releasable"
+	CodeTaskRunOrphan           = "task_run_orphan"
+	CodeTaskRunStaleLease       = "task_run_stale_lease"
+	CodeTaskRunStillActive      = "task_run_still_active"
+	CodeTaskRunStranded         = "task_run_stranded"
+	CodeTaskRunStuck            = "task_run_stuck"
+	CodeUnknownActorFormat      = "unknown_actor_format"
+	CodeUnknownComponent        = "unknown_component"
+	CodeVaultRefUnresolved      = "vault_ref_unresolved"
 )
 
 const (
@@ -326,6 +327,7 @@ var diagnosticCodeSpecs = []DiagnosticCodeSpec{
 	{Code: CodeSchemaAhead, Category: CategoryMigrations},
 	{Code: CodeSecretsPermsWrong, Category: CategorySecrets},
 	{Code: CodeSessionBusy, Category: CategorySession},
+	{Code: CodeSessionDirectoryMissing, Category: CategorySession},
 	{Code: CodeCompactionUnsupported, Category: CategorySession},
 	{Code: CodeSessionLocked, Category: CategorySession},
 	{Code: CodeSessionQueueFull, Category: CategorySession},

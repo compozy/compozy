@@ -110,7 +110,7 @@ func trimListQueryText(query *ListQuery) {
 
 func validateListQueryEnums(query *ListQuery) error {
 	switch State(query.State) {
-	case "", StateStarting, StateActive, StateStopping, StateStopped:
+	case "", StateStarting, StateActive, StateStopping, StateStopped, StateOrphaned:
 	default:
 		return fmt.Errorf("%w: unsupported state %q", ErrListQueryInvalid, query.State)
 	}

@@ -135,6 +135,21 @@ func allowsMissingWorkspace(c *gin.Context) bool {
 
 const workspaceRootMissingCode = "workspace_root_missing"
 
+// SessionDirectoryMissingDiagnostics reports a catalog row whose session directory is gone.
+// The row stays readable and removable; only historical execution surfaces are unavailable.
+func SessionDirectoryMissingDiagnostics(sessionID string) []contract.DiagnosticItem {
+	if sessionID == "" {
+		return nil
+	}
+	return []contract.DiagnosticItem{{
+		ID: "session_directory_missing:" + sessionID, Code: contract.CodeSessionDirectoryMissing,
+		Severity: contract.SeverityWarn, Category: contract.CategorySession, DataFreshness: contract.FreshnessLive,
+		Title:    "Session folder is missing",
+		Message:  "The session record exists but its folder is gone. You can inspect or remove the session.",
+		Evidence: map[string]any{"session_id": sessionID},
+	}}
+}
+
 // MissingWorkspaceDiagnostics describes unavailable execution files without invalidating retained state.
 func MissingWorkspaceDiagnostics(workspaceID string) []contract.DiagnosticItem {
 	if workspaceID == "" {

@@ -349,3 +349,17 @@ func (q *Queries) ReadDailyBudgetRecoveryCursor(ctx context.Context, sessionID s
 	err := row.Scan(&after_sequence)
 	return after_sequence, err
 }
+
+const sessionHasUnresolvedTokenOwnership = `-- name: SessionHasUnresolvedTokenOwnership :one
+SELECT EXISTS(
+    SELECT 1 FROM token_usage_receipts
+    WHERE session_id = ?1 AND ownership_unresolved = 1
+)
+`
+
+func (q *Queries) SessionHasUnresolvedTokenOwnership(ctx context.Context, sessionID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, sessionHasUnresolvedTokenOwnership, sessionID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}

@@ -34,6 +34,10 @@ const (
 	StateActive   State = "active"
 	StateStopping State = "stopping"
 	StateStopped  State = "stopped"
+	// StateOrphaned marks a catalog row whose session directory is gone.
+	// The row is a residual record, not a live session: it has no process and no
+	// runtime, cannot be resumed or prompted, and can only be inspected or deleted.
+	StateOrphaned State = store.SessionStateOrphaned
 )
 
 // Type identifies why a session was created.

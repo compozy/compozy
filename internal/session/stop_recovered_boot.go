@@ -38,24 +38,43 @@ func (m *Manager) recoverPendingSessionStop(ctx context.Context, info *Info) err
 	if _, active := m.Get(info.ID); active {
 		return nil
 	}
-	cause := CauseProcessExited
-	if info.StopReason == store.StopShutdown {
-		cause = CauseShutdown
+	// A row without either file has no stop left to settle. It is either an
+	// orphaned catalog row or already gone; the boot sweep owns its cleanup.
+	if m.sessionDirectoryMissing(info.ID) {
+		m.logger.Warn("session: skipping pending stop for missing session directory",
+			"session_id", info.ID)
+		return nil
 	}
-	if info.StopReason == store.StopUserCanceled || info.StopReason == store.StopMaxIterations ||
-		info.StopReason == store.StopLoopDetected || info.StopReason == store.StopBudgetExceeded {
-		cause = CauseUserRequested
-	}
-	if info.StopReason == store.StopError && info.StopDetail == resumeStopDetailStartIncomplete {
-		cause = CauseFailed
-	}
+	cause := recoveredStopCause(info)
 	if err := m.StopWithCause(ctx, info.ID, cause, info.StopDetail); err != nil {
+		// Confirmed corruption is diagnosed and isolated. The session keeps its
+		// residual history, and the daemon must still boot.
+		if errors.Is(err, store.ErrSQLiteCorrupt) {
+			m.logger.Warn("session: session database corrupt during stop recovery; boot continues",
+				"session_id", info.ID, "error", err)
+			return nil
+		}
 		if pendingErr := m.classifyRecoveredStopError(ctx, info.ID, err); pendingErr != nil {
 			return pendingErr
 		}
 		m.logger.Warn("session: recovered stop incomplete", "session_id", info.ID, "error", err)
 	}
 	return nil
+}
+
+// recoveredStopCause maps a persisted stop classification to the recovery stop cause.
+func recoveredStopCause(info *Info) StopCause {
+	switch info.StopReason {
+	case store.StopShutdown:
+		return CauseShutdown
+	case store.StopUserCanceled, store.StopMaxIterations, store.StopLoopDetected, store.StopBudgetExceeded:
+		return CauseUserRequested
+	case store.StopError:
+		if info.StopDetail == resumeStopDetailStartIncomplete {
+			return CauseFailed
+		}
+	}
+	return CauseProcessExited
 }
 
 // RecoverStaleInputDispatches settles busy-input leases a previous daemon

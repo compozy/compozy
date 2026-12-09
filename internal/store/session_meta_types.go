@@ -323,6 +323,11 @@ func (m *SessionMeta) Validate() error {
 	if err := requireField(m.State, "session state"); err != nil {
 		return err
 	}
+	// The orphaned state belongs to the catalog, never to a live session file. A
+	// directory that still has metadata cannot be resurrected as an orphan.
+	if strings.TrimSpace(m.State) == SessionStateOrphaned {
+		return fmt.Errorf("store: session meta state %q is catalog-only", m.State)
+	}
 	if m.StopReason != nil {
 		if err := validateSessionStopReason(*m.StopReason); err != nil {
 			return err

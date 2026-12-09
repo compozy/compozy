@@ -135,6 +135,12 @@ func (m *Manager) deletePreparedSession(
 	if err != nil {
 		return err
 	}
+	// Subagent results live only in the parent's cascade-owned rows. Export them to
+	// the audit ledger before the catalog transaction can erase them.
+	if err := m.exportSubagentResultsBeforeDelete(ctx, info); err != nil {
+		rollbackErr := m.rollbackStagedSessionDeletes(ctx, []stagedSessionDelete{staged})
+		return errors.Join(err, rollbackErr)
+	}
 
 	staged.replacementSourceID = predecessor
 	if m.sessionCatalog != nil {
@@ -195,7 +201,7 @@ func (m *Manager) deleteMissingSession(
 	if err != nil {
 		return true, finishSubagent, err
 	}
-	if info.State != StateStopped {
+	if info.State != StateStopped && info.State != StateOrphaned {
 		return true, finishSubagent, fmt.Errorf(
 			"%w: cannot delete missing session %s before process exit",
 			ErrStopVerificationFailed,
@@ -230,6 +236,9 @@ func (m *Manager) deleteMissingSession(
 	if _, err := os.Lstat(store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, target))); err == nil {
 		return true, finishSubagent, m.deletePreparedSession(ctx, target, info, opts)
 	} else if !errors.Is(err, os.ErrNotExist) {
+		return true, finishSubagent, err
+	}
+	if err := m.exportSubagentResultsBeforeDelete(ctx, info); err != nil {
 		return true, finishSubagent, err
 	}
 	if err := m.lifecycleMu.LockContext(ctx); err != nil {

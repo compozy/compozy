@@ -2,6 +2,12 @@
 SELECT profile_id, ownership_unresolved, day FROM token_usage_receipts
 WHERE session_id = sqlc.arg(session_id) AND turn_id = sqlc.arg(turn_id);
 
+-- name: SessionHasUnresolvedTokenOwnership :one
+SELECT EXISTS(
+    SELECT 1 FROM token_usage_receipts
+    WHERE session_id = sqlc.arg(session_id) AND ownership_unresolved = 1
+);
+
 -- name: ReadDailyBudgetRecoveryCursor :one
 SELECT after_sequence FROM daily_budget_recovery_cursors
 WHERE session_id = sqlc.arg(session_id);
