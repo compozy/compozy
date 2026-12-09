@@ -249,8 +249,8 @@ func normalizeProps(nodeType NodeType, props map[string]any) bool {
 		if !ok || len(values) <= cap.limit {
 			continue
 		}
-		count := valueAs[float64](props["overflow"])
-		props["overflow"] = count + float64(len(values)-cap.limit)
+		count := valueAs[float64](props[propOverflow])
+		props[propOverflow] = count + float64(len(values)-cap.limit)
 		props[cap.field] = values[:cap.limit]
 		if highlight, ok := props["highlight"].(float64); ok && highlight >= float64(cap.limit) {
 			delete(props, "highlight")
@@ -258,13 +258,13 @@ func normalizeProps(nodeType NodeType, props map[string]any) bool {
 		changed = true
 	}
 	if nodeType == NodeMarkdown {
-		text := valueAs[string](props["content"])
+		text := valueAs[string](props[propContent])
 		if len(text) > markdownLimit {
 			end := markdownLimit - len(truncationMarker)
 			for !utf8.RuneStart(text[end]) {
 				end--
 			}
-			props["content"] = text[:end] + truncationMarker
+			props[propContent] = text[:end] + truncationMarker
 			changed = true
 		}
 	}

@@ -6,21 +6,23 @@ import (
 	"strconv"
 )
 
+const columnKindText = "text"
+
 var tableProps = object("columns rows", map[string]rule{
-	"columns": array(object("key label", map[string]rule{
-		"key": textValue, "label": textValue, "align": oneOf("left", "right", "center"),
-		"kind":   oneOf("text", "number", "delta", "badge", "bar", "sparkline", "person", "link", "date"),
-		"format": format,
+	propColumns: array(object("key label", map[string]rule{
+		"key": textValue, propLabel: textValue, "align": oneOf("left", "right", "center"),
+		propKind:   oneOf(columnKindText, "number", "delta", "badge", "bar", "sparkline", "person", "link", "date"),
+		propFormat: format,
 	}), 0, 0),
 	"rows": array(scalar[map[string]any]("object"), 0, 0), "totals": scalar[map[string]any]("object"),
-	"highlight": nonNegativeInt, "overflow": nonNegativeInt,
+	"highlight": nonNegativeInt, propOverflow: nonNegativeInt,
 })
 
 var (
 	tableRow        = object("cells", map[string]rule{"cells": scalar[map[string]any]("object")})
-	tableStatusCell = object("text tone", map[string]rule{"text": textValue, "tone": badgeTone})
-	tablePersonCell = object("text", map[string]rule{"text": textValue, "image": https})
-	tableLinkCell   = object("text url", map[string]rule{"text": textValue, "url": https})
+	tableStatusCell = object("text tone", map[string]rule{propText: textValue, "tone": badgeTone})
+	tablePersonCell = object(propText, map[string]rule{propText: textValue, propImage: https})
+	tableLinkCell   = object("text url", map[string]rule{propText: textValue, propURL: https})
 	tableSparkline  = array(numberValue, 0, 60)
 )
 
@@ -30,10 +32,10 @@ func validateTable(v *validation, path string, value any) error {
 	}
 	props := valueAs[map[string]any](value)
 	columns := make(map[string]string)
-	for _, item := range valueAs[[]any](props["columns"]) {
+	for _, item := range valueAs[[]any](props[propColumns]) {
 		column := valueAs[map[string]any](item)
 		key := valueAs[string](column["key"])
-		kind := valueAs[string](column["kind"])
+		kind := valueAs[string](column[propKind])
 		columns[key] = kind
 	}
 	rows := valueAs[[]any](props["rows"])
@@ -86,10 +88,10 @@ func (v *validation) tableRow(path string, value any, columns map[string]string)
 
 var actionFields = map[ActionKind]map[string]rule{
 	ActionTool:          {"tool": textValue, "input": scalar[map[string]any]("object")},
-	ActionURL:           {"url": https},
-	ActionCopy:          {"content": textValue},
+	ActionURL:           {propURL: https},
+	ActionCopy:          {propContent: textValue},
 	ActionNavigate:      {"app": textValue},
-	ActionPromptSession: {"content": textValue},
+	ActionPromptSession: {propContent: textValue},
 	ActionHandler:       {"handler": textValue},
 }
 
@@ -98,16 +100,16 @@ func validateAction(v *validation, path string, value any) error {
 	if !ok {
 		return invalid(path, "expected object")
 	}
-	kind := valueAs[string](item["kind"])
+	kind := valueAs[string](item[propKind])
 	specific, ok := actionFields[ActionKind(kind)]
 	if !ok {
-		return invalid(path+"/kind", "unknown action kind")
+		return invalid(fieldPath(path, propKind), "unknown action kind")
 	}
 	if !v.options.AllowHandlers && ActionKind(kind) == ActionHandler {
-		return invalid(path+"/kind", "handler actions require a live frame")
+		return invalid(fieldPath(path, propKind), "handler actions require a live frame")
 	}
 	fields := map[string]rule{
-		"id": textValue, "title": textValue, "kind": stringValue, "icon": textValue,
+		"id": textValue, "title": textValue, propKind: stringValue, propIcon: textValue,
 		"primary": boolValue, "destructive": boolValue,
 	}
 	maps.Copy(fields, specific)
