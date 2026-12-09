@@ -288,6 +288,10 @@ export function SessionWindowContent({
       host={derive.deriveHost}
       openInNewWindow={derive.openInNewWindow}
       openInThisWindow={sidebar.onSelectSession}
+      openReplacement={(child, source) => {
+        if (sessionRowKeyFor(source) === sessionRowKeyFor(session)) sidebar.onSelectSession(child);
+        else derive.openReplacement(child, source);
+      }}
       // Like Fork, the palette's same-setup session starts on this computer only.
       paletteSession={focused && !isRemoteComputerId(computerId) ? session : null}
     >

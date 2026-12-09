@@ -14,8 +14,8 @@ export interface SessionComposerAgentControlProps {
 
 /** What the next send does once another agent is chosen; the model picker belongs to this session. */
 function SwitchNote({ switching, held = false }: { switching: boolean; held?: boolean }) {
-  let note = "Send continues in a new session";
-  if (switching) note = "Starting the new session…";
+  let note = "Send to switch agents";
+  if (switching) note = "Switching agents…";
   else if (held) note = SESSION_COMPOSER_SWITCH_HELD;
   return (
     <p

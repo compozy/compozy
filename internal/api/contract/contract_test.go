@@ -2129,6 +2129,7 @@ func TestSessionDeriveWireFixtures(t *testing.T) {
 	}{
 		{"continue-runtime.json", &contract.ContinueSessionRequest{}},
 		{"continue-route.json", &contract.ContinueSessionRequest{}},
+		{"continue-replace-source.json", &contract.ContinueSessionRequest{}},
 		{"continue-replay-child-deleted.json", &contract.SessionDeriveResponse{}},
 		{"preview.json", &contract.SessionDerivePreviewResponse{}},
 		{"fork-message.json", &contract.ForkSessionRequest{}},

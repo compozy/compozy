@@ -27,6 +27,7 @@ export interface OpenTarget {
    * session, or a notification jump to a session that has no window yet (#1927).
    */
   reuseSessionWindow?: boolean;
+  replaceSessionInstanceKey?: string;
 }
 
 export interface OpenContext {
@@ -49,6 +50,7 @@ export interface PendingOpen {
   partition: string | null;
   target: OsOpenTarget & { route: OsWindowRoute };
   reuseSessionWindow: boolean;
+  replaceSessionInstanceKey?: string;
 }
 
 function partitionOf(scope: FocusedDataScope): string {
@@ -79,11 +81,17 @@ function osTarget(target: OpenTarget, route: OsWindowRoute): PendingOpen["target
 /** Runs an open the window manager can accept now. */
 export function runOpen(
   coordinator: OpenContext["coordinator"],
-  pending: Pick<PendingOpen, "target" | "reuseSessionWindow">
+  pending: Pick<PendingOpen, "target" | "reuseSessionWindow" | "replaceSessionInstanceKey">
 ): Promise<unknown> {
   const { instanceKey } = pending.target;
-  return pending.reuseSessionWindow && instanceKey
-    ? coordinator.userOpenCreatedSession({ ...pending.target, instanceKey })
+  return (pending.reuseSessionWindow || pending.replaceSessionInstanceKey) && instanceKey
+    ? coordinator.userOpenCreatedSession({
+        ...pending.target,
+        instanceKey,
+        ...(pending.replaceSessionInstanceKey
+          ? { replaceSessionInstanceKey: pending.replaceSessionInstanceKey }
+          : {}),
+      })
     : coordinator.userOpen(pending.target);
 }
 
@@ -97,12 +105,14 @@ export function runOpen(
 export function openTarget(target: OpenTarget, ctx: OpenContext): Promise<void> {
   const scope = ctx.dataScope;
   const reuseSessionWindow = target.reuseSessionWindow === true;
+  const { replaceSessionInstanceKey } = target;
   if (target.app === "session" && isRemoteComputerId(sessionWindowRouteComputer(target.route))) {
     // The active desktop hosts remote sessions. Their projects do not select a local desktop.
     const pending = {
       partition: null,
       target: osTarget(target, boundRoute(target)),
       reuseSessionWindow,
+      replaceSessionInstanceKey,
     };
     if (ctx.desktopWorkspaceId === null || ctx.commandPartition !== ctx.desktopWorkspaceId) {
       ctx.defer(pending);
@@ -118,12 +128,22 @@ export function openTarget(target: OpenTarget, ctx: OpenContext): Promise<void> 
   } else {
     partition = partitionOf(target.binding);
     if (scope === null || !sameDataScope(scope, target.binding)) {
-      ctx.defer({ partition, target: osTarget(target, route), reuseSessionWindow });
+      ctx.defer({
+        partition,
+        target: osTarget(target, route),
+        reuseSessionWindow,
+        replaceSessionInstanceKey,
+      });
       ctx.focusDestination(target.binding);
       return Promise.resolve();
     }
   }
-  const pending = { partition, target: osTarget(target, route), reuseSessionWindow };
+  const pending = {
+    partition,
+    target: osTarget(target, route),
+    reuseSessionWindow,
+    replaceSessionInstanceKey,
+  };
   if (ctx.commandPartition !== partition) {
     ctx.defer(pending);
     return Promise.resolve();

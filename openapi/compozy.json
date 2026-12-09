@@ -7646,6 +7646,9 @@
           "name": {
             "type": "string"
           },
+          "replace_source": {
+            "type": "boolean"
+          },
           "route": {
             "type": "integer"
           },
@@ -30135,6 +30138,9 @@
           },
           "native_state": {
             "type": "string"
+          },
+          "replace_source": {
+            "type": "boolean"
           },
           "replay_message_count": {
             "nullable": true,

@@ -208,7 +208,7 @@ describe("SessionContinueDialog", () => {
   });
 
   it.each(["window", "list"] as const)(
-    "Should open a remote User child in a new window from the %s host after refusal",
+    "Should land a remote User replacement from the %s host after refusal",
     async host => {
       const user = userEvent.setup();
       const computerId = "cmp_remote";
@@ -262,19 +262,26 @@ describe("SessionContinueDialog", () => {
         `${decodeURIComponent(remoteSourcePath)}/continue`
       );
       expect(url.searchParams.get("profile")).toBe(profile);
-      expect(body.agent_name).toBe(remoteAgent.name);
+      expect(body).toMatchObject({ agent_name: remoteAgent.name, replace_source: true });
       await user.click(openChild);
 
-      await waitFor(() =>
-        expect(jumpToSession).toHaveBeenCalledExactlyOnceWith({
-          sessionId: child.id,
-          agentName: child.agent_name,
-          computerId,
-          workspaceId: "",
-          placement: "split",
-        })
-      );
-      expect(openInThisWindow).not.toHaveBeenCalled();
+      if (host === "window") {
+        await waitFor(() =>
+          expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith({ ...child, computerId })
+        );
+        expect(jumpToSession).not.toHaveBeenCalled();
+      } else {
+        await waitFor(() =>
+          expect(jumpToSession).toHaveBeenCalledExactlyOnceWith({
+            sessionId: child.id,
+            agentName: child.agent_name,
+            computerId,
+            workspaceId: "",
+            replaceSessionId: session.id,
+          })
+        );
+        expect(openInThisWindow).not.toHaveBeenCalled();
+      }
     }
   );
 
@@ -359,7 +366,7 @@ describe("SessionContinueDialog", () => {
     const user = userEvent.setup();
     const sent: ContinueSessionRequest[] = [];
     const child = continuedSessionFixture();
-    const { openInNewWindow } = renderDialog({
+    const { openInThisWindow } = renderDialog({
       onContinue: request => sent.push(request),
       result: ["pending", deriveResultFixture(child, { replayed: true })],
     });
@@ -371,7 +378,7 @@ describe("SessionContinueDialog", () => {
     );
     await user.click(screen.getByTestId("session-continue-submit"));
 
-    await waitFor(() => expect(openInNewWindow).toHaveBeenCalledExactlyOnceWith(child));
+    await waitFor(() => expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith(child));
     expect(sent[1]?.idempotency_key).toBe(sent[0]?.idempotency_key);
   });
 
@@ -996,7 +1003,9 @@ describe("SessionContinueDialog", () => {
     });
   });
 
-  it("Should open a new window by default and never the current one", async () => {
+  // Invariant: Continue opts in to replacement and reuses the source window.
+  // Owner: dialog submission and landing. Suite: SessionContinueDialog.
+  it("Should replace the source in its window without a placement choice", async () => {
     const user = userEvent.setup();
     const sent: ContinueSessionRequest[] = [];
     const { openInNewWindow, openInThisWindow, onOpenChange } = renderDialog({
@@ -1004,14 +1013,19 @@ describe("SessionContinueDialog", () => {
     });
 
     await waitFor(() => expect(screen.getByTestId("session-continue-submit")).toBeEnabled());
+    expect(screen.queryByTestId("session-derive-placement-new-window")).not.toBeInTheDocument();
     await user.type(screen.getByTestId("session-continue-message"), "  pick up the store tests ");
     await user.click(screen.getByTestId("session-continue-submit"));
 
-    await waitFor(() => expect(openInNewWindow).toHaveBeenCalledTimes(1));
-    expect(openInNewWindow.mock.calls[0]?.[0]).toMatchObject({ id: "sess_continued_child" });
-    expect(openInThisWindow).not.toHaveBeenCalled();
+    await waitFor(() => expect(openInThisWindow).toHaveBeenCalledTimes(1));
+    expect(openInThisWindow.mock.calls[0]?.[0]).toMatchObject({ id: "sess_continued_child" });
+    expect(openInNewWindow).not.toHaveBeenCalled();
     expect(onOpenChange).toHaveBeenCalledWith(false);
-    expect(sent[0]).toMatchObject({ agent_name: "codex", message: "pick up the store tests" });
+    expect(sent[0]).toMatchObject({
+      agent_name: "codex",
+      message: "pick up the store tests",
+      replace_source: true,
+    });
     expect(sent[0]?.idempotency_key).toMatch(/^web-derive-/);
   });
 
@@ -1058,7 +1072,7 @@ describe("SessionContinueDialog", () => {
     // (child_session_id) and the dialog opens it where the operator chose instead of retrying.
     const user = userEvent.setup();
     const child = continuedSessionFixture(source);
-    const { openInNewWindow, onOpenChange } = renderDialog({
+    const { openInThisWindow, onOpenChange } = renderDialog({
       result: {
         status: 422,
         error: "provider not authenticated",
@@ -1077,8 +1091,8 @@ describe("SessionContinueDialog", () => {
     );
     await user.click(screen.getByTestId("session-continue-open-committed-child"));
 
-    await waitFor(() => expect(openInNewWindow).toHaveBeenCalledTimes(1));
-    expect(openInNewWindow.mock.calls[0]?.[0].id).toBe(child.id);
+    await waitFor(() => expect(openInThisWindow).toHaveBeenCalledTimes(1));
+    expect(openInThisWindow.mock.calls[0]?.[0].id).toBe(child.id);
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
@@ -1126,7 +1140,7 @@ describe("SessionContinueDialog", () => {
     const user = userEvent.setup();
     const child = continuedSessionFixture(source);
     const sent: ContinueSessionRequest[] = [];
-    const { openInNewWindow } = renderDialog({
+    const { openInThisWindow } = renderDialog({
       onContinue: request => sent.push(request),
       result: [
         {
@@ -1168,8 +1182,8 @@ describe("SessionContinueDialog", () => {
     });
     await user.click(screen.getByTestId("session-continue-open-committed-child"));
 
-    await waitFor(() => expect(openInNewWindow).toHaveBeenCalledTimes(1));
-    expect(openInNewWindow.mock.calls[0]?.[0].id).toBe(child.id);
+    await waitFor(() => expect(openInThisWindow).toHaveBeenCalledTimes(1));
+    expect(openInThisWindow.mock.calls[0]?.[0].id).toBe(child.id);
   });
 
   // Invariant: the body scrolls inside the session window, so a refusal (and the committed
@@ -1212,7 +1226,7 @@ describe("SessionContinueDialog", () => {
 
   it("Should show the daemon's refusal verbatim", async () => {
     const user = userEvent.setup();
-    const { openInNewWindow } = renderDialog({
+    const { openInNewWindow, openInThisWindow } = renderDialog({
       result: { status: 404, error: 'no agent named "codex"', code: "agent_not_found" },
     });
 
@@ -1223,5 +1237,6 @@ describe("SessionContinueDialog", () => {
       'no agent named "codex"'
     );
     expect(openInNewWindow).not.toHaveBeenCalled();
+    expect(openInThisWindow).not.toHaveBeenCalled();
   });
 });

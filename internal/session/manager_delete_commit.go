@@ -118,6 +118,16 @@ func (m *Manager) publishCommittedSessionDelete(entry *stagedSessionDelete) {
 	delete(m.stopRuns, entry.info.ID)
 	delete(m.turnStopRuns, entry.info.ID)
 	m.mu.Unlock()
+	if derive := entry.info.Derivation; derive != nil && derive.ReplaceSource {
+		if source, ok := m.Get(derive.SourceSessionID); ok {
+			source.mu.Lock()
+			if source.replacedBySessionID == entry.info.ID {
+				source.replacedBySessionID = ""
+			}
+			source.mu.Unlock()
+		}
+		m.publishWorkspaceLayoutChanged(entry.info.ProfileID)
+	}
 	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventDeleted, entry.info))
 	entry.logicalRemovalPublished = true
 }

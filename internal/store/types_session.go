@@ -211,6 +211,8 @@ func (s *SessionInfo) validateUnscannedFields() error {
 // SessionListQuery filters session index queries through one explicit profile or
 // the AllProfiles aggregate.
 type SessionListQuery struct {
+	// IncludeReplaced retains predecessor rows for internal inventory reads.
+	IncludeReplaced bool
 	IDs             []string
 	Subagents       string
 	ReadScope       ReadScope

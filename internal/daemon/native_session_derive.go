@@ -20,6 +20,7 @@ type sessionContinueInput struct {
 	Route               int                                     `json:"route,omitzero"`
 	Name                string                                  `json:"name,omitempty"`
 	Message             string                                  `json:"message,omitempty"`
+	ReplaceSource       bool                                    `json:"replace_source,omitempty"`
 	IdempotencyKey      string                                  `json:"idempotency_key"`
 	ExpectedEpoch       *int64                                  `json:"expected_epoch,omitzero"`
 	ExpectedGeneration  *int64                                  `json:"expected_generation,omitzero"`
@@ -71,6 +72,7 @@ func (n *daemonNativeTools) sessionContinue(
 		Name:            strings.TrimSpace(input.Name),
 		Message:         input.Message,
 		IdempotencyKey:  idempotencyKey,
+		ReplaceSource:   input.ReplaceSource,
 		Fences: session.DeriveFences{
 			ExpectedEpoch: input.ExpectedEpoch, ExpectedGeneration: input.ExpectedGeneration,
 			ExpectedMaxSequence: input.ExpectedMaxSequence,

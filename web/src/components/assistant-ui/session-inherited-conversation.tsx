@@ -1,8 +1,13 @@
 import { ReadonlyThreadProvider, ThreadPrimitive } from "@assistant-ui/react";
+import { useQuery } from "@tanstack/react-query";
 import { type ComponentProps, useId } from "react";
+
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 
 import { Button, Spinner, TranscriptDisclosure } from "@compozy/ui";
 import {
+  sessionDetailOptions,
+  sessionInheritedView,
   type SessionInheritedTranscriptState,
   type SessionInheritedView,
   useSessionInheritedTranscript,
@@ -39,7 +44,6 @@ export function SessionInheritedConversation({
   messageComponents,
 }: SessionInheritedConversationProps) {
   const panelId = useId();
-  const transcript = useSessionInheritedTranscript(inherited, expanded);
   return (
     <section
       aria-label="Earlier conversation"
@@ -68,11 +72,11 @@ export function SessionInheritedConversation({
               {inherited.agentLine}
             </p>
           ) : null}
-          <InheritedBody
+          <InheritedRange
+            inherited={inherited}
             messageComponents={messageComponents}
+            seen={[inherited.sessionId]}
             sourceSessionId={sourceSessionId}
-            transcript={transcript}
-            workspaceId={inherited.workspaceId}
           />
         </div>
       ) : null}
@@ -80,12 +84,71 @@ export function SessionInheritedConversation({
   );
 }
 
+// Each link reads its original range through its own epoch, generation and cut.
+function InheritedRange({
+  inherited,
+  messageComponents,
+  seen,
+  sourceSessionId,
+}: Pick<
+  SessionInheritedConversationProps,
+  "inherited" | "messageComponents" | "sourceSessionId"
+> & {
+  seen: readonly string[];
+}) {
+  const { workspaceId } = inherited;
+  const computerId = useCurrentComputerId();
+  const transcript = useSessionInheritedTranscript(inherited, true);
+  const inspectSource =
+    inherited.replacement === true &&
+    transcript.status === "ready" &&
+    !seen.includes(sourceSessionId);
+  const source = useQuery({
+    ...sessionDetailOptions(workspaceId, sourceSessionId, computerId),
+    enabled: inspectSource,
+    refetchInterval: false,
+  });
+  const predecessor =
+    inspectSource && source.data?.derivation?.replace_source
+      ? source.data.derivation.source_session_id
+      : undefined;
+  const earlier =
+    predecessor && source.data ? sessionInheritedView(source.data, workspaceId) : null;
+  return (
+    <>
+      {inspectSource && source.isPending ? (
+        <p className={META_CLASS} role="status">
+          Loading the earlier conversation…
+        </p>
+      ) : null}
+      {inspectSource && source.isError ? <InheritedUnavailable /> : null}
+      {earlier && predecessor ? (
+        <InheritedRange
+          inherited={earlier}
+          messageComponents={messageComponents}
+          seen={[...seen, earlier.sessionId]}
+          sourceSessionId={predecessor}
+        />
+      ) : null}
+      <InheritedBody
+        allowEmpty={inherited.replacement === true}
+        messageComponents={messageComponents}
+        sourceSessionId={sourceSessionId}
+        transcript={transcript}
+        workspaceId={workspaceId}
+      />
+    </>
+  );
+}
+
 function InheritedBody({
+  allowEmpty,
   transcript,
   sourceSessionId,
   workspaceId,
   messageComponents,
 }: {
+  allowEmpty: boolean;
   transcript: SessionInheritedTranscriptState;
   sourceSessionId: string;
   workspaceId: string;
@@ -103,7 +166,7 @@ function InheritedBody({
   }
   if (
     transcript.status === "unavailable" ||
-    (transcript.status === "ready" && transcript.messages.length === 0)
+    (transcript.status === "ready" && !allowEmpty && transcript.messages.length === 0)
   ) {
     return <InheritedUnavailable />;
   }

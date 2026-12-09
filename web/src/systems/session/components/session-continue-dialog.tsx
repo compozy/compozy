@@ -18,7 +18,6 @@ import { useSessionContinueDialog } from "../hooks/use-session-continue-dialog";
 import { useSessionTitleOf } from "../hooks/use-session-display-title";
 import type { SessionPayload } from "../types";
 import { SessionContinueFields } from "./session-continue-fields";
-import { SessionDerivePlacementField } from "./session-derive-placement";
 import { SessionDeriveSubmitOutcome } from "./session-derive-committed-child";
 import { SessionDerivePreviewLine } from "./session-derive-preview";
 import { AgentIdentityLabel } from "@/systems/agent/components/agent-identity-mark";
@@ -77,7 +76,7 @@ export function SessionContinueDialog({
         unframed
       >
         <EntityDialogHeader
-          description="Start a new session for another agent with this conversation carried over. This session stays unchanged."
+          description="Continue this conversation with another agent. It keeps its place in your session list."
           eyebrow="Operate · Session"
           icon={ArrowRightLeft}
           onClose={() => handleOpenChange(false)}
@@ -88,15 +87,11 @@ export function SessionContinueDialog({
           <EntityDialogBody className="flex flex-col gap-4">
             <SessionContinueFields model={model} runtimeOptions={model.runtimeOptions} />
 
-            <SessionDerivePreviewLine onRetry={model.retryPreview} view={model.previewView} />
-
-            {model.canChoosePlacement ? (
-              <SessionDerivePlacementField
-                disabled={model.isSubmitting}
-                onChange={model.onPlacementChange}
-                value={model.placement}
-              />
-            ) : null}
+            <SessionDerivePreviewLine
+              onRetry={model.retryPreview}
+              turnInProgressText="Wait for the current turn to finish before you switch agents."
+              view={model.previewView}
+            />
 
             <SessionDeriveSubmitOutcome
               error={model.submitError}
@@ -112,7 +107,7 @@ export function SessionContinueDialog({
                 role="status"
               >
                 <Spinner aria-hidden="true" className="size-3" />
-                Starting the new session…
+                Switching agents…
               </p>
             ) : null}
           </EntityDialogBody>

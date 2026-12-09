@@ -66,6 +66,9 @@ func (g *SessionRepo) RegisterDerivedSession(
 		if _, err := g.registerSessionCreationTx(ctx, exec, &(normalized), identity); err != nil {
 			return err
 		}
+		if receipt.Outcome.ReplaceSource {
+			return replaceDerivedSource(ctx, exec, receipt)
+		}
 		return nil
 	})
 }

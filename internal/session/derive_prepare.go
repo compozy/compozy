@@ -69,7 +69,7 @@ func (m *Manager) prepareDerive(
 	}
 	derivation := &store.SessionDerivation{
 		Kind: spec.kind, SourceSessionID: meta.ID, IdempotencyKey: spec.key,
-		Seed: seed.seed, Native: seed.native, PendingRoute: pendingRoute,
+		ReplaceSource: spec.replaceSource, Seed: seed.seed, Native: seed.native, PendingRoute: pendingRoute,
 		FirstPrompt: firstPrompt, CreatedAt: now, History: deriveHistory(snapshot, imported, spec.kind),
 	}
 	receipt := store.SessionDerivationReceipt{
@@ -77,6 +77,7 @@ func (m *Manager) prepareDerive(
 		RequestFingerprint: spec.fingerprint, SourceSessionID: meta.ID, ChildSessionID: childID,
 		Kind: spec.kind, Outcome: deriveOutcome(imported, outcomePrompt, seed), CreatedAt: now,
 	}
+	receipt.Outcome.ReplaceSource = spec.replaceSource
 	opts := CreateOpts{
 		DesiredSessionID: childID,
 		ProfileID:        profileID,

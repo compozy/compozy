@@ -497,6 +497,60 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 			found {
 			t.Fatalf("SessionDerivationReceipt(missing) = found %v, error %v; want not found", found, err)
 		}
+
+		// Invariant: replacement takes the source's placement and pin in the receipt transaction.
+		// Owner: global store derivation. Suite: TestGlobalDBSessionDerivationReceipts.
+		if _, err := globalDB.PinSession(ctx, workspaceID, "sess-source"); err != nil {
+			t.Fatal(err)
+		}
+		layout := store.SessionLayoutScope{ProfileID: store.DefaultProfileID, WorkspaceID: workspaceID}
+		folder, err := globalDB.CreateSessionFolder(ctx, layout, "replacement-folder", "Migration")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := globalDB.db.ExecContext(ctx, `INSERT INTO session_placements
+		    (session_id, profile_id, workspace_id, folder_id, position, updated_at) VALUES (?, ?, ?, ?, 3, ?)`,
+			"sess-source", store.DefaultProfileID, workspaceID, folder.ID, store.FormatTimestamp(now)); err != nil {
+			t.Fatal(err)
+		}
+		replacement := receiptFor("sess-replacement")
+		replacement.IdempotencyKey = "idem-replace"
+		replacement.Outcome.ReplaceSource = true
+		if err := globalDB.RegisterDerivedSession(
+			ctx, new(derivedInfo(replacement.ChildSessionID)), identity, replacement,
+		); err != nil {
+			t.Fatal(err)
+		}
+		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
+		list, err := globalDB.ListSessions(ctx, SessionListQuery{ReadScope: scope, WorkspaceID: workspaceID})
+		if err != nil || len(list) != 1 || list[0].ID != replacement.ChildSessionID || list[0].PinnedAt == nil {
+			t.Fatalf("ListSessions(after replacement) = %+v, %v, want only the pinned replacement", list, err)
+		}
+		placements, err := globalDB.SessionPlacements(ctx, []string{replacement.ChildSessionID})
+		placement := placements[replacement.ChildSessionID]
+		if err != nil || placement.FolderID != folder.ID || placement.Position != 3 {
+			t.Fatalf("replacement placement = %+v, %v, want %q at position 3", placement, err, folder.ID)
+		}
+		folders, err := globalDB.ListSessionFolders(ctx, layout)
+		if err != nil || len(folders) != 1 || folders[0].SessionCount != 1 {
+			t.Fatalf("ListSessionFolders(after replacement) = %+v, %v, want one member", folders, err)
+		}
+		loser := replacement
+		loser.IdempotencyKey = "idem-racing-replacement"
+		loser.ChildSessionID = "sess-loser"
+		if err := globalDB.RegisterDerivedSession(ctx, new(derivedInfo(loser.ChildSessionID)), identity, loser); !errors.Is(err, store.ErrSessionNotReplaceable) {
+			t.Fatalf("RegisterDerivedSession(second replacement) error = %v, want ErrSessionNotReplaceable", err)
+		}
+		if _, found, err := globalDB.SessionDerivationReceipt(ctx, workspaceID, loser.IdempotencyKey, store.DefaultProfileID); err != nil || found {
+			t.Fatalf("losing replacement receipt = %t, %v, want no receipt", found, err)
+		}
+		if err := globalDB.DeleteSession(ctx, replacement.ChildSessionID); err != nil {
+			t.Fatal(err)
+		}
+		list, err = globalDB.ListSessions(ctx, SessionListQuery{ReadScope: scope, WorkspaceID: workspaceID})
+		if err != nil || len(list) != 1 || list[0].ID != replacement.SourceSessionID || list[0].PinnedAt == nil {
+			t.Fatalf("ListSessions(after delete) = %+v, %v, want the source at its pin", list, err)
+		}
 	})
 }
 

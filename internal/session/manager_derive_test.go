@@ -230,6 +230,60 @@ func TestDeriveSourceProfileFence(t *testing.T) {
 func TestContinueSession(t *testing.T) {
 	t.Parallel()
 
+	// Invariant: replacement stops the previous runtime and preserves its read-only history.
+	// Owner: daemon derive lifecycle. Suite: TestContinueSession.
+	t.Run("Should replace an idle source and replay the same child", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		ctx := testutil.Context(t)
+		opts := h.continueOpts(source, "replace-source")
+		opts.ReplaceSource = true
+		result, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || result.Child == nil {
+			t.Fatalf("ContinueSession(replace) = %+v, %v", result, err)
+		}
+		history, err := h.manager.Status(ctx, source.ID)
+		if err != nil || history == nil || history.State != StateStopped || history.ArchivedAt != nil {
+			t.Fatalf("Status(source) = %+v, %v, want stopped, unarchived history", history, err)
+		}
+		page, _, err := h.manager.InheritedTranscript(ctx, result.Child, transcript.PageQuery{Limit: 10})
+		if err != nil || len(page.Entries) < 4 {
+			t.Fatalf("InheritedTranscript(child) = %+v, %v, want source turns", page, err)
+		}
+		replay, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || !replay.Replayed || replay.ChildSessionID != result.Child.ID {
+			t.Fatalf("ContinueSession(replay) = %+v, %v, want %s", replay, err, result.Child.ID)
+		}
+		opts.ReplaceSource = false
+		if _, err := h.manager.ContinueSession(ctx, opts); !errors.Is(err, ErrDeriveIdempotencyConflict) {
+			t.Fatalf("ContinueSession(replay without replacement) error = %v", err)
+		}
+	})
+
+	// Invariant: an unsettled prompt blocks replacement without committing a receipt.
+	// Owner: daemon derive admission. Suite: TestContinueSession.
+	t.Run("Should refuse replacement while a prompt is being admitted", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		if _, err := source.beginExclusivePromptSetup(); err != nil {
+			t.Fatal(err)
+		}
+		defer source.finishPromptSetup()
+		ctx := testutil.Context(t)
+		opts := h.continueOpts(source, "busy-replacement")
+		opts.ReplaceSource = true
+		_, err := h.manager.ContinueSession(ctx, opts)
+		if !errors.Is(err, ErrDeriveTurnInProgress) {
+			t.Fatalf("ContinueSession(busy source) error = %v, want ErrDeriveTurnInProgress", err)
+		}
+		_, found, err := h.db.SessionDerivationReceipt(ctx, h.workspaceID, opts.IdempotencyKey, store.DefaultProfileID)
+		if err != nil || found {
+			t.Fatalf("SessionDerivationReceipt(busy source) = %t, %v, want no receipt", found, err)
+		}
+	})
+
 	// #1644: a worker a daemon restart stopped, continued by its orchestrator, stays listed in
 	// the orchestrator's thread while its lineage keeps naming the stopped worker as the source.
 	t.Run("Should list a child continued after a restart stop under its original parent", func(t *testing.T) {
@@ -260,21 +314,32 @@ func TestContinueSession(t *testing.T) {
 		if err != nil || result.Child == nil {
 			t.Fatalf("ContinueSession(worker) = %+v, %v", result, err)
 		}
+		replacement, err := h.manager.ContinueSession(ctx, ContinueSessionOpts{
+			SourceSessionID: worker.ID, WorkspaceID: h.workspaceID, AgentName: "coder",
+			IdempotencyKey: "restart-replacement", ReplaceSource: true,
+		})
+		if err != nil || replacement.Child == nil {
+			t.Fatalf("ContinueSession(replace worker) = %+v, %v", replacement, err)
+		}
 		page, err := h.manager.ListPage(ctx, ListQuery{
 			ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: h.workspaceID,
 		})
 		if err != nil {
 			t.Fatalf("ListPage() error = %v", err)
 		}
-		var listed *Info
+		children := map[string]*Info{}
 		for _, info := range page.Sessions {
-			if info.ID == result.Child.ID {
-				listed = info
-			}
+			children[info.ID] = info
 		}
-		if listed == nil || listed.TreeParentSessionID != conductor.ID || listed.Lineage == nil ||
-			listed.Lineage.Kind != store.LineageKindContinue || listed.Lineage.ParentSessionID != worker.ID {
-			t.Fatalf("continued worker row = %+v, want listed under %s with source %s", listed, conductor.ID, worker.ID)
+		if children[worker.ID] != nil {
+			t.Fatalf("replaced worker %s still appears in the catalog", worker.ID)
+		}
+		for _, id := range []string{result.Child.ID, replacement.Child.ID} {
+			listed := children[id]
+			if listed == nil || listed.TreeParentSessionID != conductor.ID || listed.Lineage == nil ||
+				listed.Lineage.Kind != store.LineageKindContinue || listed.Lineage.ParentSessionID != worker.ID {
+				t.Fatalf("continued worker row = %+v, want listed under %s with source %s", listed, conductor.ID, worker.ID)
+			}
 		}
 	})
 
@@ -596,9 +661,13 @@ func TestContinueSession(t *testing.T) {
 		if _, err := h.manager.Archive(testutil.Context(t), h.workspaceID, source.ID); err != nil {
 			t.Fatalf("Archive(source) error = %v", err)
 		}
-		_, err := h.manager.ContinueSession(testutil.Context(t), h.continueOpts(source, "idem_archived"))
-		if !errors.Is(err, ErrDeriveSourceArchived) || !errors.Is(err, ErrSessionArchived) {
-			t.Fatalf("ContinueSession(archived) error = %v, want ErrDeriveSourceArchived", err)
+		archived := h.continueOpts(source, "idem_archived")
+		for _, replaceSource := range []bool{false, true} {
+			archived.ReplaceSource = replaceSource
+			_, err := h.manager.ContinueSession(testutil.Context(t), archived)
+			if !errors.Is(err, ErrDeriveSourceArchived) || !errors.Is(err, ErrSessionArchived) {
+				t.Fatalf("ContinueSession(archived, replace=%t) error = %v, want ErrDeriveSourceArchived", replaceSource, err)
+			}
 		}
 	})
 
@@ -1297,6 +1366,7 @@ type deriveFaultStore struct {
 	*globaldb.GlobalDB
 	mu     sync.Mutex
 	calls  int
+	after  func()
 	before func(*store.SessionInfo, store.SessionCreationIdentity, store.SessionDerivationReceipt) error
 }
 
@@ -1322,7 +1392,13 @@ func (s *deriveFaultStore) RegisterDerivedSession(
 			return err
 		}
 	}
-	return s.GlobalDB.RegisterDerivedSession(ctx, &(info), identity, receipt)
+	if err := s.GlobalDB.RegisterDerivedSession(ctx, &(info), identity, receipt); err != nil {
+		return err
+	}
+	if s.after != nil {
+		s.after()
+	}
+	return nil
 }
 
 // deriveAttentionFault fails attention reads for every session except spared while armed,
@@ -1456,6 +1532,30 @@ func (h *deriveHarness) rewindOpts(t *testing.T, sessionID string, text string, 
 
 func TestDeriveCommitBoundaries(t *testing.T) {
 	t.Parallel()
+
+	// Invariant: request cancellation after commit cannot leave the replaced source running.
+	// Owner: daemon derive commit. Suite: TestDeriveCommitBoundaries.
+	t.Run("Should stop a replaced source after the committed request is canceled", func(t *testing.T) {
+		t.Parallel()
+		fault := &deriveFaultStore{}
+		h := newDeriveHarness(t, fault.option)
+		source := h.newDeriveSource(t)
+		ctx := testutil.Context(t)
+		request, cancel := context.WithCancel(ctx)
+		defer cancel()
+		fault.after = cancel
+		opts := h.continueOpts(source, "canceled-replacement")
+		opts.ReplaceSource = true
+		_, _ = h.manager.ContinueSession(request, opts)
+		status, err := h.manager.Status(ctx, source.ID)
+		if err != nil || status == nil || status.State != StateStopped {
+			t.Fatalf("Status(canceled replacement) = %+v, %v, want stopped", status, err)
+		}
+		replayed, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || !replayed.Replayed || replayed.Child == nil {
+			t.Fatalf("ContinueSession(replay after cancellation) = %+v, %v", replayed, err)
+		}
+	})
 
 	t.Run("Should acknowledge the first message while binding and retain a failed bind on retry", func(t *testing.T) {
 		t.Parallel()

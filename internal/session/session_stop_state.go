@@ -24,7 +24,7 @@ func (s *Session) beginPromptSetup() error {
 	if s.State != StateActive {
 		return fmt.Errorf("%w: %s", ErrSessionNotActive, s.ID)
 	}
-	if s.conversationRewindReserved {
+	if s.conversationRewindReserved || s.replacementReserved || s.replacedBySessionID != "" {
 		return fmt.Errorf("%w: %s", ErrSessionNotActive, s.ID)
 	}
 	if s.worktreeForkReserved || s.worktreeBindingReserved || s.turnStopPending {
@@ -63,7 +63,7 @@ func (s *Session) beginExclusivePromptSetupLocked() (*AgentProcess, error) {
 	if s.State != StateActive {
 		return nil, fmt.Errorf("%w: %s", ErrSessionNotActive, s.ID)
 	}
-	if s.conversationRewindReserved {
+	if s.conversationRewindReserved || s.replacementReserved || s.replacedBySessionID != "" {
 		return nil, fmt.Errorf("%w: %s", ErrSessionNotActive, s.ID)
 	}
 	if s.worktreeForkReserved || s.worktreeBindingReserved || s.turnStopPending {

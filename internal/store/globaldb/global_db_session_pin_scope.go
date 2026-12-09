@@ -21,7 +21,7 @@ import (
 const sessionPinScopeCTE = `WITH RECURSIVE pin_walk(pin_seed, pin_member, pin_carried, pin_workspace, pin_profile,
  pin_active) AS (
  SELECT id, id, 0, workspace_id, profile_id, archived_at IS NULL AND parked_at IS NULL
- FROM sessions WHERE pinned_at IS NOT NULL
+ FROM sessions WHERE pinned_at IS NOT NULL AND ` + sessionNotReplaced + `
  UNION
  SELECT pin_walk.pin_seed, pin_child.id, 1, pin_walk.pin_workspace, pin_walk.pin_profile, 1
  FROM sessions AS pin_child

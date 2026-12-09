@@ -27,7 +27,8 @@ export function useSessionWindowDerive({
 }) {
   const jump = useAttentionJump();
   const deriveHost = useSessionDeriveHost({ workspaceId, currentSession: session });
-  const origin = useSessionOrigin(session, workspaceId);
+  const sourceWorkspaceId = sessionDeriveWorkspaceId(session, workspaceId);
+  const origin = useSessionOrigin(session, sourceWorkspaceId);
   const subagentOrigin = useSubagentOrigin(session, workspaceId);
 
   // New window keeps the source visible, so the child splits beside it rather
@@ -40,23 +41,32 @@ export function useSessionWindowDerive({
       placement: "split",
       ...(isRemoteComputerId(child.computerId) ? { computerId: child.computerId } : {}),
     });
+  const openReplacement = (child: SessionPayload, source: SessionPayload) =>
+    jump({
+      sessionId: child.id,
+      agentName: child.agent_name,
+      workspaceId: sessionDeriveWorkspaceId(child, workspaceId),
+      computerId: child.computerId,
+      replaceSessionId: source.id,
+    });
   const onOpenOriginSource = (sessionId: string) =>
     jump({
       sessionId,
-      workspaceId,
+      workspaceId: sourceWorkspaceId,
       ...(isRemoteComputerId(session.computerId) ? { computerId: session.computerId } : {}),
     });
   const originContext: SessionOriginContextValue | null = origin
     ? {
         origin,
         onOpenSource: onOpenOriginSource,
-        inherited: sessionInheritedView(session, workspaceId),
+        inherited: sessionInheritedView(session, sourceWorkspaceId),
       }
     : null;
 
   return {
     deriveHost,
     openInNewWindow,
+    openReplacement,
     origin,
     originContext,
     onOpenOriginSource,

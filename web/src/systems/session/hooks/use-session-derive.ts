@@ -10,6 +10,7 @@ import {
   forkSession,
   type ForkSessionRequest,
   type SessionDerivePreviewParams,
+  SessionDeriveCommittedError,
   type SessionDeriveResult,
   type SessionDeriveScope,
 } from "../adapters/session-derive-api";
@@ -27,8 +28,7 @@ import { withSessionComputer } from "../lib/session-row-ref";
 import type { SessionPayload } from "../types";
 
 /**
- * Where a derived child opens. Continue offers both (`new-window` keeps the
- * source visible and is its default); Fork always lands `this-window`.
+ * Where a derived child opens. Continue replaces the source in its window.
  */
 export type SessionDerivePlacement = "new-window" | "this-window";
 
@@ -36,8 +36,7 @@ export type SessionDerivePlacement = "new-window" | "this-window";
  * Host-owned landings. New window is the attention-jump `userOpen` path, which
  * focuses a window the child already owns instead of opening a second one;
  * This window is the host's in-place retarget. A host without a session window
- * of its own omits `openInThisWindow`: Continue does not offer the choice and
- * every child, a fork's included, opens in its own window.
+ * of its own omits `openInThisWindow` and uses its open handler.
  */
 export interface SessionDerivePlacementHandlers {
   openInNewWindow: (child: SessionPayload) => void;
@@ -163,7 +162,11 @@ function useSessionDeriveMutation<
       }
     },
     onError: (error, { computerId }) => {
-      if (isSessionDeriveAbort(error) || isSessionDeriveTimeout(error)) {
+      if (
+        error instanceof SessionDeriveCommittedError ||
+        isSessionDeriveAbort(error) ||
+        isSessionDeriveTimeout(error)
+      ) {
         void queryClient.invalidateQueries({
           queryKey: sessionKeys.forComputer(computerId).lists(),
         });

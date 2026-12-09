@@ -555,7 +555,10 @@ network effects, or external provider actions. Resolve its descriptor and obtain
 before calling it.
 
 `compozy__session_continue` (risk `mutating`, same permission as `compozy__session_create`) starts a
-new user session for `agent` with the source conversation carried over; the source is never changed.
+new user session for `agent` and carries the source conversation. Set `replace_source: true` to
+stop the source and put the child in its place in session lists. The source remains readable by ID.
+A replacement requires an idle, unarchived user session under operator control. Deleting the
+replacement returns its immediate source to the list. The source stays unchanged by default.
 Required: `session_id`, `agent`, `idempotency_key`. Optional: `workspace`, `message`, `name`, `runtime`
 `{provider, model, reasoning_effort, speed, acp_options}` **or** `route` (1-based declared route of the
 agent's `fallback_chain`), and the three transcript fences together. The result is `{session,

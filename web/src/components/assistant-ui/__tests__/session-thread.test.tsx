@@ -1303,6 +1303,51 @@ describe("SessionThread transcript states", () => {
       expect(within(panel).queryByTestId("session-inherited-load-older")).not.toBeInTheDocument();
     });
 
+    // Invariant: successive replacements display both prior ranges in chronological order.
+    // Owner: inherited thread reads and rendering. Suite: inherited conversation.
+    it("Should show the oldest conversation before the previous agent's turns", async () => {
+      const user = userEvent.setup();
+      const { child, origin } = inheritedChild({ replace_source: true });
+      const parentId = origin.origin.parentSessionId;
+      const parent = {
+        ...inheritedChild({ replace_source: true, source_session_id: "first-agent-session" }).child,
+        id: parentId,
+        lineage: { ...child.lineage!, parent_session_id: "first-agent-session" },
+      };
+      const base = createFetchMock();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const pathname = getPathname(input);
+          if (pathname.endsWith(`/sessions/${parentId}/transcript/inherited`)) {
+            return jsonResponse(
+              inheritedPage([inheritedEntry(10, "user", "Original request")], null)
+            );
+          }
+          if (pathname.endsWith(`/sessions/${child.id}/transcript/inherited`)) {
+            return jsonResponse(
+              inheritedPage([inheritedEntry(10, "user", "Follow-up request")], null)
+            );
+          }
+          if (pathname.endsWith(`/sessions/${parentId}`)) return jsonResponse({ session: parent });
+          if (pathname.endsWith("/sessions/first-agent-session")) {
+            return jsonResponse({
+              session: { ...parent, id: "first-agent-session", derivation: null },
+            });
+          }
+          return base(input, init);
+        })
+      );
+      renderThreadState({ status: "success", origin });
+
+      await user.click(await screen.findByTestId("session-inherited-toggle"));
+      const original = await screen.findByText("Original request");
+      const followup = await screen.findByText("Follow-up request");
+      expect(
+        original.compareDocumentPosition(followup) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    });
+
     it("Should stop paging and say the source is gone when an older page finds it unavailable", async () => {
       const user = userEvent.setup();
       const { child, origin } = inheritedChild();

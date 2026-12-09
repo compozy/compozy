@@ -48,6 +48,7 @@ type SessionCreateResult struct {
 type SessionDerivationPayload struct {
 	Kind                  LineageKind `json:"kind"`
 	SourceSessionID       string      `json:"source_session_id"`
+	ReplaceSource         bool        `json:"replace_source,omitempty"`
 	Seed                  string      `json:"seed"`
 	NativeState           string      `json:"native_state,omitempty"`
 	NativeForkError       string      `json:"native_fork_error,omitempty"`

@@ -196,6 +196,8 @@ type Session struct {
 	runtimeApplySlot           chan struct{}
 	goalStopMu                 sync.Mutex // Orders Goal pause persistence before interrupted setup recovery.
 	conversationRewindReserved bool
+	replacementReserved        bool
+	replacedBySessionID        string
 
 	ID                string
 	ProfileID         string

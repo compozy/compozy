@@ -2071,6 +2071,7 @@ export type ContinueSessionRequest = {
   idempotency_key: string;
   message?: string;
   name?: string;
+  replace_source?: boolean;
   route?: number;
   runtime?: PromptRuntimeSelectionPayload | null;
 };
@@ -8341,6 +8342,7 @@ export type SessionDerivationPayload = {
   kind: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side";
   native_fork_error?: string;
   native_state?: string;
+  replace_source?: boolean;
   replay_message_count?: number | null;
   replay_omitted_count?: number | null;
   seed: string;

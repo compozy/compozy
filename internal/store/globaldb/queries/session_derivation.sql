@@ -38,3 +38,23 @@ WHERE receipt.child_session_id = sqlc.arg(session_id)
   AND receipt.kind = 'side'
   AND NOT EXISTS (SELECT 1 FROM sessions existing WHERE existing.id = receipt.child_session_id)
 LIMIT 1;
+
+-- name: GetSessionReplacement :one
+SELECT child_session_id FROM session_replacements WHERE source_session_id = ?;
+
+-- name: ReplaceDerivedSource :execrows
+INSERT INTO session_replacements (source_session_id, child_session_id)
+VALUES (sqlc.arg(source_id), sqlc.arg(child_id))
+ON CONFLICT (source_session_id) DO NOTHING;
+
+-- name: CopyReplacementPin :exec
+UPDATE sessions
+SET pinned_at = (SELECT source.pinned_at FROM sessions AS source WHERE source.id = sqlc.arg(source_id)),
+    pin_position = (SELECT source.pin_position FROM sessions AS source WHERE source.id = sqlc.arg(source_id))
+WHERE sessions.id = sqlc.arg(child_id);
+
+-- name: CopyReplacementPlacement :exec
+INSERT INTO session_placements (session_id, profile_id, workspace_id, folder_id, position, updated_at)
+SELECT sqlc.arg(child_id), source.profile_id, source.workspace_id, source.folder_id, source.position, source.updated_at
+FROM session_placements AS source
+WHERE source.session_id = sqlc.arg(source_id);

@@ -181,6 +181,7 @@ export function useSessionComposerAgentSwitch({
     if (message === "") return false;
     const request: ContinueSessionRequest = {
       agent_name: target,
+      replace_source: true,
       message,
       idempotency_key: armed.idempotencyKey,
     };

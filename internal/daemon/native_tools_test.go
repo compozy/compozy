@@ -10084,6 +10084,7 @@ func TestDaemonNativeTools(t *testing.T) {
 			t.Fatalf("RewindConversation calls = %d, want 1", rewindSubmitCalls)
 		}
 
+		// Invariant: native Continue forwards replacement to the daemon. Suite: native tool dispatch.
 		continueResult, err := registry.Call(
 			t.Context(),
 			toolspkg.Scope{Operator: true},
@@ -10091,7 +10092,7 @@ func TestDaemonNativeTools(t *testing.T) {
 				ToolID: toolspkg.ToolIDSessionContinue,
 				Input: json.RawMessage(
 					`{"workspace":"ws-stable","session_id":"sess-1","agent":"codex","route":2,` +
-						`"message":"carry on","idempotency_key":"idem-native-continue"}`,
+						`"message":"carry on","replace_source":true,"idempotency_key":"idem-native-continue"}`,
 				),
 			},
 		)
@@ -10099,7 +10100,7 @@ func TestDaemonNativeTools(t *testing.T) {
 			t.Fatalf("Registry.Call(session_continue) error = %v", err)
 		}
 		if submittedContinue.SourceSessionID != "sess-1" || submittedContinue.AgentName != "codex" ||
-			submittedContinue.Route != 2 || submittedContinue.Runtime != nil ||
+			!submittedContinue.ReplaceSource || submittedContinue.Route != 2 || submittedContinue.Runtime != nil ||
 			submittedContinue.Message != "carry on" || submittedContinue.IdempotencyKey != "idem-native-continue" {
 			t.Fatalf("session_continue opts = %#v", submittedContinue)
 		}

@@ -29,7 +29,6 @@ import type { SessionPayload } from "../types";
 import {
   landDerivedSession,
   sessionDeriveFailureText,
-  type SessionDerivePlacement,
   type SessionDerivePlacementHandlers,
   useSessionContinue,
   useSessionDeriveAbort,
@@ -242,7 +241,7 @@ export interface UseSessionContinueDialogInput {
 
 /**
  * Continue-dialog state: agent (defaulted), an explicit runtime XOR a declared
- * route, an optional first message, where the child opens, the measured
+ * route, an optional first message, the measured
  * preview, and the submit. Nothing is created until Continue.
  */
 export function useSessionContinueDialog({
@@ -262,7 +261,7 @@ export function useSessionContinueDialog({
   const [runtime, setRuntime] = useState<RuntimeOverride | null>(null);
   const [route, setRoute] = useState(SESSION_CONTINUE_DEFAULT_ROUTE);
   const [message, setMessage] = useState("");
-  const [placement, setPlacement] = useState<SessionDerivePlacement>("new-window");
+  const placement = "this-window";
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [runtimeValidationRequested, setRuntimeValidationRequested] = useState(false);
   const idempotencyKey = useSessionDeriveIdempotencyKey();
@@ -352,6 +351,7 @@ export function useSessionContinueDialog({
         : null;
     const request: ContinueSessionRequest = {
       agent_name: agentName,
+      replace_source: true,
       idempotency_key: idempotencyKey,
       ...(trimmedMessage ? { message: trimmedMessage } : {}),
       ...(selectedRoute !== SESSION_CONTINUE_DEFAULT_ROUTE ? { route: selectedRoute } : {}),
@@ -395,9 +395,6 @@ export function useSessionContinueDialog({
     onRouteChange: setRoute,
     message,
     onMessageChange: setMessage,
-    placement,
-    onPlacementChange: setPlacement,
-    canChoosePlacement: handlers.openInThisWindow !== undefined,
     previewView: preview.view,
     retryPreview: preview.retry,
     submitError: (runtimeValidationRequested ? runtimeValidationError : null) ?? submitError,

@@ -41,7 +41,7 @@ func (m *Manager) ListForWorkspace(ctx context.Context, workspaceID string, scop
 	activeByID := make(map[string]*Info)
 	for _, target := range m.activeSessions() {
 		target.mu.RLock()
-		if target.WorkspaceID != workspaceID || !scope.Matches(target.ProfileID) || target.Type == SessionTypeTriage {
+		if target.replacedBySessionID != "" || target.WorkspaceID != workspaceID || !scope.Matches(target.ProfileID) || target.Type == SessionTypeTriage {
 			// A move can update the live owner between the catalog read and this snapshot.
 			delete(rows, target.ID)
 			target.mu.RUnlock()

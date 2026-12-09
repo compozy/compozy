@@ -153,7 +153,11 @@ describe("useSessionWindowAgentSwitch", () => {
 
     expect(cleared).toBe(true);
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ agent_name: "codex", message: "Implement the spec" });
+    expect(sent[0]).toMatchObject({
+      agent_name: "codex",
+      message: "Implement the spec",
+      replace_source: true,
+    });
     expect(sent[0]?.idempotency_key).toMatch(/^web-composer-switch-/);
     expect(sent[0]?.runtime).toBeUndefined();
     expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith(child);
@@ -221,6 +225,7 @@ describe("useSessionWindowAgentSwitch", () => {
     expect(url.searchParams.get("profile")).toBe(session.profile_name);
     expect(body).toMatchObject({
       agent_name: targetAgent.name,
+      replace_source: true,
       message: `${remoteQuote.text}\n\nImplement`,
       idempotency_key: expect.stringMatching(/^web-composer-switch-/),
     });

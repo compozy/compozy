@@ -72,6 +72,14 @@ func (m *Manager) registerDerivedSession(
 	// may fail the registration or sweep the child. The attention projection of a child
 	// that was never visible is empty, and the next lifecycle write hydrates it again.
 	session.markDeriveCommitted()
+	if receipt.Outcome.ReplaceSource {
+		if source, ok := m.Get(receipt.SourceSessionID); ok {
+			source.mu.Lock()
+			source.replacedBySessionID = meta.ID
+			source.mu.Unlock()
+		}
+		m.publishWorkspaceLayoutChanged(meta.ProfileID)
+	}
 	if err := m.hydrateSessionAttention(ctx, session); err != nil {
 		m.sessionLogger(session).Warn("session.derived.attention_hydrate_failed", "error", err)
 	}
@@ -184,6 +192,11 @@ func (m *Manager) replayDeriveReceipt(
 	if receipt.ChildDeletedAt != nil {
 		result.ChildDeleted = true
 		return result, true, nil
+	}
+	if spec.replaceSource {
+		if err := m.stopReplacedSource(ctx, receipt.SourceSessionID, receipt.ChildSessionID); err != nil {
+			return result, true, err
+		}
 	}
 	child, err := m.Status(ctx, receipt.ChildSessionID)
 	if errors.Is(err, ErrSessionNotFound) {

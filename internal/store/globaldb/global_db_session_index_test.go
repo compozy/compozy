@@ -86,6 +86,37 @@ func TestListSessionsWorkspaceStateIndex(t *testing.T) {
 }
 
 func TestPageSessionsVisibilityExclusion(t *testing.T) {
+	// Invariant: replacements are the only rows counted and paged for a switched conversation.
+	// Owner: store catalog population. Suite: TestPageSessionsVisibilityExclusion.
+	t.Run("Should exclude replaced sources from pages and facets", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		workspace := registerWorkspaceForGlobalTests(t, db, "replace-board", filepath.Join(t.TempDir(), "workspace"))
+		now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		for index, id := range []string{"child", "source"} {
+			info := sessionInfoForWorkspaceStateIndexTest(id, workspace, globalDBSessionStateStopped, now.Add(time.Duration(index)*time.Hour))
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.db.ExecContext(ctx, `INSERT INTO session_replacements VALUES ('source', 'child')`); err != nil {
+			t.Fatal(err)
+		}
+		query := store.SessionCatalogPageQuery{
+			ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: workspace, Limit: 1, Sort: "recent", Columns: []string{"done"},
+		}
+		page, err := db.PageSessions(ctx, query)
+		if err != nil || page.Total != 1 || len(page.Sessions) != 1 || page.Sessions[0].ID != "child" {
+			t.Fatalf("PageSessions() = %+v, %v, want one child", page, err)
+		}
+		facets, err := db.SessionCatalogFacets(ctx, query)
+		if err != nil || facets.Facets.All != 1 || facets.Facets.Board.Done != 1 {
+			t.Fatalf("SessionCatalogFacets() = %+v, %v, want one done child", facets, err)
+		}
+	})
+
 	t.Run("Should exclude durable instance mains from all session facets", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

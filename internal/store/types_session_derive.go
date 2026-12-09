@@ -12,6 +12,9 @@ import (
 // (workspace_id, idempotency_key); the losing registration writes nothing.
 var ErrSessionDerivationExists = errors.New("store: session derivation receipt already exists")
 
+// ErrSessionNotReplaceable reports a source that cannot take a replacement.
+var ErrSessionNotReplaceable = errors.New("store: source cannot be replaced")
+
 // Derived-session seed modes and first-prompt states recorded in an outcome.
 const (
 	SessionDerivationSeedReplay     = "replay"
@@ -23,6 +26,7 @@ const (
 
 // SessionDerivationOutcome is the immutable answer recorded for one derive request.
 type SessionDerivationOutcome struct {
+	ReplaceSource           bool   `json:"replace_source,omitempty"`
 	Seed                    string `json:"seed"`
 	NativeState             string `json:"native_state,omitempty"`
 	ACPSessionID            string `json:"acp_session_id,omitempty"`
@@ -102,10 +106,10 @@ func (r SessionDerivationReceipt) Validate() error {
 
 // SessionDerivationStore persists derive receipts together with the child registration.
 type SessionDerivationStore interface {
-	// RegisterDerivedSession writes the child's catalog row, its creation identity, and
-	// the receipt with its immutable outcome in ONE transaction. A receipt with the same
-	// (workspace_id, idempotency_key) makes the whole transaction fail with
-	// ErrSessionDerivationExists; nothing is written on that path.
+	// SessionReplacement reads the live successor of one replaced session.
+	SessionReplacement(ctx context.Context, sessionID string) (string, error)
+	// RegisterDerivedSession writes the child, its identity, its receipt, and any
+	// replacement in one transaction. A duplicate key returns ErrSessionDerivationExists.
 	RegisterDerivedSession(
 		ctx context.Context,
 		info *SessionInfo,

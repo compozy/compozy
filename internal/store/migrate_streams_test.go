@@ -270,6 +270,50 @@ func TestProductionMigrationStreamsFreshReopenAndAhead(t *testing.T) {
 		}
 	})
 
+	// Invariant: 00237 keeps existing sessions visible on upgrade and reopening.
+	// Owner: global migration stream. Suite: fresh, reopen and equivalence.
+	t.Run("Should keep pre-replacement sessions visible after upgrade and reopen", func(t *testing.T) {
+		t.Parallel()
+		ctx := migrationTestContext(t)
+		path := filepath.Join(t.TempDir(), "global-replacement.db")
+		prior, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = prior.Close() })
+		stream := globaldb.MigrationStream()
+		if err := store.Apply(ctx, prior, migrationPrefixStream(t, stream, 236)); err != nil {
+			t.Fatal(err)
+		}
+		at := "2026-12-01T12:00:00Z"
+		if _, err := prior.ExecContext(ctx, `INSERT INTO sessions
+		    (id, profile_id, name, agent_name, workspace_id, scope, state, created_at, updated_at)
+		    VALUES ('retained', ?, 'Saved session', 'agent', '', 'global', 'stopped', ?, ?)`,
+			store.DefaultProfileID, at, at); err != nil {
+			t.Fatal(err)
+		}
+		if err := prior.Close(); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			db, err := globaldb.OpenGlobalDB(ctx, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows, readErr := db.ListSessions(ctx, store.SessionListQuery{
+				ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+			})
+			replacement, replaceErr := db.SessionReplacement(ctx, "retained")
+			closeErr := db.Close(context.WithoutCancel(ctx))
+			if err := errors.Join(readErr, replaceErr, closeErr); err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) != 1 || rows[0].ID != "retained" || replacement != "" {
+				t.Fatalf("upgraded list = %+v, replacement = %q", rows, replacement)
+			}
+		}
+	})
+
 	for _, item := range migrationStreamsUnderTest() {
 		name := "Should fresh-apply, reopen, and reject an ahead " + item.name + " stream"
 		if item.name == "global" {

@@ -10,6 +10,40 @@ import (
 	"database/sql"
 )
 
+const copyReplacementPin = `-- name: CopyReplacementPin :exec
+UPDATE sessions
+SET pinned_at = (SELECT source.pinned_at FROM sessions AS source WHERE source.id = ?1),
+    pin_position = (SELECT source.pin_position FROM sessions AS source WHERE source.id = ?1)
+WHERE sessions.id = ?2
+`
+
+type CopyReplacementPinParams struct {
+	SourceID string `json:"source_id"`
+	ChildID  string `json:"child_id"`
+}
+
+func (q *Queries) CopyReplacementPin(ctx context.Context, arg CopyReplacementPinParams) error {
+	_, err := q.db.ExecContext(ctx, copyReplacementPin, arg.SourceID, arg.ChildID)
+	return err
+}
+
+const copyReplacementPlacement = `-- name: CopyReplacementPlacement :exec
+INSERT INTO session_placements (session_id, profile_id, workspace_id, folder_id, position, updated_at)
+SELECT ?1, source.profile_id, source.workspace_id, source.folder_id, source.position, source.updated_at
+FROM session_placements AS source
+WHERE source.session_id = ?2
+`
+
+type CopyReplacementPlacementParams struct {
+	ChildID  string `json:"child_id"`
+	SourceID string `json:"source_id"`
+}
+
+func (q *Queries) CopyReplacementPlacement(ctx context.Context, arg CopyReplacementPlacementParams) error {
+	_, err := q.db.ExecContext(ctx, copyReplacementPlacement, arg.ChildID, arg.SourceID)
+	return err
+}
+
 const getSessionDerivation = `-- name: GetSessionDerivation :one
 SELECT workspace_id, idempotency_key, profile_id, request_fingerprint, source_session_id,
        child_session_id, kind, outcome_json, created_at, child_deleted_at
@@ -41,6 +75,17 @@ func (q *Queries) GetSessionDerivation(ctx context.Context, arg GetSessionDeriva
 		&i.ChildDeletedAt,
 	)
 	return i, err
+}
+
+const getSessionReplacement = `-- name: GetSessionReplacement :one
+SELECT child_session_id FROM session_replacements WHERE source_session_id = ?
+`
+
+func (q *Queries) GetSessionReplacement(ctx context.Context, sourceSessionID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getSessionReplacement, sourceSessionID)
+	var child_session_id string
+	err := row.Scan(&child_session_id)
+	return child_session_id, err
 }
 
 const getSessionSideAncestry = `-- name: GetSessionSideAncestry :one
@@ -135,4 +180,23 @@ type MarkSessionDerivationChildDeletedParams struct {
 func (q *Queries) MarkSessionDerivationChildDeleted(ctx context.Context, arg MarkSessionDerivationChildDeletedParams) error {
 	_, err := q.db.ExecContext(ctx, markSessionDerivationChildDeleted, arg.ChildDeletedAt, arg.ChildSessionID)
 	return err
+}
+
+const replaceDerivedSource = `-- name: ReplaceDerivedSource :execrows
+INSERT INTO session_replacements (source_session_id, child_session_id)
+VALUES (?1, ?2)
+ON CONFLICT (source_session_id) DO NOTHING
+`
+
+type ReplaceDerivedSourceParams struct {
+	SourceID string `json:"source_id"`
+	ChildID  string `json:"child_id"`
+}
+
+func (q *Queries) ReplaceDerivedSource(ctx context.Context, arg ReplaceDerivedSourceParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, replaceDerivedSource, arg.SourceID, arg.ChildID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
