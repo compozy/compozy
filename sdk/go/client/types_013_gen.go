@@ -315,14 +315,14 @@ type MCP struct {
 
 // MCPAuthGrantRejectedEventPayload is a daemon API value.
 type MCPAuthGrantRejectedEventPayload struct {
-	NotificationID string               `json:"notification_id"`
-	ProfileID      string               `json:"profile_id"`
-	ProfileName    string               `json:"profile_name"`
-	WorkspaceID    string               `json:"workspace_id"`
-	Title          string               `json:"title"`
-	Body           string               `json:"body"`
-	At             time.Time            `json:"at"`
-	MCPAuth        MCPAuthNoticePayload `json:"mcp_auth"`
+	OccurrenceID string               `json:"occurrence_id"`
+	ProfileID    string               `json:"profile_id"`
+	ProfileName  string               `json:"profile_name"`
+	WorkspaceID  string               `json:"workspace_id"`
+	Title        string               `json:"title"`
+	Body         string               `json:"body"`
+	At           time.Time            `json:"at"`
+	MCPAuth      MCPAuthNoticePayload `json:"mcp_auth"`
 }
 
 // MCPAuthNoticePayload is a daemon API value.

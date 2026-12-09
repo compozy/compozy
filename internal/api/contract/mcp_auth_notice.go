@@ -21,12 +21,12 @@ type MCPAuthNoticePayload struct {
 
 // MCPAuthGrantRejectedEventPayload is the live-only mcp_auth_grant_rejected catalog event.
 type MCPAuthGrantRejectedEventPayload struct {
-	NotificationID string               `json:"notification_id"`
-	ProfileID      string               `json:"profile_id"`
-	ProfileName    string               `json:"profile_name"`
-	WorkspaceID    string               `json:"workspace_id"`
-	Title          string               `json:"title"`
-	Body           string               `json:"body"`
-	At             time.Time            `json:"at"`
-	MCPAuth        MCPAuthNoticePayload `json:"mcp_auth"`
+	OccurrenceID string               `json:"occurrence_id"`
+	ProfileID    string               `json:"profile_id"`
+	ProfileName  string               `json:"profile_name"`
+	WorkspaceID  string               `json:"workspace_id"`
+	Title        string               `json:"title"`
+	Body         string               `json:"body"`
+	At           time.Time            `json:"at"`
+	MCPAuth      MCPAuthNoticePayload `json:"mcp_auth"`
 }

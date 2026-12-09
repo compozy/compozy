@@ -14815,7 +14815,7 @@ export interface components {
       at: string;
       body: string;
       mcp_auth: components["schemas"]["MCPAuthNoticePayload"];
-      notification_id: string;
+      occurrence_id: string;
       profile_id: string;
       profile_name: string;
       title: string;

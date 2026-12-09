@@ -20551,7 +20551,7 @@
           "mcp_auth": {
             "$ref": "#/components/schemas/MCPAuthNoticePayload"
           },
-          "notification_id": {
+          "occurrence_id": {
             "type": "string"
           },
           "profile_id": {
@@ -20571,7 +20571,7 @@
           "at",
           "body",
           "mcp_auth",
-          "notification_id",
+          "occurrence_id",
           "profile_id",
           "profile_name",
           "title",

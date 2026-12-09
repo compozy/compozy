@@ -205,7 +205,7 @@ func sessionCatalogSSEMessage(event session.CatalogEvent) (string, any) {
 		notice := *event.MCPAuthGrantRejection
 		payload, title, body := mcpAuthGrantNoticePayload(notice)
 		return string(event.Name), contract.MCPAuthGrantRejectedEventPayload{
-			NotificationID: notice.ID, ProfileID: event.ProfileID, ProfileName: event.ProfileName,
+			OccurrenceID: notice.ID, ProfileID: event.ProfileID, ProfileName: event.ProfileName,
 			WorkspaceID: notice.WorkspaceID, Title: title, Body: body, At: notice.Failure.OccurredAt, MCPAuth: payload,
 		}
 	}
