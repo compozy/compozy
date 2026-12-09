@@ -289,3 +289,20 @@ running child (leading glyph spins, toggle shows no glyph), a needs-you parent w
 (attention glyph stays), a parent waiting on sessions with a running child (running glyph leads, "Waiting on sessions" word stays), a collapsed project group with working sessions and one needing you (attention
 glyph leading, named "1 needs you, N sessions working", no dot on the right), a collapsed project folder holding that project (attention glyph leading), a collapsed folder holding a running session (running glyph leading,
 chevron back on hover). A collapsed paged session folder (#1935) reads its count only; the daemon returns `page.working` with that count, so it still shows the running glyph. Owning suite: `web/src/systems/session/components/__tests__/session-list.test.tsx`.
+
+qa-impact: 2026-12-09 (swarm S9, US-018) — annotated child sessions fold under their parent by
+default. A child whose `annotation.fold` is true starts folded; the operator's open or fold is stored
+per row and wins. The group head (an annotated session that does not fold itself) shows the generic
+panel mark and "{n} members · {m} need you" (or "· {w} working", "{n} members", "No live members")
+from the catalog's `annotated` rollup in place of the child count and the model phrase. Its leading
+mark draws the attention glyph while a group session needs you ("Session badge: {badge}, needs you
+below"). Unfolded, each member nests its helpers under it behind its own "+N" fold; while it is
+folded, the member's leading mark shows a helper that needs you or failed. A search shows a
+matching folded member and its ancestors with the lead, for a client filter and for a server
+search, with the rail open or closed (cycle shortcut). Rows, keyboard cycles and selection ranges
+use one fold predicate. Children without an annotation behave as before. Walk: a lead with three
+members and one helper (folded, "4 members"); unfold the lead and the member; reload (both stay
+open); search the helper's title (shown under its member and lead); a member that asks a question
+(summary "· 1 needs you", attention glyph on the lead row). Owning coverage: `session-folders.test.ts`
+(UT-042) and E2E-003 in `web/e2e/__tests__/sessions-board.spec.ts`. Walk pending in the swarm S26
+integration walk.

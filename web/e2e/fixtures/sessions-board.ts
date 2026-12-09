@@ -18,6 +18,8 @@ export interface SessionsBoardSeed {
   archived?: number;
   /** A parent with three direct children; the first child failed (Needs you). */
   family?: boolean;
+  /** An annotated lead with three folding members; the first member has one helper (E2E-003). */
+  annotated?: boolean;
 }
 
 export interface SessionsBoardSeeded {
@@ -25,6 +27,9 @@ export interface SessionsBoardSeeded {
   archived: string[];
   parent?: string;
   children?: string[];
+  lead?: string;
+  members?: string[];
+  helper?: string;
 }
 
 /**
@@ -62,6 +67,7 @@ export async function seedSessionsBoard(
     String(seed.archived ?? 0),
   ];
   if (seed.family) args.push("--family");
+  if (seed.annotated) args.push("--annotated");
   const { stdout } = await execFileAsync("go", args, { cwd: repoRoot, maxBuffer: 4 * 1024 * 1024 });
   await execFileAsync(runtime.paths.cliShim, ["daemon", "start", "-o", "json"], {
     cwd: repoRoot,

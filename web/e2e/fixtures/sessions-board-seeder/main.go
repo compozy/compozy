@@ -3,7 +3,8 @@
 // one gets what a real stopped session leaves behind — its catalog row and its
 // on-disk metadata — so boot reconciliation keeps it instead of orphaning it.
 // Their board column comes from the daemon's own derivation: plain rows land in
-// Done, a failed child lands in Needs you.
+// Done, a failed child lands in Needs you. An annotated family (E2E-003) is a lead
+// with three members and one helper, annotated as an extension group.
 package main
 
 import (
@@ -24,7 +25,7 @@ import (
 type options struct {
 	homeDir, workspaceID, agentName, prefix string
 	done, archived                          int
-	family                                  bool
+	family, annotated                       bool
 }
 
 type seeded struct {
@@ -32,6 +33,9 @@ type seeded struct {
 	Archived []string `json:"archived"`
 	Parent   string   `json:"parent,omitempty"`
 	Children []string `json:"children,omitempty"`
+	Lead     string   `json:"lead,omitempty"`
+	Members  []string `json:"members,omitempty"`
+	Helper   string   `json:"helper,omitempty"`
 }
 
 func main() {
@@ -140,7 +144,65 @@ func seedRows(
 		}
 		result.Parent, result.Children = parent, children
 	}
+	if parsed.annotated {
+		lead, members, helper, err := seedAnnotatedFamily(base, parsed.prefix, row, register)
+		if err != nil {
+			return seeded{}, err
+		}
+		result.Lead, result.Members, result.Helper = lead, members, helper
+	}
 	return result, nil
+}
+
+// seedAnnotatedFamily writes an annotated group: a lead that does not fold, three
+// members that fold under it, and one helper that folds under the first member.
+func seedAnnotatedFamily(
+	base time.Time,
+	prefix string,
+	row func(id, name string, at time.Time) store.SessionInfo,
+	register func(store.SessionInfo) error,
+) (string, []string, string, error) {
+	const group = "sw_e2e003"
+	annotate := func(info *store.SessionInfo, kind, name string, fold bool) {
+		info.Annotation = &store.SessionAnnotation{
+			Namespace: "swarm", Key: group, Kind: kind, Name: name, Fold: fold,
+		}
+	}
+	child := func(id, name, parentID string, depth int, at time.Time) store.SessionInfo {
+		info := row(id, name, at)
+		info.SessionType = "spawned"
+		info.Lineage = &store.SessionLineage{
+			ParentSessionID: parentID,
+			RootSessionID:   prefix + "-lead",
+			SpawnDepth:      depth,
+			Kind:            store.LineageKindSpawn,
+		}
+		return info
+	}
+	at := base.Add(2 * time.Hour)
+	leadID := prefix + "-lead"
+	lead := row(leadID, "Billing table migration", at)
+	annotate(&lead, "lead", "lead", false)
+	if err := register(lead); err != nil {
+		return "", nil, "", err
+	}
+	members := make([]string, 0, 3)
+	for index, name := range []string{"schema", "api", "rollout"} {
+		id := fmt.Sprintf("%s-member-%s", prefix, name)
+		info := child(id, "Member "+name, leadID, 1, at.Add(time.Duration(index+1)*time.Second))
+		annotate(&info, "member", name, true)
+		if err := register(info); err != nil {
+			return "", nil, "", err
+		}
+		members = append(members, id)
+	}
+	helperID := prefix + "-helper-backfill"
+	helper := child(helperID, "Helper backfill", members[0], 2, at.Add(5*time.Second))
+	annotate(&helper, "member", "backfill", true)
+	if err := register(helper); err != nil {
+		return "", nil, "", err
+	}
+	return leadID, members, helperID, nil
 }
 
 // seedFamily writes a coordinator and three direct children; the first child
@@ -194,6 +256,7 @@ func parseOptions(args []string) (options, error) {
 	flags.IntVar(&parsed.done, "done", 0, "stopped sessions to seed into Done")
 	flags.IntVar(&parsed.archived, "archived", 0, "archived sessions to seed")
 	flags.BoolVar(&parsed.family, "family", false, "seed a parent with three children, one failed")
+	flags.BoolVar(&parsed.annotated, "annotated", false, "seed an annotated lead with three members and a helper")
 	if err := flags.Parse(args); err != nil {
 		return options{}, err
 	}

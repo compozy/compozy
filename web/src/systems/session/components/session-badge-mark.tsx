@@ -21,7 +21,14 @@ export interface SessionBadgeMarkProps extends Omit<React.ComponentProps<"span">
   waitingOn?: SessionWaitingOn | null;
   /** A child session or subagent below the row is running (#1926). */
   descendantsRunning?: boolean;
+  /**
+   * A folded annotated branch below escalates (US-018): the mark draws `attention` over every
+   * other own state, and `failed` over a state that does not escalate.
+   */
+  descendantsEscalation?: SessionDescendantsEscalation | null;
 }
+
+export type SessionDescendantsEscalation = "attention" | "failed";
 
 /**
  * Escalations a running descendant never covers: needs you, failed and stuck keep
@@ -40,23 +47,47 @@ export function SessionBadgeMark({
   badge,
   waitingOn,
   descendantsRunning = false,
+  descendantsEscalation = null,
   className,
   ...props
 }: SessionBadgeMarkProps) {
   const signal = sessionBadgeSignal(badge, waitingOn);
-  const lifted =
-    descendantsRunning && signal.state !== "running" && !ESCALATION_STATES.has(signal.state);
+  const own = ESCALATION_STATES.has(signal.state);
+  // A descendant that needs you outranks the row's failure; a failure below outranks the rest.
+  const escalated =
+    descendantsEscalation === "attention"
+      ? signal.state !== "attention"
+      : descendantsEscalation === "failed" && !own;
+  const lifted = !escalated && descendantsRunning && signal.state !== "running" && !own;
+  const below = escalated
+    ? descendantsEscalation === "attention"
+      ? ", needs you below"
+      : ", failed below"
+    : lifted
+      ? ", working below"
+      : "";
   return (
     <span
       role="img"
-      aria-label={`Session badge: ${signal.label}${lifted ? ", working below" : ""}`}
+      aria-label={`Session badge: ${signal.label}${below}`}
       data-badge={signal.label}
       data-waiting-on={signal.label === "waiting" ? (waitingOn ?? "sessions") : undefined}
-      data-descendants={lifted ? "running" : undefined}
+      data-descendants={
+        escalated ? (descendantsEscalation ?? undefined) : lifted ? "running" : undefined
+      }
       className={cn("grid size-3 shrink-0 place-items-center", className)}
       {...props}
     >
-      <StateGlyph size="sm" state={lifted ? "running" : signal.state} />
+      <StateGlyph
+        size="sm"
+        state={
+          escalated && descendantsEscalation
+            ? descendantsEscalation
+            : lifted
+              ? "running"
+              : signal.state
+        }
+      />
     </span>
   );
 }

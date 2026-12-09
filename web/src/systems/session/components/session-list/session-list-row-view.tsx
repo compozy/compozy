@@ -12,6 +12,7 @@ import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lif
 import type { SessionDragHandlers, SessionRowDropEdge } from "../../hooks/use-session-list-dnd";
 import type { SessionRuntimeLabel } from "../../hooks/use-session-runtime-label";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
+import { annotatedGroupSummary } from "../../lib/session-annotated-fold";
 import { sessionBadgeSignal } from "../../lib/session-badge";
 import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
 import {
@@ -26,6 +27,7 @@ import { sessionWaitingOn } from "../../lib/session-pull-request";
 import { rowMeta } from "../../lib/session-row-meta";
 import { sessionComputerOf, sessionRowKey, withSessionComputer } from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
+import type { SessionDescendantsEscalation } from "../session-badge-mark";
 import { SessionLaterDetails } from "../session-later-details";
 import { SessionListAgentMark } from "./session-list-agent-mark";
 import { SessionListProviderMark } from "./session-list-provider-mark";
@@ -79,6 +81,8 @@ export interface SessionListRowProps {
   dragging?: boolean;
   /** A child session or subagent below runs; defaults to the row's own live subagents (#1926). */
   descendantsRunning?: boolean;
+  /** A folded annotated branch below needs you or failed: the leading mark escalates (US-018). */
+  descendantsEscalation?: SessionDescendantsEscalation | null;
 }
 
 export interface SessionListRowViewProps extends SessionListRowProps {
@@ -199,9 +203,13 @@ function SessionListRowBody({
   preloadHandlers,
   rowActions,
   descendantsRunning,
+  descendantsEscalation,
 }: SessionListRowBodyProps) {
   const title = useSessionDisplayTitle(session);
   const signal = sessionBadgeSignal(session.badge, sessionWaitingOn(session));
+  // An annotated group head: line 2 carries its summary, not the model, and its leading mark
+  // shows a group session that needs you (US-018).
+  const group = annotatedGroupSummary(session);
   const { keyboardFocus, focusHandlers } = useKeyboardFocusToken();
   const actionsVisible = showActions && !selection?.mode;
   const agent = useAgentIdentityView(session.agent_name, {
@@ -239,6 +247,7 @@ function SessionListRowBody({
             session={session}
             selection={selection}
             descendantsRunning={descendantsRunning}
+            descendantsEscalation={(group?.needsYou ?? 0) > 0 ? "attention" : descendantsEscalation}
           />
         }
         testId={`${testIdPrefix}-session-${session.id}`}
@@ -259,8 +268,8 @@ function SessionListRowBody({
       <SessionRowMetaLine
         className={location ? "row-start-3" : undefined}
         session={session}
-        model={runtimeModelLabel(runtime)}
-        nextModel={runtimeNextModelLabel(runtime)}
+        model={group ? "" : runtimeModelLabel(runtime)}
+        nextModel={group ? "" : runtimeNextModelLabel(runtime)}
         badge={badge}
         computer={computer}
         owner={owner}

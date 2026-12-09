@@ -9,6 +9,8 @@ import {
   type StateGlyphState,
 } from "@compozy/ui";
 
+import type { AnnotatedGroupSummary } from "../../lib/session-annotated-fold";
+import { getSessionDisplayTitle } from "../../lib/session-display-title";
 import type { ChildSessionSignalState } from "../../lib/session-hierarchy";
 import { isSessionRunning } from "../../lib/session-running";
 import type { SessionSubagentCounts } from "../../lib/session-subagent-summary";
@@ -26,6 +28,16 @@ export interface SessionListBranchToggleProps {
   /** The most urgent child state while the child list is not showing; only escalations draw. */
   childSignal: ChildSessionSignalState | null;
   subagentCounts: SessionSubagentCounts | null;
+  /**
+   * An annotated group head's summary (US-018): the panel mark and "{n} members · {m} need you"
+   * name the child indicator. Its leading mark carries the attention, so no glyph draws here.
+   */
+  summary?: AnnotatedGroupSummary | null;
+  /**
+   * An annotated member's nested rows (helpers): a "+N" chip with no icon and no glyph, since the
+   * member's leading mark carries their escalation while they are folded.
+   */
+  nested?: boolean;
   segment: SessionThreadSegment | null;
   onChange: (segment: SessionThreadSegment | null) => void;
   /** The branch region the toggle shows and folds. */
@@ -35,10 +47,12 @@ export interface SessionListBranchToggleProps {
 
 interface Indicator {
   segment: SessionThreadSegment;
-  icon: typeof Bot;
+  icon: typeof Bot | null;
   text: string;
   glyph: StateGlyphState | null;
   label: string;
+  /** Words rather than a count: sans text that truncates. */
+  words?: boolean;
 }
 
 /**
@@ -64,13 +78,33 @@ export function SessionListBranchToggle({
   childCount,
   childSignal,
   subagentCounts,
+  summary,
+  nested = false,
   segment,
   onChange,
   branchId,
   testIdPrefix,
 }: SessionListBranchToggleProps) {
   const indicators: Indicator[] = [];
-  if (childCount > 0) {
+  if (childCount > 0 && summary) {
+    indicators.push({
+      segment: "children",
+      icon: summary.icon,
+      text: summary.text,
+      glyph: null,
+      label: summary.text,
+      words: true,
+    });
+  } else if (childCount > 0 && nested) {
+    indicators.push({
+      segment: "children",
+      icon: null,
+      text: `+${childCount}`,
+      glyph: null,
+      label: `${pluralize(childCount, "nested session")} under ${getSessionDisplayTitle(session)}`,
+      words: true,
+    });
+  } else if (childCount > 0) {
     indicators.push({
       segment: "children",
       icon: CornerDownRight,
@@ -99,7 +133,7 @@ export function SessionListBranchToggle({
     return (
       <button
         type="button"
-        className={cn(INDICATOR, "hover:bg-surface-2")}
+        className={cn(INDICATOR, "hover:bg-surface-2", only.words && "min-w-0")}
         aria-expanded={segment !== null}
         aria-controls={branchId}
         aria-label={only.segment === "children" ? `Toggle ${only.label}` : only.label}
@@ -163,11 +197,44 @@ export function SessionListBranchToggle({
 const INDICATOR =
   "inline-flex h-5 shrink-0 items-center gap-1 rounded-pill px-1.5 font-mono text-micro text-subtle tabular-nums outline-none transition-colors duration-fast ease-out hover:text-fg focus-visible:shadow-focus-ring motion-reduce:transition-none";
 
+/**
+ * An annotated group head with no child rows on this page: the panel mark and its summary, read
+ * from the catalog rollup, with nothing to unfold.
+ */
+export function SessionListGroupSummary({
+  session,
+  summary,
+  testIdPrefix,
+}: {
+  session: SessionPayload;
+  summary: AnnotatedGroupSummary;
+  testIdPrefix: string;
+}) {
+  return (
+    <span
+      className={cn(INDICATOR, "min-w-0 font-sans hover:text-subtle")}
+      data-slot="session-group-summary"
+      data-testid={`${testIdPrefix}-group-summary-${session.id}`}
+    >
+      <Icon as={summary.icon} size="xs" aria-hidden="true" className="shrink-0 text-subtle" />
+      <span className="truncate">{summary.text}</span>
+    </span>
+  );
+}
+
 function IndicatorBody({ indicator }: { indicator: Indicator }) {
   return (
     <>
-      <Icon as={indicator.icon} size="xs" aria-hidden="true" className="text-subtle" />
-      {indicator.text}
+      {indicator.icon ? (
+        <Icon as={indicator.icon} size="xs" aria-hidden="true" className="shrink-0 text-subtle" />
+      ) : null}
+      {indicator.words ? (
+        <span className="truncate font-sans" data-slot="session-group-summary">
+          {indicator.text}
+        </span>
+      ) : (
+        indicator.text
+      )}
       {indicator.glyph !== null ? <StateGlyph size="sm" state={indicator.glyph} /> : null}
     </>
   );
