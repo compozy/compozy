@@ -22,6 +22,8 @@ import {
   ShutdownInProgressError,
   ToolExecutionError,
 } from "../errors.js";
+import { TRANSCRIPT_COMPONENTS_FLOOR } from "../generated/contracts.js";
+import { card, text } from "../transcript/index.js";
 import { canonicalJSON, schemaDigest } from "../schema-digest.js";
 import { TestHarness } from "../testing/harness.js";
 import { createMockTransportPair } from "../testing/mock-transport.js";
@@ -939,3 +941,86 @@ function viewFrame(viewSession: string, revision: string, generation: number): V
     handlers: ["search"],
   };
 }
+
+describe("Transcript components", () => {
+  const schema = {
+    type: "object",
+    required: ["id"],
+    properties: {
+      assignee: { type: "string" },
+      title: { type: "string" },
+      id: { type: "string" },
+      status: { type: "string" },
+    },
+  };
+  const component = {
+    id: "issue_card",
+    name: "IssueCard",
+    title: "Issue",
+    props_schema: schema,
+    args: ["id", "title", "status", "assignee"],
+  };
+  const base = {
+    name: "linear",
+    version: "0.1.0",
+    subprocess: { command: "node" },
+  };
+
+  it("raises the transcript floor and preserves a higher author floor [UT-048]", () => {
+    const resources = { transcript: { components: [component] } };
+    expect(new Extension({ ...base, resources }).describe().sdk.min_compozy_version).toBe(
+      TRANSCRIPT_COMPONENTS_FLOOR
+    );
+    expect(
+      new Extension({ ...base, resources, min_compozy_version: "2.1.0" }).describe().sdk
+        .min_compozy_version
+    ).toBe("2.1.0");
+    expect(new Extension(base).describe().sdk.min_compozy_version).toBe(SDK_MIN_COMPOZY_VERSION);
+  });
+
+  it("keeps explicit argument order and renders through component/render [UT-046]", async () => {
+    const pair = createMockTransportPair();
+    const extension = new Extension(
+      { ...base, resources: { transcript: { components: [component] } } },
+      { transport: pair.extension }
+    );
+    extension.component<{ id: string }>("issue_card", (props, context) =>
+      card({ title: props.id }, [text(context.origin)])
+    );
+    expect(extension.describe().resources.transcript).toEqual({ components: [component] });
+    const starting = extension.start();
+    await expect(pair.host.call("initialize", initializeFor(extension))).resolves.toMatchObject({
+      accepted_capabilities: { provides: ["transcript.component_provider"] },
+      implemented_methods: expect.arrayContaining(["component/render"]),
+    });
+    await starting;
+    await expect(
+      pair.host.call("component/render", {
+        component: "issue_card",
+        props: { id: "ENG-142" },
+        context: { workspace: "", origin: "preview" },
+      })
+    ).resolves.toEqual({
+      block: { block: "v1", root: card({ title: "ENG-142" }, [text("preview")]) },
+    });
+  });
+
+  it("rejects integer-index arguments and permits a tool-only schema [UT-045]", () => {
+    const numbered = {
+      ...component,
+      props_schema: { type: "object", required: ["1"], properties: { "1": {}, "2": {} } },
+      args: ["2", "1"],
+    };
+    const extension = new Extension({
+      ...base,
+      resources: { transcript: { components: [numbered] } },
+    });
+    expect(() => extension.describe()).toThrow('args: "2" is not a valid argument name');
+    expect(
+      new Extension({
+        ...base,
+        resources: { transcript: { components: [{ ...numbered, args: [] }] } },
+      }).describe().resources.transcript?.components?.[0]?.args
+    ).toEqual([]);
+  });
+});

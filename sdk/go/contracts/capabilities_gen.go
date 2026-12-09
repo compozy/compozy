@@ -2,13 +2,16 @@
 
 package contracts
 
+const TranscriptComponentsFloor = "0.9.0"
+
 var requiredMethodsByProvide = map[string][]string{
-	"forge.provider":    []string{"forge/capabilities", "forge/pr_create", "forge/status"},
-	"heartbeat.source":  []string{"heartbeat/source_poll"},
-	"loop.watch_source": []string{"watch/poll"},
-	"model.source":      []string{"models/list"},
-	"tool.provider":     []string{"provide_tools", "tools/call"},
-	"view.provider":     []string{"view/close", "view/event", "view/open"},
+	"forge.provider":                []string{"forge/capabilities", "forge/pr_create", "forge/status"},
+	"heartbeat.source":              []string{"heartbeat/source_poll"},
+	"loop.watch_source":             []string{"watch/poll"},
+	"model.source":                  []string{"models/list"},
+	"tool.provider":                 []string{"provide_tools", "tools/call"},
+	"transcript.component_provider": []string{"component/render"},
+	"view.provider":                 []string{"view/close", "view/event", "view/open"},
 }
 
 func RequiredMethods(provide string) []string {
@@ -39,6 +42,9 @@ var publicProvideConformanceFixtures = []ProvideConformanceFixture{{
 }, {
 	Provide:         "tool.provider",
 	RequiredMethods: RequiredMethods("tool.provider"),
+}, {
+	Provide:         "transcript.component_provider",
+	RequiredMethods: RequiredMethods("transcript.component_provider"),
 }, {
 	Provide:         "view.provider",
 	RequiredMethods: RequiredMethods("view.provider"),

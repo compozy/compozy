@@ -40,6 +40,7 @@ func (e *Extension) Describe() (contracts.DescribePayload, error) {
 			Preview:             descriptor.Preview,
 			InputSchema:         cloneRawMessage(descriptor.InputSchema),
 			OutputSchema:        cloneRawMessage(descriptor.OutputSchema),
+			ResultComponent:     descriptor.ResultComponent,
 			InputSchemaDigest:   descriptor.InputSchemaDigest,
 			OutputSchemaDigest:  descriptor.OutputSchemaDigest,
 			ReadOnly:            descriptor.ReadOnly,
@@ -75,6 +76,7 @@ func (e *Extension) Describe() (contracts.DescribePayload, error) {
 			Automation: normalizeDescribeResourcePaths(e.definition.Resources.Automation),
 			Layouts:    normalizeDescribeResourcePaths(e.definition.Resources.Layouts),
 			CmdPalette: cloneCmdPaletteConfig(e.definition.Resources.CmdPalette),
+			Transcript: cloneTranscriptConfig(e.definition.Resources.Transcript),
 		},
 		Subprocess: contracts.DescribeSubprocess{
 			Command: strings.TrimSpace(e.definition.Subprocess.Command),
@@ -88,10 +90,12 @@ func (e *Extension) Describe() (contracts.DescribePayload, error) {
 		WatchSourceKinds:     e.watchSourceKindsLocked(),
 		CmdPaletteViews:      cmdPaletteViewIDs(e.definition.Resources.CmdPalette),
 		SDK: contracts.DescribeSDKInfo{
-			Name:              SDKName,
-			Version:           e.sdkVersion,
-			ProtocolVersion:   ProtocolVersion,
-			MinCompozyVersion: describeInputsFloor(e.describeMinCompozyVersion(), inputs),
+			Name:            SDKName,
+			Version:         e.sdkVersion,
+			ProtocolVersion: ProtocolVersion,
+			MinCompozyVersion: describeTranscriptFloor(
+				describeInputsFloor(e.describeMinCompozyVersion(), inputs), e.definition.Resources.Transcript,
+			),
 		},
 	}, nil
 }
@@ -108,7 +112,11 @@ func describeInputsFloor(floor string, inputs []Input) string {
 // versionCoreLess orders two versions by their numeric major.minor.patch cores; under SemVer a
 // prerelease of the same core precedes the release, and build metadata never affects the order.
 func versionCoreLess(left, right string) bool {
-	l, r := versionCore(left), versionCore(right)
+	l, leftValid := versionCore(left)
+	r, rightValid := versionCore(right)
+	if !leftValid || !rightValid {
+		return false
+	}
 	for i := range l {
 		if l[i] != r[i] {
 			return l[i] < r[i]
@@ -119,7 +127,11 @@ func versionCoreLess(left, right string) bool {
 
 // versionBase strips the v prefix and build metadata, keeping the core and any prerelease tag.
 func versionBase(version string) string {
-	base, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(version), "v"), "+")
+	version = strings.TrimSpace(version)
+	if strings.HasPrefix(version, "v") || strings.HasPrefix(version, "V") {
+		version = version[1:]
+	}
+	base, _, _ := strings.Cut(version, "+")
 	return base
 }
 
@@ -127,15 +139,21 @@ func versionPrerelease(version string) bool {
 	return strings.Contains(versionBase(version), "-")
 }
 
-func versionCore(version string) [3]int {
+func versionCore(version string) ([3]int, bool) {
 	var core [3]int
 	base, _, _ := strings.Cut(versionBase(version), "-")
-	for i, part := range strings.SplitN(base, ".", 3) {
-		if n, err := strconv.Atoi(part); err == nil {
-			core[i] = n
-		}
+	parts := strings.Split(base, ".")
+	if len(parts) != len(core) {
+		return core, false
 	}
-	return core
+	for i, part := range parts {
+		n, err := strconv.Atoi(part)
+		if err != nil || n < 0 || strconv.Itoa(n) != part {
+			return core, false
+		}
+		core[i] = n
+	}
+	return core, true
 }
 
 func normalizeDescribeInputs(inputs []Input) []Input {

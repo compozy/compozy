@@ -67,6 +67,9 @@ func validateManifestResources(manifest *Manifest) error {
 	if err := validateManifestCommandResources(manifest); err != nil {
 		return err
 	}
+	if err := validateManifestTranscript(manifest); err != nil {
+		return err
+	}
 	_, err := validateManifestCmdPalette(manifest)
 	return err
 }

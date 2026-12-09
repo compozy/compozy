@@ -4,6 +4,7 @@
     "pages": [
         "develop",
         "manifest",
+        "transcript-components",
         "cmd-palette",
         "permissions",
         "commands",

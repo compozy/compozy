@@ -64,6 +64,7 @@ func normalizeTools(src map[string]ToolConfig) map[string]ToolConfig {
 			},
 			InputSchema:          cloneManifestRawMessage(tool.InputSchema),
 			OutputSchema:         cloneManifestRawMessage(tool.OutputSchema),
+			ResultComponent:      strings.TrimSpace(tool.ResultComponent),
 			Risk:                 strings.TrimSpace(tool.Risk),
 			ReadOnly:             tool.ReadOnly,
 			Destructive:          tool.Destructive,

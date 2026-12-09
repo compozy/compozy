@@ -117,7 +117,7 @@ runtime interfaces; extension permissions name Host API access. Those are separa
 
 The closed set of **runtime interfaces an extension implements**, declared as `capabilities.provides` in the extension manifest and generated from the SDK declaration by `compozy extension build`.
 
-Public set: `tool.provider`, `model.source`, `loop.watch_source`, `heartbeat.source`, `view.provider`, `connectivity.provider`, `forge.provider`. `view.provider` is the TypeScript-only programmable command-palette interface (`view/open`, `view/event`, `view/close`).
+Public set: `tool.provider`, `model.source`, `loop.watch_source`, `heartbeat.source`, `view.provider`, `forge.provider`, and experimental `transcript.component_provider`. `view.provider` is the TypeScript-only programmable command-palette interface (`view/open`, `view/event`, `view/close`).
 
 Each provide binds the extension to the CompozyOS → extension service methods the daemon will call (for example `view.provider` → `view/open`, `view/event`, `view/close`). Validation is closed-set membership, not shape: an unknown value fails manifest load rather than loading as a silent no-op.
 
@@ -140,6 +140,21 @@ Enforcement is per call against the effective grant, which is the declared list 
 ### Extension Kit
 
 The static resources shipped by one extension: skills, agents and their sidecars, Loops, automation, layouts, and MCP sidecars. Marketplace and local installs leave the kit inert; enable publishes resources owned by that extension instance, and disable removes them. The bundled `spec-cycle` extension is enabled on a fresh CompozyOS home, while later boot and update paths preserve the operator's explicit enabled or disabled state. Use **extension kit**, never **Bundle**, for this product concept.
+
+### Transcript component
+
+An extension declaration under `resources.transcript.components` with full ID
+`ext.<extension>.<id>`. Its renderer returns a tree of built-in components on request.
+
+### Component block
+
+One rendered instance of a transcript component. CompozyOS persists the validated v1 block as
+a snapshot in the owning session transcript.
+
+### Built-in components
+
+The closed set of nodes that CompozyOS draws in a component block, including cards, tables,
+charts, and actions.
 
 ### Marketplace category
 

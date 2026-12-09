@@ -245,6 +245,7 @@ func Boundaries(ctx context.Context) error {
 		}},
 		{importer: "internal/redact", allowed: map[string]struct{}{}},
 		{importer: "internal/extensionprotocol", allowed: map[string]struct{}{}},
+		{importer: "internal/transcriptblock", allowed: map[string]struct{}{}},
 		{importer: "internal/mcppolicy", allowed: map[string]struct{}{}},
 		{
 			importer: "internal/extension/agentplugin",

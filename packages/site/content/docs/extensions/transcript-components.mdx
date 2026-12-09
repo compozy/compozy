@@ -1,0 +1,156 @@
+---
+title: Transcript components
+description: Render extension results as structured blocks in a CompozyOS session transcript.
+---
+
+> Experimental in this release: names and shapes may change in the next release without a deprecation window. Pin the exact version.
+
+A transcript component is an extension declaration. Its renderer returns a `TranscriptBlock v1`
+made of built-in nodes that CompozyOS draws. Each rendered instance is a component block.
+
+## Start with a template
+
+Run `compozy extension init linear --template transcript-component-ts` for TypeScript, or use
+`--template transcript-component-go` for Go. Both templates declare an issue card and a read-only
+tool that returns its props as a structured result.
+
+Extensions declare components in `resources.transcript.components`. The generated manifest
+requires CompozyOS 0.9.0 or later. Both SDKs raise the declared floor when needed. Use the SDK
+definition as the source when building from code.
+
+## Declare a component
+
+```toml
+[capabilities]
+provides = ["tool.provider", "transcript.component_provider"]
+
+[resources.tools.get_issue]
+description = "Read one issue by ID"
+input_schema = { type = "object", properties.id = { type = "string" } }
+read_only = true
+risk = "read"
+result_component = "issue_card"
+
+[resources.tools.get_issue.backend]
+kind = "extension_host"
+handler = "get_issue"
+
+[[resources.transcript.components]]
+id = "issue_card"
+name = "IssueCard"
+title = "Issue"
+description = "Show the current issue status"
+args = ["id", "status"]
+live = false
+
+[resources.transcript.components.props_schema]
+type = "object"
+required = ["id"]
+properties.id = { type = "string" }
+properties.status = { type = "string" }
+```
+
+The full component ID is `ext.linear.issue_card`. The manifest `name` is the final segment
+of its agent-facing name, `Ext_Linear_IssueCard`. Give each component a unique local ID and a
+unique PascalCase name. An extension can declare up to 64 components. The title has a limit of
+80 characters, the description 280 characters, and the object props schema 16 KiB.
+
+`args` gives the positional order of up to 12 agent-facing arguments. Each argument names
+a property of `props_schema` and follows `^[A-Za-z_][A-Za-z0-9_]{0,63}$`. Include every required
+property when you declare arguments. Leave `args` absent or empty for a tool-only component.
+`result_component` refers to the local ID and passes the tool's `structured` result as props.
+
+Static components use `transcript.component_provider`. A live component also requires
+`view.provider` and a TypeScript extension.
+
+## Render a static block
+
+The SDK registers `component/render` and advertises the capability when you register a handler.
+CompozyOS passes the component's local ID, props, and context. Context includes the workspace,
+the render origin (`tool`, `agent`, or `preview`), and the session and tool call IDs when available.
+
+In TypeScript, a renderer can return a node and the SDK wraps it in a v1 block. Use the manifest
+declaration above as `resources.transcript` in the SDK definition and set the tool option
+`resultComponent` to `"issue_card"`.
+
+```ts
+import { badge, card } from "@compozy/extension-sdk/transcript";
+
+extension.component<{ id: string; status?: string }>("issue_card", ({ id, status }) =>
+  card({ title: id }, [badge(status ?? "Unknown", { tone: "info" })])
+);
+```
+
+In Go, use `DescribeResources.Transcript` for the component declarations and
+`ToolOptions.ResultComponent` to bind the tool to its component.
+
+```go
+import (
+	"context"
+	"encoding/json"
+
+	compozy "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/transcript"
+)
+
+err := ext.Component("issue_card", func(_ context.Context, req compozy.ComponentRenderRequest) (transcript.Block, error) {
+	var props struct {
+		ID     string `json:"id"`
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(req.Props, &props); err != nil {
+		return transcript.Block{}, err
+	}
+	return transcript.NewBlock(transcript.Card(transcript.CardProps{Title: props.ID},
+		transcript.Badge(props.Status, transcript.ToneInfo),
+	)), nil
+})
+```
+
+## Built-in nodes
+
+A v1 block has a `block: "v1"` field and a `root` node. Each node has a `type` and
+`props`. `card` and `stack` can have `children`. The daemon validates the rendered block
+before use. It accepts up to 64 KiB of input props and a block of up to 256 KiB with 500 nodes
+and depth 8.
+
+| Node        | Props                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `card`      | Optional `title`, `subtitle`, `icon`, and `badge` with `label` and `tone`.                                                                                                                                                                                                                                                                                                                 |
+| `stack`     | `direction` (`vertical` or `horizontal`), `gap` (`sm`, `md`, or `lg`), optional `columns` (2, 3, or 4).                                                                                                                                                                                                                                                                                    |
+| `text`      | `content` up to 4 KiB. Optional `tone` (`default`, `muted`, `success`, `warning`, or `danger`), `weight` (`regular` or `medium`), and `variant: "callout"`.                                                                                                                                                                                                                                |
+| `markdown`  | `content` in safe Markdown. The host truncates content at 64 KiB with a marker.                                                                                                                                                                                                                                                                                                            |
+| `badge`     | `label` and `tone`.                                                                                                                                                                                                                                                                                                                                                                        |
+| `metadata`  | Up to 24 `items` with `label`, `value`, and optional `image` or `icon`.                                                                                                                                                                                                                                                                                                                    |
+| `table`     | `columns` with `key`, `label`, and optional `align`, `kind`, and `format`. `rows` has up to 100 entries with a `cells` object keyed by column. Optional `totals` is another row and `highlight` is a zero-based row index.                                                                                                                                                                 |
+| `stat`      | `label`, `value` (text or a number with `format`). Optional `previous`, `goodWhen` (`up` or `down`), `delta`, `tone`, `spark` (up to 60 numbers), `size` (`md` or `hero`), `icon`, and `caption`.                                                                                                                                                                                          |
+| `progress`  | `value` from 0 to 1 or `null` for indeterminate. Optional `label`, `tone`, up to 8 `segments` with `label`, `value`, and optional `tone`, plus `variant` (`bar` or `ring`) and `warnAt` from 0 to 1. Segment values must sum to at most 1.                                                                                                                                                 |
+| `image`     | `url` and `alt`, optional `aspect` (`square` or `wide`).                                                                                                                                                                                                                                                                                                                                   |
+| `actions`   | `items` with unique action IDs. Each action has a `title` and `kind`.                                                                                                                                                                                                                                                                                                                      |
+| `chart`     | `kind` (`line`, `area`, `bar`, `stacked`, `sparkline`, or `heatmap`), up to 60 `labels`, and up to 3 `series` (7 for heatmaps). Each series has a `label` and an array of `values` with optional `previous` values and `tone`. Both value arrays match the label count. Use `null` for a gap. Optional `format`, `limit` with `value` and `label`, `caption`, and `height` (`sm` or `md`). |
+| `breakdown` | Up to 12 `items` with `label`, `value`, and optional `tone`. Optional `total`, `format`, and `variant` (`bar` or `ring`).                                                                                                                                                                                                                                                                  |
+| `list`      | Up to 50 `items` with `title` and optional `subtitle`, `lead`, `trailing`, and `href`. Optional `variant` (`rows` or `check`) and `max` rows before expansion.                                                                                                                                                                                                                             |
+| `timeline`  | `variant` (`steps` or `agenda`) and up to 50 `entries` with `title` and optional `time`, `end`, `detail`, `state` (`done`, `current`, `upcoming`, or `failed`), `tag`, and `people` with `name` and optional `image`.                                                                                                                                                                      |
+| `gallery`   | Up to 24 `items` with `image`, `title`, and optional `subtitle`, `badge`, `meta` strings, and `href`. Optional `columns` (2 or 3) and `max`.                                                                                                                                                                                                                                               |
+| `draft`     | `kind` (`email`, `post`, or `message`) and Markdown `body` up to 16 KiB. Optional `fields` with `label` and `value`, and up to 4 `variants` with `id`, `label`, and `body`.                                                                                                                                                                                                                |
+| `sources`   | Up to 20 `items` with `id`, `title`, `site`, `url`, and optional `date`. A sibling Markdown node can refer to an item with a numbered marker such as `[2]`.                                                                                                                                                                                                                                |
+| `choice`    | `question` and 2–5 `options` with `id`, `title`, and optional `summary` and `recommended`.                                                                                                                                                                                                                                                                                                 |
+
+Use `https:` for URLs. For badge tones use `neutral`, `info`, `success`, `warning`, or `danger`.
+Use raw numbers with `format` set to `number`, `compact`, `currency:USD` (using an uppercase ISO
+4217 code), `percent`, `duration`, or `date`. Lists such as table rows and metadata items retain
+their first entries when truncated and record the number of dropped entries in `overflow`.
+
+Table column kinds include `text`, `number`, `delta`, `badge`, `bar`, `sparkline`, `person`,
+`link`, and `date`. A cell can be text, a number, or `{text, tone}`. A sparkline cell holds an
+array of up to 60 numbers, a person cell uses `{text, image?}`, and a link cell uses `{text, url}`.
+
+A list lead uses `kind` (`icon`, `avatar`, `image`, `rank`, `check`, or `dot`) and optional
+`value` and `tone`. A list trailing item uses `kind` (`text`, `value`, `delta`, or `badge`),
+`value`, and optional `format` and `tone`.
+
+Action kinds are `url` with `url`, `copy` with `content`, `tool` with `tool` and `input`,
+`navigate` with `app`, and `prompt_session` with `content`. A `handler` action with `handler`
+requires a live frame. A `prompt_session` action requires the `sessions/prompt` grant and an
+operator confirmation. To copy or send the selected draft body, specify `"$active_draft"` as
+the action's content.

@@ -69,6 +69,7 @@ export interface ExtensionToolOptions {
   friendlyVerb?: string;
   preview?: string;
   inputSchema: JSONValue;
+  resultComponent?: string;
   outputSchema?: JSONValue;
   readOnly?: boolean;
   risk?: RiskClass;

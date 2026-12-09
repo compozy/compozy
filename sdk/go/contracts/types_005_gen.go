@@ -2,10 +2,7 @@
 
 package contracts
 
-import (
-	"encoding/json"
-	"time"
-)
+import "encoding/json"
 
 type CatalogScope string
 
@@ -126,6 +123,23 @@ type CompactionMatcher struct {
 	Trigger string `json:"compaction_trigger,omitempty"`
 }
 
+type ComponentContext struct {
+	SessionID  string           `json:"session_id,omitempty"`
+	Workspace  string           `json:"workspace"`
+	Origin     TranscriptOrigin `json:"origin"`
+	ToolCallID string           `json:"tool_call_id,omitempty"`
+}
+
+type ComponentRenderRequest struct {
+	Component string           `json:"component"`
+	Props     json.RawMessage  `json:"props"`
+	Context   ComponentContext `json:"context"`
+}
+
+type ComponentRenderResponse struct {
+	Block TranscriptBlock `json:"block"`
+}
+
 type Confirmation struct {
 	Title   string `json:"title"`
 	Body    string `json:"body,omitempty"`
@@ -141,39 +155,4 @@ type ContextBlock struct {
 	Kind     string            `json:"kind,omitempty"`
 	Text     string            `json:"text,omitempty"`
 	Metadata map[string]string `json:"metadata,omitempty"`
-}
-
-type ContextCompactionPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
-}
-
-type ContextCompactionPayload struct {
-	Event           HookEvent `json:"event"`
-	Timestamp       time.Time `json:"timestamp"`
-	LineageKind     string    `json:"lineage_kind,omitempty"`
-	ParentSessionID string    `json:"parent_session_id,omitempty"`
-	ProfileID       string    `json:"profile_id,omitempty"`
-	SessionID       string    `json:"session_id,omitempty"`
-	SessionName     string    `json:"session_name,omitempty"`
-	SessionType     string    `json:"session_type,omitempty"`
-	AgentName       string    `json:"agent_name,omitempty"`
-	WorkspaceID     string    `json:"workspace_id,omitempty"`
-	Workspace       string    `json:"workspace,omitempty"`
-	WorktreeID      string    `json:"worktree_id,omitempty"`
-	ACPSessionID    string    `json:"acp_session_id,omitempty"`
-	State           string    `json:"state,omitempty"`
-	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string    `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	TurnID          string    `json:"turn_id,omitempty"`
-	CompactionID    string    `json:"compaction_id"`
-	Trigger         string    `json:"trigger"`
-	Status          string    `json:"status,omitempty"`
-	Summary         string    `json:"summary,omitempty"`
-	Error           string    `json:"error,omitempty"`
-}
-
-type ContextPostCompactPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
 }

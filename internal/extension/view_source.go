@@ -129,12 +129,16 @@ func (m *Manager) viewProgramProcess(
 	extensionName string,
 	method extensionprotocol.ExtensionServiceMethod,
 ) (processHandle, string, uint64, func(), error) {
-	key := ProfileInstanceKey(extensionName, string(profile.ID), string(workspaceID))
+	requestedKey := ProfileInstanceKey(extensionName, string(profile.ID), string(workspaceID))
+	key, err := m.ensureProfileRuntime(ctx, requestedKey)
+	if err != nil {
+		return nil, requestedKey.Name, 0, nil, err
+	}
 	release, err := m.viewCallGates.acquire(ctx, key)
 	if err != nil {
 		return nil, key.Name, 0, nil, fmt.Errorf("extension: wait for view call slot: %w", err)
 	}
-	process, name, err := m.extensionServiceProcessForInstance(ctx, key, method)
+	process, name, err := m.extensionServiceProcessForRuntime(key, method)
 	if err != nil {
 		release()
 		return nil, name, 0, nil, err

@@ -1,3 +1,17 @@
+## Transcript components
+
+- **Extension contracts:** The experimental manifest adds `resources.transcript.components` and
+  `resources.tools.<tool>.result_component`. `transcript.component_provider` negotiates
+  `component/render`. The v1 wire contracts and compatibility floor ship in both SDKs. Hooks
+  and config retain their existing contracts in S1.
+- **CLI and native tools:** The two embedded templates are selectable through `compozy extension init`
+  and `compozy__extensions_init`. Component list and preview APIs belong to S4.
+- **Workspace and user data:** Static rendering uses the selected extension instance and its
+  per-instance call gate. S2 owns persistence and transcript projection.
+- **Web, docs, and official skill:** S3 owns the renderer and transcript wiring. The site reference,
+  extension manifest reference, glossary, and extension-authoring skill document the S1 contracts.
+  `ET-transcript-components` records the integrated verification journey.
+
 ## Outside-collaborator bug batch (#2154, #2147, #2139, #2135, #2134, #2125, #2091, #2087, #2086, #1969; Refs #1813, #2012)
 
 - **HTTP / UDS & OpenAPI contracts (additive only):**

@@ -114,6 +114,13 @@ func resourcesTOMLTable(resources ResourcesConfig) (map[string]any, error) {
 		}
 		table[manifestCommandGroupsKey] = groups
 	}
+	if resources.Transcript != nil {
+		transcript, err := transcriptTOMLTable(resources.Transcript)
+		if err != nil {
+			return nil, err
+		}
+		table["transcript"] = transcript
+	}
 	if len(resources.CmdPalette.Commands) > 0 || len(resources.CmdPalette.Views) > 0 {
 		table[manifestCmdPaletteKey] = resources.CmdPalette
 	}
@@ -134,6 +141,7 @@ func toolTOMLTable(tool ToolConfig) (map[string]any, error) {
 		},
 	}
 	putNonEmpty(table, manifestDescriptionKey, tool.Description)
+	putNonEmpty(table, "result_component", tool.ResultComponent)
 	putNonEmpty(table, "profile", tool.Profile)
 	putNonEmpty(table, "friendly_verb", tool.FriendlyVerb)
 	putNonEmpty(table, "preview", tool.Preview)

@@ -14,6 +14,7 @@ reload semantics, logs, install trust, publish credentials — live in
 - Permissions and consent
 - Provide surfaces
 - Contributed commands
+- Transcript components
 - Command palette contributions
 - Generated manifest
 - Structured workflows
@@ -55,6 +56,8 @@ inputs and fails on a secret default or an unlisted binding name.
 | ---------------------- | ------------------------------------------------------------------ |
 | `tool-provider-ts`     | Agent-callable tools in TypeScript (default).                      |
 | `tool-provider-go`     | Agent-callable tools in Go.                                        |
+| `transcript-component-ts` | A static transcript component and a bound tool in TypeScript. |
+| `transcript-component-go` | A static transcript component and a bound tool in Go. |
 | `view-provider-ts`     | A programmable palette view with React.                            |
 | `loop-watch-source-go` | The `loop.watch_source` provide surface.                           |
 | `heartbeat-source-go`  | Check-in source polling with bounded keyed items and opaque state. |
@@ -175,6 +178,7 @@ Closed set, validated at build, install, and load.
 | `loop.watch_source` | `watch/poll`                                            | yes    |
 | `heartbeat.source`  | `heartbeat/source_poll`                                 | yes    |
 | `view.provider`     | `view/open`, `view/event`, `view/close`                 | yes    |
+| `transcript.component_provider` | `component/render` | experimental |
 | `forge.provider`    | `forge/capabilities`, `forge/status`, `forge/pr_create` | yes    |
 
 Missing a required service method fails the build.
@@ -220,6 +224,23 @@ Objects, nested arrays, tuples, `oneOf`/`anyOf`/`allOf`/`not`, conditional schem
 `compozy extension exec <ext> --cmd <path>` performs exactly one
 `POST /api/tools/ext__<ext>__<tool>/invoke`, so policy, approvals, risk gates, and
 `trusted_workspace` apply unchanged. Agents do not need `exec` — call the tool ID directly.
+
+## Transcript Components
+
+Use `transcript-component-ts` or `transcript-component-go` with the exact SDK version that
+matches the daemon. This authoring surface is experimental. Declare the component in
+`resources.transcript.components` with a local `id`, PascalCase `name`, `title`, and an object
+`props_schema`. Set `args` explicitly in positional order and include every required schema
+property. Leave `args` absent or empty to expose it only through tool binding.
+
+Register the matching renderer with `extension.component(id, handler)` in TypeScript or
+`ext.Component(id, handler)` in Go. It provides `transcript.component_provider` and implements
+`component/render`. Use builders from `@compozy/extension-sdk/transcript` or
+`github.com/compozy/compozy/sdk/go/transcript` to return a v1 block. Bind a tool with
+`resultComponent` (TypeScript) or `ResultComponent` (Go), then populate its structured result
+with props that satisfy the component's schema. Describe raises the compatibility floor to
+0.9.0 for transcript declarations. Live components additionally require `view.provider` and
+a TypeScript extension.
 
 ## Command Palette Contributions
 

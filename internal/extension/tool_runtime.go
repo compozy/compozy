@@ -183,6 +183,13 @@ func (m *Manager) extensionServiceProcessForInstance(
 	if err != nil {
 		return nil, requestedKey.Name, err
 	}
+	return m.extensionServiceProcessForRuntime(key, method)
+}
+
+func (m *Manager) extensionServiceProcessForRuntime(
+	key InstanceKey,
+	method extensionprotocol.ExtensionServiceMethod,
+) (processHandle, string, error) {
 	name := key.Name
 	methodName := string(method)
 	if strings.TrimSpace(methodName) == "" {

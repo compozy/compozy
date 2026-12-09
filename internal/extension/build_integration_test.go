@@ -5,6 +5,7 @@ package extensionpkg
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/transcriptblock"
 )
 
 func TestBuildBundleDescribeRoundTrip(t *testing.T) {
@@ -50,6 +52,7 @@ replace github.com/compozy/compozy/sdk/go => `+filepath.ToSlash(filepath.Join(re
 import (
   "context"
   "encoding/json"
+ "errors"
   "fmt"
   "os"
 
@@ -211,4 +214,67 @@ func testBuildBundleDescribeRoundTrip(t *testing.T, sourceDir, binary, runtimeDi
 	if len(callResult.Content) != 1 || callResult.Content[0].Text != "found alpha" {
 		t.Fatalf("tool result content = %#v, want found alpha", callResult.Content)
 	}
+}
+
+// The build and manager boundary owns the real scaffold-to-JSON-RPC round trip.
+func TestBuildTranscriptComponentGo(t *testing.T) {
+	withDaemonVersion(t, "dev")
+
+	t.Run("Should render a validated v1 block from the Go scaffold [IT-019]", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+		defer cancel()
+
+		scaffold, err := ScaffoldExtension(ScaffoldRequest{
+			Name:      "fixture",
+			Template:  ScaffoldTemplateTranscriptComponentGo,
+			Directory: filepath.Join(t.TempDir(), "fixture"),
+		})
+		if err != nil {
+			t.Fatalf("ScaffoldExtension() error = %v", err)
+		}
+		result, err := BuildBundle(ctx, BuildRequest{SourceDir: scaffold.Directory})
+		if err != nil {
+			t.Fatalf("BuildBundle() error = %v", err)
+		}
+		env := newRegistryTestEnv(t)
+		if err := env.registry.Install(result.Manifest, result.GenerationDir, result.GenerationHash); err != nil {
+			t.Fatalf("Registry.Install() error = %v", err)
+		}
+		manager := NewManager(env.registry, WithSubprocessSignalGrace(15*time.Millisecond))
+		if err := manager.Start(ctx); err != nil {
+			t.Fatalf("Manager.Start() error = %v", err)
+		}
+		t.Cleanup(func() {
+			stopCtx, stop := context.WithTimeout(context.WithoutCancel(t.Context()), 3*time.Second)
+			defer stop()
+			if err := manager.Stop(stopCtx); err != nil {
+				t.Errorf("Manager.Stop() error = %v", err)
+			}
+		})
+		waitForManagerCondition(t, time.Second, func() bool {
+			info, err := manager.Get("fixture")
+			return err == nil && info.Status.Active && info.Status.Healthy
+		})
+		key := GlobalInstanceKey("fixture")
+		req := ComponentRenderRequest{
+			Component: "issue_card", Props: json.RawMessage(`{"id":"ENG-142"}`),
+			Context: ComponentContext{Origin: transcriptblock.OriginPreview},
+		}
+		block, err := manager.RenderComponent(ctx, key, req)
+		if err != nil {
+			t.Fatalf("Manager.RenderComponent() error = %v", err)
+		}
+		if block.Block != transcriptblock.Version || block.Root.Type != transcriptblock.NodeCard ||
+			len(block.Root.Children) != 1 || block.Root.Children[0].Type != transcriptblock.NodeBadge {
+			t.Fatalf("rendered block = %#v, want a v1 card with a badge", block)
+		}
+		var props struct{ Title string }
+		if err := json.Unmarshal(block.Root.Props, &props); err != nil || props.Title != "ENG-142" {
+			t.Fatalf("card title = %q, error = %v; want ENG-142", props.Title, err)
+		}
+		req.Props = json.RawMessage(`{"id":142}`)
+		if _, err := manager.RenderComponent(ctx, key, req); !errors.Is(err, ErrComponentPropsInvalid) {
+			t.Fatalf("Manager.RenderComponent(invalid props) error = %v, want %v", err, ErrComponentPropsInvalid)
+		}
+	})
 }
