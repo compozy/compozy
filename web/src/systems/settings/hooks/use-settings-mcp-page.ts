@@ -9,6 +9,7 @@ import {
   mcpDefinitionKey,
 } from "../lib/mcp-management-target";
 import { mcpAuthNoticeMatches, mcpAuthNoticeWorkspaceId } from "../lib/mcp-auth-notice-target";
+import { deriveMCPAuthFilter } from "../lib/mcp-status-view-model";
 import type {
   MCPAuthNoticeTarget,
   SettingsMCPServerEntry,
@@ -101,7 +102,8 @@ export function useMCPServerManagement({
     else editor.openEdit(entry);
   };
   const authorize = (entry: SettingsMCPServerEntry, trigger: HTMLElement) => {
-    const target = deriveMCPManagementFilter(entry);
+    // A project profile's own server has no management filter but still signs in.
+    const target = deriveMCPManagementFilter(entry) ?? deriveMCPAuthFilter(entry);
     if (target) authorization.authorize.requestAuthorize(target, entry, trigger);
   };
   const removal = useMCPServerRemoval();
