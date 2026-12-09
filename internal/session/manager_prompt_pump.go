@@ -63,10 +63,14 @@ func (m *Manager) runPromptPumpLoop(run *promptPumpRun) {
 				continue
 			}
 			if !ok {
+				coalescer.finishReply()
 				if m.flushPromptPumpRun(run, &loop, coalescer) {
 					return
 				}
 				break
+			}
+			if run.session.hasProviderSecretRedactions() {
+				event = coalescer.redactReply(event)
 			}
 			// Track tools before batching; only a waiting boundary needs an immediate durable flush.
 			boundary := run.session.trackSteerToolEvent(event, run.turnState.turnID)

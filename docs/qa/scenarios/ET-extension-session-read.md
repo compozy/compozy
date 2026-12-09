@@ -11,7 +11,8 @@ qa_status: pending
 
 1. Create a session with more than 12 user and assistant entries. Give it a
    credential-shaped title and include a credential-shaped value in a long message,
-   another in a tool result, and text inside a nested tool call.
+   another in a tool result, and text inside a nested tool call. Have the provider
+   emit a registered fixture credential across separate assistant text batches.
 2. Call `sessions/read` with the session ID from an extension that declares the
    method and holds `session.read`. Use the same workspace and profile. Repeat
    after stopping the session.
@@ -19,6 +20,7 @@ qa_status: pending
    conversation text, and `has_older: true`. Verify that the returned excerpts
    come from the latest 12 such entries in transcript order. Verify that the
    title and excerpts are redacted and within their byte limits, and that tool
-   payloads and nested tool text are absent.
+   payloads and nested tool text are absent. The split credential must be redacted
+   after the session stops and releases its credential registration.
 4. Verify that an empty session ID yields invalid params, an ID in a different
    workspace or profile yields not found, and a caller without the grant is denied.

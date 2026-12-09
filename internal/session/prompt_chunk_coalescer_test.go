@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
@@ -17,6 +18,55 @@ import (
 
 func TestPromptChunkCoalescing(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should redact a registered reply secret across durable batches before stop", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		const (
+			secretPrefix = "kiwi-signal"
+			secretSuffix = "-moon-sugar"
+			secret       = secretPrefix + secretSuffix
+			filler       = "word "
+		)
+		h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			events := make(chan acp.AgentEvent, promptEventBatchMaxEvents+2)
+			for range promptEventBatchMaxEvents - 1 {
+				events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: filler}
+			}
+			events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "Answer " + secretPrefix}
+			events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: secretSuffix + " then ki"}
+			events <- acp.AgentEvent{Type: acp.EventTypeDone}
+			close(events)
+			return events, nil
+		}
+		target := createSession(t, h)
+		unregister := redact.RegisterDynamicSecret(secret)
+		target.addProviderSecretRedactions([]func(){unregister})
+		t.Cleanup(unregister)
+		stream, err := h.manager.Prompt(t.Context(), target.ID, "Check the answer")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := strings.Repeat(filler, promptEventBatchMaxEvents-1) + "Answer " + redact.Marker + " then ki"
+		events := collectEvents(t, stream)
+		if got := strings.Join(agentEventTexts(events, acp.EventTypeAgentMessage), ""); got != want {
+			t.Fatal("stream did not redact the split secret while preserving ordinary text")
+		}
+
+		if err := h.manager.Stop(t.Context(), target.ID); err != nil {
+			t.Fatal(err)
+		}
+		if redact.ContainsRegisteredSecret(secret) {
+			t.Fatal("expected stop to release the session's secret registration")
+		}
+		page, err := h.manager.TranscriptPage(t.Context(), target.ID, transcript.PageQuery{ConversationTail: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Entries) != 2 || transcript.UIMessageText(page.Entries[1].Message) != want {
+			t.Fatal("stopped-session transcript did not retain the redacted reply")
+		}
+	})
 
 	t.Run("Should persist a buffered tool call before its delivered permission event", func(t *testing.T) {
 		t.Parallel()
