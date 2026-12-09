@@ -16,7 +16,7 @@ const (
 )
 
 func recordPost(
-	ctx context.Context, tx *sql.Tx, a actor, draft messageDraft, worktree worktreeReport, now time.Time,
+	ctx context.Context, tx *sql.Tx, c call, a actor, draft messageDraft, worktree worktreeReport, now time.Time,
 ) (postReceipt, []int64, error) {
 	state, err := messageSwarmState(ctx, tx, a.swarmID)
 	if err != nil {
@@ -67,7 +67,13 @@ func recordPost(
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE messages SET post_receipt = ? WHERE swarm_id = ? AND seq = ?",
 		string(encoded), a.swarmID, seq)
-	return receipt, reserved, err
+	if err != nil {
+		return postReceipt{}, nil, err
+	}
+	if err := ingestCaptures(ctx, tx, c, a, seq, draft.captures); err != nil {
+		return postReceipt{}, nil, err
+	}
+	return receipt, reserved, nil
 }
 
 func messageSwarmState(ctx context.Context, q rowQuery, id string) (string, error) {

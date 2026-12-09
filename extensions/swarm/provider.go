@@ -37,12 +37,13 @@ type provider struct {
 }
 
 type call struct {
-	db         *swarmStore
-	host       sessionHost
-	workspace  string
-	invocation string
-	caller     sdk.ToolCaller
-	subject    string
+	db            *swarmStore
+	host          sessionHost
+	workspace     string
+	workspaceRoot string
+	invocation    string
+	caller        sdk.ToolCaller
+	subject       string
 }
 
 func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
@@ -58,6 +59,7 @@ func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 			Args:    []string{"__internal", "extension-provider", Name},
 		},
 		Permissions: sdk.PermissionsConfig{Requires: []sdk.HostAPIMethod{
+			sdk.HostAPIMethodAssetsRegister,
 			sdk.HostAPIMethodSessionsAnnotate,
 			sdk.HostAPIMethodSessionsList,
 			sdk.HostAPIMethodSessionsStatus,
@@ -130,7 +132,7 @@ func register[I, O any](
 			return sdk.EmptyResult(), fmt.Errorf("open swarm store: %w", err)
 		}
 		result, err := handle(ctx, call{
-			db: db, host: req.Host, workspace: workspace,
+			db: db, host: req.Host, workspace: workspace, workspaceRoot: req.TrustedWorkspace.Root,
 			invocation: req.InvocationID, caller: req.Caller, subject: req.SubjectSessionID,
 		}, req.Input)
 		if err != nil {

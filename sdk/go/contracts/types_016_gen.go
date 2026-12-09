@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+type Priority string
+
+type ProbeResult struct {
+	AgentName  string    `json:"agent_name,omitempty"`
+	Provider   string    `json:"provider,omitempty"`
+	Command    string    `json:"command,omitempty"`
+	Executable string    `json:"executable,omitempty"`
+	Status     string    `json:"status"`
+	Error      string    `json:"error,omitempty"`
+	CheckedAt  time.Time `json:"checked_at"`
+	DurationMS int64     `json:"duration_ms"`
+}
+
 type ProfileLens struct {
 	ID   ProfileLensID `json:"profile_lens_id"`
 	Name string        `json:"profile_name"`
@@ -145,7 +158,3 @@ type Resolution struct {
 	Status    ResolutionStatus `json:"status"`
 	Reason    ResolutionReason `json:"reason,omitempty"`
 }
-
-type ResolutionReason string
-
-type ResolutionStatus string

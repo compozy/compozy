@@ -51,6 +51,7 @@ const (
 	HostAPIMethodAgentsHeartbeatRollback  = extensionprotocol.HostAPIMethodAgentsHeartbeatRollback
 	HostAPIMethodAgentsHeartbeatStatus    = extensionprotocol.HostAPIMethodAgentsHeartbeatStatus
 	HostAPIMethodAgentsHeartbeatWake      = extensionprotocol.HostAPIMethodAgentsHeartbeatWake
+	HostAPIMethodAssetsRegister           = extensionprotocol.HostAPIMethodAssetsRegister
 	HostAPIMethodPanelsBadge              = extensionprotocol.HostAPIMethodPanelsBadge
 	HostAPIMethodViewPatch                = extensionprotocol.HostAPIMethodViewPatch
 	HostAPIMethodAutomationJobs           = extensionprotocol.HostAPIMethodAutomationJobs

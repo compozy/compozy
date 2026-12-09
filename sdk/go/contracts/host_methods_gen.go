@@ -51,6 +51,7 @@ const (
 	HostAPIMethodAgentsHeartbeatRollback  HostAPIMethod = "agents/heartbeat/rollback"
 	HostAPIMethodAgentsHeartbeatStatus    HostAPIMethod = "agents/heartbeat/status"
 	HostAPIMethodAgentsHeartbeatWake      HostAPIMethod = "agents/heartbeat/wake"
+	HostAPIMethodAssetsRegister           HostAPIMethod = "assets/register"
 	HostAPIMethodPanelsBadge              HostAPIMethod = "panels/badge"
 	HostAPIMethodViewPatch                HostAPIMethod = "view/patch"
 	HostAPIMethodAutomationJobs           HostAPIMethod = "automation/jobs"

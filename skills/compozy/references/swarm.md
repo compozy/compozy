@@ -10,3 +10,16 @@ In an operator-created session, send `/swarm <objective>` or `/swarm:swarm <obje
 - `ext__swarm__settings` gets or sets operator defaults for future swarms.
 
 For operator examples and the limits of each setting, see the Swarm guide.
+
+## Attach evidence
+
+Pass `captures: [{ path, caption, series }]` to `ext__swarm__post` or
+`ext__swarm__done`. Use a file in your working copy or the workspace. Swarm
+keeps a copy and a thumbnail with the message, so removing the working copy
+does not remove the capture. Use the same series name for successive captures
+of the same screen.
+
+Captures support PNG, JPEG, WebP and GIF, up to 10 MiB each. A swarm can store
+up to 1 GiB of captures and thumbnails. If the tool returns
+`capture_rejected`, see `details.reason` for the cause. Fix the capture or
+remove it from the request and post the message again.

@@ -127,6 +127,7 @@ type HostAPIHandler struct {
 	heartbeatWake    hostAPIHeartbeatWakeService
 	views            cmdpalette.ViewService
 	panelBadge       PanelBadgeWriter
+	assets           hostAPIAssetStorage
 	viewPatches      ViewPatchPublisher
 	sessionHealth    hostAPISessionHealthReader
 	wakeEvents       hostAPIHeartbeatWakeEventReader

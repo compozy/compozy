@@ -39,6 +39,7 @@ type feedMessage struct {
 	Text     string        `json:"text"`
 	Mentions []string      `json:"mentions"`
 	Cites    []int         `json:"cites"`
+	Captures []capture     `json:"captures,omitempty"`
 }
 
 type messageAuthor struct {
@@ -141,7 +142,10 @@ func loadReadPage(
 	if in.Seq != nil {
 		seq, after, in.Author, in.Kind, in.MentionsMe = *in.Seq, 0, "", "", false
 	}
-	rows, err := q.QueryContext(ctx, `SELECT seq, time, author_name, author_kind, kind, text, mentions_json, cites_json
+	rows, err := q.QueryContext(ctx, `SELECT seq, time, author_name, author_kind, kind, text, mentions_json, cites_json,
+		(SELECT json_group_array(json_object('id', c.id, 'series', c.series, 'caption', c.caption,
+			'bytes', c.bytes, 'width', c.width, 'height', c.height) ORDER BY c.rowid)
+		 FROM captures c WHERE c.swarm_id = m.swarm_id AND c.seq = m.seq)
 		FROM messages m WHERE swarm_id = ? AND seq > ? AND (? IS NULL OR seq = ?)
 			AND (? = '' OR author_name = ?) AND (? = '' OR kind = ?)
 			AND (NOT ? OR EXISTS (SELECT 1 FROM json_each(m.mentions_json) WHERE value = ?))
@@ -173,14 +177,15 @@ func loadReadPage(
 
 func scanFeedMessage(rows *sql.Rows) (feedMessage, error) {
 	var message feedMessage
-	var mentions, cites string
+	var mentions, cites, captures string
 	if err := rows.Scan(&message.Seq, &message.Time, &message.Author.Name, &message.Author.Kind,
-		&message.Kind, &message.Text, &mentions, &cites); err != nil {
+		&message.Kind, &message.Text, &mentions, &cites, &captures); err != nil {
 		return feedMessage{}, err
 	}
 	return message, errors.Join(
 		jsonv2.Unmarshal([]byte(mentions), &message.Mentions),
 		jsonv2.Unmarshal([]byte(cites), &message.Cites),
+		jsonv2.Unmarshal([]byte(captures), &message.Captures),
 	)
 }
 

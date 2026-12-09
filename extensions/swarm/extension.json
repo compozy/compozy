@@ -10,6 +10,7 @@
     },
     "permissions": {
         "requires": [
+            "assets/register",
             "sessions/annotate",
             "sessions/archive",
             "sessions/children/create",
@@ -107,6 +108,25 @@
                         },
                         "request_id": {
                             "type": "string"
+                        },
+                        "captures": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": ["path", "caption", "series"],
+                                "properties": {
+                                    "path": {
+                                        "type": "string"
+                                    },
+                                    "caption": {
+                                        "type": "string"
+                                    },
+                                    "series": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
                         }
                     }
                 },
@@ -203,6 +223,25 @@
                         },
                         "swarm_id": {
                             "type": "string"
+                        },
+                        "captures": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": ["path", "caption", "series"],
+                                "properties": {
+                                    "path": {
+                                        "type": "string"
+                                    },
+                                    "caption": {
+                                        "type": "string"
+                                    },
+                                    "series": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
                         }
                     }
                 },

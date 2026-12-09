@@ -10,6 +10,42 @@ import (
 	"strings"
 )
 
+// SearchSessionTranscriptParams carries the path, query, and header parameters.
+type SearchSessionTranscriptParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Q           string  `url:"q"`
+	Limit       *int    `url:"limit"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// SearchSessionTranscript Search retained transcript messages with bounded literal matches
+func (c *Client) SearchSessionTranscript(ctx context.Context, params SearchSessionTranscriptParams) (*SearchResult, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/search"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	query.Set("q", params.Q)
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SearchResult
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // SearchSessionWorkCandidatesParams carries the path, query, and header parameters.
 type SearchSessionWorkCandidatesParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -407,39 +443,6 @@ func (c *Client) StartAgentTaskRun(ctx context.Context, params StartAgentTaskRun
 	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
 	var out TaskRunResponse
 	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// StartBrowserSessionParams carries the path, query, and header parameters.
-type StartBrowserSessionParams struct {
-	DPoP string `url:"DPoP"`
-}
-
-// StartBrowserSession Redeem a hosted sign-in code
-func (c *Client) StartBrowserSession(ctx context.Context, params StartBrowserSessionParams, body BrowserSessionRequest) (*BrowserSessionResponse, error) {
-	path := "/remote/v1/browser/session"
-	headers := http.Header{}
-	headers.Set("DPoP", params.DPoP)
-	var out BrowserSessionResponse
-	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// StartComputerUpdateParams carries the path, query, and header parameters.
-type StartComputerUpdateParams struct {
-	ID string `url:"id"`
-}
-
-// StartComputerUpdate Start an SSH computer update
-func (c *Client) StartComputerUpdate(ctx context.Context, params StartComputerUpdateParams) (*ComputerUpdateStarted, error) {
-	path := "/api/computers/{id}/update"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	var out ComputerUpdateStarted
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil

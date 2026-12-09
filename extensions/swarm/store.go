@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	schemaHead   = 2
+	schemaHead   = 3
 	databaseName = "swarm.db"
 )
 
@@ -41,6 +41,7 @@ type stores struct {
 type swarmStore struct {
 	*sql.DB
 	readOnly bool
+	dir      string
 }
 
 func (s *stores) open(ctx context.Context, workspace string) (*swarmStore, error) {
@@ -98,7 +99,7 @@ func openStore(ctx context.Context, dir string) (*swarmStore, error) {
 			return nil, errors.Join(err, db.Close())
 		}
 	}
-	return &swarmStore{DB: db, readOnly: readOnly}, nil
+	return &swarmStore{DB: db, readOnly: readOnly, dir: dir}, nil
 }
 
 func openSQLite(path string, readOnly bool) (*sql.DB, error) {
@@ -210,6 +211,7 @@ type messageDraft struct {
 	mention   string
 	mentions  []string
 	cites     []int
+	captures  []captureInput
 	requestID string
 }
 

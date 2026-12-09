@@ -19,6 +19,7 @@ const (
 	permissionHeartbeatRead   = "heartbeat.read"
 	permissionHeartbeatWrite  = "heartbeat.write"
 	permissionLoopRead        = "loop.read"
+	permissionPanelWrite      = "panels.write"
 	permissionSessionVerdict  = "session.verdict"
 	permissionSessionRead     = "session.read"
 	permissionSessionWrite    = "session.write"
@@ -112,6 +113,8 @@ var consentByHostAPIMethod = map[string]string{
 	"sessions/unarchive":         permissionSessionWrite,
 	"skills/list":                "skills.read",
 	"clarify/ask":                "clarify.ask",
+	"assets/register":            permissionPanelWrite,
+	"panels/badge":               permissionPanelWrite,
 	"view/patch":                 "view.write",
 }
 

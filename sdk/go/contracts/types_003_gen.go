@@ -107,6 +107,17 @@ type ArtifactRef struct {
 	SHA256   string `json:"sha256,omitempty"`
 }
 
+type AssetsRegisterParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	Path        string `json:"path"`
+	ThumbPath   string `json:"thumb_path,omitempty"`
+}
+
+type AssetsRegisterResult struct {
+	Asset      string `json:"asset"`
+	ThumbAsset string `json:"thumb_asset,omitempty"`
+}
+
 type AuthoredContextActorPayload struct {
 	Kind string `json:"kind"`
 	Ref  string `json:"ref,omitempty"`
@@ -204,22 +215,4 @@ type AutomationJobRunsParams struct {
 	ID     string    `json:"id"`
 	Status RunStatus `json:"status,omitempty"`
 	Limit  int       `json:"limit,omitempty"`
-}
-
-type AutomationJobTriggerParams struct {
-	ID      string         `json:"id"`
-	Payload map[string]any `json:"payload,omitempty"`
-}
-
-type AutomationJobUpdateParams struct {
-	ID               string           `json:"id"`
-	Name             *string          `json:"name,omitempty"`
-	Prompt           *string          `json:"prompt,omitempty"`
-	Schedule         *ScheduleSpec    `json:"schedule,omitempty"`
-	Task             *JobTaskConfig   `json:"task,omitempty"`
-	LoopTarget       *LoopTarget      `json:"loop_target,omitempty"`
-	LoopInputCommand *string          `json:"loop_input_command,omitempty"`
-	Enabled          *bool            `json:"enabled,omitempty"`
-	Retry            *RetryConfig     `json:"retry,omitempty"`
-	FireLimit        *FireLimitConfig `json:"fire_limit,omitempty"`
 }

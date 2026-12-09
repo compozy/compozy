@@ -4,6 +4,20 @@ package contracts
 
 import "time"
 
+type ForgeReviews struct {
+	Items             []ForgeReview       `json:"items"`
+	Threads           []ForgeReviewThread `json:"threads,omitempty"`
+	UnresolvedThreads int                 `json:"unresolved_threads"`
+	Truncated         bool                `json:"truncated,omitempty"`
+}
+
+type ForgeStatusRequest struct {
+	RemoteURLs []string `json:"remote_urls"`
+	Branch     string   `json:"branch"`
+	Base       string   `json:"base,omitempty"`
+	HeadSHA    string   `json:"head_sha,omitempty"`
+}
+
 type ForgeStatusResponse struct {
 	Title              string        `json:"title,omitempty"`
 	Checks             *ForgeChecks  `json:"checks,omitempty"`
@@ -203,18 +217,4 @@ type HeartbeatPutRequest struct {
 	Body                   string `json:"body"`
 	ExpectedDigest         string `json:"expected_digest"`
 	IdempotencyKey         string `json:"idempotency_key,omitempty"`
-}
-
-type HeartbeatRevisionOperation string
-
-type HeartbeatRevisionPayload struct {
-	ID             string                     `json:"id"`
-	AgentName      string                     `json:"agent_name"`
-	SourcePath     string                     `json:"source_path"`
-	Operation      HeartbeatRevisionOperation `json:"operation"`
-	PreviousDigest string                     `json:"previous_digest,omitempty"`
-	NewDigest      string                     `json:"new_digest,omitempty"`
-	NewSnapshotID  string                     `json:"new_snapshot_id,omitempty"`
-	Actor          HeartbeatActorPayload      `json:"actor"`
-	CreatedAt      time.Time                  `json:"created_at"`
 }

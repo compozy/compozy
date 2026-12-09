@@ -4,6 +4,24 @@ package contracts
 
 import "time"
 
+type AutomationJobTriggerParams struct {
+	ID      string         `json:"id"`
+	Payload map[string]any `json:"payload,omitempty"`
+}
+
+type AutomationJobUpdateParams struct {
+	ID               string           `json:"id"`
+	Name             *string          `json:"name,omitempty"`
+	Prompt           *string          `json:"prompt,omitempty"`
+	Schedule         *ScheduleSpec    `json:"schedule,omitempty"`
+	Task             *JobTaskConfig   `json:"task,omitempty"`
+	LoopTarget       *LoopTarget      `json:"loop_target,omitempty"`
+	LoopInputCommand *string          `json:"loop_input_command,omitempty"`
+	Enabled          *bool            `json:"enabled,omitempty"`
+	Retry            *RetryConfig     `json:"retry,omitempty"`
+	FireLimit        *FireLimitConfig `json:"fire_limit,omitempty"`
+}
+
 type AutomationJobsParams struct {
 	Scope       Scope  `json:"scope,omitempty"`
 	WorkspaceID string `json:"workspace_id,omitempty"`
@@ -189,13 +207,3 @@ type BackendRef struct {
 }
 
 type Badge string
-
-type BlockKind string
-
-type BlockedReason struct {
-	Source           BlockedSource `json:"source"`
-	Kind             BlockKind     `json:"kind,omitempty"`
-	Reason           string        `json:"reason,omitempty"`
-	BlockID          string        `json:"block_id,omitempty"`
-	DependsOnTaskIDs []string      `json:"depends_on_task_ids,omitempty"`
-}

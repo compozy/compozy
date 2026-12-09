@@ -38813,6 +38813,74 @@ export type DismissAutomationSuggestionResponses = {
 export type DismissAutomationSuggestionResponse =
   DismissAutomationSuggestionResponses[keyof DismissAutomationSuggestionResponses];
 
+export type ReadExtensionAssetData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Extension name
+     */
+    extension: string;
+    /**
+     * Registered asset ID
+     */
+    asset: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/extensions/{extension}/assets/{asset}";
+};
+
+export type ReadExtensionAssetErrors = {
+  /**
+   * Asset read failed
+   */
+  400: SessionPanelErrorResponse;
+  /**
+   * Asset read failed
+   */
+  403: SessionPanelErrorResponse;
+  /**
+   * Asset read failed
+   */
+  404: SessionPanelErrorResponse;
+  /**
+   * Asset read failed
+   */
+  415: SessionPanelErrorResponse;
+  /**
+   * Requested range not satisfiable
+   */
+  416: unknown;
+  /**
+   * Asset read failed
+   */
+  500: SessionPanelErrorResponse;
+};
+
+export type ReadExtensionAssetError = ReadExtensionAssetErrors[keyof ReadExtensionAssetErrors];
+
+export type ReadExtensionAssetResponses = {
+  /**
+   * Registered image
+   */
+  200: Blob | File;
+  /**
+   * Image byte range
+   */
+  206: Blob | File;
+};
+
+export type ReadExtensionAssetResponse =
+  ReadExtensionAssetResponses[keyof ReadExtensionAssetResponses];
+
 export type ReadFileContentData = {
   body?: never;
   path: {

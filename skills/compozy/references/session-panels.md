@@ -36,6 +36,15 @@ count, tone and optional `open_once` flag. The target session and contribution
 must be visible in the extension instance's workspace and profile. The daemon
 keeps badges in memory and starts with no badges after a restart.
 
+Register panel images with the experimental Host API method `assets/register`.
+Declare it in `permissions.requires`. Pass `{workspace_id, path, thumb_path?}`
+with files staged inside the extension data directory for that workspace and
+profile. The host moves the files into `assets/` and returns `{asset, thumb_asset?}`.
+Use those IDs in media and compare blocks. Retrieve the bytes through
+`GET /api/workspaces/{workspace_id}/extensions/{extension}/assets/{asset}`
+on HTTP or UDS. The caller needs access to the workspace and a single profile.
+Remote clients need `sessions:operate`.
+
 Actions bind to tools of the contributing extension. An operator request names
 the panel revision, action ID and idempotency key. It can supply declared form
 or composer fields and confirm the host's confirmation prompt. The daemon

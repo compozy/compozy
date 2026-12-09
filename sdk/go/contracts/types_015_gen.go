@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+type PanelSessionContext struct {
+	ID         string          `json:"id"`
+	Workspace  string          `json:"workspace"`
+	ProfileID  string          `json:"profile_id"`
+	Annotation PanelAnnotation `json:"annotation"`
+}
+
+type PanelSource struct {
+	Tool string `json:"tool"`
+}
+
 type PanelSourceResult struct {
 	Tree *Panel `json:"tree"`
 	More bool   `json:"more"`
@@ -245,17 +256,4 @@ type PersistenceHealth struct {
 
 type PickFilesEffect struct {
 	Directories bool `json:"directories,omitempty"`
-}
-
-type Priority string
-
-type ProbeResult struct {
-	AgentName  string    `json:"agent_name,omitempty"`
-	Provider   string    `json:"provider,omitempty"`
-	Command    string    `json:"command,omitempty"`
-	Executable string    `json:"executable,omitempty"`
-	Status     string    `json:"status"`
-	Error      string    `json:"error,omitempty"`
-	CheckedAt  time.Time `json:"checked_at"`
-	DurationMS int64     `json:"duration_ms"`
 }

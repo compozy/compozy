@@ -39,6 +39,14 @@ can use to exercise unavailable bound rows.
    read or open returns `extension_unavailable`. Run the missing-panel CLI read
    and verify `panel_not_found` with exit code 1.
 
+7. Attach a screenshot from a Swarm member's working copy with `post` or
+   `done`. Read its message and verify the series, caption and dimensions.
+   Remove the original after posting and retrieve the registered image and
+   thumbnail over HTTP and UDS. Repeat the read with a different workspace,
+   profile and extension, and verify `asset_not_found`. Send
+   `Sec-Fetch-Site: cross-site` and verify the fetch is refused.
+   Confirm that posting a missing or disallowed file leaves the feed unchanged.
+
 ## SDK development loop
 
 1. Run `compozy extension dev activity --watch` and confirm the generated manifest

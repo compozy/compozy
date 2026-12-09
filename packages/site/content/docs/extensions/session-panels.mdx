@@ -210,3 +210,20 @@ Use a lowercase Lucide token. The registry includes `activity`, `arrow-down`, `a
 An unrecognized token uses `puzzle`.
 
 See the [Extension Manifest](/docs/extensions/manifest#session-panels) for the declaration fields.
+
+## Panel images
+
+The experimental `assets/register` Host API permission lets an extension put
+images in its panel. Stage a PNG, JPEG, WebP or GIF of at most 10 MiB in the
+extension's data directory for the target workspace and profile. Call
+`assets/register` with `{ workspace_id, path, thumb_path? }`. The daemon checks
+the file contents and moves the image and optional thumbnail to `assets/`. The
+Go SDK exposes `host.RegisterAsset`. Use the returned `asset` and optional
+`thumb_asset` IDs in media and compare blocks.
+
+The image endpoint is
+`GET /api/workspaces/{workspace_id}/extensions/{extension}/assets/{asset}` over
+HTTP or UDS. It looks in the selected profile and requires the remote
+`sessions:operate` scope. IDs from another workspace, profile or extension
+return `404 asset_not_found`. The endpoint refuses cross-origin browser fetches
+and returns `415 asset_type_not_allowed` for disallowed image content.

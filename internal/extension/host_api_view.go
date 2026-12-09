@@ -40,6 +40,7 @@ func registerHostAPIViewMethodHandler(
 	handler *HostAPIHandler,
 	handlers map[string]hostAPIMethodFunc,
 ) {
+	handlers[string(extensioncontract.HostAPIMethodAssetsRegister)] = handler.handleAssetsRegister
 	handlers[string(extensioncontract.HostAPIMethodPanelsBadge)] = handler.handlePanelsBadge
 	handlers[string(extensioncontract.HostAPIMethodViewPatch)] = handler.handleViewPatch
 }

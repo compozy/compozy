@@ -17,15 +17,17 @@ const (
 )
 
 type postInput struct {
-	Text      string `json:"text"`
-	Kind      string `json:"kind,omitempty"`
-	RequestID string `json:"request_id"`
-	SwarmID   string `json:"swarm_id,omitempty"`
+	Text      string         `json:"text"`
+	Kind      string         `json:"kind,omitempty"`
+	Captures  []captureInput `json:"captures,omitempty"`
+	RequestID string         `json:"request_id"`
+	SwarmID   string         `json:"swarm_id,omitempty"`
 }
 
 type doneInput struct {
-	Summary   string `json:"summary"`
-	RequestID string `json:"request_id"`
+	Summary   string         `json:"summary"`
+	Captures  []captureInput `json:"captures,omitempty"`
+	RequestID string         `json:"request_id"`
 }
 
 type postResult struct {
@@ -73,14 +75,14 @@ func post(ctx context.Context, c call, in postInput) (postResult, error) {
 		return postResult{}, invalid("kind", "use note, blocked, or error")
 	}
 	result, _, err := sendMessage(ctx, c, in.SwarmID, messageDraft{
-		body: in.Text, kind: kind, requestID: in.RequestID,
+		body: in.Text, kind: kind, requestID: in.RequestID, captures: in.Captures,
 	}, time.Now())
 	return result, err
 }
 
 func done(ctx context.Context, c call, in doneInput) (doneResult, error) {
 	result, worktree, err := sendMessage(ctx, c, "", messageDraft{
-		body: in.Summary, kind: kindDone, requestID: in.RequestID,
+		body: in.Summary, kind: kindDone, requestID: in.RequestID, captures: in.Captures,
 	}, time.Now())
 	if err != nil {
 		return doneResult{}, err
@@ -132,7 +134,7 @@ func dispatchMessage(
 	var reserved []int64
 	err := c.db.write(ctx, func(tx *sql.Tx) error {
 		var err error
-		receipt, reserved, err = recordPost(ctx, tx, a, draft, worktree, now)
+		receipt, reserved, err = recordPost(ctx, tx, c, a, draft, worktree, now)
 		return err
 	})
 	if err != nil {

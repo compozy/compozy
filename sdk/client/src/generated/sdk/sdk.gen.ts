@@ -1406,6 +1406,9 @@ import type {
   QueryTerminalJournalData,
   QueryTerminalJournalErrors,
   QueryTerminalJournalResponses,
+  ReadExtensionAssetData,
+  ReadExtensionAssetErrors,
+  ReadExtensionAssetResponses,
   ReadFileBytesData,
   ReadFileBytesErrors,
   ReadFileBytesResponses,
@@ -9475,6 +9478,26 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/sessions/{session_id}/transcript/search",
+      ...options,
+    });
+  }
+
+  /**
+   * Read a registered extension image
+   *
+   * @stability experimental
+   */
+  public readExtensionAsset<ThrowOnError extends boolean = true>(
+    options: Options<ReadExtensionAssetData, ThrowOnError>
+  ): RequestResult<ReadExtensionAssetResponses, ReadExtensionAssetErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ReadExtensionAssetResponses,
+      ReadExtensionAssetErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/extensions/{extension}/assets/{asset}",
       ...options,
     });
   }

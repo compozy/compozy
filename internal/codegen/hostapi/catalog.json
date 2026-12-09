@@ -609,6 +609,19 @@
         }
     },
     {
+        "constant": "HostAPIMethodAssetsRegister",
+        "wire": "assets/register",
+        "family": "core",
+        "params": {
+            "name": "AssetsRegisterParams",
+            "value": "AssetsRegisterParams{}"
+        },
+        "result": {
+            "name": "AssetsRegisterResult",
+            "value": "AssetsRegisterResult{}"
+        }
+    },
+    {
         "constant": "HostAPIMethodPanelsBadge",
         "wire": "panels/badge",
         "family": "core",

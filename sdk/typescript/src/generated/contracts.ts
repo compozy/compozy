@@ -16,6 +16,7 @@ export type HostAPIMethod =
   | "agents/soul/put"
   | "agents/soul/rollback"
   | "agents/soul/validate"
+  | "assets/register"
   | "automation/jobs"
   | "automation/jobs/create"
   | "automation/jobs/delete"
@@ -766,6 +767,17 @@ export interface ArtifactRef {
   mime_type?: string;
   bytes?: number;
   sha256?: string;
+}
+
+export interface AssetsRegisterParams {
+  workspace_id: string;
+  path: string;
+  thumb_path?: string;
+}
+
+export interface AssetsRegisterResult {
+  asset: string;
+  thumb_asset?: string;
 }
 
 export interface AuthoredContextObservationPatch {
@@ -7859,6 +7871,10 @@ export interface HostAPIMethodMap {
   "agents/heartbeat/wake": {
     params: AgentHeartbeatWakeParams;
     result: HeartbeatWakeResponse;
+  };
+  "assets/register": {
+    params: AssetsRegisterParams;
+    result: AssetsRegisterResult;
   };
   "panels/badge": {
     params: PanelsBadgeParams;

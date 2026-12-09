@@ -4,6 +4,16 @@ package contracts
 
 import "encoding/json"
 
+type Ownership struct {
+	Kind OwnerKind `json:"kind"`
+	Ref  string    `json:"ref"`
+}
+
+type Pagination struct {
+	HasMore  bool `json:"has_more"`
+	PageSize int  `json:"page_size,omitempty"`
+}
+
 type Panel struct {
 	ProtocolVersion int          `json:"protocol_version,omitzero"`
 	Requires        []string     `json:"requires,omitempty"`
@@ -203,15 +213,4 @@ type PanelSegment struct {
 	Value float64 `json:"value"`
 	Tone  string  `json:"tone"`
 	Label string  `json:"label"`
-}
-
-type PanelSessionContext struct {
-	ID         string          `json:"id"`
-	Workspace  string          `json:"workspace"`
-	ProfileID  string          `json:"profile_id"`
-	Annotation PanelAnnotation `json:"annotation"`
-}
-
-type PanelSource struct {
-	Tool string `json:"tool"`
 }

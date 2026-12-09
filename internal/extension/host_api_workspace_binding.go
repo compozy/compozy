@@ -110,6 +110,7 @@ var hostAPIWorkspaceBindings = map[extensionprotocol.HostAPIMethod]HostAPIWorksp
 	extensionprotocol.HostAPIMethodResourcesGet:             HostAPIWorkspaceBindingActor,
 	extensionprotocol.HostAPIMethodResourcesSnapshot:        HostAPIWorkspaceBindingResource,
 	extensionprotocol.HostAPIMethodClarifyAsk:               HostAPIWorkspaceBindingNone,
+	extensionprotocol.HostAPIMethodAssetsRegister:           HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodPanelsBadge:              HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodViewPatch:                HostAPIWorkspaceBindingNone,
 }

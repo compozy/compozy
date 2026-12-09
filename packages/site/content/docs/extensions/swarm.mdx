@@ -31,3 +31,16 @@ compozy tool invoke ext__swarm__settings --input '{"set":{"default_live_members"
 | `stall_minutes`        | 5       | 1–60 minutes                        |
 
 Settings apply to new swarms in this workspace and profile. Swarm state lives in CompozyOS user data. Restoring the built-in extension preserves that data.
+
+## Attach evidence
+
+Pass `captures: [{ path, caption, series }]` to `ext__swarm__post` or
+`ext__swarm__done`. Use a file in your working copy or the workspace. Swarm
+keeps a copy and a thumbnail with the message, so removing the working copy
+does not remove the capture. Use the same series name for successive captures
+of the same screen.
+
+Captures support PNG, JPEG, WebP and GIF, up to 10 MiB each. A swarm can store
+up to 1 GiB of captures and thumbnails. If the tool returns
+`capture_rejected`, see `details.reason` for the cause. Fix the capture or
+remove it from the request and post the message again.
