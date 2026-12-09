@@ -198,7 +198,7 @@ func (n *daemonNativeTools) monitorScope(
 			errors.New("daemon: session monitor service is not running"), toolspkg.ReasonBackendUnhealthy,
 		)
 	}
-	sessionID, err := requiredNativeString(req.ToolID, "session_id", scope.SessionID)
+	sessionID, err := requiredCallerSession(req.ToolID, scope)
 	if err != nil {
 		return nil, "", "", err
 	}

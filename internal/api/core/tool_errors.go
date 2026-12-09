@@ -208,6 +208,9 @@ func toolFailureDetails(err error, toolErr *toolspkg.ToolError) map[string]json.
 }
 
 func safeToolErrorMessage(status int, code toolspkg.ErrorCode, reasons []toolspkg.ReasonCode) string {
+	if slices.Contains(reasons, toolspkg.ReasonSessionRequired) {
+		return "tool requires a session"
+	}
 	if message := safeSessionToolErrorMessage(code); message != "" {
 		return message
 	}
@@ -287,6 +290,8 @@ func toolErrorLayer(reasons []toolspkg.ReasonCode) string {
 			toolspkg.ReasonMCPAuthInvalid,
 			toolspkg.ReasonMCPAuthRefreshFailed:
 			return "source_policy"
+		case toolspkg.ReasonSessionRequired:
+			return "session_scope"
 		case toolspkg.ReasonSessionDenied:
 			return "session_lineage"
 		case toolspkg.ReasonPolicyDenied, toolspkg.ReasonVisibilityDenied:

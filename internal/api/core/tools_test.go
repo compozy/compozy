@@ -698,6 +698,36 @@ func TestToolErrorResponses(t *testing.T) {
 			t.Fatalf("status=%d payload=%#v", status, payload)
 		}
 	})
+	t.Run("Should classify a missing caller session as a session scope denial", func(t *testing.T) {
+		t.Parallel()
+		err := toolspkg.NewOperatorToolError(
+			toolspkg.ErrorCodeDenied,
+			toolspkg.ToolIDMonitorList,
+			`tool "compozy__monitor_list" requires a session`,
+			toolspkg.ErrToolDenied,
+			toolspkg.SessionRequiredCause,
+			toolspkg.SessionRequiredRecovery,
+			toolspkg.ReasonSessionRequired,
+		)
+		status := core.StatusForToolError(err)
+		payload := core.ToolErrorResponseForError(err, status, true).Error
+		if status != http.StatusForbidden || payload.Code != toolspkg.ErrorCodeDenied ||
+			payload.Message != "tool requires a session" || payload.Layer != "session_scope" ||
+			!slices.Equal(payload.ReasonCodes, []toolspkg.ReasonCode{toolspkg.ReasonSessionRequired}) {
+			t.Fatalf("status=%d payload=%#v", status, payload)
+		}
+		var cause, recovery string
+		if unmarshalErr := json.Unmarshal(
+			payload.Details[contract.ToolOperatorCauseDetailKey], &cause,
+		); unmarshalErr != nil || cause != toolspkg.SessionRequiredCause {
+			t.Fatalf("operator cause = %q error=%v", cause, unmarshalErr)
+		}
+		if unmarshalErr := json.Unmarshal(
+			payload.Details[contract.ToolOperatorRecoveryDetailKey], &recovery,
+		); unmarshalErr != nil || recovery != toolspkg.SessionRequiredRecovery {
+			t.Fatalf("operator recovery = %q error=%v", recovery, unmarshalErr)
+		}
+	})
 	t.Parallel()
 
 	t.Run("Should keep the daemon's message rate limit text with its budget and retry time", func(t *testing.T) {

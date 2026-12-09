@@ -174,3 +174,20 @@ The full end-to-end journey remains owned by CI.
 QA impact 2026-11-17 (#1794, daemon CPU hot paths):
 Known read-only native calls do not wake unrelated hosted streams. Invoked potentially mutating or external backends retain conservative invalidation, including partial failures. The targeted real hosted transport invokes `compozy__session_spawn`; focused registry suites cover admission, policy and invalidation.
 See [targeted runtime evidence](../reports/2026-11-17-daemon-cpu-hot-paths.md).
+
+## Session-scoped tool errors — 2026-12-09
+
+Session tools no longer report a missing caller session as malformed input. `compozy__monitor_create`,
+`compozy__monitor_list`, `compozy__monitor_cancel`, `compozy__notify`, and
+`compozy__agent_memory_*` invoked without `--session` return `tool_denied` / `session_required` with
+`operator_cause: session_id is required` and layer `session_scope`. `tool info`/`tool list` report
+the affected tools as `unavailable` with `callable: false` until a session is in scope.
+
+Re-walk: `tool invoke compozy__monitor_list --input '{}'` without a session shows the new contract;
+the same call with `--session` keeps the current behavior; `compozy__tool_info {}` still returns
+`schema_invalid` with `$.tool_id`; and `monitor_cancel {}` with a session still returns
+`schema_invalid` with `$.monitor_id`. Canonical automated coverage is
+`TestNativeSessionScopedToolsRequireCallerSession`, `TestNativeSessionScopedToolsKeepSessionBehavior`,
+`TestNativeSessionAwareAvailability`, `TestNativeSessionAwareToolInfo`,
+`TestDenialErrorForSessionRequired`, and the API tool error envelope suite. Current-head CI owns the
+integrated CLI/HTTP/UDS walk.

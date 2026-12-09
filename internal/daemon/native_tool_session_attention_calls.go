@@ -34,7 +34,7 @@ func (n *daemonNativeTools) notifyOperator(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	sessionID, err := requiredNativeString(req.ToolID, "session_id", scope.SessionID)
+	sessionID, err := requiredCallerSession(req.ToolID, scope)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
