@@ -109,9 +109,10 @@ func moveCoordinatorFixture(t *testing.T, identity Identity, bridge Bridge) (*Co
 
 func linkedFixtureIdentity() Identity {
 	return Identity{
-		MoveComputer: session.MoveComputer{ComputerID: "cmp_C", Name: "Controller"},
-		AccountID:    "acc_fixture",
-		Plan:         "pro",
+		ComputerID: "cmp_C",
+		Name:       "Controller",
+		AccountID:  "acc_fixture",
+		Plan:       "pro",
 	}
 }
 

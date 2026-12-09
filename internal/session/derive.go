@@ -134,11 +134,10 @@ func (m *Manager) deriveSession(ctx context.Context, spec deriveSpec) (_ DeriveR
 	if err != nil {
 		return DeriveResult{}, err
 	}
-	fingerprint, err := deriveRequestFingerprint(spec)
+	spec.fingerprint, err = deriveRequestFingerprint(spec)
 	if err != nil {
 		return DeriveResult{}, err
 	}
-	spec.fingerprint = fingerprint
 	unlock, err := m.lockDeriveAdmission(ctx, spec.workspaceID, spec.key)
 	if err != nil {
 		return DeriveResult{}, err

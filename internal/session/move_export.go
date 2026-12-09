@@ -127,15 +127,7 @@ func (s *MoveService) freezeSource(ctx context.Context, row *store.SessionMove) 
 	}
 	snapshot.WasActive = info.State == StateActive
 	if snapshot.WasActive {
-		snapshot.ProviderStopRequested = true
-		row.SnapshotJSON, err = moveJSONText(snapshot)
-		if err != nil {
-			return err
-		}
-		if err := s.update(ctx, row, false); err != nil {
-			return err
-		}
-		if err := s.manager.StopWithCause(ctx, row.SessionID, CauseMove, ""); err != nil {
+		if err := s.stopMoveSourceProvider(ctx, row, &snapshot); err != nil {
 			return err
 		}
 	}
@@ -187,6 +179,21 @@ func (s *MoveService) freezeSource(ctx context.Context, row *store.SessionMove) 
 	return err
 }
 
+func (s *MoveService) stopMoveSourceProvider(
+	ctx context.Context, row *store.SessionMove, snapshot *moveSourceSnapshot,
+) error {
+	snapshot.ProviderStopRequested = true
+	data, err := moveJSONText(snapshot)
+	if err != nil {
+		return err
+	}
+	row.SnapshotJSON = data
+	if err := s.update(ctx, row, false); err != nil {
+		return err
+	}
+	return s.manager.StopWithCause(ctx, row.SessionID, CauseMove, "")
+}
+
 func (s *MoveService) stopMoveWriters(
 	ctx context.Context, row *store.SessionMove, info *Info, writers *moveWriters, current []MoveWriter,
 ) error {
@@ -229,7 +236,7 @@ func moveFailureCode(err error) string {
 		return coded.Code
 	}
 	if _, ok := errors.AsType[*ErrMoveWritersChanged](err); ok {
-		return "move_writers_changed"
+		return moveWritersChangedCode
 	}
 	if _, ok := errors.AsType[*ErrMoveWriterStopFailed](err); ok {
 		return "move_writer_stop_failed"

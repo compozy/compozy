@@ -70,7 +70,7 @@ func (m *Manager) movedForkWorktreeInput(row *store.SessionMove) (worktree.MoveF
 		Departure: snapshot.Capture,
 		Create:    worktree.CreateOptions{ProfileID: normalizeCreateProfileID(row.ProfileID)},
 	}
-	if row.WorktreeDisposition == "retained" || row.WorktreeDisposition == store.MovePending {
+	if row.WorktreeDisposition == moveCheckoutRetained || row.WorktreeDisposition == store.MovePending {
 		input.Retained = snapshot.Checkout
 	}
 	input.Departure.BundlePath = ""

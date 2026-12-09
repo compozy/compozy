@@ -155,13 +155,13 @@ func moveOriginProtocols(origin string, allowLoopbackHTTP bool) (string, error) 
 			return "", &ErrMoveOriginTransportUnsupported{Scheme: "invalid"}
 		}
 		scheme = parsed.Scheme
-		if parsed.Hostname() == "" && (scheme == httpsScheme || scheme == sshTransport || scheme == "http") {
+		if parsed.Hostname() == "" && (scheme == httpsScheme || scheme == sshTransport || scheme == httpScheme) {
 			return "", &ErrMoveOriginTransportUnsupported{Scheme: "invalid"}
 		}
 		switch scheme {
 		case httpsScheme, sshTransport:
 			return "https:ssh", nil
-		case "http":
+		case httpScheme:
 			if allowLoopbackHTTP && parsed.Hostname() == "127.0.0.1" {
 				return "https:ssh:http", nil
 			}

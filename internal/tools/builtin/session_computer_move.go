@@ -71,11 +71,20 @@ const moveComputerStartSchema = `{
 	"type":"object",
 	"required":["source","target"],
 	"properties":{
-		"source":{"type":"object","required":["session_id"],"properties":{"computer":{"type":"string"},"session_id":{"type":"string","minLength":1}},"additionalProperties":false},
-		"target":{"type":"object","required":["computer"],"properties":{"computer":{"type":"string","minLength":1},"profile":{"type":"string"}},"additionalProperties":false},
+		"source":{
+			"type":"object","required":["session_id"],"additionalProperties":false,
+			"properties":{"computer":{"type":"string"},"session_id":{"type":"string","minLength":1}}
+		},
+		"target":{
+			"type":"object","required":["computer"],"additionalProperties":false,
+			"properties":{"computer":{"type":"string","minLength":1},"profile":{"type":"string"}}
+		},
 		"message":{"type":"string"},
 		"add_project":{"type":"boolean","description":"Clone the source project on the target when it is missing."},
-		"release_retained":{"type":["object","null"],"required":["worktree_id","preview_digest"],"properties":{"worktree_id":{"type":"string"},"preview_digest":{"type":"string"}},"additionalProperties":false},
+		"release_retained":{
+			"type":["object","null"],"required":["worktree_id","preview_digest"],"additionalProperties":false,
+			"properties":{"worktree_id":{"type":"string"},"preview_digest":{"type":"string"}}
+		},
 		"confirmed_writers":{"type":"array","items":{"type":"string"}},
 		"request_id":{"type":"string"},
 		"idempotency_key":{"type":"string"},

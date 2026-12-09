@@ -117,7 +117,7 @@ func (s *MoveService) finishRetainedCheckout(
 	if err != nil {
 		return err
 	}
-	if prior.WorktreeDisposition == "retained" {
+	if prior.WorktreeDisposition == moveCheckoutRetained {
 		_, releaseErr := s.worktrees.ReleaseMoveCheckout(
 			ctx,
 			snapshot.Checkout,
@@ -150,5 +150,5 @@ func (s *MoveService) keepChangedReturnCheckout(ctx context.Context, row *store.
 	default:
 		s.manager.logger.Warn("retained worktree release failed", "move_id", row.MoveID, "error", err)
 	}
-	return s.recordMovedCheckout(ctx, row, "retained", reason)
+	return s.recordMovedCheckout(ctx, row, moveCheckoutRetained, reason)
 }

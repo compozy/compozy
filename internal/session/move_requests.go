@@ -111,7 +111,7 @@ func (s *MoveService) Propose(
 	}
 	row := store.SessionMoveRequest{
 		RequestID: "mvr_" + ulid.Make().String(), SessionID: info.ID, ComputerID: computerID,
-		ContinuationPrompt: prompt, Reason: reason, Status: "pending", CreatedAt: s.manager.now(),
+		ContinuationPrompt: prompt, Reason: reason, Status: store.MovePending, CreatedAt: s.manager.now(),
 	}
 	old, err := requests.ProposeSessionMoveRequest(ctx, row)
 	if err != nil {
@@ -289,7 +289,7 @@ func (s *MoveService) cancelMoveByInput(ctx context.Context, id string) error {
 		return nil
 	}
 	request, found, err := requests.OpenSessionMoveRequest(ctx, id)
-	if err != nil || !found || request.Status != "pending" {
+	if err != nil || !found || request.Status != store.MovePending {
 		return err
 	}
 	closed, err := requests.ResolveSessionMoveRequest(ctx, request.RequestID, "dismissed_by_input", s.manager.now())

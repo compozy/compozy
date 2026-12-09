@@ -325,7 +325,7 @@ func (c *Coordinator) deliver(
 		ctx,
 		c.client,
 		route.TargetComputerID,
-		"activate",
+		peerActivate,
 		route.MoveID,
 		in,
 	)

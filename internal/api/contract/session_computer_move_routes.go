@@ -143,7 +143,7 @@ type ComputerMoveSetup struct {
 
 type ComputerMoveMonitorResult struct {
 	Recreated []string `json:"recreated"`
-	Canceled  []string `json:"cancelled"`
+	Canceled  []string `json:"cancelled"` //nolint:misspell // Preserve the wire field spelling.
 }
 
 type ComputerMoveStatusResponse struct {

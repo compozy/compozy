@@ -24,6 +24,7 @@ const (
 	moveCheckoutRetained       = "retained"
 	moveProfileUnavailableCode = "move_profile_unavailable"
 	moveTimeoutCode            = "move_timeout"
+	moveDecisionCommit         = "commit"
 	moveDecisionAbort          = "abort"
 	moveWriterStopFailedCode   = "move_writer_stop_failed"
 	moveWritersChangedCode     = "move_writers_changed"

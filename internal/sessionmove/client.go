@@ -81,7 +81,7 @@ func (c client) request(
 	body io.Reader,
 ) (*http.Response, error) {
 	if c.bridge == nil {
-		return nil, refusal("move_target_unavailable", "The computer is disconnected.")
+		return nil, refusal(moveTargetUnavailableCode, "The computer is disconnected.")
 	}
 	req, err := http.NewRequestWithContext(ctx, method, path, body)
 	if err != nil {
@@ -125,7 +125,7 @@ func (c client) request(
 		failure.Code, failure.Computer, failure.Scope = "move_scope_missing", computer, reply.Details["scope"]
 	}
 	if failure.Code == "" {
-		failure.Code, failure.Message = "move_target_unavailable", "The computer returned an unexpected response."
+		failure.Code, failure.Message = moveTargetUnavailableCode, "The computer returned an unexpected response."
 	}
 	return nil, failure
 }

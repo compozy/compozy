@@ -110,14 +110,20 @@ func (s *MoveService) resolveMoveRuntime(
 			return checkAuth(fallback)
 		}
 	}
+	return checkAuth(normalizeMoveRuntime(requested, model, fallback.Speed))
+}
+
+func normalizeMoveRuntime(
+	requested MoveRuntime, model *config.ProviderModelConfig, defaultSpeed speed.Speed,
+) MoveRuntime {
 	if model != nil && len(model.ReasoningEfforts) > 0 && requested.ReasoningEffort != "" &&
 		!slices.Contains(model.ReasoningEfforts, requested.ReasoningEffort) {
 		requested.ReasoningEffort = model.DefaultReasoningEffort
 	}
 	if _, err := speed.Parse(string(requested.Speed)); requested.Speed != "" && err != nil {
-		requested.Speed = resolved.SpeedValue()
+		requested.Speed = defaultSpeed
 	}
-	return checkAuth(requested)
+	return requested
 }
 
 func (s *MoveService) hasMoveRuntimeModel(ctx context.Context, target MoveTarget, requested MoveRuntime) bool {

@@ -252,7 +252,13 @@ func (s *MoveService) Prepare(
 	if err != nil {
 		return MovePreparedReceipt{}, err
 	}
-	receipt, err := s.materializeMoveTarget(ctx, &row, ws, manifest, open)
+	return s.prepareMoveResources(ctx, &row, ws, manifest, open)
+}
+
+func (s *MoveService) prepareMoveResources(
+	ctx context.Context, row *store.SessionMove, ws worktree.Workspace, manifest *MoveManifest, open MovePartReader,
+) (MovePreparedReceipt, error) {
+	receipt, err := s.materializeMoveTarget(ctx, row, ws, manifest, open)
 	if err == nil {
 		return receipt, nil
 	}
@@ -261,7 +267,7 @@ func (s *MoveService) Prepare(
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
-	return MovePreparedReceipt{}, errors.Join(err, s.failMovePrepare(cleanup, &row, ws, targetPrepareFailure(err)))
+	return MovePreparedReceipt{}, errors.Join(err, s.failMovePrepare(cleanup, row, ws, targetPrepareFailure(err)))
 }
 
 func (s *MoveService) checkPriorMovePrepare(
@@ -375,8 +381,10 @@ func (s *MoveService) validateMoveManifest(m *MoveManifest) error {
 		m.AccountID == "" || m.Source.ComputerID == "" || m.Target.ComputerID == "" ||
 		m.Source.ComputerID == m.Target.ComputerID ||
 		m.Source.SessionID == "" || m.Target.ProfileID == "" || m.SourceSigningKID == "" || m.Session.AgentName == "" ||
-		m.ChainRoot.ComputerID == "" || m.ChainRoot.SessionID == "" || len(m.Parts) < 2 ||
-		m.Parts[0].Name != moveBundlePartName || m.Parts[1].Name != "transcript" {
+		m.ChainRoot.ComputerID == "" || m.ChainRoot.SessionID == "" {
+		return ErrMoveConflict
+	}
+	if !hasMovePayloadParts(m.Parts) {
 		return ErrMoveConflict
 	}
 	policy, err := MovePolicyDigest(m.Session)
@@ -384,6 +392,10 @@ func (s *MoveService) validateMoveManifest(m *MoveManifest) error {
 		return errors.Join(moveError("move_policy_unsupported"), err)
 	}
 	return s.validateMoveParts(m.Parts)
+}
+
+func hasMovePayloadParts(parts []MovePart) bool {
+	return len(parts) >= 2 && parts[0].Name == moveBundlePartName && parts[1].Name == "transcript"
 }
 
 func (s *MoveService) validateMoveParts(parts []MovePart) error {

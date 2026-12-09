@@ -147,7 +147,12 @@ func (s *MoveService) recoverMoveSource(ctx context.Context, row *store.SessionM
 			(!boot && s.manager.now().Before(current.DeadlineAt)) {
 			return nil
 		}
-		_, err = s.decideSource(ctx, &current, MoveDecisionInput{Decision: "abort", ErrorCode: moveTimeoutCode}, true)
+		_, err = s.decideSource(
+			ctx,
+			&current,
+			MoveDecisionInput{Decision: moveDecisionAbort, ErrorCode: moveTimeoutCode},
+			true,
+		)
 		return err
 	}
 	return nil
@@ -209,7 +214,7 @@ func (s *MoveService) RetireSourceKey(ctx context.Context, computer remoteproto.
 			if _, err = s.decideSource(
 				ctx,
 				&row,
-				MoveDecisionInput{Decision: "abort", ErrorCode: "move_source_unlinked"},
+				MoveDecisionInput{Decision: moveDecisionAbort, ErrorCode: "move_source_unlinked"},
 				false,
 			); err == nil {
 				aborted = append(aborted, row.MoveID)
@@ -227,7 +232,7 @@ func (s *MoveService) RetireSourceKey(ctx context.Context, computer remoteproto.
 		s.manager.startTrackedPromptTask(func() {
 			for _, id := range aborted {
 				ctx := s.manager.fallbackLifecycleContext()
-				if _, err := s.Decide(ctx, id, MoveDecisionInput{Decision: "abort"}); err != nil {
+				if _, err := s.Decide(ctx, id, MoveDecisionInput{Decision: moveDecisionAbort}); err != nil {
 					s.manager.logger.Warn("session move retired key recovery failed", "move_id", id, "error", err)
 				}
 			}

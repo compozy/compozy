@@ -42,7 +42,7 @@ func (c *Coordinator) ResolveChain(
 			if localOnly {
 				return ChainLocation{}, session.ErrMoveNotFound
 			}
-			return callPeer[ChainLocation](ctx, c.client, at.ComputerID, "chain-location", at.SessionID, nil)
+			return callPeer[ChainLocation](ctx, c.client, at.ComputerID, peerChainLocation, at.SessionID, nil)
 		},
 	)
 }

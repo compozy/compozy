@@ -235,11 +235,10 @@ func (r *RealGitRunner) runCommand(
 	}
 	stdout := &gitOutputWriter{stream: GitOutputStdout, onOutput: serializedOutput}
 	stderr := &gitOutputWriter{stream: GitOutputStderr, onOutput: serializedOutput}
-	cmd.Stdout = stdout
+	cmd.Stdout, cmd.Stderr = stdout, stderr
 	if options != nil {
 		options.configureCommand(cmd)
 	}
-	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
 		return nil, nil, fmt.Errorf(
 			"worktree: start git %q: %w",
@@ -255,7 +254,6 @@ func (r *RealGitRunner) runCommand(
 			fmt.Errorf("worktree: register git process group: %w", err), killErr, waitErr,
 		)
 	}
-
 	waitCh := make(chan error, 1)
 	go func() { waitCh <- cmd.Wait() }()
 	timer := time.NewTimer(r.commandTimeout(timeout))

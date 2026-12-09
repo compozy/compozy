@@ -44,7 +44,7 @@ func (s *MoveService) ReleaseCheckout(ctx context.Context, id, digest string) (w
 		return worktree.ReleasePreview{}, err
 	}
 	defer unlock()
-	if row.WorktreeDisposition != "retained" {
+	if row.WorktreeDisposition != moveCheckoutRetained {
 		return worktree.ReleasePreview{}, ErrMoveNotFound
 	}
 	if err := s.requireUnreservedCheckout(ctx, &row); err != nil {

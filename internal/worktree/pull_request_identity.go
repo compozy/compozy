@@ -27,7 +27,7 @@ func NormalizeRepoKey(remote string) (string, error) {
 	}
 	parsed, err := url.Parse(remote)
 	if err != nil || parsed.Hostname() == "" ||
-		(parsed.Scheme != httpsScheme && parsed.Scheme != "http" &&
+		(parsed.Scheme != httpsScheme && parsed.Scheme != httpScheme &&
 			parsed.Scheme != sshTransport && parsed.Scheme != "git") ||
 		strings.Contains(parsed.EscapedPath(), "%") ||
 		parsed.RawQuery != "" ||

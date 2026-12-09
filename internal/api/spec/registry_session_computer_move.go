@@ -10,10 +10,22 @@ import (
 )
 
 func sessionComputerMoveOperations() []OperationSpec {
-	const path = "/api/session-moves"
 	moveID := pathParam("move_id", "Computer move id")
 	transports := []Transport{TransportHTTP, TransportUDS}
-	public := []OperationSpec{
+	public := append(publicComputerMoveOperations(moveID), sessionMoveCheckoutOperations()...)
+	for i := range public {
+		public[i].Tags = []string{specSessionsKey}
+		public[i].Transports = transports
+		if public[i].AppAccess == "" {
+			public[i].AppAccess = AppAccessDenied
+		}
+	}
+	return append(public, peerComputerMoveOperations(moveID)...)
+}
+
+func publicComputerMoveOperations(moveID ParameterSpec) []OperationSpec {
+	const path = "/api/session-moves"
+	return []OperationSpec{
 		{
 			Method:      httpMethodPost,
 			Path:        path,
@@ -53,9 +65,7 @@ func sessionComputerMoveOperations() []OperationSpec {
 			Path:        path + "/{move_id}/confirm",
 			OperationID: "confirmComputerMove",
 			Summary:     "Confirm a changed writer list",
-			Parameters: []ParameterSpec{
-				moveID,
-			},
+			Parameters:  []ParameterSpec{moveID},
 			RequestBody: contract.ConfirmComputerMoveRequest{},
 			Responses:   moveResponses(http.StatusOK, contract.ComputerMoveStatusResponse{}),
 		},
@@ -75,31 +85,32 @@ func sessionComputerMoveOperations() []OperationSpec {
 			Path:        path + "/{move_id}/cancel",
 			OperationID: "cancelComputerMove",
 			Summary:     "Cancel a session move before commitment",
+			Parameters:  []ParameterSpec{moveID},
+			Responses:   moveResponses(http.StatusOK, contract.CancelComputerMoveResponse{}),
+		},
+		{
+			Method:      httpMethodGet,
+			Path:        path + "/resolve",
+			OperationID: "resolveComputerMoveChain",
+			Summary:     "Resolve the current location of a moved session",
+			AppAccess:   AppAccessAllowed,
 			Parameters: []ParameterSpec{
-				moveID,
+				queryParam("computer", "Holding computer name or id", false),
+				queryParam("session_id", "Session id at the start of the chain", true),
 			},
-			Responses: moveResponses(http.StatusOK, contract.CancelComputerMoveResponse{}),
+			Responses: moveResponses(http.StatusOK, contract.ComputerMoveLocation{}),
 		},
 	}
-	public = append(public, OperationSpec{
-		Method:      httpMethodGet,
-		Path:        path + "/resolve",
-		OperationID: "resolveComputerMoveChain",
-		Summary:     "Resolve the current location of a moved session",
-		AppAccess:   AppAccessAllowed,
-		Parameters: []ParameterSpec{
-			queryParam("computer", "Holding computer name or id", false),
-			queryParam("session_id", "Session id at the start of the chain", true),
-		},
-		Responses: moveResponses(http.StatusOK, contract.ComputerMoveLocation{}),
-	})
+}
+
+func sessionMoveCheckoutOperations() []OperationSpec {
 	const releasePath = "/api/sessions/{session_id}/release-checkout"
 	sessionID := pathParam("session_id", "Moved session id on the holding computer")
-	public = append(public,
-		OperationSpec{Method: httpMethodGet, Path: releasePath + "/preview", OperationID: "previewReleaseCheckout",
+	return []OperationSpec{
+		{Method: httpMethodGet, Path: releasePath + "/preview", OperationID: "previewReleaseCheckout",
 			Summary: "Preview release of a retained worktree", Parameters: []ParameterSpec{sessionID},
 			Responses: moveResponses(http.StatusOK, contract.ReleaseCheckoutPreview{})},
-		OperationSpec{
+		{
 			Method:      httpMethodPost,
 			Path:        releasePath,
 			OperationID: "releaseCheckout",
@@ -108,15 +119,7 @@ func sessionComputerMoveOperations() []OperationSpec {
 			RequestBody: contract.ReleaseCheckoutRequest{},
 			Responses:   moveResponses(http.StatusOK, contract.ReleaseCheckoutResponse{}),
 		},
-	)
-	for i := range public {
-		public[i].Tags = []string{specSessionsKey}
-		public[i].Transports = transports
-		if public[i].AppAccess == "" {
-			public[i].AppAccess = AppAccessDenied
-		}
 	}
-	return append(public, peerComputerMoveOperations(moveID)...)
 }
 
 func moveResponses(status int, body any) []ResponseSpec {

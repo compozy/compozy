@@ -7812,7 +7812,14 @@ func addSessionComputerMoveSchemas(t *testing.T, baseline, components map[string
 	}
 	for _, target := range targets {
 		source := components[target.component].(map[string]any)["properties"].(map[string]any)
-		if addSchemaPropertiesBySignature(baseline, target.signature, target.size, target.fields, source, components) == 0 {
+		if addSchemaPropertiesBySignature(
+			baseline,
+			target.signature,
+			target.size,
+			target.fields,
+			source,
+			components,
+		) == 0 {
 			t.Fatalf("approved %s %v: no historical schemas found", target.component, target.fields)
 		}
 	}

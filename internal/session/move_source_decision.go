@@ -90,7 +90,7 @@ func (s *MoveService) decideSource(
 	settle bool,
 ) (string, error) {
 	switch input.Decision {
-	case "commit", moveDecisionAbort:
+	case moveDecisionCommit, moveDecisionAbort:
 	default:
 		return "", remoteproto.ErrMoveDecisionInvalid
 	}
@@ -102,9 +102,9 @@ func (s *MoveService) decideSource(
 		return "", err
 	}
 	now := s.manager.now()
-	requestedCommit := input.Decision == "commit"
+	requestedCommit := input.Decision == moveDecisionCommit
 	if requestedCommit && row.Phase == store.MoveExporting && !now.Before(row.DeadlineAt) {
-		input.Decision, input.ErrorCode = "abort", moveTimeoutCode
+		input.Decision, input.ErrorCode = moveDecisionAbort, moveTimeoutCode
 	}
 	decision := remoteproto.SignedDecision{
 		Protocol:       row.Protocol,
@@ -134,7 +134,7 @@ func (s *MoveService) decideSource(
 	next.DecisionToken, next.PhaseEnteredAt, next.DeadlineAt = token, now, time.Time{}
 	next.PendingReason = ""
 	setMoveController(&next, input.ControllerID, now)
-	commit := input.Decision == "commit"
+	commit := input.Decision == moveDecisionCommit
 	if commit {
 		next.Phase, next.TargetSessionID = store.MoveCommitted, input.PreparedReceipt.SessionID
 		next.Attempt, next.PayloadDigest = decision.Attempt, decision.ManifestDigest
@@ -148,17 +148,7 @@ func (s *MoveService) decideSource(
 			next.WorktreeDisposition = store.MovePending
 		}
 	} else {
-		next.BundlePath = ""
-		if input.ErrorCode == "move_branch_diverged" || input.ErrorCode == moveBranchHeldCode {
-			next.ErrorMessage = diagnostics.RedactAndBound(input.ErrorMessage, 512)
-		}
-		next.Phase, next.ErrorCode, next.RuntimeResume = store.MoveAborted, cmp.Or(
-			input.ErrorCode,
-			"move_aborted",
-		), "not_needed"
-		if snapshot.ProviderStopRequested {
-			next.RuntimeResume = "pending"
-		}
+		recordMoveAbort(&next, &input, snapshot.ProviderStopRequested)
 	}
 	if err := s.update(ctx, &next, commit); err != nil {
 		return "", err
@@ -190,12 +180,26 @@ func (s *MoveService) decideSource(
 	return token, err
 }
 
+func recordMoveAbort(next *store.SessionMove, input *MoveDecisionInput, providerStopRequested bool) {
+	next.BundlePath = ""
+	if input.ErrorCode == "move_branch_diverged" || input.ErrorCode == moveBranchHeldCode {
+		next.ErrorMessage = diagnostics.RedactAndBound(input.ErrorMessage, 512)
+	}
+	next.Phase, next.ErrorCode, next.RuntimeResume = store.MoveAborted, cmp.Or(
+		input.ErrorCode,
+		"move_aborted",
+	), "not_needed"
+	if providerStopRequested {
+		next.RuntimeResume = store.MovePending
+	}
+}
+
 func (s *MoveService) replaySourceDecision(
 	ctx context.Context, row *store.SessionMove, input *MoveDecisionInput, settle bool,
 ) (string, bool, error) {
 	switch row.Phase {
 	case store.MoveCommitted, store.MoveMoved:
-		if input.Decision == "abort" {
+		if input.Decision == moveDecisionAbort {
 			return "", true, ErrMoveCommitted
 		}
 		_, digest, err := moveJSON(input.PreparedReceipt)
@@ -207,7 +211,7 @@ func (s *MoveService) replaySourceDecision(
 		}
 		return row.DecisionToken, true, s.touchMoveController(ctx, row, input.ControllerID)
 	case store.MoveAborted:
-		if input.Decision == "commit" {
+		if input.Decision == moveDecisionCommit {
 			return "", true, ErrMoveAborted
 		}
 		err := s.touchMoveController(ctx, row, input.ControllerID)
@@ -223,7 +227,7 @@ func (s *MoveService) bindAndCheckMoveCommit(
 	ctx context.Context, row *store.SessionMove, snapshot *moveSourceSnapshot, admission *MoveAdmission,
 	input *MoveDecisionInput, decision *remoteproto.SignedDecision,
 ) error {
-	if input.Decision == "commit" {
+	if input.Decision == moveDecisionCommit {
 		if err := bindSourceCommit(row, snapshot, *admission, input.PreparedReceipt, decision); err != nil {
 			return err
 		}
@@ -235,8 +239,8 @@ func (s *MoveService) bindAndCheckMoveCommit(
 			return err
 		}
 		if kid != decision.Kid {
-			input.Decision, input.ErrorCode = "abort", "move_source_key_invalid"
-			decision.Decision, decision.Kid, decision.PreparedReceiptDigest = "abort", "", ""
+			input.Decision, input.ErrorCode = moveDecisionAbort, "move_source_key_invalid"
+			decision.Decision, decision.Kid, decision.PreparedReceiptDigest = moveDecisionAbort, "", ""
 		}
 	}
 	return nil
@@ -271,7 +275,7 @@ func (s *MoveService) finishSourceAbort(ctx context.Context, row *store.SessionM
 		return err
 	}
 	s.cleanupSourceCapture(ctx, row, &snapshot)
-	if row.RuntimeResume == "pending" {
+	if row.RuntimeResume == store.MovePending {
 		if _, err := s.manager.Resume(ctx, row.SessionID); err != nil {
 			if ctx.Err() != nil {
 				return err

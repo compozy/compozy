@@ -72,7 +72,7 @@ func (s *MoveService) claimPendingMove(ctx context.Context, observed *store.Sess
 		_, err := s.decideSource(
 			ctx,
 			&row,
-			MoveDecisionInput{Decision: moveDecisionAbort, ErrorCode: "move_writers_changed"},
+			MoveDecisionInput{Decision: moveDecisionAbort, ErrorCode: moveWritersChangedCode},
 			true,
 		)
 		return false, err
@@ -86,7 +86,12 @@ func (s *MoveService) claimPendingMove(ctx context.Context, observed *store.Sess
 		return false, err
 	}
 	if !s.moveGrantStillValid(ctx, row.GrantJSON) {
-		_, err := s.decideSource(ctx, &row, MoveDecisionInput{Decision: "abort", ErrorCode: "move_scope_missing"}, true)
+		_, err := s.decideSource(
+			ctx,
+			&row,
+			MoveDecisionInput{Decision: moveDecisionAbort, ErrorCode: "move_scope_missing"},
+			true,
+		)
 		return false, err
 	}
 	s.setFreezing(&row)
@@ -189,7 +194,7 @@ func (s *MoveService) Reconfirm(
 		_, err := s.decideSource(
 			ctx,
 			&row,
-			MoveDecisionInput{Decision: "abort", ErrorCode: "move_writers_changed"},
+			MoveDecisionInput{Decision: moveDecisionAbort, ErrorCode: moveWritersChangedCode},
 			true,
 		)
 		if err != nil {

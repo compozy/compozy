@@ -55,7 +55,8 @@ func New(
 ) *Coordinator {
 	ctx, cancel := context.WithCancel(ctx)
 	return &Coordinator{
-		client:  client{peer: peer, bridge: bridge},
+		peer:    peer,
+		bridge:  bridge,
 		routes:  routes,
 		timeout: timeout,
 		now:     now,
@@ -175,15 +176,7 @@ func (c *Coordinator) Start(
 		return contract.StartComputerMoveResponse{}, err
 	}
 	if !flight.response.Eligible {
-		failure := flight.response.Refusal
-		if failure == nil {
-			failure = flight.response.Targets[0].Refusal
-		}
-		reply := &Error{Status: errorStatus(failure.Code), ComputerMoveRefusal: *failure}
-		if len(flight.response.Targets) == 1 {
-			reply.Preview = flight.response.Targets[0].ReleasePreview
-		}
-		return contract.StartComputerMoveResponse{}, reply
+		return contract.StartComputerMoveResponse{}, startMoveRefusal(&flight)
 	}
 	admission, err := makeAdmission(&flight, request)
 	if err != nil {
@@ -198,27 +191,12 @@ func (c *Coordinator) Start(
 	}
 	point := checkpoint{RequestDigest: digest}
 	if !found {
-		row = store.SessionMoveRoute{
-			MoveID: id, Protocol: remoteproto.SessionMoveProtocol, Phase: "admitting",
-			SourceComputerID: flight.source.ComputerID, SourceSessionID: flight.source.SessionID,
-			TargetComputerID: admission.Target.ComputerID, RequestFingerprint: fingerprint,
-		}
-		if request.IdempotencyKey != "" {
-			row.IdempotencyKey = new(request.IdempotencyKey)
-		}
-		point.Facts = contract.ComputerMoveStatusResponse{
-			MoveID: id, Phase: row.Phase, Source: party(flight.source.MoveComputer, flight.source.SessionID),
-			Target: party(admission.Target.MoveComputer, ""),
-		}
-		point.Facts.Target.Profile = flight.target.ProfileName
-		if err := encodeCheckpoint(&row, &point); err != nil {
-			return contract.StartComputerMoveResponse{}, err
-		}
-		if err := c.routes.InsertSessionMoveRoute(ctx, row); err != nil {
+		row, err = c.insertStartRoute(ctx, id, request.IdempotencyKey, fingerprint, &flight, &admission, &point)
+		if err != nil {
 			return contract.StartComputerMoveResponse{}, err
 		}
 	}
-	source, err := callPeer[Journal](ctx, c.client, row.SourceComputerID, "admit", id, AdmitRequest{
+	source, err := callPeer[Journal](ctx, c.client, row.SourceComputerID, peerAdmit, id, AdmitRequest{
 		PeerRequest: c.envelope(), Source: flight.source, Admission: admission,
 	})
 	if err != nil {
@@ -271,6 +249,51 @@ func (c *Coordinator) resumeKnownMove(
 		return contract.StartComputerMoveResponse{}, true, err
 	}
 	return contract.StartComputerMoveResponse{}, false, nil
+}
+
+func (c *Coordinator) insertStartRoute(
+	ctx context.Context,
+	id, key, fingerprint string,
+	flight *preflight,
+	admission *session.MoveAdmission,
+	point *checkpoint,
+) (store.SessionMoveRoute, error) {
+	row := store.SessionMoveRoute{
+		MoveID: id, Protocol: remoteproto.SessionMoveProtocol, Phase: "admitting",
+		SourceComputerID: flight.source.ComputerID, SourceSessionID: flight.source.SessionID,
+		TargetComputerID: admission.Target.ComputerID, RequestFingerprint: fingerprint,
+	}
+	if key != "" {
+		row.IdempotencyKey = new(key)
+	}
+	point.Facts = contract.ComputerMoveStatusResponse{
+		MoveID: id, Phase: row.Phase, Source: party(flight.source.MoveComputer, flight.source.SessionID),
+		Target: party(admission.Target.MoveComputer, ""),
+	}
+	point.Facts.Target.Profile = flight.target.ProfileName
+	if err := encodeCheckpoint(&row, point); err != nil {
+		return store.SessionMoveRoute{}, err
+	}
+	return row, c.routes.InsertSessionMoveRoute(ctx, row)
+}
+
+func startMoveRefusal(flight *preflight) error {
+	failure := flight.response.Refusal
+	if len(flight.response.Targets) == 1 {
+		target := &flight.response.Targets[0]
+		if failure == nil {
+			failure = target.Refusal
+		}
+		if failure != nil {
+			return &Error{
+				Status: errorStatus(failure.Code), ComputerMoveRefusal: *failure, Preview: target.ReleasePreview,
+			}
+		}
+	}
+	if failure != nil {
+		return &Error{Status: errorStatus(failure.Code), ComputerMoveRefusal: *failure}
+	}
+	return refusal("move_target_not_admitting", "The target computer cannot accept this session move.")
 }
 
 func (c *Coordinator) findStart(ctx context.Context, key, digest string) (store.SessionMoveRoute, bool, error) {

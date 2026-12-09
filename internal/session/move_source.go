@@ -91,16 +91,8 @@ func (s *MoveService) inspect(ctx context.Context, id string) (MoveSourceInspect
 	if err := s.checkSourceEligibility(ctx, info); err != nil {
 		return MoveSourceInspection{}, nil, err
 	}
-	if queue, ok := s.journal.(interface {
-		HasUserQueueEntriesForMove(context.Context, string) (bool, error)
-	}); ok {
-		queued, err := queue.HasUserQueueEntriesForMove(ctx, info.ID)
-		if err != nil {
-			return MoveSourceInspection{}, nil, err
-		}
-		if queued {
-			return MoveSourceInspection{}, nil, moveError("move_queued_input")
-		}
+	if err := s.checkMoveSourceQueue(ctx, info.ID); err != nil {
+		return MoveSourceInspection{}, nil, err
 	}
 	path, err := s.env.SourceWorkspace(ctx, info)
 	if err != nil {
@@ -145,26 +137,13 @@ func (s *MoveService) inspect(ctx context.Context, id string) (MoveSourceInspect
 			return MoveSourceInspection{}, nil, err
 		}
 	}
-	folder, err := s.manager.moveFolderName(ctx, info)
+	session, err := s.manager.moveSessionSummary(ctx, info)
 	if err != nil {
 		return MoveSourceInspection{}, nil, err
 	}
-	policy := store.NormalizeSessionLineage(info.ID, info.Lineage).PermissionPolicy
 	return MoveSourceInspection{
-		ChainRoot: moveInspectionChainRoot(info),
-		Session: MoveSessionSummary{
-			Title:            info.Name,
-			AgentName:        info.AgentName,
-			Folder:           folder,
-			PermissionPolicy: policy,
-			PermissionMode:   config.PermissionMode(info.EffectivePermissions),
-			Runtime: MoveRuntime{
-				Provider:        info.Provider,
-				Model:           info.Model,
-				ReasoningEffort: info.ReasoningEffort,
-				Speed:           info.Speed,
-			},
-		},
+		ChainRoot:     moveInspectionChainRoot(info),
+		Session:       session,
 		RepositoryKey: repository,
 		OriginURL:     origin,
 		Checkout:      checkout,
@@ -173,6 +152,42 @@ func (s *MoveService) inspect(ctx context.Context, id string) (MoveSourceInspect
 		Writers:       writers,
 		Monitors:      monitors,
 	}, info, nil
+}
+
+func (s *MoveService) checkMoveSourceQueue(ctx context.Context, id string) error {
+	if queue, ok := s.journal.(interface {
+		HasUserQueueEntriesForMove(context.Context, string) (bool, error)
+	}); ok {
+		queued, err := queue.HasUserQueueEntriesForMove(ctx, id)
+		if err != nil {
+			return err
+		}
+		if queued {
+			return moveError("move_queued_input")
+		}
+	}
+	return nil
+}
+
+func (m *Manager) moveSessionSummary(ctx context.Context, info *Info) (MoveSessionSummary, error) {
+	folder, err := m.moveFolderName(ctx, info)
+	if err != nil {
+		return MoveSessionSummary{}, err
+	}
+	policy := store.NormalizeSessionLineage(info.ID, info.Lineage).PermissionPolicy
+	return MoveSessionSummary{
+		Title:            info.Name,
+		AgentName:        info.AgentName,
+		Folder:           folder,
+		PermissionPolicy: policy,
+		PermissionMode:   config.PermissionMode(info.EffectivePermissions),
+		Runtime: MoveRuntime{
+			Provider:        info.Provider,
+			Model:           info.Model,
+			ReasoningEffort: info.ReasoningEffort,
+			Speed:           info.Speed,
+		},
+	}, nil
 }
 
 func (s *MoveService) checkSourceEligibility(ctx context.Context, info *Info) error {
@@ -202,18 +217,23 @@ func (s *MoveService) checkSourceEligibility(ctx context.Context, info *Info) er
 	if goal {
 		return moveError("move_goal_active")
 	}
-	if info.WorktreeID != "" {
-		bound, err := s.manager.sessionCatalog.ListSessions(ctx, store.SessionListQuery{
-			WorkspaceID: info.WorkspaceID, WorktreeID: info.WorktreeID, Archive: store.SessionArchiveExclude,
-			ReadScope: store.ReadScope{AllProfiles: true}, Limit: 2,
-		})
-		if err != nil {
-			return err
-		}
-		for i := range bound {
-			if bound[i].ID != info.ID {
-				return moveError("move_worktree_shared")
-			}
+	return s.checkMoveCheckoutExclusive(ctx, info)
+}
+
+func (s *MoveService) checkMoveCheckoutExclusive(ctx context.Context, info *Info) error {
+	if info.WorktreeID == "" {
+		return nil
+	}
+	bound, err := s.manager.sessionCatalog.ListSessions(ctx, store.SessionListQuery{
+		WorkspaceID: info.WorkspaceID, WorktreeID: info.WorktreeID, Archive: store.SessionArchiveExclude,
+		ReadScope: store.ReadScope{AllProfiles: true}, Limit: 2,
+	})
+	if err != nil {
+		return err
+	}
+	for i := range bound {
+		if bound[i].ID != info.ID {
+			return moveError("move_worktree_shared")
 		}
 	}
 	return nil
@@ -342,18 +362,8 @@ func (s *MoveService) newSourceMove(
 	if busy {
 		row.Phase, row.PendingReason, row.DeadlineAt = store.MovePending, movePendingTurn, time.Time{}
 	}
-	if previous := info.ComputerMove; previous != nil && previous.Role == store.MoveRoleTarget &&
-		previous.Phase == store.MoveActive {
-		row.Generation = previous.Generation + 1
-		row.ChainRootComputerID, row.ChainRootSessionID = previous.ChainRootComputerID, previous.ChainRootSessionID
-	} else if info.Lineage != nil &&
-		info.Lineage.Kind == store.LineageKindMove {
-		previous, err := s.manager.readMovedTranscript(info.ID)
-		if err != nil {
-			return store.SessionMove{}, err
-		}
-		row.Generation = previous.Generation + 1
-		row.ChainRootComputerID, row.ChainRootSessionID = previous.ChainRoot.ComputerID, previous.ChainRoot.SessionID
+	if err := s.manager.inheritMoveChain(info, &row); err != nil {
+		return store.SessionMove{}, err
 	}
 	setMoveController(&row, in.ControllerID, now)
 	if in.Grant.Local {
@@ -374,6 +384,23 @@ func (s *MoveService) newSourceMove(
 		return store.SessionMove{}, err
 	}
 	return row, nil
+}
+
+func (m *Manager) inheritMoveChain(info *Info, row *store.SessionMove) error {
+	if previous := info.ComputerMove; previous != nil && previous.Role == store.MoveRoleTarget &&
+		previous.Phase == store.MoveActive {
+		row.Generation = previous.Generation + 1
+		row.ChainRootComputerID, row.ChainRootSessionID = previous.ChainRootComputerID, previous.ChainRootSessionID
+	} else if info.Lineage != nil &&
+		info.Lineage.Kind == store.LineageKindMove {
+		previous, err := m.readMovedTranscript(info.ID)
+		if err != nil {
+			return err
+		}
+		row.Generation = previous.Generation + 1
+		row.ChainRootComputerID, row.ChainRootSessionID = previous.ChainRoot.ComputerID, previous.ChainRoot.SessionID
+	}
+	return nil
 }
 
 func validateMoveAdmission(in MoveAdmitInput) error {
@@ -457,8 +484,8 @@ func (m *Manager) moveFolderName(ctx context.Context, info *Info) (string, error
 func moveInspectionChainRoot(info *Info) MoveIdentity {
 	if previous := info.ComputerMove; previous != nil {
 		return MoveIdentity{
-			MoveComputer: MoveComputer{ComputerID: previous.ChainRootComputerID},
-			SessionID:    previous.ChainRootSessionID,
+			ComputerID: previous.ChainRootComputerID,
+			SessionID:  previous.ChainRootSessionID,
 		}
 	}
 	return MoveIdentity{}

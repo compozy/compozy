@@ -101,20 +101,28 @@ func (c *Coordinator) inspect(ctx context.Context, id string, request contract.S
 		result.response.Eligible = view.Eligible
 		return result
 	}
-	targets := c.computerIDs(ctx, source.ComputerID)
+	result.response.Targets = c.inspectAllTargets(ctx, id, &result, request.Target.Profile)
+	result.response.Eligible = slices.ContainsFunc(result.response.Targets, func(
+		target contract.ComputerMovePreflightTarget,
+	) bool {
+		return target.Eligible
+	})
+	return result
+}
+
+func (c *Coordinator) inspectAllTargets(
+	ctx context.Context, id string, flight *preflight, profile string,
+) []contract.ComputerMovePreflightTarget {
+	targets := c.computerIDs(ctx, flight.source.ComputerID)
 	views := make([]contract.ComputerMovePreflightTarget, len(targets))
 	var requests sync.WaitGroup
 	for i, target := range targets {
 		requests.Go(func() {
-			views[i], _ = c.inspectTarget(ctx, id, &result, target, request.Target.Profile, nil)
+			views[i], _ = c.inspectTarget(ctx, id, flight, target, profile, nil)
 		})
 	}
 	requests.Wait()
-	result.response.Targets = views
-	result.response.Eligible = slices.ContainsFunc(views, func(target contract.ComputerMovePreflightTarget) bool {
-		return target.Eligible
-	})
-	return result
+	return views
 }
 
 func (p *preflight) refuse(err error) preflight {
@@ -157,30 +165,7 @@ func (c *Coordinator) inspectTarget(
 		err = c.checkComputer(ctx, target, targetScopes)
 	}
 	if err == nil {
-		in := flight.inspection
-		check, err = callPeer[session.MoveTargetInspection](
-			ctx,
-			c.client,
-			target.ComputerID,
-			"check-target",
-			"",
-			CheckTargetRequest{
-				PeerRequest:      c.envelope(),
-				MoveID:           id,
-				AccountID:        c.peer.Identity().AccountID,
-				Source:           flight.source,
-				SourceSigningKID: in.SigningKID,
-				Target:           target,
-				RepositoryKey:    in.RepositoryKey,
-				OriginURL:        in.OriginURL,
-				ProfileID:        profile,
-				Branch:           in.Git.Branch,
-				Head:             in.Git.Head,
-				KnownCandidates:  in.Git.Candidates,
-				Session:          in.Session,
-				ChainRoot:        in.ChainRoot,
-			},
-		)
+		check, err = c.checkPeerMoveTarget(ctx, id, flight, target, profile)
 	}
 	if err != nil {
 		failure := Failure(err)
@@ -227,6 +212,35 @@ func (c *Coordinator) inspectTarget(
 	view.Fetch = check.Prerequisites.Fetch
 	view.SetupTimeout = (time.Duration(check.SetupAllowanceMS) * time.Millisecond).String()
 	return view, check
+}
+
+func (c *Coordinator) checkPeerMoveTarget(
+	ctx context.Context, id string, flight *preflight, target session.MoveComputer, profile string,
+) (session.MoveTargetInspection, error) {
+	in := flight.inspection
+	return callPeer[session.MoveTargetInspection](
+		ctx,
+		c.client,
+		target.ComputerID,
+		"check-target",
+		"",
+		CheckTargetRequest{
+			PeerRequest:      c.envelope(),
+			MoveID:           id,
+			AccountID:        c.peer.Identity().AccountID,
+			Source:           flight.source,
+			SourceSigningKID: in.SigningKID,
+			Target:           target,
+			RepositoryKey:    in.RepositoryKey,
+			OriginURL:        in.OriginURL,
+			ProfileID:        profile,
+			Branch:           in.Git.Branch,
+			Head:             in.Git.Head,
+			KnownCandidates:  in.Git.Candidates,
+			Session:          in.Session,
+			ChainRoot:        in.ChainRoot,
+		},
+	)
 }
 
 func (c *Coordinator) resolve(ctx context.Context, ref string) (session.MoveComputer, error) {

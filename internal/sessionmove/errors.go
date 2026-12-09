@@ -38,8 +38,9 @@ func (e *Error) Error() string { return e.Code + ": " + e.Message }
 
 func refusal(code, message string) *Error {
 	return &Error{
-		Status:              errorStatus(code),
-		ComputerMoveRefusal: contract.ComputerMoveRefusal{Code: code, Message: message},
+		Status:  errorStatus(code),
+		Code:    code,
+		Message: message,
 	}
 }
 
@@ -58,8 +59,8 @@ func errorStatus(code string) int {
 	case "move_source_key_unavailable",
 		movePrepareInterruptedCode,
 		"move_target_not_admitting",
-		"move_target_unavailable":
-		if code == "move_target_unavailable" {
+		moveTargetUnavailableCode:
+		if code == moveTargetUnavailableCode {
 			return http.StatusConflict
 		}
 		return http.StatusServiceUnavailable

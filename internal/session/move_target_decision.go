@@ -93,7 +93,7 @@ func (s *MoveService) authorizeMoveActivation(
 		return MoveManifest{}, remoteproto.SignedDecision{}, err
 	}
 	decision, err := s.verifyPersistedDecision(row, token)
-	if err != nil || !matchesMoveDecision(row, manifest.AccountID, decision, "commit") ||
+	if err != nil || !matchesMoveDecision(row, manifest.AccountID, decision, moveDecisionCommit) ||
 		decision.Kid != row.SourceSigningKID || decision.Attempt != row.Attempt ||
 		decision.ManifestDigest != row.PayloadDigest ||
 		decision.PreparedReceiptDigest != preparedMoveDigest(row) {
@@ -288,7 +288,7 @@ func (s *MoveService) Abort(ctx context.Context, id, token, controller, localCom
 func (s *MoveService) abortKnownTarget(
 	ctx context.Context, row *store.SessionMove, hint remoteproto.SignedDecision, token, controller string,
 ) error {
-	if row.Role != store.MoveRoleTarget || !matchesMoveDecision(row, hint.AccountID, hint, "abort") {
+	if row.Role != store.MoveRoleTarget || !matchesMoveDecision(row, hint.AccountID, hint, moveDecisionAbort) {
 		return remoteproto.ErrMoveDecisionInvalid
 	}
 	switch row.Phase {
@@ -322,7 +322,7 @@ func (s *MoveService) abortKnownTarget(
 			}
 			decision, err = s.manager.VerifyMoveDecision(token, key)
 		}
-		if err != nil || !matchesMoveDecision(row, manifest.AccountID, decision, "abort") {
+		if err != nil || !matchesMoveDecision(row, manifest.AccountID, decision, moveDecisionAbort) {
 			return remoteproto.ErrMoveDecisionInvalid
 		}
 		setMoveController(row, controller, s.manager.now())

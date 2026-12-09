@@ -86,15 +86,22 @@ func (s *MoveService) materializeMoveTarget(
 	if err := os.RemoveAll(stage); err != nil {
 		return MovePreparedReceipt{}, err
 	}
+	return s.recordPreparedTarget(ctx, row, manifest.PolicyDigest)
+}
+
+func (s *MoveService) recordPreparedTarget(
+	ctx context.Context, row *store.SessionMove, policyDigest string,
+) (MovePreparedReceipt, error) {
 	receipt := MovePreparedReceipt{
 		MoveID: row.MoveID, ComputerID: row.TargetComputerID, SessionID: row.SessionID, Attempt: row.Attempt,
 		ManifestDigest: row.PayloadDigest, SourceSigningKID: row.SourceSigningKID, ProfileID: row.ProfileID,
-		PolicyDigest: manifest.PolicyDigest,
+		PolicyDigest: policyDigest,
 	}
-	row.PreparedReceiptJSON, err = moveJSONText(receipt)
+	data, err := moveJSONText(receipt)
 	if err != nil {
 		return MovePreparedReceipt{}, err
 	}
+	row.PreparedReceiptJSON = data
 	row.Phase, row.PhaseEnteredAt = store.MovePrepared, s.manager.now()
 	if err := s.update(ctx, row, false); err != nil {
 		row.Phase, row.PreparedReceiptJSON = store.MovePreparing, ""
