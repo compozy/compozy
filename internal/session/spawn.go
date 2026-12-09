@@ -97,8 +97,11 @@ func (m *Manager) Spawn(ctx context.Context, opts *SpawnOpts) (*Session, error) 
 		return nil, errors.New("session: spawn context is required")
 	}
 
-	m.spawnMu.Lock()
-	defer m.spawnMu.Unlock()
+	unlock, err := m.lockSpawnAdmission(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 
 	normalized, parent, lineage, err := m.prepareSpawn(ctx, opts)
 	if err != nil {
@@ -149,6 +152,38 @@ func (m *Manager) Spawn(ctx context.Context, opts *SpawnOpts) (*Session, error) 
 		return child, fmt.Errorf("session: dispatch spawn created hooks for %q: %w", child.ID, hookErr)
 	}
 	return child, nil
+}
+
+var errAdmittedSpawnsPending = errors.New("session: admitted spawn or worker recovery is pending")
+
+func (m *Manager) lockSpawnAdmission(ctx context.Context) (func(), error) {
+	if owners, _ := ctx.Value(conversationOperationOwnersContextKey{}).(conversationOperationOwners); len(owners) > 0 {
+		return nil, ErrPromptInProgress
+	}
+	if err := m.spawnMu.LockContext(ctx); err != nil {
+		return nil, err
+	}
+	return m.spawnMu.Unlock, nil
+}
+
+func (m *Manager) checkAdmittedSpawns(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !m.spawnMu.TryLock() {
+		return errAdmittedSpawnsPending
+	}
+	m.spawnMu.Unlock()
+	return ctx.Err()
+}
+
+func (m *Manager) waitForAdmittedSpawnsContext(ctx context.Context) error {
+	unlock, err := m.lockSpawnAdmission(ctx)
+	if err != nil {
+		return err
+	}
+	unlock()
+	return ctx.Err()
 }
 
 func (m *Manager) prepareSpawn(

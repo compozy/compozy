@@ -32,6 +32,12 @@ func (m *Manager) stopAndParkLaterFamily(
 			return nil, err
 		}
 		info, settled, err := m.releaseAndParkLaterFamily(ctx, laterStore, workspaceID, rootID, members, released, req)
+		if errors.Is(err, errAdmittedSpawnsPending) {
+			if err := m.waitForAdmittedSpawnsContext(ctx); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if err != nil || settled {
 			return info, err
 		}
@@ -71,7 +77,7 @@ func (m *Manager) releaseAndParkLaterFamily(
 		for _, member := range pending {
 			released[member.ID] = struct{}{}
 		}
-		if err := m.waitForAdmittedSpawnsContext(ctx); err != nil {
+		if err := m.checkAdmittedSpawns(ctx); err != nil {
 			return nil, false, err
 		}
 	}

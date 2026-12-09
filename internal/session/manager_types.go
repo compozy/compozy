@@ -195,7 +195,7 @@ type Manager struct {
 	conversationOperationLocks    map[string]*conversationOperationLock
 	promptDrains                  map[chan struct{}]struct{}
 	activePromptRuns              map[string]PromptRunIdentity
-	spawnMu                       sync.Mutex
+	spawnMu                       lifecycleMutex
 	managedInputMu                sync.Mutex
 	managedInputLeases            map[string]managedInputLease
 	goalCommandMu                 sync.RWMutex

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -14,8 +13,6 @@ import (
 // maxDeleteTreePasses bounds the re-walks that catch children created while a
 // session tree was being deleted.
 const maxDeleteTreePasses = 8
-
-const spawnAdmissionPollInterval = 20 * time.Millisecond
 
 // ErrSessionTreeContainsCaller refuses a tree operation that would reach the
 // session requesting it.
@@ -244,38 +241,57 @@ func (m *Manager) deleteWithChildren(
 	if err != nil {
 		return nil, err
 	}
-	ctx, unlock, predecessors, err := m.lockDeleteTree(ctx, treeStore, workspaceID, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	defer unlock()
-	root, err := m.durableSessionInfoForLifecycleTransition(ctx, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	if root.WorkspaceID != strings.TrimSpace(workspaceID) {
-		return nil, ErrSessionNotFound
-	}
-	if err := m.refuseReplacedSession(ctx, sessionID, true); err != nil {
-		return nil, err
-	}
-	if err := m.refuseOpenProfileMove(ctx, sessionID); err != nil {
-		return nil, err
-	}
-	if err := m.guardInstanceMain(ctx, sessionID); err != nil {
-		return nil, err
-	}
-	stopAccepted, err := m.stopDeleteTree(ctx, treeStore, workspaceID, sessionID)
+	var stopAccepted bool
 	defer func() {
 		if stopAccepted && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) &&
 			!errors.Is(err, ErrDeleteStopAccepted) {
 			err = errors.Join(ErrDeleteStopAccepted, err)
 		}
 	}()
-	if err != nil {
-		return nil, err
+	for range maxDeleteTreePasses {
+		deleted, accepted, err := m.tryDeleteTree(ctx, treeStore, workspaceID, sessionID, deleteOne)
+		stopAccepted = stopAccepted || accepted
+		if !errors.Is(err, errAdmittedSpawnsPending) {
+			return deleted, err
+		}
+		if err := m.waitForAdmittedSpawnsContext(ctx); err != nil {
+			return nil, err
+		}
 	}
-	return deleteSessionTreeMembers(ctx, treeStore, workspaceID, sessionID, predecessors, deleteOne)
+	return nil, fmt.Errorf("session: delete %q: %w", sessionID, ErrPromptInProgress)
+}
+
+func (m *Manager) tryDeleteTree(
+	ctx context.Context, treeStore store.SessionTreeStore, workspaceID, sessionID string,
+	deleteOne func(context.Context, string) error,
+) ([]string, bool, error) {
+	ctx, unlock, predecessors, err := m.lockDeleteTree(ctx, treeStore, workspaceID, sessionID)
+	if err != nil {
+		return nil, false, err
+	}
+	defer unlock()
+	root, err := m.durableSessionInfoForLifecycleTransition(ctx, sessionID)
+	if err != nil {
+		return nil, false, err
+	}
+	if root.WorkspaceID != strings.TrimSpace(workspaceID) {
+		return nil, false, ErrSessionNotFound
+	}
+	if err := m.refuseReplacedSession(ctx, sessionID, true); err != nil {
+		return nil, false, err
+	}
+	if err := m.refuseOpenProfileMove(ctx, sessionID); err != nil {
+		return nil, false, err
+	}
+	if err := m.guardInstanceMain(ctx, sessionID); err != nil {
+		return nil, false, err
+	}
+	stopAccepted, err := m.stopDeleteTree(ctx, treeStore, workspaceID, sessionID)
+	if err != nil {
+		return nil, stopAccepted, err
+	}
+	deleted, err := deleteSessionTreeMembers(ctx, treeStore, workspaceID, sessionID, predecessors, deleteOne)
+	return deleted, stopAccepted, err
 }
 
 func deleteSessionTreeMembers(
@@ -332,10 +348,7 @@ func hasNewDeleteTreeMembers(descendants []store.SessionInfo, restored map[strin
 	return false
 }
 
-// stopDeleteTree stops the tree top-down, waiting for spawns already in flight,
-// until no new member appears. A stopped session accepts no new spawns, so a
-// deletion below cannot leave a child behind a parent it just removed, and
-// nothing a parent delegated wakes it while the tree goes away.
+// stopDeleteTree stops the tree top-down and checks for new members after spawn admission drains.
 func (m *Manager) stopDeleteTree(
 	ctx context.Context,
 	treeStore store.SessionTreeStore,
@@ -371,7 +384,7 @@ func (m *Manager) stopDeleteTree(
 			}
 			stopAccepted = true
 		}
-		if err := m.waitForAdmittedSpawnsContext(ctx); err != nil {
+		if err := m.checkAdmittedSpawns(ctx); err != nil {
 			return stopAccepted, err
 		}
 		descendants, err := readDeleteTreeDescendants(ctx, treeStore, workspaceID, sessionID)
@@ -399,19 +412,6 @@ func readDeleteTreeDescendants(
 		return nil, err
 	}
 	return descendants, ctx.Err()
-}
-
-// Spawn holds spawnMu through child creation, so a canceled request must release its family locks.
-func (m *Manager) waitForAdmittedSpawnsContext(ctx context.Context) error {
-	for !m.spawnMu.TryLock() {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(spawnAdmissionPollInterval):
-		}
-	}
-	m.spawnMu.Unlock()
-	return ctx.Err()
 }
 
 func (m *Manager) sessionTreeStore() (store.SessionTreeStore, error) {

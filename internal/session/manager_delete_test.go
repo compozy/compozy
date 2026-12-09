@@ -266,6 +266,103 @@ func TestManagerDelete(t *testing.T) {
 		}
 	})
 
+	// Invariant: recursive delete and monitor recovery both finish when recovery needs a family member's lock.
+	// Owner: daemon session-family operations. Suite: TestManagerDelete.
+	t.Run("Should finish recursive delete while a monitor resumes a worker", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		stopEntered, resumeStop := make(chan struct{}), make(chan struct{})
+		announceStop := sync.OnceFunc(func() { close(stopEntered) })
+		releaseStop := sync.OnceFunc(func() { close(resumeStop) })
+		var parentID string
+		hooks := &spyHookDispatcher{
+			dispatchSessionPreStopFn: func(
+				ctx context.Context, payload hookspkg.SessionPreStopPayload,
+			) (hookspkg.SessionPreStopPayload, error) {
+				if payload.SessionID != parentID {
+					return payload, nil
+				}
+				announceStop()
+				select {
+				case <-resumeStop:
+					return payload, nil
+				case <-ctx.Done():
+					return payload, ctx.Err()
+				}
+			},
+		}
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithHookSet(fullHookSet(hooks)) })
+		parent := createSession(t, h.harness)
+		parentID = parent.ID
+		worker, err := h.manager.Spawn(ctx, &SpawnOpts{
+			ParentSessionID: parentID, AgentName: "coder", TTL: time.Hour, AutoStopOnParent: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		binding, err := h.manager.MonitorOwnerBinding(ctx, worker.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.StopWithCause(ctx, worker.ID, CauseShutdown, "daemon restart"); err != nil {
+			t.Fatal(err)
+		}
+
+		var operations sync.WaitGroup
+		defer func() {
+			releaseStop()
+			cancel()
+			operations.Wait()
+		}()
+		type deleteResult struct {
+			ids []string
+			err error
+		}
+		deleted := make(chan deleteResult, 1)
+		recovered := make(chan error, 1)
+		operations.Go(func() {
+			ids, err := h.manager.DeleteWithChildren(ctx, h.workspaceID, parentID)
+			deleted <- deleteResult{ids, err}
+		})
+		select {
+		case <-stopEntered:
+		case outcome := <-deleted:
+			t.Fatalf("recursive delete returned before stopping the root: %v", outcome.err)
+		case <-ctx.Done():
+			t.Fatal("recursive delete did not reach the parent stop")
+		}
+
+		operations.Go(func() { recovered <- h.manager.ResumeMonitorOwner(ctx, worker.ID, binding) })
+		waitForCondition(t, "monitor recovery waiting for the worker lock", func() bool {
+			h.manager.conversationOperationMu.Lock()
+			defer h.manager.conversationOperationMu.Unlock()
+			lock := h.manager.conversationOperationLocks[worker.ID]
+			return lock != nil && lock.refs > 1
+		})
+		releaseStop()
+
+		select {
+		case err := <-recovered:
+			if err != nil && !errors.Is(err, ErrSessionNotFound) && !errors.Is(err, ErrMonitorOwnerStopped) {
+				refusal, ok := errors.AsType[*MonitorOwnerIneligibleError](err)
+				if !ok || refusal.Reason != restartParentStoppedReason {
+					t.Fatalf("ResumeMonitorOwner() = %v, want success or a clean refusal", err)
+				}
+			}
+		case <-ctx.Done():
+			t.Fatal("monitor recovery did not finish after the parent stopped")
+		}
+		select {
+		case result := <-deleted:
+			if result.err != nil || !slices.Equal(result.ids, []string{worker.ID, parentID}) {
+				t.Fatalf("DeleteWithChildren() = %v, %v, want worker then parent", result.ids, result.err)
+			}
+		case <-ctx.Done():
+			t.Fatal("recursive delete did not finish after monitor recovery")
+		}
+	})
+
 	// Invariant: catalog-only deletion restores a replacement predecessor that is still in memory.
 	// Owner: daemon session deletion. Suite: TestManagerDelete.
 	t.Run("Should restore a predecessor after deleting its successor with missing history", func(t *testing.T) {

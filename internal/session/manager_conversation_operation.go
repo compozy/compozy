@@ -49,6 +49,11 @@ func (m *Manager) lockConversationOperation(
 	return m.acquireConversationOperation(ctx, target, false)
 }
 
+// The manager acquires spawnMu before conversation locks, then laterOpMu and lifecycleMu when needed.
+// Conversation keys, including profile move keys, follow lexical order. A lower key may only be probed.
+// Release conversationOperationMu before waiting for a key. Keep m.mu, laterMu and the start/resume
+// registry mutexes inside these gates. Release those mutexes before waiting for any gate.
+// A family can probe spawnMu without waiting. If busy, release the family before waiting and retry.
 func (m *Manager) lockConversationOperations(ctx context.Context, ids []string) (context.Context, func(), error) {
 	ordered := slices.Clone(ids)
 	slices.Sort(ordered)

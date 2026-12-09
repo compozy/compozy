@@ -134,6 +134,14 @@ func TestManagerLaterLifecycle(t *testing.T) {
 		waitForCondition(t, "Later releasing the parent", func() bool {
 			return slices.Equal(releaser.terminatedIDs(), []string{parent.ID})
 		})
+		_, unlock, err := h.manager.lockConversationOperation(ctx, parent.ID)
+		if err != nil {
+			t.Fatalf("parent lock remained held during the spawn wait: %v", err)
+		}
+		unlock()
+		if err := ctx.Err(); err != nil {
+			t.Fatalf("spawn wait held the parent lock until the request deadline: %v", err)
+		}
 		cancel()
 		select {
 		case err := <-done:
