@@ -56,46 +56,68 @@ func (m *Manager) SweepOrphanedSessions(ctx context.Context) (OrphanedSessionSwe
 
 	var failures []error
 	for index := range rows {
-		if err := ctx.Err(); err != nil {
-			return result, err
-		}
 		id := strings.TrimSpace(rows[index].ID)
 		if id == "" || State(rows[index].State) != StateOrphaned || !m.sessionDirectoryMissing(id) {
 			continue
 		}
-		if _, active := m.Get(id); active || m.isPending(id) || m.hasPendingStopSettlement(id) {
+		outcome, sweepErr := m.sweepOrphanedSession(ctx, id)
+		if sweepErr != nil {
+			failures = append(failures, sweepErr)
 			continue
 		}
-		if err := m.guardInstanceMain(ctx, id); err != nil {
-			if errors.Is(err, store.ErrSessionIsInstanceMain) {
-				result.RetainedInstanceMain = append(result.RetainedInstanceMain, id)
-				continue
-			}
-			failures = append(failures, fmt.Errorf("session: inspect instance main %q: %w", id, err))
-			continue
-		}
-		unresolved, err := m.sessionHasUnresolvedTokenOwnership(ctx, id)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("session: inspect budget receipts for %q: %w", id, err))
-			continue
-		}
-		if unresolved {
-			result.RetainedBudget = append(result.RetainedBudget, id)
-			continue
-		}
-		handled, finish, deleteErr := m.deleteMissingSession(ctx, id, sessionDeleteOptions{})
-		if handled && finish != nil {
-			finish(deleteErr == nil)
-		}
-		if deleteErr != nil {
-			failures = append(failures, fmt.Errorf("session: sweep orphaned session %q: %w", id, deleteErr))
-			continue
-		}
-		if handled {
+		switch outcome {
+		case orphanSweepRemoved:
 			result.Removed = append(result.Removed, id)
+		case orphanSweepRetainedBudget:
+			result.RetainedBudget = append(result.RetainedBudget, id)
+		case orphanSweepRetainedInstanceMain:
+			result.RetainedInstanceMain = append(result.RetainedInstanceMain, id)
 		}
 	}
 	return result, errors.Join(failures...)
+}
+
+type orphanSweepOutcome uint8
+
+const (
+	orphanSweepNone orphanSweepOutcome = iota
+	orphanSweepRemoved
+	orphanSweepRetainedBudget
+	orphanSweepRetainedInstanceMain
+)
+
+// sweepOrphanedSession decides one residual row's fate and deletes it when safe.
+func (m *Manager) sweepOrphanedSession(ctx context.Context, id string) (orphanSweepOutcome, error) {
+	if err := ctx.Err(); err != nil {
+		return orphanSweepNone, err
+	}
+	if _, active := m.Get(id); active || m.isPending(id) || m.hasPendingStopSettlement(id) {
+		return orphanSweepNone, nil
+	}
+	if err := m.guardInstanceMain(ctx, id); err != nil {
+		if errors.Is(err, store.ErrSessionIsInstanceMain) {
+			return orphanSweepRetainedInstanceMain, nil
+		}
+		return orphanSweepNone, fmt.Errorf("session: inspect instance main %q: %w", id, err)
+	}
+	unresolved, err := m.sessionHasUnresolvedTokenOwnership(ctx, id)
+	if err != nil {
+		return orphanSweepNone, fmt.Errorf("session: inspect budget receipts for %q: %w", id, err)
+	}
+	if unresolved {
+		return orphanSweepRetainedBudget, nil
+	}
+	handled, finish, deleteErr := m.deleteMissingSession(ctx, id, sessionDeleteOptions{})
+	if handled && finish != nil {
+		finish(deleteErr == nil)
+	}
+	if deleteErr != nil {
+		return orphanSweepNone, fmt.Errorf("session: sweep orphaned session %q: %w", id, deleteErr)
+	}
+	if handled {
+		return orphanSweepRemoved, nil
+	}
+	return orphanSweepNone, nil
 }
 
 // RetainedOrphanedSessions lists residual rows a sweep keeps, with the reason they stay.

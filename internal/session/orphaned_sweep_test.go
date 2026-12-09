@@ -18,6 +18,13 @@ type orphanSweepCatalog struct {
 	instance   map[string]bool
 }
 
+const (
+	orphanSessionID = "sess-orphan"
+	removeSessionID = "sess-remove"
+	budgetSessionID = "sess-budget"
+	mainSessionID   = "sess-main"
+)
+
 func newOrphanSweepCatalog() *orphanSweepCatalog {
 	return &orphanSweepCatalog{
 		recordingSessionCatalog: newRecordingSessionCatalog(),
@@ -68,9 +75,9 @@ func TestCatalogStatusResolvesOrphanedCatalogRow(t *testing.T) {
 
 	catalog := newOrphanSweepCatalog()
 	h := newHarness(t, WithSessionCatalog(catalog))
-	catalog.putOrphan("sess-orphan")
+	catalog.putOrphan(orphanSessionID)
 
-	info, err := h.manager.CatalogStatus(t.Context(), "sess-orphan")
+	info, err := h.manager.CatalogStatus(t.Context(), orphanSessionID)
 	if err != nil {
 		t.Fatalf("CatalogStatus() error = %v", err)
 	}
@@ -80,11 +87,11 @@ func TestCatalogStatusResolvesOrphanedCatalogRow(t *testing.T) {
 	if info.WorkspaceID != h.workspaceID {
 		t.Fatalf("CatalogStatus().WorkspaceID = %q, want %q", info.WorkspaceID, h.workspaceID)
 	}
-	status, err := h.manager.Status(t.Context(), "sess-orphan")
+	status, err := h.manager.Status(t.Context(), orphanSessionID)
 	if err != nil || status.State != StateOrphaned {
 		t.Fatalf("Status() = %+v, %v, want orphaned", status, err)
 	}
-	if _, err := h.manager.StoredStatus(t.Context(), "sess-orphan"); !errors.Is(err, ErrSessionNotFound) {
+	if _, err := h.manager.StoredStatus(t.Context(), orphanSessionID); !errors.Is(err, ErrSessionNotFound) {
 		t.Fatalf("StoredStatus() error = %v, want ErrSessionNotFound", err)
 	}
 	if _, err := h.manager.CatalogStatus(t.Context(), "sess-unknown"); !errors.Is(err, ErrSessionNotFound) {
@@ -97,15 +104,15 @@ func TestDeleteOrphanedCatalogRow(t *testing.T) {
 
 	catalog := newOrphanSweepCatalog()
 	h := newHarness(t, WithSessionCatalog(catalog))
-	catalog.putOrphan("sess-orphan")
+	catalog.putOrphan(orphanSessionID)
 
-	if err := h.manager.Delete(t.Context(), "sess-orphan"); err != nil {
+	if err := h.manager.Delete(t.Context(), orphanSessionID); err != nil {
 		t.Fatalf("Delete() error = %v", err)
 	}
-	if catalog.has("sess-orphan") {
+	if catalog.has(orphanSessionID) {
 		t.Fatal("Delete() left the orphaned catalog row")
 	}
-	if _, err := h.manager.CatalogStatus(t.Context(), "sess-orphan"); !errors.Is(err, ErrSessionNotFound) {
+	if _, err := h.manager.CatalogStatus(t.Context(), orphanSessionID); !errors.Is(err, ErrSessionNotFound) {
 		t.Fatalf("CatalogStatus(after delete) error = %v, want ErrSessionNotFound", err)
 	}
 }
@@ -115,11 +122,11 @@ func TestSweepOrphanedSessions(t *testing.T) {
 
 	catalog := newOrphanSweepCatalog()
 	h := newHarness(t, WithSessionCatalog(catalog))
-	catalog.putOrphan("sess-remove")
-	catalog.putOrphan("sess-budget")
-	catalog.putOrphan("sess-main")
-	catalog.unresolved["sess-budget"] = true
-	catalog.instance["sess-main"] = true
+	catalog.putOrphan(removeSessionID)
+	catalog.putOrphan(budgetSessionID)
+	catalog.putOrphan(mainSessionID)
+	catalog.unresolved[budgetSessionID] = true
+	catalog.instance[mainSessionID] = true
 
 	// AC-9: a row whose directory still exists never enters the sweep, even if a
 	// catalog projection wrongly says orphaned.
@@ -130,19 +137,19 @@ func TestSweepOrphanedSessions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SweepOrphanedSessions() error = %v", err)
 	}
-	if len(result.Removed) != 1 || result.Removed[0] != "sess-remove" {
+	if len(result.Removed) != 1 || result.Removed[0] != removeSessionID {
 		t.Fatalf("removed = %v, want [sess-remove]", result.Removed)
 	}
-	if len(result.RetainedBudget) != 1 || result.RetainedBudget[0] != "sess-budget" {
+	if len(result.RetainedBudget) != 1 || result.RetainedBudget[0] != budgetSessionID {
 		t.Fatalf("retained budget = %v, want [sess-budget]", result.RetainedBudget)
 	}
-	if len(result.RetainedInstanceMain) != 1 || result.RetainedInstanceMain[0] != "sess-main" {
+	if len(result.RetainedInstanceMain) != 1 || result.RetainedInstanceMain[0] != mainSessionID {
 		t.Fatalf("retained instance main = %v, want [sess-main]", result.RetainedInstanceMain)
 	}
-	if !catalog.has("sess-budget") || !catalog.has("sess-main") || !catalog.has(live.ID) {
+	if !catalog.has(budgetSessionID) || !catalog.has(mainSessionID) || !catalog.has(live.ID) {
 		t.Fatal("sweep removed a retained or live row")
 	}
-	if catalog.has("sess-remove") {
+	if catalog.has(removeSessionID) {
 		t.Fatal("sweep left the removable orphaned row")
 	}
 
@@ -154,7 +161,7 @@ func TestSweepOrphanedSessions(t *testing.T) {
 	for _, row := range retained {
 		reasons[row.ID] = row.Reason
 	}
-	if reasons["sess-budget"] != "budget_unresolved" || reasons["sess-main"] != "instance_main" {
+	if reasons[budgetSessionID] != "budget_unresolved" || reasons[mainSessionID] != "instance_main" {
 		t.Fatalf("retained reasons = %v", reasons)
 	}
 
@@ -176,15 +183,15 @@ func TestExportSubagentResultsBeforeDelete(t *testing.T) {
 	h := newHarness(t, WithSessionCatalog(catalog), WithEventLedger(ledger))
 	service, db, _ := newSubagentTestService(t)
 	h.manager.SetSubagentService(service)
-	catalog.putOrphan("sess-orphan")
+	catalog.putOrphan(orphanSessionID)
 
 	result := "child finished the review"
 	childID := "sess-child"
 	db.rows["sub-1"] = store.SessionSubagent{
-		ID: "sub-1", WorkspaceID: h.workspaceID, ParentSessionID: "sess-orphan",
+		ID: "sub-1", WorkspaceID: h.workspaceID, ParentSessionID: orphanSessionID,
 		ChildSessionID: &childID, Status: store.SubagentStatusCompleted, Result: &result,
 	}
-	if err := h.manager.Delete(t.Context(), "sess-orphan"); err != nil {
+	if err := h.manager.Delete(t.Context(), orphanSessionID); err != nil {
 		t.Fatalf("Delete() error = %v", err)
 	}
 	ledger.mu.Lock()
@@ -199,7 +206,7 @@ func TestExportSubagentResultsBeforeDelete(t *testing.T) {
 	if len(exported) != 1 {
 		t.Fatalf("exported ledger rows = %d, want 1", len(exported))
 	}
-	if exported[0].SessionID != "sess-orphan" {
+	if exported[0].SessionID != orphanSessionID {
 		t.Fatalf("exported session = %q, want sess-orphan", exported[0].SessionID)
 	}
 	if !strings.Contains(string(exported[0].Content), result) {
@@ -212,13 +219,13 @@ func TestRecoverPendingStopsSkipsMissingSessionDirectory(t *testing.T) {
 
 	catalog := newOrphanSweepCatalog()
 	h := newHarness(t, WithSessionCatalog(catalog))
-	catalog.putOrphan("sess-orphan")
-	catalog.markState("sess-orphan", StateStopping)
+	catalog.putOrphan(orphanSessionID)
+	catalog.markState(orphanSessionID, StateStopping)
 
 	if err := h.manager.RecoverPendingStops(testutil.Context(t)); err != nil {
 		t.Fatalf("RecoverPendingStops() error = %v", err)
 	}
-	if _, ok := h.manager.Get("sess-orphan"); ok {
+	if _, ok := h.manager.Get(orphanSessionID); ok {
 		t.Fatal("recovery started a session without a directory")
 	}
 }

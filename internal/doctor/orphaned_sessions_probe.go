@@ -11,6 +11,8 @@ import (
 
 const OrphanedSessionsProbeID = "runtime.orphaned_sessions"
 
+const orphanedEvidenceWorkspaceID = "workspace_id"
+
 // OrphanedSessionSource lists residual catalog rows the boot sweep deliberately kept.
 type OrphanedSessionSource interface {
 	RetainedOrphanedSessions(context.Context) ([]session.OrphanedSessionSummary, error)
@@ -55,7 +57,7 @@ func (p *OrphanedSessionsProbe) Run(
 			Severity: contract.SeverityWarn, DataFreshness: contract.FreshnessLive,
 			Title: title, Message: message,
 		}, diagnostics.WithEvidence(map[string]any{
-			"session_id": row.ID, "profile_id": row.ProfileID, "workspace_id": row.WorkspaceID,
+			"session_id": row.ID, "profile_id": row.ProfileID, orphanedEvidenceWorkspaceID: row.WorkspaceID,
 			"reason": row.Reason,
 		})))
 	}
