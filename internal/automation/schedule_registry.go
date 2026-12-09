@@ -54,8 +54,16 @@ func (s *Scheduler) Update(ctx context.Context, job Job) (ScheduledJobState, err
 		return ScheduledJobState{}, fmt.Errorf("%w: %s", ErrScheduledJobNotFound, normalized.ID)
 	}
 
-	if !normalized.Enabled {
-		s.unregisterLocked(normalized.ID, current)
+	if !normalized.Enabled || normalized.IsRetiredTaskTarget() {
+		if normalized.IsRetiredTaskTarget() {
+			s.logger.Warn(
+				"automation.scheduler.retired_target_skipped",
+				"job_id", normalized.ID,
+				"job_name", normalized.Name,
+				"target", "task",
+			)
+		}
+		s.unregisterLocked(normalized.ID, &current)
 		if err := s.deleteSchedulerState(ctx, normalized.ID); err != nil {
 			return ScheduledJobState{}, err
 		}
@@ -71,7 +79,7 @@ func (s *Scheduler) Update(ctx context.Context, job Job) (ScheduledJobState, err
 		return ScheduledJobState{}, err
 	}
 	if schedulerDueAt(state) == nil {
-		s.unregisterLocked(normalized.ID, current)
+		s.unregisterLocked(normalized.ID, &current)
 		return stateFromDurableState(state, false), nil
 	}
 
@@ -79,11 +87,12 @@ func (s *Scheduler) Update(ctx context.Context, job Job) (ScheduledJobState, err
 	if current.cancel != nil {
 		current.cancel()
 	}
-	s.registrations[normalized.ID] = scheduledRegistration{
+	updated := scheduledRegistration{
 		definition:   normalized,
 		registeredAt: registeredAt,
 		state:        state,
 	}
+	s.registrations[normalized.ID] = updated
 	if s.started {
 		s.startJobLoopLocked(normalized.ID)
 	}
@@ -96,7 +105,7 @@ func (s *Scheduler) Update(ctx context.Context, job Job) (ScheduledJobState, err
 		"schedule_mode",
 		normalized.Schedule.Mode,
 	)
-	return s.snapshotLocked(normalized.ID, s.registrations[normalized.ID]), nil
+	return s.snapshotLocked(normalized.ID, &updated), nil
 }
 
 // Unregister removes a scheduled job registration.
@@ -117,7 +126,7 @@ func (s *Scheduler) Unregister(ctx context.Context, jobID string) error {
 		return fmt.Errorf("%w: %s", ErrScheduledJobNotFound, trimmedID)
 	}
 
-	s.unregisterLocked(trimmedID, current)
+	s.unregisterLocked(trimmedID, &current)
 	return s.deleteSchedulerState(ctx, trimmedID)
 }
 
@@ -136,7 +145,7 @@ func (s *Scheduler) State(jobID string) (ScheduledJobState, error) {
 		return ScheduledJobState{}, fmt.Errorf("%w: %s", ErrScheduledJobNotFound, trimmedID)
 	}
 
-	return s.snapshotLocked(trimmedID, current), nil
+	return s.snapshotLocked(trimmedID, &current), nil
 }
 
 // States returns runtime metadata for every registered scheduled job.
@@ -145,8 +154,9 @@ func (s *Scheduler) States() []ScheduledJobState {
 	defer s.mu.RUnlock()
 
 	states := make([]ScheduledJobState, 0, len(s.registrations))
-	for jobID, registration := range s.registrations {
-		states = append(states, s.snapshotLocked(jobID, registration))
+	for jobID := range s.registrations {
+		registration := s.registrations[jobID]
+		states = append(states, s.snapshotLocked(jobID, &registration))
 	}
 	slices.SortFunc(states, func(a, b ScheduledJobState) int {
 		return cmp.Compare(a.JobID, b.JobID)
@@ -162,7 +172,15 @@ func (s *Scheduler) ensureMutable() error {
 }
 
 func (s *Scheduler) registerLocked(ctx context.Context, job Job) (ScheduledJobState, error) {
-	if !job.Enabled {
+	if !job.Enabled || job.IsRetiredTaskTarget() {
+		if job.IsRetiredTaskTarget() {
+			s.logger.Warn(
+				"automation.scheduler.retired_target_skipped",
+				"job_id", job.ID,
+				"job_name", job.Name,
+				"target", "task",
+			)
+		}
 		if err := s.deleteSchedulerState(ctx, job.ID); err != nil {
 			return ScheduledJobState{}, err
 		}
@@ -199,10 +217,10 @@ func (s *Scheduler) registerLocked(ctx context.Context, job Job) (ScheduledJobSt
 		"schedule_mode",
 		job.Schedule.Mode,
 	)
-	return s.snapshotLocked(job.ID, registration), nil
+	return s.snapshotLocked(job.ID, &registration), nil
 }
 
-func (s *Scheduler) unregisterLocked(jobID string, registration scheduledRegistration) {
+func (s *Scheduler) unregisterLocked(jobID string, registration *scheduledRegistration) {
 	if registration.cancel != nil {
 		registration.cancel()
 	}
@@ -210,7 +228,7 @@ func (s *Scheduler) unregisterLocked(jobID string, registration scheduledRegistr
 	s.logger.Info("automation.scheduler.unregistered", "job_id", jobID, "job_name", registration.definition.Name)
 }
 
-func (s *Scheduler) snapshotLocked(jobID string, registration scheduledRegistration) ScheduledJobState {
+func (s *Scheduler) snapshotLocked(jobID string, registration *scheduledRegistration) ScheduledJobState {
 	state := stateFromDurableState(registration.state, true)
 	if state.JobID == "" {
 		state.JobID = jobID

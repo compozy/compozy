@@ -189,8 +189,6 @@ func (r *completionRuntime) candidates(
 		return r.models(ctx, providerOverride)
 	case kindSession:
 		return r.sessions(ctx, workspaceRef)
-	case kindTask:
-		return r.tasks(ctx, workspaceRef)
 	case kindLoop:
 		return r.loops(ctx, workspaceRef)
 	case kindAutomation:
@@ -218,7 +216,7 @@ func (r *completionRuntime) candidates(
 
 func kindNeedsWorkspace(kind completionKind) bool {
 	switch kind {
-	case kindAgent, kindSession, kindTask, kindLoop, kindAutomation, kindWorktree, kindSessionFolder, kindToolset:
+	case kindAgent, kindSession, kindLoop, kindAutomation, kindWorktree, kindSessionFolder, kindToolset:
 		return true
 	default:
 		return false

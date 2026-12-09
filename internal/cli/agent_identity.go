@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentidentity"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 type agentSessionClient interface {
@@ -38,7 +38,7 @@ func resolveAgentCallerFromEnvForWorkspace(
 		Credentials:         agentCredentialsFromEnv(deps),
 		Lookup:              agentSessionLookup(client),
 		ExpectedWorkspaceID: strings.TrimSpace(workspaceID),
-		OriginKind:          taskpkg.OriginKindCLI,
+		OriginKind:          actor.OriginKindCLI,
 		OriginRef:           originRef,
 	})
 }
@@ -52,14 +52,14 @@ func resolveAgentCallerFromEnv(
 	if client == nil {
 		return agentidentity.Resolve(ctx, agentidentity.ResolveOptions{
 			Credentials: agentCredentialsFromEnv(deps),
-			OriginKind:  taskpkg.OriginKindCLI,
+			OriginKind:  actor.OriginKindCLI,
 			OriginRef:   originRef,
 		})
 	}
 	return agentidentity.Resolve(ctx, agentidentity.ResolveOptions{
 		Credentials: agentCredentialsFromEnv(deps),
 		Lookup:      agentSessionLookup(client),
-		OriginKind:  taskpkg.OriginKindCLI,
+		OriginKind:  actor.OriginKindCLI,
 		OriginRef:   originRef,
 	})
 }

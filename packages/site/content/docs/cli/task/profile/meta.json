@@ -1,4 +1,0 @@
-{
-    "title": "Profile",
-    "pages": ["index", "delete", "inspect", "set-worktree", "update"]
-}

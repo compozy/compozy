@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-type ResourceScopeKind string
-
 type ResourceSnapshotRecord struct {
 	Kind  ResourceKind    `json:"kind"`
 	ID    string          `json:"id"`
@@ -122,11 +120,6 @@ type Run struct {
 	Metadata        map[string]any `json:"metadata,omitempty"`
 }
 
-type RunDesignationSummary struct {
-	Index int    `json:"index"`
-	Brief string `json:"brief,omitempty"`
-}
-
 type RunStatus string
 
 type RuntimeSelectionPayload struct {
@@ -151,6 +144,19 @@ type ScheduleSpec struct {
 
 type SchedulerCatchUpPolicy string
 
+type SchedulerPauseHealth struct {
+	Paused    bool      `json:"paused"`
+	PausedBy  string    `json:"paused_by,omitempty"`
+	PausedAt  time.Time `json:"paused_at,omitzero"`
+	Reason    string    `json:"reason,omitempty"`
+	UpdatedAt time.Time `json:"updated_at,omitzero"`
+}
+
 type SchedulerSkipReason string
 
 type Scope string
+
+type Section struct {
+	Title string `json:"title,omitempty"`
+	Rows  []Row  `json:"rows"`
+}

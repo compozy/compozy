@@ -12,7 +12,6 @@ import (
 
 const (
 	completionSessionCap = 50
-	completionTaskCap    = 50
 	completionLoopCap    = 50
 	completionJobCap     = 50
 )
@@ -159,33 +158,6 @@ func (r *completionRuntime) sessions(ctx context.Context, workspaceRef string) [
 			continue
 		}
 		description := cmp.Or(strings.TrimSpace(item.Name), strings.TrimSpace(item.AgentName))
-		candidates = append(candidates, completionCandidate{value: id, description: description})
-	}
-	return candidates
-}
-
-func (r *completionRuntime) tasks(ctx context.Context, workspaceRef string) []completionCandidate {
-	query := TaskListQuery{Limit: completionTaskCap}
-	if workspaceRef != "" {
-		query.Workspace = workspaceRef
-	} else {
-		query.AllWorkspaces = true
-	}
-	resp, err := r.client.ListTasks(ctx, query)
-	if err != nil {
-		return nil
-	}
-	candidates := make([]completionCandidate, 0, len(resp.Tasks))
-	for _, item := range resp.Tasks {
-		id := strings.TrimSpace(item.ID)
-		if id == "" {
-			continue
-		}
-		description := cmp.Or(
-			strings.TrimSpace(item.Title),
-			strings.TrimSpace(item.Identifier),
-			strings.TrimSpace(string(item.Status)),
-		)
 		candidates = append(candidates, completionCandidate{value: id, description: description})
 	}
 	return candidates

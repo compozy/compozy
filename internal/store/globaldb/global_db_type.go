@@ -15,8 +15,8 @@ type GlobalDB struct {
 	*AppMetadataRepo
 	*PermissionRepo
 	*SessionRepo
-	*TaskRepo
-	*TaskRunRepo
+	*LoopExecutionRepo
+	*SchedulerRepo
 	*AutomationRepo
 	*AccountRepo
 	*RemoteHostRepo

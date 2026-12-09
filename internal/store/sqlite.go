@@ -48,6 +48,22 @@ func OpenSQLiteReadPool(ctx context.Context, path string, initializers ...SQLite
 	)
 }
 
+// OpenSQLiteImmutableReadOnly opens a folded, closed SQLite database strictly read-only with
+// immutable=1 so SQLite never creates or touches -wal, -shm, or -journal sidecars.
+func OpenSQLiteImmutableReadOnly(ctx context.Context, path string) (*sql.DB, error) {
+	cleanPath := strings.TrimSpace(path)
+	if cleanPath == "" {
+		return nil, errors.New("store: database path is required")
+	}
+	db, err := openSQLiteHandle(ctx, cleanPath, sqliteImmutableReadOnlyDSN(cleanPath))
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	return db, nil
+}
+
 func openSQLiteDatabaseWithPragmas(
 	ctx context.Context,
 	path string,

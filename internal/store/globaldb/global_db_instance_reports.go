@@ -307,7 +307,7 @@ func (r *SessionRepo) ReportContextExhaustion(ctx context.Context, sessionID, tu
 				ID:         reportID,
 				InstanceID: id,
 				SourceKey:  "turn:" + turnID,
-				Kind:       "failure",
+				Kind:       instanceReportKindFailure,
 				Payload:    `{"reason":"context_exhausted","detail":"The provider refused the prompt because its context limit was reached."}`,
 				CreatedAt:  store.FormatTimestamp(r.now()),
 			}); err != nil {

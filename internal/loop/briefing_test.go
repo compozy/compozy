@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 	"github.com/kballard/go-shellquote"
 )
 
@@ -183,7 +183,7 @@ func TestBriefingContract(t *testing.T) {
 		source := healthyBriefing(now)
 		source.Run.Status = StatusCanceled
 		source.Run.LastProgressAt = now
-		source.Run.ControlActor = task.ActorIdentity{Kind: task.ActorKindHuman, Ref: "pedro"}
+		source.Run.ControlActor = actorpkg.Identity{Kind: actorpkg.KindHuman, Ref: "pedro"}
 		source.Outcome = &RunOutcome{Status: StatusCanceled, Cause: "operator_cancel", At: now}
 		got := ProjectBriefing(&source)
 		if got.Tone != BriefingToneOK || got.Outcome == nil || got.Outcome.ActorKind != "human" ||
@@ -443,7 +443,7 @@ func TestBriefingContract(t *testing.T) {
 		artifacts := artifactsFromOutputs(dsl.Graph{}, []GenerationOutput{{
 			NodeID:       "writer-node",
 			ItemIndex:    3,
-			TaskRunID:    "task-run-internal",
+			ExecutionID:  "exec-internal",
 			OutputID:     "saida",
 			ArtifactName: "post-final.md",
 			OutputRef:    "sha256:retained",

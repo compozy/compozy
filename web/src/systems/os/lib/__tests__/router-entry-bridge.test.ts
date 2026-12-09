@@ -23,7 +23,7 @@ import { RoutingEntryLedger } from "../routing-entry-ledger";
 
 function createHarness() {
   const rootRoute = createRootRoute();
-  const tasksRoute = createRoute({ getParentRoute: () => rootRoute, path: "/tasks" });
+  const loopsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/loops" });
   const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings" });
   // A loader-time canonicalization, like the session permalink adding its workspace binding.
   const boundRoute = createRoute({
@@ -55,13 +55,13 @@ function createHarness() {
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([
-      tasksRoute,
+      loopsRoute,
       settingsRoute,
       boundRoute,
       slowRoute,
       legacyRoute,
     ]),
-    history: createMemoryHistory({ initialEntries: ["/tasks"] }),
+    history: createMemoryHistory({ initialEntries: ["/loops"] }),
   });
   const entries = new RoutingEntryLedger();
   const bridge = new RouterEntryBridge(
@@ -155,7 +155,7 @@ describe("RouterEntryBridge", () => {
     expect(entries.isEcho(redirected)).toBe(true);
     expect(entries.isEcho(start)).toBe(false);
 
-    await router.navigate({ to: "/tasks" });
+    await router.navigate({ to: "/loops" });
     const linked = currentKey();
     expect(entries.isEcho(linked)).toBe(false);
 
@@ -188,8 +188,8 @@ describe("RouterEntryBridge", () => {
     const written = currentKey();
 
     // The written entry is still loading: its loader has not returned.
-    void router.navigate({ to: "/tasks", replace: true });
-    await vi.waitFor(() => expect(router.history.location.pathname).toBe("/tasks"));
+    void router.navigate({ to: "/loops", replace: true });
+    await vi.waitFor(() => expect(router.history.location.pathname).toBe("/loops"));
 
     expect(currentKey()).not.toBe(written);
     expect(entries.isEcho(written)).toBe(true);
@@ -279,7 +279,7 @@ describe("RouterEntryBridge", () => {
       expect(router.history.location.search).toContain("workspace");
       expect(entries.isEcho(redirected)).toBe(true);
       expect(entries.isEcho(redirected)).toBe(true);
-      bridge.port.replace({ pathname: "/tasks", search: {} });
+      bridge.port.replace({ pathname: "/loops", search: {} });
       expect(entries.isEcho(currentKey())).toBe(true);
       expect(asked).toBe(0);
       release();
@@ -300,7 +300,7 @@ describe("RouterEntryBridge", () => {
     // Keep editing: the operator's navigation is dropped; a coordinator write still commits.
     blocker.answer(true);
     await settle();
-    expect(router.history.location.pathname).toBe("/tasks");
+    expect(router.history.location.pathname).toBe("/loops");
     bridge.port.replace({ pathname: "/settings", search: {} });
     expect(router.history.location.pathname).toBe("/settings");
     expect(blocker.asked()).toBe(1);
@@ -377,7 +377,7 @@ describe("RouterEntryBridge", () => {
     bridge.port.navigate({ pathname: "/settings", search: {} });
     await router.load();
 
-    await router.navigate({ to: "/tasks", replace: true });
+    await router.navigate({ to: "/loops", replace: true });
 
     expect(entries.isEcho(currentKey())).toBe(false);
     disconnect();

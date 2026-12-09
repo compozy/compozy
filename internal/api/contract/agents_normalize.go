@@ -2,17 +2,14 @@ package contract
 
 import (
 	"encoding/json"
-
 	"errors"
 	"fmt"
-
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // NormalizeAgentMePayload returns a payload with nil list sections converted to empty arrays.
 func NormalizeAgentMePayload(payload AgentMePayload) AgentMePayload {
 	payload.Capabilities = normalizeAgentCapabilities(payload.Capabilities)
-	payload.ActiveTaskLeases = normalizeTaskRunLeases(payload.ActiveTaskLeases)
+	payload.ActiveExecutionLeases = normalizeExecutionLeases(payload.ActiveExecutionLeases)
 	payload.Session = NormalizeAgentSessionPayload(payload.Session)
 	return payload
 }
@@ -26,14 +23,11 @@ func NormalizeAgentContextPayload(source *AgentContextPayload) AgentContextPaylo
 	payload.Session = NormalizeAgentSessionPayload(payload.Session)
 	payload.Soul.Tone = normalizeStrings(payload.Soul.Tone)
 	payload.Soul.Principles = normalizeStrings(payload.Soul.Principles)
-	if payload.Task.Lease != nil {
-		lease := NormalizeTaskRunLeaseSummaryPayload(*payload.Task.Lease)
-		payload.Task.Lease = &lease
+	if payload.LoopExecution.Lease != nil {
+		lease := NormalizeExecutionLeaseSummaryPayload(*payload.LoopExecution.Lease)
+		payload.LoopExecution.Lease = &lease
 	}
-	if payload.Task.Bundle != nil {
-		bundle := taskpkg.NormalizeContextBundle(*payload.Task.Bundle)
-		payload.Task.Bundle = &bundle
-	}
+	payload.ActiveExecutionLeases = normalizeExecutionLeases(payload.ActiveExecutionLeases)
 	payload.Capabilities.Capabilities = normalizeAgentCapabilities(payload.Capabilities.Capabilities)
 	payload.Capabilities.Section.Returned = len(payload.Capabilities.Capabilities)
 	return payload
@@ -58,8 +52,8 @@ func NormalizeSpawnPermissionPolicyPayload(payload SpawnPermissionPolicyPayload)
 	return payload
 }
 
-// NormalizeTaskRunLeaseSummaryPayload returns a lease summary with normalized nested channel metadata.
-func NormalizeTaskRunLeaseSummaryPayload(payload TaskRunLeaseSummaryPayload) TaskRunLeaseSummaryPayload {
+// NormalizeExecutionLeaseSummaryPayload returns a normalized Loop execution lease summary.
+func NormalizeExecutionLeaseSummaryPayload(payload ExecutionLeaseSummaryPayload) ExecutionLeaseSummaryPayload {
 	return payload
 }
 

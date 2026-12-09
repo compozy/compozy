@@ -308,34 +308,29 @@ export function roundOneFrames(frame: FrameBuilder, offset = 0): LoopRunEventFra
       origin: "initial",
       reattempt_strategy: "failed_only",
     }),
-    frame(
-      "node_succeeded",
-      offset + 21,
-      nodePayload("review", 1, { task_id: "task_review", task_run_id: "tr_100" })
-    ),
+    frame("node_succeeded", offset + 21, nodePayload("review", 1, { execution_id: "exec_100" })),
     frame("node_succeeded", offset + 20, nodePayload("has_issues", 1)),
     frame(
       "node_succeeded",
       offset + 19,
-      nodePayload("write_artifacts", 1, { task_id: "task_write", task_run_id: "tr_101" })
+      nodePayload("write_artifacts", 1, { execution_id: "exec_101" })
     ),
     frame(
       "node_succeeded",
       offset + 10,
-      nodePayload("fix_batch", 1, { item_index: 1, task_id: "task_fix", task_run_id: "tr_102" })
+      nodePayload("fix_batch", 1, { item_index: 1, execution_id: "exec_102" })
     ),
     frame(
       "node_succeeded",
       offset + 10,
-      nodePayload("fix_batch", 1, { item_index: 2, task_id: "task_fix", task_run_id: "tr_103" })
+      nodePayload("fix_batch", 1, { item_index: 2, execution_id: "exec_103" })
     ),
     frame(
       "node_failed",
       offset + 6,
       nodePayload("fix_batch", 1, {
         item_index: 3,
-        task_id: "task_fix",
-        task_run_id: "tr_104",
+        execution_id: "exec_104",
         output_ref: JSON.stringify({
           kind: "action_failure",
           code: "incomplete_batch",
@@ -369,7 +364,7 @@ export function generationsFor(
           status: branchThree,
           generation: 2,
           item_index: 3,
-          task_run_id: "tr_204",
+          execution_id: "exec_204",
           resolved_runtime: {
             provider: "openai",
             model: "gpt-5.4",

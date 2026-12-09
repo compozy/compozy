@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
@@ -47,7 +48,7 @@ func (cost *repairedCost) add(usage store.TokenUsage) {
 // Session migration 11 is lossless and idempotent; one global transaction commits
 // only agent-reported aggregates and the completion marker. Interrupted opens retry.
 // Each repaired session opens (and may upgrade) its database, so the stage reports per row.
-func repairUsageCosts(ctx context.Context, db *sql.DB, path string, progress MigrationProgressFunc) error {
+func repairUsageCosts(ctx context.Context, db *sql.DB, homeDir string, progress MigrationProgressFunc) error {
 	queries := sqlcgen.New(db)
 	pending, err := queries.UsageCostRepairPending(ctx)
 	if err != nil {
@@ -78,7 +79,7 @@ func repairUsageCosts(ctx context.Context, db *sql.DB, path string, progress Mig
 		}
 		daily := make(map[repairedDailyCostKey]*repairedCost)
 		for index, row := range rows {
-			if err := repairSessionCost(ctx, writer, path, row, daily); err != nil {
+			if err := repairSessionCost(ctx, writer, homeDir, row, daily); err != nil {
 				return err
 			}
 			progress.Report(MigrationProgress{
@@ -117,11 +118,11 @@ func repairUsageCosts(ctx context.Context, db *sql.DB, path string, progress Mig
 func repairSessionCost(
 	ctx context.Context,
 	writer *sqlcgen.Queries,
-	path string,
+	homeDir string,
 	row sqlcgen.ListUsageCostRepairSessionsRow,
 	daily map[repairedDailyCostKey]*repairedCost,
 ) error {
-	usage, err := migrationSessionUsage(ctx, path, store.SessionDBOwner{
+	usage, err := migrationSessionUsage(ctx, homeDir, store.SessionDBOwner{
 		SessionID: row.SessionID, WorkspaceID: row.WorkspaceID,
 	}, row.AgentName)
 	if err != nil {
@@ -167,14 +168,14 @@ func repairSessionCost(
 
 func migrationSessionUsage(
 	ctx context.Context,
-	path string,
+	homeDir string,
 	owner store.SessionDBOwner,
 	agent string,
 ) (_ []store.TokenUsage, retErr error) {
 	if filepath.Base(owner.SessionID) != owner.SessionID || owner.SessionID == "." || owner.SessionID == ".." {
 		return nil, errors.New("store: invalid cost repair session identity")
 	}
-	sessionsRoot := filepath.Join(filepath.Dir(path), "sessions")
+	sessionsRoot := filepath.Join(strings.TrimSpace(homeDir), "sessions")
 	ledgerPath := store.SessionDBFile(filepath.Join(sessionsRoot, owner.SessionID))
 	if err := requireCostRepairLedgerReady(sessionsRoot, owner.SessionID); err != nil {
 		return nil, err

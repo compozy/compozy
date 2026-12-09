@@ -75,7 +75,8 @@ CREATE TABLE loop_run_events (
 				'goal_turn_started','goal_turn_completed','goal_status_changed','runtime_applied',
 				'predicate_diagnostic','route_taken','node_retry_scheduled','stale_schedule_dropped',
 				'late_arrival','effect_results','custom_event','request_opened','request_answered',
-				'request_expired','request_canceled','node_amended','branch_pruned','run_forked'
+				'request_expired','request_canceled','node_amended','branch_pruned','run_forked',
+				'execution.completed','execution.failed'
 			)),
 			payload_json TEXT NOT NULL CHECK (json_valid(payload_json)),
 			at           TIMESTAMP NOT NULL,
@@ -110,6 +111,8 @@ CREATE TABLE loop_runs (
 				CHECK (origin_creation_profile_ref IS NULL OR length(trim(origin_creation_profile_ref)) > 0), origin_policy_spec_digest TEXT
 				CHECK (origin_policy_spec_digest IS NULL OR length(trim(origin_policy_spec_digest)) > 0), origin_creation_digest TEXT
 				CHECK (origin_creation_digest IS NULL OR length(trim(origin_creation_digest)) > 0), best_generation INTEGER, best_score REAL,
+				quarantined_tokens INTEGER NOT NULL DEFAULT 0 CHECK (quarantined_tokens >= 0),
+				pause_reason TEXT,
 					CHECK (
 						(best_generation IS NULL AND best_score IS NULL)
 						OR (best_generation IS NOT NULL AND best_score IS NOT NULL
@@ -224,6 +227,9 @@ CREATE UNIQUE INDEX uq_loop_run_events_delivery
 
 CREATE INDEX idx_loop_runs_catalog
 			ON loop_runs(workspace_id, loop_name, created_at DESC, id DESC, status);
+
+CREATE INDEX idx_loop_runs_profile_catalog
+			ON loop_runs(workspace_id, profile_id, loop_name, created_at DESC, id DESC, status);
 
 CREATE INDEX idx_loop_runs_session_origin_recent
             ON loop_runs(workspace_id, origin_session_id, created_at)

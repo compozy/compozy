@@ -25,9 +25,6 @@ type CollectorScope struct {
 	Now                 time.Time
 }
 
-type TaskFact struct {
-	ID, RunID, ProfileID, WorkspaceID, OwnerKind, OwnerSessionID, Status string
-}
 type SessionFact struct {
 	ID, ProfileID, WorkspaceID, Health string
 	Hidden                             bool
@@ -44,7 +41,6 @@ type MonitorFact struct {
 type CollectorFacts struct {
 	AutomationEvents []AutomationEventFact
 	EventsOmitted    int64
-	Tasks            []TaskFact
 	Sessions         []SessionFact
 	Automations      []AutomationFact
 	Monitors         []MonitorFact
@@ -66,10 +62,7 @@ type CheckDigest struct {
 	Diagnostics      []string     `json:"diagnostics,omitempty"`
 }
 
-const collectorTask = "task"
-
 var collectorNames = []string{
-	collectorTask,
 	"session_health",
 	"sessions_idle",
 	"automations_failed",
@@ -99,9 +92,6 @@ func CollectDigest(
 	}
 	chain := append(slices.Clone(scope.ChainSessionIDs), scope.MainSessionID)
 	buckets := map[string][]string{}
-	if selected[collectorTask] {
-		collectTaskFacts(scope, facts.Tasks, chain, buckets)
-	}
 	collectSessionFacts(scope, facts.Sessions, chain, selected, buckets)
 	if selected["automations_failed"] {
 		result.AutomationCursor = collectAutomationFacts(scope, facts.Automations, buckets)
@@ -114,7 +104,7 @@ func CollectDigest(
 		slices.Sort(keys)
 		keys = slices.Compact(keys)
 		limit := 10
-		if name == collectorTask || name == "sessions_idle" {
+		if name == "sessions_idle" {
 			limit = 20
 		}
 		for _, key := range keys[:min(len(keys), limit)] {
@@ -153,21 +143,6 @@ func (scope CollectorScope) contains(profile, workspace string) bool {
 		return workspace == scope.WorkspaceID
 	}
 	return workspace == "" || scope.Unrestricted && slices.Contains(scope.ReachableWorkspaces, workspace)
-}
-
-func collectTaskFacts(scope CollectorScope, tasks []TaskFact, chain []string, buckets map[string][]string) {
-	for _, task := range tasks {
-		if !scope.contains(task.ProfileID, task.WorkspaceID) ||
-			task.OwnerKind != "agent_session" || task.OwnerSessionID == "" || !slices.Contains(chain, task.OwnerSessionID) {
-			continue
-		}
-		if task.RunID == "" && task.Status == "blocked" {
-			buckets[collectorTask] = append(buckets[collectorTask], "task:"+task.ID+":blocked")
-		}
-		if task.RunID != "" && task.Status == "queued" {
-			buckets[collectorTask] = append(buckets[collectorTask], "run:"+task.RunID+":queued")
-		}
-	}
 }
 
 func collectSessionFacts(

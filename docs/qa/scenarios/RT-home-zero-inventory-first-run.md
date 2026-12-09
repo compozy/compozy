@@ -4,9 +4,9 @@ area: RT
 title: Home offers one honest start when nothing has run
 persona: Lea
 journey: J-operate-home-dashboard
-expected: When `GET /api/observe/overview` reports no work at all — every counter zero, `has_live_work` false, no pulse bucket, busiest and longest_session absent — Home replaces the seven zones with one heading ("No agent work yet", or "No agent work yet in <project>" in a project scope), one support line ("Start a session with an agent, or set up a task that runs on its own."), and exactly three actions that really exist: Start a session (primary; opens the session-create dialog in place), Create a task (`/tasks/new`), Browse the marketplace (`/marketplace/skills`); no zero-filled panels — neither the KPI strip nor an empty Needs you zone renders above it, and the seven zones return as soon as any counter, live work, or pulse bucket is non-zero.
+expected: When `GET /api/observe/overview` reports no work at all — every counter zero, `has_live_work` false, no pulse bucket, busiest and longest_session absent — Home replaces the seven zones with one heading ("No agent work yet", or "No agent work yet in <project>" in a project scope), one support line without Task references, and only surviving actions (Start a session opening the session-create dialog in place, plus Loops/Automations/Marketplace — never a dead `/tasks/new` Create a task link); no zero-filled panels — neither the KPI strip nor an empty Needs you zone renders above it, and the seven zones return as soon as any counter, live work, or pulse bucket is non-zero.
 entry_points: web `/` (dashboard OS window) on a fresh install or an empty project workspace; `GET /api/observe/overview` (HTTP+UDS)
-qa_status: skipped
+qa_status: untested
 bug_ids: BUG-20260820-global-home-deleted-onboarding; BUG-20260826-onboarding-pulse-hides-empty-home
 fix_status: pending
 retest_status:
@@ -73,3 +73,5 @@ the Empty-state support line, and Start a session is the primary action. Not wal
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated
 report's session matrix in a future QA cycle.
+
+QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Removed the retired `Create a task` (`/tasks/new`) action and Task reference from the zero-inventory Home state; verify all rendered first-run actions land on live routes. Reset to `untested`.

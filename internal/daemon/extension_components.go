@@ -8,19 +8,19 @@ import (
 	"fmt"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/components"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/transcriptblock"
 )
 
 var _ core.ExtensionComponentService = (*daemonExtensionService)(nil)
 
 func (s *daemonExtensionService) ListExtensionComponents(
-	ctx context.Context, actor taskpkg.ActorContext, filter string,
+	ctx context.Context, actor actorpkg.Context, filter string,
 ) (contract.ExtensionComponentsResponse, error) {
 	response := contract.ExtensionComponentsResponse{Components: make([]contract.ExtensionComponentListItem, 0)}
 	catalog, _, err := s.extensionComponentCatalog(ctx, actor)
@@ -36,7 +36,7 @@ func (s *daemonExtensionService) ListExtensionComponents(
 }
 
 func (s *daemonExtensionService) RenderExtensionComponent(
-	ctx context.Context, actor taskpkg.ActorContext, req contract.RenderExtensionComponentRequest,
+	ctx context.Context, actor actorpkg.Context, req contract.RenderExtensionComponentRequest,
 ) (contract.RenderExtensionComponentResponse, error) {
 	var response contract.RenderExtensionComponentResponse
 	catalog, scope, err := s.extensionComponentCatalog(ctx, actor)
@@ -105,7 +105,7 @@ type componentCatalogScope struct {
 }
 
 func (s *daemonExtensionService) extensionComponentCatalog(
-	ctx context.Context, actor taskpkg.ActorContext,
+	ctx context.Context, actor actorpkg.Context,
 ) (components.Catalog, componentCatalogScope, error) {
 	if err := s.checkReady(); err != nil {
 		return nil, componentCatalogScope{}, err
@@ -114,7 +114,7 @@ func (s *daemonExtensionService) extensionComponentCatalog(
 		return nil, componentCatalogScope{}, err
 	}
 	if !actor.Authority.Read {
-		return nil, componentCatalogScope{}, taskpkg.ErrPermissionDenied
+		return nil, componentCatalogScope{}, actorpkg.ErrPermissionDenied
 	}
 	workspaceID, err := s.scopedDevelopmentWorkspaceID(ctx, actor)
 	if err != nil {
@@ -174,7 +174,7 @@ func (s *daemonExtensionService) componentExtensions(
 }
 
 func (s *daemonExtensionService) addNativeExtensionComponents(
-	ctx context.Context, actor taskpkg.ActorContext, items []contract.ExtensionPayload,
+	ctx context.Context, actor actorpkg.Context, items []contract.ExtensionPayload,
 ) error {
 	if len(items) == 0 {
 		return nil

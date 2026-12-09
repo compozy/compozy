@@ -16,9 +16,10 @@ var loopRequestTools = []toolspkg.Descriptor{
 		toolspkg.RiskMutating, false, false, []string{loopKey, "request", "respond"},
 		[]string{"answer loop request", "respond to ask", "review loop action"}),
 	nativeLoopDescriptor(toolspkg.ToolIDLoopNodeAmend, "loop_node_amend", "Loop Node Amend",
-		"Append a validated amendment to one parked Loop node output.", loopNodeAmendInputSchema,
+		"Append a validated amendment to one parked Loop node output or update quarantined watch events.",
+		loopNodeAmendInputSchema,
 		toolspkg.RiskMutating, false, false, []string{loopKey, "node", "amend"},
-		[]string{"amend loop output", "correct parked node"}),
+		[]string{"amend loop output", "correct parked node", "update retired watch events"}),
 }
 
 const loopRequestsInputSchema = `{"type":"object","additionalProperties":false,"properties":{"workspace":{"type":"string"},"run_id":{"type":"string"},"state":{"type":"string","enum":["pending","resolved"]},"cursor":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":200}}}`
@@ -27,7 +28,13 @@ const loopRequestInputSchema = `{"type":"object","required":["run_id","generatio
 
 const loopRespondInputSchema = `{"type":"object","required":["run_id","generation","node_id"],"additionalProperties":false,"properties":{"workspace":{"type":"string"},"run_id":{"type":"string","minLength":1},"generation":{"type":"integer","minimum":1},"node_id":{"type":"string","minLength":1},"item_index":{"type":"integer","minimum":0},"decision":{"type":"string","enum":["respond","approve","edit","reject"]},"payload":{"description":"Required for ask, respond, and edit decisions; omitted for approve and reject."},"note":{"type":"string"}}}`
 
-const loopNodeAmendInputSchema = `{"type":"object","required":["run_id","node_id","payload"],"additionalProperties":false,"properties":{"workspace":{"type":"string"},"run_id":{"type":"string","minLength":1},"node_id":{"type":"string","minLength":1},"item_index":{"type":"integer","minimum":0},"payload":{},"reason":{"type":"string"}}}`
+const loopNodeAmendInputSchema = `{` +
+	`"type":"object","required":["run_id","node_id"],"additionalProperties":false,"properties":{` +
+	`"workspace":{"type":"string"},"run_id":{"type":"string","minLength":1},` +
+	`"node_id":{"type":"string","minLength":1},"item_index":{"type":"integer","minimum":0},` +
+	`"payload":{},"reason":{"type":"string"},` +
+	`"events":{"type":"array","minItems":1,"items":{"type":"object","required":["kind"],` +
+	`"additionalProperties":false,"properties":{"kind":{"type":"string","minLength":1},"filter":{"type":"string"}}}}}}`
 
 const loopRequestPayloadSchema = `{
 	"type":"object",
@@ -136,7 +143,7 @@ const loopAmendmentPayloadSchema = `{
 
 const loopNodeAmendOutputSchema = `{
 	"type":"object",
-	"required":["ok","amendment"],
+	"required":["ok"],
 	"properties":{"ok":{"type":"boolean"},"amendment":` + loopAmendmentPayloadSchema + `},
 	"additionalProperties":false
 }`

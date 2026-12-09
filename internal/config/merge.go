@@ -228,19 +228,6 @@ type extensionsRateLimitOverlay struct {
 	Queue    *int           `toml:"queue"`
 }
 
-type autonomyOverlay struct {
-	BlockRecurrenceLimit *int             `toml:"block_recurrence_limit"`
-	Scheduler            schedulerOverlay `toml:"scheduler"`
-}
-
-type schedulerOverlay struct {
-	FanOutAfter         *int           `toml:"fan_out_after"`
-	SpawnAfter          *int           `toml:"spawn_after"`
-	EventAfter          *int           `toml:"event_after"`
-	NeedsAttentionAfter *int           `toml:"needs_attention_after"`
-	MinQueuedAge        *time.Duration `toml:"min_queued_age"`
-}
-
 type hooksOverlay struct {
 	Declarations []parsedHookDeclaration `toml:"declarations"`
 }

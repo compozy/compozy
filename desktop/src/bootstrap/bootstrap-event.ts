@@ -2,6 +2,7 @@ const BOOTSTRAP_PHASE_VALUES = [
   "resolve",
   "attach",
   "provision",
+  "upgrade",
   "start",
   "ready",
   "failed",
@@ -45,6 +46,15 @@ export interface BootstrapEvent {
     /** 1-based position of invalid TOML. */
     readonly line?: number;
     readonly column?: number;
+  };
+  /**
+   * Present when the copy-then-swap database upgrade fails or retries on `database_in_use`.
+   */
+  readonly upgrade?: {
+    readonly code: string;
+    readonly required_bytes?: number;
+    readonly path?: string;
+    readonly step?: string;
   };
   /** The bootstrap's own failure class; only the classes the shell acts on are read. */
   readonly classification?: string;
@@ -101,6 +111,22 @@ function validConfigFailure(value: unknown): boolean {
     return false;
   }
   return optionalPosition(config.line) && optionalPosition(config.column);
+}
+
+function validUpgradeFailure(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const upgrade = value as Record<string, unknown>;
+  if (typeof upgrade.code !== "string" || upgrade.code.trim() === "") return false;
+  if (
+    upgrade.required_bytes !== undefined &&
+    (typeof upgrade.required_bytes !== "number" ||
+      !Number.isSafeInteger(upgrade.required_bytes) ||
+      upgrade.required_bytes < 0)
+  ) {
+    return false;
+  }
+  if (upgrade.path !== undefined && typeof upgrade.path !== "string") return false;
+  return upgrade.step === undefined || typeof upgrade.step === "string";
 }
 
 function validReadiness(value: unknown): boolean {
@@ -214,6 +240,7 @@ export function parseBootstrapEvent(line: string): BootstrapEvent | null {
     }
   }
   if (record.config !== undefined && !validConfigFailure(record.config)) return null;
+  if (record.upgrade !== undefined && !validUpgradeFailure(record.upgrade)) return null;
   if (record.classification !== undefined && typeof record.classification !== "string") return null;
   if (record.readiness !== undefined && !validReadiness(record.readiness)) return null;
   if (record.wait !== undefined && !validWait(record.wait)) return null;
@@ -256,6 +283,7 @@ export function bootstrapLogRecord(
     ...(event.resolution ? { resolution: event.resolution } : {}),
     ...(event.stage ? { stage: event.stage } : {}),
     ...(event.pct === undefined ? {} : { pct: event.pct }),
+    ...(event.upgrade ? { upgrade: event.upgrade } : {}),
     ...(event.readiness ? { readiness: event.readiness } : {}),
     ...(event.wait ? { wait: event.wait } : {}),
     ...(event.runtime_path ? { runtime_path: event.runtime_path } : {}),

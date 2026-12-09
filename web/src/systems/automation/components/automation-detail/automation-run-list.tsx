@@ -2,6 +2,7 @@ import { useState, type ComponentProps } from "react";
 import type { LucideIcon } from "@compozy/ui/icons";
 import {
   AlertCircle,
+  Archive,
   ArrowRight,
   Bot,
   ChevronRight,
@@ -12,7 +13,6 @@ import {
   Repeat2,
   RotateCcw,
   SkipForward,
-  SquareCheck,
 } from "@compozy/ui/icons";
 import { Link } from "@tanstack/react-router";
 
@@ -31,7 +31,7 @@ const RUN_ICONS = {
   agent: Bot,
   session: MessageSquare,
   loop: Repeat2,
-  task: SquareCheck,
+  task: Archive,
   manual: Play,
   skip: SkipForward,
   clock: Clock,
@@ -45,8 +45,6 @@ function runLinkProps(link: NonNullable<AutomationRunView["link"]>) {
         params: { runId: link.id },
         search: link.workspaceId ? { workspace: link.workspaceId } : {},
       } as const;
-    case "task":
-      return { to: "/tasks/$id", params: { id: link.id } } as const;
     case "session":
       return { to: "/session/$id", params: { id: link.id } } as const;
   }

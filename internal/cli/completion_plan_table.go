@@ -178,33 +178,6 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"profile unarchive": singleArgSpec(kindProfile),
 	"profile delete":    singleArgSpec(kindProfile),
 
-	// Task commands (task runs and reviews are opted out below)
-	"task get":                  singleArgSpec(kindTask),
-	"task inspect":              singleArgSpec(kindTask),
-	"task update":               singleArgSpec(kindTask),
-	"task delete":               singleArgSpec(kindTask),
-	"task publish":              singleArgSpec(kindTask),
-	"task start":                singleArgSpec(kindTask),
-	"task approve":              singleArgSpec(kindTask),
-	"task reject":               singleArgSpec(kindTask),
-	"task cancel":               singleArgSpec(kindTask),
-	"task block":                singleArgSpec(kindTask),
-	"task unblock":              singleArgSpec(kindTask),
-	"task blocks":               singleArgSpec(kindTask),
-	"task recover":              singleArgSpec(kindTask),
-	"task pause":                singleArgSpec(kindTask),
-	"task resume":               singleArgSpec(kindTask),
-	"task fan-out":              singleArgSpec(kindTask),
-	"task child create":         singleArgSpec(kindTask),
-	"task dependency add":       singleArgSpec(kindTask),
-	"task dependency remove":    {args: []completionArgSpec{{kind: kindTask}, {kind: kindTask}}},
-	"task profile inspect":      singleArgSpec(kindTask),
-	"task profile update":       singleArgSpec(kindTask),
-	"task profile set-worktree": singleArgSpec(kindTask),
-	"task profile delete":       singleArgSpec(kindTask),
-	"task run list":             singleArgSpec(kindTask),
-	"task run enqueue":          singleArgSpec(kindTask),
-
 	// Automation job commands
 	"automation jobs get":     singleArgSpec(kindAutomation),
 	"automation jobs update":  singleArgSpec(kindAutomation),
@@ -348,6 +321,8 @@ var completionCommandOptOut = map[string]struct{}{
 	"hooks info":                           {}, // hook name
 	"loop approve":                         {}, // loop run ID (run-scoped, not listable)
 	"loop events":                          {}, // loop run ID (run-scoped, not listable)
+	"loop execution result":                {}, // loop execution ID (not globally listable)
+	"loop execution show":                  {}, // loop execution ID (not globally listable)
 	"loop why":                             {}, // loop run ID (run-scoped, not listable)
 	"marketplace categories":               {}, // category query
 	"marketplace info":                     {}, // marketplace entry ID
@@ -386,22 +361,6 @@ var completionCommandOptOut = map[string]struct{}{
 	"skill unexpose":                       {}, // skill name
 	"skill view":                           {}, // skill name
 	"skill where":                          {}, // skill name
-	"task complete":                        {}, // task run ID (not globally listable)
-	"task fail":                            {}, // task run ID (not globally listable)
-	"task heartbeat":                       {}, // task run ID (not globally listable)
-	"task release":                         {}, // task run ID (not globally listable)
-	"task retry":                           {}, // task run ID (not globally listable)
-	"task review request":                  {}, // task run ID (not globally listable)
-	"task review show":                     {}, // task review ID
-	"task review submit":                   {}, // task review ID
-	"task run attach-session":              {}, // task run ID (not globally listable)
-	"task run cancel":                      {}, // task run ID (not globally listable)
-	"task run complete":                    {}, // task run ID (not globally listable)
-	"task run fail":                        {}, // task run ID (not globally listable)
-	"task run recover":                     {}, // task run ID (not globally listable)
-	"task run result":                      {}, // task run ID (not globally listable)
-	"task run show":                        {}, // task run ID (not globally listable)
-	"task run start":                       {}, // task run ID (not globally listable)
 	"terminal attach":                      {}, // terminal ID
 	"terminal exec":                        {}, // executable command and args
 	"terminal get":                         {}, // terminal ID

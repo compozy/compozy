@@ -12,6 +12,7 @@ import {
 } from "@compozy/ui";
 
 import { useWorktrees } from "@/systems/workspace";
+import { useProfileReadScope } from "@/systems/profiles";
 
 import { useLoopConfigure } from "../../hooks/use-loop-configure";
 import type { LoopConfig, LoopDetail, LoopEffectiveConfig } from "../../types";
@@ -52,6 +53,7 @@ export function LoopConfigureDialog({
   onOpenChange,
   onOpenEditor,
 }: LoopConfigureDialogProps) {
+  const { destination } = useProfileReadScope();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -62,6 +64,7 @@ export function LoopConfigureDialog({
       >
         {loop && effectiveConfig ? (
           <LoopConfigureForm
+            key={`${workspaceId}\u0000${destination}\u0000${loop.name}`}
             config={config}
             effectiveConfig={effectiveConfig}
             loop={loop}

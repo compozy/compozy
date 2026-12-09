@@ -12,7 +12,7 @@ import (
 
 func compareAndSwapLoopRunStatusWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	from looppkg.Status,
 	to looppkg.Status,
@@ -26,7 +26,7 @@ func compareAndSwapLoopRunStatusWithExecutor(
 
 func compareAndSwapLoopRunStatusWithEffects(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	from looppkg.Status,
 	to looppkg.Status,
@@ -64,7 +64,7 @@ func compareAndSwapLoopRunStatusWithEffects(
 		if err != nil {
 			return err
 		}
-		if _, err := settleLoopRunTerminal(ctx, exec, string(runID), terminalCause); err != nil {
+		if err := settleLoopRunTerminal(ctx, exec, string(runID), terminalCause); err != nil {
 			return err
 		}
 		if err := sweepOrphanedLoopOutputBlobsWithExecutor(ctx, exec); err != nil {

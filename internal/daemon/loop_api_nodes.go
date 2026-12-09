@@ -10,17 +10,17 @@ import (
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	looppkg "github.com/compozy/compozy/internal/loop"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func (s *daemonLoopAPIService) CancelLoopRun(
 	ctx context.Context,
 	workspaceID string,
 	runID string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.LoopMutationResponse, error) {
 	return s.mutateLoopRunCancellation(ctx, workspaceID, runID, actor)
 }
@@ -31,8 +31,11 @@ func (s *daemonLoopAPIService) PauseLoopNode(
 	runID string,
 	nodeID string,
 	req contract.LoopNodePauseRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.LoopMutationResponse, error) {
+	if err := s.requireLoopRunMutationScope(ctx, workspaceID, runID, actor); err != nil {
+		return contract.LoopMutationResponse{}, err
+	}
 	ws, normalizedRunID, normalizedNodeID, err := normalizeLoopNodeIdentity(workspaceID, runID, nodeID)
 	if err != nil {
 		return contract.LoopMutationResponse{}, err
@@ -64,8 +67,11 @@ func (s *daemonLoopAPIService) ResumeLoopNode(
 	runID string,
 	nodeID string,
 	req contract.LoopNodeResumeRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.LoopMutationResponse, error) {
+	if err := s.requireLoopRunMutationScope(ctx, workspaceID, runID, actor); err != nil {
+		return contract.LoopMutationResponse{}, err
+	}
 	ws, normalizedRunID, normalizedNodeID, err := normalizeLoopNodeIdentity(workspaceID, runID, nodeID)
 	if err != nil {
 		return contract.LoopMutationResponse{}, err
@@ -108,7 +114,7 @@ func (s *daemonLoopAPIService) CancelLoopNode(
 	runID string,
 	nodeID string,
 	req contract.LoopNodeMutationRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.LoopMutationResponse, error) {
 	return s.mutateLoopNodeCancellation(ctx, workspaceID, runID, nodeID, req.ItemIndex, req.Reason, actor)
 }
@@ -119,8 +125,11 @@ func (s *daemonLoopAPIService) RequeueLoopNode(
 	runID string,
 	nodeID string,
 	req contract.LoopNodeMutationRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.LoopMutationResponse, error) {
+	if err := s.requireLoopRunMutationScope(ctx, workspaceID, runID, actor); err != nil {
+		return contract.LoopMutationResponse{}, err
+	}
 	ws, normalizedRunID, normalizedNodeID, err := normalizeLoopNodeIdentity(workspaceID, runID, nodeID)
 	if err != nil {
 		return contract.LoopMutationResponse{}, err
@@ -142,6 +151,9 @@ func (s *daemonLoopAPIService) ListLoopNodes(
 	workspaceID string,
 	query core.LoopNodeListQuery,
 ) (contract.LoopNodeInventoryResponse, error) {
+	if err := query.ReadScope.Validate(); err != nil {
+		return contract.LoopNodeInventoryResponse{}, fmt.Errorf("%w: %w", looppkg.ErrValidation, err)
+	}
 	if query.AllWorkspaces {
 		workspaceID = workspaceaccess.UserSelector
 	}
@@ -153,13 +165,24 @@ func (s *daemonLoopAPIService) ListLoopNodes(
 	if !ok {
 		return contract.LoopNodeInventoryResponse{}, errors.New("daemon: loop node inventory is unavailable")
 	}
+	workspaceIDs := make([]looppkg.WorkspaceID, 0, len(query.WorkspaceIDs))
+	for _, id := range query.WorkspaceIDs {
+		normalized, normErr := normalizeLoopWorkspaceID(id)
+		if normErr != nil {
+			return contract.LoopNodeInventoryResponse{}, normErr
+		}
+		workspaceIDs = append(workspaceIDs, normalized)
+	}
 	page, err := reader.ListNodeInventory(ctx, looppkg.NodeInventoryQuery{
-		AllWorkspaces: query.AllWorkspaces, ReadScope: query.ReadScope, WorkspaceID: ws,
-		State:    looppkg.NodeInventoryState(strings.TrimSpace(query.State)),
-		LoopName: query.LoopName,
-		RunID:    looppkg.RunID(strings.TrimSpace(query.RunID)),
-		Cursor:   query.Cursor,
-		Limit:    query.Limit,
+		AllWorkspaces: query.AllWorkspaces,
+		WorkspaceIDs:  workspaceIDs,
+		ReadScope:     query.ReadScope,
+		WorkspaceID:   ws,
+		State:         looppkg.NodeInventoryState(strings.TrimSpace(query.State)),
+		LoopName:      query.LoopName,
+		RunID:         looppkg.RunID(strings.TrimSpace(query.RunID)),
+		Cursor:        query.Cursor,
+		Limit:         query.Limit,
 	})
 	if err != nil {
 		return contract.LoopNodeInventoryResponse{}, err
@@ -212,8 +235,11 @@ func (s *daemonLoopAPIService) mutateLoopRunCancellation(
 	ctx context.Context,
 	workspaceID string,
 	runID string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.LoopMutationResponse, error) {
+	if err := s.requireLoopRunMutationScope(ctx, workspaceID, runID, actor); err != nil {
+		return contract.LoopMutationResponse{}, err
+	}
 	ws, err := normalizeLoopWorkspaceID(workspaceID)
 	if err != nil {
 		return contract.LoopMutationResponse{}, err
@@ -243,8 +269,11 @@ func (s *daemonLoopAPIService) mutateLoopNodeCancellation(
 	nodeID string,
 	itemIndex *int,
 	reason string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.LoopMutationResponse, error) {
+	if err := s.requireLoopRunMutationScope(ctx, workspaceID, runID, actor); err != nil {
+		return contract.LoopMutationResponse{}, err
+	}
 	ws, normalizedRunID, normalizedNodeID, err := normalizeLoopNodeIdentity(workspaceID, runID, nodeID)
 	if err != nil {
 		return contract.LoopMutationResponse{}, err

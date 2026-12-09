@@ -1,5 +1,7 @@
 package cli
 
+import "time"
+
 const (
 	cliDeletedKey     = "deleted"
 	cliCanceledKey    = "canceled"
@@ -8,6 +10,7 @@ const (
 	cliBuiltinKey     = "builtin"
 	cliComponentKey   = "component"
 	cliEnabledKey     = "enabled"
+	cliFailureKindKey = "failure_kind"
 	cliFormatKey      = "format"
 	cliIssuesKey      = "issues"
 	cliAgentsKey      = "agents"
@@ -19,7 +22,9 @@ const (
 	cliSourceKey      = "source"
 	cliSourcesKey     = "sources"
 	cliToolsKey       = "tools"
+	cliWorkspaceIDKey = "workspace_id"
 	cliNameHeader     = "NAME"
+	cliLoopHeader     = "LOOP"
 	cliTitleHeader    = "TITLE"
 	cliKindHeader     = "KIND"
 	cliOriginHeader   = "ORIGIN"
@@ -33,9 +38,13 @@ const (
 	cliDeliveryValue  = "Delivery"
 	cliMessageIDValue = "Message ID"
 	cliNameValue      = "Name"
+	cliOriginValue    = "Origin"
+	cliOutcomeValue   = "Outcome"
+	cliRunValue       = "Run"
 	cliRuntimeValue   = "Runtime"
 	cliReasonValue    = "Reason"
 	cliReleaseValue   = "Release"
+	cliTitleValue     = "Title"
 	cliRuntimeKey     = "runtime"
 	cliInstalledValue = "Installed"
 	cliSchemaVersion  = "schema_version"
@@ -51,6 +60,13 @@ const (
 	agentOutputLabel  = automationAgentValue
 	roleOutputLabel   = "Role"
 )
+
+func cliNow(now func() time.Time) time.Time {
+	if now == nil {
+		return time.Now().UTC()
+	}
+	return now().UTC()
+}
 
 const (
 	cliOutputModeKey                  = "mode"

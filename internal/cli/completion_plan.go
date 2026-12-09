@@ -24,19 +24,17 @@ var completionFlagFamilyTable = map[string]completionKind{
 	"origin-session":            kindSession,
 	"root":                      kindSession,
 	"parent":                    kindSession,
-	taskTaskKey:                 kindTask,
-	"depends-on":                kindTask,
 	loopLoopKey:                 kindLoop,
 	"fork-from-name":            kindLoop,
 	"job-id":                    kindAutomation,
 	completionWorktreeFlagName:  kindWorktree,
-	taskWorktreeRefKey:          kindWorktree,
 	sessionFolderFlagName:       kindSessionFolder,
 	"extension":                 kindExtension,
 	computerFlagName:            kindComputer,
 	"vault-ref":                 kindVault,
 	"toolset":                   kindToolset,
 	outputFlagName:              kindOutput,
+	cliFormatKey:                kindOutput,
 }
 
 type completionFlagOverride struct {
@@ -51,11 +49,8 @@ var completionFlagOverrides = map[string]map[string]completionFlagOverride{
 	"support bundle": {
 		outputFlagName: {optOut: true},
 	},
-	"task list": {
-		"parent": {kind: kindTask},
-	},
-	"task profile update": {
-		profileFlagName: {optOut: true},
+	"loop execution result": {
+		outputFlagName: {optOut: true},
 	},
 	"workspace move": {
 		sessionFolderFlagName: {kind: kindWorkspaceFolder},

@@ -2,56 +2,10 @@
 
 package contracts
 
-import "encoding/json"
-
-type CatalogScope string
-
-type CatalogSort string
-
-type CheckInsPolicy struct {
-	AllowWrites   []string `json:"allow_writes,omitempty"`
-	MaxToolCalls  *int     `json:"max_tool_calls,omitempty"`
-	MaxWriteCalls *int     `json:"max_write_calls,omitempty"`
-}
-
-type Chip struct {
-	ID       string            `json:"id"`
-	Label    string            `json:"label"`
-	Count    *int              `json:"count,omitempty"`
-	Requires map[string]string `json:"requires,omitempty"`
-	Fallback string            `json:"fallback,omitempty"`
-}
-
-type ClarifyAnswer struct {
-	Choice   *int   `json:"choice"`
-	Text     string `json:"text"`
-	Fallback bool   `json:"fallback"`
-}
-
-type ClarifyAskParams struct {
-	InvocationID string   `json:"invocation_id"`
-	Question     string   `json:"question"`
-	Choices      []string `json:"choices,omitempty"`
-}
-
-type ClientID string
-
-type CmdPaletteAction struct {
-	Kind string         `json:"kind"`
-	Tool string         `json:"tool,omitempty"`
-	View string         `json:"view,omitempty"`
-	App  string         `json:"app,omitempty"`
-	URL  string         `json:"url,omitempty"`
-	Args map[string]any `json:"args,omitempty"`
-}
-
-type CmdPaletteArgument struct {
-	Name        string   `json:"name"`
-	Type        string   `json:"type"`
-	Placeholder string   `json:"placeholder,omitempty"`
-	Required    bool     `json:"required,omitempty"`
-	Options     []string `json:"options,omitempty"`
-}
+import (
+	"encoding/json"
+	"time"
+)
 
 type CmdPaletteCommand struct {
 	ID              string                     `json:"id"`
@@ -155,4 +109,134 @@ type ContextBlock struct {
 	Kind     string            `json:"kind,omitempty"`
 	Text     string            `json:"text,omitempty"`
 	Metadata map[string]string `json:"metadata,omitempty"`
+}
+
+type ContextCompactionPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+type ContextCompactionPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	TurnID          string    `json:"turn_id,omitempty"`
+	CompactionID    string    `json:"compaction_id"`
+	Trigger         string    `json:"trigger"`
+	Status          string    `json:"status,omitempty"`
+	Summary         string    `json:"summary,omitempty"`
+	Error           string    `json:"error,omitempty"`
+}
+
+type ContextPostCompactPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+type ContextPostCompactPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	TurnID          string    `json:"turn_id,omitempty"`
+	CompactionID    string    `json:"compaction_id"`
+	Trigger         string    `json:"trigger"`
+	Status          string    `json:"status,omitempty"`
+	Summary         string    `json:"summary,omitempty"`
+	Error           string    `json:"error,omitempty"`
+}
+
+type ContextPreCompactPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+type ContextPreCompactPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	TurnID          string    `json:"turn_id,omitempty"`
+	CompactionID    string    `json:"compaction_id"`
+	Trigger         string    `json:"trigger"`
+	Status          string    `json:"status,omitempty"`
+	Summary         string    `json:"summary,omitempty"`
+	Error           string    `json:"error,omitempty"`
+}
+
+type ControlPatch struct {
+	Deny       bool   `json:"deny,omitempty"`
+	DenyReason string `json:"deny_reason,omitempty"`
+}
+
+type CoordinatorContext struct {
+	ProfileID            string `json:"profile_id,omitempty"`
+	WorkspaceID          string `json:"workspace_id,omitempty"`
+	Workspace            string `json:"workspace,omitempty"`
+	AgentName            string `json:"agent_name,omitempty"`
+	CoordinatorSessionID string `json:"coordinator_session_id,omitempty"`
+	TaskID               string `json:"task_id,omitempty"`
+	RunID                string `json:"run_id,omitempty"`
+	WorkflowID           string `json:"workflow_id,omitempty"`
+	Provider             string `json:"provider,omitempty"`
+	Model                string `json:"model,omitempty"`
+}
+
+type CoordinatorLifecyclePayload struct {
+	Event                HookEvent `json:"event"`
+	Timestamp            time.Time `json:"timestamp"`
+	ProfileID            string    `json:"profile_id,omitempty"`
+	WorkspaceID          string    `json:"workspace_id,omitempty"`
+	Workspace            string    `json:"workspace,omitempty"`
+	AgentName            string    `json:"agent_name,omitempty"`
+	CoordinatorSessionID string    `json:"coordinator_session_id,omitempty"`
+	TaskID               string    `json:"task_id,omitempty"`
+	RunID                string    `json:"run_id,omitempty"`
+	WorkflowID           string    `json:"workflow_id,omitempty"`
+	Provider             string    `json:"provider,omitempty"`
+	Model                string    `json:"model,omitempty"`
+	DecisionKind         string    `json:"decision_kind,omitempty"`
+	Decision             string    `json:"decision,omitempty"`
+	StopReason           string    `json:"stop_reason,omitempty"`
+	Error                string    `json:"error,omitempty"`
 }

@@ -68,7 +68,7 @@ func accountRuntimeService(state *bootState) core.AccountService {
 func (d *Daemon) signInToolAdmission(scope tools.Scope, id tools.ToolID) error {
 	if !scope.Operator && scope.SessionID != "" {
 		switch id {
-		case tools.ToolIDSessionCreate, tools.ToolIDSessionSpawn, tools.ToolIDTaskRunClaimNext:
+		case tools.ToolIDSessionCreate, tools.ToolIDSessionSpawn:
 		default:
 			return nil
 		}

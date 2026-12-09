@@ -4,10 +4,6 @@ package contracts
 
 import "time"
 
-type ShutdownResponse struct {
-	Acknowledged bool `json:"acknowledged"`
-}
-
 type SkillActivationPayload struct {
 	Active  bool                           `json:"active"`
 	Reasons []SkillActivationReasonPayload `json:"reasons,omitempty"`
@@ -263,8 +259,6 @@ type Speed string
 
 type State string
 
-type Status string
-
 type SteerDeliveryMode string
 
 const (
@@ -276,3 +270,18 @@ const (
 )
 
 type StopReason string
+
+type StuckLoopExecution struct {
+	ExecutionID string              `json:"execution_id"`
+	LoopRunID   string              `json:"loop_run_id"`
+	Kind        LoopExecutionKind   `json:"kind"`
+	NodeID      string              `json:"node_id,omitempty"`
+	Status      LoopExecutionStatus `json:"status"`
+	OriginKind  OriginKind          `json:"origin_kind,omitempty"`
+	SessionID   string              `json:"session_id,omitempty"`
+	AgeMillis   int64               `json:"age_ms"`
+}
+
+type SubagentObservationPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}

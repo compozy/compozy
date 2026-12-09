@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/gin-gonic/gin"
 )
 
@@ -94,12 +94,12 @@ func (h *BaseHandlers) DeleteExtensionSecret(c *gin.Context) {
 
 func (h *BaseHandlers) extensionSecretsProfileActor(
 	c *gin.Context,
-	actor taskpkg.ActorContext,
-) (taskpkg.ActorContext, bool) {
+	actor actorpkg.Context,
+) (actorpkg.Context, bool) {
 	scope, err := h.resolveProfileMutationScope(c)
 	if err != nil {
 		h.respondProfileReadScopeError(c, err)
-		return taskpkg.ActorContext{}, false
+		return actorpkg.Context{}, false
 	}
 	actor.ReadScope = store.ReadScope{ProfileID: scope.ProfileID}
 	return actor, true

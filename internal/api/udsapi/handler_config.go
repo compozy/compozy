@@ -28,10 +28,10 @@ type handlerConfig struct {
 	sessionProcesses      core.SessionProcessService
 	sessionComponents     core.SessionComponentService
 	sessionCatalog        core.SessionCatalog
-	taskDesignations      core.TaskDesignationStore
 	skillExposureStore    store.SkillExposureRepository
 	skillExposureEvents   store.EventSummaryStore
-	tasks                 core.TaskService
+	scheduler             core.SchedulerService
+	finishedSessions      core.FinishedSessionSummarizer
 	observer              core.Observer
 	schemaStreams         core.SchemaStreamStatusReader
 	resources             core.ResourceService
@@ -81,7 +81,6 @@ type handlerConfig struct {
 	heartbeatWake         core.HeartbeatWakeService
 	wakeEvents            core.HeartbeatWakeEventReader
 	sessionHealth         core.SessionHealthReader
-	coordinatorRole       core.CoordinatorRoleResolver
 	roles                 core.RolesStatusProvider
 	skillsRegistry        core.SkillsRegistry
 	skillResources        core.SkillResourceSyncer

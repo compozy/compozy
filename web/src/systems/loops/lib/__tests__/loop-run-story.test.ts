@@ -59,7 +59,8 @@ describe("buildStoryBeats", () => {
     const [beat] = buildStoryBeats([entry({ seq: 12, kind: "node_quarantined", title: "   " })]);
     // Vague but honest beats mechanical and precise: an operator reading
     // "node_quarantined" has been handed the wire, not the story.
-    expect(beat.title).toBe("A step was quarantined");
+    expect(beat.title).toBe("A step needs a decision");
+    expect(beat.tone).toBe("attn");
     expect(beat.title).not.toContain("_");
   });
 
@@ -88,6 +89,17 @@ describe("buildStoryBeats", () => {
 
     expect(beats.map(beat => beat.seq)).toEqual([90, 84]);
     expect(beats[0].title).toBe("gate approved after refresh");
+  });
+
+  it("Should classify execution.completed and execution.failed beats", () => {
+    const beats = buildStoryBeats([
+      entry({ seq: 10, kind: "execution.completed", title: "" }),
+      entry({ seq: 11, kind: "execution.failed", title: "" }),
+    ]);
+    expect(beats[0].title).toBe("An attempt failed");
+    expect(beats[0].tone).toBe("destructive");
+    expect(beats[1].title).toBe("An attempt finished");
+    expect(beats[1].tone).toBe("success");
   });
 
   it("Should carry a fork beat in the informational register", () => {

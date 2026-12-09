@@ -105,8 +105,8 @@ export async function preloadLoopDetailRoute(
   const profileScope = readProfileScopeParams(queryClient);
   const definitions = await definitionProfile(queryClient);
   return withRouteWorkspace(queryClient, routeWorkspaceId, workspaceId => [
-    queryClient.ensureQueryData(loopDetailOptions(workspaceId, name)),
-    queryClient.ensureQueryData(loopConfigOptions(workspaceId, name)),
+    queryClient.ensureQueryData(loopDetailOptions(workspaceId, name, true, definitions)),
+    queryClient.ensureQueryData(loopConfigOptions(workspaceId, name, true, definitions)),
     queryClient.ensureInfiniteQueryData(
       loopsCatalogOptions(workspaceId, {
         limit: 50,
@@ -121,37 +121,40 @@ export async function preloadLoopDetailRoute(
   ]);
 }
 
-export function preloadLoopRunFormRoute(
+export async function preloadLoopRunFormRoute(
   queryClient: QueryClient,
   name: string,
   routeWorkspaceId?: string
 ): Promise<void> {
+  const profile = await definitionProfile(queryClient);
   return withRouteWorkspace(queryClient, routeWorkspaceId, workspaceId => [
-    queryClient.ensureQueryData(loopDetailOptions(workspaceId, name)),
-    queryClient.ensureQueryData(loopConfigOptions(workspaceId, name)),
+    queryClient.ensureQueryData(loopDetailOptions(workspaceId, name, true, profile)),
+    queryClient.ensureQueryData(loopConfigOptions(workspaceId, name, true, profile)),
   ]);
 }
 
-export function preloadLoopEditorRoute(
+export async function preloadLoopEditorRoute(
   queryClient: QueryClient,
   name: string,
   routeWorkspaceId?: string
 ): Promise<void> {
+  const profile = await definitionProfile(queryClient);
   return withRouteWorkspace(queryClient, routeWorkspaceId, workspaceId => [
     import("@/systems/os/apps/loops/loop-editor-location"),
-    queryClient.ensureQueryData(loopDetailOptions(workspaceId, name)),
-    queryClient.ensureQueryData(loopAnnotationsOptions(workspaceId, name)),
+    queryClient.ensureQueryData(loopDetailOptions(workspaceId, name, true, profile)),
+    queryClient.ensureQueryData(loopAnnotationsOptions(workspaceId, name, true, profile)),
   ]);
 }
 
-export function preloadLoopConfigureRoute(
+export async function preloadLoopConfigureRoute(
   queryClient: QueryClient,
   name: string,
   routeWorkspaceId?: string
 ): Promise<void> {
+  const profile = await definitionProfile(queryClient);
   return withRouteWorkspace(queryClient, routeWorkspaceId, workspaceId => [
-    queryClient.ensureQueryData(loopDetailOptions(workspaceId, name)),
-    queryClient.ensureQueryData(loopConfigOptions(workspaceId, name)),
+    queryClient.ensureQueryData(loopDetailOptions(workspaceId, name, true, profile)),
+    queryClient.ensureQueryData(loopConfigOptions(workspaceId, name, true, profile)),
   ]);
 }
 
@@ -191,7 +194,9 @@ export async function preloadLoopRunDetailRoute(
   const reads = run.then(({ executed_definition: executedDefinition, run: record }) =>
     Promise.allSettled([
       !executedDefinition && record.loop_name
-        ? queryClient.ensureQueryData(loopDetailOptions(workspaceId, record.loop_name))
+        ? queryClient.ensureQueryData(
+            loopDetailOptions(workspaceId, record.loop_name, true, { profile: record.profile_name })
+          )
         : undefined,
       queryClient.query({
         ...loopRunBriefingOptions(workspaceId, runId, true, profileScope),

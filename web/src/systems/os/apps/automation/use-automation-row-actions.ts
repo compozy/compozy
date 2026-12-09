@@ -54,6 +54,7 @@ export function useAutomationRowActions({
     pendingStore.trigger.actionRequested({ id, permitted: !unavailable, run });
 
   const toggleEnabled = (view: AutomationView, enabled: boolean) => {
+    if (view.retiredNote) return;
     const verb = enabled ? "on" : "off";
     requestAction(`toggle:${viewKey(view)}`, async () => {
       try {

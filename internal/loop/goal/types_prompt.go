@@ -24,7 +24,7 @@ type BudgetDecision struct {
 type PreparePromptRequest struct {
 	Key                  TurnKey
 	ExpectedControlEpoch int64
-	TaskRunID            string
+	ExecutionID          string
 	QueueEntryID         string
 	PromptID             string
 	PromptKind           string
@@ -51,7 +51,7 @@ type PromptTicket struct {
 type ClaimPreparedWorkPromptRequest struct {
 	Key                  TurnKey
 	ExpectedControlEpoch int64
-	TaskRunID            string
+	ExecutionID          string
 	QueueEntryID         string
 	PromptID             string
 	SessionID            string
@@ -68,7 +68,7 @@ type ClaimPreparedWorkPromptRequest struct {
 type ClaimPreparedCompactionRequest struct {
 	Key                  TurnKey
 	ExpectedControlEpoch int64
-	TaskRunID            string
+	ExecutionID          string
 	QueueEntryID         string
 	PromptID             string
 	SessionID            string
@@ -91,7 +91,7 @@ type DriverAttachmentRequest struct {
 	Key                  TurnKey
 	ExpectedControlEpoch int64
 	ExpectedBindingEpoch int64
-	TaskRunID            string
+	ExecutionID          string
 	QueueEntryID         string
 	PromptID             string
 	SessionID            string
@@ -106,7 +106,7 @@ type FinalizePromptRequest struct {
 	Key                  TurnKey
 	ExpectedControlEpoch int64
 	ExpectedBindingEpoch int64
-	TaskRunID            string
+	ExecutionID          string
 	QueueEntryID         string
 	PromptID             string
 	SessionID            string
@@ -121,7 +121,7 @@ type RecoverPromptTerminalRequest struct {
 	Key                  TurnKey
 	ExpectedControlEpoch int64
 	ExpectedBindingEpoch int64
-	TaskRunID            string
+	ExecutionID          string
 	QueueEntryID         string
 	PromptID             string
 	SessionID            string
@@ -140,7 +140,7 @@ type FencePreparedPromptRequest struct {
 	Key                  TurnKey
 	ExpectedControlEpoch int64
 	ExpectedBindingEpoch int64
-	TaskRunID            string
+	ExecutionID          string
 	QueueEntryID         string
 	PromptID             string
 	Outcome              loop.ActionPromptOutcome
@@ -154,7 +154,7 @@ type RejectPreparedPromptRequest struct {
 	Key                  TurnKey
 	ExpectedControlEpoch int64
 	ExpectedBindingEpoch int64
-	TaskRunID            string
+	ExecutionID          string
 	QueueEntryID         string
 	PromptID             string
 	ReasonCode           loop.ReasonCode
@@ -190,7 +190,7 @@ type CompleteCompactionRequest struct {
 	Key                  TurnKey
 	ExpectedControlEpoch int64
 	ExpectedBindingEpoch int64
-	TaskRunID            string
+	ExecutionID          string
 	QueueEntryID         string
 	PromptID             string
 	Result               CompactionResult
@@ -201,7 +201,7 @@ type CompleteTurnRequest struct {
 	Key                  TurnKey
 	ExpectedControlEpoch int64
 	ExpectedBindingEpoch int64
-	TaskRunID            string
+	ExecutionID          string
 	QueueEntryID         string
 	PromptID             string
 	Result               loop.ActionPromptResult
@@ -215,7 +215,7 @@ type AmbiguousRequest struct {
 	Key                  TurnKey
 	ExpectedControlEpoch int64
 	ExpectedBindingEpoch int64
-	TaskRunID            string
+	ExecutionID          string
 	QueueEntryID         string
 	PromptID             string
 	Cause                loop.ReasonCode
@@ -226,7 +226,7 @@ type RevokePromptRequest struct {
 	Key                  TurnKey
 	ExpectedControlEpoch int64
 	ExpectedBindingEpoch int64
-	TaskRunID            string
+	ExecutionID          string
 	QueueEntryID         string
 	PromptID             string
 	Disposition          loop.ActionDisposition

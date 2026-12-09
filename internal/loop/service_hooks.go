@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
-	"github.com/compozy/compozy/internal/task"
 )
 
-func (s *service) dispatchLoopStarted(ctx context.Context, run Run, actor task.ActorContext) {
+func (s *service) dispatchLoopStarted(ctx context.Context, run Run, actor actorpkg.Context) {
 	if s.hooks == nil {
 		return
 	}
@@ -39,7 +39,7 @@ func (s *service) dispatchCoordinatorTerminal(
 	payload := hookspkg.LoopTerminalPayload{
 		Event:       hookspkg.HookLoopTerminal,
 		Timestamp:   at,
-		LoopContext: serviceLoopContext(run, task.ActorContext{}),
+		LoopContext: serviceLoopContext(run, actorpkg.Context{}),
 		Status:      string(run.Status),
 		Cause:       string(cause),
 	}
@@ -66,7 +66,7 @@ func (s *service) reportTerminalHookFailure(
 	)
 }
 
-func serviceLoopContext(run Run, actor task.ActorContext) hookspkg.LoopContext {
+func serviceLoopContext(run Run, actor actorpkg.Context) hookspkg.LoopContext {
 	return hookspkg.LoopContext{
 		ProfileID:       strings.TrimSpace(run.ProfileID),
 		LoopRunID:       string(run.ID),

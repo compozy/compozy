@@ -23,9 +23,9 @@ func (h *BaseHandlers) AmendLoopNode(c *gin.Context) {
 		return
 	}
 	workspaceID := c.Param("workspace_id")
-	actor, err := h.taskActorContextForWorkspace(c, loopActionRespond, workspaceID)
+	actor, err := h.actorContextForWorkspace(c, loopActionRespond, workspaceID)
 	if err != nil {
-		h.respondError(c, StatusForTaskError(err), err)
+		h.respondError(c, StatusForActorError(err), err)
 		return
 	}
 	response, err := service.AmendLoopNode(c.Request.Context(), workspaceID,

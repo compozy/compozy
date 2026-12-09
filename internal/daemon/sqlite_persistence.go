@@ -15,7 +15,7 @@ func retrySQLitePersistence(
 	persist func(context.Context) error,
 ) error {
 	if attemptTimeout <= 0 {
-		attemptTimeout = defaultTaskCancelGrace
+		attemptTimeout = defaultExecutionCancelGrace
 	}
 	delay := 100 * time.Millisecond
 	for {
@@ -48,7 +48,7 @@ func retrySQLitePersistence(
 func loopActionSettlementContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	settleCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	stop := context.AfterFunc(ctx, func() {
-		timer := time.NewTimer(defaultTaskCancelGrace)
+		timer := time.NewTimer(defaultExecutionCancelGrace)
 		defer timer.Stop()
 		select {
 		case <-timer.C:
@@ -60,4 +60,15 @@ func loopActionSettlementContext(ctx context.Context) (context.Context, context.
 		stop()
 		cancel()
 	}
+}
+
+func detachDaemonOwnedContext(ctx context.Context) context.Context {
+	if ctx == nil {
+		return context.Background()
+	}
+	return context.WithoutCancel(ctx)
+}
+
+func detachedDaemonOperationContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(detachDaemonOwnedContext(ctx), timeout)
 }

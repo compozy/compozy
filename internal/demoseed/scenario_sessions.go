@@ -34,8 +34,8 @@ func launchDecisionSession(clock timeline) sessionStory {
 			{Kind: stepAgent, Text: "I'll consolidate the completed evidence and separate the Brazil decision " +
 				"from the Mexico hold."},
 			{
-				Kind: stepTool, ToolName: toolTaskList, ToolKind: toolKindRead,
-				ToolInput: `{"workspace_id":"$WORKSPACE_ID","status":["completed","blocked","ready"]}`,
+				Kind: stepTool, ToolName: toolLoopExecutions, ToolKind: toolKindRead,
+				ToolInput: `{"workspace_id":"$WORKSPACE_ID","run_id":"` + loopLaunchDoneRunID + `"}`,
 				ToolResult: `{"content":"Completed: Brazil replay, fallback copy, support handoff. ` +
 					`Ready: rollback monitor. Blocked: Brazil operator approval; Mexico partner replay gap."}`,
 			},
@@ -110,8 +110,8 @@ func supportHandoffSession(clock timeline) sessionStory {
 			{Kind: stepAgent, Text: "I'll check the launch-tagged queue, escalation coverage, and the approved " +
 				"fallback macro."},
 			{
-				Kind: stepTool, ToolName: toolTaskRead, ToolKind: toolKindRead,
-				ToolInput: `{"task_id":"` + taskSupportID + `"}`,
+				Kind: stepTool, ToolName: toolLoopExecResult, ToolKind: toolKindRead,
+				ToolInput: `{"run_id":"` + loopLaunchDoneRunID + `","execution_id":"` + execLaunchAssessID + `"}`,
 				ToolResult: `{"content":"Launch-tagged conversations fell from 27 to 4. Portuguese macro is ` +
 					`published. Payments on-call and the MercadoX escalation contact cover the first 90 minutes."}`,
 			},

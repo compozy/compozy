@@ -1,7 +1,6 @@
 package contract
 
 import (
-	apicontract "github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -28,6 +27,5 @@ func SDKEnumContracts() []SDKEnumContract {
 		{Value: ModelSourceOptionKind(""), Values: ModelSourceOptionKindValues()},
 		{Value: hooks.LoopGenerationOrigin(""), Values: hooks.LoopGenerationOriginValues()},
 		{Value: hooks.InputMentionKind(""), Values: hooks.InputMentionKindValues()},
-		{Value: apicontract.LoopProvenanceRole(""), Values: apicontract.LoopProvenanceRoleValues()},
 	}
 }

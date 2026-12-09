@@ -3525,7 +3525,7 @@ func TestNativeToolSignInAdmission(t *testing.T) {
 			scope toolspkg.Scope
 			id    toolspkg.ToolID
 		}{
-			{operator, read}, {agent, toolspkg.ToolIDTaskRunClaimNext}, {agent, toolspkg.ToolIDSessionSpawn},
+			{operator, read}, {agent, toolspkg.ToolIDSessionSpawn},
 			{agent, toolspkg.ToolIDSessionCreate},
 		} {
 			failure, ok := errors.AsType[*toolspkg.ToolError](d.signInToolAdmission(check.scope, check.id))

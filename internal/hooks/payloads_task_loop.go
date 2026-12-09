@@ -74,6 +74,7 @@ type TaskObservationPatch = AutonomyObservationPatch
 
 // LoopContext carries identifiers shared by loop lifecycle hooks.
 type LoopContext struct {
+	ExecutionID     string `json:"execution_id,omitempty"`
 	ProfileID       string `json:"profile_id,omitempty"`
 	LoopRunID       string `json:"loop_run_id,omitempty"`
 	ParentLoopRunID string `json:"parent_loop_run_id,omitempty"`

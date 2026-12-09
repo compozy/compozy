@@ -19,7 +19,7 @@ type scheduledJobClaimResult struct {
 
 func (s *Scheduler) claimScheduledJob(
 	ctx context.Context,
-	registration scheduledRegistration,
+	registration *scheduledRegistration,
 ) (scheduledJobClaimResult, error) {
 	job := registration.definition
 	state := registration.state

@@ -33,7 +33,7 @@ func (g *GoalRepo) CreateCheckpoint(
 		return goal.Checkpoint{}, err
 	}
 	var persisted goal.Checkpoint
-	err := g.withTaskImmediateTransaction(ctx, "create goal checkpoint", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "create goal checkpoint", func(exec globalSQLExecutor) error {
 		if err := validateGoalRunWorkspace(ctx, exec, checkpoint.Key); err != nil {
 			return err
 		}
@@ -76,7 +76,7 @@ func (g *GoalRepo) CreateCheckpoint(
 
 func projectPendingPauseToNewGoalCheckpoint(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	checkpoint *goal.Checkpoint,
 ) error {
 	if checkpoint == nil || checkpoint.Phase == goalCheckpointPhaseAwaitingControl ||
@@ -116,7 +116,7 @@ func (g *GoalRepo) LoadCheckpoint(ctx context.Context, key goal.TurnKey) (goal.C
 
 func loadGoalCheckpointWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	key goal.TurnKey,
 ) (goal.Checkpoint, error) {
 	row, err := sqlcgen.New(exec).GetGoalCheckpoint(ctx, sqlcgen.GetGoalCheckpointParams{
@@ -251,7 +251,7 @@ func validateGoalCheckpointPrompt(checkpoint goal.Checkpoint) error {
 		return fmt.Errorf("%w: goal checkpoint prompt kind is invalid", loop.ErrValidation)
 	}
 	if strings.TrimSpace(checkpoint.PromptID) == "" || strings.TrimSpace(checkpoint.QueueEntryID) == "" ||
-		strings.TrimSpace(checkpoint.TaskRunID) == "" || strings.TrimSpace(checkpoint.SessionID) == "" ||
+		strings.TrimSpace(checkpoint.ExecutionID) == "" || strings.TrimSpace(checkpoint.SessionID) == "" ||
 		strings.TrimSpace(checkpoint.BindingHandle) == "" || checkpoint.BindingEpoch < 1 {
 		return fmt.Errorf("%w: goal checkpoint prompt identity is incomplete", loop.ErrValidation)
 	}

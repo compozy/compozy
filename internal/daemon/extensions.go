@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	registrypkg "github.com/compozy/compozy/internal/registry"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func extensionEventSummaryStore(writer extensionLifecycleEventWriter) extensionLifecycleEventWriter {
@@ -329,29 +329,29 @@ func (s *daemonExtensionService) checkReady() error {
 	return nil
 }
 
-func validateExtensionWriteActor(actor taskpkg.ActorContext) error {
+func validateExtensionWriteActor(actor actorpkg.Context) error {
 	if err := actor.Validate(); err != nil {
 		return err
 	}
 	if !actor.Authority.Write {
-		return taskpkg.ErrPermissionDenied
+		return actorpkg.ErrPermissionDenied
 	}
 	return nil
 }
 
 // validateExtensionPermanentRemovalActor keeps permanent removal with operator sessions (Q5 a).
 // Agent-session callers carry no operator scope, so they are denied here.
-func validateExtensionPermanentRemovalActor(actor taskpkg.ActorContext) error {
+func validateExtensionPermanentRemovalActor(actor actorpkg.Context) error {
 	if err := validateExtensionWriteActor(actor); err != nil {
 		return err
 	}
 	if !actor.Scope.Operator {
-		return taskpkg.ErrPermissionDenied
+		return actorpkg.ErrPermissionDenied
 	}
 	return nil
 }
 
-func extensionInstalledBy(actor taskpkg.ActorContext) string {
+func extensionInstalledBy(actor actorpkg.Context) string {
 	actorKind := strings.TrimSpace(string(actor.Actor.Kind.Normalize()))
 	actorRef := strings.TrimSpace(actor.Actor.Ref)
 	if actorKind == "" {

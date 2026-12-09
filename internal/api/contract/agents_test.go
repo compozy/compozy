@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func TestAgentContractNormalizationAndJSONShape(t *testing.T) {
@@ -19,10 +19,12 @@ func TestAgentContractNormalizationAndJSONShape(t *testing.T) {
 		now := time.Date(2026, time.April, 26, 12, 0, 0, 0, time.UTC)
 		ttl := now.Add(2 * time.Hour)
 
-		lease := TaskRunLeaseSummaryPayload{
-			TaskID:         "task-1",
-			RunID:          "run-1",
-			Status:         taskpkg.TaskRunStatusRunning,
+		lease := ExecutionLeaseSummaryPayload{
+			ExecutionID:    "run-1",
+			LoopRunID:      "lr-1",
+			Kind:           execution.KindWorker,
+			Attempt:        1,
+			Status:         execution.StatusRunning,
 			SessionID:      "sess-child",
 			ClaimTokenHash: "sha256:abc",
 		}
@@ -58,28 +60,25 @@ func TestAgentContractNormalizationAndJSONShape(t *testing.T) {
 				CreatedAt: now,
 				UpdatedAt: now,
 			},
-			Task: AgentTaskContextPayload{
-				Available: true,
-				Task: &TaskReferencePayload{
-					ID:          "task-1",
-					Identifier:  "TASK-1",
-					Title:       "Implement contracts",
-					Status:      taskpkg.TaskStatusInProgress,
-					Priority:    taskpkg.PriorityHigh,
-					Scope:       taskpkg.ScopeWorkspace,
-					WorkspaceID: "ws-1",
-				},
-				Lease: &lease,
+			LoopExecution: AgentLoopExecutionContextPayload{
+				Available:   true,
+				ExecutionID: "run-1",
+				LoopRunID:   "lr-1",
+				LoopName:    "delivery",
+				Kind:        execution.KindWorker,
+				Attempt:     1,
+				Status:      execution.StatusRunning,
+				Lease:       &lease,
 			},
 
 			Capabilities: AgentCapabilitySectionPayload{
 				Section: AgentContextSectionMetaPayload{Limit: 10},
 			},
 			Limits: AgentLimitsPayload{
-				MaxChildren:         5,
-				MaxSpawnDepth:       1,
-				MaxActiveTaskLeases: 1,
-				ContextSectionLimit: 20,
+				MaxChildren:              5,
+				MaxSpawnDepth:            1,
+				MaxActiveExecutionLeases: 1,
+				ContextSectionLimit:      20,
 			},
 			Provenance: AgentContextProvenancePayload{GeneratedAt: now, Source: "test"},
 		})
@@ -92,7 +91,7 @@ func TestAgentContractNormalizationAndJSONShape(t *testing.T) {
 			"self",
 			"workspace",
 			"session",
-			"task",
+			"loop_execution",
 			"capabilities",
 			"limits",
 			"provenance",
@@ -125,84 +124,50 @@ func TestAgentContractNormalizationAndJSONShape(t *testing.T) {
 func TestClaimTokenExposureBoundaries(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should expose only claim token hashes on public task payloads", func(t *testing.T) {
+	t.Run("Should expose only claim token hashes on public Loop execution payloads", func(t *testing.T) {
 		t.Parallel()
 
 		now := time.Date(2026, time.April, 26, 12, 0, 0, 0, time.UTC)
-		readRun := TaskRunPayload{
+		hash := "sha256:abc"
+		detail := LoopExecutionResponse{
+			ProfileID:      "prf_default",
+			WorkspaceID:    "ws-1",
 			ID:             "run-1",
-			TaskID:         "task-1",
-			Status:         taskpkg.TaskRunStatusClaimed,
+			LoopRunID:      "lr-1",
+			Kind:           execution.KindWorker,
 			Attempt:        1,
-			Origin:         taskpkg.Origin{Kind: taskpkg.OriginKindAgentSession, Ref: "sess-1"},
-			ClaimTokenHash: "sha256:abc",
+			Status:         execution.StatusClaimed,
 			QueuedAt:       now,
+			ClaimTokenHash: &hash,
 		}
 
-		readJSON := marshalContractString(t, TaskRunResponse{Run: readRun})
+		readJSON := marshalContractString(t, detail)
 		if strings.Contains(readJSON, `"claim_token"`) {
 			t.Fatalf("read model leaked raw claim token: %s", readJSON)
 		}
 		if !strings.Contains(readJSON, `"claim_token_hash"`) {
 			t.Fatalf("read model missing claim token hash: %s", readJSON)
 		}
-		if err := ValidateNoRawClaimTokenField(TaskStreamEventPayload{
-			Sequence: 1,
-			Type:     "task.run.updated",
-			Timeline: TaskTimelineItemPayload{
-				Sequence: 1,
-				EventID:  "evt-1",
-				Task: TaskReferencePayload{
-					ID:     "task-1",
-					Title:  "Task",
-					Status: taskpkg.TaskStatusInProgress,
-					Scope:  taskpkg.ScopeWorkspace,
-				},
-				Run: &TaskRunSummaryPayload{
-					ID:             "run-1",
-					TaskID:         "task-1",
-					Status:         taskpkg.TaskRunStatusClaimed,
-					Attempt:        1,
-					MaxAttempts:    1,
-					ClaimTokenHash: "sha256:abc",
-					QueuedAt:       now,
-				},
-				EventType: "task.run.updated",
-				Actor:     taskpkg.ActorIdentity{Kind: taskpkg.ActorKindAgentSession, Ref: "sess-1"},
-				Origin:    taskpkg.Origin{Kind: taskpkg.OriginKindAgentSession, Ref: "sess-1"},
-				Timestamp: now,
-			},
-		}); err != nil {
-			t.Fatalf("SSE task stream payload leaked raw claim token: %v", err)
+		if err := ValidateNoRawClaimTokenField(detail); err != nil {
+			t.Fatalf("Loop execution detail leaked raw claim token: %v", err)
 		}
 
-		claimResponse := AgentTaskClaimResponse{
-			Claim: AgentTaskClaimPayload{
-				Task: TaskReferencePayload{
-					ID:     "task-1",
-					Title:  "Task",
-					Status: taskpkg.TaskStatusInProgress,
-					Scope:  taskpkg.ScopeWorkspace,
-				},
-				Run: readRun,
-				Lease: TaskRunLeaseSummaryPayload{
-					TaskID:         "task-1",
-					RunID:          "run-1",
-					Status:         taskpkg.TaskRunStatusClaimed,
-					ClaimTokenHash: "sha256:abc",
-				},
-			},
-		}
-		claimJSON := marshalContractString(t, claimResponse)
-		if strings.Contains(claimJSON, `"claim_token"`) || strings.Contains(claimJSON, "raw-secret-token") {
-			t.Fatalf("claim response leaked raw token: %s", claimJSON)
-		}
-		found, err := ContainsRawClaimTokenField(claimResponse)
+		found, err := ContainsRawClaimTokenField(AgentMeResponse{
+			Me: NormalizeAgentMePayload(AgentMePayload{
+				ActiveExecutionLeases: []ExecutionLeaseSummaryPayload{{
+					ExecutionID:    "run-1",
+					LoopRunID:      "lr-1",
+					Kind:           execution.KindWorker,
+					Status:         execution.StatusClaimed,
+					ClaimTokenHash: hash,
+				}},
+			}),
+		})
 		if err != nil {
-			t.Fatalf("ContainsRawClaimTokenField(claimResponse) error = %v", err)
+			t.Fatalf("ContainsRawClaimTokenField(me) error = %v", err)
 		}
 		if found {
-			t.Fatal("ContainsRawClaimTokenField(claimResponse) = true, want false")
+			t.Fatal("ContainsRawClaimTokenField(me) = true, want false")
 		}
 	})
 }

@@ -72,41 +72,6 @@ export function createAutomationJobDraft(
   };
 }
 
-export type JobOutputMode = "agent" | "task";
-
-/** Derive the output mode from the draft: a task object means task mode. */
-export function jobOutputMode(draft: CreateAutomationJobRequest): JobOutputMode {
-  return draft.task ? "task" : "agent";
-}
-
-/** A blank task object for entering task mode. */
-export function emptyJobTask(): NonNullable<CreateAutomationJobRequest["task"]> {
-  return {
-    title: "",
-    description: "",
-    owner: null,
-  };
-}
-
-/**
- * Switch the draft between agent and task output modes. The runtime requires
- * `retry.strategy === "none"` whenever a task is materialized, so task mode also
- * forces the retry policy to none.
- */
-export function setJobOutputMode(
-  draft: CreateAutomationJobRequest,
-  mode: JobOutputMode
-): CreateAutomationJobRequest {
-  if (mode === "task") {
-    return {
-      ...draft,
-      task: draft.task ?? emptyJobTask(),
-      retry: retryDraftForStrategy("none"),
-    };
-  }
-  return { ...draft, task: undefined };
-}
-
 export function automationJobToDraft(job: AutomationJob): CreateAutomationJobRequest {
   return {
     name: job.name,
@@ -120,7 +85,6 @@ export function automationJobToDraft(job: AutomationJob): CreateAutomationJobReq
     target_kind: job.target_kind,
     loop_target: job.loop_target ?? undefined,
     workspace_id: job.workspace_id,
-    task: job.task,
     enabled: job.enabled,
     retry: normalizeAutomationRetry(job.retry),
     fire_limit: {
@@ -168,6 +132,8 @@ export function createAutomationTriggerDraft(
 export const LOOP_TARGET_KIND = "loop";
 /** A trigger that stores its event for an always-on agent's next check (S10); triggers only. */
 export const AGENT_INSTANCE_TARGET_KIND = "agent_instance";
+/** A preserved legacy `job.task` automation that can no longer run (S10). */
+export const RETIRED_TARGET_KIND = "retired_target";
 const AGENT_TARGET_KIND = "agent";
 
 export type AutomationTargetMode = "agent" | "loop";

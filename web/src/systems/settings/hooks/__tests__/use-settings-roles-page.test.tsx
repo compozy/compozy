@@ -97,15 +97,15 @@ describe("useSettingsRolesPage", () => {
     );
 
     expect(renderLengths.length).toBeGreaterThan(0);
-    expect(renderLengths.every(length => length === 2)).toBe(true);
-    expect(result.current.roles).toHaveLength(2);
+    expect(renderLengths.every(length => length === 1)).toBe(true);
+    expect(result.current.roles).toHaveLength(1);
   });
   it("Should build the role view-models in product order once both reads resolve", async () => {
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useSettingsRolesPage(), { wrapper });
 
-    await waitFor(() => expect(result.current.roles).toHaveLength(2));
-    expect(result.current.roles[0].role).toBe("coordinator");
+    await waitFor(() => expect(result.current.roles).toHaveLength(1));
+    expect(result.current.roles[0].role).toBe("auto_title");
     expect(result.current.isEmpty).toBe(false);
   });
 
@@ -118,8 +118,10 @@ describe("useSettingsRolesPage", () => {
     expect(result.current.roles).toHaveLength(0);
   });
 
-  it("Should reject a partial closed-role projection", async () => {
-    vi.mocked(getRolesStatus).mockResolvedValue({ roles: rolesStatusFixture.roles.slice(0, 1) });
+  it("Should reject an incomplete closed-role projection", async () => {
+    vi.mocked(getRolesStatus).mockResolvedValue({
+      roles: [{ ...rolesStatusFixture.roles[0], role: "unknown" }],
+    });
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useSettingsRolesPage(), { wrapper });
 
@@ -131,7 +133,7 @@ describe("useSettingsRolesPage", () => {
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useSettingsRolesPage(), { wrapper });
 
-    await waitFor(() => expect(result.current.roles).toHaveLength(2));
+    await waitFor(() => expect(result.current.roles).toHaveLength(1));
 
     act(() => result.current.setRoleField("auto_title", "model", "claude-haiku-4-5"));
     expect(result.current.isDirty).toBe(true);
@@ -147,11 +149,11 @@ describe("useSettingsRolesPage", () => {
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useSettingsRolesPage(), { wrapper });
 
-    await waitFor(() => expect(result.current.roles).toHaveLength(2));
+    await waitFor(() => expect(result.current.roles).toHaveLength(1));
 
     // Separate events: the edits re-render the draft, then the save submits it.
     act(() => result.current.setRoleField("auto_title", "model", "claude-haiku-4-5"));
-    act(() => result.current.setRoleField("coordinator", "max_children", 3));
+    act(() => result.current.setRoleEnabled("auto_title", false));
     act(() => result.current.handleSave());
 
     await waitFor(() =>
@@ -159,14 +161,14 @@ describe("useSettingsRolesPage", () => {
     );
     const body = vi.mocked(updateSettingsRoles).mock.calls[0][0];
     expect(body.config.auto_title.model).toBe("claude-haiku-4-5");
-    expect(body.config.coordinator.max_children).toBe(3);
+    expect(body.config.auto_title.enabled).toBe(false);
   });
 
   it("Should refetch both reads on retry", async () => {
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useSettingsRolesPage(), { wrapper });
 
-    await waitFor(() => expect(result.current.roles).toHaveLength(2));
+    await waitFor(() => expect(result.current.roles).toHaveLength(1));
     expect(getRolesStatus).toHaveBeenCalledTimes(1);
     expect(getSettingsRoles).toHaveBeenCalledTimes(1);
 
@@ -181,7 +183,7 @@ describe("useSettingsRolesPage", () => {
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useSettingsRolesPage(), { wrapper });
 
-    await waitFor(() => expect(result.current.roles).toHaveLength(2));
+    await waitFor(() => expect(result.current.roles).toHaveLength(1));
 
     act(() => result.current.addFallback("auto_title"));
     expect(result.current.isInvalid).toBe(true);
@@ -195,14 +197,14 @@ describe("useSettingsRolesPage", () => {
     vi.mocked(updateSettingsRoles).mockResolvedValue(appliedMutation);
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useSettingsRolesPage(), { wrapper });
-    await waitFor(() => expect(result.current.roles).toHaveLength(2));
+    await waitFor(() => expect(result.current.roles).toHaveLength(1));
 
     const focus = vi.fn();
     act(() => {
-      result.current.registerFieldRef("coordinator.max_children")({
+      result.current.registerFieldRef("auto_title.limit")({
         focus,
       } as unknown as HTMLElement);
-      result.current.setNumberFieldValidity("coordinator.max_children")("Enter a value.");
+      result.current.setNumberFieldValidity("auto_title.limit")("Enter a value.");
     });
     act(() => result.current.handleSave());
 

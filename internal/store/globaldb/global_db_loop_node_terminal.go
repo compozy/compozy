@@ -10,12 +10,11 @@ import (
 	"time"
 
 	looppkg "github.com/compozy/compozy/internal/loop"
-	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
-type loopNodeRunMetadata struct {
+type loopNodeExecutionMetadata struct {
 	Generation int    `json:"generation"`
 	NodeID     string `json:"node_id"`
 	ItemIndex  int    `json:"item_index"`
@@ -32,29 +31,50 @@ const (
 
 func recordLoopNodeTerminalWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
-	run taskpkg.Run,
+	exec globalSQLExecutor,
+	current *execution.Execution,
 	outcome string,
-	outputRef string,
+	resultPayload json.RawMessage,
+	explicitOutputRef string,
 	terminalAt time.Time,
 ) error {
-	loopRunID := strings.TrimSpace(run.LoopRunID)
-	if !run.IsLoopWorker() {
+	if current == nil || !current.IsLoopWorker() {
 		return nil
 	}
+	loopRunID := strings.TrimSpace(current.LoopRunID)
 	status := loopNodeOutputSucceeded
 	if outcome == loopNodeOutcomeFailure {
 		status = loopNodeOutputFailed
 	}
-	recorded, err := updateLoopNodeOutputStatusWithExecutor(ctx, exec, run, loopRunID, status, outputRef)
+	outputRef := strings.TrimSpace(explicitOutputRef)
+	externalizeBlob := false
+	if outcome != loopNodeOutcomeFailure {
+		if outputRef == "" && looppkg.OutputPayloadRequiresRef(resultPayload) {
+			outputRef = looppkg.OutputRefForPayload(resultPayload)
+			externalizeBlob = true
+		} else if outputRef == "" {
+			outputRef = loopNodeTerminalOutputRef("", resultPayload)
+		}
+	}
+	recorded, err := updateLoopNodeOutputStatusWithExecutor(ctx, exec, current, loopRunID, status, outputRef)
 	if err != nil {
 		return err
 	}
 	if !recorded {
-		return appendLoopNodeLateArrivalWithExecutor(ctx, exec, run, outcome, terminalAt)
+		// Late arrival: leave newer cell & loop_output_blobs untouched, but still count late tokens!
+		if _, err := refreshLoopTokensUsedWithExecutor(ctx, exec, loopRunID); err != nil {
+			return err
+		}
+		return appendLoopNodeLateArrivalWithExecutor(ctx, exec, current, outcome, terminalAt)
+	}
+	if externalizeBlob {
+		if err := upsertLoopOutputBlobWithExecutor(ctx, exec, outputRef, resultPayload, terminalAt); err != nil {
+			return err
+		}
 	}
 	affected, err := sqlcgen.New(exec).UpdateLoopRunNodeTerminal(ctx, sqlcgen.UpdateLoopRunNodeTerminalParams{
-		TerminalAt: store.FormatTimestamp(terminalAt), ID: loopRunID,
+		TerminalAt: terminalAt.UTC(),
+		ID:         loopRunID,
 	})
 	if err != nil {
 		return fmt.Errorf("store: record loop run %q node terminal progress: %w", loopRunID, err)
@@ -67,31 +87,25 @@ func recordLoopNodeTerminalWithExecutor(
 		return err
 	}
 	return appendLoopNodeTerminalEventsWithExecutor(
-		ctx,
-		exec,
-		run,
-		outcome,
-		outputRef,
-		tokensUsed,
-		terminalAt,
+		ctx, exec, current, outcome, outputRef, tokensUsed, terminalAt,
 	)
 }
 
 func appendLoopNodeLateArrivalWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
-	run taskpkg.Run,
+	exec globalSQLExecutor,
+	current *execution.Execution,
 	outcome string,
 	at time.Time,
 ) error {
-	metadata, ok, err := loopNodeMetadataFromTaskRun(run.Metadata)
+	metadata, ok, err := loopNodeMetadataFromExecution(current)
 	if err != nil {
 		return err
 	}
 	if !ok {
-		return fmt.Errorf("%w: loop worker %q has invalid lifecycle metadata", looppkg.ErrValidation, run.ID)
+		return fmt.Errorf("%w: loop worker %q has invalid lifecycle metadata", looppkg.ErrValidation, current.ID)
 	}
-	loopRun, err := getLoopRunByIDWithExecutor(ctx, exec, looppkg.RunID(run.LoopRunID))
+	loopRun, err := getLoopRunByIDWithExecutor(ctx, exec, looppkg.RunID(current.LoopRunID))
 	if err != nil {
 		return err
 	}
@@ -105,7 +119,7 @@ func appendLoopNodeLateArrivalWithExecutor(
 			loopRunEventPayloadKeyGeneration:  metadata.Generation,
 			loopRunEventPayloadKeyNodeID:      metadata.NodeID,
 			loopRunEventPayloadKeyItemIndex:   metadata.ItemIndex,
-			loopRunEventPayloadKeyTaskRunID:   run.ID,
+			loopRunEventPayloadKeyExecutionID: current.ID,
 			watchEventsPayloadAttemptKey:      metadata.Attempt,
 			loopRunEventPayloadKeyIssuedEpoch: metadata.Epoch,
 			globalDBOutcomeKey:                strings.TrimSpace(outcome),
@@ -116,48 +130,36 @@ func appendLoopNodeLateArrivalWithExecutor(
 
 func updateLoopNodeOutputStatusWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
-	run taskpkg.Run,
+	exec globalSQLExecutor,
+	current *execution.Execution,
 	loopRunID string,
 	status string,
 	outputRef string,
 ) (bool, error) {
-	metadata, ok, err := loopNodeMetadataFromTaskRun(run.Metadata)
+	metadata, ok, err := loopNodeMetadataFromExecution(current)
 	if err != nil {
 		return false, err
 	}
 	if !ok {
 		return false, fmt.Errorf(
-			"%w: loop worker %q has invalid lifecycle metadata",
-			looppkg.ErrValidation,
-			run.ID,
+			"%w: loop worker %q has invalid lifecycle metadata", looppkg.ErrValidation, current.ID,
 		)
 	}
+	trimmedRef := strings.TrimSpace(outputRef)
 	result, err := exec.ExecContext(
 		ctx,
 		`UPDATE loop_generation_outputs
 		 SET status = ?,
 		     output_ref = CASE WHEN ? = '' THEN output_ref ELSE ? END,
-		     task_run_id = ?
+		     execution_id = ?
 		 WHERE loop_run_id = ? AND generation = ? AND node_id = ? AND item_index = ?
-		   AND task_run_id = ? AND epoch = ?`,
-		status,
-		strings.TrimSpace(outputRef),
-		strings.TrimSpace(outputRef),
-		run.ID,
-		loopRunID,
-		metadata.Generation,
-		metadata.NodeID,
-		metadata.ItemIndex,
-		run.ID,
-		metadata.Epoch,
+		   AND execution_id = ? AND epoch = ?`,
+		status, trimmedRef, trimmedRef, current.ID,
+		loopRunID, metadata.Generation, metadata.NodeID, metadata.ItemIndex, current.ID, metadata.Epoch,
 	)
 	if err != nil {
 		return false, fmt.Errorf(
-			"store: update loop run %q node output for task run %q: %w",
-			loopRunID,
-			run.ID,
-			err,
+			"store: update loop run %q node output for execution %q: %w", loopRunID, current.ID, err,
 		)
 	}
 	affected, err := result.RowsAffected()
@@ -167,73 +169,73 @@ func updateLoopNodeOutputStatusWithExecutor(
 	if affected > 0 {
 		return true, nil
 	}
-	return inspectRejectedLoopNodeOutputWrite(ctx, exec, run, loopRunID, metadata)
+	return inspectRejectedLoopNodeOutputWrite(ctx, exec, current, loopRunID, metadata)
 }
 
 func inspectRejectedLoopNodeOutputWrite(
 	ctx context.Context,
-	exec taskSQLExecutor,
-	run taskpkg.Run,
+	exec globalSQLExecutor,
+	current *execution.Execution,
 	loopRunID string,
-	metadata loopNodeRunMetadata,
+	metadata loopNodeExecutionMetadata,
 ) (bool, error) {
 	var currentEpoch int64
-	var currentTaskRunID sql.NullString
+	var currentExecutionID sql.NullString
 	err := exec.QueryRowContext(
 		ctx,
-		`SELECT epoch, task_run_id
+		`SELECT epoch, execution_id
 		 FROM loop_generation_outputs
 		 WHERE loop_run_id = ? AND generation = ? AND node_id = ? AND item_index = ?`,
-		loopRunID,
-		metadata.Generation,
-		metadata.NodeID,
-		metadata.ItemIndex,
-	).Scan(&currentEpoch, &currentTaskRunID)
+		loopRunID, metadata.Generation, metadata.NodeID, metadata.ItemIndex,
+	).Scan(&currentEpoch, &currentExecutionID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, fmt.Errorf(
-				"%w: output %s/%d is missing for task run %q",
-				looppkg.ErrValidation,
-				metadata.NodeID,
-				metadata.ItemIndex,
-				run.ID,
+				"%w: output %s/%d is missing for execution %q",
+				looppkg.ErrValidation, metadata.NodeID, metadata.ItemIndex, current.ID,
 			)
 		}
 		return false, fmt.Errorf("store: inspect current loop node output: %w", err)
 	}
-	if currentEpoch != metadata.Epoch || currentTaskRunID.String != run.ID {
+	if currentEpoch != metadata.Epoch || currentExecutionID.String != current.ID {
 		return false, nil
 	}
 	return false, fmt.Errorf(
-		"%w: output %s/%d rejected task run %q at epoch %d",
-		looppkg.ErrStaleGenerationOutput,
-		metadata.NodeID,
-		metadata.ItemIndex,
-		run.ID,
-		metadata.Epoch,
+		"%w: output %s/%d rejected execution %q at epoch %d",
+		looppkg.ErrStaleGenerationOutput, metadata.NodeID, metadata.ItemIndex, current.ID, metadata.Epoch,
 	)
 }
 
-func loopNodeMetadataFromTaskRun(raw json.RawMessage) (loopNodeRunMetadata, bool, error) {
-	if len(raw) == 0 {
-		return loopNodeRunMetadata{}, false, nil
+func loopNodeMetadataFromExecution(current *execution.Execution) (loopNodeExecutionMetadata, bool, error) {
+	if current != nil && current.Generation != nil && current.NodeID != nil && current.ItemIndex != nil {
+		nodeID := strings.TrimSpace(*current.NodeID)
+		if *current.Generation > 0 && nodeID != "" && *current.ItemIndex >= 0 &&
+			current.Attempt >= 1 && current.CellEpoch >= 0 {
+			return loopNodeExecutionMetadata{
+				Generation: int(*current.Generation),
+				NodeID:     nodeID,
+				ItemIndex:  int(*current.ItemIndex),
+				Attempt:    int(current.Attempt),
+				Epoch:      current.CellEpoch,
+			}, true, nil
+		}
 	}
-	var metadata loopNodeRunMetadata
-	if err := json.Unmarshal(raw, &metadata); err != nil {
-		return loopNodeRunMetadata{}, false, fmt.Errorf(
-			"store: decode loop node task run metadata: %w",
-			err,
-		)
+	if current == nil || len(current.Metadata) == 0 {
+		return loopNodeExecutionMetadata{}, false, nil
+	}
+	var metadata loopNodeExecutionMetadata
+	if err := json.Unmarshal(current.Metadata, &metadata); err != nil {
+		return loopNodeExecutionMetadata{}, false, fmt.Errorf("store: decode loop node execution metadata: %w", err)
 	}
 	metadata.NodeID = strings.TrimSpace(metadata.NodeID)
 	if metadata.Generation <= 0 || metadata.NodeID == "" || metadata.ItemIndex < 0 ||
 		metadata.Attempt < 1 || metadata.Epoch < 0 {
-		return loopNodeRunMetadata{}, false, nil
+		return loopNodeExecutionMetadata{}, false, nil
 	}
 	return metadata, true, nil
 }
 
-func loopFailureOutputRef(failure taskpkg.RunFailure) string {
+func loopFailureOutputRef(failure execution.Failure) string {
 	if outputRef, ok := looppkg.ActionFailureOutputRefFromMetadata(failure.Metadata); ok {
 		return outputRef
 	}

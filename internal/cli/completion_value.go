@@ -18,7 +18,6 @@ const (
 	kindProvider
 	kindModel
 	kindSession
-	kindTask
 	kindLoop
 	kindAutomation
 	kindWorktree

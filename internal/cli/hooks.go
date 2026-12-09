@@ -268,7 +268,8 @@ func hookInfoRows(item HookCatalogRecord) []keyValue {
 		{Label: hooksEventValue, Value: stringOrDash(item.Event)},
 		{Label: authoredContextSourceValue, Value: stringOrDash(item.Source)},
 		{Label: "Skill Source", Value: stringOrDash(item.SkillSource)},
-		{Label: taskModeValue, Value: stringOrDash(item.Mode)},
+		{Label: cliOutputModeValue, Value: stringOrDash(item.Mode)},
+		{Label: cliOutputStateValue, Value: hookCatalogStateLabel(item)},
 		{Label: "Required", Value: strconv.FormatBool(item.Required)},
 		{Label: cliPriorityValue, Value: strconv.Itoa(item.Priority)},
 		{Label: "Timeout (ms)", Value: int64OrDash(item.TimeoutMS)},
@@ -368,7 +369,7 @@ func hookRunsBundle(runs []HookRunRecord) outputBundle {
 		runs,
 		runs,
 		"Hook Runs",
-		[]string{"Hook", hooksEventValue, taskOutcomeValue, cliDurationValue, hooksErrorValue},
+		[]string{"Hook", hooksEventValue, cliOutcomeValue, cliDurationValue, hooksErrorValue},
 		cliRunsKey,
 		[]string{
 			"hook_name",

@@ -131,7 +131,7 @@ func (h *BaseHandlers) mutateHeartbeatAuthority(c *gin.Context, action string) {
 			)
 			return
 		}
-		via := string(taskOriginKindForTransport(h.TransportName))
+		via := string(originKindForTransport(h.TransportName))
 		if c.Request.UserAgent() == operatorCLIUserAgent {
 			via = operatorViaCLI
 		} else if c.GetHeader("X-Compozy-Client-ID") != "" {
@@ -260,7 +260,7 @@ func (h *BaseHandlers) approveSavedHeartbeatAuthority(c *gin.Context, target aut
 			h.respondError(c, 422, pathErr)
 			return false
 		}
-		via := string(taskOriginKindForTransport(h.TransportName))
+		via := string(originKindForTransport(h.TransportName))
 		if c.Request.UserAgent() == operatorCLIUserAgent {
 			via = operatorViaCLI
 		} else if c.GetHeader("X-Compozy-Client-ID") != "" {

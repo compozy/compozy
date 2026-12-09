@@ -37,7 +37,6 @@ const (
 
 var (
 	ErrSessionManagerRequired    = errors.New("udsapi: session manager is required")
-	ErrTaskServiceRequired       = errors.New("udsapi: task service is required")
 	ErrObserverRequired          = errors.New("udsapi: observer is required")
 	ErrWorkspaceResolverRequired = errors.New("udsapi: workspace resolver is required")
 	ErrSocketPathTooLong         = errors.New("udsapi: socket path too long")
@@ -73,10 +72,10 @@ type Server struct {
 	sessionProcesses      core.SessionProcessService
 	sessionComponents     core.SessionComponentService
 	sessionCatalog        core.SessionCatalog
-	taskDesignations      core.TaskDesignationStore
 	skillExposureStore    store.SkillExposureRepository
 	skillExposureEvents   store.EventSummaryStore
-	tasks                 core.TaskService
+	scheduler             core.SchedulerService
+	finishedSessions      core.FinishedSessionSummarizer
 	observer              core.Observer
 	schemaStreams         core.SchemaStreamStatusReader
 	automation            core.AutomationManager
@@ -124,7 +123,6 @@ type Server struct {
 	agentInstances        *core.AgentInstanceAPI
 	sessionHealth         core.SessionHealthReader
 	wakeEvents            core.HeartbeatWakeEventReader
-	coordinatorRole       core.CoordinatorRoleResolver
 	roles                 core.RolesStatusProvider
 	skillsRegistry        core.SkillsRegistry
 	skillResources        core.SkillResourceSyncer
@@ -269,11 +267,9 @@ func WithSessionHealthReader(reader core.SessionHealthReader) Option {
 	}
 }
 
-// WithCoordinatorRole injects the resolved coordinator policy reader.
-func WithCoordinatorRole(resolver core.CoordinatorRoleResolver) Option {
-	return func(server *Server) {
-		server.coordinatorRole = resolver
-	}
+// WithFinishedSessionSummarizer injects daily finished-session summary reads.
+func WithFinishedSessionSummarizer(summarizer core.FinishedSessionSummarizer) Option {
+	return func(server *Server) { server.finishedSessions = summarizer }
 }
 
 // WithRolesStatusProvider injects the effective role configuration reader.
@@ -330,11 +326,6 @@ func WithProviderAuthSuccess(callback func()) Option {
 	return func(server *Server) {
 		server.onProviderAuthSuccess = callback
 	}
-}
-
-// WithTaskDesignationStore injects persisted task fan-out summaries.
-func WithTaskDesignationStore(value core.TaskDesignationStore) Option {
-	return func(server *Server) { server.taskDesignations = value }
 }
 
 // WithSkillExposureStore injects the durable skill exposure projection and ledger.

@@ -6,17 +6,17 @@ import (
 	"net/http"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/transcriptblock"
 	"github.com/gin-gonic/gin"
 )
 
 type ExtensionComponentService interface {
-	ListExtensionComponents(context.Context, taskpkg.ActorContext, string) (contract.ExtensionComponentsResponse, error)
+	ListExtensionComponents(context.Context, actorpkg.Context, string) (contract.ExtensionComponentsResponse, error)
 	RenderExtensionComponent(
-		context.Context, taskpkg.ActorContext, contract.RenderExtensionComponentRequest,
+		context.Context, actorpkg.Context, contract.RenderExtensionComponentRequest,
 	) (contract.RenderExtensionComponentResponse, error)
 }
 
@@ -83,7 +83,7 @@ func (h *BaseHandlers) extensionComponentService(c *gin.Context) (ExtensionCompo
 }
 
 func (h *BaseHandlers) extensionActorMatchesWorkspace(
-	c *gin.Context, actor taskpkg.ActorContext, ref string,
+	c *gin.Context, actor actorpkg.Context, ref string,
 ) bool {
 	if strings.TrimSpace(ref) == "" {
 		return true

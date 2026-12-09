@@ -114,7 +114,7 @@ func loopGenerationOutputsPayload(
 			ItemIndex:       output.ItemIndex,
 			Status:          output.Status,
 			OutputRef:       output.OutputRef,
-			TaskRunID:       output.TaskRunID,
+			ExecutionID:     output.ExecutionID,
 			SessionID:       output.SessionID,
 			ChildLoopRunID:  output.ChildLoopRunID,
 			ResolvedRuntime: loopResolvedRuntimePayload(output.ResolvedRuntime),

@@ -2,12 +2,10 @@ package loop
 
 import (
 	"fmt"
-
-	"github.com/compozy/compozy/internal/task"
 )
 
 func applyGateEvaluationIntents(
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	run Run,
 	generation int,
 	evaluations *gateEvaluationCollector,
@@ -101,7 +99,7 @@ func cloneInt64(value *int64) *int64 {
 }
 
 func applyGenerationIntent(
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	intent GenerationIntent,
 ) error {
 	if plan == nil || plan.PostReserveSnapshot == nil {

@@ -10,11 +10,14 @@ import { useLoopRunTopbar } from "./hooks/use-loop-run-topbar";
 import { useCurrentWindowLiveDataEnabled } from "../../hooks/use-window-live-data-enabled";
 import {
   isTerminalLoopStatus,
+  LoopExecutionSheet,
   LoopForkDialog,
   LoopNodeAmendDialog,
   LoopNodeControlDialog,
   LoopNodeRerunDialog,
   LoopNodeRowActions,
+  LoopQuarantineBulkDialog,
+  LoopQuarantineResultsSheet,
   LoopQuarantineSheet,
   LoopRunControlDialog,
   LoopRunPageBody,
@@ -103,7 +106,17 @@ function LoopRunDetail({
   requestFocus,
 }: LoopRunDetailProps) {
   const detail = useLoopRunDetail(workspaceId, runId, { liveDataEnabled });
-  const { page, nodeControls, requests, timetravel, dialogs, events, goalTurns } = detail;
+  const {
+    page,
+    nodeControls,
+    quarantineRecovery,
+    onOpenExecution,
+    requests,
+    timetravel,
+    dialogs,
+    events,
+    goalTurns,
+  } = detail;
   useLoopRunTopbar(detail, { runId, openLoops, openRuns, navigate, bindingSearch });
 
   // "No run yet", not "fetching": a window outside the live-data budget has not started its
@@ -176,7 +189,22 @@ function LoopRunDetail({
                 />
               )
         }
-        onOpenQuarantine={nodeControls.openQuarantine}
+        onOpenExecution={onOpenExecution}
+        onOpenQuarantine={nodeId => {
+          quarantineRecovery.closeGroup();
+          nodeControls.openQuarantine(nodeId);
+        }}
+        onOpenQuarantineGroup={reason => {
+          nodeControls.closeQuarantine();
+          quarantineRecovery.openGroup(reason);
+        }}
+        onQuarantineGroupAction={quarantineRecovery.openGroupAction}
+        onSingleWatchAmend={quarantineRecovery.openSingleWatchAmend}
+        onSingleNodeVerb={(verb, node) => nodeControls.onVerb(verb, node)}
+        isQuarantinePending={quarantineRecovery.isPending}
+        onResumeRun={page.handleResume}
+        onCancelRun={() => dialogs.openRunControl("cancel")}
+        pendingRunVerb={page.pendingRunVerb}
         onDecision={page.handleDecision}
         requests={page.requests}
         requestFocus={requestFocus}
@@ -211,12 +239,22 @@ function LoopRunDetailDialogs({
   runId: string;
   run: NonNullable<ReturnType<typeof useLoopRunDetail>["page"]["effectiveRun"]>;
 }) {
-  const { page, nodeControls, timetravel, dialogs } = detail;
+  const {
+    page,
+    nodeControls,
+    quarantineRecovery,
+    executionTarget,
+    onOpenExecution,
+    timetravel,
+    dialogs,
+  } = detail;
   const quarantineNode =
     nodeControls.quarantineNodeId === null
       ? null
       : (page.nodesById.get(nodeControls.quarantineNodeId) ?? null);
-  const sheetNestsNodeDialog = quarantineNode !== null && nodeControls.request !== null;
+  const quarantineGroup = quarantineNode ? null : quarantineRecovery.activeGroup;
+  const quarantineSheetOpen = quarantineNode !== null || quarantineGroup !== null;
+  const sheetNestsNodeDialog = quarantineSheetOpen && nodeControls.request !== null;
 
   return (
     <>
@@ -300,14 +338,26 @@ function LoopRunDetailDialogs({
         waitingOnYouCount={page.waitingNodes.length}
       />
       <LoopQuarantineSheet
-        isRequeuePending={nodeControls.isPending}
+        definition={page.definition}
+        group={quarantineGroup}
+        isRequeuePending={nodeControls.isPending || quarantineRecovery.isPending}
         node={quarantineNode}
-        runEnded={isTerminalLoopStatus(run.status)}
+        onAmendWatch={quarantineRecovery.openSingleWatchAmend}
+        onGroupAction={quarantineRecovery.openGroupAction}
+        onInspectNode={nodeId => {
+          quarantineRecovery.closeGroup();
+          nodeControls.openQuarantine(nodeId);
+        }}
         onOpenChange={open => {
-          if (!open) nodeControls.closeQuarantine();
+          if (!open) {
+            nodeControls.closeQuarantine();
+            quarantineRecovery.closeGroup();
+          }
         }}
         onVerb={nodeControls.onVerb}
-        open={quarantineNode !== null}
+        open={quarantineSheetOpen}
+        runEnded={isTerminalLoopStatus(run.status)}
+        watchEvents={page.watchEvents}
       >
         {sheetNestsNodeDialog ? (
           <LoopNodeControlDialog
@@ -322,6 +372,40 @@ function LoopRunDetailDialogs({
           />
         ) : null}
       </LoopQuarantineSheet>
+      <LoopQuarantineBulkDialog
+        definition={page.definition}
+        error={quarantineRecovery.dialogError}
+        isPending={quarantineRecovery.isPending}
+        onConfirmBulkAmend={quarantineRecovery.confirmBulkAmend}
+        onConfirmBulkReason={quarantineRecovery.confirmBulkReason}
+        onConfirmSingleAmend={quarantineRecovery.confirmSingleAmend}
+        onOpenChange={open => {
+          if (!open) quarantineRecovery.closeDialog();
+        }}
+        request={quarantineRecovery.dialogRequest}
+        watchEvents={page.watchEvents}
+      />
+      <LoopQuarantineResultsSheet
+        isPending={quarantineRecovery.isPending}
+        onOpenChange={open => {
+          if (!open) quarantineRecovery.closeReport();
+        }}
+        onRepeatFailed={report => {
+          void quarantineRecovery.repeatFailed(report);
+        }}
+        onRetryAfterAmend={quarantineRecovery.retryAfterAmend}
+        remainingUnchanged={quarantineRecovery.remainingUnchangedForReport}
+        report={quarantineRecovery.report}
+      />
+      <LoopExecutionSheet
+        nowMs={page.nowMs}
+        onOpenChange={open => {
+          if (!open) onOpenExecution(null);
+        }}
+        runId={runId}
+        target={executionTarget}
+        workspaceId={workspaceId}
+      />
     </>
   );
 }

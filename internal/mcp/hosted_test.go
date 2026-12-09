@@ -3000,7 +3000,7 @@ func TestHostedServiceProjectionMatchesRegistrySessionProjection(t *testing.T) {
 		t.Parallel()
 
 		readID := tools.ToolIDToolInfo
-		mutateID := tools.ToolIDTaskRunFail
+		mutateID := tools.ToolIDLoopCancel
 		registry := hostedRuntimeRegistry(t, tools.PolicyInputs{
 			SystemPermissionMode: tools.PermissionModeApproveReads,
 			ApprovalAvailable:    false,
@@ -3067,7 +3067,7 @@ func TestHostedServiceCallUsesRegistryApprovalBridge(t *testing.T) {
 	t.Run("Should request daemon-mediated approval without accepting hosted approval tokens", func(t *testing.T) {
 		t.Parallel()
 
-		mutateID := tools.ToolIDTaskRunFail
+		mutateID := tools.ToolIDLoopCancel
 		bridge := &hostedApprovalBridge{}
 		registry := hostedRuntimeRegistry(t, tools.PolicyInputs{
 			SystemPermissionMode: tools.PermissionModeDenyAll,

@@ -133,8 +133,6 @@ type ResolutionReason string
 
 type ResolutionStatus string
 
-type ResolvedWorktreeMode string
-
 type ResourceGetParams struct {
 	Kind ResourceKind `json:"kind"`
 	ID   string       `json:"id"`
@@ -165,3 +163,5 @@ type ResourceScope struct {
 	Kind ResourceScopeKind `json:"kind"`
 	ID   string            `json:"id,omitempty"`
 }
+
+type ResourceScopeKind string

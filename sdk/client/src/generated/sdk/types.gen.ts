@@ -25,12 +25,6 @@ export type ACPCapsPayload = {
   supports_resume_session: boolean;
 };
 
-export type ACPOptionSelection = {
-  bool_value?: boolean | null;
-  id: string;
-  value_id?: string;
-};
-
 export type AccountApproval = {
   applied_result: string | null;
   can_decide: boolean;
@@ -252,11 +246,6 @@ export type AddMarketplaceSourceRequest = {
   ref: string;
 };
 
-export type AddTaskDependencyRequest = {
-  depends_on_task_id: string;
-  kind?: "blocks";
-};
-
 export type AdoptWorktreeRequest = {
   path: string;
 };
@@ -328,14 +317,15 @@ export type AgentClockPayload = {
 };
 
 export type AgentContextPayload = {
+  active_execution_leases?: Array<ExecutionLeaseSummaryPayload>;
   capabilities: AgentCapabilitySectionPayload;
   clock?: AgentClockPayload | null;
   limits: AgentLimitsPayload;
+  loop_execution: AgentLoopExecutionContextPayload;
   provenance: AgentContextProvenancePayload;
   self: AgentIdentityPayload;
   session: AgentSessionPayload;
   soul: AgentSoulSectionPayload;
-  task: AgentTaskContextPayload;
   workspace: AgentWorkspacePayload;
 };
 
@@ -352,10 +342,6 @@ export type AgentContextSectionMetaPayload = {
   limit: number;
   returned: number;
   truncated: boolean;
-};
-
-export type AgentCoordinatorConfigResponse = {
-  coordinator: CoordinatorConfigPayload;
 };
 
 export type AgentDefinitionShadowPayload = {
@@ -673,11 +659,38 @@ export type AgentLimitsPayload = {
   can_spawn_children: boolean;
   context_section_limit: number;
   governed_spawn_depth: number;
+  max_active_execution_leases: number;
   max_active_per_workspace?: number;
-  max_active_task_leases: number;
   max_children: number;
   max_spawn_depth: number;
   spawn_blocked_reason?: string;
+};
+
+export type AgentLoopExecutionContextPayload = {
+  attempt?: number;
+  available: boolean;
+  execution_id?: string;
+  generation?: number | null;
+  handoff_error?: string;
+  item_index?: number | null;
+  kind?: "coordinator" | "worker" | "goal_segment";
+  lease?: ExecutionLeaseSummaryPayload | null;
+  limits?: ExecutionContextLimitsPayload | null;
+  loop_name?: string;
+  loop_run_id?: string;
+  max_attempts?: number;
+  node_id?: string;
+  prior_attempts?: Array<ExecutionAttemptSummaryPayload>;
+  status?:
+    | "queued"
+    | "claimed"
+    | "starting"
+    | "running"
+    | "completed"
+    | "failed"
+    | "canceled"
+    | "needs_attention";
+  worktree_id?: string;
 };
 
 export type AgentMCPServerInput = {
@@ -722,9 +735,8 @@ export type AgentMCPServerJSON = {
 };
 
 export type AgentMePayload = {
-  active_task_leases: Array<TaskRunLeaseSummaryPayload>;
+  active_execution_leases: Array<ExecutionLeaseSummaryPayload>;
   capabilities: Array<AgentCapabilityPayload>;
-  coordinator: CoordinatorConfigPayload;
   limits: AgentLimitsPayload;
   self: AgentIdentityPayload;
   session: AgentSessionPayload;
@@ -1160,55 +1172,6 @@ export type AgentSpawnResponse = {
   spawn: AgentSpawnPayload;
 };
 
-export type AgentTaskClaimNextRequest = {
-  idempotency_key?: string;
-  lease_seconds?: number;
-  priority_min?: number;
-  required_capabilities?: Array<string>;
-  run_id?: string;
-  wait?: boolean;
-  workspace_id?: string;
-};
-
-export type AgentTaskClaimPayload = {
-  lease: TaskRunLeaseSummaryPayload;
-  run: TaskRunPayload;
-  task: TaskReferencePayload;
-};
-
-export type AgentTaskClaimResponse = {
-  claim: AgentTaskClaimPayload;
-};
-
-export type AgentTaskCompleteRequest = {
-  created_task_ids?: Array<string>;
-  result?: unknown;
-};
-
-export type AgentTaskContextPayload = {
-  available: boolean;
-  bundle?: ContextBundle | null;
-  lease?: TaskRunLeaseSummaryPayload | null;
-  task?: TaskReferencePayload | null;
-};
-
-export type AgentTaskFailRequest = {
-  error: string;
-  metadata?: unknown;
-};
-
-export type AgentTaskHeartbeatRequest = {
-  lease_seconds?: number;
-};
-
-export type AgentTaskLeaseResponse = {
-  lease: TaskRunLeaseSummaryPayload;
-};
-
-export type AgentTaskReleaseRequest = {
-  reason?: string;
-};
-
 export type AgentWorkspacePayload = {
   id?: string;
   name?: string;
@@ -1308,10 +1271,6 @@ export type ArtifactRef = {
 export type AttachSessionRequest = {
   attached_to?: string;
   ttl_seconds?: number;
-};
-
-export type AttachTaskRunSessionRequest = {
-  session_id: string;
 };
 
 export type AttentionNotificationPayload = {
@@ -1479,14 +1438,6 @@ export type Block = {
   root: TranscriptblockNode;
 };
 
-export type BlockedReason = {
-  block_id?: string;
-  depends_on_task_ids?: Array<string>;
-  kind?: "needs_input" | "capability" | "transient";
-  reason?: string;
-  source: "dependency" | "approval" | "paused" | "block";
-};
-
 export type Blocker = {
   expired?: boolean;
   expires_at?: string | null;
@@ -1551,23 +1502,6 @@ export type Budget = {
   wall_clock_sec: number;
 };
 
-export type BulkForceTaskRunItemPayload = {
-  error?: ErrorPayload | null;
-  ok: boolean;
-  run?: TaskRunPayload | null;
-  run_id: string;
-};
-
-export type BulkForceTaskRunRequest = {
-  metadata?: unknown;
-  reason?: string;
-  run_ids: Array<string>;
-};
-
-export type BulkForceTaskRunResponse = {
-  results: Array<BulkForceTaskRunItemPayload>;
-};
-
 export type BusyInputState = {
   default_mode: string;
   steer_capability: "steer_ext" | "concurrent_prompt" | "none";
@@ -1577,16 +1511,6 @@ export type BusyInputState = {
     | "pending_boundary"
     | "after_turn"
     | "interrupt_fallback";
-};
-
-export type CancelTaskRequest = {
-  metadata?: unknown;
-  reason?: string;
-};
-
-export type CancelTaskRunRequest = {
-  metadata?: unknown;
-  reason?: string;
 };
 
 export type CancelWorktreeExitActionRequest = {
@@ -1732,10 +1656,6 @@ export type ClarifyAnswer = {
   choice: number | null;
   fallback: boolean;
   text: string;
-};
-
-export type ClearTaskBlockRequest = {
-  note?: string;
 };
 
 export type CloseSessionComponentLiveResponse = {
@@ -1888,11 +1808,6 @@ export type CommandFlag = {
   repeatable: boolean;
   required: boolean;
   type: string;
-};
-
-export type CompleteTaskRunRequest = {
-  created_task_ids?: Array<string>;
-  result?: unknown;
 };
 
 export type Computer = {
@@ -2059,19 +1974,6 @@ export type Conflict = {
   code: string;
   current_id?: string;
   entity_id?: string;
-};
-
-export type ContextBundle = {
-  current_run?: RunSummary | null;
-  execution_profile?: ExecutionProfile | null;
-  handoff_summary?: string;
-  latest_event_seq: number;
-  limits: RuntimeLimits;
-  prior_attempts: Array<RunSummary>;
-  recent_events: Array<TimelineItem>;
-  review_continuation?: ReviewContinuation | null;
-  review_history: Array<RunReviewSummary>;
-  task: Reference;
 };
 
 export type ContinueSessionRequest = {
@@ -2312,26 +2214,6 @@ export type ContractWindowManagerTab = {
   root: WindowManagerLayoutNode;
 };
 
-export type CoordinatorConfigPayload = {
-  agent_name: string;
-  default_ttl_seconds: number;
-  enabled: boolean;
-  max_active_sessions_per_workspace: number;
-  max_children: number;
-  model?: string;
-  provider?: string;
-  source: "workspace" | "global" | "default";
-  workspace_id?: string;
-};
-
-export type CoordinatorProfile = {
-  agent_name?: string;
-  guidance?: string;
-  mode: "inherit" | "guided";
-  model?: string;
-  provider?: string;
-};
-
 export type CopyEffect = {
   content: string;
 };
@@ -2448,48 +2330,6 @@ export type CreateSessionRequest = {
 export type CreateSupportBundleRequest = {
   include_status?: boolean | null;
   yes: boolean;
-};
-
-export type CreateTaskBlockRequest = {
-  details?: unknown;
-  expires_at?: string | null;
-  kind: "needs_input" | "capability" | "transient";
-  reason: string;
-  run_id?: string;
-};
-
-export type CreateTaskChildRequest = {
-  approval_policy?: "none" | "manual";
-  auto_enqueue_on_ready?: boolean;
-  description?: string;
-  draft?: boolean;
-  id?: string;
-  identifier?: string;
-  max_attempts?: number | null;
-  metadata?: unknown;
-  owner?: Ownership | null;
-  priority?: "low" | "medium" | "high" | "urgent";
-  scope: "global" | "workspace" | "user" | "@user";
-  title: string;
-  wake_creator?: boolean | null;
-  workspace?: string;
-};
-
-export type CreateTaskRequest = {
-  approval_policy?: "none" | "manual";
-  auto_enqueue_on_ready?: boolean;
-  description?: string;
-  draft?: boolean;
-  id?: string;
-  identifier?: string;
-  max_attempts?: number | null;
-  metadata?: unknown;
-  owner?: Ownership | null;
-  priority?: "low" | "medium" | "high" | "urgent";
-  scope: "global" | "workspace" | "user" | "@user";
-  title: string;
-  wake_creator?: boolean | null;
-  workspace?: string;
 };
 
 export type CreateTriggerRequest = {
@@ -2776,11 +2616,6 @@ export type EmptyState = {
   title: string;
 };
 
-export type EnqueueTaskRunRequest = {
-  idempotency_key?: string;
-  metadata?: unknown;
-};
-
 export type EntitlementStatus = {
   plan: string;
   valid_until: string;
@@ -2814,21 +2649,65 @@ export type ErrorPayload = {
   unknown_keys?: Array<string>;
 };
 
+export type ExecutionAttemptSummaryPayload = {
+  attempt: number;
+  ended_at?: string | null;
+  error?: string;
+  id: string;
+  kind: "coordinator" | "worker" | "goal_segment";
+  max_attempts?: number;
+  queued_at: string;
+  recovery_count: number;
+  session_id?: string;
+  started_at?: string | null;
+  status:
+    | "queued"
+    | "claimed"
+    | "starting"
+    | "running"
+    | "completed"
+    | "failed"
+    | "canceled"
+    | "needs_attention";
+  worktree_id?: string;
+};
+
+export type ExecutionContextLimitsPayload = {
+  context_max_bytes: number;
+  max_runtime_seconds: number;
+  summary_max_bytes: number;
+};
+
+export type ExecutionLeaseSummaryPayload = {
+  attempt: number;
+  claim_token_hash?: string;
+  claimed_by?: ActorIdentity | null;
+  execution_id: string;
+  generation?: number | null;
+  heartbeat_at?: string | null;
+  item_index?: number | null;
+  kind: "coordinator" | "worker" | "goal_segment";
+  lease_until?: string | null;
+  loop_name?: string;
+  loop_run_id: string;
+  max_attempts?: number;
+  node_id?: string;
+  session_id?: string;
+  status:
+    | "queued"
+    | "claimed"
+    | "starting"
+    | "running"
+    | "completed"
+    | "failed"
+    | "canceled"
+    | "needs_attention";
+  worktree_id?: string;
+};
+
 export type ExecutionPolicy = {
   retry_safe: boolean;
   single_flight: boolean;
-};
-
-export type ExecutionProfile = {
-  coordinator: CoordinatorProfile;
-  created_at: string;
-  participants: ParticipantPolicy;
-  review: ReviewProfile;
-  runtime: RuntimePolicy;
-  task_id: string;
-  updated_at: string;
-  worker: WorkerProfile;
-  worktree: WorktreePolicy;
 };
 
 export type ExtensionCommandGroupPayload = {
@@ -3233,22 +3112,6 @@ export type FSEntryPayload = {
   path: string;
 };
 
-export type FailTaskRunRequest = {
-  error: string;
-  metadata?: unknown;
-};
-
-export type FanOutTaskRunsRequest = {
-  designations: Array<TaskFanOutRunDesignationRequest>;
-  idempotency_key?: string;
-  worktree_per_run?: boolean;
-};
-
-export type FanOutTaskRunsResponse = {
-  designation_group_id: string;
-  runs: Array<TaskRunPayload>;
-};
-
 export type FanoutRollup = {
   done: number;
   failed: number;
@@ -3366,19 +3229,18 @@ export type FileSearchTotals = {
   matches: number;
 };
 
+export type FinishedSessionDayPayload = {
+  date: string;
+  finished: number;
+};
+
+export type FinishedSessionsSummaryResponse = {
+  days: Array<FinishedSessionDayPayload>;
+};
+
 export type FireLimitConfig = {
   max: number;
   window: string;
-};
-
-export type ForceFailTaskRunRequest = {
-  metadata?: unknown;
-  reason: string;
-};
-
-export type ForceReleaseTaskRunRequest = {
-  metadata?: unknown;
-  reason?: string;
 };
 
 export type ForkLoopRequest = {
@@ -3800,21 +3662,12 @@ export type Graph = {
     events?: Array<{
       filter?: string;
       kind:
-        | "task.status_changed"
-        | "task.blocked"
-        | "task.unblocked"
-        | "task.needs_attention"
-        | "task.recovered"
-        | "task.run.completed"
-        | "task.run.failed"
         | "loop.terminal"
         | "loop.node.terminal"
+        | "loop.execution.completed"
+        | "loop.execution.failed"
         | "automation.run.completed"
         | "automation.run.failed"
-        | "coordinator.spawned"
-        | "coordinator.decision"
-        | "coordinator.stopped"
-        | "coordinator.failed"
         | "event.post_record";
     }>;
     expires?: {
@@ -4524,6 +4377,8 @@ export type HookCatalogPayload = {
   order: number;
   priority: number;
   required: boolean;
+  retired?: boolean;
+  retirement_replacement?: string;
   skill_source?: string;
   source: string;
   timeout_ms?: number;
@@ -4735,8 +4590,13 @@ export type JobResponse = {
 
 export type JobTaskConfig = {
   description?: string;
-  owner?: Ownership | null;
+  owner?: JobTaskOwnership | null;
   title?: string;
+};
+
+export type JobTaskOwnership = {
+  kind?: string;
+  ref?: string;
 };
 
 export type JobsResponse = {
@@ -4823,6 +4683,40 @@ export type LoopBudget = {
   on_exceeded?: "halt" | "escalate";
   tokens: number;
   wall_clock_sec: number;
+};
+
+export type LoopBulkNodeAmendRequest = {
+  events: Array<LoopWatchEventOverride>;
+  limit?: number;
+  node_ids?: Array<string>;
+  note?: string;
+  reason: string;
+};
+
+export type LoopBulkNodeReasonRequest = {
+  limit?: number;
+  node_ids?: Array<string>;
+  note?: string;
+  reason: string;
+};
+
+export type LoopBulkNodeResponse = {
+  action?: string;
+  failed: number;
+  reason?: string;
+  results: Array<LoopBulkNodeResultItem>;
+  skipped: number;
+  succeeded: number;
+};
+
+export type LoopBulkNodeResultItem = {
+  code?: string;
+  item_index: number;
+  message?: string;
+  node_id: string;
+  outcome: string;
+  run_id?: string;
+  workspace_id?: string;
 };
 
 export type LoopCatalogAggregateEntryPayload = {
@@ -5139,6 +5033,120 @@ export type LoopEnvironment = {
   worktree_ref?: string;
 };
 
+export type LoopExecution = {
+  attempt: number;
+  ended_at: string | null;
+  error: string | null;
+  failure_kind: string;
+  generation: number | null;
+  has_result: boolean;
+  id: string;
+  item_index: number | null;
+  kind: "coordinator" | "worker" | "goal_segment";
+  loop_run_id: string;
+  node_id: string | null;
+  previous_execution_id: string | null;
+  profile_id: string;
+  queued_at: string;
+  session_id: string | null;
+  started_at: string | null;
+  status:
+    | "queued"
+    | "claimed"
+    | "starting"
+    | "running"
+    | "completed"
+    | "failed"
+    | "canceled"
+    | "needs_attention";
+  tokens_used: number;
+  workspace_id: string;
+};
+
+export type LoopExecutionDay = {
+  canceled: number;
+  date: string;
+  failed: number;
+  finished: number;
+  replaced: number;
+};
+
+export type LoopExecutionDetail = {
+  attempt: number;
+  claim_token_hash: string | null;
+  ended_at: string | null;
+  error: string | null;
+  failure_kind: string;
+  generation: number | null;
+  has_result: boolean;
+  id: string;
+  item_index: number | null;
+  kind: "coordinator" | "worker" | "goal_segment";
+  lease_until: string | null;
+  loop_run_id: string;
+  node_id: string | null;
+  previous_execution_id: string | null;
+  profile_id: string;
+  queued_at: string;
+  recovery_count: number;
+  session_id: string | null;
+  started_at: string | null;
+  status:
+    | "queued"
+    | "claimed"
+    | "starting"
+    | "running"
+    | "completed"
+    | "failed"
+    | "canceled"
+    | "needs_attention";
+  tokens_used: number;
+  workspace_id: string;
+  worktree_id: string | null;
+};
+
+export type LoopExecutionError = {
+  code: string;
+  message: string;
+};
+
+export type LoopExecutionHealthPayload = {
+  active_executions: number;
+  active_orphan_executions: number;
+  by_status?: {
+    [key: string]: number;
+  };
+  oldest_queue_age_ms: number;
+  oldest_queued_at?: string | null;
+  queue_depth_total: number;
+  status: string;
+  stuck_executions?: Array<StuckLoopExecutionPayload>;
+};
+
+export type LoopExecutionList = {
+  executions: Array<LoopExecution>;
+  page: LoopExecutionPage;
+};
+
+export type LoopExecutionPage = {
+  has_more: boolean;
+  limit: number;
+  next_cursor: string;
+  total: number;
+};
+
+export type LoopExecutionResultPage = {
+  data_base64: string;
+  eof: boolean;
+  next_offset: number;
+  offset: number;
+  total_bytes: number;
+};
+
+export type LoopExecutionSummary = {
+  days: Array<LoopExecutionDay>;
+};
+
 export type LoopForkRef = {
   generation: number;
   run_id: string;
@@ -5216,6 +5224,7 @@ export type LoopGenerationOutput = {
   attempt?: number;
   child_loop_run_id?: string;
   disposition?: string;
+  execution_id?: string;
   failure_class?: string;
   generation?: number;
   item_index?: number;
@@ -5225,7 +5234,6 @@ export type LoopGenerationOutput = {
   resolved_runtime?: LoopResolvedRuntime | null;
   session_id?: string;
   status: string;
-  task_run_id?: string;
 };
 
 export type LoopGenerationPayload = {
@@ -5313,14 +5321,16 @@ export type LoopNoProgress = {
 };
 
 export type LoopNodeAmendRequest = {
+  events?: Array<LoopWatchEventOverride>;
   generation?: number;
   item_index?: number;
-  payload: unknown;
+  payload?: unknown;
   reason?: string;
 };
 
 export type LoopNodeAmendResponse = {
   amendment: LoopNodeAmendmentPayload;
+  control?: LoopNodeControlPayload | null;
   ok: boolean;
 };
 
@@ -5435,15 +5445,6 @@ export type LoopPlanPayload = {
   resolved_inputs: {
     [key: string]: unknown;
   };
-};
-
-export type LoopProvenance = {
-  generation?: number | null;
-  item_index?: number | null;
-  loop_name?: string;
-  node_id?: string;
-  role: "coordinator" | "cell";
-  run_id: string;
 };
 
 export type LoopRequestAggregates = {
@@ -5561,6 +5562,7 @@ export type LoopRunPayload = {
   last_progress_at: string;
   loop_name: string;
   parent_loop_run_id?: string;
+  pause_reason?: string;
   pause_requested: boolean;
   profile_color?: string;
   profile_icon?: string;
@@ -5723,24 +5725,20 @@ export type LoopVersionConflictResponse = {
   error: string;
 };
 
+export type LoopWatchEventOverride = {
+  filter?: string;
+  kind: string;
+};
+
 export type LoopWatchEventSubscription = {
   filter?: string;
   kind:
-    | "task.status_changed"
-    | "task.blocked"
-    | "task.unblocked"
-    | "task.needs_attention"
-    | "task.recovered"
-    | "task.run.completed"
-    | "task.run.failed"
     | "loop.terminal"
     | "loop.node.terminal"
+    | "loop.execution.completed"
+    | "loop.execution.failed"
     | "automation.run.completed"
     | "automation.run.failed"
-    | "coordinator.spawned"
-    | "coordinator.decision"
-    | "coordinator.stopped"
-    | "coordinator.failed"
     | "event.post_record";
 };
 
@@ -6233,10 +6231,11 @@ export type ObserveHealthPayload = {
 
 export type ObserveOverviewPayload = {
   attention: OverviewAttentionPayload;
-  freshness: TaskDashboardFreshnessPayload;
+  freshness: OverviewFreshnessPayload;
   generated_at: string;
   outcomes: OverviewOutcomesPayload;
   pulse: OverviewPulsePayload;
+  scheduler_pause: SchedulerPauseHealthPayload;
   schema_version: string;
   system: OverviewSystemPayload;
   today: OverviewTodayPayload;
@@ -6343,11 +6342,6 @@ export type OpenURLEffect = {
 
 export type OptionalStringList = Array<string>;
 
-export type Origin = {
-  kind: "cli" | "web" | "uds" | "http" | "automation" | "extension" | "agent_session" | "daemon";
-  ref: string;
-};
-
 export type OutlineEntry = {
   at: string;
   preview: string;
@@ -6369,12 +6363,12 @@ export type OverviewAgentSharePayload = {
 export type OverviewAttentionItemPayload = {
   actions: Array<string>;
   detail?: string;
+  execution_id?: string;
   kind: string;
+  loop_run_id?: string;
   notification_id?: string;
   occurred_at: string;
-  run_id?: string;
   session_id?: string;
-  task_id?: string;
   title: string;
   workspace_id: string;
 };
@@ -6386,6 +6380,16 @@ export type OverviewAttentionPayload = {
   items: Array<OverviewAttentionItemPayload>;
   snapshot?: string;
   total: number;
+};
+
+export type OverviewFreshnessPayload = {
+  age_ms: number;
+  has_live_work: boolean;
+  latest_activity_at: string;
+  observed_at: string;
+  stale: boolean;
+  stale_after_ms: number;
+  status: string;
 };
 
 export type OverviewLongestSessionPayload = {
@@ -6443,7 +6447,7 @@ export type OverviewSystemPayload = {
 export type OverviewTodayPayload = {
   runs_completed: number;
   runs_failed: number;
-  tasks_closed: number;
+  sessions_finished: number;
 };
 
 export type OverviewUsageDayPayload = {
@@ -6464,21 +6468,9 @@ export type OverviewUsagePayload = {
   window_days: number;
 };
 
-export type Ownership = {
-  kind: "human" | "agent_session" | "automation" | "extension" | "pool";
-  ref: string;
-};
-
 export type Pagination = {
   has_more: boolean;
   page_size?: number;
-};
-
-export type ParticipantPolicy = {
-  allowed_agent_names?: Array<string>;
-  preferred_agent_names?: Array<string>;
-  preferred_capabilities?: Array<string>;
-  required_capabilities?: Array<string>;
 };
 
 export type PatchComputerRequest = {
@@ -6502,11 +6494,6 @@ export type PatchOp = {
   op: string;
   path: string;
   value?: unknown;
-};
-
-export type PauseTaskRequest = {
-  metadata?: unknown;
-  reason: string;
 };
 
 export type PendingInteractionPayload = {
@@ -6649,6 +6636,7 @@ export type ProfileRemovalSummary = {
   agent_instances: number;
   agent_memory_files: number;
   agents: number;
+  archived_task_records: number;
   config_keys: number;
   credential_overrides: number;
   desktop_partitions: number;
@@ -7038,7 +7026,6 @@ export type QuietWarning = {
 };
 
 export type RecapPayload = {
-  active_run?: TaskRunPayload | null;
   pending_inputs: number;
   pending_markers: number;
   recent_markers: Array<TranscriptMarkerPayload>;
@@ -7053,15 +7040,6 @@ export type RecapSnapshotPayload = {
   generated_at: string;
   queue_generation: number;
   transcript_cursor: number;
-};
-
-export type RecoverTaskRequest = {
-  note?: string;
-};
-
-export type RecoverTaskRunRequest = {
-  metadata?: unknown;
-  reason?: string;
 };
 
 export type Redaction = {
@@ -7159,30 +7137,6 @@ export type Ref = {
   kind?: string;
   script?: string;
   with?: unknown;
-};
-
-export type Reference = {
-  effective_paused?: boolean;
-  id: string;
-  identifier?: string;
-  latest_event_seq: number;
-  owner?: Ownership | null;
-  paused?: boolean;
-  paused_by_task_id?: string;
-  priority?: "low" | "medium" | "high" | "urgent";
-  scope: "global" | "workspace";
-  status:
-    | "draft"
-    | "pending"
-    | "blocked"
-    | "needs_attention"
-    | "ready"
-    | "in_progress"
-    | "completed"
-    | "failed"
-    | "canceled";
-  title: string;
-  workspace_id?: string;
 };
 
 export type ReloadExtensionRequest = {
@@ -7488,46 +7442,10 @@ export type ResumeSessionFromLaterRequest = {
   with_children?: boolean;
 };
 
-export type ResumeTaskRequest = {
-  metadata?: unknown;
-};
-
 export type RetryConfig = {
   base_delay: string;
   max_retries: number;
   strategy: "none" | "backoff";
-};
-
-export type RetryTaskRunRequest = {
-  metadata?: unknown;
-};
-
-export type RetryTaskRunResponse = {
-  previous_run: TaskRunPayload;
-  run: TaskRunPayload;
-};
-
-export type ReviewContinuation = {
-  missing_work: Array<string>;
-  next_round_guidance: string;
-  outcome: string;
-  reason: string;
-  review_id: string;
-  review_round: number;
-  reviewed_run_id: string;
-};
-
-export type ReviewProfile = {
-  acp_options?: Array<ACPOptionSelection>;
-  agent_name?: string;
-  allowed_agent_names?: Array<string>;
-  model?: string;
-  preferred_agent_names?: Array<string>;
-  preferred_capabilities?: Array<string>;
-  provider?: string;
-  reasoning_effort?: string;
-  required_capabilities?: Array<string>;
-  speed?: "normal" | "fast";
 };
 
 export type RoleDiagnostic = {
@@ -7579,11 +7497,11 @@ export type RosterNode = {
   attempt: number;
   attempts: Array<NodeAttemptView>;
   cancellation?: NodeCancellation | null;
-  cell_task_id?: string;
   child_loop_run_id?: string;
   ended_at?: string | null;
   generation: number;
   item_index: number;
+  latest_execution_id?: string;
   next_retry_at?: string | null;
   node_id: string;
   session_id?: string;
@@ -7648,11 +7566,6 @@ export type RunArtifact = {
   ref?: string;
 };
 
-export type RunDesignationSummary = {
-  brief?: string;
-  index: number;
-};
-
 export type RunLoopRequest = {
   config_overrides?: LoopConfig | null;
   inputs?: {
@@ -7710,39 +7623,6 @@ export type RunResponse = {
   run: RunPayload;
 };
 
-export type RunReviewRequest = {
-  attempt?: number;
-  deadline_at: string;
-  parent_review_id?: string;
-  policy?: "none" | "always" | "on_success" | "on_failure";
-  reason?: string;
-  review_round?: number;
-  run_id: string;
-  task_id: string;
-};
-
-export type RunReviewSummary = {
-  attempt: number;
-  outcome?: string;
-  reason?: string;
-  review_id: string;
-  review_round: number;
-  reviewed_at?: string;
-  reviewer_label?: string;
-  run_id: string;
-  status: string;
-};
-
-export type RunReviewVerdict = {
-  confidence: number | null;
-  delivery_id: string;
-  missing_work?: unknown;
-  next_round_guidance?: string;
-  outcome: "approved" | "rejected" | "blocked" | "error" | "timeout" | "invalid_output";
-  reason: string;
-  review_text?: string;
-};
-
 export type RunSessionComponentActionRequest = {
   draft_variant?: string;
   revision?: string;
@@ -7751,43 +7631,6 @@ export type RunSessionComponentActionRequest = {
 
 export type RunSessionComponentActionResponse = {
   result: SessionComponentActionResult;
-};
-
-export type RunSummary = {
-  attempt: number;
-  claim_token_hash?: string;
-  claimed_at: string;
-  claimed_by?: ActorIdentity | null;
-  designation?: RunDesignationSummary | null;
-  designation_group_id?: string;
-  ended_at: string;
-  error?: string;
-  failure_kind?: string;
-  heartbeat_at: string;
-  id: string;
-  lease_until: string;
-  loop_run_id?: string;
-  max_attempts: number;
-  previous_run_id?: string;
-  queued_at: string;
-  recovery_count: number;
-  resolved_worktree_mode?: "inherit" | "none" | "ref" | "per_run";
-  resolved_worktree_ref?: string;
-  run_kind?: number;
-  session_id?: string;
-  started_at: string;
-  status:
-    | "queued"
-    | "claimed"
-    | "starting"
-    | "running"
-    | "completed"
-    | "failed"
-    | "canceled"
-    | "needs_attention";
-  task_id: string;
-  tokens_used?: number;
-  worktree_id?: string;
 };
 
 export type RunUsage = {
@@ -7843,12 +7686,6 @@ export type RuntimeIdentityPayload = {
   schema_version: string;
 };
 
-export type RuntimeLimits = {
-  context_body_max_bytes: number;
-  max_runtime_seconds: number;
-  summary_max_bytes: number;
-};
-
 export type RuntimeMCPImportRequest = {
   name?: string;
   profile?: string;
@@ -7880,10 +7717,6 @@ export type RuntimeMatch = {
 export type RuntimeMode = {
   can_disable: boolean;
   mode: string;
-};
-
-export type RuntimePolicy = {
-  mode: "default" | "evidence";
 };
 
 export type RuntimeRestartPayload = {
@@ -7922,20 +7755,6 @@ export type ScheduleSpec = {
   time?: string;
 };
 
-export type SchedulerBacklogPayload = {
-  runs: Array<SchedulerBacklogRunPayload>;
-  total: number;
-};
-
-export type SchedulerBacklogResponse = {
-  backlog: SchedulerBacklogPayload;
-};
-
-export type SchedulerBacklogRunPayload = {
-  run: TaskRunPayload;
-  task: TaskSummaryPayload;
-};
-
 export type SchedulerCountersPayload = {
   capacity_waiting_runs: number;
   cycles: number;
@@ -7962,6 +7781,14 @@ export type SchedulerDrainResponse = {
   timed_out?: boolean;
 };
 
+export type SchedulerPauseHealthPayload = {
+  paused: boolean;
+  paused_at?: string | null;
+  paused_by?: string;
+  reason?: string;
+  updated_at?: string | null;
+};
+
 export type SchedulerPauseRequest = {
   reason?: string;
 };
@@ -7979,9 +7806,7 @@ export type SchedulerStatusPayload = {
   paused_at?: string | null;
   paused_by?: string;
   paused_reason?: string;
-  paused_task_count: number;
   queued_run_count: number;
-  starved_run_count: number;
 };
 
 export type SchedulerStatusResponse = {
@@ -9703,20 +9528,6 @@ export type SettingsConfigPathsPayload = {
   log_file: string;
 };
 
-export type SettingsCoordinatorRoleConfigPayload = {
-  acp_options: Array<AgentACPOptionSelection>;
-  agent: string;
-  enabled: boolean;
-  fallback_chain: Array<SettingsRoleFallbackPayload>;
-  max_active_sessions_per_workspace: number;
-  max_children: number;
-  model: string;
-  provider: string;
-  reasoning_effort: string;
-  speed?: "normal" | "fast";
-  ttl: string;
-};
-
 export type SettingsDaemonPayload = {
   memory_report_interval: string;
   reload_timeouts: SettingsDaemonReloadTimeoutsPayload;
@@ -9920,25 +9731,6 @@ export type SettingsHookDeclarationPayload = {
     | "permission.denied"
     | "context.pre_compact"
     | "context.post_compact"
-    | "coordinator.pre_spawn"
-    | "coordinator.spawned"
-    | "coordinator.decision"
-    | "coordinator.stopped"
-    | "coordinator.failed"
-    | "task.blocked"
-    | "task.unblocked"
-    | "task.needs_attention"
-    | "task.recovered"
-    | "task.status_changed"
-    | "task.run.enqueued"
-    | "task.run.pre_claim"
-    | "task.run.post_claim"
-    | "task.run.lease_extended"
-    | "task.run.lease_expired"
-    | "task.run.lease_recovered"
-    | "task.run.released"
-    | "task.run.completed"
-    | "task.run.failed"
     | "loop.started"
     | "loop.generation.pre"
     | "loop.generation.post"
@@ -9979,7 +9771,16 @@ export type SettingsHookDeclarationPayload = {
     | "terminal.recording_stopped"
     | "terminal.subscriber_evicted"
     | "terminal.limit_rejected"
-    | "agent.instance.proposal.picked";
+    | "agent.instance.proposal.picked"
+    | "loop.execution.enqueued"
+    | "loop.execution.pre_claim"
+    | "loop.execution.claimed"
+    | "loop.execution.lease_extended"
+    | "loop.execution.lease_expired"
+    | "loop.execution.lease_recovered"
+    | "loop.execution.released"
+    | "loop.execution.completed"
+    | "loop.execution.failed";
   executor_kind?: "native" | "subprocess" | "wasm";
   matcher: HookMatcher;
   metadata?: {
@@ -10599,7 +10400,6 @@ export type SettingsRoleFallbackPayload = {
 
 export type SettingsRolesConfigPayload = {
   auto_title: SettingsRoleConfigPayload;
-  coordinator: SettingsCoordinatorRoleConfigPayload;
 };
 
 export type SettingsRolesResponse = {
@@ -11518,10 +11318,6 @@ export type StartBinding = {
   kind: string;
 };
 
-export type StartTaskRunRequest = {
-  idempotency_key?: string;
-};
-
 export type StatusPayload = {
   automation: AutomationHealthPayload;
   config: ConfigRuntimeStatusPayload;
@@ -11529,14 +11325,15 @@ export type StatusPayload = {
   generated_at: string;
   health: ObserveHealthPayload;
   log_tail: LogTailStatusPayload;
+  loop_executions: LoopExecutionHealthPayload;
   mcp_servers?: Array<MCPServerStatusPayload>;
   otel?: OTelStatusPayload | null;
   providers?: Array<ProviderStatusPayload>;
+  scheduler_pause: SchedulerPauseHealthPayload;
   schema_version: string;
   sessions: SessionAggregatePayload;
   skills: SkillRuntimeStatusPayload;
   subprocess_health: SubprocessHealthAggregatePayload;
-  tasks: TaskHealthPayload;
 };
 
 export type SteerPromptRequest = {
@@ -11565,13 +11362,15 @@ export type StopWhenSpec =
       on_eval_error?: "fail" | "exit";
     };
 
-export type StuckTaskRunPayload = {
+export type StuckLoopExecutionPayload = {
   age_ms: number;
-  origin_kind: string;
-  run_id: string;
+  execution_id: string;
+  kind: string;
+  loop_run_id: string;
+  node_id?: string;
+  origin_kind?: string;
   session_id?: string;
   status: string;
-  task_id: string;
 };
 
 export type SubagentCancelPayload = {
@@ -11668,11 +11467,6 @@ export type SubagentWorktreePayload = {
   pull_request_status?: string;
 };
 
-export type SubmitTaskRunReviewVerdictRequest = {
-  run_id: string;
-  verdict: RunReviewVerdict;
-};
-
 export type SubprocessHealthAggregatePayload = {
   healthy: number;
   monitored: number;
@@ -11733,985 +11527,6 @@ export type SupportBundleOperationPayload = {
 
 export type SupportBundleOperationResponse = {
   operation: SupportBundleOperationPayload;
-};
-
-export type TaskBlockPayload = {
-  clear_note?: string;
-  cleared_at?: string | null;
-  cleared_by?: ActorIdentity | null;
-  created_at: string;
-  created_by: ActorIdentity;
-  details?: unknown;
-  expires_at?: string | null;
-  id: string;
-  kind: "needs_input" | "capability" | "transient";
-  reason: string;
-  task_id: string;
-  workspace_id?: string;
-};
-
-export type TaskBlockResponse = {
-  block: TaskBlockPayload;
-};
-
-export type TaskBlocksResponse = {
-  blocks: Array<TaskBlockPayload>;
-};
-
-export type TaskCatalogFacetsPayload = {
-  owners: Array<TaskCatalogOwnerFacetPayload>;
-  statuses: Array<TaskCatalogStatusFacetPayload>;
-};
-
-export type TaskCatalogItemPayload = {
-  active_run?: TaskCatalogRunPayload | null;
-  approval_policy?: "none" | "manual";
-  approval_state?: "not_required" | "pending" | "approved" | "rejected";
-  auto_enqueue_on_ready?: boolean;
-  child_count?: number;
-  closed_at?: string | null;
-  created_at: string;
-  created_by: ActorIdentity;
-  current_run_id?: string;
-  dependency_count?: number;
-  draft?: boolean;
-  id: string;
-  identifier?: string;
-  last_activity_at?: string | null;
-  latest_event_seq: number;
-  loop?: LoopProvenance | null;
-  max_attempts?: number;
-  needs_attention?: boolean;
-  needs_attention_at?: string | null;
-  needs_attention_by?: ActorIdentity | null;
-  needs_attention_reason?: string;
-  origin: Origin;
-  owner?: Ownership | null;
-  parent_task_id?: string;
-  priority?: "low" | "medium" | "high" | "urgent";
-  profile_color?: string;
-  profile_icon?: string;
-  profile_id: string;
-  profile_name: string;
-  scope: "global" | "workspace";
-  status:
-    | "draft"
-    | "pending"
-    | "blocked"
-    | "needs_attention"
-    | "ready"
-    | "in_progress"
-    | "completed"
-    | "failed"
-    | "canceled";
-  title: string;
-  updated_at: string;
-  wake_creator: boolean;
-  workspace_id?: string;
-};
-
-export type TaskCatalogOwnerFacetPayload = {
-  count: number;
-  owner: Ownership;
-};
-
-export type TaskCatalogRunPayload = {
-  attempt: number;
-  claimed_at?: string | null;
-  claimed_by?: ActorIdentity | null;
-  ended_at?: string | null;
-  error?: string;
-  failure_kind?: string;
-  heartbeat_at?: string | null;
-  id: string;
-  lease_until?: string | null;
-  max_attempts: number;
-  previous_run_id?: string;
-  queued_at: string;
-  recovery_count: number;
-  resolved_worktree_mode: "none" | "ref" | "per_run";
-  resolved_worktree_ref?: string;
-  session_id?: string;
-  started_at?: string | null;
-  status:
-    | "queued"
-    | "claimed"
-    | "starting"
-    | "running"
-    | "completed"
-    | "failed"
-    | "canceled"
-    | "needs_attention";
-  task_id: string;
-  worktree_id?: string;
-};
-
-export type TaskCatalogStatusFacetPayload = {
-  count: number;
-  status:
-    | "draft"
-    | "pending"
-    | "blocked"
-    | "needs_attention"
-    | "ready"
-    | "in_progress"
-    | "completed"
-    | "failed"
-    | "canceled";
-};
-
-export type TaskDashboardActiveRunPayload = {
-  age_ms: number;
-  attempt: number;
-  error?: string;
-  health_status: string;
-  last_activity_at: string;
-  latest_event_seq: number;
-  max_attempts: number;
-  run_id: string;
-  run_status:
-    | "queued"
-    | "claimed"
-    | "starting"
-    | "running"
-    | "completed"
-    | "failed"
-    | "canceled"
-    | "needs_attention";
-  scope: "global" | "workspace";
-  session_id?: string;
-  stuck: boolean;
-  task_id: string;
-  task_identifier?: string;
-  task_owner?: Ownership | null;
-  task_priority?: "low" | "medium" | "high" | "urgent";
-  task_status:
-    | "draft"
-    | "pending"
-    | "blocked"
-    | "needs_attention"
-    | "ready"
-    | "in_progress"
-    | "completed"
-    | "failed"
-    | "canceled";
-  task_title: string;
-  workspace_id?: string;
-};
-
-export type TaskDashboardActiveRunsPayload = {
-  claimed: number;
-  items?: Array<TaskDashboardActiveRunPayload>;
-  queued: number;
-  running: number;
-  starting: number;
-  total: number;
-};
-
-export type TaskDashboardBlockedCardPayload = {
-  awaiting_approval: number;
-  awaiting_dependencies: number;
-  health_status: string;
-  tasks: number;
-};
-
-export type TaskDashboardCardsPayload = {
-  blocked: TaskDashboardBlockedCardPayload;
-  failed: TaskDashboardFailedCardPayload;
-  in_progress: TaskDashboardInProgressCardPayload;
-  latency: TaskDashboardLatencyCardPayload;
-};
-
-export type TaskDashboardFailedCardPayload = {
-  failed_runs: number;
-  forced_stops: number;
-  health_status: string;
-  tasks: number;
-};
-
-export type TaskDashboardFreshnessPayload = {
-  age_ms: number;
-  has_live_work: boolean;
-  latest_activity_at: string;
-  observed_at: string;
-  stale: boolean;
-  stale_after_ms: number;
-  status: string;
-};
-
-export type TaskDashboardHealthPayload = {
-  active_orphan_runs: number;
-  queue_backlog: boolean;
-  status: string;
-  stuck_runs: number;
-};
-
-export type TaskDashboardInProgressCardPayload = {
-  active_runs: number;
-  claimed_runs: number;
-  health_status: string;
-  queued_runs: number;
-  running_runs: number;
-  starting_runs: number;
-  tasks: number;
-};
-
-export type TaskDashboardLatencyCardPayload = {
-  claim_latency_ms: TaskLatencyMetricPayload;
-  start_latency_ms: TaskLatencyMetricPayload;
-};
-
-export type TaskDashboardPayload = {
-  active_runs: TaskDashboardActiveRunsPayload;
-  cards: TaskDashboardCardsPayload;
-  freshness: TaskDashboardFreshnessPayload;
-  health: TaskDashboardHealthPayload;
-  queue: TaskDashboardQueuePayload;
-  status_breakdown?: Array<TaskDashboardStatusBreakdownPayload>;
-  totals: TaskDashboardTotalsPayload;
-};
-
-export type TaskDashboardQueueDepthPayload = {
-  count: number;
-  oldest_queue_age_ms: number;
-  oldest_queued_at: string;
-};
-
-export type TaskDashboardQueuePayload = {
-  backlog_status: string;
-  backlog_threshold_ms: number;
-  backlog_warning: boolean;
-  depth?: Array<TaskDashboardQueueDepthPayload>;
-  oldest_queue_age_ms: number;
-  oldest_queued_at: string;
-  total: number;
-};
-
-export type TaskDashboardResponse = {
-  dashboard: TaskDashboardPayload;
-};
-
-export type TaskDashboardStatusBreakdownPayload = {
-  count: number;
-  share_percent: number;
-  status:
-    | "draft"
-    | "pending"
-    | "blocked"
-    | "needs_attention"
-    | "ready"
-    | "in_progress"
-    | "completed"
-    | "failed"
-    | "canceled";
-};
-
-export type TaskDashboardTotalsPayload = {
-  active_runs: number;
-  awaiting_approval_tasks: number;
-  blocked_tasks: number;
-  canceled_runs: number;
-  canceled_tasks: number;
-  claimed_runs: number;
-  completed_runs: number;
-  completed_tasks: number;
-  dependency_blocked_tasks: number;
-  draft_tasks: number;
-  failed_runs: number;
-  failed_tasks: number;
-  in_progress_tasks: number;
-  pending_tasks: number;
-  queued_runs: number;
-  ready_tasks: number;
-  running_runs: number;
-  runs_total: number;
-  starting_runs: number;
-  tasks_total: number;
-};
-
-export type TaskDependencyPayload = {
-  created_at: string;
-  depends_on_task_id: string;
-  kind: "blocks";
-  task_id: string;
-};
-
-export type TaskDependencyReferencePayload = {
-  created_at: string;
-  depends_on: TaskReferencePayload;
-  depends_on_task_id: string;
-  kind: "blocks";
-  task_id: string;
-};
-
-export type TaskDesignationRollupPayload = {
-  created_at: string;
-  designation_group_id: string;
-  summary: unknown;
-  task_id: string;
-};
-
-export type TaskDetailPayload = {
-  children?: Array<TaskSummaryPayload>;
-  dependencies?: Array<TaskDependencyPayload>;
-  dependency_references?: Array<TaskDependencyReferencePayload>;
-  designation_rollups?: Array<TaskDesignationRollupPayload>;
-  events?: Array<TaskEventPayload>;
-  runs?: Array<TaskRunPayload>;
-  summary: TaskSummaryPayload;
-  task: TaskPayload;
-};
-
-export type TaskDetailResponse = {
-  task: TaskDetailPayload;
-};
-
-export type TaskEventPayload = {
-  actor: ActorIdentity;
-  event_type: string;
-  id: string;
-  origin: Origin;
-  payload?: unknown;
-  run_id?: string;
-  task_id: string;
-  timestamp: string;
-};
-
-export type TaskExecutionProfileResponse = {
-  profile: ExecutionProfile;
-};
-
-export type TaskExecutionRequest = {
-  idempotency_key?: string;
-  metadata?: unknown;
-};
-
-export type TaskExecutionResponse = {
-  run: TaskRunPayload;
-  task: TaskPayload;
-};
-
-export type TaskFanOutRunDesignationRequest = {
-  brief: string;
-  idempotency_key?: string;
-  metadata?: unknown;
-};
-
-export type TaskHealthPayload = {
-  active_orphan_runs: number;
-  forced_stops_since_start: number;
-  oldest_queue_age_ms: number;
-  oldest_queued_at?: string | null;
-  owner_totals?: Array<TaskOwnerTotalPayload>;
-  queue_depth?: Array<TaskQueueDepthPayload>;
-  queue_depth_total: number;
-  recovery_since_start: TaskRecoveryTotalsPayload;
-  run_totals?: Array<TaskRunTotalPayload>;
-  status: string;
-  stuck_runs?: Array<StuckTaskRunPayload>;
-  task_totals?: Array<TaskStatusTotalPayload>;
-};
-
-export type TaskInboxFacetsPayload = {
-  priorities: Array<TaskInboxPriorityFacetPayload>;
-  statuses: Array<TaskInboxStatusFacetPayload>;
-};
-
-export type TaskInboxItemPayload = {
-  approval_policy?: "none" | "manual";
-  approval_state?: "not_required" | "pending" | "approved" | "rejected";
-  blocking_reason?: string;
-  lane: "my_work" | "approvals" | "failed_runs" | "blocked" | "archived";
-  latest_activity_at: string;
-  run?: TaskCatalogRunPayload | null;
-  task: TaskInboxTaskPayload;
-  triage: TaskTriageStatePayload;
-};
-
-export type TaskInboxLaneGroupPayload = {
-  count: number;
-  items?: Array<TaskInboxItemPayload>;
-  lane: "my_work" | "approvals" | "failed_runs" | "blocked" | "archived";
-  unread_count: number;
-};
-
-export type TaskInboxPayload = {
-  archived_total: number;
-  facets: TaskInboxFacetsPayload;
-  groups: Array<TaskInboxLaneGroupPayload>;
-  page: CountedCursorPagePayload;
-  unread_total: number;
-};
-
-export type TaskInboxPriorityFacetPayload = {
-  count: number;
-  priority: "low" | "medium" | "high" | "urgent";
-};
-
-export type TaskInboxResponse = {
-  inbox: TaskInboxPayload;
-};
-
-export type TaskInboxStatusFacetPayload = {
-  count: number;
-  status:
-    | "draft"
-    | "pending"
-    | "blocked"
-    | "needs_attention"
-    | "ready"
-    | "in_progress"
-    | "completed"
-    | "failed"
-    | "canceled";
-};
-
-export type TaskInboxTaskPayload = {
-  id: string;
-  identifier?: string;
-  latest_event_seq: number;
-  owner?: Ownership | null;
-  priority?: "low" | "medium" | "high" | "urgent";
-  scope: "global" | "workspace";
-  status:
-    | "draft"
-    | "pending"
-    | "blocked"
-    | "needs_attention"
-    | "ready"
-    | "in_progress"
-    | "completed"
-    | "failed"
-    | "canceled";
-  title: string;
-  workspace_id?: string;
-};
-
-export type TaskInspectEventPayload = {
-  id: string;
-  outcome?: string;
-  run_id?: string;
-  session_id?: string;
-  summary?: string;
-  task_id?: string;
-  timestamp: string;
-  type: string;
-};
-
-export type TaskInspectPayload = {
-  as_of: string;
-  bound_session?: TaskInspectSessionPayload | null;
-  current_run?: TaskInspectRunPayload | null;
-  diagnostics?: Array<DiagnosticItem>;
-  next_action: string;
-  recent_events?: Array<TaskInspectEventPayload>;
-  recent_runs?: Array<TaskInspectRunPayload>;
-  scheduler: TaskInspectSchedulerPayload;
-  target: string;
-  task: TaskSummaryPayload;
-};
-
-export type TaskInspectResponse = {
-  inspect: TaskInspectPayload;
-};
-
-export type TaskInspectRunPayload = {
-  attempt: number;
-  bound_session_id?: string;
-  claim_token_hash_truncated?: string;
-  ended_at?: string | null;
-  failure_kind?: string;
-  heartbeat_age_seconds?: number | null;
-  heartbeat_at?: string | null;
-  last_error_summary?: string;
-  lease_until?: string | null;
-  previous_run_id?: string;
-  queued_at: string;
-  retries?: number;
-  run_id: string;
-  started_at?: string | null;
-  status:
-    | "queued"
-    | "claimed"
-    | "starting"
-    | "running"
-    | "completed"
-    | "failed"
-    | "canceled"
-    | "needs_attention";
-  task_id: string;
-};
-
-export type TaskInspectSchedulerPayload = {
-  paused: boolean;
-  paused_at?: string | null;
-  paused_by?: string;
-  reason?: string;
-  updated_at?: string | null;
-};
-
-export type TaskInspectSessionPayload = {
-  agent_name?: string;
-  failure_kind?: string;
-  last_activity_at?: string | null;
-  provider_name?: string;
-  session_id: string;
-  started_at?: string | null;
-  state?: string;
-  stop_reason?: string;
-  workspace_id?: string;
-};
-
-export type TaskLatencyMetricPayload = {
-  average_ms: number;
-  maximum_ms: number;
-  samples: number;
-};
-
-export type TaskOwnerTotalPayload = {
-  count: number;
-  owner_kind: string;
-  owner_ref: string;
-};
-
-export type TaskPayload = {
-  approval_policy?: "none" | "manual";
-  approval_state?: "not_required" | "pending" | "approved" | "rejected";
-  auto_enqueue_on_ready?: boolean;
-  /**
-   * Read projection of current blocking causes; mutation responses may omit it.
-   */
-  blocked_reasons?: Array<BlockedReason>;
-  closed_at?: string | null;
-  created_at: string;
-  created_by: ActorIdentity;
-  current_run_id?: string;
-  description?: string;
-  draft?: boolean;
-  effective_paused?: boolean;
-  id: string;
-  identifier?: string;
-  latest_event_seq: number;
-  loop?: LoopProvenance | null;
-  max_attempts?: number;
-  metadata?: unknown;
-  needs_attention?: boolean;
-  needs_attention_at?: string | null;
-  needs_attention_by?: ActorIdentity | null;
-  needs_attention_reason?: string;
-  origin: Origin;
-  owner?: Ownership | null;
-  parent_task_id?: string;
-  paused?: boolean;
-  paused_at?: string | null;
-  paused_by?: string;
-  paused_by_task_id?: string;
-  paused_reason?: string;
-  priority?: "low" | "medium" | "high" | "urgent";
-  profile_color?: string;
-  profile_icon?: string;
-  profile_id: string;
-  profile_name: string;
-  scope: "global" | "workspace";
-  status:
-    | "draft"
-    | "pending"
-    | "blocked"
-    | "needs_attention"
-    | "ready"
-    | "in_progress"
-    | "completed"
-    | "failed"
-    | "canceled";
-  title: string;
-  updated_at: string;
-  wake_creator: boolean;
-  workspace_id?: string;
-};
-
-export type TaskQueryErrorPayload = {
-  blockers?: Array<WorkspaceArchiveBlocker>;
-  client_message_id?: string;
-  code?: string;
-  config_path?: string;
-  current_revision?: string;
-  current_turn_id?: string;
-  details?: {
-    [key: string]: string;
-  };
-  diagnostic?: DiagnosticItem | null;
-  error: string;
-  field: string;
-  provider_error?: string;
-  retryable?: boolean;
-  unknown_keys?: Array<string>;
-};
-
-export type TaskQueueDepthPayload = {
-  count: number;
-  oldest_queue_age_ms: number;
-  oldest_queued_at?: string | null;
-};
-
-export type TaskRecoveryTotalsPayload = {
-  failed: number;
-  marked_running: number;
-  requeued: number;
-};
-
-export type TaskReferencePayload = {
-  effective_paused?: boolean;
-  id: string;
-  identifier?: string;
-  latest_event_seq: number;
-  owner?: Ownership | null;
-  paused?: boolean;
-  paused_by_task_id?: string;
-  priority?: "low" | "medium" | "high" | "urgent";
-  scope: "global" | "workspace";
-  status:
-    | "draft"
-    | "pending"
-    | "blocked"
-    | "needs_attention"
-    | "ready"
-    | "in_progress"
-    | "completed"
-    | "failed"
-    | "canceled";
-  title: string;
-  workspace_id?: string;
-};
-
-export type TaskResponse = {
-  task: TaskPayload;
-};
-
-export type TaskRunDetailPayload = {
-  run: TaskRunPayload;
-  session?: TaskRunSessionPayload | null;
-  summary: TaskRunOperationalSummaryPayload;
-  task?: TaskReferencePayload | null;
-};
-
-export type TaskRunDetailResponse = {
-  run: TaskRunDetailPayload;
-};
-
-export type TaskRunLeaseSummaryPayload = {
-  claim_token_hash?: string;
-  claimed_by?: ActorIdentity | null;
-  heartbeat_at?: string | null;
-  lease_until?: string | null;
-  run_id: string;
-  session_id?: string;
-  status:
-    | "queued"
-    | "claimed"
-    | "starting"
-    | "running"
-    | "completed"
-    | "failed"
-    | "canceled"
-    | "needs_attention";
-  task_id: string;
-};
-
-export type TaskRunOperationalSummaryPayload = {
-  cost_currency?: string | null;
-  cost_source?: "agent_reported" | "catalog_config" | "models_dev" | "builtin" | "none";
-  cost_status?: "actual" | "estimated" | "included" | "unknown";
-  input_tokens?: number | null;
-  last_activity_at: string;
-  last_event_type?: string;
-  output_tokens?: number | null;
-  tool_call_count?: number | null;
-  total_cost?: number | null;
-  total_tokens?: number | null;
-  turn_count?: number | null;
-};
-
-export type TaskRunPayload = {
-  attempt: number;
-  claim_token_hash?: string;
-  claimed_at?: string | null;
-  claimed_by?: ActorIdentity | null;
-  designation?: RunDesignationSummary | null;
-  designation_group_id?: string;
-  ended_at?: string | null;
-  error?: string;
-  failure_kind?: string;
-  heartbeat_at?: string | null;
-  id: string;
-  idempotency_key?: string;
-  lease_until?: string | null;
-  metadata?: unknown;
-  origin: Origin;
-  previous_run_id?: string;
-  profile_color?: string;
-  profile_icon?: string;
-  profile_id?: string;
-  profile_name?: string;
-  queued_at: string;
-  recovery_count: number;
-  resolved_worktree_mode: "none" | "ref" | "per_run";
-  resolved_worktree_ref?: string;
-  result?: unknown;
-  result_bytes?: number;
-  result_ref?: string;
-  session_id?: string;
-  started_at?: string | null;
-  status:
-    | "queued"
-    | "claimed"
-    | "starting"
-    | "running"
-    | "completed"
-    | "failed"
-    | "canceled"
-    | "needs_attention";
-  task_id: string;
-  worktree_id?: string;
-};
-
-export type TaskRunResponse = {
-  run: TaskRunPayload;
-};
-
-export type TaskRunResultPageResponse = {
-  bytes: number;
-  data_base64: string;
-  eof: boolean;
-  next_offset?: number | null;
-  offset: number;
-  result_ref?: string;
-  run_id: string;
-  total_bytes: number;
-};
-
-export type TaskRunReviewPayload = {
-  attempt: number;
-  confidence?: number | null;
-  created_at: string;
-  deadline_at: string;
-  delivery_id?: string;
-  missing_work?: unknown;
-  next_round_guidance?: string;
-  outcome?: "approved" | "rejected" | "blocked" | "error" | "timeout" | "invalid_output";
-  parent_review_id?: string;
-  policy: "none" | "always" | "on_success" | "on_failure";
-  profile_archived?: boolean;
-  profile_color?: string;
-  profile_emoji?: string;
-  profile_icon?: string;
-  profile_id: string;
-  profile_name: string;
-  reason?: string;
-  requested_at: string;
-  review_id: string;
-  review_round: number;
-  review_text?: string;
-  reviewed_at: string;
-  reviewed_by?: ActorIdentity | null;
-  reviewer_agent_name?: string;
-  reviewer_session_id?: string;
-  routed_at: string;
-  run_id: string;
-  started_at: string;
-  status: "requested" | "routed" | "in_review" | "recorded" | "circuit_opened" | "canceled";
-  task_id: string;
-  updated_at: string;
-};
-
-export type TaskRunReviewRequestResponse = {
-  created: boolean;
-  review: TaskRunReviewPayload;
-};
-
-export type TaskRunReviewResponse = {
-  review: TaskRunReviewPayload;
-};
-
-export type TaskRunReviewVerdictResponse = {
-  circuit_opened?: boolean;
-  continuation_run?: TaskRunPayload | null;
-  review: TaskRunReviewPayload;
-};
-
-export type TaskRunReviewsResponse = {
-  reviews: Array<TaskRunReviewPayload>;
-};
-
-export type TaskRunSessionPayload = {
-  agent_name?: string;
-  created_at: string;
-  name?: string;
-  session_id: string;
-  state?: string;
-  updated_at: string;
-  workspace_id?: string;
-};
-
-export type TaskRunSummaryPayload = {
-  attempt: number;
-  claim_token_hash?: string;
-  claimed_at?: string | null;
-  claimed_by?: ActorIdentity | null;
-  designation?: RunDesignationSummary | null;
-  designation_group_id?: string;
-  ended_at?: string | null;
-  error?: string;
-  failure_kind?: string;
-  heartbeat_at?: string | null;
-  id: string;
-  lease_until?: string | null;
-  max_attempts: number;
-  previous_run_id?: string;
-  queued_at: string;
-  recovery_count: number;
-  resolved_worktree_mode: "none" | "ref" | "per_run";
-  resolved_worktree_ref?: string;
-  session_id?: string;
-  started_at?: string | null;
-  status:
-    | "queued"
-    | "claimed"
-    | "starting"
-    | "running"
-    | "completed"
-    | "failed"
-    | "canceled"
-    | "needs_attention";
-  task_id: string;
-  worktree_id?: string;
-};
-
-export type TaskRunTotalPayload = {
-  count: number;
-  origin_kind: string;
-  status: string;
-};
-
-export type TaskRunsResponse = {
-  runs: Array<TaskRunPayload>;
-};
-
-export type TaskStatusTotalPayload = {
-  count: number;
-  scope: string;
-  status: string;
-};
-
-export type TaskSummaryPayload = {
-  active_run?: TaskRunSummaryPayload | null;
-  approval_policy?: "none" | "manual";
-  approval_state?: "not_required" | "pending" | "approved" | "rejected";
-  auto_enqueue_on_ready?: boolean;
-  /**
-   * Read projection of current blocking causes; mutation responses may omit it.
-   */
-  blocked_reasons?: Array<BlockedReason>;
-  child_count?: number;
-  closed_at?: string | null;
-  created_at: string;
-  created_by: ActorIdentity;
-  current_run_id?: string;
-  dependencies?: Array<TaskDependencyReferencePayload>;
-  dependency_count?: number;
-  draft?: boolean;
-  effective_paused?: boolean;
-  id: string;
-  identifier?: string;
-  last_activity_at?: string | null;
-  latest_event_seq: number;
-  max_attempts?: number;
-  needs_attention?: boolean;
-  needs_attention_at?: string | null;
-  needs_attention_by?: ActorIdentity | null;
-  needs_attention_reason?: string;
-  origin: Origin;
-  owner?: Ownership | null;
-  parent_task_id?: string;
-  paused?: boolean;
-  paused_at?: string | null;
-  paused_by?: string;
-  paused_by_task_id?: string;
-  paused_reason?: string;
-  priority?: "low" | "medium" | "high" | "urgent";
-  profile_color?: string;
-  profile_icon?: string;
-  profile_id: string;
-  profile_name: string;
-  scope: "global" | "workspace";
-  status:
-    | "draft"
-    | "pending"
-    | "blocked"
-    | "needs_attention"
-    | "ready"
-    | "in_progress"
-    | "completed"
-    | "failed"
-    | "canceled";
-  title: string;
-  updated_at: string;
-  wake_creator: boolean;
-  workspace_id?: string;
-};
-
-export type TaskTimelineItemPayload = {
-  actor: ActorIdentity;
-  event_id: string;
-  event_type: string;
-  origin: Origin;
-  payload?: unknown;
-  reason?: string;
-  run?: TaskRunSummaryPayload | null;
-  sequence: number;
-  task: TaskReferencePayload;
-  timestamp: string;
-};
-
-export type TaskTimelineResponse = {
-  timeline: Array<TaskTimelineItemPayload>;
-};
-
-export type TaskTreeNodePayload = {
-  active_run?: TaskRunSummaryPayload | null;
-  child_count?: number;
-  depth: number;
-  last_activity_at: string;
-  parent_task_id?: string;
-  task: TaskReferencePayload;
-};
-
-export type TaskTreePayload = {
-  descendants?: Array<TaskTreeNodePayload>;
-  root: TaskTreeNodePayload;
-};
-
-export type TaskTreeResponse = {
-  tree: TaskTreePayload;
-};
-
-export type TaskTriageStatePayload = {
-  actor: ActorIdentity;
-  archived: boolean;
-  dismissed: boolean;
-  last_seen_activity_at?: string | null;
-  read: boolean;
-  task_id: string;
-  updated_at: string;
-};
-
-export type TaskTriageStateResponse = {
-  triage: TaskTriageStatePayload;
-};
-
-export type TasksResponse = {
-  facets: TaskCatalogFacetsPayload;
-  page: CountedCursorPagePayload;
-  tasks: Array<TaskCatalogItemPayload>;
 };
 
 export type TerminalAnswerInputRequest = {
@@ -13040,23 +11855,12 @@ export type TimelineEntry = {
     | "request_canceled"
     | "node_amended"
     | "branch_pruned"
-    | "run_forked";
+    | "run_forked"
+    | "execution.completed"
+    | "execution.failed";
   node_id?: string;
   seq: number;
   title: string;
-};
-
-export type TimelineItem = {
-  actor: ActorIdentity;
-  event_id: string;
-  event_type: string;
-  origin: Origin;
-  payload?: unknown;
-  reason?: string;
-  run?: RunSummary | null;
-  sequence: number;
-  task: Reference;
-  timestamp: string;
 };
 
 export type TimelinePage = {
@@ -14193,18 +12997,6 @@ export type UpdateSettingsWindowManagerRequest = {
   } | null;
 };
 
-export type UpdateTaskRequest = {
-  approval_policy?: "none" | "manual";
-  auto_enqueue_on_ready?: boolean | null;
-  clear_owner?: boolean;
-  description?: string | null;
-  max_attempts?: number | null;
-  metadata?: unknown;
-  owner?: Ownership | null;
-  priority?: "low" | "medium" | "high" | "urgent";
-  title?: string | null;
-};
-
 export type UpdateTriggerRequest = {
   enabled?: boolean | null;
   endpoint_slug?: string | null;
@@ -14478,20 +13270,6 @@ export type WorkSignal = {
   since: string;
 };
 
-export type WorkerProfile = {
-  acp_options?: Array<ACPOptionSelection>;
-  agent_name?: string;
-  allowed_agent_names?: Array<string>;
-  mode: "inherit" | "select";
-  model?: string;
-  preferred_agent_names?: Array<string>;
-  preferred_capabilities?: Array<string>;
-  provider?: string;
-  reasoning_effort?: string;
-  required_capabilities?: Array<string>;
-  speed?: "normal" | "fast";
-};
-
 export type WorkspaceArchiveBlocker = {
   id: string;
   kind: string;
@@ -14757,11 +13535,6 @@ export type WorktreePayload = {
   state: string;
   updated_at: string;
   workspace_id: string;
-};
-
-export type WorktreePolicy = {
-  mode: "inherit" | "none" | "ref" | "per_run";
-  worktree_ref?: string;
 };
 
 export type WorktreeRemovalRefusalPayload = {
@@ -17632,64 +16405,6 @@ export type GetAgentContextResponses = {
 
 export type GetAgentContextResponse = GetAgentContextResponses[keyof GetAgentContextResponses];
 
-export type GetAgentCoordinatorConfigData = {
-  body?: never;
-  headers: {
-    /**
-     * Daemon-issued active session id
-     */
-    "X-Compozy-Session-ID": string;
-    /**
-     * Daemon-issued session agent name
-     */
-    "X-Compozy-Agent": string;
-  };
-  path?: never;
-  query?: {
-    /**
-     * Workspace id or path
-     */
-    workspace?: string;
-  };
-  url: "/api/agent/coordinator/config";
-};
-
-export type GetAgentCoordinatorConfigErrors = {
-  /**
-   * Agent caller identity is missing
-   */
-  401: ErrorPayload;
-  /**
-   * Forbidden - workspace or permission mismatch
-   */
-  403: ErrorPayload;
-  /**
-   * Workspace not found
-   */
-  404: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Service unavailable - dependent service missing
-   */
-  503: ErrorPayload;
-};
-
-export type GetAgentCoordinatorConfigError =
-  GetAgentCoordinatorConfigErrors[keyof GetAgentCoordinatorConfigErrors];
-
-export type GetAgentCoordinatorConfigResponses = {
-  /**
-   * OK
-   */
-  200: AgentCoordinatorConfigResponse;
-};
-
-export type GetAgentCoordinatorConfigResponse =
-  GetAgentCoordinatorConfigResponses[keyof GetAgentCoordinatorConfigResponses];
-
 export type GetAgentMeData = {
   body?: never;
   headers: {
@@ -17959,410 +16674,6 @@ export type SpawnAgentSessionResponses = {
 
 export type SpawnAgentSessionResponse =
   SpawnAgentSessionResponses[keyof SpawnAgentSessionResponses];
-
-export type ClaimNextAgentTaskData = {
-  /**
-   * JSON request body
-   */
-  body: AgentTaskClaimNextRequest;
-  headers: {
-    /**
-     * Daemon-issued active session id
-     */
-    "X-Compozy-Session-ID": string;
-    /**
-     * Daemon-issued session agent name
-     */
-    "X-Compozy-Agent": string;
-  };
-  path?: never;
-  query?: never;
-  url: "/api/agent/tasks/claim-next";
-};
-
-export type ClaimNextAgentTaskErrors = {
-  /**
-   * Agent caller identity is missing
-   */
-  401: ErrorPayload;
-  /**
-   * Forbidden - workspace or permission mismatch
-   */
-  403: ErrorPayload;
-  /**
-   * Task-run claim conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid claim criteria
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is unavailable or daemon is draining
-   */
-  503: ErrorPayload;
-};
-
-export type ClaimNextAgentTaskError = ClaimNextAgentTaskErrors[keyof ClaimNextAgentTaskErrors];
-
-export type ClaimNextAgentTaskResponses = {
-  /**
-   * OK
-   */
-  200: AgentTaskClaimResponse;
-  /**
-   * No matching task run is currently claimable
-   */
-  204: void;
-};
-
-export type ClaimNextAgentTaskResponse =
-  ClaimNextAgentTaskResponses[keyof ClaimNextAgentTaskResponses];
-
-export type CompleteAgentTaskRunData = {
-  /**
-   * JSON request body
-   */
-  body: AgentTaskCompleteRequest;
-  headers: {
-    /**
-     * Daemon-issued active session id
-     */
-    "X-Compozy-Session-ID": string;
-    /**
-     * Daemon-issued session agent name
-     */
-    "X-Compozy-Agent": string;
-  };
-  path: {
-    /**
-     * Task run id
-     */
-    run_id: string;
-  };
-  query?: never;
-  url: "/api/agent/tasks/{run_id}/complete";
-};
-
-export type CompleteAgentTaskRunErrors = {
-  /**
-   * Agent caller identity is missing
-   */
-  401: ErrorPayload;
-  /**
-   * Forbidden - workspace or permission mismatch
-   */
-  403: ErrorPayload;
-  /**
-   * Task run not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task-run completion conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid completion request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Service unavailable - dependent service missing
-   */
-  503: ErrorPayload;
-};
-
-export type CompleteAgentTaskRunError =
-  CompleteAgentTaskRunErrors[keyof CompleteAgentTaskRunErrors];
-
-export type CompleteAgentTaskRunResponses = {
-  /**
-   * OK
-   */
-  200: AgentTaskLeaseResponse;
-};
-
-export type CompleteAgentTaskRunResponse =
-  CompleteAgentTaskRunResponses[keyof CompleteAgentTaskRunResponses];
-
-export type FailAgentTaskRunData = {
-  /**
-   * JSON request body
-   */
-  body: AgentTaskFailRequest;
-  headers: {
-    /**
-     * Daemon-issued active session id
-     */
-    "X-Compozy-Session-ID": string;
-    /**
-     * Daemon-issued session agent name
-     */
-    "X-Compozy-Agent": string;
-  };
-  path: {
-    /**
-     * Task run id
-     */
-    run_id: string;
-  };
-  query?: never;
-  url: "/api/agent/tasks/{run_id}/fail";
-};
-
-export type FailAgentTaskRunErrors = {
-  /**
-   * Agent caller identity is missing
-   */
-  401: ErrorPayload;
-  /**
-   * Forbidden - workspace or permission mismatch
-   */
-  403: ErrorPayload;
-  /**
-   * Task run not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task-run failure conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid failure request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Service unavailable - dependent service missing
-   */
-  503: ErrorPayload;
-};
-
-export type FailAgentTaskRunError = FailAgentTaskRunErrors[keyof FailAgentTaskRunErrors];
-
-export type FailAgentTaskRunResponses = {
-  /**
-   * OK
-   */
-  200: AgentTaskLeaseResponse;
-};
-
-export type FailAgentTaskRunResponse = FailAgentTaskRunResponses[keyof FailAgentTaskRunResponses];
-
-export type HeartbeatAgentTaskRunData = {
-  /**
-   * JSON request body
-   */
-  body: AgentTaskHeartbeatRequest;
-  headers: {
-    /**
-     * Daemon-issued active session id
-     */
-    "X-Compozy-Session-ID": string;
-    /**
-     * Daemon-issued session agent name
-     */
-    "X-Compozy-Agent": string;
-  };
-  path: {
-    /**
-     * Task run id
-     */
-    run_id: string;
-  };
-  query?: never;
-  url: "/api/agent/tasks/{run_id}/heartbeat";
-};
-
-export type HeartbeatAgentTaskRunErrors = {
-  /**
-   * Agent caller identity is missing
-   */
-  401: ErrorPayload;
-  /**
-   * Forbidden - workspace or permission mismatch
-   */
-  403: ErrorPayload;
-  /**
-   * Task run not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task-run lease conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid heartbeat request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Service unavailable - dependent service missing
-   */
-  503: ErrorPayload;
-};
-
-export type HeartbeatAgentTaskRunError =
-  HeartbeatAgentTaskRunErrors[keyof HeartbeatAgentTaskRunErrors];
-
-export type HeartbeatAgentTaskRunResponses = {
-  /**
-   * OK
-   */
-  200: AgentTaskLeaseResponse;
-};
-
-export type HeartbeatAgentTaskRunResponse =
-  HeartbeatAgentTaskRunResponses[keyof HeartbeatAgentTaskRunResponses];
-
-export type ReleaseAgentTaskRunData = {
-  /**
-   * JSON request body
-   */
-  body: AgentTaskReleaseRequest;
-  headers: {
-    /**
-     * Daemon-issued active session id
-     */
-    "X-Compozy-Session-ID": string;
-    /**
-     * Daemon-issued session agent name
-     */
-    "X-Compozy-Agent": string;
-  };
-  path: {
-    /**
-     * Task run id
-     */
-    run_id: string;
-  };
-  query?: never;
-  url: "/api/agent/tasks/{run_id}/release";
-};
-
-export type ReleaseAgentTaskRunErrors = {
-  /**
-   * Agent caller identity is missing
-   */
-  401: ErrorPayload;
-  /**
-   * Forbidden - workspace or permission mismatch
-   */
-  403: ErrorPayload;
-  /**
-   * Task run not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task-run release conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid release request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Service unavailable - dependent service missing
-   */
-  503: ErrorPayload;
-};
-
-export type ReleaseAgentTaskRunError = ReleaseAgentTaskRunErrors[keyof ReleaseAgentTaskRunErrors];
-
-export type ReleaseAgentTaskRunResponses = {
-  /**
-   * OK
-   */
-  200: AgentTaskLeaseResponse;
-};
-
-export type ReleaseAgentTaskRunResponse =
-  ReleaseAgentTaskRunResponses[keyof ReleaseAgentTaskRunResponses];
-
-export type StartAgentTaskRunData = {
-  /**
-   * JSON request body
-   */
-  body: StartTaskRunRequest;
-  headers: {
-    /**
-     * Daemon-issued active session id
-     */
-    "X-Compozy-Session-ID": string;
-    /**
-     * Daemon-issued session agent name
-     */
-    "X-Compozy-Agent": string;
-  };
-  path: {
-    /**
-     * Task run id
-     */
-    run_id: string;
-  };
-  query?: never;
-  url: "/api/agent/tasks/{run_id}/start";
-};
-
-export type StartAgentTaskRunErrors = {
-  /**
-   * Agent caller identity is missing
-   */
-  401: ErrorPayload;
-  /**
-   * Forbidden - workspace or permission mismatch
-   */
-  403: ErrorPayload;
-  /**
-   * Task run not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task-run start conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid start request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Service unavailable - dependent service missing
-   */
-  503: ErrorPayload;
-};
-
-export type StartAgentTaskRunError = StartAgentTaskRunErrors[keyof StartAgentTaskRunErrors];
-
-export type StartAgentTaskRunResponses = {
-  /**
-   * OK
-   */
-  200: TaskRunResponse;
-};
-
-export type StartAgentTaskRunResponse =
-  StartAgentTaskRunResponses[keyof StartAgentTaskRunResponses];
 
 export type ListAgentsData = {
   body?: never;
@@ -25050,25 +23361,6 @@ export type GetHookCatalogData = {
       | "permission.denied"
       | "context.pre_compact"
       | "context.post_compact"
-      | "coordinator.pre_spawn"
-      | "coordinator.spawned"
-      | "coordinator.decision"
-      | "coordinator.stopped"
-      | "coordinator.failed"
-      | "task.blocked"
-      | "task.unblocked"
-      | "task.needs_attention"
-      | "task.recovered"
-      | "task.status_changed"
-      | "task.run.enqueued"
-      | "task.run.pre_claim"
-      | "task.run.post_claim"
-      | "task.run.lease_extended"
-      | "task.run.lease_expired"
-      | "task.run.lease_recovered"
-      | "task.run.released"
-      | "task.run.completed"
-      | "task.run.failed"
       | "loop.started"
       | "loop.generation.pre"
       | "loop.generation.post"
@@ -25109,7 +23401,16 @@ export type GetHookCatalogData = {
       | "terminal.recording_stopped"
       | "terminal.subscriber_evicted"
       | "terminal.limit_rejected"
-      | "agent.instance.proposal.picked";
+      | "agent.instance.proposal.picked"
+      | "loop.execution.enqueued"
+      | "loop.execution.pre_claim"
+      | "loop.execution.claimed"
+      | "loop.execution.lease_extended"
+      | "loop.execution.lease_expired"
+      | "loop.execution.lease_recovered"
+      | "loop.execution.released"
+      | "loop.execution.completed"
+      | "loop.execution.failed";
     /**
      * Hook source
      */
@@ -25404,6 +23705,242 @@ export type ListLogsResponses = {
 };
 
 export type ListLogsResponse = ListLogsResponses[keyof ListLogsResponses];
+
+export type ListLoopExecutionsAggregateData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Read all registered projects and User scope
+     */
+    all_workspaces?: boolean;
+    /**
+     * Repeatable project IDs or @user
+     */
+    workspace_id?: Array<string>;
+    /**
+     * Filter by Loop run
+     */
+    run_id?: string;
+    /**
+     * Filter by node
+     */
+    node_id?: string;
+    /**
+     * Repeatable execution kind: coordinator, worker, or goal_segment
+     */
+    kind?: Array<string>;
+    /**
+     * Filter by execution status
+     */
+    status?:
+      | "queued"
+      | "claimed"
+      | "starting"
+      | "running"
+      | "completed"
+      | "failed"
+      | "canceled"
+      | "needs_attention";
+    /**
+     * Include executions ended at or after this time
+     */
+    ended_since?: string;
+    /**
+     * Opaque cursor bound to this profile, workspace, and filter selection
+     */
+    cursor?: string;
+    /**
+     * Maximum executions to return; zero uses the default
+     */
+    limit?: number;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/loop-executions";
+};
+
+export type ListLoopExecutionsAggregateErrors = {
+  /**
+   * Invalid Loop request
+   */
+  400: ErrorPayload;
+  /**
+   * Loop run not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Loop service is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ListLoopExecutionsAggregateError =
+  ListLoopExecutionsAggregateErrors[keyof ListLoopExecutionsAggregateErrors];
+
+export type ListLoopExecutionsAggregateResponses = {
+  /**
+   * OK
+   */
+  200: LoopExecutionList;
+};
+
+export type ListLoopExecutionsAggregateResponse =
+  ListLoopExecutionsAggregateResponses[keyof ListLoopExecutionsAggregateResponses];
+
+export type SummarizeLoopExecutionsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Read all registered projects and User scope
+     */
+    all_workspaces?: boolean;
+    /**
+     * Repeatable project IDs or @user
+     */
+    workspace_id?: Array<string>;
+    /**
+     * Include executions ended at or after this time
+     */
+    ended_since?: string;
+    /**
+     * Group counts by day
+     */
+    group_by?: "day";
+    /**
+     * Client IANA time zone name (for example, America/New_York); defaults to daemon local time
+     */
+    tz?: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/loop-executions/summary";
+};
+
+export type SummarizeLoopExecutionsErrors = {
+  /**
+   * Invalid Loop request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Loop service is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type SummarizeLoopExecutionsError =
+  SummarizeLoopExecutionsErrors[keyof SummarizeLoopExecutionsErrors];
+
+export type SummarizeLoopExecutionsResponses = {
+  /**
+   * OK
+   */
+  200: LoopExecutionSummary;
+};
+
+export type SummarizeLoopExecutionsResponse =
+  SummarizeLoopExecutionsResponses[keyof SummarizeLoopExecutionsResponses];
+
+export type ListLoopNodesAggregateData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Read all registered projects and User rows
+     */
+    all_workspaces?: boolean;
+    /**
+     * Repeatable project IDs or @user; requires all_workspaces=true
+     */
+    workspace_ids?: Array<string>;
+    /**
+     * Filter to nodes requiring operator action, including quarantined nodes
+     */
+    attention?: boolean;
+    /**
+     * Node inventory state
+     */
+    state?: string;
+    /**
+     * Filter by Loop name
+     */
+    loop?: string;
+    /**
+     * Filter by Loop run id
+     */
+    run_id?: string;
+    /**
+     * Opaque continuation cursor
+     */
+    cursor?: string;
+    /**
+     * Maximum number of records to return
+     */
+    limit?: number;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/loop-nodes";
+};
+
+export type ListLoopNodesAggregateErrors = {
+  /**
+   * Invalid Loop request
+   */
+  400: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Loop service is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ListLoopNodesAggregateError =
+  ListLoopNodesAggregateErrors[keyof ListLoopNodesAggregateErrors];
+
+export type ListLoopNodesAggregateResponses = {
+  /**
+   * OK
+   */
+  200: LoopNodeInventoryResponse;
+};
+
+export type ListLoopNodesAggregateResponse =
+  ListLoopNodesAggregateResponses[keyof ListLoopNodesAggregateResponses];
 
 export type ListLoopRequestsAggregateData = {
   body?: never;
@@ -26851,215 +25388,6 @@ export type GetObserveOverviewResponses = {
 
 export type GetObserveOverviewResponse =
   GetObserveOverviewResponses[keyof GetObserveOverviewResponses];
-
-export type GetTaskDashboardData = {
-  body?: never;
-  path?: never;
-  query?: {
-    /**
-     * Read every project and User within the profile lens; conflicts with workspace
-     */
-    all_workspaces?: boolean;
-    /**
-     * Repeatable project IDs; @user selects User; requires all_workspaces=true
-     */
-    workspace_ids?: Array<string>;
-    /**
-     * Filter by task scope
-     */
-    scope?: "global" | "workspace" | "user" | "@user";
-    /**
-     * Filter by workspace path, name, or ID
-     */
-    workspace?: string;
-    /**
-     * Filter by active run worktree ID
-     */
-    worktree?: string;
-    /**
-     * Filter by owner kind
-     */
-    owner_kind?: "human" | "agent_session" | "automation" | "extension" | "pool";
-    /**
-     * Filter by owner reference
-     */
-    owner_ref?: string;
-    /**
-     * Filter by task origin kind
-     */
-    origin_kind?:
-      | "cli"
-      | "web"
-      | "uds"
-      | "http"
-      | "automation"
-      | "extension"
-      | "agent_session"
-      | "daemon";
-    /**
-     * Read one profile's rows by name
-     */
-    profile?: string;
-    /**
-     * Read the owner-labeled all-profiles aggregate
-     */
-    all_profiles?: boolean;
-  };
-  url: "/api/observe/tasks/dashboard";
-};
-
-export type GetTaskDashboardErrors = {
-  /**
-   * Invalid workspace breadth
-   */
-  400: ErrorPayload;
-  /**
-   * Agent aggregate access denied
-   */
-  403: ErrorPayload;
-  /**
-   * Workspace not found
-   */
-  404: ErrorPayload;
-  /**
-   * Invalid task dashboard query
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Observe service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type GetTaskDashboardError = GetTaskDashboardErrors[keyof GetTaskDashboardErrors];
-
-export type GetTaskDashboardResponses = {
-  /**
-   * OK
-   */
-  200: TaskDashboardResponse;
-};
-
-export type GetTaskDashboardResponse = GetTaskDashboardResponses[keyof GetTaskDashboardResponses];
-
-export type GetTaskInboxData = {
-  body?: never;
-  path?: never;
-  query?: {
-    /**
-     * Filter by task scope
-     */
-    scope?: "global" | "workspace" | "user" | "@user";
-    /**
-     * Filter by workspace path, name, or ID
-     */
-    workspace?: string;
-    /**
-     * Read all projects and User rows
-     */
-    all_workspaces?: boolean;
-    /**
-     * Repeatable project IDs or @user; requires all_workspaces=true
-     */
-    workspace_ids?: Array<string>;
-    /**
-     * Filter by active run worktree ID
-     */
-    worktree?: string;
-    /**
-     * Filter by owner kind
-     */
-    owner_kind?: "human" | "agent_session" | "automation" | "extension" | "pool";
-    /**
-     * Filter by owner reference
-     */
-    owner_ref?: string;
-    /**
-     * Filter by inbox lane
-     */
-    lane?: "my_work" | "approvals" | "failed_runs" | "blocked" | "archived";
-    /**
-     * Filter by canonical task status
-     */
-    status?:
-      | "draft"
-      | "pending"
-      | "blocked"
-      | "needs_attention"
-      | "ready"
-      | "in_progress"
-      | "completed"
-      | "failed"
-      | "canceled";
-    /**
-     * Filter by task priority
-     */
-    priority?: "low" | "medium" | "high" | "urgent";
-    /**
-     * Filter by unread state; false selects read items
-     */
-    unread?: boolean;
-    /**
-     * Filter by task title or identifier
-     */
-    query?: string;
-    /**
-     * Opaque actor- and query-bound continuation cursor
-     */
-    cursor?: string;
-    /**
-     * Page size from 1 to 200 (default 50)
-     */
-    limit?: number;
-    /**
-     * Read one profile's rows by name
-     */
-    profile?: string;
-    /**
-     * Read the owner-labeled all-profiles aggregate
-     */
-    all_profiles?: boolean;
-  };
-  url: "/api/observe/tasks/inbox";
-};
-
-export type GetTaskInboxErrors = {
-  /**
-   * Invalid task inbox query or cursor
-   */
-  400: ErrorPayload;
-  /**
-   * Workspace not found
-   */
-  404: ErrorPayload;
-  /**
-   * Workspace root is missing
-   */
-  410: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Observe service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type GetTaskInboxError = GetTaskInboxErrors[keyof GetTaskInboxErrors];
-
-export type GetTaskInboxResponses = {
-  /**
-   * OK
-   */
-  200: TaskInboxResponse;
-};
-
-export type GetTaskInboxResponse = GetTaskInboxResponses[keyof GetTaskInboxResponses];
 
 export type ResetOnboardingData = {
   body?: never;
@@ -29183,408 +27511,6 @@ export type GetRoleResponses = {
 
 export type GetRoleResponse = GetRoleResponses[keyof GetRoleResponses];
 
-export type BulkForceFailTaskRunsData = {
-  /**
-   * JSON request body
-   */
-  body: BulkForceTaskRunRequest;
-  path?: never;
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/runs/bulk/fail";
-};
-
-export type BulkForceFailTaskRunsErrors = {
-  /**
-   * Force operation forbidden
-   */
-  403: ErrorPayload;
-  /**
-   * Invalid bulk forced-failure request
-   */
-  422: ErrorPayload;
-  /**
-   * Force-operation rate limit exceeded
-   */
-  429: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type BulkForceFailTaskRunsError =
-  BulkForceFailTaskRunsErrors[keyof BulkForceFailTaskRunsErrors];
-
-export type BulkForceFailTaskRunsResponses = {
-  /**
-   * OK
-   */
-  200: BulkForceTaskRunResponse;
-};
-
-export type BulkForceFailTaskRunsResponse =
-  BulkForceFailTaskRunsResponses[keyof BulkForceFailTaskRunsResponses];
-
-export type BulkForceReleaseTaskRunsData = {
-  /**
-   * JSON request body
-   */
-  body: BulkForceTaskRunRequest;
-  path?: never;
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/runs/bulk/release";
-};
-
-export type BulkForceReleaseTaskRunsErrors = {
-  /**
-   * Force operation forbidden
-   */
-  403: ErrorPayload;
-  /**
-   * Invalid bulk force-release request
-   */
-  422: ErrorPayload;
-  /**
-   * Force-operation rate limit exceeded
-   */
-  429: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type BulkForceReleaseTaskRunsError =
-  BulkForceReleaseTaskRunsErrors[keyof BulkForceReleaseTaskRunsErrors];
-
-export type BulkForceReleaseTaskRunsResponses = {
-  /**
-   * OK
-   */
-  200: BulkForceTaskRunResponse;
-};
-
-export type BulkForceReleaseTaskRunsResponse =
-  BulkForceReleaseTaskRunsResponses[keyof BulkForceReleaseTaskRunsResponses];
-
-export type ForceFailTaskRunData = {
-  /**
-   * JSON request body
-   */
-  body: ForceFailTaskRunRequest;
-  path: {
-    /**
-     * Task run id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/runs/{id}/fail";
-};
-
-export type ForceFailTaskRunErrors = {
-  /**
-   * Force operation forbidden
-   */
-  403: ErrorPayload;
-  /**
-   * Task run not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task-run forced-failure conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid forced-failure request
-   */
-  422: ErrorPayload;
-  /**
-   * Force-operation rate limit exceeded
-   */
-  429: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type ForceFailTaskRunError = ForceFailTaskRunErrors[keyof ForceFailTaskRunErrors];
-
-export type ForceFailTaskRunResponses = {
-  /**
-   * OK
-   */
-  200: TaskRunResponse;
-};
-
-export type ForceFailTaskRunResponse = ForceFailTaskRunResponses[keyof ForceFailTaskRunResponses];
-
-export type InspectRunData = {
-  body?: never;
-  path: {
-    /**
-     * Task run id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Read one profile's rows by name
-     */
-    profile?: string;
-    /**
-     * Read the owner-labeled all-profiles aggregate
-     */
-    all_profiles?: boolean;
-  };
-  url: "/api/runs/{id}/inspect";
-};
-
-export type InspectRunErrors = {
-  /**
-   * Task run not found
-   */
-  404: ErrorPayload;
-  /**
-   * Invalid task-run id
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type InspectRunError = InspectRunErrors[keyof InspectRunErrors];
-
-export type InspectRunResponses = {
-  /**
-   * OK
-   */
-  200: TaskInspectResponse;
-};
-
-export type InspectRunResponse = InspectRunResponses[keyof InspectRunResponses];
-
-export type RecoverTaskRunData = {
-  /**
-   * JSON request body
-   */
-  body: RecoverTaskRunRequest;
-  path: {
-    /**
-     * Task run id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/runs/{id}/recover";
-};
-
-export type RecoverTaskRunErrors = {
-  /**
-   * Force operation forbidden
-   */
-  403: ErrorPayload;
-  /**
-   * Task run not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task-run recovery conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid recovery request
-   */
-  422: ErrorPayload;
-  /**
-   * Force-operation rate limit exceeded
-   */
-  429: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type RecoverTaskRunError = RecoverTaskRunErrors[keyof RecoverTaskRunErrors];
-
-export type RecoverTaskRunResponses = {
-  /**
-   * Created
-   */
-  201: RetryTaskRunResponse;
-};
-
-export type RecoverTaskRunResponse = RecoverTaskRunResponses[keyof RecoverTaskRunResponses];
-
-export type ForceReleaseTaskRunData = {
-  /**
-   * JSON request body
-   */
-  body: ForceReleaseTaskRunRequest;
-  path: {
-    /**
-     * Task run id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/runs/{id}/release";
-};
-
-export type ForceReleaseTaskRunErrors = {
-  /**
-   * Force operation forbidden
-   */
-  403: ErrorPayload;
-  /**
-   * Task run not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task-run force-release conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid force-release request
-   */
-  422: ErrorPayload;
-  /**
-   * Force-operation rate limit exceeded
-   */
-  429: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type ForceReleaseTaskRunError = ForceReleaseTaskRunErrors[keyof ForceReleaseTaskRunErrors];
-
-export type ForceReleaseTaskRunResponses = {
-  /**
-   * OK
-   */
-  200: TaskRunResponse;
-};
-
-export type ForceReleaseTaskRunResponse =
-  ForceReleaseTaskRunResponses[keyof ForceReleaseTaskRunResponses];
-
-export type RetryTaskRunData = {
-  /**
-   * JSON request body
-   */
-  body: RetryTaskRunRequest;
-  path: {
-    /**
-     * Task run id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/runs/{id}/retry";
-};
-
-export type RetryTaskRunErrors = {
-  /**
-   * Force operation forbidden
-   */
-  403: ErrorPayload;
-  /**
-   * Task run not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task-run retry conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid retry request
-   */
-  422: ErrorPayload;
-  /**
-   * Force-operation rate limit exceeded
-   */
-  429: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type RetryTaskRunError = RetryTaskRunErrors[keyof RetryTaskRunErrors];
-
-export type RetryTaskRunResponses = {
-  /**
-   * Created
-   */
-  201: RetryTaskRunResponse;
-};
-
-export type RetryTaskRunResponse2 = RetryTaskRunResponses[keyof RetryTaskRunResponses];
-
 export type GetSchedulerData = {
   body?: never;
   path?: never;
@@ -29602,7 +27528,7 @@ export type GetSchedulerErrors = {
    */
   500: ErrorPayload;
   /**
-   * Task service is not configured
+   * Scheduler service is not configured
    */
   503: ErrorPayload;
 };
@@ -29617,61 +27543,6 @@ export type GetSchedulerResponses = {
 };
 
 export type GetSchedulerResponse = GetSchedulerResponses[keyof GetSchedulerResponses];
-
-export type GetSchedulerBacklogData = {
-  body?: never;
-  path?: never;
-  query?: {
-    /**
-     * Maximum number of queued runs to return
-     */
-    limit?: number;
-    /**
-     * Filter by catalog visibility
-     */
-    scope?: "all" | "global" | "workspace" | "user" | "@user";
-    /**
-     * Filter by workspace path, name, or ID
-     */
-    workspace?: string;
-    /**
-     * Include runs blocked by task pause state
-     */
-    include_paused?: boolean;
-  };
-  url: "/api/scheduler/backlog";
-};
-
-export type GetSchedulerBacklogErrors = {
-  /**
-   * Forbidden
-   */
-  403: ErrorPayload;
-  /**
-   * Invalid scheduler backlog query
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type GetSchedulerBacklogError = GetSchedulerBacklogErrors[keyof GetSchedulerBacklogErrors];
-
-export type GetSchedulerBacklogResponses = {
-  /**
-   * OK
-   */
-  200: SchedulerBacklogResponse;
-};
-
-export type GetSchedulerBacklogResponse =
-  GetSchedulerBacklogResponses[keyof GetSchedulerBacklogResponses];
 
 export type DrainSchedulerData = {
   /**
@@ -29701,7 +27572,7 @@ export type DrainSchedulerErrors = {
    */
   500: ErrorPayload;
   /**
-   * Task service is not configured
+   * Scheduler service is not configured
    */
   503: ErrorPayload;
 };
@@ -29741,7 +27612,7 @@ export type PauseSchedulerErrors = {
    */
   500: ErrorPayload;
   /**
-   * Task service is not configured
+   * Scheduler service is not configured
    */
   503: ErrorPayload;
 };
@@ -29781,7 +27652,7 @@ export type ResumeSchedulerErrors = {
    */
   500: ErrorPayload;
   /**
-   * Task service is not configured
+   * Scheduler service is not configured
    */
   503: ErrorPayload;
 };
@@ -30240,6 +28111,74 @@ export type ListSessionFacetsResponses = {
 
 export type ListSessionFacetsResponse =
   ListSessionFacetsResponses[keyof ListSessionFacetsResponses];
+
+export type SummarizeFinishedSessionsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Read all registered projects and User scope
+     */
+    all_workspaces?: boolean;
+    /**
+     * Repeatable project IDs or @user
+     */
+    workspace_id?: Array<string>;
+    /**
+     * Include sessions ended at or after this time
+     */
+    ended_since?: string;
+    /**
+     * Group counts by day
+     */
+    group_by?: "day";
+    /**
+     * Client IANA time zone name (for example, America/New_York); defaults to daemon local time
+     */
+    tz?: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/sessions/finished-summary";
+};
+
+export type SummarizeFinishedSessionsErrors = {
+  /**
+   * Invalid Loop request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Observe service is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type SummarizeFinishedSessionsError =
+  SummarizeFinishedSessionsErrors[keyof SummarizeFinishedSessionsErrors];
+
+export type SummarizeFinishedSessionsResponses = {
+  /**
+   * OK
+   */
+  200: FinishedSessionsSummaryResponse;
+};
+
+export type SummarizeFinishedSessionsResponse =
+  SummarizeFinishedSessionsResponses[keyof SummarizeFinishedSessionsResponses];
 
 export type GetSessionHistoryCleanupData = {
   body?: never;
@@ -34564,2500 +32503,6 @@ export type DownloadSupportBundleResponses = {
 export type DownloadSupportBundleResponse =
   DownloadSupportBundleResponses[keyof DownloadSupportBundleResponses];
 
-export type GetTaskRunReviewData = {
-  body?: never;
-  path: {
-    /**
-     * Review id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Read one profile's rows by name
-     */
-    profile?: string;
-    /**
-     * Read the owner-labeled all-profiles aggregate
-     */
-    all_profiles?: boolean;
-  };
-  url: "/api/task-reviews/{id}";
-};
-
-export type GetTaskRunReviewErrors = {
-  /**
-   * Review not found
-   */
-  404: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type GetTaskRunReviewError = GetTaskRunReviewErrors[keyof GetTaskRunReviewErrors];
-
-export type GetTaskRunReviewResponses = {
-  /**
-   * OK
-   */
-  200: TaskRunReviewResponse;
-};
-
-export type GetTaskRunReviewResponse = GetTaskRunReviewResponses[keyof GetTaskRunReviewResponses];
-
-export type SubmitTaskRunReviewVerdictData = {
-  /**
-   * JSON request body
-   */
-  body: SubmitTaskRunReviewVerdictRequest;
-  path: {
-    /**
-     * Review id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/task-reviews/{id}/verdict";
-};
-
-export type SubmitTaskRunReviewVerdictErrors = {
-  /**
-   * Invalid review verdict
-   */
-  400: ErrorPayload;
-  /**
-   * Review or task run not found
-   */
-  404: ErrorPayload;
-  /**
-   * Review verdict conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type SubmitTaskRunReviewVerdictError =
-  SubmitTaskRunReviewVerdictErrors[keyof SubmitTaskRunReviewVerdictErrors];
-
-export type SubmitTaskRunReviewVerdictResponses = {
-  /**
-   * OK
-   */
-  200: TaskRunReviewVerdictResponse;
-};
-
-export type SubmitTaskRunReviewVerdictResponse =
-  SubmitTaskRunReviewVerdictResponses[keyof SubmitTaskRunReviewVerdictResponses];
-
-export type GetTaskRunData = {
-  body?: never;
-  path: {
-    /**
-     * Task run id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Read one profile's rows by name
-     */
-    profile?: string;
-    /**
-     * Read the owner-labeled all-profiles aggregate
-     */
-    all_profiles?: boolean;
-  };
-  url: "/api/task-runs/{id}";
-};
-
-export type GetTaskRunErrors = {
-  /**
-   * Task run not found
-   */
-  404: ErrorPayload;
-  /**
-   * Invalid task-run id
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type GetTaskRunError = GetTaskRunErrors[keyof GetTaskRunErrors];
-
-export type GetTaskRunResponses = {
-  /**
-   * OK
-   */
-  200: TaskRunDetailResponse;
-};
-
-export type GetTaskRunResponse = GetTaskRunResponses[keyof GetTaskRunResponses];
-
-export type AttachTaskRunSessionData = {
-  /**
-   * JSON request body
-   */
-  body: AttachTaskRunSessionRequest;
-  path: {
-    /**
-     * Task run id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/task-runs/{id}/attach-session";
-};
-
-export type AttachTaskRunSessionErrors = {
-  /**
-   * Task run or session not found
-   */
-  404: ErrorPayload;
-  /**
-   * Attach-session conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid attach-session request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type AttachTaskRunSessionError =
-  AttachTaskRunSessionErrors[keyof AttachTaskRunSessionErrors];
-
-export type AttachTaskRunSessionResponses = {
-  /**
-   * OK
-   */
-  200: TaskRunResponse;
-};
-
-export type AttachTaskRunSessionResponse =
-  AttachTaskRunSessionResponses[keyof AttachTaskRunSessionResponses];
-
-export type CancelTaskRunData = {
-  /**
-   * JSON request body
-   */
-  body: CancelTaskRunRequest;
-  path: {
-    /**
-     * Task run id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/task-runs/{id}/cancel";
-};
-
-export type CancelTaskRunErrors = {
-  /**
-   * Task run not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task-run cancel conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid task-run cancel request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type CancelTaskRunError = CancelTaskRunErrors[keyof CancelTaskRunErrors];
-
-export type CancelTaskRunResponses = {
-  /**
-   * OK
-   */
-  200: TaskRunResponse;
-};
-
-export type CancelTaskRunResponse = CancelTaskRunResponses[keyof CancelTaskRunResponses];
-
-export type CompleteTaskRunData = {
-  /**
-   * JSON request body
-   */
-  body: CompleteTaskRunRequest;
-  path: {
-    /**
-     * Task run id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/task-runs/{id}/complete";
-};
-
-export type CompleteTaskRunErrors = {
-  /**
-   * Task run not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task-run completion conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid task-run completion request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type CompleteTaskRunError = CompleteTaskRunErrors[keyof CompleteTaskRunErrors];
-
-export type CompleteTaskRunResponses = {
-  /**
-   * OK
-   */
-  200: TaskRunResponse;
-};
-
-export type CompleteTaskRunResponse = CompleteTaskRunResponses[keyof CompleteTaskRunResponses];
-
-export type FailTaskRunData = {
-  /**
-   * JSON request body
-   */
-  body: FailTaskRunRequest;
-  path: {
-    /**
-     * Task run id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/task-runs/{id}/fail";
-};
-
-export type FailTaskRunErrors = {
-  /**
-   * Task run not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task-run failure conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid task-run failure request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type FailTaskRunError = FailTaskRunErrors[keyof FailTaskRunErrors];
-
-export type FailTaskRunResponses = {
-  /**
-   * OK
-   */
-  200: TaskRunResponse;
-};
-
-export type FailTaskRunResponse = FailTaskRunResponses[keyof FailTaskRunResponses];
-
-export type ReadTaskRunResultData = {
-  body?: never;
-  path: {
-    /**
-     * Task run id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Zero-based byte offset
-     */
-    offset?: number;
-    /**
-     * Page size in bytes; defaults to and is capped at 65536
-     */
-    limit?: number;
-    /**
-     * Read one profile's rows by name
-     */
-    profile?: string;
-    /**
-     * Read the owner-labeled all-profiles aggregate
-     */
-    all_profiles?: boolean;
-  };
-  url: "/api/task-runs/{id}/result";
-};
-
-export type ReadTaskRunResultErrors = {
-  /**
-   * Invalid task-run result byte range
-   */
-  400: ErrorPayload;
-  /**
-   * Task-run result not found
-   */
-  404: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task-run result is corrupt or unreadable
-   */
-  502: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type ReadTaskRunResultError = ReadTaskRunResultErrors[keyof ReadTaskRunResultErrors];
-
-export type ReadTaskRunResultResponses = {
-  /**
-   * OK
-   */
-  200: TaskRunResultPageResponse;
-};
-
-export type ReadTaskRunResultResponse =
-  ReadTaskRunResultResponses[keyof ReadTaskRunResultResponses];
-
-export type ListTaskRunReviewsData = {
-  body?: never;
-  path: {
-    /**
-     * Task run id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Filter by review status
-     */
-    status?: "requested" | "routed" | "in_review" | "recorded" | "circuit_opened" | "canceled";
-    /**
-     * Filter by reviewer session id
-     */
-    reviewer_session_id?: string;
-    /**
-     * Maximum number of records to return
-     */
-    limit?: number;
-    /**
-     * Read one profile's rows by name
-     */
-    profile?: string;
-    /**
-     * Read the owner-labeled all-profiles aggregate
-     */
-    all_profiles?: boolean;
-  };
-  url: "/api/task-runs/{id}/reviews";
-};
-
-export type ListTaskRunReviewsErrors = {
-  /**
-   * Invalid review filter
-   */
-  400: ErrorPayload;
-  /**
-   * Task run not found
-   */
-  404: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type ListTaskRunReviewsError = ListTaskRunReviewsErrors[keyof ListTaskRunReviewsErrors];
-
-export type ListTaskRunReviewsResponses = {
-  /**
-   * OK
-   */
-  200: TaskRunReviewsResponse;
-};
-
-export type ListTaskRunReviewsResponse =
-  ListTaskRunReviewsResponses[keyof ListTaskRunReviewsResponses];
-
-export type RequestTaskRunReviewData = {
-  /**
-   * JSON request body
-   */
-  body: RunReviewRequest;
-  path: {
-    /**
-     * Task run id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/task-runs/{id}/reviews";
-};
-
-export type RequestTaskRunReviewErrors = {
-  /**
-   * Invalid review request
-   */
-  400: ErrorPayload;
-  /**
-   * Task run not found
-   */
-  404: ErrorPayload;
-  /**
-   * Review request conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type RequestTaskRunReviewError =
-  RequestTaskRunReviewErrors[keyof RequestTaskRunReviewErrors];
-
-export type RequestTaskRunReviewResponses = {
-  /**
-   * OK
-   */
-  200: TaskRunReviewRequestResponse;
-  /**
-   * Created
-   */
-  201: TaskRunReviewRequestResponse;
-};
-
-export type RequestTaskRunReviewResponse =
-  RequestTaskRunReviewResponses[keyof RequestTaskRunReviewResponses];
-
-export type StartTaskRunData = {
-  /**
-   * JSON request body
-   */
-  body: StartTaskRunRequest;
-  path: {
-    /**
-     * Task run id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/task-runs/{id}/start";
-};
-
-export type StartTaskRunErrors = {
-  /**
-   * Task run not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task-run start conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid task-run start request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type StartTaskRunError = StartTaskRunErrors[keyof StartTaskRunErrors];
-
-export type StartTaskRunResponses = {
-  /**
-   * OK
-   */
-  200: TaskRunResponse;
-};
-
-export type StartTaskRunResponse = StartTaskRunResponses[keyof StartTaskRunResponses];
-
-export type ListTasksData = {
-  body?: never;
-  path?: never;
-  query?: {
-    /**
-     * Read every project and User within the profile lens; conflicts with workspace
-     */
-    all_workspaces?: boolean;
-    /**
-     * Repeatable project IDs; @user selects User; requires all_workspaces=true
-     */
-    workspace_ids?: Array<string>;
-    /**
-     * Filter by catalog visibility
-     */
-    scope?: "all" | "global" | "workspace" | "user" | "@user";
-    /**
-     * Filter by workspace path, name, or ID
-     */
-    workspace?: string;
-    /**
-     * Filter by task status
-     */
-    status?:
-      | "draft"
-      | "pending"
-      | "blocked"
-      | "needs_attention"
-      | "ready"
-      | "in_progress"
-      | "completed"
-      | "failed"
-      | "canceled";
-    /**
-     * Filter by task priority
-     */
-    priority?: "low" | "medium" | "high" | "urgent";
-    /**
-     * Include draft tasks in list results
-     */
-    include_drafts?: boolean;
-    /**
-     * Include Loop execution records; omitted means false
-     */
-    include_loop?: boolean;
-    /**
-     * Filter by Loop run ID; also includes Loop execution records
-     */
-    loop_run_id?: string;
-    /**
-     * Filter by task approval state
-     */
-    approval_state?: "not_required" | "pending" | "approved" | "rejected";
-    /**
-     * Filter by owner kind
-     */
-    owner_kind?: "human" | "agent_session" | "automation" | "extension" | "pool";
-    /**
-     * Filter by owner reference
-     */
-    owner_ref?: string;
-    /**
-     * Filter by parent task ID
-     */
-    parent_task_id?: string;
-    /**
-     * Filter by active run worktree ID
-     */
-    worktree?: string;
-    /**
-     * Filter by task title or identifier
-     */
-    query?: string;
-    /**
-     * Order by recent activity or priority
-     */
-    sort?: "recent" | "priority";
-    /**
-     * Opaque query-bound continuation cursor
-     */
-    cursor?: string;
-    /**
-     * Page size from 1 to 200 (default 50)
-     */
-    limit?: number;
-    /**
-     * Read one profile's rows by name
-     */
-    profile?: string;
-    /**
-     * Read the owner-labeled all-profiles aggregate
-     */
-    all_profiles?: boolean;
-  };
-  url: "/api/tasks";
-};
-
-export type ListTasksErrors = {
-  /**
-   * Invalid task filter or cursor
-   */
-  400: TaskQueryErrorPayload;
-  /**
-   * Agent aggregate access denied
-   */
-  403: ErrorPayload;
-  /**
-   * Workspace not found
-   */
-  404: ErrorPayload;
-  /**
-   * Workspace root is missing
-   */
-  410: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type ListTasksError = ListTasksErrors[keyof ListTasksErrors];
-
-export type ListTasksResponses = {
-  /**
-   * OK
-   */
-  200: TasksResponse;
-};
-
-export type ListTasksResponse = ListTasksResponses[keyof ListTasksResponses];
-
-export type CreateTaskData = {
-  /**
-   * JSON request body
-   */
-  body: CreateTaskRequest;
-  path?: never;
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks";
-};
-
-export type CreateTaskErrors = {
-  /**
-   * Workspace not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Payload too large
-   */
-  413: ErrorPayload;
-  /**
-   * Invalid task request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type CreateTaskError = CreateTaskErrors[keyof CreateTaskErrors];
-
-export type CreateTaskResponses = {
-  /**
-   * Created
-   */
-  201: TaskResponse;
-};
-
-export type CreateTaskResponse = CreateTaskResponses[keyof CreateTaskResponses];
-
-export type DeleteTaskData = {
-  body?: never;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}";
-};
-
-export type DeleteTaskErrors = {
-  /**
-   * Invalid task delete
-   */
-  400: ErrorPayload;
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type DeleteTaskError = DeleteTaskErrors[keyof DeleteTaskErrors];
-
-export type DeleteTaskResponses = {
-  /**
-   * No Content
-   */
-  204: void;
-};
-
-export type DeleteTaskResponse = DeleteTaskResponses[keyof DeleteTaskResponses];
-
-export type GetTaskData = {
-  body?: never;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Read one profile's rows by name
-     */
-    profile?: string;
-    /**
-     * Read the owner-labeled all-profiles aggregate
-     */
-    all_profiles?: boolean;
-  };
-  url: "/api/tasks/{id}";
-};
-
-export type GetTaskErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Invalid task id
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type GetTaskError = GetTaskErrors[keyof GetTaskErrors];
-
-export type GetTaskResponses = {
-  /**
-   * OK
-   */
-  200: TaskDetailResponse;
-};
-
-export type GetTaskResponse = GetTaskResponses[keyof GetTaskResponses];
-
-export type UpdateTaskData = {
-  /**
-   * JSON request body
-   */
-  body: UpdateTaskRequest;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}";
-};
-
-export type UpdateTaskErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task update conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid task update
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type UpdateTaskError = UpdateTaskErrors[keyof UpdateTaskErrors];
-
-export type UpdateTaskResponses = {
-  /**
-   * OK
-   */
-  200: TaskResponse;
-};
-
-export type UpdateTaskResponse = UpdateTaskResponses[keyof UpdateTaskResponses];
-
-export type ApproveTaskData = {
-  /**
-   * JSON request body
-   */
-  body?: TaskExecutionRequest;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/approve";
-};
-
-export type ApproveTaskErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task approval conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid task approval request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type ApproveTaskError = ApproveTaskErrors[keyof ApproveTaskErrors];
-
-export type ApproveTaskResponses = {
-  /**
-   * Created
-   */
-  201: TaskExecutionResponse;
-};
-
-export type ApproveTaskResponse = ApproveTaskResponses[keyof ApproveTaskResponses];
-
-export type ListTaskBlocksData = {
-  body?: never;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Include cleared task blocks
-     */
-    include_cleared?: boolean;
-    /**
-     * Read one profile's rows by name
-     */
-    profile?: string;
-    /**
-     * Read the owner-labeled all-profiles aggregate
-     */
-    all_profiles?: boolean;
-  };
-  url: "/api/tasks/{id}/blocks";
-};
-
-export type ListTaskBlocksErrors = {
-  /**
-   * Invalid task block query
-   */
-  400: ErrorPayload;
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Invalid task id
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type ListTaskBlocksError = ListTaskBlocksErrors[keyof ListTaskBlocksErrors];
-
-export type ListTaskBlocksResponses = {
-  /**
-   * OK
-   */
-  200: TaskBlocksResponse;
-};
-
-export type ListTaskBlocksResponse = ListTaskBlocksResponses[keyof ListTaskBlocksResponses];
-
-export type BlockTaskData = {
-  /**
-   * JSON request body
-   */
-  body: CreateTaskBlockRequest;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/blocks";
-};
-
-export type BlockTaskErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task block conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid task block request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type BlockTaskError = BlockTaskErrors[keyof BlockTaskErrors];
-
-export type BlockTaskResponses = {
-  /**
-   * Created
-   */
-  201: TaskBlockResponse;
-};
-
-export type BlockTaskResponse = BlockTaskResponses[keyof BlockTaskResponses];
-
-export type ClearTaskBlockData = {
-  /**
-   * JSON request body
-   */
-  body: ClearTaskBlockRequest;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-    /**
-     * Task block id
-     */
-    block_id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/blocks/{block_id}/clear";
-};
-
-export type ClearTaskBlockErrors = {
-  /**
-   * Task or block not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task block conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid task block clear request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type ClearTaskBlockError = ClearTaskBlockErrors[keyof ClearTaskBlockErrors];
-
-export type ClearTaskBlockResponses = {
-  /**
-   * OK
-   */
-  200: TaskBlockResponse;
-};
-
-export type ClearTaskBlockResponse = ClearTaskBlockResponses[keyof ClearTaskBlockResponses];
-
-export type CancelTaskData = {
-  /**
-   * JSON request body
-   */
-  body: CancelTaskRequest;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/cancel";
-};
-
-export type CancelTaskErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task cancel conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid task cancel request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type CancelTaskError = CancelTaskErrors[keyof CancelTaskErrors];
-
-export type CancelTaskResponses = {
-  /**
-   * OK
-   */
-  200: TaskResponse;
-};
-
-export type CancelTaskResponse = CancelTaskResponses[keyof CancelTaskResponses];
-
-export type CreateChildTaskData = {
-  /**
-   * JSON request body
-   */
-  body: CreateTaskChildRequest;
-  path: {
-    /**
-     * Parent task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/children";
-};
-
-export type CreateChildTaskErrors = {
-  /**
-   * Task or workspace not found
-   */
-  404: ErrorPayload;
-  /**
-   * Child task conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Payload too large
-   */
-  413: ErrorPayload;
-  /**
-   * Invalid child task request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type CreateChildTaskError = CreateChildTaskErrors[keyof CreateChildTaskErrors];
-
-export type CreateChildTaskResponses = {
-  /**
-   * Created
-   */
-  201: TaskResponse;
-};
-
-export type CreateChildTaskResponse = CreateChildTaskResponses[keyof CreateChildTaskResponses];
-
-export type AddTaskDependencyData = {
-  /**
-   * JSON request body
-   */
-  body: AddTaskDependencyRequest;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/dependencies";
-};
-
-export type AddTaskDependencyErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Dependency conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid dependency request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type AddTaskDependencyError = AddTaskDependencyErrors[keyof AddTaskDependencyErrors];
-
-export type AddTaskDependencyResponses = {
-  /**
-   * OK
-   */
-  200: TaskDetailResponse;
-};
-
-export type AddTaskDependencyResponse =
-  AddTaskDependencyResponses[keyof AddTaskDependencyResponses];
-
-export type RemoveTaskDependencyData = {
-  body?: never;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-    /**
-     * Dependency task id
-     */
-    depends_on_id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/dependencies/{depends_on_id}";
-};
-
-export type RemoveTaskDependencyErrors = {
-  /**
-   * Task or dependency not found
-   */
-  404: ErrorPayload;
-  /**
-   * Invalid dependency request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type RemoveTaskDependencyError =
-  RemoveTaskDependencyErrors[keyof RemoveTaskDependencyErrors];
-
-export type RemoveTaskDependencyResponses = {
-  /**
-   * OK
-   */
-  200: TaskDetailResponse;
-};
-
-export type RemoveTaskDependencyResponse =
-  RemoveTaskDependencyResponses[keyof RemoveTaskDependencyResponses];
-
-export type DeleteTaskExecutionProfileData = {
-  body?: never;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/execution-profile";
-};
-
-export type DeleteTaskExecutionProfileErrors = {
-  /**
-   * Task or execution profile not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task execution profile conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type DeleteTaskExecutionProfileError =
-  DeleteTaskExecutionProfileErrors[keyof DeleteTaskExecutionProfileErrors];
-
-export type DeleteTaskExecutionProfileResponses = {
-  /**
-   * No Content
-   */
-  204: void;
-};
-
-export type DeleteTaskExecutionProfileResponse =
-  DeleteTaskExecutionProfileResponses[keyof DeleteTaskExecutionProfileResponses];
-
-export type GetTaskExecutionProfileData = {
-  body?: never;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Read one profile's rows by name
-     */
-    profile?: string;
-    /**
-     * Read the owner-labeled all-profiles aggregate
-     */
-    all_profiles?: boolean;
-  };
-  url: "/api/tasks/{id}/execution-profile";
-};
-
-export type GetTaskExecutionProfileErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Invalid task id
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type GetTaskExecutionProfileError =
-  GetTaskExecutionProfileErrors[keyof GetTaskExecutionProfileErrors];
-
-export type GetTaskExecutionProfileResponses = {
-  /**
-   * OK
-   */
-  200: TaskExecutionProfileResponse;
-};
-
-export type GetTaskExecutionProfileResponse =
-  GetTaskExecutionProfileResponses[keyof GetTaskExecutionProfileResponses];
-
-export type SetTaskExecutionProfileData = {
-  /**
-   * JSON request body
-   */
-  body: ExecutionProfile;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/execution-profile";
-};
-
-export type SetTaskExecutionProfileErrors = {
-  /**
-   * Invalid task execution profile
-   */
-  400: ErrorPayload;
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task execution profile conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type SetTaskExecutionProfileError =
-  SetTaskExecutionProfileErrors[keyof SetTaskExecutionProfileErrors];
-
-export type SetTaskExecutionProfileResponses = {
-  /**
-   * OK
-   */
-  200: TaskExecutionProfileResponse;
-};
-
-export type SetTaskExecutionProfileResponse =
-  SetTaskExecutionProfileResponses[keyof SetTaskExecutionProfileResponses];
-
-export type SetTaskWorktreePolicyData = {
-  /**
-   * JSON request body
-   */
-  body: WorktreePolicy;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/execution-profile/worktree";
-};
-
-export type SetTaskWorktreePolicyErrors = {
-  /**
-   * Invalid task worktree policy
-   */
-  400: ErrorPayload;
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task execution profile conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type SetTaskWorktreePolicyError =
-  SetTaskWorktreePolicyErrors[keyof SetTaskWorktreePolicyErrors];
-
-export type SetTaskWorktreePolicyResponses = {
-  /**
-   * OK
-   */
-  200: TaskExecutionProfileResponse;
-};
-
-export type SetTaskWorktreePolicyResponse =
-  SetTaskWorktreePolicyResponses[keyof SetTaskWorktreePolicyResponses];
-
-export type InspectTaskData = {
-  body?: never;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Read one profile's rows by name
-     */
-    profile?: string;
-    /**
-     * Read the owner-labeled all-profiles aggregate
-     */
-    all_profiles?: boolean;
-  };
-  url: "/api/tasks/{id}/inspect";
-};
-
-export type InspectTaskErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Invalid task id
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type InspectTaskError = InspectTaskErrors[keyof InspectTaskErrors];
-
-export type InspectTaskResponses = {
-  /**
-   * OK
-   */
-  200: TaskInspectResponse;
-};
-
-export type InspectTaskResponse = InspectTaskResponses[keyof InspectTaskResponses];
-
-export type PauseTaskData = {
-  /**
-   * JSON request body
-   */
-  body: PauseTaskRequest;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/pause";
-};
-
-export type PauseTaskErrors = {
-  /**
-   * Force operation forbidden
-   */
-  403: ErrorPayload;
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task pause conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid task pause request
-   */
-  422: ErrorPayload;
-  /**
-   * Force-operation rate limit exceeded
-   */
-  429: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type PauseTaskError = PauseTaskErrors[keyof PauseTaskErrors];
-
-export type PauseTaskResponses = {
-  /**
-   * OK
-   */
-  200: TaskResponse;
-};
-
-export type PauseTaskResponse = PauseTaskResponses[keyof PauseTaskResponses];
-
-export type PublishTaskData = {
-  /**
-   * JSON request body
-   */
-  body: TaskExecutionRequest;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/publish";
-};
-
-export type PublishTaskErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task publish conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid task publish request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type PublishTaskError = PublishTaskErrors[keyof PublishTaskErrors];
-
-export type PublishTaskResponses = {
-  /**
-   * OK
-   */
-  200: TaskExecutionResponse;
-};
-
-export type PublishTaskResponse = PublishTaskResponses[keyof PublishTaskResponses];
-
-export type RecoverTaskData = {
-  /**
-   * JSON request body
-   */
-  body: RecoverTaskRequest;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/recover";
-};
-
-export type RecoverTaskErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task recover conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid task recover request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type RecoverTaskError = RecoverTaskErrors[keyof RecoverTaskErrors];
-
-export type RecoverTaskResponses = {
-  /**
-   * OK
-   */
-  200: TaskResponse;
-};
-
-export type RecoverTaskResponse = RecoverTaskResponses[keyof RecoverTaskResponses];
-
-export type RejectTaskData = {
-  body?: never;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/reject";
-};
-
-export type RejectTaskErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task rejection conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid task rejection request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type RejectTaskError = RejectTaskErrors[keyof RejectTaskErrors];
-
-export type RejectTaskResponses = {
-  /**
-   * OK
-   */
-  200: TaskResponse;
-};
-
-export type RejectTaskResponse = RejectTaskResponses[keyof RejectTaskResponses];
-
-export type ResumeTaskData = {
-  /**
-   * JSON request body
-   */
-  body?: ResumeTaskRequest;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/resume";
-};
-
-export type ResumeTaskErrors = {
-  /**
-   * Force operation forbidden
-   */
-  403: ErrorPayload;
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task resume conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid task resume request
-   */
-  422: ErrorPayload;
-  /**
-   * Force-operation rate limit exceeded
-   */
-  429: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type ResumeTaskError = ResumeTaskErrors[keyof ResumeTaskErrors];
-
-export type ResumeTaskResponses = {
-  /**
-   * OK
-   */
-  200: TaskResponse;
-};
-
-export type ResumeTaskResponse = ResumeTaskResponses[keyof ResumeTaskResponses];
-
-export type ListTaskReviewsData = {
-  body?: never;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Filter by review status
-     */
-    status?: "requested" | "routed" | "in_review" | "recorded" | "circuit_opened" | "canceled";
-    /**
-     * Filter by reviewer session id
-     */
-    reviewer_session_id?: string;
-    /**
-     * Maximum number of records to return
-     */
-    limit?: number;
-    /**
-     * Read one profile's rows by name
-     */
-    profile?: string;
-    /**
-     * Read the owner-labeled all-profiles aggregate
-     */
-    all_profiles?: boolean;
-  };
-  url: "/api/tasks/{id}/reviews";
-};
-
-export type ListTaskReviewsErrors = {
-  /**
-   * Invalid review filter
-   */
-  400: ErrorPayload;
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type ListTaskReviewsError = ListTaskReviewsErrors[keyof ListTaskReviewsErrors];
-
-export type ListTaskReviewsResponses = {
-  /**
-   * OK
-   */
-  200: TaskRunReviewsResponse;
-};
-
-export type ListTaskReviewsResponse = ListTaskReviewsResponses[keyof ListTaskReviewsResponses];
-
-export type ListTaskRunsData = {
-  body?: never;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Filter by run status
-     */
-    status?:
-      | "queued"
-      | "claimed"
-      | "starting"
-      | "running"
-      | "completed"
-      | "failed"
-      | "canceled"
-      | "needs_attention";
-    /**
-     * Filter by attached session id
-     */
-    session_id?: string;
-    /**
-     * Maximum number of records to return
-     */
-    limit?: number;
-    /**
-     * Read one profile's rows by name
-     */
-    profile?: string;
-    /**
-     * Read the owner-labeled all-profiles aggregate
-     */
-    all_profiles?: boolean;
-  };
-  url: "/api/tasks/{id}/runs";
-};
-
-export type ListTaskRunsErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Invalid task-run filter
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type ListTaskRunsError = ListTaskRunsErrors[keyof ListTaskRunsErrors];
-
-export type ListTaskRunsResponses = {
-  /**
-   * OK
-   */
-  200: TaskRunsResponse;
-};
-
-export type ListTaskRunsResponse = ListTaskRunsResponses[keyof ListTaskRunsResponses];
-
-export type EnqueueTaskRunData = {
-  /**
-   * JSON request body
-   */
-  body: EnqueueTaskRunRequest;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/runs";
-};
-
-export type EnqueueTaskRunErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task-run enqueue conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid task-run enqueue request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is unavailable or daemon is draining
-   */
-  503: ErrorPayload;
-};
-
-export type EnqueueTaskRunError = EnqueueTaskRunErrors[keyof EnqueueTaskRunErrors];
-
-export type EnqueueTaskRunResponses = {
-  /**
-   * Created
-   */
-  201: TaskRunResponse;
-};
-
-export type EnqueueTaskRunResponse = EnqueueTaskRunResponses[keyof EnqueueTaskRunResponses];
-
-export type FanOutTaskRunsData = {
-  /**
-   * JSON request body
-   */
-  body: FanOutTaskRunsRequest;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/runs/fan-out";
-};
-
-export type FanOutTaskRunsErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task fan-out conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid fan-out request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type FanOutTaskRunsError = FanOutTaskRunsErrors[keyof FanOutTaskRunsErrors];
-
-export type FanOutTaskRunsResponses = {
-  /**
-   * Created
-   */
-  201: FanOutTaskRunsResponse;
-};
-
-export type FanOutTaskRunsResponse2 = FanOutTaskRunsResponses[keyof FanOutTaskRunsResponses];
-
-export type StartTaskData = {
-  /**
-   * JSON request body
-   */
-  body: TaskExecutionRequest;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/start";
-};
-
-export type StartTaskErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Task start conflict
-   */
-  409: ErrorPayload;
-  /**
-   * Invalid task start request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type StartTaskError = StartTaskErrors[keyof StartTaskErrors];
-
-export type StartTaskResponses = {
-  /**
-   * Created
-   */
-  201: TaskExecutionResponse;
-};
-
-export type StartTaskResponse = StartTaskResponses[keyof StartTaskResponses];
-
-export type GetTaskTimelineData = {
-  body?: never;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Return only events after the supplied sequence
-     */
-    after_sequence?: number;
-    /**
-     * Maximum number of timeline items to return
-     */
-    limit?: number;
-    /**
-     * Read one profile's rows by name
-     */
-    profile?: string;
-    /**
-     * Read the owner-labeled all-profiles aggregate
-     */
-    all_profiles?: boolean;
-  };
-  url: "/api/tasks/{id}/timeline";
-};
-
-export type GetTaskTimelineErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Invalid timeline query
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type GetTaskTimelineError = GetTaskTimelineErrors[keyof GetTaskTimelineErrors];
-
-export type GetTaskTimelineResponses = {
-  /**
-   * OK
-   */
-  200: TaskTimelineResponse;
-};
-
-export type GetTaskTimelineResponse = GetTaskTimelineResponses[keyof GetTaskTimelineResponses];
-
-export type GetTaskTreeData = {
-  body?: never;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Read one profile's rows by name
-     */
-    profile?: string;
-    /**
-     * Read the owner-labeled all-profiles aggregate
-     */
-    all_profiles?: boolean;
-  };
-  url: "/api/tasks/{id}/tree";
-};
-
-export type GetTaskTreeErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Invalid task id
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type GetTaskTreeError = GetTaskTreeErrors[keyof GetTaskTreeErrors];
-
-export type GetTaskTreeResponses = {
-  /**
-   * OK
-   */
-  200: TaskTreeResponse;
-};
-
-export type GetTaskTreeResponse = GetTaskTreeResponses[keyof GetTaskTreeResponses];
-
-export type ArchiveTaskData = {
-  body?: never;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/triage/archive";
-};
-
-export type ArchiveTaskErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Invalid task triage request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type ArchiveTaskError = ArchiveTaskErrors[keyof ArchiveTaskErrors];
-
-export type ArchiveTaskResponses = {
-  /**
-   * OK
-   */
-  200: TaskTriageStateResponse;
-};
-
-export type ArchiveTaskResponse = ArchiveTaskResponses[keyof ArchiveTaskResponses];
-
-export type DismissTaskData = {
-  body?: never;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/triage/dismiss";
-};
-
-export type DismissTaskErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Invalid task triage request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type DismissTaskError = DismissTaskErrors[keyof DismissTaskErrors];
-
-export type DismissTaskResponses = {
-  /**
-   * OK
-   */
-  200: TaskTriageStateResponse;
-};
-
-export type DismissTaskResponse = DismissTaskResponses[keyof DismissTaskResponses];
-
-export type MarkTaskReadData = {
-  body?: never;
-  path: {
-    /**
-     * Task id
-     */
-    id: string;
-  };
-  query?: {
-    /**
-     * Act as this profile by name
-     */
-    profile?: string;
-  };
-  url: "/api/tasks/{id}/triage/read";
-};
-
-export type MarkTaskReadErrors = {
-  /**
-   * Task not found
-   */
-  404: ErrorPayload;
-  /**
-   * Invalid task triage request
-   */
-  422: ErrorPayload;
-  /**
-   * Internal server error
-   */
-  500: ErrorPayload;
-  /**
-   * Task service is not configured
-   */
-  503: ErrorPayload;
-};
-
-export type MarkTaskReadError = MarkTaskReadErrors[keyof MarkTaskReadErrors];
-
-export type MarkTaskReadResponses = {
-  /**
-   * OK
-   */
-  200: TaskTriageStateResponse;
-};
-
-export type MarkTaskReadResponse = MarkTaskReadResponses[keyof MarkTaskReadResponses];
-
 export type ListTerminalsAggregateData = {
   body?: never;
   path?: never;
@@ -39523,25 +34968,6 @@ export type GetHookRunsData = {
       | "permission.denied"
       | "context.pre_compact"
       | "context.post_compact"
-      | "coordinator.pre_spawn"
-      | "coordinator.spawned"
-      | "coordinator.decision"
-      | "coordinator.stopped"
-      | "coordinator.failed"
-      | "task.blocked"
-      | "task.unblocked"
-      | "task.needs_attention"
-      | "task.recovered"
-      | "task.status_changed"
-      | "task.run.enqueued"
-      | "task.run.pre_claim"
-      | "task.run.post_claim"
-      | "task.run.lease_extended"
-      | "task.run.lease_expired"
-      | "task.run.lease_recovered"
-      | "task.run.released"
-      | "task.run.completed"
-      | "task.run.failed"
       | "loop.started"
       | "loop.generation.pre"
       | "loop.generation.post"
@@ -39582,7 +35008,16 @@ export type GetHookRunsData = {
       | "terminal.recording_stopped"
       | "terminal.subscriber_evicted"
       | "terminal.limit_rejected"
-      | "agent.instance.proposal.picked";
+      | "agent.instance.proposal.picked"
+      | "loop.execution.enqueued"
+      | "loop.execution.pre_claim"
+      | "loop.execution.claimed"
+      | "loop.execution.lease_extended"
+      | "loop.execution.lease_expired"
+      | "loop.execution.lease_recovered"
+      | "loop.execution.released"
+      | "loop.execution.completed"
+      | "loop.execution.failed";
     /**
      * Hook execution outcome
      */
@@ -39633,11 +35068,15 @@ export type ListLoopNodesData = {
      */
     workspace_id: string;
   };
-  query: {
+  query?: {
+    /**
+     * Filter to nodes requiring operator action, including quarantined nodes
+     */
+    attention?: boolean;
     /**
      * Node inventory state
      */
-    state: string;
+    state?: string;
     /**
      * Filter by Loop name
      */
@@ -40136,6 +35575,222 @@ export type DiffLoopRunResponses = {
 
 export type DiffLoopRunResponse = DiffLoopRunResponses[keyof DiffLoopRunResponses];
 
+export type ListLoopExecutionsData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Loop run id
+     */
+    run_id: string;
+  };
+  query?: {
+    /**
+     * Filter by node
+     */
+    node_id?: string;
+    /**
+     * Repeatable execution kind: coordinator, worker, or goal_segment
+     */
+    kind?: Array<string>;
+    /**
+     * Filter by execution status
+     */
+    status?:
+      | "queued"
+      | "claimed"
+      | "starting"
+      | "running"
+      | "completed"
+      | "failed"
+      | "canceled"
+      | "needs_attention";
+    /**
+     * Include executions ended at or after this time
+     */
+    ended_since?: string;
+    /**
+     * Opaque cursor bound to this profile, workspace, and filter selection
+     */
+    cursor?: string;
+    /**
+     * Maximum executions to return; zero uses the default
+     */
+    limit?: number;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions";
+};
+
+export type ListLoopExecutionsErrors = {
+  /**
+   * Invalid Loop request
+   */
+  400: ErrorPayload;
+  /**
+   * Loop run not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Loop service is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ListLoopExecutionsError = ListLoopExecutionsErrors[keyof ListLoopExecutionsErrors];
+
+export type ListLoopExecutionsResponses = {
+  /**
+   * OK
+   */
+  200: LoopExecutionList;
+};
+
+export type ListLoopExecutionsResponse =
+  ListLoopExecutionsResponses[keyof ListLoopExecutionsResponses];
+
+export type GetLoopExecutionData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Loop run id
+     */
+    run_id: string;
+    /**
+     * Execution ID
+     */
+    execution_id: string;
+  };
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}";
+};
+
+export type GetLoopExecutionErrors = {
+  /**
+   * Invalid Loop request
+   */
+  400: ErrorPayload;
+  /**
+   * Loop execution not found
+   */
+  404: LoopExecutionError;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Loop service is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type GetLoopExecutionError = GetLoopExecutionErrors[keyof GetLoopExecutionErrors];
+
+export type GetLoopExecutionResponses = {
+  /**
+   * OK
+   */
+  200: LoopExecutionDetail;
+};
+
+export type GetLoopExecutionResponse = GetLoopExecutionResponses[keyof GetLoopExecutionResponses];
+
+export type ReadLoopExecutionResultData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Loop run id
+     */
+    run_id: string;
+    /**
+     * Execution ID
+     */
+    execution_id: string;
+  };
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+    /**
+     * Byte offset, including the end of the result
+     */
+    offset?: number;
+    /**
+     * Maximum bytes to return; zero uses 64 KiB
+     */
+    limit?: number;
+  };
+  url: "/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}/result";
+};
+
+export type ReadLoopExecutionResultErrors = {
+  /**
+   * Invalid Loop request
+   */
+  400: ErrorPayload;
+  /**
+   * Loop execution not found
+   */
+  404: LoopExecutionError;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Loop service is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ReadLoopExecutionResultError =
+  ReadLoopExecutionResultErrors[keyof ReadLoopExecutionResultErrors];
+
+export type ReadLoopExecutionResultResponses = {
+  /**
+   * OK
+   */
+  200: LoopExecutionResultPage;
+};
+
+export type ReadLoopExecutionResultResponse =
+  ReadLoopExecutionResultResponses[keyof ReadLoopExecutionResultResponses];
+
 export type ForkLoopRunData = {
   /**
    * JSON request body
@@ -40283,6 +35938,184 @@ export type GetLoopRunNodesResponses = {
 };
 
 export type GetLoopRunNodesResponse = GetLoopRunNodesResponses[keyof GetLoopRunNodesResponses];
+
+export type BulkAmendLoopNodesData = {
+  /**
+   * JSON request body
+   */
+  body: LoopBulkNodeAmendRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Loop run id
+     */
+    run_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/amend";
+};
+
+export type BulkAmendLoopNodesErrors = {
+  /**
+   * Invalid Loop request
+   */
+  400: ErrorPayload;
+  /**
+   * Loop run not found
+   */
+  404: ErrorPayload;
+  /**
+   * Loop operation rejected
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Loop service is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type BulkAmendLoopNodesError = BulkAmendLoopNodesErrors[keyof BulkAmendLoopNodesErrors];
+
+export type BulkAmendLoopNodesResponses = {
+  /**
+   * OK
+   */
+  200: LoopBulkNodeResponse;
+};
+
+export type BulkAmendLoopNodesResponse =
+  BulkAmendLoopNodesResponses[keyof BulkAmendLoopNodesResponses];
+
+export type BulkCancelLoopNodesData = {
+  /**
+   * JSON request body
+   */
+  body: LoopBulkNodeReasonRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Loop run id
+     */
+    run_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/cancel";
+};
+
+export type BulkCancelLoopNodesErrors = {
+  /**
+   * Invalid Loop request
+   */
+  400: ErrorPayload;
+  /**
+   * Loop run not found
+   */
+  404: ErrorPayload;
+  /**
+   * Loop operation rejected
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Loop service is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type BulkCancelLoopNodesError = BulkCancelLoopNodesErrors[keyof BulkCancelLoopNodesErrors];
+
+export type BulkCancelLoopNodesResponses = {
+  /**
+   * OK
+   */
+  200: LoopBulkNodeResponse;
+};
+
+export type BulkCancelLoopNodesResponse =
+  BulkCancelLoopNodesResponses[keyof BulkCancelLoopNodesResponses];
+
+export type BulkRequeueLoopNodesData = {
+  /**
+   * JSON request body
+   */
+  body: LoopBulkNodeReasonRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Loop run id
+     */
+    run_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/requeue";
+};
+
+export type BulkRequeueLoopNodesErrors = {
+  /**
+   * Invalid Loop request
+   */
+  400: ErrorPayload;
+  /**
+   * Loop run not found
+   */
+  404: ErrorPayload;
+  /**
+   * Loop operation rejected
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Loop service is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type BulkRequeueLoopNodesError =
+  BulkRequeueLoopNodesErrors[keyof BulkRequeueLoopNodesErrors];
+
+export type BulkRequeueLoopNodesResponses = {
+  /**
+   * OK
+   */
+  200: LoopBulkNodeResponse;
+};
+
+export type BulkRequeueLoopNodesResponse =
+  BulkRequeueLoopNodesResponses[keyof BulkRequeueLoopNodesResponses];
 
 export type AmendLoopNodeData = {
   /**

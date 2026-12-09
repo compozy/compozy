@@ -653,15 +653,15 @@ acp_options = [{ id = "thinking", bool_value = true }]
 
 				cfg := DefaultWithHome(HomePaths{})
 				first := rolesOverlay{
-					Coordinator: coordinatorRoleOverlay{Enabled: tc.first},
+					AutoTitle: roleOverlay{Enabled: tc.first},
 				}
 				last := rolesOverlay{
-					Coordinator: coordinatorRoleOverlay{Enabled: tc.last},
+					AutoTitle: roleOverlay{Enabled: tc.last},
 				}
 				first.Apply(&cfg.Roles)
 				last.Apply(&cfg.Roles)
-				if cfg.Roles.Coordinator.Enabled != tc.want {
-					t.Fatalf("Roles.Coordinator.Enabled = %t, want %t", cfg.Roles.Coordinator.Enabled, tc.want)
+				if cfg.Roles.AutoTitle.Enabled != tc.want {
+					t.Fatalf("Roles.AutoTitle.Enabled = %t, want %t", cfg.Roles.AutoTitle.Enabled, tc.want)
 				}
 			})
 		}

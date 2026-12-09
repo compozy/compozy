@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/gin-gonic/gin"
 )
 
@@ -21,7 +21,7 @@ type ExtensionScopedCommandService interface {
 	CommandsScoped(
 		context.Context,
 		string,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.ExtensionCommandsResponse, error)
 }
 

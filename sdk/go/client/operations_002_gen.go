@@ -9,36 +9,6 @@ import (
 	"strings"
 )
 
-// AnswerTerminalInputRequest Answer one terminal input request
-func (c *Client) AnswerTerminalInputRequest(ctx context.Context, params AnswerTerminalInputRequestParams, body TerminalAnswerInputRequest) (*TerminalInputAnswerResponse, error) {
-	path := "/api/workspaces/{workspace_id}/terminals/{id}/input-requests/{request_id}/answer"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	path = strings.ReplaceAll(path, "{request_id}", url.PathEscape(params.RequestID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TerminalInputAnswerResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ApplySettingsUpdate Durably acquire an asynchronous software update operation
-func (c *Client) ApplySettingsUpdate(ctx context.Context, body SettingsUpdateApplyRequest) (*SettingsUpdateApplyResponse, error) {
-	path := "/api/settings/update/apply"
-	var out SettingsUpdateApplyResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
 // ApproveAgentHeartbeatAuthorityParams carries the path, query, and header parameters.
 type ApproveAgentHeartbeatAuthorityParams struct {
 	Name        string  `url:"name"`
@@ -169,30 +139,6 @@ func (c *Client) ApproveSession(ctx context.Context, params ApproveSessionParams
 	return &out, nil
 }
 
-// ApproveTaskParams carries the path, query, and header parameters.
-type ApproveTaskParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// ApproveTask Approve one approval-gated task and enqueue executable work
-func (c *Client) ApproveTask(ctx context.Context, params ApproveTaskParams, body TaskExecutionRequest) (*TaskExecutionResponse, error) {
-	path := "/api/tasks/{id}/approve"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskExecutionResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
 // ArchiveAgentInstanceParams carries the path, query, and header parameters.
 type ArchiveAgentInstanceParams struct {
 	ID      string  `url:"id"`
@@ -315,30 +261,6 @@ func (c *Client) ArchiveSubagent(ctx context.Context, params ArchiveSubagentPara
 	return &out, nil
 }
 
-// ArchiveTaskParams carries the path, query, and header parameters.
-type ArchiveTaskParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// ArchiveTask Archive one task inbox item
-func (c *Client) ArchiveTask(ctx context.Context, params ArchiveTaskParams) (*TaskTriageStateResponse, error) {
-	path := "/api/tasks/{id}/triage/archive"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskTriageStateResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
 // ArchiveWorkspaceParams carries the path, query, and header parameters.
 type ArchiveWorkspaceParams struct {
 	ID string `url:"id"`
@@ -381,30 +303,6 @@ func (c *Client) AttachSession(ctx context.Context, params AttachSessionParams, 
 	return &out, nil
 }
 
-// AttachTaskRunSessionParams carries the path, query, and header parameters.
-type AttachTaskRunSessionParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// AttachTaskRunSession Attach an existing session to one task run
-func (c *Client) AttachTaskRunSession(ctx context.Context, params AttachTaskRunSessionParams, body AttachTaskRunSessionRequest) (*TaskRunResponse, error) {
-	path := "/api/task-runs/{id}/attach-session"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TaskRunResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
 // BatchAgentActivityParams carries the path, query, and header parameters.
 type BatchAgentActivityParams struct {
 	Profile *string `url:"profile"`
@@ -434,4 +332,102 @@ type BeginSettingsMCPAuthParams struct {
 	WorkspaceID *string `url:"workspace_id"`
 	Profile     *string `url:"profile"`
 	Owner       *string `url:"owner"`
+}
+
+// BeginSettingsMCPAuth Begin daemon-mediated OAuth for one MCP server
+func (c *Client) BeginSettingsMCPAuth(ctx context.Context, params BeginSettingsMCPAuthParams, body SettingsMCPAuthBeginRequest) (*SettingsMCPAuthBeginResponse, error) {
+	path := "/api/settings/mcp-servers/{name}/auth/begin"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	query.Set("scope", params.Scope)
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.Owner != nil {
+		query.Set("owner", *params.Owner)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SettingsMCPAuthBeginResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BindIngress Confirm one subject against the verified public endpoint
+func (c *Client) BindIngress(ctx context.Context, body IngressBindRequest) (*IngressBindingResponse, error) {
+	path := "/api/ingress/bindings"
+	var out IngressBindingResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BindSessionWorktreeParams carries the path, query, and header parameters.
+type BindSessionWorktreeParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BindSessionWorktree Bind an idle existing session to a ready worktree in place
+func (c *Client) BindSessionWorktree(ctx context.Context, params BindSessionWorktreeParams, body BindSessionWorktreeRequest) (*SessionResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/worktree"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionResponse
+	if err := c.doContent(ctx, "PUT", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowseDirectoryParams carries the path, query, and header parameters.
+type BrowseDirectoryParams struct {
+	Path       *string `url:"path"`
+	ShowHidden *bool   `url:"show_hidden"`
+	DirsOnly   *bool   `url:"dirs_only"`
+}
+
+// BrowseDirectory List directory entries and filesystem roots for the workspace folder picker
+func (c *Client) BrowseDirectory(ctx context.Context, params BrowseDirectoryParams) (*FSBrowseResponse, error) {
+	path := "/api/fs/browse"
+	query := url.Values{}
+	if params.Path != nil {
+		query.Set("path", *params.Path)
+	}
+	if params.ShowHidden != nil {
+		query.Set("show_hidden", strconv.FormatBool(*params.ShowHidden))
+	}
+	if params.DirsOnly != nil {
+		query.Set("dirs_only", strconv.FormatBool(*params.DirsOnly))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out FSBrowseResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BulkAmendLoopNodesParams carries the path, query, and header parameters.
+type BulkAmendLoopNodesParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	RunID       string  `url:"run_id"`
+	Profile     *string `url:"profile"`
 }

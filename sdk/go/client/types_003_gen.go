@@ -418,25 +418,30 @@ type AgentSpawnResponse struct {
 	Spawn AgentSpawnPayload `json:"spawn"`
 }
 
-// AgentTaskClaimNextRequest is a daemon API value.
-type AgentTaskClaimNextRequest struct {
-	RunID                string   `json:"run_id,omitempty"`
-	WorkspaceID          string   `json:"workspace_id,omitempty"`
-	RequiredCapabilities []string `json:"required_capabilities,omitempty"`
-	PriorityMin          int      `json:"priority_min,omitzero"`
-	LeaseSeconds         int64    `json:"lease_seconds,omitzero"`
-	Wait                 bool     `json:"wait,omitzero"`
-	IdempotencyKey       string   `json:"idempotency_key,omitempty"`
+// AgentWorkspacePayload is a daemon API value.
+type AgentWorkspacePayload struct {
+	ID      string `json:"id,omitempty"`
+	Name    string `json:"name,omitempty"`
+	RootDir string `json:"root_dir,omitempty"`
 }
 
-// AgentTaskClaimPayload is a daemon API value.
-type AgentTaskClaimPayload struct {
-	Task  TaskReferencePayload       `json:"task"`
-	Run   TaskRunPayload             `json:"run"`
-	Lease TaskRunLeaseSummaryPayload `json:"lease"`
+// AgentsResponse is a daemon API value.
+type AgentsResponse struct {
+	Agents []AgentPayload `json:"agents"`
 }
 
-// AgentTaskClaimResponse is a daemon API value.
-type AgentTaskClaimResponse struct {
-	Claim AgentTaskClaimPayload `json:"claim"`
+// AppTokenIssuedResponse is a daemon API value.
+type AppTokenIssuedResponse struct {
+	AppToken AppTokenPayload `json:"app_token"`
+	Token    string          `json:"token"`
+}
+
+// AppTokenPayload is a daemon API value.
+type AppTokenPayload struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	Origins    []string   `json:"origins"`
+	CreatedAt  time.Time  `json:"created_at"`
+	LastUsedAt *time.Time `json:"last_used_at"`
+	RevokedAt  *time.Time `json:"revoked_at"`
 }

@@ -1244,7 +1244,7 @@ func TestGlobalDBSessionCascadeMigration(t *testing.T) {
 				return time.Date(2026, 7, 14, 12, 0, 0, 0, time.UTC)
 			},
 		}
-		prefixGlobalDB.initializeRepositories(openConfig{})
+		prefixGlobalDB.initializeRepositories(&openConfig{})
 		targetID := "sess-v2-upgrade-target"
 		survivorID := "sess-v2-upgrade-survivor"
 		seedSessionDeletePrefixRows(t, prefixGlobalDB, targetID)
@@ -1307,7 +1307,7 @@ func TestGlobalDBRuntimeMetadataHardCut(t *testing.T) {
 			t.Fatalf("WriteFile(pre-runtime metadata) error = %v", err)
 		}
 
-		if _, err := OpenGlobalDB(testutil.Context(t), path); !errors.Is(err, store.ErrSessionMetadataSchemaBehind) {
+		if _, err := openGlobalMigrationUpgrade(t, path); !errors.Is(err, store.ErrSessionMetadataSchemaBehind) {
 			t.Fatalf("OpenGlobalDB(pre-runtime metadata) error = %v, want ErrSessionMetadataSchemaBehind", err)
 		}
 

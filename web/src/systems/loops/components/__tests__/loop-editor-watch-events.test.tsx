@@ -50,7 +50,7 @@ describe("LoopEditorWatchEvents", () => {
   });
 
   it("Should remove a subscription", () => {
-    render(<Harness initial={[{ kind: "task.status_changed" }]} />);
+    render(<Harness initial={[{ kind: "loop.execution.completed" }]} />);
     fireEvent.click(screen.getByRole("button", { name: /Remove subscription/i }));
     expect(JSON.parse(screen.getByTestId("json").textContent || "x")).toEqual([]);
   });
@@ -59,9 +59,9 @@ describe("LoopEditorWatchEvents", () => {
     render(
       <Harness
         initial={[
-          { kind: "task.status_changed", filter: "event.task_id == 'first'" },
-          { kind: "task.status_changed", filter: "event.task_id == 'second'" },
-          { kind: "task.status_changed", filter: "event.task_id == 'third'" },
+          { kind: "loop.execution.completed", filter: "event.execution_id == 'first'" },
+          { kind: "loop.execution.completed", filter: "event.execution_id == 'second'" },
+          { kind: "loop.execution.completed", filter: "event.execution_id == 'third'" },
         ]}
       />
     );

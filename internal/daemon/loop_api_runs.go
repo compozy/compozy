@@ -6,11 +6,10 @@ import (
 	"fmt"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	looppkg "github.com/compozy/compozy/internal/loop"
-
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -111,16 +110,14 @@ func (s *daemonLoopAPIService) GetLoopRun(
 	ctx context.Context,
 	workspaceID string,
 	runID string,
+	readScope actorpkg.ReadScope,
 ) (contract.LoopRunResponse, error) {
-	ws, err := normalizeLoopWorkspaceID(workspaceID)
+	run, err := s.requireLoopRunScope(ctx, workspaceID, runID, readScope)
 	if err != nil {
 		return contract.LoopRunResponse{}, err
 	}
-	run, err := s.aggregate.Get(ctx, ws, looppkg.RunID(strings.TrimSpace(runID)))
-	if err != nil {
-		return contract.LoopRunResponse{}, err
-	}
-	generations, err := s.loopGenerations(ctx, *run)
+	ws := run.WorkspaceID
+	generations, err := s.loopGenerations(ctx, run)
 	if err != nil {
 		return contract.LoopRunResponse{}, err
 	}
@@ -132,7 +129,7 @@ func (s *daemonLoopAPIService) GetLoopRun(
 	if err != nil {
 		return contract.LoopRunResponse{}, err
 	}
-	payload, err := loopRunPayload(*run)
+	payload, err := loopRunPayload(run)
 	if err != nil {
 		return contract.LoopRunResponse{}, err
 	}
@@ -143,7 +140,7 @@ func (s *daemonLoopAPIService) GetLoopRun(
 	if cause, ok := terminalCauses[run.ID]; ok {
 		applyLoopRunTerminalCause(&payload, cause)
 	}
-	watchEvents, err := loopWatchEventsReadModel(*run, &executedDefinition, generations)
+	watchEvents, err := loopWatchEventsReadModel(run, &executedDefinition, generations)
 	if err != nil {
 		return contract.LoopRunResponse{}, err
 	}
@@ -282,8 +279,11 @@ func (s *daemonLoopAPIService) PauseLoopRun(
 	ctx context.Context,
 	workspaceID string,
 	runID string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) error {
+	if err := s.requireLoopRunMutationScope(ctx, workspaceID, runID, actor); err != nil {
+		return err
+	}
 	ws, err := normalizeLoopWorkspaceID(workspaceID)
 	if err != nil {
 		return err
@@ -295,8 +295,11 @@ func (s *daemonLoopAPIService) ResumeLoopRun(
 	ctx context.Context,
 	workspaceID string,
 	runID string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) error {
+	if err := s.requireLoopRunMutationScope(ctx, workspaceID, runID, actor); err != nil {
+		return err
+	}
 	ws, err := normalizeLoopWorkspaceID(workspaceID)
 	if err != nil {
 		return err
@@ -309,8 +312,11 @@ func (s *daemonLoopAPIService) ApproveLoopRun(
 	workspaceID string,
 	runID string,
 	req contract.ApproveLoopRunRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) error {
+	if err := s.requireLoopRunMutationScope(ctx, workspaceID, runID, actor); err != nil {
+		return err
+	}
 	ws, err := normalizeLoopWorkspaceID(workspaceID)
 	if err != nil {
 		return err
@@ -326,16 +332,16 @@ func (s *daemonLoopAPIService) ApproveLoopRun(
 		if denied {
 			return fmt.Errorf(
 				"%w: loop run %q cannot be approved by its initiator chain",
-				taskpkg.ErrPermissionDenied,
+				actorpkg.ErrPermissionDenied,
 				normalizedRunID,
 			)
 		}
 	} else if run, getErr := s.aggregate.Get(ctx, ws, normalizedRunID); getErr != nil {
 		return getErr
-	} else if loopApprovalSelfDenied(*run, actor) {
+	} else if loopApprovalSelfDenied(run, actor) {
 		return fmt.Errorf(
 			"%w: loop run %q cannot be approved by its starter session",
-			taskpkg.ErrPermissionDenied,
+			actorpkg.ErrPermissionDenied,
 			normalizedRunID,
 		)
 	}
@@ -349,9 +355,9 @@ func (s *daemonLoopAPIService) ApproveLoopRun(
 	)
 }
 
-func loopApprovalSelfDenied(run looppkg.Run, actor taskpkg.ActorContext) bool {
-	return actor.Actor.Kind.Normalize() == taskpkg.ActorKindAgentSession &&
-		run.StartedBy.Kind.Normalize() == taskpkg.ActorKindAgentSession &&
+func loopApprovalSelfDenied(run *looppkg.Run, actor actorpkg.Context) bool {
+	return actor.Actor.Kind.Normalize() == actorpkg.KindAgentSession &&
+		run.StartedBy.Kind.Normalize() == actorpkg.KindAgentSession &&
 		strings.TrimSpace(actor.Actor.Ref) != "" &&
 		strings.TrimSpace(actor.Actor.Ref) == strings.TrimSpace(run.StartedBy.Ref)
 }

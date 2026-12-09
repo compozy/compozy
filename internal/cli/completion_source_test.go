@@ -214,12 +214,6 @@ func TestCompletionSourceMappings(t *testing.T) {
 						Sessions: []SessionRecord{{ID: "sess-1", Name: "Debug"}},
 					}, nil
 				},
-				listTasksFn: func(_ context.Context, q TaskListQuery) ([]TaskCatalogItemRecord, error) {
-					if q.Workspace != "ws_1" {
-						return nil, errors.New("missing workspace")
-					}
-					return []TaskCatalogItemRecord{{ID: "task-1", Title: "Add completions"}}, nil
-				},
 				listLoopsFn: func(_ context.Context, ws string, _ LoopListQuery) (contract.LoopsResponse, error) {
 					if ws != "ws_1" {
 						return contract.LoopsResponse{}, errors.New("missing workspace")
@@ -301,7 +295,6 @@ func TestCompletionSourceMappings(t *testing.T) {
 			{kind: kindProvider, want: []string{"claude\tClaude"}},
 			{kind: kindModel, provider: "claude", want: []string{"claude-sonnet-5\tClaude Sonnet 5"}},
 			{kind: kindSession, want: []string{"sess-1\tDebug"}},
-			{kind: kindTask, want: []string{"task-1\tAdd completions"}},
 			{kind: kindLoop, want: []string{"spec-loop\tRun specs"}},
 			{kind: kindAutomation, want: []string{"job-1\tNightly"}},
 			{kind: kindWorktree, want: []string{"wt-1\tfeat (feat/comp)"}},
@@ -470,23 +463,6 @@ func TestCompletionProfileContext(t *testing.T) {
 		}
 		if err := cmd.Flags().Set(allProfilesFlagName, "false"); err != nil {
 			t.Fatalf("Set(--all-profiles) error = %v", err)
-		}
-		ctx := completionProfileContext(context.Background(), cmd)
-		if selection, ok := ctx.Value(profileReadSelectionContextKey{}).(profileReadSelection); ok {
-			t.Fatalf("selection = %#v, want none", selection)
-		}
-	})
-
-	t.Run("Should honor a profile payload opt-out", func(t *testing.T) {
-		t.Parallel()
-
-		root := newRootCommand(commandDeps{})
-		cmd, _, err := root.Find([]string{"task", "profile", "update"})
-		if err != nil {
-			t.Fatalf("Find(task profile update) error = %v", err)
-		}
-		if err := cmd.Flags().Set(profileFlagName, `{"model":"x"}`); err != nil {
-			t.Fatalf("Set(--profile) error = %v", err)
 		}
 		ctx := completionProfileContext(context.Background(), cmd)
 		if selection, ok := ctx.Value(profileReadSelectionContextKey{}).(profileReadSelection); ok {

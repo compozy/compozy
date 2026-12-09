@@ -41,7 +41,6 @@ export function AutomationOptions({
   ref,
 }: AutomationOptionsProps) {
   const retry = form.retry;
-  const taskTarget = form.does === "task";
   const recurring = draft.start === "schedule" && draft.schedule.mode !== "at";
 
   return (
@@ -72,31 +71,28 @@ export function AutomationOptions({
       <CollapsibleContent className="flex flex-col divide-y divide-line-soft pt-1">
         <OptionRow
           description={
-            taskTarget
-              ? "The task handles its own retries."
-              : retry.strategy === "backoff"
-                ? `Up to ${retry.max_retries} times, first after ${retry.base_delay}, then longer.`
-                : "Try again, waiting longer each time."
+            retry.strategy === "backoff"
+              ? `Up to ${retry.max_retries} times, first after ${retry.base_delay}, then longer.`
+              : "Try again, waiting longer each time."
           }
           label="Retry if it fails"
         >
           <PillGroup
             aria-label="Retry if it fails"
             items={[
-              { value: "none", label: "No", disabled: taskTarget, testId: "automation-retry-none" },
+              { value: "none", label: "No", testId: "automation-retry-none" },
               {
                 value: "backoff",
                 label: `Up to ${retryDraftForStrategy("backoff", retry).max_retries} times`,
-                disabled: taskTarget,
                 testId: "automation-retry-backoff",
               },
             ]}
             onChange={next => form.onRetryChange(retryDraftForStrategy(next, retry))}
             size="sm"
-            value={taskTarget ? "none" : retry.strategy}
+            value={retry.strategy}
           />
         </OptionRow>
-        {retry.strategy === "backoff" && !taskTarget ? (
+        {retry.strategy === "backoff" ? (
           <>
             <OptionRow label="Times" description="How many retries before it gives up.">
               <Input

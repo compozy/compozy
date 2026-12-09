@@ -41,10 +41,8 @@ type daemonRuntimeState struct {
 	sessionWakeBridge *sessionWakeBridge
 	sessionMonitors   *monitorpkg.Service
 	sessionProcesses  *sessionprocess.Service
-	tasks             *taskRuntime
-	coordinator       *coordinatorRuntime
+	loops             *loopRuntime
 	spawnReaper       *spawnReaper
-	scheduler         *schedulerRuntime
 	toolRegistry      toolspkg.Registry
 	clarify           *clarifyBridge
 	hooks             hookRuntime

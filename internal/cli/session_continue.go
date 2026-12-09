@@ -263,7 +263,7 @@ func renderSessionDeriveHuman(record *SessionDeriveRecord) string {
 		headline = fmt.Sprintf("Forked %s into %s (%s)", derived.SourceSessionID, derived.ChildSessionID, childAgent)
 	}
 	lines := []keyValue{
-		{Label: taskOriginValue, Value: deriveOriginValue(derived)},
+		{Label: cliOriginValue, Value: deriveOriginValue(derived)},
 		{Label: "Context", Value: deriveContextValue(derived)},
 		{Label: "Seed", Value: deriveSeedValue(derived)},
 		{Label: "First prompt", Value: stringOrDash(derived.FirstPrompt)},
@@ -349,5 +349,5 @@ func derivationLines(
 	default:
 		detail += " · first prompt " + stringOrDash(derivation.FirstPrompt)
 	}
-	return []keyValue{{Label: taskOriginValue, Value: origin}, {Label: "Derivation", Value: detail}}
+	return []keyValue{{Label: cliOriginValue, Value: origin}, {Label: "Derivation", Value: detail}}
 }

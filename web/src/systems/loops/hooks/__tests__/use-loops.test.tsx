@@ -22,7 +22,12 @@ const WS = "ws_1";
 const selection = vi.hoisted(() => ({ profile: "default" }));
 vi.mock("@/systems/profiles", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/profiles")>()),
-  useProfileReadScope: () => ({ params: { profile: selection.profile }, key: selection.profile }),
+  useProfileReadScope: () => ({
+    params: selection.profile === "@all" ? { all_profiles: true } : { profile: selection.profile },
+    key: selection.profile,
+    aggregate: selection.profile === "@all",
+    destination: selection.profile === "@all" ? "engineering" : selection.profile,
+  }),
 }));
 
 function createWrapper() {
@@ -85,19 +90,52 @@ describe("loop read hooks", () => {
     });
   });
 
-  it("Should fetch a definition, config and annotations for one loop", async () => {
+  it.each(["default", "engineering", "@all"])(
+    "Should fetch definition overlays in the concrete profile from %s",
+    async profile => {
+      selection.profile = profile;
+      const requests: Request[] = [];
+      const fetch = createMswFetch(() => handlers);
+      vi.stubGlobal("fetch", (input: Request) => {
+        requests.push(input);
+        return fetch(input);
+      });
+      const wrapper = createWrapper();
+      const detail = renderHook(() => useLoop(WS, "implement-tasks"), { wrapper });
+      await waitFor(() => expect(detail.result.current.isSuccess).toBe(true));
+      expect(detail.result.current.data?.definition.meta.name).toBe("implement-tasks");
+
+      const config = renderHook(() => useLoopConfig(WS, "implement-tasks"), { wrapper });
+      await waitFor(() => expect(config.result.current.isSuccess).toBe(true));
+      expect(config.result.current.data?.iteration_cap).toBe(16);
+
+      const annotations = renderHook(() => useLoopAnnotations(WS, "implement-tasks"), { wrapper });
+      await waitFor(() => expect(annotations.result.current.isSuccess).toBe(true));
+      expect(annotations.result.current.data).toHaveLength(2);
+      expect(requests).toHaveLength(3);
+      for (const request of requests) {
+        const query = new URL(request.url).searchParams;
+        expect(query.get("profile")).toBe(profile === "@all" ? "engineering" : profile);
+        expect(query.has("all_profiles")).toBe(false);
+      }
+    }
+  );
+
+  it("Should allow useLoop to target an explicit owner profile scope", async () => {
+    selection.profile = "@all";
+    const requests: Request[] = [];
+    const fetch = createMswFetch(() => handlers);
+    vi.stubGlobal("fetch", (input: Request) => {
+      requests.push(input);
+      return fetch(input);
+    });
     const wrapper = createWrapper();
-    const detail = renderHook(() => useLoop(WS, "implement-tasks"), { wrapper });
+    const detail = renderHook(() => useLoop(WS, "implement-tasks", true, { profile: "studio" }), {
+      wrapper,
+    });
     await waitFor(() => expect(detail.result.current.isSuccess).toBe(true));
-    expect(detail.result.current.data?.definition.meta.name).toBe("implement-tasks");
-
-    const config = renderHook(() => useLoopConfig(WS, "implement-tasks"), { wrapper });
-    await waitFor(() => expect(config.result.current.isSuccess).toBe(true));
-    expect(config.result.current.data?.iteration_cap).toBe(16);
-
-    const annotations = renderHook(() => useLoopAnnotations(WS, "implement-tasks"), { wrapper });
-    await waitFor(() => expect(annotations.result.current.isSuccess).toBe(true));
-    expect(annotations.result.current.data).toHaveLength(2);
+    expect(requests).toHaveLength(1);
+    expect(new URL(requests[0]!.url).searchParams.get("profile")).toBe("studio");
   });
 
   it("Should fetch the workspace runs list and a single run detail", async () => {

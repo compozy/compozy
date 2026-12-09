@@ -62,6 +62,8 @@ type bootstrapEvent struct {
 	Compatibility *bootstrapCompatibility `json:"compatibility,omitzero"`
 	// Config is set only on a config load failure, which is terminal and never retried.
 	Config *bootstrapConfigError `json:"config,omitzero"`
+	// Upgrade is set when the copy-then-swap database upgrade fails or retries on database_in_use.
+	Upgrade *bootstrapUpgradeError `json:"upgrade,omitzero"`
 	// Readiness is the lifecycle phase and step of a daemon that reports them.
 	Readiness *bootstrapReadiness `json:"readiness,omitzero"`
 	// Wait is set while the bootstrap waits on another process instead of spending an attempt.
@@ -267,6 +269,9 @@ func writeAttachedBootstrap(cmd *cobra.Command, options bootstrapOptions, status
 
 // start retries actual launch failures while preserving live daemons across readiness windows.
 func (e *bootstrapExecution) start(resolution bootstrapResolution, runtimePath string, owned bool) error {
+	if err := e.emitProactiveUpgrade(resolution); err != nil {
+		return err
+	}
 	var lastErr error
 	for attempt := 1; attempt <= bootstrapMaximumAttempts; attempt++ {
 		if err := writeBootstrapEvent(e.cmd, bootstrapEvent{
@@ -291,24 +296,15 @@ func (e *bootstrapExecution) start(resolution bootstrapResolution, runtimePath s
 			break
 		}
 		delay := bootstrapBackoff(attempt)
-		if err := writeBootstrapEvent(e.cmd, bootstrapEvent{
-			Type: bootstrapEventType, Phase: bootstrapPhaseStart, Status: bootstrapStatusRetrying,
-			Resolution: resolution, Attempt: attempt, BackoffMS: delay.Milliseconds(),
-			Classification: bootstrapProbeListeningUnhealthy,
-			Message:        "The runtime did not become ready; retrying with bounded backoff.",
-		}); err != nil {
+		if err := writeBootstrapEvent(e.cmd, e.retryStartEvent(resolution, attempt, delay, lastErr)); err != nil {
 			return err
 		}
 		if err := waitBootstrapBackoff(e.cmd.Context(), delay); err != nil {
 			return err
 		}
 	}
-	return writeBootstrapFailure(
-		e.cmd,
-		bootstrapPhaseFailed,
-		bootstrapProbeListeningUnhealthy,
-		enrichBootstrapStartFailure(e.homePaths, runtimePath, bootstrapMaximumAttempts, lastErr),
-	)
+	class, failure := e.exhaustedStartFailure(runtimePath, lastErr)
+	return writeBootstrapFailure(e.cmd, bootstrapPhaseFailed, class, failure)
 }
 
 func (e *bootstrapExecution) writeStarted(

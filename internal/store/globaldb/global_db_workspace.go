@@ -11,9 +11,9 @@ import (
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	compozyworkspace "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -447,8 +447,8 @@ func mapWorkspaceDeleteConstraintError(err error) error {
 	if err == nil {
 		return nil
 	}
-	err = mapTerminalRunCommandGuardError(err)
-	if errors.Is(err, taskpkg.ErrTerminalRunCommandInProgress) {
+	err = mapTerminalCommandGuardError(err)
+	if errors.Is(err, execution.ErrTerminalCommandInProgress) {
 		return err
 	}
 	if isSQLiteForeignKeyConstraint(err) {

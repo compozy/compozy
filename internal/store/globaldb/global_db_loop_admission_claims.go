@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	looppkg "github.com/compozy/compozy/internal/loop"
@@ -27,7 +28,7 @@ func (g *LoopRepo) GetAdmissionClaim(
 		return looppkg.AdmissionClaim{}, err
 	}
 	row, err := g.readQueries.GetLoopAdmissionClaim(ctx, sqlcgen.GetLoopAdmissionClaimParams{
-		ProfileID:   loopStateProfileID(workspaceID, profileID),
+		ProfileID:   strings.TrimSpace(profileID),
 		WorkspaceID: string(workspaceID),
 		LoopName:    loopName,
 		SourceKey:   sourceKey,
@@ -54,7 +55,7 @@ func (g *LoopRepo) GetAdmissionClaim(
 
 func claimLoopAdmission(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 	now time.Time,
 ) (bool, looppkg.Run, looppkg.AdmissionClaim, error) {
@@ -63,9 +64,10 @@ func claimLoopAdmission(
 		return false, looppkg.Run{}, looppkg.AdmissionClaim{}, nil
 	}
 	admissionIdentity := identity.Identity
+	profileID := strings.TrimSpace(run.ProfileID)
 	if _, err := exec.ExecContext(ctx, `DELETE FROM loop_admission_claims
 		WHERE workspace_id = ? AND profile_id = ? AND loop_name = ? AND source_key = ? AND event_key = ?
-		AND expires_at <= ?`, run.WorkspaceID, loopStateProfileID(run.WorkspaceID, run.ProfileID),
+		AND expires_at <= ?`, run.WorkspaceID, profileID,
 		run.LoopName, admissionIdentity.SourceKey,
 		admissionIdentity.EventKey, storepkg.FormatTimestamp(now)); err != nil {
 		return false, looppkg.Run{}, looppkg.AdmissionClaim{}, fmt.Errorf(
@@ -74,7 +76,7 @@ func claimLoopAdmission(
 	}
 	result, err := exec.ExecContext(ctx, `INSERT OR IGNORE INTO loop_admission_claims (
 		workspace_id, profile_id, loop_name, source_key, event_key, loop_run_id, claimed_at, expires_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, run.WorkspaceID, loopStateProfileID(run.WorkspaceID, run.ProfileID),
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, run.WorkspaceID, profileID,
 		run.LoopName, admissionIdentity.SourceKey,
 		admissionIdentity.EventKey, run.ID, storepkg.FormatTimestamp(now),
 		storepkg.FormatTimestamp(now.Add(admissionIdentity.Horizon)))
@@ -92,7 +94,7 @@ func claimLoopAdmission(
 		return false, looppkg.Run{}, looppkg.AdmissionClaim{}, nil
 	}
 	claim, err := getAdmissionClaimWithExecutor(
-		ctx, exec, run.WorkspaceID, loopStateProfileID(run.WorkspaceID, run.ProfileID), run.LoopName, admissionIdentity,
+		ctx, exec, run.WorkspaceID, profileID, run.LoopName, admissionIdentity,
 	)
 	if err != nil {
 		return false, looppkg.Run{}, looppkg.AdmissionClaim{}, err
@@ -100,7 +102,7 @@ func claimLoopAdmission(
 	if _, err := exec.ExecContext(ctx, `UPDATE loop_admission_claims SET
 		suppressed_count = suppressed_count + 1, last_suppressed_at = ?
 		WHERE workspace_id = ? AND profile_id = ? AND loop_name = ? AND source_key = ? AND event_key = ?`,
-		storepkg.FormatTimestamp(now), run.WorkspaceID, loopStateProfileID(run.WorkspaceID, run.ProfileID),
+		storepkg.FormatTimestamp(now), run.WorkspaceID, profileID,
 		run.LoopName, admissionIdentity.SourceKey, admissionIdentity.EventKey,
 	); err != nil {
 		return false, looppkg.Run{}, looppkg.AdmissionClaim{}, fmt.Errorf(
@@ -115,9 +117,9 @@ func claimLoopAdmission(
 	if err != nil {
 		return false, looppkg.Run{}, looppkg.AdmissionClaim{}, err
 	}
-	if winner.WorkspaceID != run.WorkspaceID || (run.WorkspaceID == "" && winner.ProfileID != run.ProfileID) {
+	if winner.WorkspaceID != run.WorkspaceID || winner.ProfileID != run.ProfileID {
 		return false, looppkg.Run{}, looppkg.AdmissionClaim{}, fmt.Errorf(
-			"%w: admission winner escaped workspace scope", looppkg.ErrTransitionConflict,
+			"%w: admission winner escaped workspace or profile scope", looppkg.ErrTransitionConflict,
 		)
 	}
 	if err := appendLoopRunEventWithExecutor(ctx, exec, winner.ID, winner.WorkspaceID,
@@ -132,7 +134,7 @@ func claimLoopAdmission(
 
 func getAdmissionClaimWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	workspaceID looppkg.WorkspaceID,
 	profileID string,
 	loopName string,

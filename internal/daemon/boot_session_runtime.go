@@ -88,7 +88,7 @@ func configureSessionObservers(state *bootState, sessions SessionManager) {
 			daemonSessionProfileResolver(sessions, "daemon: hook session profile is unavailable"),
 		)
 		if state.terminals != nil {
-			state.notifier.AddTaskRunTerminalObserver(&terminalRunLifecycleObserver{
+			state.notifier.AddLoopExecutionTerminalObserver(&terminalRunLifecycleObserver{
 				terminals: state.terminals, sessions: sessions,
 			})
 		}

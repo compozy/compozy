@@ -18,17 +18,18 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentinstance"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	loopdsl "github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/loop/gate"
 	goalpkg "github.com/compozy/compozy/internal/loop/goal"
-
 	"github.com/compozy/compozy/internal/session"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
@@ -203,7 +204,7 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 		}
 		checkpoint, err = fixture.goalStore.LoadCheckpoint(ctx, fixture.key)
 		if err != nil || checkpoint.TurnsUsed != 1 || checkpoint.BindingEpoch != fixture.binding.BindingEpoch ||
-			checkpoint.ControlEpoch != 1 || checkpoint.TaskRunID != fixture.taskRunID {
+			checkpoint.ControlEpoch != 1 || checkpoint.ExecutionID != fixture.taskRunID {
 			t.Fatalf("resumed Goal = %#v, %v", checkpoint, err)
 		}
 		if err := replies.Deliver(ctx, watch.ID); err != nil {
@@ -278,7 +279,7 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 						ExpectedControlEpoch: 1,
 						ExpectedBindingEpoch: 0,
 						ExpectedPhase:        "idle",
-						TaskRunID:            fixture.taskRunID,
+						ExecutionID:          fixture.taskRunID,
 						SessionID:            fixture.binding.SessionID,
 						BindingHandle:        fixture.binding.Handle,
 						BindingEpoch:         fixture.binding.BindingEpoch,
@@ -313,7 +314,7 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 					ContextUsageUsed:     new(usage.Used),
 					Owner: looppkg.ActionPromptOwner{
 						LoopRunID:    fixture.run.ID,
-						TaskRunID:    fixture.taskRunID,
+						ExecutionID:  fixture.taskRunID,
 						Generation:   1,
 						NodeID:       "converge",
 						ControlEpoch: 1,
@@ -367,7 +368,7 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 						Key:                  fixture.key,
 						ExpectedControlEpoch: 1,
 						ExpectedBindingEpoch: fixture.binding.BindingEpoch,
-						TaskRunID:            fixture.taskRunID,
+						ExecutionID:          fixture.taskRunID,
 						QueueEntryID:         ticket.QueueEntryID,
 						PromptID:             ticket.PromptID,
 						Result: goalpkg.CompactionResult{
@@ -461,8 +462,8 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 				RuntimeSelection: &looppkg.ActionRuntimeSelection{Catalog: integrationRuntimeCatalog{}},
 				Environment:      &loopdsl.EnvironmentSpec{Mode: loopdsl.EnvironmentRoot},
 				GoalSegmentEpoch: 1,
-				Actor: &taskpkg.ActorContext{
-					Actor: taskpkg.ActorIdentity{Kind: taskpkg.ActorKindDaemon, Ref: "goal-managed-test"},
+				Actor: &actorpkg.Context{
+					Actor: actorpkg.Identity{Kind: actorpkg.KindDaemon, Ref: "goal-managed-test"},
 				},
 				GoalContextNudgeRatio: new(0.8),
 			},
@@ -633,10 +634,11 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 				node := compileManagedGoalDefinition(t, "adoption-failure", fixture.agentName, "adoption-failure").Definition.Graph.Nodes[0]
 				adoptionErr := errors.New("checkpoint adoption unavailable")
 				boundary := &failingGoalBindingAdoption{ExecutorStore: fixture.goalStore, err: adoptionErr}
-				actor, err := taskpkg.DeriveHumanActorContext("adoption-recovery", taskpkg.OriginKindCLI, "cli")
+				actor, err := actorpkg.DeriveHumanContext("adoption-recovery", actorpkg.OriginKindCLI, "cli")
 				if err != nil {
 					t.Fatal(err)
 				}
+				actor.ReadScope = actorpkg.ReadScope{ProfileID: fixture.run.ProfileID}
 				executor, err := goalpkg.NewExecutor(goalpkg.Dependencies{
 					Store:  boundary,
 					Binder: fixture.runtime,
@@ -1163,10 +1165,11 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("loop.NewService() error = %v", err)
 		}
-		actor, err := taskpkg.DeriveHumanActorContext("operator-cancel-create", taskpkg.OriginKindCLI, "cli")
+		actor, err := actorpkg.DeriveHumanContext("operator-cancel-create", actorpkg.OriginKindCLI, "cli")
 		if err != nil {
-			t.Fatalf("DeriveHumanActorContext() error = %v", err)
+			t.Fatalf("DeriveHumanContext() error = %v", err)
 		}
+		actor.ReadScope = actorpkg.ReadScope{ProfileID: fixture.run.ProfileID}
 		if err := aggregate.CancelRun(
 			ctx, fixture.run.WorkspaceID, fixture.run.ID, "operator cancel", actor,
 		); err != nil {
@@ -1339,10 +1342,11 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("loop.NewService() error = %v", err)
 		}
-		actor, err := taskpkg.DeriveHumanActorContext("operator-cancel", taskpkg.OriginKindCLI, "cli")
+		actor, err := actorpkg.DeriveHumanContext("operator-cancel", actorpkg.OriginKindCLI, "cli")
 		if err != nil {
-			t.Fatalf("DeriveHumanActorContext() error = %v", err)
+			t.Fatalf("DeriveHumanContext() error = %v", err)
 		}
+		actor.ReadScope = actorpkg.ReadScope{ProfileID: fixture.run.ProfileID}
 		if err := aggregate.CancelRun(
 			testutil.Context(t),
 			fixture.run.WorkspaceID,
@@ -1435,7 +1439,7 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 				WorkspaceID: fixture.run.WorkspaceID, LoopRunID: fixture.run.ID,
 				ToolScope:  toolspkg.Scope{ProfileID: fixture.run.ProfileID},
 				Generation: 1, NodeID: fixture.node.ID, ItemIndex: 0,
-				Actor: &fixture.actor, CorrelationID: fixture.workerClaim.Run.ID,
+				Actor: &fixture.actor, CorrelationID: fixture.workerClaim.Lease.ExecutionID,
 				RuntimeSelection: &looppkg.ActionRuntimeSelection{
 					Defaults: looppkg.RuntimeDefaults{
 						Worker: looppkg.RuntimeSpec{Model: "worker-model"},
@@ -1460,13 +1464,13 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 			t.Fatal("managed Goal prompt did not start")
 		}
 
-		activationObserver := &activationDispatchObserver{}
-		dispatcher, err := newTaskRunActivationDispatcher(fixture.taskStore, nil, activationObserver, nil)
+		activationObserver := &recordingLoopExecutionActivationObserver{}
+		dispatcher, err := newLoopExecutionActivationDispatcher(fixture.execStore, activationObserver, nil)
 		if err != nil {
-			t.Fatalf("newTaskRunActivationDispatcher() error = %v", err)
+			t.Fatalf("newLoopExecutionActivationDispatcher() error = %v", err)
 		}
-		state := &bootState{tasks: &taskRuntime{}, logger: discardLogger()}
-		state.tasks.activation.Store(dispatcher)
+		state := &bootState{loops: &loopRuntime{}, logger: discardLogger()}
+		state.loops.activation.Store(dispatcher)
 		aggregate, err := looppkg.NewService(
 			fixture.goalStore,
 			looppkg.DefinitionResolverFunc(func(
@@ -1484,12 +1488,13 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("loop.NewService() error = %v", err)
 		}
-		pauseActor, err := taskpkg.DeriveHumanActorContext(
-			"operator-pause", taskpkg.OriginKindCLI, "cli",
+		pauseActor, err := actorpkg.DeriveHumanContext(
+			"operator-pause", actorpkg.OriginKindCLI, "cli",
 		)
 		if err != nil {
-			t.Fatalf("DeriveHumanActorContext(pause) error = %v", err)
+			t.Fatalf("DeriveHumanContext(pause) error = %v", err)
 		}
+		pauseActor.ReadScope = actorpkg.ReadScope{ProfileID: fixture.run.ProfileID}
 		if err := aggregate.Pause(
 			testutil.Context(t), fixture.run.WorkspaceID, fixture.run.ID, pauseActor,
 		); err != nil {
@@ -1524,12 +1529,13 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 		}
 		fixture.assertAwaitingGoalWithoutWorker(t)
 
-		resumeActor, err := taskpkg.DeriveHumanActorContext(
-			"operator-resume", taskpkg.OriginKindCLI, "cli",
+		resumeActor, err := actorpkg.DeriveHumanContext(
+			"operator-resume", actorpkg.OriginKindCLI, "cli",
 		)
 		if err != nil {
-			t.Fatalf("DeriveHumanActorContext(resume) error = %v", err)
+			t.Fatalf("DeriveHumanContext(resume) error = %v", err)
 		}
+		resumeActor.ReadScope = actorpkg.ReadScope{ProfileID: fixture.run.ProfileID}
 		if err := aggregate.Resume(
 			testutil.Context(t), fixture.run.WorkspaceID, fixture.run.ID, resumeActor,
 		); err != nil {
@@ -1540,20 +1546,20 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 		); err != nil {
 			t.Fatalf("Resume(idempotent) error = %v", err)
 		}
-		if got := activationObserver.runIDs(); len(got) != 1 {
+		if got := activationObserver.executionIDs(); len(got) != 1 {
 			t.Fatalf("live Goal activations = %#v, want exactly one successor", got)
 		}
-		successor, err := fixture.taskStore.GetTaskRun(
-			testutil.Context(t), activationObserver.runIDs()[0],
+		successor, err := fixture.execStore.GetExecution(
+			testutil.Context(t), activationObserver.executionIDs()[0],
 		)
 		if err != nil {
-			t.Fatalf("GetTaskRun(successor) error = %v", err)
+			t.Fatalf("GetExecution(successor) error = %v", err)
 		}
 		var metadata loopGoalIntegrationRunMetadata
 		if err := json.Unmarshal(successor.Metadata, &metadata); err != nil {
 			t.Fatalf("decode successor metadata error = %v", err)
 		}
-		if successor.RunKind.Normalize() != taskpkg.RunKindWorker || !successor.IsLoopWorker() ||
+		if !successor.IsLoopWorker() ||
 			successor.LoopRunID != string(fixture.run.ID) || metadata.Generation != 1 ||
 			metadata.NodeID != string(fixture.node.ID) || metadata.ItemIndex != 0 ||
 			metadata.GoalSegmentEpoch != 2 {
@@ -1606,15 +1612,37 @@ func (f loopGoalJudgeEvaluatorFunc) EvaluateGoal(
 	return f(ctx, req)
 }
 
+type recordingLoopExecutionActivationObserver struct {
+	mu  sync.Mutex
+	ids []string
+}
+
+func (o *recordingLoopExecutionActivationObserver) OnLoopExecutionEnqueued(
+	_ context.Context,
+	payload hookspkg.LoopExecutionEnqueuedPayload,
+) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.ids = append(o.ids, payload.ExecutionID)
+	return nil
+}
+
+func (o *recordingLoopExecutionActivationObserver) executionIDs() []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return append([]string(nil), o.ids...)
+}
+
 type loopGoalCoordinatorRuntimeFixture struct {
 	runtime       *loopGoalRuntime
 	goalStore     loopGoalProductionStore
-	taskStore     taskStore
-	taskManager   *taskpkg.Service
+	execStore     loopRuntimeStore
+	executions    *execution.Service
+	coordExecutor *looppkg.CoordinatorExecutor
 	run           looppkg.Run
 	node          loopdsl.Node
-	actor         taskpkg.ActorContext
-	workerClaim   *taskpkg.ClaimResult
+	actor         actorpkg.Context
+	workerClaim   *execution.Claim
 	workspaceRoot string
 }
 
@@ -1634,14 +1662,23 @@ func newLoopGoalCoordinatorRuntimeFixture(
 			t.Errorf("Daemon.Shutdown() error = %v", err)
 		}
 	})
+	if daemonInstance.runtimeWorkers.loopMaintenance != nil {
+		if err := daemonInstance.runtimeWorkers.loopMaintenance.Shutdown(testutil.Context(t)); err != nil {
+			t.Fatalf("loopMaintenance.Shutdown() error = %v", err)
+		}
+	}
 
 	goalStore, ok := daemonInstance.registry.(loopGoalProductionStore)
 	if !ok {
 		t.Fatalf("registry = %T, want loopGoalProductionStore", daemonInstance.registry)
 	}
-	tasks, ok := daemonInstance.registry.(taskStore)
+	execStore, ok := daemonInstance.registry.(loopRuntimeStore)
 	if !ok {
-		t.Fatalf("registry = %T, want taskStore", daemonInstance.registry)
+		t.Fatalf("registry = %T, want loopRuntimeStore", daemonInstance.registry)
+	}
+	planStore, ok := daemonInstance.registry.(looppkg.CoordinatorPlanStore)
+	if !ok {
+		t.Fatalf("registry = %T, want CoordinatorPlanStore", daemonInstance.registry)
 	}
 	outputs, ok := daemonInstance.registry.(looppkg.GenerationOutputReader)
 	if !ok {
@@ -1680,6 +1717,7 @@ func newLoopGoalCoordinatorRuntimeFixture(
 	resolved := compileManagedGoalDefinition(t, loopName, resolvedWorkspace.Agents[0].Name, handleLabel)
 	run := looppkg.Run{
 		ID:          looppkg.RunID("looprun-goal-coordinator-" + suffix),
+		ProfileID:   store.DefaultProfileID,
 		WorkspaceID: looppkg.WorkspaceID(resolvedWorkspace.ID),
 		LoopName:    loopName, Status: looppkg.StatusRunning,
 		ReattemptStrategy: looppkg.ReattemptFailedOnly, CreatedAt: now,
@@ -1695,45 +1733,41 @@ func newLoopGoalCoordinatorRuntimeFixture(
 	}
 
 	coordinatorRunner, err := looppkg.NewCoordinatorRunner(
-		tasks, goalStore, outputs, discardLogger(),
+		execStore, goalStore, outputs, discardLogger(),
 	)
 	if err != nil {
 		t.Fatalf("loop.NewCoordinatorRunner() error = %v", err)
 	}
-	taskManager, err := taskpkg.NewManager(
-		taskpkg.WithStore(tasks),
-		taskpkg.WithCoordinatorRunner(coordinatorRunner),
-		taskpkg.WithGenerationStateFinalizer(looppkg.NewStoreFinalizer()),
-		taskpkg.WithCoordinatorTerminalStatusValidator(func(status string) bool {
-			return looppkg.Status(status).Valid()
-		}),
-		taskpkg.WithCoordinatorTerminalHookStatusValidator(func(status string) bool {
-			return looppkg.Status(status).Terminal()
-		}),
+	executions, err := execution.NewService(execution.WithStore(execStore))
+	if err != nil {
+		t.Fatalf("execution.NewService() error = %v", err)
+	}
+	coordExecutor, err := looppkg.NewCoordinatorExecutor(
+		executions, planStore, coordinatorRunner, looppkg.NewStoreFinalizer(),
 	)
 	if err != nil {
-		t.Fatalf("task.NewManager() error = %v", err)
+		t.Fatalf("loop.NewCoordinatorExecutor() error = %v", err)
 	}
-	actor, err := taskpkg.DeriveDaemonActorContext("loop-action", "daemon.loop-action")
+	actor, err := actorpkg.DeriveDaemonContext("loop-action", "daemon.loop-action")
 	if err != nil {
-		t.Fatalf("DeriveDaemonActorContext() error = %v", err)
+		t.Fatalf("DeriveDaemonContext() error = %v", err)
 	}
 	initialClaim := claimLoopRunForIntegration(
-		t, taskManager, tasks, run, taskpkg.RunKindCoordinator, "", actor,
+		t, executions, execStore, run, execution.KindCoordinator, "", actor,
 	)
-	if _, err := taskManager.StartRun(
+	if _, err := coordExecutor.Start(
 		testutil.Context(t),
-		initialClaim.Run.ID,
-		taskpkg.StartRun{
-			IdempotencyKey: "start-" + initialClaim.Run.ID,
-			ClaimToken:     initialClaim.ClaimToken,
+		execution.Fence{
+			Key:        initialClaim.Lease.Key,
+			ClaimToken: initialClaim.ClaimToken,
+			CellEpoch:  initialClaim.Lease.CellEpoch,
 		},
 		actor,
 	); err != nil {
-		t.Fatalf("StartRun(initial coordinator) error = %v", err)
+		t.Fatalf("CoordinatorExecutor.Start(initial coordinator) error = %v", err)
 	}
 	workerClaim := claimLoopRunForIntegration(
-		t, taskManager, tasks, run, taskpkg.RunKindWorker, "", actor,
+		t, executions, execStore, run, execution.KindGoalSegment, "", actor,
 	)
 
 	policyGate := &loopSessionPolicyGate{
@@ -1748,7 +1782,8 @@ func newLoopGoalCoordinatorRuntimeFixture(
 		nil,
 	)
 	return loopGoalCoordinatorRuntimeFixture{
-		runtime: runtime, goalStore: goalStore, taskStore: tasks, taskManager: taskManager,
+		runtime: runtime, goalStore: goalStore, execStore: execStore,
+		executions: executions, coordExecutor: coordExecutor,
 		run: run, node: resolved.Definition.Graph.Nodes[0], actor: actor,
 		workerClaim: workerClaim, workspaceRoot: workspaceRoot,
 	}
@@ -1803,39 +1838,48 @@ func compileManagedGoalDefinition(
 
 func claimLoopRunForIntegration(
 	t *testing.T,
-	manager *taskpkg.Service,
-	store taskStore,
+	executions *execution.Service,
+	execStore loopRuntimeStore,
 	run looppkg.Run,
-	kind taskpkg.RunKind,
-	runID string,
-	actor taskpkg.ActorContext,
-) *taskpkg.ClaimResult {
+	kind execution.Kind,
+	executionID string,
+	actor actorpkg.Context,
+) *execution.Claim {
 	t.Helper()
-	queued, err := store.ListTaskRunsByStatus(
-		testutil.Context(t), []taskpkg.RunStatus{taskpkg.TaskRunStatusQueued},
+	queued, err := execStore.ListExecutionsByStatus(
+		testutil.Context(t), []execution.Status{execution.StatusQueued},
 	)
 	if err != nil {
-		t.Fatalf("ListTaskRunsByStatus() error = %v", err)
+		t.Fatalf("ListExecutionsByStatus() error = %v", err)
 	}
-	selectedID := runID
-	for _, candidate := range queued {
-		if selectedID == "" && candidate.LoopRunID == string(run.ID) &&
-			candidate.RunKind.Normalize() == kind.Normalize() {
-			selectedID = candidate.ID
+	var selected *execution.Execution
+	for idx := range queued {
+		candidate := &queued[idx]
+		if executionID != "" {
+			if candidate.ID == executionID {
+				selected = candidate
+				break
+			}
+			continue
+		}
+		if candidate.LoopRunID == string(run.ID) &&
+			(candidate.Kind.Normalize() == kind.Normalize() ||
+				(kind.Normalize().IsAction() && candidate.IsLoopWorker())) {
+			selected = candidate
 			break
 		}
 	}
-	if selectedID == "" {
-		t.Fatalf("no queued %q Run for Loop %q", kind.Normalize(), run.ID)
+	if selected == nil {
+		t.Fatalf("no queued %q execution for Loop %q", kind.Normalize(), run.ID)
 	}
-	claimedBy := actor.Actor
-	claim, err := manager.ClaimNextRun(testutil.Context(t), taskpkg.ClaimCriteria{
-		RunID: selectedID, Scope: taskpkg.ScopeWorkspace, WorkspaceID: string(run.WorkspaceID),
-		RunKind: kind, ClaimerSessionID: "integration-" + selectedID, ClaimedBy: &claimedBy,
-		LeaseDuration: taskpkg.DefaultRunLeaseDuration, Now: time.Now().UTC(),
+	claim, err := executions.Claim(testutil.Context(t), execution.ClaimRequest{
+		Key:           selected.Key(),
+		CellEpoch:     selected.CellEpoch,
+		LeaseDuration: execution.DefaultLeaseDuration,
+		At:            time.Now().UTC(),
 	}, actor)
 	if err != nil {
-		t.Fatalf("ClaimNextRun(%q) error = %v", kind.Normalize(), err)
+		t.Fatalf("executions.Claim(%q) error = %v", kind.Normalize(), err)
 	}
 	return claim
 }
@@ -1849,29 +1893,38 @@ func (f loopGoalCoordinatorRuntimeFixture) completeWorkerControl(
 	if err != nil {
 		t.Fatalf("json.Marshal(ActionControl) error = %v", err)
 	}
-	completed, err := f.taskManager.CompleteRunLease(testutil.Context(t), taskpkg.LeaseCompletion{
-		RunID: f.workerClaim.Run.ID, ClaimToken: f.workerClaim.ClaimToken,
-		Result: taskpkg.RunResult{
-			TokensUsed: raw.TokensUsed,
-			CoordinatorControl: &taskpkg.CoordinatorControlResult{
-				Kind: looppkg.CoordinatorControlKindLoopAction, Payload: payload,
-			},
+	stored, err := (execution.ActionResult{
+		TokensUsed: raw.TokensUsed,
+		CoordinatorControl: &execution.ControlResult{
+			Kind: looppkg.CoordinatorControlKindLoopAction, Payload: payload,
 		},
-		TokensUsed: raw.TokensUsed, Now: time.Now().UTC(),
+	}).StoredValue()
+	if err != nil {
+		t.Fatalf("ActionResult.StoredValue(Goal control) error = %v", err)
+	}
+	completed, err := f.executions.Complete(testutil.Context(t), execution.Fence{
+		Key:        f.workerClaim.Lease.Key,
+		ClaimToken: f.workerClaim.ClaimToken,
+		CellEpoch:  f.workerClaim.Lease.CellEpoch,
+	}, execution.Completion{
+		Result:         stored,
+		ControlPending: true,
+		TokensUsed:     raw.TokensUsed,
+		At:             time.Now().UTC(),
 	}, f.actor)
 	if err != nil {
-		t.Fatalf("CompleteRunLease(Goal control) error = %v", err)
+		t.Fatalf("Complete(Goal control) error = %v", err)
 	}
-	if completed.Status.Normalize() != taskpkg.TaskRunStatusCompleted {
+	if completed.Status.Normalize() != execution.StatusCompleted {
 		t.Fatalf("completed Goal worker status = %q", completed.Status)
 	}
 }
 
 func (f loopGoalCoordinatorRuntimeFixture) runNextCoordinator(t *testing.T) {
 	t.Helper()
-	reconciler, ok := f.taskStore.(loopCoordinatorBootReconciler)
+	reconciler, ok := f.execStore.(loopCoordinatorBootReconciler)
 	if !ok {
-		t.Fatalf("task store = %T, want loopCoordinatorBootReconciler", f.taskStore)
+		t.Fatalf("execution store = %T, want loopCoordinatorBootReconciler", f.execStore)
 	}
 	runs, err := reconciler.ReconcileLoopCoordinatorsOnBoot(
 		testutil.Context(t), f.actor.Origin, time.Now().UTC(),
@@ -1883,26 +1936,26 @@ func (f loopGoalCoordinatorRuntimeFixture) runNextCoordinator(t *testing.T) {
 		t.Fatalf("reconciled coordinators = %#v, want exactly one", runs)
 	}
 	claim := claimLoopRunForIntegration(
-		t, f.taskManager, f.taskStore, f.run, taskpkg.RunKindCoordinator, runs[0].ID, f.actor,
+		t, f.executions, f.execStore, f.run, execution.KindCoordinator, runs[0].ID, f.actor,
 	)
-	if _, err := f.taskManager.StartRun(
+	if _, err := f.coordExecutor.Start(
 		testutil.Context(t),
-		claim.Run.ID,
-		taskpkg.StartRun{
-			IdempotencyKey: "start-" + claim.Run.ID,
-			ClaimToken:     claim.ClaimToken,
+		execution.Fence{
+			Key:        claim.Lease.Key,
+			ClaimToken: claim.ClaimToken,
+			CellEpoch:  claim.Lease.CellEpoch,
 		},
 		f.actor,
 	); err != nil {
-		t.Fatalf("StartRun(settlement coordinator) error = %v", err)
+		t.Fatalf("CoordinatorExecutor.Start(settlement coordinator) error = %v", err)
 	}
 }
 
 func (f loopGoalCoordinatorRuntimeFixture) assertAwaitingGoalWithoutWorker(t *testing.T) {
 	t.Helper()
-	outputs, ok := f.taskStore.(looppkg.GenerationOutputReader)
+	outputs, ok := f.execStore.(looppkg.GenerationOutputReader)
 	if !ok {
-		t.Fatalf("task store = %T, want GenerationOutputReader", f.taskStore)
+		t.Fatalf("execution store = %T, want GenerationOutputReader", f.execStore)
 	}
 	generationOutputs, err := outputs.ListGenerationOutputs(
 		testutil.Context(t),
@@ -1917,17 +1970,17 @@ func (f loopGoalCoordinatorRuntimeFixture) assertAwaitingGoalWithoutWorker(t *te
 		generationOutputs[0].Status != looppkg.GenerationOutputStatusAwaitingGoal {
 		t.Fatalf("paused generation outputs = %#v", generationOutputs)
 	}
-	active, err := f.taskStore.ListTaskRunsByStatus(testutil.Context(t), []taskpkg.RunStatus{
-		taskpkg.TaskRunStatusQueued,
-		taskpkg.TaskRunStatusClaimed,
-		taskpkg.TaskRunStatusStarting,
-		taskpkg.TaskRunStatusRunning,
+	active, err := f.execStore.ListExecutionsByStatus(testutil.Context(t), []execution.Status{
+		execution.StatusQueued,
+		execution.StatusClaimed,
+		execution.StatusStarting,
+		execution.StatusRunning,
 	})
 	if err != nil {
-		t.Fatalf("ListTaskRunsByStatus(active) error = %v", err)
+		t.Fatalf("ListExecutionsByStatus(active) error = %v", err)
 	}
 	for _, candidate := range active {
-		if candidate.LoopRunID == string(f.run.ID) && candidate.RunKind.Normalize() == taskpkg.RunKindWorker {
+		if candidate.LoopRunID == string(f.run.ID) && candidate.IsLoopWorker() {
 			t.Fatalf("paused Goal still has in-flight worker = %#v", candidate)
 		}
 	}
@@ -2099,14 +2152,15 @@ func newLoopGoalManagedRuntimeFixture(
 			t.Errorf("Daemon.Shutdown() error = %v", err)
 		}
 	})
+	if daemonInstance.runtimeWorkers.loopMaintenance != nil {
+		if err := daemonInstance.runtimeWorkers.loopMaintenance.Shutdown(testutil.Context(t)); err != nil {
+			t.Fatalf("loopMaintenance.Shutdown() error = %v", err)
+		}
+	}
 
 	goalStore, ok := daemonInstance.registry.(loopGoalProductionStore)
 	if !ok {
 		t.Fatalf("registry = %T, want loopGoalProductionStore", daemonInstance.registry)
-	}
-	tasks, ok := daemonInstance.registry.(taskStore)
-	if !ok {
-		t.Fatalf("registry = %T, want taskStore", daemonInstance.registry)
 	}
 	queueStore, ok := daemonInstance.registry.(store.SessionInputQueueStore)
 	if !ok {
@@ -2146,6 +2200,7 @@ func newLoopGoalManagedRuntimeFixture(
 
 	run := looppkg.Run{
 		ID:          looppkg.RunID("looprun-goal-managed-" + suffix),
+		ProfileID:   store.DefaultProfileID,
 		WorkspaceID: looppkg.WorkspaceID(resolvedWorkspace.ID),
 		LoopName:    "goal-managed", Status: looppkg.StatusRunning,
 		ReattemptStrategy: looppkg.ReattemptFailedOnly, CreatedAt: now, StartedAt: now,
@@ -2181,28 +2236,28 @@ func newLoopGoalManagedRuntimeFixture(
 		"UPDATE loop_runs SET generation = 1 WHERE id = ?", string(run.ID)); err != nil {
 		t.Fatalf("seed active Goal generation: %v", err)
 	}
+	if _, err := connection.DB().ExecContext(testutil.Context(t),
+		"DELETE FROM loop_executions WHERE loop_run_id = ? AND kind = 'coordinator'", string(run.ID)); err != nil {
+		t.Fatalf("clear initial Goal coordinator execution: %v", err)
+	}
 
-	actor := taskpkg.ActorIdentity{Kind: taskpkg.ActorKindDaemon, Ref: "goal-managed-test"}
-	origin := taskpkg.Origin{Kind: taskpkg.OriginKindDaemon, Ref: "goal-managed-test"}
-	taskRecord := taskpkg.Task{
-		ID: "task-goal-managed-" + suffix, ProfileID: store.DefaultProfileID, Scope: taskpkg.ScopeWorkspace,
-		WorkspaceID: resolvedWorkspace.ID, Title: "Run managed Goal prompt",
-		Status: taskpkg.TaskStatusInProgress, Priority: taskpkg.PriorityHigh,
-		CreatedBy: actor, Origin: origin, CreatedAt: now, UpdatedAt: now,
-	}
-	if err := tasks.CreateTask(testutil.Context(t), taskRecord); err != nil {
-		t.Fatalf("CreateTask() error = %v", err)
-	}
 	taskRunID := "taskrun-goal-managed-" + suffix
-	seedDaemonTaskRunLifecycle(t, tasks, taskpkg.Run{
-		ID: taskRunID, TaskID: taskRecord.ID, Attempt: 1, RunKind: taskpkg.RunKindWorker,
-		LoopRunID: string(run.ID), Status: taskpkg.TaskRunStatusRunning,
-		ClaimedBy: &actor, Origin: origin,
-		Metadata: json.RawMessage(
-			`{"generation":1,"node_id":"converge","item_index":0,"attempt":1,"epoch":0,"goal_segment_epoch":1}`,
-		),
-		QueuedAt: now, ClaimedAt: now, StartedAt: now,
-	})
+	fixtureSessionID := "daemon-fixture-" + taskRunID
+	nowText := now.Format(time.RFC3339Nano)
+	if _, err := connection.DB().ExecContext(testutil.Context(t), `INSERT INTO loop_executions (
+		id, profile_id, workspace_id, loop_run_id, kind, generation, node_id, item_index,
+		attempt, cell_epoch, goal_control_epoch, status, claimed_by_kind, claimed_by_ref,
+		session_id, origin_kind, origin_ref, metadata_json, queued_at, claimed_at, started_at
+	) VALUES (
+		?, ?, ?, ?, 'goal_segment', 1, 'converge', 0,
+		1, 0, 1, 'running', 'daemon', 'goal-managed-test',
+		?, 'daemon', 'goal-managed-test',
+		'{"generation":1,"node_id":"converge","item_index":0,"attempt":1,"epoch":0,"goal_segment_epoch":1}',
+		?, ?, ?
+	)`, taskRunID, store.DefaultProfileID, resolvedWorkspace.ID, string(run.ID),
+		fixtureSessionID, nowText, nowText, nowText); err != nil {
+		t.Fatalf("seed managed Goal execution: %v", err)
+	}
 
 	key := goalpkg.TurnKey{
 		WorkspaceID: run.WorkspaceID, LoopRunID: run.ID, Generation: 1,
@@ -2211,7 +2266,7 @@ func newLoopGoalManagedRuntimeFixture(
 	if _, err := goalStore.CreateCheckpoint(testutil.Context(t), goalpkg.CreateCheckpointRequest{
 		Checkpoint: goalpkg.Checkpoint{
 			Key: key, ControlEpoch: 1, Phase: "idle", Status: "active", TurnLimit: 3,
-			TaskRunID: taskRunID, ContextState: loopManagedContextStateUnknown,
+			ExecutionID: taskRunID, ContextState: loopManagedContextStateUnknown,
 			ContextNudgeRatio: 0.8, UpdatedAt: now,
 		},
 	}); err != nil {
@@ -2264,7 +2319,7 @@ func (f *loopGoalManagedRuntimeFixture) bindingRequest(suffix string) looppkg.Ac
 		Environment: &loopdsl.EnvironmentSpec{Mode: loopdsl.EnvironmentRoot},
 		Handle:      "goal:managed:" + suffix, Mode: "continuous",
 		TargetBindingEpoch: 1, ExpectedControlEpoch: 1,
-		ExpectedCheckpointPhase: "idle", ExpectedTaskRunID: f.taskRunID,
+		ExpectedCheckpointPhase: "idle", ExpectedExecutionID: f.taskRunID,
 		BindingAttemptID: "binding-attempt-goal-managed-" + suffix,
 		DesiredSessionID: "sess-goal-managed-" + suffix,
 		MaxTurns:         3,
@@ -2367,7 +2422,7 @@ func testLoopBindingFromAlwaysOnOrigin(t *testing.T, descendant bool) {
 	}
 	registry := fixture.daemonInstance.registry.(interface{ DB() *sql.DB })
 	if _, err := registry.DB().ExecContext(ctx, `INSERT INTO loop_generation_outputs (
-		loop_run_id, generation, node_id, item_index, status, task_run_id, attempt, epoch
+		loop_run_id, generation, node_id, item_index, status, execution_id, attempt, epoch
 	) VALUES (?, 1, ?, 0, 'enqueued', ?, 1, 0)`, fixture.run.ID, fixture.key.NodeID, fixture.taskRunID); err != nil {
 		t.Fatalf("seed run-agent cell: %v", err)
 	}
@@ -2460,7 +2515,7 @@ func (f *loopGoalManagedRuntimeFixture) preparePrompt(
 	return f.runtime.PrepareActionPrompt(testutil.Context(t), f.binding, looppkg.ActionPromptRequest{
 		PromptID: promptID, Message: "Advance the managed Goal", Kind: "work",
 		Owner: looppkg.ActionPromptOwner{
-			LoopRunID: f.run.ID, TaskRunID: f.taskRunID, Generation: 1,
+			LoopRunID: f.run.ID, ExecutionID: f.taskRunID, Generation: 1,
 			NodeID: "converge", ItemIndex: 0, Turn: 1,
 			ControlEpoch: 1, BindingEpoch: f.binding.BindingEpoch,
 		},

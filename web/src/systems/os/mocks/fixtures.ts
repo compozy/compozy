@@ -110,7 +110,7 @@ function storyTabWindow(
 }
 
 /**
- * A busy bar: a pinned Dashboard tab, a Tasks tab, a split tab holding a session beside Files,
+ * A busy bar: a pinned Dashboard tab, a Loops tab, a split tab holding a session beside Files,
  * and an active Settings tab. Stories and tests that exercise the tab bar start from it.
  */
 export const windowManagerTabsSnapshotFixture: WindowManagerStorySnapshot = {
@@ -128,9 +128,9 @@ export const windowManagerTabsSnapshotFixture: WindowManagerStorySnapshot = {
           root: { id: "leaf-dashboard", kind: "leaf", window_id: "w-story-dashboard" },
         },
         {
-          id: "tab-story-tasks",
+          id: "tab-story-loops",
           pinned: false,
-          root: { id: "leaf-tasks", kind: "leaf", window_id: "w-story-tasks" },
+          root: { id: "leaf-loops", kind: "leaf", window_id: "w-story-loops" },
         },
         {
           id: "tab-story-split",
@@ -157,7 +157,7 @@ export const windowManagerTabsSnapshotFixture: WindowManagerStorySnapshot = {
       "/",
       "tab-story-dashboard"
     ),
-    "w-story-tasks": storyTabWindow("w-story-tasks", "tasks", "/tasks", "tab-story-tasks"),
+    "w-story-loops": storyTabWindow("w-story-loops", "loops", "/loops", "tab-story-loops"),
     "w-story-session": storyTabWindow(
       "w-story-session",
       "session",

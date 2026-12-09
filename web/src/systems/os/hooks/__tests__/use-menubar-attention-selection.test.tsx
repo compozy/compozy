@@ -1,10 +1,11 @@
-// Suite: menubar bell row selection (task, Loop, and terminal kinds of openTarget)
-// Invariant: under All projects a bell task, Loop, or terminal row opens in place in the `global`
+// Suite: menubar bell row selection (Loop, automation, retired-hook, and terminal kinds of openTarget)
+// Invariant: under All projects a bell Loop, automation, or terminal row opens in place in the `global`
 // desktop, bound to its own scope (a project, or `@user` for an item without one), and the
 // destination never changes. With a project focused, a foreign item focuses its destination first
-// and opens only once that partition's window manager is live. A session or operator-notice row
-// jumps through the shared attention jump asking to reuse a Session window (#1927). An ended MCP
-// sign-in opens Settings › MCP servers on its exact server: name, owner and credential scope (#2141).
+// and opens only once that partition's window manager is live. A retired safety-hook row opens
+// Settings → Hooks. A session or operator-notice row jumps through the shared attention jump
+// asking to reuse a Session window (#1927). An ended MCP sign-in opens Settings › MCP servers on
+// its exact server: name, owner and credential scope (#2141).
 // Owning layer: OS navigation hook. No prior suite owned bell row selection.
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,7 +21,7 @@ const { focusDestination, setActiveWorkspaceId, notifyUser, jumpToSession } = vi
 type TestDataScope = { kind: "project"; workspaceId: string } | { kind: "user" } | { kind: "all" };
 let dataScope: TestDataScope = { kind: "all" };
 let commandWorkspaceId: string | null = "global";
-const userOpen = vi.fn(() => Promise.resolve("window-tasks"));
+const userOpen = vi.fn(() => Promise.resolve("window-loops"));
 
 vi.mock("@/lib/user-feedback", () => ({ notifyUser }));
 
@@ -79,8 +80,19 @@ vi.mock("../use-attention-jump", () => ({ useAttentionJump: () => jumpToSession 
 
 import { useMenubarAttentionSelection } from "../use-menubar-attention-selection";
 
-function taskRow(workspaceId: string): OsAttentionRow {
-  return { kind: "task", id: "task-42", title: "Approve the release", workspaceId };
+function automationRow(workspaceId: string): OsAttentionRow {
+  return {
+    kind: "automation-failure",
+    id: "run-42",
+    automationId: "morning/briefing",
+    automationKind: "job",
+    title: "Morning briefing",
+    workspaceId,
+    workspaceLabel: workspaceId ? "Beta" : "User",
+    reason: "Run failed",
+    occurredAt: "2026-11-18T11:30:00Z",
+    stale: false,
+  };
 }
 
 describe("useMenubarAttentionSelection", () => {
@@ -90,49 +102,51 @@ describe("useMenubarAttentionSelection", () => {
     vi.clearAllMocks();
   });
 
-  it("Should open another project's task in place under All projects", () => {
+  it("Should open Settings → Hooks for a retired safety-hook row", () => {
     const onOverlayOpenChange = vi.fn();
     const { result } = renderHook(() => useMenubarAttentionSelection(onOverlayOpenChange));
 
-    act(() => result.current(taskRow("ws-beta")));
+    act(() =>
+      result.current({
+        kind: "retired-hook",
+        id: "retired_task_pre_claim_hook",
+        notificationId: "retired-hook:1",
+        title: "Safety hook retired: task.run.pre_claim",
+        workspaceId: "",
+        workspaceLabel: "User",
+        reason: "Migrate to loop.execution.pre_claim.",
+        occurredAt: "2026-11-18T11:30:00Z",
+        stale: false,
+      })
+    );
 
     expect(onOverlayOpenChange).toHaveBeenCalledWith("bell", false);
     expect(userOpen).toHaveBeenCalledExactlyOnceWith({
-      app: "tasks",
-      route: { pathname: "/tasks/task-42", search: { workspace: "ws-beta" } },
+      app: "settings",
+      route: { pathname: "/settings/hooks", search: {} },
     });
     expect(focusDestination).not.toHaveBeenCalled();
     expect(setActiveWorkspaceId).not.toHaveBeenCalled();
   });
 
-  it("Should bind a task without a project to User", () => {
+  it("Should bind an automation failure without a project to User", () => {
     const { result } = renderHook(() => useMenubarAttentionSelection(vi.fn()));
 
-    act(() => result.current(taskRow("")));
+    act(() => result.current(automationRow("")));
 
     expect(userOpen).toHaveBeenCalledExactlyOnceWith({
-      app: "tasks",
-      route: { pathname: "/tasks/task-42", search: { workspace: "@user" } },
+      app: "automations",
+      route: {
+        pathname: "/automations/jobs/morning%2Fbriefing",
+        search: { workspace: "@user", from_bell: true },
+      },
     });
   });
 
   it("Should open a failed automation under All projects in its owning project", () => {
     const { result } = renderHook(() => useMenubarAttentionSelection(vi.fn()));
 
-    act(() =>
-      result.current({
-        kind: "automation-failure",
-        id: "run-42",
-        automationId: "morning/briefing",
-        automationKind: "job",
-        title: "Morning briefing",
-        workspaceId: "ws-beta",
-        workspaceLabel: "Beta",
-        reason: "Run failed",
-        occurredAt: "2026-11-18T11:30:00Z",
-        stale: false,
-      })
-    );
+    act(() => result.current(automationRow("ws-beta")));
 
     expect(userOpen).toHaveBeenCalledExactlyOnceWith({
       app: "automations",
@@ -144,12 +158,12 @@ describe("useMenubarAttentionSelection", () => {
     expect(focusDestination).not.toHaveBeenCalled();
   });
 
-  it("Should focus a foreign task's project first in project mode", () => {
+  it("Should focus a foreign automation's project first in project mode", () => {
     dataScope = { kind: "project", workspaceId: "ws-alpha" };
     commandWorkspaceId = "ws-alpha";
     const { result, rerender } = renderHook(() => useMenubarAttentionSelection(vi.fn()));
 
-    act(() => result.current(taskRow("ws-beta")));
+    act(() => result.current(automationRow("ws-beta")));
 
     expect(focusDestination).toHaveBeenCalledExactlyOnceWith({
       kind: "project",
@@ -162,8 +176,11 @@ describe("useMenubarAttentionSelection", () => {
     rerender();
 
     expect(userOpen).toHaveBeenCalledExactlyOnceWith({
-      app: "tasks",
-      route: { pathname: "/tasks/task-42", search: {} },
+      app: "automations",
+      route: {
+        pathname: "/automations/jobs/morning%2Fbriefing",
+        search: { from_bell: true },
+      },
     });
   });
 

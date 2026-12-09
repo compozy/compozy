@@ -7,12 +7,15 @@ import (
 	"time"
 )
 
-type OwnerKind string
-
-type Ownership struct {
-	Kind OwnerKind `json:"kind"`
-	Ref  string    `json:"ref"`
+type OpenAppEffect struct {
+	App string `json:"app"`
 }
+
+type OpenURLEffect struct {
+	URL string `json:"url"`
+}
+
+type OriginKind string
 
 type Pagination struct {
 	HasMore  bool `json:"has_more"`
@@ -207,8 +210,6 @@ type PersistenceHealth struct {
 type PickFilesEffect struct {
 	Directories bool `json:"directories,omitempty"`
 }
-
-type Priority string
 
 type ProbeResult struct {
 	AgentName  string    `json:"agent_name,omitempty"`

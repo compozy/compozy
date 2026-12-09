@@ -2,10 +2,15 @@ package contract
 
 import (
 	"github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/transcriptblock"
 )
 
 var sdkHostControlTypes = []NamedType{
+	{Name: "LoopExecutionRecord", Value: execution.Record{}},
+	{Name: "LoopExecutionKind", Value: execution.Kind("")},
+	{Name: "LoopExecutionStatus", Value: execution.Status("")},
+	{Name: "LoopExecutionPage", Value: execution.Page{}},
 	{Name: "HostAPIMethod", Value: HostAPIMethod("")},
 	{Name: "HookEvent", Value: hooks.HookEvent("")},
 	{Name: "DescribePayload", Value: DescribePayload{}},

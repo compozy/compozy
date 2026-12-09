@@ -4,7 +4,7 @@ area: MS
 title: Inspect effective background role routing
 persona: Ada
 journey: J-route-background-work
-expected: CLI, HTTP, and UDS expose the same two-role projection (coordinator, auto_title) with truthful per-field provenance, nullable inherited values, actionable diagnostics, and no builtin identities in agent catalogs.
+expected: CLI, HTTP, and UDS expose the active background role projection (`auto_title`; `coordinator` was retired in v0.9.0) with truthful per-field provenance, nullable inherited values, actionable diagnostics, and no reserved builtin identities in agent catalogs.
 entry_points: compozy roles list|show -o json; GET /api/roles and GET /api/roles/{role} over HTTP; GET /api/roles and GET /api/roles/{role} over UDS; docs runtime/api-reference/roles
 qa_status: untested
 bug_ids:
@@ -32,3 +32,5 @@ Replacement walk (2026-10-07, memory removal):
 4. Upgrade leg: on a home whose `config.toml` still carries `[roles.dream]`, `[roles.checkpoint_summary]`, `[roles.memory_extractor]`, or `[roles.memory_controller]`, the daemon starts, the tables are archived into the commented block at the end of the file, and `roles list` still shows the two live roles. Owned by `RT-upgrade-memory-removal-home`.
 
 This walk proves configuration reporting and public transport parity; it does not claim a live provider produced a title.
+
+QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): `coordinator` was retired from the active `[roles]` roster (`roles list` exposes `auto_title` only; `roles show coordinator` returns `role_unknown`). Saved `[roles.coordinator]` sections in `config.toml` remain tolerated and ignored without rewriting the file, and `coordinator` remains a reserved agent name (`agent_name_reserved`). Status stays `untested`.

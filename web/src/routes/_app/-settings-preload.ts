@@ -14,6 +14,7 @@ import {
   settingsGeneralOptions,
   settingsPersonaFilterForProfile,
   settingsPersonaOptions,
+  settingsHookCatalogOptions,
   settingsHooksExtensionsOptions,
   settingsMCPServersListOptions,
   settingsAttentionOptions,
@@ -75,7 +76,10 @@ export function preloadSettingsObservabilityRoute(queryClient: QueryClient): Pro
 }
 
 export function preloadSettingsHooksRoute(queryClient: QueryClient): Promise<void> {
-  return settleRouteQueries([queryClient.ensureQueryData(settingsHooksExtensionsOptions())]);
+  return settleRouteQueries([
+    queryClient.ensureQueryData(settingsHooksExtensionsOptions()),
+    queryClient.ensureQueryData(settingsHookCatalogOptions()),
+  ]);
 }
 
 export function preloadSettingsExtensionsRoute(queryClient: QueryClient): Promise<void> {

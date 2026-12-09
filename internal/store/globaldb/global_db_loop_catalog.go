@@ -14,15 +14,17 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-const loopCatalogLatestRunHeadColumnsSQL = `lr.id, lr.loop_name, lr.status, lr.best_generation, lr.best_score, lr.created_at`
+const loopCatalogLatestRunHeadColumnsSQL = `lr.id, lr.loop_name, lr.status, ` +
+	`lr.best_generation, lr.best_score, lr.created_at`
 
 const loopCatalogLatestRunsSQL = `WITH requested_names(loop_name) AS (
 		SELECT DISTINCT CAST(value AS TEXT) FROM json_each(?)
 	), latest_ids(id) AS (
 		SELECT (
 			SELECT candidate.id
-			FROM loop_runs AS candidate INDEXED BY idx_loop_runs_catalog
+			FROM loop_runs AS candidate INDEXED BY idx_loop_runs_profile_catalog
 			WHERE candidate.workspace_id = ?
+				AND candidate.profile_id = ?
 				AND candidate.loop_name = requested.loop_name
 			ORDER BY candidate.created_at DESC, candidate.id DESC
 			LIMIT 1

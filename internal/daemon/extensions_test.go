@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	apicore "github.com/compozy/compozy/internal/api/core"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
@@ -32,7 +33,6 @@ import (
 	registrypkg "github.com/compozy/compozy/internal/registry"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/vault"
@@ -186,7 +186,7 @@ func TestDaemonExtensionProfileReads(t *testing.T) {
 		}
 
 		service := &daemonExtensionService{profiles: profiles}
-		got, err := service.extensionReadProfile(t.Context(), taskpkg.ActorContext{
+		got, err := service.extensionReadProfile(t.Context(), actorpkg.Context{
 			ReadScope: store.ReadScope{ProfileID: created.ID},
 		})
 		if err != nil {
@@ -201,7 +201,7 @@ func TestDaemonExtensionProfileReads(t *testing.T) {
 		t.Parallel()
 
 		service := &daemonExtensionService{}
-		_, err := service.extensionReadProfile(t.Context(), taskpkg.ActorContext{
+		_, err := service.extensionReadProfile(t.Context(), actorpkg.Context{
 			ReadScope: store.ReadScope{AllProfiles: true},
 		})
 		if err == nil || !strings.Contains(err.Error(), "one extension read profile is required") {
@@ -213,7 +213,7 @@ func TestDaemonExtensionProfileReads(t *testing.T) {
 		t.Parallel()
 
 		service := &daemonExtensionService{}
-		got, err := service.extensionReadProfile(t.Context(), taskpkg.ActorContext{
+		got, err := service.extensionReadProfile(t.Context(), actorpkg.Context{
 			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
 		})
 		if err != nil {
@@ -228,7 +228,7 @@ func TestDaemonExtensionProfileReads(t *testing.T) {
 		t.Parallel()
 
 		service := &daemonExtensionService{}
-		_, err := service.extensionReadProfile(t.Context(), taskpkg.ActorContext{
+		_, err := service.extensionReadProfile(t.Context(), actorpkg.Context{
 			ReadScope: store.ReadScope{ProfileID: "profile-marketing"},
 		})
 		if err == nil || !strings.Contains(err.Error(), "profile manager is required") {
@@ -311,11 +311,11 @@ func TestDaemonExtensionProfileReads(t *testing.T) {
 			profileReadDevRuntime: &profileReadDevRuntime{ext: ext},
 		}
 		service := &daemonExtensionService{profiles: profiles, runtime: runtime}
-		actor := taskpkg.ActorContext{
-			Actor:     taskpkg.ActorIdentity{Kind: taskpkg.ActorKindHuman, Ref: "operator"},
-			Origin:    taskpkg.Origin{Kind: taskpkg.OriginKindCLI, Ref: "extensions read"},
-			Authority: taskpkg.Authority{Read: true},
-			Scope:     taskpkg.CallerScope{Operator: true},
+		actor := actorpkg.Context{
+			Actor:     actorpkg.Identity{Kind: actorpkg.KindHuman, Ref: "operator"},
+			Origin:    actorpkg.Origin{Kind: actorpkg.OriginKindCLI, Ref: "extensions read"},
+			Authority: actorpkg.Authority{Read: true},
+			Scope:     actorpkg.CallerScope{Operator: true},
 			ReadScope: store.ReadScope{ProfileID: created.ID},
 		}
 
@@ -725,7 +725,7 @@ func TestExtensionLifecycleCoordinator(t *testing.T) {
 			withDaemonExtensionAutomation(&fakeAutomationManager{}),
 			withDaemonExtensionMCPRuntimeHealth(mcppkg.NewRuntimeHealthRegistry()),
 		).(*daemonExtensionService)
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "lifecycle serialization")
+		actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "lifecycle serialization")
 		if err != nil {
 			t.Fatalf("DeriveHumanActorContext() error = %v", err)
 		}
@@ -822,8 +822,8 @@ func TestExtensionLifecycleCoordinator(t *testing.T) {
 			withDaemonExtensionAutomation(&fakeAutomationManager{}),
 			withDaemonExtensionMCPRuntimeHealth(health),
 		).(*daemonExtensionService)
-		actor, err := taskpkg.DeriveHumanActorContext(
-			"operator", taskpkg.OriginKindCLI, "lifecycle MCP health eviction",
+		actor, err := actorpkg.DeriveHumanContext(
+			"operator", actorpkg.OriginKindCLI, "lifecycle MCP health eviction",
 		)
 		if err != nil {
 			t.Fatalf("DeriveHumanActorContext() error = %v", err)
@@ -883,7 +883,7 @@ func TestExtensionLifecycleCoordinator(t *testing.T) {
 			withDaemonExtensionMarketplace(deps.ExtensionConfig, deps.ExtensionSources),
 			withDaemonExtensionAutomation(&fakeAutomationManager{}),
 		).(*daemonExtensionService)
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "lifecycle update rollback")
+		actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "lifecycle update rollback")
 		if err != nil {
 			t.Fatalf("DeriveHumanActorContext() error = %v", err)
 		}
@@ -1138,7 +1138,7 @@ func TestExtensionLifecycleCoordinator(t *testing.T) {
 			withDaemonExtensionMarketplace(deps.ExtensionConfig, deps.ExtensionSources),
 			withDaemonExtensionEventWriter(writer),
 		).(*daemonExtensionService)
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "install event rollback")
+		actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "install event rollback")
 		if err != nil {
 			t.Fatalf("DeriveHumanActorContext() error = %v", err)
 		}
@@ -1550,7 +1550,7 @@ type lifecycleFailureHarness struct {
 	runtime   *lifecycleStateRuntime
 	publisher *lifecycleFailingPublisher
 	service   *daemonExtensionService
-	actor     taskpkg.ActorContext
+	actor     actorpkg.Context
 	before    extensionpkg.ExtensionInfo
 }
 
@@ -1580,7 +1580,7 @@ func newLifecycleFailureHarness(t *testing.T, name string) *lifecycleFailureHarn
 		Logger:     discardLogger(),
 		Now:        time.Now,
 	}, withDaemonExtensionAutomation(&fakeAutomationManager{})).(*daemonExtensionService)
-	actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "lifecycle rollback")
+	actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "lifecycle rollback")
 	if err != nil {
 		t.Fatalf("DeriveHumanActorContext() error = %v", err)
 	}
@@ -1714,11 +1714,11 @@ func TestDaemonExtensionInputLifecycle(t *testing.T) {
 		}, withDaemonExtensionWorkspaceResolver(&daemonExtensionWorkspaceResolverStub{resolved: workspacepkg.ResolvedWorkspace{
 			ID: "ws-install", RootDir: t.TempDir(), WorkspaceID: "ws-install",
 		}})).(*daemonExtensionService)
-		operator, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "scope validation")
+		operator, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "scope validation")
 		if err != nil {
 			t.Fatal(err)
 		}
-		agent, err := taskpkg.DeriveAgentSessionActorContext("session-install", "ws-install")
+		agent, err := actorpkg.DeriveAgentSessionContext("session-install", "ws-install")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1726,7 +1726,7 @@ func TestDaemonExtensionInputLifecycle(t *testing.T) {
 		for _, scenario := range []struct {
 			name    string
 			request contract.InstallExtensionRequest
-			actor   taskpkg.ActorContext
+			actor   actorpkg.Context
 			field   string
 		}{
 			{name: "Should reject unknown scope", request: contract.InstallExtensionRequest{Scope: "other"}, actor: operator, field: "scope"},
@@ -1742,7 +1742,7 @@ func TestDaemonExtensionInputLifecycle(t *testing.T) {
 				// Invalid source deliberately cannot reach acquisition; the selector error must win.
 				_, err := service.Install(t.Context(), scenario.request, scenario.actor)
 				if scenario.field == "" {
-					if !errors.Is(err, taskpkg.ErrPermissionDenied) {
+					if !errors.Is(err, actorpkg.ErrPermissionDenied) {
 						t.Fatalf("install error = %v", err)
 					}
 				} else if validation, ok := errors.AsType[*extensionpkg.ManifestValidationError](err); !ok || validation.Field != scenario.field {
@@ -1800,9 +1800,9 @@ func TestDaemonExtensionInputLifecycle(t *testing.T) {
 				}
 				return nil
 			}
-			actor, err := taskpkg.DeriveHumanActorContext(
+			actor, err := actorpkg.DeriveHumanContext(
 				"operator",
-				taskpkg.OriginKindCLI,
+				actorpkg.OriginKindCLI,
 				"runtime allocation lifecycle",
 			)
 			if err != nil {
@@ -1868,7 +1868,7 @@ func TestDaemonExtensionInputLifecycle(t *testing.T) {
 				withDaemonExtensionInputs(db.ExtensionInputs), withDaemonExtensionSecrets(db.ExtensionEnvRepo, secretVault),
 				withDaemonExtensionMCPAllocations(db.ExtensionMCP),
 			).(*daemonExtensionService)
-			actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "input lifecycle")
+			actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "input lifecycle")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2235,7 +2235,7 @@ binding = { type = "env", name = "TOKEN" }
 			t.Fatal(writeErr)
 		}
 	}
-	actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "scoped install")
+	actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "scoped install")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2244,7 +2244,7 @@ binding = { type = "env", name = "TOKEN" }
 		actor.Scope.WorkspaceID = workspaceID
 	}
 	if agent {
-		actor, err = taskpkg.DeriveAgentSessionActorContext("session-install", workspaceID)
+		actor, err = actorpkg.DeriveAgentSessionContext("session-install", workspaceID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2461,7 +2461,7 @@ binding = { type = "url_query", name = "region" }
 	}
 	filtered, err := service.UpdateBatch(ctx, batchRequest, actor)
 	if agent {
-		if !errors.Is(err, taskpkg.ErrPermissionDenied) {
+		if !errors.Is(err, actorpkg.ErrPermissionDenied) {
 			t.Fatalf("cross-workspace update batch error = %v", err)
 		}
 	} else if err != nil || len(filtered) != 0 {
@@ -2504,7 +2504,7 @@ binding = { type = "url_query", name = "region" }
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := mutate(); !errors.Is(err, taskpkg.ErrPermissionDenied) {
+		if _, err := mutate(); !errors.Is(err, actorpkg.ErrPermissionDenied) {
 			t.Fatalf("agent association = %v", err)
 		}
 		after, err := registry.Get("tool-ext")
@@ -2671,7 +2671,7 @@ func testConcurrentMarketplaceInstall(t *testing.T, foreign bool) {
 	}, withDaemonExtensionMarketplace(validNativeExtensionConfig(false), deps.ExtensionSources),
 		withDaemonExtensionCatalog(nativeExtensionCatalog{entries: map[string]*marketplacepkg.Entry{"acme/tool-ext": first, second.InstallSlug: &second}}),
 	).(*daemonExtensionService)
-	actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "concurrent install")
+	actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "concurrent install")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2892,7 +2892,7 @@ func TestDaemonExtensionInstallReplaceAuthority(t *testing.T) {
 		t *testing.T, service *daemonExtensionService, workspaceID string, dir string, replace bool,
 	) {
 		t.Helper()
-		operator, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "replace fixture")
+		operator, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "replace fixture")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2903,9 +2903,9 @@ func TestDaemonExtensionInstallReplaceAuthority(t *testing.T) {
 			t.Fatalf("fixture install error = %v", err)
 		}
 	}
-	workspaceCaller := func(t *testing.T) taskpkg.ActorContext {
+	workspaceCaller := func(t *testing.T) actorpkg.Context {
 		t.Helper()
-		caller, err := taskpkg.DeriveAgentSessionActorContext("session-replace", "ws-install")
+		caller, err := actorpkg.DeriveAgentSessionContext("session-replace", "ws-install")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2931,7 +2931,7 @@ func TestDaemonExtensionInstallReplaceAuthority(t *testing.T) {
 			Ref:     writeNativeLocalExtensionFixture(t, "tool-ext", "2.0.0"),
 			Replace: true, AllowUnverified: true,
 		}, workspaceCaller(t))
-		if !errors.Is(err, taskpkg.ErrPermissionDenied) {
+		if !errors.Is(err, actorpkg.ErrPermissionDenied) {
 			t.Fatalf("global replace error = %v, want permission denied", err)
 		}
 
@@ -2997,7 +2997,7 @@ func TestDaemonExtensionInstallReplaceAuthority(t *testing.T) {
 				Ref:     writeNativeLocalExtensionFixture(t, "tool-ext", "2.0.0"),
 				Replace: true, AllowUnverified: true,
 			}, workspaceCaller(t))
-			if !errors.Is(err, taskpkg.ErrPermissionDenied) {
+			if !errors.Is(err, actorpkg.ErrPermissionDenied) {
 				t.Fatalf("foreign profile replace error = %v, want permission denied", err)
 			}
 			after, err := extensionpkg.ComputeDirectoryChecksum(packageDir)
@@ -3122,7 +3122,7 @@ func TestDaemonExtensionInstallReplaceAuthority(t *testing.T) {
 				)
 			})
 		}
-		if err := reinstall(); !errors.Is(err, taskpkg.ErrPermissionDenied) {
+		if err := reinstall(); !errors.Is(err, actorpkg.ErrPermissionDenied) {
 			t.Fatalf("replacement under the lock error = %v, want permission denied", err)
 		}
 
@@ -3207,10 +3207,10 @@ func TestDaemonExtensionLocalInstallReplace(t *testing.T) {
 			})).(*daemonExtensionService)
 		return service, registry
 	}
-	operator := func(t *testing.T, workspaceID string) taskpkg.ActorContext {
+	operator := func(t *testing.T, workspaceID string) actorpkg.Context {
 		t.Helper()
-		actor, err := taskpkg.DeriveHumanActorContextForWorkspace(
-			"operator", workspaceID, taskpkg.OriginKindCLI, "local replace",
+		actor, err := actorpkg.DeriveHumanContextForWorkspace(
+			"operator", workspaceID, actorpkg.OriginKindCLI, "local replace",
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -3423,7 +3423,7 @@ func TestDaemonExtensionInstallEnable(t *testing.T) {
 		}
 		service := newDaemonExtensionService(&daemonExtensionServiceDeps{Registry: registry, Runtime: runtime, HomePaths: deps.HomePaths, Profiles: deps.ProfileManager, Logger: discardLogger()}, withDaemonExtensionMarketplace(validNativeExtensionConfig(true), deps.ExtensionSources), withDaemonExtensionAutomation(&fakeAutomationManager{}), withDaemonExtensionEventWriter(writer)).(*daemonExtensionService)
 		fixture := writeNativeLocalExtensionFixture(t, "ledger-failure", "1.0.0")
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "completion rollback")
+		actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "completion rollback")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -3477,7 +3477,7 @@ func TestDaemonExtensionInstallEnable(t *testing.T) {
 		if err := os.WriteFile(path, content, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "profile env")
+		actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "profile env")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -3522,7 +3522,7 @@ func TestDaemonExtensionInstallEnable(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "install and enable")
+			actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "install and enable")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -3561,7 +3561,7 @@ func TestDaemonConcurrentAdd(t *testing.T) {
 			Registry: registry, Runtime: runtime, HomePaths: deps.HomePaths,
 			Profiles: deps.ProfileManager, Logger: discardLogger(),
 		}, withDaemonExtensionMarketplace(validNativeExtensionConfig(true), deps.ExtensionSources), withDaemonExtensionAutomation(&fakeAutomationManager{})).(*daemonExtensionService)
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "concurrent Add")
+		actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "concurrent Add")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -3634,7 +3634,7 @@ func TestDerivedInputInstallPreflight(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "secret client install")
+		actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "secret client install")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -3670,7 +3670,7 @@ func TestDerivedInputInstallPreflight(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "derived input install")
+		actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "derived input install")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -3728,9 +3728,9 @@ func TestDaemonExtensionPermanentRemoval(t *testing.T) {
 		}
 		return dir
 	}
-	operatorActor := func(t *testing.T) taskpkg.ActorContext {
+	operatorActor := func(t *testing.T) actorpkg.Context {
 		t.Helper()
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "extension remove")
+		actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "extension remove")
 		if err != nil {
 			t.Fatalf("DeriveHumanActorContext() error = %v", err)
 		}
@@ -3778,7 +3778,7 @@ func TestDaemonExtensionPermanentRemoval(t *testing.T) {
 		t.Parallel()
 		service, registry, _ := newService(t)
 		seedRow(t, registry, "spec-cycle", extensionpkg.SourceBundled)
-		agent, err := taskpkg.DeriveAgentSessionActorContext("sess-agent-permanent", "ws-agent")
+		agent, err := actorpkg.DeriveAgentSessionContext("sess-agent-permanent", "ws-agent")
 		if err != nil {
 			t.Fatalf("DeriveAgentSessionActorContext() error = %v", err)
 		}
@@ -3786,7 +3786,7 @@ func TestDaemonExtensionPermanentRemoval(t *testing.T) {
 		agent.Authority.Write = true
 
 		_, err = service.RemovePermanently(t.Context(), "spec-cycle", agent)
-		if !errors.Is(err, taskpkg.ErrPermissionDenied) {
+		if !errors.Is(err, actorpkg.ErrPermissionDenied) {
 			t.Fatalf("RemovePermanently(agent) error = %v, want ErrPermissionDenied", err)
 		}
 		if info, err := registry.Get("spec-cycle"); err != nil || info.Source != extensionpkg.SourceBundled {

@@ -17,7 +17,7 @@ func validateBeginJudgeAttemptRequest(req goal.BeginJudgeAttemptRequest) error {
 		return err
 	}
 	if strings.TrimSpace(req.AttemptID) == "" || req.ExpectedControlEpoch < 1 ||
-		req.ExpectedBindingEpoch < 1 || strings.TrimSpace(req.TaskRunID) == "" ||
+		req.ExpectedBindingEpoch < 1 || strings.TrimSpace(req.ExecutionID) == "" ||
 		strings.TrimSpace(req.PromptID) == "" || req.Turn < 1 ||
 		strings.TrimSpace(req.JudgeDigest) == "" || req.UsageBaseTokens < 0 {
 		return fmt.Errorf("%w: goal judge attempt identity is incomplete", looppkg.ErrValidation)
@@ -30,7 +30,7 @@ func validateCompleteJudgeAttemptRequest(req goal.CompleteJudgeAttemptRequest) e
 		return err
 	}
 	if strings.TrimSpace(req.AttemptID) == "" || req.ExpectedControlEpoch < 1 ||
-		req.ExpectedBindingEpoch < 1 || strings.TrimSpace(req.TaskRunID) == "" ||
+		req.ExpectedBindingEpoch < 1 || strings.TrimSpace(req.ExecutionID) == "" ||
 		strings.TrimSpace(req.PromptID) == "" || !goalJudgeOutcomeValid(req.Verdict.Outcome) ||
 		(req.TokensReported && req.TokensUsed < 0) {
 		return fmt.Errorf("%w: goal judge completion is invalid", looppkg.ErrValidation)
@@ -56,11 +56,11 @@ func validateJudgeCheckpointOwner(
 	checkpoint goal.Checkpoint,
 	controlEpoch int64,
 	bindingEpoch int64,
-	taskRunID string,
+	executionID string,
 	promptID string,
 ) error {
 	if checkpoint.ControlEpoch != controlEpoch || checkpoint.BindingEpoch != bindingEpoch ||
-		checkpoint.Phase != goalCheckpointPhaseJudging || checkpoint.TaskRunID != strings.TrimSpace(taskRunID) ||
+		checkpoint.Phase != goalCheckpointPhaseJudging || checkpoint.ExecutionID != strings.TrimSpace(executionID) ||
 		checkpoint.PromptID != strings.TrimSpace(promptID) {
 		return goalControlStaleError("judge checkpoint owner changed")
 	}
@@ -69,7 +69,7 @@ func validateJudgeCheckpointOwner(
 
 func persistGoalVerdictEvidence(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	verdict gate.Verdict,
 	now time.Time,
 ) (string, error) {

@@ -28,3 +28,15 @@ export const Default: Story = {
   parameters: appRouteParameters("/sessions"),
   render: () => <StorybookWorkspaceSetup />,
 };
+
+export const LegacyTasksRedirect: Story = {
+  args: {},
+  parameters: appRouteParameters("/tasks"),
+  render: () => <StorybookWorkspaceSetup />,
+};
+
+export const LegacyTaskSubpathRedirect: Story = {
+  args: {},
+  parameters: appRouteParameters("/tasks/task-1"),
+  render: () => <StorybookWorkspaceSetup />,
+};

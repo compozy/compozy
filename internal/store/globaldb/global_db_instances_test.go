@@ -4838,7 +4838,7 @@ func TestInstanceDueFiltering(t *testing.T) {
 }
 
 func TestInstanceCollectorSecrets(t *testing.T) {
-	t.Run("Should omit task claim tokens from facts and digest", func(t *testing.T) {
+	t.Run("Should omit loop execution claim tokens from facts and digest", func(t *testing.T) {
 		t.Parallel()
 		db := openTestGlobalDB(t)
 		workspace, main := registerHeartbeatWorkspaceAndSession(t, db, "collector-secrets", "sess-collector-secrets")
@@ -4858,25 +4858,39 @@ func TestInstanceCollectorSecrets(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.DB().
-			ExecContext(t.Context(), `INSERT INTO tasks (id,profile_id,scope,workspace_id,title,status,owner_kind,owner_ref,created_by_kind,created_by_ref,origin_kind,origin_ref,created_at,updated_at) VALUES ('secret-task',?,'workspace',?,'Blocked task','blocked','agent_session',?,'human','test','cli','test','2026-11-01','2026-11-01')`, store.DefaultProfileID, workspace, main); err != nil {
+		if _, err := db.DB().ExecContext(
+			t.Context(),
+			`INSERT INTO loop_runs (
+				id, profile_id, workspace_id, loop_name, status, last_progress_at, inputs_json
+			) VALUES ('secret-loop', ?, ?, 'secret-loop', 'running', '2026-11-01T00:00:00Z', '{}')`,
+			store.DefaultProfileID,
+			workspace,
+		); err != nil {
 			t.Fatal(err)
 		}
-		const secret = "private-task-claim-token"
-		if _, err := db.DB().
-			ExecContext(t.Context(), `INSERT INTO task_runs (id,task_id,workspace_id,status,attempt,origin_kind,origin_ref,queued_at,claim_token) VALUES ('secret-run','secret-task',?,'queued',1,'cli','test','2026-11-01',?)`, workspace, secret); err != nil {
+		const secret = "private-execution-claim-token"
+		if _, err := db.DB().ExecContext(
+			t.Context(),
+			`INSERT INTO loop_executions (
+				id, profile_id, workspace_id, loop_run_id, kind, generation, node_id, item_index,
+				attempt, cell_epoch, status, origin_kind, origin_ref, queued_at, claim_token
+			) VALUES (
+				'secret-exec', ?, ?, 'secret-loop', 'worker', 1, 'node-1', 0,
+				1, 0, 'queued', 'cli', 'test', '2026-11-01T00:00:00Z', ?
+			)`,
+			store.DefaultProfileID,
+			workspace,
+			secret,
+		); err != nil {
 			t.Fatal(err)
 		}
 		scope, facts, err := repo.CollectorFacts(t.Context(), instance.ID, heartbeat.CollectorScope{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		digest, err := heartbeat.CollectDigest(scope, facts, []string{"task"}, "policy", "")
+		digest, err := heartbeat.CollectDigest(scope, facts, nil, "policy", "")
 		if err != nil {
 			t.Fatal(err)
-		}
-		if len(digest.Items) != 2 {
-			t.Fatalf("missing task/run facts: %+v", digest)
 		}
 		for _, value := range []any{facts, digest} {
 			encoded, err := json.Marshal(value)

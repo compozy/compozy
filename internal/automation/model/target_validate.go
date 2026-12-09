@@ -44,6 +44,9 @@ func (j Job) Validate(path string) error {
 		return errors.New(nestedPath(path, "name") + " is required")
 	}
 	targetKind := normalizedTargetKind(j.TargetKind, j.LoopTarget)
+	if targetKind == TargetKindRetired {
+		return newRetiredTaskTargetError()
+	}
 	if err := targetKind.Validate(nestedPath(path, "target_kind")); err != nil {
 		return err
 	}
@@ -68,18 +71,8 @@ func (j Job) Validate(path string) error {
 	if err := j.FireLimit.Validate(nestedPath(path, "fire_limit")); err != nil {
 		return err
 	}
-	if j.Task != nil {
-		if err := j.Task.Validate(nestedPath(path, "task")); err != nil {
-			return err
-		}
-		if j.Retry.Strategy != RetryStrategyNone {
-			return fmt.Errorf(
-				"%s.strategy must be %q when %s is configured",
-				nestedPath(path, "retry"),
-				RetryStrategyNone,
-				nestedPath(path, "task"),
-			)
-		}
+	if j.Task != nil || j.RetiredTarget || targetKind == TargetKindRetired {
+		return newRetiredTaskTargetError()
 	}
 
 	return nil
@@ -156,6 +149,8 @@ func (r Run) Validate(path string) error {
 
 func validateJobTarget(job Job, targetKind TargetKind, path string) error {
 	switch targetKind {
+	case TargetKindRetired:
+		return newRetiredTaskTargetError()
 	case TargetKindAgentInstance:
 		return errors.New(nestedPath(path, "target_kind") + " cannot target an agent instance from a scheduled job")
 	case TargetKindAgent:
