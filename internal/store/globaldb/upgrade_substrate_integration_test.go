@@ -1739,19 +1739,19 @@ func assertStablePausedNodeClaimGuard(ctx context.Context, t *testing.T, db *Glo
 	if err != nil || !resumed.Applied {
 		t.Fatalf("ResumeNode(step_task_paused) = (%+v, %v), want Applied=true", resumed, err)
 	}
-	foundWorker := false
-	for _, w := range resumed.Workers {
-		if w.ID == "run-loop-task-paused" {
-			foundWorker = true
+	var resumedWorker *execution.Execution
+	for i := range resumed.Workers {
+		if resumed.Workers[i].ID == "run-loop-task-paused" {
+			resumedWorker = &resumed.Workers[i]
 			break
 		}
 	}
-	if !foundWorker {
+	if resumedWorker == nil {
 		t.Fatalf("ResumeNode(step_task_paused).Workers = %+v, want run-loop-task-paused", resumed.Workers)
 	}
 	claimed, err := svc.Claim(ctx, execution.ClaimRequest{
 		Key:           pausedKey,
-		CellEpoch:     1,
+		CellEpoch:     resumedWorker.CellEpoch,
 		LeaseDuration: time.Minute,
 	}, coordinatorActorContextForTest())
 	if err != nil || claimed.ClaimToken == "" {
