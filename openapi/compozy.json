@@ -76264,6 +76264,14 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "description": "Profile whose models are listed",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -76332,6 +76340,16 @@
     "/api/model-catalog/models/refresh": {
       "post": {
         "operationId": "refreshProviderModels",
+        "parameters": [
+          {
+            "description": "Profile whose models are refreshed",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -76801,6 +76819,16 @@
     "/api/model-catalog/sources/status": {
       "get": {
         "operationId": "getProviderModelStatus",
+        "parameters": [
+          {
+            "description": "Profile whose model sources are listed",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -80166,6 +80194,16 @@
     "/api/providers": {
       "get": {
         "operationId": "listProviders",
+        "parameters": [
+          {
+            "description": "Profile whose providers are listed",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

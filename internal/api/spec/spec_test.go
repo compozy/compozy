@@ -3370,6 +3370,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 			t.Fatal("approved instance profile_name addition: no historical instance schemas found")
 		}
 		addSessionRouteProfileSelectors(t, baseline)
+		addModelCatalogProfileSelector(t, baseline)
 		addRuntimeRecoveryReason(baseline)
 		if addApprovalAccessScope(baseline) == 0 {
 			t.Fatal("approved access_scope addition: no historical approval grant schemas found")
@@ -4003,6 +4004,17 @@ func streamVariantSchema(t *testing.T, schema *openapi3.Schema, name string) *op
 
 // #1193: every route that names one session documents its optional profile selector; reads also
 // offer the all-profiles lens. Existing parameters keep their order and meaning.
+func addModelCatalogProfileSelector(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	paths := baseline["paths"].(map[string]any)
+	item := paths["/api/model-catalog/models"].(map[string]any)
+	operation := item["get"].(map[string]any)
+	parameters := operation["parameters"].([]any)
+	operation["parameters"] = append(parameters, map[string]any{
+		"name": specProfileKey, "in": "query", "schema": map[string]any{"type": "string"},
+	})
+}
+
 func addSessionRouteProfileSelectors(t *testing.T, baseline map[string]any) {
 	t.Helper()
 	const prefix = "/api/workspaces/{workspace_id}/sessions/{session_id}"

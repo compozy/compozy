@@ -870,70 +870,86 @@ describe("SessionPromptRuntimeProvider hydration", () => {
     expect(input.canPrompt).toBe(true);
   });
 
-  it("Should save User-scope runtime choices with the provider inventory's apply timing", async () => {
-    const { queryClient } = createHarness();
-    const userSession: SessionPayload = {
-      ...primarySessionFixture,
-      scope: "user",
-      workspace_id: "",
-    };
-    queryClient.setQueryData<AgentPayload[]>(agentKeys.list(USER_SCOPE_SELECTOR), []);
-    queryClient.setQueryData(providerKeys.lists(), {
-      providers: [
-        { ...provider("claude", "authenticated"), runtime_live_apply: "next_step" },
-        provider("codex", "authenticated"),
-      ],
-    } satisfies ProviderListResponse);
-    queryClient.setQueryData(modelCatalogKeys.allModels("all", undefined, undefined, true), {
-      models: [model("claude", "claude-sonnet-5-5"), model("codex", "gpt-6-astra")],
-    } satisfies AllModelsListResponse);
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={queryClient}>
-        <SessionPromptRuntimeProvider session={userSession} canPrompt>
-          {children}
-        </SessionPromptRuntimeProvider>
-      </QueryClientProvider>
-    );
-    const { result } = renderHook(
-      () => {
-        const store = useSessionPromptRuntimeContext();
-        return { store, runtime: useSessionPromptRuntime(store) };
-      },
-      { wrapper }
-    );
+  it.each(["default", "studio"])(
+    "Should save User-scope runtime choices for profile %s",
+    async profileName => {
+      const { queryClient } = createHarness();
+      const profile = profileName === "default" ? undefined : profileName;
+      const userSession: SessionPayload = {
+        ...primarySessionFixture,
+        profile_name: profileName,
+        scope: "user",
+        workspace_id: "",
+      };
+      queryClient.setQueryData<AgentPayload[]>(agentKeys.list(USER_SCOPE_SELECTOR, profile), []);
+      if (profile) {
+        queryClient.setQueryData(providerKeys.lists(), {
+          providers: [provider("opencode", "authenticated")],
+        } satisfies ProviderListResponse);
+      }
+      queryClient.setQueryData(providerKeys.lists(profile), {
+        providers: [
+          { ...provider("claude", "authenticated"), runtime_live_apply: "next_step" },
+          provider("codex", "authenticated"),
+        ],
+      } satisfies ProviderListResponse);
+      const catalogKeys = modelCatalogKeys.forComputer(undefined, profile);
+      queryClient.setQueryData(catalogKeys.sourceStatus, { sources: [] });
+      queryClient.setQueryData(catalogKeys.allModels("all", undefined, undefined, true), {
+        models: [model("claude", "claude-sonnet-5-5"), model("codex", "gpt-6-astra")],
+      } satisfies AllModelsListResponse);
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          <SessionPromptRuntimeProvider session={userSession} canPrompt>
+            {children}
+          </SessionPromptRuntimeProvider>
+        </QueryClientProvider>
+      );
+      const { result } = renderHook(
+        () => {
+          const store = useSessionPromptRuntimeContext();
+          return { store, runtime: useSessionPromptRuntime(store) };
+        },
+        { wrapper }
+      );
 
-    await waitFor(() => expect(result.current.runtime.canSelectRuntime).toBe(true));
-    expect(result.current.runtime.availabilityError).toBeNull();
-    expect(result.current.runtime.catalog.providers.map(option => option.id)).toEqual(
-      expect.arrayContaining(["claude", "codex"])
-    );
+      await waitFor(() => expect(result.current.runtime.canSelectRuntime).toBe(true));
+      expect(result.current.runtime.availabilityError).toBeNull();
+      expect(result.current.runtime.catalog.providers.map(option => option.id)).toEqual([
+        "claude",
+        "codex",
+      ]);
+      expect(result.current.runtime.catalog.models.map(option => option.id)).toContain(
+        "claude-sonnet-5-5"
+      );
 
-    act(() => {
-      result.current.runtime.onRuntimeChange({
-        provider: "claude",
-        model: "claude-sonnet-5-5",
-        reasoning_effort: "",
+      act(() => {
+        result.current.runtime.onRuntimeChange({
+          provider: "claude",
+          model: "claude-sonnet-5-5",
+          reasoning_effort: "",
+        });
       });
-    });
-    expect(runtimeSelectionMutation.mutate).toHaveBeenCalledWith(
-      expect.objectContaining({ id: userSession.id }),
-      expect.objectContaining({ onSuccess: expect.any(Function) })
-    );
+      expect(runtimeSelectionMutation.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({ id: userSession.id }),
+        expect.objectContaining({ onSuccess: expect.any(Function) })
+      );
 
-    const callbacks = runtimeSelectionMutation.mutate.mock.lastCall![1];
-    act(() => {
-      const selected = { provider: "claude", model: "claude-sonnet-5-5" };
-      callbacks.onSuccess({
-        badge: "running",
-        runtime: { selection_revision: 1, selected, effective: selected },
+      const callbacks = runtimeSelectionMutation.mutate.mock.lastCall![1];
+      act(() => {
+        const selected = { provider: "claude", model: "claude-sonnet-5-5" };
+        callbacks.onSuccess({
+          badge: "running",
+          runtime: { selection_revision: 1, selected, effective: selected },
+        });
+        callbacks.onSettled();
       });
-      callbacks.onSettled();
-    });
-    expect(result.current.runtime.applyNotice).toEqual({
-      text: "Applies at the agent's next step.",
-      tone: "neutral",
-    });
-  });
+      expect(result.current.runtime.applyNotice).toEqual({
+        text: "Applies at the agent's next step.",
+        tone: "neutral",
+      });
+    }
+  );
 
   it("Should recover User-scope provider availability without fetching workspace detail", async () => {
     const { queryClient, wrapper } = createHarness();
@@ -958,6 +974,7 @@ describe("SessionPromptRuntimeProvider hydration", () => {
       })
     ).rejects.toThrow(workspaceError);
     queryClient.setQueryData<AgentPayload[]>(agentKeys.list(workspaceId), []);
+    queryClient.setQueryData(modelCatalogKeys.sourceStatus, { sources: [] });
     queryClient.setQueryData(modelCatalogKeys.allModels("all", undefined, undefined, true), {
       models: [model("claude", "claude-sonnet-5-5")],
     } satisfies AllModelsListResponse);

@@ -26005,6 +26005,10 @@ export type ListProviderModelsData = {
      * Include stale source rows in the merged projection
      */
     include_stale?: boolean;
+    /**
+     * Profile whose models are listed
+     */
+    profile?: string;
   };
   url: "/api/model-catalog/models";
 };
@@ -26046,7 +26050,12 @@ export type RefreshProviderModelsData = {
    */
   body?: ProviderModelRefreshRequest;
   path?: never;
-  query?: never;
+  query?: {
+    /**
+     * Profile whose models are refreshed
+     */
+    profile?: string;
+  };
   url: "/api/model-catalog/models/refresh";
 };
 
@@ -26283,7 +26292,12 @@ export type GetProviderModelStatusByProviderResponse =
 export type GetProviderModelStatusData = {
   body?: never;
   path?: never;
-  query?: never;
+  query?: {
+    /**
+     * Profile whose model sources are listed
+     */
+    profile?: string;
+  };
   url: "/api/model-catalog/sources/status";
 };
 
@@ -27971,7 +27985,12 @@ export type RefreshProviderUsageResponse =
 export type ListProvidersData = {
   body?: never;
   path?: never;
-  query?: never;
+  query?: {
+    /**
+     * Profile whose providers are listed
+     */
+    profile?: string;
+  };
   url: "/api/providers";
 };
 

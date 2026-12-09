@@ -57,6 +57,7 @@ export interface ProviderModelsRefreshInput {
 
 /** Aggregate list query across every provider (`GET /api/model-catalog/models`). */
 export interface AllModelsQuery {
+  profile?: string;
   /** Optional single-provider narrowing; omitted returns every provider's rows. */
   providerId?: string;
   sourceId?: string;
@@ -69,6 +70,7 @@ export interface AllModelsQuery {
 
 /** Aggregate refresh across every provider (`POST /api/model-catalog/models/refresh`). */
 export interface AllModelsRefreshInput {
+  profile?: string;
   sourceId?: string;
   force?: boolean;
   requestId?: string;

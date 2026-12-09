@@ -10,7 +10,7 @@ import {
 import {
   SessionPromptRuntimeContext,
   SessionPromptRuntimeActivityContext,
-  SessionPromptRuntimeCapabilitiesContext,
+  SessionPromptRuntimeSessionContext,
 } from "./session-prompt-runtime-context-value";
 
 export interface SessionPromptRuntimeProviderProps {
@@ -159,11 +159,11 @@ export function SessionPromptRuntimeProvider({
 
   return (
     <SessionPromptRuntimeContext value={store}>
-      <SessionPromptRuntimeCapabilitiesContext value={session.runtime}>
+      <SessionPromptRuntimeSessionContext value={session}>
         <SessionPromptRuntimeActivityContext value={session.badge}>
           {children}
         </SessionPromptRuntimeActivityContext>
-      </SessionPromptRuntimeCapabilitiesContext>
+      </SessionPromptRuntimeSessionContext>
     </SessionPromptRuntimeContext>
   );
 }

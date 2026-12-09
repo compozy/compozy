@@ -44,8 +44,8 @@ QA 2026-09-16, issue #655: Selected Low survived browser reload and lab-daemon r
 
 QA impact #2178
 
-1. Open a User-scope session with an empty `workspace_id`.
-2. Open the model picker and confirm it offers models from the provider inventory.
-3. Select an available model. Confirm the save succeeds through the `@user` session route.
+1. Open a User-scope session with an empty `workspace_id` in a named profile.
+2. Open the model picker and confirm it offers models from the session profile's provider inventory.
+3. Select an available model. Confirm the save succeeds through the `@user` route in that profile.
 4. Reopen the session and confirm the picker shows the saved model.
 5. If the provider inventory fails to load, restore it and select Retry. Confirm the picker recovers.
