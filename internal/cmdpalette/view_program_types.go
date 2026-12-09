@@ -3,16 +3,26 @@ package cmdpalette
 import (
 	"context"
 	"encoding/json"
+	"time"
+)
+
+const (
+	ViewCapabilityResync     = "resync"
+	ViewCapabilityCollection = "collection"
+	ViewEventVisibility      = "visibility"
+	ViewEventResync          = "resync"
+	ViewSessionHiddenTimeout = 60 * time.Second
 )
 
 // ViewOpenRequest is the extension-facing view/open request.
 type ViewOpenRequest struct {
-	ViewSession string         `json:"view_session"`
-	View        string         `json:"view"`
-	ProfileLens ProfileLens    `json:"profile_lens"`
-	Workspace   WorkspaceID    `json:"workspace"`
-	Client      ClientID       `json:"client"`
-	Args        map[string]any `json:"args,omitempty"`
+	ViewSession  string         `json:"view_session"`
+	View         string         `json:"view"`
+	ProfileLens  ProfileLens    `json:"profile_lens"`
+	Workspace    WorkspaceID    `json:"workspace"`
+	Client       ClientID       `json:"client"`
+	Args         map[string]any `json:"args,omitempty"`
+	Capabilities []string       `json:"capabilities,omitempty"`
 }
 
 // ViewEvent is the extension-facing view/event request.
@@ -35,14 +45,16 @@ type EffectResult struct {
 
 // ViewFrame is one full or incremental programmable-view render.
 type ViewFrame struct {
-	ViewSession string       `json:"view_session"`
-	Revision    string       `json:"revision"`
-	InReplyTo   int64        `json:"in_reply_to,omitempty"`
-	Generation  uint64       `json:"generation"`
-	Payload     *ViewPayload `json:"payload,omitempty"`
-	Patch       *ViewPatch   `json:"patch,omitempty"`
-	Effects     []Effect     `json:"effects,omitempty"`
-	Handlers    []string     `json:"handlers"`
+	ViewSession string          `json:"view_session"`
+	Revision    string          `json:"revision"`
+	InReplyTo   int64           `json:"in_reply_to,omitempty"`
+	Generation  uint64          `json:"generation"`
+	Payload     *ViewPayload    `json:"payload,omitempty"`
+	Patch       *ViewPatch      `json:"patch,omitempty"`
+	Collection  *ViewCollection `json:"collection,omitempty"`
+	Resync      bool            `json:"resync,omitempty"`
+	Effects     []Effect        `json:"effects,omitempty"`
+	Handlers    []string        `json:"handlers"`
 }
 
 // ViewCloseRequest is the extension-facing view/close request.
@@ -70,6 +82,8 @@ type ViewSessionOpenRequest struct {
 	AttachmentToken string
 	View            string
 	Args            map[string]any
+	Capabilities    []string
+	HiddenTimeout   time.Duration // Host-owned grace period. Zero keeps explicit close semantics.
 }
 
 // ViewSessionOpenResult is returned to the attached client after view/open.

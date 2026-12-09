@@ -93,8 +93,16 @@ export function registerViewProvider(
 function parseOpenRequest(params: unknown): ViewOpenRequest {
   const record = requestRecord(VIEW_OPEN_METHOD, params);
   const args = record.args;
+  const capabilities = record.capabilities;
   if (args !== undefined && !isRequestRecord(args)) {
     throw new InvalidParamsError(`${VIEW_OPEN_METHOD} args must be an object`);
+  }
+  if (
+    capabilities !== undefined &&
+    (!Array.isArray(capabilities) ||
+      capabilities.some(capability => typeof capability !== "string"))
+  ) {
+    throw new InvalidParamsError(`${VIEW_OPEN_METHOD} capabilities must be an array of strings`);
   }
   return {
     view_session: requiredString(VIEW_OPEN_METHOD, record, "view_session"),
@@ -103,6 +111,7 @@ function parseOpenRequest(params: unknown): ViewOpenRequest {
     workspace: requiredString(VIEW_OPEN_METHOD, record, "workspace"),
     client: requiredString(VIEW_OPEN_METHOD, record, "client"),
     ...(args === undefined ? {} : { args: args as NonNullable<ViewOpenRequest["args"]> }),
+    ...(capabilities === undefined ? {} : { capabilities: capabilities as string[] }),
   };
 }
 
@@ -162,8 +171,11 @@ function validateFrame(frame: ViewFrame, viewSession: string): void {
   if (!Number.isSafeInteger(frame.generation) || frame.generation < 0) {
     throw new InvalidParamsError("view frame generation must be a non-negative integer");
   }
-  if ((frame.payload === undefined) === (frame.patch === undefined)) {
-    throw new InvalidParamsError("view frame must include exactly one of payload or patch");
+  const bodies = [frame.payload, frame.patch, frame.collection].filter(body => body !== undefined);
+  if (bodies.length !== 1) {
+    throw new InvalidParamsError(
+      "view frame must include exactly one of payload, patch or collection"
+    );
   }
   if (!Array.isArray(frame.handlers)) {
     throw new InvalidParamsError("view frame handlers are required");

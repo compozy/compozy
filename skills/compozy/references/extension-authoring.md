@@ -248,6 +248,12 @@ client owns an isolated session; handler `AbortSignal`s are canceled when work i
 session closes. Go builds reject programs with `views[<index>].program: view programs require a
 TypeScript extension this release`.
 
+The shared view-session transport forwards optional client capabilities to `view/open`. A custom
+client declaring `resync` can request a full payload after a marked SSE frame and send
+`visibility` with a boolean argument. A client declaring `collection` can receive revision-fenced
+collection frames. The [transport reference](https://compozy.com/docs/extensions/cmd-palette)
+describes the fields and limits.
+
 Default shortcuts never override core or operator bindings. A conflict stays dormant and Settings
 reports the owner. Enabled unhealthy extensions keep their palette entries visible but unavailable
 with the health reason. Use `compozy cmd-palette list|inspect --workspace <workspace> -o json` to

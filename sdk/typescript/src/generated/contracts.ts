@@ -6694,6 +6694,17 @@ export interface ViewPatch {
   ops: PatchOp[];
 }
 
+export type ViewCollectionOp = string;
+
+export interface ViewCollection {
+  from: string;
+  block: string;
+  op: ViewCollectionOp;
+  items: JSONValue[];
+  first_seq?: number;
+  last_seq?: number;
+}
+
 export interface ToastEffect {
   tone: string;
   message: string;
@@ -6731,6 +6742,8 @@ export interface ViewFrame {
   generation: number;
   payload?: ViewPayload;
   patch?: ViewPatch;
+  collection?: ViewCollection;
+  resync?: boolean;
   effects?: Effect[];
   handlers: string[];
 }
@@ -6746,6 +6759,7 @@ export interface ViewOpenRequest {
   workspace: WorkspaceID;
   client: ClientID;
   args?: Record<string, JSONValue>;
+  capabilities?: string[];
 }
 
 export interface WindowManagerChanges {

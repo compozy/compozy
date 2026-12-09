@@ -799,6 +799,49 @@ describe("Extension", () => {
     expect(registry.size).toBe(0);
   });
 
+  it("passes client capabilities to the provider and accepts collection frames", async () => {
+    const harness = new TestHarness();
+    const extension = new Extension({ name: "collection-view", version: "0.1.0" });
+    const open = vi.fn<ViewProviderHandlers["open"]>((_context, request) =>
+      viewFrame(request.view_session, "r1", 0)
+    );
+    registerViewProvider(extension, {
+      open,
+      event: (_context, request) => ({
+        view_session: request.view_session,
+        revision: "r2",
+        generation: request.generation,
+        collection: { block: "notes", from: "r1", op: "append", items: [{ id: "note-2" }] },
+        handlers: ["range"],
+      }),
+      close: () => undefined,
+    });
+    await harness.loadExtension(extension);
+
+    const capabilities = ["resync", "collection"];
+    await harness.call(VIEW_OPEN_METHOD, {
+      view_session: "vs_1",
+      view: "notes.browser",
+      profile_lens: DEFAULT_PROFILE_LENS,
+      workspace: "ws_1",
+      client: "client_1",
+      capabilities,
+    });
+    expect(open).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ capabilities }));
+    await expect(
+      harness.call(VIEW_EVENT_METHOD, {
+        view_session: "vs_1",
+        handler: "range",
+        revision: "r1",
+        seq: 1,
+        generation: 1,
+      })
+    ).resolves.toMatchObject({
+      revision: "r2",
+      collection: { block: "notes", from: "r1", op: "append", items: [{ id: "note-2" }] },
+    });
+  });
+
   it("keeps forge provider registration atomic across collisions", () => {
     const extension = new Extension({ name: "forge-collision", version: "0.1.0" });
     extension.handle(FORGE_STATUS_METHOD, () => ({ provider: "existing" }));

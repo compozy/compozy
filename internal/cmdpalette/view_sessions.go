@@ -6,9 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 )
-
-const viewSessionFrameBuffer = 16
 
 type viewSession struct {
 	id                 string
@@ -22,6 +21,10 @@ type viewSession struct {
 	kind               ViewKind
 	cancel             context.CancelFunc
 	ctx                context.Context
+	resync             bool
+	collection         bool
+	hiddenTimeout      time.Duration
+	hidden             *hiddenViewSession
 
 	lastFrame           ViewFrame
 	currentRevision     string
@@ -29,7 +32,7 @@ type viewSession struct {
 	handlers            map[string]uint64
 	coalescibleHandlers map[string]struct{}
 	ackedEffects        map[string]struct{}
-	subscribers         map[uint64]chan ViewFrame
+	subscribers         map[uint64]*viewFrameSubscriber
 	nextSubscriber      uint64
 
 	lastSeq                int64
@@ -39,6 +42,7 @@ type viewSession struct {
 	coalescible            *viewEventFlight
 	actions                map[uint64]viewEventFlight
 	hardMisses             int
+	resyncGeneration       uint64
 }
 
 type viewEventFlight struct {
@@ -68,8 +72,9 @@ func (s *Service) SubscribeSessionFrames(
 	session.nextSubscriber++
 	id := session.nextSubscriber
 	frames := make(chan ViewFrame, viewSessionFrameBuffer)
-	session.subscribers[id] = frames
+	session.subscribers[id] = &viewFrameSubscriber{frames: frames}
 	replay := cloneViewFrame(session.lastFrame)
+	replay.Resync = session.resync && replay.Payload == nil
 	s.viewSessionMu.Unlock()
 
 	cancel := sync.OnceFunc(func() {
@@ -78,7 +83,7 @@ func (s *Service) SubscribeSessionFrames(
 		if current == session {
 			if subscriber, exists := session.subscribers[id]; exists {
 				delete(session.subscribers, id)
-				close(subscriber)
+				close(subscriber.frames)
 			}
 		}
 		s.viewSessionMu.Unlock()
@@ -97,6 +102,12 @@ func (s *Service) CloseSession(ctx context.Context, token SessionToken, reason s
 			return nil
 		}
 		return err
+	}
+	if reason == "" {
+		reason = "palette_dismissed"
+		if session.hiddenTimeout > 0 {
+			reason = "client_closed"
+		}
 	}
 	return s.removeViewSession(session.id, session, reason)
 }
@@ -224,13 +235,17 @@ func (s *Service) removeViewSession(id string, session *viewSession, reason stri
 	delete(s.viewSessions, id)
 	cancelViewSessionLocked(session)
 	s.viewSessionMu.Unlock()
+	return s.finishViewSessionClose(session, reason)
+}
+
+func (s *Service) finishViewSessionClose(session *viewSession, reason string) error {
 	s.emitViewSessionEvent(session.ctx, EventViewSessionClosed, session)
 	if s.viewPrograms == nil {
 		return nil
 	}
 	if err := s.closeViewProgram(
 		session.ctx, session.profileLens, session.workspace, session.extension, ViewCloseRequest{
-			ViewSession: id,
+			ViewSession: session.id,
 			ProfileLens: session.profileLens,
 			Reason:      strings.TrimSpace(reason),
 		},
@@ -255,6 +270,10 @@ func (s *Service) detachViewSessionsLocked(match func(*viewSession) bool) []*vie
 
 func cancelViewSessionLocked(session *viewSession) {
 	session.cancel()
+	if session.hidden != nil {
+		session.hidden.timer.Stop()
+		session.hidden = nil
+	}
 	if session.coalescible != nil {
 		session.coalescible.cancel()
 		session.coalescible = nil
@@ -264,7 +283,7 @@ func cancelViewSessionLocked(session *viewSession) {
 		delete(session.actions, generation)
 	}
 	for id, subscriber := range session.subscribers {
-		close(subscriber)
+		close(subscriber.frames)
 		delete(session.subscribers, id)
 	}
 }

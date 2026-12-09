@@ -6729,6 +6729,12 @@
             "additionalProperties": {},
             "type": "object"
           },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "workspace": {
             "type": "string"
           }
@@ -49416,8 +49422,55 @@
         },
         "type": "object"
       },
+      "ViewCollection": {
+        "properties": {
+          "block": {
+            "type": "string"
+          },
+          "first_seq": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "from": {
+            "type": "string"
+          },
+          "items": {
+            "items": {},
+            "type": "array"
+          },
+          "last_seq": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "op": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "block",
+          "from",
+          "items",
+          "op"
+        ],
+        "type": "object"
+      },
       "ViewFrame": {
         "properties": {
+          "collection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ViewCollection"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "effects": {
             "items": {
               "$ref": "#/components/schemas/Effect"
@@ -49464,6 +49517,9 @@
                 "nullable": true
               }
             ]
+          },
+          "resync": {
+            "type": "boolean"
           },
           "revision": {
             "type": "string"

@@ -10822,6 +10822,7 @@ export interface components {
       args?: {
         [key: string]: unknown;
       };
+      capabilities?: string[];
       workspace: string;
     };
     CmdPaletteViewSessionOpenResponse: {
@@ -23380,7 +23381,18 @@ export interface components {
       search_text?: string | null;
       throttle_ms?: number;
     };
+    ViewCollection: {
+      block: string;
+      /** Format: int64 */
+      first_seq?: number | null;
+      from: string;
+      items: unknown[];
+      /** Format: int64 */
+      last_seq?: number | null;
+      op: string;
+    };
     ViewFrame: {
+      collection?: components["schemas"]["ViewCollection"] | null;
       effects?: components["schemas"]["Effect"][];
       /** Format: uint64 */
       generation: number;
@@ -23389,6 +23401,7 @@ export interface components {
       in_reply_to?: number;
       patch?: components["schemas"]["ViewPatch"] | null;
       payload?: components["schemas"]["ViewPayload"] | null;
+      resync?: boolean;
       revision: string;
       view_session: string;
     };

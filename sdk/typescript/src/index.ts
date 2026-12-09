@@ -312,6 +312,8 @@ export type {
   TurnStartPatch,
   TurnStartPayload,
   ViewCloseRequest,
+  ViewCollection,
+  ViewCollectionOp,
   ViewBadge,
   ViewChrome,
   ViewEvent,

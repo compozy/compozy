@@ -219,6 +219,7 @@ export type {
   UIMessagePart,
   ViewBadge,
   ViewChrome,
+  ViewCollection,
   ViewFrame,
   ViewPatch,
   ViewPayload,

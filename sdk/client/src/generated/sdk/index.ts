@@ -4541,6 +4541,7 @@ export type {
   VaultSecretsResponse,
   ViewBadge,
   ViewChrome,
+  ViewCollection,
   ViewFrame,
   ViewPatch,
   ViewPayload,

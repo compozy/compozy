@@ -13,8 +13,8 @@ func validateViewFrame(kind ViewKind, frame ViewFrame) (ViewFrame, error) {
 	if strings.TrimSpace(frame.Revision) == "" {
 		return ViewFrame{}, errors.New("cmd palette view: frame revision is required")
 	}
-	if (frame.Payload == nil) == (frame.Patch == nil) {
-		return ViewFrame{}, errors.New("cmd palette view: frame requires exactly one of payload or patch")
+	if err := validateViewFrameBody(frame); err != nil {
+		return ViewFrame{}, err
 	}
 	validated := cloneViewFrame(frame)
 	if frame.Payload != nil {
@@ -56,6 +56,22 @@ func validateViewFrame(kind ViewKind, frame ViewFrame) (ViewFrame, error) {
 	return validated, nil
 }
 
+func validateViewFrameBody(frame ViewFrame) error {
+	if frame.Resync {
+		return viewValidationError("resync", "is set by the host")
+	}
+	if frame.Collection != nil {
+		if frame.Payload != nil || frame.Patch != nil {
+			return viewValidationError("collection", "cannot accompany a payload or patch")
+		}
+		return validateViewCollection(frame)
+	}
+	if (frame.Payload == nil) == (frame.Patch == nil) {
+		return errors.New("cmd palette view: frame requires exactly one of payload or patch")
+	}
+	return nil
+}
+
 func validateViewEffect(effect Effect) error {
 	if effect.ID == "" {
 		return errors.New("id is required")
@@ -95,6 +111,9 @@ func cloneViewFrame(frame ViewFrame) ViewFrame {
 		patch := *frame.Patch
 		patch.Ops = clonePatchOps(frame.Patch.Ops)
 		cloned.Patch = &patch
+	}
+	if frame.Collection != nil {
+		cloned.Collection = cloneViewCollection(*frame.Collection)
 	}
 	return cloned
 }

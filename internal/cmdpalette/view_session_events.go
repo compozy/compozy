@@ -45,14 +45,19 @@ func (s *Service) AdmitEvent(ctx context.Context, token SessionToken, event View
 		s.viewSessionMu.Unlock()
 		return ErrViewEventSeqNotIncreasing
 	}
-	if event.Revision != session.currentRevision {
+	control := session.controlEvent(event.Handler)
+	if control == "" && event.Revision != session.currentRevision {
 		s.viewSessionMu.Unlock()
 		return ErrViewEventRevisionStale
 	}
-	if !s.handlerAcceptsEventLocked(session, event.Handler) {
+	if control == "" && !s.handlerAcceptsEventLocked(session, event.Handler) {
 		session.lastSeq = event.Seq
 		s.viewSessionMu.Unlock()
 		return nil
+	}
+	if control == ViewEventVisibility && !validViewVisibility(event.Args) {
+		s.viewSessionMu.Unlock()
+		return ErrViewEventInvalid
 	}
 	s.ackEffectsLocked(session, event.AckEffects)
 	coalescible := viewEventIsCoalescible(session, event)
@@ -63,6 +68,7 @@ func (s *Service) AdmitEvent(ctx context.Context, token SessionToken, event View
 	session.lastSeq = event.Seq
 	session.nextGeneration++
 	event.Generation = session.nextGeneration
+	s.applyViewControlEventLocked(session, control, event)
 	event.ViewSession = session.id
 	event.Args = append([]any(nil), event.Args...)
 	flightCtx, cancel := context.WithCancel(session.ctx)
@@ -149,6 +155,12 @@ func (s *Service) PublishFrame(ctx context.Context, token SessionToken, frame Vi
 	}
 	if err := validateViewFrameCausalityLocked(session, validated); err != nil {
 		return err
+	}
+	if err := validateViewCollectionRevision(session, validated.Collection); err != nil {
+		return err
+	}
+	if session.resyncGeneration != 0 && validated.Generation >= session.resyncGeneration && validated.Payload == nil {
+		return viewValidationError("payload", "the next frame after resync requires a full payload")
 	}
 	if validated.Patch != nil {
 		if strings.TrimSpace(validated.Patch.ViewID) != session.view {
@@ -294,17 +306,13 @@ func (s *Service) acceptViewFrameLocked(session *viewSession, frame ViewFrame) {
 	}
 	frame.Effects = unackedViewEffects(frame.Effects, session.ackedEffects)
 	session.currentRevision = frame.Revision
+	if frame.Payload != nil && frame.Generation >= session.resyncGeneration {
+		session.resyncGeneration = 0
+	}
 	session.lastAcceptedGeneration = frame.Generation
 	pruneRejectedGenerationsLocked(session)
 	session.lastFrame = cloneViewFrame(frame)
-	for id, subscriber := range session.subscribers {
-		select {
-		case subscriber <- cloneViewFrame(frame):
-		default:
-			close(subscriber)
-			delete(session.subscribers, id)
-		}
-	}
+	s.deliverViewFrameLocked(session, frame)
 }
 
 func (s *Service) handlerAcceptsEventLocked(session *viewSession, handler string) bool {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -93,9 +94,12 @@ func newViewSession(
 		workspace:   request.Workspace, client: request.Client, view: descriptor.ID,
 		extension: descriptor.Extension,
 		kind:      descriptor.Kind, ctx: sessionCtx, cancel: cancel,
-		handlers: make(map[string]uint64), coalescibleHandlers: make(map[string]struct{}),
+		resync:        slices.Contains(request.Capabilities, ViewCapabilityResync),
+		collection:    slices.Contains(request.Capabilities, ViewCapabilityCollection),
+		hiddenTimeout: request.HiddenTimeout,
+		handlers:      make(map[string]uint64), coalescibleHandlers: make(map[string]struct{}),
 		ackedEffects:        make(map[string]struct{}),
-		subscribers:         make(map[uint64]chan ViewFrame),
+		subscribers:         make(map[uint64]*viewFrameSubscriber),
 		rejectedGenerations: make(map[uint64]struct{}),
 		actions:             make(map[uint64]viewEventFlight),
 	}
@@ -110,12 +114,13 @@ func (s *Service) openInitialViewFrame(
 	openCtx, cancel := context.WithTimeout(session.ctx, defaultViewOpenBudget)
 	defer cancel()
 	frame, generation, err := s.viewPrograms.OpenProgram(openCtx, descriptor.Extension, ViewOpenRequest{
-		ViewSession: session.id,
-		View:        descriptor.ID,
-		ProfileLens: request.ProfileLens,
-		Workspace:   request.Workspace,
-		Client:      request.Client,
-		Args:        cloneAnyMap(request.Args),
+		ViewSession:  session.id,
+		View:         descriptor.ID,
+		ProfileLens:  request.ProfileLens,
+		Workspace:    request.Workspace,
+		Client:       request.Client,
+		Args:         cloneAnyMap(request.Args),
+		Capabilities: slices.Clone(request.Capabilities),
 	})
 	if err != nil {
 		return ViewFrame{}, s.failViewSessionOpen(ctx, session, "open_failed", err)
@@ -127,6 +132,10 @@ func (s *Service) openInitialViewFrame(
 	}
 	if validated.ViewSession != session.id || validated.Generation != 0 || validated.InReplyTo != 0 {
 		err = errors.New("cmd palette view: first frame must match the session with generation and reply zero")
+		return ViewFrame{}, s.failViewSessionOpen(ctx, session, "invalid_first_frame", err)
+	}
+	if validated.Collection != nil {
+		err = viewValidationError("collection", "requires an existing revision")
 		return ViewFrame{}, s.failViewSessionOpen(ctx, session, "invalid_first_frame", err)
 	}
 	return validated, nil

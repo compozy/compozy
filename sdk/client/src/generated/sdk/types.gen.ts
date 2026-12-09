@@ -1857,6 +1857,7 @@ export type CmdPaletteViewSessionOpenRequest = {
   args?: {
     [key: string]: unknown;
   };
+  capabilities?: Array<string>;
   workspace: string;
 };
 
@@ -14128,13 +14129,24 @@ export type ViewChrome = {
   throttle_ms?: number;
 };
 
+export type ViewCollection = {
+  block: string;
+  first_seq?: number | null;
+  from: string;
+  items: Array<unknown>;
+  last_seq?: number | null;
+  op: string;
+};
+
 export type ViewFrame = {
+  collection?: ViewCollection | null;
   effects?: Array<Effect>;
   generation: number;
   handlers: Array<string>;
   in_reply_to?: number;
   patch?: ViewPatch | null;
   payload?: ViewPayload | null;
+  resync?: boolean;
   revision: string;
   view_session: string;
 };

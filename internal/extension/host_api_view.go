@@ -58,6 +58,9 @@ func (h *HostAPIHandler) handleViewPatch(
 	if strings.TrimSpace(frame.ViewSession) != "" {
 		return h.publishProgramViewFrame(ctx, extensionName, frame)
 	}
+	if frame.Collection != nil {
+		return nil, errors.New("extension: collection frames require a view session")
+	}
 	return h.publishDeclarativeViewPatch(ctx, extensionName, frame)
 }
 
