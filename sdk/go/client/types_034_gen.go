@@ -27,12 +27,14 @@ type WorkspaceConfig struct {
 
 // WorkspaceDetailPayload is a daemon API value.
 type WorkspaceDetailPayload struct {
-	Workspace    WorkspacePayload               `json:"workspace"`
-	Sessions     []SessionPayload               `json:"sessions,omitempty"`
-	Agents       []AgentPayload                 `json:"agents,omitempty"`
-	Skills       []WorkspaceSkillPayload        `json:"skills,omitempty"`
-	Providers    []SessionProviderOptionPayload `json:"providers,omitempty"`
-	ProfileHints []WorkspaceProfileHintPayload  `json:"profile_hints,omitempty"`
+	Workspace                   WorkspacePayload                `json:"workspace"`
+	Sessions                    []SessionPayload                `json:"sessions,omitempty"`
+	Agents                      []AgentPayload                  `json:"agents,omitempty"`
+	Skills                      []WorkspaceSkillPayload         `json:"skills,omitempty"`
+	Providers                   []SessionProviderOptionPayload  `json:"providers,omitempty"`
+	ProfileProviders            *[]SessionProviderOptionPayload `json:"profile_providers,omitzero"`
+	ProfileProvidersUnavailable bool                            `json:"profile_providers_unavailable,omitempty"`
+	ProfileHints                []WorkspaceProfileHintPayload   `json:"profile_hints,omitempty"`
 }
 
 // WorkspaceFolderPayload is a daemon API value.

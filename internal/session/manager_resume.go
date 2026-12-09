@@ -64,6 +64,9 @@ func (m *Manager) resume(ctx context.Context, id string, mode resumeMode) (resum
 			m.afterSessionResumed(ctx, target)
 		}
 	}()
+	if err := m.refuseReplacedSession(ctx, target, false); err != nil {
+		return nil, err
+	}
 	if m.hasPendingStopSettlement(target) {
 		// Settlement retains the original cause; it must not initiate a new parent-stop cascade.
 		if err := m.StopWithCause(ctx, target, CauseProcessExited, ""); err != nil {

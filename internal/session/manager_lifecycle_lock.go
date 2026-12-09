@@ -5,7 +5,7 @@ import (
 	"sync"
 )
 
-// lifecycleMutex serializes manager mutations while allowing bounded delete admission.
+// lifecycleMutex serializes manager mutations with cancellable lock acquisition.
 // The zero value is ready to use, like the mutex it replaces.
 type lifecycleMutex struct {
 	once  sync.Once
@@ -22,6 +22,16 @@ func (m *lifecycleMutex) init() {
 func (m *lifecycleMutex) Lock() {
 	m.init()
 	<-m.token
+}
+
+func (m *lifecycleMutex) TryLock() bool {
+	m.init()
+	select {
+	case <-m.token:
+		return true
+	default:
+		return false
+	}
 }
 
 func (m *lifecycleMutex) LockContext(ctx context.Context) error {

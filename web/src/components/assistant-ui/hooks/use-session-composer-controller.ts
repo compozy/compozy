@@ -108,10 +108,10 @@ export function useSessionComposerController({
     recordMentionPick,
   } = useSessionMentionTrigger();
   const sessionKey = sessionRowKeyFor({ id: sessionId, computerId: useCurrentComputerId() });
-  const stagedQuote = useSessionTerminalQuote(sessionId);
+  const stagedQuote = useSessionTerminalQuote(sessionKey);
   const transportDisconnected = isSessionTransportDisconnected(useSessionTransportState());
   const trimmedComposerText = composerText.trim();
-  const promptText = composeSessionPromptWithTerminalQuote(sessionId, trimmedComposerText);
+  const promptText = composeSessionPromptWithTerminalQuote(sessionKey, trimmedComposerText);
   const composerAttachments = useAuiState(state => state.composer.attachments);
   const promptAttachments = composerAttachments.flatMap(attachment =>
     attachmentsFromPromptMessageParts(attachment.content)
@@ -170,7 +170,7 @@ export function useSessionComposerController({
     unconfirmedSends,
     draft: { attachments: promptAttachments, message: promptText },
     onDraftConsumed: () => {
-      discardSessionTerminalQuote(sessionId);
+      discardSessionTerminalQuote(sessionKey);
       sessionStore.trigger.composerPromptRefusalDismissed({ sessionId: sessionKey });
     },
   });

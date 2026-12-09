@@ -17,14 +17,23 @@ import (
 
 func (m *Manager) prepareSessionStartStorage(spec *sessionStartSpec) (sessionStartStorage, error) {
 	sessionDir := filepath.Join(m.homePaths.SessionsDir, spec.sessionID)
-	if spec.cleanupSessionDir {
-		if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+	var createdDir string
+	if spec.createSessionDir {
+		if err := os.MkdirAll(m.homePaths.SessionsDir, 0o755); err != nil {
+			return sessionStartStorage{}, fmt.Errorf("session: create sessions directory: %w", err)
+		}
+		if err := os.Mkdir(sessionDir, 0o755); err == nil {
+			createdDir = sessionDir
+		} else if !errors.Is(err, os.ErrExist) {
 			return sessionStartStorage{}, fmt.Errorf("session: create session directory %q: %w", sessionDir, err)
+		} else if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+			return sessionStartStorage{}, fmt.Errorf("session: open existing session directory %q: %w", sessionDir, err)
 		}
 	}
 
 	return sessionStartStorage{
 		sessionDir: sessionDir,
+		createdDir: createdDir,
 		metaPath:   store.SessionMetaFile(sessionDir),
 		dbPath:     store.SessionDBFile(sessionDir),
 	}, nil

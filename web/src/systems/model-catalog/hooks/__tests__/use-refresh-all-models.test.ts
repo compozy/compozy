@@ -33,7 +33,8 @@ describe("useRefreshAllModels", () => {
     "Should refresh the aggregate for %s and invalidate shared catalog data",
     async profile => {
       const { invalidateSpy, wrapper } = setup();
-      const { result } = renderHook(() => useRefreshAllModels(undefined, profile), { wrapper });
+      const scope = profile ? { profile } : undefined;
+      const { result } = renderHook(() => useRefreshAllModels(undefined, scope), { wrapper });
 
       await act(async () => {
         await result.current.mutateAsync({ force: true });

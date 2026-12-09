@@ -282,6 +282,8 @@ export function useSessionWindowController(input: {
     alwaysOnMain: alwaysOnMainInstance(instances, session.id) !== undefined,
     /** Whether `alwaysOnMain` is known: the instances read succeeded and reached this profile. */
     alwaysOnMainKnown: alwaysOnClassificationKnown(instancesRead, session.profile_name),
+    alwaysOnMainReadFailed:
+      instancesRead.failed || instancesRead.unreadProfiles.includes(session.profile_name),
     /** Dialogs and progress of an exit action started from the PR chip. */
     pullRequestExitSurface: pullRequest.exitSurface,
     promptRuntimeSnapshot,

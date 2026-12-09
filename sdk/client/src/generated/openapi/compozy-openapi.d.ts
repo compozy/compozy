@@ -11128,6 +11128,7 @@ export interface components {
       idempotency_key: string;
       message?: string;
       name?: string;
+      replace_source?: boolean;
       route?: number;
       runtime?: components["schemas"]["PromptRuntimeSelectionPayload"] | null;
     };
@@ -17866,6 +17867,7 @@ export interface components {
       kind: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side";
       native_fork_error?: string;
       native_state?: string;
+      replace_source?: boolean;
       replay_message_count?: number | null;
       replay_omitted_count?: number | null;
       seed: string;
@@ -18406,6 +18408,7 @@ export interface components {
       pull_request: components["schemas"]["SessionPullRequestPayload"] | null;
       pull_request_lookup: components["schemas"]["SessionPullRequestLookupPayload"] | null;
       queue?: components["schemas"]["SessionQueueSummaryPayload"] | null;
+      replaced_by_session_id?: string;
       reply_watches?: components["schemas"]["ReplyWatchPayload"][];
       /** Format: date-time */
       returned_from_later_at?: string | null;
@@ -18430,6 +18433,7 @@ export interface components {
         | "shutdown";
       subagent_summary?: components["schemas"]["SubagentSummaryPayload"] | null;
       supervision: components["schemas"]["SupervisionState"] | null;
+      supports_source_replacement?: boolean;
       /** Format: int64 */
       transcript_epoch?: number;
       tree_parent_session_id?: string;
@@ -24726,6 +24730,8 @@ export interface components {
     WorkspaceDetailPayload: {
       agents?: components["schemas"]["AgentPayload"][];
       profile_hints?: components["schemas"]["WorkspaceProfileHintPayload"][];
+      profile_providers?: components["schemas"]["SessionProviderOptionPayload"][] | null;
+      profile_providers_unavailable?: boolean;
       providers?: components["schemas"]["SessionProviderOptionPayload"][];
       sessions?: components["schemas"]["SessionPayload"][];
       skills?: components["schemas"]["WorkspaceSkillPayload"][];
@@ -56765,6 +56771,8 @@ export interface operations {
       query?: {
         /** @description Return the workspace registration without related collections */
         registration_only?: boolean;
+        /** @description Include providers resolved for the selected profile */
+        include_profile_providers?: boolean;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -62062,6 +62070,15 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
+      /** @description The session has a replacement */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Attachment exceeds configured size limit */
       413: {
         headers: {
@@ -62137,6 +62154,15 @@ export interface operations {
       };
       /** @description Session not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The current conversation uses this session's attachments */
+      409: {
         headers: {
           [name: string]: unknown;
         };

@@ -558,7 +558,24 @@ network effects, or external provider actions. Resolve its descriptor and obtain
 before calling it.
 
 `compozy__session_continue` (risk `mutating`, same permission as `compozy__session_create`) starts a
-new user session for `agent` with the source conversation carried over; the source is never changed.
+new user session for `agent` and carries the source conversation. Set `replace_source: true` to
+stop the source and put the child in its place in session lists. The source remains readable by ID.
+A replacement requires an idle, unarchived user session under operator control. The replacement
+uses the same approval class as `compozy__session_stop`. It also cannot stop the caller through
+an automatic parent stop. Wait for active monitors, queued or Later messages, pending replies,
+and running child sessions or subagents to finish before you replace the source. A refusal with
+`derive_source_busy` names the blocking work in `details.work`. With `replies`, wait for the other
+session to reply. With `reply_owed`, let the source reply to the other session.
+
+The source stays unchanged by default. Replacement makes the source read-only. New messages,
+Clear, and Rewind return `session_replaced` with the current successor ID. Replays of completed
+messages still return their recorded result. The predecessor keeps its attachments. Use the
+current session for Archive or Later. Its existing children follow it in the catalog. Goal starts,
+Goal replacements, and Task Run bindings require a session that has no successor. To delete the
+conversation, delete its current session. This returns its immediate predecessor to the list.
+Profile moves are unavailable for
+a replacement successor, even after Clear.
+
 Required: `session_id`, `agent`, `idempotency_key`. Optional: `workspace`, `message`, `name`, `runtime`
 `{provider, model, reasoning_effort, speed, acp_options}` **or** `route` (1-based declared route of the
 agent's `fallback_chain`), and the three transcript fences together. The result is `{session,

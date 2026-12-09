@@ -16,6 +16,7 @@ func (b *toolApprovalBridge) consumeDurableToolApproval(
 	scope toolspkg.Scope,
 	call toolspkg.CallRequest,
 	toolID toolspkg.ToolID,
+	exactGrant bool,
 ) (bool, error) {
 	if b == nil || b.grants == nil {
 		return false, nil
@@ -39,12 +40,12 @@ func (b *toolApprovalBridge) consumeDurableToolApproval(
 	if !found {
 		return false, nil
 	}
-	if (terminalApprovalRequiresExactGrant(toolID) || call.ForwardComputer != "") &&
-		(grant.AgentName != key.AgentName || grant.InputDigest != key.InputDigest) {
-		return false, nil
-	}
 	switch grant.Decision {
 	case toolspkg.ApprovalGrantAllow:
+		if (exactGrant || toolID == toolspkg.ToolIDTerminalExec || call.ForwardComputer != "") &&
+			(grant.AgentName != key.AgentName || grant.InputDigest != key.InputDigest) {
+			return false, nil
+		}
 		return true, nil
 	case toolspkg.ApprovalGrantReject:
 		return true, toolApprovalRejectedError(toolID)
@@ -167,10 +168,6 @@ func toolApprovalCallDigest(call toolspkg.CallRequest, toolID toolspkg.ToolID) (
 		return toolspkg.ApprovalInputDigest(call.Input, "")
 	}
 	return toolApprovalInputDigest(call.Input, toolID)
-}
-
-func terminalApprovalRequiresExactGrant(toolID toolspkg.ToolID) bool {
-	return toolID == toolspkg.ToolIDTerminalExec
 }
 
 func toolApprovalInputDigest(input json.RawMessage, toolID toolspkg.ToolID) (string, error) {

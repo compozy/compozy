@@ -15,7 +15,7 @@ import {
 /**
  * The terminal excerpt waiting in a session's composer.
  *
- * Staged per session, because a quote belongs to the conversation it was sent
+ * Indexed by session row key, because a quote belongs to the conversation it was sent
  * to. The store holds one at a time: the gesture is "send this to the
  * conversation", not "collect excerpts".
  */

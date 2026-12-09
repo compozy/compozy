@@ -21,9 +21,10 @@ type SessionCatalogRelationsQuery struct {
 }
 
 type SessionCatalogRelations struct {
-	Annotated    map[string]SessionBoardCounts
-	Children     map[string]SessionBoardCounts
-	ParentTitles map[string]string
+	Annotated          map[string]SessionBoardCounts
+	Children           map[string]SessionBoardCounts
+	ParentTitles       map[string]string
+	ReplacementParents map[string]string
 	// ContinuedTreeParents maps a continued session's source to the hierarchy parent of
 	// the first session in its continue chain; a chain that began top-level is absent.
 	ContinuedTreeParents map[string]string

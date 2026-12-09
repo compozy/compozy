@@ -24,6 +24,9 @@ func (m *Manager) hasPendingStopSettlement(id string) bool {
 	m.mu.RLock()
 	run := m.stopRuns[id]
 	active := m.sessions[id]
+	if active == nil && m.finalizing[id] != nil {
+		active = m.finalizing[id].session
+	}
 	pending := run != nil && signalClosed(run.done) && errors.Is(run.err, ErrRecoveryPersistence)
 	recovered := run != nil && run.recoveredID == id &&
 		((signalClosed(run.ready) && !signalClosed(run.done)) || run.recoveredSettlement != nil)
@@ -37,8 +40,12 @@ func (m *Manager) prepareRecoveredStopRun(
 	id := run.recoveredID
 	operationCtx, unlock := ctx, func() {}
 	if !ownsConversationOperation(ctx, id) {
+		lockConversation := m.lockConversationOperation
+		if run.guard != nil && run.guard.tryRecoveredConversation {
+			lockConversation = m.tryLockConversationOperation
+		}
 		var err error
-		operationCtx, unlock, err = m.lockConversationOperation(ctx, id)
+		operationCtx, unlock, err = lockConversation(ctx, id)
 		if err != nil {
 			m.failRecoveredStopPreparation(run, err)
 			return
@@ -60,7 +67,10 @@ func (m *Manager) prepareRecoveredStopRun(
 		m.failRecoveredStopPreparation(run, err)
 		return
 	}
-	if run.recoveredSettlement == nil && meta.State != string(StateStopping) && meta.State != string(StateStopped) {
+	settleUnbound := run.guard != nil && run.guard.settleUnbound && meta.State == string(StateActive) &&
+		unboundRuntimeWithoutProcess(&meta)
+	if run.recoveredSettlement == nil && !settleUnbound &&
+		meta.State != string(StateStopping) && meta.State != string(StateStopped) {
 		unlock()
 		m.failRecoveredStopPreparation(
 			run,
@@ -69,13 +79,7 @@ func (m *Manager) prepareRecoveredStopRun(
 		return
 	}
 	if settlement := run.recoveredSettlement; settlement != nil {
-		run.outcome = settlement.outcome
-		close(run.ready)
-		m.startTrackedPromptTask(func() {
-			defer unlock()
-			defer close(run.done)
-			run.err = m.settleRecoveredStop(context.WithoutCancel(operationCtx), run, settlement)
-		})
+		m.replayRecoveredStopSettlement(operationCtx, run, &meta, settlement, unlock)
 		return
 	}
 	if err := m.commitRecoveredStop(operationCtx, run, &meta); err != nil {
@@ -99,6 +103,27 @@ func (m *Manager) prepareRecoveredStopRun(
 		defer unlock()
 		defer close(run.done)
 		m.runRecoveredStop(context.WithoutCancel(operationCtx), run, &meta, cause, detail)
+	})
+}
+
+func (m *Manager) replayRecoveredStopSettlement(
+	ctx context.Context, run *sessionStopRun, meta *store.SessionMeta,
+	settlement *recoveredStopSettlement, unlock func(),
+) {
+	// The receipt committed the stop. Only replacement ownership still needs a fence.
+	if run.guard != nil && run.guard.sourceOnly {
+		if err := m.commitRecoveredStop(ctx, run, meta); err != nil {
+			unlock()
+			m.failRecoveredStopPreparation(run, err)
+			return
+		}
+	}
+	run.outcome = settlement.outcome
+	close(run.ready)
+	m.startTrackedPromptTask(func() {
+		defer unlock()
+		defer close(run.done)
+		run.err = m.settleRecoveredStop(context.WithoutCancel(ctx), run, settlement)
 	})
 }
 

@@ -295,6 +295,9 @@ func insertSessionInputQueueEntry(
 	req store.SessionInputQueueInsert,
 ) (store.SessionInputQueueEntry, error) {
 	normalized := req.Normalize()
+	if err := guardSessionReplacement(ctx, sqlcgen.New(exec), normalized.SessionID, false); err != nil {
+		return store.SessionInputQueueEntry{}, err
+	}
 	nowRaw := store.FormatTimestamp(normalized.Now)
 	var runGeneration sql.NullInt64
 	if normalized.RunGeneration != nil {

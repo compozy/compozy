@@ -108,8 +108,12 @@ func (g *TaskRunRepo) bindRunSessionWithExecutor(
 		!allowsManagedSessionTransfer(previous) {
 		return taskpkg.NominalRunMutationResult{}, taskpkg.ErrSessionAlreadyBound
 	}
+	queries := sqlcgen.New(exec)
+	if err := guardSessionReplacement(ctx, queries, sessionID, false); err != nil {
+		return taskpkg.NominalRunMutationResult{}, err
+	}
 	params := nominalRunFenceParams(taskpkg.NewRunMutationFence(previous))
-	affected, err := sqlcgen.New(exec).BindTaskRunSession(ctx, sqlcgen.BindTaskRunSessionParams{
+	affected, err := queries.BindTaskRunSession(ctx, sqlcgen.BindTaskRunSessionParams{
 		SessionID:              nullableTaskString(sessionID),
 		WorktreeID:             nullableTaskString(mutation.WorktreeID()),
 		ID:                     params.id,

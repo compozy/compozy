@@ -3389,21 +3389,12 @@ func registerInputQueueMigrationPrefixSession(t *testing.T, prefixDB *sql.DB, no
 		filepath.Join(t.TempDir(), "workspace"),
 	)
 	sessionID := "sess-input-queue"
-	if _, err := prefixDB.ExecContext(
-		testutil.Context(t),
-		`INSERT INTO sessions (
-			id, agent_name, provider, workspace_id, state, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		sessionID,
-		"coder",
-		"claude",
-		workspaceID,
-		"active",
-		store.FormatTimestamp(now),
-		store.FormatTimestamp(now),
-	); err != nil {
-		t.Fatalf("seed 00033 session error = %v", err)
-	}
+	stamp := store.FormatTimestamp(now)
+	insertPrefixRow(t, prefixDB, "sessions", map[string]any{
+		"id": sessionID, "profile_id": store.DefaultProfileID, "agent_name": "coder",
+		"provider": "claude", "workspace_id": workspaceID, "state": "active",
+		"created_at": stamp, "updated_at": stamp,
+	})
 	return sessionID
 }
 
@@ -5554,9 +5545,7 @@ func TestGlobalDBReplyWatchMigration(t *testing.T) {
 			}
 		})
 		now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
-		old := &GlobalDB{db: prefix, readDB: prefix, path: path, now: func() time.Time { return now }}
-		old.initializeRepositories(openConfig{})
-		sender := registerInputQueueSession(t, old)
+		sender := registerInputQueueMigrationPrefixSession(t, prefix, now)
 		states := []string{
 			store.ReplyWatchArmed,
 			store.ReplyWatchFired,

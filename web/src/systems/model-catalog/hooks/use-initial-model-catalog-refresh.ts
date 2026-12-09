@@ -2,10 +2,11 @@ import type { ComputerId } from "@/lib/computer-scope";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { initialModelCatalogReadinessOptions } from "../lib/query-options";
+import type { ModelCatalogScope } from "../types";
 
 interface InitialModelCatalogRefreshInput {
   computerId?: ComputerId;
-  profile?: string;
+  scope?: ModelCatalogScope;
   enabled: boolean;
   missingAllowedProvider: boolean;
 }
@@ -16,7 +17,7 @@ interface InitialModelCatalogRefreshInput {
  */
 export function useInitialModelCatalogRefresh({
   computerId,
-  profile,
+  scope,
   enabled,
   missingAllowedProvider,
 }: InitialModelCatalogRefreshInput) {
@@ -27,7 +28,7 @@ export function useInitialModelCatalogRefresh({
       queryClient,
       enabled && missingAllowedProvider,
       computerId,
-      profile
+      scope
     )
   );
 }

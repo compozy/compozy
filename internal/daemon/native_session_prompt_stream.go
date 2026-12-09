@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -8,16 +9,26 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
-func drainNativeSessionPromptEvents(events <-chan acp.AgentEvent) error {
-	for event := range events {
-		switch event.Type {
-		case acp.EventTypeDone:
-			return nil
-		case acp.EventTypeError:
-			return nativeSessionPromptEventError(event)
+func drainNativeSessionPromptEvents(ctx context.Context, events <-chan acp.AgentEvent) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case event, open := <-events:
+			if !open {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				return nativeSessionPromptIncompleteError()
+			}
+			switch event.Type {
+			case acp.EventTypeDone:
+				return nil
+			case acp.EventTypeError:
+				return nativeSessionPromptEventError(event)
+			}
 		}
 	}
-	return nativeSessionPromptIncompleteError()
 }
 
 func nativeSessionPromptIncompleteError() error {

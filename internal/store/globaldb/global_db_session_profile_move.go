@@ -26,6 +26,9 @@ func (g *SessionRepo) InsertSessionProfileMove(ctx context.Context, move store.S
 		ctx,
 		"globaldb.InsertSessionProfileMove",
 		func(ctx context.Context, queries *sqlcgen.Queries) error {
+			if err := guardSessionReplacement(ctx, queries, move.SessionID, false); err != nil {
+				return err
+			}
 			return queries.InsertSessionProfileMove(ctx, sqlcgen.InsertSessionProfileMoveParams{
 				SessionID: strings.TrimSpace(move.SessionID), WorkspaceID: strings.TrimSpace(move.WorkspaceID),
 				ProfileID: strings.TrimSpace(move.ProfileID), TargetProfileID: strings.TrimSpace(move.TargetProfileID),

@@ -28,7 +28,8 @@ func planRestartResumes(infos []*Info) []restartResumeItem {
 	candidates := make([]*Info, 0, len(infos))
 	byID := make(map[string]*Info, len(infos))
 	for _, info := range infos {
-		if info == nil || !restartResumeOwns(info.Type, info.Lineage) || info.StopReason != store.StopShutdown {
+		if info == nil || info.ReplacedBySessionID != "" ||
+			!restartResumeOwns(info.Type, info.Lineage) || info.StopReason != store.StopShutdown {
 			continue
 		}
 		candidates = append(candidates, info)

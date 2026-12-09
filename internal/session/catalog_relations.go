@@ -34,8 +34,17 @@ func (m *Manager) populateCatalogRelations(
 			query.ContinuedSourceIDs = append(query.ContinuedSourceIDs, source)
 		}
 	}
-	for id := range active {
+	for id, info := range active {
 		query.ActiveIDs = append(query.ActiveIDs, id)
+		if !catalogRelationVisible(info, filter) {
+			continue
+		}
+		if parent := store.HierarchyParentSessionID(info.Lineage); parent != "" {
+			query.ParentIDs = append(query.ParentIDs, parent)
+		}
+		if info.Derivation != nil && info.Derivation.ReplaceSource {
+			query.ContinuedSourceIDs = append(query.ContinuedSourceIDs, continuedSourceSessionID(info))
+		}
 	}
 	if includeAnnotated {
 		populateAnnotatedRelationQuery(&query, page, active, filter)
@@ -51,19 +60,7 @@ func (m *Manager) populateCatalogRelations(
 			return fmt.Errorf("session: catalog relationships: %w", err)
 		}
 	}
-	for _, info := range active {
-		if !catalogRelationVisible(info, filter) {
-			continue
-		}
-		relations.ParentTitles[info.ID] = sessionCatalogDisplayTitle(info)
-		parentID := store.HierarchyParentSessionID(info.Lineage)
-		if info.ArchivedAt != nil || parentID == "" {
-			continue
-		}
-		counts := relations.Children[parentID]
-		counts.Add(string(info.BoardColumn), 1)
-		relations.Children[parentID] = counts
-	}
+	overlayActiveCatalogRelations(active, filter, &relations)
 	for _, info := range page {
 		if counts, ok := relations.Annotated[info.ID]; ok {
 			info.Annotated = &counts
@@ -75,8 +72,13 @@ func (m *Manager) populateCatalogRelations(
 		if info.Lineage != nil {
 			info.ParentTitle = relations.ParentTitles[info.Lineage.ParentSessionID]
 		}
+		parentID := store.HierarchyParentSessionID(info.Lineage)
 		if source := continuedSourceSessionID(info); source != "" {
-			info.TreeParentSessionID = relations.ContinuedTreeParents[source]
+			parentID = relations.ContinuedTreeParents[source]
+			info.TreeParentSessionID = parentID
+		}
+		if parent := relations.ReplacementParents[parentID]; parent != "" {
+			info.TreeParentSessionID = parent
 		}
 	}
 	return nil
@@ -93,7 +95,8 @@ func continuedSourceSessionID(info *Info) string {
 }
 
 func catalogRelationVisible(info *Info, filter ListQuery) bool {
-	return isPublicSessionCatalogInfo(info) && catalogRelationScopeMatches(info, filter)
+	return isPublicSessionCatalogInfo(info) && info.ReplacedBySessionID == "" &&
+		catalogRelationScopeMatches(info, filter)
 }
 
 func catalogRelationScopeMatches(info *Info, filter ListQuery) bool {
@@ -101,4 +104,28 @@ func catalogRelationScopeMatches(info *Info, filter ListQuery) bool {
 		(filter.WorkspaceID == "" || filter.WorkspaceID == info.WorkspaceID ||
 			filter.WorkspaceID == "@user" && info.WorkspaceID == "") &&
 		sessionMatchesWorkspaceIDs(info.WorkspaceID, filter.WorkspaceIDs)
+}
+
+func overlayActiveCatalogRelations(
+	active map[string]*Info, filter ListQuery, relations *store.SessionCatalogRelations,
+) {
+	for _, info := range active {
+		if !catalogRelationVisible(info, filter) {
+			continue
+		}
+		relations.ParentTitles[info.ID] = sessionCatalogDisplayTitle(info)
+		parentID := store.HierarchyParentSessionID(info.Lineage)
+		if info.Derivation != nil && info.Derivation.ReplaceSource {
+			parentID = relations.ContinuedTreeParents[continuedSourceSessionID(info)]
+		}
+		if parent := relations.ReplacementParents[parentID]; parent != "" {
+			parentID = parent
+		}
+		if info.ArchivedAt != nil || parentID == "" {
+			continue
+		}
+		counts := relations.Children[parentID]
+		counts.Add(string(info.BoardColumn), 1)
+		relations.Children[parentID] = counts
+	}
 }

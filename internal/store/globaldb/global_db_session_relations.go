@@ -9,7 +9,7 @@ import (
 )
 
 // SessionCatalogRelations reads direct-child aggregates and parent titles in one scoped query.
-// Continued and forked sessions name their source as provenance, so they never count as its children.
+// Replacement successors count under their display parent. Forks and plain continuations keep their provenance.
 func (g *SessionRepo) SessionCatalogRelations(
 	ctx context.Context,
 	query store.SessionCatalogRelationsQuery,
@@ -27,6 +27,14 @@ func (g *SessionRepo) SessionCatalogRelations(
 		return result, nil
 	}
 	if err := g.readContinuedTreeParents(ctx, query.ContinuedSourceIDs, result.ContinuedTreeParents); err != nil {
+		return result, err
+	}
+	displayParentIDs := append([]string(nil), query.ParentIDs...)
+	for _, id := range result.ContinuedTreeParents {
+		displayParentIDs = append(displayParentIDs, id)
+	}
+	result.ReplacementParents, err = g.readReplacementDisplayParents(ctx, displayParentIDs)
+	if err != nil {
 		return result, err
 	}
 	result.Annotated, err = g.readAnnotatedCatalogCounts(ctx, query)
@@ -68,10 +76,8 @@ func (g *SessionRepo) SessionCatalogRelations(
 }
 
 func sessionCatalogRelationsSQL(query store.SessionCatalogRelationsQuery, now string) (string, []any, error) {
-	// Drive child aggregation from json_each(?) -> idx_sessions_parent so SQLite probes
-	// only direct children of the requested page instead of scanning the entire workspace.
 	source, sourceArgs, err := sessionCatalogBoardSourceFrom(
-		"json_each(?) AS target JOIN sessions INDEXED BY idx_sessions_parent ON sessions.parent_session_id = target.value",
+		"sessions",
 		query.RepositoryKeys,
 		query.DefaultBranches,
 	)
@@ -94,24 +100,16 @@ func sessionCatalogRelationsSQL(query store.SessionCatalogRelationsQuery, now st
 	if err != nil {
 		return "", nil, err
 	}
-	where = append(where, sessionCatalogHierarchyChildExpression)
-	// Positional placeholder order inside `source`:
-	// - len(RepositoryKeys) == 0: json_each(?) in FROM clause is the sole parameter.
-	// - len(RepositoryKeys) > 0: sourceArgs[0] (board_link_open) appears in SELECT before FROM json_each(?),
-	//   followed by sourceArgs[1] and sourceArgs[2] in LEFT JOIN forge_pull_requests.
-	combinedArgs := make([]any, 0, len(sourceArgs)+1+len(args)+len(query.ParentIDs))
-	if len(sourceArgs) == 0 {
-		combinedArgs = append(combinedArgs, string(children))
-	} else {
-		combinedArgs = append(combinedArgs, sourceArgs[0], string(children))
-		combinedArgs = append(combinedArgs, sourceArgs[1:]...)
-	}
+	where = append(where, "("+sessionCatalogHierarchyChildExpression+" OR EXISTS ("+
+		"SELECT 1 FROM session_replacements WHERE child_session_id = sessions.id))")
+	combinedArgs := append([]any{string(children)}, sourceArgs...)
 	combinedArgs = append(combinedArgs, args...)
-	statement := store.AppendWhere(
-		"SELECT parent_session_id, 'children', "+sessionCatalogBoardColumnExpression+", COUNT(1) FROM "+source,
+	statement := sessionCatalogDisplayChildrenCTE + store.AppendWhere(
+		"SELECT display_parent, 'children', "+sessionCatalogBoardColumnExpression+", COUNT(1) FROM "+source+
+			" JOIN catalog_children AS display_child ON display_child.member = sessions.id",
 		where,
 	)
-	statement += " GROUP BY parent_session_id, 3"
+	statement += " GROUP BY display_parent, 3"
 	if len(query.ParentIDs) == 0 {
 		return statement, combinedArgs, nil
 	}
@@ -136,6 +134,44 @@ func sessionCatalogRelationsSQL(query store.SessionCatalogRelationsQuery, now st
 	combinedArgs = append(combinedArgs, parentArgs...)
 	combinedArgs = append(combinedArgs, string(parents))
 	return statement, combinedArgs, nil
+}
+
+// Resolve direct children under visible parents, including the predecessors of those parents.
+const sessionCatalogDisplayChildrenCTE = `WITH RECURSIVE display_parents(display_parent, member) AS (
+ SELECT value, value FROM json_each(?)
+ UNION
+ SELECT parents.display_parent, replacement.source_session_id
+ FROM display_parents AS parents
+ JOIN session_replacements AS replacement ON replacement.child_session_id = parents.member
+), catalog_children(display_parent, member) AS (
+ SELECT parents.display_parent, child.id FROM display_parents AS parents
+ JOIN sessions AS child INDEXED BY idx_sessions_parent ON child.parent_session_id = parents.member
+ WHERE child.lineage_kind NOT IN ('continue', 'fork')
+ UNION
+ SELECT children.display_parent, child.id FROM catalog_children AS children
+ JOIN sessions AS child INDEXED BY idx_sessions_parent ON child.parent_session_id = children.member
+ WHERE child.lineage_kind = 'continue'
+) `
+
+func (g *SessionRepo) readReplacementDisplayParents(
+	ctx context.Context, parentIDs []string,
+) (map[string]string, error) {
+	result := make(map[string]string)
+	if len(parentIDs) == 0 {
+		return result, nil
+	}
+	ids, err := json.Marshal(parentIDs)
+	if err != nil {
+		return nil, fmt.Errorf("store: encode replacement parent IDs: %w", err)
+	}
+	rows, err := g.readQueries.ListReplacementDisplayParents(ctx, string(ids))
+	if err != nil {
+		return nil, fmt.Errorf("store: read replacement parents: %w", err)
+	}
+	for _, row := range rows {
+		result[row.SourceID] = row.SuccessorID
+	}
+	return result, nil
 }
 
 // sessionContinuationChainLimit bounds a continue chain walk so malformed cyclic lineage terminates.

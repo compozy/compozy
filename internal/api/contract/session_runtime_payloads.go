@@ -80,8 +80,13 @@ type ReplyWatchPayload struct {
 }
 
 type SessionPayload struct {
-	Annotation               *SessionAnnotationPayload            `json:"annotation,omitempty"`
-	Annotated                *SessionAnnotatedPayload             `json:"annotated,omitempty"`
+	Annotation *SessionAnnotationPayload `json:"annotation,omitempty"`
+	Annotated  *SessionAnnotatedPayload  `json:"annotated,omitempty"`
+	// SupportsSourceReplacement advertises the Continue request's replace_source option.
+	SupportsSourceReplacement bool `json:"supports_source_replacement,omitempty"`
+	// ReplacedBySessionID names the current successor at the end of the replacement chain.
+	// ReplacedBySessionID names the current session for an earlier part of a conversation.
+	ReplacedBySessionID      string                               `json:"replaced_by_session_id,omitempty"`
 	MCPSummary               *session.MCPSummary                  `json:"mcp_summary,omitempty"`
 	EffectivePermissions     string                               `json:"effective_permissions"`
 	PermissionModeDegraded   bool                                 `json:"permission_mode_degraded"`

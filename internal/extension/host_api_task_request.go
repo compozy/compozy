@@ -7,6 +7,7 @@ import (
 
 	apicontract "github.com/compozy/compozy/internal/api/contract"
 
+	"github.com/compozy/compozy/internal/store"
 	taskpkg "github.com/compozy/compozy/internal/task"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -171,6 +172,13 @@ func (h *HostAPIHandler) resolveTaskWorkspaceID(ctx context.Context, workspaceRe
 }
 
 func mapTaskRPCError(id string, err error) error {
+	if replaced, ok := errors.AsType[*store.SessionReplacedError](err); ok {
+		return hostAPIStatusRPCError(409, "Session replaced", map[string]string{
+			extensionStateError:    replaced.Error(),
+			"code":                 "session_replaced",
+			"successor_session_id": replaced.SuccessorID,
+		})
+	}
 	switch {
 	case err == nil:
 		return nil
