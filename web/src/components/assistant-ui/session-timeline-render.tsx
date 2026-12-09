@@ -27,12 +27,14 @@ import { SessionLiveToolRowView } from "./session-live-tool-row";
 import { SessionWorkEntryView } from "./session-work-entry";
 import { SessionToolGroupRow } from "./session-tool-group-row";
 import { isCompozyPermissionData } from "./session-timeline-permissions";
+import { toolComponentOf } from "./session-timeline-components";
 import { rowContainsPart, rowsContainPart } from "./session-timeline-reveal";
 import { SessionTurnFoldRowView } from "./session-turn-fold-row";
 import { SessionSubagentRowView } from "./session-subagent-row";
 import { SessionSentMessageRowView } from "./session-sent-message-row";
 import {
   type SessionChangedFilesRow,
+  type SessionComponentRow,
   type SessionDataRow,
   type SessionLiveToolRow,
   type SessionReasoningRow,
@@ -46,6 +48,7 @@ import {
 } from "./session-timeline.logic";
 import {
   ClarificationDataPart,
+  ComponentBlockRow,
   type GoalPromptMeta,
   isAgentEventPayload,
   isClarifyEventData,
@@ -116,6 +119,17 @@ function SessionDataRowView({ row }: { row: SessionDataRow }) {
   return <SessionDataEventMarker name={row.part.name} />;
 }
 
+/** A card with no tool row above it: standalone (S2) or below a collapsed line (D1). */
+function SessionComponentRowView({ row }: { row: SessionComponentRow }) {
+  const component = toolComponentOf(row.part);
+  if (!component) return null;
+  return (
+    <div className="min-w-0" data-part-index={row.part.partIndex}>
+      <ComponentBlockRow part={component} {...(row.toolName ? { toolName: row.toolName } : {})} />
+    </div>
+  );
+}
+
 /** Open mixed work for its exact search match while retaining the reader's disclosure state. */
 function SessionWorkRowView({ row }: { row: SessionWorkRow }) {
   const store = useTimelineRowContext();
@@ -149,6 +163,7 @@ function SessionWorkRowView({ row }: { row: SessionWorkRow }) {
           key={`${entry.kind}:${entry.id}`}
           entry={entry}
           approvals={row.approvals}
+          components={row.components}
           active={row.active}
           turnFailed={turnFailed}
         />
@@ -305,6 +320,8 @@ const TimelineRowContent = memo(
         return <SessionSubagentRowContent row={row} />;
       case "session-message":
         return <SessionSentMessageRowView row={row} />;
+      case "component":
+        return <SessionComponentRowView row={row} />;
     }
   },
   (previous, next) => sessionRowEqual(previous.row, next.row)

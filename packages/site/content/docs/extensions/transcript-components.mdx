@@ -122,6 +122,30 @@ The renderer has three seconds to respond. If rendering fails or the daemon stop
 the transcript retains the tool result and displays a render error. The daemon makes one render
 attempt per call.
 
+## What operators see
+
+A component block appears as a card directly under its tool row. The tool row stays complete and
+keeps its usual output behind the expand control. The card footer reads "From {Extension}", and
+CompozyOS sets that text, not the extension.
+
+- **Standalone card.** When the provider does not forward the tool call ID, the card appears as
+  its own row in the turn where the call started.
+- **Folded work.** When a finished turn folds its tool calls, or several calls collapse into one
+  summary line, each card stays visible below that line in call order. Its header names the tool
+  that produced it, for example "from `linear.get_issue`".
+- **Render failure.** A failed render shows one muted line under the tool row instead of a card.
+  The line reads "Couldn't show {component title}: {reason}." The reasons are:
+
+| Cause                                               | Reason                                       |
+| --------------------------------------------------- | -------------------------------------------- |
+| The renderer takes more than three seconds or stops | the extension didn't respond in time.        |
+| The block or the props fail validation              | the extension returned an invalid component. |
+| The extension is disabled before the render         | the extension is disabled.                   |
+| The daemon stops during the render                  | rendering was interrupted.                   |
+
+A card renders from its stored snapshot. Reloading the page or reopening the session does not
+call the extension again.
+
 ## Built-in nodes
 
 A v1 block has a `block: "v1"` field and a `root` node. Each node has a `type` and

@@ -59,6 +59,10 @@ extension.component<Props>("issue_card", async props => {
       Array.from({ length: 500 }, () => text("row"))
     );
   if (props.mode === "crash") process.exit(17);
+  if (props.mode === "issue")
+    return card({ title: "ENG-142 Fix login redirect" }, [
+      text("The login page redirects to /home after the session expires."),
+    ]);
   return card({ title: version + " " + (props.mode ?? (props.api_key ? "redacted" : "empty")) }, [
     text(props.api_key ? secret : "Fixture details"),
   ]);

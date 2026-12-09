@@ -26,10 +26,20 @@ through the real extension runtime.
 
 1. Enable the TypeScript fixture for the session's profile. Start a session with hosted tools, then ask
    the agent to call the fixture's `get_issue` tool for `ENG-142`.
-2. Confirm the tool completes with its usual output and the issue card shows `From Fixture`.
-   For a provider that omits the tool call ID, confirm the card appears as a standalone row in that turn.
-3. Reopen the session and confirm the same card is visible. Repeat after disabling the extension.
-4. Re-enable the fixture and repeat with a render delay above three seconds. Confirm the tool completes
-   and the transcript shows the timeout notice.
-5. Repeat with an unbound tool and with a bound tool that returns an error. Confirm both keep their
-   ordinary transcript output.
+2. Confirm the tool completes with its usual output and the issue card shows `From Fixture`
+   directly under the tool row while the turn runs. The tool row keeps its generic body behind
+   its expand control. For a provider that omits the tool call ID, confirm the card appears as a
+   standalone row in that turn.
+3. After the turn settles, confirm the card stays visible below the "Worked for" fold line, with
+   `from fixture.get_issue` in its header. Open the fold and confirm the tool row shows no second card.
+4. Ask for three issues in one turn. Confirm three cards stay visible below the summary line in
+   call order.
+5. Reload the page, then reopen the session. Confirm the same cards are visible and the fixture
+   records no new render. Repeat after disabling the extension.
+6. Re-enable the fixture and repeat with a render delay above three seconds. Confirm the tool completes
+   and the transcript shows the notice "Couldn't show Fixture issue: the extension didn't respond in time."
+7. Repeat with an unbound tool and with a bound tool that returns an error. Confirm both keep their
+   ordinary transcript output and show no card or notice.
+
+E2E-001 and E2E-005 (`web/e2e/__tests__/transcript-components.spec.ts`) cover steps 2, 5, and 6
+against the acpmock lab.
