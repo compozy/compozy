@@ -364,6 +364,8 @@ type ListWorkspaceSessionsParams struct {
 	State                     *string   `url:"state"`
 	Type                      *string   `url:"type"`
 	Agent                     *string   `url:"agent"`
+	AnnotationNamespace       *string   `url:"annotation_namespace"`
+	AnnotationKey             *string   `url:"annotation_key"`
 	Subagents                 *string   `url:"subagents"`
 	Children                  *string   `url:"children"`
 	Parent                    *string   `url:"parent"`

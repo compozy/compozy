@@ -28846,6 +28846,56 @@
         ],
         "type": "object"
       },
+      "SessionAnnotatedPayload": {
+        "properties": {
+          "needs_you": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "waiting": {
+            "type": "integer"
+          },
+          "working": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "needs_you",
+          "total",
+          "waiting",
+          "working"
+        ],
+        "type": "object"
+      },
+      "SessionAnnotationPayload": {
+        "properties": {
+          "fold": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fold",
+          "key",
+          "kind",
+          "name",
+          "namespace"
+        ],
+        "type": "object"
+      },
       "SessionApprovalResponse": {
         "properties": {
           "decision": {
@@ -32084,6 +32134,32 @@
           },
           "agent_name": {
             "type": "string"
+          },
+          "annotated": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionAnnotatedPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "annotation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionAnnotationPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "archived_at": {
             "format": "date-time",
@@ -83378,6 +83454,22 @@
             }
           },
           {
+            "description": "Filter by exact session annotation namespace",
+            "in": "query",
+            "name": "annotation_namespace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by exact session annotation group key",
+            "in": "query",
+            "name": "annotation_key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Subagent session visibility (default include)",
             "in": "query",
             "name": "subagents",
@@ -84094,6 +84186,22 @@
             "description": "Filter by exact agent name",
             "in": "query",
             "name": "agent",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by exact session annotation namespace",
+            "in": "query",
+            "name": "annotation_namespace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by exact session annotation group key",
+            "in": "query",
+            "name": "annotation_key",
             "schema": {
               "type": "string"
             }
@@ -107259,6 +107367,22 @@
             "description": "Filter by exact agent definition name",
             "in": "query",
             "name": "agent",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by exact session annotation namespace",
+            "in": "query",
+            "name": "annotation_namespace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by exact session annotation group key",
+            "in": "query",
+            "name": "annotation_key",
             "schema": {
               "type": "string"
             }

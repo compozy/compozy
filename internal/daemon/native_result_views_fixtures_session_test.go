@@ -313,6 +313,10 @@ func nativeSessionDeriveViewFixtures(t *testing.T, payload *contract.SessionPayl
 
 func nativeSessionDescribeViewFixtures(t *testing.T, payload *contract.SessionPayload) []nativeResultViewFixture {
 	t.Helper()
+	annotated := *payload
+	annotated.Annotation = &contract.SessionAnnotationPayload{
+		Namespace: "example", Key: "group", Kind: "member", Name: "worker", Fold: true,
+	}
 	event := contract.SessionEventPayload{
 		ID:         "evt-view",
 		SessionID:  payload.ID,
@@ -334,7 +338,7 @@ func nativeSessionDescribeViewFixtures(t *testing.T, payload *contract.SessionPa
 		Goal: &contract.GoalPromptMeta{Kind: "initial", RunID: "run-view", NodeID: "node-view", Turn: new(1)},
 	}
 	page := nativeSessionPage{Limit: 1, HasMore: true, NextBeforeSequence: 12, NextAfterSequence: 13}
-	populated := sessionDescribeResult{Session: *payload, Events: []any{event}, EventsPage: page,
+	populated := sessionDescribeResult{Session: annotated, Events: []any{event}, EventsPage: page,
 		History: []any{map[string]any{"turn_id": "turn-view", "events": []any{event}}}, HistoryPage: page}
 	empty := sessionDescribeResult{Session: *payload, Events: []any{}, History: []any{},
 		EventsPage: nativeSessionPage{Limit: 1}, HistoryPage: nativeSessionPage{Limit: 1}}
@@ -348,6 +352,7 @@ func nativeSessionDescribeViewFixtures(t *testing.T, payload *contract.SessionPa
 			MustKeep: []string{
 				"session.id",
 				"session.failure",
+				"session.annotation.fold",
 				"events.0.content.provider_payload.unknown_key.0.text",
 				"events.0.failure",
 				"events.0.origin",

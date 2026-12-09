@@ -66,6 +66,7 @@ const sessionInfoSelectQuery = `SELECT COALESCE(instance_id, ''), initiator_kind
 	soul_snapshot_id, soul_digest, parent_soul_digest,
 	parked_at, park_reason, park_until, later_returned_at, ` + sessionLaterPendingMessagesExpression + `,
 	failure_seen_at, pinned_at,
+	annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold, annotation_intent,
 	created_at, updated_at, ` + sessionCatalogVerdictOnlyExpression + `
 FROM sessions`
 
@@ -301,6 +302,7 @@ func sessionCatalogPageFilters(
 		store.StringClause("root_session_id", query.RootSessionID),
 		store.StringClause("lineage_kind", string(query.LineageKind)),
 	)
+	where, args = appendSessionAnnotationFilter(where, args, query.AnnotationFilter)
 	where, args = appendSessionExcludeRootFilter(where, args, query.ExcludeRootSessionID)
 	where, args = appendSessionCatalogFolderFilter(where, args, query)
 	where, args, err := appendSessionWorkspaceIDsFilter(where, args, query.WorkspaceIDs)

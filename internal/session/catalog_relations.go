@@ -14,6 +14,7 @@ func (m *Manager) populateCatalogRelations(
 	page []*Info,
 	active map[string]*Info,
 	repositoryKeys map[string]string, defaultBranches map[string][]string,
+	includeAnnotated bool,
 ) error {
 	if len(page) == 0 {
 		return nil
@@ -35,6 +36,9 @@ func (m *Manager) populateCatalogRelations(
 	}
 	for id := range active {
 		query.ActiveIDs = append(query.ActiveIDs, id)
+	}
+	if includeAnnotated {
+		populateAnnotatedRelationQuery(&query, page, active, filter)
 	}
 	relations := store.SessionCatalogRelations{
 		Children:     map[string]store.SessionBoardCounts{},
@@ -61,6 +65,9 @@ func (m *Manager) populateCatalogRelations(
 		relations.Children[parentID] = counts
 	}
 	for _, info := range page {
+		if counts, ok := relations.Annotated[info.ID]; ok {
+			info.Annotated = &counts
+		}
 		counts := relations.Children[info.ID]
 		if counts.Total() > 0 {
 			info.Children = &counts

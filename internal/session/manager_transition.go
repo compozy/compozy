@@ -177,6 +177,7 @@ func sessionCatalogInfoFromRuntime(info *Info) store.SessionInfo {
 		return store.SessionInfo{}
 	}
 	result := store.SessionInfo{
+		Annotation:    info.Annotation,
 		InitiatorKind: info.InitiatorKind, InitiatorID: info.InitiatorID,
 		EffectiveWorkspaceAccess: info.EffectiveWorkspaceAccess,
 		VerdictOnly:              info.VerdictOnly,

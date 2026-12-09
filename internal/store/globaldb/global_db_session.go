@@ -139,6 +139,7 @@ func (g *SessionRepo) ListSessions(
 			args = append(args, id)
 		}
 	}
+	where, args = appendSessionAnnotationFilter(where, args, query.AnnotationFilter)
 	where = appendSubagentSessionFilter(where, query.Subagents)
 	if query.Resumable {
 		where = append(
@@ -314,6 +315,7 @@ func (g *SessionRepo) registerSession(
 	queries := sqlcgen.New(exec)
 	affected, err := queries.UpsertSession(ctx, params)
 	if err != nil {
+		err = mapSessionAnnotationConstraint(err)
 		return mapProfileAdmissionConstraint(
 			session.ProfileID,
 			mapSessionLaterConstraint(session.ID, mapSessionArchivedConstraint(session.ID, err)),

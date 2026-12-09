@@ -8022,6 +8022,21 @@ export type SessionAggregatePayload = {
   total: number;
 };
 
+export type SessionAnnotatedPayload = {
+  needs_you: number;
+  total: number;
+  waiting: number;
+  working: number;
+};
+
+export type SessionAnnotationPayload = {
+  fold: boolean;
+  key: string;
+  kind: string;
+  name: string;
+  namespace: string;
+};
+
 export type SessionApprovalResponse = {
   decision: string;
   interaction_id?: string;
@@ -8841,6 +8856,8 @@ export type SessionOwner = {
 export type SessionPayload = {
   activity?: RuntimeActivityPayload | null;
   agent_name: string;
+  annotated?: SessionAnnotatedPayload | null;
+  annotation?: SessionAnnotationPayload | null;
   archived_at: string | null;
   attach_expires_at?: string | null;
   attachable: boolean;
@@ -29588,6 +29605,14 @@ export type ListSessionsData = {
      */
     agent?: string;
     /**
+     * Filter by exact session annotation namespace
+     */
+    annotation_namespace?: string;
+    /**
+     * Filter by exact session annotation group key
+     */
+    annotation_key?: string;
+    /**
      * Subagent session visibility (default include)
      */
     subagents?: "include" | "exclude" | "only";
@@ -29888,6 +29913,14 @@ export type ListSessionFacetsData = {
      * Filter by exact agent name
      */
     agent?: string;
+    /**
+     * Filter by exact session annotation namespace
+     */
+    annotation_namespace?: string;
+    /**
+     * Filter by exact session annotation group key
+     */
+    annotation_key?: string;
     /**
      * Subagent session visibility (default include)
      */
@@ -41808,6 +41841,14 @@ export type ListWorkspaceSessionsData = {
      * Filter by exact agent definition name
      */
     agent?: string;
+    /**
+     * Filter by exact session annotation namespace
+     */
+    annotation_namespace?: string;
+    /**
+     * Filter by exact session annotation group key
+     */
+    annotation_key?: string;
     /**
      * Subagent session visibility (default include)
      */

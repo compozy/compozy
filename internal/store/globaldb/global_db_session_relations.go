@@ -29,6 +29,10 @@ func (g *SessionRepo) SessionCatalogRelations(
 	if err := g.readContinuedTreeParents(ctx, query.ContinuedSourceIDs, result.ContinuedTreeParents); err != nil {
 		return result, err
 	}
+	result.Annotated, err = g.readAnnotatedCatalogCounts(ctx, query)
+	if err != nil {
+		return result, err
+	}
 	statement, args, err := sessionCatalogRelationsSQL(query, store.FormatTimestamp(g.now()))
 	if err != nil {
 		return result, err

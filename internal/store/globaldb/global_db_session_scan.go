@@ -12,6 +12,8 @@ import (
 )
 
 type sessionInfoRow struct {
+	annotation             sessionAnnotationColumns
+	annotationIntent       sql.NullString
 	session                store.SessionInfo
 	name                   sql.NullString
 	worktreeID             sql.NullString
@@ -81,6 +83,8 @@ func scanSessionInfo(scanner rowScanner) (store.SessionInfo, error) {
 	}
 
 	session := row.session
+	session.Annotation = row.annotation.value()
+	session.AnnotationIntent = row.annotationIntent.String
 	if row.name.Valid {
 		session.Name = row.name.String
 	}
@@ -317,6 +321,8 @@ func scanSessionInfoRow(scanner rowScanner) (sessionInfoRow, error) {
 		&row.parentSoulDigest,
 		&row.parkedAt, &row.parkReason, &row.parkUntil, &row.laterReturnedAt, &row.laterPendingMessages,
 		&row.failureSeenAt, &row.pinnedAt,
+		&row.annotation.namespace, &row.annotation.key, &row.annotation.kind,
+		&row.annotation.name, &row.annotation.fold, &row.annotationIntent,
 		&row.createdAtRaw, &row.updatedAtRaw, &row.session.VerdictOnly,
 	); err != nil {
 		return sessionInfoRow{}, fmt.Errorf("store: scan session info: %w", err)

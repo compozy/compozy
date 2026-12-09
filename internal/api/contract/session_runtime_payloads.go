@@ -80,6 +80,8 @@ type ReplyWatchPayload struct {
 }
 
 type SessionPayload struct {
+	Annotation               *SessionAnnotationPayload            `json:"annotation,omitempty"`
+	Annotated                *SessionAnnotatedPayload             `json:"annotated,omitempty"`
 	MCPSummary               *session.MCPSummary                  `json:"mcp_summary,omitempty"`
 	EffectivePermissions     string                               `json:"effective_permissions"`
 	PermissionModeDegraded   bool                                 `json:"permission_mode_degraded"`

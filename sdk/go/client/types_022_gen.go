@@ -6,6 +6,8 @@ import "time"
 
 // SessionPayload is a daemon API value.
 type SessionPayload struct {
+	Annotation               *SessionAnnotationPayload        `json:"annotation,omitempty"`
+	Annotated                *SessionAnnotatedPayload         `json:"annotated,omitempty"`
 	MCPSummary               *MCPSummary                      `json:"mcp_summary,omitempty"`
 	EffectivePermissions     string                           `json:"effective_permissions"`
 	PermissionModeDegraded   bool                             `json:"permission_mode_degraded"`

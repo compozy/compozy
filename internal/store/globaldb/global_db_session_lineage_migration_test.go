@@ -412,3 +412,105 @@ func sideMigrationRows(ctx context.Context, t *testing.T, db *sql.DB, table stri
 	}
 	return encoded
 }
+
+// IT-004 verifies the storage upgrade against the previous production migration prefix.
+func TestGlobalDBSessionAnnotationMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should add nullable annotations without rebuilding or rewriting session rows", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		ctx := globalMigrationTestContext(t)
+		rootPage := seedSessionAnnotationMigration(t, path)
+		for range 2 {
+			db, err := openGlobalMigrationUpgrade(t, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := db.Close(context.WithoutCancel(t.Context())); err != nil {
+					t.Error(err)
+				}
+			})
+			assertSessionAnnotationUpgrade(t, db, rootPage)
+			if err := db.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+}
+
+func seedSessionAnnotationMigration(t *testing.T, path string) int {
+	t.Helper()
+	ctx := globalMigrationTestContext(t)
+	db, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00238_schema.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	telemetry, err := telemetrydb.Open(ctx, telemetrydb.Path(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := telemetry.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := bindTelemetryDestination(ctx, db, telemetry.DB()); err != nil {
+		t.Fatal(err)
+	}
+	const timestamp = "2026-12-09T12:00:00Z"
+	if _, err := db.ExecContext(ctx, `INSERT INTO sessions (
+		id, profile_id, name, agent_name, provider, scope, workspace_id, state, created_at, updated_at
+	) VALUES
+		('annotation-upgrade-one', ?, 'Preserved one', 'coder', 'codex', 'global', '', 'stopped', ?, ?),
+		('annotation-upgrade-two', ?, 'Preserved two', 'coder', 'codex', 'global', '', 'stopped', ?, ?)`,
+		store.DefaultProfileID, timestamp, timestamp, store.DefaultProfileID, timestamp, timestamp,
+	); err != nil {
+		t.Fatal(err)
+	}
+	return sessionTableRootPage(t, db)
+}
+
+func assertSessionAnnotationUpgrade(t *testing.T, db *GlobalDB, rootPage int) {
+	t.Helper()
+	ctx := t.Context()
+	if got := sessionTableRootPage(t, db.db); got != rootPage {
+		t.Fatalf("sessions root page = %d, want %d", got, rootPage)
+	}
+	var rows, unannotated int
+	if err := db.db.QueryRowContext(ctx, `SELECT COUNT(*), SUM(
+		annotation_namespace IS NULL AND annotation_key IS NULL AND annotation_kind IS NULL AND
+		annotation_name IS NULL AND annotation_fold IS NULL AND annotation_intent IS NULL
+	) FROM sessions`).Scan(&rows, &unannotated); err != nil || rows != 2 || unannotated != 2 {
+		t.Fatalf("upgraded session rows = %d, unannotated = %d, error = %v", rows, unannotated, err)
+	}
+	sessions, err := db.ListSessions(ctx, SessionListQuery{
+		ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+	})
+	if err != nil || len(sessions) != 2 ||
+		sessions[0].Name != "Preserved two" || sessions[1].Name != "Preserved one" {
+		t.Fatalf("upgraded sessions = %+v, error = %v", sessions, err)
+	}
+	status, err := store.Status(ctx, db.db, MigrationStream())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertCompleteMigrationStream(t, status, MigrationStream())
+	assertGlobalMigrationIntegrity(ctx, t, db.db)
+}
+
+func sessionTableRootPage(t *testing.T, db *sql.DB) int {
+	t.Helper()
+	var rootPage int
+	if err := db.QueryRowContext(t.Context(),
+		"SELECT rootpage FROM sqlite_schema WHERE type = 'table' AND name = 'sessions'",
+	).Scan(&rootPage); err != nil {
+		t.Fatal(err)
+	}
+	return rootPage
+}

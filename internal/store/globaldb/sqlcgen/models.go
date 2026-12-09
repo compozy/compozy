@@ -1877,6 +1877,12 @@ type Session struct {
 	FailureSeenAt            sql.NullString `json:"failure_seen_at"`
 	PinnedAt                 sql.NullString `json:"pinned_at"`
 	PinPosition              sql.NullInt64  `json:"pin_position"`
+	AnnotationNamespace      sql.NullString `json:"annotation_namespace"`
+	AnnotationKey            sql.NullString `json:"annotation_key"`
+	AnnotationKind           sql.NullString `json:"annotation_kind"`
+	AnnotationName           sql.NullString `json:"annotation_name"`
+	AnnotationFold           sql.NullBool   `json:"annotation_fold"`
+	AnnotationIntent         sql.NullString `json:"annotation_intent"`
 }
 
 type SessionCreationProfile struct {

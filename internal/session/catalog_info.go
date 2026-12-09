@@ -13,6 +13,7 @@ import (
 func sessionInfoFromCatalog(info *store.SessionInfo) *Info {
 	attention := info.AttentionSnapshot()
 	return &Info{
+		Annotation:    info.Annotation,
 		InstanceID:    info.InstanceID,
 		InitiatorKind: info.InitiatorKind, InitiatorID: info.InitiatorID,
 		VerdictOnly:              info.VerdictOnly,

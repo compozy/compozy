@@ -63,6 +63,8 @@ type SessionAttachState struct {
 }
 
 type SessionInfo struct {
+	Annotation               *SessionAnnotation
+	AnnotationIntent         string `json:"-"`
 	InstanceID               string
 	InitiatorKind            string
 	InitiatorID              string
@@ -211,6 +213,8 @@ func (s *SessionInfo) validateUnscannedFields() error {
 // SessionListQuery filters session index queries through one explicit profile or
 // the AllProfiles aggregate.
 type SessionListQuery struct {
+	AnnotationFilter *SessionAnnotationFilter
+
 	IDs             []string
 	Subagents       string
 	ReadScope       ReadScope

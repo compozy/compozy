@@ -71,6 +71,7 @@ INSERT INTO sessions (
   acp_session_id, stop_reason, stop_escalated, stop_verification_failed, stop_detail, failure_kind, failure_summary, crash_bundle_path,
   subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason, activity_json,
   transcript_epoch, soul_snapshot_id, soul_digest, parent_soul_digest,
+  annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold, annotation_intent,
   created_at, updated_at
 ) SELECT
  sqlc.arg(initiator_kind), sqlc.arg(initiator_id),
@@ -93,6 +94,8 @@ INSERT INTO sessions (
   sqlc.narg(subprocess_started_at), sqlc.narg(last_update_at), sqlc.arg(stall_state),
   sqlc.arg(stall_reason), sqlc.arg(activity_json), sqlc.arg(transcript_epoch),
   sqlc.narg(soul_snapshot_id), sqlc.arg(soul_digest), sqlc.arg(parent_soul_digest),
+  sqlc.narg(annotation_namespace), sqlc.narg(annotation_key), sqlc.narg(annotation_kind),
+  sqlc.narg(annotation_name), sqlc.narg(annotation_fold), sqlc.narg(annotation_intent),
   sqlc.arg(created_at), sqlc.arg(updated_at)
 WHERE sqlc.narg(worktree_id) IS NULL
    OR EXISTS (

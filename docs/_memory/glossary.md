@@ -44,6 +44,14 @@ A durable managed agent run: saved history, resumable state, and the same view f
 
 ---
 
+### Session annotation
+
+Optional metadata owned by an extension. A session can have one annotation containing the
+extension namespace, group key, member kind, unique member name, and default fold preference.
+Names are unique within a workspace, namespace, and group key.
+
+---
+
 ### Compaction
 
 The agent's own compaction of its live context window. CompozyOS never compacts a session itself: it observes agent compaction when the agent supports the ACP compaction capability (a `compaction` item in session history, `session.compaction_fired`, usage markers, and the observation-only `context.pre_compact` / `context.post_compact` hooks) and requests it only through the command the agent advertises (`compact`, else `compress`). The surfaces are experimental while the upstream ACP contract is unstable.

@@ -54,6 +54,7 @@ var (
 
 // ListQuery describes one public session catalog page.
 type ListQuery struct {
+	AnnotationFilter *store.SessionAnnotationFilter
 	// ExcludeInstanceMain hides InstanceMainIDs from pages and facets.
 	ExcludeInstanceMain bool
 	InstanceMainIDs     []string
@@ -152,6 +153,8 @@ type sessionListFingerprint struct {
 	ExcludeFinishedAutomation bool `json:"exclude_finished_automation,omitempty"`
 	// ExcludeAutomation stays empty when unset so existing cursors remain valid.
 	ExcludeAutomation bool `json:"exclude_automation,omitempty"`
+
+	AnnotationFilter *store.SessionAnnotationFilter `json:"annotation,omitempty"`
 }
 
 // cutSessionCatalogPage keeps one page of the merged candidates with its total and whether more
@@ -309,6 +312,7 @@ func sessionCatalogPageQuery(
 	excludedIDs []string,
 ) store.SessionCatalogPageQuery {
 	query := store.SessionCatalogPageQuery{
+		AnnotationFilter:     normalized.AnnotationFilter,
 		Columns:              normalized.Columns,
 		HideChildren:         normalized.HideChildren,
 		Subagents:            normalized.Subagents,
@@ -406,6 +410,8 @@ func sessionListFingerprintForQuery(query ListQuery) (string, error) {
 		ExcludeInstanceMain:       query.ExcludeInstanceMain,
 		ExcludeFinishedAutomation: query.ExcludeFinishedAutomation,
 		ExcludeAutomation:         query.ExcludeAutomation,
+
+		AnnotationFilter: query.AnnotationFilter,
 	})
 	if err != nil {
 		return "", fmt.Errorf("session: fingerprint list query: %w", err)

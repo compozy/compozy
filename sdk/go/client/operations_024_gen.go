@@ -267,6 +267,8 @@ type ListSessionFacetsParams struct {
 	WorkspaceIds              *[]string `url:"workspace_ids"`
 	Worktree                  *string   `url:"worktree"`
 	Agent                     *string   `url:"agent"`
+	AnnotationNamespace       *string   `url:"annotation_namespace"`
+	AnnotationKey             *string   `url:"annotation_key"`
 	Subagents                 *string   `url:"subagents"`
 	Children                  *string   `url:"children"`
 	Parent                    *string   `url:"parent"`
@@ -311,6 +313,12 @@ func (c *Client) ListSessionFacets(ctx context.Context, params ListSessionFacets
 	}
 	if params.Agent != nil {
 		query.Set("agent", *params.Agent)
+	}
+	if params.AnnotationNamespace != nil {
+		query.Set("annotation_namespace", *params.AnnotationNamespace)
+	}
+	if params.AnnotationKey != nil {
+		query.Set("annotation_key", *params.AnnotationKey)
 	}
 	if params.Subagents != nil {
 		query.Set("subagents", *params.Subagents)

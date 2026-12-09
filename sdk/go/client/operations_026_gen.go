@@ -51,6 +51,12 @@ func (c *Client) ListSessions(ctx context.Context, params ListSessionsParams) (*
 	if params.Agent != nil {
 		query.Set("agent", *params.Agent)
 	}
+	if params.AnnotationNamespace != nil {
+		query.Set("annotation_namespace", *params.AnnotationNamespace)
+	}
+	if params.AnnotationKey != nil {
+		query.Set("annotation_key", *params.AnnotationKey)
+	}
 	if params.Subagents != nil {
 		query.Set("subagents", *params.Subagents)
 	}

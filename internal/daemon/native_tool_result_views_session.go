@@ -9,6 +9,8 @@ import (
 )
 
 type compactSessionRecord struct {
+	Annotation             *contract.SessionAnnotationPayload   `json:"annotation,omitempty"`
+	Annotated              *contract.SessionAnnotatedPayload    `json:"annotated,omitempty"`
 	ReplyWatches           []contract.ReplyWatchPayload         `json:"reply_watches,omitempty"`
 	PermissionModeDegraded bool                                 `json:"permission_mode_degraded"`
 	Branch                 string                               `json:"branch,omitempty"`
@@ -62,6 +64,8 @@ type compactSessionLineage struct {
 
 func compactSession(p *contract.SessionPayload) compactSessionRecord {
 	result := compactSessionRecord{
+		Annotation:             p.Annotation,
+		Annotated:              p.Annotated,
 		ReplyWatches:           p.ReplyWatches,
 		PermissionModeDegraded: p.PermissionModeDegraded,
 		Branch:                 p.Branch,

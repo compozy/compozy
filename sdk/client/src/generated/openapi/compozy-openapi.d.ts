@@ -17126,6 +17126,19 @@ export interface components {
       };
       total: number;
     };
+    SessionAnnotatedPayload: {
+      needs_you: number;
+      total: number;
+      waiting: number;
+      working: number;
+    };
+    SessionAnnotationPayload: {
+      fold: boolean;
+      key: string;
+      kind: string;
+      name: string;
+      namespace: string;
+    };
     SessionApprovalResponse: {
       decision: string;
       interaction_id?: string;
@@ -17986,6 +17999,8 @@ export interface components {
     SessionPayload: {
       activity?: components["schemas"]["RuntimeActivityPayload"] | null;
       agent_name: string;
+      annotated?: components["schemas"]["SessionAnnotatedPayload"] | null;
+      annotation?: components["schemas"]["SessionAnnotationPayload"] | null;
       /** Format: date-time */
       archived_at: string | null;
       /** Format: date-time */
@@ -45190,6 +45205,10 @@ export interface operations {
         type?: "user" | "system" | "coordinator" | "spawned";
         /** @description Filter by exact agent definition name */
         agent?: string;
+        /** @description Filter by exact session annotation namespace */
+        annotation_namespace?: string;
+        /** @description Filter by exact session annotation group key */
+        annotation_key?: string;
         /** @description Subagent session visibility (default include) */
         subagents?: "include" | "exclude" | "only";
         /** @description Managed child visibility */
@@ -45579,6 +45598,10 @@ export interface operations {
         worktree?: string;
         /** @description Filter by exact agent name */
         agent?: string;
+        /** @description Filter by exact session annotation namespace */
+        annotation_namespace?: string;
+        /** @description Filter by exact session annotation group key */
+        annotation_key?: string;
         /** @description Subagent session visibility (default include) */
         subagents?: "include" | "exclude" | "only";
         /** @description Managed child visibility */
@@ -61113,6 +61136,10 @@ export interface operations {
         type?: "user" | "system" | "coordinator" | "spawned";
         /** @description Filter by exact agent definition name */
         agent?: string;
+        /** @description Filter by exact session annotation namespace */
+        annotation_namespace?: string;
+        /** @description Filter by exact session annotation group key */
+        annotation_key?: string;
         /** @description Subagent session visibility (default include) */
         subagents?: "include" | "exclude" | "only";
         /** @description Managed child visibility */

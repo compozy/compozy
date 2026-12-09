@@ -3650,6 +3650,8 @@ export type {
   Server,
   SessionActivityHealthPayload,
   SessionAggregatePayload,
+  SessionAnnotatedPayload,
+  SessionAnnotationPayload,
   SessionApprovalResponse,
   SessionArchiveStoppedFailure,
   SessionArchiveStoppedRequest,

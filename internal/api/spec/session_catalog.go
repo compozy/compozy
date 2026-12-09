@@ -111,6 +111,8 @@ func sessionCatalogListParameters() []ParameterSpec {
 		),
 		enumQueryParam("type", "Filter by exact session type", sessionCatalogTypeValues()),
 		queryParam("agent", "Filter by exact agent definition name", false),
+		queryParam("annotation_namespace", "Filter by exact session annotation namespace", false),
+		queryParam("annotation_key", "Filter by exact session annotation group key", false),
 		enumQueryParam(
 			"subagents",
 			"Subagent session visibility (default include)",
@@ -318,6 +320,8 @@ func sessionCatalogFacetsOperation() OperationSpec {
 			workspaceIDsQueryParam("Project IDs or @user; repeatable, requires all_workspaces"),
 			queryParam("worktree", "Filter by bound worktree id", false),
 			queryParam("agent", "Filter by exact agent name", false),
+			queryParam("annotation_namespace", "Filter by exact session annotation namespace", false),
+			queryParam("annotation_key", "Filter by exact session annotation group key", false),
 			enumQueryParam(
 				"subagents",
 				"Subagent session visibility (default include)",

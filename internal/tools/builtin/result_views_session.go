@@ -232,6 +232,29 @@ const sessionCompactRecordSchema = `{
     "cap"
    ]
   },
+  "annotation": {
+    "type": "object",
+    "properties": {
+      "namespace": {"type": "string"},
+      "key": {"type": "string"},
+      "kind": {"type": "string"},
+      "name": {"type": "string"},
+      "fold": {"type": "boolean"}
+    },
+    "required": ["namespace", "key", "kind", "name", "fold"],
+    "additionalProperties": false
+  },
+  "annotated": {
+    "type": "object",
+    "properties": {
+      "total": {"type": "integer"},
+      "working": {"type": "integer"},
+      "waiting": {"type": "integer"},
+      "needs_you": {"type": "integer"}
+    },
+    "required": ["total", "working", "waiting", "needs_you"],
+    "additionalProperties": false
+  },
   "children": {
    "type": "object",
    "properties": {

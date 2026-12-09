@@ -54,6 +54,8 @@ const (
 
 // Info is the external read model returned by session list/get operations.
 type Info struct {
+	Annotation               *store.SessionAnnotation
+	Annotated                *store.SessionBoardCounts
 	InstanceID               string
 	InitiatorKind            string
 	InitiatorID              string

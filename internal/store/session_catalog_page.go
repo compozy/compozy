@@ -64,6 +64,7 @@ func (p SessionCatalogPosition) Validate() error {
 // explicit profile or the AllProfiles aggregate. Cursor decoding and
 // active-session overlay belong to the session manager.
 type SessionCatalogPageQuery struct {
+	AnnotationFilter *SessionAnnotationFilter
 	// FacetOverlayIDs removes durable copies of live sessions while retaining their pending approvals.
 	FacetOverlayIDs    []string
 	DefaultBranches    map[string][]string

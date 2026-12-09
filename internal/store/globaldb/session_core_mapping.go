@@ -35,6 +35,9 @@ func upsertSessionParams(record *sessionCatalogRecord) (sqlcgen.UpsertSessionPar
 		record.activityJSON,
 	)
 	applySessionCatalogLineage(&params, record)
+	if err := applySessionRegistrationAnnotation(&params, &session); err != nil {
+		return sqlcgen.UpsertSessionParams{}, err
+	}
 	return params, nil
 }
 

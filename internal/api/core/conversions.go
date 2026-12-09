@@ -75,6 +75,8 @@ func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.Sessio
 		Failure:                  SessionFailurePayloadFromStore(info.Failure),
 		AvailableCommands:        availableCommandPayloads(info.AdvertisedCommands),
 		Lineage:                  contract.SessionLineagePayloadFromStore(info.Lineage),
+		Annotation:               contract.SessionAnnotationPayloadFromStore(info.Annotation),
+		Annotated:                contract.SessionAnnotatedPayloadFromStore(info.Annotated),
 		CreatedAt:                info.CreatedAt,
 		UpdatedAt:                info.UpdatedAt,
 	}
@@ -150,6 +152,7 @@ func SessionPayloadFromStoreInfo(info *store.SessionInfo) contract.SessionPayloa
 		Failure:                  store.CloneSessionFailure(info.Failure),
 		ACPSessionID:             stringPointerValue(info.ACPSessionID),
 		Lineage:                  store.NormalizeSessionLineage(info.ID, info.Lineage),
+		Annotation:               info.Annotation,
 		Liveness:                 store.CloneSessionLivenessMeta(info.Liveness),
 		SoulSnapshotID:           strings.TrimSpace(info.SoulSnapshotID),
 		SoulDigest:               strings.TrimSpace(info.SoulDigest),
