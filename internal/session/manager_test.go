@@ -522,8 +522,8 @@ func TestManagerWorkAdmission(t *testing.T) {
 	t.Run("Should count admitted work while it waits to register prompt setup", func(t *testing.T) {
 		t.Parallel()
 
-		promptCtx, cancel := context.WithTimeout(t.Context(), time.Second)
-		defer cancel()
+		promptCtx, cancelPrompt := context.WithCancel(t.Context())
+		defer cancelPrompt()
 		gate := &admission.Gate{}
 		checked := make(chan struct{})
 		finish := make(chan struct{})
@@ -545,6 +545,8 @@ func TestManagerWorkAdmission(t *testing.T) {
 		})
 		h := newHarness(t, WithWorkAdmissionChecker(checker))
 		sess := createSession(t, h)
+		waitCtx, cancelWait := context.WithTimeout(t.Context(), time.Second)
+		defer cancelWait()
 		done := make(chan error, 1)
 		go func() {
 			_, err := h.manager.Prompt(promptCtx, sess.ID, "pending prompt")
@@ -552,7 +554,7 @@ func TestManagerWorkAdmission(t *testing.T) {
 		}()
 		select {
 		case <-checked:
-		case <-promptCtx.Done():
+		case <-waitCtx.Done():
 			t.Fatal("prompt never reached admission")
 		}
 		gate.Drain()
@@ -565,7 +567,7 @@ func TestManagerWorkAdmission(t *testing.T) {
 			if !errors.Is(err, setupErr) {
 				t.Fatalf("Prompt() error = %v, want %v", err, setupErr)
 			}
-		case <-promptCtx.Done():
+		case <-waitCtx.Done():
 			t.Fatal("prompt did not return")
 		}
 		if got := h.manager.ActivePromptExecutionCount(); got != 0 {

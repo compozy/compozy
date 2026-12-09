@@ -135,7 +135,8 @@ compozy doctor --only daemon -o json
 new work admission is closed` for new sessions, session restarts and prompts, task-run enqueue, and
 run claims. Task-run retry and recover are also rejected because they enqueue fresh child runs. Work
 admitted before the drain may finish; stop, interrupt, cancel, completion, failure, release,
-heartbeat, and other teardown controls remain available.
+heartbeat, and other teardown controls remain available. Queued prompts remain queued until
+admission reopens.
 
 `compozy drain --status` and `GET /api/drain` over HTTP or UDS report the current admission state
 and counts of active session executions and task claims. `safe_to_stop` is true once admission is

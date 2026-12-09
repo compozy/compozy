@@ -80,6 +80,15 @@ func (m *Manager) startNextQueuedInputPrompt(sessionID string) {
 	}
 }
 
+// ResumeQueuedInputDispatch wakes queues after daemon admission opens.
+func (m *Manager) ResumeQueuedInputDispatch() {
+	m.startTrackedPromptTask(func() {
+		for _, session := range m.activeSessions() {
+			m.startNextQueuedInputPrompt(session.ID)
+		}
+	})
+}
+
 // scheduleQueuedInputReselect re-kicks a queue whose selection stopped at its bound. It keeps retrying with
 // bounded backoff while selection still hits the bound (entries pending, session idle) and stops once a
 // pass dispatches, finds nothing to start, or the manager shuts down. Any turn end or enqueue also kicks.
@@ -134,11 +143,15 @@ func (m *Manager) tryStartNextQueuedInputPrompt(sessionID string, attempt int) b
 		m.startManagedInputPrompt(session, managedInputFromQueueEntry(&selected))
 		return false
 	}
-	dispatchCtx, unlock := m.lockSubagentInputDispatch(m.fallbackLifecycleContext(), &selected)
+	defer m.trackPromptAdmission(target)()
+	claimCtx := m.fallbackLifecycleContext()
+	if err := m.checkNewWorkAdmission(claimCtx); err != nil {
+		return false
+	}
+	dispatchCtx, unlock := m.lockSubagentInputDispatch(claimCtx, &selected)
 	defer unlock()
 	var entry store.SessionInputQueueEntry
 	var claimed bool
-	claimCtx := m.fallbackLifecycleContext()
 	claim := func(ctx context.Context) error {
 		var err error
 		entry, claimed, err = m.inputQueue.ClaimSelected(ctx, target, selected.ID)

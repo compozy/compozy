@@ -17,6 +17,12 @@ type sessionPromptExecutionCounter interface {
 	ActivePromptExecutionCount() int
 }
 
+func resumeQueuedInputDispatch(sessions SessionManager) {
+	if resumer, ok := sessions.(interface{ ResumeQueuedInputDispatch() }); ok {
+		resumer.ResumeQueuedInputDispatch()
+	}
+}
+
 // DrainState is the public daemon admission state.
 type DrainState = contract.DrainState
 
@@ -65,6 +71,10 @@ func (d *Daemon) UndrainFor(ctx context.Context, owner string) error {
 	}
 	if d.admission.UndrainFor(owner) {
 		d.runtimeLogger().Info("daemon: new-work admission restored", "state", DrainStateActive)
+		d.mu.Lock()
+		sessions := d.sessions
+		d.mu.Unlock()
+		resumeQueuedInputDispatch(sessions)
 	}
 	return nil
 }

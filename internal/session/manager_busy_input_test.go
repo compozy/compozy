@@ -107,6 +107,40 @@ func TestManagerInputClearObservability(t *testing.T) {
 }
 
 func TestManagerBusyInputQueue(t *testing.T) {
+	t.Run("Should preserve queued prompts during drain and dispatch them after admission reopens", func(t *testing.T) {
+		t.Parallel()
+
+		database := openManagerInputQueueStore(t)
+		gate := &admission.Gate{}
+		h := newHarness(t, WithSessionInputQueueStore(database), WithWorkAdmissionChecker(gate))
+		registerManagerInputQueueWorkspace(t, database, h)
+		sess := createSession(t, h)
+		registerManagerInputQueueSession(t, database, h, sess)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+		entry, _, err := database.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+			ID: "queued-before-drain", SessionID: sess.ID, Text: "parked", QueueCap: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		gate.Drain()
+		h.manager.startNextQueuedInputPrompt(sess.ID)
+		stored, err := database.GetSessionInputQueueEntry(t.Context(), sess.ID, entry.ID)
+		if err != nil || stored.Status != store.SessionInputQueueStatusQueued {
+			t.Fatalf("entry while draining = %#v, %v, want queued", stored, err)
+		}
+		if active := h.manager.ActivePromptExecutionCount(); active != 0 {
+			t.Fatalf("active executions while the queue is paused = %d, want zero", active)
+		}
+
+		gate.Undrain()
+		h.manager.ResumeQueuedInputDispatch()
+		waitForCondition(t, "dispatch of the preserved queue entry", func() bool {
+			return len(managerPromptCalls(h)) == 1
+		})
+	})
+
 	// Invariant: persisted stopped queues remain readable without acquiring a runtime;
 	// prompt mutations still require a promptable session. Owner: session manager queue suite.
 	t.Run("Should read a stopped session queue without making it promptable", func(t *testing.T) {

@@ -20,6 +20,8 @@ Start one prompt and claim one task run, then drain Compozy through one control 
 same state through the other transports, verify new work receives the stable temporary refusal, and
 finish the admitted prompt and run. Undrain and confirm new work succeeds. Repeat drain, restart the
 daemon, and confirm the in-memory state returns to active only after boot reconciliation.
+Queue a follow-up prompt before the drain. Finish the active turn while admission is closed, then
+verify the follow-up remains queued and begins after undrain.
 
 Read `compozy drain --status -o json` and `GET /api/drain` over HTTP and UDS with open
 admission. Confirm the readouts match and the daemon continues to accept work. Repeat with work
