@@ -93,7 +93,7 @@ export function Table(props: TableProps): ReactElement {
 }
 
 export function Stat(props: StatProps): ReactElement {
-  return createElement("transcript-stat", props);
+  return createElement<StatProps>("transcript-stat", props);
 }
 
 export function Progress(props: ProgressProps): ReactElement {
