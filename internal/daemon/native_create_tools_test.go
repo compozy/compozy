@@ -62,7 +62,9 @@ func TestNativeAgentCreate(t *testing.T) {
 			toolspkg.Scope{Operator: true},
 			toolspkg.CallRequest{
 				ToolID: toolspkg.ToolIDAgentCreate,
-				Input:  json.RawMessage(`{"name":"triage-legacy","scope":"global","prompt":"Triage.","workspace_access":""}`),
+				Input: json.RawMessage(
+					`{"name":"triage-legacy","scope":"global","prompt":"Triage.","workspace_access":""}`,
+				),
 			},
 		)
 		if err != nil {
@@ -78,7 +80,9 @@ func TestNativeAgentCreate(t *testing.T) {
 			toolspkg.Scope{Operator: true},
 			toolspkg.CallRequest{
 				ToolID: toolspkg.ToolIDAgentCreate,
-				Input:  json.RawMessage(`{"name":"triage-invalid","scope":"global","prompt":"Triage.","workspace_access":"all"}`),
+				Input: json.RawMessage(
+					`{"name":"triage-invalid","scope":"global","prompt":"Triage.","workspace_access":"all"}`,
+				),
 			},
 		)
 		toolErr, ok := errors.AsType[*toolspkg.ToolError](err)

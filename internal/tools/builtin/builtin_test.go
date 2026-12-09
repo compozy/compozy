@@ -37,7 +37,9 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		t.Parallel()
 		for _, descriptor := range nativeDescriptors {
 			switch descriptor.ID {
-			case "compozy__task_execution_profile_set", "compozy__task_run_review_list", "compozy__task_run_review_request":
+			case "compozy__task_execution_profile_set",
+				"compozy__task_run_review_list",
+				"compozy__task_run_review_request":
 				// These task inputs are removed with the loop substrate.
 			default:
 				assertNoEmptySchemaEnum(t, descriptor.ID, "input", descriptor.InputSchema)
@@ -2698,11 +2700,7 @@ func hasEmptySchemaEnum(value any) bool {
 			}
 		}
 	case []any:
-		for _, child := range node {
-			if hasEmptySchemaEnum(child) {
-				return true
-			}
-		}
+		return slices.ContainsFunc(node, hasEmptySchemaEnum)
 	}
 	return false
 }
