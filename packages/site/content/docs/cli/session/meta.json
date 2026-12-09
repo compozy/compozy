@@ -57,6 +57,7 @@
         "side",
         "soul",
         "subagents",
+        "tool-grant",
         "worktree"
     ]
 }

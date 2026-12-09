@@ -2228,6 +2228,17 @@ type SessionSubagentWake struct {
 	UpdatedAt       string `json:"updated_at"`
 }
 
+type SessionToolGrant struct {
+	ID          string         `json:"id"`
+	SessionID   string         `json:"session_id"`
+	Publisher   string         `json:"publisher"`
+	ToolPattern string         `json:"tool_pattern"`
+	Source      string         `json:"source"`
+	ReceiptID   string         `json:"receipt_id"`
+	CreatedAt   string         `json:"created_at"`
+	RevokedAt   sql.NullString `json:"revoked_at"`
+}
+
 type SessionWorkLink struct {
 	SessionID    string        `json:"session_id"`
 	WorkspaceID  string        `json:"workspace_id"`

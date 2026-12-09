@@ -307,6 +307,32 @@ func (c *Client) ListSessionSubagents(ctx context.Context, params ListSessionSub
 	return &out, nil
 }
 
+// ListSessionToolGrantsParams carries the path, query, and header parameters.
+type ListSessionToolGrantsParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
+// ListSessionToolGrants List session tool grants
+func (c *Client) ListSessionToolGrants(ctx context.Context, params ListSessionToolGrantsParams) (*SessionToolGrantListResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionToolGrantListResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListSessionToolsParams carries the path, query, and header parameters.
 type ListSessionToolsParams struct {
 	WorkspaceID string  `url:"workspace_id"`

@@ -14,6 +14,8 @@ import (
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/subprocess"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/compozy/compozy/internal/worktree"
 )
@@ -177,22 +179,22 @@ func (h *HostAPIHandler) acceptChild(
 	if checkout != nil {
 		opts.Worktree = checkout.ID
 	}
-	if params.GrantOwnTools {
-		// The session tool grant slice owns delegated consent.
-		result.Grant = "skipped"
-	}
-	raw, err := json.Marshal(childCreationReceipt{Intent: intent, Result: result})
+	accepted, err := childAcceptanceOptions(ctx, params, annotation, intent, opts, &result)
 	if err != nil {
-		return nil, fmt.Errorf("extension: encode child creation receipt: %w", err)
+		return nil, err
 	}
-	info, err := manager.CreateAccepted(ctx, &session.CreateAcceptedOpts{
-		Session: *opts, Annotation: annotation, AnnotationIntent: string(raw),
-	})
+	info, err := manager.CreateAccepted(ctx, accepted)
 	if errors.Is(err, store.ErrSessionAnnotationConflict) {
 		return nil, annotationConflictRPCError()
 	}
 	if err != nil {
 		return nil, err
+	}
+	if accepted.ChildToolGrant != nil {
+		result.Grant = "skipped"
+		if accepted.ChildToolGrant.Applied {
+			result.Grant = "applied"
+		}
 	}
 	result.SessionID, result.Created = info.ID, true
 	return result, nil
@@ -269,4 +271,47 @@ func (h *HostAPIHandler) undoFailedChildCheckout(ctx context.Context, checkout *
 		return errors.Join(cause, fmt.Errorf("extension: undo child checkout %q: %w", checkout.ID, err))
 	}
 	return cause
+}
+
+func childAcceptanceOptions(
+	ctx context.Context, params *extensioncontract.SessionsChildCreateParams, annotation *store.SessionAnnotation,
+	intent childCreationIntent, opts *session.CreateOpts, result *extensioncontract.SessionsChildCreateResult,
+) (*session.CreateAcceptedOpts, error) {
+	accepted := &session.CreateAcceptedOpts{Session: *opts, Annotation: annotation}
+	receipt := childCreationReceipt{Intent: intent, Result: *result}
+	if params.GrantOwnTools {
+		receipt.Result.Grant = "skipped"
+	}
+	raw, err := json.Marshal(receipt)
+	if err != nil {
+		return nil, fmt.Errorf("extension: encode child creation receipt: %w", err)
+	}
+	accepted.AnnotationIntent = string(raw)
+	if !params.GrantOwnTools {
+		return accepted, nil
+	}
+	publisher := annotation.Namespace
+	namespace, err := toolspkg.CanonicalToolID("ext", publisher)
+	if err != nil {
+		return nil, err
+	}
+	receiptID := subprocess.InboundRequestID(ctx)
+	if receiptID == "" {
+		receiptID, err = store.NewID("create")
+		if err != nil {
+			return nil, err
+		}
+	}
+	receipt.Result.Grant = "applied"
+	raw, err = json.Marshal(receipt)
+	if err != nil {
+		return nil, fmt.Errorf("extension: encode child grant receipt: %w", err)
+	}
+	accepted.ChildToolGrant = &store.ChildToolGrant{
+		ReceiptID: receiptID, AppliedAnnotationIntent: string(raw),
+		Grant: store.SessionToolGrant{
+			Publisher: publisher, Pattern: namespace.String() + "__*", Source: "create:" + publisher,
+		},
+	}
+	return accepted, nil
 }

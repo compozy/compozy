@@ -11,6 +11,12 @@ import (
 	"strings"
 )
 
+// StartTaskParams carries the path, query, and header parameters.
+type StartTaskParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
 // StartTask Start one task by enqueueing executable work
 func (c *Client) StartTask(ctx context.Context, params StartTaskParams, body TaskExecutionRequest) (*TaskExecutionResponse, error) {
 	path := "/api/tasks/{id}/start"

@@ -19,6 +19,7 @@ const (
 	MarkerPromptInterrupted      = "transcript_marker.prompt_interrupted"
 	MarkerPromptSuperseded       = "transcript_marker.prompt_superseded"
 	MarkerPromptSteered          = "transcript_marker.prompt_steered"
+	MarkerToolGrantRestricted    = "transcript_marker.tool_grant_restricted"
 	MarkerPromptQueued           = "transcript_marker.prompt_queued"
 	MarkerPromptAccepted         = "transcript_marker.prompt_accepted"
 	MarkerPromptDropped          = "transcript_marker.prompt_dropped"
@@ -175,6 +176,7 @@ func validMarkerKind(kind string) bool {
 		MarkerPromptSteered,
 		MarkerPromptSuperseded,
 		MarkerPromptQueued,
+		MarkerToolGrantRestricted,
 		MarkerPromptAccepted,
 		MarkerPromptDropped,
 		MarkerQueueCleared,

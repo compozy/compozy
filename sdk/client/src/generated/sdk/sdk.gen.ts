@@ -1151,6 +1151,9 @@ import type {
   ListSessionSubagentsData,
   ListSessionSubagentsErrors,
   ListSessionSubagentsResponses,
+  ListSessionToolGrantsData,
+  ListSessionToolGrantsErrors,
+  ListSessionToolGrantsResponses,
   ListSessionToolsData,
   ListSessionToolsErrors,
   ListSessionToolsResponses,
@@ -1631,6 +1634,9 @@ import type {
   RevokeRemoteDeviceData,
   RevokeRemoteDeviceErrors,
   RevokeRemoteDeviceResponses,
+  RevokeSessionToolGrantData,
+  RevokeSessionToolGrantErrors,
+  RevokeSessionToolGrantResponses,
   RevokeToolApprovalGrantData,
   RevokeToolApprovalGrantErrors,
   RevokeToolApprovalGrantResponses,
@@ -11088,6 +11094,52 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/subagents",
+      ...options,
+    });
+  }
+
+  /**
+   * List session tool grants
+   */
+  public listSessionToolGrants<ThrowOnError extends boolean = true>(
+    options: Options<ListSessionToolGrantsData, ThrowOnError>
+  ): RequestResult<
+    ListSessionToolGrantsResponses,
+    ListSessionToolGrantsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListSessionToolGrantsResponses,
+      ListSessionToolGrantsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants",
+      ...options,
+    });
+  }
+
+  /**
+   * Revoke a session tool grant
+   */
+  public revokeSessionToolGrant<ThrowOnError extends boolean = true>(
+    options: Options<RevokeSessionToolGrantData, ThrowOnError>
+  ): RequestResult<
+    RevokeSessionToolGrantResponses,
+    RevokeSessionToolGrantErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      RevokeSessionToolGrantResponses,
+      RevokeSessionToolGrantErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants/{grant}",
       ...options,
     });
   }

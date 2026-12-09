@@ -307,7 +307,7 @@ func (n *daemonNativeTools) sendSessionPrompt(
 		Mode: mode, ExpectedTurnID: expectedTurnID,
 		DeliveryContext: deliveryCtx,
 		Origin:          origin, NotifyOnComplete: input.NotifyOnComplete, Supersede: input.Supersede,
-		Caller:  nativeSessionPromptCaller(scope, req.ToolID),
+		Caller: nativeSessionPromptCaller(scope, req.ToolID), AllowCommands: target == nil && nativeHumanOperator(scope),
 		Runtime: core.PromptRuntimeSelectionFromPayload(input.Runtime), Attachments: attachments,
 	})
 	if err != nil {

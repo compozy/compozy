@@ -597,3 +597,67 @@ func TestGlobalDBSessionStopFactsMigration(t *testing.T) {
 		}
 	}
 }
+
+// Invariant: adding tool grants keeps pre-existing sessions addressable after migration and reopen.
+// Owner and suite: the global session migration stream.
+func TestGlobalDBSessionToolGrantMigration(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should retain session rows and cascade tool grants with their session", func(t *testing.T) {
+		t.Parallel()
+		ctx := globalMigrationTestContext(t)
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00241_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+		id := registerInputQueueMigrationPrefixSession(t, prior, now)
+		if err := prior.Close(); err != nil {
+			t.Fatal(err)
+		}
+		db, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		rows, err := db.ListSessions(ctx, store.SessionListQuery{
+			ID: id, ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+		})
+		if err != nil || len(rows) != 1 || rows[0].ID != id {
+			t.Fatalf("migrated sessions = %+v, %v; want %s", rows, err, id)
+		}
+		seedHumanSessionToolGrant(t, db, id, now)
+		if grants, err := db.ListSessionToolGrants(ctx, id, false); err != nil || len(grants) != 1 {
+			t.Fatalf("grants before session deletion = %+v, %v", grants, err)
+		}
+		if _, err := db.DB().ExecContext(ctx, "DELETE FROM sessions WHERE id = ?", id); err != nil {
+			t.Fatal(err)
+		}
+		if grants, err := db.ListSessionToolGrants(ctx, id, false); err != nil || len(grants) != 0 {
+			t.Fatalf("grants after session deletion = %+v, %v", grants, err)
+		}
+	})
+}
+
+func seedHumanSessionToolGrant(t *testing.T, db *GlobalDB, id string, now time.Time) {
+	t.Helper()
+	req := promptAdmissionRequest("ws-input-queue-workspace", id, "migration-grant", now)
+	req.HumanIngress = true
+	if _, _, err := db.ClaimSessionPromptAdmission(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	plan := store.PromptToolGrantPlan{Grants: []store.SessionToolGrant{
+		{Publisher: "swarm", Pattern: "ext__swarm__*", Source: "skill:swarm/swarm"},
+	}}
+	grant, err := db.CommitSessionPromptDispatchWithToolGrants(
+		t.Context(), req.WorkspaceID, id, req.IdempotencyKey, now, plan,
+	)
+	if err != nil || grant == nil || !grant.Applied {
+		t.Fatalf("seed grant = %+v, %v", grant, err)
+	}
+}

@@ -8255,6 +8255,7 @@ export type SendPromptResultPayload = {
     | "interrupt_fallback";
   target_session_id?: string;
   target_workspace_id?: string;
+  tool_grant?: SessionToolGrantResult | null;
   turn_id?: string;
 };
 
@@ -9566,6 +9567,30 @@ export type SessionStopPayload = {
   stop_cause?: string;
   stopped_after?: string;
   verified: boolean;
+};
+
+export type SessionToolGrant = {
+  created_at: string;
+  id: string;
+  pattern: string;
+  publisher: string;
+  revoked_at: string | null;
+  source: string;
+};
+
+export type SessionToolGrantListResponse = {
+  grants: Array<SessionToolGrant>;
+};
+
+export type SessionToolGrantResult = {
+  applied: boolean;
+  grant_id?: string;
+  reason?: string;
+};
+
+export type SessionToolGrantRevocation = {
+  id: string;
+  revoked_at: string;
 };
 
 export type SessionTranscriptFences = {
@@ -47144,6 +47169,116 @@ export type ListSessionSubagentsResponses = {
 
 export type ListSessionSubagentsResponse =
   ListSessionSubagentsResponses[keyof ListSessionSubagentsResponses];
+
+export type ListSessionToolGrantsData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants";
+};
+
+export type ListSessionToolGrantsErrors = {
+  /**
+   * Operator access required
+   */
+  403: ErrorPayload;
+  /**
+   * Session or grant not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Session tool grants are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListSessionToolGrantsError =
+  ListSessionToolGrantsErrors[keyof ListSessionToolGrantsErrors];
+
+export type ListSessionToolGrantsResponses = {
+  /**
+   * Success
+   */
+  200: SessionToolGrantListResponse;
+};
+
+export type ListSessionToolGrantsResponse =
+  ListSessionToolGrantsResponses[keyof ListSessionToolGrantsResponses];
+
+export type RevokeSessionToolGrantData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    session_id: string;
+    /**
+     * Grant ID
+     */
+    grant: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants/{grant}";
+};
+
+export type RevokeSessionToolGrantErrors = {
+  /**
+   * Operator access required
+   */
+  403: ErrorPayload;
+  /**
+   * Session or grant not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Session tool grants are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type RevokeSessionToolGrantError =
+  RevokeSessionToolGrantErrors[keyof RevokeSessionToolGrantErrors];
+
+export type RevokeSessionToolGrantResponses = {
+  /**
+   * Success
+   */
+  200: SessionToolGrantRevocation;
+};
+
+export type RevokeSessionToolGrantResponse =
+  RevokeSessionToolGrantResponses[keyof RevokeSessionToolGrantResponses];
 
 export type ListSessionToolsData = {
   body?: never;

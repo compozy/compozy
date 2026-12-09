@@ -63,6 +63,7 @@ type SessionAttachState struct {
 }
 
 type SessionInfo struct {
+	ChildToolGrant           *ChildToolGrant `json:"-"`
 	Annotation               *SessionAnnotation
 	AnnotationIntent         string `json:"-"`
 	InstanceID               string

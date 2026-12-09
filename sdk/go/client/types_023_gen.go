@@ -269,6 +269,34 @@ type SessionStopPayload struct {
 	Attention    string       `json:"attention,omitempty"`
 }
 
+// SessionToolGrant is a daemon API value.
+type SessionToolGrant struct {
+	ID        string     `json:"id"`
+	Publisher string     `json:"publisher"`
+	Pattern   string     `json:"pattern"`
+	Source    string     `json:"source"`
+	CreatedAt time.Time  `json:"created_at"`
+	RevokedAt *time.Time `json:"revoked_at"`
+}
+
+// SessionToolGrantListResponse is a daemon API value.
+type SessionToolGrantListResponse struct {
+	Grants []SessionToolGrant `json:"grants"`
+}
+
+// SessionToolGrantResult is a daemon API value.
+type SessionToolGrantResult struct {
+	Applied bool   `json:"applied"`
+	GrantID string `json:"grant_id,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// SessionToolGrantRevocation is a daemon API value.
+type SessionToolGrantRevocation struct {
+	ID        string    `json:"id"`
+	RevokedAt time.Time `json:"revoked_at"`
+}
+
 // SessionTranscriptFences is a daemon API value.
 type SessionTranscriptFences struct {
 	Epoch       int64 `json:"epoch"`
@@ -414,22 +442,3 @@ type SetSessionRuntimeRequest struct {
 type SetSettingsProviderEnabledRequest struct {
 	Enabled bool `json:"enabled"`
 }
-
-// SettingsActionMetadataPayload is a daemon API value.
-type SettingsActionMetadataPayload struct {
-	Name      string                   `json:"name"`
-	Available bool                     `json:"available"`
-	Behavior  SettingsMutationBehavior `json:"behavior"`
-}
-
-// SettingsApplyFailurePayload is a daemon API value.
-type SettingsApplyFailurePayload struct {
-	Subsystem  string         `json:"subsystem"`
-	Diagnostic DiagnosticItem `json:"diagnostic"`
-}
-
-// SettingsApplyLifecycle is a daemon API value.
-type SettingsApplyLifecycle string
-
-// SettingsApplyNextAction is a daemon API value.
-type SettingsApplyNextAction string

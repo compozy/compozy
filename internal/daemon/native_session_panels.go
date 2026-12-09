@@ -38,7 +38,7 @@ func (n *daemonNativeTools) sessionPanelRead(
 	if n.deps.SessionPanels == nil || n.deps.SessionPanels() == nil {
 		return toolspkg.ToolResult{}, nativeUnavailableError(req.ToolID, "session panels are unavailable")
 	}
-	workspaceID, err := n.nativePanelWorkspace(ctx, scope, req.ToolID, input.SessionID)
+	workspaceID, err := n.nativeOperatorTargetWorkspace(ctx, scope, req.ToolID, input.SessionID)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
@@ -62,7 +62,7 @@ func (n *daemonNativeTools) sessionPanelRead(
 	return structuredResult(result, "")
 }
 
-func (n *daemonNativeTools) nativePanelWorkspace(
+func (n *daemonNativeTools) nativeOperatorTargetWorkspace(
 	ctx context.Context, scope toolspkg.Scope, id toolspkg.ToolID, target string,
 ) (string, error) {
 	if !scope.Operator || scope.WorkspaceID != "" || scope.SessionID != "" {

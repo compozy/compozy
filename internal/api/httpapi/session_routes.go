@@ -28,6 +28,7 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	workspaceSessions := sessionOperations.Group(path)
 	workspaceSessions.GET("", handlers.ListSessions)
 	core.RegisterSessionPanelRoutes(workspaceSessions, handlers.BaseHandlers)
+	core.RegisterSessionToolGrantRoutes(workspaceSessions, handlers.BaseHandlers)
 	registerSessionLinkRoutes(workspaceSessions, handlers)
 	workspaceSessions.GET("/:session_id/subagents", handlers.ListSessionSubagents)
 	workspaceSessions.GET("/:session_id/monitors", handlers.ListSessionMonitors)

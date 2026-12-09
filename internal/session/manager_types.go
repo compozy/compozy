@@ -86,6 +86,7 @@ type CreateOpts struct {
 
 // CreateAcceptedOpts carries one logical user-session creation request.
 type CreateAcceptedOpts struct {
+	ChildToolGrant   *store.ChildToolGrant
 	Session          CreateOpts
 	Annotation       *store.SessionAnnotation
 	AnnotationIntent string

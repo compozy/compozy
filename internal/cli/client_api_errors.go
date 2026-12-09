@@ -231,7 +231,8 @@ func (e *daemonAPIError) Error() string {
 }
 
 func (e *daemonAPIError) cliExitCode() int {
-	if e == nil || e.payload.Code == account.ErrSignInRequired.Code {
+	if e == nil || e.payload.Code == account.ErrSignInRequired.Code ||
+		e.payload.Code == contract.SessionToolGrantNotFoundCode {
 		return 1
 	}
 	return apiStatusExitCode(e.statusCode)

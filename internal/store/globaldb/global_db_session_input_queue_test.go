@@ -5623,3 +5623,129 @@ func TestGlobalDBReplyWatchMigration(t *testing.T) {
 		assertCompleteMigrationStream(t, status, MigrationStream())
 	})
 }
+
+// Invariant [UT-025]: consent belongs to the human admission receipt and survives replays and revocation.
+// Owner and suite: global session prompt admission and input queue persistence.
+func TestSessionPromptToolGrantAdmission(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should commit grants with the prompt receipt and preserve revocation on replay", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		id := registerInputQueueSession(t, db)
+		now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+		req := promptAdmissionRequest("ws-input-queue-workspace", id, "tool-grant", now)
+		req.HumanIngress = true
+		plan := store.PromptToolGrantPlan{Grants: []store.SessionToolGrant{
+			{Publisher: "swarm", Pattern: "ext__swarm__*", Source: "skill:swarm/swarm"},
+		}}
+		if _, _, err := db.ClaimSessionPromptAdmission(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		if grants, err := db.ListSessionToolGrants(ctx, id, false); err != nil || len(grants) != 0 {
+			t.Fatalf("reserved receipt grants = %+v, %v", grants, err)
+		}
+		grant, err := db.CommitSessionPromptDispatchWithToolGrants(ctx, req.WorkspaceID, id, req.IdempotencyKey, now, plan)
+		if err != nil || grant == nil || !grant.Applied {
+			t.Fatalf("dispatch grant = %+v, %v", grant, err)
+		}
+		acceptance := store.SessionPromptAdmissionResult{Status: store.SessionPromptResultStatusAccepted, ToolGrant: grant}
+		if _, err := db.CompleteSessionPromptAdmission(ctx, req.WorkspaceID, id, req.IdempotencyKey, acceptance, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.RevokeSessionToolGrant(ctx, id, grant.GrantID); err != nil {
+			t.Fatal(err)
+		}
+		replay, found, err := db.ReplaySessionPromptAdmission(ctx, req)
+		if err != nil || !found || replay.Result == nil || replay.Result.ToolGrant == nil ||
+			*replay.Result.ToolGrant != *grant {
+			t.Fatalf("receipt replay = %+v, %t, %v", replay, found, err)
+		}
+		grants, err := db.ListSessionToolGrants(ctx, id, false)
+		if err != nil || len(grants) != 1 || grants[0].RevokedAt == nil || grants[0].Source != "skill:swarm/swarm" {
+			t.Fatalf("audit after replay = %+v, %v", grants, err)
+		}
+		if active, err := db.ListSessionToolGrants(ctx, id, true); err != nil || len(active) != 0 {
+			t.Fatalf("active grants = %+v, %v", active, err)
+		}
+	})
+
+	t.Run("Should refuse to write grants for nonhuman and app admissions", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		id := registerInputQueueSession(t, db)
+		now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+		for _, app := range []bool{false, true} {
+			req := promptAdmissionRequest("ws-input-queue-workspace", id, fmt.Sprintf("tool-grant-app-%t", app), now)
+			req.HumanIngress, req.AppIngress = app, app
+			plan := store.PromptToolGrantPlan{Grants: []store.SessionToolGrant{
+				{Publisher: "swarm", Pattern: "ext__swarm__*", Source: "skill:swarm/swarm"},
+			}}
+			if _, _, err := db.ClaimSessionPromptAdmission(t.Context(), req); err != nil {
+				t.Fatal(err)
+			}
+			grant, err := db.CommitSessionPromptDispatchWithToolGrants(
+				t.Context(), req.WorkspaceID, id, req.IdempotencyKey, now, plan,
+			)
+			if err != nil || grant != nil {
+				t.Fatalf("nonoperator app=%t grant = %+v, %v", app, grant, err)
+			}
+		}
+	})
+}
+
+// Invariant: only active, same-profile consent can be delegated as part of child registration.
+// Owner and suite: global session registration and grant persistence.
+func TestSessionToolGrantDelegatedConsent(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should record independent child consent and skip children created after revocation", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		parentID := registerInputQueueSession(t, db)
+		ctx := t.Context()
+		now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+		seedHumanSessionToolGrant(t, db, parentID, now)
+		active, err := db.ListSessionToolGrants(ctx, parentID, true)
+		if err != nil || len(active) != 1 {
+			t.Fatalf("parent grants = %+v, %v", active, err)
+		}
+		child := registerGrantTestChild(t, db, parentID, "first", now)
+		if !child.Applied {
+			t.Fatal("child consent was skipped with an active parent grant")
+		}
+		if _, err := db.RevokeSessionToolGrant(ctx, parentID, active[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		if grants, err := db.ListSessionToolGrants(ctx, "grant-child-first", true); err != nil || len(grants) != 1 ||
+			grants[0].Source != "create:swarm" {
+			t.Fatalf("first child grants after parent revoke = %+v, %v", grants, err)
+		}
+		if child := registerGrantTestChild(t, db, parentID, "second", now); child.Applied {
+			t.Fatal("child consent applied after the parent grant was revoked")
+		}
+		if grants, err := db.ListSessionToolGrants(ctx, "grant-child-second", false); err != nil || len(grants) != 0 {
+			t.Fatalf("second child grants = %+v, %v", grants, err)
+		}
+	})
+}
+
+func registerGrantTestChild(t *testing.T, db *GlobalDB, parentID, suffix string, now time.Time) *store.ChildToolGrant {
+	t.Helper()
+	grant := &store.ChildToolGrant{
+		Grant:     store.SessionToolGrant{Publisher: "swarm", Pattern: "ext__swarm__*", Source: "create:swarm"},
+		ReceiptID: "create-" + suffix, AppliedAnnotationIntent: `{"grant":"applied"}`,
+	}
+	err := db.RegisterSession(t.Context(), &store.SessionInfo{
+		ID: "grant-child-" + suffix, ProfileID: store.DefaultProfileID, AgentName: "coder",
+		WorkspaceID: "ws-input-queue-workspace", SessionType: "user", State: "active", CreatedAt: now,
+		Lineage:          &store.SessionLineage{ParentSessionID: parentID, Kind: store.LineageKindProvenance},
+		Annotation:       &store.SessionAnnotation{Namespace: "swarm", Key: "sw_test", Name: suffix, Kind: "member"},
+		AnnotationIntent: `{"grant":"skipped"}`, ChildToolGrant: grant,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return grant
+}

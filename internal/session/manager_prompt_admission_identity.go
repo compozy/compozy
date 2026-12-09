@@ -112,6 +112,7 @@ func (m *Manager) newPromptAdmissionRequest(
 	}
 	return store.SessionPromptAdmissionRequest{
 		HumanSpawnOrigin:         req.humanSpawnOrigin,
+		ToolGrantPlan:            req.toolGrantPlan,
 		ID:                       admissionID,
 		WorkspaceID:              workspaceID,
 		SessionID:                req.target,
@@ -257,6 +258,7 @@ func sendPromptResultFromAdmission(admission store.SessionPromptAdmission) (Send
 	stored := admission.Result
 	result := SendPromptResult{
 		TargetSessionID: admission.SessionID,
+		ToolGrant:       stored.ToolGrant,
 		Status:          stored.Status, Mode: BusyInputMode(stored.Mode),
 		HeldReason: stored.HeldReason, HeldInstanceID: stored.HeldInstanceID,
 		Delivery:      stored.Delivery,
@@ -282,6 +284,7 @@ func sendPromptResultFromAdmission(admission store.SessionPromptAdmission) (Send
 // sessionPromptAdmissionResult encodes delivery and Goal data for durable idempotent replay.
 func sessionPromptAdmissionResult(result SendPromptResult) (store.SessionPromptAdmissionResult, error) {
 	stored := store.SessionPromptAdmissionResult{
+		ToolGrant:  result.ToolGrant,
 		HeldReason: result.HeldReason, HeldInstanceID: result.HeldInstanceID,
 		Status: result.Status, Mode: string(result.Mode), Delivery: result.Delivery,
 		SteerDelivery: result.SteerDelivery,

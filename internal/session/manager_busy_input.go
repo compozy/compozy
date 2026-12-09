@@ -208,6 +208,9 @@ func (m *Manager) prepareSendPrompt(
 	if err := req.validatePromptAdmissionIdentity(); err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
+	if err := m.preparePromptToolGrants(ctx, &req); err != nil {
+		return sendPromptPreparation{}, nil, err
+	}
 	if req.meta.Origin != nil && !req.hasPromptAdmissionIdentity() {
 		return sendPromptPreparation{}, nil, errors.New("session: session message requires admission identity")
 	}

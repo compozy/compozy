@@ -7987,6 +7987,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List session tool grants */
+    get: operations["listSessionToolGrants"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants/{grant}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Revoke a session tool grant */
+    delete: operations["revokeSessionToolGrant"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/sessions/{session_id}/tools": {
     parameters: {
       query?: never;
@@ -17405,6 +17439,7 @@ export interface components {
         | "interrupt_fallback";
       target_session_id?: string;
       target_workspace_id?: string;
+      tool_grant?: components["schemas"]["SessionToolGrantResult"] | null;
       turn_id?: string;
     };
     SendPromptResultResponse: {
@@ -18774,6 +18809,29 @@ export interface components {
       stop_cause?: string;
       stopped_after?: string;
       verified: boolean;
+    };
+    SessionToolGrant: {
+      /** Format: date-time */
+      created_at: string;
+      id: string;
+      pattern: string;
+      publisher: string;
+      /** Format: date-time */
+      revoked_at: string | null;
+      source: string;
+    };
+    SessionToolGrantListResponse: {
+      grants: components["schemas"]["SessionToolGrant"][];
+    };
+    SessionToolGrantResult: {
+      applied: boolean;
+      grant_id?: string;
+      reason?: string;
+    };
+    SessionToolGrantRevocation: {
+      id: string;
+      /** Format: date-time */
+      revoked_at: string;
     };
     SessionTranscriptFences: {
       /** Format: int64 */
@@ -67666,6 +67724,136 @@ export interface operations {
         };
       };
       /** @description Subagents unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listSessionToolGrants: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace ID */
+        workspace_id: string;
+        /** @description Session ID */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionToolGrantListResponse"];
+        };
+      };
+      /** @description Operator access required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session or grant not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session tool grants are unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  revokeSessionToolGrant: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace ID */
+        workspace_id: string;
+        /** @description Session ID */
+        session_id: string;
+        /** @description Grant ID */
+        grant: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionToolGrantRevocation"];
+        };
+      };
+      /** @description Operator access required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session or grant not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session tool grants are unavailable */
       503: {
         headers: {
           [name: string]: unknown;

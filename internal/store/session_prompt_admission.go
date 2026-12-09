@@ -56,6 +56,8 @@ type SessionPromptAdmissionResult struct {
 	NewTurnID             string            `json:"new_turn_id,omitempty"`
 	CanceledQueuedEntries int               `json:"canceled_queued_entries,omitzero"`
 	Goal                  json.RawMessage   `json:"goal,omitempty"`
+
+	ToolGrant *SessionToolGrantResult `json:"tool_grant,omitempty"`
 }
 
 // SessionPromptAdmission is the durable command receipt for one external prompt or steer request.
@@ -93,6 +95,7 @@ type SessionPromptAdmission struct {
 
 // SessionPromptAdmissionRequest carries immutable command identity and request material.
 type SessionPromptAdmissionRequest struct {
+	ToolGrantPlan PromptToolGrantPlan
 	// InstanceTarget fences a named send against the current main inside admission.
 	InstanceTarget *InstancePromptTarget
 	// HumanSpawnOrigin inherits dispatch class only, never human permission or mention authority.

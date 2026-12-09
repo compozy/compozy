@@ -159,7 +159,7 @@ func (m *Manager) dispatchReservedPromptRequest(
 	}
 	turnState := newPromptRequestDispatchState(session, req, message)
 	turnState.turnTrace = turnTrace
-	if err := m.dispatchTurnStart(ctx, turnState); err != nil {
+	if err := m.dispatchTurnStartWithToolGrants(ctx, turnState, &req); err != nil {
 		return nil, err
 	}
 	return m.submitPromptInReservedSlot(

@@ -80,6 +80,7 @@ type sessionStartSpec struct {
 	deferRuntimeValidation   bool
 	annotation               *store.SessionAnnotation
 	annotationIntent         string
+	childToolGrant           *store.ChildToolGrant
 	discardStartFailure      bool
 	discardStartFailureWhen  func(error) bool
 	advertisedCommands       []store.SessionAdvertisedCommand

@@ -86,6 +86,10 @@ func (d *Daemon) bootToolRegistry(
 		return fmt.Errorf("daemon: create tool registry: %w", err)
 	}
 	bindSessionMCPAuthority(state, policyResolver, registry)
+	if commands, ok := state.commandService.(*sessionCommandService); ok {
+		commands.grantPolicy = policyResolver
+		commands.invalidateGrantTools = goalToolProjectionInvalidator(state)
+	}
 	state.toolRegistry = registry
 	state.toolsets = registry
 	state.toolApprovals = &boundToolApprovalIssuer{tokens: approvalTokens, registry: registry, binder: workspaceBinder}

@@ -33,12 +33,16 @@ func (m *Manager) CreateAccepted(ctx context.Context, optsInput *CreateAcceptedO
 	spec.deferRuntimeValidation = true
 	spec.annotation = opts.Annotation
 	spec.annotationIntent = opts.AnnotationIntent
+	spec.childToolGrant = opts.ChildToolGrant
 	accepted, err := m.acceptSessionStart(ctx, m.lifecycleCtx, &spec)
 	if err != nil {
 		return nil, err
 	}
 	if err := m.activateAcceptedLogicalSession(accepted); err != nil {
 		return nil, err
+	}
+	if opts.ChildToolGrant != nil && opts.ChildToolGrant.Applied {
+		m.invalidateSessionToolGrants()
 	}
 	return accepted.session.Info(), nil
 }

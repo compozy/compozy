@@ -101,6 +101,7 @@ type ReplyWatchRef struct{ ID, State string }
 
 // SendPromptResult reports how and when the daemon accepted input for delivery.
 type SendPromptResult struct {
+	ToolGrant             *store.SessionToolGrantResult
 	HeldReason            string
 	HeldInstanceID        string
 	TargetSessionID       string

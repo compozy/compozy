@@ -190,6 +190,7 @@ type SendPromptResultPayload struct {
 	CanceledQueuedEntries int                       `json:"canceled_queued_entries,omitzero"`
 	Side                  *SessionSideCommandResult `json:"side,omitzero"`
 	Goal                  *GoalCommandResult        `json:"goal,omitzero"`
+	ToolGrant             *SessionToolGrantResult   `json:"tool_grant,omitempty"`
 }
 
 // SendPromptResultResponse is a daemon API value.

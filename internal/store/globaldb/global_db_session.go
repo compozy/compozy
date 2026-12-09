@@ -313,7 +313,10 @@ func (g *SessionRepo) admitSessionRegistration(
 			return err
 		}
 	}
-	return g.registerSession(ctx, exec, &(session))
+	if session.ChildToolGrant != nil {
+		return g.registerSessionWithDelegatedGrant(ctx, exec, &session)
+	}
+	return g.registerSession(ctx, exec, &session)
 }
 
 // registerSession mirrors catalog metadata during recovery without admitting runtime work.
