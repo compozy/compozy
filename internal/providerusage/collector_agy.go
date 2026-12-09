@@ -30,6 +30,9 @@ const (
 	windowsPlatform    = "windows"
 	// The Code Assist backend serves quota only to Antigravity clients; the suffix names this reader.
 	agyUserAgent = "antigravity compozy-provider-usage"
+	// The Antigravity CLI meters its models on the daily Code Assist backend; the production
+	// host answers the same calls with a separate, untouched quota and model catalog.
+	agyBaseURL = "https://daily-cloudcode-pa.googleapis.com"
 )
 
 type AgyOption func(*AgyCollector)
@@ -46,7 +49,7 @@ var _ Collector = (*AgyCollector)(nil)
 
 func NewAgyCollector(options []CollectorOption, agyOptions ...AgyOption) *AgyCollector {
 	c := &AgyCollector{
-		collectorHTTP: newCollectorHTTP("https://cloudcode-pa.googleapis.com", options),
+		collectorHTTP: newCollectorHTTP(agyBaseURL, options),
 		keychain:      defaultAgyKeychain(),
 		platform:      runtime.GOOS,
 	}
@@ -296,10 +299,14 @@ func (resp agyAvailableModelsResponse) geminiWindows() ([]Window, error) {
 		if model.Disabled || model.IsInternal || !isAgyGeminiModel(modelID, model) {
 			continue
 		}
-		if model.QuotaInfo == nil || model.QuotaInfo.Remaining == nil {
+		if model.QuotaInfo == nil {
 			continue
 		}
-		remaining := *model.QuotaInfo.Remaining
+		fraction, ok := agyRemainingFraction(model.QuotaInfo.Remaining, model.QuotaInfo.Reset)
+		if !ok {
+			continue
+		}
+		remaining := *fraction
 		if !validCollectorPercent(remaining) || remaining > 1 {
 			sawMalformed = true
 			continue
@@ -475,11 +482,25 @@ func agyWindow(group string, bucket agyQuotaBucket) (Window, error) {
 	if group != "" {
 		window.Label = group + " · " + window.Label
 	}
-	if bucket.Remaining == nil || !validCollectorPercent(*bucket.Remaining) || *bucket.Remaining > 1 {
+	remaining, ok := agyRemainingFraction(bucket.Remaining, bucket.Reset)
+	if !ok || !validCollectorPercent(*remaining) || *remaining > 1 {
 		return Window{}, NewUsageError(ErrorCodeParseError, agyLabel)
 	}
-	window.UsedPercent = new((1 - *bucket.Remaining) * 100)
+	window.UsedPercent = new((1 - *remaining) * 100)
 	return window, nil
+}
+
+// agyRemainingFraction reads a quota fraction from proto3 JSON, which omits a zero
+// remainingFraction: an exhausted quota arrives with only its resetTime. A quota with
+// neither field carries no measurement.
+func agyRemainingFraction(remaining *float64, reset string) (*float64, bool) {
+	if remaining != nil {
+		return remaining, true
+	}
+	if strings.TrimSpace(reset) == "" {
+		return nil, false
+	}
+	return new(0.0), true
 }
 
 var agyWindowSeconds = map[string]int64{
