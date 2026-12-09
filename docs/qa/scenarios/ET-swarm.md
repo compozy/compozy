@@ -59,12 +59,15 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
 10. Open Messages while members post. Verify the day divider and message
     numbers, then combine a member filter, a kind filter, and a search.
     Inspect a citation outside the loaded window, load earlier messages to
-    the start, and return to the newest. Mark the feed read, reopen it, and
-    verify the unread count only includes later messages. Pause, send a
-    message addressed to a group, and verify the composer explains that
+    the start, and return to the newest. Navigate the position rail by pointer
+    and keyboard, including the unread tick and a preview tooltip. Mark the
+    feed read, reopen it, and verify the unread count only includes later
+    messages. Pause, send a message to a group, and verify the composer explains that
     wakes are held. Resume and check delivery. Finish and check that the
     composer disappears while the feed stays readable.
-11. In Members, inspect a working member and its helper. Open the brief,
+11. In Members, verify the urgency sections and their shared filter legend.
+    Expand a member's helpers, then switch to Grid. Pin and inspect a live
+    avatar and a cell in Previous members with the keyboard. Open the brief,
     check the worktree and usage details, and send a message to the member.
     Confirm Stop turn and verify the member stands by and remains in the
     roster. Change its runtime and verify the next turn uses the selection

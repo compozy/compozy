@@ -18,8 +18,10 @@ import {
   type PanelTab,
 } from "../types";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
+import { MemberRoster } from "./blocks/member-roster";
 import { SUPPORTED_PANEL_BLOCKS } from "./blocks/panel-block-registry";
 import { PanelBlockList, PanelBlockView } from "./blocks/panel-block-view";
+import { PanelBlockBoundary } from "./blocks/panel-block-states";
 import { SessionPanelFrame } from "./session-panel-frame";
 import { SessionPanelLinksContext } from "./session-panel-links";
 import {
@@ -215,9 +217,15 @@ export function SessionPanelHost({
   }
 
   const crashed = state.phase === "crashed";
+  const showMembers = descriptor.extension === "swarm" && currentTab?.id === "members";
   const body = (
     <div className="flex min-w-0 flex-1 flex-col gap-3 px-4 py-3" data-revision={revision}>
-      {currentTab ? (
+      {currentTab && showMembers ? (
+        <PanelBlockBoundary blockType="list" key={tree.header?.id}>
+          <MemberRoster blocks={currentTab.blocks} />
+        </PanelBlockBoundary>
+      ) : null}
+      {currentTab && !showMembers ? (
         <PanelBlockList
           blocks={currentTab.blocks}
           key={`${tree.header?.id ?? ""}:${currentTab.id}:${focusFeed ? focusRef : ""}`}

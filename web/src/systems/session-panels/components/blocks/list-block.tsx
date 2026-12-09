@@ -7,6 +7,11 @@ import { PanelListRow } from "./list-row";
 
 type PanelRowGroup = NonNullable<PanelBlock["groups"]>[number];
 
+interface ListRowsProps {
+  blockId?: string;
+  onInspect?: (row: PanelRow) => void;
+}
+
 /**
  * Above this many rows a group mounts only the rows near its viewport, so a long group (82
  * previous members) resolves its session bindings lazily.
@@ -14,25 +19,24 @@ type PanelRowGroup = NonNullable<PanelBlock["groups"]>[number];
 const PANEL_LIST_VIRTUAL_THRESHOLD = 40;
 
 /** A long group mounts only the rows near its viewport. */
-function VirtualRows({ rows, blockId }: { rows: readonly PanelRow[]; blockId?: string }) {
+function VirtualRows({ rows, ...props }: ListRowsProps & { rows: readonly PanelRow[] }) {
   const list = useVirtualList({ items: rows, getKey: row => row.id, estimateSize: () => 48 });
   return (
     <VirtualList
       className="max-h-[min(32rem,60vh)]"
       data-testid="panel-list-virtual"
       list={list}
-      renderItem={row => <PanelListRow blockId={blockId} row={row} />}
+      renderItem={row => <PanelListRow {...props} row={row} />}
     />
   );
 }
 
-function GroupRows({ rows, blockId }: { rows: readonly PanelRow[]; blockId?: string }) {
-  if (rows.length > PANEL_LIST_VIRTUAL_THRESHOLD)
-    return <VirtualRows blockId={blockId} rows={rows} />;
+function GroupRows({ rows, ...props }: ListRowsProps & { rows: readonly PanelRow[] }) {
+  if (rows.length > PANEL_LIST_VIRTUAL_THRESHOLD) return <VirtualRows {...props} rows={rows} />;
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       {rows.map(row => (
-        <PanelListRow blockId={blockId} key={row.id} row={row} />
+        <PanelListRow {...props} key={row.id} row={row} />
       ))}
     </div>
   );
@@ -43,15 +47,24 @@ function groupKey(group: PanelRowGroup): string {
   return `${group.title}:${group.rows[0]?.id ?? ""}`;
 }
 
-function PanelListGroup({ group, blockId }: { group: PanelRowGroup; blockId?: string }) {
-  const [collapsed, setCollapsed] = useState(Boolean(group.collapsed));
+function PanelListGroup({ group, ...props }: ListRowsProps & { group: PanelRowGroup }) {
+  const [collapsed, setCollapsed] = useState(() => Boolean(group.collapsed));
+  const staticHeading = props.onInspect && !group.collapsed;
   return (
     <section
       className="flex min-w-0 flex-col border-t border-line-soft pt-2 first:border-t-0 first:pt-0"
       data-collapsed={collapsed || undefined}
       data-slot="panel-list-group"
     >
-      {group.title ? (
+      {group.title && staticHeading ? (
+        <div className="flex h-7 items-center gap-1.5 px-1">
+          <Eyebrow className="text-muted-foreground">{group.title}</Eyebrow>
+          <span className="ml-auto text-micro text-subtle tabular-nums">
+            {group.count.toLocaleString()}
+          </span>
+        </div>
+      ) : null}
+      {group.title && !staticHeading ? (
         <button
           aria-expanded={!collapsed}
           className="group flex h-7 w-full items-center gap-1.5 rounded-sm px-1 text-left outline-none focus-visible:shadow-focus-ring"
@@ -65,15 +78,18 @@ function PanelListGroup({ group, blockId }: { group: PanelRowGroup; blockId?: st
               !collapsed && "rotate-90"
             )}
           />
-          <Eyebrow className="text-muted-foreground group-hover:text-fg">{group.title}</Eyebrow>
+          <Eyebrow className="text-muted-foreground group-hover:text-fg">
+            {group.title}
+            {props.onInspect ? ` (${group.count.toLocaleString()})` : null}
+          </Eyebrow>
           <span className="ml-auto text-micro text-subtle tabular-nums">
-            {group.count.toLocaleString()}
+            {props.onInspect ? (collapsed ? "Show" : "Hide") : group.count.toLocaleString()}
           </span>
         </button>
       ) : null}
       {collapsed ? null : (
         <div className="mt-0.5 min-w-0">
-          <GroupRows blockId={blockId} rows={group.rows} />
+          <GroupRows {...props} rows={group.rows} />
         </div>
       )}
     </section>
@@ -85,7 +101,13 @@ function PanelListGroup({ group, blockId }: { group: PanelRowGroup; blockId?: st
  * rows with nested children and an inline detail, and session-bound rows that the host fills
  * live (US-031).
  */
-export function ListBlock({ block }: { block: PanelBlock }) {
+export function ListBlock({
+  block,
+  onInspect,
+}: {
+  block: PanelBlock;
+  onInspect?: ListRowsProps["onInspect"];
+}) {
   const groups = block.groups ?? [];
   if (groups.every(group => group.rows.length === 0 && group.count === 0)) {
     return (
@@ -97,7 +119,12 @@ export function ListBlock({ block }: { block: PanelBlock }) {
   return (
     <div className="flex min-w-0 flex-col gap-2" data-slot="panel-list-block">
       {groups.map(group => (
-        <PanelListGroup blockId={block.id} group={group} key={groupKey(group)} />
+        <PanelListGroup
+          blockId={block.id}
+          group={group}
+          key={groupKey(group)}
+          onInspect={onInspect}
+        />
       ))}
     </div>
   );

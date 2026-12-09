@@ -5,6 +5,7 @@ import { usePanelFeed, type PanelFeed } from "../../hooks/use-panel-feed";
 import type { FeedRow } from "../../lib/panel-feed";
 import type { PanelBlock } from "../../types";
 import { PanelFeedItemRow } from "./feed-item-row";
+import { FeedPositionRail } from "./feed-position-rail";
 import { PanelFeedFilterBar, PanelFeedToolbar } from "./feed-toolbar";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 
@@ -167,10 +168,10 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
       {rows.length === 0 ? (
         <FeedEmpty block={block} feed={feed} />
       ) : (
-        <div className="relative flex min-h-0 flex-1 flex-col">
+        <div className="relative flex min-h-0 flex-1">
           <VirtualList
             aria-label="Feed"
-            className="flex-1 px-3 py-2"
+            className="min-w-0 flex-1 px-3 py-2"
             data-testid="panel-feed-viewport"
             header={<EarlierControl feed={feed} />}
             list={list}
@@ -194,6 +195,15 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
               </>
             )}
           />
+          {host.extensionName === "swarm" && block.id === "swarm-messages" ? (
+            <FeedPositionRail
+              activeKey={list.activeKey}
+              markedNumber={feed.markedNumber}
+              onJump={feed.jumpTo}
+              rows={rows}
+              visibleKeys={list.visibleKeys}
+            />
+          ) : null}
           {feed.showNewest ? (
             <div className="pointer-events-none absolute right-6 bottom-3 left-3 z-20 flex justify-center">
               <Button

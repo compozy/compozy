@@ -17,6 +17,7 @@ func TestSwarmPanel(t *testing.T) {
 	t.Parallel()
 	t.Run("Should agree on operator attention across read, open, status and badge [UT-053]", testPanelAttention)
 	t.Run("Should bound a large feed and fold retired members [UT-054]", testPanelMessagesAndMembers)
+	t.Run("Should group members by urgency and nest helpers in the same state", testPanelRosterUrgency)
 	t.Run("Should combine feed filters and persist the operator read cursor", testPanelMessageFilters)
 	t.Run("Should select earlier swarms as read-only history [UT-067]", testPanelHistory)
 	t.Run("Should replay stored turns and count mentions [UT-055]", testPanelActivity)
@@ -225,7 +226,7 @@ func assertVolumeRoster(t *testing.T, tree contracts.Panel) {
 		t.Fatalf("missing single roster block: %+v", tree.Tabs)
 	}
 	groups := tree.Tabs[index].Blocks[0].Groups
-	if len(groups) != 4 || groups[0].Title != "Lead" || groups[1].Title != "Active" ||
+	if len(groups) != 4 || groups[0].Title != "Lead" || groups[1].Title != "Working" ||
 		groups[2].Title != "Standing by" || groups[3].Title != "Previous members" ||
 		groups[3].Count != 82 || !groups[3].Collapsed {
 		t.Fatalf("roster groups = %+v", groups)
@@ -240,6 +241,40 @@ func assertVolumeRoster(t *testing.T, tree contracts.Panel) {
 		if slices.ContainsFunc(row.Actions, stopAction) {
 			t.Fatalf("standing by member has a stop action: %+v", row.Actions)
 		}
+	}
+}
+
+func testPanelRosterUrgency(t *testing.T) {
+	t.Parallel()
+	members := []memberSummary{
+		{Name: "lead", Kind: roleLead, Activity: "working"},
+		{Name: "review", Activity: "needs_operator"},
+		{Name: "docs", Activity: "failed"},
+		{Name: "api", Kind: roleMember, Activity: "working"},
+		{Name: "api-tests", Kind: roleHelper, AddedBy: "api", Activity: "working"},
+		{Name: "api-migration", Kind: roleHelper, AddedBy: "api", BlockedOn: []string{"docs"}},
+		{Name: "schema", Activity: "standing_by"},
+	}
+	catalog := make(map[string]contracts.AnnotatedSessionSummary, len(members))
+	for i := range members {
+		m := &members[i]
+		m.SessionID, m.State = "sess-"+m.Name, stateLive
+		catalog[m.SessionID] = snapshot("swarm", m.SessionID, m.Kind, m.Name, m.Activity)
+	}
+	roster := &panelRoster{statusResult: statusResult{Members: members}, catalog: catalog}
+	groups := roster.tab().Blocks[0].Groups
+	var titles []string
+	for _, group := range groups {
+		titles = append(titles, group.Title)
+	}
+	if want := []string{"Lead", "Needs you", "Failed", "Working", "Waiting", "Standing by"}; !slices.Equal(titles, want) {
+		t.Fatalf("group titles = %v, want %v", titles, want)
+	}
+	working, waiting := groups[3], groups[4]
+	if working.Count != 2 || len(working.Rows) != 1 || len(working.Rows[0].Children) != 1 ||
+		working.Rows[0].Children[0].ID != "api-tests" || waiting.Count != 1 ||
+		len(waiting.Rows) != 1 || waiting.Rows[0].ID != "api-migration" {
+		t.Fatalf("working = %+v, waiting = %+v", working, waiting)
 	}
 }
 

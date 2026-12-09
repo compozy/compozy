@@ -26,30 +26,22 @@ interface RowProps {
   row: PanelRow;
   depth?: number;
   blockId?: string;
+  onInspect?: (row: PanelRow) => void;
+  initiallyExpanded?: boolean;
 }
 
-export function PanelListRow({ row, depth = 0, blockId }: RowProps) {
-  const sessionId = row.session_id?.trim() ?? "";
-  if (sessionId)
-    return <SessionBoundRow blockId={blockId} depth={depth} row={row} sessionId={sessionId} />;
-  return <ListRowFrame blockId={blockId} depth={depth} row={row} />;
+export function PanelListRow({ depth = 0, ...props }: RowProps) {
+  const sessionId = props.row.session_id?.trim();
+  if (sessionId) return <SessionBoundRow {...props} depth={depth} sessionId={sessionId} />;
+  return <ListRowFrame {...props} depth={depth} />;
 }
 
-function SessionBoundRow({
-  row,
-  sessionId,
-  depth,
-  blockId,
-}: RowProps & { sessionId: string; depth: number }) {
+function SessionBoundRow({ sessionId, ...props }: RowProps & { sessionId: string; depth: number }) {
   const { workspaceId } = usePanelBlockHost();
   const bound = usePanelBoundSession(sessionId, workspaceId);
-  if (bound.kind === "unavailable") return <UnavailableSessionRow rowId={row.id} />;
-  if (bound.kind === "deleted") {
-    return <ListRowFrame blockId={blockId} deleted depth={depth} row={row} />;
-  }
-  return (
-    <ListRowFrame blockId={blockId} bound={bound} depth={depth} row={row} sessionId={sessionId} />
-  );
+  if (bound.kind === "unavailable") return <UnavailableSessionRow rowId={props.row.id} />;
+  if (bound.kind === "deleted") return <ListRowFrame {...props} deleted />;
+  return <ListRowFrame {...props} bound={bound} sessionId={sessionId} />;
 }
 
 function RowLeading({
@@ -187,6 +179,8 @@ function ListRowFrame({
   sessionId,
   blockId,
   deleted = false,
+  onInspect,
+  initiallyExpanded = false,
 }: RowProps & {
   depth: number;
   bound?: RowSession;
@@ -194,7 +188,8 @@ function ListRowFrame({
   deleted?: boolean;
 }) {
   const { renderBlocks, onOpenSession, sendEvent } = usePanelBlockHost();
-  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(() => initiallyExpanded);
+  const [helpersFolded, setHelpersFolded] = useState(() => Boolean(onInspect));
   const details = (row.detail ?? []).filter(
     block => !block.title || (block.type !== "form" && block.type !== "composer")
   );
@@ -203,6 +198,10 @@ function ListRowFrame({
     : (row.detail ?? []).filter(block => !details.includes(block) && block.id);
   const hasDetail = details.length > 0;
   const toggleDetail = () => {
+    if (onInspect) {
+      onInspect(row);
+      return;
+    }
     setDetailOpen(!detailOpen);
     if (blockId) sendEvent?.("focus", [{ block: blockId, member: detailOpen ? "" : row.id }]);
   };
@@ -218,7 +217,7 @@ function ListRowFrame({
     >
       <div className={cn(SUBAGENT_ROSTER_ROW_FRAME, "min-h-10 items-center pl-2")}>
         <button
-          aria-expanded={hasDetail ? detailOpen : undefined}
+          aria-expanded={hasDetail && !onInspect ? detailOpen : undefined}
           className="flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 text-left outline-none focus-visible:shadow-focus-inset disabled:cursor-default"
           disabled={!hasDetail}
           onClick={toggleDetail}
@@ -239,6 +238,23 @@ function ListRowFrame({
             <PlainRowText row={row} />
           )}
         </button>
+        {onInspect && children.length > 0 ? (
+          <Button
+            aria-expanded={!helpersFolded}
+            aria-label={`${helpersFolded ? "Show" : "Hide"} ${children.length} helpers for ${row.title}`}
+            onClick={() => setHelpersFolded(folded => !folded)}
+            size="xs"
+            type="button"
+            variant="quiet"
+          >
+            {helpersFolded ? (
+              <ChevronRight aria-hidden="true" />
+            ) : (
+              <ChevronDown aria-hidden="true" />
+            )}
+            +{children.length}
+          </Button>
+        ) : null}
         <RowTrail
           detailOpen={detailOpen}
           dialogs={dialogs}
@@ -256,12 +272,17 @@ function ListRowFrame({
           {renderBlocks(details)}
         </div>
       ) : null}
-      {children.length > 0 ? (
+      {children.length > 0 && !helpersFolded ? (
         <div className="pl-3">
           <TreeBranch>
             {children.map(child => (
               <TreeBranchNode key={child.id}>
-                <PanelListRow blockId={blockId} depth={depth + 1} row={child} />
+                <PanelListRow
+                  blockId={blockId}
+                  depth={depth + 1}
+                  onInspect={onInspect}
+                  row={child}
+                />
               </TreeBranchNode>
             ))}
           </TreeBranch>

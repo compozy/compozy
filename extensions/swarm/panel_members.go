@@ -17,6 +17,16 @@ const (
 	membersList = "swarm-members"
 )
 
+const (
+	rosterLead = iota
+	rosterNeedsYou
+	rosterFailed
+	rosterWorking
+	rosterWaiting
+	rosterStandingBy
+	rosterPrevious
+)
+
 type panelRoster struct {
 	statusResult
 	catalog  map[string]contracts.AnnotatedSessionSummary
@@ -29,36 +39,32 @@ type panelRoster struct {
 func (r *panelRoster) tab() contracts.PanelTab {
 	groups := []contracts.PanelRowGroup{
 		{Title: "Lead"},
-		{Title: "Active"},
+		{Title: "Needs you"},
+		{Title: "Failed"},
+		{Title: "Working"},
+		{Title: "Waiting"},
 		{Title: "Standing by"},
 		{Title: "Previous members", Collapsed: true},
 	}
-	members := make(map[string]memberSummary, len(r.Members))
-	helpers := make(map[string][]memberSummary)
+	helpers, nested := r.nestedHelpers()
 	for _, m := range r.Members {
-		members[m.Name] = m
-	}
-	for _, m := range r.Members {
-		if m.Kind == roleHelper && rosterNested(r, m, members[m.AddedBy]) {
-			if len(helpers[m.AddedBy]) < panelFeedLimit-1 {
-				helpers[m.AddedBy] = append(helpers[m.AddedBy], m)
-			}
-		}
-	}
-	for _, m := range r.Members {
-		if m.State == stateAdding || m.State == stateAddFailed ||
-			m.Kind == roleHelper && slices.ContainsFunc(helpers[m.AddedBy], func(child memberSummary) bool {
-				return child.Name == m.Name
-			}) {
+		if !rosterVisible(m) || nested[m.Name] {
 			continue
 		}
-		group := &groups[r.group(m)]
+		bucket := r.group(m)
+		group := &groups[bucket]
 		row := r.row(m, helpers[m.Name])
+		if m.Kind == roleHelper && m.AddedBy != "" && bucket != rosterPrevious {
+			row.SecondaryState = strings.TrimPrefix(row.SecondaryState+" · helper of "+m.AddedBy, " · ")
+		}
 		for _, helper := range helpers[m.Name] {
 			row.Children = append(row.Children, r.row(helper, nil))
 		}
 		group.Count += 1 + len(row.Children)
 		group.Rows = append(group.Rows, row)
+	}
+	for i := rosterNeedsYou; i < rosterPrevious; i++ {
+		slices.SortFunc(groups[i].Rows, func(a, b contracts.PanelRow) int { return cmp.Compare(a.Title, b.Title) })
 	}
 	groups = slices.DeleteFunc(groups, func(group contracts.PanelRowGroup) bool { return group.Count == 0 })
 	blocks := rosterBlocks(groups)
@@ -104,9 +110,24 @@ func rosterList(groups []contracts.PanelRowGroup, index int) contracts.PanelBloc
 	return panel.List(contracts.PanelBlock{ID: id, Groups: groups})
 }
 
-func rosterNested(r *panelRoster, helper, parent memberSummary) bool {
-	return parent.Name != "" && parent.Kind == roleMember && rosterVisible(parent) &&
-		rosterVisible(helper) && r.retired(parent) == r.retired(helper)
+func (r *panelRoster) nestedHelpers() (map[string][]memberSummary, map[string]bool) {
+	members := make(map[string]memberSummary, len(r.Members))
+	for _, m := range r.Members {
+		members[m.Name] = m
+	}
+	helpers := make(map[string][]memberSummary)
+	nested := make(map[string]bool)
+	for _, m := range r.Members {
+		if !rosterVisible(m) || m.Kind != roleHelper || len(helpers[m.AddedBy]) >= panelFeedLimit-1 {
+			continue
+		}
+		parent := members[m.AddedBy]
+		if parent.Kind == roleMember && rosterVisible(parent) && r.group(parent) == r.group(m) {
+			helpers[parent.Name] = append(helpers[parent.Name], m)
+			nested[m.Name] = true
+		}
+	}
+	return helpers, nested
 }
 
 func rosterVisible(m memberSummary) bool {
@@ -121,15 +142,26 @@ func (r *panelRoster) retired(m memberSummary) bool {
 func (r *panelRoster) group(m memberSummary) int {
 	switch {
 	case m.Kind == roleLead:
-		return 0
+		return rosterLead
 	case r.retired(m):
-		return 3
-	case m.pending == 0 && len(m.BlockedOn) == 0 && m.providerError == "" &&
-		(m.Activity == "" || m.Activity == "idle" || m.Activity == "standing_by" || m.Activity == "stopped"):
-		return 2
+		return rosterPrevious
+	case m.pending > 0 || m.Activity == "needs_operator":
+		return rosterNeedsYou
+	case rateLimitedMember(m):
+		return rosterStandingBy
+	case m.Activity == "failed":
+		return rosterFailed
+	case m.Activity == "working" || m.Activity == "starting":
+		return rosterWorking
+	case len(m.BlockedOn) > 0:
+		return rosterWaiting
 	default:
-		return 1
+		return rosterStandingBy
 	}
+}
+
+func rateLimitedMember(m memberSummary) bool {
+	return strings.HasPrefix(m.providerError, "provider_rate_limited")
 }
 
 func (r *panelRoster) row(m memberSummary, helpers []memberSummary) contracts.PanelRow {
@@ -164,7 +196,7 @@ func (r *panelRoster) secondaryState(m memberSummary) string {
 	switch {
 	case r.retired(m):
 		return "Retired"
-	case strings.HasPrefix(m.providerError, "provider_rate_limited"):
+	case rateLimitedMember(m):
 		return "Rate limited"
 	case len(m.BlockedOn) > 0:
 		return "Waiting on " + strings.Join(m.BlockedOn, ", ")
