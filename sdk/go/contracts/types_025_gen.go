@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+type TasksResponse struct {
+	Tasks  []TaskCatalogItemPayload `json:"tasks"`
+	Page   CountedCursorPagePayload `json:"page"`
+	Facets TaskCatalogFacetsPayload `json:"facets"`
+}
+
 type TerminalClosedPayload struct {
 	Event       HookEvent    `json:"event"`
 	Timestamp   time.Time    `json:"timestamp"`
@@ -355,17 +361,4 @@ type ToolPreCallPayload struct {
 	HasResultViews   bool            `json:"has_result_views,omitempty"`
 	PinnedResultView string          `json:"pinned_result_view,omitempty"`
 	ToolInput        json.RawMessage `json:"tool_input,omitempty"`
-}
-
-type ToolResult struct {
-	Content    []ToolContent              `json:"content,omitempty"`
-	Structured json.RawMessage            `json:"structured,omitempty"`
-	Preview    string                     `json:"preview,omitempty"`
-	Artifacts  []ArtifactRef              `json:"artifacts,omitempty"`
-	Metadata   map[string]json.RawMessage `json:"metadata,omitempty"`
-	Redactions []Redaction                `json:"redactions,omitempty"`
-	Truncated  bool                       `json:"truncated"`
-	Bytes      int64                      `json:"bytes"`
-	DurationMS int64                      `json:"duration_ms"`
-	Trust      ResultTrust                `json:"trust,omitempty"`
 }

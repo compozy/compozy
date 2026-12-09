@@ -80,7 +80,7 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 	},
 	{
 		Method: HostAPIMethod("sessions/read"),
-		Params: NamedType{Name: "SessionTargetParams", Value: SessionTargetParams{}},
+		Params: NamedType{Name: "SessionReadParams", Value: SessionReadParams{}},
 		Result: NamedType{Name: "SessionReadResult", Value: SessionReadResult{}},
 	},
 	{

@@ -156,6 +156,12 @@ type SessionTargetParams struct {
 	SessionID   string `json:"session_id"`
 }
 
+// SessionReadParams identifies one session within the extension's workspace.
+type SessionReadParams struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	SessionID   string `json:"session_id"`
+}
+
 // SessionReadResult is a bounded projection of one session's retained conversation.
 type SessionReadResult struct {
 	SessionID    string               `json:"session_id"`

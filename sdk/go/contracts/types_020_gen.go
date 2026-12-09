@@ -4,6 +4,11 @@ package contracts
 
 import "time"
 
+type SkillsListParams struct {
+	Workspace string `json:"workspace,omitempty"`
+	ForAgent  string `json:"for_agent,omitempty"`
+}
+
 type SourceKind string
 
 type SourceRef struct {
@@ -283,12 +288,4 @@ type SubagentSettledPayload struct {
 	Status          string                   `json:"status"`
 	Runtime         SubagentRuntimePayload   `json:"runtime"`
 	DurationMS      int64                    `json:"duration_ms"`
-}
-
-type SubagentSpawnPayload struct {
-	Isolation  string `json:"isolation"`
-	WorktreeID string `json:"worktree_id,omitempty"`
-	Title      string `json:"title"`
-	Role       string `json:"role"`
-	TaskChars  int    `json:"task_chars"`
 }

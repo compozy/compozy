@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+type SubagentSpawnPayload struct {
+	Isolation  string `json:"isolation"`
+	WorktreeID string `json:"worktree_id,omitempty"`
+	Title      string `json:"title"`
+	Role       string `json:"role"`
+	TaskChars  int    `json:"task_chars"`
+}
+
 type SubagentWorktreePayload struct {
 	ID                string                      `json:"id"`
 	Name              string                      `json:"name"`
@@ -311,10 +319,4 @@ type TaskDashboardParams struct {
 	OwnerKind     OwnerKind  `json:"owner_kind,omitempty"`
 	OwnerRef      string     `json:"owner_ref,omitempty"`
 	OriginKind    OriginKind `json:"origin_kind,omitempty"`
-}
-
-type TaskDashboardQueueDepthPayload struct {
-	Count               int       `json:"count"`
-	OldestQueuedAt      time.Time `json:"oldest_queued_at"`
-	OldestQueueAgeMilli int64     `json:"oldest_queue_age_ms"`
 }

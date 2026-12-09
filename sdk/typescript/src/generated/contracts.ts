@@ -4012,6 +4012,11 @@ export interface SessionPromptResult {
   canceled_queued_entries?: number;
 }
 
+export interface SessionReadParams {
+  workspace_id?: string;
+  session_id: string;
+}
+
 export interface SessionReadMessage {
   role: string;
   text: string;
@@ -7244,7 +7249,7 @@ export interface HostAPIMethodMap {
     result: SessionEvent[];
   };
   "sessions/read": {
-    params: SessionTargetParams;
+    params: SessionReadParams;
     result: SessionReadResult;
   };
   "sessions/soul/refresh": {

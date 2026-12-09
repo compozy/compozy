@@ -35,6 +35,7 @@ import type {
   SessionHealthGetParams,
   SessionHealthResponse,
   SessionPromptResult,
+  SessionReadParams,
   SessionReadResult,
   SessionSoulRefreshParams,
   SessionStatus,
@@ -85,7 +86,7 @@ export class HostAPI {
     unarchive: (params: SessionTargetParams) => Promise<SessionStatus>;
     status: (params: SessionTargetParams) => Promise<SessionStatus>;
     events: (params: SessionEventsParams) => Promise<SessionEvent[]>;
-    read: (params: SessionTargetParams) => Promise<SessionReadResult>;
+    read: (params: SessionReadParams) => Promise<SessionReadResult>;
     refreshSoul: (params: SessionSoulRefreshParams) => Promise<AgentSoulPayload>;
     health: (params: SessionHealthGetParams) => Promise<SessionHealthResponse>;
     authoredStatus: (params: SessionStatusGetParams) => Promise<SessionStatusResponse>;

@@ -267,6 +267,7 @@ export type {
   SessionPreStopPayload,
   SessionPromptResult,
   SessionReadMessage,
+  SessionReadParams,
   SessionReadResult,
   SessionSoulRefreshParams,
   SessionSoulRefreshRequest,

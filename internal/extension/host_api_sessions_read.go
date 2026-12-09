@@ -25,7 +25,7 @@ type hostAPITranscriptReader interface {
 }
 
 func (h *HostAPIHandler) handleSessionsRead(ctx context.Context, raw json.RawMessage) (any, error) {
-	var params hostAPISessionTargetParams
+	var params extensioncontract.SessionReadParams
 	if err := decodeHostAPIParams(raw, &params); err != nil {
 		return nil, err
 	}

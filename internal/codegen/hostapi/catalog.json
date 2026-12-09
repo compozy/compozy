@@ -187,8 +187,8 @@
         "wire": "sessions/read",
         "family": "core",
         "params": {
-            "name": "SessionTargetParams",
-            "value": "SessionTargetParams{}"
+            "name": "SessionReadParams",
+            "value": "SessionReadParams{}"
         },
         "result": {
             "name": "SessionReadResult",
