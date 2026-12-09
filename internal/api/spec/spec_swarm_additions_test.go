@@ -54,6 +54,47 @@ func addSwarmSessionSchemaFields(t *testing.T, baseline, components map[string]a
 	addAnnotationQueryParameters(t, baseline)
 }
 
+// The shared view transport gained optional fields for session panels and resync-capable clients.
+func addSwarmViewTransportSchemas(t *testing.T, baseline, oldComponents, newComponents map[string]any) {
+	t.Helper()
+	panel := map[string]any{"$ref": "#/components/schemas/Panel"}
+	collection := nullableSwarmComponent("ViewCollection")
+	if walkSchemaProperties(baseline, func(properties map[string]any) int {
+		if properties["view"] == nil || properties["chrome"] == nil || properties["sections"] == nil {
+			return 0
+		}
+		properties["panel"] = panel
+		return 1
+	}) == 0 {
+		t.Fatal("approved panel transport: no historical view payloads found")
+	}
+	if walkSchemaProperties(baseline, func(properties map[string]any) int {
+		if properties["view_session"] == nil || properties["handlers"] == nil || properties["generation"] == nil {
+			return 0
+		}
+		properties["collection"] = collection
+		properties["resync"] = map[string]any{"type": "boolean"}
+		return 1
+	}) == 0 {
+		t.Fatal("approved panel transport: no historical view frames found")
+	}
+	request := baseline
+	for _, key := range []string{
+		"paths", "/api/cmd-palette/views/{id}/open", "post", "requestBody", "content", "application/json", "schema",
+	} {
+		request = request[key].(map[string]any)
+	}
+	request["properties"].(map[string]any)["capabilities"] = map[string]any{
+		"type": "array", "items": map[string]any{"type": "string"},
+	}
+	if newComponents["Panel"] == nil || newComponents["ViewCollection"] == nil {
+		t.Fatal("approved panel transport: missing Panel or ViewCollection component")
+	}
+	walker := approvedAdditionWalker{oldComponents: oldComponents, components: newComponents}
+	walker.carryComponents(panel)
+	walker.carryComponents(collection)
+}
+
 func addSessionToolGrantSchemas(t *testing.T, baseline, components map[string]any) {
 	t.Helper()
 	if touched := walkSchemaProperties(baseline, func(properties map[string]any) int {
@@ -134,6 +175,10 @@ func nullableSwarmComponent(name string) map[string]any {
 
 func addAnnotationQueryParameters(t *testing.T, baseline map[string]any) {
 	t.Helper()
+	filters := []any{
+		map[string]any{"in": "query", "name": "annotation_namespace", "schema": map[string]any{"type": "string"}},
+		map[string]any{"in": "query", "name": "annotation_key", "schema": map[string]any{"type": "string"}},
+	}
 	paths := baseline["paths"].(map[string]any)
 	for _, path := range []string{"/api/sessions", "/api/workspaces/{workspace_id}/sessions", "/api/sessions/facets"} {
 		operation := paths[path].(map[string]any)["get"].(map[string]any)
@@ -144,9 +189,6 @@ func addAnnotationQueryParameters(t *testing.T, baseline map[string]any) {
 		if agent < 0 {
 			t.Fatalf("approved annotation filters: missing agent parameter at %s", path)
 		}
-		operation["parameters"] = slices.Insert(parameters, agent+1,
-			any(map[string]any{"in": "query", "name": "annotation_namespace", "schema": map[string]any{"type": "string"}}),
-			any(map[string]any{"in": "query", "name": "annotation_key", "schema": map[string]any{"type": "string"}}),
-		)
+		operation["parameters"] = slices.Insert(parameters, agent+1, filters...)
 	}
 }

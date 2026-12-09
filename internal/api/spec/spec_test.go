@@ -2849,7 +2849,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		browseSchema["required"] = append([]any{"categories"}, browseSchema["required"].([]any)...)
 
 		addCheckInToolSchemaFields(baseline)
-		addSessionCatalogExcludeRootParameter(baseline, current)
+		addSessionCatalogExcludeRootParameter(t, baseline)
 		addSessionCatalogFolderParameter(t, baseline)
 		addSessionCatalogAncestorsSchema(t, baseline)
 		// #1926: the session list page counts its running sessions beside its total.
@@ -2892,6 +2892,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		// add optional revision, expected_revision, and current_revision.
 		addDaemonOSAndSettingsRevisionSchemas(t, baseline, newComponents)
 		addSwarmSessionSchemaFields(t, baseline, oldComponents)
+		addSwarmViewTransportSchemas(t, baseline, oldComponents, newComponents)
 		assertExtensionAssetDocument(t, doc)
 		// Loop execution substrate adds the 9 loop.execution.* lifecycle hook events and cuts over Task surfaces.
 		addLoopExecutionHookEvents(t, baseline)
@@ -5891,34 +5892,22 @@ func addDaemonReadinessSchema(t *testing.T, baseline, current map[string]any) {
 	}
 }
 
-// addSessionCatalogExcludeRootParameter admits the additive exclude_root query
-// parameter on every session catalog route that gained it, at its current index.
-func addSessionCatalogExcludeRootParameter(baseline, current map[string]any) {
-	oldPaths := baseline["paths"].(map[string]any)
-	for path, item := range current["paths"].(map[string]any) {
-		oldItem, ok := oldPaths[path].(map[string]any)
-		if !ok {
-			continue
+// Session catalog routes gained the optional exclude_root query parameter after root.
+func addSessionCatalogExcludeRootParameter(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	paths := baseline["paths"].(map[string]any)
+	for _, path := range []string{specSessionsPath, "/api/workspaces/{workspace_id}/sessions", "/api/sessions/facets"} {
+		get := paths[path].(map[string]any)["get"].(map[string]any)
+		parameters := get["parameters"].([]any)
+		root := slices.IndexFunc(parameters, func(parameter any) bool {
+			return parameter.(map[string]any)["name"] == "root"
+		})
+		if root < 0 {
+			t.Fatalf("%s: historical catalog parameters are missing root", path)
 		}
-		newGet, ok := item.(map[string]any)["get"].(map[string]any)
-		if !ok {
-			continue
-		}
-		oldGet, ok := oldItem["get"].(map[string]any)
-		if !ok {
-			continue
-		}
-		newParameters, _ := newGet["parameters"].([]any)
-		for index, parameter := range newParameters {
-			if parameter.(map[string]any)["name"] != "exclude_root" {
-				continue
-			}
-			oldParameters, _ := oldGet["parameters"].([]any)
-			if index > len(oldParameters) {
-				index = len(oldParameters)
-			}
-			oldGet["parameters"] = slices.Insert(oldParameters, index, parameter)
-		}
+		get["parameters"] = slices.Insert(parameters, root+1, any(map[string]any{
+			"in": "query", "name": "exclude_root", "schema": map[string]any{"type": "string"},
+		}))
 	}
 }
 
