@@ -35,6 +35,7 @@ var HostAPISessionsHealthGetContract = HostAPIMethodContract[SessionHealthGetPar
 var HostAPISessionsStatusGetContract = HostAPIMethodContract[SessionStatusGetParams, SessionStatusResponse]{Method: HostAPIMethodSessionsStatusGet}
 var HostAPISessionsVerdictContract = HostAPIMethodContract[SessionsVerdictParams, SessionsVerdictResult]{Method: HostAPIMethodSessionsVerdict}
 var HostAPISessionsUsageContract = HostAPIMethodContract[SessionTargetParams, SessionUsage]{Method: HostAPIMethodSessionsUsage}
+var HostAPISessionsUsageSummaryContract = HostAPIMethodContract[SessionsUsageSummaryParams, SessionsUsageSummaryResult]{Method: HostAPIMethodSessionsUsageSummary}
 var HostAPIObserveHealthContract = HostAPIMethodContract[EmptyResult, ObserveHealth]{
 	Method:         HostAPIMethodObserveHealth,
 	OptionalParams: true,

@@ -138,6 +138,9 @@ func (h *testHost) Request(_ context.Context, method sdk.HostAPIMethod, params a
 			return err
 		}
 	}
+	if method == sdk.HostAPIMethodSessionsUsageSummary {
+		return nil
+	}
 	if method == sdk.HostAPIMethodSessionsStatus {
 		if h.failStatus {
 			h.failStatus = false

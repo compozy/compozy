@@ -497,6 +497,7 @@ func TestVerdictAndUsageWorkspaceBindings(t *testing.T) {
 	}{
 		{protocol.HostAPIMethodSessionsVerdict, HostAPIWorkspaceBindingPath, "workspace"},
 		{protocol.HostAPIMethodSessionsUsage, HostAPIWorkspaceBindingID, "workspace_id"},
+		{protocol.HostAPIMethodSessionsUsageSummary, HostAPIWorkspaceBindingID, "workspace_id"},
 	} {
 		t.Run(string(tc.method), func(t *testing.T) {
 			t.Parallel()

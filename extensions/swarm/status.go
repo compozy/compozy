@@ -74,8 +74,9 @@ type wakeCounts struct {
 }
 
 type usage struct {
-	TotalTokens int64 `json:"total_tokens"`
-	Complete    bool  `json:"complete"`
+	TotalTokens    int64    `json:"total_tokens"`
+	Complete       bool     `json:"complete"`
+	MissingMembers []string `json:"missing_members,omitempty"`
 }
 
 type keptWorktree struct {
@@ -108,12 +109,17 @@ func status(ctx context.Context, c call, input statusInput) (statusResult, error
 	if err != nil {
 		return statusResult{}, err
 	}
-	if err := refreshStatusWakes(ctx, c, id); err != nil {
-		slog.WarnContext(ctx, "Could not refresh swarm wakes", "swarm_id", id, "error", err)
+	summary, err := refreshStatus(ctx, c, id)
+	if err != nil {
+		slog.WarnContext(ctx, "Could not refresh swarm status", "swarm_id", id, "error", err)
 	}
 	r, err := readStatus(ctx, c.db, id)
 	if err != nil {
 		return statusResult{}, err
+	}
+	r.Usage = usageForStatus(summary, r.Members)
+	if r.State == statePaused && r.PauseCause == spendLimitCause {
+		r.Counts.NeedsOperator++
 	}
 	if r.State == stateFinished && len(r.KeptWorktrees) == 0 {
 		return r, nil
@@ -157,13 +163,20 @@ func removedKeptWorktree(ctx context.Context, c call, wt keptWorktree, row contr
 	return code == "worktree_not_found"
 }
 
-func refreshStatusWakes(ctx context.Context, c call, id string) error {
+func refreshStatus(ctx context.Context, c call, id string) (usageCheck, error) {
 	unlock, err := c.db.lockLifecycle(ctx, id)
 	if err != nil {
-		return err
+		return usageCheck{}, err
 	}
 	defer unlock()
-	return errors.Join(refreshWakeStatuses(ctx, c, id, ""), sendWakeNotice(ctx, c, id, time.Now()))
+	if _, err := messageSwarmState(ctx, c.db, id); err != nil {
+		return usageCheck{}, err
+	}
+	summary, err := readSwarmUsage(ctx, c, id)
+	if err == nil {
+		err = checkSpendLimit(ctx, c, id, &summary.totalTokens)
+	}
+	return summary, errors.Join(err, refreshWakeStatuses(ctx, c, id, ""), sendWakeNotice(ctx, c, id, time.Now()))
 }
 
 func (c *counts) countActivity(current string) {

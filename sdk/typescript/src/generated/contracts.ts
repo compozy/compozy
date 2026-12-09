@@ -68,6 +68,7 @@ export type HostAPIMethod =
   | "sessions/stop"
   | "sessions/unarchive"
   | "sessions/usage"
+  | "sessions/usage/summary"
   | "sessions/verdict"
   | "skills/list"
   | "view/patch"
@@ -5030,6 +5031,21 @@ export interface SessionsPromptParams {
   when_busy?: PromptWhenBusy;
 }
 
+export interface SessionsUsageSummaryParams {
+  workspace_id: string;
+  annotation: SessionAnnotationFilter;
+}
+
+export interface SessionUsageRow {
+  session_id: string;
+  usage: SessionUsage;
+}
+
+export interface SessionsUsageSummaryResult {
+  sessions: SessionUsageRow[];
+  complete: boolean;
+}
+
 export interface SessionsVerdictParams {
   workspace?: string;
   agent: string;
@@ -6801,6 +6817,10 @@ export interface HostAPIMethodMap {
   "sessions/usage": {
     params: SessionTargetParams;
     result: SessionUsage;
+  };
+  "sessions/usage/summary": {
+    params: SessionsUsageSummaryParams;
+    result: SessionsUsageSummaryResult;
   };
   "observe/health": {
     params: undefined;

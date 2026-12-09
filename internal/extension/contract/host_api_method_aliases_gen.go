@@ -30,6 +30,7 @@ const (
 	HostAPIMethodSessionsStatusGet        = extensionprotocol.HostAPIMethodSessionsStatusGet
 	HostAPIMethodSessionsVerdict          = extensionprotocol.HostAPIMethodSessionsVerdict
 	HostAPIMethodSessionsUsage            = extensionprotocol.HostAPIMethodSessionsUsage
+	HostAPIMethodSessionsUsageSummary     = extensionprotocol.HostAPIMethodSessionsUsageSummary
 	HostAPIMethodObserveHealth            = extensionprotocol.HostAPIMethodObserveHealth
 	HostAPIMethodListLogs                 = extensionprotocol.HostAPIMethodListLogs
 	HostAPIMethodLoopsUsage               = extensionprotocol.HostAPIMethodLoopsUsage

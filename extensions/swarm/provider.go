@@ -63,6 +63,7 @@ func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 			sdk.HostAPIMethodSessionsAnnotate,
 			sdk.HostAPIMethodSessionsList,
 			sdk.HostAPIMethodSessionsStatus,
+			sdk.HostAPIMethodSessionsUsageSummary,
 			sdk.HostAPIMethodSessionsChildrenCreate,
 			sdk.HostAPIMethodSessionsPrompt,
 			sdk.HostAPIMethodSessionsPromptStatus,
@@ -104,7 +105,7 @@ func RunProvider(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer)
 	if err != nil {
 		return err
 	}
-	ext.OnReady(p.wakeStartup)
+	ext.OnReady(p.startBackgroundChecks)
 	return ext.Run(ctx)
 }
 

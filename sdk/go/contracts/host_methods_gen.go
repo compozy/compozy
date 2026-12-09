@@ -30,6 +30,7 @@ const (
 	HostAPIMethodSessionsStatusGet        HostAPIMethod = "sessions/status/get"
 	HostAPIMethodSessionsVerdict          HostAPIMethod = "sessions/verdict"
 	HostAPIMethodSessionsUsage            HostAPIMethod = "sessions/usage"
+	HostAPIMethodSessionsUsageSummary     HostAPIMethod = "sessions/usage/summary"
 	HostAPIMethodObserveHealth            HostAPIMethod = "observe/health"
 	HostAPIMethodLogsList                 HostAPIMethod = "logs/list"
 	HostAPIMethodLoopsUsage               HostAPIMethod = "loops/usage"

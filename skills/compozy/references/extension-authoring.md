@@ -163,6 +163,13 @@ Declare `session.subscriber` and implement `sessions/changed` to receive the lat
 for sessions annotated with your extension’s namespace. Compare `stop_seq` and `stopped_by`
 even after a session resumes. Repair missed notices with `sessions/list` and include archives.
 
+Declare `sessions/usage/summary` with `session.read` to read usage for a group.
+Pass `workspace_id` and `annotation: { namespace, key }` with your extension's
+namespace and the exact group key. Each matching session in the acting profile
+returns `{ session_id, usage }` with the existing `sessions/usage` shape, including
+archived sessions. Check `complete` before treating the sum as final. It is false
+when any session has no reported total tokens.
+
 Use `worktrees/get` with `session.read` to inspect a working copy your extension created.
 Use `worktrees/remove` with `session.write` for guarded removal, and pass
 `landed_in: { "session_id": "sess-…" }` when removal requires the commits to be present in

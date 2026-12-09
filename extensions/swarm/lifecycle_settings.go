@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -28,6 +29,11 @@ func changeLimits(ctx context.Context, c call, in limitsInput) (limitsResult, er
 	if err != nil {
 		return limitsResult{}, err
 	}
+	unlock, err := c.db.lockLifecycle(ctx, a.swarmID)
+	if err != nil {
+		return limitsResult{}, err
+	}
+	defer unlock()
 	var result limitsResult
 	err = c.db.write(ctx, func(tx *sql.Tx) error {
 		if _, err := mutableSwarm(ctx, tx, a.swarmID); err != nil {
@@ -35,6 +41,18 @@ func changeLimits(ctx context.Context, c call, in limitsInput) (limitsResult, er
 		}
 		return applyLimits(ctx, tx, a.swarmID, in, &result.Limits)
 	})
+	if err == nil && len(in.SpendTokens) != 0 && result.Limits.SpendTokens != nil {
+		if checkErr := checkSpendLimit(ctx, c, a.swarmID, nil); checkErr != nil {
+			slog.WarnContext(
+				ctx,
+				"Could not check the updated swarm spend limit",
+				"swarm_id",
+				a.swarmID,
+				"error",
+				checkErr,
+			)
+		}
+	}
 	return result, err
 }
 
@@ -170,7 +188,13 @@ func recordRuntimeChange(
 		return err
 	}
 	return db.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE members SET runtime_json = ? WHERE swarm_id = ? AND name = ?", raw, id, name)
+		_, err := tx.ExecContext(
+			ctx,
+			"UPDATE members SET runtime_json = ? WHERE swarm_id = ? AND name = ?",
+			raw,
+			id,
+			name,
+		)
 		if err != nil {
 			return err
 		}

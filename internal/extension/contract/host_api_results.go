@@ -57,6 +57,21 @@ type SessionUsage struct {
 	TurnCount        int64    `json:"turn_count"`
 }
 
+type SessionsUsageSummaryParams struct {
+	WorkspaceID string                  `json:"workspace_id"`
+	Annotation  SessionAnnotationFilter `json:"annotation"`
+}
+
+type SessionUsageRow struct {
+	SessionID string       `json:"session_id"`
+	Usage     SessionUsage `json:"usage"`
+}
+
+type SessionsUsageSummaryResult struct {
+	Sessions []SessionUsageRow `json:"sessions"`
+	Complete bool              `json:"complete"`
+}
+
 // SessionsVerdictResult is the completed verdict turn.
 type SessionsVerdictResult struct {
 	SessionID      string `json:"session_id"`

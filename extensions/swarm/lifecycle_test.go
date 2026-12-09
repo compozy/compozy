@@ -22,6 +22,116 @@ func TestLifecycle(t *testing.T) {
 	t.Run("Should stop only a working live member under the caller's authority [UT-061]", testStopMember)
 	t.Run("Should persist and report the durable member runtime [UT-034]", testChangeRuntime)
 	t.Run("Should validate current limits and keep them separate from defaults [UT-035]", testChangeLimits)
+	t.Run("Should pause at the spend limit, hold queued wakes, and resume after an increase [UT-038]", testSpendPause)
+	t.Run("Should count known usage and pause when the limit is lowered [UT-038]", testPartialSpend)
+}
+
+func testSpendPause(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api")
+	ctx := t.Context()
+	var tokens int64 = 59
+	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "q-api"}, nil
+	}
+	host.onPromptStatus = func(p contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		return contracts.SessionPromptStatusResult{State: "queued", QueueEntryID: "q-api"}, nil
+	}
+	var cancellations int
+	host.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
+		switch method {
+		case sdk.HostAPIMethodSessionsUsageSummary:
+			params := in.(contracts.SessionsUsageSummaryParams)
+			if params.WorkspaceID != c.workspace || params.Annotation.Namespace != Name || params.Annotation.Key != id {
+				t.Fatalf("usage query = %#v", params)
+			}
+			*out.(*contracts.SessionsUsageSummaryResult) = contracts.SessionsUsageSummaryResult{
+				Sessions: []contracts.SessionUsageRow{
+					{SessionID: "sess-lead", Usage: contracts.SessionUsage{TotalTokens: new(int64(40))}},
+					{SessionID: "sess-api", Usage: contracts.SessionUsage{TotalTokens: &tokens}},
+				},
+				Complete: true,
+			}
+			return true, nil
+		case cancelInputMethod:
+			cancellations++
+			target := in.(contracts.SessionInputTargetParams)
+			if target.SessionID != "sess-api" || target.QueueEntryID != "q-api" {
+				t.Fatalf("canceled input = %#v", target)
+			}
+			return true, nil
+		}
+		return false, nil
+	}
+	setTestSpendLimit(t, c, "100")
+	requirePost(t, c, postInput{Text: "@api Continue", RequestID: "queued-before-limit"})
+
+	tokens++
+	p := &provider{stores: &stores{opened: map[string]*swarmStore{c.workspace: c.db}}}
+	if err := p.checkWorkspaceSpend(ctx, c.workspace, host); err != nil {
+		t.Fatal(err)
+	}
+	got, err := status(ctx, c, statusInput{})
+	if err != nil || got.State != statePaused || got.PauseCause != spendLimitCause ||
+		got.Usage.TotalTokens != 100 || !got.Usage.Complete || got.Counts.NeedsOperator != 1 ||
+		got.Wakes.Held != 1 || cancellations != 1 || len(host.prompts) != 1 {
+		t.Fatalf("spend pause = %#v, cancellations = %d, err = %v", got, cancellations, err)
+	}
+	if count := number(
+		t,
+		c.db,
+		"SELECT COUNT(*) FROM messages WHERE kind = 'system' AND text LIKE '%spend limit%'",
+	); count != 1 {
+		t.Fatalf("spend-limit messages = %d, want 1", count)
+	}
+	operator := c
+	operator.caller, operator.subject = sdk.ToolCaller{Kind: "human"}, "sess-lead"
+	_, err = resume(ctx, operator, controlInput{})
+	wantCode(t, err, codeSwarmState)
+	setTestSpendLimit(t, operator, "101")
+	opened, err := resume(ctx, operator, controlInput{})
+	if err != nil || opened.State != stateOpen || opened.HeldWakes != 0 || len(host.prompts) != 2 {
+		t.Fatalf("resume = %#v, prompts = %v, err = %v", opened, host.prompts, err)
+	}
+}
+
+func testPartialSpend(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api", "previous")
+	ctx := t.Context()
+	applySQL(t, c.db, "UPDATE members SET state = 'retired' WHERE name = 'previous'")
+	host.onRequest = func(method sdk.HostAPIMethod, _, out any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsUsageSummary {
+			return false, nil
+		}
+		out.(*contracts.SessionsUsageSummaryResult).Sessions = []contracts.SessionUsageRow{
+			{SessionID: "sess-lead", Usage: contracts.SessionUsage{TotalTokens: new(int64(70))}},
+			{SessionID: "sess-previous", Usage: contracts.SessionUsage{TotalTokens: new(int64(30))}},
+			{SessionID: "sess-api"},
+		}
+		return true, nil
+	}
+	setTestSpendLimit(t, c, "101")
+	got, err := status(ctx, c, statusInput{})
+	if err != nil || got.State != stateOpen || got.Usage.TotalTokens != 100 ||
+		got.Usage.Complete || !slices.Equal(got.Usage.MissingMembers, []string{"api"}) {
+		t.Fatalf("partial usage = %#v, status = %s, err = %v", got.Usage, got.State, err)
+	}
+	setTestSpendLimit(t, c, "99")
+	if state, err := messageSwarmState(ctx, c.db, got.SwarmID); err != nil || state != statePaused {
+		t.Fatalf("state after lowering limit = %q, %v", state, err)
+	}
+	setTestSpendLimit(t, c, "null")
+	if opened, err := resume(ctx, c, controlInput{}); err != nil || opened.State != stateOpen {
+		t.Fatalf("resume without spend limit = %#v, %v", opened, err)
+	}
+}
+
+func setTestSpendLimit(t *testing.T, c call, limit string) {
+	t.Helper()
+	if _, err := changeLimits(t.Context(), c, limitsInput{SpendTokens: []byte(limit)}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func testFinishKeptWorktrees(t *testing.T) {
@@ -84,7 +194,8 @@ func testLifecycleTransitions(t *testing.T) {
 		t.Fatalf("stop = %#v, %v, methods = %v", stopped, err, h.retired)
 	}
 	finished, err := finish(ctx, c, input)
-	if err != nil || finished.State != stateFinished || !slices.Equal(finished.Retired, []string{"api", "ui", "other"}) {
+	if err != nil || finished.State != stateFinished ||
+		!slices.Equal(finished.Retired, []string{"api", "ui", "other"}) {
 		t.Fatalf("finish = %#v, %v", finished, err)
 	}
 	_, err = pause(ctx, c, in)
@@ -294,7 +405,12 @@ func testChangeLimits(t *testing.T) {
 	startTestSwarm(t, p, c)
 	ctx := t.Context()
 	for _, value := range []int{1, 64} {
-		if r, err := changeLimits(ctx, c, limitsInput{LiveMembers: &value}); err != nil || r.Limits.LiveMembers != value {
+		if r, err := changeLimits(
+			ctx,
+			c,
+			limitsInput{LiveMembers: &value},
+		); err != nil ||
+			r.Limits.LiveMembers != value {
 			t.Fatalf("limit %d = %#v, %v", value, r, err)
 		}
 	}

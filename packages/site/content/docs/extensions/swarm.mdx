@@ -16,6 +16,11 @@ compozy tool invoke ext__swarm__status --input '{"swarm_id":"<swarm-id>"}' -o js
 
 Use the workspace and profile where the swarm started. Select a lead or member with `--session` to read its swarm without entering the swarm ID.
 
+Compare `usage.total_tokens` with `limits.spend_tokens` in the status result.
+Usage includes reported tokens from the lead and members, including archived
+members. When a session has no reported total, `usage.complete` is false and
+`usage.missing_members` names the affected roster entries.
+
 ## Control an active swarm
 
 ```bash
@@ -37,7 +42,12 @@ copy. Finish retires the remaining members and leaves the feed readable.
 
 Use `ext__swarm__set_runtime` with the member's name and runtime selection to
 save its runtime for upcoming turns. Use `ext__swarm__limits` to change the
-live-member limit or whether members can add helpers in the current swarm.
+live-member limit, spend limit, or whether members can add helpers in the current swarm.
+Set `spend_tokens` to a positive integer to cap known usage. At or above the
+limit, the swarm pauses with cause `spend_limit` and records a system message
+in the feed. Swarm checks usage every 30 seconds and when you change the spend
+limit. Running turns can finish. Raise the limit above current usage or set it
+to `null`, then resume.
 
 ## Set defaults
 

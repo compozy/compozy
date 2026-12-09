@@ -112,6 +112,11 @@ type SessionUsage struct {
 	TurnCount        int64    `json:"turn_count"`
 }
 
+type SessionUsageRow struct {
+	SessionID string       `json:"session_id"`
+	Usage     SessionUsage `json:"usage"`
+}
+
 type SessionsAnnotateParams struct {
 	RequireChildEligible bool                      `json:"require_child_eligible,omitempty"`
 	InvocationID         string                    `json:"invocation_id"`
@@ -178,6 +183,16 @@ type SessionsPromptParams struct {
 	WhenBusy          PromptWhenBusy                 `json:"when_busy,omitempty"`
 }
 
+type SessionsUsageSummaryParams struct {
+	WorkspaceID string                  `json:"workspace_id"`
+	Annotation  SessionAnnotationFilter `json:"annotation"`
+}
+
+type SessionsUsageSummaryResult struct {
+	Sessions []SessionUsageRow `json:"sessions"`
+	Complete bool              `json:"complete"`
+}
+
 type SessionsVerdictParams struct {
 	Workspace    string                         `json:"workspace,omitempty"`
 	Agent        string                         `json:"agent"`
@@ -187,25 +202,4 @@ type SessionsVerdictParams struct {
 	TimeoutMS    int64                          `json:"timeout_ms,omitempty"`
 	MaxTokens    int64                          `json:"max_tokens,omitempty"`
 	InvocationID string                         `json:"invocation_id,omitempty"`
-}
-
-type SessionsVerdictResult struct {
-	SessionID      string `json:"session_id"`
-	Text           string `json:"text"`
-	Tokens         *int64 `json:"tokens,omitempty"`
-	TokensReported bool   `json:"tokens_reported"`
-	Status         string `json:"status"`
-	StopReason     string `json:"stop_reason"`
-	StopError      string `json:"stop_error,omitempty"`
-	ArchiveError   string `json:"archive_error,omitempty"`
-	DurationMS     int64  `json:"duration_ms"`
-}
-
-type ShutdownRequest struct {
-	Reason     string `json:"reason"`
-	DeadlineMS int64  `json:"deadline_ms"`
-}
-
-type ShutdownResponse struct {
-	Acknowledged bool `json:"acknowledged"`
 }

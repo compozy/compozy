@@ -34,6 +34,7 @@ func TestAllHostAPIMethodsReturnsCanonicalWireOrder(t *testing.T) {
 			HostAPIMethodSessionsStatusGet,
 			HostAPIMethodSessionsVerdict,
 			HostAPIMethodSessionsUsage,
+			HostAPIMethodSessionsUsageSummary,
 			HostAPIMethodObserveHealth,
 			HostAPIMethodListLogs,
 			HostAPIMethodLoopsUsage,

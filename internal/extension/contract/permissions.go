@@ -73,6 +73,7 @@ var consentByHostAPIMethod = map[string]string{
 	"worktrees/remove":           permissionSessionWrite,
 	"sessions/verdict":           permissionSessionVerdict,
 	"sessions/usage":             permissionSessionRead,
+	"sessions/usage/summary":     permissionSessionRead,
 	"sessions/children/create":   permissionSessionWrite,
 	"sessions/annotate":          permissionSessionWrite,
 	"sessions/create":            permissionSessionWrite,

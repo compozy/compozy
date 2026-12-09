@@ -58,6 +58,8 @@ import type {
   SessionsCreateParams,
   SessionsListParams,
   SessionsPromptParams,
+  SessionsUsageSummaryParams,
+  SessionsUsageSummaryResult,
   SessionTargetParams,
   SessionEventsParams,
 } from "./types.js";
@@ -105,6 +107,7 @@ export class HostAPI {
     create: (params: SessionsCreateParams) => Promise<SessionCreateResult>;
     prompt: (params: SessionsPromptParams) => Promise<SessionPromptResult>;
     promptStatus: (params: SessionPromptStatusParams) => Promise<SessionPromptStatusResult>;
+    usageSummary: (params: SessionsUsageSummaryParams) => Promise<SessionsUsageSummaryResult>;
     stop: (params: SessionTargetParams) => Promise<Record<string, never>>;
     archive: (params: SessionTargetParams) => Promise<SessionStatus>;
     unarchive: (params: SessionTargetParams) => Promise<SessionStatus>;
@@ -193,6 +196,7 @@ export class HostAPI {
       refreshSoul: async params => await this.request("sessions/soul/refresh", params),
       health: async params => await this.request("sessions/health/get", params),
       authoredStatus: async params => await this.request("sessions/status/get", params),
+      usageSummary: async params => await this.request("sessions/usage/summary", params),
     };
 
     this.soul = {

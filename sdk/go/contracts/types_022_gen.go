@@ -4,6 +4,27 @@ package contracts
 
 import "time"
 
+type SessionsVerdictResult struct {
+	SessionID      string `json:"session_id"`
+	Text           string `json:"text"`
+	Tokens         *int64 `json:"tokens,omitempty"`
+	TokensReported bool   `json:"tokens_reported"`
+	Status         string `json:"status"`
+	StopReason     string `json:"stop_reason"`
+	StopError      string `json:"stop_error,omitempty"`
+	ArchiveError   string `json:"archive_error,omitempty"`
+	DurationMS     int64  `json:"duration_ms"`
+}
+
+type ShutdownRequest struct {
+	Reason     string `json:"reason"`
+	DeadlineMS int64  `json:"deadline_ms"`
+}
+
+type ShutdownResponse struct {
+	Acknowledged bool `json:"acknowledged"`
+}
+
 type SkillActivationPayload struct {
 	Active  bool                           `json:"active"`
 	Reasons []SkillActivationReasonPayload `json:"reasons,omitempty"`
@@ -268,20 +289,3 @@ const (
 	SteerDeliveryModeAfterTurn         SteerDeliveryMode = "after_turn"
 	SteerDeliveryModeInterruptFallback SteerDeliveryMode = "interrupt_fallback"
 )
-
-type StopReason string
-
-type StuckLoopExecution struct {
-	ExecutionID string              `json:"execution_id"`
-	LoopRunID   string              `json:"loop_run_id"`
-	Kind        LoopExecutionKind   `json:"kind"`
-	NodeID      string              `json:"node_id,omitempty"`
-	Status      LoopExecutionStatus `json:"status"`
-	OriginKind  OriginKind          `json:"origin_kind,omitempty"`
-	SessionID   string              `json:"session_id,omitempty"`
-	AgeMillis   int64               `json:"age_ms"`
-}
-
-type SubagentObservationPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
-}

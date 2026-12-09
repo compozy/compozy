@@ -566,6 +566,17 @@ Re-read `sessions/list` with your annotation namespace and `archive: "include"` 
 after startup or a missed notice. Use `stop_seq` with `stopped_by` to detect a stop that
 occurred before a session resumed. Existing sessions begin with a sequence of zero.
 
+### Read usage for an annotation group
+
+Declare `sessions/usage/summary` with `session.read`. Pass `workspace_id` and
+`annotation: { namespace, key }` with your extension name as the namespace and the
+exact group key. The host returns one `{ session_id, usage }` row per match in the
+acting profile, including archived sessions. Each row uses the same usage fields
+as `sessions/usage`. A row without reported total tokens leaves `total_tokens`
+absent and sets the summary's `complete` flag to false. A reported zero is complete.
+
+Use `SessionUsageSummary` in Go or `host.sessions.usageSummary` in TypeScript.
+
 ### Manage an extension-owned worktree
 
 Declare `worktrees/get` with `session.read` to read the path, branch, base commit, ahead

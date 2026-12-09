@@ -66,12 +66,17 @@ func pauseSwarm(ctx context.Context, c call, id, cause string, summary *string) 
 		if _, err := mutableSwarm(ctx, tx, id); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE swarms SET state = 'paused', epoch = epoch + 1, pause_cause = ?,
+		update, err := tx.ExecContext(ctx, `UPDATE swarms SET state = 'paused', epoch = epoch + 1, pause_cause = ?,
 			final_summary = COALESCE(final_summary, ?) WHERE id = ? AND
 			(state = 'open' OR (? = 'stop' AND final_summary IS NULL) OR (? IS NOT NULL AND final_summary IS NULL))`,
 			cause, summary, id, cause, summary)
 		if err != nil {
 			return err
+		}
+		if cause == spendLimitCause {
+			if err := recordSpendPause(ctx, tx, id, update); err != nil {
+				return err
+			}
 		}
 		if summary != nil {
 			_, err := tx.ExecContext(ctx, `UPDATE members SET finish_member = 1 WHERE swarm_id = ?
@@ -119,16 +124,20 @@ func resume(ctx context.Context, c call, in controlInput) (pauseResult, error) {
 func reopenSwarm(ctx context.Context, c call, id string) error {
 	var state string
 	var summary *string
-	err := c.db.QueryRowContext(ctx, "SELECT state, final_summary FROM swarms WHERE id = ?", id).
-		Scan(&state, &summary)
+	var limit *int64
+	err := c.db.QueryRowContext(ctx, "SELECT state, final_summary, limit_spend_tokens FROM swarms WHERE id = ?", id).
+		Scan(&state, &summary, &limit)
 	if errors.Is(err, sql.ErrNoRows) || state == stateStarting {
 		return swarmNotFound()
 	}
-	if err != nil || state == stateOpen {
+	if err != nil {
 		return err
 	}
-	if state != statePaused || summary != nil {
+	if (state != statePaused && state != stateOpen) || summary != nil {
 		return invalidState(state)
+	}
+	if err := allowSpendResume(ctx, c, id, state, limit); err != nil || state == stateOpen {
+		return err
 	}
 	if err := takeBackQueuedWakes(ctx, c, id); err != nil {
 		return err

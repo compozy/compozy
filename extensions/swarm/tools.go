@@ -45,7 +45,7 @@ func registerTools(ext *sdk.Extension, p *provider) error {
 			"type":"object","additionalProperties":false,"required":["summary","request_id"],
 			"properties":{"summary":{"type":"string"},"request_id":{"type":"string"},"captures":`+captureSchema+`}
 		}`), false, done),
-		register(ext, p, "status", "Read the swarm roster, state, and limits.", json.RawMessage(`{
+		register(ext, p, "status", "Read the swarm roster, state, usage, and limits.", json.RawMessage(`{
 			"type":"object","additionalProperties":false,"properties":{"swarm_id":{"type":"string"}}
 		}`), true, status),
 		register(ext, p, "list", "List swarms in the current workspace and profile.", json.RawMessage(`{

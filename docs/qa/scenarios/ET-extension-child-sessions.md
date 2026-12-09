@@ -6,7 +6,7 @@ persona: Ada
 journey: J-extension-distribution
 depends_on: [ET-extension-host-api-grant-continuity]
 expected: An extension can create and recover an annotated provenance child from an active tool invocation in its workspace and profile.
-entry_points: Extension Host API `sessions/children/create`, `sessions/annotate`, and `sessions/list`
+entry_points: Extension Host API `sessions/children/create`, `sessions/annotate`, `sessions/list`, and `sessions/usage/summary`
 qa_status: pending
 ---
 
@@ -23,3 +23,7 @@ qa_status: pending
 5. Try child creation from a coordinator and from a sessionless invocation. Verify
    `parent_policy_restricted` and `parent_required` respectively and check that neither request
    creates a session or worktree.
+6. Record token usage for one child and leave the other without a usage report. Call
+   `sessions/usage/summary` for their annotation group. Confirm both rows are present,
+   including the archived child, and that `complete` is false. Compare the reported
+   child's row with `sessions/usage` for that session.

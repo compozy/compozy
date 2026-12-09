@@ -21,6 +21,7 @@
             "sessions/runtime/set",
             "sessions/status",
             "sessions/stop",
+            "sessions/usage/summary",
             "worktrees/get",
             "worktrees/remove"
         ]
@@ -537,7 +538,7 @@
                     "kind": "extension_host"
                 },
                 "concurrency_safe": true,
-                "description": "Read the swarm roster, state, and limits.",
+                "description": "Read the swarm roster, state, usage, and limits.",
                 "handler": "status",
                 "input_schema": {
                     "type": "object",

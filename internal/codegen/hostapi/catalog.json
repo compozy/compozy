@@ -330,6 +330,19 @@
         }
     },
     {
+        "constant": "HostAPIMethodSessionsUsageSummary",
+        "wire": "sessions/usage/summary",
+        "family": "core",
+        "params": {
+            "name": "SessionsUsageSummaryParams",
+            "value": "SessionsUsageSummaryParams{}"
+        },
+        "result": {
+            "name": "SessionsUsageSummaryResult",
+            "value": "SessionsUsageSummaryResult{}"
+        }
+    },
+    {
         "constant": "HostAPIMethodObserveHealth",
         "wire": "observe/health",
         "family": "core",

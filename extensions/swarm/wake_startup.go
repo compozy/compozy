@@ -12,7 +12,39 @@ import (
 	sdk "github.com/compozy/compozy/sdk/go"
 )
 
-func (p *provider) wakeStartup(ctx context.Context, host *sdk.HostAPI, _ sdk.ExtensionSession) error {
+func (p *provider) startBackgroundChecks(ctx context.Context, host *sdk.HostAPI, _ sdk.ExtensionSession) error {
+	if err := p.visitSwarmWorkspaces(ctx, func(workspace string) {
+		p.checkSpendAndLog(ctx, workspace, host)
+		if err := p.recoverWorkspaceWakes(ctx, workspace, host); err != nil {
+			slog.WarnContext(ctx, "Could not recover swarm wakes", "workspace_id", workspace, "error", err)
+		}
+	}); err != nil {
+		return err
+	}
+	ticker := time.NewTicker(spendCheckInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			err := p.visitSwarmWorkspaces(ctx, func(workspace string) {
+				p.checkSpendAndLog(ctx, workspace, host)
+			})
+			if err != nil {
+				slog.WarnContext(ctx, "Could not list workspaces for swarm spend checks", "error", err)
+			}
+		}
+	}
+}
+
+func (p *provider) checkSpendAndLog(ctx context.Context, workspace string, host sessionHost) {
+	if err := p.checkWorkspaceSpend(ctx, workspace, host); err != nil && ctx.Err() == nil {
+		slog.WarnContext(ctx, "Could not check swarm spend", "workspace_id", workspace, "error", err)
+	}
+}
+
+func (p *provider) visitSwarmWorkspaces(ctx context.Context, visit func(string)) error {
 	root := p.stores.paths.ExtensionDataRoot
 	entries, err := os.ReadDir(root)
 	if errors.Is(err, os.ErrNotExist) {
@@ -36,9 +68,7 @@ func (p *provider) wakeStartup(ctx context.Context, host *sdk.HostAPI, _ sdk.Ext
 		if _, err := os.Stat(filepath.Join(root, entry.Name(), databaseName)); err != nil {
 			continue
 		}
-		if err := p.recoverWorkspaceWakes(ctx, workspace, host); err != nil {
-			slog.WarnContext(ctx, "Could not recover swarm wakes", "workspace_id", workspace, "error", err)
-		}
+		visit(workspace)
 	}
 	return nil
 }

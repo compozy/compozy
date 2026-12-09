@@ -135,6 +135,11 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Result: NamedType{Name: "SessionUsage", Value: SessionUsage{}},
 	},
 	{
+		Method: HostAPIMethod("sessions/usage/summary"),
+		Params: NamedType{Name: "SessionsUsageSummaryParams", Value: SessionsUsageSummaryParams{}},
+		Result: NamedType{Name: "SessionsUsageSummaryResult", Value: SessionsUsageSummaryResult{}},
+	},
+	{
 		Method:         HostAPIMethod("observe/health"),
 		Params:         NamedType{Name: "EmptyResult", Value: EmptyResult{}},
 		Result:         NamedType{Name: "ObserveHealth", Value: ObserveHealth{}},
