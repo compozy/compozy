@@ -1,3 +1,4 @@
+// Code generated from msw/mockServiceWorker.js. DO NOT EDIT.
 /* eslint-disable */
 /* tslint:disable */
 

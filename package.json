@@ -27,7 +27,7 @@
         "format": "oxfmt",
         "format:check": "bunx oxfmt --check",
         "lint": "bun run format:check && bunx oxlint --deny-warnings",
-        "msw:update": "bun --cwd web msw init public --no-save && bunx oxfmt web/public/mockServiceWorker.js",
+        "msw:update": "bun run scripts/sync-msw-worker.mjs && bunx oxfmt web/public/mockServiceWorker.js",
         "postinstall": "bash scripts/postinstall.sh",
         "prepare": "husky",
         "proto": "bun run --cwd web proto",
