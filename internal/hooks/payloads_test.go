@@ -804,6 +804,13 @@ func TestSubagentHookPayloads(t *testing.T) {
 		*cloned.Worktree.DirtyFiles = 99
 		*cloned.Worktree.ObservedAt = time.Time{}
 		cloned.Worktree.PullRequest.State = "closed"
+		// Both usage counters must be deep-cloned: mutating them through the
+		// clone must leave the original snapshot untouched.
+		*cloned.Usage.TotalTokens = 7
+		*cloned.Usage.ToolUses = 1
+		if *settled.Usage.TotalTokens != 99 || *settled.Usage.ToolUses != 3 {
+			t.Fatalf("async clone shared the usage counters: %#v", settled.Usage)
+		}
 		if !reflect.DeepEqual(got, settled) {
 			t.Fatal("async clone changed the original snapshot", settled)
 		}
