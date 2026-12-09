@@ -5,16 +5,14 @@ package subprocess
 import (
 	"os"
 	"os/exec"
-	"syscall"
+
+	"github.com/compozy/compozy/internal/procutil"
 )
 
-// applyWindowsBatchShaping routes a .cmd/.bat launch through cmd.exe with a
-// precisely quoted raw command line. The process group configuration installed
-// by configureManagedCommand is preserved because only CmdLine is added to the
-// existing SysProcAttr. It returns true when the command was shaped.
-func applyWindowsBatchShaping(cmd *exec.Cmd, resolvedPath string, args []string) bool {
-	if cmd == nil || !isWindowsBatchFile(resolvedPath) {
-		return false
+// applyWindowsBatchShaping routes a .cmd or .bat launch through cmd.exe.
+func applyWindowsBatchShaping(cmd *exec.Cmd, resolvedPath string, args []string) {
+	if !isWindowsBatchFile(resolvedPath) {
+		return
 	}
 
 	cmdExe, commandLine := windowsBatchLaunchCommand(resolvedPath, args, os.Getenv("SystemRoot"))
@@ -26,9 +24,5 @@ func applyWindowsBatchShaping(cmd *exec.Cmd, resolvedPath string, args []string)
 	// the raw string in SysProcAttr.CmdLine, which skips makeCmdLine escaping.
 	cmd.Args = []string{cmdExe, "/d", "/s", "/c"}
 
-	if cmd.SysProcAttr == nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{}
-	}
-	cmd.SysProcAttr.CmdLine = commandLine
-	return true
+	procutil.SetWindowsCommandLine(cmd, commandLine)
 }

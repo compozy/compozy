@@ -160,7 +160,7 @@ func TestWindowsBatchLaunchProtectsCmdMetacharacters(t *testing.T) {
 			t.Fatal("batch process did not exit within 45s")
 		}
 		if waitErr := proc.Wait(); waitErr != nil {
-			t.Fatalf("batch process exited with error; an unquoted metacharacter may have split the command: %v", waitErr)
+			t.Fatalf("Batch process exited with an error. A metacharacter may have split the command: %v", waitErr)
 		}
 
 		markerBytes, err := os.ReadFile(marker)
@@ -204,12 +204,12 @@ func TestWindowsBatchArgvHelperProcess(t *testing.T) {
 // npm .CMD shim uses: shaped cmd.exe -> fixture .CMD -> the re-executed test
 // binary, whose CRT CommandLineToArgvW decode is recorded. This asserts the
 // child actually receives the original argument, not merely that the raw %*
-// tail looks quoted. It covers arguments that combine literal quotes with cmd
-// metacharacters (the cmd/CRT double-escaping edge).
+// tail looks quoted. It covers literal quotes, cmd metacharacters and trailing
+// backslashes in paths with spaces.
 func TestWindowsBatchLaunchDeliversExactChildArgv(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should deliver quote and metacharacter arguments verbatim to the child", func(t *testing.T) {
+	t.Run("Should deliver each argument verbatim to the child", func(t *testing.T) {
 		t.Parallel()
 
 		arguments := []string{
@@ -217,6 +217,7 @@ func TestWindowsBatchLaunchDeliversExactChildArgv(t *testing.T) {
 			`a"b&c`,
 			`{"a b":"x&y","c":1}`,
 			`--url=https://host/?a=1&b=2`,
+			`C:\Program Files\CompozyOS\`,
 			"exit 0",
 		}
 
