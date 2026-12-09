@@ -29,8 +29,9 @@ func (c *promptChunkCoalescer) hasPending() bool {
 }
 
 func (c *promptChunkCoalescer) redactReply(event acp.AgentEvent) acp.AgentEvent {
-	switch event.Type {
-	case acp.EventTypeAgentMessage:
+	deltaType, endsMessage := promptMessageEvent(event.Type)
+	switch {
+	case deltaType == hookMessageDeltaTypeText:
 		if event.ParentToolCallID() != "" {
 			c.finishReply()
 			return event
@@ -40,10 +41,7 @@ func (c *promptChunkCoalescer) redactReply(event acp.AgentEvent) acp.AgentEvent 
 			event.Text = text
 			event.Raw = nil
 		}
-	case acp.EventTypeUsage, acp.EventTypeRuntimeProgress, acp.EventTypeRuntimeWarning,
-		acp.EventTypeNativeTask, acp.EventTypeAvailableCommands:
-		// Observations can arrive between chunks of the same reply.
-	default:
+	case endsMessage || deltaType == hookMessageDeltaTypeThought:
 		c.finishReply()
 	}
 	return event

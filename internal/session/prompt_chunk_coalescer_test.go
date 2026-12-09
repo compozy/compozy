@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
@@ -19,78 +20,103 @@ import (
 func TestPromptChunkCoalescing(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should redact a registered reply secret across batches and telemetry before stop", func(t *testing.T) {
-		t.Parallel()
-		h := newHarness(t)
-		cleanupTestManager(t, h.manager)
-		const (
-			secretPrefix = "kiwi-signal"
-			secretSuffix = "-moon-sugar"
-			secret       = secretPrefix + secretSuffix
-			filler       = "word "
-		)
-		h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
-			events := make(chan acp.AgentEvent, promptEventBatchMaxEvents+4)
-			for range promptEventBatchMaxEvents - 1 {
-				events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: filler}
+	for _, tc := range []struct {
+		name        string
+		observation acp.AgentEvent
+	}{
+		{
+			name:        "Should redact a split reply secret across a usage update",
+			observation: acp.AgentEvent{Type: acp.EventTypeUsage, Usage: &acp.TokenUsage{OutputTokens: new(int64(1))}},
+		},
+		{
+			name:        "Should redact a split reply secret across a progress update",
+			observation: acp.AgentEvent{Type: acp.EventTypeRuntimeProgress, Text: "Still working"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var ended []hookspkg.MessageEndPayload
+			hooks := &spyHookDispatcher{
+				dispatchMessageEndFn: func(
+					_ context.Context,
+					payload hookspkg.MessageEndPayload,
+				) (hookspkg.MessageEndPayload, error) {
+					ended = append(ended, payload)
+					return payload, nil
+				},
 			}
-			events <- acp.AgentEvent{
-				Type: acp.EventTypeAgentMessage, Text: "Answer " + secretPrefix,
-				Raw: []byte(`{"content":{"type":"text","text":"Answer ` + secretPrefix + `"}}`),
+			h := newHarness(t, WithHookSet(fullHookSet(hooks)))
+			cleanupTestManager(t, h.manager)
+			const (
+				secretSuffix = "-moon-sugar"
+				filler       = "word "
+			)
+			secretPrefix := "kiwi-signal-" + tc.observation.Type
+			secret := secretPrefix + secretSuffix
+			h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				events := make(chan acp.AgentEvent, promptEventBatchMaxEvents+3)
+				for range promptEventBatchMaxEvents - 1 {
+					events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: filler}
+				}
+				events <- acp.AgentEvent{
+					Type: acp.EventTypeAgentMessage, Text: "Answer " + secretPrefix,
+					Raw: []byte(`{"content":{"type":"text","text":"Answer ` + secretPrefix + `"}}`),
+				}
+				events <- tc.observation
+				events <- acp.AgentEvent{
+					Type: acp.EventTypeAgentMessage, Text: secretSuffix + " then ki",
+					Raw: []byte(`{"content":{"type":"text","text":"` + secretSuffix + ` then ki"}}`),
+				}
+				events <- acp.AgentEvent{Type: acp.EventTypeDone}
+				close(events)
+				return events, nil
 			}
-			events <- acp.AgentEvent{Type: acp.EventTypeUsage, Usage: &acp.TokenUsage{OutputTokens: new(int64(1))}}
-			events <- acp.AgentEvent{Type: acp.EventTypeRuntimeProgress, Text: "Still working"}
-			events <- acp.AgentEvent{
-				Type: acp.EventTypeAgentMessage, Text: secretSuffix + " then ki",
-				Raw: []byte(`{"content":{"type":"text","text":"` + secretSuffix + ` then ki"}}`),
+			target := createSession(t, h)
+			unregister := redact.RegisterDynamicSecret(secret)
+			target.addProviderSecretRedactions([]func(){unregister})
+			t.Cleanup(unregister)
+			stream, err := h.manager.Prompt(t.Context(), target.ID, "Check the answer")
+			if err != nil {
+				t.Fatal(err)
 			}
-			events <- acp.AgentEvent{Type: acp.EventTypeDone}
-			close(events)
-			return events, nil
-		}
-		target := createSession(t, h)
-		unregister := redact.RegisterDynamicSecret(secret)
-		target.addProviderSecretRedactions([]func(){unregister})
-		t.Cleanup(unregister)
-		stream, err := h.manager.Prompt(t.Context(), target.ID, "Check the answer")
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := strings.Repeat(filler, promptEventBatchMaxEvents-1) + "Answer " + redact.Marker + " then ki"
-		events := collectEvents(t, stream)
-		if got := strings.Join(agentEventTexts(events, acp.EventTypeAgentMessage), ""); got != want {
-			t.Fatal("stream did not redact the split secret while preserving ordinary text")
-		}
-		if countAgentEvents(events, acp.EventTypeUsage) != 1 ||
-			countAgentEvents(events, acp.EventTypeRuntimeProgress) != 1 {
-			t.Fatal("telemetry updates must still be delivered while the assistant reply is being redacted")
-		}
-		notifications := h.notifier.eventsForSession(target.ID)
-		if slices.ContainsFunc(notifications, func(event acp.AgentEvent) bool {
-			return strings.Contains(string(event.Raw), secretPrefix) ||
-				strings.Contains(string(event.Raw), secretSuffix)
-		}) {
-			t.Fatal("notification raw payload exposed a provider secret fragment")
-		}
+			want := strings.Repeat(filler, promptEventBatchMaxEvents-1) + "Answer " + redact.Marker + " then ki"
+			events := collectEvents(t, stream)
+			if got := strings.Join(agentEventTexts(events, acp.EventTypeAgentMessage), ""); got != want {
+				t.Fatal("stream did not redact the split secret while preserving ordinary text")
+			}
+			if countAgentEvents(events, tc.observation.Type) != 1 {
+				t.Fatalf("expected the %s update to be delivered", tc.observation.Type)
+			}
+			if len(ended) != 1 || ended[0].Text != want {
+				t.Fatal("message.end did not receive the complete redacted message")
+			}
+			notifications := h.notifier.eventsForSession(target.ID)
+			if slices.ContainsFunc(notifications, func(event acp.AgentEvent) bool {
+				return strings.Contains(string(event.Raw), secretPrefix) ||
+					strings.Contains(string(event.Raw), secretSuffix)
+			}) {
+				t.Fatal("notification raw payload exposed a provider secret fragment")
+			}
 
-		if err := h.manager.Stop(t.Context(), target.ID); err != nil {
-			t.Fatal(err)
-		}
-		if redact.ContainsRegisteredSecret(secret) {
-			t.Fatal("expected stop to release the session's secret registration")
-		}
-		page, err := h.manager.TranscriptPage(t.Context(), target.ID, transcript.PageQuery{ConversationTail: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(page.Entries) != 2 {
-			t.Fatalf("conversation contains %d messages, want 2", len(page.Entries))
-		}
-		got := strings.Join(strings.Fields(transcript.UIMessageText(page.Entries[1].Message)), " ")
-		if got != want {
-			t.Fatal("stopped-session transcript did not retain the redacted reply")
-		}
-	})
+			if err := h.manager.Stop(t.Context(), target.ID); err != nil {
+				t.Fatal(err)
+			}
+			if redact.ContainsRegisteredSecret(secret) {
+				t.Fatal("expected stop to release the session's secret registration")
+			}
+			page, err := h.manager.TranscriptPage(t.Context(), target.ID, transcript.PageQuery{ConversationTail: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(page.Entries) != 2 {
+				t.Fatalf("conversation contains %d messages, want 2", len(page.Entries))
+			}
+			got := strings.Join(strings.Fields(transcript.UIMessageText(page.Entries[1].Message)), " ")
+			if got != want {
+				t.Fatal("stopped-session transcript did not retain the redacted reply")
+			}
+		})
+	}
 
 	for _, tt := range []struct {
 		name     string
