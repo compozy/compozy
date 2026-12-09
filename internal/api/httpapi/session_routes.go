@@ -213,13 +213,20 @@ func registerSessionComponentRoutes(sessions gin.IRouter, handlers *Handlers) {
 		handlers.privilegedMutationGuard(),
 		handlers.RunSessionComponentAction,
 	)
-	const path = "/:session_id/components/:block_id/live"
-	sessions.POST(path, handlers.privilegedMutationGuard(), handlers.OpenSessionComponentLive)
-	sessions.GET(path+"/:view_session/stream", handlers.StreamSessionComponentLive)
 	sessions.POST(
-		path+"/:view_session/events",
+		"/:session_id/components/:block_id/live",
+		handlers.privilegedMutationGuard(),
+		handlers.OpenSessionComponentLive,
+	)
+	sessions.GET("/:session_id/components/:block_id/live/:view_session/stream", handlers.StreamSessionComponentLive)
+	sessions.POST(
+		"/:session_id/components/:block_id/live/:view_session/events",
 		handlers.privilegedMutationGuard(),
 		handlers.AdmitSessionComponentLiveEvent,
 	)
-	sessions.DELETE(path+"/:view_session", handlers.privilegedMutationGuard(), handlers.CloseSessionComponentLive)
+	sessions.DELETE(
+		"/:session_id/components/:block_id/live/:view_session",
+		handlers.privilegedMutationGuard(),
+		handlers.CloseSessionComponentLive,
+	)
 }

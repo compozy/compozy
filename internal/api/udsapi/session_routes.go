@@ -200,9 +200,8 @@ func registerSessionComponentRoutes(sessions gin.IRouter, handlers *Handlers) {
 	sessions.POST("/:session_id/components/resolve", handlers.ResolveSessionComponent)
 	sessions.GET("/:session_id/components/:block_id/actions", handlers.SessionComponentActions)
 	sessions.POST("/:session_id/components/:block_id/actions/:action_id", handlers.RunSessionComponentAction)
-	const path = "/:session_id/components/:block_id/live"
-	sessions.POST(path, handlers.OpenSessionComponentLive)
-	sessions.GET(path+"/:view_session/stream", handlers.StreamSessionComponentLive)
-	sessions.POST(path+"/:view_session/events", handlers.AdmitSessionComponentLiveEvent)
-	sessions.DELETE(path+"/:view_session", handlers.CloseSessionComponentLive)
+	sessions.POST("/:session_id/components/:block_id/live", handlers.OpenSessionComponentLive)
+	sessions.GET("/:session_id/components/:block_id/live/:view_session/stream", handlers.StreamSessionComponentLive)
+	sessions.POST("/:session_id/components/:block_id/live/:view_session/events", handlers.AdmitSessionComponentLiveEvent)
+	sessions.DELETE("/:session_id/components/:block_id/live/:view_session", handlers.CloseSessionComponentLive)
 }
