@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +13,9 @@ import (
 	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/store"
 )
+
+// ErrCorruptUpgradePublishRecord reports an unreadable or invalid telemetry-publish.json journal.
+var ErrCorruptUpgradePublishRecord = errors.New("globaldb: corrupt upgrade publish record")
 
 const (
 	// UpgradeStatusStateRunning marks an active copy-then-swap upgrade in progress.
@@ -29,6 +30,12 @@ const (
 	publishModeCoreOnly        = "core_only"
 	publishModeFreshTelemetry  = "fresh_telemetry"
 	publishModeCopiedTelemetry = "copied_telemetry"
+
+	sqliteWALSidecarSuffix = "-wal"
+	sqliteSHMSidecarSuffix = "-shm"
+
+	upgradeLogFromVersion = "from_version"
+	upgradeLogToVersion   = "to_version"
 
 	publishPhasePrepared         = "prepared"
 	publishPhaseTelemetryRenamed = "telemetry_renamed"
@@ -139,291 +146,18 @@ func readTelemetryPublishRecord(recordPath string) (telemetryPublishRecord, bool
 	}
 	var record telemetryPublishRecord
 	if err := json.Unmarshal(payload, &record); err != nil {
-		return telemetryPublishRecord{}, false, nil
+		return telemetryPublishRecord{}, false, fmt.Errorf(
+			"%w: decode %q: %w", ErrCorruptUpgradePublishRecord, recordPath, err,
+		)
 	}
-	return record, true, nil
-}
-
-// reconcilePendingUpgradePublication runs on every daemon open (both pre-upgrade and post-upgrade)
-// to roll back uncommitted Bucket 1A/1B telemetry renames OR recover missing .ok backup markers
-// after a crash between core rename and marker write.
-func reconcilePendingUpgradePublication(
-	ctx context.Context,
-	layout upgradeLayout,
-	liveVersion int64,
-) error {
-	record, found, err := readTelemetryPublishRecord(layout.telemetryPublishFile)
-	if err != nil || !found {
-		return err
+	switch record.Mode {
+	case "", publishModeCoreOnly, publishModeFreshTelemetry, publishModeCopiedTelemetry:
+		return record, true, nil
+	default:
+		return telemetryPublishRecord{}, false, fmt.Errorf(
+			"%w: unknown mode %q in %q", ErrCorruptUpgradePublishRecord, record.Mode, recordPath,
+		)
 	}
-	targetVersion := record.TargetVersion
-	if targetVersion <= 0 {
-		targetVersion = loopSubstrateMigrationVersion
-	}
-	if liveVersion >= targetVersion {
-		return reconcileCommittedPublish(ctx, layout, &record)
-	}
-	return reconcileUncommittedPublish(ctx, layout, &record, liveVersion)
-}
-
-func reconcileCommittedPublish(
-	ctx context.Context,
-	layout upgradeLayout,
-	record *telemetryPublishRecord,
-) error {
-	if err := store.SyncSQLiteUpgradeDirectory(layout.homeDir); err != nil {
-		return fmt.Errorf("globaldb: sync home dir during publish reconciliation: %w", err)
-	}
-	if strings.TrimSpace(record.CoreBackupPath) != "" {
-		markerPath := record.CoreBackupPath + upgradeBackupMarkerSuffix
-		if _, err := os.Lstat(markerPath); errors.Is(err, os.ErrNotExist) {
-			if err := verifyCommittedBackupPair(ctx, layout, record); err != nil {
-				slog.WarnContext(ctx, "globaldb: uncommitted backup failed verification during recovery", "error", err)
-			} else {
-				if err := store.WriteSQLiteUpgradeBackupMarker(markerPath); err != nil {
-					return fmt.Errorf("globaldb: recover backup marker %q: %w", markerPath, err)
-				}
-				if err := store.SyncSQLiteUpgradeDirectory(filepath.Dir(markerPath)); err != nil {
-					return fmt.Errorf("globaldb: sync backups dir after marker recovery: %w", err)
-				}
-				slog.InfoContext(ctx, "upgrade.backup.completed",
-					"from_version", record.SourceVersion,
-					"to_version", record.TargetVersion,
-					"recovered", true,
-				)
-			}
-		}
-	}
-	if err := removeFileIfPresent(layout.telemetryPublishFile); err != nil {
-		return err
-	}
-	if err := store.PruneSQLiteUpgradeBackups(layout.backupsDir, upgradeBackupRetentionCount); err != nil {
-		slog.WarnContext(ctx, "globaldb: prune upgrade backups during reconciliation", "error", err)
-	}
-	return nil
-}
-
-func verifyCommittedBackupPair(
-	ctx context.Context,
-	layout upgradeLayout,
-	record *telemetryPublishRecord,
-) error {
-	if err := verifyCommittedBackupFile(
-		ctx, record.CoreBackupPath, layout.livePath, record.SourceVersion, true,
-	); err != nil {
-		return err
-	}
-	if record.Mode == publishModeCopiedTelemetry && strings.TrimSpace(record.TelemetryBackupPath) != "" {
-		return verifyCommittedBackupFile(ctx, record.TelemetryBackupPath, layout.liveTelemetry, 0, false)
-	}
-	return nil
-}
-
-func verifyCommittedBackupFile(
-	ctx context.Context,
-	backupPath, livePath string,
-	wantVersion int64,
-	checkCoreVersion bool,
-) (retErr error) {
-	if !store.IsSQLiteUpgradeOwnedBackup(backupPath) {
-		return fmt.Errorf("backup %q is not upgrade-owned", backupPath)
-	}
-	if err := store.ValidateSQLiteUpgradePrivateCopy(backupPath); err != nil {
-		return fmt.Errorf("validate backup %q: %w", backupPath, err)
-	}
-	backupInfo, err := os.Lstat(backupPath)
-	if err != nil {
-		return err
-	}
-	if liveInfo, liveErr := os.Lstat(livePath); liveErr == nil && os.SameFile(backupInfo, liveInfo) {
-		return fmt.Errorf("backup %q shares inode with live %q", backupPath, livePath)
-	}
-	db, err := store.OpenSQLiteReadPool(ctx, backupPath)
-	if err != nil {
-		return fmt.Errorf("open backup %q read-only: %w", backupPath, err)
-	}
-	defer func() { retErr = errors.Join(retErr, db.Close()) }()
-	var qc string
-	if err := db.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&qc); err != nil || qc != "ok" {
-		return fmt.Errorf("backup %q quick_check=%q err=%v", backupPath, qc, err)
-	}
-	if checkCoreVersion && wantVersion > 0 {
-		status, err := store.Status(ctx, db, MigrationStream())
-		if err != nil {
-			return fmt.Errorf("inspect backup %q version: %w", backupPath, err)
-		}
-		if status.Version != wantVersion {
-			return fmt.Errorf("backup %q version=%d, want %d", backupPath, status.Version, wantVersion)
-		}
-	}
-	return nil
-}
-
-func reconcileUncommittedPublish(
-	ctx context.Context,
-	layout upgradeLayout,
-	record *telemetryPublishRecord,
-	liveVersion int64,
-) error {
-	mode := record.Mode
-	if mode == "" {
-		mode = publishModeFreshTelemetry
-	}
-	liveTelemetry := layout.liveTelemetry
-	if strings.TrimSpace(record.LiveTelemetryPath) != "" {
-		liveTelemetry = record.LiveTelemetryPath
-	}
-	liveCore := layout.livePath
-	if strings.TrimSpace(record.LiveCorePath) != "" {
-		liveCore = record.LiveCorePath
-	}
-	switch mode {
-	case publishModeFreshTelemetry:
-		if err := rollbackUncommittedFreshTelemetry(ctx, liveCore, liveTelemetry, record.Identity, liveVersion); err != nil {
-			return err
-		}
-	case publishModeCopiedTelemetry:
-		if strings.TrimSpace(record.TelemetryBackupPath) != "" {
-			if _, statErr := os.Lstat(record.TelemetryBackupPath); statErr == nil {
-				if err := restoreBackupOverLive(record.TelemetryBackupPath, liveTelemetry); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	if err := removeUnmarkedUpgradeBackup(record.CoreBackupPath); err != nil {
-		return err
-	}
-	if err := removeUnmarkedUpgradeBackup(record.TelemetryBackupPath); err != nil {
-		return err
-	}
-	return removeFileIfPresent(layout.telemetryPublishFile)
-}
-
-func removeUnmarkedUpgradeBackup(backupPath string) error {
-	clean := strings.TrimSpace(backupPath)
-	if clean == "" || !store.IsSQLiteUpgradeOwnedBackup(clean) {
-		return nil
-	}
-	markerBase := strings.TrimSuffix(clean, upgradeTelemetryBackupSuffix)
-	if _, err := os.Lstat(markerBase + upgradeBackupMarkerSuffix); err == nil {
-		return nil
-	}
-	return removeFileIfPresent(clean)
-}
-
-// restoreBackupOverLive atomically restores backupPath over livePath using a private sibling temp
-// file + fsync + rename so backupPath stays intact until livePath is durably replaced.
-func restoreBackupOverLive(backupPath, livePath string) (retErr error) {
-	liveDir := filepath.Dir(livePath)
-	// #nosec G304 -- backupPath is an internal upgrade backup file validated by the caller.
-	src, err := os.Open(backupPath)
-	if err != nil {
-		return fmt.Errorf("globaldb: open backup %q for rollback restore: %w", backupPath, err)
-	}
-	tmp, err := os.CreateTemp(liveDir, ".upgrade-restore-*")
-	if err != nil {
-		return errors.Join(fmt.Errorf("globaldb: create rollback temp in %q: %w", liveDir, err), src.Close())
-	}
-	tmpPath := tmp.Name()
-	renamed := false
-	defer func() {
-		if !renamed {
-			retErr = errors.Join(retErr, removeFileIfPresent(tmpPath))
-		}
-	}()
-	if err := os.Chmod(tmpPath, 0o600); err != nil {
-		return errors.Join(err, tmp.Close(), src.Close())
-	}
-	_, copyErr := io.Copy(tmp, src)
-	if err := errors.Join(copyErr, src.Close(), tmp.Close()); err != nil {
-		return fmt.Errorf("globaldb: copy rollback backup %q: %w", backupPath, err)
-	}
-	if err := store.SyncSQLiteUpgradeFile(tmpPath); err != nil {
-		return fmt.Errorf("globaldb: sync rollback temp %q: %w", tmpPath, err)
-	}
-	for _, suffix := range []string{"-wal", "-shm"} {
-		if err := removeFileIfPresent(livePath + suffix); err != nil {
-			return fmt.Errorf("globaldb: remove sidecar %q before rollback: %w", livePath+suffix, err)
-		}
-	}
-	if err := os.Rename(tmpPath, livePath); err != nil {
-		return fmt.Errorf("globaldb: restore %q from %q: %w", livePath, backupPath, err)
-	}
-	renamed = true
-	if err := store.SyncSQLiteUpgradeDirectory(liveDir); err != nil {
-		return fmt.Errorf("globaldb: sync %q after rollback restore: %w", liveDir, err)
-	}
-	return nil
-}
-
-func reconcileSteadyStateUpgradeArtifacts(ctx context.Context, layout upgradeLayout) {
-	if _, err := os.Lstat(layout.telemetryPublishFile); err == nil {
-		return
-	}
-	if err := RemoveUpgradeStatus(layout.statusFile); err != nil {
-		slog.WarnContext(ctx, "globaldb: remove stale upgrade status", "path", layout.statusFile, "error", err)
-	}
-	if err := os.RemoveAll(layout.upgradeDir); err != nil {
-		slog.WarnContext(ctx, "globaldb: remove stale upgrade directory", "path", layout.upgradeDir, "error", err)
-	}
-	if err := store.CleanSQLiteUpgradeBackupsBeforeStart(
-		layout.backupsDir, layout.livePath, layout.liveTelemetry,
-	); err != nil {
-		slog.WarnContext(ctx, "globaldb: clean uncommitted upgrade backups", "error", err)
-	}
-	if err := store.PruneSQLiteUpgradeBackups(layout.backupsDir, upgradeBackupRetentionCount); err != nil {
-		slog.WarnContext(ctx, "globaldb: prune upgrade backups", "error", err)
-	}
-}
-
-// recoverUncommittedTelemetryPublish handles crash recovery for Subcase 1A when a previous run
-// renamed stagedTelemetry into liveTelemetry and crashed before renaming copyPath into livePath.
-func recoverUncommittedTelemetryPublish(
-	ctx context.Context,
-	recordPath, livePath, liveTelemetry string,
-	liveVersion int64,
-) error {
-	layout := upgradeLayout{
-		homeDir:              filepath.Dir(livePath),
-		livePath:             livePath,
-		liveTelemetry:        liveTelemetry,
-		telemetryPublishFile: recordPath,
-		backupsDir:           filepath.Join(filepath.Dir(livePath), "backups"),
-	}
-	return reconcilePendingUpgradePublication(ctx, layout, liveVersion)
-}
-
-func rollbackUncommittedFreshTelemetry(
-	ctx context.Context,
-	livePath, liveTelemetry, identity string,
-	liveVersion int64,
-) error {
-	if liveVersion >= telemetryExportVersion || strings.TrimSpace(identity) == "" {
-		return nil
-	}
-	if _, err := os.Lstat(liveTelemetry); errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return fmt.Errorf("globaldb: inspect uncommitted telemetry %q: %w", liveTelemetry, err)
-	}
-	referenced, err := liveCoreReferencesTelemetryIdentity(ctx, livePath, identity)
-	if err != nil {
-		return err
-	}
-	if referenced {
-		return nil
-	}
-	stagedIdentity, err := readTelemetryFileIdentity(ctx, liveTelemetry)
-	if err != nil || stagedIdentity != identity {
-		return nil
-	}
-	for _, suffix := range []string{"", "-wal", "-shm"} {
-		if err := os.Remove(liveTelemetry + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("globaldb: remove uncommitted telemetry %q: %w", liveTelemetry+suffix, err)
-		}
-	}
-	return store.SyncSQLiteUpgradeDirectory(filepath.Dir(liveTelemetry))
 }
 
 func liveCoreReferencesTelemetryIdentity(ctx context.Context, livePath, identity string) (matched bool, retErr error) {

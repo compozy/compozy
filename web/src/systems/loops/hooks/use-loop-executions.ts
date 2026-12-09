@@ -69,6 +69,7 @@ export interface LoopExecutionDetailRead {
   detail: LoopExecutionDetail | null;
   isLoading: boolean;
   isError: boolean;
+  retry: () => void;
 }
 
 /** Reads one execution's full detail record. */
@@ -92,6 +93,9 @@ export function useLoopExecutionDetail(
     detail: query.data ?? null,
     isLoading: query.isPending,
     isError: query.isError,
+    retry: () => {
+      void query.refetch();
+    },
   };
 }
 

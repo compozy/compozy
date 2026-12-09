@@ -95,6 +95,10 @@ func (m *Manager) syncJobsForSource(ctx context.Context, source JobSource, desir
 			if err := job.ValidateLoaded("job"); err != nil {
 				return 0, 0, err
 			}
+			// Legacy non-resource stores enforce strict write validation and reject retired
+			// job.task targets; preserve any existing row inert without calling CreateJob/UpdateJob.
+			desiredByID[job.ID] = job
+			continue
 		}
 		if err := m.validateJobLoopTarget(ctx, job); err != nil && !isUnavailableSavedLoopTarget(err) {
 			return 0, 0, err

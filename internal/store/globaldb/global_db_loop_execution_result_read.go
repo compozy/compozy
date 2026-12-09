@@ -1,6 +1,7 @@
 package globaldb
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -8,23 +9,31 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"strings"
 
 	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-type executionResultSliceMeta struct {
-	hasPayload  int
-	totalBytes  int64
-	jsonValid   int
-	maybeSecret int
-	chunk       []byte
+const (
+	executionResultSourceInline = "inline"
+	executionResultSourceBlob   = "blob"
+)
+
+type executionResultDescriptor struct {
+	status      string
+	endedAt     string
+	inlineBytes int64
 }
 
-// ReadLoopExecutionResult returns one bounded exact-byte base64 page from an execution result,
-// slicing byte ranges directly in SQLite and redacting legacy raw claim tokens on public reads.
+type blobResultDescriptor struct {
+	outputRef string
+	blobBytes int64
+}
+
+// ReadLoopExecutionResult returns one bounded exact-byte base64 page from an execution result.
+// Each immutable payload is validated and structurally redacted (including Unicode-escaped claim
+// tokens) once on first read, then sliced in O(page size) on subsequent pages.
 func (g *LoopExecutionRepo) ReadLoopExecutionResult(
 	ctx context.Context,
 	key execution.Key,
@@ -46,56 +55,223 @@ func (g *LoopExecutionRepo) ReadLoopExecutionResult(
 		effectiveLimit = execution.DefaultResultPageBytes
 	}
 	wsID := normalizeExecutionWorkspaceSelector(normalized.WorkspaceID)
-	inline, err := g.queryInlineExecutionResultSlice(ctx, normalized, wsID, offset, effectiveLimit)
+	desc, err := g.queryExecutionResultDescriptor(ctx, normalized, wsID)
 	if err != nil {
 		return execution.ResultPage{}, err
 	}
-	if inline.hasPayload != 0 {
-		return g.finalizeExecutionResultSlice(inline, offset, limit, func() ([]byte, error) {
-			return g.loadInlineExecutionResultRaw(ctx, normalized, wsID)
-		})
+	if desc.inlineBytes > 0 {
+		page, empty, inlineErr := g.readPreparedExecutionResultPage(
+			executionResultCacheKey{
+				executionID: normalized.ExecutionID,
+				sourceKind:  executionResultSourceInline,
+				rawBytes:    desc.inlineBytes,
+				status:      desc.status,
+				endedAt:     desc.endedAt,
+			},
+			offset,
+			limit,
+			effectiveLimit,
+			func() ([]byte, error) { return g.loadInlineExecutionResultRaw(ctx, normalized, wsID) },
+			func() ([]byte, error) {
+				return g.sliceInlineExecutionResultBytes(ctx, normalized, wsID, offset, effectiveLimit)
+			},
+		)
+		if inlineErr != nil || !empty {
+			return page, inlineErr
+		}
 	}
-	blob, err := g.queryBlobExecutionResultSlice(ctx, normalized.RunID, normalized.ExecutionID, offset, effectiveLimit)
+	blobDesc, err := g.queryBlobResultDescriptor(ctx, normalized.RunID, normalized.ExecutionID)
 	if err != nil {
 		return execution.ResultPage{}, err
 	}
-	return g.finalizeExecutionResultSlice(blob, offset, limit, func() ([]byte, error) {
-		raw, blobErr := g.readQueries.GetLoopExecutionOutputBlob(ctx, sqlcgen.GetLoopExecutionOutputBlobParams{
-			LoopRunID:   normalized.RunID,
-			ExecutionID: sql.NullString{String: normalized.ExecutionID, Valid: true},
-		})
-		if errors.Is(blobErr, sql.ErrNoRows) {
-			return nil, execution.ErrResultNotFound
-		}
-		if blobErr != nil {
-			return nil, fmt.Errorf("store: read output blob for execution %q: %w", normalized.ExecutionID, blobErr)
-		}
-		return []byte(raw), nil
-	})
+	page, empty, err := g.readPreparedExecutionResultPage(
+		executionResultCacheKey{
+			executionID: normalized.ExecutionID,
+			sourceKind:  executionResultSourceBlob,
+			sourceRef:   blobDesc.outputRef,
+			rawBytes:    blobDesc.blobBytes,
+			status:      desc.status,
+			endedAt:     desc.endedAt,
+		},
+		offset,
+		limit,
+		effectiveLimit,
+		func() ([]byte, error) {
+			return g.loadBlobExecutionResultRaw(ctx, normalized.RunID, normalized.ExecutionID)
+		},
+		func() ([]byte, error) {
+			return g.sliceBlobExecutionResultBytes(ctx, blobDesc.outputRef, offset, effectiveLimit)
+		},
+	)
+	if err != nil {
+		return execution.ResultPage{}, err
+	}
+	if empty {
+		return execution.ResultPage{}, execution.ErrResultNotFound
+	}
+	return page, nil
 }
 
-func (g *LoopExecutionRepo) queryInlineExecutionResultSlice(
+func (g *LoopExecutionRepo) readPreparedExecutionResultPage(
+	cacheKey executionResultCacheKey,
+	offset int64,
+	limit int64,
+	effectiveLimit int64,
+	loadFull func() ([]byte, error),
+	sliceBytes func() ([]byte, error),
+) (execution.ResultPage, bool, error) {
+	if cached, hit := g.resultCache.get(cacheKey); hit {
+		if cached.empty {
+			return execution.ResultPage{}, true, nil
+		}
+		if cached.corrupt {
+			return execution.ResultPage{}, false, execution.ErrResultCorrupt
+		}
+		if cached.redactedBytes != nil {
+			page, err := execution.PageResult(cached.redactedBytes, offset, limit)
+			return page, false, err
+		}
+		page, err := g.pageVerifiedCleanResult(cached.totalBytes, offset, effectiveLimit, sliceBytes)
+		return page, false, err
+	}
+	raw, err := loadFull()
+	if err != nil {
+		return execution.ResultPage{}, false, err
+	}
+	prepared, publicBytes := g.preparePublicExecutionResult(raw)
+	g.resultCache.put(cacheKey, prepared)
+	if prepared.empty {
+		return execution.ResultPage{}, true, nil
+	}
+	if prepared.corrupt {
+		return execution.ResultPage{}, false, execution.ErrResultCorrupt
+	}
+	page, err := execution.PageResult(publicBytes, offset, limit)
+	return page, false, err
+}
+
+func (g *LoopExecutionRepo) preparePublicExecutionResult(raw []byte) (preparedExecutionResult, []byte) {
+	g.resultPrepareCount.Add(1)
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return preparedExecutionResult{empty: true}, nil
+	}
+	if !json.Valid(raw) {
+		return preparedExecutionResult{corrupt: true}, nil
+	}
+	redacted := actor.RedactClaimTokenJSON(raw)
+	if !bytes.Equal(redacted, raw) {
+		return preparedExecutionResult{
+			totalBytes:    int64(len(redacted)),
+			redactedBytes: redacted,
+		}, redacted
+	}
+	return preparedExecutionResult{totalBytes: int64(len(raw))}, raw
+}
+
+func (g *LoopExecutionRepo) pageVerifiedCleanResult(
+	totalBytes int64,
+	offset int64,
+	effectiveLimit int64,
+	sliceBytes func() ([]byte, error),
+) (execution.ResultPage, error) {
+	if offset > totalBytes {
+		return execution.ResultPage{}, fmt.Errorf(
+			"%w: offset %d exceeds total bytes %d", execution.ErrInvalidRange, offset, totalBytes,
+		)
+	}
+	if offset == totalBytes || effectiveLimit == 0 {
+		return execution.ResultPage{
+			DataBase64: "",
+			Offset:     offset,
+			NextOffset: offset,
+			EOF:        offset == totalBytes,
+			TotalBytes: totalBytes,
+		}, nil
+	}
+	chunk, err := sliceBytes()
+	if err != nil {
+		return execution.ResultPage{}, err
+	}
+	end := offset + int64(len(chunk))
+	return execution.ResultPage{
+		DataBase64: base64.StdEncoding.EncodeToString(chunk),
+		Offset:     offset,
+		NextOffset: end,
+		EOF:        end == totalBytes,
+		TotalBytes: totalBytes,
+	}, nil
+}
+
+func (g *LoopExecutionRepo) queryExecutionResultDescriptor(
+	ctx context.Context,
+	key execution.Key,
+	workspaceID string,
+) (executionResultDescriptor, error) {
+	var desc executionResultDescriptor
+	err := g.readDB.QueryRowContext(
+		ctx,
+		`SELECT e.status, COALESCE(e.ended_at, ''), COALESCE(OCTET_LENGTH(e.result_json), 0)
+		FROM loop_executions AS e
+		WHERE e.id = ?
+		  AND e.loop_run_id = ?
+		  AND e.workspace_id = ?
+		  AND (? OR e.profile_id = ?)`,
+		key.ExecutionID,
+		key.RunID,
+		workspaceID,
+		key.ReadScope.AllProfiles,
+		key.ReadScope.ProfileID,
+	).Scan(&desc.status, &desc.endedAt, &desc.inlineBytes)
+	if errors.Is(err, sql.ErrNoRows) {
+		return executionResultDescriptor{}, execution.ErrNotFound
+	}
+	if err != nil {
+		return executionResultDescriptor{}, fmt.Errorf(
+			"store: read scoped execution %q result descriptor: %w", key.ExecutionID, err,
+		)
+	}
+	return desc, nil
+}
+
+func (g *LoopExecutionRepo) queryBlobResultDescriptor(
+	ctx context.Context,
+	loopRunID string,
+	executionID string,
+) (blobResultDescriptor, error) {
+	var desc blobResultDescriptor
+	err := g.readDB.QueryRowContext(
+		ctx,
+		`SELECT o.output_ref, COALESCE(OCTET_LENGTH(b.payload_json), 0)
+		FROM loop_generation_outputs AS o
+		JOIN loop_output_blobs AS b ON b.output_ref = o.output_ref
+		WHERE o.loop_run_id = ?
+		  AND o.execution_id = ?
+		LIMIT 1`,
+		loopRunID,
+		executionID,
+	).Scan(&desc.outputRef, &desc.blobBytes)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && desc.blobBytes == 0) {
+		return blobResultDescriptor{}, execution.ErrResultNotFound
+	}
+	if err != nil {
+		return blobResultDescriptor{}, fmt.Errorf(
+			"store: read output blob descriptor for execution %q: %w", executionID, err,
+		)
+	}
+	return desc, nil
+}
+
+func (g *LoopExecutionRepo) sliceInlineExecutionResultBytes(
 	ctx context.Context,
 	key execution.Key,
 	workspaceID string,
 	offset int64,
 	effectiveLimit int64,
-) (executionResultSliceMeta, error) {
-	var meta executionResultSliceMeta
+) ([]byte, error) {
+	var chunk []byte
 	err := g.readDB.QueryRowContext(
 		ctx,
-		`SELECT
-			CAST(e.result_json IS NOT NULL AND LENGTH(TRIM(e.result_json, char(9, 10, 13, 32))) > 0 AS INTEGER),
-			COALESCE(LENGTH(CAST(e.result_json AS BLOB)), 0),
-			COALESCE(json_valid(e.result_json), 0),
-			CAST(
-				e.result_json IS NOT NULL AND (
-					instr(lower(e.result_json), 'compozy_claim_') > 0
-					OR instr(lower(e.result_json), 'claim_token') > 0
-					OR instr(lower(e.result_json), '\u00') > 0
-				) AS INTEGER
-			),
-			COALESCE(SUBSTR(CAST(e.result_json AS BLOB), ?, ?), X'')
+		`SELECT COALESCE(SUBSTR(CAST(e.result_json AS BLOB), ?, ?), X'')
 		FROM loop_executions AS e
 		WHERE e.id = ?
 		  AND e.loop_run_id = ?
@@ -108,58 +284,39 @@ func (g *LoopExecutionRepo) queryInlineExecutionResultSlice(
 		workspaceID,
 		key.ReadScope.AllProfiles,
 		key.ReadScope.ProfileID,
-	).Scan(&meta.hasPayload, &meta.totalBytes, &meta.jsonValid, &meta.maybeSecret, &meta.chunk)
+	).Scan(&chunk)
 	if errors.Is(err, sql.ErrNoRows) {
-		return executionResultSliceMeta{}, execution.ErrNotFound
+		return nil, execution.ErrNotFound
 	}
 	if err != nil {
-		return executionResultSliceMeta{}, fmt.Errorf(
-			"store: read scoped execution %q result slice: %w", key.ExecutionID, err,
-		)
+		return nil, fmt.Errorf("store: slice inline execution %q result: %w", key.ExecutionID, err)
 	}
-	return meta, nil
+	return chunk, nil
 }
 
-func (g *LoopExecutionRepo) queryBlobExecutionResultSlice(
+func (g *LoopExecutionRepo) sliceBlobExecutionResultBytes(
 	ctx context.Context,
-	loopRunID string,
-	executionID string,
+	outputRef string,
 	offset int64,
 	effectiveLimit int64,
-) (executionResultSliceMeta, error) {
-	var meta executionResultSliceMeta
+) ([]byte, error) {
+	var chunk []byte
 	err := g.readDB.QueryRowContext(
 		ctx,
-		`SELECT
-			CAST(LENGTH(TRIM(b.payload_json, char(9, 10, 13, 32))) > 0 AS INTEGER),
-			COALESCE(LENGTH(CAST(b.payload_json AS BLOB)), 0),
-			COALESCE(json_valid(b.payload_json), 0),
-			CAST(
-				instr(lower(b.payload_json), 'compozy_claim_') > 0
-				OR instr(lower(b.payload_json), 'claim_token') > 0
-				OR instr(lower(b.payload_json), '\u00') > 0
-				AS INTEGER
-			),
-			COALESCE(SUBSTR(CAST(b.payload_json AS BLOB), ?, ?), X'')
-		FROM loop_generation_outputs AS o
-		JOIN loop_output_blobs AS b ON b.output_ref = o.output_ref
-		WHERE o.loop_run_id = ?
-		  AND o.execution_id = ?
-		LIMIT 1`,
+		`SELECT COALESCE(SUBSTR(CAST(b.payload_json AS BLOB), ?, ?), X'')
+		FROM loop_output_blobs AS b
+		WHERE b.output_ref = ?`,
 		offset+1,
 		effectiveLimit,
-		loopRunID,
-		executionID,
-	).Scan(&meta.hasPayload, &meta.totalBytes, &meta.jsonValid, &meta.maybeSecret, &meta.chunk)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && meta.hasPayload == 0) {
-		return executionResultSliceMeta{}, execution.ErrResultNotFound
+		outputRef,
+	).Scan(&chunk)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, execution.ErrResultNotFound
 	}
 	if err != nil {
-		return executionResultSliceMeta{}, fmt.Errorf(
-			"store: read output blob slice for execution %q: %w", executionID, err,
-		)
+		return nil, fmt.Errorf("store: slice output blob %q: %w", outputRef, err)
 	}
-	return meta, nil
+	return chunk, nil
 }
 
 func (g *LoopExecutionRepo) loadInlineExecutionResultRaw(
@@ -188,48 +345,26 @@ func (g *LoopExecutionRepo) loadInlineExecutionResultRaw(
 	if err != nil {
 		return nil, fmt.Errorf("store: load inline execution %q result: %w", key.ExecutionID, err)
 	}
-	if !raw.Valid || strings.TrimSpace(raw.String) == "" {
-		return nil, execution.ErrResultNotFound
+	if !raw.Valid {
+		return nil, nil
 	}
 	return []byte(raw.String), nil
 }
 
-func (g *LoopExecutionRepo) finalizeExecutionResultSlice(
-	meta executionResultSliceMeta,
-	offset int64,
-	limit int64,
-	loadFull func() ([]byte, error),
-) (execution.ResultPage, error) {
-	if meta.hasPayload == 0 {
-		return execution.ResultPage{}, execution.ErrResultNotFound
+func (g *LoopExecutionRepo) loadBlobExecutionResultRaw(
+	ctx context.Context,
+	loopRunID string,
+	executionID string,
+) ([]byte, error) {
+	raw, err := g.readQueries.GetLoopExecutionOutputBlob(ctx, sqlcgen.GetLoopExecutionOutputBlobParams{
+		LoopRunID:   loopRunID,
+		ExecutionID: sql.NullString{String: executionID, Valid: true},
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, execution.ErrResultNotFound
 	}
-	if meta.jsonValid == 0 {
-		return execution.ResultPage{}, execution.ErrResultCorrupt
+	if err != nil {
+		return nil, fmt.Errorf("store: read output blob for execution %q: %w", executionID, err)
 	}
-	if meta.maybeSecret != 0 {
-		raw, err := loadFull()
-		if err != nil {
-			return execution.ResultPage{}, err
-		}
-		if !json.Valid(raw) {
-			return execution.ResultPage{}, execution.ErrResultCorrupt
-		}
-		if actor.HasRawClaimTokenField(raw) || actor.ContainsRawClaimToken(string(raw)) {
-			raw = actor.RedactClaimTokenJSON(raw)
-		}
-		return execution.PageResult(raw, offset, limit)
-	}
-	if offset > meta.totalBytes {
-		return execution.ResultPage{}, fmt.Errorf(
-			"%w: offset %d exceeds total bytes %d", execution.ErrInvalidRange, offset, meta.totalBytes,
-		)
-	}
-	end := offset + int64(len(meta.chunk))
-	return execution.ResultPage{
-		DataBase64: base64.StdEncoding.EncodeToString(meta.chunk),
-		Offset:     offset,
-		NextOffset: end,
-		EOF:        end == meta.totalBytes,
-		TotalBytes: meta.totalBytes,
-	}, nil
+	return []byte(raw), nil
 }

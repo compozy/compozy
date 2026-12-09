@@ -2,11 +2,9 @@ package loop
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
-	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
 )
 
@@ -119,11 +117,13 @@ func (s *service) RequeueQuarantinedByReason(
 	ctx context.Context,
 	input BulkNodeReasonInput,
 ) (BulkNodeResult, error) {
+	targetNodeIDs := normalizeBulkTargetNodeIDs(input.NodeIDs)
 	candidates, reason, err := s.listBulkQuarantineCandidates(
 		ctx,
 		input.WorkspaceID,
 		input.AllWorkspaces,
 		input.RunID,
+		targetNodeIDs,
 		input.QuarantineReason,
 		input.Limit,
 		input.Actor,
@@ -134,9 +134,11 @@ func (s *service) RequeueQuarantinedByReason(
 	result := BulkNodeResult{
 		Action: "requeue",
 		Reason: reason,
-		Items:  make([]BulkNodeItemResult, 0, len(candidates)),
+		Items:  make([]BulkNodeItemResult, 0, max(len(candidates), len(targetNodeIDs))),
 	}
+	matched := make(map[NodeID]bool, len(candidates))
 	for _, candidate := range candidates {
+		matched[candidate.NodeID] = true
 		item := BulkNodeItemResult{
 			WorkspaceID: candidate.WorkspaceID,
 			RunID:       candidate.RunID,
@@ -164,6 +166,7 @@ func (s *service) RequeueQuarantinedByReason(
 		classifyBulkNodeError(&result, &item, BulkNodeOutcomeRequeued, requeueErr)
 		result.Items = append(result.Items, item)
 	}
+	appendMissingTargetedBulkNodes(&result, input.WorkspaceID, input.RunID, targetNodeIDs, matched)
 	return result, nil
 }
 
@@ -173,11 +176,13 @@ func (s *service) CancelQuarantinedByReason(
 	ctx context.Context,
 	input BulkNodeReasonInput,
 ) (BulkNodeResult, error) {
+	targetNodeIDs := normalizeBulkTargetNodeIDs(input.NodeIDs)
 	candidates, reason, err := s.listBulkQuarantineCandidates(
 		ctx,
 		input.WorkspaceID,
 		input.AllWorkspaces,
 		input.RunID,
+		targetNodeIDs,
 		input.QuarantineReason,
 		input.Limit,
 		input.Actor,
@@ -188,13 +193,15 @@ func (s *service) CancelQuarantinedByReason(
 	result := BulkNodeResult{
 		Action: "cancel",
 		Reason: reason,
-		Items:  make([]BulkNodeItemResult, 0, len(candidates)),
+		Items:  make([]BulkNodeItemResult, 0, max(len(candidates), len(targetNodeIDs))),
 	}
 	cancelReason := strings.TrimSpace(input.Reason)
 	if cancelReason == "" {
 		cancelReason = "bulk quarantine cancel: " + reason
 	}
+	matched := make(map[NodeID]bool, len(candidates))
 	for _, candidate := range candidates {
+		matched[candidate.NodeID] = true
 		item := BulkNodeItemResult{
 			WorkspaceID: candidate.WorkspaceID,
 			RunID:       candidate.RunID,
@@ -215,6 +222,7 @@ func (s *service) CancelQuarantinedByReason(
 		classifyBulkNodeError(&result, &item, BulkNodeOutcomeCanceled, cancelErr)
 		result.Items = append(result.Items, item)
 	}
+	appendMissingTargetedBulkNodes(&result, input.WorkspaceID, input.RunID, targetNodeIDs, matched)
 	return result, nil
 }
 
@@ -227,11 +235,13 @@ func (s *service) AmendQuarantinedByReason(
 	if len(input.Events) == 0 {
 		return BulkNodeResult{}, fmt.Errorf("%w: bulk watch amendment requires events", ErrValidation)
 	}
+	targetNodeIDs := normalizeBulkTargetNodeIDs(input.NodeIDs)
 	candidates, reason, err := s.listBulkQuarantineCandidates(
 		ctx,
 		input.WorkspaceID,
 		input.AllWorkspaces,
 		input.RunID,
+		targetNodeIDs,
 		input.QuarantineReason,
 		input.Limit,
 		input.Actor,
@@ -242,9 +252,11 @@ func (s *service) AmendQuarantinedByReason(
 	result := BulkNodeResult{
 		Action: "amend",
 		Reason: reason,
-		Items:  make([]BulkNodeItemResult, 0, len(candidates)),
+		Items:  make([]BulkNodeItemResult, 0, max(len(candidates), len(targetNodeIDs))),
 	}
+	matched := make(map[NodeID]bool, len(candidates))
 	for _, candidate := range candidates {
+		matched[candidate.NodeID] = true
 		item := BulkNodeItemResult{
 			WorkspaceID: candidate.WorkspaceID,
 			RunID:       candidate.RunID,
@@ -263,156 +275,6 @@ func (s *service) AmendQuarantinedByReason(
 		classifyBulkNodeError(&result, &item, BulkNodeOutcomeAmended, amendErr)
 		result.Items = append(result.Items, item)
 	}
+	appendMissingTargetedBulkNodes(&result, input.WorkspaceID, input.RunID, targetNodeIDs, matched)
 	return result, nil
-}
-
-func (s *service) listBulkQuarantineCandidates(
-	ctx context.Context,
-	ws WorkspaceID,
-	allWorkspaces bool,
-	runID RunID,
-	quarantineReason string,
-	limit int,
-	principal actor.Context,
-) ([]QuarantinedNodeCandidate, string, error) {
-	if err := principal.Validate(); err != nil {
-		return nil, "", fmt.Errorf("%w: actor context: %w", ErrValidation, err)
-	}
-	profileID, err := resolveMutationProfileID(principal)
-	if err != nil {
-		return nil, "", err
-	}
-	readScope := actor.ReadScope{ProfileID: profileID}
-	if profileID == "" && principal.Actor.Kind.Normalize() == actor.KindDaemon {
-		readScope = actor.ReadScope{AllProfiles: true}
-	}
-	reader, ok := s.store.(QuarantinedNodeReader)
-	if !ok {
-		return nil, "", fmt.Errorf("%w: quarantined node reader is unavailable", ErrActionDependencyMissing)
-	}
-	baseQuery, err := (QuarantinedNodeQuery{
-		ReadScope:     readScope,
-		WorkspaceID:   ws,
-		AllWorkspaces: allWorkspaces,
-		RunID:         runID,
-		Reason:        quarantineReason,
-		Limit:         defaultBulkQuarantineLimit,
-	}).Normalize()
-	if err != nil {
-		return nil, "", err
-	}
-	candidates, err := collectBulkQuarantineCandidates(ctx, reader, baseQuery, limit)
-	if err != nil {
-		return nil, "", err
-	}
-	return candidates, baseQuery.Reason, nil
-}
-
-func collectBulkQuarantineCandidates(
-	ctx context.Context,
-	reader QuarantinedNodeReader,
-	baseQuery QuarantinedNodeQuery,
-	explicitLimit int,
-) ([]QuarantinedNodeCandidate, error) {
-	type candidateKey struct {
-		ws     WorkspaceID
-		runID  RunID
-		nodeID NodeID
-	}
-	seen := make(map[candidateKey]struct{})
-	var all []QuarantinedNodeCandidate
-	query := baseQuery
-	for {
-		pageSize := defaultBulkQuarantineLimit
-		if explicitLimit > 0 {
-			remaining := explicitLimit - len(all)
-			if remaining <= 0 {
-				break
-			}
-			pageSize = min(pageSize, remaining)
-		}
-		query.Limit = pageSize
-		page, err := reader.ListQuarantinedNodesByReason(ctx, query)
-		if err != nil {
-			return nil, err
-		}
-		added := 0
-		for _, candidate := range page {
-			key := candidateKey{ws: candidate.WorkspaceID, runID: candidate.RunID, nodeID: candidate.NodeID}
-			if _, dup := seen[key]; dup {
-				continue
-			}
-			seen[key] = struct{}{}
-			all = append(all, candidate)
-			added++
-			if explicitLimit > 0 && len(all) >= explicitLimit {
-				return all, nil
-			}
-		}
-		if len(page) < pageSize || added == 0 {
-			break
-		}
-		last := page[len(page)-1]
-		query.HasCursor = true
-		query.AfterWorkspaceID = last.WorkspaceID
-		query.AfterRunID = last.RunID
-		query.AfterNodeID = last.NodeID
-	}
-	return all, nil
-}
-
-func resolveCandidateItemIndex(candidate QuarantinedNodeCandidate) int {
-	if candidate.ItemIndex > 0 {
-		return candidate.ItemIndex
-	}
-	entry, err := DecodeQuarantineEntry(candidate.QuarantineEntry)
-	if err != nil {
-		return 0
-	}
-	for i := len(entry.Episodes) - 1; i >= 0; i-- {
-		attempts := entry.Episodes[i].Attempts
-		for j := len(attempts) - 1; j >= 0; j-- {
-			if attempts[j].ItemIndex > 0 {
-				return attempts[j].ItemIndex
-			}
-		}
-	}
-	return 0
-}
-
-func classifyBulkNodeError(
-	result *BulkNodeResult,
-	item *BulkNodeItemResult,
-	successOutcome BulkNodeOutcome,
-	err error,
-) {
-	if err == nil {
-		item.Outcome = successOutcome
-		result.Succeeded++
-		return
-	}
-	switch {
-	case errors.Is(err, ErrNodeAmendRequired):
-		item.Outcome = BulkNodeOutcomeSkipped
-		item.Code = string(ReasonCodeNodeAmendRequired)
-		item.Message = err.Error()
-		result.Skipped++
-	case errors.Is(err, ErrNodeNotQuarantined):
-		item.Outcome = BulkNodeOutcomeSkipped
-		item.Code = string(ReasonCodeNodeNotQuarantined)
-		item.Message = err.Error()
-		result.Skipped++
-	case errors.Is(err, ErrNodeBusy), errors.Is(err, ErrTransitionConflict):
-		item.Outcome = BulkNodeOutcomeFailed
-		item.Code = string(ReasonCodeNodeBusy)
-		item.Message = err.Error()
-		result.Failed++
-	default:
-		item.Outcome = BulkNodeOutcomeFailed
-		if reasonErr, ok := errors.AsType[*ReasonError](err); ok && reasonErr.Code != "" {
-			item.Code = string(reasonErr.Code)
-		}
-		item.Message = err.Error()
-		result.Failed++
-	}
 }

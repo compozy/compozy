@@ -488,7 +488,7 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 			if to == layout.livePath {
 				return errors.New("injected core rename failure")
 			}
-			return os.Rename(from, to)
+			return store.RenameSQLiteUpgradeFile(from, to)
 		}
 		err = publishUpgradeCopiesWithHooks(
 			ctx, coreSource, telSource, layout, backupPath,
@@ -522,7 +522,7 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := db.Close(context.Background()); err != nil {
+		if err := db.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
 		layout := resolveUpgradePaths(paths.DatabaseFile, &openConfig{upgradeHomePaths: paths})
@@ -555,12 +555,177 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		if err != nil {
 			t.Fatalf("reopen daemon after missing .ok crash: %v", err)
 		}
-		defer func() { _ = reopened.Close(context.Background()) }()
+		defer func() { _ = reopened.Close(ctx) }()
 		if _, err := os.Stat(markers[0]); err != nil {
 			t.Fatalf("missing .ok marker was not recovered on next daemon open: %v", err)
 		}
 		if _, err := os.Stat(layout.telemetryPublishFile); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("telemetry-publish.json still exists after reconciliation: %v", err)
+		}
+	})
+
+	t.Run("Should fail closed on corrupt telemetry-publish.json and preserve journal and backups", func(t *testing.T) {
+		t.Parallel()
+		paths := testUpgradeHomePaths(t)
+		seedGlobalPrefixAt(t, paths.DatabaseFile, "00236_schema.sql")
+		seedGlobalTelemetryAt(t, paths.DatabaseFile, 235)
+		layout := resolveUpgradePaths(paths.DatabaseFile, &openConfig{upgradeHomePaths: paths})
+		if err := store.PrepareSQLiteUpgradeDirectory(layout.upgradeDir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(layout.telemetryPublishFile, []byte("{corrupt-json"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := openGlobalMigrationUpgradeWithOptions(
+			t,
+			paths.DatabaseFile,
+			WithDaemonUpgradeAuthority(paths),
+			withUpgradeTargetVersion(236),
+		)
+		if !errors.Is(err, ErrCorruptUpgradePublishRecord) {
+			t.Fatalf("OpenGlobalDB(corrupt publish record) error = %v, want ErrCorruptUpgradePublishRecord", err)
+		}
+		if _, statErr := os.Stat(layout.telemetryPublishFile); statErr != nil {
+			t.Fatalf("corrupt telemetry-publish.json was unexpectedly deleted: %v", statErr)
+		}
+	})
+
+	t.Run("Should preserve journal and backup when committed backup verification fails during recovery", func(
+		t *testing.T,
+	) {
+		t.Parallel()
+		paths := testUpgradeHomePaths(t)
+		seedGlobalPrefixAt(t, paths.DatabaseFile, "00236_schema.sql")
+		seedGlobalTelemetryAt(t, paths.DatabaseFile, 235)
+		ctx := globalMigrationTestContext(t)
+
+		db, err := openGlobalMigrationUpgradeWithOptions(
+			t,
+			paths.DatabaseFile,
+			WithDaemonUpgradeAuthority(paths),
+			withUpgradeTargetVersion(236),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		layout := resolveUpgradePaths(paths.DatabaseFile, &openConfig{upgradeHomePaths: paths})
+		markers, err := filepath.Glob(filepath.Join(layout.backupsDir, "compozy-00235-*.db.ok"))
+		if err != nil || len(markers) != 1 {
+			t.Fatalf("markers = %v, %v", markers, err)
+		}
+		backupPath := strings.TrimSuffix(markers[0], upgradeBackupMarkerSuffix)
+		if err := os.Remove(markers[0]); err != nil {
+			t.Fatal(err)
+		}
+		// Corrupt the backup file so committed recovery verification must fail closed without deleting artifacts.
+		if err := os.WriteFile(backupPath, []byte("not-a-valid-sqlite-backup"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeTelemetryPublishRecord(layout.telemetryPublishFile, telemetryPublishRecord{
+			Mode:           publishModeCoreOnly,
+			Phase:          publishPhaseCoreRenamed,
+			SourceVersion:  235,
+			TargetVersion:  236,
+			LiveCorePath:   layout.livePath,
+			CoreBackupPath: backupPath,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		_, err = openGlobalMigrationUpgradeWithOptions(
+			t,
+			paths.DatabaseFile,
+			WithDaemonUpgradeAuthority(paths),
+			withUpgradeTargetVersion(236),
+		)
+		if err == nil {
+			t.Fatal("OpenGlobalDB() succeeded with corrupt committed backup during recovery, want error")
+		}
+		if _, statErr := os.Stat(layout.telemetryPublishFile); statErr != nil {
+			t.Fatalf("telemetry-publish.json deleted despite recovery error: %v", statErr)
+		}
+		if _, statErr := os.Stat(backupPath); statErr != nil {
+			t.Fatalf("backup file deleted despite recovery error: %v", statErr)
+		}
+		if _, statErr := os.Stat(markers[0]); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf(".ok marker written for corrupt backup: %v", statErr)
+		}
+	})
+
+	t.Run("Should fail closed on Bucket 1B recovery with missing backup or non-empty live WAL", func(t *testing.T) {
+		t.Parallel()
+		ctx := globalMigrationTestContext(t)
+
+		// Case 1: telemetry_renamed phase with missing telemetry backup fails closed.
+		pathsMissing := testUpgradeHomePaths(t)
+		seedGlobalPrefixAt(t, pathsMissing.DatabaseFile, "00190_freeze_telemetry_export.sql")
+		seedGlobalTelemetryAt(t, pathsMissing.DatabaseFile, 190)
+		layoutMissing := resolveUpgradePaths(pathsMissing.DatabaseFile, &openConfig{upgradeHomePaths: pathsMissing})
+		if err := store.PrepareSQLiteUpgradeDirectory(layoutMissing.upgradeDir); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeTelemetryPublishRecord(layoutMissing.telemetryPublishFile, telemetryPublishRecord{
+			Mode:                publishModeCopiedTelemetry,
+			Phase:               publishPhaseTelemetryRenamed,
+			SourceVersion:       190,
+			TargetVersion:       236,
+			LiveCorePath:        layoutMissing.livePath,
+			LiveTelemetryPath:   layoutMissing.liveTelemetry,
+			TelemetryBackupPath: filepath.Join(layoutMissing.backupsDir, "compozy-00190-missing.db.telemetry.db"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := reconcilePendingUpgradePublication(ctx, layoutMissing, 190); err == nil {
+			t.Fatal("reconcilePendingUpgradePublication(missing backup at telemetry_renamed) = nil, want error")
+		}
+
+		// Case 2: non-empty -wal on live telemetry refuses rollback without deleting the WAL.
+		pathsWAL := testUpgradeHomePaths(t)
+		seedGlobalPrefixAt(t, pathsWAL.DatabaseFile, "00190_freeze_telemetry_export.sql")
+		seedGlobalTelemetryAt(t, pathsWAL.DatabaseFile, 190)
+		layoutWAL := resolveUpgradePaths(pathsWAL.DatabaseFile, &openConfig{upgradeHomePaths: pathsWAL})
+		if err := store.PrepareSQLiteUpgradeDirectory(layoutWAL.upgradeDir); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.PrepareSQLiteUpgradeDirectory(layoutWAL.backupsDir); err != nil {
+			t.Fatal(err)
+		}
+		telBackup := filepath.Join(layoutWAL.backupsDir, "compozy-00190-20261209T000000Z.db.telemetry.db")
+		telBytes, err := os.ReadFile(layoutWAL.liveTelemetry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(telBackup, telBytes, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		walPath := layoutWAL.liveTelemetry + "-wal"
+		walBytes := []byte("uncheckpointed-telemetry-wal")
+		if err := os.WriteFile(walPath, walBytes, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeTelemetryPublishRecord(layoutWAL.telemetryPublishFile, telemetryPublishRecord{
+			Mode:                publishModeCopiedTelemetry,
+			Phase:               publishPhaseTelemetryRenamed,
+			SourceVersion:       190,
+			TargetVersion:       236,
+			LiveCorePath:        layoutWAL.livePath,
+			LiveTelemetryPath:   layoutWAL.liveTelemetry,
+			TelemetryBackupPath: telBackup,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		err = reconcilePendingUpgradePublication(ctx, layoutWAL, 190)
+		upgradeErr, ok := errors.AsType[*store.SQLiteUpgradeError](err)
+		if !ok || upgradeErr.Code != store.SQLiteUpgradeInUse {
+			t.Fatalf("reconcilePendingUpgradePublication(non-empty live WAL) = %#v, %v; want %s",
+				upgradeErr, err, store.SQLiteUpgradeInUse)
+		}
+		gotWAL, readErr := os.ReadFile(walPath)
+		if readErr != nil || string(gotWAL) != string(walBytes) {
+			t.Fatalf("non-empty telemetry WAL was modified or deleted: %q, %v", gotWAL, readErr)
 		}
 	})
 }

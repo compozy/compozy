@@ -301,9 +301,6 @@ func (c *step3Classifier) classifyAndPersistContextTables(ctx context.Context, d
 	if err := c.insertRemainingStagedRows(ctx, tx); err != nil {
 		return err
 	}
-	if err := translateAndStageTerminalCommands(ctx, tx); err != nil {
-		return err
-	}
 	if err := c.captureStagedSideTableCounts(ctx, tx); err != nil {
 		return err
 	}
@@ -338,6 +335,16 @@ func (c *step3Classifier) flushBatchExecutionAndRetirementRows(ctx context.Conte
 		}
 	}
 	c.retirements = c.retirements[:0]
+	for _, cmd := range c.terminalCommands {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO loop_substrate_migration_terminal_commands (run_id, intent_json)
+			VALUES (?, ?)`,
+			cmd.RunID, cmd.IntentJSON,
+		); err != nil {
+			return fmt.Errorf("globaldb: stage translated terminal command for run %q: %w", cmd.RunID, err)
+		}
+	}
+	c.terminalCommands = c.terminalCommands[:0]
 	return nil
 }
 

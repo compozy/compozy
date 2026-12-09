@@ -91,6 +91,19 @@ func (g *LoopRepo) RequestNodeCancellation(
 		}
 		result.Run = run
 		if run.Status.Terminal() {
+			if mutation.ExpectedRevision != nil || strings.TrimSpace(mutation.ExpectedQuarantineReason) != "" {
+				return loopLifecycleReasonError(
+					looppkg.ReasonCodeRunTerminal,
+					fmt.Errorf(
+						"%w: terminal loop run %q cannot cancel quarantined node",
+						looppkg.ErrInvalidTransition,
+						mutation.RunID,
+					),
+					string(run.Status),
+					[]string{},
+					runLifecycleWinner(run),
+				)
+			}
 			result.Terminal = run.Status.Terminal()
 			return nil
 		}

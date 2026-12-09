@@ -229,12 +229,24 @@ export async function saveExecutionResultToFile({
       if (chunk.byteLength > 0) {
         if (writable) {
           await writable.write(chunk);
+          if (signal?.aborted) {
+            await abortWritable(writable);
+            return { status: "canceled" };
+          }
         } else {
           chunks.push(chunk);
         }
         bytesWritten += chunk.byteLength;
       }
+      if (signal?.aborted) {
+        await abortWritable(writable);
+        return { status: "canceled" };
+      }
       onProgress?.({ bytesWritten, totalBytes });
+      if (signal?.aborted) {
+        await abortWritable(writable);
+        return { status: "canceled" };
+      }
       if (page.eof) {
         reachedEof = true;
         break;
@@ -244,6 +256,11 @@ export async function saveExecutionResultToFile({
 
     if (!reachedEof || (totalBytes !== null && bytesWritten !== totalBytes)) {
       throw new Error("Execution result stream ended before EOF.");
+    }
+
+    if (signal?.aborted) {
+      await abortWritable(writable);
+      return { status: "canceled" };
     }
 
     if (writable) {

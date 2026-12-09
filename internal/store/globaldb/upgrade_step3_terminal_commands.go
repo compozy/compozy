@@ -95,62 +95,27 @@ type stagedTerminalCommandRow struct {
 	UpdatedAt            string
 }
 
-func translateAndStageTerminalCommands(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, `
-		SELECT tc.command_id, tc.run_id, m.loop_run_id, m.profile_id, m.workspace_id,
-		       tc.kind, tc.phase, tc.source_status, tc.source_session_id,
-		       tc.source_claim_token_hash, tc.source_lease_until,
-		       tc.intent_json, tc.actor_json, tc.command_at, tc.admitted_at, tc.updated_at
-		FROM task_run_terminal_commands AS tc
-		JOIN loop_substrate_migration_executions AS m ON m.run_id = tc.run_id
-		ORDER BY tc.run_id ASC`,
+func translateAndValidateLegacyTerminalCommand(
+	row *stagedTerminalCommandRow,
+	loopRunID, profileID, workspaceID string,
+) (string, error) {
+	translated, err := translateLegacyTerminalCommandIntent(row.IntentJSON)
+	if err != nil {
+		return "", fmt.Errorf("translate terminal command %q for run %q: %w", row.CommandID, row.RunID, err)
+	}
+	cmd, err := terminalCommandFromRowFields(
+		row.CommandID, row.RunID, loopRunID, profileID, workspaceID,
+		row.Kind, row.Phase, row.SourceStatus, row.SourceSessionID, row.SourceClaimTokenHash,
+		row.SourceLeaseUntil, translated, row.ActorJSON, row.CommandAt, row.AdmittedAt, row.UpdatedAt,
 	)
 	if err != nil {
-		return fmt.Errorf("globaldb: load task_run_terminal_commands for upgrade: %w", err)
+		return "", fmt.Errorf("validate translated terminal command %q: %w", row.CommandID, err)
 	}
-	staged := make([]stagedTerminalCommandRow, 0)
-	for rows.Next() {
-		var row stagedTerminalCommandRow
-		if err := rows.Scan(
-			&row.CommandID, &row.RunID, &row.LoopRunID, &row.ProfileID, &row.WorkspaceID,
-			&row.Kind, &row.Phase, &row.SourceStatus, &row.SourceSessionID,
-			&row.SourceClaimTokenHash, &row.SourceLeaseUntil,
-			&row.IntentJSON, &row.ActorJSON, &row.CommandAt, &row.AdmittedAt, &row.UpdatedAt,
-		); err != nil {
-			return errors.Join(fmt.Errorf("globaldb: scan legacy terminal command: %w", err), rows.Close())
-		}
-		staged = append(staged, row)
+	canonical, err := cmd.Record()
+	if err != nil {
+		return "", fmt.Errorf("encode canonical terminal command %q: %w", row.CommandID, err)
 	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return fmt.Errorf("globaldb: iterate legacy terminal commands: %w", err)
-	}
-	for i := range staged {
-		row := &staged[i]
-		translated, err := translateLegacyTerminalCommandIntent(row.IntentJSON)
-		if err != nil {
-			return fmt.Errorf("globaldb: translate terminal command %q for run %q: %w", row.CommandID, row.RunID, err)
-		}
-		cmd, err := terminalCommandFromRowFields(
-			row.CommandID, row.RunID, row.LoopRunID, row.ProfileID, row.WorkspaceID,
-			row.Kind, row.Phase, row.SourceStatus, row.SourceSessionID, row.SourceClaimTokenHash,
-			row.SourceLeaseUntil, translated, row.ActorJSON, row.CommandAt, row.AdmittedAt, row.UpdatedAt,
-		)
-		if err != nil {
-			return fmt.Errorf("globaldb: validate translated terminal command %q: %w", row.CommandID, err)
-		}
-		canonical, err := cmd.Record()
-		if err != nil {
-			return fmt.Errorf("globaldb: encode canonical terminal command %q: %w", row.CommandID, err)
-		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO loop_substrate_migration_terminal_commands (run_id, intent_json)
-			VALUES (?, ?)`,
-			row.RunID, string(canonical.IntentJSON),
-		); err != nil {
-			return fmt.Errorf("globaldb: stage translated terminal command %q: %w", row.CommandID, err)
-		}
-	}
-	return nil
+	return string(canonical.IntentJSON), nil
 }
 
 func translateLegacyTerminalCommandIntent(raw string) (string, error) {

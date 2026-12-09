@@ -120,8 +120,20 @@ func (g *LoopRepo) resumeNodeLane(
 	if err != nil {
 		return err
 	}
-	result.Control = looppkg.NodeControl{LoopRunID: mutation.RunID, NodeID: mutation.NodeID,
-		Paused: false, Revision: 2, UpdatedAt: mutation.RequestedAt.UTC()}
+	control, found, err := loadNodePauseControl(ctx, exec, run.WorkspaceID, run.ID, mutation.NodeID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		control = looppkg.NodeControl{
+			LoopRunID: mutation.RunID,
+			NodeID:    mutation.NodeID,
+			Paused:    false,
+			Revision:  2,
+			UpdatedAt: mutation.RequestedAt.UTC(),
+		}
+	}
+	result.Control = control
 	result.Coordinator = &coordinator
 	result.Workers = workers
 	result.Applied = true
@@ -197,11 +209,14 @@ func listResumedNodeWorkerExecutions(
 	// #nosec G202 -- column list and predicates are fixed templates with bound placeholders only.
 	query := `SELECT ` + loopExecutionSelectColumns + `
 		FROM loop_executions AS e
-		LEFT JOIN loop_runs AS lr ON lr.id = e.loop_run_id
+		JOIN loop_runs AS lr ON lr.id = e.loop_run_id
 		WHERE e.loop_run_id = ?
 		  AND e.node_id = ?
 		  AND e.kind IN ('worker', 'goal_segment')
 		  AND e.status = 'queued'
+		  AND lr.historical = 0
+		  AND lr.pause_requested = 0
+		  AND lr.status IN ('running', 'watching')
 		  AND EXISTS (
 		      SELECT 1 FROM loop_generation_outputs AS o
 		      WHERE o.loop_run_id = e.loop_run_id
@@ -210,6 +225,12 @@ func listResumedNodeWorkerExecutions(
 		        AND o.item_index = e.item_index
 		        AND o.epoch = e.cell_epoch
 		        AND o.execution_id = e.id
+		  )
+		  AND NOT EXISTS (
+		      SELECT 1 FROM loop_node_controls AS lnc
+		      WHERE lnc.loop_run_id = e.loop_run_id
+		        AND lnc.node_id = e.node_id
+		        AND (lnc.paused = 1 OR lnc.quarantined = 1 OR COALESCE(lnc.cancel_state, '') <> '')
 		  )
 		  AND NOT EXISTS (
 		      SELECT 1 FROM loop_node_lane_pauses AS lnlp

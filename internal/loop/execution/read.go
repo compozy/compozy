@@ -407,7 +407,8 @@ type List struct {
 // SummaryQuery filters daily Loop execution outcome rollups.
 type SummaryQuery struct {
 	Scope
-	EndedSince time.Time
+	EndedSince      time.Time
+	TZOffsetMinutes *int
 }
 
 // Day holds daily counts of worker and Goal-segment outcomes (coordinators excluded).

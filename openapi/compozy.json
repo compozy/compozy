@@ -16523,6 +16523,12 @@
           "limit": {
             "type": "integer"
           },
+          "node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "note": {
             "type": "string"
           },
@@ -16540,6 +16546,12 @@
         "properties": {
           "limit": {
             "type": "integer"
+          },
+          "node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "note": {
             "type": "string"
@@ -69371,7 +69383,7 @@
             }
           },
           {
-            "description": "Group counts by UTC day",
+            "description": "Group counts by day",
             "in": "query",
             "name": "group_by",
             "schema": {
@@ -69379,6 +69391,17 @@
                 "day"
               ],
               "type": "string"
+            }
+          },
+          {
+            "description": "Client timezone offset in minutes east of UTC (-840 to 840); defaults to daemon local time",
+            "in": "query",
+            "name": "tz_offset_minutes",
+            "schema": {
+              "format": "int32",
+              "maximum": 840,
+              "minimum": -840,
+              "type": "integer"
             }
           },
           {
@@ -69450,7 +69473,7 @@
             "description": "Loop service is not configured"
           }
         },
-        "summary": "Count finished worker and Goal executions by UTC day",
+        "summary": "Count finished worker and Goal executions by day",
         "tags": [
           "loops"
         ],
@@ -77842,6 +77865,17 @@
                 "day"
               ],
               "type": "string"
+            }
+          },
+          {
+            "description": "Client timezone offset in minutes east of UTC (-840 to 840); defaults to daemon local time",
+            "in": "query",
+            "name": "tz_offset_minutes",
+            "schema": {
+              "format": "int32",
+              "maximum": 840,
+              "minimum": -840,
+              "type": "integer"
             }
           },
           {

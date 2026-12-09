@@ -275,12 +275,13 @@ func (c *Client) StreamWorktreeCatalog(ctx context.Context) (*Stream[WorktreeCat
 
 // SummarizeFinishedSessionsParams carries the path, query, and header parameters.
 type SummarizeFinishedSessionsParams struct {
-	AllWorkspaces *bool     `url:"all_workspaces"`
-	WorkspaceID   *[]string `url:"workspace_id"`
-	EndedSince    *string   `url:"ended_since"`
-	GroupBy       *string   `url:"group_by"`
-	Profile       *string   `url:"profile"`
-	AllProfiles   *bool     `url:"all_profiles"`
+	AllWorkspaces   *bool     `url:"all_workspaces"`
+	WorkspaceID     *[]string `url:"workspace_id"`
+	EndedSince      *string   `url:"ended_since"`
+	GroupBy         *string   `url:"group_by"`
+	TzOffsetMinutes *int      `url:"tz_offset_minutes"`
+	Profile         *string   `url:"profile"`
+	AllProfiles     *bool     `url:"all_profiles"`
 }
 
 // SummarizeFinishedSessions Count normally finished user sessions by day
@@ -301,6 +302,9 @@ func (c *Client) SummarizeFinishedSessions(ctx context.Context, params Summarize
 	if params.GroupBy != nil {
 		query.Set("group_by", *params.GroupBy)
 	}
+	if params.TzOffsetMinutes != nil {
+		query.Set("tz_offset_minutes", strconv.Itoa(*params.TzOffsetMinutes))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -319,15 +323,16 @@ func (c *Client) SummarizeFinishedSessions(ctx context.Context, params Summarize
 
 // SummarizeLoopExecutionsParams carries the path, query, and header parameters.
 type SummarizeLoopExecutionsParams struct {
-	AllWorkspaces *bool     `url:"all_workspaces"`
-	WorkspaceID   *[]string `url:"workspace_id"`
-	EndedSince    *string   `url:"ended_since"`
-	GroupBy       *string   `url:"group_by"`
-	Profile       *string   `url:"profile"`
-	AllProfiles   *bool     `url:"all_profiles"`
+	AllWorkspaces   *bool     `url:"all_workspaces"`
+	WorkspaceID     *[]string `url:"workspace_id"`
+	EndedSince      *string   `url:"ended_since"`
+	GroupBy         *string   `url:"group_by"`
+	TzOffsetMinutes *int      `url:"tz_offset_minutes"`
+	Profile         *string   `url:"profile"`
+	AllProfiles     *bool     `url:"all_profiles"`
 }
 
-// SummarizeLoopExecutions Count finished worker and Goal executions by UTC day
+// SummarizeLoopExecutions Count finished worker and Goal executions by day
 func (c *Client) SummarizeLoopExecutions(ctx context.Context, params SummarizeLoopExecutionsParams) (*Summary, error) {
 	path := "/api/loop-executions/summary"
 	query := url.Values{}
@@ -344,6 +349,9 @@ func (c *Client) SummarizeLoopExecutions(ctx context.Context, params SummarizeLo
 	}
 	if params.GroupBy != nil {
 		query.Set("group_by", *params.GroupBy)
+	}
+	if params.TzOffsetMinutes != nil {
+		query.Set("tz_offset_minutes", strconv.Itoa(*params.TzOffsetMinutes))
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)

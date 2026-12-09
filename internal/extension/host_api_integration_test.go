@@ -6,18 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"testing"
-	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	apicontract "github.com/compozy/compozy/internal/api/contract"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/resources"
-	"github.com/compozy/compozy/internal/session"
-	storepkg "github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/testutil"
 )
 
 func withHostAPIHooks(hooks *hookspkg.Hooks) hostAPITestEnvOption {

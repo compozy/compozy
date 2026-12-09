@@ -7,6 +7,7 @@ import (
 	"time"
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
+	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store/globaldb"
 )
@@ -59,22 +60,25 @@ type loopCoordinatorExecutionQueue interface {
 }
 
 type loopMaintenanceRuntime struct {
-	leases loopMaintenanceLeaseRecoverer
-	source loopCoordinatorBackstopRunner
-	pause  loopMaintenancePauseStore
-	checks func(context.Context) error
-	now    func() time.Time
-	actor  actorpkg.Context
+	leases  loopMaintenanceLeaseRecoverer
+	workers looppkg.WorkerRunActivator
+	source  loopCoordinatorBackstopRunner
+	pause   loopMaintenancePauseStore
+	checks  func(context.Context) error
+	now     func() time.Time
+	actor   actorpkg.Context
 }
 
 type loopMaintenanceResult struct {
 	RecoveredLeases     int
+	ActivatedWorkers    int
 	StartedCoordinators int
 	Paused              bool
 }
 
 func newLoopMaintenanceRuntime(
 	leases loopMaintenanceLeaseRecoverer,
+	workers looppkg.WorkerRunActivator,
 	source loopCoordinatorBackstopRunner,
 	pause loopMaintenancePauseStore,
 	checks func(context.Context) error,
@@ -88,12 +92,13 @@ func newLoopMaintenanceRuntime(
 		return nil, fmt.Errorf("daemon: derive Loop maintenance actor: %w", err)
 	}
 	return &loopMaintenanceRuntime{
-		leases: leases,
-		source: source,
-		pause:  pause,
-		checks: checks,
-		now:    now,
-		actor:  principal,
+		leases:  leases,
+		workers: workers,
+		source:  source,
+		pause:   pause,
+		checks:  checks,
+		now:     now,
+		actor:   principal,
 	}, nil
 }
 
@@ -112,6 +117,7 @@ func (r *loopMaintenanceRuntime) runOnce(ctx context.Context) (loopMaintenanceRe
 			Reason: loopMaintenanceLeaseExpiredReason,
 		}, r.actor)
 		result.RecoveredLeases = len(recovered)
+		result.ActivatedWorkers = r.activateRecoveredWorkers(ctx, recovered)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("daemon: recover expired Loop execution leases: %w", err))
 		}
@@ -134,4 +140,24 @@ func (r *loopMaintenanceRuntime) runOnce(ctx context.Context) (loopMaintenanceRe
 		}
 	}
 	return result, errors.Join(errs...)
+}
+
+func (r *loopMaintenanceRuntime) activateRecoveredWorkers(
+	ctx context.Context,
+	recovered []execution.ExpiredLeaseRecoveryResult,
+) int {
+	if r.workers == nil || len(recovered) == 0 {
+		return 0
+	}
+	activated := 0
+	for idx := range recovered {
+		item := recovered[idx]
+		if item.Exhausted || item.Execution.Status.Normalize() != execution.StatusQueued ||
+			!item.Execution.IsLoopWorker() {
+			continue
+		}
+		r.workers.ActivateWorkerRun(ctx, item.Execution)
+		activated++
+	}
+	return activated
 }

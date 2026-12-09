@@ -1,6 +1,7 @@
 package globaldb
 
 import (
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -56,13 +57,24 @@ hooks:
 Body text.
 `)
 
-		// Valid workspace config hook MUST be detected.
+		// Valid workspace config with 2 enabled hooks and 1 disabled hook MUST count 2 declarations across 1 file.
 		wsConfig := filepath.Join(wsRoot, compozyconfig.DirName, compozyconfig.ConfigName)
 		writeUpgradeHookFixtureFile(t, wsConfig, `
 [[hooks.declarations]]
-name = "ws-pre-claim"
+name = "ws-pre-claim-1"
 event = "task.run.pre_claim"
 mode = "sync"
+
+[[hooks.declarations]]
+name = "ws-pre-claim-2"
+event = "task.run.pre_claim"
+mode = "sync"
+
+[[hooks.declarations]]
+name = "ws-pre-claim-disabled"
+event = "task.run.pre_claim"
+mode = "sync"
+enabled = false
 `)
 
 		// Valid add_dirs agent frontmatter hook MUST be detected.
@@ -84,9 +96,9 @@ hooks:
 			},
 		}
 
-		hits := detectRetiredPreClaimHooks(homeDir, workspaces)
-		if len(hits) != 3 {
-			t.Fatalf("detectRetiredPreClaimHooks() hits = %v, want 3 real hook definitions", hits)
+		count, hits := detectRetiredPreClaimHooks(homeDir, workspaces)
+		if count != 4 || len(hits) != 3 {
+			t.Fatalf("detectRetiredPreClaimHooks() = (%d, %v), want count=4 across 3 files", count, hits)
 		}
 		hitSet := make(map[string]bool, len(hits))
 		for _, h := range hits {
@@ -112,27 +124,32 @@ func TestRewriteNonTerminalResumeMetadataPreserves64BitIntegers(t *testing.T) {
 		`"resume_from_task_run_id":"run-prev-1","big_id":9007199254740993,` +
 		`"nested":{"neg_id":-9007199254740993,"float_val":1.5}}`
 
-	rewritten, changed, err := rewriteNonTerminalResumeMetadata(raw)
+	rawNull := sql.NullString{String: raw, Valid: true}
+	_, obj, err := parseUpgradeCellIdentity(rawNull)
+	if err != nil {
+		t.Fatalf("parseUpgradeCellIdentity() error = %v", err)
+	}
+	rewritten, err := rewriteNonTerminalResumeMetadata(rawNull, obj, true)
 	if err != nil {
 		t.Fatalf("rewriteNonTerminalResumeMetadata() error = %v", err)
 	}
-	if !changed {
-		t.Fatal("rewriteNonTerminalResumeMetadata() changed = false, want true")
+	if !rewritten.Valid || rewritten.String == raw {
+		t.Fatalf("rewriteNonTerminalResumeMetadata() = %#v, want valid changed JSON", rewritten)
 	}
-	if strings.Contains(rewritten, "resume_from_task_run_id") {
-		t.Fatalf("rewritten metadata still contains legacy key: %s", rewritten)
+	if strings.Contains(rewritten.String, "resume_from_task_run_id") {
+		t.Fatalf("rewritten metadata still contains legacy key: %s", rewritten.String)
 	}
-	if !strings.Contains(rewritten, `"resume_from_execution_id":"run-prev-1"`) {
-		t.Fatalf("rewritten metadata missing renamed key: %s", rewritten)
+	if !strings.Contains(rewritten.String, `"resume_from_execution_id":"run-prev-1"`) {
+		t.Fatalf("rewritten metadata missing renamed key: %s", rewritten.String)
 	}
-	if !strings.Contains(rewritten, `"big_id":9007199254740993`) {
-		t.Fatalf("64-bit integer precision lost in rewritten metadata: %s", rewritten)
+	if !strings.Contains(rewritten.String, `"big_id":9007199254740993`) {
+		t.Fatalf("64-bit integer precision lost in rewritten metadata: %s", rewritten.String)
 	}
-	if !strings.Contains(rewritten, `"neg_id":-9007199254740993`) {
-		t.Fatalf("negative 64-bit integer precision lost in rewritten metadata: %s", rewritten)
+	if !strings.Contains(rewritten.String, `"neg_id":-9007199254740993`) {
+		t.Fatalf("negative 64-bit integer precision lost in rewritten metadata: %s", rewritten.String)
 	}
-	if !json.Valid([]byte(rewritten)) {
-		t.Fatalf("rewritten metadata is not valid JSON: %s", rewritten)
+	if !json.Valid([]byte(rewritten.String)) {
+		t.Fatalf("rewritten metadata is not valid JSON: %s", rewritten.String)
 	}
 }
 

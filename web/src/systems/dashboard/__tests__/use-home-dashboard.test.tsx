@@ -202,11 +202,17 @@ describe("useHomeDashboard", () => {
       expect(filter).toMatchObject({ workspace_id: "@user" });
     }
     expect(getHomeLoopExecutionsSummary).toHaveBeenCalledWith(
-      expect.objectContaining({ scope: { workspace_id: ["@user"] } }),
+      expect.objectContaining({
+        scope: { workspace_id: ["@user"] },
+        tzOffsetMinutes: expect.any(Number),
+      }),
       expect.anything()
     );
     expect(getHomeFinishedSessionsSummary).toHaveBeenCalledWith(
-      expect.objectContaining({ scope: { workspace_id: ["@user"] } }),
+      expect.objectContaining({
+        scope: { workspace_id: ["@user"] },
+        tzOffsetMinutes: expect.any(Number),
+      }),
       expect.anything()
     );
   });

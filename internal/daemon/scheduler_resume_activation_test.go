@@ -52,6 +52,7 @@ func (s *stubSchedulerPauseStore) ListOpenExecutions(context.Context) ([]executi
 type stubLoopExecutionActivationStore struct {
 	executions map[string]execution.Execution
 	queued     []execution.Execution
+	listCalls  int
 }
 
 func (s *stubLoopExecutionActivationStore) GetExecution(
@@ -69,6 +70,7 @@ func (s *stubLoopExecutionActivationStore) ListExecutionsByStatus(
 	_ context.Context,
 	_ []execution.Status,
 ) ([]execution.Execution, error) {
+	s.listCalls++
 	return slices.Clone(s.queued), nil
 }
 
@@ -147,20 +149,36 @@ func TestDaemonSchedulerServiceResumeTriggersActivation(t *testing.T) {
 	})
 }
 
-func TestLoopExecutionActivationDispatcherRecoverAndRecoverNode(t *testing.T) {
+func TestLoopExecutionActivationDispatcherRecoverAndLaneActivation(t *testing.T) {
 	t.Parallel()
 
 	nodeA := "build"
 	nodeB := "review"
+	lane0 := int64(0)
+	lane1 := int64(1)
 	queued := []execution.Execution{
 		{
-			ID:          "exec-worker-a",
+			ID:          "exec-worker-a-lane-0",
 			ProfileID:   "profile-1",
 			WorkspaceID: "ws-1",
 			LoopRunID:   "run-1",
 			LoopName:    "delivery",
 			Kind:        execution.KindWorker,
 			NodeID:      &nodeA,
+			ItemIndex:   &lane0,
+			Attempt:     1,
+			Status:      execution.StatusQueued,
+			Origin:      actorpkg.Origin{Kind: actorpkg.OriginKindDaemon, Ref: "loop"},
+		},
+		{
+			ID:          "exec-worker-a-lane-1",
+			ProfileID:   "profile-1",
+			WorkspaceID: "ws-1",
+			LoopRunID:   "run-1",
+			LoopName:    "delivery",
+			Kind:        execution.KindWorker,
+			NodeID:      &nodeA,
+			ItemIndex:   &lane1,
 			Attempt:     1,
 			Status:      execution.StatusQueued,
 			Origin:      actorpkg.Origin{Kind: actorpkg.OriginKindDaemon, Ref: "loop"},
@@ -207,29 +225,32 @@ func TestLoopExecutionActivationDispatcherRecoverAndRecoverNode(t *testing.T) {
 			t.Fatalf("newLoopExecutionActivationDispatcher() error = %v", err)
 		}
 		dispatcher.Recover(t.Context())
-		if len(observer.payloads) != 2 {
-			t.Fatalf("activated count = %d, want 2 (%#v)", len(observer.payloads), observer.payloads)
+		if len(observer.payloads) != 3 {
+			t.Fatalf("activated count = %d, want 3 (%#v)", len(observer.payloads), observer.payloads)
 		}
 	})
 
-	t.Run("Should activate only matching node workers on RecoverNode", func(t *testing.T) {
+	t.Run("Should activate only the exact lane-scoped execution without scanning sibling lanes", func(t *testing.T) {
 		t.Parallel()
 
+		storeStub := &stubLoopExecutionActivationStore{executions: byID, queued: queued}
 		observer := &recordingLoopExecutionObserver{}
-		dispatcher, err := newLoopExecutionActivationDispatcher(
-			&stubLoopExecutionActivationStore{executions: byID, queued: queued},
-			observer,
-			nil,
-		)
+		dispatcher, err := newLoopExecutionActivationDispatcher(storeStub, observer, nil)
 		if err != nil {
 			t.Fatalf("newLoopExecutionActivationDispatcher() error = %v", err)
 		}
-		dispatcher.RecoverNode(t.Context(), "run-1", "build")
+		state := &bootState{loops: &loopRuntime{}}
+		state.loops.activation.Store(dispatcher)
+
+		loopWorkerRunActivator{state: state}.ActivateWorkerRun(t.Context(), queued[0])
+		if storeStub.listCalls != 0 {
+			t.Fatalf("ListExecutionsByStatus calls = %d, want 0", storeStub.listCalls)
+		}
 		if len(observer.payloads) != 1 {
 			t.Fatalf("activated count = %d, want 1 (%#v)", len(observer.payloads), observer.payloads)
 		}
-		if observer.payloads[0].ExecutionID != "exec-worker-a" || observer.payloads[0].NodeID != "build" {
-			t.Fatalf("activated payload = %#v, want exec-worker-a/build", observer.payloads[0])
+		if observer.payloads[0].ExecutionID != "exec-worker-a-lane-0" || observer.payloads[0].NodeID != "build" {
+			t.Fatalf("activated payload = %#v, want exec-worker-a-lane-0/build", observer.payloads[0])
 		}
 	})
 }

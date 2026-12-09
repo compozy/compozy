@@ -16,6 +16,15 @@ export function localDayKey(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+/**
+ * Browser offset east of UTC in minutes (e.g. `-180` for UTC-3), passed as `tz_offset_minutes`
+ * so the daemon buckets summary days on the exact same calendar boundary as the browser.
+ */
+export function localTzOffsetMinutes(now: Date = new Date()): number {
+  const offset = -Math.trunc(now.getTimezoneOffset());
+  return offset === 0 ? 0 : offset;
+}
+
 /** Milliseconds until just past the next local midnight, for rolling day-scoped queries. */
 export function msUntilNextLocalMidnight(now: Date = new Date()): number {
   const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 50);

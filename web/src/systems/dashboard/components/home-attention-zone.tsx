@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { AlertTriangle, Check, ChevronDown } from "@compozy/ui/icons";
 import { useState } from "react";
 
-import { Button, Empty, Panel, Pill, Section, StateGlyph, Time } from "@compozy/ui";
+import { Button, buttonVariants, Empty, Panel, Pill, Section, StateGlyph, Time } from "@compozy/ui";
 
 import type { AttentionNotificationScope } from "@/systems/notifications";
 import { itemBindingSearch, WorkspaceBadge } from "@/systems/workspace";
@@ -65,53 +65,37 @@ function renderItemLink(
   variant: "secondary" | "ghost",
   label: string
 ) {
+  const linkClassName = buttonVariants({ size: "sm", variant });
   switch (item.link.kind) {
     case "session":
       return (
-        <Button
-          nativeButton={false}
-          render={
-            <Link
-              params={{ name: item.link.agentName, id: item.link.sessionId }}
-              search={openSearch}
-              to="/agents/$name/sessions/$id"
-            />
-          }
-          size="sm"
-          variant={variant}
+        <Link
+          className={linkClassName}
+          params={{ name: item.link.agentName, id: item.link.sessionId }}
+          search={openSearch}
+          to="/agents/$name/sessions/$id"
         >
           {label}
-        </Button>
+        </Link>
       );
     case "loop_run": {
       const workspace = openSearch?.workspace ?? item.link.workspaceId;
       return (
-        <Button
-          nativeButton={false}
-          render={
-            <Link
-              params={{ runId: item.link.runId }}
-              search={workspace ? { workspace } : undefined}
-              to="/loop-runs/$runId"
-            />
-          }
-          size="sm"
-          variant={variant}
+        <Link
+          className={linkClassName}
+          params={{ runId: item.link.runId }}
+          search={workspace ? { workspace } : undefined}
+          to="/loop-runs/$runId"
         >
           {label}
-        </Button>
+        </Link>
       );
     }
     case "hooks":
       return (
-        <Button
-          nativeButton={false}
-          render={<Link to="/settings/hooks" />}
-          size="sm"
-          variant={variant}
-        >
+        <Link className={linkClassName} to="/settings/hooks">
           {label}
-        </Button>
+        </Link>
       );
   }
 }

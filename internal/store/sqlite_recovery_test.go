@@ -6,7 +6,9 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -180,6 +182,10 @@ func TestSQLiteUpgradePublication(t *testing.T) {
 			operations = append(operations, "sync-file:"+filepath.Base(path))
 			return syncSQLiteUpgradeFile(path)
 		}
+		publisher.syncBackupFile = func(src *SQLiteUpgradeSource, path string) error {
+			operations = append(operations, "sync-file:"+filepath.Base(path))
+			return syncSQLiteUpgradeFileHoldingLock(src, path)
+		}
 		publisher.link = func(from, to string) error {
 			operations = append(operations, "backup")
 			return os.Link(from, to)
@@ -190,7 +196,7 @@ func TestSQLiteUpgradePublication(t *testing.T) {
 		}
 		publisher.rename = func(from, to string) error {
 			operations = append(operations, "rename")
-			return os.Rename(from, to)
+			return renameSQLiteUpgradeFile(from, to)
 		}
 		publisher.writeMarker = func(path string) error {
 			operations = append(operations, "marker")
@@ -234,6 +240,12 @@ func TestSQLiteUpgradePublication(t *testing.T) {
 					}
 					return syncSQLiteUpgradeFile(path)
 				}
+				publisher.syncBackupFile = func(src *SQLiteUpgradeSource, path string) error {
+					if stage == "sync_backup" && path == backupPath {
+						return injected
+					}
+					return syncSQLiteUpgradeFileHoldingLock(src, path)
+				}
 				publisher.link = func(from, to string) error {
 					if stage == "backup" {
 						return injected
@@ -251,7 +263,7 @@ func TestSQLiteUpgradePublication(t *testing.T) {
 					if stage == "rename" {
 						return injected
 					}
-					return os.Rename(from, to)
+					return renameSQLiteUpgradeFile(from, to)
 				}
 				publisher.writeMarker = func(path string) error {
 					if stage == "mark_backup" {
@@ -273,6 +285,11 @@ func TestSQLiteUpgradePublication(t *testing.T) {
 				if committed {
 					wantValue = "upgraded"
 					assertSQLiteUpgradeValue(t, backupPath, "committed WAL")
+					if stage == "sync_home_directory" {
+						if _, okErr := os.Stat(backupPath + sqliteUpgradeBackupMarkerSuffix); !errors.Is(okErr, os.ErrNotExist) {
+							t.Fatalf(".ok marker must not be written before home directory sync succeeds: %v", okErr)
+						}
+					}
 				} else if _, statErr := os.Stat(backupPath); !errors.Is(statErr, os.ErrNotExist) {
 					t.Fatalf("uncommitted backup was not cleaned up: %v", statErr)
 				}
@@ -490,6 +507,7 @@ func TestSQLiteUpgradePublication(t *testing.T) {
 		source, copyPath, backupPath := seedSQLiteUpgradePublication(t)
 		publisher := newSQLiteUpgradePublisher()
 		publisher.closeBeforeRename = true
+		publisher.skipExclusiveHold = true
 		publisher.beforeRename = func() error {
 			db := openSQLitePathForTest(t, source.path)
 			defer func() { _ = db.Close() }()
@@ -506,6 +524,110 @@ func TestSQLiteUpgradePublication(t *testing.T) {
 			t.Fatalf("aborted backup remains: %v", statErr)
 		}
 	})
+
+	t.Run("Should fold WAL pooled copy to DELETE mode with zero sidecars across immutable read-only reopen", func(
+		t *testing.T,
+	) {
+		t.Parallel()
+		copyPath := filepath.Join(t.TempDir(), "copy.db")
+		copyDB, err := OpenSQLiteDatabase(t.Context(), copyPath, nil)
+		if err != nil {
+			t.Fatalf("OpenSQLiteDatabase() error = %v", err)
+		}
+		for _, stmt := range []string{
+			"CREATE TABLE sentinel(value TEXT)",
+			"INSERT INTO sentinel VALUES('folded-row')",
+		} {
+			if _, err := copyDB.ExecContext(t.Context(), stmt); err != nil {
+				t.Fatalf("exec %q: %v", stmt, err)
+			}
+		}
+		if walInfo, statErr := os.Stat(copyPath + "-wal"); statErr != nil || walInfo.Size() == 0 {
+			t.Fatalf("expected non-empty -wal before fold, got %v, %v", walInfo, statErr)
+		}
+		if err := FoldAndCheckSQLiteUpgradeCopy(t.Context(), copyDB, copyPath); err != nil {
+			t.Fatalf("FoldAndCheckSQLiteUpgradeCopy() error = %v", err)
+		}
+		if err := RequireSQLiteUpgradeSidecarsAbsent(copyPath, false); err != nil {
+			t.Fatalf("sidecars remained after fold: %v", err)
+		}
+		roDB, err := OpenSQLiteImmutableReadOnly(t.Context(), copyPath)
+		if err != nil {
+			t.Fatalf("OpenSQLiteImmutableReadOnly() error = %v", err)
+		}
+		var got string
+		if err := roDB.QueryRowContext(t.Context(), "SELECT value FROM sentinel").Scan(&got); err != nil {
+			_ = roDB.Close()
+			t.Fatalf("read folded copy: %v", err)
+		}
+		if err := roDB.Close(); err != nil {
+			t.Fatalf("close immutable read-only handle: %v", err)
+		}
+		if got != "folded-row" {
+			t.Fatalf("folded value = %q, want folded-row", got)
+		}
+		if err := RequireSQLiteUpgradeSidecarsAbsent(copyPath, false); err != nil {
+			t.Fatalf("immutable read-only reopen recreated sidecars: %v", err)
+		}
+	})
+
+	t.Run("Should exclude a second OS process writer across backup sync until publish rename", func(t *testing.T) {
+		t.Parallel()
+		source, copyPath, backupPath := seedSQLiteUpgradePublication(t)
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatalf("os.Executable() error = %v", err)
+		}
+		publisher := newSQLiteUpgradePublisher()
+		var childOut []byte
+		var childErr error
+		publisher.beforeRename = func() error {
+			cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestSQLiteUpgradeCrossProcessWriterHelper$")
+			cmd.Env = append(
+				os.Environ(),
+				"COMPOZY_SQLITE_UPGRADE_WRITER_HELPER=1",
+				"COMPOZY_SQLITE_UPGRADE_WRITER_DB="+source.path,
+			)
+			childOut, childErr = cmd.CombinedOutput()
+			return nil
+		}
+		if err := publisher.publish(t.Context(), source, copyPath, backupPath); err != nil {
+			t.Fatalf("publish() error = %v", err)
+		}
+		if childErr != nil {
+			t.Fatalf("cross-process writer helper failed (lock was dropped or bypassed): %v\n%s", childErr, childOut)
+		}
+		assertSQLiteUpgradeValue(t, source.path, "upgraded")
+		assertSQLiteUpgradeValue(t, backupPath, "committed WAL")
+	})
+}
+
+func TestSQLiteUpgradeCrossProcessWriterHelper(t *testing.T) {
+	if os.Getenv("COMPOZY_SQLITE_UPGRADE_WRITER_HELPER") != "1" {
+		return
+	}
+	dbPath := os.Getenv("COMPOZY_SQLITE_UPGRADE_WRITER_DB")
+	if dbPath == "" {
+		t.Fatal("missing COMPOZY_SQLITE_UPGRADE_WRITER_DB")
+	}
+	if _, err := os.Stat(dbPath); err != nil {
+		t.Fatalf("stat target db %q: %v", dbPath, err)
+	}
+	db, err := sql.Open(sqliteDriverName, sqliteCheckpointDSN(dbPath))
+	if err != nil {
+		if runtime.GOOS == "windows" {
+			return
+		}
+		t.Fatalf("sql.Open() error = %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	_, err = db.ExecContext(t.Context(), "UPDATE sentinel SET value = 'cross-process intruder'")
+	if err == nil {
+		t.Fatal("second OS process wrote to live DB while upgrade exclusive lock was supposed to hold")
+	}
+	if runtime.GOOS != "windows" && !IsSQLiteBusy(err) {
+		t.Fatalf("second OS process error = %v, want SQLITE_BUSY", err)
+	}
 }
 
 func TestSQLiteUpgradeDiskSpace(t *testing.T) {

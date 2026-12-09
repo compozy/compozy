@@ -14,6 +14,10 @@ import (
 const (
 	DefaultPageSize = 50
 	MaxPageSize     = 200
+
+	// MinTZOffsetMinutes and MaxTZOffsetMinutes bound explicit summary timezone offsets (UTC-14..UTC+14).
+	MinTZOffsetMinutes = -840
+	MaxTZOffsetMinutes = 840
 )
 
 // Position is the stable keyset-pagination coordinate ordered by (queued_at DESC, id DESC).
@@ -69,6 +73,16 @@ func (q SummaryQuery) Normalize() (SummaryQuery, error) {
 	q.Scope = scope
 	if !q.EndedSince.IsZero() {
 		q.EndedSince = q.EndedSince.UTC()
+	}
+	if q.TZOffsetMinutes != nil {
+		offset := *q.TZOffsetMinutes
+		if offset < MinTZOffsetMinutes || offset > MaxTZOffsetMinutes {
+			return SummaryQuery{}, fmt.Errorf(
+				"%w: tz_offset_minutes must be between %d and %d",
+				ErrValidation, MinTZOffsetMinutes, MaxTZOffsetMinutes,
+			)
+		}
+		q.TZOffsetMinutes = new(offset)
 	}
 	return q, nil
 }

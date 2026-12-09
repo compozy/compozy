@@ -69,6 +69,7 @@ func TestLoopMaintenanceRuntimePauseOrdering(t *testing.T) {
 					order:     &order,
 					recovered: make([]execution.ExpiredLeaseRecoveryResult, 2),
 				},
+				nil,
 				&recordingMaintenanceBackstop{order: &order, started: 1},
 				&recordingPauseStore{
 					order: &order,
@@ -102,6 +103,7 @@ func TestLoopMaintenanceRuntimePauseOrdering(t *testing.T) {
 		var order []string
 		runtime, err := newLoopMaintenanceRuntime(
 			&recordingLeaseRecoverer{order: &order},
+			nil,
 			&recordingMaintenanceBackstop{order: &order, started: 3},
 			&recordingPauseStore{
 				order: &order,
@@ -129,6 +131,99 @@ func TestLoopMaintenanceRuntimePauseOrdering(t *testing.T) {
 			t.Fatalf("call order = %v, want %v", order, want)
 		}
 	})
+}
+
+func TestLoopMaintenanceRuntimeActivatesRecoveredWorkers(t *testing.T) {
+	now := time.Date(2026, 4, 28, 12, 0, 0, 0, time.UTC)
+	nowFn := func() time.Time { return now }
+
+	t.Run("Should reactivate requeued worker and Goal executions without activating coordinators or exhausted rows",
+		func(t *testing.T) {
+			var order []string
+			var activated []string
+			recovered := []execution.ExpiredLeaseRecoveryResult{
+				{
+					Execution: execution.Execution{
+						ID:        "exec-worker-requeued",
+						LoopRunID: "run-1",
+						Kind:      execution.KindWorker,
+						Status:    execution.StatusQueued,
+					},
+				},
+				{
+					Execution: execution.Execution{
+						ID:        "exec-goal-requeued",
+						LoopRunID: "run-1",
+						Kind:      execution.KindGoalSegment,
+						Status:    execution.StatusQueued,
+					},
+				},
+				{
+					Execution: execution.Execution{
+						ID:        "exec-coord-requeued",
+						LoopRunID: "run-1",
+						Kind:      execution.KindCoordinator,
+						Status:    execution.StatusQueued,
+					},
+				},
+				{
+					Execution: execution.Execution{
+						ID:        "exec-worker-exhausted",
+						LoopRunID: "run-1",
+						Kind:      execution.KindWorker,
+						Status:    execution.StatusNeedsAttention,
+					},
+					Exhausted: true,
+				},
+				{
+					Execution: execution.Execution{
+						ID:        "exec-worker-queued-exhausted",
+						LoopRunID: "run-1",
+						Kind:      execution.KindWorker,
+						Status:    execution.StatusQueued,
+					},
+					Exhausted: true,
+				},
+			}
+			runtime, err := newLoopMaintenanceRuntime(
+				&recordingLeaseRecoverer{order: &order, recovered: recovered},
+				looppkg.WorkerRunActivatorFunc(func(_ context.Context, exec execution.Execution) {
+					order = append(order, "activate:"+exec.ID)
+					activated = append(activated, exec.ID)
+				}),
+				&recordingMaintenanceBackstop{order: &order, started: 1},
+				nil,
+				nil,
+				nowFn,
+			)
+			if err != nil {
+				t.Fatalf("newLoopMaintenanceRuntime() error = %v", err)
+			}
+
+			result, err := runtime.runOnce(testutil.Context(t))
+			if err != nil {
+				t.Fatalf("runOnce() error = %v", err)
+			}
+			if result.RecoveredLeases != len(recovered) || result.ActivatedWorkers != 2 ||
+				result.StartedCoordinators != 1 {
+				t.Fatalf("runOnce() result = %+v, want recovered=%d activated=2 coordinators=1",
+					result, len(recovered))
+			}
+			wantActivated := []string{"exec-worker-requeued", "exec-goal-requeued"}
+			if !slices.Equal(activated, wantActivated) {
+				t.Fatalf("activated = %v, want %v", activated, wantActivated)
+			}
+			wantOrder := []string{
+				"recover_expired",
+				"activate:exec-worker-requeued",
+				"activate:exec-goal-requeued",
+				"backstop",
+			}
+			if !slices.Equal(order, wantOrder) {
+				t.Fatalf("call order = %v, want %v", order, wantOrder)
+			}
+		},
+	)
 }
 
 type recordingMaintenanceSweepStore struct {

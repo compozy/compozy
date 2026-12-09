@@ -213,6 +213,19 @@ func amendQuarantinedNodeWatchWithExecutor(
 	if err != nil {
 		return err
 	}
+	if run.Status.Terminal() {
+		return loopLifecycleReasonError(
+			looppkg.ReasonCodeRunTerminal,
+			fmt.Errorf(
+				"%w: terminal loop run %q cannot amend quarantined node",
+				looppkg.ErrInvalidTransition,
+				mutation.RunID,
+			),
+			string(run.Status),
+			[]string{},
+			runLifecycleWinner(run),
+		)
+	}
 	control, found, err := loadNodePauseControl(ctx, exec, run.WorkspaceID, run.ID, mutation.NodeID)
 	if err != nil {
 		return err
@@ -306,7 +319,8 @@ func (g *LoopRepo) ListQuarantinedNodesByReason(
 			ProfileID:       row.ProfileID,
 			RunID:           looppkg.RunID(row.LoopRunID),
 			NodeID:          looppkg.NodeID(row.NodeID),
-			ItemIndex:       int(row.ItemIndex),
+			ItemIndex:       int(row.ItemIndex.Int64),
+			HasItemIndex:    row.ItemIndex.Valid,
 			Reason:          normalized.Reason,
 			Revision:        row.Revision,
 			QuarantineEntry: json.RawMessage(row.QuarantineEntryJson),

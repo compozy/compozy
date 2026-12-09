@@ -110,9 +110,27 @@ func (s *service) cancelNodeWithGuard(
 	if err != nil {
 		return err
 	}
+	guarded := expectedRevision != nil || strings.TrimSpace(expectedQuarantineReason) != ""
 	result, err := store.RequestNodeCancellation(ctx, mutation)
-	if err != nil || result.Terminal || !result.Applied {
+	if err != nil {
 		return err
+	}
+	if result.Terminal || !result.Applied {
+		if guarded {
+			if result.Terminal {
+				return reasonError(
+					ReasonCodeRunTerminal,
+					ErrInvalidTransition,
+					map[string]string{metadataNodeIDKey: string(nodeID)},
+				)
+			}
+			return reasonError(
+				ReasonCodeNodeBusy,
+				ErrNodeBusy,
+				map[string]string{metadataNodeIDKey: string(nodeID)},
+			)
+		}
+		return nil
 	}
 	parentCloseErr := s.applyParentCloseActions(ctx, mutation, parentCloseActions)
 	s.activateCancellationResult(ctx, &result)

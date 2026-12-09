@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
@@ -26,6 +27,10 @@ func (s *daemonLoopAPIService) BulkRequeueLoopNodes(
 	if err != nil {
 		return contract.LoopBulkNodeResponse{}, err
 	}
+	nodeIDs, err := loopBulkNodeIDsDomain(req.NodeIDs)
+	if err != nil {
+		return contract.LoopBulkNodeResponse{}, err
+	}
 	lifecycle, err := s.nodeLifecycleService()
 	if err != nil {
 		return contract.LoopBulkNodeResponse{}, err
@@ -34,6 +39,7 @@ func (s *daemonLoopAPIService) BulkRequeueLoopNodes(
 		WorkspaceID:      ws,
 		RunID:            looppkg.RunID(strings.TrimSpace(runID)),
 		QuarantineReason: strings.TrimSpace(req.Reason),
+		NodeIDs:          nodeIDs,
 		Reason:           strings.TrimSpace(req.Note),
 		Limit:            req.Limit,
 		Actor:            actor,
@@ -58,6 +64,10 @@ func (s *daemonLoopAPIService) BulkCancelLoopNodes(
 	if err != nil {
 		return contract.LoopBulkNodeResponse{}, err
 	}
+	nodeIDs, err := loopBulkNodeIDsDomain(req.NodeIDs)
+	if err != nil {
+		return contract.LoopBulkNodeResponse{}, err
+	}
 	lifecycle, err := s.nodeLifecycleService()
 	if err != nil {
 		return contract.LoopBulkNodeResponse{}, err
@@ -66,6 +76,7 @@ func (s *daemonLoopAPIService) BulkCancelLoopNodes(
 		WorkspaceID:      ws,
 		RunID:            looppkg.RunID(strings.TrimSpace(runID)),
 		QuarantineReason: strings.TrimSpace(req.Reason),
+		NodeIDs:          nodeIDs,
 		Reason:           strings.TrimSpace(req.Note),
 		Limit:            req.Limit,
 		Actor:            actor,
@@ -90,6 +101,10 @@ func (s *daemonLoopAPIService) BulkAmendLoopNodes(
 	if err != nil {
 		return contract.LoopBulkNodeResponse{}, err
 	}
+	nodeIDs, err := loopBulkNodeIDsDomain(req.NodeIDs)
+	if err != nil {
+		return contract.LoopBulkNodeResponse{}, err
+	}
 	lifecycle, err := s.nodeLifecycleService()
 	if err != nil {
 		return contract.LoopBulkNodeResponse{}, err
@@ -98,6 +113,7 @@ func (s *daemonLoopAPIService) BulkAmendLoopNodes(
 		WorkspaceID:      ws,
 		RunID:            looppkg.RunID(strings.TrimSpace(runID)),
 		QuarantineReason: strings.TrimSpace(req.Reason),
+		NodeIDs:          nodeIDs,
 		Events:           loopWatchEventOverridesDomain(req.Events),
 		Reason:           strings.TrimSpace(req.Note),
 		Limit:            req.Limit,
@@ -107,6 +123,26 @@ func (s *daemonLoopAPIService) BulkAmendLoopNodes(
 		return contract.LoopBulkNodeResponse{}, err
 	}
 	return loopBulkNodeResponse(result), nil
+}
+
+func loopBulkNodeIDsDomain(input []string) ([]looppkg.NodeID, error) {
+	if len(input) == 0 {
+		return nil, nil
+	}
+	seen := make(map[looppkg.NodeID]struct{}, len(input))
+	ids := make([]looppkg.NodeID, 0, len(input))
+	for _, raw := range input {
+		id := looppkg.NodeID(strings.TrimSpace(raw))
+		if id == "" {
+			return nil, fmt.Errorf("%w: node_ids entries must be non-empty", looppkg.ErrValidation)
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	return ids, nil
 }
 
 func loopWatchEventOverridesDomain(input []contract.LoopWatchEventOverride) []looppkg.WatchEventOverride {

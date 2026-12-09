@@ -217,6 +217,8 @@ export interface BulkQuarantineReport {
   failedTargets: BulkQuarantineFailedTarget[];
   /** Submitted watch overrides for `amend`, enabling repeat without a second dialog. */
   submittedEvents?: LoopWatchEventOverride[];
+  /** Submitted operator note, forwarded when repeating failed nodes. */
+  submittedNote?: string;
 }
 
 function bulkRowDetail(
@@ -271,7 +273,8 @@ export function projectBulkQuarantineReport(
   action: BulkQuarantineAction,
   reason: string,
   nodes: readonly LoopNodeLifecycle[],
-  submittedEvents?: LoopWatchEventOverride[]
+  submittedEvents?: LoopWatchEventOverride[],
+  submittedNote?: string
 ): BulkQuarantineReport {
   const labelsById = new Map(nodes.map(node => [node.nodeId, node.label]));
   const failed: BulkResultRow[] = [];
@@ -306,5 +309,6 @@ export function projectBulkQuarantineReport(
     rows: [...failed, ...skipped, ...succeeded],
     failedTargets: failed.map(({ nodeId, itemIndex, label }) => ({ nodeId, itemIndex, label })),
     submittedEvents,
+    submittedNote,
   };
 }

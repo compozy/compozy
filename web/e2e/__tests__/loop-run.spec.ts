@@ -50,6 +50,7 @@ const QUARANTINE_AGENT = "loop-run-quarantine-agent";
 
 const NEEDS_YOU_LOOP = "run-page-needs-you-e2e";
 const FANOUT_LOOP = "run-page-fanout-e2e";
+const LIVE_FANOUT_LOOP = "run-page-live-fanout-e2e";
 const QUARANTINE_LOOP = "run-page-quarantine-e2e";
 const EXHAUSTED_LOOP = "run-page-exhausted-e2e";
 const DONE_LOOP = "run-page-done-e2e";
@@ -212,6 +213,91 @@ const fanOutDefinition = (areas: readonly string[]): LoopDefinition => ({
       { from: "areas", to: "revisores" },
       { from: "revisores", to: "revisar" },
       { from: "revisar", to: "join" },
+    ],
+  } as LoopDefinition["graph"],
+  start: [{ kind: "http" }],
+});
+
+/**
+ * Wide fan-out paired with an operator-released running step so E2E-016 can
+ * deterministically inspect a live run and pulsing edge without racing fast
+ * transform workers.
+ */
+const liveFanOutDefinition = (areas: readonly string[]): LoopDefinition => ({
+  apiVersion: "compozy.loop/v1",
+  kind: "Loop",
+  meta: {
+    name: LIVE_FANOUT_LOOP,
+    description:
+      "Spreads one review across every named area, holds for release, then finalizes live.",
+    catalog: { category: "Testing" },
+  },
+  concurrency: "allow",
+  contract: contract(
+    "Review every area, join the results, and finalize.",
+    "nodes.finalize.status == 'succeeded'"
+  ),
+  graph: {
+    nodes: [
+      {
+        id: "areas",
+        class: "action",
+        kind: "transform",
+        params: { map: { values: { value: areas } } },
+        produces: { values: "array" },
+      },
+      {
+        id: "revisores",
+        class: "control",
+        kind: "fan-out",
+        collection: "{{ .nodes.areas.output.values }}",
+        bind_as: "area",
+        index_as: "area_index",
+        max_parallel: 16,
+        max_fan_out: 512,
+      },
+      {
+        id: "revisar",
+        class: "action",
+        kind: "transform",
+        params: { map: { area: { template: "{{ .area }}" } } },
+      },
+      { id: "join", class: "control", kind: "collect" },
+      {
+        id: "release",
+        class: "control",
+        kind: "ask",
+        params: {
+          prompt: "Continue to finalize?",
+          expect: {
+            type: "object",
+            required: ["decision"],
+            properties: { decision: { enum: ["continue"] } },
+          },
+          responders: { agents: "allow" },
+        },
+      },
+      {
+        id: "finalize",
+        class: "action",
+        kind: "run-agent",
+        params: {
+          agent: RETRY_AGENT,
+          prompt: "read healthy lifecycle",
+          output_schema: {
+            type: "object",
+            required: ["summary", "value"],
+            properties: { summary: { type: "string" }, value: { type: "string" } },
+          },
+        },
+      },
+    ],
+    edges: [
+      { from: "areas", to: "revisores" },
+      { from: "revisores", to: "revisar" },
+      { from: "revisar", to: "join" },
+      { from: "join", to: "release" },
+      { from: "release", to: "finalize" },
     ],
   } as LoopDefinition["graph"],
   start: [{ kind: "http" }],
@@ -1116,10 +1202,12 @@ test.describe("Loop run page — two registers", () => {
     const { runId, runPath } = await seedRun(
       appPage,
       runtime,
-      fanOutDefinition(areas),
-      FANOUT_LOOP
+      liveFanOutDefinition(areas),
+      LIVE_FANOUT_LOOP
     );
-    await waitForRun(runtime, runPath, detail => (detail.generations ?? []).length > 0);
+    await waitForRun(runtime, runPath, detail =>
+      (detail.requests ?? []).some(entry => entry.node_id === "release" && !entry.answered_at)
+    );
     // A real window to split beside: a fresh desktop has no tabs (#1799).
     await appPage.goto(runtime.url("/automations"), { waitUntil: "domcontentloaded" });
     await expect(
@@ -1127,6 +1215,14 @@ test.describe("Loop run page — two registers", () => {
     ).toBeVisible();
     await openRun(appPage, runtime, runId);
     await openInspect(appPage, "graph");
+
+    // Release the parked gate while the graph is open so `finalize` enters a deterministic
+    // live running window and its incoming edge pulses on screen.
+    await runtime.requestJSON(`${runPath}/nodes/release/respond`, {
+      method: "POST",
+      body: JSON.stringify({ generation: 1, payload: { decision: "continue" } }),
+    });
+    await waitForRosterState(runtime, runPath, "finalize", "running");
 
     // Asserted while the daemon still calls the run live, so a pulse that only
     // ever appears on a finished run cannot satisfy this.
@@ -1144,6 +1240,7 @@ test.describe("Loop run page — two registers", () => {
     // Width is locatable: the lane scrolls, and scrolling moves it. Depth is a
     // different property and has its own case below.
     const dag = appPage.getByTestId("loop-run-dag");
+    await dag.evaluate(node => node.scrollTo({ left: 0, behavior: "instant" }));
     const before = await dag.evaluate(node => node.scrollLeft);
     await dag.evaluate(node => node.scrollBy({ left: node.clientWidth }));
     await expect.poll(async () => dag.evaluate(node => node.scrollLeft)).toBeGreaterThan(before);
@@ -1155,6 +1252,10 @@ test.describe("Loop run page — two registers", () => {
     await openInspect(appPage, "graph");
     await expect(appPage.getByTestId("loop-dag-edge-pulse")).toHaveCount(0);
     await expect(appPage.getByTestId("loop-dag-node-join")).toHaveAttribute(
+      "data-state",
+      "succeeded"
+    );
+    await expect(appPage.getByTestId("loop-dag-node-finalize")).toHaveAttribute(
       "data-state",
       "succeeded"
     );
@@ -1258,7 +1359,7 @@ test.describe("Loop run page — two registers", () => {
     await requeue.click();
     const requeueDialog = appPage.getByTestId("loop-node-control-dialog");
     await expect(requeueDialog).toBeVisible();
-    await requeueDialog.getByRole("button", { name: "Requeue lane" }).click();
+    await requeueDialog.getByRole("button", { name: "Retry step" }).click();
     await expect
       .poll(
         async () => {

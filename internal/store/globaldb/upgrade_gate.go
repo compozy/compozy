@@ -28,13 +28,14 @@ const (
 	upgradeBackupRetentionCount     = 2
 	defaultUpgradeSourceBusyTimeout = 5 * time.Second
 
-	upgradeStepPreflight = "preflight"
-	upgradeStepCopy      = "step_1_copy"
-	upgradeStepPrepare   = "step_2_prepare"
-	upgradeStepClassify  = "step_3_classify"
-	upgradeStepConvert   = "step_4_convert"
-	upgradeStepVerify    = "step_5_verify"
-	upgradeStepPublish   = "step_6_publish"
+	upgradeStepPreflight        = "preflight"
+	upgradeStepReconcilePublish = "reconcile_publish"
+	upgradeStepCopy             = "step_1_copy"
+	upgradeStepPrepare          = "step_2_prepare"
+	upgradeStepClassify         = "step_3_classify"
+	upgradeStepConvert          = "step_4_convert"
+	upgradeStepVerify           = "step_5_verify"
+	upgradeStepPublish          = "step_6_publish"
 )
 
 // UpgradeStep3Baseline holds pre-migration row counts, foreign-key baselines, and per-Loop token
@@ -224,8 +225,10 @@ func runCopyThenSwapUpgrade(
 		return classified
 	}
 	backupPath, err := executeUpgradeSteps(ctx, layout, plan, cfg, now, updateStatus)
+	var postCommitWarn error
 	if err != nil {
 		if classified, ok := errors.AsType[*store.SQLiteUpgradeError](err); ok && classified.Committed {
+			postCommitWarn = err
 			slog.WarnContext(ctx, "globaldb: post-commit upgrade warning", "error", err)
 		} else {
 			return failPreCommit(upgradeStepOf(err), err)
@@ -233,7 +236,7 @@ func runCopyThenSwapUpgrade(
 	}
 	cfg.migrationProgress.Report(MigrationProgress{Stage: MigrationStageDatabaseUpgrade, Done: true})
 	_, markerErr := os.Lstat(backupPath + upgradeBackupMarkerSuffix)
-	if markerErr == nil {
+	if postCommitWarn == nil && markerErr == nil {
 		if err := store.PruneSQLiteUpgradeBackups(layout.backupsDir, upgradeBackupRetentionCount); err != nil {
 			slog.WarnContext(ctx, "globaldb: prune upgrade backups", "error", err)
 		}
@@ -241,8 +244,8 @@ func runCopyThenSwapUpgrade(
 			slog.WarnContext(ctx, "globaldb: remove completed upgrade directory", "error", err)
 		}
 		slog.InfoContext(ctx, "upgrade.backup.completed",
-			"from_version", plan.Version,
-			"to_version", cfg.effectiveUpgradeTargetVersion(),
+			upgradeLogFromVersion, plan.Version,
+			upgradeLogToVersion, cfg.effectiveUpgradeTargetVersion(),
 		)
 	} else {
 		if err := cleanUpgradeWorkingFiles(layout.upgradeDir, layout.telemetryPublishFile); err != nil {
@@ -250,8 +253,9 @@ func runCopyThenSwapUpgrade(
 		}
 		slog.WarnContext(ctx, "upgrade.backup.marker_pending",
 			"backup_path", backupPath,
-			"from_version", plan.Version,
-			"to_version", cfg.effectiveUpgradeTargetVersion(),
+			upgradeLogFromVersion, plan.Version,
+			upgradeLogToVersion, cfg.effectiveUpgradeTargetVersion(),
+			"post_commit_warning", postCommitWarn,
 			"error", markerErr,
 		)
 	}

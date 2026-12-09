@@ -5712,7 +5712,7 @@ export class loops extends HeyApiClient {
   }
 
   /**
-   * Count finished worker and Goal executions by UTC day
+   * Count finished worker and Goal executions by day
    */
   public summarizeLoopExecutions<ThrowOnError extends boolean = true>(
     options?: Options<SummarizeLoopExecutionsData, ThrowOnError>

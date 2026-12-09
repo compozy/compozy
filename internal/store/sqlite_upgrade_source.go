@@ -20,16 +20,22 @@ import (
 const (
 	sqliteHeaderChangeCounterOffset = 24
 	sqliteHeaderChangeCounterSize   = 4
+	sqliteStepCheckpointSource      = "checkpoint_source"
+	sqliteStepVerifySourceUnchanged = "verify_source_unchanged"
+	sqliteErrSourceChangedConcur    = "live SQLite database changed concurrently before publish rename"
 )
 
 // SQLiteUpgradeSource owns the exclusive source connection until the upgrade publishes or aborts.
 type SQLiteUpgradeSource struct {
-	path      string
-	db        *sql.DB
-	conn      *sql.Conn
-	closed    atomic.Bool
-	closeOnce sync.Once
-	closeErr  error
+	path          string
+	db            *sql.DB
+	conn          *sql.Conn
+	closed        atomic.Bool
+	closeOnce     sync.Once
+	closeErr      error
+	holdMu        sync.Mutex
+	deferredFiles []*os.File
+	exclusiveHold *os.File
 }
 
 // OpenSQLiteUpgradeSource opens path in EXCLUSIVE locking mode and retains an exclusive lock
@@ -121,7 +127,7 @@ func (s *SQLiteUpgradeSource) Copy(ctx context.Context, destination string) (ret
 	if _, err := s.conn.ExecContext(ctx, "VACUUM INTO ?", destination); err != nil {
 		return fmt.Errorf("store: copy upgrade source: %w", err)
 	}
-	copyDB, err := OpenSQLiteReadPool(ctx, destination)
+	copyDB, err := OpenSQLiteImmutableReadOnly(ctx, destination)
 	if err != nil {
 		return fmt.Errorf("store: open upgrade copy: %w", err)
 	}
@@ -147,18 +153,21 @@ func (s *SQLiteUpgradeSource) PrepareForPublish(ctx context.Context) error {
 	if s.IsClosed() {
 		return nil
 	}
+	if _, err := s.conn.ExecContext(ctx, "PRAGMA synchronous = FULL"); err != nil {
+		return sqliteUpgradeError(s.path, sqliteStepCheckpointSource, err)
+	}
 	var busy, logFrames, checkpointed int
 	err := executeSQLiteWithBusyWait(ctx, s.conn, func() error {
 		return s.conn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logFrames, &checkpointed)
 	})
 	if err != nil {
-		return sqliteUpgradeError(s.path, "checkpoint_source", err)
+		return sqliteUpgradeError(s.path, sqliteStepCheckpointSource, err)
 	}
 	if busy != 0 {
 		return &SQLiteUpgradeError{
 			Code:  SQLiteUpgradeInUse,
 			Path:  s.path,
-			Step:  "checkpoint_source",
+			Step:  sqliteStepCheckpointSource,
 			Cause: errors.New("SQLite WAL checkpoint reported busy frames"),
 		}
 	}
@@ -182,7 +191,7 @@ func (s *SQLiteUpgradeSource) PrepareForPublish(ctx context.Context) error {
 	return nil
 }
 
-// Close releases the exclusive source connection and folds any source WAL into the main file.
+// Close releases the exclusive source connection, any deferred descriptors, and any OS hold.
 func (s *SQLiteUpgradeSource) Close() error {
 	if s == nil {
 		return nil
@@ -193,9 +202,156 @@ func (s *SQLiteUpgradeSource) Close() error {
 		if errors.Is(connErr, sql.ErrConnDone) {
 			connErr = nil
 		}
-		s.closeErr = errors.Join(connErr, s.db.Close())
+		s.closeErr = errors.Join(connErr, s.db.Close(), s.closeDeferredFiles())
 	})
-	return s.closeErr
+	return errors.Join(s.closeErr, s.ReleaseExclusiveHold())
+}
+
+// AcquireExclusiveHold acquires a platform write-excluding handle on the closed source path
+// (Windows FILE_SHARE_DELETE-only handle; no-op nil on Unix where SQLite's fcntl lock stays open).
+func (s *SQLiteUpgradeSource) AcquireExclusiveHold() (*os.File, error) {
+	if s == nil {
+		return nil, nil
+	}
+	hold, err := acquireSQLiteUpgradeExclusiveHold(s.path)
+	if err != nil {
+		return nil, sqliteUpgradeError(s.path, "acquire_exclusive_hold", err)
+	}
+	if hold == nil {
+		return nil, nil
+	}
+	s.holdMu.Lock()
+	s.exclusiveHold = hold
+	s.holdMu.Unlock()
+	return hold, nil
+}
+
+// ExclusiveHold returns the currently held platform write-excluding handle, if any.
+func (s *SQLiteUpgradeSource) ExclusiveHold() *os.File {
+	if s == nil {
+		return nil
+	}
+	s.holdMu.Lock()
+	defer s.holdMu.Unlock()
+	return s.exclusiveHold
+}
+
+// ReleaseExclusiveHold releases any platform write-excluding handle acquired on the source path.
+func (s *SQLiteUpgradeSource) ReleaseExclusiveHold() error {
+	if s == nil {
+		return nil
+	}
+	s.holdMu.Lock()
+	hold := s.exclusiveHold
+	s.exclusiveHold = nil
+	s.holdMu.Unlock()
+	if hold == nil {
+		return nil
+	}
+	return hold.Close()
+}
+
+func (s *SQLiteUpgradeSource) deferClose(file *os.File) error {
+	if file == nil {
+		return nil
+	}
+	if s == nil || s.IsClosed() {
+		return file.Close()
+	}
+	s.holdMu.Lock()
+	defer s.holdMu.Unlock()
+	s.deferredFiles = append(s.deferredFiles, file)
+	return nil
+}
+
+func (s *SQLiteUpgradeSource) closeDeferredFiles() error {
+	s.holdMu.Lock()
+	files := s.deferredFiles
+	s.deferredFiles = nil
+	s.holdMu.Unlock()
+	var errs []error
+	for _, f := range files {
+		if err := f.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// SQLiteUpgradeStatFingerprint captures Lstat-only inode/size/mtime metadata without opening an fd,
+// so POSIX fcntl locks on the live inode are never released.
+type SQLiteUpgradeStatFingerprint struct {
+	info        os.FileInfo
+	size        int64
+	modTimeNano int64
+}
+
+// CaptureSQLiteUpgradeStatFingerprint snapshots Lstat metadata for path without opening a descriptor.
+func CaptureSQLiteUpgradeStatFingerprint(path string) (SQLiteUpgradeStatFingerprint, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return SQLiteUpgradeStatFingerprint{}, err
+	}
+	return SQLiteUpgradeStatFingerprint{
+		info:        info,
+		size:        info.Size(),
+		modTimeNano: info.ModTime().UnixNano(),
+	}, nil
+}
+
+// VerifySQLiteUpgradeStatFingerprint confirms path still resolves to the same unmodified inode
+// using Lstat only (never opening or closing a descriptor).
+func VerifySQLiteUpgradeStatFingerprint(path string, expected SQLiteUpgradeStatFingerprint) error {
+	actual, err := os.Lstat(path)
+	if err != nil {
+		return sqliteUpgradeError(path, sqliteStepVerifySourceUnchanged, err)
+	}
+	if !os.SameFile(expected.info, actual) ||
+		actual.Size() != expected.size ||
+		actual.ModTime().UnixNano() != expected.modTimeNano {
+		return &SQLiteUpgradeError{
+			Code:  SQLiteUpgradeInUse,
+			Path:  path,
+			Step:  sqliteStepVerifySourceUnchanged,
+			Cause: errors.New(sqliteErrSourceChangedConcur),
+		}
+	}
+	return nil
+}
+
+// VerifySQLiteUpgradeFingerprintFile verifies an open file handle against expected without opening
+// a second descriptor (used on Windows while holding the exclusive publish handle).
+func VerifySQLiteUpgradeFingerprintFile(
+	file *os.File,
+	path string,
+	expected SQLiteUpgradeSourceFingerprint,
+) error {
+	info, err := file.Stat()
+	if err != nil {
+		return sqliteUpgradeError(path, sqliteStepVerifySourceUnchanged, err)
+	}
+	actual := SQLiteUpgradeSourceFingerprint{
+		size:        info.Size(),
+		modTimeNano: info.ModTime().UnixNano(),
+	}
+	if info.Size() >= sqliteHeaderChangeCounterOffset+sqliteHeaderChangeCounterSize {
+		if _, err := file.ReadAt(actual.changeCounter[:], sqliteHeaderChangeCounterOffset); err != nil {
+			return sqliteUpgradeError(path, sqliteStepVerifySourceUnchanged, err)
+		}
+		actual.hasCounter = true
+	}
+	if actual.size != expected.size ||
+		actual.modTimeNano != expected.modTimeNano ||
+		actual.hasCounter != expected.hasCounter ||
+		actual.changeCounter != expected.changeCounter {
+		return &SQLiteUpgradeError{
+			Code:  SQLiteUpgradeInUse,
+			Path:  path,
+			Step:  sqliteStepVerifySourceUnchanged,
+			Cause: errors.New(sqliteErrSourceChangedConcur),
+		}
+	}
+	return nil
 }
 
 // SQLiteUpgradeSourceFingerprint captures file metadata and the SQLite header change counter so
@@ -238,7 +394,7 @@ func CaptureSQLiteUpgradeFingerprint(path string) (fp SQLiteUpgradeSourceFingerp
 func VerifySQLiteUpgradeFingerprint(path string, expected SQLiteUpgradeSourceFingerprint) error {
 	actual, err := CaptureSQLiteUpgradeFingerprint(path)
 	if err != nil {
-		return sqliteUpgradeError(path, "verify_source_unchanged", err)
+		return sqliteUpgradeError(path, sqliteStepVerifySourceUnchanged, err)
 	}
 	if actual.size != expected.size ||
 		actual.modTimeNano != expected.modTimeNano ||
@@ -247,8 +403,8 @@ func VerifySQLiteUpgradeFingerprint(path string, expected SQLiteUpgradeSourceFin
 		return &SQLiteUpgradeError{
 			Code:  SQLiteUpgradeInUse,
 			Path:  path,
-			Step:  "verify_source_unchanged",
-			Cause: errors.New("live SQLite database changed concurrently before publish rename"),
+			Step:  sqliteStepVerifySourceUnchanged,
+			Cause: errors.New(sqliteErrSourceChangedConcur),
 		}
 	}
 	return nil

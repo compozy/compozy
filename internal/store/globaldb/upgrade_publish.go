@@ -62,13 +62,16 @@ func foldAndVerifyUpgradeCopies(
 	if err := store.FoldAndCheckSQLiteUpgradeCopy(ctx, copyDB, layout.copyPath); err != nil {
 		return "", store.ClassifySQLiteUpgradeError(layout.copyPath, upgradeStepVerify, err)
 	}
-	readCopyDB, err := store.OpenSQLiteReadPool(ctx, layout.copyPath)
+	readCopyDB, err := store.OpenSQLiteImmutableReadOnly(ctx, layout.copyPath)
 	if err != nil {
 		return "", store.ClassifySQLiteUpgradeError(layout.copyPath, upgradeStepVerify, err)
 	}
+	closeCopy := true
 	defer func() {
-		if closeErr := readCopyDB.Close(); closeErr != nil {
-			retErr = errors.Join(retErr, closeErr)
+		if closeCopy {
+			if closeErr := readCopyDB.Close(); closeErr != nil {
+				retErr = errors.Join(retErr, closeErr)
+			}
 		}
 	}()
 	if hooks.Step5PostMigration != nil {
@@ -76,29 +79,57 @@ func foldAndVerifyUpgradeCopies(
 			return "", store.ClassifySQLiteUpgradeError(layout.copyPath, upgradeStepVerify, err)
 		}
 	}
-	if mode == upgradeTelemetryLiveReadOnly {
-		return "", nil
+	if mode != upgradeTelemetryLiveReadOnly {
+		stagedIdentity, err = foldAndVerifyStagedTelemetryCopy(ctx, readCopyDB, layout.stagedTelemetry)
+		if err != nil {
+			return "", err
+		}
 	}
-	if err := foldStagedTelemetryCopy(ctx, layout.stagedTelemetry); err != nil {
-		return "", store.ClassifySQLiteUpgradeError(layout.stagedTelemetry, upgradeStepVerify, err)
+	closeCopy = false
+	if err := readCopyDB.Close(); err != nil {
+		return "", store.ClassifySQLiteUpgradeError(layout.copyPath, upgradeStepVerify, err)
 	}
-	readTelemetryDB, err := store.OpenSQLiteReadPool(ctx, layout.stagedTelemetry)
+	if err := store.RequireSQLiteUpgradeSidecarsAbsent(layout.copyPath, false); err != nil {
+		return "", err
+	}
+	return stagedIdentity, nil
+}
+
+func foldAndVerifyStagedTelemetryCopy(
+	ctx context.Context,
+	readCopyDB *sql.DB,
+	stagedTelemetry string,
+) (stagedIdentity string, retErr error) {
+	if err := foldStagedTelemetryCopy(ctx, stagedTelemetry); err != nil {
+		return "", store.ClassifySQLiteUpgradeError(stagedTelemetry, upgradeStepVerify, err)
+	}
+	readTelemetryDB, err := store.OpenSQLiteImmutableReadOnly(ctx, stagedTelemetry)
 	if err != nil {
-		return "", store.ClassifySQLiteUpgradeError(layout.stagedTelemetry, upgradeStepVerify, err)
+		return "", store.ClassifySQLiteUpgradeError(stagedTelemetry, upgradeStepVerify, err)
 	}
+	closeTel := true
 	defer func() {
-		if closeErr := readTelemetryDB.Close(); closeErr != nil {
-			retErr = errors.Join(retErr, closeErr)
+		if closeTel {
+			if closeErr := readTelemetryDB.Close(); closeErr != nil {
+				retErr = errors.Join(retErr, closeErr)
+			}
 		}
 	}()
 	if err := verifyTelemetryIdentity(ctx, readCopyDB, readTelemetryDB); err != nil {
-		return "", store.ClassifySQLiteUpgradeError(layout.stagedTelemetry, upgradeStepVerify, err)
+		return "", store.ClassifySQLiteUpgradeError(stagedTelemetry, upgradeStepVerify, err)
 	}
 	if err := readTelemetryDB.QueryRowContext(
 		ctx,
 		"SELECT identity FROM telemetry_identity WHERE singleton = 1",
 	).Scan(&stagedIdentity); err != nil {
-		return "", store.ClassifySQLiteUpgradeError(layout.stagedTelemetry, upgradeStepVerify, err)
+		return "", store.ClassifySQLiteUpgradeError(stagedTelemetry, upgradeStepVerify, err)
+	}
+	closeTel = false
+	if err := readTelemetryDB.Close(); err != nil {
+		return "", store.ClassifySQLiteUpgradeError(stagedTelemetry, upgradeStepVerify, err)
+	}
+	if err := store.RequireSQLiteUpgradeSidecarsAbsent(stagedTelemetry, false); err != nil {
+		return "", err
 	}
 	return stagedIdentity, nil
 }
@@ -121,7 +152,7 @@ type upgradePublishHooks struct {
 
 func defaultUpgradePublishHooks() upgradePublishHooks {
 	return upgradePublishHooks{
-		rename:      os.Rename,
+		rename:      store.RenameSQLiteUpgradeFile,
 		syncDir:     store.SyncSQLiteUpgradeDirectory,
 		writeMarker: store.WriteSQLiteUpgradeBackupMarker,
 	}
@@ -222,22 +253,18 @@ func syncStagedPair(layout upgradeLayout) error {
 }
 
 func finishCommittedPublicationWithHooks(homeDir, backupPath string, hooks upgradePublishHooks) error {
-	var errs []error
-	for _, op := range []struct {
-		path string
-		step string
-		run  func(string) error
-	}{
-		{homeDir, "sync_home_directory", hooks.syncDir},
-		{backupPath + upgradeBackupMarkerSuffix, "mark_backup", hooks.writeMarker},
-	} {
-		if err := op.run(op.path); err != nil {
-			warning := store.ClassifySQLiteUpgradeError(op.path, op.step, err)
-			warning.Committed = true
-			errs = append(errs, warning)
-		}
+	if err := hooks.syncDir(homeDir); err != nil {
+		warning := store.ClassifySQLiteUpgradeError(homeDir, "sync_home_directory", err)
+		warning.Committed = true
+		return warning
 	}
-	return errors.Join(errs...)
+	markerPath := backupPath + upgradeBackupMarkerSuffix
+	if err := hooks.writeMarker(markerPath); err != nil {
+		warning := store.ClassifySQLiteUpgradeError(markerPath, "mark_backup", err)
+		warning.Committed = true
+		return warning
+	}
+	return nil
 }
 
 func allocateUpgradeBackupPath(backupsDir string, sourceVersion int64, now time.Time) (string, error) {

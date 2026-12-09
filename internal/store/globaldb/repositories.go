@@ -90,9 +90,11 @@ type SessionRepo struct {
 }
 type LoopExecutionRepo struct {
 	*repoBase
-	newID       func(prefix string) (string, error)
-	settlements execution.SettlementTracker
-	loops       *LoopRepo
+	newID              func(prefix string) (string, error)
+	settlements        execution.SettlementTracker
+	loops              *LoopRepo
+	resultCache        *executionResultCache
+	resultPrepareCount atomic.Int64
 }
 
 type SchedulerRepo struct{ *repoBase }
@@ -158,7 +160,11 @@ func (g *GlobalDB) initializeRepositories(config *openConfig) {
 	g.SessionRepo = &SessionRepo{repoBase: base}
 	g.unattendedTurnLimit.Store(300)
 	base.sessions = g.SessionRepo
-	executionRepo := &LoopExecutionRepo{repoBase: base, newID: store.NewID}
+	executionRepo := &LoopExecutionRepo{
+		repoBase:    base,
+		newID:       store.NewID,
+		resultCache: newExecutionResultCache(),
+	}
 	g.LoopExecutionRepo = executionRepo
 	g.SchedulerRepo = &SchedulerRepo{repoBase: base}
 	base.executions = executionRepo

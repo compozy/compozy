@@ -433,16 +433,19 @@ test("E2E-007: window.navigate preserves detail and search across peers, reload,
           (await windowManagerSnapshot(runtime, workspace.id)).windows[automationsID]?.route
       )
       .toEqual({ pathname, search });
-    await expect(automations.getByTestId("automation-detail-panel")).toContainText(job.name);
-    await expect(
-      appWindow(peer, "automations").getByTestId("automation-detail-panel")
-    ).toContainText(job.name);
+    await expect(automations.locator('[data-slot="topbar-crumbs"]')).toContainText(job.name);
+    await expect(automations.getByTestId("automation-detail-panel")).toContainText(job.id);
+    const peerAutomations = appWindow(peer, "automations");
+    await expect(peerAutomations.locator('[data-slot="topbar-crumbs"]')).toContainText(job.name);
+    await expect(peerAutomations.getByTestId("automation-detail-panel")).toContainText(job.id);
     await expect.poll(() => currentRoute(appPage)).toEqual({ pathname, search });
 
     await appPage.reload({ waitUntil: "domcontentloaded" });
-    await expect(
-      appWindow(appPage, "automations").getByTestId("automation-detail-panel")
-    ).toContainText(job.name);
+    const reloadedAutomations = appWindow(appPage, "automations");
+    await expect(reloadedAutomations.locator('[data-slot="topbar-crumbs"]')).toContainText(
+      job.name
+    );
+    await expect(reloadedAutomations.getByTestId("automation-detail-panel")).toContainText(job.id);
     await expect.poll(() => currentRoute(appPage)).toEqual({ pathname, search });
     const restartLocation = appPage.url();
 
@@ -455,9 +458,11 @@ test("E2E-007: window.navigate preserves detail and search across peers, reload,
       .toBe("ready");
     await appPage.reload({ waitUntil: "domcontentloaded" });
     await expect(appPage).toHaveURL(restartLocation);
-    await expect(
-      appWindow(appPage, "automations").getByTestId("automation-detail-panel")
-    ).toContainText(job.name);
+    const restartedAutomations = appWindow(appPage, "automations");
+    await expect(restartedAutomations.locator('[data-slot="topbar-crumbs"]')).toContainText(
+      job.name
+    );
+    await expect(restartedAutomations.getByTestId("automation-detail-panel")).toContainText(job.id);
     await expect.poll(() => currentRoute(appPage)).toEqual({ pathname, search });
     await expect
       .poll(
@@ -1120,7 +1125,7 @@ test("E2E-024: an Automations confirm stays scoped while a session remains inter
   const deleteResponsePromise = appPage.waitForResponse(response => {
     return (
       response.request().method() === "DELETE" &&
-      response.url().endsWith(`/api/automation/jobs/${encodeURIComponent(job.id)}`)
+      new URL(response.url()).pathname === `/api/automation/jobs/${encodeURIComponent(job.id)}`
     );
   });
   await dialog.getByTestId("confirm-delete-automation-btn").click();
@@ -3364,7 +3369,7 @@ test("E2E-042 (logical E2E-009): breadcrumb back pops only the active tab naviga
       window_id: loopsID,
       mode: "push",
       route: {
-        pathname: `/loops/${encodeURIComponent(loopName)}/configure`,
+        pathname: `/loops/${encodeURIComponent(loopName)}/run`,
         search: {},
       },
     },
@@ -3372,9 +3377,10 @@ test("E2E-042 (logical E2E-009): breadcrumb back pops only the active tab naviga
   await expect
     .poll(async () => (await windowManagerSnapshot(runtime, workspace.id)).windows[loopsID]?.route)
     .toEqual({
-      pathname: `/loops/${loopName}/configure`,
+      pathname: `/loops/${loopName}/run`,
       search: {},
     });
+  await expect(shell.window(loopsID).locator('[data-slot="topbar-back"]')).toBeVisible();
   await shell.window(loopsID).locator('[data-slot="topbar-back"]').click();
   await expect
     .poll(async () => (await windowManagerSnapshot(runtime, workspace.id)).windows[loopsID]?.route)

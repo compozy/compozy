@@ -19,12 +19,17 @@ vi.mock("@tanstack/react-router", async importOriginal => {
   };
 });
 
+import {
+  getHomeFinishedSessionsSummary,
+  getHomeLoopExecutionsSummary,
+} from "../adapters/home-summary-api";
 import { HomeKpiStrip } from "../components/home-kpi-strip";
 import { HomeOutcomesChart } from "../components/home-outcomes-chart";
 import {
   homeOutcomesWindowStart,
   homeTodayStart,
   localDayKey,
+  localTzOffsetMinutes,
   msUntilNextLocalMidnight,
   projectFinishedToday,
   projectLoopExecutionOutcomes,
@@ -43,6 +48,49 @@ describe("home-summaries projections", () => {
     expect(localDayKey(localMorning)).toBe("2026-07-23");
     expect(localDayKey(localEvening)).toBe("2026-07-23");
     expect(msUntilNextLocalMidnight(new Date(2026, 6, 23, 23, 59, 0, 0))).toBe(60_050);
+  });
+
+  it("Should convert browser timezone offset to minutes east of UTC and forward tz_offset_minutes on both summary endpoints", async () => {
+    const saoPaulo = { getTimezoneOffset: () => 180 } as Date;
+    const kolkata = { getTimezoneOffset: () => -330 } as Date;
+    const utc = { getTimezoneOffset: () => 0 } as Date;
+
+    expect(localTzOffsetMinutes(saoPaulo)).toBe(-180);
+    expect(localTzOffsetMinutes(kolkata)).toBe(330);
+    expect(Object.is(localTzOffsetMinutes(utc), 0)).toBe(true);
+
+    const seenUrls: string[] = [];
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      seenUrls.push(url);
+      return new Response(JSON.stringify({ days: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    try {
+      await getHomeLoopExecutionsSummary({
+        scope: { all_workspaces: true },
+        endedSince: "2026-11-25T03:00:00.000Z",
+        tzOffsetMinutes: -180,
+        profileScope: { profile: "default" },
+      });
+      await getHomeFinishedSessionsSummary({
+        scope: { all_workspaces: true },
+        endedSince: "2026-12-08T03:00:00.000Z",
+        tzOffsetMinutes: -180,
+        profileScope: { profile: "default" },
+      });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+
+    expect(seenUrls).toHaveLength(2);
+    expect(seenUrls[0]).toContain("/api/loop-executions/summary?");
+    expect(seenUrls[0]).toContain("tz_offset_minutes=-180");
+    expect(seenUrls[1]).toContain("/api/sessions/finished-summary?");
+    expect(seenUrls[1]).toContain("tz_offset_minutes=-180");
   });
 
   it("Should zero-fill 14 local days and calculate success percentage excluding replaced retries", () => {

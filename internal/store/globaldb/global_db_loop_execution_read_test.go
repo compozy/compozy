@@ -379,4 +379,234 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 			)
 		}
 	})
+
+	t.Run("Should redact Unicode-escaped claim tokens and prepare large results once across pages", func(
+		t *testing.T,
+	) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openLoopTestGlobalDB(t, "ws-red")
+		now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+
+		run := testLoopRun("run-red", now, looppkg.StatusRunning)
+		run.WorkspaceID = "ws-red"
+		if _, err := db.CreateLoopRunForStart(ctx, run, dsl.ConcurrencyAllow); err != nil {
+			t.Fatalf("CreateLoopRunForStart() error = %v", err)
+		}
+		rawToken, err := actor.NewClaimToken()
+		if err != nil {
+			t.Fatalf("NewClaimToken() error = %v", err)
+		}
+		escapedToken := `\u0043` + rawToken[1:]
+		padding := strings.Repeat("a", 70*1024)
+		gen := int64(1)
+		idx := int64(0)
+
+		// 1. Inline execution with Unicode-escaped claim token and key > 64 KiB.
+		nodeInline := "node_unicode_inline"
+		inlinePayload := fmt.Sprintf(
+			`{"\u0063laim_token":"%s","note":"prefix %s","pad":"%s"}`,
+			escapedToken, escapedToken, padding,
+		)
+		inlineExec := &execution.Execution{
+			ID: "exec-unicode-inline", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-red",
+			LoopRunID: "run-red", Kind: execution.KindWorker,
+			Generation: &gen, NodeID: &nodeInline, ItemIndex: &idx, Attempt: 1, CellEpoch: 1,
+			Status: execution.StatusCompleted, QueuedAt: now, EndedAt: now.Add(time.Second),
+		}
+		inlineExec.SetResult(json.RawMessage(inlinePayload))
+		seedLoopExecutionForTest(ctx, t, db, inlineExec)
+
+		// 2. External blob execution with Unicode-escaped claim token > 64 KiB.
+		nodeBlob := "node_unicode_blob"
+		seedLoopExecutionForTest(ctx, t, db, &execution.Execution{
+			ID: "exec-unicode-blob", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-red",
+			LoopRunID: "run-red", Kind: execution.KindWorker,
+			Generation: &gen, NodeID: &nodeBlob, ItemIndex: &idx, Attempt: 1, CellEpoch: 1,
+			Status: execution.StatusCompleted, QueuedAt: now.Add(time.Second), EndedAt: now.Add(2 * time.Second),
+		})
+		blobPayload := fmt.Sprintf(`{"secret":"%s","pad":"%s"}`, escapedToken, padding)
+		if _, err := db.DB().ExecContext(
+			ctx,
+			`INSERT INTO loop_output_blobs (output_ref, workspace_id, payload_json, byte_size, created_at)
+			 VALUES ('blob://exec-unicode-blob', 'ws-red', ?, ?, ?)`,
+			blobPayload, len(blobPayload), store.FormatTimestamp(now),
+		); err != nil {
+			t.Fatalf("insert unicode blob: %v", err)
+		}
+		if _, err := db.DB().ExecContext(
+			ctx,
+			`INSERT INTO loop_generation_outputs (
+				loop_run_id, generation, node_id, item_index, status, output_ref, execution_id, attempt, epoch
+			) VALUES ('run-red', 1, 'node_unicode_blob', 0, 'succeeded', 'blob://exec-unicode-blob', 'exec-unicode-blob', 1, 1)`,
+		); err != nil {
+			t.Fatalf("insert unicode blob output: %v", err)
+		}
+
+		// 3. Clean large external blob > 200 KiB to verify O(1)-per-page slicing after single prepare.
+		nodeClean := "node_clean_large"
+		seedLoopExecutionForTest(ctx, t, db, &execution.Execution{
+			ID: "exec-clean-large", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-red",
+			LoopRunID: "run-red", Kind: execution.KindWorker,
+			Generation: &gen, NodeID: &nodeClean, ItemIndex: &idx, Attempt: 1, CellEpoch: 1,
+			Status: execution.StatusCompleted, QueuedAt: now.Add(2 * time.Second), EndedAt: now.Add(3 * time.Second),
+		})
+		cleanPayload := fmt.Sprintf(`{"data":"%s"}`, strings.Repeat("clean-chunk-", 20000))
+		if _, err := db.DB().ExecContext(
+			ctx,
+			`INSERT INTO loop_output_blobs (output_ref, workspace_id, payload_json, byte_size, created_at)
+			 VALUES ('blob://exec-clean-large', 'ws-red', ?, ?, ?)`,
+			cleanPayload, len(cleanPayload), store.FormatTimestamp(now),
+		); err != nil {
+			t.Fatalf("insert clean blob: %v", err)
+		}
+		if _, err := db.DB().ExecContext(
+			ctx,
+			`INSERT INTO loop_generation_outputs (
+				loop_run_id, generation, node_id, item_index, status, output_ref, execution_id, attempt, epoch
+			) VALUES ('run-red', 1, 'node_clean_large', 0, 'succeeded', 'blob://exec-clean-large', 'exec-clean-large', 1, 1)`,
+		); err != nil {
+			t.Fatalf("insert clean blob output: %v", err)
+		}
+
+		readAllPages := func(execID string, pageSize int64) (string, int) {
+			t.Helper()
+			key := execution.Key{
+				ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
+				WorkspaceID: "ws-red",
+				RunID:       "run-red",
+				ExecutionID: execID,
+			}
+			var buf bytes.Buffer
+			var offset int64
+			pages := 0
+			var total int64
+			for {
+				page, readErr := db.ReadLoopExecutionResult(ctx, key, offset, pageSize)
+				if readErr != nil {
+					t.Fatalf("ReadLoopExecutionResult(%s, offset=%d) error = %v", execID, offset, readErr)
+				}
+				if pages == 0 {
+					total = page.TotalBytes
+				} else if page.TotalBytes != total {
+					t.Fatalf("TotalBytes drifted on %s page %d: got %d, want %d", execID, pages, page.TotalBytes, total)
+				}
+				chunk, decErr := base64.StdEncoding.DecodeString(page.DataBase64)
+				if decErr != nil {
+					t.Fatalf("decode page %d of %s: %v", pages, execID, decErr)
+				}
+				buf.Write(chunk)
+				pages++
+				offset = page.NextOffset
+				if page.EOF {
+					break
+				}
+			}
+			if int64(buf.Len()) != total {
+				t.Fatalf("%s assembled %d bytes, want TotalBytes %d", execID, buf.Len(), total)
+			}
+			return buf.String(), pages
+		}
+
+		for _, id := range []string{"exec-unicode-inline", "exec-unicode-blob"} {
+			before := db.LoopExecutionRepo.resultPrepareCount.Load()
+			got, pages := readAllPages(id, 16*1024)
+			after := db.LoopExecutionRepo.resultPrepareCount.Load()
+			if pages < 4 {
+				t.Fatalf("%s expected >= 4 pages, got %d", id, pages)
+			}
+			if after-before != 1 {
+				t.Fatalf("%s prepare count delta = %d across %d pages, want 1", id, after-before, pages)
+			}
+			if strings.Contains(got, rawToken) || strings.Contains(got, escapedToken) || actor.ContainsRawClaimToken(got) {
+				t.Fatalf("%s leaked Unicode-escaped claim token: %s", id, got[:min(len(got), 200)])
+			}
+			if !strings.Contains(got, "compozy_claim_[REDACTED]") {
+				t.Fatalf("%s missing redaction marker %q", id, "compozy_claim_[REDACTED]")
+			}
+			if strings.Contains(got, `"claim_token"`) {
+				t.Fatalf("%s failed to strip Unicode-escaped claim_token key", id)
+			}
+		}
+
+		beforeClean := db.LoopExecutionRepo.resultPrepareCount.Load()
+		gotClean, cleanPages := readAllPages("exec-clean-large", 16*1024)
+		afterClean := db.LoopExecutionRepo.resultPrepareCount.Load()
+		if cleanPages < 10 {
+			t.Fatalf("exec-clean-large expected >= 10 pages, got %d", cleanPages)
+		}
+		if afterClean-beforeClean != 1 {
+			t.Fatalf("exec-clean-large prepare count delta = %d across %d pages, want 1",
+				afterClean-beforeClean, cleanPages)
+		}
+		if gotClean != cleanPayload {
+			t.Fatalf("exec-clean-large reconstructed len=%d differs from original len=%d", len(gotClean), len(cleanPayload))
+		}
+	})
+
+	t.Run("Should bucket loop execution summaries by explicit tz_offset_minutes and validate bounds", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openLoopTestGlobalDB(t, "ws-tz")
+		endedAt := time.Date(2026, 6, 16, 1, 30, 0, 0, time.UTC)
+
+		run := testLoopRun("run-tz", endedAt.Add(-time.Hour), looppkg.StatusRunning)
+		run.WorkspaceID = "ws-tz"
+		if _, err := db.CreateLoopRunForStart(ctx, run, dsl.ConcurrencyAllow); err != nil {
+			t.Fatalf("CreateLoopRunForStart() error = %v", err)
+		}
+		nodeA := "step_tz"
+		gen := int64(1)
+		idx := int64(0)
+		seedLoopExecutionForTest(ctx, t, db, &execution.Execution{
+			ID: "exec-tz-1", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-tz",
+			LoopRunID: "run-tz", Kind: execution.KindWorker,
+			Generation: &gen, NodeID: &nodeA, ItemIndex: &idx, Attempt: 1, CellEpoch: 1,
+			Status: execution.StatusCompleted, QueuedAt: endedAt.Add(-time.Minute), EndedAt: endedAt,
+		})
+
+		westSummary, err := db.SummarizeLoopExecutions(ctx, execution.SummaryQuery{
+			Scope: execution.Scope{
+				ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
+				WorkspaceID: "ws-tz",
+			},
+			EndedSince:      endedAt.Add(-24 * time.Hour),
+			TZOffsetMinutes: new(-180),
+		})
+		if err != nil {
+			t.Fatalf("SummarizeLoopExecutions(-180) error = %v", err)
+		}
+		if len(westSummary.Days) != 1 || westSummary.Days[0].Date != "2026-06-15" || westSummary.Days[0].Finished != 1 {
+			t.Fatalf("SummarizeLoopExecutions(-180) = %+v, want [{Date:2026-06-15 Finished:1}]", westSummary.Days)
+		}
+
+		utcSummary, err := db.SummarizeLoopExecutions(ctx, execution.SummaryQuery{
+			Scope: execution.Scope{
+				ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
+				WorkspaceID: "ws-tz",
+			},
+			EndedSince:      endedAt.Add(-24 * time.Hour),
+			TZOffsetMinutes: new(0),
+		})
+		if err != nil {
+			t.Fatalf("SummarizeLoopExecutions(0) error = %v", err)
+		}
+		if len(utcSummary.Days) != 1 || utcSummary.Days[0].Date != "2026-06-16" || utcSummary.Days[0].Finished != 1 {
+			t.Fatalf("SummarizeLoopExecutions(0) = %+v, want [{Date:2026-06-16 Finished:1}]", utcSummary.Days)
+		}
+
+		for _, invalid := range []int{-841, 841} {
+			_, err := db.SummarizeLoopExecutions(ctx, execution.SummaryQuery{
+				Scope: execution.Scope{
+					ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
+					WorkspaceID: "ws-tz",
+				},
+				EndedSince:      endedAt.Add(-24 * time.Hour),
+				TZOffsetMinutes: new(invalid),
+			})
+			if !errors.Is(err, execution.ErrValidation) {
+				t.Fatalf("SummarizeLoopExecutions(%d) error = %v, want execution.ErrValidation", invalid, err)
+			}
+		}
+	})
 }

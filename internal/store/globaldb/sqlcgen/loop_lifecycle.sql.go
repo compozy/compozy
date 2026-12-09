@@ -677,16 +677,23 @@ func (q *Queries) ListQuarantinedLoopNodeInventory(ctx context.Context, arg List
 
 const listQuarantinedNodesByReason = `-- name: ListQuarantinedNodesByReason :many
 SELECT run.workspace_id, run.profile_id, control.loop_run_id, control.node_id,
-       CAST(COALESCE((
-           SELECT MIN(o.item_index)
-           FROM loop_generation_outputs AS o
-           WHERE o.loop_run_id = control.loop_run_id
-             AND o.node_id = control.node_id
-             AND o.status = 'quarantined'
-       ), 0) AS INTEGER) AS item_index,
+       qout.item_index,
        control.revision, COALESCE(control.quarantine_entry_json, '{}') AS quarantine_entry_json
 FROM loop_node_controls AS control
 JOIN loop_runs AS run ON run.id = control.loop_run_id
+LEFT JOIN loop_generation_outputs AS qout
+  ON qout.loop_run_id = control.loop_run_id
+ AND qout.generation = run.generation
+ AND qout.node_id = control.node_id
+ AND qout.status = 'quarantined'
+ AND qout.item_index = (
+     SELECT MIN(o.item_index)
+     FROM loop_generation_outputs AS o
+     WHERE o.loop_run_id = control.loop_run_id
+       AND o.generation = run.generation
+       AND o.node_id = control.node_id
+       AND o.status = 'quarantined'
+ )
 WHERE control.quarantined = 1
   AND COALESCE(control.cancel_state, '') = ''
   AND json_extract(COALESCE(control.quarantine_entry_json, '{}'), '$.reason') = ?1
@@ -722,13 +729,13 @@ type ListQuarantinedNodesByReasonParams struct {
 }
 
 type ListQuarantinedNodesByReasonRow struct {
-	WorkspaceID         string `json:"workspace_id"`
-	ProfileID           string `json:"profile_id"`
-	LoopRunID           string `json:"loop_run_id"`
-	NodeID              string `json:"node_id"`
-	ItemIndex           int64  `json:"item_index"`
-	Revision            int64  `json:"revision"`
-	QuarantineEntryJson string `json:"quarantine_entry_json"`
+	WorkspaceID         string        `json:"workspace_id"`
+	ProfileID           string        `json:"profile_id"`
+	LoopRunID           string        `json:"loop_run_id"`
+	NodeID              string        `json:"node_id"`
+	ItemIndex           sql.NullInt64 `json:"item_index"`
+	Revision            int64         `json:"revision"`
+	QuarantineEntryJson string        `json:"quarantine_entry_json"`
 }
 
 func (q *Queries) ListQuarantinedNodesByReason(ctx context.Context, arg ListQuarantinedNodesByReasonParams) ([]ListQuarantinedNodesByReasonRow, error) {

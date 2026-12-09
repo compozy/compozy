@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// LoopGateDiagnosticWarning is a daemon API value.
+type LoopGateDiagnosticWarning struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
 // LoopGateVerdictEventPayload is a daemon API value.
 type LoopGateVerdictEventPayload struct {
 	NodeID         string                          `json:"node_id"`

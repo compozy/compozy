@@ -204,16 +204,23 @@ AND kind = 'event' AND claim_state = 'waiting' AND next_escalation_at IS NULL;
 
 -- name: ListQuarantinedNodesByReason :many
 SELECT run.workspace_id, run.profile_id, control.loop_run_id, control.node_id,
-       CAST(COALESCE((
-           SELECT MIN(o.item_index)
-           FROM loop_generation_outputs AS o
-           WHERE o.loop_run_id = control.loop_run_id
-             AND o.node_id = control.node_id
-             AND o.status = 'quarantined'
-       ), 0) AS INTEGER) AS item_index,
+       qout.item_index,
        control.revision, COALESCE(control.quarantine_entry_json, '{}') AS quarantine_entry_json
 FROM loop_node_controls AS control
 JOIN loop_runs AS run ON run.id = control.loop_run_id
+LEFT JOIN loop_generation_outputs AS qout
+  ON qout.loop_run_id = control.loop_run_id
+ AND qout.generation = run.generation
+ AND qout.node_id = control.node_id
+ AND qout.status = 'quarantined'
+ AND qout.item_index = (
+     SELECT MIN(o.item_index)
+     FROM loop_generation_outputs AS o
+     WHERE o.loop_run_id = control.loop_run_id
+       AND o.generation = run.generation
+       AND o.node_id = control.node_id
+       AND o.status = 'quarantined'
+ )
 WHERE control.quarantined = 1
   AND COALESCE(control.cancel_state, '') = ''
   AND json_extract(COALESCE(control.quarantine_entry_json, '{}'), '$.reason') = sqlc.arg(reason)

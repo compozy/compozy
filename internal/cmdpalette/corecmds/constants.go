@@ -11,7 +11,6 @@ const (
 	coreAppAutomations    = "automations"
 	coreAppLoops          = "loops"
 	coreAppMarketplace    = "marketplace"
-	coreAppTasks          = "tasks"
 	coreAppVault          = "vault"
 	coreSettingsKey       = "settings"
 	coreArgPathname       = "pathname"

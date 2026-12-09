@@ -26,7 +26,6 @@ import (
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/worktree"
-	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/sys/execabs"
 )
 

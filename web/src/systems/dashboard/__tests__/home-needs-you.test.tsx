@@ -469,6 +469,10 @@ describe("HomeAttentionZone", () => {
     expect(screen.getByText("3+")).toBeInTheDocument();
     expect(screen.getByText("Needs a decision")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Clear all/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute(
+      "href",
+      "/loop-runs/lr-20?workspace=ws-b"
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(actions.onRetryNode).toHaveBeenCalledWith(

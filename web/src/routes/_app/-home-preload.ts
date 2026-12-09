@@ -3,7 +3,11 @@ import type { QueryClient } from "@tanstack/react-query";
 import { agentsListOptions } from "@/systems/agent/lib/query-options";
 import { homePrefsStore } from "@/systems/dashboard/hooks/use-home-prefs-store";
 import { homeScopeForActiveWorkspace } from "@/systems/dashboard/lib/home-scope";
-import { homeOutcomesWindowStart, homeTodayStart } from "@/systems/dashboard/lib/home-summaries";
+import {
+  homeOutcomesWindowStart,
+  homeTodayStart,
+  localTzOffsetMinutes,
+} from "@/systems/dashboard/lib/home-summaries";
 import {
   homeWorkingNowLoopFilters,
   homeWorkingNowSessionFilters,
@@ -43,6 +47,7 @@ export async function preloadHomeWorkspace(queryClient: QueryClient): Promise<vo
   if (!agentWorkspaceId) return;
 
   const now = new Date();
+  const tzOffsetMinutes = localTzOffsetMinutes(now);
   await settleRouteQueries([
     queryClient.ensureQueryData(
       agentsListOptions(agentWorkspaceId, readActingProfile(queryClient))
@@ -78,6 +83,7 @@ export async function preloadHomeWorkspace(queryClient: QueryClient): Promise<vo
       homeLoopExecutionsSummaryOptions({
         scope: scope.summaryScope,
         endedSince: homeOutcomesWindowStart(now),
+        tzOffsetMinutes,
         profileScope,
       })
     ),
@@ -85,6 +91,7 @@ export async function preloadHomeWorkspace(queryClient: QueryClient): Promise<vo
       homeFinishedSessionsSummaryOptions({
         scope: scope.summaryScope,
         endedSince: homeTodayStart(now),
+        tzOffsetMinutes,
         profileScope,
       })
     ),

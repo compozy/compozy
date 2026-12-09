@@ -5,6 +5,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"os"
 	"syscall"
 
 	"github.com/compozy/compozy/internal/fileutil"
@@ -34,3 +35,24 @@ func sqliteUpgradeDiskFull(err error) bool { return errors.Is(err, syscall.ENOSP
 const sqliteUpgradeCloseBeforeRename = false
 
 func sqliteUpgradeSharingViolation(error) bool { return false }
+
+// checkSQLiteUpgradePrivateLiveFile validates regular-file and 0600 permissions using Lstat alone.
+// Opening and closing a second descriptor to the live inode on POSIX would release every fcntl
+// record lock held by SQLite in this process.
+func checkSQLiteUpgradePrivateLiveFile(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("store: live upgrade database must be a regular file")
+	}
+	if info.Mode().Perm() != 0o600 {
+		return errors.New("store: live upgrade database permissions must be 0600")
+	}
+	return nil
+}
+
+func acquireSQLiteUpgradeExclusiveHold(string) (*os.File, error) { return nil, nil }
+
+func renameSQLiteUpgradeFile(from, to string) error { return os.Rename(from, to) }

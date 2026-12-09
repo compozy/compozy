@@ -23,6 +23,7 @@ import (
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/store/telemetrydb"
 	"github.com/gofrs/flock"
 )
@@ -108,10 +109,18 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 			}
 
 			// Backup file is restorable to schema 236 with original Task tables, telemetry identity binding,
-			// and untouched session files (IT-036 / ASTRA-N4).
+			// reopened telemetry.db, and reopened real session DBs (IT-036 / ASTRA-N4).
 			backupDBPath := strings.TrimSuffix(backupMarkersBefore[0], upgradeBackupMarkerSuffix)
 			assertBackupRestorableAtVersion(t, backupDBPath, 236)
-			assertRestoredTelemetryIdentityBinding(ctx, t, backupDBPath, telemetrydb.Path(fixture.DBPath))
+			assertBucket3RestoreInvariants(
+				ctx,
+				t,
+				backupDBPath,
+				telemetrydb.Path(fixture.DBPath),
+				paths.SessionsDir,
+				fixture.RetiredHookSessionID,
+				"ws-alpha",
+			)
 			assertSessionFilesUnchangedForTest(t, paths.SessionsDir, sessionHashesBefore)
 
 			// Migrated terminal commands restore cleanly and replay through boot recovery (ASTRA-C2).
@@ -315,8 +324,158 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 		// Bucket 1B IT-036 rollback: core and telemetry backups restore as a matched identity-bound pair.
 		coreBackup1B := strings.TrimSuffix(okMarkers[0], upgradeBackupMarkerSuffix)
 		assertBackupRestorableAtVersion(t, coreBackup1B, 190)
-		assertRestoredTelemetryIdentityBinding(ctx, t, coreBackup1B, telBackups[0])
+		assertBucket1BRestorePairInvariants(ctx, t, coreBackup1B, telBackups[0])
 	})
+
+	t.Run(
+		"Should guard direct 00237 Apply on parked Tasks with zero task_runs and migrate via copy-then-swap",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := globalMigrationTestContext(t)
+			homeDir := filepath.Join(t.TempDir(), "home")
+			paths, err := compozyconfig.ResolveHomePathsFrom(homeDir)
+			if err != nil {
+				t.Fatalf("ResolveHomePathsFrom() error = %v", err)
+			}
+			rawDB := openUpgradeFixtureDB(t, paths.DatabaseFile, "00236_schema.sql", 236)
+			if _, err := rawDB.ExecContext(
+				ctx,
+				`INSERT INTO workspaces (id, root_dir, add_dirs, name, default_agent, created_at, updated_at)
+				 VALUES ('ws-parked', ?, '[]', 'parked', 'coder', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`,
+				filepath.Join(homeDir, "ws-parked"),
+			); err != nil {
+				closeUpgradeFixtureDB(t, rawDB)
+				t.Fatalf("seed workspace: %v", err)
+			}
+			if _, err := rawDB.ExecContext(
+				ctx,
+				`INSERT INTO tasks (
+					id, profile_id, scope, workspace_id, title, priority, max_attempts, status,
+					approval_policy, approval_state, created_by_kind, created_by_ref, origin_kind, origin_ref,
+					created_at, updated_at, metadata_json, paused, paused_by, paused_at, paused_reason
+				) VALUES (
+					'task-parked-zero-runs', ?, 'workspace', 'ws-parked',
+					'Parked task with zero runs', 'medium', 3, 'pending',
+					'none', 'not_required', 'human', 'operator', 'cli', 'compozy-cli',
+					'2026-12-08T08:00:00Z', '2026-12-08T08:00:00Z', '{"source":"parked-only"}',
+					0, '', NULL, ''
+				)`,
+				store.DefaultProfileID,
+			); err != nil {
+				closeUpgradeFixtureDB(t, rawDB)
+				t.Fatalf("seed parked task: %v", err)
+			}
+			seedUpgradeFixtureTelemetryDB(t, rawDB, paths.DatabaseFile, nil)
+			closeUpgradeFixtureDB(t, rawDB)
+
+			// Direct store.Apply without Step 3 context MUST fail closed even with zero task_runs.
+			directCopy := filepath.Join(t.TempDir(), GlobalDatabaseName)
+			copyFileForRestoreTest(t, paths.DatabaseFile, directCopy)
+			directDB := openUpgradeFixtureRawSQLite(t, directCopy)
+			directErr := store.Apply(ctx, directDB, MigrationStream())
+			closeUpgradeFixtureDB(t, directDB)
+			if directErr == nil {
+				t.Fatal("direct store.Apply(00237) on DB with parked Tasks and zero task_runs succeeded, want guard error")
+			}
+
+			// Copy-then-swap upgrade via OpenGlobalDB succeeds and archives + retires the parked task.
+			upgraded, err := openGlobalMigrationUpgradeWithOptions(
+				t,
+				paths.DatabaseFile,
+				WithDaemonUpgradeAuthority(paths),
+			)
+			if err != nil {
+				t.Fatalf("OpenGlobalDB(parked task zero runs) error = %v", err)
+			}
+			defer closeGlobalDBForTest(t, upgraded)
+			if got := queryUpgradeFixtureSchemaVersion(t, upgraded.DB()); got != loopSubstrateMigrationVersion {
+				t.Fatalf("upgraded version = %d, want %d", got, loopSubstrateMigrationVersion)
+			}
+			if got := queryUpgradeFixtureCount(
+				t, upgraded.DB(), "SELECT COUNT(*) FROM archived_tasks WHERE id = 'task-parked-zero-runs'",
+			); got != 1 {
+				t.Fatalf("archived_tasks count for task-parked-zero-runs = %d, want 1", got)
+			}
+		},
+	)
+
+	t.Run(
+		"Should quarantine invalid legacy terminal_command per row while migrating valid executions",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := globalMigrationTestContext(t)
+			fixture := buildUpgradeFixtureStableV084(t, t.TempDir())
+			paths, err := compozyconfig.ResolveHomePathsFrom(fixture.HomeDir)
+			if err != nil {
+				t.Fatalf("ResolveHomePathsFrom() error = %v", err)
+			}
+			const corruptIntent = "{corrupt-legacy-terminal-command"
+			rawDB := openUpgradeFixtureRawSQLite(t, fixture.DBPath)
+			if _, err := rawDB.ExecContext(
+				ctx,
+				"UPDATE task_run_terminal_commands SET intent_json = ? WHERE command_id = 'cmd-loop-stop-req'",
+				corruptIntent,
+			); err != nil {
+				closeUpgradeFixtureDB(t, rawDB)
+				t.Fatalf("corrupt legacy terminal command intent: %v", err)
+			}
+			closeUpgradeFixtureDB(t, rawDB)
+
+			upgraded, err := openGlobalMigrationUpgradeWithOptions(
+				t,
+				fixture.DBPath,
+				WithDaemonUpgradeAuthority(paths),
+			)
+			if err != nil {
+				t.Fatalf("OpenGlobalDB(corrupt single terminal command) error = %v, want per-row quarantine", err)
+			}
+			defer closeGlobalDBForTest(t, upgraded)
+
+			// Invalid run was NOT copied into live loop_executions, and its node was quarantined.
+			if got := queryUpgradeFixtureCount(
+				t, upgraded.DB(), "SELECT COUNT(*) FROM loop_executions WHERE id = 'run-loop-termcmd-stop'",
+			); got != 0 {
+				t.Fatalf("corrupt terminal-command run copied into loop_executions: count = %d, want 0", got)
+			}
+			var quarantined int
+			var quarantineJSON string
+			if err := upgraded.DB().QueryRowContext(
+				ctx,
+				`SELECT quarantined, COALESCE(quarantine_entry_json, '')
+				 FROM loop_node_controls
+				 WHERE loop_run_id = 'lr-active' AND node_id = 'step_stopping'`,
+			).Scan(&quarantined, &quarantineJSON); err != nil {
+				t.Fatalf("query quarantined step_stopping node control: %v", err)
+			}
+			if quarantined != 1 ||
+				!strings.Contains(quarantineJSON, upgradeQuarantineReasonUnclassified) ||
+				!strings.Contains(quarantineJSON, "invalid_terminal_command") {
+				t.Fatalf("step_stopping control = (quarantined=%d, %q), want upgrade_unclassified/invalid_terminal_command",
+					quarantined, quarantineJSON)
+			}
+
+			// Verbatim raw row preserved in archived_task_run_terminal_commands.
+			var archivedIntent string
+			if err := upgraded.DB().QueryRowContext(
+				ctx,
+				"SELECT intent_json FROM archived_task_run_terminal_commands WHERE command_id = 'cmd-loop-stop-req'",
+			).Scan(&archivedIntent); err != nil {
+				t.Fatalf("query archived corrupt terminal command: %v", err)
+			}
+			if archivedIntent != corruptIntent {
+				t.Fatalf("archived corrupt intent = %q, want %q", archivedIntent, corruptIntent)
+			}
+
+			// Valid terminal commands and valid executions still migrated cleanly.
+			if got := queryUpgradeFixtureCount(
+				t,
+				upgraded.DB(),
+				"SELECT COUNT(*) FROM loop_execution_terminal_commands WHERE command_id = 'cmd-coord-queued-admitted'",
+			); got != 1 {
+				t.Fatalf("valid terminal command cmd-coord-queued-admitted migrated count = %d, want 1", got)
+			}
+		},
+	)
 }
 
 func TestLoopSubstrateUpgradeCrashSafetyAndGuards(t *testing.T) {
@@ -465,7 +624,7 @@ func TestLoopSubstrateUpgradeCrashSafetyAndGuards(t *testing.T) {
 		}
 		missingBackupDir := filepath.Join(dir, "nonexistent-backups", "compozy-00236-20261209T000000Z.db")
 
-		err := finishCommittedPublication(dir, missingBackupDir)
+		err := finishCommittedPublicationWithHooks(dir, missingBackupDir, defaultUpgradePublishHooks())
 		upgradeErr, ok := errors.AsType[*store.SQLiteUpgradeError](err)
 		if !ok || !upgradeErr.Committed {
 			t.Fatalf("finishCommittedPublication() = %#v, %v; want Committed=true SQLiteUpgradeError", upgradeErr, err)
@@ -1583,17 +1742,96 @@ func assertRestoredTelemetryIdentityBinding(
 	if err != nil || strings.TrimSpace(identity) == "" {
 		t.Fatalf("readTelemetryFileIdentity(%q) = %q, %v", telemetryPath, identity, err)
 	}
-	matched, err := coreMatchesTelemetryIdentity(ctx, coreBackupPath, identity)
+	matched, err := liveCoreReferencesTelemetryIdentity(ctx, coreBackupPath, identity)
 	if err != nil || !matched {
-		t.Fatalf("coreMatchesTelemetryIdentity(%q, %q) = %t, %v; want true", coreBackupPath, identity, matched, err)
+		t.Fatalf("liveCoreReferencesTelemetryIdentity(%q, %q) = %t, %v; want true", coreBackupPath, identity, matched, err)
 	}
+}
+
+func assertBucket3RestoreInvariants(
+	ctx context.Context,
+	t *testing.T,
+	coreBackupPath string,
+	liveTelemetryPath string,
+	sessionsDir string,
+	sessionID string,
+	workspaceID string,
+) {
+	t.Helper()
+	restoreDir := t.TempDir()
+	restoredCore := filepath.Join(restoreDir, GlobalDatabaseName)
+	restoredTelemetry := telemetrydb.Path(restoredCore)
+	copyFileForRestoreTest(t, coreBackupPath, restoredCore)
+	copyFileForRestoreTest(t, liveTelemetryPath, restoredTelemetry)
+
+	// Reopen telemetry.db via telemetrydb.Open and verify identity binding + historical rows.
+	telDB, err := telemetrydb.Open(ctx, restoredTelemetry)
+	if err != nil {
+		t.Fatalf("telemetrydb.Open(restored Bucket 3) error = %v", err)
+	}
+	eventCount := queryUpgradeFixtureCount(t, telDB.DB(), "SELECT COUNT(*) FROM event_summaries")
+	if closeErr := telDB.Close(ctx); closeErr != nil {
+		t.Fatalf("close restored Bucket 3 telemetry.db: %v", closeErr)
+	}
+	if eventCount == 0 {
+		t.Fatal("restored Bucket 3 telemetry.db has 0 event_summaries rows, want preserved history")
+	}
+	assertRestoredTelemetryIdentityBinding(ctx, t, restoredCore, restoredTelemetry)
+
+	// Copy and reopen real session events.db via sessiondb.OpenSessionDB and read historical hook_runs.
+	srcSessionDB := store.SessionDBFile(filepath.Join(sessionsDir, sessionID))
+	dstSessionDir := filepath.Join(restoreDir, "sessions", sessionID)
+	if err := os.MkdirAll(dstSessionDir, 0o700); err != nil {
+		t.Fatalf("mkdir restored session dir: %v", err)
+	}
+	dstSessionDB := store.SessionDBFile(dstSessionDir)
+	copyFileForRestoreTest(t, srcSessionDB, dstSessionDB)
+	ledger, err := sessiondb.OpenSessionDB(
+		ctx,
+		store.SessionDBOwner{SessionID: sessionID, WorkspaceID: workspaceID},
+		dstSessionDB,
+	)
+	if err != nil {
+		t.Fatalf("sessiondb.OpenSessionDB(restored %q) error = %v", sessionID, err)
+	}
+	hookRuns, err := ledger.QueryHookRuns(ctx, store.HookRunQuery{Limit: 10})
+	if closeErr := ledger.Close(ctx); closeErr != nil {
+		t.Fatalf("close restored session ledger %q: %v", sessionID, closeErr)
+	}
+	if err != nil || len(hookRuns) == 0 {
+		t.Fatalf("QueryHookRuns(restored %q) = (%d rows, %v), want >= 1 historical hook run",
+			sessionID, len(hookRuns), err)
+	}
+}
+
+func assertBucket1BRestorePairInvariants(
+	ctx context.Context,
+	t *testing.T,
+	coreBackupPath string,
+	telemetryBackupPath string,
+) {
+	t.Helper()
+	restoreDir := t.TempDir()
+	restoredCore := filepath.Join(restoreDir, GlobalDatabaseName)
+	restoredTelemetry := telemetrydb.Path(restoredCore)
+	copyFileForRestoreTest(t, coreBackupPath, restoredCore)
+	copyFileForRestoreTest(t, telemetryBackupPath, restoredTelemetry)
+
+	telDB, err := telemetrydb.Open(ctx, restoredTelemetry)
+	if err != nil {
+		t.Fatalf("telemetrydb.Open(restored Bucket 1B) error = %v", err)
+	}
+	if closeErr := telDB.Close(ctx); closeErr != nil {
+		t.Fatalf("close restored Bucket 1B telemetry.db: %v", closeErr)
+	}
+	assertRestoredTelemetryIdentityBinding(ctx, t, restoredCore, restoredTelemetry)
 }
 
 func assertBucket1ARestoreRemovesCreatedTelemetry(
 	t *testing.T,
 	coreBackupPath string,
 	upgradeCreatedTelemetryPath string,
-	wantVersion int,
+	wantVersion int64,
 ) {
 	t.Helper()
 	restoreDir := t.TempDir()

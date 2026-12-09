@@ -134,6 +134,7 @@ type QuarantinedNodeCandidate struct {
 	RunID           RunID
 	NodeID          NodeID
 	ItemIndex       int
+	HasItemIndex    bool
 	Reason          string
 	Revision        int64
 	QuarantineEntry json.RawMessage
@@ -144,22 +145,26 @@ type QuarantinedNodeReader interface {
 	ListQuarantinedNodesByReason(context.Context, QuarantinedNodeQuery) ([]QuarantinedNodeCandidate, error)
 }
 
-// BulkNodeReasonInput selects quarantined nodes by reason for bulk requeue or bulk cancel.
+// BulkNodeReasonInput selects quarantined nodes by reason (optionally narrowed to NodeIDs)
+// for bulk requeue or bulk cancel.
 type BulkNodeReasonInput struct {
 	WorkspaceID      WorkspaceID
 	AllWorkspaces    bool
 	RunID            RunID
+	NodeIDs          []NodeID
 	QuarantineReason string
 	Reason           string
 	Limit            int
 	Actor            actor.Context
 }
 
-// BulkWatchAmendInput selects quarantined nodes by reason for bulk watch/wait amendment.
+// BulkWatchAmendInput selects quarantined nodes by reason (optionally narrowed to NodeIDs)
+// for bulk watch/wait amendment.
 type BulkWatchAmendInput struct {
 	WorkspaceID      WorkspaceID
 	AllWorkspaces    bool
 	RunID            RunID
+	NodeIDs          []NodeID
 	QuarantineReason string
 	Events           []WatchEventOverride
 	Reason           string

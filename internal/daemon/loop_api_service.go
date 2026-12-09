@@ -78,7 +78,6 @@ type daemonLoopAPIService struct {
 	// goalToolsChanged invalidates hosted tool projections after Goal state commands.
 	goalToolsChanged func()
 	localExecution   func() error
-	onNodeResumed    func(context.Context, string, string)
 }
 
 var _ core.LoopService = (*daemonLoopAPIService)(nil)
@@ -172,7 +171,6 @@ func newDaemonLoopAPIService(
 		logger:            logger,
 		goalToolsChanged:  goalToolProjectionInvalidator(state),
 		localExecution:    localExecution,
-		onNodeResumed:     loopNodeResumeActivator(state),
 	}, nil
 }
 

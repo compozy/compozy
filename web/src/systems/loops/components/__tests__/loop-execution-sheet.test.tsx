@@ -273,6 +273,7 @@ describe("LoopExecutionSheet cell isolation and explicit executionId precedence"
       detail: requestedCellExec,
       isLoading: false,
       isError: false,
+      retry: vi.fn(),
     });
 
     render(
@@ -305,5 +306,148 @@ describe("LoopExecutionSheet cell isolation and explicit executionId precedence"
       true
     );
     expect(screen.queryByTestId("loop-execution-row-exec_cell_1_a1")).not.toBeInTheDocument();
+  });
+
+  it("Should keep explicit off-page executionId pinned on detail error, expose retry, and never read another attempt's result", () => {
+    const retryDetail = vi.fn();
+    const otherLoadedAttempt = makeExecution({
+      id: "exec_cell_0_a2",
+      item_index: 0,
+      generation: 1,
+      attempt: 2,
+      has_result: true,
+    });
+
+    mockUseLoopExecutions.mockReturnValue({
+      executions: [otherLoadedAttempt],
+      total: 2,
+      hasMore: true,
+      isLoading: false,
+      isError: false,
+      isLoadingMore: false,
+      loadMore: vi.fn(),
+      retry: vi.fn(),
+    });
+    mockUseLoopExecutionDetail.mockReturnValue({
+      detail: null,
+      isLoading: false,
+      isError: true,
+      retry: retryDetail,
+    });
+
+    render(
+      <LoopExecutionSheet
+        nowMs={NOW_MS}
+        onOpenChange={vi.fn()}
+        runId="run_1"
+        target={{
+          nodeId: "review",
+          itemIndex: 0,
+          generation: 1,
+          executionId: "exec_cell_0_a1",
+          attempt: 1,
+        }}
+        workspaceId="ws_1"
+      />
+    );
+
+    expect(mockUseLoopExecutionResult).toHaveBeenCalledWith("ws_1", "run_1", null, false, false);
+    expect(screen.getByTestId("loop-execution-detail-error")).toBeInTheDocument();
+    expect(screen.queryByTestId("loop-execution-heading")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("loop-execution-detail-retry"));
+    expect(retryDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should not read or render another attempt while an explicit off-page executionId is still loading", () => {
+    const otherLoadedAttempt = makeExecution({
+      id: "exec_cell_0_a2",
+      item_index: 0,
+      generation: 1,
+      attempt: 2,
+      has_result: true,
+    });
+
+    mockUseLoopExecutions.mockReturnValue({
+      executions: [otherLoadedAttempt],
+      total: 2,
+      hasMore: true,
+      isLoading: false,
+      isError: false,
+      isLoadingMore: false,
+      loadMore: vi.fn(),
+      retry: vi.fn(),
+    });
+    mockUseLoopExecutionDetail.mockReturnValue({
+      detail: null,
+      isLoading: true,
+      isError: false,
+      retry: vi.fn(),
+    });
+
+    render(
+      <LoopExecutionSheet
+        nowMs={NOW_MS}
+        onOpenChange={vi.fn()}
+        runId="run_1"
+        target={{
+          nodeId: "review",
+          itemIndex: 0,
+          generation: 1,
+          executionId: "exec_cell_0_a1",
+          attempt: 1,
+        }}
+        workspaceId="ws_1"
+      />
+    );
+
+    expect(mockUseLoopExecutionResult).toHaveBeenCalledWith("ws_1", "run_1", null, false, false);
+    expect(screen.queryByTestId("loop-execution-heading")).not.toBeInTheDocument();
+  });
+
+  it("Should reject an off-page detail record whose cell identity does not match the requested target", () => {
+    const mismatchedCellDetail = makeExecution({
+      id: "exec_cell_1_a1",
+      item_index: 1,
+      generation: 1,
+      attempt: 1,
+      has_result: true,
+    });
+
+    mockUseLoopExecutions.mockReturnValue({
+      executions: [],
+      total: 1,
+      hasMore: false,
+      isLoading: false,
+      isError: false,
+      isLoadingMore: false,
+      loadMore: vi.fn(),
+      retry: vi.fn(),
+    });
+    mockUseLoopExecutionDetail.mockReturnValue({
+      detail: mismatchedCellDetail,
+      isLoading: false,
+      isError: false,
+      retry: vi.fn(),
+    });
+
+    render(
+      <LoopExecutionSheet
+        nowMs={NOW_MS}
+        onOpenChange={vi.fn()}
+        runId="run_1"
+        target={{
+          nodeId: "review",
+          itemIndex: 0,
+          generation: 1,
+          executionId: "exec_cell_1_a1",
+          attempt: 1,
+        }}
+        workspaceId="ws_1"
+      />
+    );
+
+    expect(mockUseLoopExecutionResult).toHaveBeenCalledWith("ws_1", "run_1", null, false, false);
+    expect(screen.queryByTestId("loop-execution-heading")).not.toBeInTheDocument();
   });
 });

@@ -7,17 +7,19 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
 // FinishedSessionSummaryQuery scopes finished-session counts for overview reads.
 type FinishedSessionSummaryQuery struct {
-	ReadScope     actor.ReadScope
-	WorkspaceID   string
-	AllWorkspaces bool
-	WorkspaceIDs  []string
-	EndedSince    time.Time
+	ReadScope       actor.ReadScope
+	WorkspaceID     string
+	AllWorkspaces   bool
+	WorkspaceIDs    []string
+	EndedSince      time.Time
+	TZOffsetMinutes *int
 }
 
 // FinishedSessionDay aggregates finished normal sessions for one daemon-local date.
@@ -158,6 +160,15 @@ func (g *ObserveRepo) SummarizeFinishedSessions(
 	}
 	if query.EndedSince.IsZero() {
 		return FinishedSessionSummary{}, fmt.Errorf("store: finished session summary requires ended_since")
+	}
+	if query.TZOffsetMinutes != nil {
+		offset := *query.TZOffsetMinutes
+		if offset < execution.MinTZOffsetMinutes || offset > execution.MaxTZOffsetMinutes {
+			return FinishedSessionSummary{}, fmt.Errorf(
+				"%w: tz_offset_minutes must be between %d and %d",
+				execution.ErrValidation, execution.MinTZOffsetMinutes, execution.MaxTZOffsetMinutes,
+			)
+		}
 	}
 
 	return g.queryFinishedSessionSummary(ctx, query)

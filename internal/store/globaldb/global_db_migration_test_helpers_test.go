@@ -66,7 +66,19 @@ func applyGlobalMigrationPrefix(
 }
 
 func defaultTestDaemonUpgradeAuthority(path string) OpenOption {
-	return WithDaemonUpgradeAuthority(compozyconfig.ResolveHomePathsFrom(filepath.Dir(path)))
+	homeDir := filepath.Dir(path)
+	paths, err := compozyconfig.ResolveHomePathsFrom(homeDir)
+	if err != nil {
+		paths = compozyconfig.HomePaths{
+			HomeDir:           homeDir,
+			DatabaseFile:      path,
+			UpgradeDir:        filepath.Join(homeDir, "upgrade"),
+			BackupsDir:        filepath.Join(homeDir, "backups"),
+			UpgradeStatusFile: filepath.Join(homeDir, "upgrade", "status.json"),
+			SessionsDir:       filepath.Join(homeDir, "sessions"),
+		}
+	}
+	return WithDaemonUpgradeAuthority(paths)
 }
 
 func openGlobalMigrationUpgrade(t *testing.T, path string) (*GlobalDB, error) {

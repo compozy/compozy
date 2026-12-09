@@ -1460,14 +1460,14 @@ test("native context menu copies text and preserves spelling preferences after r
   }
   const reopenedProduct = await reopened.product();
   const workspaceID = await ensureProjectWorkspaceID(reopened, reopenedProduct);
-  const tasksDockItem = reopenedProduct
+  const loopsDockItem = reopenedProduct
     .locator('[data-slot="os-dock"]')
-    .getByRole("button", { name: "Tasks", exact: true });
-  await tasksDockItem.click({ button: "right" });
-  await expect(reopenedProduct.getByTestId("os-dock-app-menu-tasks")).toBeVisible();
-  await reopenedProduct.getByTestId("os-dock-app-menu-tasks-tab").click();
-  await tasksDockItem.click({ button: "right" });
-  await reopenedProduct.getByTestId("os-dock-app-menu-tasks-tab").click();
+    .getByRole("button", { name: "Loops", exact: true });
+  await loopsDockItem.click({ button: "right" });
+  await expect(reopenedProduct.getByTestId("os-dock-app-menu-loops")).toBeVisible();
+  await reopenedProduct.getByTestId("os-dock-app-menu-loops-tab").click();
+  await loopsDockItem.click({ button: "right" });
+  await reopenedProduct.getByTestId("os-dock-app-menu-loops-tab").click();
   await osShellSelectors(reopenedProduct)
     .tabBar.locator('[data-testid^="os-tab-menu-"]')
     .first()

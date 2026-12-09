@@ -30,6 +30,7 @@ type upgradeSourceSnapshot struct {
 	existingNodeControl map[string]sql.NullString
 	existingOpenOutputs map[string]bool
 	maxEventSeqByLoop   map[string]int64
+	terminalCommands    map[string]stagedTerminalCommandRow
 }
 
 func loadUpgradeSourceSnapshot(ctx context.Context, db *sql.DB, now string) (*upgradeSourceSnapshot, error) {
@@ -43,6 +44,7 @@ func loadUpgradeSourceSnapshot(ctx context.Context, db *sql.DB, now string) (*up
 		existingNodeControl: make(map[string]sql.NullString),
 		existingOpenOutputs: make(map[string]bool),
 		maxEventSeqByLoop:   make(map[string]int64),
+		terminalCommands:    make(map[string]stagedTerminalCommandRow),
 	}
 	if err := loadStringSet(ctx, db, "SELECT id FROM profiles", snap.profiles); err != nil {
 		return nil, fmt.Errorf("globaldb: load profiles for upgrade: %w", err)
@@ -67,6 +69,9 @@ func loadUpgradeSourceSnapshot(ctx context.Context, db *sql.DB, now string) (*up
 		return nil, err
 	}
 	if err := loadUpgradeLoopNodeState(ctx, db, snap); err != nil {
+		return nil, err
+	}
+	if err := loadUpgradeTerminalCommands(ctx, db, snap.terminalCommands); err != nil {
 		return nil, err
 	}
 	return snap, nil
@@ -333,6 +338,37 @@ func loadUpgradeLoopEventSeqs(ctx context.Context, db *sql.DB, snap *upgradeSour
 	}
 	if err := errors.Join(seqRows.Err(), seqRows.Close()); err != nil {
 		return fmt.Errorf("globaldb: iterate loop_run_events max seq: %w", err)
+	}
+	return nil
+}
+
+func loadUpgradeTerminalCommands(
+	ctx context.Context,
+	db *sql.DB,
+	dst map[string]stagedTerminalCommandRow,
+) error {
+	rows, err := db.QueryContext(ctx, `
+		SELECT command_id, run_id, kind, phase, source_status, source_session_id,
+		       source_claim_token_hash, source_lease_until,
+		       intent_json, actor_json, command_at, admitted_at, updated_at
+		FROM task_run_terminal_commands`,
+	)
+	if err != nil {
+		return fmt.Errorf("globaldb: load task_run_terminal_commands for upgrade: %w", err)
+	}
+	for rows.Next() {
+		var row stagedTerminalCommandRow
+		if err := rows.Scan(
+			&row.CommandID, &row.RunID, &row.Kind, &row.Phase, &row.SourceStatus, &row.SourceSessionID,
+			&row.SourceClaimTokenHash, &row.SourceLeaseUntil,
+			&row.IntentJSON, &row.ActorJSON, &row.CommandAt, &row.AdmittedAt, &row.UpdatedAt,
+		); err != nil {
+			return errors.Join(fmt.Errorf("globaldb: scan task_run_terminal_command for upgrade: %w", err), rows.Close())
+		}
+		dst[row.RunID] = row
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fmt.Errorf("globaldb: iterate task_run_terminal_commands for upgrade: %w", err)
 	}
 	return nil
 }

@@ -127,53 +127,6 @@ func (d *loopExecutionActivationDispatcher) Recover(ctx context.Context) {
 	}
 }
 
-func (d *loopExecutionActivationDispatcher) RecoverNode(ctx context.Context, runID, nodeID string) {
-	if d == nil || d.store == nil || ctx == nil {
-		return
-	}
-	targetRunID := strings.TrimSpace(runID)
-	targetNodeID := strings.TrimSpace(nodeID)
-	if targetRunID == "" || targetNodeID == "" {
-		return
-	}
-	actCtx, cancel := loopExecutionActivationContext(ctx)
-	defer cancel()
-	executions, err := d.store.ListExecutionsByStatus(actCtx, []execution.Status{execution.StatusQueued})
-	if err != nil {
-		d.logError("daemon: list queued Loop executions for node resume", err, "", targetRunID)
-		return
-	}
-	for idx := range executions {
-		exec := &executions[idx]
-		if !exec.IsLoopWorker() || strings.TrimSpace(exec.LoopRunID) != targetRunID {
-			continue
-		}
-		if executionNodeID(exec) != targetNodeID {
-			continue
-		}
-		d.ActivateExecution(actCtx, exec)
-	}
-}
-
-func executionNodeID(exec *execution.Execution) string {
-	if exec == nil {
-		return ""
-	}
-	if exec.NodeID != nil && strings.TrimSpace(*exec.NodeID) != "" {
-		return strings.TrimSpace(*exec.NodeID)
-	}
-	if len(exec.Metadata) == 0 {
-		return ""
-	}
-	var metadata struct {
-		NodeID string `json:"node_id"`
-	}
-	if err := json.Unmarshal(exec.Metadata, &metadata); err != nil {
-		return ""
-	}
-	return strings.TrimSpace(metadata.NodeID)
-}
-
 func (d *loopExecutionActivationDispatcher) logError(
 	msg string,
 	err error,

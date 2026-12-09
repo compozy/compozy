@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/actor"
-	"github.com/compozy/compozy/internal/profile"
 )
 
 func testSettlementFixture(t *testing.T) (SettlementAdmission, Lease, string) {
@@ -23,7 +22,7 @@ func testSettlementFixture(t *testing.T) (SettlementAdmission, Lease, string) {
 	}
 	now := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)
 	key := Key{
-		ReadScope:   profile.ScopeSingle("default"),
+		ReadScope:   actor.ReadScope{ProfileID: "default"},
 		WorkspaceID: "ws-1",
 		RunID:       "loop-run-1",
 		ExecutionID: "exec-1",

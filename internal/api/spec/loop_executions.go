@@ -72,12 +72,13 @@ func loopExecutionOperations() []OperationSpec {
 		httpMethodGet,
 		"/api/loop-executions/summary",
 		"summarizeLoopExecutions",
-		"Count finished worker and Goal executions by UTC day",
+		"Count finished worker and Goal executions by day",
 		nil,
 		withProfileScope(append(
 			loopExecutionBreadthParams(),
 			dateTimeQueryParam("ended_since", "Include executions ended at or after this time"),
-			enumQueryParam("group_by", "Group counts by UTC day", []string{"day"}),
+			enumQueryParam("group_by", "Group counts by day", []string{"day"}),
+			summaryTZOffsetQueryParam(),
 		)...),
 		[]ResponseSpec{
 			ok(contract.LoopExecutionSummaryResponse{}),
@@ -104,6 +105,7 @@ func summarizeFinishedSessionsOperationSpec() OperationSpec {
 			loopExecutionBreadthParams(),
 			dateTimeQueryParam("ended_since", "Include sessions ended at or after this time"),
 			enumQueryParam("group_by", "Group counts by day", []string{"day"}),
+			summaryTZOffsetQueryParam(),
 		)...),
 		Responses: []ResponseSpec{
 			ok(contract.FinishedSessionsSummaryResponse{}),
@@ -113,6 +115,16 @@ func summarizeFinishedSessionsOperationSpec() OperationSpec {
 			internalError(),
 		},
 	}
+}
+
+func summaryTZOffsetQueryParam() ParameterSpec {
+	param := intQueryParam(
+		"tz_offset_minutes",
+		"Client timezone offset in minutes east of UTC (-840 to 840); defaults to daemon local time",
+	)
+	param.Minimum = new(float64(-840))
+	param.Maximum = new(float64(840))
+	return param
 }
 
 func loopExecutionQueryParams() []ParameterSpec {

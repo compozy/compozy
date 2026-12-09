@@ -40,7 +40,7 @@ on an isolated working copy before touching live data:
    space (`2 × (compozy.db + WAL)`, plus one additional database size when hard links are
    unavailable), and copies the database with `VACUUM INTO` into an owner-only working file at
    `<home>/upgrade/compozy.db` (`0700` directory, `0600` file). Homes below schema `00191` also
-   stage `<home>/upgrade/telemetry.db` so live telemetry is never modified before commit.
+   stage `<home>/upgrade/compozy.db.telemetry.db` so live telemetry is never modified before commit.
 2. **Convert and verify.** On the copy, the daemon advances to schema `00236`, classifies and
    baselines Loop vs Task records, applies migration `00237_loop_executions_and_task_archive.sql`,
    folds the WAL (`wal_checkpoint(TRUNCATE)`), and checks `PRAGMA quick_check`, foreign keys,
@@ -52,9 +52,9 @@ on an isolated working copy before touching live data:
    `.ok` marker beside the backup. The daemon retains the latest two `.ok` backups.
 
 Any failure before the rename cleans up temporary working files, leaves live committed schema and
-user data in `compozy.db` (and live `telemetry.db` and session databases) unchanged (closing SQLite
-may checkpoint an existing WAL into the main file without altering logical state), records
-`<home>/upgrade/status.json` (`database_upgrade_disk_space`, `database_in_use`, or
+user data in `compozy.db` (and live `compozy.db.telemetry.db` and session databases) unchanged
+(closing SQLite may checkpoint an existing WAL into the main file without altering logical state),
+records `<home>/upgrade/status.json` (`database_upgrade_disk_space`, `database_in_use`, or
 `database_upgrade_failed`), and keeps the previous release working. While an upgrade is pending or
 active, non-daemon CLI openers exit with `database_upgrade_pending` or
 `database_upgrade_in_progress`. Diagnostic support bundles exclude both `backups/` and `upgrade/`.
@@ -64,18 +64,26 @@ active, non-daemon CLI openers exit with `database_upgrade_pending` or
 If you need to roll back to the last stable v0.8.x release after an upgrade:
 
 1. Stop the daemon with `compozy daemon stop`.
-2. Delete `compozy.db-wal` and `compozy.db-shm` inside your CompozyOS home, along with
-   `telemetry.db-wal` and `telemetry.db-shm` if present.
+2. Delete `compozy.db-wal` and `compozy.db-shm` inside your CompozyOS home before replacing
+   `compozy.db`.
 3. Copy a completed backup `<home>/backups/compozy-<schema>-<timestamp>.db` (matching a `.ok`
    marker) over `<home>/compozy.db`.
-4. Reconcile `<home>/telemetry.db` to match the pre-upgrade home:
-   - If a sibling `compozy-<schema>-<timestamp>.db.telemetry.db` backup exists, copy it over
-     `<home>/telemetry.db`.
-   - If no sibling `.telemetry.db` backup exists (the pre-upgrade home had no `telemetry.db`, so the
-     upgrade created a new one with a new telemetry identity), safely remove `<home>/telemetry.db`
-     along with any `telemetry.db-wal` and `telemetry.db-shm` sidecars so `v0.8.4` opens the
-     restored core database and initializes a matching telemetry identity instead of rejecting the
-     upgrade-created file.
+4. Check `<schema>` in the backup filename and reconcile `<home>/compozy.db.telemetry.db` according
+   to how the upgrade handled telemetry:
+   - **Schema `>= 00191` (Buckets 2 and 3, including `v0.8.4` at `00236`):** The upgrade kept your
+     existing telemetry database read-only and intentionally wrote a core-only backup (with no
+     sibling `.telemetry.db` backup). **Keep `<home>/compozy.db.telemetry.db` and any
+     `compozy.db.telemetry.db-wal`/`compozy.db.telemetry.db-shm` sidecars untouched — do not delete
+     them.**
+   - **Schema `<= 00190` with a sibling `compozy-<schema>-<timestamp>.db.telemetry.db` backup
+     (Bucket 1B):** Delete `compozy.db.telemetry.db-wal` and `compozy.db.telemetry.db-shm` if
+     present, then copy `compozy-<schema>-<timestamp>.db.telemetry.db` over
+     `<home>/compozy.db.telemetry.db` so both databases restore as a matching pair.
+   - **Schema `<= 00190` with no sibling `.telemetry.db` backup (Bucket 1A):** The pre-upgrade home
+     had no telemetry database, so the upgrade created `<home>/compozy.db.telemetry.db` with a new
+     telemetry identity. Remove `<home>/compozy.db.telemetry.db` along with any
+     `compozy.db.telemetry.db-wal` and `compozy.db.telemetry.db-shm` sidecars so the restored core
+     database opens cleanly without a mismatched upgrade-created telemetry file.
 5. If you added `loops.max_active_executions_per_workspace` to `config.toml`, remove it before
    starting the v0.8.x binary, because older releases reject unknown keys.
 6. Start the last stable v0.8.x binary. Sessions created after the upgrade leave the catalog, while

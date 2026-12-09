@@ -4648,12 +4648,14 @@ export type LoopBudget = {
 export type LoopBulkNodeAmendRequest = {
   events: Array<LoopWatchEventOverride>;
   limit?: number;
+  node_ids?: Array<string>;
   note?: string;
   reason: string;
 };
 
 export type LoopBulkNodeReasonRequest = {
   limit?: number;
+  node_ids?: Array<string>;
   note?: string;
   reason: string;
 };
@@ -23495,9 +23497,13 @@ export type SummarizeLoopExecutionsData = {
      */
     ended_since?: string;
     /**
-     * Group counts by UTC day
+     * Group counts by day
      */
     group_by?: "day";
+    /**
+     * Client timezone offset in minutes east of UTC (-840 to 840); defaults to daemon local time
+     */
+    tz_offset_minutes?: number;
     /**
      * Read one profile's rows by name
      */
@@ -27789,6 +27795,10 @@ export type SummarizeFinishedSessionsData = {
      * Group counts by day
      */
     group_by?: "day";
+    /**
+     * Client timezone offset in minutes east of UTC (-840 to 840); defaults to daemon local time
+     */
+    tz_offset_minutes?: number;
     /**
      * Read one profile's rows by name
      */

@@ -93,6 +93,11 @@ type copiedPreviousRunRef struct {
 	PreviousRunID string
 }
 
+type stagedTranslatedTerminalCommand struct {
+	RunID      string
+	IntentJSON string
+}
+
 type step3Classifier struct {
 	ctx               context.Context
 	now               string
@@ -100,6 +105,7 @@ type step3Classifier struct {
 	snap              *upgradeSourceSnapshot
 	baseline          *loopSubstrateBaseline
 	executions        []stagedExecutionRow
+	terminalCommands  []stagedTranslatedTerminalCommand
 	copiedIDs         map[string]bool
 	copiedPrevRefs    []copiedPreviousRunRef
 	activeCoord       map[string]bool
@@ -141,8 +147,8 @@ func executeLoopSubstratePreMigrationStep3(
 	for _, spec := range snap.workspaces {
 		workspaceSpecs = append(workspaceSpecs, spec)
 	}
-	preClaimSources := detectRetiredPreClaimHooks(homeDir, workspaceSpecs)
-	baseline.PreClaimHookCount = len(preClaimSources)
+	preClaimCount, preClaimSources := detectRetiredPreClaimHooks(homeDir, workspaceSpecs)
+	baseline.PreClaimHookCount = preClaimCount
 	baseline.PreClaimHookSources = preClaimSources
 	for _, source := range preClaimSources {
 		slog.WarnContext(
@@ -255,6 +261,21 @@ func (c *step3Classifier) classifyTaskRun(run upgradeTaskRunRow) error {
 		return nil
 	}
 
+	var stagedCmd *stagedTranslatedTerminalCommand
+	if legacyCmd, hasCmd := c.snap.terminalCommands[run.ID]; hasCmd {
+		canonicalIntent, cmdErr := translateAndValidateLegacyTerminalCommand(
+			&legacyCmd, loopRun.ID, loopRun.ProfileID, loopRun.WorkspaceID,
+		)
+		if cmdErr != nil {
+			c.quarantineRun(
+				run, loopRun, task, true, fallbackCell,
+				upgradeQuarantineReasonUnclassified, "invalid_terminal_command",
+			)
+			return nil
+		}
+		stagedCmd = &stagedTranslatedTerminalCommand{RunID: run.ID, IntentJSON: canonicalIntent}
+	}
+
 	mapToNodePause, mapToRunPause, quarantined := c.evaluateOpenLoopExecution(
 		run, loopRun, task, kind, gen, nodeID, itemIdx, fallbackCell, isOpen,
 	)
@@ -267,6 +288,9 @@ func (c *step3Classifier) classifyTaskRun(run upgradeTaskRunRow) error {
 		c.quarantineRun(run, loopRun, task, true, fallbackCell,
 			upgradeQuarantineReasonUnclassified, "metadata_rewrite_failed")
 		return nil
+	}
+	if stagedCmd != nil {
+		c.terminalCommands = append(c.terminalCommands, *stagedCmd)
 	}
 	c.stageCopiedLoopExecution(
 		run, loopRun, task, kind, gen, nodeID, itemIdx, cellEpoch, goalEpoch,

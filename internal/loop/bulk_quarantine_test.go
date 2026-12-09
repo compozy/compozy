@@ -106,6 +106,14 @@ func (s *bulkQuarantineFakeStore) RequestNodeCancellation(
 	mutation loop.CancellationMutation,
 ) (loop.CancellationResult, error) {
 	if mutation.ExpectedRevision != nil || strings.TrimSpace(mutation.ExpectedQuarantineReason) != "" {
+		s.mu.Lock()
+		run, hasRun := s.runs[mutation.RunID]
+		s.mu.Unlock()
+		if hasRun && run.Status.Terminal() {
+			return loop.CancellationResult{}, loop.NewReasonError(
+				loop.ErrInvalidTransition, loop.ReasonCodeRunTerminal, "loop run is already terminal",
+			)
+		}
 		key := string(mutation.WorkspaceID) + "/" + string(mutation.RunID)
 		controls := s.controls[key]
 		for idx, c := range controls {
@@ -261,13 +269,13 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 		}
 		store := newBulkQuarantineFakeStore()
 		run := loop.Run{
-			ID: "run-w1", ProfileID: "profile-a", WorkspaceID: "ws-1", LoopName: def.Metadata.Name,
+			ID: "run-w1", ProfileID: "profile-a", WorkspaceID: "ws-1", LoopName: def.Meta.Name,
 			Status: loop.StatusRunning, Generation: 1, DefinitionDigest: digest, DefinitionSnapshot: snapshot,
 		}
 		store.seedWithSnapshot(run)
 		rawEntry := mustQuarantineEntryJSON(t, "watch_a", loop.QuarantineReasonRetiredWatchEvent, false)
 		store.controls["ws-1/run-w1"] = []loop.NodeControl{{
-			WorkspaceID: "ws-1", LoopRunID: "run-w1", NodeID: "watch_a",
+			LoopRunID: "run-w1", NodeID: "watch_a",
 			Quarantined: true, Revision: 3, QuarantineEntry: rawEntry,
 		}}
 
@@ -323,7 +331,7 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 		}
 		store := newBulkQuarantineFakeStore()
 		run := loop.Run{
-			ID: "run-bulk", ProfileID: "profile-a", WorkspaceID: "ws-1", LoopName: def.Metadata.Name,
+			ID: "run-bulk", ProfileID: "profile-a", WorkspaceID: "ws-1", LoopName: def.Meta.Name,
 			Status: loop.StatusRunning, Generation: 1, DefinitionDigest: digest, DefinitionSnapshot: snapshot,
 		}
 		store.seedWithSnapshot(run)
@@ -332,22 +340,24 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 		amended := mustQuarantineEntryJSON(t, "watch_b", loop.QuarantineReasonRetiredWatchEvent, true)
 		store.controls["ws-1/run-bulk"] = []loop.NodeControl{
 			{
-				WorkspaceID: "ws-1", LoopRunID: "run-bulk", NodeID: "watch_a",
+				LoopRunID: "run-bulk", NodeID: "watch_a",
 				Quarantined: true, Revision: 1, QuarantineEntry: unamended,
 			},
 			{
-				WorkspaceID: "ws-1", LoopRunID: "run-bulk", NodeID: "watch_b",
+				LoopRunID: "run-bulk", NodeID: "watch_b",
 				Quarantined: true, Revision: 2, QuarantineEntry: amended,
 			},
 		}
 		store.candidates = []loop.QuarantinedNodeCandidate{
 			{
 				WorkspaceID: "ws-1", ProfileID: "profile-a", RunID: "run-bulk", NodeID: "watch_a",
-				ItemIndex: 2, Reason: loop.QuarantineReasonRetiredWatchEvent, Revision: 1, QuarantineEntry: unamended,
+				ItemIndex: 2, HasItemIndex: true, Reason: loop.QuarantineReasonRetiredWatchEvent,
+				Revision: 1, QuarantineEntry: unamended,
 			},
 			{
 				WorkspaceID: "ws-1", ProfileID: "profile-a", RunID: "run-bulk", NodeID: "watch_b",
-				ItemIndex: 4, Reason: loop.QuarantineReasonRetiredWatchEvent, Revision: 2, QuarantineEntry: amended,
+				ItemIndex: 4, HasItemIndex: true, Reason: loop.QuarantineReasonRetiredWatchEvent,
+				Revision: 2, QuarantineEntry: amended,
 			},
 		}
 
@@ -445,7 +455,7 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 		for i := range totalRuns {
 			runID := loop.RunID(fmt.Sprintf("run-%03d", i))
 			run := loop.Run{
-				ID: runID, ProfileID: "profile-a", WorkspaceID: "ws-1", LoopName: def.Metadata.Name,
+				ID: runID, ProfileID: "profile-a", WorkspaceID: "ws-1", LoopName: def.Meta.Name,
 				Status: loop.StatusRunning, Generation: 1, DefinitionDigest: digest, DefinitionSnapshot: snapshot,
 			}
 			store.seedWithSnapshot(run)
@@ -462,7 +472,7 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 				t.Fatalf("EncodeQuarantineEntry(%d) error = %v", i, encodeErr)
 			}
 			store.controls["ws-1/"+string(runID)] = []loop.NodeControl{{
-				WorkspaceID: "ws-1", LoopRunID: runID, NodeID: "watch_a",
+				LoopRunID: runID, NodeID: "watch_a",
 				Quarantined: true, Revision: 1, QuarantineEntry: entryRaw,
 			}}
 			store.candidates = append(store.candidates, loop.QuarantinedNodeCandidate{
@@ -505,6 +515,115 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 		if len(full.Items) != totalRuns || full.Succeeded != totalRuns-12 || full.Skipped != 12 || full.Failed != 0 {
 			t.Fatalf("full result = %d items (%d/%d/%d), want %d (%d/12/0)",
 				len(full.Items), full.Succeeded, full.Skipped, full.Failed, totalRuns, totalRuns-12)
+		}
+	})
+
+	t.Run("Should filter targeted NodeIDs, report terminal race as skipped, and preserve item_index 0", func(
+		t *testing.T,
+	) {
+		t.Parallel()
+
+		def := watchDefinitionWithTwoNodes(t)
+		resolved := compileDefinition(t, def)
+		snapshot, digest, err := loop.BuildExecutedDefinitionSnapshot(resolved, loop.EffectiveConfig{})
+		if err != nil {
+			t.Fatalf("BuildExecutedDefinitionSnapshot() error = %v", err)
+		}
+		store := newBulkQuarantineFakeStore()
+		runActive := loop.Run{
+			ID: "run-targeted", ProfileID: "profile-a", WorkspaceID: "ws-1", LoopName: def.Meta.Name,
+			Status: loop.StatusRunning, Generation: 2, DefinitionDigest: digest, DefinitionSnapshot: snapshot,
+		}
+		runFinished := loop.Run{
+			ID: "run-finished", ProfileID: "profile-a", WorkspaceID: "ws-1", LoopName: def.Meta.Name,
+			Status: loop.StatusCompleted, Generation: 1, DefinitionDigest: digest, DefinitionSnapshot: snapshot,
+		}
+		store.seedWithSnapshot(runActive)
+		store.seedWithSnapshot(runFinished)
+
+		entryWithOldAttempt, err := loop.EncodeQuarantineEntry(loop.QuarantineEntry{
+			NodeID: "watch_a",
+			Reason: loop.QuarantineReasonRetiredWatchEvent,
+			Episodes: []loop.QuarantineEpisode{{
+				Generation:    1,
+				QuarantinedAt: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC),
+				Attempts:      []loop.NodeAttempt{{NodeID: "watch_a", ItemIndex: 9, Attempt: 1}},
+			}},
+		})
+		if err != nil {
+			t.Fatalf("EncodeQuarantineEntry() error = %v", err)
+		}
+		entryB := mustQuarantineEntryJSON(t, "watch_b", loop.QuarantineReasonRetiredWatchEvent, false)
+		store.controls["ws-1/run-targeted"] = []loop.NodeControl{
+			{LoopRunID: "run-targeted", NodeID: "watch_a", Quarantined: true, Revision: 1, QuarantineEntry: entryWithOldAttempt},
+			{LoopRunID: "run-targeted", NodeID: "watch_b", Quarantined: true, Revision: 1, QuarantineEntry: entryB},
+		}
+		store.controls["ws-1/run-finished"] = []loop.NodeControl{
+			{LoopRunID: "run-finished", NodeID: "watch_a", Quarantined: true, Revision: 1, QuarantineEntry: entryWithOldAttempt},
+		}
+		store.candidates = []loop.QuarantinedNodeCandidate{
+			{
+				WorkspaceID: "ws-1", ProfileID: "profile-a", RunID: "run-targeted", NodeID: "watch_a",
+				ItemIndex: 0, HasItemIndex: true, Reason: loop.QuarantineReasonRetiredWatchEvent,
+				Revision: 1, QuarantineEntry: entryWithOldAttempt,
+			},
+			{
+				WorkspaceID: "ws-1", ProfileID: "profile-a", RunID: "run-targeted", NodeID: "watch_b",
+				ItemIndex: 5, HasItemIndex: true, Reason: loop.QuarantineReasonRetiredWatchEvent,
+				Revision: 1, QuarantineEntry: entryB,
+			},
+			{
+				WorkspaceID: "ws-1", ProfileID: "profile-a", RunID: "run-finished", NodeID: "watch_a",
+				ItemIndex: 0, HasItemIndex: true, Reason: loop.QuarantineReasonRetiredWatchEvent,
+				Revision: 1, QuarantineEntry: entryWithOldAttempt,
+			},
+		}
+
+		svc := newTestServiceWithOptions(t, store, def).(loop.NodeLifecycleService)
+		actorA := humanActorForProfile(t, "profile-a")
+
+		// Targeted NodeIDs cancels only watch_a (preserving item_index=0 over episode fallback 9),
+		// leaves watch_b untouched, and reports missing_node as skipped node_not_quarantined.
+		targetedRes, err := svc.CancelQuarantinedByReason(t.Context(), loop.BulkNodeReasonInput{
+			WorkspaceID:      "ws-1",
+			RunID:            "run-targeted",
+			NodeIDs:          []loop.NodeID{"watch_a", "missing_node", "watch_a"},
+			QuarantineReason: loop.QuarantineReasonRetiredWatchEvent,
+			Reason:           "retry failed cancel",
+			Actor:            actorA,
+		})
+		if err != nil {
+			t.Fatalf("CancelQuarantinedByReason(targeted) error = %v", err)
+		}
+		if targetedRes.Succeeded != 1 || targetedRes.Skipped != 1 || targetedRes.Failed != 0 || len(targetedRes.Items) != 2 {
+			t.Fatalf("targetedRes = %#v, want 1 succeeded / 1 skipped / 0 failed", targetedRes)
+		}
+		if targetedRes.Items[0].NodeID != "watch_a" || targetedRes.Items[0].Outcome != loop.BulkNodeOutcomeCanceled ||
+			targetedRes.Items[0].ItemIndex != 0 {
+			t.Fatalf("targetedRes.Items[0] = %#v, want watch_a canceled item_index=0", targetedRes.Items[0])
+		}
+		if targetedRes.Items[1].NodeID != "missing_node" || targetedRes.Items[1].Outcome != loop.BulkNodeOutcomeSkipped ||
+			targetedRes.Items[1].Code != string(loop.ReasonCodeNodeNotQuarantined) {
+			t.Fatalf("targetedRes.Items[1] = %#v, want missing_node skipped node_not_quarantined", targetedRes.Items[1])
+		}
+		if !store.controls["ws-1/run-targeted"][1].Quarantined {
+			t.Fatal("watch_b should remain quarantined when omitted from targeted NodeIDs")
+		}
+
+		// Run that became terminal before guarded cancel is skipped with run_terminal, NOT counted as canceled.
+		terminalRes, err := svc.CancelQuarantinedByReason(t.Context(), loop.BulkNodeReasonInput{
+			WorkspaceID:      "ws-1",
+			RunID:            "run-finished",
+			QuarantineReason: loop.QuarantineReasonRetiredWatchEvent,
+			Reason:           "cancel after finish",
+			Actor:            actorA,
+		})
+		if err != nil {
+			t.Fatalf("CancelQuarantinedByReason(terminal) error = %v", err)
+		}
+		if terminalRes.Succeeded != 0 || terminalRes.Skipped != 1 || terminalRes.Failed != 0 ||
+			terminalRes.Items[0].Code != string(loop.ReasonCodeRunTerminal) {
+			t.Fatalf("terminalRes = %#v, want 0 succeeded / 1 skipped (run_terminal)", terminalRes)
 		}
 	})
 }

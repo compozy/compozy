@@ -116,21 +116,6 @@ func activateQueuedLoopExecutions(ctx context.Context, state *bootState) {
 	}
 }
 
-func loopNodeResumeActivator(state *bootState) func(context.Context, string, string) {
-	return func(ctx context.Context, runID, nodeID string) {
-		activateQueuedLoopNodeExecutions(ctx, state, runID, nodeID)
-	}
-}
-
-func activateQueuedLoopNodeExecutions(ctx context.Context, state *bootState, runID, nodeID string) {
-	if state == nil || state.loops == nil || ctx == nil {
-		return
-	}
-	if dispatcher := state.loops.activation.Load(); dispatcher != nil {
-		dispatcher.RecoverNode(ctx, runID, nodeID)
-	}
-}
-
 // ExecutionService returns the running Loop execution lifecycle service, if booted.
 func (d *Daemon) ExecutionService() *execution.Service {
 	if d == nil {

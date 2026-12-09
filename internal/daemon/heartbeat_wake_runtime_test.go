@@ -1869,7 +1869,7 @@ func TestHeartbeatSourceMaintenanceCycle(t *testing.T) {
 		backstop := heartbeatMaintenanceBackstopFunc(func(context.Context, time.Time, actorpkg.Context) (int, error) {
 			return 1, nil
 		})
-		maintenance, err := newLoopMaintenanceRuntime(nil, backstop, nil, h.checks.Tick, h.now)
+		maintenance, err := newLoopMaintenanceRuntime(nil, nil, backstop, nil, h.checks.Tick, h.now)
 		if err != nil {
 			t.Fatal(err)
 		}

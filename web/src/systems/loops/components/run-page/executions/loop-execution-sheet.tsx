@@ -41,6 +41,9 @@ function buildTargetKey(target: LoopExecutionTarget | null): string {
 }
 
 function matchesExecutionCell(execution: LoopExecution, target: LoopExecutionTarget): boolean {
+  if (execution.node_id && execution.node_id !== target.nodeId) {
+    return false;
+  }
   const sameItem =
     execution.item_index === null ||
     execution.item_index === undefined ||
@@ -83,9 +86,13 @@ function hasExecutionId(executions: readonly LoopExecution[], id: string | null)
 function mergeOffPageDetail(
   cellExecutions: readonly LoopExecution[],
   detail: LoopExecution | null,
-  requestedId: string | null
+  requestedId: string | null,
+  target: LoopExecutionTarget | null
 ): LoopExecution[] {
   if (!detail || !requestedId || detail.id !== requestedId) {
+    return [...cellExecutions];
+  }
+  if (target && !matchesExecutionCell(detail, target)) {
     return [...cellExecutions];
   }
   if (hasExecutionId(cellExecutions, detail.id)) {
@@ -96,11 +103,13 @@ function mergeOffPageDetail(
 
 function resolveSelectedExecution(
   executions: readonly LoopExecution[],
-  requestedId: string | null
+  requestedId: string | null,
+  target: LoopExecutionTarget | null
 ): LoopExecution | null {
-  if (requestedId) {
+  if (requestedId !== null) {
     const exact = executions.find(entry => entry.id === requestedId);
-    if (exact) return exact;
+    if (!exact) return null;
+    return target && !matchesExecutionCell(exact, target) ? null : exact;
   }
   return executions[0] ?? null;
 }
@@ -120,13 +129,9 @@ function resolveCellTotal(
 function isExecutionSheetPending(
   open: boolean,
   listLoading: boolean,
-  needsDetailFetch: boolean,
-  detailLoading: boolean,
-  hasDetail: boolean
+  hasDetailState: boolean
 ): boolean {
-  if (!open) return false;
-  if (listLoading && !hasDetail) return true;
-  return needsDetailFetch && detailLoading;
+  return open && listLoading && !hasDetailState;
 }
 
 function notifyIncompleteSave(outcome: SaveExecutionResultOutcome): void {
@@ -165,24 +170,34 @@ export function LoopExecutionSheet({
     open && requestedId !== null && !hasExecutionId(cellExecutions, requestedId);
 
   const detailRead = useLoopExecutionDetail(workspaceId, runId, requestedId, needsDetailFetch);
-  const executions = mergeOffPageDetail(cellExecutions, detailRead.detail, requestedId);
-  const selected = resolveSelectedExecution(executions, requestedId);
+  const executions = mergeOffPageDetail(cellExecutions, detailRead.detail, requestedId, target);
+  const selected = resolveSelectedExecution(executions, requestedId, target);
+  const confirmed =
+    selected !== null &&
+    (requestedId === null || selected.id === requestedId) &&
+    (target === null || matchesExecutionCell(selected, target))
+      ? selected
+      : null;
+  const detailPending = needsDetailFetch && detailRead.isLoading && confirmed === null;
+  const detailError = needsDetailFetch && detailRead.isError && confirmed === null;
 
   const sessionAvailability = useLoopNodeSessionAvailability(
     workspaceId,
-    selected?.session_id ?? null,
-    open
+    confirmed?.session_id ?? null,
+    open && confirmed !== null
   );
   const resultRead = useLoopExecutionResult(
     workspaceId,
     runId,
-    selected?.id ?? null,
-    Boolean(selected?.has_result),
-    open
+    confirmed?.id ?? null,
+    Boolean(confirmed?.has_result),
+    open && confirmed !== null
   );
 
   return (
     <LoopExecutionSheetView
+      detailError={detailError}
+      detailPending={detailPending}
       executions={executions}
       hasMore={executionsRead.hasMore}
       isLoadingMore={executionsRead.isLoadingMore}
@@ -190,13 +205,12 @@ export function LoopExecutionSheet({
       listPending={isExecutionSheetPending(
         open,
         executionsRead.isLoading,
-        needsDetailFetch,
-        detailRead.isLoading,
-        detailRead.detail !== null
+        confirmed !== null || detailError || detailPending
       )}
       nowMs={nowMs}
       onLoadMore={executionsRead.loadMore}
       onOpenChange={onOpenChange}
+      onRetryDetail={detailRead.retry}
       onRetryList={executionsRead.retry}
       onSelect={executionId => setSelectionState({ targetKey, executionId })}
       open={open}
@@ -212,12 +226,13 @@ export function LoopExecutionSheet({
         onRetry: resultRead.retry,
         saveState: resultRead.saveState,
         onSaveToFile: fileName => {
+          if (!confirmed) return;
           void resultRead.saveToFile(fileName).then(notifyIncompleteSave);
         },
         onCancelSave: resultRead.cancelSave,
       }}
       round={target?.generation ?? 1}
-      selectedId={selected?.id ?? null}
+      selectedId={requestedId ?? confirmed?.id ?? null}
       sessionGone={sessionAvailability === "pruned"}
       stepName={target ? sentenceCase(humanizeLoopNodeId(target.nodeId)) : ""}
       total={resolveCellTotal(

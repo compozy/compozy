@@ -110,7 +110,12 @@ CREATE TABLE loop_substrate_migration_guard (
 INSERT INTO loop_substrate_migration_guard (ready)
 SELECT CASE
 	WHEN EXISTS (SELECT 1 FROM loop_substrate_migration_context WHERE singleton = 1)
-	  OR NOT EXISTS (SELECT 1 FROM task_runs)
+	  OR (
+		NOT EXISTS (SELECT 1 FROM task_runs)
+		AND NOT EXISTS (SELECT 1 FROM tasks)
+		AND NOT EXISTS (SELECT 1 FROM loop_runs)
+		AND NOT EXISTS (SELECT 1 FROM task_run_terminal_commands)
+	  )
 	THEN 1
 	ELSE 0
 END;

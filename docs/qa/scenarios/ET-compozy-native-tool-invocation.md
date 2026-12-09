@@ -16,11 +16,12 @@ last_report: docs/qa/reports/2026-09-10-beta24-daemon-cpu.md
 overlaps: ET-native-tool-approval-grants; ET-workspace-host-api-mcp
 ---
 
-Passed in the 2026-07-30 final rerun: a real Codex-managed task-role session bound nine hosted
-native descriptors in 4 ms, claimed run `run-d24b7bddfc76b2d4`, maintained its lease with two
-heartbeats, and completed it through `compozy__task_run_complete`. The resulting Go canary service
-passed three tests; Python and shell verification also passed. This directly exercises managed
-session calls through `compozy-hosted-tools` without a CLI lease substitute.
+Passed in the 2026-07-30 final rerun: a real Codex-managed session bound nine hosted native
+descriptors in 4 ms, claimed run `run-d24b7bddfc76b2d4`, maintained its lease with two heartbeats,
+and completed it through the pre-v0.9.0 run-completion tool (retired in v0.9.0; Loop execution
+inspection now uses `compozy__loop_executions` and `compozy__loop_execution_result`). The resulting
+Go canary service passed three tests; Python and shell verification also passed. This directly
+exercises managed session calls through `compozy-hosted-tools` without a CLI lease substitute.
 
 QA impact 2026-07-26: native ToolIDs, ToolsetIDs, and the hosted MCP façade now
 use the Compozy namespaces. Planning flag only; the next QA cycle owns real

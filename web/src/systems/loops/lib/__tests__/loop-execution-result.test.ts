@@ -297,4 +297,48 @@ describe("saveExecutionResultToFile", () => {
     });
     expect(close).toHaveBeenCalledTimes(1);
   });
+
+  it("Should abort the writable and never call close when canceled during the final EOF write", async () => {
+    const close = vi.fn(async () => {});
+    const abort = vi.fn(async () => {});
+    const onProgress = vi.fn();
+    const gate: { markStarted?: () => void; release?: () => void } = {};
+    const finalWriteStarted = new Promise<void>(resolve => {
+      gate.markStarted = resolve;
+    });
+    const write = vi.fn(
+      () =>
+        new Promise<void>(resolve => {
+          gate.release = resolve;
+          gate.markStarted?.();
+        })
+    );
+    const showSaveFilePicker = vi.fn(async () => ({
+      name: "final-write-cancel.txt",
+      createWritable: async () => ({ write, close, abort }),
+    }));
+    const controller = new AbortController();
+    const payload = new TextEncoder().encode("only-and-final-page");
+    const readPage = vi.fn().mockResolvedValueOnce(makePage(payload, 0, payload.byteLength, true));
+
+    const pendingOutcome = saveExecutionResultToFile({
+      fileName: "final-write-cancel.txt",
+      readPage,
+      signal: controller.signal,
+      onProgress,
+      showSaveFilePicker,
+    });
+
+    await finalWriteStarted;
+    controller.abort();
+    gate.release?.();
+
+    const outcome = await pendingOutcome;
+
+    expect(outcome).toEqual({ status: "canceled" });
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(abort).toHaveBeenCalledTimes(1);
+    expect(close).not.toHaveBeenCalled();
+    expect(onProgress).not.toHaveBeenCalled();
+  });
 });

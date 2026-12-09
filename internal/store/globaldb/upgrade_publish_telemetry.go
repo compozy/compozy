@@ -4,11 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/store"
 )
+
+type publishSourceFence struct {
+	fp      store.SQLiteUpgradeSourceFingerprint
+	hasFP   bool
+	statFP  store.SQLiteUpgradeStatFingerprint
+	hasStat bool
+}
 
 func publishFreshTelemetryUpgrade(
 	ctx context.Context,
@@ -20,15 +29,13 @@ func publishFreshTelemetryUpgrade(
 	hooks upgradePublishHooks,
 ) (retErr error) {
 	defer func() {
-		if !coreSource.IsClosed() {
-			retErr = errors.Join(retErr, coreSource.Close())
-		}
+		retErr = errors.Join(retErr, releaseUpgradeSource(coreSource))
 	}()
-	coreFP, hasCoreFP, err := prepareFreshTelemetryPublish(ctx, coreSource, layout, backupPath)
+	coreFence, err := prepareFreshTelemetryPublish(ctx, coreSource, layout, backupPath)
 	if err != nil {
 		return err
 	}
-	if err := store.BackupSQLiteUpgradeFile(layout.livePath, backupPath); err != nil {
+	if err := store.BackupSQLiteUpgradeSource(coreSource, backupPath); err != nil {
 		return store.ClassifySQLiteUpgradeError(backupPath, upgradeStepPublish, err)
 	}
 	committed, telemetryRenamed := false, false
@@ -53,7 +60,7 @@ func publishFreshTelemetryUpgrade(
 	if err := writeTelemetryPublishRecord(layout.telemetryPublishFile, record); err != nil {
 		return store.ClassifySQLiteUpgradeError(layout.telemetryPublishFile, upgradeStepPublish, err)
 	}
-	if err := verifyPublishCoreFence(ctx, layout.livePath, coreFP, hasCoreFP); err != nil {
+	if err := verifyPublishCoreFence(ctx, coreSource, layout.livePath, coreFence); err != nil {
 		return err
 	}
 	if err := hooks.rename(layout.stagedTelemetry, layout.liveTelemetry); err != nil {
@@ -61,11 +68,11 @@ func publishFreshTelemetryUpgrade(
 	}
 	telemetryRenamed = true
 	record.Phase = publishPhaseTelemetryRenamed
-	_ = writeTelemetryPublishRecord(layout.telemetryPublishFile, record)
+	logBestEffortPublishRecordWrite(ctx, layout.telemetryPublishFile, record)
 	if err := hooks.syncDir(layout.homeDir); err != nil {
 		return store.ClassifySQLiteUpgradeError(layout.homeDir, upgradeStepPublish, err)
 	}
-	if err := verifyPublishCoreFence(ctx, layout.livePath, coreFP, hasCoreFP); err != nil {
+	if err := verifyPublishCoreFence(ctx, coreSource, layout.livePath, coreFence); err != nil {
 		return err
 	}
 	if err := hooks.rename(layout.copyPath, layout.livePath); err != nil {
@@ -74,7 +81,7 @@ func publishFreshTelemetryUpgrade(
 	committed = true
 	closeWarn := closeCommittedSources(layout.livePath, coreSource)
 	record.Phase = publishPhaseCoreRenamed
-	_ = writeTelemetryPublishRecord(layout.telemetryPublishFile, record)
+	logBestEffortPublishRecordWrite(ctx, layout.telemetryPublishFile, record)
 	return errors.Join(closeWarn, finishCommittedPublicationWithHooks(layout.homeDir, backupPath, hooks))
 }
 
@@ -83,29 +90,25 @@ func prepareFreshTelemetryPublish(
 	coreSource *store.SQLiteUpgradeSource,
 	layout upgradeLayout,
 	backupPath string,
-) (store.SQLiteUpgradeSourceFingerprint, bool, error) {
+) (publishSourceFence, error) {
 	if err := ctx.Err(); err != nil {
-		return store.SQLiteUpgradeSourceFingerprint{}, false, store.ClassifySQLiteUpgradeError(
-			layout.livePath, upgradeStepPublish, err,
-		)
+		return publishSourceFence{}, store.ClassifySQLiteUpgradeError(layout.livePath, upgradeStepPublish, err)
 	}
 	if err := validateStagedPair(layout, backupPath, false); err != nil {
-		return store.SQLiteUpgradeSourceFingerprint{}, false, err
+		return publishSourceFence{}, err
 	}
 	if _, err := os.Lstat(layout.liveTelemetry); !errors.Is(err, os.ErrNotExist) {
 		if err == nil {
-			return store.SQLiteUpgradeSourceFingerprint{}, false, store.ClassifySQLiteUpgradeError(
+			return publishSourceFence{}, store.ClassifySQLiteUpgradeError(
 				layout.liveTelemetry,
 				upgradeStepPublish,
 				fmt.Errorf("live telemetry destination already exists: %w", os.ErrExist),
 			)
 		}
-		return store.SQLiteUpgradeSourceFingerprint{}, false, store.ClassifySQLiteUpgradeError(
-			layout.liveTelemetry, upgradeStepPublish, err,
-		)
+		return publishSourceFence{}, store.ClassifySQLiteUpgradeError(layout.liveTelemetry, upgradeStepPublish, err)
 	}
 	if err := syncStagedPair(layout); err != nil {
-		return store.SQLiteUpgradeSourceFingerprint{}, false, err
+		return publishSourceFence{}, err
 	}
 	return prepareLockedPublishSource(ctx, coreSource, layout.livePath)
 }
@@ -118,7 +121,7 @@ func rollbackFreshTelemetryPublish(
 ) error {
 	var rollbackErr error
 	if telemetryRenamed {
-		for _, suffix := range []string{"", "-wal", "-shm"} {
+		for _, suffix := range []string{"", sqliteWALSidecarSuffix, sqliteSHMSidecarSuffix} {
 			rollbackErr = errors.Join(rollbackErr, removeFileIfPresent(layout.liveTelemetry+suffix))
 		}
 		if rollbackErr == nil {
@@ -141,36 +144,34 @@ func publishCopiedTelemetryUpgrade(
 	hooks upgradePublishHooks,
 ) (retErr error) {
 	defer func() {
-		if !coreSource.IsClosed() {
-			retErr = errors.Join(retErr, coreSource.Close())
-		}
-		if !telemetrySource.IsClosed() {
-			retErr = errors.Join(retErr, telemetrySource.Close())
-		}
+		retErr = errors.Join(retErr, releaseUpgradeSource(coreSource), releaseUpgradeSource(telemetrySource))
 	}()
-	coreFP, hasCoreFP, telFP, hasTelFP, err := prepareCopiedTelemetryPublish(
+	coreFence, telFence, err := prepareCopiedTelemetryPublish(
 		ctx, coreSource, telemetrySource, layout, backupPath,
 	)
 	if err != nil {
 		return err
 	}
 	telemetryBackupPath := backupPath + upgradeTelemetryBackupSuffix
-	if err := store.BackupSQLiteUpgradeFile(layout.livePath, backupPath); err != nil {
+	if err := store.BackupSQLiteUpgradeSource(coreSource, backupPath); err != nil {
 		return store.ClassifySQLiteUpgradeError(backupPath, upgradeStepPublish, err)
 	}
 	committed, telemetryRenamed := false, false
 	defer func() {
 		if !committed {
-			retErr = rollbackCopiedTelemetryPublish(retErr, layout, backupPath, telemetryBackupPath, telemetryRenamed)
+			releaseErr := releaseUpgradeSource(telemetrySource)
+			retErr = rollbackCopiedTelemetryPublish(
+				ctx, errors.Join(retErr, releaseErr), layout, backupPath, telemetryBackupPath, telemetryRenamed,
+			)
 		}
 	}()
 	record, err := stageCopiedTelemetryBackups(
-		layout, backupPath, telemetryBackupPath, sourceVersion, targetVersion, stagedIdentity, hooks,
+		telemetrySource, layout, backupPath, telemetryBackupPath, sourceVersion, targetVersion, stagedIdentity, hooks,
 	)
 	if err != nil {
 		return err
 	}
-	if err := verifyPublishPairFence(ctx, layout, coreFP, hasCoreFP, telFP, hasTelFP); err != nil {
+	if err := verifyPublishPairFence(ctx, coreSource, telemetrySource, layout, coreFence, telFence); err != nil {
 		return err
 	}
 	if err := hooks.rename(layout.stagedTelemetry, layout.liveTelemetry); err != nil {
@@ -178,11 +179,11 @@ func publishCopiedTelemetryUpgrade(
 	}
 	telemetryRenamed = true
 	record.Phase = publishPhaseTelemetryRenamed
-	_ = writeTelemetryPublishRecord(layout.telemetryPublishFile, record)
+	logBestEffortPublishRecordWrite(ctx, layout.telemetryPublishFile, record)
 	if err := hooks.syncDir(layout.homeDir); err != nil {
 		return store.ClassifySQLiteUpgradeError(layout.homeDir, upgradeStepPublish, err)
 	}
-	if err := verifyPublishCoreFence(ctx, layout.livePath, coreFP, hasCoreFP); err != nil {
+	if err := verifyPublishCoreFence(ctx, coreSource, layout.livePath, coreFence); err != nil {
 		return err
 	}
 	if err := hooks.rename(layout.copyPath, layout.livePath); err != nil {
@@ -191,18 +192,19 @@ func publishCopiedTelemetryUpgrade(
 	committed = true
 	closeWarn := closeCommittedSources(layout.livePath, telemetrySource, coreSource)
 	record.Phase = publishPhaseCoreRenamed
-	_ = writeTelemetryPublishRecord(layout.telemetryPublishFile, record)
+	logBestEffortPublishRecordWrite(ctx, layout.telemetryPublishFile, record)
 	return errors.Join(closeWarn, finishCommittedPublicationWithHooks(layout.homeDir, backupPath, hooks))
 }
 
 func stageCopiedTelemetryBackups(
+	telemetrySource *store.SQLiteUpgradeSource,
 	layout upgradeLayout,
 	backupPath, telemetryBackupPath string,
 	sourceVersion, targetVersion int64,
 	stagedIdentity string,
 	hooks upgradePublishHooks,
 ) (telemetryPublishRecord, error) {
-	if err := store.BackupSQLiteUpgradeFile(layout.liveTelemetry, telemetryBackupPath); err != nil {
+	if err := store.BackupSQLiteUpgradeSource(telemetrySource, telemetryBackupPath); err != nil {
 		return telemetryPublishRecord{}, store.ClassifySQLiteUpgradeError(telemetryBackupPath, upgradeStepPublish, err)
 	}
 	if err := hooks.syncDir(filepath.Dir(backupPath)); err != nil {
@@ -232,33 +234,30 @@ func prepareCopiedTelemetryPublish(
 	coreSource, telemetrySource *store.SQLiteUpgradeSource,
 	layout upgradeLayout,
 	backupPath string,
-) (
-	store.SQLiteUpgradeSourceFingerprint, bool,
-	store.SQLiteUpgradeSourceFingerprint, bool,
-	error,
-) {
+) (publishSourceFence, publishSourceFence, error) {
 	if err := ctx.Err(); err != nil {
-		return store.SQLiteUpgradeSourceFingerprint{}, false, store.SQLiteUpgradeSourceFingerprint{}, false,
+		return publishSourceFence{}, publishSourceFence{},
 			store.ClassifySQLiteUpgradeError(layout.livePath, upgradeStepPublish, err)
 	}
 	if err := validateStagedPair(layout, backupPath, true); err != nil {
-		return store.SQLiteUpgradeSourceFingerprint{}, false, store.SQLiteUpgradeSourceFingerprint{}, false, err
+		return publishSourceFence{}, publishSourceFence{}, err
 	}
 	if err := syncStagedPair(layout); err != nil {
-		return store.SQLiteUpgradeSourceFingerprint{}, false, store.SQLiteUpgradeSourceFingerprint{}, false, err
+		return publishSourceFence{}, publishSourceFence{}, err
 	}
-	coreFP, hasCoreFP, err := prepareLockedPublishSource(ctx, coreSource, layout.livePath)
+	coreFence, err := prepareLockedPublishSource(ctx, coreSource, layout.livePath)
 	if err != nil {
-		return store.SQLiteUpgradeSourceFingerprint{}, false, store.SQLiteUpgradeSourceFingerprint{}, false, err
+		return publishSourceFence{}, publishSourceFence{}, err
 	}
-	telFP, hasTelFP, err := prepareLockedPublishSource(ctx, telemetrySource, layout.liveTelemetry)
+	telFence, err := prepareLockedPublishSource(ctx, telemetrySource, layout.liveTelemetry)
 	if err != nil {
-		return store.SQLiteUpgradeSourceFingerprint{}, false, store.SQLiteUpgradeSourceFingerprint{}, false, err
+		return publishSourceFence{}, publishSourceFence{}, err
 	}
-	return coreFP, hasCoreFP, telFP, hasTelFP, nil
+	return coreFence, telFence, nil
 }
 
 func rollbackCopiedTelemetryPublish(
+	ctx context.Context,
 	primary error,
 	layout upgradeLayout,
 	backupPath, telemetryBackupPath string,
@@ -272,7 +271,7 @@ func rollbackCopiedTelemetryPublish(
 			removeFileIfPresent(layout.telemetryPublishFile),
 		)
 	}
-	restoreErr := restoreBackupOverLive(telemetryBackupPath, layout.liveTelemetry)
+	restoreErr := restoreBackupOverLive(ctx, telemetryBackupPath, layout.liveTelemetry)
 	if restoreErr != nil {
 		// Preserve backups and publish record so next boot reconciles the pair safely.
 		return errors.Join(primary, restoreErr)
@@ -289,41 +288,52 @@ func prepareLockedPublishSource(
 	ctx context.Context,
 	source *store.SQLiteUpgradeSource,
 	livePath string,
-) (store.SQLiteUpgradeSourceFingerprint, bool, error) {
+) (publishSourceFence, error) {
 	if err := source.PrepareForPublish(ctx); err != nil {
-		return store.SQLiteUpgradeSourceFingerprint{}, false, err
+		return publishSourceFence{}, err
 	}
 	if err := store.RequireSQLiteUpgradeSidecarsAbsent(livePath, true); err != nil {
-		return store.SQLiteUpgradeSourceFingerprint{}, false, err
+		return publishSourceFence{}, err
 	}
 	if !store.SQLiteUpgradeCloseBeforeRename() || source.IsClosed() {
-		return store.SQLiteUpgradeSourceFingerprint{}, false, nil
+		statFP, err := store.CaptureSQLiteUpgradeStatFingerprint(livePath)
+		if err != nil {
+			return publishSourceFence{}, store.ClassifySQLiteUpgradeError(livePath, upgradeStepPublish, err)
+		}
+		return publishSourceFence{statFP: statFP, hasStat: true}, nil
 	}
 	fp, err := store.CaptureSQLiteUpgradeFingerprint(livePath)
 	if err != nil {
-		return store.SQLiteUpgradeSourceFingerprint{}, false, store.ClassifySQLiteUpgradeError(
-			livePath, upgradeStepPublish, err,
-		)
+		return publishSourceFence{}, store.ClassifySQLiteUpgradeError(livePath, upgradeStepPublish, err)
 	}
 	if err := source.Close(); err != nil {
-		return store.SQLiteUpgradeSourceFingerprint{}, false, store.ClassifySQLiteUpgradeError(
-			livePath, upgradeStepPublish, err,
-		)
+		return publishSourceFence{}, store.ClassifySQLiteUpgradeError(livePath, upgradeStepPublish, err)
+	}
+	hold, err := source.AcquireExclusiveHold()
+	if err != nil {
+		return publishSourceFence{}, err
 	}
 	if err := store.RequireSQLiteUpgradeSidecarsAbsent(livePath, true); err != nil {
-		return store.SQLiteUpgradeSourceFingerprint{}, false, err
+		return publishSourceFence{}, err
 	}
-	if err := store.VerifySQLiteUpgradeFingerprint(livePath, fp); err != nil {
-		return store.SQLiteUpgradeSourceFingerprint{}, false, err
+	if hold != nil {
+		if err := fileutil.CheckPrivateFile(hold); err != nil {
+			return publishSourceFence{}, store.ClassifySQLiteUpgradeError(livePath, upgradeStepPublish, err)
+		}
+		if err := store.VerifySQLiteUpgradeFingerprintFile(hold, livePath, fp); err != nil {
+			return publishSourceFence{}, err
+		}
+	} else if err := store.VerifySQLiteUpgradeFingerprint(livePath, fp); err != nil {
+		return publishSourceFence{}, err
 	}
-	return fp, true, nil
+	return publishSourceFence{fp: fp, hasFP: true}, nil
 }
 
 func verifyPublishCoreFence(
 	ctx context.Context,
+	source *store.SQLiteUpgradeSource,
 	livePath string,
-	fp store.SQLiteUpgradeSourceFingerprint,
-	hasFP bool,
+	fence publishSourceFence,
 ) error {
 	if err := ctx.Err(); err != nil {
 		return store.ClassifySQLiteUpgradeError(livePath, upgradeStepPublish, err)
@@ -331,37 +341,59 @@ func verifyPublishCoreFence(
 	if err := store.RequireSQLiteUpgradeSidecarsAbsent(livePath, true); err != nil {
 		return err
 	}
-	if hasFP {
-		return store.VerifySQLiteUpgradeFingerprint(livePath, fp)
+	if fence.hasFP {
+		if hold := source.ExclusiveHold(); hold != nil {
+			return store.VerifySQLiteUpgradeFingerprintFile(hold, livePath, fence.fp)
+		}
+		return store.VerifySQLiteUpgradeFingerprint(livePath, fence.fp)
+	}
+	if fence.hasStat {
+		return store.VerifySQLiteUpgradeStatFingerprint(livePath, fence.statFP)
 	}
 	return nil
 }
 
 func verifyPublishPairFence(
 	ctx context.Context,
+	coreSource, telemetrySource *store.SQLiteUpgradeSource,
 	layout upgradeLayout,
-	coreFP store.SQLiteUpgradeSourceFingerprint,
-	hasCoreFP bool,
-	telFP store.SQLiteUpgradeSourceFingerprint,
-	hasTelFP bool,
+	coreFence, telFence publishSourceFence,
 ) error {
-	if err := verifyPublishCoreFence(ctx, layout.livePath, coreFP, hasCoreFP); err != nil {
+	if err := verifyPublishCoreFence(ctx, coreSource, layout.livePath, coreFence); err != nil {
 		return err
 	}
-	return verifyPublishCoreFence(ctx, layout.liveTelemetry, telFP, hasTelFP)
+	return verifyPublishCoreFence(ctx, telemetrySource, layout.liveTelemetry, telFence)
+}
+
+func releaseUpgradeSource(src *store.SQLiteUpgradeSource) error {
+	if src == nil {
+		return nil
+	}
+	releaseErr := src.ReleaseExclusiveHold()
+	if !src.IsClosed() {
+		return errors.Join(releaseErr, src.Close())
+	}
+	return releaseErr
 }
 
 func closeCommittedSources(livePath string, sources ...*store.SQLiteUpgradeSource) error {
 	var errs []error
 	for _, src := range sources {
-		if src == nil || src.IsClosed() {
+		if src == nil {
 			continue
 		}
-		if err := src.Close(); err != nil {
+		if err := releaseUpgradeSource(src); err != nil {
 			warning := store.ClassifySQLiteUpgradeError(livePath, "close_source", err)
 			warning.Committed = true
 			errs = append(errs, warning)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func logBestEffortPublishRecordWrite(ctx context.Context, path string, record telemetryPublishRecord) {
+	if err := writeTelemetryPublishRecord(path, record); err != nil {
+		slog.WarnContext(ctx, "globaldb: update telemetry publish journal phase",
+			"path", path, "phase", record.Phase, "error", err)
+	}
 }

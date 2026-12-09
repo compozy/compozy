@@ -807,11 +807,14 @@ describe("loop requests + time travel (request construction + error mapping)", (
     });
 
     mockJsonResponse({ ...bulkBody, action: "cancel" });
-    await bulkCancelLoopNodes({ workspaceId: WS, runId: "run_1" }, { reason: "retired_task_gate" });
+    await bulkCancelLoopNodes(
+      { workspaceId: WS, runId: "run_1" },
+      { reason: "retired_task_gate", node_ids: ["gate_a", "gate_b"] }
+    );
     await expectFetchRequest({
       path: "/api/workspaces/ws_1/loop-runs/run_1/nodes/cancel?profile=default",
       method: "POST",
-      body: { reason: "retired_task_gate" },
+      body: { reason: "retired_task_gate", node_ids: ["gate_a", "gate_b"] },
       callIndex: 1,
     });
 

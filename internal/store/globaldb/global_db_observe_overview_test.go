@@ -676,6 +676,55 @@ func TestObserveOverviewExecutionAndSessionBuckets(t *testing.T) {
 			t.Fatalf("SummarizeFinishedSessions(scoped) = %+v, want one finished session today", scoped)
 		}
 	})
+
+	t.Run("Should bucket finished sessions by explicit tz_offset_minutes and validate bounds", func(t *testing.T) {
+		t.Parallel()
+		globalDB := openTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		workspaceID := registerWorkspaceForGlobalTests(t, globalDB, "overview-finished-tz", t.TempDir())
+
+		endedAt := time.Date(2026, 6, 16, 1, 30, 0, 0, time.UTC)
+		seedOverviewSession(
+			t, globalDB, "sess-finished-tz", workspaceID, "writer", "user", endedAt.Add(-time.Hour), endedAt,
+		)
+
+		west, err := globalDB.SummarizeFinishedSessions(ctx, FinishedSessionSummaryQuery{
+			ReadScope:       actor.ReadScope{AllProfiles: true},
+			WorkspaceID:     workspaceID,
+			EndedSince:      endedAt.Add(-24 * time.Hour),
+			TZOffsetMinutes: new(-180),
+		})
+		if err != nil {
+			t.Fatalf("SummarizeFinishedSessions(-180) error = %v", err)
+		}
+		if len(west.Days) != 1 || west.Days[0].Date != "2026-06-15" || west.Days[0].Finished != 1 {
+			t.Fatalf("SummarizeFinishedSessions(-180) = %+v, want [{Date:2026-06-15 Finished:1}]", west.Days)
+		}
+
+		utc, err := globalDB.SummarizeFinishedSessions(ctx, FinishedSessionSummaryQuery{
+			ReadScope:       actor.ReadScope{AllProfiles: true},
+			WorkspaceID:     workspaceID,
+			EndedSince:      endedAt.Add(-24 * time.Hour),
+			TZOffsetMinutes: new(0),
+		})
+		if err != nil {
+			t.Fatalf("SummarizeFinishedSessions(0) error = %v", err)
+		}
+		if len(utc.Days) != 1 || utc.Days[0].Date != "2026-06-16" || utc.Days[0].Finished != 1 {
+			t.Fatalf("SummarizeFinishedSessions(0) = %+v, want [{Date:2026-06-16 Finished:1}]", utc.Days)
+		}
+
+		for _, invalid := range []int{-841, 841} {
+			if _, err := globalDB.SummarizeFinishedSessions(ctx, FinishedSessionSummaryQuery{
+				ReadScope:       actor.ReadScope{AllProfiles: true},
+				WorkspaceID:     workspaceID,
+				EndedSince:      endedAt.Add(-24 * time.Hour),
+				TZOffsetMinutes: new(invalid),
+			}); err == nil {
+				t.Fatalf("SummarizeFinishedSessions(%d) error = nil, want range error", invalid)
+			}
+		}
+	})
 }
 
 func TestObserveOverviewEventAndSessionAggregates(t *testing.T) {

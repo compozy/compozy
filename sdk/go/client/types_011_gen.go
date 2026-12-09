@@ -89,17 +89,19 @@ type LoopBudgetExceeded string
 
 // LoopBulkNodeAmendRequest is a daemon API value.
 type LoopBulkNodeAmendRequest struct {
-	Reason string                   `json:"reason"`
-	Events []LoopWatchEventOverride `json:"events"`
-	Note   string                   `json:"note,omitempty"`
-	Limit  int                      `json:"limit,omitzero"`
+	Reason  string                   `json:"reason"`
+	NodeIDs []string                 `json:"node_ids,omitempty"`
+	Events  []LoopWatchEventOverride `json:"events"`
+	Note    string                   `json:"note,omitempty"`
+	Limit   int                      `json:"limit,omitzero"`
 }
 
 // LoopBulkNodeReasonRequest is a daemon API value.
 type LoopBulkNodeReasonRequest struct {
-	Reason string `json:"reason"`
-	Note   string `json:"note,omitempty"`
-	Limit  int    `json:"limit,omitzero"`
+	Reason  string   `json:"reason"`
+	NodeIDs []string `json:"node_ids,omitempty"`
+	Note    string   `json:"note,omitempty"`
+	Limit   int      `json:"limit,omitzero"`
 }
 
 // LoopBulkNodeResponse is a daemon API value.
@@ -441,9 +443,3 @@ type LoopGateCriterionEventPayload struct {
 
 // LoopGateDecision is a daemon API value.
 type LoopGateDecision string
-
-// LoopGateDiagnosticWarning is a daemon API value.
-type LoopGateDiagnosticWarning struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}

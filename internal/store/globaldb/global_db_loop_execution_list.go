@@ -36,9 +36,10 @@ func (g *LoopExecutionRepo) SummarizeLoopExecutions(
 		where = append(where, "e.ended_at >= ?")
 		args = append(args, store.FormatTimestamp(normalized.EndedSince.UTC()))
 	}
+	dayModifier := sqliteSummaryDayModifier(normalized.TZOffsetMinutes)
 	// #nosec G202 -- predicates are fixed templates with bound placeholders only.
 	sqlQuery := `SELECT
-		CAST(date(e.ended_at, 'localtime') AS TEXT) AS day,
+		CAST(date(e.ended_at, ?) AS TEXT) AS day,
 		SUM(CASE WHEN NOT EXISTS (
 			SELECT 1 FROM loop_executions AS succ WHERE succ.previous_execution_id = e.id
 		) AND e.status = 'completed' THEN 1 ELSE 0 END) AS finished_count,
@@ -53,9 +54,13 @@ func (g *LoopExecutionRepo) SummarizeLoopExecutions(
 		) THEN 1 ELSE 0 END) AS replaced_count
 		FROM loop_executions AS e
 		WHERE ` + strings.Join(where, " AND ") + `
-		GROUP BY date(e.ended_at, 'localtime')
+		GROUP BY date(e.ended_at, ?)
 		ORDER BY 1 ASC`
-	rows, err := g.queryRead(ctx, sqlQuery, args...)
+	queryArgs := make([]any, 0, len(args)+2)
+	queryArgs = append(queryArgs, dayModifier)
+	queryArgs = append(queryArgs, args...)
+	queryArgs = append(queryArgs, dayModifier)
+	rows, err := g.queryRead(ctx, sqlQuery, queryArgs...)
 	if err != nil {
 		return execution.Summary{}, fmt.Errorf("store: summarize loop executions: %w", err)
 	}
@@ -72,6 +77,13 @@ func (g *LoopExecutionRepo) SummarizeLoopExecutions(
 		return execution.Summary{}, fmt.Errorf("store: iterate loop execution summary: %w", err)
 	}
 	return execution.Summary{Days: days}, nil
+}
+
+func sqliteSummaryDayModifier(tzOffsetMinutes *int) string {
+	if tzOffsetMinutes == nil {
+		return "localtime"
+	}
+	return fmt.Sprintf("%+d minutes", *tzOffsetMinutes)
 }
 
 // ListExecutionsByStatus returns executions matching any of the supplied statuses.

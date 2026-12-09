@@ -5942,6 +5942,91 @@ func TestGlobalDBLoopNodePauseShouldFenceAndRestoreRetryState(t *testing.T) {
 		}
 	})
 
+	t.Run("Should return only the resumed lane queued workers and withhold workers while node is paused", func(
+		t *testing.T,
+	) {
+		t.Parallel()
+
+		globalDB := openLoopTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, time.August, 4, 9, 49, 30, 0, time.UTC)
+		run, err := globalDB.CreateLoopRunForStart(
+			ctx, testLoopRun("looprun-lane-resume-workers", now, looppkg.StatusRunning), dsl.ConcurrencyAllow,
+		)
+		if err != nil {
+			t.Fatalf("CreateLoopRunForStart() error = %v", err)
+		}
+		completeInitialCoordinatorForParkedFixture(t, globalDB, run, now)
+		nodeID := "finish"
+		gen := int64(1)
+		lane0 := int64(0)
+		lane1 := int64(1)
+		seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+			ID: "exec-lane-0", ProfileID: storepkg.DefaultProfileID, WorkspaceID: string(run.WorkspaceID),
+			LoopRunID: string(run.ID), Kind: execution.KindWorker,
+			Generation: &gen, NodeID: &nodeID, ItemIndex: &lane0, Attempt: 1, CellEpoch: 1,
+			Status: execution.StatusQueued, QueuedAt: now,
+		})
+		seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+			ID: "exec-lane-1", ProfileID: storepkg.DefaultProfileID, WorkspaceID: string(run.WorkspaceID),
+			LoopRunID: string(run.ID), Kind: execution.KindWorker,
+			Generation: &gen, NodeID: &nodeID, ItemIndex: &lane1, Attempt: 1, CellEpoch: 1,
+			Status: execution.StatusQueued, QueuedAt: now,
+		})
+		if _, err := globalDB.db.ExecContext(ctx, `INSERT INTO loop_generation_outputs (
+			loop_run_id, generation, node_id, item_index, status, execution_id, attempt, first_scheduled_at, epoch
+		) VALUES (?, 1, 'finish', 0, 'enqueued', 'exec-lane-0', 1, ?, 1),
+			(?, 1, 'finish', 1, 'enqueued', 'exec-lane-1', 1, ?, 1)`, run.ID, now, run.ID, now); err != nil {
+			t.Fatalf("insert lane outputs: %v", err)
+		}
+
+		// Case 1: queued worker held under a lane pause (e.g. upgraded paused cell) wakes ONLY lane 1, never sibling lane 0.
+		if _, err := globalDB.db.ExecContext(ctx, `INSERT INTO loop_node_lane_pauses (
+			workspace_id, loop_run_id, generation, node_id, item_index, actor_kind, actor_id, reason, mode, requested_at
+		) VALUES (?, ?, 1, 'finish', 1, 'human', 'operator', 'migrated lane pause', 'drain', ?)`,
+			run.WorkspaceID, run.ID, now); err != nil {
+			t.Fatalf("insert lane 1 pause row: %v", err)
+		}
+		itemIndex := 1
+		actorCtx := operatorActorContextForTest("operator:lane-resume-workers")
+		resumed, err := globalDB.ResumeNode(ctx, looppkg.NodeResumeMutation{
+			WorkspaceID: run.WorkspaceID, RunID: run.ID, NodeID: "finish", ItemIndex: &itemIndex,
+			Mode: looppkg.NodeResumeImmediate, Actor: actorCtx, RequestedAt: now.Add(time.Minute),
+		})
+		if err != nil {
+			t.Fatalf("ResumeNode(lane 1) error = %v", err)
+		}
+		if len(resumed.Workers) != 1 || resumed.Workers[0].ID != "exec-lane-1" {
+			t.Fatalf("ResumeNode(lane 1).Workers = %+v, want ONLY [exec-lane-1] (never sibling exec-lane-0)",
+				resumed.Workers)
+		}
+
+		// Case 2: while whole node control is paused, resuming lane 1 must return zero workers.
+		if _, err := globalDB.db.ExecContext(ctx, `INSERT INTO loop_node_controls (
+			loop_run_id, node_id, paused, pause_actor_kind, pause_actor_id, pause_reason,
+			pause_requested_at, revision, updated_at
+		) VALUES (?, 'finish', 1, 'human', 'operator', 'whole node pause', ?, 1, ?)`,
+			run.ID, now.Add(2*time.Minute), now.Add(2*time.Minute)); err != nil {
+			t.Fatalf("insert paused node control: %v", err)
+		}
+		if _, err := globalDB.db.ExecContext(ctx, `INSERT INTO loop_node_lane_pauses (
+			workspace_id, loop_run_id, generation, node_id, item_index, actor_kind, actor_id, reason, mode, requested_at
+		) VALUES (?, ?, 1, 'finish', 1, 'human', 'operator', 'lane pause under node pause', 'drain', ?)`,
+			run.WorkspaceID, run.ID, now.Add(2*time.Minute)); err != nil {
+			t.Fatalf("insert lane 1 pause under node pause: %v", err)
+		}
+		resumedUnderNodePause, err := globalDB.ResumeNode(ctx, looppkg.NodeResumeMutation{
+			WorkspaceID: run.WorkspaceID, RunID: run.ID, NodeID: "finish", ItemIndex: &itemIndex,
+			Mode: looppkg.NodeResumeImmediate, Actor: actorCtx, RequestedAt: now.Add(3 * time.Minute),
+		})
+		if err != nil {
+			t.Fatalf("ResumeNode(lane 1 under node pause) error = %v", err)
+		}
+		if len(resumedUnderNodePause.Workers) != 0 {
+			t.Fatalf("ResumeNode(lane 1 while node paused).Workers = %+v, want empty", resumedUnderNodePause.Workers)
+		}
+	})
+
 	t.Run("Should reject a pause on a terminal run", func(t *testing.T) {
 		t.Parallel()
 

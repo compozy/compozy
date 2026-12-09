@@ -54,9 +54,11 @@ session/Loop counts before stopping the v0.8.x daemon cleanly.
 3. Restart the `v0.9.0` daemon a second time: confirm no duplicate backup is created and all row
    counts stay unchanged.
 4. On a separate copy, follow the published `MIGRATION_GUIDE.md` restore procedure (stop daemon,
-   verify `.ok`, move upgraded `compozy.db` + `-wal`/`-shm` aside, copy the backup back into place,
-   restore matching `.telemetry.db` if present) and confirm the `v0.8.x` binary boots cleanly and
-   opens retained sessions.
+   verify `.ok`, delete `compozy.db-wal`/`compozy.db-shm`, copy the backup over `compozy.db`, and
+   reconcile `compozy.db.telemetry.db` by backup `<schema>`: keep live telemetry untouched for
+   `>= 00191`, restore the `.telemetry.db` backup pair for `<= 00190` Bucket 1B, or remove
+   upgrade-created telemetry for `<= 00190` Bucket 1A) and confirm the `v0.8.x` binary boots cleanly
+   and opens retained sessions.
 
 ### 2. Permanent load-boundary preservation (zero file rewrites)
 

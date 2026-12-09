@@ -2347,7 +2347,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Count finished worker and Goal executions by UTC day */
+    /** Count finished worker and Goal executions by day */
     get: operations["summarizeLoopExecutions"];
     put?: never;
     post?: never;
@@ -12907,11 +12907,13 @@ export interface components {
     LoopBulkNodeAmendRequest: {
       events: components["schemas"]["LoopWatchEventOverride"][];
       limit?: number;
+      node_ids?: string[];
       note?: string;
       reason: string;
     };
     LoopBulkNodeReasonRequest: {
       limit?: number;
+      node_ids?: string[];
       note?: string;
       reason: string;
     };
@@ -36525,8 +36527,10 @@ export interface operations {
         workspace_id?: string[];
         /** @description Include executions ended at or after this time */
         ended_since?: string;
-        /** @description Group counts by UTC day */
+        /** @description Group counts by day */
         group_by?: "day";
+        /** @description Client timezone offset in minutes east of UTC (-840 to 840); defaults to daemon local time */
+        tz_offset_minutes?: number;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -42283,6 +42287,8 @@ export interface operations {
         ended_since?: string;
         /** @description Group counts by day */
         group_by?: "day";
+        /** @description Client timezone offset in minutes east of UTC (-840 to 840); defaults to daemon local time */
+        tz_offset_minutes?: number;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */

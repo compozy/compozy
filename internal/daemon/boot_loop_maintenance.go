@@ -27,6 +27,7 @@ func (d *Daemon) bootLoopMaintenance(ctx context.Context, state *bootState, clea
 	}
 	runtime, err := newLoopMaintenanceRuntime(
 		state.loops.executions,
+		loopWorkerRunActivator{state: state},
 		loopMaintenanceSource{
 			store:                  state.loops.store,
 			watchEventsGapScan:     newLoopWatchEventsGapScanState(),
@@ -45,10 +46,11 @@ func (d *Daemon) bootLoopMaintenance(ctx context.Context, state *bootState, clea
 	}
 	worker := retention.NewPeriodicWorker("Loop maintenance", func(ctx context.Context) error {
 		result, err := runtime.runOnce(ctx)
-		if result.RecoveredLeases > 0 || result.StartedCoordinators > 0 {
+		if result.RecoveredLeases > 0 || result.ActivatedWorkers > 0 || result.StartedCoordinators > 0 {
 			logger.Info(
 				"loop.maintenance",
 				"recovered_leases", result.RecoveredLeases,
+				"activated_workers", result.ActivatedWorkers,
 				"started_coordinators", result.StartedCoordinators,
 			)
 		}

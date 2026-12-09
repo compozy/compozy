@@ -294,10 +294,13 @@ func TestHostAPIHandlerLoopExecutions(t *testing.T) {
 			if !ok {
 				t.Fatalf("Handle(%q) error = %T, want *subprocess.RPCError", method, callErr)
 			}
-			data, ok := rpcErr.Data.(map[string]string)
-			if !ok || data["code"] != ErrCodeHostAPIRetired || data["method"] != method {
+			var data map[string]string
+			if err := json.Unmarshal(rpcErr.Data, &data); err != nil {
+				t.Fatalf("Handle(%q) unmarshal data %s: %v", method, string(rpcErr.Data), err)
+			}
+			if data["code"] != ErrCodeHostAPIRetired || data["method"] != method {
 				t.Fatalf("Handle(%q) data = %#v, want code=%q method=%q",
-					method, rpcErr.Data, ErrCodeHostAPIRetired, method)
+					method, data, ErrCodeHostAPIRetired, method)
 			}
 		}
 	})

@@ -1,14 +1,8 @@
-import { ArrowUpRight, CircleSlash } from "@compozy/ui/icons";
-import { Link } from "@tanstack/react-router";
-
 import {
   Alert,
   AlertDescription,
   AlertTitle,
   Button,
-  Empty,
-  Pill,
-  PropertyRow,
   ScrollArea,
   Sheet,
   SheetContent,
@@ -17,24 +11,25 @@ import {
   SheetTitle,
   SkeletonRegion,
   SkeletonRows,
-  Time,
   cn,
-  formatDuration,
 } from "@compozy/ui";
 
 import type { LoopExecutionResultSaveState } from "../../../hooks/use-loop-executions";
 import {
   buildSupersededByMap,
   executionDisplayStatus,
-  executionFailureWords,
   executionResultFileName,
   executionResultLanguage,
   executionStatusChip,
   type LoopExecutionDisplayStatus,
 } from "../../../lib/loop-execution-view";
-import { formatTokenCount } from "../../../lib/loop-runs-view";
 import type { LoopExecution } from "../../../types";
 import { LoopNodeStateChip } from "../loop-node-state-chip";
+import {
+  AttemptFacts,
+  AttemptOutcome,
+  ExecutionDetailFallback,
+} from "./loop-execution-attempt-details";
 import { LoopExecutionList } from "./loop-execution-list";
 import { LoopExecutionResult } from "./loop-execution-result";
 
@@ -50,6 +45,9 @@ export interface LoopExecutionSheetViewProps {
   listPending?: boolean;
   listError?: boolean;
   onRetryList?: () => void;
+  detailPending?: boolean;
+  detailError?: boolean;
+  onRetryDetail?: () => void;
   hasMore?: boolean;
   isLoadingMore?: boolean;
   onLoadMore?: () => void;
@@ -71,154 +69,15 @@ export interface LoopExecutionSheetViewProps {
   };
 }
 
-function AttemptOutcome({
-  execution,
-  displayStatus,
-  replacedBy,
-  onSelect,
-}: {
-  execution: LoopExecution;
-  displayStatus: LoopExecutionDisplayStatus;
-  replacedBy?: { id: string; attempt: number };
-  onSelect: (executionId: string) => void;
-}) {
-  if (displayStatus === "failed") {
-    return (
-      <Alert data-testid="loop-execution-outcome" variant="destructive">
-        <AlertTitle>
-          Failed: {executionFailureWords(execution.failure_kind) ?? "no reason recorded"}
-        </AlertTitle>
-        {execution.error ? (
-          <AlertDescription>
-            <span className="font-mono text-mono-id whitespace-pre-wrap">{execution.error}</span>
-          </AlertDescription>
-        ) : null}
-      </Alert>
-    );
-  }
-  if (displayStatus === "canceled") {
-    return (
-      <Alert data-testid="loop-execution-outcome" variant="neutral">
-        <AlertTitle>Canceled before it finished</AlertTitle>
-        {execution.error ? <AlertDescription>{execution.error}</AlertDescription> : null}
-      </Alert>
-    );
-  }
-  if (displayStatus === "superseded") {
-    return (
-      <Alert data-testid="loop-execution-outcome" variant="neutral">
-        <AlertTitle>Replaced by a newer attempt</AlertTitle>
-        {replacedBy ? (
-          <AlertDescription>
-            <button
-              className="underline underline-offset-2 hover:text-fg-strong"
-              data-testid="loop-execution-go-to-replacement"
-              onClick={() => onSelect(replacedBy.id)}
-              type="button"
-            >
-              Go to attempt {replacedBy.attempt}
-            </button>
-          </AlertDescription>
-        ) : null}
-      </Alert>
-    );
-  }
-  return null;
-}
-
-function computeAttemptDurationMs(execution: LoopExecution, nowMs: number): number | null {
-  if (!execution.started_at) return null;
-  const start = Date.parse(execution.started_at);
-  const end = execution.ended_at ? Date.parse(execution.ended_at) : nowMs;
-  const delta = end - start;
-  return Number.isFinite(delta) ? Math.max(0, delta) : null;
-}
-
-function AttemptSessionRow({
-  sessionId,
-  sessionGone,
-}: {
-  sessionId: string;
-  sessionGone: boolean;
-}) {
-  return (
-    <PropertyRow label="Session">
-      {sessionGone ? (
-        <Pill data-testid="loop-execution-session-gone" tone="neutral">
-          <CircleSlash aria-hidden="true" className="size-3" />
-          Session no longer available
-        </Pill>
-      ) : (
-        <Link
-          className="inline-flex items-center gap-1 text-form-label text-subtle hover:text-fg-strong"
-          data-testid="loop-execution-session-link"
-          params={{ id: sessionId }}
-          to="/session/$id"
-        >
-          Open session
-          <ArrowUpRight aria-hidden="true" className="size-3" />
-        </Link>
-      )}
-    </PropertyRow>
-  );
-}
-
-function AttemptFacts({
-  execution,
-  sessionGone,
-  nowMs,
-}: {
-  execution: LoopExecution;
-  sessionGone: boolean;
-  nowMs: number;
-}) {
-  const sessionId = execution.session_id?.trim() || null;
-  const durationMs = computeAttemptDurationMs(execution, nowMs);
-  const ended = Boolean(execution.ended_at);
-
-  return (
-    <div className="flex flex-col" data-testid="loop-execution-facts">
-      {sessionId !== null ? (
-        <AttemptSessionRow sessionGone={sessionGone} sessionId={sessionId} />
-      ) : null}
-      {execution.started_at ? (
-        <PropertyRow label="Started" mono>
-          <Time iso={execution.started_at} />
-        </PropertyRow>
-      ) : (
-        <PropertyRow label="Waiting since" mono>
-          <Time iso={execution.queued_at} />
-        </PropertyRow>
-      )}
-      {execution.ended_at ? (
-        <PropertyRow label="Ended" mono>
-          <Time iso={execution.ended_at} />
-        </PropertyRow>
-      ) : null}
-      {durationMs !== null ? (
-        <PropertyRow label={ended ? "Took" : "Running for"} mono>
-          {formatDuration(durationMs)}
-        </PropertyRow>
-      ) : null}
-      {execution.started_at ? (
-        <PropertyRow label={ended ? "Tokens" : "Tokens so far"} mono>
-          {formatTokenCount(execution.tokens_used)}
-        </PropertyRow>
-      ) : null}
-    </div>
-  );
-}
-
 function selectSheetExecution(
   executions: readonly LoopExecution[],
   selectedId: string | null,
   total: number
 ) {
   const supersededBy = buildSupersededByMap(executions);
-  const selected =
-    (selectedId ? executions.find(entry => entry.id === selectedId) : undefined) ??
-    executions[0] ??
-    null;
+  const selected = selectedId
+    ? (executions.find(entry => entry.id === selectedId) ?? null)
+    : (executions[0] ?? null);
   const effectiveTotal = Math.max(total, executions.length);
   const several = effectiveTotal > 1;
   const displayStatus = selected
@@ -230,6 +89,7 @@ function selectSheetExecution(
 function ExecutionSheetBody({
   executions,
   selected,
+  selectedId,
   displayStatus,
   supersededBy,
   effectiveTotal,
@@ -238,6 +98,9 @@ function ExecutionSheetBody({
   listPending,
   listError,
   onRetryList,
+  detailPending,
+  detailError,
+  onRetryDetail,
   hasMore,
   isLoadingMore,
   onLoadMore,
@@ -247,7 +110,15 @@ function ExecutionSheetBody({
   result,
 }: Pick<
   LoopExecutionSheetViewProps,
-  "executions" | "stepName" | "onRetryList" | "onLoadMore" | "onSelect" | "nowMs" | "result"
+  | "executions"
+  | "selectedId"
+  | "stepName"
+  | "onRetryList"
+  | "onRetryDetail"
+  | "onLoadMore"
+  | "onSelect"
+  | "nowMs"
+  | "result"
 > & {
   selected: LoopExecution | null;
   displayStatus: LoopExecutionDisplayStatus | null;
@@ -256,6 +127,8 @@ function ExecutionSheetBody({
   several: boolean;
   listPending: boolean;
   listError: boolean;
+  detailPending: boolean;
+  detailError: boolean;
   hasMore: boolean;
   isLoadingMore: boolean;
   sessionGone: boolean;
@@ -267,7 +140,7 @@ function ExecutionSheetBody({
       </SkeletonRegion>
     );
   }
-  if (listError && executions.length === 0) {
+  if (listError && executions.length === 0 && !detailPending && !detailError) {
     return (
       <div className="p-5">
         <Alert data-testid="loop-execution-list-error" variant="neutral">
@@ -284,7 +157,31 @@ function ExecutionSheetBody({
     );
   }
   if (selected === null || displayStatus === null) {
-    return <Empty title="This attempt is no longer available" />;
+    const fallback = (
+      <ExecutionDetailFallback
+        detailError={detailError}
+        detailPending={detailPending}
+        onRetryDetail={onRetryDetail}
+      />
+    );
+    if (!several || executions.length === 0) {
+      return fallback;
+    }
+    return (
+      <div className="flex min-h-0 flex-1">
+        <LoopExecutionList
+          executions={executions}
+          hasMore={hasMore}
+          isLoadingMore={isLoadingMore}
+          onLoadMore={onLoadMore}
+          onSelect={onSelect}
+          selectedId={selectedId ?? ""}
+          supersededBy={supersededBy}
+          total={effectiveTotal}
+        />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">{fallback}</div>
+      </div>
+    );
   }
 
   const isJson = executionResultLanguage(result.text, result.eof) === "json";
@@ -359,6 +256,9 @@ export function LoopExecutionSheetView({
   listPending = false,
   listError = false,
   onRetryList,
+  detailPending = false,
+  detailError = false,
+  onRetryDetail,
   hasMore = false,
   isLoadingMore = false,
   onLoadMore,
@@ -390,6 +290,8 @@ export function LoopExecutionSheetView({
           </SheetDescription>
         </SheetHeader>
         <ExecutionSheetBody
+          detailError={detailError}
+          detailPending={detailPending}
           displayStatus={displayStatus}
           effectiveTotal={effectiveTotal}
           executions={executions}
@@ -399,10 +301,12 @@ export function LoopExecutionSheetView({
           listPending={listPending}
           nowMs={nowMs}
           onLoadMore={onLoadMore}
+          onRetryDetail={onRetryDetail}
           onRetryList={onRetryList}
           onSelect={onSelect}
           result={result}
           selected={selected}
+          selectedId={selectedId}
           sessionGone={sessionGone}
           several={several}
           stepName={stepName}

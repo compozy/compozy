@@ -8,8 +8,6 @@ const bulkRequeueMutateAsync = vi.fn();
 const bulkCancelMutateAsync = vi.fn();
 const bulkAmendMutateAsync = vi.fn();
 const singleAmendMutateAsync = vi.fn();
-const singleRequeueMutateAsync = vi.fn();
-const singleCancelMutateAsync = vi.fn();
 
 vi.mock("@compozy/ui", async importOriginal => {
   const actual = await importOriginal<typeof import("@compozy/ui")>();
@@ -31,8 +29,6 @@ vi.mock("@/systems/loops", async importOriginal => {
     useBulkCancelLoopNodes: () => ({ mutateAsync: bulkCancelMutateAsync, isPending: false }),
     useBulkAmendLoopNodes: () => ({ mutateAsync: bulkAmendMutateAsync, isPending: false }),
     useAmendLoopNode: () => ({ mutateAsync: singleAmendMutateAsync, isPending: false }),
-    useRequeueLoopNode: () => ({ mutateAsync: singleRequeueMutateAsync, isPending: false }),
-    useCancelLoopNode: () => ({ mutateAsync: singleCancelMutateAsync, isPending: false }),
   };
 });
 
@@ -44,8 +40,6 @@ describe("useLoopQuarantineRecovery", () => {
     bulkCancelMutateAsync.mockReset();
     bulkAmendMutateAsync.mockReset();
     singleAmendMutateAsync.mockReset();
-    singleRequeueMutateAsync.mockReset();
-    singleCancelMutateAsync.mockReset();
   });
 
   it("Should send single-step watch amend without unknown expected_revision field", async () => {
@@ -79,10 +73,34 @@ describe("useLoopQuarantineRecovery", () => {
     expect("expected_revision" in call.data).toBe(false);
   });
 
-  it("Should target only the exact remaining failed (nodeId, itemIndex) items when repeating failed amend/requeue/cancel", async () => {
-    singleAmendMutateAsync.mockResolvedValue({ ok: true });
-    singleRequeueMutateAsync.mockResolvedValue({ ok: true });
-    singleCancelMutateAsync.mockResolvedValue({ ok: true });
+  it("Should repeat failed amend, requeue, and cancel through the single bulk endpoint with deduped node_ids and original reason/note", async () => {
+    bulkAmendMutateAsync.mockResolvedValue({
+      action: "amend",
+      reason: "retired_watch_event",
+      succeeded: 2,
+      skipped: 0,
+      failed: 0,
+      results: [
+        { node_id: "watch_fail_a", item_index: 1, outcome: "amended" },
+        { node_id: "watch_fail_b", item_index: 3, outcome: "amended" },
+      ],
+    });
+    bulkRequeueMutateAsync.mockResolvedValue({
+      action: "requeue",
+      reason: "upgrade_unclassified",
+      succeeded: 1,
+      skipped: 0,
+      failed: 0,
+      results: [{ node_id: "step_left", item_index: 4, outcome: "requeued" }],
+    });
+    bulkCancelMutateAsync.mockResolvedValue({
+      action: "cancel",
+      reason: "retired_task_gate",
+      succeeded: 1,
+      skipped: 0,
+      failed: 0,
+      results: [{ node_id: "gate_left", item_index: 2, outcome: "canceled" }],
+    });
 
     const { result } = renderHook(() => useLoopQuarantineRecovery("ws_1", "run_1", []));
 
@@ -92,36 +110,36 @@ describe("useLoopQuarantineRecovery", () => {
         reason: "retired_watch_event",
         succeeded: 1,
         skipped: 0,
-        failed: 2,
+        failed: 3,
         results: [
           { node_id: "watch_ok", item_index: 0, outcome: "amended" },
           { node_id: "watch_fail_a", item_index: 1, outcome: "failed", code: "node_busy" },
+          { node_id: "watch_fail_a", item_index: 2, outcome: "failed", code: "node_busy" },
           { node_id: "watch_fail_b", item_index: 3, outcome: "failed", code: "node_busy" },
         ],
       },
       "amend",
       "retired_watch_event",
       [],
-      [{ kind: "loop.execution.completed" }]
+      [{ kind: "loop.execution.completed" }],
+      "switch to loop event"
     );
 
     await act(async () => {
       await result.current.repeatFailed(amendReport);
     });
 
-    expect(bulkAmendMutateAsync).not.toHaveBeenCalled();
-    expect(singleAmendMutateAsync).toHaveBeenCalledTimes(2);
-    expect(singleAmendMutateAsync).toHaveBeenNthCalledWith(1, {
+    expect(singleAmendMutateAsync).not.toHaveBeenCalled();
+    expect(bulkAmendMutateAsync).toHaveBeenCalledTimes(1);
+    expect(bulkAmendMutateAsync).toHaveBeenCalledWith({
       workspaceId: "ws_1",
       runId: "run_1",
-      nodeId: "watch_fail_a",
-      data: { events: [{ kind: "loop.execution.completed" }], item_index: 1 },
-    });
-    expect(singleAmendMutateAsync).toHaveBeenNthCalledWith(2, {
-      workspaceId: "ws_1",
-      runId: "run_1",
-      nodeId: "watch_fail_b",
-      data: { events: [{ kind: "loop.execution.completed" }], item_index: 3 },
+      data: {
+        reason: "retired_watch_event",
+        events: [{ kind: "loop.execution.completed" }],
+        note: "switch to loop event",
+        node_ids: ["watch_fail_a", "watch_fail_b"],
+      },
     });
 
     const requeueReport = projectBulkQuarantineReport(
@@ -138,20 +156,24 @@ describe("useLoopQuarantineRecovery", () => {
       },
       "requeue",
       "upgrade_unclassified",
-      []
+      [],
+      undefined,
+      "retry after fix"
     );
 
     await act(async () => {
       await result.current.repeatFailed(requeueReport);
     });
 
-    expect(bulkRequeueMutateAsync).not.toHaveBeenCalled();
-    expect(singleRequeueMutateAsync).toHaveBeenCalledTimes(1);
-    expect(singleRequeueMutateAsync).toHaveBeenCalledWith({
+    expect(bulkRequeueMutateAsync).toHaveBeenCalledTimes(1);
+    expect(bulkRequeueMutateAsync).toHaveBeenCalledWith({
       workspaceId: "ws_1",
       runId: "run_1",
-      nodeId: "step_left",
-      data: { item_index: 4 },
+      data: {
+        reason: "upgrade_unclassified",
+        note: "retry after fix",
+        node_ids: ["step_left"],
+      },
     });
 
     const cancelReport = projectBulkQuarantineReport(
@@ -175,13 +197,64 @@ describe("useLoopQuarantineRecovery", () => {
       await result.current.repeatFailed(cancelReport);
     });
 
-    expect(bulkCancelMutateAsync).not.toHaveBeenCalled();
-    expect(singleCancelMutateAsync).toHaveBeenCalledTimes(1);
-    expect(singleCancelMutateAsync).toHaveBeenCalledWith({
+    expect(bulkCancelMutateAsync).toHaveBeenCalledTimes(1);
+    expect(bulkCancelMutateAsync).toHaveBeenCalledWith({
       workspaceId: "ws_1",
       runId: "run_1",
+      data: {
+        reason: "retired_task_gate",
+        note: undefined,
+        node_ids: ["gate_left"],
+      },
+    });
+  });
+
+  it("Should keep the report open with persisted skipped/failed cancel outcomes instead of claiming canceled", async () => {
+    bulkCancelMutateAsync.mockResolvedValue({
+      action: "cancel",
+      reason: "retired_task_gate",
+      succeeded: 0,
+      skipped: 1,
+      failed: 0,
+      results: [
+        {
+          node_id: "gate_left",
+          item_index: 0,
+          outcome: "skipped",
+          code: "node_not_quarantined",
+        },
+      ],
+    });
+
+    const { result } = renderHook(() => useLoopQuarantineRecovery("ws_1", "run_1", []));
+    const cancelReport = projectBulkQuarantineReport(
+      {
+        action: "cancel",
+        reason: "retired_task_gate",
+        succeeded: 0,
+        skipped: 0,
+        failed: 1,
+        results: [{ node_id: "gate_left", item_index: 0, outcome: "failed", code: "node_busy" }],
+      },
+      "cancel",
+      "retired_task_gate",
+      []
+    );
+
+    await act(async () => {
+      await result.current.repeatFailed(cancelReport);
+    });
+
+    expect(result.current.report).toMatchObject({
+      action: "cancel",
+      succeeded: 0,
+      skipped: 1,
+      failed: 0,
+    });
+    expect(result.current.report?.rows[0]).toMatchObject({
       nodeId: "gate_left",
-      data: { item_index: 2 },
+      outcome: "skipped",
+      code: "node_not_quarantined",
     });
   });
 });

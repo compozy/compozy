@@ -27,10 +27,12 @@ type upgradeHookDeclEntry struct {
 // detectRetiredPreClaimHooks scans saved config.toml and AGENT.md files read-only across all hook
 // catalog roots (global, profile, workspace, workspace-profile, and additional dirs) using proper
 // TOML and YAML/TOML frontmatter parsing so Markdown body prose never produces false positives.
-func detectRetiredPreClaimHooks(homeDir string, workspaces []upgradeWorkspaceRootSpec) []string {
+// It returns the total count of enabled task.run.pre_claim declarations and deduplicated source paths.
+func detectRetiredPreClaimHooks(homeDir string, workspaces []upgradeWorkspaceRootSpec) (int, []string) {
 	candidates := collectPreClaimHookCandidatePaths(homeDir, workspaces)
 	seen := make(map[string]bool, len(candidates))
 	matches := make([]string, 0)
+	totalCount := 0
 	for _, candidate := range candidates {
 		clean := filepath.Clean(candidate)
 		if seen[clean] {
@@ -42,12 +44,13 @@ func detectRetiredPreClaimHooks(homeDir string, workspaces []upgradeWorkspaceRoo
 		if err != nil {
 			continue
 		}
-		if hasRetiredPreClaimHookDeclaration(clean, data) {
+		if declCount := countRetiredPreClaimHookDeclarations(clean, data); declCount > 0 {
+			totalCount += declCount
 			matches = append(matches, clean)
 		}
 	}
 	slices.Sort(matches)
-	return matches
+	return totalCount, matches
 }
 
 func collectPreClaimHookCandidatePaths(homeDir string, workspaces []upgradeWorkspaceRootSpec) []string {
@@ -196,53 +199,54 @@ func walkAgentMarkdownFiles(root string) []string {
 	return found
 }
 
-func hasRetiredPreClaimHookDeclaration(path string, data []byte) bool {
+func countRetiredPreClaimHookDeclarations(path string, data []byte) int {
 	if strings.EqualFold(filepath.Base(path), "AGENT.md") {
-		return agentFrontmatterHasRetiredPreClaimHook(data)
+		return countAgentFrontmatterRetiredPreClaimHooks(data)
 	}
-	return configTOMLHasRetiredPreClaimHook(data)
+	return countConfigTOMLRetiredPreClaimHooks(data)
 }
 
-func configTOMLHasRetiredPreClaimHook(data []byte) bool {
+func countConfigTOMLRetiredPreClaimHooks(data []byte) int {
 	var doc struct {
 		Hooks struct {
 			Declarations []upgradeHookDeclEntry `toml:"declarations"`
 		} `toml:"hooks"`
 	}
 	if _, err := toml.Decode(string(data), &doc); err != nil {
-		return false
+		return 0
 	}
-	return hookDeclsContainRetiredPreClaim(doc.Hooks.Declarations)
+	return countRetiredPreClaimHookDecls(doc.Hooks.Declarations)
 }
 
-func agentFrontmatterHasRetiredPreClaimHook(data []byte) bool {
+func countAgentFrontmatterRetiredPreClaimHooks(data []byte) int {
 	parts, err := frontmatter.Split(data)
 	if err != nil {
-		return false
+		return 0
 	}
 	var doc struct {
 		Hooks []upgradeHookDeclEntry `yaml:"hooks" toml:"hooks"`
 	}
 	if err := frontmatter.UnmarshalMetadata(parts.Metadata, &doc); err == nil {
-		return hookDeclsContainRetiredPreClaim(doc.Hooks)
+		return countRetiredPreClaimHookDecls(doc.Hooks)
 	}
 	var tomlDoc struct {
 		Hooks []upgradeHookDeclEntry `toml:"hooks"`
 	}
 	if _, err := toml.Decode(string(parts.Metadata), &tomlDoc); err != nil {
-		return false
+		return 0
 	}
-	return hookDeclsContainRetiredPreClaim(tomlDoc.Hooks)
+	return countRetiredPreClaimHookDecls(tomlDoc.Hooks)
 }
 
-func hookDeclsContainRetiredPreClaim(decls []upgradeHookDeclEntry) bool {
+func countRetiredPreClaimHookDecls(decls []upgradeHookDeclEntry) int {
+	count := 0
 	for _, decl := range decls {
 		if decl.Enabled != nil && !*decl.Enabled {
 			continue
 		}
 		if strings.EqualFold(strings.TrimSpace(decl.Event), upgradeRetiredPreClaimEvent) {
-			return true
+			count++
 		}
 	}
-	return false
+	return count
 }

@@ -201,17 +201,21 @@ func (g *ObserveRepo) queryFinishedSessionSummary(
 	if len(where) > 0 {
 		extra = " AND " + strings.Join(where, " AND ")
 	}
+	dayModifier := sqliteSummaryDayModifier(query.TZOffsetMinutes)
 	// #nosec G202 -- predicates are fixed templates or '?' placeholders with bound args.
-	statement := `SELECT CAST(date(sessions.updated_at, 'localtime') AS TEXT), COUNT(1)
+	statement := `SELECT CAST(date(sessions.updated_at, ?) AS TEXT), COUNT(1)
 		FROM sessions
 		WHERE sessions.state = 'stopped'
 			AND sessions.updated_at >= ?
 			AND sessions.session_type <> 'triage'
 			AND LOWER(TRIM(COALESCE(sessions.spawn_role, ''))) NOT IN ('auto-title', 'verification')
 			AND NOT (` + sessionCatalogVerdictOnlyExpression + `)` + extra + `
-		GROUP BY date(sessions.updated_at, 'localtime') ORDER BY 1`
-	args = append([]any{store.FormatTimestamp(query.EndedSince)}, args...)
-	rows, err := g.readDB.QueryContext(ctx, statement, args...)
+		GROUP BY date(sessions.updated_at, ?) ORDER BY 1`
+	queryArgs := make([]any, 0, len(args)+3)
+	queryArgs = append(queryArgs, dayModifier, store.FormatTimestamp(query.EndedSince))
+	queryArgs = append(queryArgs, args...)
+	queryArgs = append(queryArgs, dayModifier)
+	rows, err := g.readDB.QueryContext(ctx, statement, queryArgs...)
 	if err != nil {
 		return FinishedSessionSummary{}, fmt.Errorf("store: query finished sessions by day: %w", err)
 	}

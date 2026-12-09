@@ -84,7 +84,11 @@ func enforcePrivateGlobalDBFiles(path string) error {
 	if trimmed == "" {
 		return nil
 	}
-	for _, candidate := range []string{trimmed, trimmed + "-wal", trimmed + "-shm"} {
+	for _, candidate := range []string{
+		trimmed,
+		trimmed + sqliteWALSidecarSuffix,
+		trimmed + sqliteSHMSidecarSuffix,
+	} {
 		// #nosec G703 -- this is the operator-selected database already opened above, plus its SQLite sidecars.
 		info, err := os.Stat(candidate)
 		if err != nil {
@@ -200,7 +204,7 @@ func maybeRunGlobalCopyUpgrade(
 	layout := resolveUpgradePaths(path, config)
 	if config.allowCopyUpgrade && plan.DatabaseExists {
 		if err := reconcilePendingUpgradePublication(ctx, layout, plan.Version); err != nil {
-			return false, store.ClassifySQLiteUpgradeError(layout.livePath, "reconcile_publish", err)
+			return false, store.ClassifySQLiteUpgradeError(layout.livePath, upgradeStepReconcilePublish, err)
 		}
 	}
 	targetVersion := config.effectiveUpgradeTargetVersion()
