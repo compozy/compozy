@@ -27,7 +27,6 @@ import (
 
 type stubSessionManager = testutil.StubSessionManager
 type stubObserver = testutil.StubObserver
-type stubTaskManager = testutil.StubTaskManager
 type stubResourceService = testutil.StubResourceService
 type stubWorkspaceService = testutil.StubWorkspaceService
 type stubSkillsRegistry = testutil.StubSkillsRegistry
@@ -335,8 +334,6 @@ func newTestHandlers(
 		manager,
 		observer,
 		nil,
-		&stubTaskManager{},
-
 		stubWorkspaceService{},
 		nil,
 		homePaths,
@@ -357,8 +354,6 @@ func newTestHandlersWithServices(
 		manager,
 		observer,
 		nil,
-		&stubTaskManager{},
-
 		workspaces,
 		nil,
 		homePaths,
@@ -378,8 +373,6 @@ func newTestHandlersWithExtensions(
 		manager,
 		observer,
 		nil,
-		&stubTaskManager{},
-
 		stubWorkspaceService{},
 		extensions,
 		homePaths,
@@ -398,7 +391,6 @@ func newTestHandlersWithSettingsAndExtensions(
 	cfg := testConfigForTest(homePaths)
 	return newHandlers(&handlerConfig{
 		sessions:        &stubSessionManager{},
-		tasks:           &stubTaskManager{},
 		observer:        stubObserver{},
 		workspaces:      stubWorkspaceService{},
 		settings:        settings,
@@ -419,8 +411,6 @@ func newTestHandlersWithRuntime(
 	manager core.SessionManager,
 	observer core.Observer,
 	automation core.AutomationManager,
-	tasks core.TaskService,
-
 	workspaces core.WorkspaceService,
 	extensions ExtensionService,
 	homePaths compozyconfig.HomePaths,
@@ -433,7 +423,6 @@ func newTestHandlersWithRuntime(
 	return newHandlers(&handlerConfig{
 		sessions:       manager,
 		sessionCatalog: defaultTestSessionCatalog(manager),
-		tasks:          tasks,
 		observer:       observer,
 		automation:     automation,
 		workspaces:     workspaces,
@@ -530,7 +519,6 @@ func newTestHandlersWithResources(
 	cfg := testConfigForTest(homePaths)
 	return newHandlers(&handlerConfig{
 		sessions:     manager,
-		tasks:        &stubTaskManager{},
 		observer:     observer,
 		resources:    resources,
 		workspaces:   stubWorkspaceService{},

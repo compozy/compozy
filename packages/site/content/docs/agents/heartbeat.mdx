@@ -58,13 +58,11 @@ context:
   include:
     - self
     - session_health
-    - task
     - inbox_summary
 ---
 
-When CompozyOS wakes you, inspect `/agent/context` and your inbox before acting.
-Use `compozy task next` to obtain claim authority; do not assume work is owned.
-If nothing is claimable, return a concise no-op summary.
+When CompozyOS wakes you, inspect `/agent/context` and any active Loop or session notifications before acting.
+If nothing needs action, return a concise no-op summary.
 ```
 
 | Field                       | Type         | Authored | Notes                                                                                    |

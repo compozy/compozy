@@ -340,7 +340,7 @@ func sessionCleanupFailureTable(failures []contract.SessionHistoryCleanupFailure
 	}
 	return renderHumanTable(
 		"Failed threads (retry with --session <id>)",
-		[]string{"Session", taskTitleValue, authoredContextReasonValue},
+		[]string{"Session", cliTitleValue, authoredContextReasonValue},
 		rows,
 	)
 }

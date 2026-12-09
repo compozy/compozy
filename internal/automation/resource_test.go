@@ -14,7 +14,6 @@ import (
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/vault"
 )
@@ -1281,47 +1280,58 @@ func TestAutomationResourceSyncManagedDefinitionsPublishesAndPrunesSourceRecords
 	}
 }
 
-func TestAutomationResourceSyncManagedDefinitionsSkipsUnchangedTaskBackedJob(t *testing.T) {
+func TestAutomationResourceSyncManagedDefinitionsPreservesRetiredTaskJobInert(t *testing.T) {
 	t.Parallel()
 
-	h := newManagerResourceHarness(t)
-	manager := h.newResourceManager(t)
+	for _, source := range []JobSource{JobSourceConfig, JobSourcePackage} {
+		t.Run("Should preserve retired task job inert for "+string(source), func(t *testing.T) {
+			t.Parallel()
 
-	job := testJob(AutomationScopeWorkspace, "task-backed-resource-job", "ws-1")
-	job.AgentName = ""
-	job.Prompt = ""
-	job.Retry = RetryConfig{Strategy: RetryStrategyNone}
-	job.Task = &JobTaskConfig{
-		Title:       "Run task-backed automation",
-		Description: "Exercise task equality in managed resource sync",
-		Owner:       &taskpkg.Ownership{Kind: taskpkg.OwnerKindPool, Ref: "ops"},
-	}
+			h := newManagerResourceHarness(t)
+			manager := h.newResourceManager(t)
 
-	if _, err := manager.SyncManagedDefinitions(h.ctx, JobSourceConfig, []Job{job}, nil); err != nil {
-		t.Fatalf("SyncManagedDefinitions(first) error = %v", err)
-	}
-	configActor := manager.resourceActorForSource(JobSourceConfig)
-	firstRecord, err := h.jobStore.Get(h.ctx, configActor, job.ID)
-	if err != nil {
-		t.Fatalf("jobStore.Get(first) error = %v", err)
-	}
+			job := testJob(AutomationScopeWorkspace, "task-backed-resource-job", "ws-1")
+			job.AgentName = ""
+			job.Prompt = ""
+			job.Retry = RetryConfig{Strategy: RetryStrategyNone}
+			job.Task = &JobTaskConfig{
+				Title:       "Run task-backed automation",
+				Description: "Exercise retired task target preservation in managed resource sync",
+			}
 
-	stats, err := manager.SyncManagedDefinitions(h.ctx, JobSourceConfig, []Job{job}, nil)
-	if err != nil {
-		t.Fatalf("SyncManagedDefinitions(second) error = %v", err)
-	}
-	if stats.JobsSynced != 1 || stats.JobsRemoved != 0 || stats.TriggersSynced != 0 || stats.TriggersRemoved != 0 {
-		t.Fatalf("second sync stats = %#v", stats)
-	}
-	secondRecord, err := h.jobStore.Get(h.ctx, configActor, job.ID)
-	if err != nil {
-		t.Fatalf("jobStore.Get(second) error = %v", err)
-	}
-	if secondRecord.Version != firstRecord.Version {
-		t.Fatalf("unchanged task-backed job version = %d, want %d", secondRecord.Version, firstRecord.Version)
-	}
-	if secondRecord.Spec.Task == nil || secondRecord.Spec.Task.Owner == nil {
-		t.Fatalf("task-backed job resource lost task owner: %#v", secondRecord.Spec.Task)
+			if _, err := manager.SyncManagedDefinitions(h.ctx, source, []Job{job}, nil); err != nil {
+				t.Fatalf("SyncManagedDefinitions(first) error = %v", err)
+			}
+			managedActor := manager.resourceActorForSource(source)
+			firstRecord, err := h.jobStore.Get(h.ctx, managedActor, job.ID)
+			if err != nil {
+				t.Fatalf("jobStore.Get(first) error = %v", err)
+			}
+			if !firstRecord.Spec.RetiredTarget ||
+				firstRecord.Spec.TargetKind != TargetKindRetired ||
+				firstRecord.Spec.Enabled {
+				t.Fatalf(
+					"retired job resource = %#v, want RetiredTarget=true TargetKind=retired_target Enabled=false",
+					firstRecord.Spec,
+				)
+			}
+
+			stats, err := manager.SyncManagedDefinitions(h.ctx, source, []Job{job}, nil)
+			if err != nil {
+				t.Fatalf("SyncManagedDefinitions(second) error = %v", err)
+			}
+			if stats.JobsSynced != 1 || stats.JobsRemoved != 0 ||
+				stats.TriggersSynced != 0 || stats.TriggersRemoved != 0 {
+				t.Fatalf("second sync stats = %#v", stats)
+			}
+			secondRecord, err := h.jobStore.Get(h.ctx, managedActor, job.ID)
+			if err != nil {
+				t.Fatalf("jobStore.Get(second) error = %v", err)
+			}
+			if secondRecord.Version != firstRecord.Version {
+				t.Fatalf("unchanged retired task job version = %d, want %d", secondRecord.Version, firstRecord.Version)
+			}
+		})
 	}
 }
 
@@ -2153,7 +2163,10 @@ func TestResourceWorkspaceArchiveAdmission(t *testing.T) {
 					if err := setOverride(true); !errors.Is(err, store.ErrWorkspaceArchived) {
 						t.Fatalf("enable override = %v", err)
 					}
-				} else if _, err := put("archive-resource", version, true); !errors.Is(err, store.ErrWorkspaceArchived) {
+				} else if _, err := put("archive-resource", version, true); !errors.Is(
+					err,
+					store.ErrWorkspaceArchived,
+				) {
 					t.Fatalf("enable resource = %v", err)
 				}
 				if _, err := h.db.SetWorkspaceArchived(h.ctx, h.workspace.ID, false); err != nil {

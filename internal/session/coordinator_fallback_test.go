@@ -2,7 +2,6 @@ package session
 
 import (
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -21,48 +20,15 @@ func TestBundledBuiltinSessionFallback(t *testing.T) {
 		}
 	})
 
-	t.Run("Should resolve normalized builtin identities for their session type", func(t *testing.T) {
+	t.Run("Should fall back to general agent for historical coordinator session reads", func(t *testing.T) {
 		t.Parallel()
 
 		def, ok := builtinSessionAgentDef("  COORDINATOR  ", SessionTypeCoordinator)
 		if !ok {
 			t.Fatal("builtinSessionAgentDef(normalized coordinator, coordinator) ok = false, want true")
 		}
-		if got, want := def.Name, compozyconfig.BuiltinCoordinatorAgentName; got != want {
+		if got, want := def.Name, coordinatorReadFallback; got != want {
 			t.Fatalf("builtinSessionAgentDef().Name = %q, want %q", got, want)
-		}
-	})
-
-	t.Run("Should create a coordinator session without a materialized agent definition", func(t *testing.T) {
-		t.Parallel()
-
-		h := newHarness(t)
-		configureBundledBuiltinFallbackWorkspace(t, h)
-
-		created := createBundledCoordinatorSession(t, h)
-		t.Cleanup(func() {
-			if err := h.manager.Stop(testutil.Context(t), created.ID); err != nil {
-				t.Fatalf("Stop(%q) error = %v", created.ID, err)
-			}
-		})
-
-		if got, want := created.AgentName, compozyconfig.BuiltinCoordinatorAgentName; got != want {
-			t.Fatalf("Create().AgentName = %q, want %q", got, want)
-		}
-		if got, want := created.Type, SessionTypeCoordinator; got != want {
-			t.Fatalf("Create().Type = %q, want %q", got, want)
-		}
-		if got, want := len(h.driver.startCalls), 1; got != want {
-			t.Fatalf("len(startCalls) = %d, want %d", got, want)
-		}
-		if got, want := h.driver.startCalls[0].AgentName, compozyconfig.BuiltinCoordinatorAgentName; got != want {
-			t.Fatalf("startCalls[0].AgentName = %q, want %q", got, want)
-		}
-		if got := h.driver.startCalls[0].SystemPrompt; !strings.Contains(
-			got,
-			mustBuiltinAgentDef(t, compozyconfig.BuiltinCoordinatorAgentName).Prompt,
-		) {
-			t.Fatalf("startCalls[0].SystemPrompt = %q, want bundled coordinator prompt", got)
 		}
 	})
 
@@ -101,7 +67,7 @@ func TestBundledBuiltinSessionFallback(t *testing.T) {
 		}
 	})
 
-	t.Run("Should resume a coordinator session without a materialized agent definition", func(t *testing.T) {
+	t.Run("Should refuse resuming a historical coordinator session", func(t *testing.T) {
 		t.Parallel()
 
 		h := newHarness(t)
@@ -114,26 +80,11 @@ func TestBundledBuiltinSessionFallback(t *testing.T) {
 		}
 
 		resumed, err := h.manager.Resume(ctx, created.ID)
-		if err != nil {
-			t.Fatalf("Resume(%q) error = %v", created.ID, err)
+		if resumed != nil || !errors.Is(err, ErrCoordinatorSessionRetired) {
+			t.Fatalf("Resume(%q) = (%#v, %v), want nil and ErrCoordinatorSessionRetired", created.ID, resumed, err)
 		}
-		t.Cleanup(func() {
-			if err := h.manager.Stop(testutil.Context(t), resumed.ID); err != nil {
-				t.Fatalf("Stop(%q) error = %v", resumed.ID, err)
-			}
-		})
-
-		if got, want := resumed.AgentName, compozyconfig.BuiltinCoordinatorAgentName; got != want {
-			t.Fatalf("Resume().AgentName = %q, want %q", got, want)
-		}
-		if got, want := len(h.driver.startCalls), 2; got != want {
-			t.Fatalf("len(startCalls) after resume = %d, want %d", got, want)
-		}
-		if got := h.driver.startCalls[1].SystemPrompt; !strings.Contains(
-			got,
-			mustBuiltinAgentDef(t, compozyconfig.BuiltinCoordinatorAgentName).Prompt,
-		) {
-			t.Fatalf("startCalls[1].SystemPrompt = %q, want bundled coordinator prompt", got)
+		if got, want := len(h.driver.startCalls), 1; got != want {
+			t.Fatalf("len(startCalls) after refused resume = %d, want %d", got, want)
 		}
 	})
 
@@ -200,13 +151,4 @@ func configureBundledBuiltinFallbackWorkspace(t *testing.T, h *harness) {
 	) {
 		t.Fatalf("resolveWorkspaceAgent(coordinator) error = %v, want ErrAgentNotAvailable", err)
 	}
-}
-
-func mustBuiltinAgentDef(t *testing.T, name string) compozyconfig.AgentDef {
-	t.Helper()
-	def, ok := compozyconfig.BuiltinAgentDef(name)
-	if !ok {
-		t.Fatalf("BuiltinAgentDef(%q) ok = false, want true", name)
-	}
-	return def
 }

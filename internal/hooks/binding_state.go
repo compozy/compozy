@@ -9,6 +9,7 @@ import (
 // atomically swapped into the live runtime.
 type BindingState struct {
 	snapshot    map[HookEvent][]*ResolvedHook
+	retired     []retiredHookRecord
 	fingerprint string
 	hookCount   int
 }
@@ -28,7 +29,8 @@ func (h *Hooks) BuildBindingState(decls []HookDecl) (*BindingState, error) {
 		return nil, errors.New("hooks: dispatcher is required")
 	}
 
-	resolved, err := NormalizeHookDecls(decls, h.resolveExecutor)
+	activeDecls, retiredRecords := partitionRetiredHookDecls(decls)
+	resolved, err := NormalizeHookDecls(activeDecls, h.resolveExecutor)
 	if err != nil {
 		return nil, err
 	}
@@ -38,9 +40,15 @@ func (h *Hooks) BuildBindingState(decls []HookDecl) (*BindingState, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(retiredRecords) > 0 {
+		for _, record := range retiredRecords {
+			fingerprint += "\x00retired:" + record.Decl.Name + ":" + string(record.Decl.Event)
+		}
+	}
 
 	return &BindingState{
 		snapshot:    snapshot,
+		retired:     retiredRecords,
 		fingerprint: fingerprint,
 		hookCount:   countResolvedHooks(snapshot),
 	}, nil
@@ -69,9 +77,14 @@ func (h *Hooks) ApplyBindingState(state *BindingState, resourceRevision int64) e
 
 	oldHookCount := countResolvedHooks(h.snapshot)
 	h.snapshot = state.snapshot
+	h.retiredHooks = state.retired
 	h.fingerprint = state.fingerprint
 	version := h.version.Add(1)
 	h.mu.Unlock()
+
+	for _, record := range state.retired {
+		warnRetiredHookOnce(h.logger, record)
+	}
 
 	for event := range state.snapshot {
 		warning := RetiredWindowManagerEventWarning(event)

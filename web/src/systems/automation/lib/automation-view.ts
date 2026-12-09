@@ -11,6 +11,7 @@ import {
   automationDoesOf,
   automationStartOf,
   describeAutomation,
+  isRetiredAutomationTarget,
   type AutomationDoes,
   type AutomationSentence,
   type AutomationStart,
@@ -26,6 +27,7 @@ import type { AutomationJob, AutomationRunStatus, AutomationTrigger } from "../t
 
 export type {
   AutomationDoes,
+  AutomationFormDoes,
   AutomationListTarget,
   AutomationSentence,
   AutomationStart,
@@ -79,6 +81,8 @@ export interface AutomationView {
   canRunNow: boolean;
   canEdit: boolean;
   detailPath: AutomationDetailPath;
+  /** Present when the automation targets the retired task surface and can no longer run. */
+  retiredNote?: string;
 }
 
 export interface AutomationViewContext extends SentenceContext {
@@ -118,11 +122,22 @@ function detailPathOf(kind: AutomationEntityKind, id: string): AutomationDetailP
   return kind === "job" ? `/automations/jobs/${segment}` : `/automations/triggers/${segment}`;
 }
 
+const RETIRED_TARGET_NOTES = {
+  dynamic: "Retired task target — no longer runs. Switch to an agent or Loop target.",
+  config: "Retired task target — no longer runs. Switch to an agent or Loop target in config.toml.",
+  package: "Retired task target — no longer runs. Provided by an installed package.",
+} as const satisfies Record<AutomationView["source"], string>;
+
+export function automationRetiredNote(entity: AutomationEntity): string {
+  return RETIRED_TARGET_NOTES[entity.source];
+}
+
 export function toAutomationView(
   entity: AutomationEntity,
   ctx: AutomationViewContext = {}
 ): AutomationView {
   const kind: AutomationEntityKind = isAutomationTrigger(entity) ? "trigger" : "job";
+  const retired = isRetiredAutomationTarget(entity);
   const owner = ctx.ownerOf?.(entity);
   const project = ctx.projectOf?.(entity);
   const computer = ctx.computerOf?.(entity);
@@ -130,9 +145,10 @@ export function toAutomationView(
     ? (ctx.workspaceName?.(entity.workspace_id) ?? undefined)
     : undefined;
   const lastRun = toLastRun(entity);
-  const nextRunAt = isAutomationTrigger(entity)
-    ? undefined
-    : nonEmpty(entity.scheduler?.next_run_at ?? entity.next_run);
+  const nextRunAt =
+    retired || isAutomationTrigger(entity)
+      ? undefined
+      : nonEmpty(entity.scheduler?.next_run_at ?? entity.next_run);
   const ingress =
     isAutomationTrigger(entity) && entity.event === "webhook" ? entity.ingress : undefined;
   const publicUrl = ingress?.reachability === "live" ? nonEmpty(ingress.url?.trim()) : undefined;
@@ -143,7 +159,7 @@ export function toAutomationView(
     start: automationStartOf(entity),
     does: automationDoesOf(entity),
     sentence: describeAutomation(entity, ctx),
-    enabled: entity.enabled,
+    enabled: retired ? false : entity.enabled,
     source: entity.source,
     scope: entity.scope,
     ...(entity.workspace_id ? { workspaceId: entity.workspace_id } : {}),
@@ -158,9 +174,10 @@ export function toAutomationView(
       ? { publicLinkLive: ingress?.reachability === "live" }
       : {}),
     ...(publicUrl ? { publicUrl } : {}),
-    canRunNow: kind === "job",
-    canEdit: entity.source === "dynamic",
+    canRunNow: !retired && kind === "job",
+    canEdit: !retired && entity.source === "dynamic",
     detailPath: detailPathOf(kind, entity.id),
+    ...(retired ? { retiredNote: automationRetiredNote(entity) } : {}),
   };
 }
 

@@ -178,11 +178,11 @@ describe("command palette view renderers", () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     const row: DomainRow = {
-      key: "task:1",
+      key: "loop:1",
       label: "Review release",
       status: "in_progress",
-      app: "tasks",
-      route: { pathname: "/tasks", search: {} },
+      app: "loops",
+      route: { pathname: "/loops", search: {} },
     };
     withUI(
       <>
@@ -266,25 +266,25 @@ describe("command palette view renderers", () => {
 
   it("Should trail a domain section's loaded rows with its placeholder instead of moving them", () => {
     const row: DomainRow = {
-      key: "task:one",
+      key: "loop:one",
       label: "Ship the release",
-      app: "tasks",
-      route: { pathname: "/tasks/one", search: {} },
+      app: "loops",
+      route: { pathname: "/loops/one", search: {} },
     } as DomainRow;
     withUI(
       <Command shouldFilter={false}>
         <CommandList>
           <OsPaletteDomainSections
             onOpen={vi.fn()}
-            sections={[{ title: "Tasks", rows: [row], total: 1, loading: true, error: null }]}
+            sections={[{ title: "Loops", rows: [row], total: 1, loading: true, error: null }]}
           />
         </CommandList>
       </Command>
     );
 
-    const loaded = screen.getByTestId("os-palette-domain-row-task:one");
+    const loaded = screen.getByTestId("os-palette-domain-row-loop:one");
     const loading = screen.getByRole("status");
-    expect(loading).toHaveTextContent("Loading tasks");
+    expect(loading).toHaveTextContent("Loading loops");
     expect(loaded.compareDocumentPosition(loading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
   });

@@ -87,59 +87,6 @@ describe("captureRouteState", () => {
     expect(routeState.automation_selected_item).toBeUndefined();
   });
 
-  it("captures task route context, selected run, and graph/review counts", async () => {
-    window.history.replaceState({}, "", "/tasks/task_launch/runs/run_launch");
-    document.title = "CompozyOS";
-    document.body.innerHTML = `
-      <div data-testid="tasks-dashboard-view">
-        <a data-testid="tasks-mode-dashboard" href="/tasks?mode=dashboard"></a>
-        <a data-testid="tasks-mode-inbox" href="/tasks?mode=inbox"></a>
-        <a data-testid="tasks-mode-kanban" href="/tasks?mode=kanban"></a>
-        <a data-testid="tasks-mode-list" aria-current="page" href="/tasks"></a>
-        <article data-testid="task-card-task_launch"></article>
-        <article data-testid="task-card-task_review"></article>
-      </div>
-      <section data-testid="tasks-detail-content">
-        <button data-testid="tasks-detail-cancel"></button>
-        <table data-testid="tasks-detail-subtasks">
-          <tr data-testid="tasks-detail-subtask-task_child"></tr>
-        </table>
-        <table data-testid="tasks-detail-dependencies">
-          <tr data-testid="tasks-detail-dependency-task_dependency"></tr>
-        </table>
-      </section>
-      <section data-testid="tasks-run-detail-content">
-        <button data-testid="tasks-run-cancel"></button>
-        <table data-testid="tasks-run-reviews">
-          <tr data-testid="tasks-run-review-review_001"></tr>
-        </table>
-      </section>
-      <article data-testid="tasks-inbox-item-task_launch" data-lane="failed_runs"></article>
-      <button data-testid="tasks-inbox-item-retry-task_launch"></button>
-    `;
-
-    const routeState = await captureRouteState({
-      evaluate: async (callback: () => unknown) => callback(),
-    });
-
-    expect(routeState).toMatchObject({
-      pathname: "/tasks/task_launch/runs/run_launch",
-      tasks_active_mode: "list",
-      tasks_children_count: 1,
-      tasks_dependencies_count: 1,
-      tasks_detail_cancel_visible: true,
-      tasks_detail_visible: true,
-      tasks_inbox_count: 1,
-      tasks_review_count: 1,
-      tasks_run_cancel_visible: true,
-      tasks_run_detail_visible: true,
-      tasks_selected_run: "run_launch",
-      tasks_selected_task: "task_launch",
-      tasks_task_count: 2,
-      tasks_view_visible: true,
-    });
-  });
-
   it("captures the installed Skills catalog and unified detail state", async () => {
     window.history.replaceState({}, "", "/marketplace");
     document.title = "CompozyOS";
@@ -292,7 +239,7 @@ describe("captureRouteState", () => {
             <span data-slot="metric-value">2</span>
           </article>
           <article data-slot="metric">
-            <span data-slot="metric-label">Completed today</span>
+            <span data-slot="metric-label">Finished today</span>
             <span data-slot="metric-value">3</span>
           </article>
           <article data-slot="metric">
@@ -318,7 +265,7 @@ describe("captureRouteState", () => {
       home_metric_count: 4,
       home_working_now_value: "1",
       home_needs_you_value: "2",
-      home_completed_today_value: "3",
+      home_finished_today_value: "3",
       home_usage_value: "4K",
       home_run_count: 1,
       home_agent_count: 2,

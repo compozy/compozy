@@ -382,14 +382,9 @@ func (c SchedulerClaim) Validate(path string) error {
 	return nil
 }
 
-// Validate ensures the direct task materialization configuration is internally consistent.
-func (c JobTaskConfig) Validate(path string) error {
-	if c.Owner != nil {
-		if err := c.Owner.Validate(nestedPath(path, "owner")); err != nil {
-			return err
-		}
-	}
-	return nil
+// Validate rejects retired direct task materialization configuration on write paths.
+func (c JobTaskConfig) Validate(_ string) error {
+	return newRetiredTaskTargetError()
 }
 
 // Validate ensures the normalized activation envelope satisfies the shared scope and source invariants.

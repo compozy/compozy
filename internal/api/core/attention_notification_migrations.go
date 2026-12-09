@@ -9,9 +9,90 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/observe/attention"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/windowmanager"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
+
+const retiredHookNotificationKind = "retired-hook"
+
+func retiredPreClaimNotificationID(notice store.MigrationNotice) string {
+	return attention.Identity(
+		retiredHookNotificationKind,
+		notice.Key,
+		notice.CreatedAt.UTC().Format(time.RFC3339Nano),
+	)
+}
+
+func (h *BaseHandlers) safetyHookMigrationNotificationItems(
+	ctx context.Context,
+) ([]contract.AttentionNotificationPayload, error) {
+	if h.MigrationNotices == nil {
+		return nil, nil
+	}
+	notices, err := h.MigrationNotices.ListMigrationNotices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]contract.AttentionNotificationPayload, 0, 1)
+	for _, notice := range notices {
+		if notice.Key != store.RetiredPreClaimHookNoticeKey {
+			continue
+		}
+		items = append(items, contract.AttentionNotificationPayload{
+			ID:             retiredPreClaimNotificationID(notice),
+			Kind:           retiredHookNotificationKind,
+			SourceID:       notice.Key,
+			WorkspaceID:    "",
+			WorkspaceLabel: userScopeLabel,
+			Title:          "Safety hook retired: task.run.pre_claim",
+			Detail:         retiredPreClaimNotificationDetail(notice.RetiredPreClaim),
+			OccurredAt:     notice.CreatedAt,
+			Finished:       false,
+		})
+	}
+	return items, nil
+}
+
+func retiredPreClaimNotificationDetail(notice *store.RetiredPreClaimHookNotice) string {
+	if notice == nil || notice.Count <= 0 {
+		return "A retired task.run.pre_claim safety hook no longer runs. Migrate to loop.execution.pre_claim."
+	}
+	if notice.Count == 1 {
+		return "1 retired task.run.pre_claim safety hook no longer runs. Migrate to loop.execution.pre_claim."
+	}
+	return fmt.Sprintf(
+		"%d retired task.run.pre_claim safety hooks no longer run. Migrate to loop.execution.pre_claim.",
+		notice.Count,
+	)
+}
+
+func (h *BaseHandlers) acknowledgeSafetyHookNotification(
+	ctx context.Context,
+	observer attentionNotificationObserver,
+	scope attention.Scope,
+	snapshot string,
+	occurrenceID string,
+) (bool, error) {
+	items, err := h.safetyHookMigrationNotificationItems(ctx)
+	if err != nil {
+		return true, err
+	}
+	matched := false
+	for _, item := range items {
+		if item.ID == occurrenceID {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return false, nil
+	}
+	if _, err := observer.AttentionSnapshotOccurrences(ctx, scope, snapshot, ""); err != nil {
+		return true, err
+	}
+	return true, h.MigrationNotices.DismissMigrationNotice(ctx, store.RetiredPreClaimHookNoticeKey, h.nowUTC())
+}
 
 type WindowManagerMigrationNotifications interface {
 	MigrationNotifications(context.Context, []windowmanager.WorkspaceID) ([]windowmanager.MigrationNotice, error)

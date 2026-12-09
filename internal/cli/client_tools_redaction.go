@@ -5,10 +5,10 @@ import (
 	"strings"
 	"unicode"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/diagnostics"
 	redactpkg "github.com/compozy/compozy/internal/redact"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/vault"
 )
@@ -216,7 +216,7 @@ func benignTokenMetric(parts []string) bool {
 }
 
 func redactToolDiagnostic(value string) string {
-	redactedClaims := taskpkg.RedactClaimTokens(strings.TrimSpace(value))
+	redactedClaims := actorpkg.RedactClaimTokens(strings.TrimSpace(value))
 	claimMarker := "compozy_claim_" + "[REDACTED]"
 	claimGuard := "__COMPOZY_REDACTED_CLAIM_" + "TOKEN__"
 	protectedClaims := strings.ReplaceAll(redactedClaims, claimMarker, claimGuard)

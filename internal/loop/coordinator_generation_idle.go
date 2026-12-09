@@ -4,29 +4,29 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/loop/gate"
-	"github.com/compozy/compozy/internal/task"
 )
 
 func (r *CoordinatorRunner) finishIdleGenerationPlan(
 	ctx context.Context,
-	taskRun task.Run,
+	taskRun *execution.Execution,
 	run Run,
 	generation int,
 	resolved *ResolvedDefinition,
 	effective EffectiveConfig,
 	topology controlTopology,
 	gateEvaluator gate.GateEvaluator,
-	plan task.CoordinatorCompletionPlan,
+	plan CoordinatorCompletionPlan,
 	advancedOutputs []GenerationOutput,
 	gateEvaluations *gateEvaluationCollector,
 	history GenerationHistory,
-) (task.CoordinatorCompletionPlan, error) {
+) (CoordinatorCompletionPlan, error) {
 	graph := resolved.Definition.Graph
 	if causes := gateEvaluations.routeCauses(); routeActionForCauses(causes) != "" {
 		failed, ok := firstFailedGenerationOutput(advancedOutputs)
 		if !ok {
-			return task.CoordinatorCompletionPlan{}, fmt.Errorf(
+			return CoordinatorCompletionPlan{}, fmt.Errorf(
 				"%w: route-causing gate did not produce a failed output",
 				ErrValidation,
 			)
@@ -71,7 +71,7 @@ func (r *CoordinatorRunner) finishIdleGenerationPlan(
 		ctx, run, graph, topology, advancedOutputs, plan,
 	)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	if parked {
 		return parkedPlan, nil

@@ -223,6 +223,8 @@ func (e *PromptStreamEncoder) Emit(writer FlushWriter, event acp.AgentEvent) err
 	}
 }
 
+const promptStreamTypeStart = "start"
+
 // Start emits the public prompt stream start frame as soon as the daemon has
 // accepted a durable turn. Later event frames reuse the same message id.
 func (e *PromptStreamEncoder) Start(writer FlushWriter, messageID string) error {
@@ -237,7 +239,7 @@ func (e *PromptStreamEncoder) Start(writer FlushWriter, messageID string) error 
 	e.messageID = messageID
 	e.messageStarted = true
 	return WriteSSE(writer, SSEMessage{
-		Data: promptStartPayload{Type: taskActionStart, MessageID: e.messageID},
+		Data: promptStartPayload{Type: promptStreamTypeStart, MessageID: e.messageID},
 	})
 }
 

@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 )
 
 const branchFalseOutputRef = "branch:false"
@@ -21,7 +20,7 @@ func evaluateBranchNode(
 	node dsl.Node,
 	outputs *[]GenerationOutput,
 	diagnostics *gateEvaluationCollector,
-) (GenerationOutput, *task.CoordinatorTerminal, error) {
+) (GenerationOutput, *CoordinatorTerminal, error) {
 	key := fmt.Sprintf("nodes.%s.condition", node.ID)
 	condition := resolved.Conditions[key]
 	if condition == nil {

@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/gin-gonic/gin"
 )
 
@@ -37,33 +37,33 @@ type ExtensionService interface {
 	Install(
 		ctx context.Context,
 		req contract.InstallExtensionRequest,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) (contract.ExtensionPayload, error)
 	Update(
 		ctx context.Context,
 		name string,
 		req contract.UpdateExtensionRequest,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) (contract.ManagedExtensionUpdatePayload, error)
 	UpdateBatch(
 		ctx context.Context,
 		req contract.UpdateExtensionsRequest,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) ([]contract.ManagedExtensionUpdatePayload, error)
-	Remove(ctx context.Context, name string, actor taskpkg.ActorContext) (contract.ManagedExtensionRemovePayload, error)
+	Remove(ctx context.Context, name string, actor actorpkg.Context) (contract.ManagedExtensionRemovePayload, error)
 	Enable(
 		ctx context.Context,
 		name string,
 		req contract.EnableExtensionRequest,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) (contract.ExtensionEnableResult, error)
-	Disable(ctx context.Context, name string, actor taskpkg.ActorContext) (contract.ExtensionPayload, error)
+	Disable(ctx context.Context, name string, actor actorpkg.Context) (contract.ExtensionPayload, error)
 	Status(ctx context.Context, name string) (contract.ExtensionPayload, error)
 	Provenance(ctx context.Context, name string) (contract.ExtensionProvenancePayload, error)
 	InventoryScoped(
 		ctx context.Context,
 		name string,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) (contract.ExtensionInventoryPayload, error)
 	Preview(ctx context.Context, name string) (contract.ExtensionEnablePreviewPayload, error)
 }
@@ -73,7 +73,7 @@ type ExtensionInstallPreviewService interface {
 	PreviewInstall(
 		ctx context.Context,
 		req contract.InstallExtensionRequest,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) (contract.ExtensionInstallPreviewPayload, error)
 }
 
@@ -84,7 +84,7 @@ type ExtensionEnablementService interface {
 		ctx context.Context,
 		name string,
 		req contract.SetExtensionEnablementRequest,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) (contract.ExtensionEnablementPayload, error)
 }
 
@@ -93,19 +93,19 @@ type ExtensionSecretsService interface {
 	ListExtensionSecrets(
 		ctx context.Context,
 		name string,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) (contract.ExtensionSecretsPayload, error)
 	SetExtensionSecrets(
 		ctx context.Context,
 		name string,
 		req contract.SetExtensionSecretsRequest,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) (contract.ExtensionSecretsPayload, error)
 	DeleteExtensionSecret(
 		ctx context.Context,
 		name string,
 		envName string,
-		actor taskpkg.ActorContext,
+		actor actorpkg.Context,
 	) error
 }
 
@@ -384,13 +384,13 @@ func (h *BaseHandlers) extensionService(c *gin.Context) (ExtensionService, bool)
 	return h.Extensions, true
 }
 
-func (h *BaseHandlers) extensionActorContext(c *gin.Context, action string) (taskpkg.ActorContext, bool) {
+func (h *BaseHandlers) extensionActorContext(c *gin.Context, action string) (actorpkg.Context, bool) {
 	action = "extensions." + strings.TrimSpace(action)
-	if h.TaskActorContextResolver != nil {
-		actor, err := h.TaskActorContextResolver(c, action)
+	if h.ActorContextResolver != nil {
+		actor, err := h.ActorContextResolver(c, action)
 		if err != nil {
-			h.respondExtensionError(c, StatusForTaskError(err), err)
-			return taskpkg.ActorContext{}, false
+			h.respondExtensionError(c, StatusForActorError(err), err)
+			return actorpkg.Context{}, false
 		}
 		return actor, true
 	}
@@ -398,19 +398,19 @@ func (h *BaseHandlers) extensionActorContext(c *gin.Context, action string) (tas
 	if hasAgentCallerIdentityCredentials(credentials) {
 		caller, err := h.resolveAgentCallerForWorkspace(c.Request.Context(), credentials, action, "")
 		if err != nil {
-			h.respondExtensionError(c, StatusForTaskError(err), err)
-			return taskpkg.ActorContext{}, false
+			h.respondExtensionError(c, StatusForActorError(err), err)
+			return actorpkg.Context{}, false
 		}
 		return caller.Actor, true
 	}
-	actor, err := taskpkg.DeriveHumanActorContext(
-		defaultTaskActorRef,
-		taskOriginKindForTransport(h.transportName()),
+	actor, err := actorpkg.DeriveHumanContext(
+		defaultActorRef,
+		originKindForTransport(h.transportName()),
 		action,
 	)
 	if err != nil {
-		h.respondExtensionError(c, StatusForTaskError(err), err)
-		return taskpkg.ActorContext{}, false
+		h.respondExtensionError(c, StatusForActorError(err), err)
+		return actorpkg.Context{}, false
 	}
 	return actor, true
 }

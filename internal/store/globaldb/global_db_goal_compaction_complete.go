@@ -34,7 +34,7 @@ func (g *GoalRepo) CompleteCompaction(
 		return goal.Checkpoint{}, err
 	}
 	var completed goal.Checkpoint
-	err := g.withTaskImmediateTransaction(ctx, "complete Goal compaction", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "complete Goal compaction", func(exec globalSQLExecutor) error {
 		var err error
 		completed, err = g.completeCompactionWithExecutor(ctx, exec, req)
 		return err
@@ -47,7 +47,7 @@ func (g *GoalRepo) CompleteCompaction(
 
 func (g *GoalRepo) completeCompactionWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.CompleteCompactionRequest,
 ) (goal.Checkpoint, error) {
 	if err := validateGoalRunWorkspace(ctx, exec, req.Key); err != nil {
@@ -70,14 +70,14 @@ func (g *GoalRepo) completeCompactionWithExecutor(
 
 func validateGoalCompactionSettlement(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	checkpoint goal.Checkpoint,
 	req goal.CompleteCompactionRequest,
 ) error {
 	if checkpoint.ControlEpoch != req.ExpectedControlEpoch ||
 		checkpoint.BindingEpoch != req.ExpectedBindingEpoch ||
 		checkpoint.Phase != goalCheckpointPhaseCompacting ||
-		checkpoint.TaskRunID != strings.TrimSpace(req.TaskRunID) ||
+		checkpoint.ExecutionID != strings.TrimSpace(req.ExecutionID) ||
 		checkpoint.QueueEntryID != strings.TrimSpace(req.QueueEntryID) ||
 		checkpoint.PromptID != strings.TrimSpace(req.PromptID) ||
 		checkpoint.PromptKind != goalPromptKindCompact {
@@ -98,7 +98,7 @@ func validateGoalCompactionSettlement(
 		return err
 	}
 	if err := requireGoalPromptOwner(
-		&row, req.Key, req.TaskRunID, req.QueueEntryID, req.ExpectedBindingEpoch,
+		&row, req.Key, req.ExecutionID, req.QueueEntryID, req.ExpectedBindingEpoch,
 	); err != nil {
 		return err
 	}
@@ -165,7 +165,7 @@ func goalCompactionCheckpointProjection(
 
 func settleGoalCompactionCheckpoint(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.CompleteCompactionRequest,
 	projection goalCompactionProjection,
 	now time.Time,
@@ -203,7 +203,7 @@ func settleGoalCompactionCheckpoint(
 			ItemIndex:    int64(req.Key.ItemIndex),
 			ControlEpoch: req.ExpectedControlEpoch,
 			BindingEpoch: goalNullableInt64(&req.ExpectedBindingEpoch),
-			TaskRunID:    goalNullableString(req.TaskRunID),
+			ExecutionID:  goalNullableString(req.ExecutionID),
 			QueueEntryID: goalNullableString(req.QueueEntryID),
 			PromptID:     goalNullableString(req.PromptID),
 		},
@@ -222,7 +222,7 @@ func validateCompleteGoalCompactionRequest(req goal.CompleteCompactionRequest) e
 		return err
 	}
 	if req.ExpectedControlEpoch < 1 || req.ExpectedBindingEpoch < 1 ||
-		strings.TrimSpace(req.TaskRunID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
+		strings.TrimSpace(req.ExecutionID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
 		strings.TrimSpace(req.PromptID) == "" ||
 		strings.TrimSpace(req.Result.PromptResult.PromptID) != strings.TrimSpace(req.PromptID) {
 		return fmt.Errorf("%w: Goal compaction settlement identity is incomplete", looppkg.ErrValidation)

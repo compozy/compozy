@@ -7,11 +7,6 @@ import (
 	"time"
 )
 
-type ResourcesSnapshotParams struct {
-	SourceVersion int64                    `json:"source_version"`
-	Records       []ResourceSnapshotRecord `json:"records"`
-}
-
 type ResultTrust string
 
 type ResultViewContract struct {
@@ -100,11 +95,6 @@ type Run struct {
 	Metadata        map[string]any `json:"metadata,omitempty"`
 }
 
-type RunDesignationSummary struct {
-	Index int    `json:"index"`
-	Brief string `json:"brief,omitempty"`
-}
-
 type RunStatus string
 
 type RuntimeSelectionPayload struct {
@@ -128,6 +118,14 @@ type ScheduleSpec struct {
 }
 
 type SchedulerCatchUpPolicy string
+
+type SchedulerPauseHealth struct {
+	Paused    bool      `json:"paused"`
+	PausedBy  string    `json:"paused_by,omitempty"`
+	PausedAt  time.Time `json:"paused_at,omitzero"`
+	Reason    string    `json:"reason,omitempty"`
+	UpdatedAt time.Time `json:"updated_at,omitzero"`
+}
 
 type SchedulerSkipReason string
 
@@ -194,4 +192,12 @@ type SessionConfigOptionPayload struct {
 	CurrentValueID string                            `json:"current_value_id,omitempty"`
 	CurrentBool    *bool                             `json:"current_bool,omitempty"`
 	Values         []SessionConfigOptionValuePayload `json:"values,omitempty"`
+}
+
+type SessionConfigOptionValuePayload struct {
+	Value       string `json:"value"`
+	Label       string `json:"label,omitempty"`
+	Description string `json:"description,omitempty"`
+	GroupID     string `json:"group_id,omitempty"`
+	GroupLabel  string `json:"group_label,omitempty"`
 }

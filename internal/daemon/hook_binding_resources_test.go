@@ -842,6 +842,93 @@ func TestValidateHookBindingSpecInjectsWorkspaceMatcherForWorkspaceScope(t *test
 	})
 }
 
+func TestValidateHookBindingSpecAllowsRetiredHookEventsAsInert(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t)
+	scope := resources.ResourceScope{Kind: resources.ResourceScopeKindUser}
+	codec, err := newHookBindingCodec()
+	if err != nil {
+		t.Fatalf("newHookBindingCodec() error = %v", err)
+	}
+	runtime := hookspkg.NewHooks(hookspkg.WithLogger(discardLogger()))
+	t.Cleanup(runtime.Close)
+	projector := newHookBindingProjector(runtime)
+
+	retiredDecls := []hookspkg.HookDecl{
+		{
+			Name:         "herdr.task_needs_attention",
+			Event:        hookspkg.HookTaskNeedsAttention,
+			Source:       hookspkg.HookSourceExtension,
+			Mode:         hookspkg.HookModeAsync,
+			ExecutorKind: hookspkg.HookExecutorSubprocess,
+			Command:      "/bin/echo",
+			Metadata:     map[string]string{"extension": "herdr-bridge"},
+		},
+		{
+			Name:         "herdr.coordinator_decision",
+			Event:        hookspkg.HookCoordinatorDecision,
+			Source:       hookspkg.HookSourceExtension,
+			Mode:         hookspkg.HookModeSync,
+			ExecutorKind: hookspkg.HookExecutorSubprocess,
+			Command:      "/bin/echo",
+			Metadata:     map[string]string{"extension": "herdr-bridge"},
+		},
+	}
+
+	records := make([]resources.Record[hookspkg.HookDecl], 0, len(retiredDecls))
+	for idx, decl := range retiredDecls {
+		validated, valErr := validateHookBindingSpec(ctx, scope, decl)
+		if valErr != nil {
+			t.Fatalf("validateHookBindingSpec(%q) error = %v", decl.Event, valErr)
+		}
+		raw, encErr := codec.Encode(validated)
+		if encErr != nil {
+			t.Fatalf("codec.Encode(%q) error = %v", decl.Event, encErr)
+		}
+		decoded, decErr := codec.DecodeAndValidate(ctx, scope, raw)
+		if decErr != nil {
+			t.Fatalf("codec.DecodeAndValidate(%q) error = %v", decl.Event, decErr)
+		}
+		records = append(records, resources.Record[hookspkg.HookDecl]{
+			ID:      decl.Name,
+			Scope:   scope,
+			Version: int64(idx + 1),
+			Spec:    decoded,
+		})
+	}
+
+	plan, err := projector.Build(ctx, records)
+	if err != nil {
+		t.Fatalf("projector.Build() error = %v", err)
+	}
+	if plan.OperationCount() != 0 {
+		t.Fatalf("plan.OperationCount() = %d, want 0 active hooks", plan.OperationCount())
+	}
+	if err := projector.Apply(ctx, plan); err != nil {
+		t.Fatalf("projector.Apply() error = %v", err)
+	}
+	entries, err := runtime.Catalog(hookspkg.CatalogFilter{})
+	if err != nil {
+		t.Fatalf("runtime.Catalog() error = %v", err)
+	}
+	if len(entries) != len(retiredDecls) || !entries[0].Retired || !entries[1].Retired {
+		t.Fatalf("runtime.Catalog() = %#v, want %d inert retired entries", entries, len(retiredDecls))
+	}
+
+	_, err = validateHookBindingSpec(ctx, scope, hookspkg.HookDecl{
+		Name:         "unknown.event",
+		Event:        hookspkg.HookEvent("nonexistent.event"),
+		Source:       hookspkg.HookSourceExtension,
+		Mode:         hookspkg.HookModeAsync,
+		ExecutorKind: hookspkg.HookExecutorSubprocess,
+		Command:      "/bin/echo",
+	})
+	if err == nil {
+		t.Fatal("validateHookBindingSpec(unknown event) error = nil, want error")
+	}
+}
+
 func TestHookBindingCodecPreservesInternalDeclarationFields(t *testing.T) {
 	t.Parallel()
 

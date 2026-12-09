@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 func TestCoordinatorRunnerShouldQueueInitialGoalSegmentThroughWorkerPath(t *testing.T) {
@@ -19,25 +19,25 @@ func TestCoordinatorRunnerShouldQueueInitialGoalSegmentThroughWorkerPath(t *test
 		runner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			nil,
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {}}},
 			resolved,
 		)
 
-		plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
-		if got, want := len(plan.NodeRuns), 1; got != want {
+		if got, want := len(plan.NodeExecutions), 1; got != want {
 			t.Fatalf("node runs = %d, want %d", got, want)
 		}
-		run := plan.NodeRuns[0]
+		run := plan.NodeExecutions[0]
 		generation := plan.Snapshot.Generation
-		if got, want := run.RunKind, task.RunKindWorker; got != want {
+		if got, want := run.Kind, execution.KindGoalSegment; got != want {
 			t.Fatalf("run kind = %q, want %q", got, want)
 		}
-		if got, want := run.RunID, GoalSegmentRunID(loopRun.ID, generation, "converge", 0, 1); got != want {
+		if got, want := run.ExecutionID, GoalSegmentRunID(loopRun.ID, generation, "converge", 0, 1); got != want {
 			t.Fatalf("run id = %q, want %q", got, want)
 		}
 		wantIdempotencyKey := GoalSegmentIdempotencyKey(loopRun.ID, generation, "converge", 0, 1)
@@ -78,19 +78,18 @@ func TestCoordinatorRunnerShouldPreserveMixedGenerationAtGoalControlBoundary(t *
 		resolved := compileCoordinatorControlDefinition(t, definition)
 		loopRun := controlLoopRun("looprun-goal-mixed-generation", map[string]any{})
 		coordinatorRun := controlCoordinatorRun(loopRun, 1)
-		goalRun := taskRunWithResult(task.Run{
+		goalRun := *taskRunWithResult(&execution.Execution{
 			ID:        GoalSegmentRunID(loopRun.ID, 1, "converge", 0, 1),
-			TaskID:    GoalNodeTaskID(loopRun.ID, 1, "converge", 0),
-			RunKind:   task.RunKindWorker,
+			Kind:      execution.KindGoalSegment,
 			LoopRunID: string(loopRun.ID),
-			Status:    task.TaskRunStatusCompleted,
+			Status:    execution.StatusCompleted,
 		}, goalControlRunResult(t, ActionControl{
 			Disposition:  ActionDispositionPaused,
 			GoalStatus:   "paused",
 			Cause:        "operator_pause",
 			CheckpointID: "checkpoint-mixed-generation",
 		}))
-		liveRun := controlWorkerRun(loopRun, "summarize", 0, task.TaskRunStatusRunning)
+		liveRun := controlWorkerRun(loopRun, "summarize", 0, execution.StatusRunning)
 		watchRef := watchEventsPendingRefForTest(t, 7, "")
 		ledger := &watchEventsLedgerForTest{
 			rows: watchLargeTaskStatusEventsForTest(8, LoopWatchEventPageLimit),
@@ -98,18 +97,18 @@ func TestCoordinatorRunnerShouldPreserveMixedGenerationAtGoalControlBoundary(t *
 		runner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			coordinatorRun,
-			map[string]task.Run{
+			&coordinatorRun,
+			map[string]execution.Execution{
 				coordinatorRun.ID: coordinatorRun,
 				goalRun.ID:        goalRun,
 				liveRun.ID:        liveRun,
 			},
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{
-					Generation: 1,
-					NodeID:     "converge",
-					Status:     generationOutputControlPending,
-					TaskRunID:  goalRun.ID,
+					Generation:  1,
+					NodeID:      "converge",
+					Status:      generationOutputControlPending,
+					ExecutionID: goalRun.ID,
 				},
 				{
 					Generation: 1,
@@ -118,10 +117,10 @@ func TestCoordinatorRunnerShouldPreserveMixedGenerationAtGoalControlBoundary(t *
 					OutputRef:  watchRef,
 				},
 				{
-					Generation: 1,
-					NodeID:     "summarize",
-					Status:     generationOutputEnqueued,
-					TaskRunID:  liveRun.ID,
+					Generation:  1,
+					NodeID:      "summarize",
+					Status:      generationOutputEnqueued,
+					ExecutionID: liveRun.ID,
 				},
 				{
 					Generation: 1,
@@ -133,7 +132,7 @@ func TestCoordinatorRunnerShouldPreserveMixedGenerationAtGoalControlBoundary(t *
 		)
 		runner.watchEventsLedger = ledger
 
-		plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -152,7 +151,7 @@ func TestCoordinatorRunnerShouldPreserveMixedGenerationAtGoalControlBoundary(t *
 			t.Fatalf("watch output = %#v, want content-addressed confirmation", outputs["watch_tasks"])
 		}
 		if outputs["summarize"].Status != generationOutputRunning ||
-			outputs["summarize"].TaskRunID != liveRun.ID {
+			outputs["summarize"].ExecutionID != liveRun.ID {
 			t.Fatalf("live sibling changed = %#v", outputs["summarize"])
 		}
 		if got, want := len(ledger.cursorQueries), 0; got != want {
@@ -170,7 +169,7 @@ func TestCoordinatorRunnerShouldPreserveMixedGenerationAtGoalControlBoundary(t *
 		}
 		confirmed := decodeWatchEventsOutputRefForTest(t, string(payload.OutputBlobs[0].Payload))
 		wantCursor := int64(7 + LoopWatchEventPageLimit)
-		if got := confirmed.Cursors[WatchEventsTaskStream]; got != wantCursor {
+		if got := confirmed.Cursors[WatchEventsLoopStream]; got != wantCursor {
 			t.Fatalf("confirmed watch cursor = %d, want %d", got, wantCursor)
 		}
 		if got, want := len(plan.PostCommitWakes), 1; got != want {
@@ -180,11 +179,11 @@ func TestCoordinatorRunnerShouldPreserveMixedGenerationAtGoalControlBoundary(t *
 			watchEventsWakeKey(loopRun.ID, "watch_tasks"); got != want {
 			t.Fatalf("wake key = %q, want %q", got, want)
 		}
-		if got, want := len(plan.NodeRuns), 1; got != want {
+		if got, want := len(plan.NodeExecutions), 1; got != want {
 			t.Fatalf("NodeRuns len = %d, want %d", got, want)
 		}
-		if plan.NodeRuns[0].TaskID != coordinatorNodeTaskID(loopRun.ID, 1, "archive", 0) {
-			t.Fatalf("reserved sibling = %#v, want archive", plan.NodeRuns[0])
+		if enqueueSpecCellID(plan.NodeExecutions[0]) != coordinatorNodeCellID(loopRun.ID, 1, "archive", 0) {
+			t.Fatalf("reserved sibling = %#v, want archive", plan.NodeExecutions[0])
 		}
 		postReserve := coordinatorPostReservePayloadForTest(t, plan)
 		postReserveOutputs := outputsByNodeForTest(postReserve.Outputs)
@@ -244,48 +243,47 @@ func TestCoordinatorRunnerShouldPreserveDeferredGoalTerminals(t *testing.T) {
 			resolved := compileCoordinatorControlDefinition(t, definition)
 			loopRun := controlLoopRun("looprun-goal-deferred-"+tc.name, map[string]any{})
 			coordinatorRun := controlCoordinatorRun(loopRun, 1)
-			goalRun := taskRunWithResult(task.Run{
+			goalRun := *taskRunWithResult(&execution.Execution{
 				ID:        GoalSegmentRunID(loopRun.ID, 1, "converge", 0, 1),
-				TaskID:    GoalNodeTaskID(loopRun.ID, 1, "converge", 0),
-				RunKind:   task.RunKindWorker,
+				Kind:      execution.KindGoalSegment,
 				LoopRunID: string(loopRun.ID),
-				Status:    task.TaskRunStatusCompleted,
+				Status:    execution.StatusCompleted,
 			}, goalControlRunResult(t, ActionControl{
 				Disposition:  tc.disposition,
 				GoalStatus:   tc.goalStatus,
 				Cause:        tc.cause,
 				CheckpointID: "checkpoint-deferred-" + tc.name,
 			}))
-			liveRun := controlWorkerRun(loopRun, "summarize", 0, task.TaskRunStatusRunning)
-			runs := map[string]task.Run{
+			liveRun := controlWorkerRun(loopRun, "summarize", 0, execution.StatusRunning)
+			runs := map[string]execution.Execution{
 				coordinatorRun.ID: coordinatorRun,
 				goalRun.ID:        goalRun,
 				liveRun.ID:        liveRun,
 			}
 			outputStore := coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{
-					Generation: 1,
-					NodeID:     "converge",
-					Status:     generationOutputControlPending,
-					TaskRunID:  goalRun.ID,
+					Generation:  1,
+					NodeID:      "converge",
+					Status:      generationOutputControlPending,
+					ExecutionID: goalRun.ID,
 				},
 				{
-					Generation: 1,
-					NodeID:     "summarize",
-					Status:     generationOutputRunning,
-					TaskRunID:  liveRun.ID,
+					Generation:  1,
+					NodeID:      "summarize",
+					Status:      generationOutputRunning,
+					ExecutionID: liveRun.ID,
 				},
 			}}}
 			runner := newCoordinatorRunnerForControlTest(
 				t,
 				loopRun,
-				coordinatorRun,
+				&coordinatorRun,
 				runs,
 				outputStore,
 				resolved,
 			)
 
-			deferred, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+			deferred, err := runner.Run(t.Context(), coordinatorRun.ID)
 			if err != nil {
 				t.Fatalf("Run(deferred) error = %v", err)
 			}
@@ -299,20 +297,20 @@ func TestCoordinatorRunnerShouldPreserveDeferredGoalTerminals(t *testing.T) {
 			}
 
 			outputStore.outputs[1] = deferredOutputs
-			liveRun.Status = task.TaskRunStatusCompleted
+			liveRun.Status = execution.StatusCompleted
 			runs[liveRun.ID] = liveRun
-			settled, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+			settled, err := runner.Run(t.Context(), coordinatorRun.ID)
 			if err != nil {
 				t.Fatalf("Run(settled) error = %v", err)
 			}
 			if settled.Terminal == nil || settled.Terminal.Status != string(tc.terminalStatus) {
 				t.Fatalf("settled terminal = %#v, want %q", settled.Terminal, tc.terminalStatus)
 			}
-			if settled.GenerationInFlight || len(settled.NodeRuns) != 0 || settled.NextCoordinator != nil {
+			if settled.GenerationInFlight || len(settled.NodeExecutions) != 0 || settled.NextCoordinator != nil {
 				t.Fatalf(
-					"settled plan reattempted: in-flight=%t node-runs=%d next=%#v",
+					"settled plan reattempted: in-flight=%t node-executions=%d next=%#v",
 					settled.GenerationInFlight,
-					len(settled.NodeRuns),
+					len(settled.NodeExecutions),
 					settled.NextCoordinator,
 				)
 			}
@@ -399,16 +397,16 @@ func TestResolveGoalActionControlShouldMapEveryDisposition(t *testing.T) {
 			t.Parallel()
 
 			output := GenerationOutput{
-				Generation: 2,
-				NodeID:     "converge",
-				ItemIndex:  3,
-				Status:     generationOutputControlPending,
-				TaskRunID:  "task-run-control",
+				Generation:  2,
+				NodeID:      "converge",
+				ItemIndex:   3,
+				Status:      generationOutputControlPending,
+				ExecutionID: "task-run-control",
 			}
 			refreshed, terminal, err := resolveGoalActionControl(
 				Run{Status: StatusRunning},
 				output,
-				taskRunWithResult(task.Run{}, goalControlRunResult(t, tc.control)),
+				taskRunWithResult(&execution.Execution{}, goalControlRunResult(t, tc.control)),
 			)
 			if err != nil {
 				t.Fatalf("resolveGoalActionControl() error = %v", err)
@@ -509,7 +507,7 @@ func goalControlRunResult(t *testing.T, control ActionControl) json.RawMessage {
 	if err != nil {
 		t.Fatalf("json.Marshal(control) error = %v", err)
 	}
-	envelope, err := json.Marshal(task.CoordinatorControlResult{
+	envelope, err := json.Marshal(execution.ControlResult{
 		Kind:    coordinatorControlKindLoopAction,
 		Payload: payload,
 	})

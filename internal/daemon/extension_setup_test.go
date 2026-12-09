@@ -10,13 +10,13 @@ import (
 	"strings"
 	"testing"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/extensioninput"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	builtintools "github.com/compozy/compozy/internal/tools/builtin"
@@ -117,9 +117,9 @@ func newExtensionSetupFixture(t *testing.T, scope extensionpkg.InstallationScope
 	return extensionSetupFixture{service: service, bindings: bindings, runtime: runtime}
 }
 
-func extensionSetupOperator(t *testing.T) taskpkg.ActorContext {
+func extensionSetupOperator(t *testing.T) actorpkg.Context {
 	t.Helper()
-	actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindHTTP, "extension setup test")
+	actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindHTTP, "extension setup test")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,28 +1,37 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const useSessions = vi.fn();
-const useTaskDashboard = vi.fn();
+const useLoopRunsList = vi.fn();
 
-vi.mock("@/systems/session/hooks/use-sessions", () => ({
-  useSessions: (...args: unknown[]) => useSessions(...args),
-}));
+vi.mock("@/systems/session/hooks/use-sessions", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/systems/session/hooks/use-sessions")>();
+  return {
+    ...actual,
+    useSessions: (...args: unknown[]) => useSessions(...args),
+  };
+});
 
-vi.mock("@/systems/tasks/hooks/use-task-dashboard", () => ({
-  useTaskDashboard: (...args: unknown[]) => useTaskDashboard(...args),
-}));
+vi.mock("@/systems/loops/hooks/use-loops", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/systems/loops/hooks/use-loops")>();
+  return {
+    ...actual,
+    useLoopRunsList: (...args: unknown[]) => useLoopRunsList(...args),
+  };
+});
 
 import { useHomeWorkingNow } from "../hooks/use-home-working-now";
 import type { HomeScope } from "../lib/home-scope";
 
-const scope = {
+const allProjectsScope: HomeScope = {
   dataScope: { kind: "all" },
   workspaceParam: "",
-  taskScope: { all_workspaces: true },
+  loopTarget: { kind: "aggregate", params: { all_workspaces: true } },
+  summaryScope: { all_workspaces: true },
   overview: { allWorkspaces: true },
-} satisfies HomeScope;
+};
 
 function wrapper() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -31,11 +40,27 @@ function wrapper() {
   );
 }
 
+function makeLoopRun(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "lr-1",
+    loop_name: "Nightly triage",
+    status: "running",
+    generation: 2,
+    workspace_id: "ws-b",
+    started_at: "2026-07-24T00:00:00Z",
+    created_at: "2026-07-24T00:00:00Z",
+    progress: { round: 2, steps_done: 3, steps_total: 8 },
+    ...overrides,
+  };
+}
+
 describe("useHomeWorkingNow", () => {
-  it("Should count only the deduplicated loaded live set, never a hidden aggregate", () => {
-    // The backend totals report more work than the loaded pages, and one loaded
-    // run is bound to a loaded session. A truthful count must dedupe that run and
-    // never add the unloaded tail — those hidden rows could be session-bound too.
+  beforeEach(() => {
+    useSessions.mockReset();
+    useLoopRunsList.mockReset();
+  });
+
+  it("Should read exact server totals from sessions and live Loop runs, never page lengths", () => {
     useSessions.mockReturnValue({
       data: [
         {
@@ -46,55 +71,59 @@ describe("useHomeWorkingNow", () => {
           activity: undefined,
         },
       ],
-      total: 5,
+      total: 14,
+      dataUpdatedAt: Date.parse("2026-07-24T00:05:00Z"),
       isLoading: false,
       isError: false,
     });
-    useTaskDashboard.mockReturnValue({
+    useLoopRunsList.mockReturnValue({
       data: {
-        active_runs: {
-          items: [
-            {
-              run_id: "run-bound",
-              session_id: "sess-1",
-              task_id: "task-1",
-              task_title: "Bound run",
-              run_status: "running",
-              age_ms: 1000,
-              task_owner: null,
-            },
-            {
-              run_id: "run-standalone",
-              session_id: null,
-              task_id: "task-2",
-              task_title: "Standalone run",
-              run_status: "running",
-              age_ms: 2000,
-              task_owner: null,
-            },
-          ],
-          total: 9,
-        },
+        runs: [
+          makeLoopRun({ id: "lr-1", loop_name: "Nightly triage", status: "running" }),
+          makeLoopRun({
+            id: "lr-2",
+            loop_name: "Release checks",
+            status: "needs-approval",
+            progress: { round: 1, steps_done: 2, steps_total: 6 },
+          }),
+        ],
+        aggregates: { live: 9, total: 20, failed: 1, succeeded: 10, terminal: 11, historical: 0 },
       },
+      dataUpdatedAt: Date.parse("2026-07-24T00:05:00Z"),
       isLoading: false,
       isError: false,
     });
 
-    const { result } = renderHook(() => useHomeWorkingNow(scope, true), { wrapper: wrapper() });
+    const { result } = renderHook(() => useHomeWorkingNow(allProjectsScope, true), {
+      wrapper: wrapper(),
+    });
     const model = result.current;
 
-    expect(model.cards.map(card => card.key)).toEqual(["session:sess-1", "run:run-standalone"]);
-    expect(model.total).toBe(model.cards.length);
-    expect(model.total).toBe(2);
-    expect(model.sessionCount).toBe(1);
-    expect(model.runCount).toBe(1);
+    expect(model.sessions.map(card => card.key)).toEqual(["session:sess-1"]);
+    expect(model.loops.map(card => card.key)).toEqual(["loop:lr-1", "loop:lr-2"]);
+    expect(model.cards.map(card => card.key)).toEqual(["session:sess-1", "loop:lr-1", "loop:lr-2"]);
+    expect(model.sessionCount).toBe(14);
+    expect(model.loopCount).toBe(9);
+    expect(model.total).toBe(23);
+    expect(model.loops[0]).toMatchObject({
+      kind: "loop_run",
+      title: "Nightly triage",
+      subtitle: "Round 2 · 3 of 8 steps",
+      loopStatus: "running",
+      stepsDone: 3,
+      stepsTotal: 8,
+    });
+    expect(model.loops[1]).toMatchObject({
+      kind: "loop_run",
+      title: "Release checks",
+      subtitle: "Waiting on you · 2 of 6 steps",
+      loopStatus: "waiting",
+    });
     expect(model.status).toBe("ready");
     expect(model.errorMessage).toBeNull();
   });
 
-  // S7: under All projects every live card names its project and opens bound to it; the
-  // task runs come from the all_workspaces aggregate, never `scope=global`.
-  it("Should badge each card with its project under All projects", () => {
+  it("Should badge each session and Loop card with its project under All projects", () => {
     useSessions.mockReturnValue({
       data: [
         {
@@ -106,37 +135,30 @@ describe("useHomeWorkingNow", () => {
           activity: undefined,
         },
       ],
+      total: 1,
+      dataUpdatedAt: Date.parse("2026-07-24T00:05:00Z"),
       isLoading: false,
       isError: false,
     });
-    useTaskDashboard.mockReturnValue({
+    useLoopRunsList.mockReturnValue({
       data: {
-        active_runs: {
-          items: [
-            {
-              run_id: "run-user",
-              task_id: "task-1",
-              task_title: "User run",
-              run_status: "running",
-              age_ms: 1000,
-              task_owner: null,
-            },
-          ],
-          total: 1,
-        },
+        runs: [makeLoopRun({ id: "lr-user", loop_name: "User loop", workspace_id: "" })],
+        aggregates: { live: 1, total: 1, failed: 0, succeeded: 0, terminal: 0, historical: 0 },
       },
+      dataUpdatedAt: Date.parse("2026-07-24T00:05:00Z"),
       isLoading: false,
       isError: false,
     });
 
     const names = new Map([["ws-b", "Beta"]]);
-    const { result } = renderHook(() => useHomeWorkingNow(scope, true, names), {
+    const { result } = renderHook(() => useHomeWorkingNow(allProjectsScope, true, names), {
       wrapper: wrapper(),
     });
 
-    expect(useTaskDashboard).toHaveBeenLastCalledWith(
-      { all_workspaces: true },
-      expect.objectContaining({ enabled: true })
+    expect(useLoopRunsList).toHaveBeenLastCalledWith(
+      { kind: "aggregate", params: { all_workspaces: true } },
+      { live: true, limit: 6 },
+      true
     );
     expect(result.current.cards.map(card => card.project)).toEqual([
       { badge: expect.objectContaining({ kind: "project", name: "Beta" }), binding: "ws-b" },
@@ -149,7 +171,8 @@ describe("useHomeWorkingNow", () => {
           {
             dataScope: { kind: "project", workspaceId: "ws-b" },
             workspaceParam: "ws-b",
-            taskScope: { scope: "workspace", workspace: "ws-b" },
+            loopTarget: { kind: "workspace", workspaceId: "ws-b" },
+            summaryScope: { workspace_id: ["ws-b"] },
             overview: { workspace: "ws-b" },
           },
           true,
@@ -161,33 +184,33 @@ describe("useHomeWorkingNow", () => {
   });
 
   it("Should surface an error when one source fails and no cards loaded", () => {
-    // Regression: the old `&&` let a failed sessions read hide behind an empty
-    // task dashboard, rendering "No agents working right now" as if both reads
-    // had succeeded. Any failed source with nothing to show is an error.
     useSessions.mockReturnValue({
       data: undefined,
+      total: 0,
       isLoading: false,
       isError: true,
       error: new Error("sessions endpoint unreachable"),
     });
-    useTaskDashboard.mockReturnValue({
-      data: { active_runs: { items: [], total: 0 } },
+    useLoopRunsList.mockReturnValue({
+      data: {
+        runs: [],
+        aggregates: { live: 0, total: 0, failed: 0, succeeded: 0, terminal: 0, historical: 0 },
+      },
       isLoading: false,
       isError: false,
       error: null,
     });
 
-    const { result } = renderHook(() => useHomeWorkingNow(scope, true), { wrapper: wrapper() });
-    const model = result.current;
+    const { result } = renderHook(() => useHomeWorkingNow(allProjectsScope, true), {
+      wrapper: wrapper(),
+    });
 
-    expect(model.cards).toHaveLength(0);
-    expect(model.status).toBe("error");
-    expect(model.errorMessage).toBe("sessions endpoint unreachable");
+    expect(result.current.cards).toHaveLength(0);
+    expect(result.current.status).toBe("error");
+    expect(result.current.errorMessage).toBe("sessions endpoint unreachable");
   });
 
-  it("Should stay partial when one source fails but the other returned cards", () => {
-    // Sessions loaded; the task dashboard failed. The loaded cards are shown but
-    // the surface is flagged incomplete rather than passed off as the whole set.
+  it("Should stay partial when Loops fail while live sessions loaded", () => {
     useSessions.mockReturnValue({
       data: [
         {
@@ -198,65 +221,74 @@ describe("useHomeWorkingNow", () => {
           activity: undefined,
         },
       ],
+      total: 1,
       isLoading: false,
       isError: false,
       error: null,
     });
-    useTaskDashboard.mockReturnValue({
+    useLoopRunsList.mockReturnValue({
       data: undefined,
       isLoading: false,
       isError: true,
-      error: new Error("task dashboard unavailable"),
+      error: new Error("loop runs unavailable"),
     });
 
-    const { result } = renderHook(() => useHomeWorkingNow(scope, true), { wrapper: wrapper() });
-    const model = result.current;
+    const { result } = renderHook(() => useHomeWorkingNow(allProjectsScope, true), {
+      wrapper: wrapper(),
+    });
 
-    expect(model.cards.map(card => card.key)).toEqual(["session:sess-1"]);
-    expect(model.status).toBe("partial");
-    expect(model.errorMessage).toBe("task dashboard unavailable");
+    expect(result.current.cards.map(card => card.key)).toEqual(["session:sess-1"]);
+    expect(result.current.loopCount).toBe(0);
+    expect(result.current.status).toBe("partial");
+    expect(result.current.errorMessage).toBe("loop runs unavailable");
   });
 
   it("Should stay loading while a source is in flight with nothing loaded yet", () => {
-    // A settled failure must not flash an error over a still-pending read.
     useSessions.mockReturnValue({
       data: undefined,
+      total: 0,
       isLoading: true,
       isError: false,
       error: null,
     });
-    useTaskDashboard.mockReturnValue({
+    useLoopRunsList.mockReturnValue({
       data: undefined,
       isLoading: false,
       isError: false,
       error: null,
     });
 
-    const { result } = renderHook(() => useHomeWorkingNow(scope, true), { wrapper: wrapper() });
-    const model = result.current;
+    const { result } = renderHook(() => useHomeWorkingNow(allProjectsScope, true), {
+      wrapper: wrapper(),
+    });
 
-    expect(model.cards).toHaveLength(0);
-    expect(model.status).toBe("loading");
-    expect(model.errorMessage).toBeNull();
+    expect(result.current.cards).toHaveLength(0);
+    expect(result.current.status).toBe("loading");
+    expect(result.current.errorMessage).toBeNull();
   });
 
   it("Should keep both sources disabled until the scope is settled", () => {
-    // Until the home dir resolves the scope, neither source may fetch — a
-    // disabled gate is how a project workspace avoids a global first read.
-    useSessions.mockReturnValue({ data: [], isLoading: false, isError: false, error: null });
-    useTaskDashboard.mockReturnValue({
+    useSessions.mockReturnValue({
+      data: [],
+      total: 0,
+      isLoading: false,
+      isError: false,
+      error: null,
+    });
+    useLoopRunsList.mockReturnValue({
       data: undefined,
       isLoading: false,
       isError: false,
       error: null,
     });
 
-    renderHook(() => useHomeWorkingNow(scope, false), { wrapper: wrapper() });
+    renderHook(() => useHomeWorkingNow(allProjectsScope, false), { wrapper: wrapper() });
 
     expect(useSessions).toHaveBeenCalledWith(null, expect.objectContaining({ enabled: false }));
-    expect(useTaskDashboard).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ enabled: false })
+    expect(useLoopRunsList).toHaveBeenCalledWith(
+      allProjectsScope.loopTarget,
+      { live: true, limit: 6 },
+      false
     );
   });
 });

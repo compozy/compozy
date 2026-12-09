@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -17,6 +18,10 @@ type openConfig struct {
 	operatorHomeDir          string
 	migrationProgress        MigrationProgressFunc
 	now                      func() time.Time
+	allowCopyUpgrade         bool
+	upgradeHomePaths         compozyconfig.HomePaths
+	upgradeTargetVersion     int64
+	upgradeHooks             *UpgradeGateHooks
 }
 
 // WithSessionEventMetadataOpener supplies the per-session replay reader used by watch-events.
@@ -66,14 +71,43 @@ func WithClock(now func() time.Time) OpenOption {
 	}
 }
 
-func newOpenConfig(options []OpenOption) openConfig {
-	config := openConfig{
+// WithDaemonUpgradeAuthority authorizes the daemon opener to execute the copy-then-swap SQLite
+// upgrade gate using homePaths for upgrade staging, backups, and status reporting.
+func WithDaemonUpgradeAuthority(homePaths compozyconfig.HomePaths) OpenOption {
+	return func(config *openConfig) {
+		config.allowCopyUpgrade = true
+		config.upgradeHomePaths = homePaths
+	}
+}
+
+func withUpgradeHooks(hooks UpgradeGateHooks) OpenOption {
+	return func(config *openConfig) {
+		config.upgradeHooks = &hooks
+	}
+}
+
+func (c *openConfig) effectiveUpgradeTargetVersion() int64 {
+	if c != nil && c.upgradeTargetVersion > 0 {
+		return c.upgradeTargetVersion
+	}
+	return loopSubstrateMigrationVersion
+}
+
+func (c *openConfig) effectiveUpgradeHooks() UpgradeGateHooks {
+	if c != nil && c.upgradeHooks != nil {
+		return *c.upgradeHooks
+	}
+	return defaultUpgradeGateHooks()
+}
+
+func newOpenConfig(options []OpenOption) *openConfig {
+	config := &openConfig{
 		healthFlushInterval:     500 * time.Millisecond,
 		readStatementCacheLimit: defaultReadStatementCacheLimit,
 	}
 	for _, option := range options {
 		if option != nil {
-			option(&config)
+			option(config)
 		}
 	}
 	return config

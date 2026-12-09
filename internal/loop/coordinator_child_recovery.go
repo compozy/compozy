@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 func (r *CoordinatorRunner) refreshRecoveredChildOutputs(
@@ -129,23 +129,39 @@ func (r *CoordinatorRunner) recoveredChildCandidateMatches(
 func (r *CoordinatorRunner) recoveredChildReceiptMatches(
 	ctx context.Context, parent Run, node dsl.Node, output GenerationOutput,
 ) (bool, error) {
-	if output.TaskRunID == "" {
+	if output.ExecutionID == "" {
 		return false, nil
 	}
-	taskRun, err := r.taskRuns.GetTaskRun(ctx, output.TaskRunID)
+	exec, err := r.executions.GetExecution(ctx, output.ExecutionID)
 	if err != nil {
 		return false, err
 	}
-	if taskRun.Status.Normalize() != task.TaskRunStatusCompleted || taskRun.LoopRunID != string(parent.ID) ||
-		taskRun.TaskID != coordinatorNodeTaskID(parent.ID, output.Generation, node.ID, output.ItemIndex) {
+	if exec.Status.Normalize() != execution.StatusCompleted || exec.LoopRunID != string(parent.ID) ||
+		!executionMatchesCell(&exec, output.Generation, node.ID, output.ItemIndex) {
 		return false, nil
 	}
 	var result completedRunLoopResult
-	if json.Unmarshal(taskRun.ResultValue(), &result) != nil || result.LoopRunID != output.ChildLoopRunID ||
+	if json.Unmarshal(exec.ResultValue(), &result) != nil || result.LoopRunID != output.ChildLoopRunID ||
 		result.Status != generationOutputAwaitingChild {
 		return false, nil
 	}
 	return true, nil
+}
+
+func executionMatchesCell(exec *execution.Execution, generation int, nodeID dsl.NodeID, itemIndex int) bool {
+	if exec == nil {
+		return false
+	}
+	if exec.Generation != nil && exec.NodeID != nil && exec.ItemIndex != nil {
+		return *exec.Generation == int64(generation) &&
+			strings.TrimSpace(*exec.NodeID) == string(nodeID) &&
+			*exec.ItemIndex == int64(itemIndex)
+	}
+	meta, err := parseCoordinatorActionRunMetadata(exec.Metadata)
+	if err != nil {
+		return false
+	}
+	return meta.Generation == generation && meta.NodeID == string(nodeID) && meta.ItemIndex == itemIndex
 }
 
 func recoveredChildDependenciesSucceeded(

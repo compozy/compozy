@@ -10,12 +10,11 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/diagnostics"
-
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -42,10 +41,10 @@ func TestResolveValidatesAgentCallerIdentity(t *testing.T) {
 		session           SessionSnapshot
 		lookupErr         error
 		expectedWorkspace string
-		originKind        taskpkg.OriginKind
+		originKind        actorpkg.OriginKind
 		wantErr           error
 		wantExit          int
-		wantOrigin        taskpkg.OriginKind
+		wantOrigin        actorpkg.OriginKind
 	}{
 		{
 			name: "Should reject missing session id",
@@ -115,8 +114,8 @@ func TestResolveValidatesAgentCallerIdentity(t *testing.T) {
 				AgentName: " coder ",
 			},
 			session:    active,
-			originKind: taskpkg.OriginKindCLI,
-			wantOrigin: taskpkg.OriginKindCLI,
+			originKind: actorpkg.OriginKindCLI,
+			wantOrigin: actorpkg.OriginKindCLI,
 		},
 		{
 			name: "Should accept valid uds identity",
@@ -125,8 +124,8 @@ func TestResolveValidatesAgentCallerIdentity(t *testing.T) {
 				AgentName: "coder",
 			},
 			session:    active,
-			originKind: taskpkg.OriginKindUDS,
-			wantOrigin: taskpkg.OriginKindUDS,
+			originKind: actorpkg.OriginKindUDS,
+			wantOrigin: actorpkg.OriginKindUDS,
 		},
 	}
 
@@ -172,10 +171,10 @@ func TestResolveValidatesAgentCallerIdentity(t *testing.T) {
 			if caller.Session.ProfileID != active.ProfileID {
 				t.Fatalf("caller.Session.ProfileID = %q, want %q", caller.Session.ProfileID, active.ProfileID)
 			}
-			if caller.Actor.Actor.Kind != taskpkg.ActorKindAgentSession || caller.Actor.Actor.Ref != "sess-1" {
+			if caller.Actor.Actor.Kind != actorpkg.KindAgentSession || caller.Actor.Actor.Ref != "sess-1" {
 				t.Fatalf("caller.Actor.Actor = %#v, want agent session sess-1", caller.Actor.Actor)
 			}
-			if got, want := caller.Actor.Scope, (taskpkg.CallerScope{
+			if got, want := caller.Actor.Scope, (actorpkg.CallerScope{
 				SessionID:   "sess-1",
 				WorkspaceID: "ws-1",
 			}); got != want {
@@ -495,7 +494,7 @@ func TestResolveDefaultsAgentSessionOrigin(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Resolve() error = %v", err)
 		}
-		if caller.Actor.Origin.Kind != taskpkg.OriginKindAgentSession || caller.Actor.Origin.Ref != "agent.session" {
+		if caller.Actor.Origin.Kind != actorpkg.OriginKindAgentSession || caller.Actor.Origin.Ref != "agent.session" {
 			t.Fatalf("caller.Actor.Origin = %#v, want default agent_session origin", caller.Actor.Origin)
 		}
 	})

@@ -7,10 +7,11 @@ import (
 
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
-type activeClaimCounter interface {
-	CountActiveTaskRunClaims(context.Context) (int, error)
+type activeExecutionCounter interface {
+	ListExecutionsByStatus(context.Context, []execution.Status) ([]execution.Execution, error)
 }
 
 type sessionExecutionCounter interface {
@@ -105,13 +106,11 @@ func (d *Daemon) DrainStatus(ctx context.Context) (contract.DrainStatusResponse,
 	d.mu.Lock()
 	booting := d.booting
 	sessions := d.sessions
-	var claimCounter activeClaimCounter
-	claimsKnown := d.tasks == nil
-	if d.tasks != nil && d.tasks.store != nil {
-		if counter, ok := d.tasks.store.(activeClaimCounter); ok {
-			claimCounter = counter
-			claimsKnown = true
-		}
+	var claimCounter activeExecutionCounter
+	claimsKnown := d.loops == nil
+	if d.loops != nil && d.loops.store != nil {
+		claimCounter = d.loops.store
+		claimsKnown = true
 	}
 	d.mu.Unlock()
 
@@ -127,11 +126,15 @@ func (d *Daemon) DrainStatus(ctx context.Context) (contract.DrainStatusResponse,
 	}
 	activeClaims := 0
 	if claimCounter != nil {
-		count, err := claimCounter.CountActiveTaskRunClaims(ctx)
+		active, err := claimCounter.ListExecutionsByStatus(ctx, []execution.Status{
+			execution.StatusClaimed,
+			execution.StatusStarting,
+			execution.StatusRunning,
+		})
 		if err != nil {
-			return contract.DrainStatusResponse{}, fmt.Errorf("daemon: count active task claims: %w", err)
+			return contract.DrainStatusResponse{}, fmt.Errorf("daemon: count active execution claims: %w", err)
 		}
-		activeClaims = count
+		activeClaims = len(active)
 	}
 	if d.admission.DrainGeneration() != generation || d.DrainState() != state {
 		state = DrainStateActive

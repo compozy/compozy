@@ -30,7 +30,7 @@ function entry(
 
 const ENTRIES: PermissionEntry[] = [
   entry("1", 2, "reviewer", "execute", "bun test", "allow-once", "automation", "Nightly review"),
-  entry("2", 3, "triage", "read", "internal/task/store.go", "allow-once", "daemon"),
+  entry("2", 3, "triage", "read", "internal/loop/execution/service.go", "allow-once", "daemon"),
   entry("3", 5, "code-engineer", "edit", "internal/daemon/boot.go", "timeout", "daemon"),
   entry(
     "4",

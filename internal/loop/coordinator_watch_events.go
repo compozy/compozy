@@ -13,8 +13,8 @@ import (
 
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/dsl/refs"
 	watchpkg "github.com/compozy/compozy/internal/loop/watch"
-	"github.com/compozy/compozy/internal/task"
 )
 
 const (
@@ -33,7 +33,7 @@ type coordinatorWatchEventsRuntime struct {
 
 type watchEventsEvaluationContext struct {
 	control     controlEvalContext
-	plan        *task.CoordinatorCompletionPlan
+	plan        *CoordinatorCompletionPlan
 	outputs     []GenerationOutput
 	outputBlobs *[]GenerationOutputBlob
 }
@@ -63,9 +63,21 @@ func evaluateWatchEventsNode(
 	evaluation *watchEventsEvaluationContext,
 	output GenerationOutput,
 	node dsl.Node,
-) (GenerationOutput, *task.CoordinatorTerminal, error) {
+) (GenerationOutput, *CoordinatorTerminal, error) {
 	control := evaluation.control
 	runtime := control.watchEventsRuntime
+	amended, hasAmendment, err := loadNodeWatchAmendment(&control, node.ID)
+	if err != nil {
+		return GenerationOutput{}, nil, err
+	}
+	contracts := effectiveWatchEventsContracts(control.resolved.WatchEventsContracts, hasAmendment)
+	effectiveSubs := watchEventSubscriptionRefs(node, amended, hasAmendment)
+	if hit, retiredFound := DetectRetiredWatchSubscriptions(effectiveSubs); retiredFound {
+		quarantined, qErr := quarantineRetiredWatchNode(
+			&control, evaluation.plan, output, node, *hit, runtime.now().UTC(),
+		)
+		return quarantined, nil, qErr
+	}
 	if runtime.ledger == nil || runtime.cursorReader == nil {
 		return output, watchEventsBlockedTerminal(watchEventsLedgerUnavailableCode), nil
 	}
@@ -74,19 +86,23 @@ func evaluateWatchEventsNode(
 		control.run,
 		output,
 		node,
-		control.resolved.WatchEventsContracts,
+		effectiveSubs,
+		contracts,
 		runtime,
 	)
 	if err != nil {
 		return GenerationOutput{}, nil, err
 	}
 	if terminal != nil {
-		if terminal.Status == string(StatusDone) && terminal.ReasonCode == predicateEvaluationFailed {
-			output.Status = generationOutputSucceeded
-		}
-		return output, terminal, nil
+		return finishWatchEventsTerminal(output, terminal), terminal, nil
 	}
-	query, err := watchEventsQuery(control.run, state, control.resolved.WatchEventsContracts)
+	if hit, retiredFound := DetectRetiredWatchSubscriptions(state.Subscriptions); retiredFound {
+		quarantined, qErr := quarantineRetiredWatchNode(
+			&control, evaluation.plan, output, node, *hit, runtime.now().UTC(),
+		)
+		return quarantined, nil, qErr
+	}
+	query, err := watchEventsQuery(control.run, state, contracts)
 	if err != nil {
 		return output, watchEventsBlockedTerminal(watchEventsSpecInvalidReason), nil
 	}
@@ -95,34 +111,29 @@ func evaluateWatchEventsNode(
 		return GenerationOutput{}, nil, fmt.Errorf("loop: read watch-events matches for node %s: %w", node.ID, err)
 	}
 	matches, nextCursors, readCounts, terminal, err := filterWatchEventsRows(
-		evaluation,
-		output,
-		node,
-		state,
-		rows,
+		evaluation, output, node, state, contracts, hasAmendment, rows,
 	)
 	if err != nil {
 		if predicateFailure, ok := errors.AsType[*predicateFailureError](err); ok {
 			failed, failureErr := applyPredicateFailureDisposition(
-				output,
-				node,
-				&predicateFailure.failure,
-				control.resolved.Definition.Graph,
-				control.topology,
-				&evaluation.outputs,
+				output, node, &predicateFailure.failure,
+				control.resolved.Definition.Graph, control.topology, &evaluation.outputs,
 			)
 			return failed, nil, failureErr
 		}
 		return output, nil, err
 	}
 	if terminal != nil {
-		if terminal.Status == string(StatusDone) &&
-			terminal.ReasonCode == predicateEvaluationFailed {
-			output.Status = generationOutputSucceeded
-		}
-		return output, terminal, nil
+		return finishWatchEventsTerminal(output, terminal), terminal, nil
 	}
 	return finishWatchEventsEvaluation(evaluation, output, node, state, rows, matches, nextCursors, readCounts, query)
+}
+
+func finishWatchEventsTerminal(output GenerationOutput, terminal *CoordinatorTerminal) GenerationOutput {
+	if terminal != nil && terminal.Status == string(StatusDone) && terminal.ReasonCode == predicateEvaluationFailed {
+		output.Status = generationOutputSucceeded
+	}
+	return output
 }
 
 func finishWatchEventsEvaluation(
@@ -135,11 +146,11 @@ func finishWatchEventsEvaluation(
 	nextCursors map[string]int64,
 	readCounts map[string]int,
 	query WatchEventsQuery,
-) (GenerationOutput, *task.CoordinatorTerminal, error) {
+) (GenerationOutput, *CoordinatorTerminal, error) {
 	control := evaluation.control
 	runtime := control.watchEventsRuntime
 	if watchEventsReadMayBeTruncated(readCounts, query.Limit) {
-		evaluation.plan.PostCommitWakes = append(evaluation.plan.PostCommitWakes, task.CoordinatorWakeSpec{
+		evaluation.plan.PostCommitWakes = append(evaluation.plan.PostCommitWakes, CoordinatorWakeSpec{
 			LoopRunID:      string(control.run.ID),
 			IdempotencyKey: watchEventsWakeKey(control.run.ID, node.ID),
 		})
@@ -179,8 +190,10 @@ func filterWatchEventsRows(
 	output GenerationOutput,
 	node dsl.Node,
 	state watchpkg.EventsPendingState,
+	contracts map[hooks.HookEvent]WatchEventsContract,
+	amended bool,
 	rows []WatchEvent,
-) ([]WatchEvent, map[string]int64, map[string]int, *task.CoordinatorTerminal, error) {
+) ([]WatchEvent, map[string]int64, map[string]int, *CoordinatorTerminal, error) {
 	control := evaluation.control
 	var namespace map[string]any
 	if watchEventsSubscriptionsHaveFilters(state.Subscriptions) && len(rows) > 0 {
@@ -210,6 +223,8 @@ func filterWatchEventsRows(
 		}
 		matched, event, terminal, err := rowMatchesWatchEventsSubscriptions(
 			control.resolved,
+			contracts,
+			amended,
 			node,
 			namespace,
 			state.Subscriptions,
@@ -237,14 +252,16 @@ func watchEventsSubscriptionsHaveFilters(subscriptions []watchpkg.EventSubscript
 
 func rowMatchesWatchEventsSubscriptions(
 	resolved *ResolvedDefinition,
+	contracts map[hooks.HookEvent]WatchEventsContract,
+	amended bool,
 	node dsl.Node,
 	namespace map[string]any,
 	subscriptions []watchpkg.EventSubscriptionRef,
 	row WatchEvent,
 	diagnostics *gateEvaluationCollector,
-) (bool, WatchEvent, *task.CoordinatorTerminal, error) {
+) (bool, WatchEvent, *CoordinatorTerminal, error) {
 	for idx, subscription := range subscriptions {
-		contract, ok := resolved.WatchEventsContracts[hooks.HookEvent(strings.TrimSpace(subscription.Kind))]
+		contract, ok := contracts[hooks.HookEvent(strings.TrimSpace(subscription.Kind))]
 		if !ok {
 			return false, WatchEvent{}, nil, fmt.Errorf(
 				"%w: watch-events kind is unsupported: %q",
@@ -263,6 +280,8 @@ func rowMatchesWatchEventsSubscriptions(
 		}
 		matched, terminal, err := evaluateWatchEventsFilter(
 			resolved,
+			amended,
+			subscription.Filter,
 			node,
 			namespace,
 			idx,
@@ -285,14 +304,29 @@ func watchEventsContractStreamMatches(contractStream string, rowStream string) b
 
 func evaluateWatchEventsFilter(
 	resolved *ResolvedDefinition,
+	amended bool,
+	filter string,
 	node dsl.Node,
 	namespace map[string]any,
 	subscriptionIndex int,
 	event WatchEvent,
 	diagnostics *gateEvaluationCollector,
-) (bool, *task.CoordinatorTerminal, error) {
+) (bool, *CoordinatorTerminal, error) {
 	key := fmt.Sprintf("nodes.%s.events.%d.filter", node.ID, subscriptionIndex)
 	condition := resolved.Conditions[key]
+	if amended || condition == nil {
+		if strings.TrimSpace(filter) != "" && amended {
+			compiler, err := refs.NewConditionCompiler(refs.Namespace{AllowEvent: true})
+			if err != nil {
+				return false, nil, fmt.Errorf("loop: compile amended watch-events filter %s: %w", node.ID, err)
+			}
+			compiled, err := compiler.Compile(strings.TrimSpace(filter))
+			if err != nil {
+				return false, nil, fmt.Errorf("loop: compile amended watch-events filter %s: %w", node.ID, err)
+			}
+			condition = compiled
+		}
+	}
 	if condition == nil {
 		return false, nil, fmt.Errorf("%w: compiled watch-events filter %q is missing", ErrValidation, key)
 	}
@@ -340,16 +374,16 @@ func watchEventsWakeKey(runID RunID, nodeID dsl.NodeID) string {
 	return fmt.Sprintf("loop.coordinator.watch_events.%s.%s", runID, nodeID)
 }
 
-func watchEventsBlockedTerminal(reasonCode string) *task.CoordinatorTerminal {
-	return &task.CoordinatorTerminal{
+func watchEventsBlockedTerminal(reasonCode string) *CoordinatorTerminal {
+	return &CoordinatorTerminal{
 		Status:     string(StatusBlocked),
 		Cause:      string(TransitionCauseContract),
 		ReasonCode: reasonCode,
 	}
 }
 
-func watchEventsWaitingTerminal() *task.CoordinatorTerminal {
-	return &task.CoordinatorTerminal{
+func watchEventsWaitingTerminal() *CoordinatorTerminal {
+	return &CoordinatorTerminal{
 		Status:     string(StatusWatching),
 		Cause:      string(TransitionCauseWatchEvents),
 		ReasonCode: watchEventsNotReadyReason,

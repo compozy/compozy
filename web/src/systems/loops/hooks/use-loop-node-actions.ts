@@ -2,6 +2,9 @@ import { useLoopRunOwner } from "./use-loop-run-owner";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
+  bulkAmendLoopNodes,
+  bulkCancelLoopNodes,
+  bulkRequeueLoopNodes,
   cancelLoopNode,
   pauseLoopNode,
   requeueLoopNode,
@@ -9,6 +12,8 @@ import {
 } from "../adapters/loops-api";
 import { LOOP_AGGREGATE_KEY, loopsKeys } from "../lib/query-keys";
 import type {
+  LoopBulkNodeAmendRequest,
+  LoopBulkNodeReasonRequest,
   LoopNodeMutationRequest,
   LoopNodePauseRequest,
   LoopNodeResumeRequest,
@@ -46,6 +51,18 @@ interface NodeMutationParams extends LoopNodeParams {
   data?: LoopNodeMutationRequest;
 }
 
+interface BulkReasonParams {
+  workspaceId: string;
+  runId: string;
+  data: LoopBulkNodeReasonRequest;
+}
+
+interface BulkAmendParams {
+  workspaceId: string;
+  runId: string;
+  data: LoopBulkNodeAmendRequest;
+}
+
 function invalidateNodeLifecycle(
   queryClient: QueryClient,
   workspaceId: string,
@@ -53,6 +70,7 @@ function invalidateNodeLifecycle(
 ): Promise<unknown> {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: loopsKeys.runDetail(workspaceId, runId) }),
+    queryClient.invalidateQueries({ queryKey: loopsKeys.runReads(workspaceId, runId) }),
     queryClient.invalidateQueries({ queryKey: loopsKeys.runsByWorkspace(workspaceId) }),
     queryClient.invalidateQueries({ queryKey: loopsKeys.runsByWorkspace(LOOP_AGGREGATE_KEY) }),
     queryClient.invalidateQueries({
@@ -116,6 +134,54 @@ export function useRequeueLoopNode() {
     mutationFn: async ({ workspaceId, runId, nodeId, data }: NodeMutationParams) =>
       requeueLoopNode(
         { workspaceId, runId, nodeId },
+        data,
+        undefined,
+        await resolveOwner(workspaceId, runId)
+      ),
+    onSettled: (_result, _error, { workspaceId, runId }) =>
+      invalidateNodeLifecycle(queryClient, workspaceId, runId),
+  });
+}
+
+export function useBulkRequeueLoopNodes() {
+  const queryClient = useQueryClient();
+  const resolveOwner = useLoopRunOwner();
+  return useMutation({
+    mutationFn: async ({ workspaceId, runId, data }: BulkReasonParams) =>
+      bulkRequeueLoopNodes(
+        { workspaceId, runId },
+        data,
+        undefined,
+        await resolveOwner(workspaceId, runId)
+      ),
+    onSettled: (_result, _error, { workspaceId, runId }) =>
+      invalidateNodeLifecycle(queryClient, workspaceId, runId),
+  });
+}
+
+export function useBulkCancelLoopNodes() {
+  const queryClient = useQueryClient();
+  const resolveOwner = useLoopRunOwner();
+  return useMutation({
+    mutationFn: async ({ workspaceId, runId, data }: BulkReasonParams) =>
+      bulkCancelLoopNodes(
+        { workspaceId, runId },
+        data,
+        undefined,
+        await resolveOwner(workspaceId, runId)
+      ),
+    onSettled: (_result, _error, { workspaceId, runId }) =>
+      invalidateNodeLifecycle(queryClient, workspaceId, runId),
+  });
+}
+
+export function useBulkAmendLoopNodes() {
+  const queryClient = useQueryClient();
+  const resolveOwner = useLoopRunOwner();
+  return useMutation({
+    mutationFn: async ({ workspaceId, runId, data }: BulkAmendParams) =>
+      bulkAmendLoopNodes(
+        { workspaceId, runId },
         data,
         undefined,
         await resolveOwner(workspaceId, runId)

@@ -47,7 +47,7 @@ export function loopNodeStateStrip(node: LoopNodeLifecycle): string {
       const episodes = node.quarantineEntry?.episodes.length ?? 0;
       return withAttention(
         [
-          `${node.label} was set aside`,
+          `${node.label} needs a decision`,
           attempts > 0 ? `${attempts} tries` : null,
           episodes > 1 ? `${episodes} times` : null,
         ]
@@ -171,13 +171,14 @@ const NODE_VERB_COPY: Record<
   }),
   requeue: node => {
     const episodes = node.quarantineEntry?.episodes.length;
-    const nextEpisode = episodes === undefined ? "" : ` If it fails again, it is set aside again.`;
+    const nextEpisode =
+      episodes === undefined ? "" : ` If it fails again, it will need a decision again.`;
     return {
       eyebrow: "Retry step",
       title: `Retry ${node.label}?`,
-      body: `The step is no longer set aside and runs again, with all limits applying.${nextEpisode}`,
-      confirmLabel: "Requeue lane",
-      cancelLabel: "Keep set aside",
+      body: `The step leaves its decision queue and runs again, with all limits applying.${nextEpisode}`,
+      confirmLabel: "Retry step",
+      cancelLabel: "Keep waiting",
       tone: "brand",
       micro: "Recorded as retried by you",
     };

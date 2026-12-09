@@ -25,6 +25,7 @@ import (
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/acp"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	automationpkg "github.com/compozy/compozy/internal/automation"
@@ -38,13 +39,13 @@ import (
 
 	looppkg "github.com/compozy/compozy/internal/loop"
 	loopdsl "github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
@@ -106,933 +107,123 @@ func (f *fakeSessionManager) promptCount() int {
 	return len(f.promptCalls)
 }
 
-func TestBootWiresTaskRuntimeWithDedicatedSessionBridge(t *testing.T) {
+func TestBootRecoversOrphanedLoopExecutionsOnBoot(t *testing.T) {
+	ctx := testutil.Context(t)
 	homePaths := integrationHomePaths(t)
 	cfg := testConfig(t, homePaths)
-	sessions := &fakeSessionManager{}
+	workspace := seedDaemonWorkspace(t, homePaths, filepath.Join(t.TempDir(), "orphan-boot"))
 
-	d, err := New(
-		WithHomePaths(homePaths),
-		WithConfig(&cfg),
-		WithLogger(discardLogger()),
-	)
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	d.newSessionManager = func(context.Context, SessionManagerDeps) (SessionManager, error) {
-		return sessions, nil
-	}
-	d.newObserver = func(context.Context, RuntimeDeps) (Observer, error) {
-		return &fakeObserver{}, nil
-	}
-	d.httpFactory = func(context.Context, RuntimeDeps) (Server, error) {
-		return &fakeServer{name: "http"}, nil
-	}
-	d.udsFactory = func(context.Context, RuntimeDeps) (Server, error) {
-		return &fakeServer{name: "uds"}, nil
-	}
-
-	if err := d.boot(testutil.Context(t)); err != nil {
-		t.Fatalf("boot() error = %v", err)
-	}
-	t.Cleanup(func() {
-		if err := d.Shutdown(testutil.Context(t)); err != nil {
-			t.Fatalf("Shutdown() error = %v", err)
-		}
-	})
-
-	if d.tasks == nil || d.tasks.manager == nil {
-		t.Fatal("boot() did not publish the task runtime")
-	}
-
-	workspaceRoot := filepath.Join(t.TempDir(), "task-runtime-workspace")
-	resolved := resolveDaemonWorkspace(t, d.workspaceResolver, workspaceRoot)
-	actor, err := taskpkg.DeriveHumanActorContext("user-1", taskpkg.OriginKindCLI, "compozy task run")
-	if err != nil {
-		t.Fatalf("DeriveHumanActorContext() error = %v", err)
-	}
-
-	taskRecord, err := d.tasks.manager.CreateTask(testutil.Context(t), taskpkg.CreateTask{
-		ProfileID:   store.DefaultProfileID,
-		Scope:       taskpkg.ScopeWorkspace,
-		WorkspaceID: resolved.ID,
-		Title:       "Bridge task",
-	}, actor)
-	if err != nil {
-		t.Fatalf("CreateTask() error = %v", err)
-	}
-
-	run, err := d.tasks.manager.EnqueueRun(testutil.Context(t), taskpkg.EnqueueRun{TaskID: taskRecord.ID}, actor)
-	if err != nil {
-		t.Fatalf("EnqueueRun() error = %v", err)
-	}
-	run, err = d.tasks.manager.StartRun(testutil.Context(t), run.ID, taskpkg.StartRun{}, actor)
-	if err != nil {
-		t.Fatalf("StartRun() error = %v", err)
-	}
-
-	if got, want := sessions.createCount(), 1; got != want {
-		t.Fatalf("createCount() = %d, want %d", got, want)
-	}
-	createCall := sessions.createCall(0)
-	if got, want := createCall.Type, session.SessionTypeSystem; got != want {
-		t.Fatalf("createCall.Type = %q, want %q", got, want)
-	}
-	if got := createCall.Provider; got != "" {
-		t.Fatalf("createCall.Provider = %q, want explicit empty provider", got)
-	}
-	if got, want := createCall.Workspace, resolved.ID; got != want {
-		t.Fatalf("createCall.Workspace = %q, want %q", got, want)
-	}
-
-	storedRun, err := d.tasks.store.GetTaskRun(testutil.Context(t), run.ID)
-	if err != nil {
-		t.Fatalf("GetTaskRun() error = %v", err)
-	}
-	if got, want := storedRun.Status, taskpkg.TaskRunStatusRunning; got != want {
-		t.Fatalf("storedRun.Status = %q, want %q", got, want)
-	}
-	if strings.TrimSpace(storedRun.SessionID) == "" {
-		t.Fatal("storedRun.SessionID = empty, want dedicated session id")
-	}
-}
-
-func TestDetachedHarnessIntegration(t *testing.T) {
-	testCases := []struct {
-		name string
-		run  func(*testing.T)
-	}{
-		{
-			name: "ShouldWireDetachedHarnessTaskRuntimeAcrossScopes",
-			run:  testBootWiresDetachedHarnessTaskRuntimeAcrossScopes,
-		},
-		{
-			name: "ShouldEmitSyntheticReentryAfterDetachedHarnessCompletionEndToEnd",
-			run:  testDetachedHarnessCompletionWakeEmitsSyntheticReentryEndToEnd,
-		},
-		{
-			name: "ShouldRecordSilentDropWhenPolicySuppressesDetachedHarnessWakeEndToEnd",
-			run:  testDetachedHarnessCompletionSilentPolicyRecordsDropEndToEnd,
-		},
-		{
-			name: "ShouldPreserveDetachedHarnessWakeFIFOAcrossRuns",
-			run:  testDetachedHarnessCompletionWakePreservesFIFOAcrossRuns,
-		},
-		{
-			name: "ShouldReusePersistedSyntheticEventDuringDetachedHarnessRecoveryDedupe",
-			run:  testBootRecoveryDetachedHarnessWakeUsesPersistedSyntheticEventForDedupe,
-		},
-		{
-			name: "ShouldRecoverDetachedHarnessRunThroughTaskRuntimeRulesOnBoot",
-			run:  testBootRecoversDetachedHarnessRunThroughTaskRuntimeRules,
-		},
-	}
-
-	for _, tt := range testCases {
-		t.Run(tt.name, func(t *testing.T) {
-			tt.run(t)
-		})
-	}
-}
-
-func testBootWiresDetachedHarnessTaskRuntimeAcrossScopes(t *testing.T) {
-	homePaths := integrationHomePaths(t)
-	cfg := testConfig(t, homePaths)
-	sessions := &fakeSessionManager{}
-	daemonInstance := bootDetachedHarnessIntegrationDaemon(t, homePaths, &cfg, sessions)
-	t.Cleanup(func() {
-		if err := daemonInstance.Shutdown(testutil.Context(t)); err != nil {
-			t.Fatalf("Shutdown() error = %v", err)
-		}
-	})
-
-	if daemonInstance.tasks == nil || daemonInstance.tasks.detached == nil {
-		t.Fatal("boot() did not wire the detached harness bridge")
-	}
-
-	workspace := resolveDaemonWorkspace(t, daemonInstance.workspaceResolver, filepath.Join(t.TempDir(), "workspace"))
-	sessions.mu.Lock()
-	sessions.infos = []*session.Info{
-		{
-			ProfileID:   store.DefaultProfileID,
-			ID:          "sess-owner-workspace",
-			Type:        session.SessionTypeSystem,
-			State:       session.StateActive,
-			WorkspaceID: workspace.ID,
-			Workspace:   workspace.RootDir,
-		},
-		{
-			ProfileID:   store.DefaultProfileID,
-			ID:          "sess-wake-workspace",
-			Type:        session.SessionTypeSystem,
-			State:       session.StateActive,
-			WorkspaceID: workspace.ID,
-			Workspace:   workspace.RootDir,
-		},
-		{
-			ProfileID: store.DefaultProfileID,
-			ID:        "sess-owner-global",
-			Type:      session.SessionTypeSystem,
-			State:     session.StateActive,
-		},
-		{
-			ProfileID: store.DefaultProfileID,
-			ID:        "sess-wake-global",
-			Type:      session.SessionTypeSystem,
-			State:     session.StateActive,
-		},
-	}
-	sessions.mu.Unlock()
-
-	workspaceSubmission, err := daemonInstance.tasks.submitDetachedHarnessWork(
-		testutil.Context(t),
-		detachedHarnessSubmitRequest{
-			SubmissionKey:  "detached-integration-workspace",
-			OwnerSessionID: "sess-owner-workspace",
-			Scope:          taskpkg.ScopeWorkspace,
-			WorkspaceID:    workspace.ID,
-			Summary:        "Workspace detached work",
-			TurnSource:     session.TurnSourceUser,
-			WakeTarget: detachedHarnessWakeTargetInput{
-				SessionID: "sess-wake-workspace",
-			},
-		},
-	)
-	if err != nil {
-		t.Fatalf("submitDetachedHarnessWork(workspace) error = %v", err)
-	}
-	globalSubmission, err := daemonInstance.tasks.submitDetachedHarnessWork(
-		testutil.Context(t),
-		detachedHarnessSubmitRequest{
-			SubmissionKey:  "detached-integration-global",
-			OwnerSessionID: "sess-owner-global",
-			Scope:          taskpkg.ScopeGlobal,
-			Summary:        "Global detached work",
-			TurnSource:     session.TurnSourceSynthetic,
-			WakeTarget: detachedHarnessWakeTargetInput{
-				SessionID: "sess-wake-global",
-			},
-		},
-	)
-	if err != nil {
-		t.Fatalf("submitDetachedHarnessWork(global) error = %v", err)
-	}
-	duplicateWorkspace, err := daemonInstance.tasks.submitDetachedHarnessWork(
-		testutil.Context(t),
-		detachedHarnessSubmitRequest{
-			SubmissionKey:  "detached-integration-workspace",
-			OwnerSessionID: "sess-owner-workspace",
-			Scope:          taskpkg.ScopeWorkspace,
-			WorkspaceID:    workspace.ID,
-			Summary:        "Workspace detached work",
-			TurnSource:     session.TurnSourceUser,
-			WakeTarget: detachedHarnessWakeTargetInput{
-				SessionID: "sess-wake-workspace",
-			},
-		},
-	)
-	if err != nil {
-		t.Fatalf("submitDetachedHarnessWork(workspace duplicate) error = %v", err)
-	}
-	if !duplicateWorkspace.ExistingTask || !duplicateWorkspace.ExistingRun {
-		t.Fatalf(
-			"duplicate detached submission flags = task:%v run:%v, want both true",
-			duplicateWorkspace.ExistingTask,
-			duplicateWorkspace.ExistingRun,
-		)
-	}
-	if got, want := duplicateWorkspace.Run.ID, workspaceSubmission.Run.ID; got != want {
-		t.Fatalf("duplicate workspace run id = %q, want %q", got, want)
-	}
-
-	readActor, err := taskpkg.DeriveHumanActorContext("user-1", taskpkg.OriginKindCLI, "compozy task inspect")
-	if err != nil {
-		t.Fatalf("DeriveHumanActorContext() error = %v", err)
-	}
-
-	workspaceView, err := daemonInstance.tasks.manager.GetTask(
-		testutil.Context(t),
-		workspaceSubmission.Task.ID,
-		readActor,
-	)
-	if err != nil {
-		t.Fatalf("manager.GetTask(workspace) error = %v", err)
-	}
-	if got, want := workspaceView.Task.Scope, taskpkg.ScopeWorkspace; got != want {
-		t.Fatalf("workspaceView.Task.Scope = %q, want %q", got, want)
-	}
-	if got, want := workspaceView.Task.WorkspaceID, workspace.ID; got != want {
-		t.Fatalf("workspaceView.Task.WorkspaceID = %q, want %q", got, want)
-	}
-	workspaceRuns, err := daemonInstance.tasks.manager.ListTaskRuns(
-		testutil.Context(t),
-		workspaceSubmission.Task.ID,
-		taskpkg.RunQuery{},
-		readActor,
-	)
-	if err != nil {
-		t.Fatalf("manager.ListTaskRuns(workspace) error = %v", err)
-	}
-	if got, want := len(workspaceRuns), 1; got != want {
-		t.Fatalf("len(workspaceRuns) = %d, want %d", got, want)
-	}
-
-	globalView, err := daemonInstance.tasks.manager.GetTask(testutil.Context(t), globalSubmission.Task.ID, readActor)
-	if err != nil {
-		t.Fatalf("manager.GetTask(global) error = %v", err)
-	}
-	if got, want := globalView.Task.Scope, taskpkg.ScopeGlobal; got != want {
-		t.Fatalf("globalView.Task.Scope = %q, want %q", got, want)
-	}
-	if got := globalView.Task.WorkspaceID; got != "" {
-		t.Fatalf("globalView.Task.WorkspaceID = %q, want empty", got)
-	}
-	globalRuns, err := daemonInstance.tasks.manager.ListTaskRuns(
-		testutil.Context(t),
-		globalSubmission.Task.ID,
-		taskpkg.RunQuery{},
-		readActor,
-	)
-	if err != nil {
-		t.Fatalf("manager.ListTaskRuns(global) error = %v", err)
-	}
-	if got, want := len(globalRuns), 1; got != want {
-		t.Fatalf("len(globalRuns) = %d, want %d", got, want)
-	}
-
-	workspaceRunMetadata, err := decodeDetachedHarnessRunMetadata(workspaceRuns[0].Metadata)
-	if err != nil {
-		t.Fatalf("decodeDetachedHarnessRunMetadata(workspace) error = %v", err)
-	}
-	if got, want := workspaceRunMetadata.OwnerSessionID, "sess-owner-workspace"; got != want {
-		t.Fatalf("workspace run metadata owner session id = %q, want %q", got, want)
-	}
-	if got, want := workspaceRunMetadata.WakeTarget.SessionID, "sess-wake-workspace"; got != want {
-		t.Fatalf("workspace run metadata wake target = %q, want %q", got, want)
-	}
-
-	globalRunMetadata, err := decodeDetachedHarnessRunMetadata(globalRuns[0].Metadata)
-	if err != nil {
-		t.Fatalf("decodeDetachedHarnessRunMetadata(global) error = %v", err)
-	}
-	if got, want := globalRunMetadata.OwnerSessionID, "sess-owner-global"; got != want {
-		t.Fatalf("global run metadata owner session id = %q, want %q", got, want)
-	}
-	if got, want := globalRunMetadata.WakeTarget.SessionID, "sess-wake-global"; got != want {
-		t.Fatalf("global run metadata wake target = %q, want %q", got, want)
-	}
-}
-
-func testDetachedHarnessCompletionWakeEmitsSyntheticReentryEndToEnd(t *testing.T) {
-	homePaths := integrationHomePaths(t)
-	cfg := testConfig(t, homePaths)
-	sessions := &fakeSessionManager{}
-	daemonInstance := bootDetachedHarnessIntegrationDaemon(t, homePaths, &cfg, sessions)
-	t.Cleanup(func() {
-		if err := daemonInstance.Shutdown(testutil.Context(t)); err != nil {
-			t.Fatalf("Shutdown() error = %v", err)
-		}
-	})
-
-	workspace := resolveDaemonWorkspace(t, daemonInstance.workspaceResolver, filepath.Join(t.TempDir(), "workspace"))
-	sessions.mu.Lock()
-	sessions.infos = []*session.Info{
-		{
-			ProfileID:   store.DefaultProfileID,
-			ID:          "sess-owner",
-			AgentName:   "coder",
-			Type:        session.SessionTypeSystem,
-			State:       session.StateActive,
-			WorkspaceID: workspace.ID,
-			Workspace:   workspace.RootDir,
-		},
-		{
-			ProfileID:   store.DefaultProfileID,
-			ID:          "sess-wake",
-			AgentName:   "coder",
-			Type:        session.SessionTypeSystem,
-			State:       session.StateActive,
-			WorkspaceID: workspace.ID,
-			Workspace:   workspace.RootDir,
-		},
-	}
-	sessions.mu.Unlock()
-	seedDetachedHarnessSessionIndex(t, homePaths, sessions.List())
-
-	submission := submitDetachedHarnessWorkForTest(t, daemonInstance.tasks, detachedHarnessSubmitRequest{
-		SubmissionKey:  "integration-reentry-live",
-		OwnerSessionID: "sess-owner",
-		Scope:          taskpkg.ScopeWorkspace,
-		WorkspaceID:    workspace.ID,
-		Summary:        "Live detached completion",
-		WakeTarget: detachedHarnessWakeTargetInput{
-			SessionID: "sess-wake",
-		},
-	})
-
-	completeDetachedHarnessRunForTest(t, daemonInstance.tasks, submission.Run.ID, "sess-owner")
-	metadata := waitForDetachedHarnessReentryState(
-		t,
-		daemonInstance.tasks,
-		submission.Run.ID,
-		harnessReentryOutcomeEmitted,
-	)
-	if got, want := metadata.Reentry.Reason, harnessReentryReasonCompleted; got != want {
-		t.Fatalf("metadata.Reentry.Reason = %q, want %q", got, want)
-	}
-
-	waitForTaskRuntimeCondition(t, 2*time.Second, func() bool {
-		return sessions.syntheticPromptCount() == 1
-	})
-	types := waitForEventSummaryTypes(
-		t,
-		daemonInstance.tasks,
-		"sess-wake",
-		harnessSummaryDetachedCompleted,
-		harnessSummaryContextResolved,
-		harnessSummarySyntheticReentryEmitted,
-	)
-	wantTypes := []string{
-		harnessSummaryContextResolved,
-		harnessSummaryDetachedCompleted,
-		harnessSummarySyntheticReentryEmitted,
-	}
-	if !slices.Equal(types, wantTypes) {
-		t.Fatalf("event summary types = %#v, want %#v", types, wantTypes)
-	}
-
-	sessions.mu.Lock()
-	if got, want := len(sessions.syntheticPromptCalls), 1; got != want {
-		sessions.mu.Unlock()
-		t.Fatalf("len(syntheticPromptCalls) = %d, want %d", got, want)
-	}
-	call := sessions.syntheticPromptCalls[0]
-	events := append([]store.SessionEvent(nil), sessions.sessionEvents["sess-wake"]...)
-	sessions.mu.Unlock()
-
-	if got, want := call.id, "sess-wake"; got != want {
-		t.Fatalf("synthetic prompt target = %q, want %q", got, want)
-	}
-	if got, want := call.opts.Metadata.TaskID, submission.Task.ID; got != want {
-		t.Fatalf("synthetic prompt task id = %q, want %q", got, want)
-	}
-	if got, want := call.opts.Metadata.TaskRunID, submission.Run.ID; got != want {
-		t.Fatalf("synthetic prompt run id = %q, want %q", got, want)
-	}
-	if got, want := len(events), 1; got != want {
-		t.Fatalf("len(synthetic session events) = %d, want %d", got, want)
-	}
-	if got, want := events[0].Type, acp.EventTypeSyntheticReentry; got != want {
-		t.Fatalf("session event type = %q, want %q", got, want)
-	}
-
-	var payload struct {
-		Synthetic *acp.PromptSyntheticMeta `json:"synthetic,omitempty"`
-	}
-	if err := json.Unmarshal([]byte(events[0].Content), &payload); err != nil {
-		t.Fatalf("json.Unmarshal(session event) error = %v", err)
-	}
-	if payload.Synthetic == nil {
-		t.Fatal("session event synthetic payload = nil, want metadata")
-	}
-	if got, want := payload.Synthetic.TaskRunID, submission.Run.ID; got != want {
-		t.Fatalf("session event synthetic run id = %q, want %q", got, want)
-	}
-}
-
-func testDetachedHarnessCompletionSilentPolicyRecordsDropEndToEnd(t *testing.T) {
-	homePaths := integrationHomePaths(t)
-	cfg := testConfig(t, homePaths)
-	sessions := &fakeSessionManager{}
-	daemonInstance := bootDetachedHarnessIntegrationDaemon(t, homePaths, &cfg, sessions)
-	t.Cleanup(func() {
-		if err := daemonInstance.Shutdown(testutil.Context(t)); err != nil {
-			t.Fatalf("Shutdown() error = %v", err)
-		}
-	})
-
-	workspace := resolveDaemonWorkspace(t, daemonInstance.workspaceResolver, filepath.Join(t.TempDir(), "workspace"))
-	sessions.mu.Lock()
-	sessions.infos = []*session.Info{
-		{
-			ProfileID:   store.DefaultProfileID,
-			ID:          "sess-owner",
-			AgentName:   "coder",
-			Type:        session.SessionTypeSystem,
-			State:       session.StateActive,
-			WorkspaceID: workspace.ID,
-			Workspace:   workspace.RootDir,
-		},
-		{
-			ProfileID:   store.DefaultProfileID,
-			ID:          "sess-wake",
-			AgentName:   "coder",
-			Type:        session.SessionTypeUser,
-			State:       session.StateActive,
-			WorkspaceID: workspace.ID,
-			Workspace:   workspace.RootDir,
-		},
-	}
-	sessions.mu.Unlock()
-	seedDetachedHarnessSessionIndex(t, homePaths, sessions.List())
-
-	submission := submitDetachedHarnessWorkForTest(t, daemonInstance.tasks, detachedHarnessSubmitRequest{
-		SubmissionKey:  "integration-reentry-silent",
-		OwnerSessionID: "sess-owner",
-		Scope:          taskpkg.ScopeWorkspace,
-		WorkspaceID:    workspace.ID,
-		Summary:        "Silent detached completion",
-		WakeTarget: detachedHarnessWakeTargetInput{
-			SessionID: "sess-wake",
-		},
-	})
-
-	completeDetachedHarnessRunForTest(t, daemonInstance.tasks, submission.Run.ID, "sess-owner")
-	metadata := waitForDetachedHarnessReentryState(
-		t,
-		daemonInstance.tasks,
-		submission.Run.ID,
-		harnessReentryOutcomeSilent,
-	)
-	if got, want := metadata.Reentry.Reason, harnessReentryReasonPolicySilent; got != want {
-		t.Fatalf("metadata.Reentry.Reason = %q, want %q", got, want)
-	}
-	if got := sessions.syntheticPromptCount(); got != 0 {
-		t.Fatalf("synthetic prompt count = %d, want 0 for silent completion", got)
-	}
-
-	types := waitForEventSummaryTypes(
-		t,
-		daemonInstance.tasks,
-		"sess-wake",
-		harnessSummaryDetachedCompleted,
-		harnessSummarySyntheticReentryDropped,
-	)
-	wantTypes := []string{
-		harnessSummaryDetachedCompleted,
-		harnessSummarySyntheticReentryDropped,
-	}
-	if !slices.Equal(types, wantTypes) {
-		t.Fatalf("event summary types = %#v, want %#v", types, wantTypes)
-	}
-
-	sessions.mu.Lock()
-	events := append([]store.SessionEvent(nil), sessions.sessionEvents["sess-wake"]...)
-	sessions.mu.Unlock()
-
-	if got := len(events); got != 0 {
-		t.Fatalf("len(synthetic session events) = %d, want 0 for silent completion", got)
-	}
-}
-
-func testDetachedHarnessCompletionWakePreservesFIFOAcrossRuns(t *testing.T) {
-	homePaths := integrationHomePaths(t)
-	cfg := testConfig(t, homePaths)
-	sessions := &fakeSessionManager{}
-	daemonInstance := bootDetachedHarnessIntegrationDaemon(t, homePaths, &cfg, sessions)
-	t.Cleanup(func() {
-		if err := daemonInstance.Shutdown(testutil.Context(t)); err != nil {
-			t.Fatalf("Shutdown() error = %v", err)
-		}
-	})
-
-	workspace := resolveDaemonWorkspace(t, daemonInstance.workspaceResolver, filepath.Join(t.TempDir(), "workspace"))
-	sessions.mu.Lock()
-	sessions.infos = []*session.Info{
-		{
-			ProfileID:   store.DefaultProfileID,
-			ID:          "sess-owner",
-			AgentName:   "coder",
-			Type:        session.SessionTypeSystem,
-			State:       session.StateActive,
-			WorkspaceID: workspace.ID,
-			Workspace:   workspace.RootDir,
-		},
-		{
-			ProfileID:   store.DefaultProfileID,
-			ID:          "sess-wake",
-			AgentName:   "coder",
-			Type:        session.SessionTypeSystem,
-			State:       session.StateActive,
-			WorkspaceID: workspace.ID,
-			Workspace:   workspace.RootDir,
-		},
-	}
-	sessions.mu.Unlock()
-	seedDetachedHarnessSessionIndex(t, homePaths, sessions.List())
-
-	first := submitDetachedHarnessWorkForTest(t, daemonInstance.tasks, detachedHarnessSubmitRequest{
-		SubmissionKey:  "integration-reentry-fifo-1",
-		OwnerSessionID: "sess-owner",
-		Scope:          taskpkg.ScopeWorkspace,
-		WorkspaceID:    workspace.ID,
-		Summary:        "First FIFO completion",
-		WakeTarget: detachedHarnessWakeTargetInput{
-			SessionID: "sess-wake",
-		},
-	})
-	second := submitDetachedHarnessWorkForTest(t, daemonInstance.tasks, detachedHarnessSubmitRequest{
-		SubmissionKey:  "integration-reentry-fifo-2",
-		OwnerSessionID: "sess-owner",
-		Scope:          taskpkg.ScopeWorkspace,
-		WorkspaceID:    workspace.ID,
-		Summary:        "Second FIFO completion",
-		WakeTarget: detachedHarnessWakeTargetInput{
-			SessionID: "sess-wake",
-		},
-	})
-
-	completeDetachedHarnessRunForTest(t, daemonInstance.tasks, first.Run.ID, "sess-owner")
-	waitForTaskRuntimeCondition(t, 2*time.Second, func() bool {
-		return sessions.syntheticPromptCount() == 1
-	})
-	completeDetachedHarnessRunForTest(t, daemonInstance.tasks, second.Run.ID, "sess-owner")
-
-	waitForDetachedHarnessReentryState(t, daemonInstance.tasks, first.Run.ID, harnessReentryOutcomeEmitted)
-	waitForDetachedHarnessReentryState(t, daemonInstance.tasks, second.Run.ID, harnessReentryOutcomeEmitted)
-	waitForTaskRuntimeCondition(t, 2*time.Second, func() bool {
-		return sessions.syntheticPromptCount() == 2
-	})
-
-	sessions.mu.Lock()
-	calls := append([]fakeSyntheticPromptCall(nil), sessions.syntheticPromptCalls...)
-	sessions.mu.Unlock()
-
-	if got, want := len(calls), 2; got != want {
-		t.Fatalf("len(syntheticPromptCalls) = %d, want %d", got, want)
-	}
-	if got, want := calls[0].opts.Metadata.TaskRunID, first.Run.ID; got != want {
-		t.Fatalf("first synthetic wake run id = %q, want %q", got, want)
-	}
-	if got, want := calls[1].opts.Metadata.TaskRunID, second.Run.ID; got != want {
-		t.Fatalf("second synthetic wake run id = %q, want %q", got, want)
-	}
-}
-
-func testBootRecoveryDetachedHarnessWakeUsesPersistedSyntheticEventForDedupe(t *testing.T) {
-	homePaths := integrationHomePaths(t)
-	cfg := testConfig(t, homePaths)
-
-	sessionsOne := &fakeSessionManager{}
-	firstDaemon := bootDetachedHarnessIntegrationDaemon(t, homePaths, &cfg, sessionsOne)
-	workspace := resolveDaemonWorkspace(t, firstDaemon.workspaceResolver, filepath.Join(t.TempDir(), "workspace"))
-	sessionsOne.mu.Lock()
-	sessionsOne.infos = []*session.Info{
-		{
-			ProfileID:   store.DefaultProfileID,
-			ID:          "sess-owner",
-			AgentName:   "coder",
-			Type:        session.SessionTypeSystem,
-			State:       session.StateActive,
-			WorkspaceID: workspace.ID,
-			Workspace:   workspace.RootDir,
-		},
-		{
-			ProfileID:   store.DefaultProfileID,
-			ID:          "sess-wake",
-			AgentName:   "coder",
-			Type:        session.SessionTypeSystem,
-			State:       session.StateActive,
-			WorkspaceID: workspace.ID,
-			Workspace:   workspace.RootDir,
-		},
-	}
-	sessionsOne.mu.Unlock()
-	seedDetachedHarnessSessionIndex(t, homePaths, sessionsOne.List())
-
-	submission := submitDetachedHarnessWorkForTest(t, firstDaemon.tasks, detachedHarnessSubmitRequest{
-		SubmissionKey:  "integration-reentry-recovery",
-		OwnerSessionID: "sess-owner",
-		Scope:          taskpkg.ScopeWorkspace,
-		WorkspaceID:    workspace.ID,
-		Summary:        "Recovery dedupe completion",
-		WakeTarget: detachedHarnessWakeTargetInput{
-			SessionID: "sess-wake",
-		},
-	})
-
-	completeDetachedHarnessRunForTest(t, firstDaemon.tasks, submission.Run.ID, "sess-owner")
-	waitForDetachedHarnessReentryState(t, firstDaemon.tasks, submission.Run.ID, harnessReentryOutcomeEmitted)
-	waitForTaskRuntimeCondition(t, 2*time.Second, func() bool {
-		return sessionsOne.syntheticPromptCount() == 1
-	})
-
-	run, err := firstDaemon.tasks.store.GetTaskRun(testutil.Context(t), submission.Run.ID)
-	if err != nil {
-		t.Fatalf("GetTaskRun() error = %v", err)
-	}
-	runMetadata, ok, err := maybeDecodeDetachedHarnessRunMetadata(run.Metadata)
-	if err != nil {
-		t.Fatalf("maybeDecodeDetachedHarnessRunMetadata() error = %v", err)
-	}
-	if !ok {
-		t.Fatal("task run metadata = non-detached, want detached harness metadata")
-	}
-	previousMetadata := append(json.RawMessage(nil), run.Metadata...)
-	runMetadata.Reentry = nil
-	run.Metadata, err = marshalDetachedHarnessMetadata(runMetadata)
-	if err != nil {
-		t.Fatalf("marshalDetachedHarnessMetadata() error = %v", err)
-	}
-	if _, err := firstDaemon.tasks.store.UpdateTaskRunMetadata(
-		testutil.Context(t),
-		taskpkg.RunMetadataMutation{
-			RunID: run.ID, ExpectedMetadata: previousMetadata, Metadata: run.Metadata,
-		},
-	); err != nil {
-		t.Fatalf("UpdateTaskRunMetadata() error = %v", err)
-	}
-
-	sessionsOne.mu.Lock()
-	recoveredEvents := cloneFakeSessionEvents(sessionsOne.sessionEvents)
-	nextSequence := sessionsOne.nextEventSequence
-	sessionsOne.mu.Unlock()
-
-	if err := firstDaemon.Shutdown(testutil.Context(t)); err != nil {
-		t.Fatalf("Shutdown(first daemon) error = %v", err)
-	}
-
-	sessionsTwo := &fakeSessionManager{
-		infos: []*session.Info{
-			{
-				ProfileID:   store.DefaultProfileID,
-				ID:          "sess-owner",
-				AgentName:   "coder",
-				Type:        session.SessionTypeSystem,
-				State:       session.StateActive,
-				WorkspaceID: workspace.ID,
-				Workspace:   workspace.RootDir,
-			},
-			{
-				ProfileID:   store.DefaultProfileID,
-				ID:          "sess-wake",
-				AgentName:   "coder",
-				Type:        session.SessionTypeSystem,
-				State:       session.StateActive,
-				WorkspaceID: workspace.ID,
-				Workspace:   workspace.RootDir,
-			},
-		},
-		sessionEvents:     recoveredEvents,
-		nextEventSequence: nextSequence,
-	}
-	secondDaemon := bootDetachedHarnessIntegrationDaemon(t, homePaths, &cfg, sessionsTwo)
-	t.Cleanup(func() {
-		if err := secondDaemon.Shutdown(testutil.Context(t)); err != nil {
-			t.Fatalf("Shutdown(second daemon) error = %v", err)
-		}
-	})
-
-	metadata := waitForDetachedHarnessReentryState(
-		t,
-		secondDaemon.tasks,
-		submission.Run.ID,
-		harnessReentryOutcomeEmitted,
-	)
-	if got, want := metadata.Reentry.Reason, harnessReentryReasonAlreadyRecorded; got != want {
-		t.Fatalf("metadata.Reentry.Reason = %q, want %q", got, want)
-	}
-	if got := sessionsTwo.syntheticPromptCount(); got != 0 {
-		t.Fatalf("synthetic prompt count after recovery = %d, want 0", got)
-	}
-
-	sessionsTwo.mu.Lock()
-	events := append([]store.SessionEvent(nil), sessionsTwo.sessionEvents["sess-wake"]...)
-	sessionsTwo.mu.Unlock()
-	if got, want := len(events), 1; got != want {
-		t.Fatalf("len(recovered synthetic session events) = %d, want %d", got, want)
-	}
-}
-
-func testBootRecoversDetachedHarnessRunThroughTaskRuntimeRules(t *testing.T) {
-	homePaths := integrationHomePaths(t)
-	cfg := testConfig(t, homePaths)
-
-	sessionsOne := &fakeSessionManager{}
-	firstDaemon := bootDetachedHarnessIntegrationDaemon(t, homePaths, &cfg, sessionsOne)
-	workspace := resolveDaemonWorkspace(t, firstDaemon.workspaceResolver, filepath.Join(t.TempDir(), "workspace"))
-	sessionsOne.mu.Lock()
-	sessionsOne.infos = []*session.Info{
-		{
-			ProfileID:   store.DefaultProfileID,
-			ID:          "sess-owner",
-			Type:        session.SessionTypeSystem,
-			State:       session.StateActive,
-			WorkspaceID: workspace.ID,
-			Workspace:   workspace.RootDir,
-		},
-		{
-			ProfileID:   store.DefaultProfileID,
-			ID:          "sess-wake",
-			Type:        session.SessionTypeSystem,
-			State:       session.StateActive,
-			WorkspaceID: workspace.ID,
-			Workspace:   workspace.RootDir,
-		},
-		{
-			ProfileID:   store.DefaultProfileID,
-			ID:          "sess-runtime",
-			Type:        session.SessionTypeSystem,
-			State:       session.StateActive,
-			WorkspaceID: workspace.ID,
-			Workspace:   workspace.RootDir,
-		},
-	}
-	sessionsOne.mu.Unlock()
-
-	submission, err := firstDaemon.tasks.submitDetachedHarnessWork(testutil.Context(t), detachedHarnessSubmitRequest{
-		SubmissionKey:  "detached-boot-recovery",
-		OwnerSessionID: "sess-owner",
-		Scope:          taskpkg.ScopeWorkspace,
-		WorkspaceID:    workspace.ID,
-		Summary:        "Recover detached work on next boot",
-		WakeTarget: detachedHarnessWakeTargetInput{
-			SessionID: "sess-wake",
-		},
-	})
-	if err != nil {
-		t.Fatalf("submitDetachedHarnessWork() error = %v", err)
-	}
-
-	detachedActor, err := detachedHarnessActorContext("sess-owner")
-	if err != nil {
-		t.Fatalf("detachedHarnessActorContext() error = %v", err)
-	}
-	starting, err := firstDaemon.tasks.manager.AttachRunSession(
-		testutil.Context(t),
-		submission.Run.ID,
-		"sess-runtime",
-		detachedActor,
-	)
-	if err != nil {
-		t.Fatalf("AttachRunSession() error = %v", err)
-	}
-	if got, want := starting.Status, taskpkg.TaskRunStatusStarting; got != want {
-		t.Fatalf("starting.Status = %q, want %q", got, want)
-	}
-
-	if err := firstDaemon.Shutdown(testutil.Context(t)); err != nil {
-		t.Fatalf("Shutdown(first daemon) error = %v", err)
-	}
-
-	sessionsTwo := &fakeSessionManager{
-		infos: []*session.Info{
-			{
-				ProfileID:   store.DefaultProfileID,
-				ID:          "sess-runtime",
-				Type:        session.SessionTypeSystem,
-				State:       session.StateActive,
-				WorkspaceID: workspace.ID,
-				Workspace:   workspace.RootDir,
-			},
-		},
-	}
-	secondDaemon := bootDetachedHarnessIntegrationDaemon(t, homePaths, &cfg, sessionsTwo)
-	t.Cleanup(func() {
-		if err := secondDaemon.Shutdown(testutil.Context(t)); err != nil {
-			t.Fatalf("Shutdown(second daemon) error = %v", err)
-		}
-	})
-
-	recoveredRun, err := secondDaemon.tasks.store.GetTaskRun(testutil.Context(t), submission.Run.ID)
-	if err != nil {
-		t.Fatalf("GetTaskRun(recovered) error = %v", err)
-	}
-	if got, want := recoveredRun.Status, taskpkg.TaskRunStatusRunning; got != want {
-		t.Fatalf("recoveredRun.Status = %q, want %q", got, want)
-	}
-	recoveredMetadata, err := decodeDetachedHarnessRunMetadata(recoveredRun.Metadata)
-	if err != nil {
-		t.Fatalf("decodeDetachedHarnessRunMetadata(recovered) error = %v", err)
-	}
-	if got, want := recoveredMetadata.SubmissionKey, "detached-boot-recovery"; got != want {
-		t.Fatalf("recovered metadata submission key = %q, want %q", got, want)
-	}
-	if got, want := recoveredMetadata.WakeTarget.SessionID, "sess-wake"; got != want {
-		t.Fatalf("recovered metadata wake target = %q, want %q", got, want)
-	}
-}
-
-func TestBootRecoversOrphanedTaskRunsAndRecordsAudit(t *testing.T) {
-	homePaths := integrationHomePaths(t)
-	cfg := testConfig(t, homePaths)
-
-	seedDB, err := openDaemonTestGlobalDBAtPath(testutil.Context(t), homePaths.DatabaseFile)
+	seedDB, err := openDaemonTestGlobalDBAtPath(ctx, homePaths.DatabaseFile)
 	if err != nil {
 		t.Fatalf("OpenGlobalDB(seed) error = %v", err)
 	}
 
-	seedManager, err := taskpkg.NewManager(taskpkg.WithStore(seedDB))
-	if err != nil {
-		t.Fatalf("task.NewManager(seed) error = %v", err)
+	now := time.Now().UTC()
+	run := looppkg.Run{
+		ID:                "looprun-orphan-boot",
+		ProfileID:         store.DefaultProfileID,
+		WorkspaceID:       looppkg.WorkspaceID(workspace.ID),
+		LoopName:          "orphan-boot",
+		Status:            looppkg.StatusRunning,
+		ReattemptStrategy: looppkg.ReattemptFailedOnly,
+		IterationCap:      1,
+		BudgetOnExceeded:  loopdsl.BudgetExceededHalt,
+		CreatedAt:         now,
+		LastProgressAt:    now,
 	}
-	actor, err := taskpkg.DeriveHumanActorContext("user-1", taskpkg.OriginKindCLI, "compozy task seed")
-	if err != nil {
-		t.Fatalf("DeriveHumanActorContext() error = %v", err)
+	applyLoopRunPinningForTest(t, &run, now)
+	if _, err := seedDB.CreateLoopRunForStart(ctx, run, loopdsl.ConcurrencyAllow); err != nil {
+		t.Fatalf("CreateLoopRunForStart() error = %v", err)
+	}
+	if err := seedDB.CompareAndSwapLoopRunStatus(
+		ctx,
+		run.ID,
+		looppkg.StatusRunning,
+		looppkg.StatusPaused,
+		looppkg.TransitionCausePauseBoundary,
+		now,
+	); err != nil {
+		t.Fatalf("CompareAndSwapLoopRunStatus(paused) error = %v", err)
 	}
 
-	createTask := func(title string) taskpkg.Task {
-		taskRecord, err := seedManager.CreateTask(testutil.Context(t), taskpkg.CreateTask{
-			ProfileID: store.DefaultProfileID,
-			Scope:     taskpkg.ScopeGlobal,
-			Title:     title,
-		}, actor)
-		if err != nil {
-			t.Fatalf("CreateTask(%q) error = %v", title, err)
-		}
-		return *taskRecord
+	nowText := now.Format(time.RFC3339Nano)
+	futureText := now.Add(time.Hour).Format(time.RFC3339Nano)
+	type seededExec struct {
+		id        string
+		nodeID    string
+		itemIndex int64
+		status    execution.Status
+		sessionID any
+		startedAt any
 	}
-
-	claimedTask := createTask("Claimed run")
-	startingTask := createTask("Starting run")
-	runningTask := createTask("Running run")
-
-	now := time.Date(2026, 4, 14, 19, 0, 0, 0, time.UTC)
-	for _, run := range []taskpkg.Run{
+	for _, item := range []seededExec{
 		{
-			ID:      "run-claimed",
-			TaskID:  claimedTask.ID,
-			Status:  taskpkg.TaskRunStatusClaimed,
-			Attempt: 1,
-			Origin:  taskpkg.Origin{Kind: taskpkg.OriginKindCLI, Ref: "compozy task seed"},
-
-			QueuedAt:  now,
-			ClaimedAt: now.Add(30 * time.Second),
+			id:        "exec-claimed",
+			nodeID:    "node-claimed",
+			itemIndex: 0,
+			status:    execution.StatusClaimed,
+			sessionID: nil,
+			startedAt: nil,
 		},
 		{
-			ID:        "run-starting",
-			TaskID:    startingTask.ID,
-			Status:    taskpkg.TaskRunStatusStarting,
-			Attempt:   1,
-			SessionID: "sess-stopped",
-			Origin:    taskpkg.Origin{Kind: taskpkg.OriginKindCLI, Ref: "compozy task seed"},
-
-			QueuedAt:  now,
-			StartedAt: now.Add(time.Minute),
+			id:        "exec-starting",
+			nodeID:    "node-starting",
+			itemIndex: 1,
+			status:    execution.StatusStarting,
+			sessionID: "sess-stopped",
+			startedAt: nowText,
 		},
 		{
-			ID:        "run-running",
-			TaskID:    runningTask.ID,
-			Status:    taskpkg.TaskRunStatusRunning,
-			Attempt:   1,
-			SessionID: "sess-missing",
-			Origin:    taskpkg.Origin{Kind: taskpkg.OriginKindCLI, Ref: "compozy task seed"},
-
-			QueuedAt:  now,
-			StartedAt: now.Add(2 * time.Minute),
+			id:        "exec-running",
+			nodeID:    "node-running",
+			itemIndex: 2,
+			status:    execution.StatusRunning,
+			sessionID: "sess-missing",
+			startedAt: nowText,
 		},
 	} {
-		seedDaemonTaskRunLifecycle(t, seedDB, run)
+		if _, err := seedDB.DB().ExecContext(ctx, `INSERT INTO loop_executions (
+			id, profile_id, workspace_id, loop_run_id, kind, generation, node_id, item_index,
+			attempt, cell_epoch, status, claimed_by_kind, claimed_by_ref, claim_token,
+			claim_token_hash, lease_until, session_id, origin_kind, origin_ref,
+			queued_at, claimed_at, started_at
+		) VALUES (
+			?, ?, ?, ?, 'worker', 1, ?, ?, 1, 0, ?, 'daemon', 'boot-seed', ?, ?, ?, ?,
+			'cli', 'compozy loop seed', ?, ?, ?
+		)`,
+			item.id,
+			store.DefaultProfileID,
+			workspace.ID,
+			string(run.ID),
+			item.nodeID,
+			item.itemIndex,
+			string(item.status),
+			"tok-"+item.id,
+			"hash-"+item.id,
+			futureText,
+			item.sessionID,
+			nowText,
+			nowText,
+			item.startedAt,
+		); err != nil {
+			t.Fatalf("insert loop_executions(%q) error = %v", item.id, err)
+		}
+		if _, err := seedDB.DB().ExecContext(ctx, `INSERT INTO loop_generation_outputs (
+			loop_run_id, generation, node_id, item_index, status, execution_id, attempt, epoch
+		) VALUES (?, 1, ?, ?, 'running', ?, 1, 0)`,
+			string(run.ID), item.nodeID, item.itemIndex, item.id,
+		); err != nil {
+			t.Fatalf("insert loop_generation_outputs(%q) error = %v", item.id, err)
+		}
 	}
 
-	if err := seedDB.Close(testutil.Context(t)); err != nil {
+	if err := seedDB.Close(ctx); err != nil {
 		t.Fatalf("seedDB.Close() error = %v", err)
 	}
 
 	sessions := &fakeSessionManager{
 		infos: []*session.Info{
-			{
-				ProfileID: store.DefaultProfileID, ID: "sess-stopped", State: session.StateStopped},
+			{ProfileID: store.DefaultProfileID, ID: "sess-stopped", State: session.StateStopped},
 		},
 	}
 
@@ -1057,7 +248,7 @@ func TestBootRecoversOrphanedTaskRunsAndRecordsAudit(t *testing.T) {
 		return &fakeServer{name: "uds"}, nil
 	}
 
-	if err := d.boot(testutil.Context(t)); err != nil {
+	if err := d.boot(ctx); err != nil {
 		t.Fatalf("boot() error = %v", err)
 	}
 	t.Cleanup(func() {
@@ -1066,50 +257,44 @@ func TestBootRecoversOrphanedTaskRunsAndRecordsAudit(t *testing.T) {
 		}
 	})
 
-	claimedRun, err := d.tasks.store.GetTaskRun(testutil.Context(t), "run-claimed")
+	claimedExec, err := d.loops.store.GetExecution(ctx, "exec-claimed")
 	if err != nil {
-		t.Fatalf("GetTaskRun(run-claimed) error = %v", err)
+		t.Fatalf("GetExecution(exec-claimed) error = %v", err)
 	}
-	if got, want := claimedRun.Status, taskpkg.TaskRunStatusQueued; got != want {
-		t.Fatalf("claimedRun.Status = %q, want %q", got, want)
+	if got, want := claimedExec.Status, execution.StatusQueued; got != want {
+		t.Fatalf("claimedExec.Status = %q, want %q", got, want)
+	}
+	if claimedExec.ClaimedBy.Ref != "" {
+		t.Fatalf("claimedExec.ClaimedBy = %+v, want cleared after boot requeue", claimedExec.ClaimedBy)
 	}
 
-	startingRun, err := d.tasks.store.GetTaskRun(testutil.Context(t), "run-starting")
+	startingExec, err := d.loops.store.GetExecution(ctx, "exec-starting")
 	if err != nil {
-		t.Fatalf("GetTaskRun(run-starting) error = %v", err)
+		t.Fatalf("GetExecution(exec-starting) error = %v", err)
 	}
-	if got, want := startingRun.Status, taskpkg.TaskRunStatusFailed; got != want {
-		t.Fatalf("startingRun.Status = %q, want %q", got, want)
+	if got, want := startingExec.Status, execution.StatusFailed; got != want {
+		t.Fatalf("startingExec.Status = %q, want %q", got, want)
 	}
-
-	runningRun, err := d.tasks.store.GetTaskRun(testutil.Context(t), "run-running")
-	if err != nil {
-		t.Fatalf("GetTaskRun(run-running) error = %v", err)
-	}
-	if got, want := runningRun.Status, taskpkg.TaskRunStatusFailed; got != want {
-		t.Fatalf("runningRun.Status = %q, want %q", got, want)
-	}
-
-	claimedEvents, err := d.tasks.store.ListTaskEvents(testutil.Context(t), taskpkg.EventQuery{TaskID: claimedTask.ID})
-	if err != nil {
-		t.Fatalf("ListTaskEvents(claimed) error = %v", err)
-	}
-	if !containsTaskEventType(claimedEvents, "task.run_recovered") {
-		t.Fatalf("claimed task events = %#v, want task.run_recovered", taskEventTypes(claimedEvents))
-	}
-
-	startingEvents, err := d.tasks.store.ListTaskEvents(
-		testutil.Context(t),
-		taskpkg.EventQuery{TaskID: startingTask.ID},
-	)
-	if err != nil {
-		t.Fatalf("ListTaskEvents(starting) error = %v", err)
-	}
-	if !containsTaskEventType(startingEvents, "task.run_failed") ||
-		!containsTaskEventType(startingEvents, "task.run_recovered") {
+	if strings.TrimSpace(startingExec.Error) == "" || startingExec.EndedAt.IsZero() {
 		t.Fatalf(
-			"starting task events = %#v, want task.run_failed + task.run_recovered",
-			taskEventTypes(startingEvents),
+			"startingExec failure fields = (error=%q, endedAt=%v), want non-empty",
+			startingExec.Error,
+			startingExec.EndedAt,
+		)
+	}
+
+	runningExec, err := d.loops.store.GetExecution(ctx, "exec-running")
+	if err != nil {
+		t.Fatalf("GetExecution(exec-running) error = %v", err)
+	}
+	if got, want := runningExec.Status, execution.StatusFailed; got != want {
+		t.Fatalf("runningExec.Status = %q, want %q", got, want)
+	}
+	if strings.TrimSpace(runningExec.Error) == "" || runningExec.EndedAt.IsZero() {
+		t.Fatalf(
+			"runningExec failure fields = (error=%q, endedAt=%v), want non-empty",
+			runningExec.Error,
+			runningExec.EndedAt,
 		)
 	}
 }
@@ -1756,11 +941,11 @@ func TestBootContinuesAfterCorruptExtensionAndKeepsHealthyExtensions(t *testing.
 }
 
 // builtinTombstoneOperator derives the operator actor that permanent removal and removal require.
-func builtinTombstoneOperator(t *testing.T) taskpkg.ActorContext {
+func builtinTombstoneOperator(t *testing.T) actorpkg.Context {
 	t.Helper()
-	actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "extension remove")
+	actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "extension remove")
 	if err != nil {
-		t.Fatalf("DeriveHumanActorContext() error = %v", err)
+		t.Fatalf("DeriveHumanContext() error = %v", err)
 	}
 	return actor
 }
@@ -3015,9 +2200,9 @@ body
 	})
 }
 
-// TestBootRunsWorkspaceTaskRunHookWithRelativeScriptPath verifies task hooks resolve relative scripts within their registered workspace.
-func TestBootRunsWorkspaceTaskRunHookWithRelativeScriptPath(t *testing.T) {
-	t.Run("Should run workspace task-run hook with relative script path", func(t *testing.T) {
+// TestBootRunsWorkspaceLoopExecutionHookWithRelativeScriptPath verifies Loop execution hooks resolve relative scripts within their registered workspace.
+func TestBootRunsWorkspaceLoopExecutionHookWithRelativeScriptPath(t *testing.T) {
+	t.Run("Should run workspace loop-execution hook with relative script path", func(t *testing.T) {
 		homePaths := integrationHomePaths(t)
 		cfg := testConfig(t, homePaths)
 		cfg.Skills.Enabled = false
@@ -3032,22 +2217,22 @@ func TestBootRunsWorkspaceTaskRunHookWithRelativeScriptPath(t *testing.T) {
 		}
 		writeDaemonFile(
 			t,
-			filepath.Join(workspaceRoot, compozyconfig.DirName, "hooks", "capture-task-run.sh"),
+			filepath.Join(workspaceRoot, compozyconfig.DirName, "hooks", "capture-loop-execution.sh"),
 			"#!/bin/sh\ncat > \"$1\"\n",
 		)
 		if err := os.Chmod(
-			filepath.Join(workspaceRoot, compozyconfig.DirName, "hooks", "capture-task-run.sh"),
+			filepath.Join(workspaceRoot, compozyconfig.DirName, "hooks", "capture-loop-execution.sh"),
 			0o755,
 		); err != nil {
-			t.Fatalf("os.Chmod(capture-task-run.sh) error = %v", err)
+			t.Fatalf("os.Chmod(capture-loop-execution.sh) error = %v", err)
 		}
 		writeDaemonFile(t, filepath.Join(workspaceRoot, compozyconfig.DirName, "config.toml"), `
 [[hooks.declarations]]
-name = "workspace-task-run"
-event = "task.run.enqueued"
+name = "workspace-loop-execution"
+event = "loop.execution.enqueued"
 mode = "sync"
 command = "/bin/sh"
-args = [".compozy/hooks/capture-task-run.sh", ".compozy/task-run-enqueued.json"]
+args = [".compozy/hooks/capture-loop-execution.sh", ".compozy/loop-execution-enqueued.json"]
 `)
 
 		resolvedWorkspace := seedDaemonWorkspace(t, homePaths, workspaceRoot)
@@ -3085,31 +2270,39 @@ args = [".compozy/hooks/capture-task-run.sh", ".compozy/task-run-enqueued.json"]
 			t.Fatal("boot() did not initialize daemon hooks")
 		}
 
-		payload := hookspkg.TaskRunEnqueuedPayload{
-			Event:       hookspkg.HookTaskRunEnqueued,
-			Timestamp:   time.Date(2026, 4, 26, 19, 30, 0, 0, time.UTC),
-			TaskID:      "task-1",
-			RunID:       "run-1",
-			WorkspaceID: resolvedWorkspace.ID,
-
+		hookTime := time.Date(2026, 4, 26, 19, 30, 0, 0, time.UTC)
+		payload := hookspkg.LoopExecutionEnqueuedPayload{
+			Event:          hookspkg.HookLoopExecutionEnqueued,
+			Timestamp:      hookTime,
+			ProfileID:      store.DefaultProfileID,
+			WorkspaceID:    resolvedWorkspace.ID,
+			ExecutionID:    "exec-1",
+			LoopRunID:      "looprun-1",
+			LoopName:       "workspace-loop",
+			NodeID:         "step_1",
+			Kind:           string(execution.KindWorker),
+			Attempt:        1,
 			AgentName:      "qa",
-			TaskStatus:     "ready",
-			RunStatus:      "queued",
-			IdempotencyKey: "task.start.task-1",
+			ActorKind:      string(actorpkg.KindDaemon),
+			ActorID:        "loop-coordinator",
+			OriginKind:     string(actorpkg.OriginKindDaemon),
+			OriginRef:      "daemon.loop-coordinator",
+			QueuedAt:       hookTime,
+			IdempotencyKey: "loop.exec.1",
 		}
 
-		outputPath := filepath.Join(workspaceRoot, compozyconfig.DirName, "task-run-enqueued.json")
+		outputPath := filepath.Join(workspaceRoot, compozyconfig.DirName, "loop-execution-enqueued.json")
 		outside := payload
 		outside.WorkspaceID = "ws-outside"
-		if _, err := d.hooks.DispatchTaskRunEnqueued(testutil.Context(t), outside); err != nil {
-			t.Fatalf("DispatchTaskRunEnqueued(outside workspace) error = %v", err)
+		if _, err := d.hooks.DispatchLoopExecutionEnqueued(testutil.Context(t), outside); err != nil {
+			t.Fatalf("DispatchLoopExecutionEnqueued(outside workspace) error = %v", err)
 		}
 		if _, err := os.Stat(outputPath); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("outside workspace dispatched the hook: stat error = %v", err)
 		}
 
-		if _, err := d.hooks.DispatchTaskRunEnqueued(testutil.Context(t), payload); err != nil {
-			t.Fatalf("DispatchTaskRunEnqueued() error = %v", err)
+		if _, err := d.hooks.DispatchLoopExecutionEnqueued(testutil.Context(t), payload); err != nil {
+			t.Fatalf("DispatchLoopExecutionEnqueued() error = %v", err)
 		}
 
 		body, err := os.ReadFile(outputPath)
@@ -3117,14 +2310,14 @@ args = [".compozy/hooks/capture-task-run.sh", ".compozy/task-run-enqueued.json"]
 			t.Fatalf("os.ReadFile(%q) error = %v", outputPath, err)
 		}
 
-		var captured hookspkg.TaskRunEnqueuedPayload
+		var captured hookspkg.LoopExecutionEnqueuedPayload
 		if err := json.Unmarshal(body, &captured); err != nil {
-			t.Fatalf("json.Unmarshal(task run hook payload) error = %v; body=%s", err, string(body))
+			t.Fatalf("json.Unmarshal(loop execution hook payload) error = %v; body=%s", err, string(body))
 		}
-		if captured.Event != hookspkg.HookTaskRunEnqueued ||
+		if captured.Event != hookspkg.HookLoopExecutionEnqueued ||
 			captured.WorkspaceID != resolvedWorkspace.ID ||
-			captured.RunID != "run-1" {
-			t.Fatalf("captured payload = %#v, want enqueued payload for the seeded workspace run", captured)
+			captured.ExecutionID != "exec-1" {
+			t.Fatalf("captured payload = %#v, want enqueued payload for the seeded workspace execution", captured)
 		}
 	})
 }
@@ -3495,155 +2688,6 @@ func integrationHomePaths(t *testing.T) compozyconfig.HomePaths {
 	return homePaths
 }
 
-func bootDetachedHarnessIntegrationDaemon(
-	t *testing.T,
-	homePaths compozyconfig.HomePaths,
-	cfg *compozyconfig.Config,
-	sessions *fakeSessionManager,
-) *Daemon {
-	t.Helper()
-
-	// Current-policy lookup requires the target definition even when no HEARTBEAT.md exists.
-	writeDaemonIntegrationAgentDef(t, homePaths, "coder", daemonSessionStopHelperCommand(t))
-
-	if sessions == nil {
-		sessions = &fakeSessionManager{}
-	}
-
-	daemonInstance, err := New(
-		WithHomePaths(homePaths),
-		WithConfig(cfg),
-		WithLogger(discardLogger()),
-	)
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	daemonInstance.newSessionManager = func(context.Context, SessionManagerDeps) (SessionManager, error) {
-		return sessions, nil
-	}
-	daemonInstance.newObserver = func(context.Context, RuntimeDeps) (Observer, error) {
-		return &fakeObserver{}, nil
-	}
-	daemonInstance.httpFactory = func(context.Context, RuntimeDeps) (Server, error) {
-		return &fakeServer{name: "http"}, nil
-	}
-	daemonInstance.udsFactory = func(context.Context, RuntimeDeps) (Server, error) {
-		return &fakeServer{name: "uds"}, nil
-	}
-	if err := daemonInstance.boot(testutil.Context(t)); err != nil {
-		t.Fatalf("boot() error = %v", err)
-	}
-	return daemonInstance
-}
-
-func seedDetachedHarnessSessionIndex(
-	t *testing.T,
-	homePaths compozyconfig.HomePaths,
-	infos []*session.Info,
-) {
-	t.Helper()
-
-	db, err := openDaemonTestGlobalDBAtPath(testutil.Context(t), homePaths.DatabaseFile)
-	if err != nil {
-		t.Fatalf("OpenGlobalDB() error = %v", err)
-	}
-	defer func() {
-		if err := db.Close(testutil.Context(t)); err != nil {
-			t.Fatalf("GlobalDB.Close() error = %v", err)
-		}
-	}()
-
-	insertedWorkspaces := make(map[string]struct{})
-	for _, info := range infos {
-		if info == nil {
-			continue
-		}
-
-		workspaceID := strings.TrimSpace(info.WorkspaceID)
-		if workspaceID == "" {
-			workspaceID = "global"
-		}
-		if _, ok := insertedWorkspaces[workspaceID]; !ok {
-			if err := ensureDetachedHarnessWorkspaceIndex(
-				t,
-				db,
-				homePaths,
-				workspaceID,
-				strings.TrimSpace(info.Workspace),
-			); err != nil {
-				t.Fatalf("ensureDetachedHarnessWorkspaceIndex(%q) error = %v", workspaceID, err)
-			}
-			insertedWorkspaces[workspaceID] = struct{}{}
-		}
-
-		agentName := strings.TrimSpace(info.AgentName)
-		if agentName == "" {
-			agentName = "daemon-test-agent"
-		}
-		if err := db.RegisterSession(testutil.Context(t), new(store.SessionInfo{
-			ProfileID:   info.ProfileID,
-			ID:          info.ID,
-			Name:        info.Name,
-			AgentName:   agentName,
-			WorkspaceID: workspaceID,
-
-			SessionType:   string(info.Type),
-			State:         string(info.State),
-			RuntimeStatus: store.SessionRuntimeUnbound,
-			CreatedAt:     time.Now().UTC(),
-			UpdatedAt:     time.Now().UTC(),
-		})); err != nil {
-			t.Fatalf("RegisterSession(%q) error = %v", info.ID, err)
-		}
-	}
-}
-
-func ensureDetachedHarnessWorkspaceIndex(
-	t *testing.T,
-	db *globaldb.GlobalDB,
-	homePaths compozyconfig.HomePaths,
-	workspaceID string,
-	workspaceRoot string,
-) error {
-	t.Helper()
-
-	if _, err := db.GetWorkspace(testutil.Context(t), workspaceID); err == nil {
-		return nil
-	} else if !errors.Is(err, workspacepkg.ErrWorkspaceNotFound) {
-		return fmt.Errorf("get workspace %q: %w", workspaceID, err)
-	}
-
-	rootDir := strings.TrimSpace(workspaceRoot)
-	if rootDir == "" {
-		rootDir = filepath.Join(homePaths.HomeDir, workspaceID)
-	}
-	if err := os.MkdirAll(rootDir, 0o755); err != nil {
-		return fmt.Errorf("mkdir workspace root %q: %w", rootDir, err)
-	}
-	if err := db.InsertWorkspace(testutil.Context(t), workspacepkg.Workspace{
-		ID:        workspaceID,
-		Name:      workspaceID,
-		RootDir:   rootDir,
-		CreatedAt: time.Now().UTC(),
-		UpdatedAt: time.Now().UTC(),
-	}); err != nil {
-		return fmt.Errorf("insert workspace %q: %w", workspaceID, err)
-	}
-	return nil
-}
-
-func cloneFakeSessionEvents(source map[string][]store.SessionEvent) map[string][]store.SessionEvent {
-	if len(source) == 0 {
-		return nil
-	}
-
-	cloned := make(map[string][]store.SessionEvent, len(source))
-	for sessionID, events := range source {
-		cloned[sessionID] = append([]store.SessionEvent(nil), events...)
-	}
-	return cloned
-}
-
 func TestDaemonSessionStopACPHelperProcess(t *testing.T) {
 	if os.Getenv(daemonSessionStopHelperEnvKey) != "1" {
 		return
@@ -3995,23 +3039,6 @@ func assertLifecycleHookPayload(
 			t.Fatalf("payload.Workspace = %q, want %q", payload.Workspace, wantWorkspace.RootDir)
 		}
 	})
-}
-
-func containsTaskEventType(events []taskpkg.Event, want string) bool {
-	for _, event := range events {
-		if event.EventType == want {
-			return true
-		}
-	}
-	return false
-}
-
-func taskEventTypes(events []taskpkg.Event) []string {
-	types := make([]string, 0, len(events))
-	for _, event := range events {
-		types = append(types, event.EventType)
-	}
-	return types
 }
 
 func waitForRuntimeCondition(

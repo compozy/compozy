@@ -11,13 +11,27 @@ import (
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/core"
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
+
+type crossWorkspaceUDSLoopStub struct {
+	core.LoopService
+	runFn func(context.Context, string, string, core.LoopRunInput) (contract.RunLoopResponse, error)
+}
+
+func (s crossWorkspaceUDSLoopStub) RunLoop(
+	ctx context.Context,
+	workspaceRef string,
+	loopName string,
+	input core.LoopRunInput,
+) (contract.RunLoopResponse, error) {
+	return s.runFn(ctx, workspaceRef, loopName, input)
+}
 
 func TestAgentMeRejectsInvalidCallerIdentity(t *testing.T) {
 	t.Parallel()
@@ -214,10 +228,10 @@ func TestAgentCrossWorkspaceUDSIdentityMapping(t *testing.T) {
 				}, nil
 			},
 		}
-		tasks := &stubTaskManager{
-			CreateTaskFn: func(context.Context, taskpkg.CreateTask, taskpkg.ActorContext) (*taskpkg.Task, error) {
-				t.Fatal("CreateTask() called after a denied UDS identity decision")
-				return nil, nil
+		loops := crossWorkspaceUDSLoopStub{
+			runFn: func(context.Context, string, string, core.LoopRunInput) (contract.RunLoopResponse, error) {
+				t.Fatal("RunLoop() called after a denied UDS identity decision")
+				return contract.RunLoopResponse{}, nil
 			},
 		}
 		workspaces := stubWorkspaceService{
@@ -228,7 +242,7 @@ func TestAgentCrossWorkspaceUDSIdentityMapping(t *testing.T) {
 				return workspacepkg.Workspace{ID: targetWorkspaceID, Name: "target"}, nil
 			},
 			ResolveFn: func(_ context.Context, ref string) (workspacepkg.ResolvedWorkspace, error) {
-				if ref != targetWorkspaceID {
+				if ref != targetWorkspaceID && ref != "target" {
 					t.Fatalf("Resolve() ref = %q, want %q", ref, targetWorkspaceID)
 				}
 				return workspacepkg.ResolvedWorkspace{
@@ -243,12 +257,11 @@ func TestAgentCrossWorkspaceUDSIdentityMapping(t *testing.T) {
 			manager,
 			stubObserver{},
 			nil,
-			tasks,
-
 			workspaces,
 			nil,
 			newTestHomePaths(t),
 		)
+		handlers.Loops = loops
 		handlers.MaskInternalErrors = false
 		handlers.WorkspaceAccess = apitestutil.StubWorkspaceAccessPolicy{
 			AuthorizeFn: func(_ context.Context, req workspaceaccess.Request) (workspaceaccess.Decision, error) {
@@ -266,8 +279,8 @@ func TestAgentCrossWorkspaceUDSIdentityMapping(t *testing.T) {
 		req := httptest.NewRequestWithContext(
 			t.Context(),
 			http.MethodPost,
-			"/api/tasks",
-			strings.NewReader(`{"scope":"workspace","workspace":"target","title":"Cross workspace"}`),
+			"/api/workspaces/target/loops/demo/run",
+			strings.NewReader(`{}`),
 		)
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set(agentidentity.HeaderSessionID, "sess-approve-reads")
@@ -282,7 +295,7 @@ func TestAgentCrossWorkspaceUDSIdentityMapping(t *testing.T) {
 			t.Fatalf("body = %s, want denial hint", recorder.Body.String())
 		}
 		if len(policyRequests) != 1 || policyRequests[0].Seam != workspaceaccess.SeamIdentity {
-			t.Fatalf("task policy requests = %#v, want identity seam", policyRequests)
+			t.Fatalf("loop policy requests = %#v, want identity seam", policyRequests)
 		}
 	})
 }

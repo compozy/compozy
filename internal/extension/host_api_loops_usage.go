@@ -143,7 +143,8 @@ func (h *HostAPIHandler) appendLoopUsageChildren(
 	readScope store.ReadScope,
 	result *extensioncontract.LoopsUsageResult,
 ) {
-	for index, child := range children {
+	for index := range children {
+		child := &children[index]
 		childRun, err := h.loopRuns.GetLoopRun(ctx, workspaceID, child.ID)
 		if err != nil || !readScope.Matches(childRun.ProfileID) {
 			result.Complete = false
@@ -152,12 +153,13 @@ func (h *HostAPIHandler) appendLoopUsageChildren(
 		}
 		if int64AdditionOverflows(result.TotalTokens, childRun.TokensUsed) {
 			result.Complete = false
-			for _, remainingChild := range children[index:] {
-				result.Missing = append(result.Missing, string(remainingChild.ID))
+			remaining := children[index:]
+			for remainingIndex := range remaining {
+				result.Missing = append(result.Missing, string(remaining[remainingIndex].ID))
 			}
 			return
 		}
-		result.Children = append(result.Children, loopRunUsageFromRun(childRun))
+		result.Children = append(result.Children, loopRunUsageFromRun(&childRun))
 		result.TotalTokens += childRun.TokensUsed
 	}
 }
@@ -170,7 +172,7 @@ func hostAPILoopUsageReadScope(ctx context.Context) store.ReadScope {
 	return store.ReadScope{AllProfiles: true}
 }
 
-func loopRunUsageFromRun(run looppkg.Run) extensioncontract.LoopRunUsage {
+func loopRunUsageFromRun(run *looppkg.Run) extensioncontract.LoopRunUsage {
 	return extensioncontract.LoopRunUsage{
 		RunID:      string(run.ID),
 		LoopName:   run.LoopName,

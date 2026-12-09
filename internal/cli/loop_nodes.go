@@ -219,7 +219,7 @@ func loopRunNodesOutputBundle(response contract.LoopRunNodesResponse) outputBund
 			loopRoundHeader,
 			cliStepHeader,
 			strings.ToUpper(stateKey),
-			"ATTEMPT",
+			loopAttemptHeader,
 			loopDurationHeader,
 			cliSessionHeader,
 		},
@@ -231,7 +231,7 @@ func loopRunNodesOutputBundle(response contract.LoopRunNodesResponse) outputBund
 			stateKey,
 			"attempt",
 			automationSessionIDKey,
-			"cell_task_id",
+			"latest_execution_id",
 		},
 		loopRunNodeHumanRow,
 		loopRunNodeTOONRow,
@@ -242,7 +242,14 @@ func loopRunNodesOutputBundle(response contract.LoopRunNodesResponse) outputBund
 			rows = append(rows, loopRunNodeHumanRow(node))
 		}
 		return renderLoopReadTable(
-			[]string{loopRoundHeader, cliStepHeader, cliStateHeader, "ATTEMPT", loopDurationHeader, cliSessionHeader},
+			[]string{
+				loopRoundHeader,
+				cliStepHeader,
+				cliStateHeader,
+				loopAttemptHeader,
+				loopDurationHeader,
+				cliSessionHeader,
+			},
 			rows,
 		), nil
 	}
@@ -277,7 +284,7 @@ func loopRunNodeTOONRow(item looppkg.RosterNode) []string {
 		string(item.State),
 		strconv.Itoa(item.Attempt),
 		item.SessionID,
-		item.CellTaskID,
+		item.LatestExecutionID,
 	}
 }
 
@@ -286,7 +293,7 @@ func loopNodesOutputBundle(response contract.LoopNodeInventoryResponse) outputBu
 		response,
 		response.Items,
 		"Loop nodes",
-		[]string{cliStateHeader, "RUN", "LOOP", "GEN", "NODE", "ITEM", "STATE AT"},
+		[]string{cliStateHeader, "RUN", cliLoopHeader, "GEN", loopNodeHeader, "ITEM", "STATE AT"},
 		"loop_nodes",
 		[]string{
 			stateKey,

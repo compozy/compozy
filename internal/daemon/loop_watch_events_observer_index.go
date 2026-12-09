@@ -10,12 +10,15 @@ import (
 	looppkg "github.com/compozy/compozy/internal/loop"
 )
 
+const loopWatchEventsHydratePageSize = 100
+
 func (o *loopWatchEventsObserver) Hydrate(ctx context.Context) error {
-	parked, err := o.store.ListParkedWatchEventSubscriptions(ctx)
+	waitStore, hasWaitStore := o.store.(loopWaitEventStore)
+	parked, err := o.listParkedWatchEventSubscriptions(ctx, hasWaitStore)
 	if err != nil {
 		return fmt.Errorf("daemon: hydrate loop watch-events observer: %w", err)
 	}
-	if waitStore, ok := o.store.(loopWaitEventStore); ok {
+	if hasWaitStore {
 		waits, waitErr := waitStore.ListParkedLoopWaitEventSubscriptions(ctx)
 		if waitErr != nil {
 			return fmt.Errorf("daemon: hydrate Loop event waits observer: %w", waitErr)
@@ -24,6 +27,46 @@ func (o *loopWatchEventsObserver) Hydrate(ctx context.Context) error {
 	}
 	o.replaceIndex(parked)
 	return nil
+}
+
+// listParkedWatchEventSubscriptions paginates the shared parked-watch listing. When the store also
+// provides wait-specific listing, Wait != nil rows are skipped here so wait subscriptions are not
+// double-indexed.
+func (o *loopWatchEventsObserver) listParkedWatchEventSubscriptions(
+	ctx context.Context,
+	skipEventWaits bool,
+) ([]looppkg.ParkedWatchEventSubscription, error) {
+	var parked []looppkg.ParkedWatchEventSubscription
+	var cursor looppkg.ParkedWatchEventScanCursor
+	for {
+		page, err := o.store.ListParkedWatchEventSubscriptions(ctx, cursor, loopWatchEventsHydratePageSize)
+		if err != nil {
+			return nil, err
+		}
+		if len(page) == 0 {
+			return parked, nil
+		}
+		for idx := range page {
+			entry := &page[idx]
+			if skipEventWaits && entry.Wait != nil {
+				continue
+			}
+			parked = append(parked, *entry)
+		}
+		if len(page) < loopWatchEventsHydratePageSize {
+			return parked, nil
+		}
+		last := &page[len(page)-1]
+		next := looppkg.ParkedWatchEventScanCursor{
+			WorkspaceID: last.WorkspaceID,
+			LoopRunID:   last.LoopRunID,
+			NodeID:      last.NodeID,
+		}
+		if next == cursor {
+			return parked, nil
+		}
+		cursor = next
+	}
 }
 
 func (o *loopWatchEventsObserver) refreshLoopRun(ctx context.Context, loopRunID string) error {
@@ -46,8 +89,8 @@ func (o *loopWatchEventsObserver) refreshLoopRun(ctx context.Context, loopRunID 
 func (o *loopWatchEventsObserver) replaceIndex(entries []looppkg.ParkedWatchEventSubscription) {
 	byKind := make(map[hookspkg.HookEvent][]looppkg.ParkedWatchEventSubscription)
 	byLoopRun := make(map[string]map[hookspkg.HookEvent]struct{})
-	for _, entry := range entries {
-		indexParkedWatchEventSubscription(byKind, byLoopRun, entry)
+	for idx := range entries {
+		indexParkedWatchEventSubscription(byKind, byLoopRun, &entries[idx])
 	}
 	o.mu.Lock()
 	o.byKind = byKind
@@ -62,8 +105,8 @@ func (o *loopWatchEventsObserver) replaceLoopRun(
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.removeLoopRunLocked(loopRunID)
-	for _, entry := range entries {
-		indexParkedWatchEventSubscription(o.byKind, o.byLoopRun, entry)
+	for idx := range entries {
+		indexParkedWatchEventSubscription(o.byKind, o.byLoopRun, &entries[idx])
 	}
 }
 
@@ -81,9 +124,9 @@ func (o *loopWatchEventsObserver) removeLoopRunLocked(loopRunID string) {
 	for kind := range o.byLoopRun[loopRunID] {
 		entries := o.byKind[kind]
 		kept := entries[:0]
-		for _, entry := range entries {
-			if strings.TrimSpace(entry.LoopRunID) != loopRunID {
-				kept = append(kept, entry)
+		for idx := range entries {
+			if strings.TrimSpace(entries[idx].LoopRunID) != loopRunID {
+				kept = append(kept, entries[idx])
 			}
 		}
 		clear(entries[len(kept):])
@@ -108,8 +151,11 @@ func (o *loopWatchEventsObserver) subscriptionsForKind(
 func indexParkedWatchEventSubscription(
 	byKind map[hookspkg.HookEvent][]looppkg.ParkedWatchEventSubscription,
 	byLoopRun map[string]map[hookspkg.HookEvent]struct{},
-	entry looppkg.ParkedWatchEventSubscription,
+	entry *looppkg.ParkedWatchEventSubscription,
 ) {
+	if entry == nil {
+		return
+	}
 	cloned := cloneParkedWatchEventSubscription(entry)
 	loopRunID := strings.TrimSpace(cloned.LoopRunID)
 	if loopRunID == "" {
@@ -134,15 +180,16 @@ func indexParkedWatchEventSubscription(
 }
 
 func cloneParkedWatchEventSubscription(
-	src looppkg.ParkedWatchEventSubscription,
+	src *looppkg.ParkedWatchEventSubscription,
 ) looppkg.ParkedWatchEventSubscription {
-	src.Inputs = maps.Clone(src.Inputs)
-	src.Subscriptions = append(src.Subscriptions[:0:0], src.Subscriptions...)
-	src.Cursors = maps.Clone(src.Cursors)
-	src.Contracts = maps.Clone(src.Contracts)
-	if src.Wait != nil {
-		wait := *src.Wait
-		src.Wait = &wait
+	cloned := *src
+	cloned.Inputs = maps.Clone(cloned.Inputs)
+	cloned.Subscriptions = append(cloned.Subscriptions[:0:0], cloned.Subscriptions...)
+	cloned.Cursors = maps.Clone(cloned.Cursors)
+	cloned.Contracts = maps.Clone(cloned.Contracts)
+	if cloned.Wait != nil {
+		wait := *cloned.Wait
+		cloned.Wait = &wait
 	}
-	return src
+	return cloned
 }

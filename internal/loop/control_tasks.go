@@ -6,11 +6,10 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 )
 
 func appendCoordinatorArtifactsForOutputs(
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	run Run,
 	generation int,
 	graph dsl.Graph,
@@ -18,18 +17,7 @@ func appendCoordinatorArtifactsForOutputs(
 	gatesEnabled bool,
 	outputs []GenerationOutput,
 ) error {
-	if err := appendCoordinatorTasksForOutputs(
-		plan,
-		run,
-		generation,
-		graph,
-		topology,
-		gatesEnabled,
-		outputs,
-	); err != nil {
-		return err
-	}
-	appendCoordinatorDependenciesForOutputs(
+	return appendCoordinatorCellsForOutputs(
 		plan,
 		run,
 		generation,
@@ -38,11 +26,10 @@ func appendCoordinatorArtifactsForOutputs(
 		gatesEnabled,
 		outputs,
 	)
-	return nil
 }
 
-func appendCoordinatorTasksForOutputs(
-	plan *task.CoordinatorCompletionPlan,
+func appendCoordinatorCellsForOutputs(
+	plan *CoordinatorCompletionPlan,
 	run Run,
 	generation int,
 	graph dsl.Graph,
@@ -50,11 +37,11 @@ func appendCoordinatorTasksForOutputs(
 	gatesEnabled bool,
 	outputs []GenerationOutput,
 ) error {
-	existing := make(map[string]struct{}, len(plan.NodeTasks))
-	for _, spec := range plan.NodeTasks {
-		existing[spec.TaskID] = struct{}{}
+	existing := make(map[generationOutputKey]struct{}, len(plan.NodeCells))
+	for _, spec := range plan.NodeCells {
+		existing[generationOutputKey{nodeID: string(spec.NodeID), itemIndex: spec.ItemIndex}] = struct{}{}
 	}
-	planned := coordinatorPlannedNodeTaskIDs(plan.NodeRuns)
+	planned := coordinatorPlannedNodeCells(plan.NodeExecutions)
 	for _, output := range sortedGenerationOutputs(outputs) {
 		if GenerationOutputStatusParked(output.Status) {
 			continue
@@ -69,208 +56,40 @@ func appendCoordinatorTasksForOutputs(
 		if isCoordinatorOwnedNodeWithGates(node, gatesEnabled) {
 			continue
 		}
-		taskID := coordinatorNodeTaskID(run.ID, generation, node.ID, output.ItemIndex)
-		if _, ok := planned[taskID]; !ok {
+		key := generationOutputKey{nodeID: string(node.ID), itemIndex: output.ItemIndex}
+		if _, ok := planned[key]; !ok {
 			continue
 		}
-		if _, ok := existing[taskID]; ok {
+		if _, ok := existing[key]; ok {
 			continue
 		}
 		metadata, err := coordinatorNodeMetadataForOutput(run, generation, node, topology, outputs, output)
 		if err != nil {
 			return err
 		}
-		plan.NodeTasks = append(plan.NodeTasks, task.CoordinatorTaskSpec{
-			TaskID: taskID,
-			Title:  fmt.Sprintf("Loop %s node %s", run.LoopName, node.ID),
-			Description: fmt.Sprintf(
-				"Generation %d node %s for loop run %s.",
-				generation,
-				node.ID,
-				run.ID,
-			),
-			Metadata: metadata,
+		plan.NodeCells = append(plan.NodeCells, CoordinatorCellSpec{
+			CellID:     coordinatorNodeCellID(run.ID, generation, node.ID, output.ItemIndex),
+			Generation: generation,
+			NodeID:     node.ID,
+			ItemIndex:  output.ItemIndex,
+			Label:      fmt.Sprintf("Loop %s node %s", run.LoopName, node.ID),
+			Metadata:   metadata,
 		})
-		existing[taskID] = struct{}{}
+		existing[key] = struct{}{}
 	}
 	return nil
 }
 
-func appendCoordinatorDependenciesForOutputs(
-	plan *task.CoordinatorCompletionPlan,
-	run Run,
-	generation int,
-	graph dsl.Graph,
-	topology controlTopology,
-	gatesEnabled bool,
-	outputs []GenerationOutput,
-) {
-	existing := make(map[string]struct{}, len(plan.Dependencies))
-	for _, dependency := range plan.Dependencies {
-		existing[dependencyKey(dependency.TaskID, dependency.DependsOnTaskID)] = struct{}{}
-	}
-	planned := coordinatorPlannedNodeTaskIDs(plan.NodeRuns)
-	outputMap := generationOutputMap(outputs)
-	for _, output := range sortedGenerationOutputs(outputs) {
-		if GenerationOutputStatusParked(output.Status) {
+func coordinatorPlannedNodeCells(execs []CoordinatorEnqueueSpec) map[generationOutputKey]struct{} {
+	cells := make(map[generationOutputKey]struct{}, len(execs))
+	for _, exec := range execs {
+		nodeID := strings.TrimSpace(exec.NodeID)
+		if nodeID == "" || exec.ItemIndex == nil {
 			continue
 		}
-		if _, parked := requiredParkedProducerOutput(graph, topology, outputs, output); parked {
-			continue
-		}
-		nodeID := dsl.NodeID(output.NodeID)
-		node, ok := graphNode(graph, nodeID)
-		if !ok || isCoordinatorOwnedNodeWithGates(node, gatesEnabled) {
-			continue
-		}
-		taskID := coordinatorNodeTaskID(run.ID, generation, nodeID, output.ItemIndex)
-		if _, ok := planned[taskID]; !ok {
-			continue
-		}
-		for _, dependency := range topology.dependencies[nodeID] {
-			dependencyNode, ok := graphNode(graph, dependency)
-			if !ok || isCoordinatorOwnedNodeWithGates(dependencyNode, gatesEnabled) {
-				continue
-			}
-			if isAuthoredErrorRouteDependency(dependencyNode, nodeID) {
-				continue
-			}
-			dependencyOutputs := dependencyOutputsForTaskDependency(
-				graph,
-				topology,
-				outputMap,
-				nodeID,
-				dependency,
-				output.ItemIndex,
-			)
-			for _, dependencyOutput := range dependencyOutputs {
-				if dependencyOutput.NodeID == "" || GenerationOutputStatusParked(dependencyOutput.Status) {
-					continue
-				}
-				if !generationOutputOwnsTaskInGeneration(
-					run,
-					generation,
-					dependencyNode,
-					dependencyOutput,
-				) {
-					continue
-				}
-				dependsOnTaskID := coordinatorNodeTaskID(
-					run.ID,
-					generation,
-					dsl.NodeID(dependencyOutput.NodeID),
-					dependencyOutput.ItemIndex,
-				)
-				key := dependencyKey(taskID, dependsOnTaskID)
-				if _, ok := existing[key]; ok {
-					continue
-				}
-				plan.Dependencies = append(plan.Dependencies, task.CoordinatorDependencySpec{
-					TaskID:          taskID,
-					DependsOnTaskID: dependsOnTaskID,
-					Kind:            task.DependencyKindBlocks,
-				})
-				existing[key] = struct{}{}
-			}
-		}
+		cells[generationOutputKey{nodeID: nodeID, itemIndex: *exec.ItemIndex}] = struct{}{}
 	}
-}
-
-func coordinatorPlannedNodeTaskIDs(runs []task.EnqueueSpec) map[string]struct{} {
-	taskIDs := make(map[string]struct{}, len(runs))
-	for _, run := range runs {
-		taskID := strings.TrimSpace(run.TaskID)
-		if taskID != "" {
-			taskIDs[taskID] = struct{}{}
-		}
-	}
-	return taskIDs
-}
-
-func generationOutputOwnsTaskInGeneration(
-	run Run,
-	generation int,
-	node dsl.Node,
-	output GenerationOutput,
-) bool {
-	taskRunID := strings.TrimSpace(output.TaskRunID)
-	if taskRunID == "" || outputRefMarksSkippedRoute(output.OutputRef) {
-		return false
-	}
-	if dsl.ActionKind(node.Kind) == dsl.ActionGoal {
-		baseRunID := coordinatorNodeRunID(run.ID, generation, node.ID, output.ItemIndex)
-		return strings.HasPrefix(taskRunID, baseRunID+":goal-segment:")
-	}
-	return taskRunID == NodeCellAttemptRunID(
-		run.ID,
-		generation,
-		string(node.ID),
-		output.ItemIndex,
-		output.Attempt,
-	)
-}
-
-func isAuthoredErrorRouteDependency(source dsl.Node, target dsl.NodeID) bool {
-	policy := nodeErrorPolicy(source)
-	return policy != nil && policy.Route == target
-}
-
-func dependencyOutputsForTaskDependency(
-	graph dsl.Graph,
-	topology controlTopology,
-	outputs map[generationOutputKey]GenerationOutput,
-	nodeID dsl.NodeID,
-	dependency dsl.NodeID,
-	itemIndex int,
-) []GenerationOutput {
-	if fanOutID, ok := topology.isCollectForFanOut(nodeID); ok {
-		if _, inScope := topology.fanOutScopes[fanOutID].body[dependency]; inScope {
-			branchCount := maxExistingItemIndex(graph, topology, outputs, dependency) + 1
-			dependencies := make([]GenerationOutput, 0, branchCount)
-			for idx := range branchCount {
-				if output, ok := outputs[generationOutputKey{nodeID: string(dependency), itemIndex: idx}]; ok {
-					dependencies = append(dependencies, output)
-				}
-			}
-			return dependencies
-		}
-	}
-	if topology.sameFanOutBody(nodeID, dependency) {
-		if output, ok := outputs[generationOutputKey{nodeID: string(dependency), itemIndex: itemIndex}]; ok {
-			return []GenerationOutput{output}
-		}
-		return nil
-	}
-	if output, ok := outputs[generationOutputKey{nodeID: string(dependency), itemIndex: 0}]; ok {
-		return []GenerationOutput{output}
-	}
-	return nil
-}
-
-func maxExistingItemIndex(
-	graph dsl.Graph,
-	topology controlTopology,
-	outputs map[generationOutputKey]GenerationOutput,
-	nodeID dsl.NodeID,
-) int {
-	maxIndex := -1
-	for key := range outputs {
-		if key.nodeID != string(nodeID) {
-			continue
-		}
-		if !graphNodeExists(graph, dsl.NodeID(key.nodeID)) {
-			continue
-		}
-		if _, ok := topology.inFanOutBody(dsl.NodeID(key.nodeID)); !ok {
-			continue
-		}
-		maxIndex = max(maxIndex, key.itemIndex)
-	}
-	return maxIndex
-}
-
-func dependencyKey(taskID string, dependsOnTaskID string) string {
-	return taskID + "\x00" + dependsOnTaskID
+	return cells
 }
 
 func coordinatorNodeMetadataForOutput(

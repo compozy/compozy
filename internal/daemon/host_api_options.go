@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 
-	"github.com/compozy/compozy/internal/api/core"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
@@ -16,8 +15,7 @@ func buildHostAPIOptions(
 ) []extensionpkg.HostAPIOption {
 	opts := []extensionpkg.HostAPIOption{
 		extensionpkg.WithHostAPIAutomationGetter(deps.Automation),
-		extensionpkg.WithHostAPITaskManager(deps.Tasks),
-		extensionpkg.WithHostAPITaskCatalogFilterMapper(core.ApplyTaskLoopCatalogFilters),
+		extensionpkg.WithHostAPILoopExecutions(deps.LoopExecutions),
 		extensionpkg.WithHostAPIModelCatalogService(deps.ModelCatalog),
 		extensionpkg.WithHostAPICapabilityChecker(capChecker),
 		extensionpkg.WithHostAPIWorkspaceResolver(deps.WorkspaceResolver),

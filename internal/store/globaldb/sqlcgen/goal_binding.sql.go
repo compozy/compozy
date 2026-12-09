@@ -46,7 +46,7 @@ WHERE loop_run_id = ?5 AND generation = ?6
   AND node_id = ?7 AND item_index = ?8
   AND control_epoch = ?9 AND phase = ?10
   AND prompt_attempt = ?11
-  AND COALESCE(task_run_id, '') = ?12
+  AND COALESCE(execution_id, '') = ?12
   AND COALESCE(queue_entry_id, '') = ?13
   AND COALESCE(prompt_id, '') = ?14
   AND COALESCE(binding_epoch, 0) = ?15
@@ -66,7 +66,7 @@ type AdvanceGoalCheckpointBindingAttemptParams struct {
 	ControlEpoch          int64          `json:"control_epoch"`
 	Phase                 string         `json:"phase"`
 	PromptAttempt         int64          `json:"prompt_attempt"`
-	TaskRunID             sql.NullString `json:"task_run_id"`
+	ExecutionID           sql.NullString `json:"execution_id"`
 	QueueEntryID          sql.NullString `json:"queue_entry_id"`
 	PromptID              sql.NullString `json:"prompt_id"`
 	ExpectedBindingEpoch  sql.NullInt64  `json:"expected_binding_epoch"`
@@ -87,7 +87,7 @@ func (q *Queries) AdvanceGoalCheckpointBindingAttempt(ctx context.Context, arg A
 		arg.ControlEpoch,
 		arg.Phase,
 		arg.PromptAttempt,
-		arg.TaskRunID,
+		arg.ExecutionID,
 		arg.QueueEntryID,
 		arg.PromptID,
 		arg.ExpectedBindingEpoch,

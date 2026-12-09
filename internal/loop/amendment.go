@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/compozy/compozy/internal/task"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 )
 
 var (
@@ -32,7 +32,7 @@ type AmendInput struct {
 	Payload     json.RawMessage
 	Schema      json.RawMessage
 	Reason      string
-	Actor       task.ActorContext
+	Actor       actorpkg.Context
 	RequestedAt time.Time
 }
 

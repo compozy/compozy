@@ -39,7 +39,7 @@ const (
 // BudgetBoundarySnapshot carries cumulative task usage at one effect boundary.
 type BudgetBoundarySnapshot struct {
 	Key                  TurnKey
-	TaskRunID            string
+	ExecutionID          string
 	ExpectedControlEpoch int64
 	ExpectedBindingEpoch int64
 	ExpectedPhase        string

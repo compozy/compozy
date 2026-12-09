@@ -16,7 +16,7 @@ func validateClaimPreparedWorkRequest(req goal.ClaimPreparedWorkPromptRequest) e
 		return err
 	}
 	if req.ExpectedControlEpoch < 1 || req.BindingEpoch < 1 ||
-		strings.TrimSpace(req.TaskRunID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
+		strings.TrimSpace(req.ExecutionID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
 		strings.TrimSpace(req.PromptID) == "" || strings.TrimSpace(req.SessionID) == "" ||
 		strings.TrimSpace(req.BindingHandle) == "" || req.UsageBaseTokens < 0 ||
 		(!req.UsageBaseReported && req.UsageBaseTokens != 0) ||
@@ -31,7 +31,7 @@ func validateClaimPreparedCompactionRequest(req goal.ClaimPreparedCompactionRequ
 		return err
 	}
 	if req.ExpectedControlEpoch < 1 || req.BindingEpoch < 1 ||
-		strings.TrimSpace(req.TaskRunID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
+		strings.TrimSpace(req.ExecutionID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
 		strings.TrimSpace(req.PromptID) == "" || strings.TrimSpace(req.SessionID) == "" ||
 		strings.TrimSpace(req.BindingHandle) == "" || req.UsageBaseTokens < 0 ||
 		(!req.UsageBaseReported && req.UsageBaseTokens != 0) ||
@@ -68,7 +68,7 @@ func validateGoalDecisionGrant(
 
 func projectGoalCheckpointCounts(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	key goal.TurnKey,
 	status string,
 	turnsUsed int,

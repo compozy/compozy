@@ -112,9 +112,10 @@ describe("app registry", () => {
     expect(filesProjectForOpen({ windows: { w1: user }, focusedId: "w1" }, "ws_1")).toBe("ws_1");
   });
 
-  it("Should own the desktop root exactly (no prefix bleed)", () => {
+  it("Should own the desktop root exactly (no prefix bleed) and leave /tasks unregistered", () => {
     expect(resolveAppForPath("/")?.app.id).toBe("dashboard");
-    expect(resolveAppForPath("/tasks")?.app.id).toBe("tasks");
+    expect(resolveAppForPath("/loops")?.app.id).toBe("loops");
+    expect(resolveAppForPath("/tasks")).toBeNull();
   });
 });
 
@@ -143,27 +144,6 @@ const FALLBACK_CASES: readonly FallbackCase[] = [
   { app: "settings", label: "General", pathname: "/settings/general" },
   { app: "settings", label: "a lazy section", pathname: "/settings/providers" },
   { app: "settings", label: "a retired section", pathname: "/settings/defaults" },
-  { app: "tasks", label: "the list", pathname: "/tasks", strip: true },
-  {
-    app: "tasks",
-    label: "the kanban board",
-    pathname: "/tasks",
-    search: { mode: "kanban" },
-    strip: true,
-  },
-  { app: "tasks", label: "the inbox", pathname: "/tasks", search: { mode: "inbox" }, strip: true },
-  {
-    app: "tasks",
-    label: "the dashboard",
-    pathname: "/tasks",
-    search: { mode: "dashboard" },
-    strip: true,
-  },
-  { app: "tasks", label: "the new-task dialog over the list", pathname: "/tasks/new", strip: true },
-  { app: "tasks", label: "a task", pathname: "/tasks/t1" },
-  { app: "tasks", label: "a task's runs tab", pathname: "/tasks/t1", search: { tab: "runs" } },
-  { app: "tasks", label: "a task being edited", pathname: "/tasks/t1/edit" },
-  { app: "tasks", label: "a run", pathname: "/tasks/t1/runs/r1" },
   { app: "loops", label: "the catalog", pathname: "/loops", strip: true },
   {
     app: "loops",

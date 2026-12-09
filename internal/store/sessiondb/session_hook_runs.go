@@ -50,7 +50,7 @@ func (s *SessionDB) QueryHookRuns(ctx context.Context, query store.HookRunQuery)
 		)
 	}
 	if event := strings.TrimSpace(query.Event); event != "" {
-		if err := hookspkg.HookEvent(event).Validate(); err != nil {
+		if err := hookspkg.HookEvent(event).ValidateStored(); err != nil {
 			return nil, err
 		}
 	}
@@ -168,7 +168,7 @@ func (s *SessionDB) scanHookRunRecord(scanner rowScanner) (hookspkg.HookRunRecor
 	}
 
 	record.Event = hookspkg.HookEvent(strings.TrimSpace(event))
-	if err := record.Event.Validate(); err != nil {
+	if err := record.Event.ValidateStored(); err != nil {
 		return hookspkg.HookRunRecord{}, err
 	}
 	if err := record.Source.UnmarshalText([]byte(strings.TrimSpace(source))); err != nil {

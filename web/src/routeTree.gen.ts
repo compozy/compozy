@@ -63,8 +63,7 @@ import { Route as AppSettingsRolesRouteImport } from './routes/_app/settings/rol
 import { Route as AppSettingsShortcutsRouteImport } from './routes/_app/settings/shortcuts'
 import { Route as AppSettingsSkillsRouteImport } from './routes/_app/settings/skills'
 import { Route as AppSettingsTerminalRouteImport } from './routes/_app/settings/terminal'
-import { Route as AppTasksIdRouteImport } from './routes/_app/tasks.$id'
-import { Route as AppTasksNewRouteImport } from './routes/_app/tasks.new'
+import { Route as AppTasksSplatRouteImport } from './routes/_app/tasks.$'
 import { Route as AppTerminalIndexRouteImport } from './routes/_app/terminal/index'
 import { Route as AppTerminalTerminalIdRouteImport } from './routes/_app/terminal/$terminalId'
 import { Route as AppTriggersTriggerIdRouteImport } from './routes/_app/triggers.$triggerId'
@@ -78,9 +77,7 @@ import { Route as AppLoopsNameConfigureRouteImport } from './routes/_app/loops.$
 import { Route as AppLoopsNameEditorRouteImport } from './routes/_app/loops.$name.editor'
 import { Route as AppLoopsNameRunRouteImport } from './routes/_app/loops.$name.run'
 import { Route as AppMarketplaceCategoriesCategoryRouteImport } from './routes/_app/marketplace.categories.$category'
-import { Route as AppTasksIdEditRouteImport } from './routes/_app/tasks.$id.edit'
 import { Route as AppAgentsNameSessionsIdRouteImport } from './routes/_app/agents.$name.sessions.$id'
-import { Route as AppTasksIdRunsRunIdRouteImport } from './routes/_app/tasks.$id.runs.$runId'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -353,14 +350,9 @@ const AppSettingsTerminalRoute = AppSettingsTerminalRouteImport.update({
   path: '/terminal',
   getParentRoute: () => AppSettingsRoute,
 } as any)
-const AppTasksIdRoute = AppTasksIdRouteImport.update({
-  id: '/$id',
-  path: '/$id',
-  getParentRoute: () => AppTasksRoute,
-} as any)
-const AppTasksNewRoute = AppTasksNewRouteImport.update({
-  id: '/new',
-  path: '/new',
+const AppTasksSplatRoute = AppTasksSplatRouteImport.update({
+  id: '/$',
+  path: '/$',
   getParentRoute: () => AppTasksRoute,
 } as any)
 const AppTerminalIndexRoute = AppTerminalIndexRouteImport.update({
@@ -430,20 +422,10 @@ const AppMarketplaceCategoriesCategoryRoute =
     path: '/categories/$category',
     getParentRoute: () => AppMarketplaceRoute,
   } as any)
-const AppTasksIdEditRoute = AppTasksIdEditRouteImport.update({
-  id: '/edit',
-  path: '/edit',
-  getParentRoute: () => AppTasksIdRoute,
-} as any)
 const AppAgentsNameSessionsIdRoute = AppAgentsNameSessionsIdRouteImport.update({
   id: '/sessions/$id',
   path: '/sessions/$id',
   getParentRoute: () => AppAgentsNameRoute,
-} as any)
-const AppTasksIdRunsRunIdRoute = AppTasksIdRunsRunIdRouteImport.update({
-  id: '/runs/$runId',
-  path: '/runs/$runId',
-  getParentRoute: () => AppTasksIdRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
@@ -496,8 +478,7 @@ export interface FileRoutesByFullPath {
   '/settings/shortcuts': typeof AppSettingsShortcutsRoute
   '/settings/skills': typeof AppSettingsSkillsRoute
   '/settings/terminal': typeof AppSettingsTerminalRoute
-  '/tasks/$id': typeof AppTasksIdRouteWithChildren
-  '/tasks/new': typeof AppTasksNewRoute
+  '/tasks/$': typeof AppTasksSplatRoute
   '/terminal/$terminalId': typeof AppTerminalTerminalIdRoute
   '/triggers/$triggerId': typeof AppTriggersTriggerIdRoute
   '/agents/': typeof AppAgentsIndexRoute
@@ -514,10 +495,8 @@ export interface FileRoutesByFullPath {
   '/loops/$name/editor': typeof AppLoopsNameEditorRoute
   '/loops/$name/run': typeof AppLoopsNameRunRoute
   '/marketplace/categories/$category': typeof AppMarketplaceCategoriesCategoryRoute
-  '/tasks/$id/edit': typeof AppTasksIdEditRoute
   '/agents/$name/': typeof AppAgentsNameIndexRoute
   '/agents/$name/sessions/$id': typeof AppAgentsNameSessionsIdRoute
-  '/tasks/$id/runs/$runId': typeof AppTasksIdRunsRunIdRoute
 }
 export interface FileRoutesByTo {
   '/design-system': typeof DesignSystemRoute
@@ -563,8 +542,7 @@ export interface FileRoutesByTo {
   '/settings/shortcuts': typeof AppSettingsShortcutsRoute
   '/settings/skills': typeof AppSettingsSkillsRoute
   '/settings/terminal': typeof AppSettingsTerminalRoute
-  '/tasks/$id': typeof AppTasksIdRouteWithChildren
-  '/tasks/new': typeof AppTasksNewRoute
+  '/tasks/$': typeof AppTasksSplatRoute
   '/terminal/$terminalId': typeof AppTerminalTerminalIdRoute
   '/triggers/$triggerId': typeof AppTriggersTriggerIdRoute
   '/agents': typeof AppAgentsIndexRoute
@@ -581,10 +559,8 @@ export interface FileRoutesByTo {
   '/loops/$name/editor': typeof AppLoopsNameEditorRoute
   '/loops/$name/run': typeof AppLoopsNameRunRoute
   '/marketplace/categories/$category': typeof AppMarketplaceCategoriesCategoryRoute
-  '/tasks/$id/edit': typeof AppTasksIdEditRoute
   '/agents/$name': typeof AppAgentsNameIndexRoute
   '/agents/$name/sessions/$id': typeof AppAgentsNameSessionsIdRoute
-  '/tasks/$id/runs/$runId': typeof AppTasksIdRunsRunIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -638,8 +614,7 @@ export interface FileRoutesById {
   '/_app/settings/shortcuts': typeof AppSettingsShortcutsRoute
   '/_app/settings/skills': typeof AppSettingsSkillsRoute
   '/_app/settings/terminal': typeof AppSettingsTerminalRoute
-  '/_app/tasks/$id': typeof AppTasksIdRouteWithChildren
-  '/_app/tasks/new': typeof AppTasksNewRoute
+  '/_app/tasks/$': typeof AppTasksSplatRoute
   '/_app/terminal/$terminalId': typeof AppTerminalTerminalIdRoute
   '/_app/triggers/$triggerId': typeof AppTriggersTriggerIdRoute
   '/_app/agents/': typeof AppAgentsIndexRoute
@@ -656,10 +631,8 @@ export interface FileRoutesById {
   '/_app/loops/$name/editor': typeof AppLoopsNameEditorRoute
   '/_app/loops/$name/run': typeof AppLoopsNameRunRoute
   '/_app/marketplace/categories/$category': typeof AppMarketplaceCategoriesCategoryRoute
-  '/_app/tasks/$id/edit': typeof AppTasksIdEditRoute
   '/_app/agents/$name/': typeof AppAgentsNameIndexRoute
   '/_app/agents/$name/sessions/$id': typeof AppAgentsNameSessionsIdRoute
-  '/_app/tasks/$id/runs/$runId': typeof AppTasksIdRunsRunIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -713,8 +686,7 @@ export interface FileRouteTypes {
     | '/settings/shortcuts'
     | '/settings/skills'
     | '/settings/terminal'
-    | '/tasks/$id'
-    | '/tasks/new'
+    | '/tasks/$'
     | '/terminal/$terminalId'
     | '/triggers/$triggerId'
     | '/agents/'
@@ -731,10 +703,8 @@ export interface FileRouteTypes {
     | '/loops/$name/editor'
     | '/loops/$name/run'
     | '/marketplace/categories/$category'
-    | '/tasks/$id/edit'
     | '/agents/$name/'
     | '/agents/$name/sessions/$id'
-    | '/tasks/$id/runs/$runId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/design-system'
@@ -780,8 +750,7 @@ export interface FileRouteTypes {
     | '/settings/shortcuts'
     | '/settings/skills'
     | '/settings/terminal'
-    | '/tasks/$id'
-    | '/tasks/new'
+    | '/tasks/$'
     | '/terminal/$terminalId'
     | '/triggers/$triggerId'
     | '/agents'
@@ -798,10 +767,8 @@ export interface FileRouteTypes {
     | '/loops/$name/editor'
     | '/loops/$name/run'
     | '/marketplace/categories/$category'
-    | '/tasks/$id/edit'
     | '/agents/$name'
     | '/agents/$name/sessions/$id'
-    | '/tasks/$id/runs/$runId'
   id:
     | '__root__'
     | '/_app'
@@ -854,8 +821,7 @@ export interface FileRouteTypes {
     | '/_app/settings/shortcuts'
     | '/_app/settings/skills'
     | '/_app/settings/terminal'
-    | '/_app/tasks/$id'
-    | '/_app/tasks/new'
+    | '/_app/tasks/$'
     | '/_app/terminal/$terminalId'
     | '/_app/triggers/$triggerId'
     | '/_app/agents/'
@@ -872,10 +838,8 @@ export interface FileRouteTypes {
     | '/_app/loops/$name/editor'
     | '/_app/loops/$name/run'
     | '/_app/marketplace/categories/$category'
-    | '/_app/tasks/$id/edit'
     | '/_app/agents/$name/'
     | '/_app/agents/$name/sessions/$id'
-    | '/_app/tasks/$id/runs/$runId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1264,18 +1228,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsTerminalRouteImport
       parentRoute: typeof AppSettingsRoute
     }
-    '/_app/tasks/$id': {
-      id: '/_app/tasks/$id'
-      path: '/$id'
-      fullPath: '/tasks/$id'
-      preLoaderRoute: typeof AppTasksIdRouteImport
-      parentRoute: typeof AppTasksRoute
-    }
-    '/_app/tasks/new': {
-      id: '/_app/tasks/new'
-      path: '/new'
-      fullPath: '/tasks/new'
-      preLoaderRoute: typeof AppTasksNewRouteImport
+    '/_app/tasks/$': {
+      id: '/_app/tasks/$'
+      path: '/$'
+      fullPath: '/tasks/$'
+      preLoaderRoute: typeof AppTasksSplatRouteImport
       parentRoute: typeof AppTasksRoute
     }
     '/_app/terminal/': {
@@ -1369,26 +1326,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMarketplaceCategoriesCategoryRouteImport
       parentRoute: typeof AppMarketplaceRoute
     }
-    '/_app/tasks/$id/edit': {
-      id: '/_app/tasks/$id/edit'
-      path: '/edit'
-      fullPath: '/tasks/$id/edit'
-      preLoaderRoute: typeof AppTasksIdEditRouteImport
-      parentRoute: typeof AppTasksIdRoute
-    }
     '/_app/agents/$name/sessions/$id': {
       id: '/_app/agents/$name/sessions/$id'
       path: '/sessions/$id'
       fullPath: '/agents/$name/sessions/$id'
       preLoaderRoute: typeof AppAgentsNameSessionsIdRouteImport
       parentRoute: typeof AppAgentsNameRoute
-    }
-    '/_app/tasks/$id/runs/$runId': {
-      id: '/_app/tasks/$id/runs/$runId'
-      path: '/runs/$runId'
-      fullPath: '/tasks/$id/runs/$runId'
-      preLoaderRoute: typeof AppTasksIdRunsRunIdRouteImport
-      parentRoute: typeof AppTasksIdRoute
     }
   }
 }
@@ -1589,28 +1532,12 @@ const AppSettingsRouteWithChildren = AppSettingsRoute._addFileChildren(
   AppSettingsRouteChildren,
 )
 
-interface AppTasksIdRouteChildren {
-  AppTasksIdEditRoute: typeof AppTasksIdEditRoute
-  AppTasksIdRunsRunIdRoute: typeof AppTasksIdRunsRunIdRoute
-}
-
-const AppTasksIdRouteChildren: AppTasksIdRouteChildren = {
-  AppTasksIdEditRoute: AppTasksIdEditRoute,
-  AppTasksIdRunsRunIdRoute: AppTasksIdRunsRunIdRoute,
-}
-
-const AppTasksIdRouteWithChildren = AppTasksIdRoute._addFileChildren(
-  AppTasksIdRouteChildren,
-)
-
 interface AppTasksRouteChildren {
-  AppTasksIdRoute: typeof AppTasksIdRouteWithChildren
-  AppTasksNewRoute: typeof AppTasksNewRoute
+  AppTasksSplatRoute: typeof AppTasksSplatRoute
 }
 
 const AppTasksRouteChildren: AppTasksRouteChildren = {
-  AppTasksIdRoute: AppTasksIdRouteWithChildren,
-  AppTasksNewRoute: AppTasksNewRoute,
+  AppTasksSplatRoute: AppTasksSplatRoute,
 }
 
 const AppTasksRouteWithChildren = AppTasksRoute._addFileChildren(

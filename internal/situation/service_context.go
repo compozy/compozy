@@ -53,7 +53,7 @@ func (s *Service) ContextForStartup(
 	}
 	limits, err := s.limits(ctx, &session.Info{
 		ID: strings.TrimSpace(startup.SessionID), Type: startup.SessionType, Lineage: startup.Lineage,
-	})
+	}, workspaceSnapshot)
 	if err != nil {
 		return contract.AgentContextPayload{}, err
 	}
@@ -115,7 +115,7 @@ func (s *Service) ContextForSession(
 	if err != nil {
 		return contract.AgentContextPayload{}, err
 	}
-	limits, err := s.limits(ctx, info)
+	limits, err := s.limits(ctx, info, workspaceSnapshot)
 	if err != nil {
 		return contract.AgentContextPayload{}, err
 	}
@@ -136,7 +136,9 @@ func (s *Service) ContextForSession(
 		Clock:        s.clock(),
 	}
 
-	payload.Task, err = s.taskContext(ctx, info.ProfileID, info.ID, workspaceSnapshot)
+	payload.LoopExecution, payload.ActiveExecutionLeases, err = s.loopExecutionContext(
+		ctx, info.ProfileID, info.ID,
+	)
 	if err != nil {
 		return contract.AgentContextPayload{}, err
 	}
@@ -145,7 +147,7 @@ func (s *Service) ContextForSession(
 	return normalized, nil
 }
 
-// CapabilitiesForSession resolves live capabilities without unrelated task, soul, or spawn-budget reads.
+// CapabilitiesForSession resolves live capabilities without unrelated execution, soul, or spawn-budget reads.
 func (s *Service) CapabilitiesForSession(
 	ctx context.Context,
 	info *session.Info,

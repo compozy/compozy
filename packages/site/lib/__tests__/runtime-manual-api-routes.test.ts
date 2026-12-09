@@ -25,6 +25,8 @@ const ignoredExternalPrefixes = ["/api/v1"];
 const retiredMemoryRoutes =
   /^\/api\/(?:memory|settings\/memory|workspaces\/\{[^}]+\}\/memory)(?:\/|$)/;
 const retiredGatewayBindingRoute = "/api/gateway/ingress-bindings";
+const retiredTaskRoutes =
+  /^\/api\/(?:tasks|task-runs|observe\/tasks|agent\/tasks|agent\/coordinator\/config|scheduler\/backlog)(?:[*/]|$)/;
 
 function listManualDocs(dir: string): ManualDoc[] {
   const docs: ManualDoc[] = [];
@@ -146,7 +148,9 @@ func registerSessionReadRoutes(reads gin.IRouter, handlers *Handlers) {
           route =>
             !(
               doc.path.startsWith("docs/migration/") &&
-              (retiredMemoryRoutes.test(route) || route === retiredGatewayBindingRoute)
+              (retiredMemoryRoutes.test(route) ||
+                route === retiredGatewayBindingRoute ||
+                retiredTaskRoutes.test(route))
             )
         )
         .map(route => `${doc.path} -> ${route}`)

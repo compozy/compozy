@@ -128,12 +128,28 @@ func (r *RuntimeRegistry) evaluatorFor(ctx context.Context, scope Scope, ids []T
 		if err != nil {
 			return nil, err
 		}
+		var dropped []string
+		inputs, dropped = dropRetiredPolicyInputs(inputs, r.toolsets, ids)
+		WarnRetiredToolReferences(retiredPolicyOwner(scope), dropped)
 		return newEffectivePolicyEvaluatorWithNormalizedUniverse(inputs, r.toolsets, ids)
 	}
 	if r.evaluator != nil {
 		return r.evaluator, nil
 	}
 	return newEffectivePolicyEvaluatorWithNormalizedUniverse(DefaultPolicyInputs(), ToolsetCatalog{}, ids)
+}
+
+func retiredPolicyOwner(scope Scope) string {
+	switch {
+	case strings.TrimSpace(scope.SessionID) != "":
+		return "session:" + strings.TrimSpace(scope.SessionID)
+	case strings.TrimSpace(scope.AgentName) != "":
+		return "agent:" + strings.TrimSpace(scope.AgentName)
+	case strings.TrimSpace(scope.WorkspaceID) != "":
+		return "workspace:" + strings.TrimSpace(scope.WorkspaceID)
+	default:
+		return "policy:global"
+	}
 }
 
 func (r *RuntimeRegistry) policyInputsFor(ctx context.Context, scope Scope) (PolicyInputs, error) {

@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/goal"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 type stoppableGoalCheckpointKey struct {
@@ -22,13 +22,13 @@ type stoppableGoalCheckpointKey struct {
 type goalCancellationRequest struct {
 	WorkspaceID looppkg.WorkspaceID
 	RunID       looppkg.RunID
-	Actor       taskpkg.ActorContext
+	Actor       actor.Context
 	CanceledAt  time.Time
 }
 
 func cancelGoalCheckpointsWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	request goalCancellationRequest,
 	enqueueProjection bool,
 ) ([]looppkg.GoalPromptLease, error) {
@@ -80,7 +80,7 @@ func cancelGoalCheckpointsWithExecutor(
 
 func loadStoppableGoalCheckpointKeys(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	request goalCancellationRequest,
 ) ([]stoppableGoalCheckpointKey, error) {
 	rows, err := sqlcgen.New(exec).ListStoppableGoalCheckpointKeys(ctx, string(request.RunID))
@@ -98,7 +98,7 @@ func loadStoppableGoalCheckpointKeys(
 
 func terminalizeCanceledGoalCheckpoint(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	request goalCancellationRequest,
 	checkpoint goal.Checkpoint,
 	enqueueProjection bool,
@@ -157,7 +157,7 @@ func terminalizeCanceledGoalCheckpoint(
 
 func closeCanceledGoalBindings(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	request goalCancellationRequest,
 ) error {
 	rows, err := sqlcgen.New(exec).ListActiveGoalBindingsForStop(ctx, sqlcgen.ListActiveGoalBindingsForStopParams{
@@ -188,7 +188,7 @@ func closeCanceledGoalBindings(
 
 func failCanceledCreatingGoalBindings(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	request goalCancellationRequest,
 ) error {
 	rows, err := sqlcgen.New(exec).ListCreatingGoalBindingsForStop(ctx, sqlcgen.ListCreatingGoalBindingsForStopParams{
@@ -236,7 +236,7 @@ func canceledGoalRevokeRequest(
 		Key:                  checkpoint.Key,
 		ExpectedControlEpoch: checkpoint.ControlEpoch,
 		ExpectedBindingEpoch: checkpoint.BindingEpoch,
-		TaskRunID:            checkpoint.TaskRunID,
+		ExecutionID:          checkpoint.ExecutionID,
 		QueueEntryID:         checkpoint.QueueEntryID,
 		PromptID:             checkpoint.PromptID,
 		Disposition:          looppkg.ActionDispositionPaused,
@@ -252,7 +252,7 @@ func canceledGoalRevokeRequest(
 func goalPromptLease(checkpoint goal.Checkpoint) looppkg.GoalPromptLease {
 	return looppkg.GoalPromptLease{
 		QueueEntryID: checkpoint.QueueEntryID, SessionID: checkpoint.SessionID, OwnerKind: "goal",
-		LoopRunID: string(checkpoint.Key.LoopRunID), TaskRunID: checkpoint.TaskRunID,
+		LoopRunID: string(checkpoint.Key.LoopRunID), ExecutionID: checkpoint.ExecutionID,
 		RunGeneration: int64(checkpoint.Key.Generation), PromptAttempt: checkpoint.PromptAttempt,
 		ControlEpoch: checkpoint.ControlEpoch, BindingEpoch: checkpoint.BindingEpoch,
 		PromptID: checkpoint.PromptID, PromptKind: checkpoint.PromptKind, JudgeAttemptID: checkpoint.JudgeAttemptID,
@@ -262,7 +262,7 @@ func goalPromptLease(checkpoint goal.Checkpoint) looppkg.GoalPromptLease {
 func validGoalPromptLease(lease looppkg.GoalPromptLease) bool {
 	return strings.TrimSpace(lease.QueueEntryID) != "" && strings.TrimSpace(lease.SessionID) != "" &&
 		lease.OwnerKind == "goal" && strings.TrimSpace(lease.LoopRunID) != "" &&
-		strings.TrimSpace(lease.TaskRunID) != "" && lease.RunGeneration > 0 &&
+		strings.TrimSpace(lease.ExecutionID) != "" && lease.RunGeneration > 0 &&
 		lease.PromptAttempt >= 0 && lease.ControlEpoch > 0 && lease.BindingEpoch > 0 &&
 		strings.TrimSpace(lease.PromptID) != "" && strings.TrimSpace(lease.PromptKind) != ""
 }

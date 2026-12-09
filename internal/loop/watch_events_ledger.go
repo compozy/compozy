@@ -67,7 +67,7 @@ type WatchEvent struct {
 	At          string         `json:"at"`
 	WorkspaceID string         `json:"workspace_id"`
 	ProfileID   string         `json:"profile_id,omitempty"`
-	TaskID      string         `json:"task_id,omitempty"`
+	ExecutionID string         `json:"execution_id,omitempty"`
 	RunID       string         `json:"run_id,omitempty"`
 	LoopRunID   string         `json:"loop_run_id,omitempty"`
 	LoopName    string         `json:"loop_name,omitempty"`
@@ -84,7 +84,7 @@ func (e WatchEvent) EventMap() map[string]any {
 		"stream":                strings.TrimSpace(e.Stream),
 		"at":                    strings.TrimSpace(e.At),
 		"workspace_id":          strings.TrimSpace(e.WorkspaceID),
-		"task_id":               strings.TrimSpace(e.TaskID),
+		"execution_id":          strings.TrimSpace(e.ExecutionID),
 		"run_id":                strings.TrimSpace(e.RunID),
 		"loop_run_id":           strings.TrimSpace(e.LoopRunID),
 		"loop_name":             strings.TrimSpace(e.LoopName),

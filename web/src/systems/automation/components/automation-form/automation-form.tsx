@@ -156,7 +156,6 @@ function AutomationFormFields({
         agentsLoading={formProps.agentsLoading ?? false}
         draft={draft}
         form={form}
-        isPending={formProps.isPending}
         lockedLoop={formProps.lockedLoop}
         mode={mode}
         number={hasConditions ? 4 : 3}

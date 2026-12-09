@@ -2,6 +2,7 @@
 
 v0.4.0 is the first stable CompozyOS release. It follows the v0.3.0 beta line, and Homebrew and npm `latest` move from v0.2.15 to v0.4.0.
 
+- **From v0.8.x to v0.9.0:** update in place, then follow [Loop execution substrate and Tasks removal (v0.9.0)](#loop-substrate-0-9-0).
 - **From v0.7.x to v0.8.0:** update in place, then follow [Remote Computers, mandatory sign-in, and Remote Gateway removal](#remote-computers-0-8-0).
 - **From v0.5.0:** update in place, then follow [Stays on is now Always-on](#always-on-vocabulary) before upgrading beyond v0.5.2.
 - **From any v0.3.0 beta:** update in place from the app's Update action or with `compozy update`; no reinstall is needed. The first start applies [User scope and All projects](#user-scope-and-all-projects). Before that, follow [Memory removal](#memory-removal), then [Networks, Bridges, and Sandbox removal](#networks-bridges-and-sandbox-removal), if you are upgrading from a beta that predates them.
@@ -14,6 +15,196 @@ extension contracts, and review behavior do not carry forward automatically.
 
 This guide uses v0.2.15 (`8f8908afd70c731b815e20282bacad05aa026827`) as the legacy baseline.
 Back up your global and workspace `.compozy/` directories before changing installations.
+
+<a id="loop-substrate-0-9-0"></a>
+
+## Loop execution substrate and Tasks removal (v0.9.0)
+
+v0.9.0 removes the standalone Tasks product, the `coordinator` background role, and the Task
+autonomy surfaces while moving Loop and Goal execution onto a Loop-owned execution store
+(`loop_executions`). Existing installations upgrade in place with no manual step and no deletion
+of `~/.compozy`. Sessions, Loops, Goals, automations, agents, profiles, workspaces, desktop
+layouts, and repository `.compozy/tasks/` spec directories stay intact.
+
+This is an intentional breaking release for public Task surfaces (`compozy task`, `/api/tasks*`,
+`compozy__task_*`, Host API `tasks/*`, and `task.*` / `coordinator.*` hooks). User state is never
+dropped on upgrade, and saved configuration, agent definitions, hooks, automations, manifests, and
+window snapshots are recognized permanently at load boundaries without rewriting your files.
+
+### Automatic copy-then-swap SQLite upgrade
+
+On the first start of a pre-v0.9.0 home (schema below `00239`), the daemon runs the entire upgrade
+on an isolated working copy before touching live data:
+
+1. **Exclusive lock and copy.** The daemon locks live `compozy.db` exclusively, verifies free disk
+   space (`2 × (compozy.db + WAL)`, plus one additional database size when hard links are
+   unavailable), and copies the database with `VACUUM INTO` into an owner-only working file at
+   `<home>/upgrade/compozy.db` (`0700` directory, `0600` file). Homes below schema `00191` also
+   stage `<home>/upgrade/compozy.db.telemetry.db` so live telemetry is never modified before commit.
+2. **Convert and verify.** On the copy, the daemon advances to schema `00238`, classifies and
+   baselines Loop vs Task records, applies migration `00239_loop_executions_and_task_archive.sql`,
+   folds the WAL (`wal_checkpoint(TRUNCATE)`), and checks `PRAGMA quick_check`, foreign keys,
+   copied plus quarantined row counts, and per-Loop token totals.
+3. **Backup and atomic swap.** Once verification passes, the daemon full-syncs the copy, saves the
+   pre-upgrade database at `<home>/backups/compozy-<schema>-<timestamp>.db` (hard link or synced
+   byte copy, mode `0600`, plus a sibling `.telemetry.db` backup when telemetry was migrated),
+   atomically renames the upgraded copy over `compozy.db`, syncs the home directory, and writes a
+   `.ok` marker beside the backup. The daemon retains the latest two `.ok` backups.
+
+Any failure before the rename cleans up temporary working files, leaves live committed schema and
+user data in `compozy.db` (and live `compozy.db.telemetry.db` and session databases) unchanged
+(closing SQLite may checkpoint an existing WAL into the main file without altering logical state),
+records `<home>/upgrade/status.json` (`database_upgrade_disk_space`, `database_in_use`, or
+`database_upgrade_failed`), and keeps the previous release working. While an upgrade is pending or
+active, non-daemon CLI openers exit with `database_upgrade_pending` or
+`database_upgrade_in_progress`. Diagnostic support bundles exclude both `backups/` and `upgrade/`.
+
+If startup fails at `reconcile_publish` (for example after an interrupted Bucket 1B publish or a
+corrupt `<home>/upgrade/telemetry-publish.json`), stop the daemon, restore `compozy.db` and any
+sibling `.telemetry.db` from `<home>/backups/` using the steps below, then remove
+`<home>/upgrade/telemetry-publish.json` and retry.
+
+### Restoring a pre-v0.9.0 backup
+
+If you need to roll back to the last stable v0.8.x release after an upgrade:
+
+1. Stop the daemon with `compozy daemon stop`.
+2. Delete `compozy.db-wal` and `compozy.db-shm` inside your CompozyOS home before replacing
+   `compozy.db`.
+3. Copy a completed backup `<home>/backups/compozy-<schema>-<timestamp>.db` (matching a `.ok`
+   marker) over `<home>/compozy.db`.
+4. Check `<schema>` in the backup filename and reconcile `<home>/compozy.db.telemetry.db` according
+   to how the upgrade handled telemetry:
+   - **Schema `>= 00191` (Buckets 2 and 3, including `v0.8.4` at `00236`):** The upgrade kept your
+     existing telemetry database read-only and intentionally wrote a core-only backup (with no
+     sibling `.telemetry.db` backup). **Keep `<home>/compozy.db.telemetry.db` and any
+     `compozy.db.telemetry.db-wal`/`compozy.db.telemetry.db-shm` sidecars untouched — do not delete
+     them.**
+   - **Schema `<= 00190` with a sibling `compozy-<schema>-<timestamp>.db.telemetry.db` backup
+     (Bucket 1B):** Delete `compozy.db.telemetry.db-wal` and `compozy.db.telemetry.db-shm` if
+     present, then copy `compozy-<schema>-<timestamp>.db.telemetry.db` over
+     `<home>/compozy.db.telemetry.db` so both databases restore as a matching pair.
+   - **Schema `<= 00190` with no sibling `.telemetry.db` backup (Bucket 1A):** The pre-upgrade home
+     had no telemetry database, so the upgrade created `<home>/compozy.db.telemetry.db` with a new
+     telemetry identity. Remove `<home>/compozy.db.telemetry.db` along with any
+     `compozy.db.telemetry.db-wal` and `compozy.db.telemetry.db-shm` sidecars so the restored core
+     database opens cleanly without a mismatched upgrade-created telemetry file.
+5. If you added `loops.max_active_executions_per_workspace` to `config.toml`, remove it before
+   starting the v0.8.x binary, because older releases reject unknown keys.
+6. Start the last stable v0.8.x binary. Sessions created after the upgrade leave the catalog, while
+   their session directories remain on disk.
+
+Pre-upgrade backups can contain raw claim tokens, Vault secrets, and records deleted after the
+upgrade. Keep `backups/` owner-only and delete old backup files by hand once you no longer need a
+rollback.
+
+### Archived Task tables and `compozy tasks-archive export`
+
+Migration `00239` renames all 17 Task-family tables with an `archived_` prefix and drops their
+terminal-command guards and profile triggers (`tasks`, `task_events`, `task_blocks`,
+`task_block_recurrences`, `task_dependencies`, `task_designation_rollups`, `task_triage_state`,
+`task_execution_profiles`, `task_profile_agents`, `task_profile_capabilities`, `task_runs`,
+`task_run_idempotency`, `task_run_preferred_capabilities`, `task_run_required_capabilities`,
+`task_run_reviews`, `task_run_starvation`, and `task_run_terminal_commands`). `scheduler_pause`
+remains live and governs Loop executions.
+
+- Open non-Loop runs are recorded as `retired_by_upgrade` in `task_retirement_log` and never count
+  as completed.
+- Any row that cannot be classified cleanly stays in the archive as `quarantined_by_upgrade`
+  without blocking boot; its tokens remain accounted in `loop_runs.quarantined_tokens`, and its
+  affected Loop node enters Loop quarantine (**Needs a decision**). If no node can be resolved, the
+  Loop run pauses at a generation boundary with `pause_reason = "upgrade_quarantine"`.
+- Deleting a workspace or a profile also deletes its archived Task rows; `compozy profile delete --dry-run`
+  reports the `archived_task_records` count.
+
+Export archived Task history offline (read-only) as redacted JSONL:
+
+```bash
+compozy tasks-archive export --out tasks.jsonl
+compozy tasks-archive export --workspace my-project --out project-tasks.jsonl
+compozy tasks-archive export --all-profiles --out -
+```
+
+Pass `--force` to overwrite an existing file, or `--profile <name>` to target one profile. The
+export emits 10 JSONL record kinds (`task`, `run`, `event`, `review`, `block`, `dependency`,
+`profile`, `triage`, `terminal_command`, and `retirement`) and strips raw claim tokens from every
+record.
+
+### Saved files preserved inert (zero file rewrites)
+
+CompozyOS never rewrites `config.toml`, `AGENT.md`, hook declarations, automations, or third-party
+extension manifests during the upgrade:
+
+- **`config.toml`:** `[task]`, `[autonomy]`, and `[roles.coordinator]` keys stay recognized
+  permanently and are ignored with one warning per process pointing to
+  `compozy config unset <key>`. The new `[loops]` key `max_active_executions_per_workspace`
+  (default `16`; `0` disables the limit) reads `task.orchestration.max_active_runs_per_workspace`
+  per config layer whenever the new key is unset in that layer (an explicit new key in the same
+  layer wins).
+- **`AGENT.md` and tool policies:** References to `compozy__task_*` tools or the `compozy__tasks`
+  and `compozy__autonomy` toolsets are dropped on load with one warning per owner.
+- **Hooks:** Saved declarations on retired `task.*` or `coordinator.*` events (or using retired
+  matchers `task_id`, `run_id`, `workflow_id`, `coordinator_session_id`, or `autonomy`) remain
+  preserved, never fire, and list in `compozy hooks list` as `retired (use <replacement>)`.
+  Creating a new hook on a retired event returns `hook_event_retired`. Saved `task.run.pre_claim`
+  hooks also raise a **Needs you** notice so a stopped claim veto never goes unnoticed; Clear all
+  skips that notice until you mark it as read individually.
+- **Automations:** Saved `job.task` scheduled jobs remain listed as disabled (`retired_target`) and
+  never fire. New `job.task` writes over HTTP, UDS, or native tools return
+  `automation_target_retired`; switch to an agent or Loop target.
+- **Extension manifests:** Installed extensions whose manifests declare `tasks/*` methods or
+  `task.read` / `task.write` permissions still load with a warning.
+- **Desktop layouts and routes:** Saved `tasks` and `scheduler` windows remap to `session` on load,
+  and `/tasks` and `/tasks/*` web routes redirect to `/sessions`.
+- **Coordinator sessions:** Existing `coordinator` sessions stay readable and are not resumable.
+
+### Recovering quarantined Loop nodes
+
+Loop nodes quarantined during upgrade (`upgrade_unclassified`, `retired_task_gate`,
+`retired_watch_event`, or `retired_watch_field`) appear as **Needs a decision** in the Loop run
+view and **Needs you** notifications. Recover them individually or in bulk per quarantine reason:
+
+```bash
+compozy loop node requeue --run-id lr-8f21 --reason retired_task_gate
+compozy loop node cancel --run-id lr-8f21 --reason retired_task_gate
+compozy loop node amend --run-id lr-8f21 --reason retired_watch_event --event loop.execution.completed
+compozy loop node requeue --run-id lr-8f21 --reason retired_watch_event
+```
+
+For `retired_watch_event` and `retired_watch_field`, amend the wait event or CEL filter first
+(replacing `event.task_id`, `event.payload.task_id`, or `event.payload.task_run_id` with
+`event.execution_id` and a current execution value); bulk `requeue` skips unamended watch nodes
+with `node_amend_required`.
+
+### Retired surfaces and replacements
+
+| Surface          | Retired in v0.9.0                                                                                                                                                     | Use instead                                                                                                                                                                                                                                                                                            |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| CLI              | `compozy task ...` (exits 1), `compozy scheduler backlog`                                                                                                             | `compozy loop executions` (`--status queued`), `compozy loop execution show`, `compozy loop execution result --output`, `compozy session ...`, `compozy tasks-archive export`                                                                                                                          |
+| HTTP / UDS       | `/api/tasks*`, `/api/task-runs*`, `/api/observe/tasks*`, `/api/agent/tasks/*`, `/api/agent/coordinator/config`, `/api/scheduler/backlog` (`410 task_surface_removed`) | `GET /api/loop-executions`, `GET /api/loop-executions/summary`, `GET /api/workspaces/{workspace_id}/loop-runs/{run_id}/executions`, `.../executions/{execution_id}`, `.../result`, `GET /api/sessions/finished-summary`, `GET /api/loop-nodes?attention=true`, `POST .../nodes/{requeue,cancel,amend}` |
+| Native tools     | `compozy__task_*`, toolsets `compozy__tasks` and `compozy__autonomy`                                                                                                  | `compozy__loop_executions`, `compozy__loop_execution_result`, `compozy__loop_nodes_{requeue,cancel,amend}` (in `compozy__loops`), `compozy__session_*`                                                                                                                                                 |
+| Host API         | `tasks/*` (`host_api_retired`)                                                                                                                                        | `loops/executions/list`, `loops/executions/get`, `loops/executions/result`                                                                                                                                                                                                                             |
+| Config           | `[task]`, `[autonomy]`, `[roles.coordinator]`                                                                                                                         | `[loops] max_active_executions_per_workspace` (default `16`)                                                                                                                                                                                                                                           |
+| Loop watch / CEL | `task.run.completed`, `task.run.failed` (`watch_event_retired`); `event.task_id`, `event.payload.task_id`, `event.payload.task_run_id` (`watch_field_retired`)        | `loop.execution.completed`, `loop.execution.failed`; `event.execution_id`                                                                                                                                                                                                                              |
+| Response fields  | `task_run_id`, `cell_task_id`, `GET /api/status` `tasks`, `GET /api/agent/context` `task`/`active_task_leases`, scheduler `paused_task_count`/`starved_run_count`     | `execution_id`, `latest_execution_id`, `GET /api/status` `loop_executions` + `scheduler_pause`, `GET /api/agent/context` `loop_execution`/`active_execution_leases`/`max_active_execution_leases`                                                                                                      |
+
+Hook event replacements:
+
+| Retired hook event                                                                                                 | Replacement                      |
+| ------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
+| `task.run.enqueued`                                                                                                | `loop.execution.enqueued`        |
+| `task.run.pre_claim`                                                                                               | `loop.execution.pre_claim`       |
+| `task.run.post_claim`                                                                                              | `loop.execution.claimed`         |
+| `task.run.lease_extended`                                                                                          | `loop.execution.lease_extended`  |
+| `task.run.lease_expired`                                                                                           | `loop.execution.lease_expired`   |
+| `task.run.lease_recovered`                                                                                         | `loop.execution.lease_recovered` |
+| `task.run.released`                                                                                                | `loop.execution.released`        |
+| `task.run.completed`                                                                                               | `loop.execution.completed`       |
+| `task.run.failed`                                                                                                  | `loop.execution.failed`          |
+| `task.blocked`, `task.unblocked`, `task.needs_attention`, `task.recovered`, `task.status_changed`, `coordinator.*` | None                             |
+
+`compozy scheduler status`, `pause`, `resume`, and `drain` remain supported and apply to Loop
+executions. Rebuild Go and TypeScript extensions and clients against the regenerated v0.9.0 SDKs.
 
 <a id="remote-computers-0-8-0"></a>
 

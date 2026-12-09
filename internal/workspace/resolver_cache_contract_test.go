@@ -250,11 +250,12 @@ func TestWorkspaceContractProfileConfigCacheDependencies(t *testing.T) {
 func TestWorkspaceContractConfigClone(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should preserve Loop Goal and task runtime config", func(t *testing.T) {
+	t.Run("Should preserve Loop and Goal runtime config", func(t *testing.T) {
 		t.Parallel()
 
 		original := compozyconfig.Config{
 			Loops: compozyconfig.LoopsConfig{
+				MaxActiveExecutionsPerWorkspace: new(8),
 				Defaults: compozyconfig.LoopsDefaultsConfig{
 					Delivery: compozyconfig.LoopDefaultConfig{
 						RuntimeDefaults: dsl.RuntimeDefaults{
@@ -264,17 +265,18 @@ func TestWorkspaceContractConfigClone(t *testing.T) {
 				},
 			},
 			Goals: compozyconfig.GoalsConfig{MaxTurns: 7, ContextNudgeRatio: 0.4},
-			Task: compozyconfig.TaskConfig{
-				Orchestration: compozyconfig.TaskOrchestrationConfig{SummaryMaxBytes: 4096},
-			},
 		}
 
 		cloned := cloneConfig(&original)
 		if cloned.Loops.Defaults.Delivery.RuntimeDefaults.Judge.Model != "judge-v1" ||
 			cloned.Loops.Defaults.Delivery.RuntimeDefaults.Judge.Reasoning != "high" ||
-			cloned.Goals.MaxTurns != 7 || cloned.Goals.ContextNudgeRatio != 0.4 ||
-			cloned.Task.Orchestration.SummaryMaxBytes != 4096 {
+			cloned.Loops.ActiveExecutionLimit() != 8 ||
+			cloned.Goals.MaxTurns != 7 || cloned.Goals.ContextNudgeRatio != 0.4 {
 			t.Fatalf("cloned runtime config = %#v", cloned)
+		}
+		*cloned.Loops.MaxActiveExecutionsPerWorkspace = 12
+		if original.Loops.ActiveExecutionLimit() != 8 {
+			t.Fatalf("original Loops.ActiveExecutionLimit() = %d, want 8", original.Loops.ActiveExecutionLimit())
 		}
 		cloned.Goals.MaxTurns = 9
 		if original.Goals.MaxTurns != 7 {

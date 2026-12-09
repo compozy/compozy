@@ -181,7 +181,10 @@ export class BootJourney {
     const running = ["provisioning", "starting", "updating", "attaching"].includes(snapshot.state);
     const work = running ? this.#work(now) : null;
     const idle = now - this.#lastAdvance;
-    const stalled = running && this.#current !== null && idle >= STALL_AFTER_MS;
+    // An indeterminate copy-then-swap upgrade reports no row counts; never mark it stalled.
+    const indeterminateUpgrade = running && this.#current === "migrate" && work === null;
+    const stalled =
+      running && this.#current !== null && !indeterminateUpgrade && idle >= STALL_AFTER_MS;
     // A stalled plain start leaves the centered layout so its notice can offer logs and diagnostics.
     const layout =
       failed || stalled || (this.#flow !== null && running) || snapshot.state === "updating"
@@ -247,6 +250,17 @@ export class BootJourney {
 
   #notice(work: JourneyWork | null, idle: number, now: number): JourneyNotice | null {
     if (this.#current === null) return null;
+    if (this.#current === "migrate" && work === null) {
+      if (now - this.#stepStartedAt >= LONG_AFTER_MS) {
+        return {
+          tone: "info",
+          title: "This is a large upgrade",
+          text: "Large upgrades take a while. CompozyOS is still working.",
+          diagnostics: false,
+        };
+      }
+      return null;
+    }
     if (idle >= STALL_AFTER_MS) {
       const minutes = Math.floor(idle / 60_000);
       return {

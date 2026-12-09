@@ -205,13 +205,13 @@ func agentDeleteBundle(result contract.DeleteAgentResponse) outputBundle {
 		human: func() (string, error) {
 			return renderHumanSection("Agent deleted", []keyValue{
 				{Label: automationNameValue, Value: result.Name},
-				{Label: taskOriginValue, Value: string(result.Origin)},
+				{Label: cliOriginValue, Value: string(result.Origin)},
 				{Label: "Unshadowed Origin", Value: stringOrDash(string(result.UnshadowedOrigin))},
 			}), nil
 		},
 		toon: func() (string, error) {
 			return renderToonObject("agent_deleted", []string{
-				automationNameKey, taskOriginKey, "unshadowed_origin",
+				automationNameKey, cliOriginKey, "unshadowed_origin",
 			}, []string{
 				result.Name, string(result.Origin), string(result.UnshadowedOrigin),
 			}), nil

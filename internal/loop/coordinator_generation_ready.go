@@ -4,11 +4,10 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/loop/gate"
-	"github.com/compozy/compozy/internal/task"
 )
 
 func appendReadyNodeRunsToPlan(
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	run Run,
 	generation int,
 	resolved *ResolvedDefinition,
@@ -42,7 +41,7 @@ func appendReadyNodeRunsToPlan(
 	); err != nil {
 		return false, err
 	}
-	if len(plan.NodeRuns) == 0 {
+	if len(plan.NodeExecutions) == 0 {
 		return false, nil
 	}
 	postReserveOutputs = generationOutputsExpectCurrentEpoch(postReserveOutputs)

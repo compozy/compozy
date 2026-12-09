@@ -3,17 +3,18 @@ package extensionpkg
 import (
 	"context"
 	"errors"
-
 	"fmt"
-
+	"log/slog"
 	"path/filepath"
-
 	"strings"
-
+	"sync"
 	"time"
 
 	hookspkg "github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/retired"
 )
+
+var warnedRetiredExtensionHooks sync.Map
 
 func (m *Manager) waitBackoff(delay time.Duration) bool {
 	if delay <= 0 {
@@ -146,9 +147,51 @@ func durationOr(value Duration, fallback time.Duration) time.Duration {
 
 func validateSupportedHookEvents(values []string) error {
 	for _, value := range values {
-		if err := hookspkg.HookEvent(strings.TrimSpace(value)).Validate(); err != nil {
+		event := hookspkg.HookEvent(strings.TrimSpace(value))
+		if err := event.Validate(); err != nil {
+			if replacement, isRetired := hookspkg.IsRetiredHookEvent(event); isRetired {
+				warnRetiredExtensionHookOnce("", string(event), replacement)
+				continue
+			}
 			return err
 		}
 	}
 	return nil
+}
+
+// FilterActiveSupportedHookEvents drops retired hook events absent from the live catalog
+// while warning once per extension and event.
+func FilterActiveSupportedHookEvents(extensionName string, values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	active := make([]string, 0, len(values))
+	for _, value := range values {
+		event := hookspkg.HookEvent(strings.TrimSpace(value))
+		if event.Validate() != nil {
+			if replacement, isRetired := hookspkg.IsRetiredHookEvent(event); isRetired {
+				warnRetiredExtensionHookOnce(extensionName, string(event), replacement)
+				continue
+			}
+		}
+		active = append(active, value)
+	}
+	return active
+}
+
+func warnRetiredExtensionHookOnce(extensionName, event, replacement string) {
+	owner := strings.TrimSpace(extensionName)
+	key := owner + "\x00" + strings.TrimSpace(event)
+	if _, loaded := warnedRetiredExtensionHooks.LoadOrStore(key, struct{}{}); loaded {
+		return
+	}
+	attrs := []any{
+		"owner", "extension:" + owner,
+		"surface", string(retired.HookEvent),
+		"event", event,
+	}
+	if replacement != "" {
+		attrs = append(attrs, "replacement", replacement)
+	}
+	slog.Warn("retired.reference_ignored", attrs...)
 }

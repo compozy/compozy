@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func (s *daemonLoopAPIService) statusSessionGoal(
@@ -29,7 +29,7 @@ func (s *daemonLoopAPIService) pauseSessionGoal(
 	ctx context.Context,
 	workspaceID string,
 	sessionID string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (session.GoalDispatchDecision, error) {
 	snapshot, run, decision, err := s.activeSessionGoal(ctx, workspaceID, sessionID)
 	if err != nil || decision.Result != nil {
@@ -55,7 +55,7 @@ func (s *daemonLoopAPIService) resumeSessionGoal(
 	ctx context.Context,
 	workspaceID string,
 	sessionID string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (session.GoalDispatchDecision, error) {
 	if _, reason, err := s.sessionGoalOrigin(ctx, workspaceID, sessionID); err != nil || reason != "" {
 		return goalCommandErrorDecision(reason, nil), err
@@ -107,7 +107,7 @@ func (s *daemonLoopAPIService) clearSessionGoal(
 	ctx context.Context,
 	workspaceID string,
 	sessionID string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (session.GoalDispatchDecision, error) {
 	err := s.aggregate.ClearInlineGoal(
 		ctx,
@@ -125,7 +125,7 @@ func (s *daemonLoopAPIService) stopSessionGoal(
 	ctx context.Context,
 	workspaceID string,
 	sessionID string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (session.GoalDispatchDecision, error) {
 	snapshot, err := s.GetSessionGoal(ctx, workspaceID, sessionID)
 	if err != nil {

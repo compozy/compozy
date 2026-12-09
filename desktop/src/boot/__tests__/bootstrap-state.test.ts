@@ -326,6 +326,111 @@ describe("bootstrapSnapshot", () => {
     });
   });
 
+  it("Should map upgrade phase to indeterminate migrate state without counts", () => {
+    expect(
+      bootstrapSnapshot({
+        type: "bootstrap",
+        phase: "upgrade",
+        status: "started",
+        message: "Upgrading CompozyOS data.",
+      })
+    ).toEqual({
+      state: "provisioning",
+      stage: "migrate",
+    });
+  });
+
+  it("Should map typed upgrade failures directly with data-safe messages and fields", () => {
+    const starting = bootstrapSnapshot({
+      type: "bootstrap",
+      phase: "start",
+      status: "started",
+      message: "Starting",
+      attempt: 2,
+    });
+    const disk = bootstrapSnapshot(
+      {
+        ...failed("disk", "failed"),
+        upgrade: {
+          code: "database_upgrade_disk_space",
+          required_bytes: 8_589_934_592,
+          path: "/Users/maya/.compozy",
+          step: "disk_preflight",
+        },
+      },
+      "desktop-bootstrap.jsonl",
+      starting
+    );
+    expect(disk).toEqual({
+      state: "error",
+      error: {
+        code: "database_upgrade_disk_space",
+        safe_message:
+          "CompozyOS needs 8 GB free in /Users/maya/.compozy to finish updating. Your data is safe and unchanged. Free up space, then try again.",
+        log_path: "desktop-bootstrap.jsonl",
+        required_bytes: 8_589_934_592,
+        path: "/Users/maya/.compozy",
+        step: "disk_preflight",
+      },
+    });
+    const inUse = bootstrapSnapshot(
+      {
+        ...failed("busy", "failed"),
+        upgrade: { code: "database_in_use", step: "step_1_copy" },
+      },
+      "desktop-bootstrap.jsonl",
+      starting
+    );
+    expect(inUse).toEqual({
+      state: "error",
+      attempt: 2,
+      error: {
+        code: "database_in_use",
+        safe_message:
+          "Your data is safe and unchanged. Close other CompozyOS apps and terminal commands, then try again.",
+        log_path: "desktop-bootstrap.jsonl",
+        step: "step_1_copy",
+      },
+    });
+    const upgradeFailed = bootstrapSnapshot(
+      {
+        ...failed("failed", "failed"),
+        upgrade: { code: "database_upgrade_failed", step: "step_4_convert" },
+      },
+      "desktop-bootstrap.jsonl",
+      starting
+    );
+    expect(upgradeFailed).toEqual({
+      state: "error",
+      error: {
+        code: "database_upgrade_failed",
+        safe_message:
+          "Your data is safe and unchanged. Save a report and send it to the CompozyOS team.",
+        log_path: "desktop-bootstrap.jsonl",
+        step: "step_4_convert",
+      },
+    });
+  });
+
+  it("Should surface database_in_use retrying state on start events", () => {
+    expect(
+      bootstrapSnapshot({
+        type: "bootstrap",
+        phase: "start",
+        status: "retrying",
+        attempt: 2,
+        classification: "database-in-use",
+        upgrade: { code: "database_in_use" },
+        message: "Another CompozyOS process is using your data.",
+      })
+    ).toEqual({
+      state: "starting",
+      stage: "start",
+      attempt: 2,
+      boot: { retry_reason: "database_in_use" },
+    });
+  });
+
   it("Should carry the runtime's lifecycle phase and step while it starts", () => {
     expect(
       bootstrapSnapshot({

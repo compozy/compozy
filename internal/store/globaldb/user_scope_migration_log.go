@@ -66,6 +66,13 @@ func logUserScopeMigrationRows(ctx context.Context, db *sql.DB) error {
 		return nil
 	}
 	for _, table := range userScopeMigrationInventory {
+		exists, err := userScopeMigrationTableExists(ctx, db, table)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			continue
+		}
 		var userRows, archived int
 		// The static inventory is also checked against the schema by the migration fixture suite.
 		query := "SELECT count(*) FROM " + quoteMigrationIdentifier(table) +
@@ -90,4 +97,16 @@ func logUserScopeMigrationRows(ctx context.Context, db *sql.DB) error {
 		)
 	}
 	return nil
+}
+
+func userScopeMigrationTableExists(ctx context.Context, db *sql.DB, table string) (bool, error) {
+	var count int
+	if err := db.QueryRowContext(
+		ctx,
+		"SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?",
+		table,
+	).Scan(&count); err != nil {
+		return false, err
+	}
+	return count != 0, nil
 }

@@ -15,7 +15,6 @@ import (
 
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func renderTriggerPrompt(raw string, envelope *ActivationEnvelope) (string, error) {
@@ -55,49 +54,8 @@ func executePromptTemplate(builder *strings.Builder, tmpl *template.Template, en
 	return nil
 }
 
-func directTaskActorContext(job *Job, runID string) (taskpkg.ActorContext, error) {
-	if job == nil {
-		return taskpkg.ActorContext{}, errors.New("automation: task-backed dispatch job is required")
-	}
-	workspaceID := ""
-	if job.Scope == AutomationScopeWorkspace {
-		workspaceID = strings.TrimSpace(job.WorkspaceID)
-	}
-	return taskpkg.DeriveAutomationActorContextForWorkspace(
-		strings.TrimSpace(job.ID),
-		workspaceID,
-		automationTaskOriginRef(runID),
-	)
-}
-
-func automationSessionTaskActorContext(
-	sessionID string,
-	workspaceID string,
-	run *Run,
-) (taskpkg.ActorContext, error) {
-	if run == nil {
-		return taskpkg.ActorContext{}, errors.New("automation: run is required for session task actor context")
-	}
-	if strings.TrimSpace(workspaceID) == "" {
-		return taskpkg.DeriveAutomationLinkedUserSessionActorContext(
-			strings.TrimSpace(sessionID),
-			strings.TrimSpace(run.ProfileID),
-			automationTaskOriginRef(run.ID),
-		)
-	}
-	return taskpkg.DeriveAutomationLinkedAgentSessionActorContext(
-		strings.TrimSpace(sessionID),
-		strings.TrimSpace(workspaceID),
-		automationTaskOriginRef(run.ID),
-	)
-}
-
-func automationTaskOriginRef(runID string) string {
+func automationOriginRef(runID string) string {
 	return "run:" + strings.TrimSpace(runID)
-}
-
-func automationTaskRunIdempotencyKey(runID string) string {
-	return "automation-run:" + strings.TrimSpace(runID)
 }
 
 func classifyDispatchError(err error) RunStatus {

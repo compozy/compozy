@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -16,7 +17,6 @@ import (
 	registrygithub "github.com/compozy/compozy/internal/registry/github"
 	registrygit "github.com/compozy/compozy/internal/registry/gitsrc"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -333,7 +333,7 @@ func (n *daemonNativeTools) setNativeExtensionEnablement(
 	scope toolspkg.Scope,
 	name string,
 	enabled, force bool,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionEnablementPayload, error) {
 	service := n.extensionService()
 	if service == nil || service.profiles == nil {

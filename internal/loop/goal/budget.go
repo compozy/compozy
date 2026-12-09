@@ -78,7 +78,7 @@ func (e *Executor) flushBudget(
 	liveTokens, reported := segment.usage.snapshot()
 	return e.budget.FlushAndCheck(ctx, BudgetBoundarySnapshot{
 		Key:                  segment.key,
-		TaskRunID:            segment.input.CorrelationID,
+		ExecutionID:          segment.input.CorrelationID,
 		ExpectedControlEpoch: segment.checkpoint.ControlEpoch,
 		ExpectedBindingEpoch: segment.checkpoint.BindingEpoch,
 		ExpectedPhase:        segment.checkpoint.Phase,

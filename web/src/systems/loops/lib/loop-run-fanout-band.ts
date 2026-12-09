@@ -43,7 +43,7 @@ const SEGMENT_BY_STATE: Record<string, LoopProgressSegment> = {
   control_pending: "parked",
   awaiting_goal: "parked",
   failed: "failed",
-  quarantined: "failed",
+  quarantined: "parked",
   canceled: "canceled",
   pending: "pending",
   queued: "pending",

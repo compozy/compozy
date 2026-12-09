@@ -11,9 +11,10 @@ import (
 
 	"github.com/compozy/compozy/internal/tools"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 func TestCoordinatorRunnerShouldExecutePinnedDefinitionSnapshot(t *testing.T) {
@@ -78,9 +79,9 @@ func TestCoordinatorRunnerShouldExecutePinnedDefinitionSnapshot(t *testing.T) {
 			IterationCap:      effective.IterationCap,
 			Inputs:            map[string]any{"slug": "pinned-value"},
 		}
-		coordinatorRun := task.Run{
+		coordinatorRun := execution.Execution{
 			ID:        "coordinator-pinned",
-			RunKind:   task.RunKindCoordinator,
+			Kind:      execution.KindCoordinator,
 			LoopRunID: string(run.ID),
 		}
 		runner, err := NewCoordinatorRunner(
@@ -101,7 +102,7 @@ func TestCoordinatorRunnerShouldExecutePinnedDefinitionSnapshot(t *testing.T) {
 		if err != nil {
 			t.Fatalf("NewCoordinatorRunner() error = %v", err)
 		}
-		plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -215,8 +216,8 @@ func TestCoordinatorRunnerShouldExecutePinnedDefinitionSnapshot(t *testing.T) {
 					Class: dsl.NodeClassSource,
 					Kind:  string(dsl.SourceWatchEvents),
 					Events: []dsl.EventSubscription{{
-						Kind:   string(hooks.HookTaskStatusChanged),
-						Filter: "event.task_id == inputs.slug",
+						Kind:   string(hooks.HookLoopExecutionCompleted),
+						Filter: "event.execution_id == inputs.slug",
 					}},
 				},
 				{
@@ -241,9 +242,9 @@ func TestCoordinatorRunnerShouldExecutePinnedDefinitionSnapshot(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Compile() error = %v", err)
 		}
-		pinnedContract := resolved.WatchEventsContracts[hooks.HookTaskStatusChanged]
+		pinnedContract := resolved.WatchEventsContracts[hooks.HookLoopExecutionCompleted]
 		pinnedContract.Stream = "pinned_task_events"
-		resolved.WatchEventsContracts[hooks.HookTaskStatusChanged] = pinnedContract
+		resolved.WatchEventsContracts[hooks.HookLoopExecutionCompleted] = pinnedContract
 		effective := snapshotEffectiveConfig()
 		effective.IterationCap = 27
 		effective.RuntimeDefaults = RuntimeDefaults{
@@ -278,7 +279,7 @@ func TestCoordinatorRunnerShouldExecutePinnedDefinitionSnapshot(t *testing.T) {
 		if !reflect.DeepEqual(hydrated.ToolSchemas[toolID], toolSnapshot) {
 			t.Fatalf("hydrated tool snapshot = %#v, want %#v", hydrated.ToolSchemas[toolID], toolSnapshot)
 		}
-		if got := hydrated.WatchEventsContracts[hooks.HookTaskStatusChanged].Stream; got != "pinned_task_events" {
+		if got := hydrated.WatchEventsContracts[hooks.HookLoopExecutionCompleted].Stream; got != "pinned_task_events" {
 			t.Fatalf("hydrated watch stream = %q, want pinned_task_events", got)
 		}
 		for _, key := range []string{
@@ -713,14 +714,14 @@ func TestCoordinatorRunnerShouldFailRemovedPinnedTool(t *testing.T) {
 		coordinator := controlCoordinatorRun(run, 1)
 		outputs := coordinatorRunnerOutputs{
 			outputs: map[int][]GenerationOutput{
-				1: {{Generation: 1, NodeID: "removed", Status: generationOutputRunning, TaskRunID: "removed-step"}},
+				1: {{Generation: 1, NodeID: "removed", Status: generationOutputRunning, ExecutionID: "removed-step"}},
 			},
 		}
-		workers := map[string]task.Run{coordinator.ID: coordinator}
+		workers := map[string]execution.Execution{coordinator.ID: coordinator}
 		runner := newCoordinatorRunnerForTestWithResolvedDefinition(
 			t,
 			run,
-			coordinator,
+			&coordinator,
 			workers,
 			outputs,
 			resolved,
@@ -732,14 +733,14 @@ func TestCoordinatorRunnerShouldFailRemovedPinnedTool(t *testing.T) {
 		}
 		_, err = runner.ExecuteActionRun(
 			t.Context(),
-			task.Run{
+			&execution.Execution{
 				ID:        "removed-step",
-				RunKind:   task.RunKindWorker,
+				Kind:      execution.KindWorker,
 				LoopRunID: string(run.ID),
-				Status:    task.TaskRunStatusClaimed,
+				Status:    execution.StatusClaimed,
 				Metadata:  metadata,
 			},
-			task.ActorContext{},
+			actor.Context{},
 		)
 		if !errors.Is(err, ErrActionUnknownKind) || !strings.Contains(err.Error(), toolID) {
 			t.Fatalf("removed tool error = %v", err)
@@ -752,13 +753,13 @@ func TestCoordinatorRunnerShouldFailRemovedPinnedTool(t *testing.T) {
 		if marshalErr != nil {
 			t.Fatal(marshalErr)
 		}
-		workers["removed-step"] = task.Run{
+		workers["removed-step"] = execution.Execution{
 			ID:       "removed-step",
-			Status:   task.TaskRunStatusFailed,
+			Status:   execution.StatusFailed,
 			Error:    err.Error(),
 			Metadata: failureMetadata,
 		}
-		plan, err := runner.Run(t.Context(), task.RunID(coordinator.ID))
+		plan, err := runner.Run(t.Context(), coordinator.ID)
 		if err != nil || plan.Terminal == nil || plan.Terminal.Status != string(StatusFailed) ||
 			plan.NextCoordinator != nil {
 			t.Fatalf("failed run plan = %+v, %v", plan, err)
@@ -774,13 +775,13 @@ func TestCoordinatorRunnerShouldFailRemovedPinnedTool(t *testing.T) {
 		healthyRunner := newCoordinatorRunnerForTestWithDefinition(
 			t,
 			healthy,
-			healthyCoordinator,
+			&healthyCoordinator,
 			nil,
 			coordinatorRunnerOutputs{},
 			pinnedSnapshotDefinition(),
 			WithCoordinatorActionRegistry(actions),
 		)
-		plan, err = healthyRunner.Run(t.Context(), task.RunID(healthyCoordinator.ID))
+		plan, err = healthyRunner.Run(t.Context(), healthyCoordinator.ID)
 		if err != nil || plan.Terminal == nil || plan.Terminal.Status != string(StatusDone) {
 			t.Fatalf("healthy run plan = %+v, %v", plan, err)
 		}

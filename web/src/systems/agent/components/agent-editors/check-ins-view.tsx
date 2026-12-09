@@ -3,7 +3,6 @@ import {
   Clock3,
   Coffee,
   Hourglass,
-  ListChecks,
   MessagesSquare,
   Radar,
   Workflow,
@@ -38,7 +37,6 @@ import { DayRangeSlider, EditorCard, SettingRow, StopSlider, ToggleRow } from ".
 import { UnsavedDock } from "./unsaved-dock";
 
 const LOOKS_AT: readonly { id: string; label: string; icon: LucideIcon }[] = [
-  { id: "task", label: "Tasks that got stuck", icon: ListChecks },
   { id: "session_health", label: "Sessions having trouble", icon: MessagesSquare },
   { id: "sessions_idle", label: "Sessions that went quiet", icon: Clock3 },
   { id: "automations_failed", label: "Automations that failed", icon: Workflow },

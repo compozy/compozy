@@ -1,39 +1,26 @@
 package loop
 
-import (
-	"context"
-
-	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
-)
+import "github.com/compozy/compozy/internal/loop/dsl"
 
 func evaluateSourceControlNode(
-	ctx context.Context,
-	plan *task.CoordinatorCompletionPlan,
-	run Run,
-	generation int,
-	resolved *ResolvedDefinition,
-	topology controlTopology,
-	watchRuntime coordinatorWatchRuntime,
-	watchEventsRuntime coordinatorWatchEventsRuntime,
-	predicateDiagnostics *gateEvaluationCollector,
-	history GenerationHistory,
+	eval *controlEvalContext,
+	plan *CoordinatorCompletionPlan,
 	output GenerationOutput,
 	node dsl.Node,
 	outputs []GenerationOutput,
 	outputBlobs *[]GenerationOutputBlob,
-) (GenerationOutput, *task.CoordinatorTerminal, bool, error) {
+) (GenerationOutput, *CoordinatorTerminal, bool, error) {
 	if isInputSourceNode(node) {
-		evaluated, err := evaluateInputSourceNode(run, output, node)
+		evaluated, err := evaluateInputSourceNode(eval.run, output, node)
 		return evaluated, nil, true, err
 	}
 	if isFileImportSourceNode(node) {
 		evaluated, err := evaluateFileImportNode(
-			run,
-			generation,
-			resolved,
-			topology,
-			history,
+			eval.run,
+			eval.generation,
+			eval.resolved,
+			eval.topology,
+			eval.history,
 			output,
 			node,
 			outputs,
@@ -42,33 +29,24 @@ func evaluateSourceControlNode(
 	}
 	if isWatchSourceNode(node) {
 		evaluated, terminal, err := evaluateWatchSourceNode(
-			ctx,
+			eval.ctx,
 			plan,
-			run,
-			generation,
-			resolved,
-			topology,
-			history,
+			eval.run,
+			eval.generation,
+			eval.resolved,
+			eval.topology,
+			eval.history,
 			output,
 			node,
 			outputs,
-			watchRuntime,
+			eval.watchRuntime,
 		)
 		return evaluated, terminal, true, err
 	}
 	if isWatchEventsNode(node) {
 		evaluated, terminal, err := evaluateWatchEventsNode(
 			&watchEventsEvaluationContext{
-				control: controlEvalContext{
-					ctx:                ctx,
-					run:                run,
-					generation:         generation,
-					resolved:           resolved,
-					topology:           topology,
-					history:            history,
-					watchEventsRuntime: watchEventsRuntime,
-					gateEvaluations:    predicateDiagnostics,
-				},
+				control:     *eval,
 				plan:        plan,
 				outputs:     outputs,
 				outputBlobs: outputBlobs,

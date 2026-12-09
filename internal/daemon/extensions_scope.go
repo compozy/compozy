@@ -5,9 +5,9 @@ import (
 	"errors"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 const extensionInstallationScopeGlobal = "global"
@@ -26,7 +26,7 @@ func (target extensionMutationTarget) key(name string) extensionpkg.InstanceKey 
 }
 
 func (s *daemonExtensionService) defaultProfileExtensionTargets(
-	ctx context.Context, name string, actor taskpkg.ActorContext,
+	ctx context.Context, name string, actor actorpkg.Context,
 ) ([]extensionMutationTarget, error) {
 	profile := extensionDefaultProfileLens()
 	globalTarget := extensionMutationTarget{profile: profile}
@@ -55,7 +55,7 @@ func (s *daemonExtensionService) defaultProfileExtensionTargets(
 }
 
 func (s *daemonExtensionService) resolveExtensionScope(
-	ctx context.Context, scope, workspaceID, profileName string, actor taskpkg.ActorContext,
+	ctx context.Context, scope, workspaceID, profileName string, actor actorpkg.Context,
 ) (extensionMutationTarget, error) {
 	target := extensionMutationTarget{profile: extensionDefaultProfileLens()}
 	scope, workspaceID = strings.TrimSpace(scope), strings.TrimSpace(workspaceID)
@@ -75,7 +75,7 @@ func (s *daemonExtensionService) resolveExtensionScope(
 		workspaceID = strings.TrimSpace(actor.Scope.WorkspaceID)
 	}
 	if !actor.Scope.Operator && workspaceID != strings.TrimSpace(actor.Scope.WorkspaceID) {
-		return target, taskpkg.ErrPermissionDenied
+		return target, actorpkg.ErrPermissionDenied
 	}
 	if workspaceID != "" {
 		scopedActor := actor
@@ -90,7 +90,7 @@ func (s *daemonExtensionService) resolveExtensionScope(
 }
 
 func (s *daemonExtensionService) resolveExtensionScopeProfile(
-	ctx context.Context, target extensionMutationTarget, name string, actor taskpkg.ActorContext,
+	ctx context.Context, target extensionMutationTarget, name string, actor actorpkg.Context,
 ) (extensionMutationTarget, error) {
 	name = strings.TrimSpace(name)
 	if name != "" {
@@ -118,7 +118,7 @@ func (s *daemonExtensionService) resolveExtensionScopeProfile(
 		target.profile, target.scope.ProfileID = profile, profile.ID
 	}
 	if !actor.Scope.Operator && !actor.ReadScope.Matches(target.profile.ID) {
-		return target, taskpkg.ErrPermissionDenied
+		return target, actorpkg.ErrPermissionDenied
 	}
 	return target, nil
 }
@@ -159,7 +159,7 @@ func (s *daemonExtensionService) installedTargetStatus(
 
 func (s *daemonExtensionService) applyManifestInstallScope(
 	ctx context.Context, target extensionMutationTarget, request contract.InstallExtensionRequest,
-	actor taskpkg.ActorContext, manifest *extensionpkg.Manifest,
+	actor actorpkg.Context, manifest *extensionpkg.Manifest,
 ) (extensionMutationTarget, error) {
 	if strings.TrimSpace(request.Scope) != "" || strings.TrimSpace(request.WorkspaceID) != "" || !actor.Scope.Operator {
 		return target, nil
@@ -184,7 +184,7 @@ func (s *daemonExtensionService) applyManifestInstallScope(
 
 // Replacing shared package code requires authority over every attachment and an existing target.
 func (s *daemonExtensionService) authorizeExtensionReplace(
-	ctx context.Context, name string, actor taskpkg.ActorContext, target extensionMutationTarget,
+	ctx context.Context, name string, actor actorpkg.Context, target extensionMutationTarget,
 ) error {
 	if _, err := s.registry.Get(name); err != nil {
 		if errors.Is(err, extensionpkg.ErrExtensionNotFound) {
@@ -195,7 +195,7 @@ func (s *daemonExtensionService) authorizeExtensionReplace(
 	if !actor.Scope.Operator {
 		workspaceID := strings.TrimSpace(actor.Scope.WorkspaceID)
 		if workspaceID == "" {
-			return taskpkg.ErrPermissionDenied
+			return actorpkg.ErrPermissionDenied
 		}
 		profile, err := s.extensionReadProfile(ctx, actor)
 		if err != nil {
@@ -206,13 +206,13 @@ func (s *daemonExtensionService) authorizeExtensionReplace(
 			return err
 		}
 		if len(attachments) == 0 {
-			return taskpkg.ErrPermissionDenied
+			return actorpkg.ErrPermissionDenied
 		}
 		for _, attachment := range attachments {
 			profileID := strings.TrimSpace(attachment.Scope.ProfileID)
 			if strings.TrimSpace(attachment.Scope.WorkspaceID) != workspaceID ||
 				(profileID != "" && profileID != profile.ID) {
-				return taskpkg.ErrPermissionDenied
+				return actorpkg.ErrPermissionDenied
 			}
 		}
 	}

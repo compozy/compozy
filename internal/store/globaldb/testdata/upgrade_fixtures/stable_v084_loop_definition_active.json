@@ -1,0 +1,162 @@
+{
+    "format_version": 1,
+    "definition_version": 1,
+    "definition": {
+        "apiVersion": "compozy.loop/v1",
+        "kind": "Loop",
+        "meta": {
+            "name": "fixture-delivery",
+            "version": 1,
+            "catalog": {}
+        },
+        "concurrency": "forbid",
+        "inputs": {},
+        "contract": {
+            "goal": "",
+            "definition_of_done": "",
+            "iteration_cap": 5,
+            "no_progress": {
+                "window": 3
+            },
+            "budget": {
+                "tokens": 100000,
+                "wall_clock_sec": 3600,
+                "on_exceeded": "halt"
+            }
+        },
+        "graph": {
+            "nodes": [
+                {
+                    "id": "step_done",
+                    "class": "action",
+                    "kind": "transform",
+                    "params": {
+                        "map": {
+                            "ok": {
+                                "value": true
+                            }
+                        }
+                    }
+                },
+                {
+                    "id": "step_queued",
+                    "class": "action",
+                    "kind": "transform",
+                    "params": {
+                        "map": {
+                            "queued": {
+                                "value": true
+                            }
+                        }
+                    }
+                },
+                {
+                    "id": "step_running",
+                    "class": "action",
+                    "kind": "transform",
+                    "params": {
+                        "map": {
+                            "running": {
+                                "value": true
+                            }
+                        }
+                    }
+                },
+                {
+                    "id": "step_stopping",
+                    "class": "action",
+                    "kind": "transform",
+                    "params": {
+                        "map": {
+                            "stopping": {
+                                "value": true
+                            }
+                        }
+                    }
+                },
+                {
+                    "id": "step_resume",
+                    "class": "action",
+                    "kind": "transform",
+                    "params": {
+                        "map": {
+                            "resumed": {
+                                "value": true
+                            }
+                        }
+                    }
+                },
+                {
+                    "id": "step_gated",
+                    "class": "action",
+                    "kind": "transform",
+                    "params": {
+                        "map": {
+                            "gated": {
+                                "value": true
+                            }
+                        }
+                    }
+                },
+                {
+                    "id": "step_task_paused",
+                    "class": "action",
+                    "kind": "transform",
+                    "params": {
+                        "map": {
+                            "paused": {
+                                "value": true
+                            }
+                        }
+                    }
+                }
+            ],
+            "edges": [
+                {
+                    "from": "step_done",
+                    "to": "step_queued"
+                }
+            ]
+        }
+    },
+    "resolved_defaults": {
+        "fan_out_batch_size": 10,
+        "run_loop_mode": "await",
+        "concurrency": "forbid"
+    },
+    "effective_config": {
+        "human_gate_enabled": false,
+        "reattempt_strategy": "failed_only",
+        "enabled_checks_json": {},
+        "iteration_cap": 5,
+        "budget_tokens": 100000,
+        "budget_wall_sec": 3600,
+        "budget_on_exceeded": "halt",
+        "no_progress_window": 3,
+        "fan_out_width": 4,
+        "gate_max_revisions": 3,
+        "runtime_defaults": {},
+        "runtime_rules": [],
+        "run_runtime_rules": [],
+        "environment": {
+            "mode": ""
+        },
+        "lifecycle": {
+            "RetryMaxAttempts": 3,
+            "RetryBackoffBase": 1000000000,
+            "RetryBackoffMax": 30000000000,
+            "LivenessSilenceWindow": 1800000000000,
+            "ResumeDeathStreakLimit": 3,
+            "PredicateCostLimit": 10000,
+            "WaitAdmissionAttempts": 3,
+            "WaitAdmissionInterval": 60000000000,
+            "AdmissionHorizon": 604800000000000,
+            "Autopause": []
+        },
+        "request_expire_after": ""
+    },
+    "tool_schemas": {},
+    "watch_events_contracts": {},
+    "template_sources": {},
+    "condition_sources": {}
+}

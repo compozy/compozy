@@ -13,13 +13,13 @@ func normalizeAgentCapabilities(values []AgentCapabilityPayload) []AgentCapabili
 	return values
 }
 
-func normalizeTaskRunLeases(values []TaskRunLeaseSummaryPayload) []TaskRunLeaseSummaryPayload {
+func normalizeExecutionLeases(values []ExecutionLeaseSummaryPayload) []ExecutionLeaseSummaryPayload {
 	if values == nil {
-		return []TaskRunLeaseSummaryPayload{}
+		return []ExecutionLeaseSummaryPayload{}
 	}
-	normalized := make([]TaskRunLeaseSummaryPayload, 0, len(values))
-	for _, value := range values {
-		normalized = append(normalized, NormalizeTaskRunLeaseSummaryPayload(value))
+	normalized := make([]ExecutionLeaseSummaryPayload, 0, len(values))
+	for i := range values {
+		normalized = append(normalized, NormalizeExecutionLeaseSummaryPayload(values[i]))
 	}
 	return normalized
 }

@@ -12,11 +12,12 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	executionpkg "github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/soul"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	compozyworkspace "github.com/compozy/compozy/internal/workspace"
 )
@@ -809,7 +810,7 @@ func TestManagedSoulAuthoringServiceSafetyBoundaries(t *testing.T) {
 		assertFileContent(t, externalSoulPath, "external sentinel")
 	})
 
-	t.Run("Should preserve active session and task run ownership metadata across writes", func(t *testing.T) {
+	t.Run("Should preserve active session and loop execution ownership metadata across writes", func(t *testing.T) {
 		t.Parallel()
 
 		fixture := newAuthoringFixture(t)
@@ -833,30 +834,15 @@ func TestManagedSoulAuthoringServiceSafetyBoundaries(t *testing.T) {
 		if err := fixture.db.RegisterSession(fixture.ctx, &(session)); err != nil {
 			t.Fatalf("RegisterSession() error = %v", err)
 		}
-		claimedBy := taskpkg.ActorIdentity{Kind: taskpkg.ActorKindAgentSession, Ref: session.ID}
-		origin := taskpkg.Origin{Kind: taskpkg.OriginKindCLI, Ref: "test"}
-		taskRecord := taskpkg.Task{
-			ID:          "task-authoring",
-			ProfileID:   store.DefaultProfileID,
-			Scope:       taskpkg.ScopeWorkspace,
-			WorkspaceID: fixture.workspaceID,
-			Title:       "Authoring safety",
-			Status:      taskpkg.TaskStatusInProgress,
-			CreatedBy:   taskpkg.ActorIdentity{Kind: taskpkg.ActorKindHuman, Ref: "tester"},
-			Origin:      origin,
-		}
-		if err := fixture.db.CreateTask(fixture.ctx, taskRecord); err != nil {
-			t.Fatalf("CreateTask() error = %v", err)
-		}
+		claimedBy := actorpkg.Ref{Kind: actorpkg.KindAgentSession, Ref: session.ID}
 		claimedAt := time.Date(2026, 5, 2, 14, 0, 0, 0, time.UTC)
-		taskRun := seedSoulLeasedRunningTaskRun(
+		seededExec := seedSoulLeasedRunningExecution(
 			fixture.ctx,
 			t,
 			fixture.db,
-			taskRecord,
+			fixture.workspaceID,
 			session.ID,
 			claimedBy,
-			origin,
 			claimedAt,
 		)
 
@@ -889,89 +875,84 @@ func TestManagedSoulAuthoringServiceSafetyBoundaries(t *testing.T) {
 				first.Soul.Digest,
 			)
 		}
-		gotRun, err := fixture.db.GetTaskRun(fixture.ctx, taskRun.ID)
+		gotExec, err := fixture.db.GetExecution(fixture.ctx, seededExec.ID)
 		if err != nil {
-			t.Fatalf("GetTaskRun() error = %v", err)
+			t.Fatalf("GetExecution() error = %v", err)
 		}
-		if gotRun.Status != taskRun.Status ||
-			gotRun.SessionID != taskRun.SessionID ||
-			gotRun.ClaimTokenHash != taskRun.ClaimTokenHash ||
-			!gotRun.LeaseUntil.Equal(taskRun.LeaseUntil) ||
-			!gotRun.HeartbeatAt.Equal(taskRun.HeartbeatAt) ||
-			gotRun.ClaimedBy == nil ||
-			*gotRun.ClaimedBy != claimedBy {
-			t.Fatalf("task run after authoring = %#v, want ownership and lease unchanged", gotRun)
+		if gotExec.Status != seededExec.Status ||
+			gotExec.SessionID != seededExec.SessionID ||
+			gotExec.ClaimTokenHash != seededExec.ClaimTokenHash ||
+			!gotExec.LeaseUntil.Equal(seededExec.LeaseUntil) ||
+			!gotExec.HeartbeatAt.Equal(seededExec.HeartbeatAt) ||
+			gotExec.ClaimedBy != claimedBy {
+			t.Fatalf("loop execution after authoring = %#v, want ownership and lease unchanged", gotExec)
 		}
 	})
 }
 
-func seedSoulLeasedRunningTaskRun(
+func seedSoulLeasedRunningExecution(
 	ctx context.Context,
 	t *testing.T,
 	db *globaldb.GlobalDB,
-	taskRecord taskpkg.Task,
+	workspaceID string,
 	sessionID string,
-	claimedBy taskpkg.ActorIdentity,
-	origin taskpkg.Origin,
+	claimedBy actorpkg.Ref,
 	claimedAt time.Time,
-) taskpkg.Run {
+) executionpkg.Execution {
 	t.Helper()
 
-	var current taskpkg.Run
-	var claimToken string
-	err := db.WithTaskExecutionTransaction(ctx, func(store taskpkg.ExecutionMutationStore) error {
-		_, run, _, reserveErr := store.ReserveQueuedRun(ctx, taskpkg.QueueRunReservation{
-			TaskID:   taskRecord.ID,
-			RunID:    "run-authoring",
-			Origin:   origin,
-			QueuedAt: claimedAt.Add(-time.Minute),
-		})
-		current = run
-		return reserveErr
-	})
-	if err != nil {
-		t.Fatalf("ReserveQueuedRun() error = %v", err)
-	}
-	err = db.WithLeaseSettlementTransaction(
+	const loopRunID = "lrun-soul-authoring"
+	const execID = "exec-soul-authoring"
+	queuedAt := claimedAt.Add(-time.Minute)
+	leaseUntil := claimedAt.Add(time.Hour)
+
+	if _, err := db.DB().ExecContext(
 		ctx,
-		"seed soul leased run",
-		func(store taskpkg.LeaseSettlementMutationStore) error {
-			claim, claimErr := store.ClaimNextRun(ctx, taskpkg.ClaimCriteria{
-				RunID:            current.ID,
-				Scope:            taskRecord.Scope,
-				WorkspaceID:      taskRecord.WorkspaceID,
-				ClaimerSessionID: sessionID,
-				ClaimedBy:        &claimedBy,
-				LeaseDuration:    time.Hour,
-				Now:              claimedAt,
-			})
-			current = claim.Run
-			claimToken = claim.ClaimToken
-			return claimErr
-		},
-	)
-	if err != nil {
-		t.Fatalf("ClaimNextRun() error = %v", err)
+		`INSERT INTO loop_runs
+			(id, profile_id, workspace_id, loop_name, status, last_progress_at, inputs_json)
+		 VALUES (?, ?, ?, 'soul-authoring', 'running', ?, '{}')`,
+		loopRunID,
+		store.DefaultProfileID,
+		workspaceID,
+		store.FormatTimestamp(claimedAt),
+	); err != nil {
+		t.Fatalf("insert loop_runs fixture: %v", err)
 	}
-	actor, err := taskpkg.DeriveDaemonActorContext("soul-fixture", "soul.authoring-fixture")
-	if err != nil {
-		t.Fatalf("DeriveDaemonActorContext() error = %v", err)
+	if _, err := db.DB().ExecContext(
+		ctx,
+		`INSERT INTO loop_executions (
+			id, profile_id, workspace_id, loop_run_id, kind,
+			generation, node_id, item_index, attempt, cell_epoch,
+			status, claimed_by_kind, claimed_by_ref, claim_token_hash,
+			lease_until, heartbeat_at, session_id,
+			origin_kind, origin_ref, queued_at, claimed_at, started_at
+		) VALUES (
+			?, ?, ?, ?, 'worker',
+			1, 'authoring', 0, 1, 0,
+			'running', ?, ?, 'hash-soul-authoring',
+			?, ?, ?,
+			'cli', 'test', ?, ?, ?
+		)`,
+		execID,
+		store.DefaultProfileID,
+		workspaceID,
+		loopRunID,
+		string(claimedBy.Kind),
+		claimedBy.Ref,
+		store.FormatTimestamp(leaseUntil),
+		store.FormatTimestamp(claimedAt),
+		sessionID,
+		store.FormatTimestamp(queuedAt),
+		store.FormatTimestamp(claimedAt),
+		store.FormatTimestamp(claimedAt),
+	); err != nil {
+		t.Fatalf("insert loop_executions fixture: %v", err)
 	}
-	manager, err := taskpkg.NewManager(
-		taskpkg.WithStore(db),
-		taskpkg.WithManagerNow(func() time.Time { return claimedAt }),
-	)
+	got, err := db.GetExecution(ctx, execID)
 	if err != nil {
-		t.Fatalf("NewManager() error = %v", err)
+		t.Fatalf("GetExecution(%q) error = %v", execID, err)
 	}
-	running, err := manager.StartRun(ctx, current.ID, taskpkg.StartRun{
-		ClaimToken:     claimToken,
-		IdempotencyKey: "soul-fixture-start:" + current.ID,
-	}, actor)
-	if err != nil {
-		t.Fatalf("StartRun() error = %v", err)
-	}
-	return *running
+	return got
 }
 
 type authoringFixture struct {

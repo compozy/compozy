@@ -48,7 +48,16 @@ func classifyBootstrapLockOwner(
 
 // attachBootingOwner waits for the live lock owner instead of launching competing daemons.
 func (e *bootstrapExecution) attachBootingOwner(ownerPID int) error {
-	if err := writeBootstrapEvent(e.cmd, bootstrapEvent{
+	emittedUpgrade := false
+	if e.isActiveUpgrade(ownerPID) {
+		if err := writeBootstrapEvent(e.cmd, bootstrapEvent{
+			Type: bootstrapEventType, Phase: bootstrapPhaseUpgrade, Status: bootstrapStatusStarted,
+			Resolution: bootstrapResolutionAttach, Message: bootstrapUpgradeMessage,
+		}); err != nil {
+			return err
+		}
+		emittedUpgrade = true
+	} else if err := writeBootstrapEvent(e.cmd, bootstrapEvent{
 		Type: bootstrapEventType, Phase: bootstrapPhaseAttach, Status: bootstrapStatusStarted,
 		Resolution: bootstrapResolutionAttach,
 		Message: fmt.Sprintf(
@@ -57,8 +66,13 @@ func (e *bootstrapExecution) attachBootingOwner(ownerPID int) error {
 	}); err != nil {
 		return err
 	}
-	status, err := e.waitForLockOwnerReady(ownerPID)
+	status, err := e.waitForLockOwnerReady(ownerPID, emittedUpgrade)
 	if err != nil {
+		if upgradeErr, ok := errors.AsType[*bootstrapUpgradeFailure](err); ok {
+			return writeBootstrapFailure(
+				e.cmd, bootstrapPhaseFailed, bootstrapUpgradeProbeClass(upgradeErr.Code), upgradeErr,
+			)
+		}
 		return writeBootstrapFailure(e.cmd, bootstrapPhaseAttach, bootstrapProbeUnavailable, err)
 	}
 	return e.attachRunning(status)
@@ -129,52 +143,117 @@ func (e *bootstrapStatusFailure) Error() string { return e.cause.Error() }
 func (e *bootstrapStatusFailure) Unwrap() error { return e.cause }
 
 // waitForLockOwnerReady rechecks ownership because a holder may record its PID after taking the lock.
-func (e *bootstrapExecution) waitForLockOwnerReady(ownerPID int) (DaemonStatus, error) {
+func (e *bootstrapExecution) waitForLockOwnerReady(ownerPID int, emittedUpgrade bool) (DaemonStatus, error) {
 	timeout := e.deps.bootstrapAttachTimeout
-	ctx, cancel := context.WithTimeout(e.cmd.Context(), timeout)
-	defer cancel()
+	parentCtx := e.cmd.Context()
+	windowCtx, windowCancel := context.WithTimeout(parentCtx, timeout)
+	defer cancelLatestContext(&windowCancel)
 	probe := bootstrapDaemonProbe{deps: e.deps, homePaths: e.homePaths}
 	serving := bootstrapServingProbe{execution: e}
 	ticker := time.NewTicker(e.deps.pollInterval)
 	defer ticker.Stop()
-	for ctx.Err() == nil {
+	extendOrTimeout := func(pid int, lockHeld bool) error {
+		if e.shouldExtendAttachUpgrade(pid, lockHeld) {
+			windowCancel()
+			windowCtx, windowCancel = context.WithTimeout(parentCtx, timeout)
+			return nil
+		}
+		return fmt.Errorf(
+			"cli: the running CompozyOS daemon pid=%d did not become ready within %s; "+
+				"it may still be starting, inspect the runtime log before retrying: %w",
+			pid, timeout, context.DeadlineExceeded,
+		)
+	}
+	for parentCtx.Err() == nil {
 		var lockHeld bool
 		ownerPID, lockHeld = e.currentLockOwner(ownerPID)
-		status, running, probeErr := probe.status(ctx)
-		if ctx.Err() != nil {
+		status, ready, probeErr := e.probeLockOwnerOnce(windowCtx, &probe, &serving, ownerPID)
+		if parentCtx.Err() != nil {
 			break
 		}
-		if probeErr == nil && running && daemonReadyAs(status, ownerPID) {
+		if ready {
 			return status, nil
 		}
-		if servingStatus, ok := serving.status(ctx, ownerPID); ok {
-			return servingStatus, nil
+		if windowCtx.Err() != nil {
+			ownerPID, lockHeld = e.currentLockOwner(ownerPID)
+			if err := extendOrTimeout(ownerPID, lockHeld); err != nil {
+				return DaemonStatus{}, err
+			}
+			continue
 		}
 		if _, ok := errors.AsType[*bootstrapConfigFailure](probeErr); ok {
 			return DaemonStatus{}, probeErr
 		}
 		// The holder may not have recorded its PID yet, so a held lock takes precedence over liveness.
 		if !lockHeld && !e.deps.processAlive(ownerPID) {
-			return DaemonStatus{}, fmt.Errorf(
-				"cli: the running CompozyOS daemon pid=%d exited before it became ready; inspect the runtime log",
-				ownerPID,
-			)
+			return DaemonStatus{}, e.bootingOwnerExitError(ownerPID)
+		}
+		if err := e.emitAttachUpgradeOnce(ownerPID, &emittedUpgrade); err != nil {
+			return DaemonStatus{}, err
 		}
 		select {
-		case <-ctx.Done():
+		case <-parentCtx.Done():
+		case <-windowCtx.Done():
+			if parentCtx.Err() != nil {
+				break
+			}
+			if err := extendOrTimeout(ownerPID, lockHeld); err != nil {
+				return DaemonStatus{}, err
+			}
 		case <-ticker.C:
 		}
 	}
-	if e.cmd.Context().Err() != nil {
-		return DaemonStatus{}, fmt.Errorf(
-			"cli: stopped waiting for the running CompozyOS daemon pid=%d: %w", ownerPID, e.cmd.Context().Err(),
-		)
-	}
 	return DaemonStatus{}, fmt.Errorf(
-		"cli: the running CompozyOS daemon pid=%d did not become ready within %s; "+
-			"it may still be starting, inspect the runtime log before retrying: %w",
-		ownerPID, timeout, ctx.Err(),
+		"cli: stopped waiting for the running CompozyOS daemon pid=%d: %w", ownerPID, parentCtx.Err(),
 	)
+}
+
+func (e *bootstrapExecution) probeLockOwnerOnce(
+	ctx context.Context,
+	probe *bootstrapDaemonProbe,
+	serving *bootstrapServingProbe,
+	ownerPID int,
+) (DaemonStatus, bool, error) {
+	status, running, probeErr := probe.status(ctx)
+	if ctx.Err() != nil {
+		return DaemonStatus{}, false, nil
+	}
+	if probeErr == nil && running && daemonReadyAs(status, ownerPID) {
+		return status, true, nil
+	}
+	if servingStatus, ok := serving.status(ctx, ownerPID); ok && ctx.Err() == nil {
+		return servingStatus, true, nil
+	}
+	return DaemonStatus{}, false, probeErr
+}
+
+func (e *bootstrapExecution) shouldExtendAttachUpgrade(ownerPID int, lockHeld bool) bool {
+	return (lockHeld || e.deps.processAlive(ownerPID)) && e.isActiveUpgrade(ownerPID)
+}
+
+func (e *bootstrapExecution) bootingOwnerExitError(ownerPID int) error {
+	exitErr := fmt.Errorf(
+		"cli: the running CompozyOS daemon pid=%d exited before it became ready; inspect the runtime log",
+		ownerPID,
+	)
+	if upgradeErr := readBootstrapUpgradeFailure(e.homePaths, exitErr); upgradeErr != nil {
+		return upgradeErr
+	}
+	return exitErr
+}
+
+func (e *bootstrapExecution) emitAttachUpgradeOnce(ownerPID int, emitted *bool) error {
+	if *emitted || !e.isActiveUpgrade(ownerPID) {
+		return nil
+	}
+	if err := writeBootstrapEvent(e.cmd, bootstrapEvent{
+		Type: bootstrapEventType, Phase: bootstrapPhaseUpgrade, Status: bootstrapStatusStarted,
+		Resolution: bootstrapResolutionAttach, Message: bootstrapUpgradeMessage,
+	}); err != nil {
+		return err
+	}
+	*emitted = true
+	return nil
 }
 
 // currentLockOwner returns the PID recorded by the current lock holder and whether the lock is
@@ -201,4 +280,10 @@ func (e *bootstrapExecution) attachRunning(status DaemonStatus) error {
 		return writeAttachedBootstrap(e.cmd, e.options, status)
 	}
 	return e.start(bootstrapResolutionProvision, e.installedPath, true)
+}
+
+func cancelLatestContext(cancel *context.CancelFunc) {
+	if cancel != nil && *cancel != nil {
+		(*cancel)()
+	}
 }

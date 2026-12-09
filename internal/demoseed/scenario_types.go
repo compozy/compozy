@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/task"
 )
 
 type workspaceStory struct {
@@ -88,46 +87,6 @@ type sessionStory struct {
 	Input         int64
 	Output        int64
 	CostUSD       float64
-}
-
-type taskStory struct {
-	ID                string
-	WorkspaceKey      string
-	Identifier        string
-	Title             string
-	Description       string
-	Priority          string
-	Status            string
-	ApprovalPolicy    string
-	ApprovalState     string
-	OwnerKind         string
-	OwnerRef          string
-	SessionID         string
-	RunID             string
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
-	ClosedAt          time.Time
-	TokensUsed        int64
-	Result            string
-	Initiative        string
-	DependencyTaskIDs []string
-	BlockReason       string
-	BlockDetails      string
-	History           []taskRunStory
-}
-
-// taskRunStory is one closed historical run behind a task, used to give the
-// 14-day outcomes chart real shape.
-type taskRunStory struct {
-	ID         string
-	Attempt    int32
-	Status     task.RunStatus
-	SessionID  string
-	StartedAt  time.Time
-	EndedAt    time.Time
-	TokensUsed int64
-	Result     string
-	Error      string
 }
 
 type eventSummaryStory struct {

@@ -33,6 +33,7 @@ import (
 
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/acp"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
@@ -48,6 +49,7 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	loopdsl "github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/procutil"
@@ -62,7 +64,6 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/subprocess"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
@@ -449,7 +450,7 @@ func TestInfoWriteReadAndRemoveRoundTrip(t *testing.T) {
 	})
 }
 
-// Invariant: the terminal-Loop neutralization barrier finishes before task recovery and readiness;
+// Invariant: the terminal-Loop neutralization barrier finishes before execution recovery and readiness;
 // a barrier error fails boot closed. The canonical daemon boot suite owns startup ordering.
 func TestBootLoopReconciliationBarrier(t *testing.T) {
 	t.Run("Should fail closed before recovery readiness backstop ticker or claims IT-031", func(t *testing.T) {
@@ -459,7 +460,7 @@ func TestBootLoopReconciliationBarrier(t *testing.T) {
 		recoveryCalled := false
 		registry := &recordingRegistry{
 			path: homePaths.DatabaseFile, neutralizeLoopOrphansErr: barrierErr,
-			onListTaskRunsByStatus: func([]taskpkg.RunStatus) { recoveryCalled = true },
+			onListExecutionsByStatus: func([]execution.Status) { recoveryCalled = true },
 		}
 		d := newTestDaemon(t, homePaths, &cfg)
 		d.openRegistry = func(context.Context, string) (Registry, error) { return registry, nil }
@@ -484,7 +485,7 @@ func TestBootLoopReconciliationBarrier(t *testing.T) {
 		default:
 		}
 		if recoveryCalled {
-			t.Fatal("boot() ran task recovery after neutralization failed")
+			t.Fatal("boot() ran execution recovery after neutralization failed")
 		}
 		registry.mu.Lock()
 		calls := slices.Clone(registry.reconciliationCalls)
@@ -492,9 +493,9 @@ func TestBootLoopReconciliationBarrier(t *testing.T) {
 		if !slices.Equal(calls, []string{"neutralize"}) {
 			t.Fatalf("reconciliation calls = %#v, want only neutralize", calls)
 		}
-		if d.tasks != nil || d.scheduler != nil || d.coordinator != nil {
-			t.Fatalf("published runtimes after failed barrier: tasks=%v scheduler=%v coordinator=%v",
-				d.tasks != nil, d.scheduler != nil, d.coordinator != nil)
+		if d.loops != nil || d.runtimeWorkers.loopMaintenance != nil {
+			t.Fatalf("published runtimes after failed barrier: loops=%v maintenance=%v",
+				d.loops != nil, d.runtimeWorkers.loopMaintenance != nil)
 		}
 	})
 
@@ -528,49 +529,53 @@ func TestBootLoopReconciliationBarrier(t *testing.T) {
 		if _, err := db.CreateLoopRunForStart(testutil.Context(t), terminalRun, loopdsl.ConcurrencyAllow); err != nil {
 			t.Fatalf("CreateLoopRunForStart(terminal) error = %v", err)
 		}
-		missingRun := terminalRun
-		missingRun.ID = "looprun-daemon-barrier-source"
-		missingRun.LoopName = "daemon-barrier-missing"
-		applyLoopRunPinningForTest(t, &missingRun, now)
-		if _, err := db.CreateLoopRunForStart(testutil.Context(t), missingRun, loopdsl.ConcurrencyAllow); err != nil {
-			t.Fatalf("CreateLoopRunForStart(missing) error = %v", err)
+		canceledRun := terminalRun
+		canceledRun.ID = "looprun-daemon-barrier-canceled"
+		canceledRun.LoopName = "daemon-barrier-canceled"
+		applyLoopRunPinningForTest(t, &canceledRun, now)
+		if _, err := db.CreateLoopRunForStart(testutil.Context(t), canceledRun, loopdsl.ConcurrencyAllow); err != nil {
+			t.Fatalf("CreateLoopRunForStart(canceled) error = %v", err)
 		}
-		const missingLoopRunID = "looprun-daemon-barrier-missing"
 		if _, err := db.DB().ExecContext(testutil.Context(t),
 			`UPDATE loop_runs SET status = 'failed' WHERE id = ?`, terminalRun.ID); err != nil {
-			t.Fatalf("seed terminal Loop orphan error = %v", err)
+			t.Fatalf("seed failed Loop orphan error = %v", err)
 		}
 		if _, err := db.DB().ExecContext(testutil.Context(t),
-			`UPDATE task_runs SET loop_run_id = ? WHERE loop_run_id = ?`, missingLoopRunID, missingRun.ID); err != nil {
-			t.Fatalf("seed missing Loop orphan error = %v", err)
+			`UPDATE loop_runs SET status = 'canceled' WHERE id = ?`, canceledRun.ID); err != nil {
+			t.Fatalf("seed canceled Loop orphan error = %v", err)
 		}
-		orphanRunIDs := make([]string, 0, 2)
-		rows, err := db.DB().QueryContext(testutil.Context(t), `SELECT id FROM task_runs
-			WHERE loop_run_id IN (?, ?) ORDER BY id`, terminalRun.ID, missingLoopRunID)
+		orphanKeys := make([]execution.Key, 0, 2)
+		rows, err := db.DB().QueryContext(testutil.Context(t), `SELECT id, profile_id, workspace_id, loop_run_id
+			FROM loop_executions WHERE loop_run_id IN (?, ?) ORDER BY id`, terminalRun.ID, canceledRun.ID)
 		if err != nil {
-			t.Fatalf("list orphan task runs error = %v", err)
+			t.Fatalf("list orphan executions error = %v", err)
 		}
 		for rows.Next() {
-			var runID string
-			if err := rows.Scan(&runID); err != nil {
+			var id, profileID, workspaceID, loopRunID string
+			if err := rows.Scan(&id, &profileID, &workspaceID, &loopRunID); err != nil {
 				if closeErr := rows.Close(); closeErr != nil {
-					t.Fatalf("scan orphan task run error = %v; close error = %v", err, closeErr)
+					t.Fatalf("scan orphan execution error = %v; close error = %v", err, closeErr)
 				}
-				t.Fatalf("scan orphan task run error = %v", err)
+				t.Fatalf("scan orphan execution error = %v", err)
 			}
-			orphanRunIDs = append(orphanRunIDs, runID)
+			orphanKeys = append(orphanKeys, execution.Key{
+				ReadScope:   actorpkg.ReadScope{ProfileID: profileID},
+				WorkspaceID: workspaceID,
+				RunID:       loopRunID,
+				ExecutionID: id,
+			})
 		}
 		if err := rows.Err(); err != nil {
 			if closeErr := rows.Close(); closeErr != nil {
-				t.Fatalf("iterate orphan task runs error = %v; close error = %v", err, closeErr)
+				t.Fatalf("iterate orphan executions error = %v; close error = %v", err, closeErr)
 			}
-			t.Fatalf("iterate orphan task runs error = %v", err)
+			t.Fatalf("iterate orphan executions error = %v", err)
 		}
 		if err := rows.Close(); err != nil {
-			t.Fatalf("close orphan task runs error = %v", err)
+			t.Fatalf("close orphan executions error = %v", err)
 		}
-		if len(orphanRunIDs) != 2 {
-			t.Fatalf("orphan task runs = %#v, want terminal and missing", orphanRunIDs)
+		if len(orphanKeys) != 2 {
+			t.Fatalf("orphan executions = %#v, want failed and canceled", orphanKeys)
 		}
 
 		registry := &blockingLoopReconciliationRegistry{
@@ -593,8 +598,8 @@ func TestBootLoopReconciliationBarrier(t *testing.T) {
 		go func() { bootResult <- d.boot(testutil.Context(t)) }()
 		testutil.Receive(t, "daemon to enter the Loop neutralization barrier", time.Second, registry.neutralizeStarted)
 		select {
-		case runID := <-registry.claimAttempts:
-			t.Fatalf("claim %q started before Loop neutralization completed", runID)
+		case action := <-registry.claimAttempts:
+			t.Fatalf("claim %q started before Loop neutralization completed", action)
 		default:
 		}
 		select {
@@ -619,26 +624,25 @@ func TestBootLoopReconciliationBarrier(t *testing.T) {
 				t.Fatalf("Shutdown() error = %v", err)
 			}
 		})
-		actor, err := taskpkg.DeriveDaemonActorContext("barrier-claimer", "loop.boot")
+		actor, err := actorpkg.DeriveDaemonContext("barrier-claimer", "loop.boot")
 		if err != nil {
-			t.Fatalf("DeriveDaemonActorContext() error = %v", err)
+			t.Fatalf("DeriveDaemonContext() error = %v", err)
 		}
 		const claimers = 16
 		claimResults := make(chan error, claimers)
 		for index := range claimers {
 			go func() {
-				_, claimErr := d.tasks.manager.ClaimNextRun(testutil.Context(t), taskpkg.ClaimCriteria{
-					RunID: orphanRunIDs[index%len(orphanRunIDs)], Scope: taskpkg.ScopeWorkspace,
-					WorkspaceID: string(terminalRun.WorkspaceID), RunKind: taskpkg.RunKindCoordinator,
-					ClaimerSessionID: fmt.Sprintf("barrier-claimer-%d", index),
-					LeaseDuration:    time.Minute, Now: now.Add(time.Minute),
+				_, claimErr := d.ExecutionService().Claim(testutil.Context(t), execution.ClaimRequest{
+					Key:           orphanKeys[index%len(orphanKeys)],
+					LeaseDuration: time.Minute,
+					At:            now.Add(time.Minute),
 				}, actor)
 				claimResults <- claimErr
 			}()
 		}
 		for range claimers {
-			if claimErr := <-claimResults; !errors.Is(claimErr, taskpkg.ErrNoClaimableRun) {
-				t.Fatalf("ClaimNextRun(after barrier) error = %v, want ErrNoClaimableRun", claimErr)
+			if claimErr := <-claimResults; !errors.Is(claimErr, execution.ErrNoClaimableExecution) {
+				t.Fatalf("Claim(after barrier) error = %v, want ErrNoClaimableExecution", claimErr)
 			}
 		}
 	})
@@ -657,7 +661,7 @@ func TestBootLoopReconciliationBarrier(t *testing.T) {
 		}
 		registry := &recordingRegistry{path: homePaths.DatabaseFile}
 		registry.onNeutralizeLoopOrphans = func() { appendOrder("neutralize") }
-		registry.onListTaskRunsByStatus = func([]taskpkg.RunStatus) { appendOrder("recovery") }
+		registry.onListExecutionsByStatus = func([]execution.Status) { appendOrder("recovery") }
 		d := newTestDaemon(t, homePaths, &cfg)
 		registry.onBackfillLoopProvenance = func() {
 			select {
@@ -733,9 +737,16 @@ func TestBootLoopReconciliationBarrier(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateLoopRunForStart() error = %v", err)
 		}
-		coordinatorTaskID := fmt.Sprintf("loop.%s.coordinator", run.ID)
+		var coordinatorExecID string
+		if err := database.DB().QueryRowContext(
+			testutil.Context(t),
+			`SELECT id FROM loop_executions WHERE loop_run_id = ? AND kind = 'coordinator'`,
+			string(run.ID),
+		).Scan(&coordinatorExecID); err != nil {
+			t.Fatalf("select coordinator execution error = %v", err)
+		}
 		if _, err := database.DB().ExecContext(
-			testutil.Context(t), `UPDATE tasks SET metadata_json = '{}' WHERE id = ?`, coordinatorTaskID,
+			testutil.Context(t), `UPDATE loop_executions SET metadata_json = '{}' WHERE id = ?`, coordinatorExecID,
 		); err != nil {
 			t.Fatalf("seed pre-change coordinator metadata error = %v", err)
 		}
@@ -770,10 +781,12 @@ func TestBootLoopReconciliationBarrier(t *testing.T) {
 		booted = true
 
 		deadline := time.Now().Add(2 * time.Second)
+		var record execution.Execution
 		for {
-			record, getErr := database.GetTask(testutil.Context(t), coordinatorTaskID)
+			var getErr error
+			record, getErr = database.GetExecution(testutil.Context(t), coordinatorExecID)
 			if getErr != nil {
-				t.Fatalf("GetTask(coordinator) error = %v", getErr)
+				t.Fatalf("GetExecution(coordinator) error = %v", getErr)
 			}
 			if strings.Contains(string(record.Metadata), `"loop_name":"daemon-provenance-boot"`) {
 				break
@@ -783,31 +796,12 @@ func TestBootLoopReconciliationBarrier(t *testing.T) {
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
-		actor, err := taskpkg.DeriveDaemonActorContext("provenance-boot-test", "daemon.boot.test")
+		detail, err := d.ExecutionService().Get(testutil.Context(t), record.Key())
 		if err != nil {
-			t.Fatalf("DeriveDaemonActorContext() error = %v", err)
+			t.Fatalf("ExecutionService.Get(first boot provenance) error = %v", err)
 		}
-		actor.ReadScope = store.ReadScope{ProfileID: store.DefaultProfileID}
-		query := taskpkg.CatalogQuery{
-			Scope: taskpkg.CatalogScopeWorkspace, WorkspaceID: workspaceID,
-			IncludeDrafts: true, Limit: 10,
-		}
-		core.ApplyTaskLoopCatalogFilters(&query, false, string(run.ID))
-		catalog, err := d.tasks.manager.ListTaskCatalog(testutil.Context(t), query, actor)
-		if err != nil {
-			t.Fatalf("ListTaskCatalog(first boot provenance) error = %v", err)
-		}
-		coordinatorIndex := slices.IndexFunc(catalog.Tasks, func(summary taskpkg.Summary) bool {
-			return summary.ID == coordinatorTaskID
-		})
-		if coordinatorIndex < 0 {
-			t.Fatalf("first boot catalog = %#v, want coordinator %q", catalog.Tasks, coordinatorTaskID)
-		}
-		payload := contract.TaskCatalogItemPayloadFromSummary(&catalog.Tasks[coordinatorIndex])
-		if payload.Loop == nil || payload.Loop.RunID != string(run.ID) ||
-			payload.Loop.LoopName != seed.LoopName ||
-			payload.Loop.Role != contract.LoopProvenanceRoleCoordinator {
-			t.Fatalf("first boot coordinator Loop = %#v, want complete coordinator provenance", payload.Loop)
+		if detail.LoopRunID != string(run.ID) || detail.Kind != execution.KindCoordinator {
+			t.Fatalf("first boot coordinator detail = %#v, want coordinator for %q", detail, run.ID)
 		}
 	})
 }
@@ -1306,25 +1300,30 @@ func TestBootRunsResourceReconcileBeforeObserverReconcile(t *testing.T) {
 	}
 }
 
-func TestBootRunsObserverReconcileBeforeTaskRoleRecovery(t *testing.T) {
-	t.Run("Should fence recovered task activation until session reconciliation finishes", func(t *testing.T) {
+func TestBootRunsObserverReconcileBeforeLoopExecutionActivation(t *testing.T) {
+	t.Run("Should fence recovered Loop execution activation until session reconciliation finishes", func(t *testing.T) {
 		homePaths := testHomePaths(t)
 		cfg := testConfig(t, homePaths)
+		cloneDaemonTestStoreSeed(t, homePaths.DatabaseFile)
+		db, err := openDaemonTestGlobalDBAtPath(testutil.Context(t), homePaths.DatabaseFile)
+		if err != nil {
+			t.Fatalf("OpenGlobalDB() error = %v", err)
+		}
 
 		var mu sync.Mutex
 		observerReconciled := false
-		queuedRecoveryObserved := false
-		queuedRecoveryBeforeObserver := false
-		registry := &recordingRegistry{
-			path: homePaths.DatabaseFile,
-			onListTaskRunsByStatus: func(statuses []taskpkg.RunStatus) {
-				if !slices.Equal(statuses, []taskpkg.RunStatus{taskpkg.TaskRunStatusQueued}) {
+		queuedActivationObserved := false
+		queuedActivationBeforeObserver := false
+		registry := &observingListExecutionsRegistry{
+			GlobalDB: db,
+			onListExecutionsByStatus: func(statuses []execution.Status) {
+				if !slices.Equal(statuses, []execution.Status{execution.StatusQueued}) {
 					return
 				}
 				mu.Lock()
 				defer mu.Unlock()
-				queuedRecoveryObserved = true
-				queuedRecoveryBeforeObserver = queuedRecoveryBeforeObserver || !observerReconciled
+				queuedActivationObserved = true
+				queuedActivationBeforeObserver = queuedActivationBeforeObserver || !observerReconciled
 			},
 		}
 
@@ -1359,27 +1358,42 @@ func TestBootRunsObserverReconcileBeforeTaskRoleRecovery(t *testing.T) {
 		})
 
 		mu.Lock()
-		observed := queuedRecoveryObserved
-		beforeObserver := queuedRecoveryBeforeObserver
+		observed := queuedActivationObserved
+		beforeObserver := queuedActivationBeforeObserver
 		mu.Unlock()
 		if !observed {
-			t.Fatal("boot() did not run task-role recovery")
+			t.Fatal("boot() did not run Loop execution activation recovery")
 		}
 		if beforeObserver {
-			t.Fatal("boot() ran task-role recovery before observer reconciliation")
+			t.Fatal("boot() ran Loop execution activation before observer reconciliation")
 		}
 	})
 }
 
+type observingListExecutionsRegistry struct {
+	*globaldb.GlobalDB
+	onListExecutionsByStatus func([]execution.Status)
+}
+
+func (r *observingListExecutionsRegistry) ListExecutionsByStatus(
+	ctx context.Context,
+	statuses []execution.Status,
+) ([]execution.Execution, error) {
+	if r.onListExecutionsByStatus != nil {
+		r.onListExecutionsByStatus(append([]execution.Status(nil), statuses...))
+	}
+	return r.GlobalDB.ListExecutionsByStatus(ctx, statuses)
+}
+
 func TestLoopCoordinatorBootGate(t *testing.T) {
-	t.Run("Should suppress observer and scheduler activation until reconciliation finishes", func(t *testing.T) {
+	t.Run("Should suppress observer and maintenance activation until reconciliation finishes", func(t *testing.T) {
 		t.Parallel()
 
 		backstop := &recordingLoopBackstopRunner{}
 		gate := newLoopCoordinatorBootGate(backstop)
-		actor, err := taskpkg.DeriveDaemonActorContext("boot-gate-test", "daemon.test")
+		actor, err := actorpkg.DeriveDaemonContext("boot-gate-test", "daemon.test")
 		if err != nil {
-			t.Fatalf("DeriveDaemonActorContext() error = %v", err)
+			t.Fatalf("DeriveDaemonContext() error = %v", err)
 		}
 		now := time.Date(2026, 7, 11, 15, 0, 0, 0, time.UTC)
 
@@ -1391,25 +1405,33 @@ func TestLoopCoordinatorBootGate(t *testing.T) {
 			t.Fatalf("observer backstop before activation = (%d, %d calls), want (0, 0)", started, len(backstop.calls))
 		}
 
-		schedulerSource := schedulerTaskSource{
+		maintenanceSource := loopMaintenanceSource{
 			coordinatorBackstop: gate,
 			store:               &recordingRegistry{},
 		}
-		started, err = schedulerSource.RunLoopCoordinatorBackstop(testutil.Context(t), now, actor)
+		started, err = maintenanceSource.RunLoopCoordinatorBackstop(testutil.Context(t), now, actor)
 		if err != nil {
-			t.Fatalf("scheduler backstop before activation error = %v", err)
+			t.Fatalf("maintenance backstop before activation error = %v", err)
 		}
 		if started != 0 || len(backstop.calls) != 0 {
-			t.Fatalf("scheduler backstop before activation = (%d, %d calls), want (0, 0)", started, len(backstop.calls))
+			t.Fatalf(
+				"maintenance backstop before activation = (%d, %d calls), want (0, 0)",
+				started,
+				len(backstop.calls),
+			)
 		}
 
 		gate.Activate()
-		started, err = schedulerSource.RunLoopCoordinatorBackstop(testutil.Context(t), now, actor)
+		started, err = maintenanceSource.RunLoopCoordinatorBackstop(testutil.Context(t), now, actor)
 		if err != nil {
-			t.Fatalf("scheduler backstop after activation error = %v", err)
+			t.Fatalf("maintenance backstop after activation error = %v", err)
 		}
 		if started != 1 || len(backstop.calls) != 1 {
-			t.Fatalf("scheduler backstop after activation = (%d, %d calls), want (1, 1)", started, len(backstop.calls))
+			t.Fatalf(
+				"maintenance backstop after activation = (%d, %d calls), want (1, 1)",
+				started,
+				len(backstop.calls),
+			)
 		}
 	})
 }
@@ -1705,7 +1727,7 @@ func TestShutdownTearsDownInRequiredOrder(t *testing.T) {
 			record("session:" + id)
 		},
 	}
-	d.tasks = &taskRuntime{}
+	d.loops = &loopRuntime{}
 	d.httpServer = &fakeServer{name: "http", onShutdown: func() { record("http") }}
 	d.udsServer = &fakeServer{name: "uds", onShutdown: func() { record("uds") }}
 	d.registry = &recordingRegistry{
@@ -1734,8 +1756,8 @@ func TestShutdownTearsDownInRequiredOrder(t *testing.T) {
 	if err := d.Shutdown(testutil.Context(t)); err != nil {
 		t.Fatalf("Shutdown() error = %v", err)
 	}
-	if d.tasks != nil {
-		t.Fatalf("Shutdown() left task runtime = %#v, want nil", d.tasks)
+	if d.loops != nil {
+		t.Fatalf("Shutdown() left Loop runtime = %#v, want nil", d.loops)
 	}
 
 	// Workers and sessions stop side by side, and both finish before the servers, hooks and persistent
@@ -3954,9 +3976,9 @@ func TestDaemonExtensionServiceInstallStatusEnableAndDisable(t *testing.T) {
 			withDaemonExtensionAutomation(&fakeAutomationManager{}),
 			withDaemonExtensionEventWriter(db),
 		)
-		actor, err := taskpkg.DeriveHumanActorContext("user-1", taskpkg.OriginKindCLI, "compozy extension install")
+		actor, err := actorpkg.DeriveHumanContext("user-1", actorpkg.OriginKindCLI, "compozy extension install")
 		if err != nil {
-			t.Fatalf("DeriveHumanActorContext() error = %v", err)
+			t.Fatalf("DeriveHumanContext() error = %v", err)
 		}
 
 		fixtureDir := filepath.Join(t.TempDir(), "service-ext")
@@ -4110,7 +4132,7 @@ func TestDaemonExtensionServiceInstallStatusEnableAndDisable(t *testing.T) {
 		var failedInstallContent []byte
 		for i, summary := range summaries {
 			gotCounts[summary.Type]++
-			if summary.ActorKind != string(taskpkg.ActorKindHuman) || summary.ActorID != "user-1" {
+			if summary.ActorKind != string(actorpkg.KindHuman) || summary.ActorID != "user-1" {
 				t.Fatalf("summary[%d] actor = %s/%s, want human/user-1", i, summary.ActorKind, summary.ActorID)
 			}
 			if summary.Type == eventspkg.ExtensionInstallCompleted {
@@ -4163,13 +4185,13 @@ func TestDaemonExtensionServiceInstallStatusEnableAndDisable(t *testing.T) {
 				nil,
 			),
 		).(*daemonExtensionService)
-		actor, err := taskpkg.DeriveHumanActorContext(
+		actor, err := actorpkg.DeriveHumanContext(
 			"operator",
-			taskpkg.OriginKindCLI,
+			actorpkg.OriginKindCLI,
 			"concurrent portable install",
 		)
 		if err != nil {
-			t.Fatalf("DeriveHumanActorContext() error = %v", err)
+			t.Fatalf("DeriveHumanContext() error = %v", err)
 		}
 		fixtureDir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(fixtureDir, "plugin.json"), []byte(`{
@@ -4315,7 +4337,7 @@ func newDaemonDistributionInstallService(
 	compozyconfig.HomePaths,
 	*extensionpkg.Registry,
 	*daemonExtensionService,
-	taskpkg.ActorContext,
+	actorpkg.Context,
 ) {
 	t.Helper()
 	homePaths := testHomePaths(t)
@@ -4336,9 +4358,9 @@ func newDaemonDistributionInstallService(
 	if !ok {
 		t.Fatal("newDaemonExtensionService() did not return daemonExtensionService")
 	}
-	actor, err := taskpkg.DeriveHumanActorContext("user-1", taskpkg.OriginKindCLI, "compozy extension install")
+	actor, err := actorpkg.DeriveHumanContext("user-1", actorpkg.OriginKindCLI, "compozy extension install")
 	if err != nil {
-		t.Fatalf("DeriveHumanActorContext() error = %v", err)
+		t.Fatalf("DeriveHumanContext() error = %v", err)
 	}
 	return homePaths, registry, service, actor
 }
@@ -4402,9 +4424,9 @@ func TestDaemonExtensionServiceRecordsCommittedBatchUpdatesBeforeReturningFailur
 	db := openDaemonTestGlobalDB(t)
 	fixedNow := time.Date(2026, 7, 16, 18, 0, 0, 0, time.UTC)
 	service := &daemonExtensionService{eventWriter: db, now: func() time.Time { return fixedNow }}
-	actor, err := taskpkg.DeriveHumanActorContext("user-1", taskpkg.OriginKindCLI, "compozy extension update --all")
+	actor, err := actorpkg.DeriveHumanContext("user-1", actorpkg.OriginKindCLI, "compozy extension update --all")
 	if err != nil {
-		t.Fatalf("DeriveHumanActorContext() error = %v", err)
+		t.Fatalf("DeriveHumanContext() error = %v", err)
 	}
 	cause := errors.New("later update failed")
 	items := []extensionpkg.MarketplaceUpdateResult{
@@ -4569,9 +4591,9 @@ func TestDaemonExtensionServiceRollsBackFailedInstallReload(t *testing.T) {
 			),
 			withDaemonExtensionAutomation(&fakeAutomationManager{}),
 		)
-		actor, err := taskpkg.DeriveHumanActorContext("user-1", taskpkg.OriginKindCLI, "compozy extension install")
+		actor, err := actorpkg.DeriveHumanContext("user-1", actorpkg.OriginKindCLI, "compozy extension install")
 		if err != nil {
-			t.Fatalf("DeriveHumanActorContext() error = %v", err)
+			t.Fatalf("DeriveHumanContext() error = %v", err)
 		}
 
 		healthyDir := t.TempDir()
@@ -4591,7 +4613,7 @@ min_compozy_version = "0.0.1"
 			ExecContext(t.Context(), `DELETE FROM extension_installations WHERE extension_name = 'recoverable'`); err != nil {
 			t.Fatal(err)
 		}
-		agent, err := taskpkg.DeriveAgentSessionActorContext("agent-orphan", "ws-orphan")
+		agent, err := actorpkg.DeriveAgentSessionContext("agent-orphan", "ws-orphan")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -7209,353 +7231,8 @@ func freeTCPPort(t *testing.T) int {
 	return testutil.FreeTCPPort(t)
 }
 
-func TestDetachedHarnessDaemonScenarios(t *testing.T) {
-	testCases := []struct {
-		name string
-		run  func(*testing.T)
-	}{
-		{
-			name: "ShouldAllowProcessedReentryMetadataForDuplicateDetachedHarnessSubmission",
-			run:  testTaskRuntimeDetachedHarnessSubmissionAllowsProcessedReentryMetadata,
-		},
-		{
-			name: "ShouldScheduleRescanWhenHarnessReentryQueueIsFull",
-			run:  testHarnessReentryBridgeOnTaskEventSchedulesRescanWhenQueueIsFull,
-		},
-		{
-			name: "ShouldRecoverEqualTimestampRunsByTerminalSequence",
-			run:  testHarnessReentryBridgeRecoverOrdersEqualTimestampsByTerminalSequence,
-		},
-		{
-			name: "ShouldCancelBlockedStatusLookupOnBridgeShutdown",
-			run:  testHarnessReentryBridgeShutdownCancelsBlockedStatusLookup,
-		},
-		{
-			name: "ShouldFinalizeHungSyntheticWakeOnBridgeShutdown",
-			run:  testHarnessReentryBridgeShutdownFinalizesHungSyntheticWake,
-		},
-		{
-			name: "ShouldFilterFallbackSectionsWithoutDuplicatesOrDisabledProviders",
-			run:  testSectionSelectorFallbackStillFiltersProvidersAndDuplicates,
-		},
-	}
-
-	for _, tt := range testCases {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			tt.run(t)
-		})
-	}
-}
-
-func testTaskRuntimeDetachedHarnessSubmissionAllowsProcessedReentryMetadata(t *testing.T) {
-	sessions := &fakeSessionManager{}
-	runtime, resolver, _ := newDetachedHarnessTaskRuntimeForTest(t, sessions)
-	workspace := resolveDaemonWorkspace(t, resolver, filepath.Join(t.TempDir(), "workspace"))
-	sessions.infos = []*session.Info{
-		{
-			ProfileID:   store.DefaultProfileID,
-			ID:          "sess-owner",
-			Type:        session.SessionTypeSystem,
-			State:       session.StateActive,
-			WorkspaceID: workspace.ID,
-			Workspace:   workspace.RootDir,
-		},
-		{
-			ProfileID:   store.DefaultProfileID,
-			ID:          "sess-wake",
-			Type:        session.SessionTypeSystem,
-			State:       session.StateActive,
-			WorkspaceID: workspace.ID,
-			Workspace:   workspace.RootDir,
-		},
-	}
-
-	req := detachedHarnessSubmitRequest{
-		SubmissionKey:  "detached-reentry-match",
-		OwnerSessionID: "sess-owner",
-		Scope:          taskpkg.ScopeWorkspace,
-		WorkspaceID:    workspace.ID,
-		Summary:        "Processed detached work",
-		WakeTarget: detachedHarnessWakeTargetInput{
-			SessionID: "sess-wake",
-		},
-	}
-
-	first, err := runtime.submitDetachedHarnessWork(testutil.Context(t), req)
-	if err != nil {
-		t.Fatalf("submitDetachedHarnessWork(first) error = %v", err)
-	}
-
-	completeDetachedHarnessRunForTest(t, runtime, first.Run.ID, "sess-owner")
-	waitForDetachedHarnessReentryState(t, runtime, first.Run.ID, harnessReentryOutcomeEmitted)
-
-	second, err := runtime.submitDetachedHarnessWork(testutil.Context(t), req)
-	if err != nil {
-		t.Fatalf("submitDetachedHarnessWork(duplicate after reentry) error = %v", err)
-	}
-	if got := second.ExistingTask; !got {
-		t.Fatal("duplicate submission ExistingTask = false, want true")
-	}
-	if got := second.ExistingRun; !got {
-		t.Fatal("duplicate submission ExistingRun = false, want true")
-	}
-	if got, want := second.Run.ID, first.Run.ID; got != want {
-		t.Fatalf("duplicate submission run id = %q, want %q", got, want)
-	}
-}
-
-func testHarnessReentryBridgeOnTaskEventSchedulesRescanWhenQueueIsFull(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
-	record := taskpkg.EventRecord{
-		Sequence: 1,
-		Event: taskpkg.Event{
-			TaskID:    "task-1",
-			RunID:     "run-1",
-			EventType: harnessTaskEventRunCompleted,
-		},
-	}
-	bridge := &harnessReentryBridge{
-		ctx:        ctx,
-		cancel:     cancel,
-		logger:     discardLogger(),
-		events:     make(chan taskpkg.EventRecord, 1),
-		rescan:     make(chan struct{}, 1),
-		processing: make(map[string]struct{}),
-		queues:     make(map[string]*harnessWakeQueue),
-	}
-	bridge.events <- record
-
-	done := make(chan struct{})
-	go func() {
-		bridge.OnTaskEvent(t.Context(), record)
-		close(done)
-	}()
-
-	select {
-	case <-done:
-	case <-time.After(200 * time.Millisecond):
-		t.Fatal("OnTaskEvent() blocked on a full queue, want immediate return")
-	}
-
-	select {
-	case <-bridge.rescan:
-	default:
-		t.Fatal("overflow did not schedule a recovery rescan")
-	}
-}
-
-func testHarnessReentryBridgeRecoverOrdersEqualTimestampsByTerminalSequence(t *testing.T) {
-	resolver := NewHarnessContextResolver(HarnessRuntimeSignals{
-		SyntheticTurnsEnabled:      true,
-		DetachedTaskRuntimeEnabled: true,
-	})
-	db := openDaemonTestGlobalDB(t)
-	if err := db.InsertWorkspace(testutil.Context(t), workspacepkg.Workspace{
-		ID: "ws-1", RootDir: t.TempDir(), Name: "detached-recovery",
-		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
-	}); err != nil {
-		t.Fatalf("InsertWorkspace(detached recovery) error = %v", err)
-	}
-	sessions := &fakeSessionManager{
-		infos: []*session.Info{
-			{
-				ID:          "sess-owner",
-				AgentName:   "coder",
-				Type:        session.SessionTypeSystem,
-				State:       session.StateActive,
-				WorkspaceID: "ws-1",
-			},
-			{
-				ID:          "sess-wake",
-				AgentName:   "coder",
-				Type:        session.SessionTypeSystem,
-				State:       session.StateActive,
-				WorkspaceID: "ws-1",
-			},
-		},
-	}
-	actor, err := detachedHarnessActorContext("sess-owner")
-	if err != nil {
-		t.Fatalf("detachedHarnessActorContext() error = %v", err)
-	}
-
-	base := time.Date(2026, 4, 18, 14, 0, 0, 0, time.UTC)
-	seedDetachedHarnessRecoveryRunForTest(
-		t,
-		db,
-		actor,
-		"task-b",
-		"run-b",
-		"first completed run",
-		base,
-	)
-	seedDetachedHarnessRecoveryRunForTest(
-		t,
-		db,
-		actor,
-		"task-a",
-		"run-a",
-		"second completed run",
-		base,
-	)
-
-	bridge, err := newHarnessReentryBridge(t.Context(), resolver, nil, db, sessions, discardLogger())
-	if err != nil {
-		t.Fatalf("newHarnessReentryBridge() error = %v", err)
-	}
-	t.Cleanup(bridge.shutdown)
-
-	if err := bridge.recover(testutil.Context(t)); err != nil {
-		t.Fatalf("recover() error = %v", err)
-	}
-	waitForTaskRuntimeCondition(t, 2*time.Second, func() bool {
-		return sessions.syntheticPromptCount() == 2
-	})
-
-	sessions.mu.Lock()
-	calls := append([]fakeSyntheticPromptCall(nil), sessions.syntheticPromptCalls...)
-	sessions.mu.Unlock()
-
-	if got, want := len(calls), 2; got != want {
-		t.Fatalf("len(syntheticPromptCalls) = %d, want %d", got, want)
-	}
-	if got, want := calls[0].opts.Metadata.TaskRunID, "run-b"; got != want {
-		t.Fatalf("first recovered synthetic wake run id = %q, want %q", got, want)
-	}
-	if got, want := calls[1].opts.Metadata.TaskRunID, "run-a"; got != want {
-		t.Fatalf("second recovered synthetic wake run id = %q, want %q", got, want)
-	}
-}
-
-func testHarnessReentryBridgeShutdownFinalizesHungSyntheticWake(t *testing.T) {
-	started := make(chan struct{})
-	blocked := make(chan acp.AgentEvent)
-	sessions := &fakeSessionManager{
-		infos: []*session.Info{
-			{ID: "sess-owner", AgentName: "coder", Type: session.SessionTypeSystem, State: session.StateActive},
-			{ID: "sess-wake", AgentName: "coder", Type: session.SessionTypeSystem, State: session.StateActive},
-		},
-	}
-	runtime, _, _ := newDetachedHarnessTaskRuntimeForTest(t, sessions)
-	sessions.syntheticPromptHook = func(context.Context, string, session.SyntheticPromptOpts) (<-chan acp.AgentEvent, error) {
-		select {
-		case <-started:
-		default:
-			close(started)
-		}
-		return blocked, nil
-	}
-
-	submission := submitDetachedHarnessWorkForTest(t, runtime, detachedHarnessSubmitRequest{
-		SubmissionKey:  "reentry-shutdown-hung-stream",
-		OwnerSessionID: "sess-owner",
-		Scope:          taskpkg.ScopeGlobal,
-		Summary:        "Bridge shutdown during synthetic wake",
-		WakeTarget: detachedHarnessWakeTargetInput{
-			SessionID: "sess-wake",
-		},
-	})
-
-	completeDetachedHarnessRunForTest(t, runtime, submission.Run.ID, "sess-owner")
-	select {
-	case <-started:
-	case <-time.After(2 * time.Second):
-		t.Fatal("synthetic wake did not start before shutdown")
-	}
-
-	runtime.reentry.shutdown()
-	metadata := waitForDetachedHarnessReentryState(t, runtime, submission.Run.ID, harnessReentryOutcomeDropped)
-	if got, want := metadata.Reentry.Reason, harnessReentryReasonDispatchFailed; got != want {
-		t.Fatalf("metadata.Reentry.Reason = %q, want %q", got, want)
-	}
-}
-
-func testHarnessReentryBridgeShutdownCancelsBlockedStatusLookup(t *testing.T) {
-	resolver := NewHarnessContextResolver(HarnessRuntimeSignals{
-		SyntheticTurnsEnabled:      true,
-		DetachedTaskRuntimeEnabled: true,
-	})
-	db := openDaemonTestGlobalDB(t)
-	if err := db.InsertWorkspace(testutil.Context(t), workspacepkg.Workspace{
-		ID: "ws-1", RootDir: t.TempDir(), Name: "detached-blocked-status",
-		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
-	}); err != nil {
-		t.Fatalf("InsertWorkspace(detached blocked status) error = %v", err)
-	}
-	actor, err := detachedHarnessActorContext("sess-owner")
-	if err != nil {
-		t.Fatalf("detachedHarnessActorContext() error = %v", err)
-	}
-
-	completedAt := time.Date(2026, 4, 19, 4, 0, 0, 0, time.UTC)
-	seedDetachedHarnessRecoveryRunForTest(
-		t,
-		db,
-		actor,
-		"task-blocked",
-		"run-blocked",
-		"blocked status lookup",
-		completedAt,
-	)
-
-	statusStarted := make(chan struct{})
-	statusCanceled := make(chan struct{})
-	sessions := &blockingStatusSessionManager{
-		fakeSessionManager: &fakeSessionManager{
-			infos: []*session.Info{
-				{ID: "sess-owner", AgentName: "coder", Type: session.SessionTypeSystem, State: session.StateActive},
-				{ID: "sess-wake", AgentName: "coder", Type: session.SessionTypeSystem, State: session.StateActive},
-			},
-		},
-		blockSessionID: "sess-wake",
-		statusStarted:  statusStarted,
-		statusCanceled: statusCanceled,
-	}
-
-	bridge, err := newHarnessReentryBridge(t.Context(), resolver, nil, db, sessions, discardLogger())
-	if err != nil {
-		t.Fatalf("newHarnessReentryBridge() error = %v", err)
-	}
-	t.Cleanup(bridge.shutdown)
-
-	bridge.OnTaskEvent(t.Context(), taskpkg.EventRecord{
-		Sequence: 1,
-		Event: taskpkg.Event{
-			TaskID:    "task-blocked",
-			RunID:     "run-blocked",
-			EventType: harnessTaskEventRunCompleted,
-			Timestamp: completedAt,
-		},
-	})
-
-	select {
-	case <-statusStarted:
-	case <-time.After(2 * time.Second):
-		t.Fatal("bridge worker did not reach the blocked status lookup")
-	}
-
-	shutdownDone := make(chan struct{})
-	go func() {
-		bridge.shutdown()
-		close(shutdownDone)
-	}()
-
-	select {
-	case <-shutdownDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("shutdown() blocked while a session status lookup ignored cancellation")
-	}
-	select {
-	case <-statusCanceled:
-	default:
-		t.Fatal("shutdown() did not cancel the active session status lookup")
-	}
-}
-
-func testSectionSelectorFallbackStillFiltersProvidersAndDuplicates(t *testing.T) {
+func TestSectionSelectorFallbackStillFiltersProvidersAndDuplicates(t *testing.T) {
+	t.Parallel()
 	var selector *SectionSelector
 	selected, resolved, err := selector.Select(
 		session.StartupPromptContext{SessionType: session.SessionTypeUser},
@@ -7738,85 +7415,6 @@ func TestPromptInputCompositeEnforcesPerDescriptorBudgets(t *testing.T) {
 	})
 }
 
-func seedDetachedHarnessRecoveryRunForTest(
-	t *testing.T,
-	db *globaldb.GlobalDB,
-	actor taskpkg.ActorContext,
-	taskID string,
-	runID string,
-	summary string,
-	completedAt time.Time,
-) {
-	t.Helper()
-
-	taskMetadata, err := marshalDetachedHarnessMetadata(detachedHarnessTaskMetadata{
-		Schema:         harnessDetachedMetadataSchema,
-		Kind:           harnessDetachedTaskMetadataKey,
-		SubmissionKey:  "submission-" + runID,
-		Summary:        summary,
-		OwnerSessionID: "sess-owner",
-		WakeTarget: detachedHarnessWakeTarget{
-			SessionID:   "sess-wake",
-			SessionType: string(session.SessionTypeSystem),
-		},
-	})
-	if err != nil {
-		t.Fatalf("marshalDetachedHarnessMetadata(task) error = %v", err)
-	}
-	runMetadata, err := marshalDetachedHarnessMetadata(detachedHarnessRunMetadata{
-		Schema:         harnessDetachedMetadataSchema,
-		Kind:           harnessDetachedRunMetadataKey,
-		SubmissionKey:  "submission-" + runID,
-		Summary:        summary,
-		OwnerSessionID: "sess-owner",
-		WakeTarget: detachedHarnessWakeTarget{
-			SessionID:   "sess-wake",
-			SessionType: string(session.SessionTypeSystem),
-		},
-	})
-	if err != nil {
-		t.Fatalf("marshalDetachedHarnessMetadata(run) error = %v", err)
-	}
-
-	if err := db.CreateTask(testutil.Context(t), taskpkg.Task{
-		ProfileID: store.DefaultProfileID,
-		ID:        taskID,
-		Scope:     taskpkg.ScopeGlobal,
-		Title:     summary,
-		Status:    taskpkg.TaskStatusCompleted,
-		CreatedBy: actor.Actor,
-		Origin:    actor.Origin,
-		CreatedAt: completedAt.Add(-time.Minute),
-		UpdatedAt: completedAt,
-		ClosedAt:  completedAt,
-		Metadata:  taskMetadata,
-	}); err != nil {
-		t.Fatalf("CreateTask(%q) error = %v", taskID, err)
-	}
-	run := taskpkg.Run{
-		ProfileID:      store.DefaultProfileID,
-		ID:             runID,
-		TaskID:         taskID,
-		Status:         taskpkg.TaskRunStatusCompleted,
-		Attempt:        1,
-		Origin:         actor.Origin,
-		IdempotencyKey: "idem-" + runID,
-		Metadata:       runMetadata,
-		QueuedAt:       completedAt.Add(-2 * time.Minute),
-		ClaimedAt:      completedAt.Add(-90 * time.Second),
-		StartedAt:      completedAt.Add(-time.Minute),
-		EndedAt:        completedAt,
-	}
-	run.SetResult(json.RawMessage(`{"ok":true}`))
-	command, err := taskpkg.NewTerminalRunHistoryImport(run, actor)
-	if err != nil {
-		t.Fatalf("NewTerminalRunHistoryImport(%q) error = %v", runID, err)
-	}
-	if err := db.ImportTerminalRunHistory(testutil.Context(t), &command); err != nil {
-		t.Fatalf("ImportTerminalRunHistory(%q) error = %v", runID, err)
-	}
-}
-
 type workspaceUnregisterFinalizerFunc func(context.Context) error
 
 func (f workspaceUnregisterFinalizerFunc) DrainUnregisters(ctx context.Context) error {
@@ -7903,14 +7501,6 @@ func (fakeWorkspaceRemovalPreparation) BeforeDelete(context.Context) error { ret
 func (fakeWorkspaceRemovalPreparation) Commit(context.Context) error { return nil }
 
 func (fakeWorkspaceRemovalPreparation) Rollback(context.Context) error { return nil }
-
-type blockingStatusSessionManager struct {
-	*fakeSessionManager
-	blockSessionID string
-	statusStarted  chan struct{}
-	statusCanceled chan struct{}
-	statusOnce     sync.Once
-}
 
 type fakeSyntheticPromptCall struct {
 	id   string
@@ -8082,21 +7672,6 @@ func (f *fakeSessionManager) ActivePromptRun(
 		return f.activePromptRunHook(ctx, id)
 	}
 	return session.PromptRunIdentity{}, session.ErrPromptNotActive
-}
-
-func (f *blockingStatusSessionManager) Status(ctx context.Context, id string) (*session.Info, error) {
-	if strings.TrimSpace(id) == strings.TrimSpace(f.blockSessionID) {
-		block := false
-		f.statusOnce.Do(func() { block = true })
-		if block {
-			close(f.statusStarted)
-			<-ctx.Done()
-			close(f.statusCanceled)
-			return nil, ctx.Err()
-		}
-	}
-	// Only the active routing lookup blocks; shutdown's summary lookup can finish.
-	return f.fakeSessionManager.Status(ctx, id)
 }
 
 func (f *fakeSessionManager) EventMetadata(context.Context, string, store.EventQuery) ([]store.EventMetadata, error) {
@@ -9280,18 +8855,6 @@ func (f *fakeSessionManager) syntheticPromptCount() int {
 	return len(f.syntheticPromptCalls)
 }
 
-func (f *fakeSessionManager) createCount() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.createCalls)
-}
-
-func (f *fakeSessionManager) createCall(index int) session.CreateOpts {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.createCalls[index]
-}
-
 type fakePromptOptionsSessionManager struct {
 	*fakeSessionManager
 	sessionID string
@@ -9511,21 +9074,6 @@ func (f *fakeObserver) QueryTokenStats(context.Context, store.TokenStatsQuery) (
 	return nil, nil
 }
 
-func (f *fakeObserver) QueryTaskDashboard(
-	context.Context,
-	observe.TaskDashboardQuery,
-) (observe.TaskDashboardView, error) {
-	return observe.TaskDashboardView{}, nil
-}
-
-func (f *fakeObserver) QueryTaskInbox(
-	context.Context,
-	observe.TaskInboxQuery,
-	taskpkg.ActorIdentity,
-) (observe.TaskInboxView, error) {
-	return observe.TaskInboxView{}, nil
-}
-
 func (f *fakeObserver) QueryObserveOverview(
 	context.Context,
 	observe.OverviewQuery,
@@ -9658,7 +9206,7 @@ func (f *fakeResourceReconcileDriver) Close(context.Context) error {
 type recordingRegistry struct {
 	path                     string
 	onClose                  func()
-	onListTaskRunsByStatus   func([]taskpkg.RunStatus)
+	onListExecutionsByStatus func([]execution.Status)
 	mu                       sync.Mutex
 	workspaces               map[string]workspacepkg.Workspace
 	workspaceDeletionIntents map[string]workspacepkg.DeletionIntent
@@ -9671,6 +9219,8 @@ type recordingRegistry struct {
 	onNeutralizeLoopOrphans   func()
 	onBackfillLoopProvenance  func()
 }
+
+var _ loopRuntimeStore = (*recordingRegistry)(nil)
 
 type blockingLoopReconciliationRegistry struct {
 	*globaldb.GlobalDB
@@ -9692,18 +9242,18 @@ func (r *blockingLoopReconciliationRegistry) NeutralizeLoopRunOrphans(
 	return r.GlobalDB.NeutralizeLoopRunOrphans(ctx)
 }
 
-func (r *blockingLoopReconciliationRegistry) WithLeaseSettlementTransaction(
+func (r *blockingLoopReconciliationRegistry) WithExecutionMutation(
 	ctx context.Context,
 	action string,
-	fn func(taskpkg.LeaseSettlementMutationStore) error,
+	fn execution.Mutation,
 ) error {
-	if action == "claim task run lease" {
+	if action == "claim execution" {
 		select {
 		case r.claimAttempts <- action:
 		default:
 		}
 	}
-	return r.GlobalDB.WithLeaseSettlementTransaction(ctx, action, fn)
+	return r.GlobalDB.WithExecutionMutation(ctx, action, fn)
 }
 
 func (r *recordingRegistry) NeutralizeLoopRunOrphans(context.Context) (looppkg.SweepReport, error) {
@@ -10041,7 +9591,6 @@ func (r *recordingRegistry) ListDeadEntities(
 
 var (
 	_ Registry              = (*recordingRegistry)(nil)
-	_ taskStore             = (*recordingRegistry)(nil)
 	_ store.DeadEntityStore = (*recordingRegistry)(nil)
 )
 
@@ -10341,536 +9890,141 @@ func (r *recordingRegistry) ListTaskDesignationRollups(
 	return nil, nil
 }
 
-func (r *recordingRegistry) CreateTask(context.Context, taskpkg.Task) error {
-	return nil
-}
-
-func (r *recordingRegistry) CreateTaskDefinition(
+func (r *recordingRegistry) ListLoopExecutions(
 	context.Context,
-	*taskpkg.CreateTaskDefinitionMutation,
-) error {
-	return nil
+	execution.Query,
+) (execution.List, error) {
+	return execution.List{}, nil
 }
 
-func (r *recordingRegistry) UpdateTaskDefinition(
+func (r *recordingRegistry) GetLoopExecution(
 	context.Context,
-	*taskpkg.UpdateTaskDefinitionMutation,
-) (taskpkg.ExecutionProfile, error) {
-	return taskpkg.ExecutionProfile{}, nil
+	execution.Key,
+) (execution.Detail, error) {
+	return execution.Detail{}, execution.ErrNotFound
 }
 
-func (r *recordingRegistry) SetTaskExecutionProfile(
+func (r *recordingRegistry) ReadLoopExecutionResult(
 	context.Context,
-	*taskpkg.ExecutionProfileMutation,
-) (taskpkg.ExecutionProfile, error) {
-	return taskpkg.ExecutionProfile{}, nil
+	execution.Key,
+	int64,
+	int64,
+) (execution.ResultPage, error) {
+	return execution.ResultPage{}, execution.ErrResultNotFound
 }
 
-func (r *recordingRegistry) SetTaskWorktreePolicy(
+func (r *recordingRegistry) SummarizeLoopExecutions(
 	context.Context,
-	*taskpkg.WorktreePolicyMutation,
-) (taskpkg.ExecutionProfile, error) {
-	return taskpkg.ExecutionProfile{}, nil
+	execution.SummaryQuery,
+) (execution.Summary, error) {
+	return execution.Summary{}, nil
 }
 
-func (r *recordingRegistry) DeleteTaskExecutionProfile(
+func (r *recordingRegistry) ReadExecutionLease(
 	context.Context,
-	taskpkg.ExecutionProfileDeleteMutation,
-) error {
-	return nil
+	execution.Key,
+) (execution.Lease, error) {
+	return execution.Lease{}, execution.ErrNotFound
 }
 
-func (r *recordingRegistry) UpdateTask(context.Context, taskpkg.Task, taskpkg.ActorContext) error {
-	return nil
-}
-
-func (r *recordingRegistry) DeleteTask(context.Context, string) error {
-	return nil
-}
-
-func (r *recordingRegistry) GetTask(context.Context, string) (taskpkg.Task, error) {
-	return taskpkg.Task{}, taskpkg.ErrTaskNotFound
-}
-func (r *recordingRegistry) ListTasks(context.Context, taskpkg.Query) ([]taskpkg.Summary, error) {
-	return nil, nil
-}
-
-func (r *recordingRegistry) CountDirectChildren(context.Context, string) (int, error) {
-	return 0, nil
-}
-
-func (r *recordingRegistry) CreateDependency(context.Context, taskpkg.Dependency) error {
-	return nil
-}
-
-func (r *recordingRegistry) DeleteDependency(context.Context, string, string) error {
-	return nil
-}
-
-func (r *recordingRegistry) ListDependencies(context.Context, string) ([]taskpkg.Dependency, error) {
-	return nil, nil
-}
-
-func (r *recordingRegistry) ListTaskBlocks(context.Context, string, bool) ([]taskpkg.TaskBlock, error) {
-	return nil, nil
-}
-
-func (r *recordingRegistry) ListExpiredTaskBlockTargets(
-	context.Context,
-	time.Time,
-) ([]taskpkg.BlockExpiryTarget, error) {
-	return nil, nil
-}
-
-func (r *recordingRegistry) HasOpenTaskBlocks(context.Context, string) (bool, error) {
-	return false, nil
-}
-
-func (r *recordingRegistry) CreateTaskBlock(
-	context.Context,
-	taskpkg.CreateTaskBlockMutation,
-) (taskpkg.BlockMutationResult, error) {
-	return taskpkg.BlockMutationResult{}, nil
-}
-
-func (r *recordingRegistry) ClearTaskBlock(
-	context.Context,
-	taskpkg.ClearTaskBlockMutation,
-) (taskpkg.TaskBlock, error) {
-	return taskpkg.TaskBlock{}, nil
-}
-
-func (r *recordingRegistry) ClearTaskNeedsAttention(
-	context.Context,
-	taskpkg.NeedsAttentionClearMutation,
-) (taskpkg.NeedsAttentionClearResult, error) {
-	return taskpkg.NeedsAttentionClearResult{}, nil
-}
-
-func (r *recordingRegistry) ExpireTaskBlocks(
-	context.Context,
-	taskpkg.ExpireTaskBlocksMutation,
-) (taskpkg.ExpireTaskBlocksResult, error) {
-	return taskpkg.ExpireTaskBlocksResult{}, nil
-}
-
-func (r *recordingRegistry) BlockTaskAndReleaseRun(
-	context.Context,
-	taskpkg.BlockTaskAndReleaseRunMutation,
-) (taskpkg.BlockTaskAndReleaseRunResult, error) {
-	return taskpkg.BlockTaskAndReleaseRunResult{}, nil
-}
-
-func (r *recordingRegistry) ListDependents(context.Context, string) ([]taskpkg.Dependency, error) {
-	return nil, nil
-}
-
-func (r *recordingRegistry) CountDependencies(context.Context, string) (int, error) {
-	return 0, nil
-}
-
-func (r *recordingRegistry) HasDependencyPath(context.Context, string, string) (bool, error) {
-	return false, nil
-}
-
-func (r *recordingRegistry) UpdateTaskRunMetadata(
-	context.Context,
-	taskpkg.RunMetadataMutation,
-) (taskpkg.Run, error) {
-	return taskpkg.Run{}, nil
-}
-
-func (r *recordingRegistry) FailTasklessRunOnBoot(
-	context.Context,
-	taskpkg.TerminalRunMutation,
-) (taskpkg.Run, error) {
-	return taskpkg.Run{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) TransitionTerminalRun(
-	context.Context,
-	taskpkg.TerminalRunMutation,
-) (taskpkg.Run, error) {
-	return taskpkg.Run{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) GetTaskRun(context.Context, string) (taskpkg.Run, error) {
-	return taskpkg.Run{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) ReadTaskRunResultPage(
+func (r *recordingRegistry) GetExecution(
 	context.Context,
 	string,
-	int64,
-	int64,
-) (taskpkg.RunResultPage, error) {
-	return taskpkg.RunResultPage{}, taskpkg.ErrTaskRunResultNotFound
+) (execution.Execution, error) {
+	return execution.Execution{}, execution.ErrNotFound
 }
 
-func (r *recordingRegistry) ListTaskRuns(context.Context, taskpkg.RunQuery) ([]taskpkg.Run, error) {
+func (r *recordingRegistry) WithExecutionMutation(
+	context.Context,
+	string,
+	execution.Mutation,
+) error {
+	return execution.ErrNotFound
+}
+
+func (r *recordingRegistry) ReserveExecutionSettlement(
+	context.Context,
+	execution.SettlementAdmission,
+) (func(), error) {
+	return func() {}, nil
+}
+
+func (r *recordingRegistry) RecoverExpiredExecutions(
+	context.Context,
+	execution.ExpiredLeaseRecovery,
+) ([]execution.ExpiredLeaseRecoveryResult, error) {
 	return nil, nil
 }
 
-func (r *recordingRegistry) ListTaskRunsByStatus(
+func (r *recordingRegistry) ReserveTerminalCommand(
 	_ context.Context,
-	statuses []taskpkg.RunStatus,
-) ([]taskpkg.Run, error) {
-	if r.onListTaskRunsByStatus != nil {
-		r.onListTaskRunsByStatus(append([]taskpkg.RunStatus(nil), statuses...))
+	command execution.TerminalCommand,
+) (execution.TerminalCommand, bool, error) {
+	return command, true, nil
+}
+
+func (r *recordingRegistry) AdvanceTerminalCommandPhase(
+	_ context.Context,
+	command execution.TerminalCommand,
+	_ execution.TerminalCommandPhase,
+	_ time.Time,
+) (execution.TerminalCommand, error) {
+	return command, nil
+}
+
+func (r *recordingRegistry) ReleaseTerminalCommand(
+	context.Context,
+	execution.TerminalCommand,
+) error {
+	return nil
+}
+
+func (r *recordingRegistry) ConsumeTerminalCommand(
+	_ context.Context,
+	command execution.TerminalCommand,
+) (execution.TerminalCommandSettlement, error) {
+	return execution.TerminalCommandSettlement{
+		Command:   command,
+		Execution: execution.Execution{ID: command.ExecutionID()},
+	}, nil
+}
+
+func (r *recordingRegistry) ListTerminalCommands(
+	context.Context,
+) ([]execution.TerminalCommand, error) {
+	return nil, nil
+}
+
+func (r *recordingRegistry) ListExecutionsByStatus(
+	_ context.Context,
+	statuses []execution.Status,
+) ([]execution.Execution, error) {
+	if r.onListExecutionsByStatus != nil {
+		r.onListExecutionsByStatus(append([]execution.Status(nil), statuses...))
 	}
 	return nil, nil
 }
 
-func (r *recordingRegistry) GetTaskTriageState(
+func (r *recordingRegistry) ListExecutionsBySession(
 	context.Context,
 	string,
-	taskpkg.ActorIdentity,
-) (taskpkg.TriageState, error) {
-	return taskpkg.TriageState{}, taskpkg.ErrTaskTriageStateNotFound
+) ([]execution.Execution, error) {
+	return nil, nil
 }
 
-func (r *recordingRegistry) UpsertTaskTriageState(context.Context, taskpkg.TriageState) error {
-	return nil
+func (r *recordingRegistry) ListOpenExecutions(
+	context.Context,
+) ([]execution.Execution, error) {
+	return nil, nil
 }
 
-func (r *recordingRegistry) GetExecutionProfile(
+func (r *recordingRegistry) ListLoopRunExecutions(
 	context.Context,
 	string,
-) (taskpkg.ExecutionProfile, error) {
-	return taskpkg.ExecutionProfile{}, taskpkg.ErrExecutionProfileNotFound
-}
-
-func (r *recordingRegistry) UpsertExecutionProfile(
-	context.Context,
-	*taskpkg.ExecutionProfile,
-) (taskpkg.ExecutionProfile, error) {
-	return taskpkg.ExecutionProfile{}, nil
-}
-
-func (r *recordingRegistry) DeleteExecutionProfile(context.Context, string) error {
-	return taskpkg.ErrExecutionProfileNotFound
-}
-
-func (r *recordingRegistry) RequestRunReview(
-	context.Context,
-	*taskpkg.RunReview,
-) (taskpkg.RunReview, bool, error) {
-	return taskpkg.RunReview{}, false, taskpkg.ErrRunReviewNotFound
-}
-
-func (r *recordingRegistry) GetRunReview(context.Context, string) (taskpkg.RunReview, error) {
-	return taskpkg.RunReview{}, taskpkg.ErrRunReviewNotFound
-}
-
-func (r *recordingRegistry) RecordRunReview(
-	context.Context,
-	taskpkg.RecordRunReviewRequest,
-	taskpkg.ActorContext,
-	time.Time,
-	string,
-) (taskpkg.RunReviewResult, error) {
-	return taskpkg.RunReviewResult{}, taskpkg.ErrRunReviewNotFound
-}
-
-func (r *recordingRegistry) BindRunReviewSession(
-	context.Context,
-	taskpkg.BindRunReviewSessionRequest,
-	time.Time,
-) (taskpkg.RunReview, error) {
-	return taskpkg.RunReview{}, taskpkg.ErrRunReviewNotFound
-}
-
-func (r *recordingRegistry) LookupRunReviewBySession(context.Context, string) (taskpkg.RunReview, error) {
-	return taskpkg.RunReview{}, taskpkg.ErrRunReviewNotFound
-}
-
-func (r *recordingRegistry) ListRunReviews(context.Context, taskpkg.RunReviewQuery) ([]taskpkg.RunReview, error) {
+) ([]execution.Execution, error) {
 	return nil, nil
 }
 
-func (r *recordingRegistry) ListTaskTriageStates(
-	context.Context,
-	taskpkg.ActorIdentity,
-) ([]taskpkg.TriageState, error) {
-	return nil, nil
-}
-
-func (r *recordingRegistry) CountActiveSessionBindings(context.Context, string) (int, error) {
-	return 0, nil
-}
-
-func (r *recordingRegistry) WithLeaseSettlementTransaction(
-	_ context.Context,
-	_ string,
-	fn func(taskpkg.LeaseSettlementMutationStore) error,
-) error {
-	return fn(r)
-}
-
-func (r *recordingRegistry) WithTaskExecutionTransaction(
-	_ context.Context,
-	fn func(taskpkg.ExecutionMutationStore) error,
-) error {
-	return fn(r)
-}
-
-func (r *recordingRegistry) WithTaskMutationTransaction(
-	_ context.Context,
-	_ string,
-	mutation taskpkg.RunMutation,
-) error {
-	return mutation(r)
-}
-
-func (r *recordingRegistry) ReserveTerminalRunCommand(
-	_ context.Context,
-	command taskpkg.TerminalRunCommand,
-) (taskpkg.TerminalRunCommand, bool, error) {
-	return command, true, nil
-}
-
-func (r *recordingRegistry) AdvanceTerminalRunCommandPhase(
-	_ context.Context,
-	command taskpkg.TerminalRunCommand,
-	_ taskpkg.TerminalRunCommandPhase,
-	_ time.Time,
-) (taskpkg.TerminalRunCommand, error) {
-	return command, nil
-}
-
-func (r *recordingRegistry) ReleaseTerminalRunCommand(
-	context.Context,
-	taskpkg.TerminalRunCommand,
-) error {
-	return nil
-}
-
-func (r *recordingRegistry) ListTerminalRunCommands(
-	context.Context,
-) ([]taskpkg.TerminalRunCommand, error) {
-	return nil, nil
-}
-
-func (r *recordingRegistry) ConsumeTerminalRunCommand(
-	_ context.Context,
-	command taskpkg.TerminalRunCommand,
-	_ taskpkg.TerminalRunCommandPhase,
-) (taskpkg.TerminalRunCommand, error) {
-	return command, nil
-}
-
-func (r *recordingRegistry) SettleCompletedTaskHierarchy(
-	context.Context,
-	string,
-	taskpkg.ActorContext,
-	time.Time,
-) (taskpkg.CompletedRunSettlement, error) {
-	return taskpkg.CompletedRunSettlement{}, nil
-}
-
-func (r *recordingRegistry) AdmitRunDirectExecution(
-	context.Context,
-	taskpkg.RunDirectExecutionAdmissionMutation,
-) (taskpkg.NominalRunMutationResult, error) {
-	return taskpkg.NominalRunMutationResult{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) TransitionRunStarting(
-	context.Context,
-	taskpkg.RunStartingMutation,
-) (taskpkg.NominalRunMutationResult, error) {
-	return taskpkg.NominalRunMutationResult{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) BindRunSession(
-	context.Context,
-	taskpkg.RunSessionBindingMutation,
-) (taskpkg.NominalRunMutationResult, error) {
-	return taskpkg.NominalRunMutationResult{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) TransitionRunRunning(
-	context.Context,
-	taskpkg.RunRunningMutation,
-) (taskpkg.NominalRunMutationResult, error) {
-	return taskpkg.NominalRunMutationResult{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) RecoverTaskRunOnBoot(
-	context.Context,
-	taskpkg.RunBootRecoveryMutation,
-) (taskpkg.NominalRunMutationResult, error) {
-	return taskpkg.NominalRunMutationResult{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) MarkRunNeedsAttentionMutation(
-	context.Context,
-	taskpkg.RunNeedsAttentionCommand,
-) (taskpkg.RunNeedsAttentionMutation, error) {
-	return taskpkg.RunNeedsAttentionMutation{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) ClaimNextRun(
-	context.Context,
-	taskpkg.ClaimCriteria,
-) (taskpkg.ClaimResult, error) {
-	return taskpkg.ClaimResult{}, taskpkg.ErrNoClaimableRun
-}
-
-func (r *recordingRegistry) HeartbeatRunLease(
-	context.Context,
-	taskpkg.LeaseHeartbeat,
-) (taskpkg.Run, error) {
-	return taskpkg.Run{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) BindLeasedRunSession(
-	context.Context,
-	taskpkg.LeaseSessionBinding,
-) (taskpkg.Run, error) {
-	return taskpkg.Run{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) FailRunLeaseMutation(
-	context.Context,
-	taskpkg.LeaseFailure,
-) (taskpkg.FailedRunLeaseMutation, error) {
-	return taskpkg.FailedRunLeaseMutation{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) ReleaseRunLease(
-	context.Context,
-	taskpkg.LeaseRelease,
-) (taskpkg.Run, error) {
-	return taskpkg.Run{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) ListActiveSessionRunLeases(context.Context, string) ([]taskpkg.Run, error) {
-	return nil, nil
-}
-
-func (r *recordingRegistry) ReleaseSessionRunLease(
-	context.Context,
-	taskpkg.Run,
-	taskpkg.SessionLeaseRelease,
-	taskpkg.ActorContext,
-) (taskpkg.Run, error) {
-	return taskpkg.Run{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) ForceReleaseTaskRun(
-	context.Context,
-	taskpkg.ForceReleaseRunMutation,
-) (taskpkg.ForceRunMutationResult, error) {
-	return taskpkg.ForceRunMutationResult{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) ForceFailTaskRun(
-	context.Context,
-	taskpkg.ForceFailRunMutation,
-) (taskpkg.ForceRunMutationResult, error) {
-	return taskpkg.ForceRunMutationResult{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) RetryTaskRun(
-	context.Context,
-	taskpkg.RetryRunMutation,
-) (taskpkg.RetryRunResult, error) {
-	return taskpkg.RetryRunResult{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) RecoverTaskRun(
-	context.Context,
-	taskpkg.RecoverRunMutation,
-) (taskpkg.RetryRunResult, error) {
-	return taskpkg.RetryRunResult{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) InvalidateForceRunInputs(
-	context.Context,
-	string,
-	time.Time,
-) (taskpkg.ForceRunInputInvalidation, error) {
-	return taskpkg.ForceRunInputInvalidation{}, nil
-}
-
-func (r *recordingRegistry) CompleteRunLease(
-	context.Context,
-	taskpkg.LeaseCompletion,
-) (taskpkg.Run, error) {
-	return taskpkg.Run{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) CompleteRunLeaseSettlement(
-	context.Context,
-	taskpkg.LeaseCompletion,
-) (taskpkg.CompletedRunSettlement, error) {
-	return taskpkg.CompletedRunSettlement{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) FailRunLease(
-	context.Context,
-	taskpkg.LeaseFailure,
-) (taskpkg.Run, error) {
-	return taskpkg.Run{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) RecoverExpiredRunLeases(
-	context.Context,
-	taskpkg.ExpiredLeaseRecovery,
-) ([]taskpkg.ExpiredLeaseRecoveryResult, error) {
-	return nil, nil
-}
-
-func (r *recordingRegistry) ReserveQueuedRun(
-	context.Context,
-	taskpkg.QueueRunReservation,
-) (taskpkg.Task, taskpkg.Run, bool, error) {
-	return taskpkg.Task{}, taskpkg.Run{}, false, taskpkg.ErrTaskNotFound
-}
-
-func (r *recordingRegistry) CompleteCoordinatorAndEnqueueNext(
-	context.Context,
-	taskpkg.CoordinatorCompletion,
-	taskpkg.GenerationStateFinalizer,
-) (taskpkg.CoordinatorCompletionResult, error) {
-	return taskpkg.CoordinatorCompletionResult{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (r *recordingRegistry) CreateTaskEvent(context.Context, taskpkg.Event) error {
-	return nil
-}
-
-func (r *recordingRegistry) ListTaskEvents(context.Context, taskpkg.EventQuery) ([]taskpkg.Event, error) {
-	return nil, nil
-}
-
-func (r *recordingRegistry) TaskWakeEventExists(context.Context, string, string) (bool, error) {
-	return false, nil
-}
-
-func (r *recordingRegistry) GetTaskEventRecord(context.Context, string) (taskpkg.EventRecord, error) {
-	return taskpkg.EventRecord{}, taskpkg.ErrTaskEventNotFound
-}
-
-func (r *recordingRegistry) ListTaskEventRecords(
-	context.Context,
-	taskpkg.EventRecordQuery,
-) ([]taskpkg.EventRecord, error) {
-	return nil, nil
-}
-
-func (r *recordingRegistry) GetTaskRunByIdempotencyKey(
-	context.Context,
-	string,
-	taskpkg.Origin,
-) (taskpkg.Run, error) {
-	return taskpkg.Run{}, taskpkg.ErrTaskRunIdempotencyNotFound
-}
-
-func (r *recordingRegistry) SaveTaskRunIdempotency(context.Context, taskpkg.RunIdempotency) error {
-	return nil
-}
 func (r *recordingRegistry) Close(context.Context) error {
 	if r.onClose != nil {
 		r.onClose()
@@ -11268,14 +10422,12 @@ type fakeHookRuntime struct {
 	onPermDenied       func(context.Context, hookspkg.PermissionDeniedPayload) error
 	onPreCompact       func(context.Context, hookspkg.ContextPreCompactPayload) error
 	onPostCompact      func(context.Context, hookspkg.ContextPostCompactPayload) error
-	onTaskRunEnqueued  func(context.Context, hookspkg.TaskRunEnqueuedPayload) error
-	onTaskRunPreClaim  func(context.Context, hookspkg.TaskRunPreClaimPayload) error
-	onTaskRunPostClaim func(context.Context, hookspkg.TaskRunPostClaimPayload) error
-	onTaskRunRecovered func(context.Context, hookspkg.TaskRunLeaseRecoveredPayload) error
 	onLoopNodeTerminal func(context.Context, hookspkg.LoopNodeTerminalPayload) error
 	onLoopTerminal     func(context.Context, hookspkg.LoopTerminalPayload) error
 	onSpawnPreCreate   func(context.Context, hookspkg.SpawnPreCreatePayload) error
 }
+
+var _ hookRuntime = (*fakeHookRuntime)(nil)
 
 func (f *fakeHookRuntime) Rebuild(ctx context.Context) error {
 	if f.onRebuild != nil {
@@ -11601,148 +10753,66 @@ func (f *fakeHookRuntime) DispatchContextPostCompact(
 	return payload, nil
 }
 
-func (f *fakeHookRuntime) DispatchCoordinatorPreSpawn(
+func (f *fakeHookRuntime) DispatchLoopExecutionEnqueued(
 	_ context.Context,
-	payload hookspkg.CoordinatorPreSpawnPayload,
-) (hookspkg.CoordinatorPreSpawnPayload, error) {
+	payload hookspkg.LoopExecutionEnqueuedPayload,
+) (hookspkg.LoopExecutionEnqueuedPayload, error) {
 	return payload, nil
 }
 
-func (f *fakeHookRuntime) DispatchCoordinatorSpawned(
+func (f *fakeHookRuntime) DispatchLoopExecutionPreClaim(
 	_ context.Context,
-	payload hookspkg.CoordinatorSpawnedPayload,
-) (hookspkg.CoordinatorSpawnedPayload, error) {
+	payload hookspkg.LoopExecutionPreClaimPayload,
+) (hookspkg.LoopExecutionPreClaimPayload, error) {
 	return payload, nil
 }
 
-func (f *fakeHookRuntime) DispatchCoordinatorDecision(
+func (f *fakeHookRuntime) DispatchLoopExecutionClaimed(
 	_ context.Context,
-	payload hookspkg.CoordinatorDecisionPayload,
-) (hookspkg.CoordinatorDecisionPayload, error) {
+	payload hookspkg.LoopExecutionClaimedPayload,
+) (hookspkg.LoopExecutionClaimedPayload, error) {
 	return payload, nil
 }
 
-func (f *fakeHookRuntime) DispatchCoordinatorStopped(
+func (f *fakeHookRuntime) DispatchLoopExecutionLeaseExtended(
 	_ context.Context,
-	payload hookspkg.CoordinatorStoppedPayload,
-) (hookspkg.CoordinatorStoppedPayload, error) {
+	payload hookspkg.LoopExecutionLeaseExtendedPayload,
+) (hookspkg.LoopExecutionLeaseExtendedPayload, error) {
 	return payload, nil
 }
 
-func (f *fakeHookRuntime) DispatchCoordinatorFailed(
+func (f *fakeHookRuntime) DispatchLoopExecutionLeaseExpired(
 	_ context.Context,
-	payload hookspkg.CoordinatorFailedPayload,
-) (hookspkg.CoordinatorFailedPayload, error) {
+	payload hookspkg.LoopExecutionLeaseExpiredPayload,
+) (hookspkg.LoopExecutionLeaseExpiredPayload, error) {
 	return payload, nil
 }
 
-func (f *fakeHookRuntime) DispatchTaskBlocked(
+func (f *fakeHookRuntime) DispatchLoopExecutionLeaseRecovered(
 	_ context.Context,
-	payload hookspkg.TaskBlockedPayload,
-) (hookspkg.TaskBlockedPayload, error) {
+	payload hookspkg.LoopExecutionLeaseRecoveredPayload,
+) (hookspkg.LoopExecutionLeaseRecoveredPayload, error) {
 	return payload, nil
 }
 
-func (f *fakeHookRuntime) DispatchTaskUnblocked(
+func (f *fakeHookRuntime) DispatchLoopExecutionReleased(
 	_ context.Context,
-	payload hookspkg.TaskUnblockedPayload,
-) (hookspkg.TaskUnblockedPayload, error) {
+	payload hookspkg.LoopExecutionReleasedPayload,
+) (hookspkg.LoopExecutionReleasedPayload, error) {
 	return payload, nil
 }
 
-func (f *fakeHookRuntime) DispatchTaskNeedsAttention(
+func (f *fakeHookRuntime) DispatchLoopExecutionCompleted(
 	_ context.Context,
-	payload hookspkg.TaskNeedsAttentionPayload,
-) (hookspkg.TaskNeedsAttentionPayload, error) {
+	payload hookspkg.LoopExecutionTerminalPayload,
+) (hookspkg.LoopExecutionTerminalPayload, error) {
 	return payload, nil
 }
 
-func (f *fakeHookRuntime) DispatchTaskRecovered(
+func (f *fakeHookRuntime) DispatchLoopExecutionFailed(
 	_ context.Context,
-	payload hookspkg.TaskRecoveredPayload,
-) (hookspkg.TaskRecoveredPayload, error) {
-	return payload, nil
-}
-
-func (f *fakeHookRuntime) DispatchTaskStatusChanged(
-	_ context.Context,
-	payload hookspkg.TaskStatusChangedPayload,
-) (hookspkg.TaskStatusChangedPayload, error) {
-	return payload, nil
-}
-
-func (f *fakeHookRuntime) DispatchTaskRunEnqueued(
-	ctx context.Context,
-	payload hookspkg.TaskRunEnqueuedPayload,
-) (hookspkg.TaskRunEnqueuedPayload, error) {
-	if f.onTaskRunEnqueued != nil {
-		return payload, f.onTaskRunEnqueued(ctx, payload)
-	}
-	return payload, nil
-}
-
-func (f *fakeHookRuntime) DispatchTaskRunPreClaim(
-	ctx context.Context,
-	payload hookspkg.TaskRunPreClaimPayload,
-) (hookspkg.TaskRunPreClaimPayload, error) {
-	if f.onTaskRunPreClaim != nil {
-		return payload, f.onTaskRunPreClaim(ctx, payload)
-	}
-	return payload, nil
-}
-
-func (f *fakeHookRuntime) DispatchTaskRunPostClaim(
-	ctx context.Context,
-	payload hookspkg.TaskRunPostClaimPayload,
-) (hookspkg.TaskRunPostClaimPayload, error) {
-	if f.onTaskRunPostClaim != nil {
-		return payload, f.onTaskRunPostClaim(ctx, payload)
-	}
-	return payload, nil
-}
-
-func (f *fakeHookRuntime) DispatchTaskRunLeaseExtended(
-	_ context.Context,
-	payload hookspkg.TaskRunLeaseExtendedPayload,
-) (hookspkg.TaskRunLeaseExtendedPayload, error) {
-	return payload, nil
-}
-
-func (f *fakeHookRuntime) DispatchTaskRunLeaseExpired(
-	_ context.Context,
-	payload hookspkg.TaskRunLeaseExpiredPayload,
-) (hookspkg.TaskRunLeaseExpiredPayload, error) {
-	return payload, nil
-}
-
-func (f *fakeHookRuntime) DispatchTaskRunLeaseRecovered(
-	ctx context.Context,
-	payload hookspkg.TaskRunLeaseRecoveredPayload,
-) (hookspkg.TaskRunLeaseRecoveredPayload, error) {
-	if f.onTaskRunRecovered != nil {
-		return payload, f.onTaskRunRecovered(ctx, payload)
-	}
-	return payload, nil
-}
-
-func (f *fakeHookRuntime) DispatchTaskRunReleased(
-	_ context.Context,
-	payload hookspkg.TaskRunReleasedPayload,
-) (hookspkg.TaskRunReleasedPayload, error) {
-	return payload, nil
-}
-
-func (f *fakeHookRuntime) DispatchTaskRunCompleted(
-	_ context.Context,
-	payload hookspkg.TaskRunCompletedPayload,
-) (hookspkg.TaskRunCompletedPayload, error) {
-	return payload, nil
-}
-
-func (f *fakeHookRuntime) DispatchTaskRunFailed(
-	_ context.Context,
-	payload hookspkg.TaskRunFailedPayload,
-) (hookspkg.TaskRunFailedPayload, error) {
+	payload hookspkg.LoopExecutionTerminalPayload,
+) (hookspkg.LoopExecutionTerminalPayload, error) {
 	return payload, nil
 }
 

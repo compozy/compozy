@@ -19,6 +19,13 @@ import (
 var _ compozyworkspace.Store = (*WorkspaceRepo)(nil)
 var _ worktree.Store = (*WorktreeRepo)(nil)
 
+const sqliteWALAutocheckpointOffPragma = "wal_autocheckpoint(0)"
+
+var (
+	refuseGlobalLegacyDatabaseAtPath = store.RefuseLegacyDatabaseAtPath
+	planGlobalMigrationsAtPath       = store.PlanMigrationsAtPath
+)
+
 // OpenGlobalDB opens or creates the global Compozy index database.
 func OpenGlobalDB(ctx context.Context, path string, options ...OpenOption) (*GlobalDB, error) {
 	if ctx == nil {
@@ -26,7 +33,7 @@ func OpenGlobalDB(ctx context.Context, path string, options ...OpenOption) (*Glo
 	}
 
 	config := newOpenConfig(options)
-	db, err := openGlobalSQLite(ctx, path, config.operatorHomeDir, config.migrationProgress)
+	db, err := openGlobalSQLite(ctx, path, config)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +84,11 @@ func enforcePrivateGlobalDBFiles(path string) error {
 	if trimmed == "" {
 		return nil
 	}
-	for _, candidate := range []string{trimmed, trimmed + "-wal", trimmed + "-shm"} {
+	for _, candidate := range []string{
+		trimmed,
+		trimmed + sqliteWALSidecarSuffix,
+		trimmed + sqliteSHMSidecarSuffix,
+	} {
 		// #nosec G703 -- this is the operator-selected database already opened above, plus its SQLite sidecars.
 		info, err := os.Stat(candidate)
 		if err != nil {
@@ -151,46 +162,156 @@ func (g *GlobalDB) Close(ctx context.Context) error {
 	if g.background != nil {
 		backgroundErr = g.background.Close(ctx)
 	}
+	var resultCacheErr error
+	if g.LoopExecutionRepo != nil {
+		resultCacheErr = g.closeResultCache()
+	}
 	readCloseErr := closeReadPool(g.readDB, g.readStatements)
 	telemetryErr := g.telemetry.Close(ctx)
 	closeErr := store.CloseCheckpointedDatabase(ctx, g.db, g.checkpoint)
-	return errors.Join(healthErr, summaryErr, backgroundErr, readCloseErr, telemetryErr, closeErr)
+	return errors.Join(healthErr, summaryErr, backgroundErr, resultCacheErr, readCloseErr, telemetryErr, closeErr)
 }
 
 func openGlobalSQLite(
 	ctx context.Context,
 	path string,
-	operatorHomeDir string,
-	progress MigrationProgressFunc,
+	config *openConfig,
 ) (*sql.DB, error) {
-	if err := store.RefuseLegacyDatabaseAtPath(ctx, path, MigrationStream()); err != nil {
+	if err := refuseGlobalLegacyDatabaseAtPath(ctx, path, MigrationStream()); err != nil {
+		return nil, classifyGlobalPreflightError(ctx, path, err, config)
+	}
+	homeDir := filepath.Dir(strings.TrimSpace(path))
+	plan, planErr := planGlobalMigrationsAtPath(ctx, path, MigrationStream())
+	if planErr != nil {
+		return nil, classifyGlobalPreflightError(ctx, path, planErr, config)
+	}
+	upgradedViaCopy, err := maybeRunGlobalCopyUpgrade(ctx, path, plan, config)
+	if err != nil {
 		return nil, err
 	}
 	return store.OpenSQLiteDatabaseWithPragmas(
 		ctx,
 		path,
-		[]string{"wal_autocheckpoint(0)"},
+		[]string{sqliteWALAutocheckpointOffPragma},
 		func(ctx context.Context, db *sql.DB) error {
-			if err := rejectSessionMetadataWithoutRuntime(ctx, path); err != nil {
-				return err
-			}
-			if err := prepareOperatorHomeMigrationContext(ctx, db, operatorHomeDir); err != nil {
-				return err
-			}
-			if err := prepareUserScopeMigrationContext(ctx, db, filepath.Dir(path), operatorHomeDir); err != nil {
-				return err
-			}
-			before, err := store.Status(ctx, db, MigrationStream())
-			if err != nil {
-				return err
-			}
-			if err := applyGlobalMigrations(ctx, db, path, progress); err != nil {
-				return err
-			}
-			if before.Version < userScopeMigrationVersion {
-				return logUserScopeMigration(ctx, path)
-			}
-			return nil
+			return initializeGlobalSQLiteSchema(ctx, db, path, homeDir, plan, upgradedViaCopy, config)
 		},
 	)
+}
+
+func maybeRunGlobalCopyUpgrade(
+	ctx context.Context,
+	path string,
+	plan store.MigrationPlanSummary,
+	config *openConfig,
+) (bool, error) {
+	layout := resolveUpgradePaths(path, config)
+	if config.allowCopyUpgrade && plan.DatabaseExists {
+		if err := reconcilePendingUpgradePublication(ctx, layout, plan.Version); err != nil {
+			return false, store.ClassifySQLiteUpgradeError(layout.livePath, upgradeStepReconcilePublish, err)
+		}
+	}
+	targetVersion := config.effectiveUpgradeTargetVersion()
+	gatePending := upgradeGateEnabled(plan.HeadVersion, targetVersion) &&
+		plan.DatabaseExists && plan.Version > 0 && plan.Version < targetVersion
+	if gatePending {
+		if !config.allowCopyUpgrade {
+			return false, checkNonDaemonUpgradeRefusal(path, layout)
+		}
+		if err := rejectSessionMetadataWithoutRuntime(ctx, path); err != nil {
+			return false, err
+		}
+		if err := runCopyThenSwapUpgrade(ctx, path, plan, config); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	if config.allowCopyUpgrade {
+		reconcileSteadyStateUpgradeArtifacts(ctx, layout)
+	}
+	return false, nil
+}
+
+func initializeGlobalSQLiteSchema(
+	ctx context.Context,
+	db *sql.DB,
+	path string,
+	homeDir string,
+	plan store.MigrationPlanSummary,
+	upgradedViaCopy bool,
+	config *openConfig,
+) error {
+	if err := rejectSessionMetadataWithoutRuntime(ctx, path); err != nil {
+		return err
+	}
+	if err := prepareOperatorHomeMigrationContext(ctx, db, config.operatorHomeDir); err != nil {
+		return err
+	}
+	if err := prepareUserScopeMigrationContext(ctx, db, homeDir, config.operatorHomeDir); err != nil {
+		return err
+	}
+	before, err := store.Status(ctx, db, MigrationStream())
+	if err != nil {
+		return err
+	}
+	targetVersion := config.effectiveUpgradeTargetVersion()
+	if upgradeGateEnabled(plan.HeadVersion, targetVersion) && before.Version > 0 && before.Version < targetVersion {
+		return &store.SQLiteUpgradeError{
+			Code: store.SQLiteUpgradeFailed,
+			Path: path,
+			Step: "apply_guard",
+			Cause: fmt.Errorf(
+				"globaldb: refusing in-place migration from schema %d to %d outside copy-then-swap gate",
+				before.Version,
+				targetVersion,
+			),
+		}
+	}
+	if err := applyGlobalMigrations(ctx, db, path, homeDir, config.migrationProgress); err != nil {
+		return err
+	}
+	if before.Version < userScopeMigrationVersion ||
+		(upgradedViaCopy && plan.Version > 0 && plan.Version < userScopeMigrationVersion) {
+		return logUserScopeMigration(ctx, path)
+	}
+	return nil
+}
+
+func classifyGlobalPreflightError(
+	ctx context.Context,
+	path string,
+	err error,
+	config *openConfig,
+) error {
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil ||
+		errors.Is(err, store.ErrLegacyDatabase) ||
+		errors.Is(err, store.ErrSchemaAhead) ||
+		errors.Is(err, store.ErrMigrationPlanInvalid) ||
+		errors.Is(err, store.ErrSQLiteCorrupt) {
+		return err
+	}
+	if existing, ok := errors.AsType[*store.SQLiteUpgradeError](err); ok {
+		return existing
+	}
+	if store.IsSQLiteUpgradeInUse(err) {
+		layout := resolveUpgradePaths(path, config)
+		if !config.allowCopyUpgrade && isDaemonLockHeld(layout.daemonLockFile) {
+			return &store.SQLiteUpgradeError{
+				Code:  store.SQLiteUpgradeInProgress,
+				Path:  path,
+				Step:  upgradeStepPreflight,
+				Cause: err,
+			}
+		}
+		return &store.SQLiteUpgradeError{
+			Code:  store.SQLiteUpgradeInUse,
+			Path:  path,
+			Step:  upgradeStepPreflight,
+			Cause: err,
+		}
+	}
+	return store.ClassifySQLiteUpgradeError(path, upgradeStepPreflight, err)
 }

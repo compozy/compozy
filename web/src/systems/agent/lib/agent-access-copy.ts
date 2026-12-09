@@ -19,7 +19,7 @@ export const AGENT_ACCESS_COPY = {
   denyTools: {
     label: "Blocked tools",
     description: "Stay off even when allowed above.",
-    help: "Tool names or wildcards, e.g. compozy__task_*.",
+    help: "Tool names or wildcards, e.g. compozy__loop_*.",
     placeholder: "Add a tool",
   },
   disabledSkills: {

@@ -22,7 +22,6 @@ import (
 	"github.com/compozy/compozy/internal/ingress"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gin-gonic/gin"
@@ -1713,8 +1712,8 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 			Task: &automationpkg.JobTaskConfig{
 				Title: " Review repo ",
 
-				Owner: &taskpkg.Ownership{
-					Kind: taskpkg.OwnerKindAutomation,
+				Owner: &automationpkg.JobTaskOwnership{
+					Kind: "automation",
 					Ref:  " rule:build-review ",
 				},
 			},
@@ -1728,7 +1727,7 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 			createdJob.Task == nil ||
 			createdJob.Task.Title != "Review repo" ||
 			createdJob.Task.Owner == nil ||
-			createdJob.Task.Owner.Kind != taskpkg.OwnerKindAutomation ||
+			createdJob.Task.Owner.Kind != "automation" ||
 			createdJob.Task.Owner.Ref != "rule:build-review" {
 			t.Fatalf("jobFromCreateRequest() = %#v", createdJob)
 		}
@@ -1742,8 +1741,8 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 		jobTask := automationpkg.JobTaskConfig{
 			Title: "Delegate review",
 
-			Owner: &taskpkg.Ownership{
-				Kind: taskpkg.OwnerKindPool,
+			Owner: &automationpkg.JobTaskOwnership{
+				Kind: "pool",
 				Ref:  "ops-review",
 			},
 		}
@@ -1787,7 +1786,7 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 			updatedJob.Task == nil ||
 			updatedJob.Task.Title != "Delegate review" ||
 			updatedJob.Task.Owner == nil ||
-			updatedJob.Task.Owner.Kind != taskpkg.OwnerKindPool ||
+			updatedJob.Task.Owner.Kind != "pool" ||
 			updatedJob.Task.Owner.Ref != "ops-review" ||
 			updatedJob.Retry.MaxRetries != 3 ||
 			updatedJob.FireLimit.Max != 4 {

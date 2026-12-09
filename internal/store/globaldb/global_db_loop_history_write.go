@@ -16,7 +16,7 @@ import (
 
 func insertLoopGenerationWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	intent looppkg.GenerationIntent,
 	createdAt time.Time,
@@ -41,7 +41,7 @@ func insertLoopGenerationWithExecutor(
 
 func insertLoopGateVerdictWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	generation int,
 	intent gate.VerdictIntent,
@@ -93,7 +93,7 @@ func insertLoopGateVerdictWithExecutor(
 
 func updateLoopRunBestWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	workspaceID looppkg.WorkspaceID,
 	runID looppkg.RunID,
 	generation *int64,

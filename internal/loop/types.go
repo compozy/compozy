@@ -91,6 +91,10 @@ const (
 	CodeWatchEventsKindUnknown = "watch_events_kind_unknown"
 	// CodeWatchEventsKindUnsupported reports a hook catalog kind outside the watch-events registry.
 	CodeWatchEventsKindUnsupported = "watch_events_kind_unsupported"
+	// CodeWatchEventRetired reports a watch-events or wait subscription referencing a retired event family.
+	CodeWatchEventRetired = "watch_event_retired"
+	// CodeWatchFieldRetired reports a watch-events or wait filter referencing a retired event field.
+	CodeWatchFieldRetired = "watch_field_retired"
 	// CodeWatchEventsFilterInvalid reports a CEL filter that cannot compile in the event env.
 	CodeWatchEventsFilterInvalid = "watch_events_filter_invalid"
 	// CodeWatchEventsFilterTooBroad is reserved for registry RequiredVars gates.

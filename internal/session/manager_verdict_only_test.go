@@ -27,7 +27,7 @@ func TestVerdictOnlySessionRunsToolEnabledAgent(t *testing.T) {
 			Name:     "tooled-judge",
 			Provider: "claude",
 			Prompt:   "You are a coding assistant.",
-			Tools:    []string{toolspkg.ToolIDTaskRunClaimNext.String()},
+			Tools:    []string{toolspkg.ToolIDLoopRun.String()},
 		})
 
 		created, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
@@ -60,7 +60,7 @@ func TestVerdictOnlySessionRunsToolEnabledAgent(t *testing.T) {
 			Model:           "test-model",
 			ReasoningEffort: "medium",
 			Prompt:          "You are a coding assistant.",
-			Tools:           []string{toolspkg.ToolIDTaskRunClaimNext.String()},
+			Tools:           []string{toolspkg.ToolIDLoopRun.String()},
 		})
 
 		created, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
@@ -124,7 +124,7 @@ func TestVerdictOnlyAgentDefDropsToolsOnly(t *testing.T) {
 		Model:           "test-model",
 		ReasoningEffort: "medium",
 		Prompt:          "You are a coding assistant.",
-		Tools:           []string{toolspkg.ToolIDTaskRunClaimNext.String()},
+		Tools:           []string{toolspkg.ToolIDLoopRun.String()},
 		Toolsets:        []string{"sessions"},
 		DenyTools:       []string{"terminal_exec"},
 		MCPServers:      []compozyconfig.MCPServer{{Name: "extra"}},

@@ -132,7 +132,7 @@ function heartbeatPayload(overrides: Partial<AgentHeartbeatPayload> = {}): Agent
         min_interval: "30m",
         active_hours: [{ timezone: "UTC", start: "09:00", end: "18:00" }],
       },
-      context: { include: ["task"] },
+      context: { include: ["session_health"] },
     },
     limits: { max_body_bytes: 65536 },
     preferences: { min_interval: "30m", context: {} },
@@ -421,7 +421,7 @@ describe("Heartbeat", () => {
           tools_status: "enabled",
         },
       ],
-      [{ key: "task:1", summary: "Migrate tokens is stuck" }]
+      [{ key: "session:1", summary: "Migrate tokens session is stuck" }]
     );
     const user = userEvent.setup();
     renderEditor(<AgentCheckInsEditor {...props()} />);
@@ -432,7 +432,7 @@ describe("Heartbeat", () => {
 
     await user.click(screen.getByRole("button", { name: "Try it now" }));
     expect(await screen.findByText("It would look into 1 thing")).toBeTruthy();
-    expect(screen.getByText("Migrate tokens is stuck")).toBeTruthy();
+    expect(screen.getByText("Migrate tokens session is stuck")).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "Run it for real" }));
     expect(await screen.findByText("Done. It told you in its main chat.")).toBeTruthy();
@@ -470,7 +470,7 @@ describe("Heartbeat", () => {
     );
     const user = userEvent.setup();
     renderEditor(<AgentCheckInsEditor {...props()} />);
-    await user.click(await screen.findByRole("switch", { name: "Tasks that got stuck" }));
+    await user.click(await screen.findByRole("switch", { name: "Sessions having trouble" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("button", { name: "Keep mine" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Use theirs" })).toBeTruthy();
@@ -491,7 +491,7 @@ describe("Heartbeat", () => {
       digest,
       frontmatter: {
         ...base.frontmatter,
-        context: { include: ["task"], sources },
+        context: { include: ["session_health"], sources },
       } as AgentHeartbeatPayload["frontmatter"],
     });
   }
@@ -535,7 +535,7 @@ describe("Heartbeat", () => {
     expect(await screen.findByText("New GitHub issues")).toBeTruthy();
     expect(screen.getByText("failed-deploys")).toBeTruthy();
 
-    await user.click(screen.getByRole("switch", { name: "Tasks that got stuck" }));
+    await user.click(screen.getByRole("switch", { name: "Sessions having trouble" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toContain(

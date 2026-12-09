@@ -9,10 +9,10 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/acp"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/session"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func TestListExtensionsHandler(t *testing.T) {
@@ -62,7 +62,7 @@ func TestInstallExtensionHandler(t *testing.T) {
 			InstallFn: func(
 				_ context.Context,
 				req contract.InstallExtensionRequest,
-				_ taskpkg.ActorContext,
+				_ actorpkg.Context,
 			) (contract.ExtensionPayload, error) {
 				if req.Source != contract.InstallExtensionSourceLocalPath || req.Ref != "/tmp/ext-a" {
 					t.Fatalf("Install() req = %#v", req)
@@ -141,7 +141,7 @@ func TestInstallExtensionHandler(t *testing.T) {
 			InstallFn: func(
 				context.Context,
 				contract.InstallExtensionRequest,
-				taskpkg.ActorContext,
+				actorpkg.Context,
 			) (contract.ExtensionPayload, error) {
 				return contract.ExtensionPayload{}, extensionpkg.ValidateUnverifiedSideLoad(
 					"acme/blocked", "local", false, true,
@@ -195,7 +195,7 @@ func TestExtensionEnablementHandlers(t *testing.T) {
 				_ context.Context,
 				name string,
 				req contract.SetExtensionEnablementRequest,
-				_ taskpkg.ActorContext,
+				_ actorpkg.Context,
 			) (contract.ExtensionEnablementPayload, error) {
 				if name != "ext-a" || req.Profile != "finance" || req.Enabled {
 					t.Fatalf("SetEnablement() name = %q req = %#v", name, req)
@@ -310,7 +310,7 @@ func TestExtensionEnablementValidationFailure(t *testing.T) {
 		t.Parallel()
 		homePaths := newTestHomePaths(t)
 		handlers := newTestHandlersWithExtensions(t, &stubSessionManager{}, stubObserver{}, stubExtensionService{
-			SetEnablementFn: func(context.Context, string, contract.SetExtensionEnablementRequest, taskpkg.ActorContext) (contract.ExtensionEnablementPayload, error) {
+			SetEnablementFn: func(context.Context, string, contract.SetExtensionEnablementRequest, actorpkg.Context) (contract.ExtensionEnablementPayload, error) {
 				return contract.ExtensionEnablementPayload{}, fmt.Errorf(
 					"%w: invalid MCP declaration",
 					extensionpkg.ErrManifestInvalid,
