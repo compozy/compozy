@@ -7,7 +7,6 @@ import (
 	"errors"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"testing"
 	"time"
 
@@ -108,28 +107,58 @@ func testComponentProjection(t *testing.T) {
 	if err != nil || before.ActiveEntryKey == "" {
 		t.Fatalf("active state before component = %+v, %v", before, err)
 	}
-	appendComponent := func(id, toolID string) {
+	claimComponent := func(id, toolID string) store.ComponentRecord {
 		t.Helper()
 		record := componentStorageRecord(id, "dl_current")
 		record.ToolCallID, record.TurnID = toolID, turn
-		row, inserted, err := db.ClaimComponent(ctx, record)
-		if err != nil || !inserted {
-			t.Fatalf("claim %s: %+v %t %v", id, row, inserted, err)
+		row, event, err := db.ClaimComponent(ctx, record)
+		if err != nil || event.Sequence == 0 {
+			t.Fatalf("claim %s: %+v, %+v, %v", id, row, event, err)
 		}
+		return row
+	}
+	finalizeComponent := func(row store.ComponentRecord) {
+		t.Helper()
 		row.Status, row.Block = store.ComponentOK, json.RawMessage(`{"block":"v1","root":{"type":"text","props":{"content":"snapshot"}}}`)
 		if _, err := db.FinalizeComponent(ctx, row); err != nil {
 			t.Fatal(err)
 		}
 	}
-	appendComponent("cb_first", "toolu_1")
+	first := claimComponent("cb_first", "toolu_1")
 	recordEvent(acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "after", TurnID: turn})
+	pendingRows, err := queries.ListTranscriptEntryParts(ctx, before.ActiveEntryKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finalizeComponent(first)
+	finalRows, err := queries.ListTranscriptEntryParts(ctx, before.ActiveEntryKey)
+	if err != nil || len(finalRows) != len(pendingRows) {
+		t.Fatalf("finalization wrote %d part rows after %d: %v", len(finalRows), len(pendingRows), err)
+	}
+	changed := 0
+	for i, row := range pendingRows {
+		if row == finalRows[i] {
+			continue
+		}
+		var data store.ComponentRecord
+		if err := json.Unmarshal([]byte(finalRows[i].Content), &data); row.Field != partDataField ||
+			err != nil || data.BlockID != first.BlockID || data.Status != store.ComponentOK ||
+			row.PartIndex != finalRows[i].PartIndex {
+			t.Fatalf("unexpected part update: %+v -> %+v", row, finalRows[i])
+		}
+		changed++
+	}
+	if changed != 1 {
+		t.Fatalf("finalization updated %d part fields, want one", changed)
+	}
+	recordEvent(acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: " again", TurnID: turn})
 	page, err := db.TranscriptPage(ctx, transcript.PageQuery{Limit: 10})
 	if err != nil || len(page.Entries) != 1 {
 		t.Fatalf("streaming page = %+v, %v, want one entry", page, err)
 	}
 	parts := page.Entries[0].Message.Parts
 	if len(parts) < 3 || parts[len(parts)-3].Text != "before" ||
-		parts[len(parts)-2].ID != "cb_first" || parts[len(parts)-1].Text != "after" {
+		parts[len(parts)-2].ID != first.BlockID || parts[len(parts)-1].Text != "after again" {
 		t.Fatalf("component and split text parts = %+v", parts)
 	}
 	after, err := queries.GetTranscriptProjectionState(ctx)
@@ -151,7 +180,8 @@ func testComponentProjection(t *testing.T) {
 		}
 	})
 	db = reopened
-	appendComponent("cb_second", "")
+	second := claimComponent("cb_second", "")
+	finalizeComponent(second)
 	newRows, err := sqlcgen.New(reopened.readDB).ListTranscriptEntryParts(ctx, before.ActiveEntryKey)
 	if err != nil || len(newRows) != len(firstRows)+2 {
 		t.Fatalf("part rows after restore = %d, %v, want two new rows after %d", len(newRows), err, len(firstRows))
@@ -170,7 +200,7 @@ func testComponentProjection(t *testing.T) {
 		t.Fatalf("restored page = %+v, %v", page, err)
 	}
 	restoredParts := page.Entries[0].Message.Parts
-	if len(restoredParts) != len(parts)+1 || restoredParts[len(parts)].ID != "cb_second" ||
+	if len(restoredParts) != len(parts)+1 || restoredParts[len(parts)].ID != second.BlockID ||
 		!reflect.DeepEqual(restoredParts[len(parts)-2], parts[len(parts)-2]) {
 		t.Fatalf("restored component parts = %+v", restoredParts)
 	}
@@ -188,6 +218,22 @@ func testComponentProjection(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(page, replayed) {
 		t.Fatalf("reopened page = %+v, %v, want %+v", replayed, err, page)
 	}
+
+	const lateTool = "toolu_late"
+	third := claimComponent("cb_third", lateTool)
+	fallback, err := db.TranscriptPage(ctx, transcript.PageQuery{Limit: 10})
+	if err != nil || len(fallback.Entries) != 2 {
+		t.Fatalf("pending component without a tool route = %+v, %v", fallback, err)
+	}
+	assertStandaloneComponent(t, fallback.Entries[1], third.BlockID, store.ComponentPending, "")
+	recordEvent(acp.AgentEvent{Type: acp.EventTypeToolCall, ToolCallID: lateTool, Title: "Late tool", TurnID: turn})
+	finalizeComponent(third)
+	resolved, err := db.TranscriptPage(ctx, transcript.PageQuery{Limit: 10})
+	if err != nil || len(resolved.Entries) != 2 || len(resolved.Entries[0].Message.Parts) != len(restoredParts)+2 ||
+		resolved.Entries[1].StartSequence != fallback.Entries[1].StartSequence {
+		t.Fatalf("tool route created after the claim changed the component placement: %+v, %v", resolved, err)
+	}
+	assertStandaloneComponent(t, resolved.Entries[1], third.BlockID, store.ComponentOK, "")
 }
 
 func TestSessionDBComponentClaimRecovery(t *testing.T) {
@@ -196,18 +242,36 @@ func TestSessionDBComponentClaimRecovery(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		db := openTestSessionDB(t, "sess-component-claims")
-		stale, inserted, err := db.ClaimComponent(ctx, componentStorageRecord("cb_stale", "dl_old"))
-		if err != nil || !inserted {
-			t.Fatalf("old claim = %+v, %t, %v", stale, inserted, err)
+		stale, staleClaim, err := db.ClaimComponent(ctx, componentStorageRecord("cb_stale", "dl_old"))
+		if err != nil || staleClaim.Sequence == 0 {
+			t.Fatalf("old claim = %+v, %+v, %v", stale, staleClaim, err)
 		}
-		current, inserted, err := db.ClaimComponent(ctx, componentStorageRecord("cb_current", "dl_current"))
-		if err != nil || !inserted {
-			t.Fatalf("current claim = %+v, %t, %v", current, inserted, err)
+		current, currentClaim, err := db.ClaimComponent(ctx, componentStorageRecord("cb_current", "dl_current"))
+		if err != nil || currentClaim.Sequence <= staleClaim.Sequence {
+			t.Fatalf("current claim = %+v, %+v, %v", current, currentClaim, err)
 		}
+		if row, event, err := db.ClaimComponent(ctx, current); err != nil ||
+			row.BlockID != current.BlockID || event.Sequence != 0 {
+			t.Fatalf("duplicate claim = %+v, %+v, %v", row, event, err)
+		}
+
+		before, err := db.TranscriptPage(ctx, transcript.PageQuery{Limit: 10})
+		if err != nil || len(before.Entries) != 2 {
+			t.Fatalf("claimed transcript = %+v, %v", before, err)
+		}
+		assertStandaloneComponent(t, before.Entries[0], stale.BlockID, store.ComponentPending, "")
+		assertStandaloneComponent(t, before.Entries[1], current.BlockID, store.ComponentPending, "")
 		_, err = db.db.ExecContext(ctx, `CREATE TRIGGER stop_component_write BEFORE INSERT ON events
 			WHEN NEW.type = 'component_block' BEGIN SELECT RAISE(ABORT, 'test rollback'); END`)
 		if err != nil {
 			t.Fatal(err)
+		}
+		failed := componentStorageRecord("cb_failed", "dl_current")
+		if _, _, err := db.ClaimComponent(ctx, failed); err == nil {
+			t.Fatal("claim committed despite event failure")
+		}
+		if _, err := db.ComponentBlock(ctx, failed.BlockID); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("failed component claim exists: %v", err)
 		}
 		stale.Status, stale.ErrorCode = store.ComponentError, store.ComponentRenderInterrupted
 		if _, err := db.FinalizeComponent(ctx, stale); err == nil {
@@ -217,8 +281,13 @@ func TestSessionDBComponentClaimRecovery(t *testing.T) {
 		if err != nil || pending.Status != store.ComponentPending {
 			t.Fatalf("rolled-back claim = %+v, %v", pending, err)
 		}
-		if events, err := db.Query(ctx, store.EventQuery{Limit: 5}); err != nil || len(events) != 0 {
+		if events, err := db.Query(ctx, store.EventQuery{Limit: 5, Forward: true}); err != nil ||
+			len(events) != 2 || events[0].ID != staleClaim.ID || events[1].ID != currentClaim.ID {
 			t.Fatalf("events after rollback = %+v, %v", events, err)
+		}
+		rolledBack, err := db.TranscriptPage(ctx, transcript.PageQuery{Limit: 10})
+		if err != nil || !reflect.DeepEqual(before, rolledBack) {
+			t.Fatalf("transcript after rollback = %+v, %v, want %+v", rolledBack, err, before)
 		}
 		if _, err := db.db.ExecContext(ctx, "DROP TRIGGER stop_component_write"); err != nil {
 			t.Fatal(err)
@@ -247,13 +316,32 @@ func TestSessionDBComponentClaimRecovery(t *testing.T) {
 		if _, err := reopened.FinalizeComponent(ctx, stale); !errors.Is(err, store.ErrComponentClaimLost) {
 			t.Fatalf("second finalization = %v", err)
 		}
-		events, err := reopened.Query(ctx, store.EventQuery{Limit: 5})
-		if err != nil || !slices.EqualFunc(events, []store.SessionEvent{{Type: store.ComponentBlockEvent}}, func(a, b store.SessionEvent) bool {
-			return a.Type == b.Type
-		}) {
+		events, err := reopened.Query(ctx, store.EventQuery{Limit: 5, Forward: true})
+		if err != nil || len(events) != 3 || events[2].Type != store.ComponentBlockEvent {
 			t.Fatalf("events after recovery = %+v, %v", events, err)
 		}
+		after, err := reopened.TranscriptPage(ctx, transcript.PageQuery{Limit: 10})
+		if err != nil || len(after.Entries) != 2 ||
+			after.Entries[0].StartSequence != before.Entries[0].StartSequence ||
+			after.Entries[0].Message.ID != before.Entries[0].Message.ID ||
+			!reflect.DeepEqual(after.Entries[1], before.Entries[1]) {
+			t.Fatalf("transcript after recovery = %+v, %v", after, err)
+		}
+		assertStandaloneComponent(t, after.Entries[0], stale.BlockID, store.ComponentError, store.ComponentRenderInterrupted)
 	})
+}
+
+func assertStandaloneComponent(t *testing.T, entry transcript.Entry, id, status, code string) {
+	t.Helper()
+	parts := entry.Message.Parts
+	if len(parts) != 1 || parts[0].ID != id {
+		t.Fatalf("standalone entry = %+v, want only %s", entry, id)
+	}
+	var data store.ComponentRecord
+	if err := json.Unmarshal(parts[0].Data, &data); err != nil ||
+		data.Status != status || data.ErrorCode != code || data.BlockID != id {
+		t.Fatalf("part data = %+v, %v, want %s %s %s", data, err, id, status, code)
+	}
 }
 
 func componentStorageRecord(id, owner string) store.ComponentRecord {

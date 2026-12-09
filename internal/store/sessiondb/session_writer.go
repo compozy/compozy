@@ -137,8 +137,8 @@ func (s *SessionDB) executeWrite(req sessionWriteRequest) sessionWriteResult {
 		events, err := s.writeEventBatch(req.ctx, req.events)
 		return sessionWriteResult{events: events, err: err}
 	case sessionWriteComponentClaim:
-		record, inserted, err := s.writeComponentClaim(req.ctx, *req.component)
-		return sessionWriteResult{component: record, inserted: inserted, err: err}
+		record, event, err := s.writeComponentClaim(req.ctx, *req.component)
+		return sessionWriteResult{component: record, event: event, err: err}
 	case sessionWriteComponentFinalize:
 		event, err := s.writeComponentFinalize(req.ctx, *req.component)
 		return sessionWriteResult{event: event, err: err}

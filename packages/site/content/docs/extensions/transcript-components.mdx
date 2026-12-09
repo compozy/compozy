@@ -124,9 +124,9 @@ attempt per call.
 
 ## What operators see
 
-A component block appears as a card directly under its tool row. The tool row stays complete and
-keeps its usual output behind the expand control. The card footer reads "From {Extension}", and
-CompozyOS sets that text, not the extension.
+While a component renders, a skeleton appears under the completed tool row. The card replaces
+the skeleton when rendering succeeds. The tool row keeps its usual output behind the expand
+control. CompozyOS sets the card footer to "From {Extension}".
 
 - **Standalone card.** When the provider does not forward the tool call ID, the card appears as
   its own row in the turn where the call started.

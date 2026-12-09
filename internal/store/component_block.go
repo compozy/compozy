@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/transcriptblock"
@@ -24,6 +25,11 @@ var ErrComponentClaimLost = errors.New("store: component claim is no longer pend
 
 // ErrComponentResolveLimit reports that a message already owns its maximum number of snapshots.
 var ErrComponentResolveLimit = errors.New("component_resolve_limit")
+
+// ComponentClaimEventID identifies the event that first assigned the block to a transcript entry.
+func ComponentClaimEventID(blockID string) string {
+	return "ev_" + strings.TrimPrefix(blockID, "cb_") + "_pending"
+}
 
 // ComponentRecord is the durable claim or snapshot for a component in one session.
 type ComponentRecord struct {

@@ -15,7 +15,7 @@ import (
 
 var errTranscriptChanged = errors.New("store: transcript changed while preparing append")
 
-// transcriptWritePlan contains only ready-to-write rows. Event assignment,
+// transcriptWritePlan holds prepared rows and an optional related mutation. Event assignment,
 // reduction and JSON encoding run on a read snapshot, before BEGIN IMMEDIATE.
 type transcriptWritePlan struct {
 	before       transcript.ProjectionState
@@ -26,7 +26,7 @@ type transcriptWritePlan struct {
 	entries      []preparedTranscriptEntry
 	toolRoutes   map[string]string
 	existing     bool
-	component    *sqlcgen.FinalizeComponentBlockParams
+	mutate       func(context.Context, *sqlcgen.Queries) error
 }
 
 type preparedTranscriptEntry struct {
@@ -37,20 +37,22 @@ type preparedTranscriptEntry struct {
 func (s *SessionDB) writeProjectedEvents(
 	ctx context.Context, events []store.SessionEvent, ifAbsent bool,
 ) ([]store.SessionEvent, bool, error) {
-	return s.writeProjectedEventsWithComponent(ctx, events, ifAbsent, nil)
+	return s.writeProjectedEventsWithMutation(ctx, events, ifAbsent, nil, nil)
 }
 
-func (s *SessionDB) writeProjectedEventsWithComponent(
-	ctx context.Context, events []store.SessionEvent, ifAbsent bool, component *sqlcgen.FinalizeComponentBlockParams,
+func (s *SessionDB) writeProjectedEventsWithMutation(
+	ctx context.Context, events []store.SessionEvent, ifAbsent bool,
+	prepare func(context.Context, *sqlcgen.Queries, []store.SessionEvent) error,
+	mutate func(context.Context, *sqlcgen.Queries) error,
 ) ([]store.SessionEvent, bool, error) {
 	for ctx.Err() == nil {
 		s.transcriptFolds.begin()
-		plan, err := s.prepareTranscriptWrite(ctx, events, ifAbsent)
+		plan, err := s.prepareTranscriptWrite(ctx, events, ifAbsent, prepare)
 		if err == nil && plan.existing {
 			return plan.events, false, nil
 		}
 		if err == nil {
-			plan.component = component
+			plan.mutate = mutate
 			err = s.commitTranscriptWrite(ctx, plan)
 		}
 		if err == nil {
@@ -70,6 +72,7 @@ func (s *SessionDB) writeProjectedEventsWithComponent(
 
 func (s *SessionDB) prepareTranscriptWrite(
 	ctx context.Context, events []store.SessionEvent, ifAbsent bool,
+	prepare func(context.Context, *sqlcgen.Queries, []store.SessionEvent) error,
 ) (plan transcriptWritePlan, err error) {
 	tx, err := s.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -102,6 +105,11 @@ func (s *SessionDB) prepareTranscriptWrite(
 		return plan, err
 	}
 	plan.events = slices.Clone(events)
+	if prepare != nil {
+		if err := prepare(ctx, sqlcgen.New(tx), plan.events); err != nil {
+			return plan, err
+		}
+	}
 	plan.entryKeys = make([]string, len(events))
 	assigned := make(map[string][]store.SessionEvent)
 	assignedDecoded := make(map[string][]*transcript.DecodedEvent)
@@ -266,13 +274,9 @@ func (s *SessionDB) commitTranscriptWrite(ctx context.Context, plan transcriptWr
 				return errTranscriptChanged
 			}
 			queries := sqlcgen.New(tx)
-			if plan.component != nil {
-				updated, err := queries.FinalizeComponentBlock(ctx, *plan.component)
-				if err != nil {
-					return fmt.Errorf("store: finalize component block: %w", err)
-				}
-				if updated == 0 {
-					return store.ErrComponentClaimLost
+			if plan.mutate != nil {
+				if err := plan.mutate(ctx, queries); err != nil {
+					return err
 				}
 			}
 			for i, event := range plan.events {

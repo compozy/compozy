@@ -179,7 +179,8 @@ func (f *renderFixture) ClaimComponent(
 	if id != f.owner.SessionID {
 		return store.ComponentRecord{}, false, fmt.Errorf("unexpected component session %q", id)
 	}
-	return f.db.ClaimComponent(ctx, record)
+	row, event, err := f.db.ClaimComponent(ctx, record)
+	return row, event.Sequence > 0, err
 }
 
 func (f *renderFixture) ComponentByDedupeKey(
@@ -216,9 +217,11 @@ func (f *renderFixture) call(t *testing.T, tool, toolCallID, mode string) mcp.Ho
 
 func (f *renderFixture) addEvent(t *testing.T, turn, kind, toolID, text string) {
 	t.Helper()
-	payload, err := transcript.MarshalAgentEvent(acp.AgentEvent{
-		Type: kind, TurnID: turn, ToolCallID: toolID, ToolName: boundTool, Text: text,
-	})
+	event := acp.AgentEvent{Type: kind, TurnID: turn, ToolCallID: toolID, Text: text}
+	if toolID != "" {
+		event = event.WithTool(boundTool, nil, false)
+	}
+	payload, err := transcript.MarshalAgentEvent(event)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,6 +242,20 @@ func (f *renderFixture) events(t *testing.T) []store.SessionEvent {
 }
 
 func (f *renderFixture) awaitRecord(t *testing.T, count int) store.ComponentRecord {
+	t.Helper()
+	event := f.awaitComponentEvent(t, 2*count)
+	eventRecord := decodeComponentRecord(t, event)
+	row, err := f.db.ComponentBlock(t.Context(), eventRecord.BlockID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.Status == store.ComponentPending || row.Status != eventRecord.Status {
+		t.Fatalf("final component row = %+v, event = %+v", row, eventRecord)
+	}
+	return row
+}
+
+func (f *renderFixture) awaitComponentEvent(t *testing.T, count int) store.SessionEvent {
 	t.Helper()
 	var events []store.SessionEvent
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
@@ -263,15 +280,16 @@ func (f *renderFixture) awaitRecord(t *testing.T, count int) store.ComponentReco
 	if len(events) != count {
 		t.Fatalf("component events = %d, want %d", len(events), count)
 	}
-	var eventRecord store.ComponentRecord
-	if err := json.Unmarshal([]byte(events[count-1].Content), &eventRecord); err != nil {
+	return events[count-1]
+}
+
+func decodeComponentRecord(t *testing.T, event store.SessionEvent) store.ComponentRecord {
+	t.Helper()
+	var record store.ComponentRecord
+	if err := json.Unmarshal([]byte(event.Content), &record); err != nil {
 		t.Fatal(err)
 	}
-	row, err := f.db.ComponentBlock(t.Context(), eventRecord.BlockID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return row
+	return record
 }
 
 func (f *renderFixture) renderCount(t *testing.T) int {
@@ -326,15 +344,22 @@ func transcriptPart(t *testing.T, transcriptResponse contract.SessionTranscriptR
 	transcript.UIMessagePart, transcript.Entry,
 ) {
 	t.Helper()
+	var match transcript.UIMessagePart
+	var owner transcript.Entry
 	for _, entry := range transcriptResponse.Entries {
 		for _, part := range entry.Message.Parts {
 			if part.Type == "data-compozy-component" && part.ID == id {
-				return part, entry
+				if match.ID != "" {
+					t.Fatalf("component %s appears more than once", id)
+				}
+				match, owner = part, entry
 			}
 		}
 	}
-	t.Fatalf("component %s missing from %+v", id, transcriptResponse.Entries)
-	return transcript.UIMessagePart{}, transcript.Entry{}
+	if match.ID == "" {
+		t.Fatalf("component %s missing from %+v", id, transcriptResponse.Entries)
+	}
+	return match, owner
 }
 
 func entryTurn(t *testing.T, entry transcript.Entry) string {
@@ -351,9 +376,9 @@ func entryTurn(t *testing.T, entry transcript.Entry) string {
 	return metadata.TurnID
 }
 
-func hasToolPart(parts []transcript.UIMessagePart, id string) bool {
+func hasCompletedToolPart(parts []transcript.UIMessagePart, id string) bool {
 	for _, part := range parts {
-		if part.ToolCallID == id {
+		if part.ToolCallID == id && part.State == "output-available" {
 			return true
 		}
 	}

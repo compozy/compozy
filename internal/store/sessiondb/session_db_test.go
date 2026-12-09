@@ -2560,7 +2560,7 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 			bounded, cancel := context.WithTimeout(ctx, time.Second)
 			defer cancel()
 			candidate := event("candidate", acp.EventTypeAgentMessage, "prepared answer")
-			plan, err := db.prepareTranscriptWrite(bounded, []store.SessionEvent{candidate}, false)
+			plan, err := db.prepareTranscriptWrite(bounded, []store.SessionEvent{candidate}, false, nil)
 			if err != nil {
 				t.Fatalf("prepare with occupied writer: %v", err)
 			}

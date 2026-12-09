@@ -189,6 +189,18 @@ func (q *Queries) GetComponentBlockByDedupeKey(ctx context.Context, dedupeKey st
 	return i, err
 }
 
+const getComponentClaimEntryKey = `-- name: GetComponentClaimEntryKey :one
+SELECT transcript_entry_key FROM events
+WHERE id = ?1 AND type = 'component_block' AND archived = 0
+`
+
+func (q *Queries) GetComponentClaimEntryKey(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getComponentClaimEntryKey, id)
+	var transcript_entry_key string
+	err := row.Scan(&transcript_entry_key)
+	return transcript_entry_key, err
+}
+
 const getComponentEntryByMessageID = `-- name: GetComponentEntryByMessageID :one
 SELECT entry_key, turn_id FROM transcript_entries WHERE message_id = ? AND kind = 'assistant'
 `

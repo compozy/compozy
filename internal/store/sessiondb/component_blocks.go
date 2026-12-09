@@ -18,14 +18,16 @@ import (
 	"github.com/compozy/compozy/internal/transcriptblock"
 )
 
-// ClaimComponent inserts a pending snapshot or returns the existing claim for this session key.
+var errComponentAlreadyClaimed = errors.New("store: component is already claimed")
+
+// ClaimComponent returns a persisted event only when it inserts and projects a new claim.
 func (s *SessionDB) ClaimComponent(
 	ctx context.Context, record store.ComponentRecord,
-) (store.ComponentRecord, bool, error) {
+) (store.ComponentRecord, store.SessionEvent, error) {
 	result, err := s.enqueueSessionWrite(ctx, sessionWriteRequest{
 		ctx: ctx, kind: sessionWriteComponentClaim, component: &record, result: make(chan sessionWriteResult, 1),
 	})
-	return result.component, result.inserted, err
+	return result.component, result.event, err
 }
 
 // FinalizeComponent commits the finalized snapshot, its event and projection atomically.
@@ -97,87 +99,101 @@ func (s *SessionDB) recoverComponentBlocks(ctx context.Context, lifetimeID strin
 
 func (s *SessionDB) writeComponentClaim(
 	ctx context.Context, record store.ComponentRecord,
-) (stored store.ComponentRecord, inserted bool, err error) {
+) (store.ComponentRecord, store.SessionEvent, error) {
 	record.Status = store.ComponentPending
+	record.ErrorCode, record.Block = "", nil
 	record.CreatedAt = s.now()
-	_, candidate, err := redactComponentRecord(record)
+	content, candidate, err := redactComponentRecord(record)
 	if err != nil {
-		return stored, false, err
+		return store.ComponentRecord{}, store.SessionEvent{}, err
 	}
-	err = store.ExecuteWrite(ctx, s.db, func(ctx context.Context, tx *store.WriteTx) error {
-		safe := candidate
-		queries := sqlcgen.New(tx)
-		if safe.Origin == transcriptblock.OriginAgent {
-			row, err := queries.GetComponentBlockByDedupeKey(ctx, safe.DedupeKey)
-			if err == nil {
-				stored, err = componentRecordFromSQL(row)
-				return err
+	safe := candidate
+	event := s.newComponentEvent(store.ComponentClaimEventID(safe.BlockID), safe, content)
+	var existing store.ComponentRecord
+	persisted, _, err := s.writeProjectedEventsWithMutation(ctx, []store.SessionEvent{event}, false,
+		func(ctx context.Context, queries *sqlcgen.Queries, events []store.SessionEvent) error {
+			if candidate.Origin != transcriptblock.OriginAgent {
+				return nil
 			}
-			if !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-			if err := prepareAgentComponentClaim(ctx, queries, &safe); err != nil {
-				return err
-			}
-		}
-		count, err := queries.ClaimComponentBlock(ctx, sqlcgen.ClaimComponentBlockParams{
-			BlockID:          safe.BlockID,
-			DedupeKey:        safe.DedupeKey,
-			Origin:           string(safe.Origin),
-			ComponentID:      safe.ComponentID,
-			Title:            safe.Title,
-			Extension:        safe.Extension,
-			ExtensionVersion: safe.ExtensionVersion,
-			ToolCallID:       safe.ToolCallID,
-			HostedCallID:     safe.HostedCallID,
-			TurnID:           safe.TurnID,
-			OpenuiName:       safe.OpenUIName,
-			FenceIndex:       safe.FenceIndex,
-			NodePath:         safe.NodePath,
-			EntryKey:         safe.EntryKey,
-			ClaimOwner:       safe.ClaimOwner,
-			Live: boolToSQLite(
-				safe.Live,
-			),
-			PropsJson: string(safe.Props),
-			CreatedAt: store.FormatTimestamp(safe.CreatedAt),
+			// The client supplies the public message ID. Resolve it on the same snapshot as event assignment.
+			var err error
+			safe, events[0], err = prepareAgentClaimEvent(ctx, queries, candidate, event)
+			return err
+		},
+		func(ctx context.Context, queries *sqlcgen.Queries) error {
+			var err error
+			existing, err = insertComponentClaim(ctx, queries, safe)
+			return err
 		})
-		if err != nil {
-			return fmt.Errorf("store: insert component claim: %w", err)
-		}
-		inserted = count == 1
-		if inserted {
-			stored = safe
-			return nil
-		}
-		row, err := queries.GetComponentBlockByDedupeKey(ctx, safe.DedupeKey)
-		if err != nil {
-			return fmt.Errorf("store: read existing component claim: %w", err)
-		}
-		stored, err = componentRecordFromSQL(row)
-		return err
-	})
-	return stored, inserted, err
+	if errors.Is(err, errComponentAlreadyClaimed) {
+		return existing, store.SessionEvent{}, nil
+	}
+	if err != nil {
+		return store.ComponentRecord{}, store.SessionEvent{}, err
+	}
+	return safe, persisted[0], nil
 }
 
-func prepareAgentComponentClaim(
-	ctx context.Context, queries *sqlcgen.Queries, record *store.ComponentRecord,
-) error {
-	// The client supplies the public message ID. Events use the projection's internal entry key.
+func prepareAgentClaimEvent(
+	ctx context.Context, queries *sqlcgen.Queries, record store.ComponentRecord, event store.SessionEvent,
+) (store.ComponentRecord, store.SessionEvent, error) {
 	entry, err := queries.GetComponentEntryByMessageID(ctx, sql.NullString{String: record.EntryKey, Valid: true})
-	if err == nil {
-		record.EntryKey, record.TurnID = entry.EntryKey, entry.TurnID
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return err
+	if errors.Is(err, sql.ErrNoRows) {
+		return record, event, nil
 	}
-	count, err := queries.CountAgentComponentBlocks(ctx, record.EntryKey)
 	if err != nil {
-		return err
+		return store.ComponentRecord{}, store.SessionEvent{},
+			fmt.Errorf("store: map component message ID to entry: %w", err)
 	}
-	if count >= store.MaxAgentComponentsPerEntry {
-		return store.ErrComponentResolveLimit
+	record.EntryKey, record.TurnID = entry.EntryKey, entry.TurnID
+	content, safe, err := redactComponentRecord(record)
+	if err != nil {
+		return store.ComponentRecord{}, store.SessionEvent{}, err
 	}
-	return nil
+	event.Content, event.TurnID = content, cmp.Or(safe.TurnID, safe.HostedCallID, safe.BlockID)
+	return safe, event, nil
+}
+
+func insertComponentClaim(
+	ctx context.Context, queries *sqlcgen.Queries, record store.ComponentRecord,
+) (store.ComponentRecord, error) {
+	var limited bool
+	if record.Origin == transcriptblock.OriginAgent {
+		count, err := queries.CountAgentComponentBlocks(ctx, record.EntryKey)
+		if err != nil {
+			return store.ComponentRecord{}, fmt.Errorf("store: count component claims for message: %w", err)
+		}
+		limited = count >= store.MaxAgentComponentsPerEntry
+	}
+	if !limited {
+		count, err := queries.ClaimComponentBlock(ctx, sqlcgen.ClaimComponentBlockParams{
+			BlockID: record.BlockID, DedupeKey: record.DedupeKey, Origin: string(record.Origin),
+			ComponentID: record.ComponentID, Title: record.Title, Extension: record.Extension,
+			ExtensionVersion: record.ExtensionVersion, ToolCallID: record.ToolCallID, HostedCallID: record.HostedCallID,
+			TurnID: record.TurnID, OpenuiName: record.OpenUIName, FenceIndex: record.FenceIndex,
+			NodePath: record.NodePath, EntryKey: record.EntryKey, ClaimOwner: record.ClaimOwner,
+			Live: boolToSQLite(record.Live), PropsJson: string(record.Props),
+			CreatedAt: store.FormatTimestamp(record.CreatedAt),
+		})
+		if err != nil {
+			return store.ComponentRecord{}, fmt.Errorf("store: insert component claim: %w", err)
+		}
+		if count == 1 {
+			return store.ComponentRecord{}, nil
+		}
+	}
+	row, err := queries.GetComponentBlockByDedupeKey(ctx, record.DedupeKey)
+	if limited && errors.Is(err, sql.ErrNoRows) {
+		return store.ComponentRecord{}, store.ErrComponentResolveLimit
+	}
+	if err != nil {
+		return store.ComponentRecord{}, fmt.Errorf("store: read existing component claim: %w", err)
+	}
+	existing, err := componentRecordFromSQL(row)
+	if err != nil {
+		return store.ComponentRecord{}, err
+	}
+	return existing, errComponentAlreadyClaimed
 }
 
 func (s *SessionDB) writeComponentFinalize(
@@ -200,21 +216,35 @@ func (s *SessionDB) writeComponentFinalize(
 			}
 		}
 	}
-	event := store.SessionEvent{
-		ID: "ev_" + strings.TrimPrefix(safe.BlockID, "cb_"), SessionID: s.owner.SessionID,
-		TurnID: cmp.Or(safe.TurnID, safe.HostedCallID, safe.BlockID), Type: store.ComponentBlockEvent,
-		AgentName: "system", Content: content, Timestamp: s.now(),
+	event := s.newComponentEvent("ev_"+strings.TrimPrefix(safe.BlockID, "cb_"), safe, content)
+	params := sqlcgen.FinalizeComponentBlockParams{
+		BlockID: safe.BlockID, ClaimOwner: safe.ClaimOwner, Status: safe.Status, ErrorCode: safe.ErrorCode,
+		PropsJson: string(safe.Props), BlockJson: string(safe.Block), ExtensionVersion: safe.ExtensionVersion,
+		Title: safe.Title, Live: boolToSQLite(safe.Live),
 	}
-	persisted, _, err := s.writeProjectedEventsWithComponent(ctx, []store.SessionEvent{event}, false,
-		&sqlcgen.FinalizeComponentBlockParams{
-			BlockID: safe.BlockID, ClaimOwner: safe.ClaimOwner, Status: safe.Status, ErrorCode: safe.ErrorCode,
-			PropsJson: string(safe.Props), BlockJson: string(safe.Block), ExtensionVersion: safe.ExtensionVersion,
-			Title: safe.Title, Live: boolToSQLite(safe.Live),
+	persisted, _, err := s.writeProjectedEventsWithMutation(ctx, []store.SessionEvent{event}, false, nil,
+		func(ctx context.Context, queries *sqlcgen.Queries) error {
+			updated, err := queries.FinalizeComponentBlock(ctx, params)
+			if err != nil {
+				return fmt.Errorf("store: finalize component block: %w", err)
+			}
+			if updated == 0 {
+				return store.ErrComponentClaimLost
+			}
+			return nil
 		})
 	if err != nil {
 		return store.SessionEvent{}, err
 	}
 	return persisted[0], nil
+}
+
+func (s *SessionDB) newComponentEvent(id string, record store.ComponentRecord, content string) store.SessionEvent {
+	return store.SessionEvent{
+		ID: id, SessionID: s.owner.SessionID,
+		TurnID: cmp.Or(record.TurnID, record.HostedCallID, record.BlockID), Type: store.ComponentBlockEvent,
+		AgentName: "system", Content: content, Timestamp: s.now(),
+	}
 }
 
 func redactComponentRecord(record store.ComponentRecord) (string, store.ComponentRecord, error) {

@@ -6,30 +6,37 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 const (
-	fixtureSession = "sess-component-fixture"
-	boundTool      = "ext__fixture__get_issue"
+	fixtureSession  = "sess-component-fixture"
+	boundTool       = "ext__fixture__get_issue"
+	fixtureToolText = "tool done"
 )
 
 func TestHostedComponentRender(t *testing.T) {
 	t.Parallel()
-	t.Run("Should render and retain snapshots through the hosted and transcript paths", func(t *testing.T) {
+	t.Run("Should project a pending tool component and replace it with the persisted snapshot [IT-001]", func(t *testing.T) {
 		t.Parallel()
 		f := newRenderFixture(t)
-		f.addEvent(t, "turn-one", acp.EventTypeToolCall, "toolu_1", "")
-		f.addEvent(t, "turn-one", acp.EventTypeAgentMessage, "", "The first issue")
-		f.turn.Store("turn-one")
+		const turnID, toolID = "turn-one", "toolu_1"
+		f.addEvent(t, turnID, acp.EventTypeToolCall, toolID, "")
+		f.addEvent(t, turnID, acp.EventTypeAgentMessage, "", "The first issue")
+		f.addEvent(t, turnID, acp.EventTypeToolResult, toolID, fixtureToolText)
+		f.turn.Store(turnID)
+		before := f.transcript(t, f.db)
 
-		response := f.call(t, boundTool, "toolu_1", "normal")
+		response := f.call(t, boundTool, toolID, "slow")
 		events := f.events(t)
 		if len(events) != 0 {
 			t.Fatalf("got %+v, want empty", events)
@@ -39,8 +46,26 @@ func TestHostedComponentRender(t *testing.T) {
 				t.Fatalf("render started before response flush: %d calls", count)
 			}
 		})
+		claimEvent := f.awaitComponentEvent(t, 1)
+		claim := decodeComponentRecord(t, claimEvent)
+		if claim.Status != store.ComponentPending || len(claim.Block) != 0 {
+			t.Fatalf("claim event = %+v, want pending without a block", claim)
+		}
+		pendingRow, err := f.db.ComponentBlock(t.Context(), claim.BlockID)
+		if err != nil || pendingRow.Status != store.ComponentPending {
+			t.Fatalf("claim row = %+v, %v, want pending", pendingRow, err)
+		}
+		pendingPart, pendingEntry := transcriptPart(t, f.transcript(t, f.db), claim.BlockID)
+		if data := decodeProjectedComponent(t, pendingPart); data.Status != store.ComponentPending || len(data.Block) != 0 {
+			t.Fatalf("pending part = %+v", data)
+		}
+		if !hasCompletedToolPart(pendingEntry.Message.Parts, claim.ToolCallID) {
+			t.Fatalf("pending part was not projected beside the completed tool: %+v", pendingEntry)
+		}
+		assertComponentDelta(t, f.db, before.MaxSequence, pendingPart, pendingEntry)
+
 		first := f.awaitRecord(t, 1)
-		if got, want := first.DedupeKey, "tool:toolu_1"; got != want { // IT-001
+		if got, want := first.DedupeKey, "tool:"+toolID; got != want {
 			t.Fatalf("first.DedupeKey = %+v, want %+v", got, want)
 		}
 		if got, want := first.Status, store.ComponentOK; got != want {
@@ -50,13 +75,22 @@ func TestHostedComponentRender(t *testing.T) {
 			t.Fatalf("first.ExtensionVersion = %+v, want %+v", got, want)
 		}
 		part, entry := transcriptPart(t, f.transcript(t, f.db), first.BlockID)
-		if got, want := entryTurn(t, entry), "turn-one"; got != want {
+		matchesBlock := func(p transcript.UIMessagePart) bool { return p.ID == claim.BlockID }
+		if part.ID != pendingPart.ID || entry.StartSequence != pendingEntry.StartSequence ||
+			slices.IndexFunc(entry.Message.Parts, matchesBlock) != slices.IndexFunc(pendingEntry.Message.Parts, matchesBlock) {
+			t.Fatalf("final component changed its entry or part position: pending %+v, final %+v", pendingEntry, entry)
+		}
+		if data := decodeProjectedComponent(t, part); data.Status != store.ComponentOK || data.BlockID != claim.BlockID {
+			t.Fatalf("final part = %+v", data)
+		}
+		assertComponentDelta(t, f.db, claimEvent.Sequence, part, entry)
+		if got, want := entryTurn(t, entry), turnID; got != want {
 			t.Fatalf("entryTurn(t, entry) = %+v, want %+v", got, want)
 		}
-		if !hasToolPart(entry.Message.Parts, first.ToolCallID) {
+		if !hasCompletedToolPart(entry.Message.Parts, first.ToolCallID) {
 			t.Fatalf("tool %s and component were projected into different entries", first.ToolCallID)
 		}
-		f.call(t, boundTool, "toolu_1", "normal").AfterResponse(func() {})
+		f.call(t, boundTool, toolID, "normal").AfterResponse(func() {})
 		if !strings.Contains(string(part.Data), "From Fixture") {
 			t.Fatalf("got %q, want it to contain %q", string(part.Data), "From Fixture")
 		}
@@ -119,13 +153,13 @@ func TestHostedComponentRender(t *testing.T) {
 		if elapsed := time.Since(start); elapsed >= 500*time.Millisecond {
 			t.Fatalf("tool response took %s while render was still gated", elapsed)
 		}
-		if count := len(f.events(t)); count != 1 {
-			t.Fatalf("count = %d, want %d", count, 1)
+		if count := len(f.events(t)); count != 2 {
+			t.Fatalf("count = %d, want 2", count)
 		}
 		flushedAt := time.Now()
 		slow.AfterResponse(func() {
-			if count := len(f.events(t)); count != 1 {
-				t.Fatalf("events before slow render = %d, want 1", count)
+			if count := len(f.events(t)); count != 2 {
+				t.Fatalf("events before slow render = %d, want 2", count)
 			}
 		})
 		if elapsed := time.Since(flushedAt); elapsed >= 500*time.Millisecond { // IT-002
@@ -157,7 +191,7 @@ func TestHostedComponentRender(t *testing.T) {
 			{boundTool, "error"}, {"ext__fixture__unbound", ""}, {boundTool, "remote"},
 		} {
 			response := f.call(t, tc.tool, "", tc.mode)
-			if got, want := response.Result.Content[0].Text, "tool done"; got != want {
+			if got, want := response.Result.Content[0].Text, fixtureToolText; got != want {
 				t.Fatalf("response.Result.Content[0].Text = %+v, want %+v", got, want)
 			}
 			response.AfterResponse(func() { t.Fatal("unrenderable call scheduled a component") })
@@ -179,11 +213,9 @@ func TestHostedComponentRender(t *testing.T) {
 
 		f.call(t, boundTool, "", "secret").AfterResponse(func() {})
 		safe := f.awaitRecord(t, 2)
-		event := f.events(t)[1]
-		var eventRecord store.ComponentRecord
-		if err := json.Unmarshal([]byte(event.Content), &eventRecord); err != nil {
-			t.Fatal(err)
-		}
+		events := f.events(t)
+		pendingEvent, event := events[2], events[3]
+		eventRecord := decodeComponentRecord(t, event)
 		if got, want := eventRecord.Props, safe.Props; !reflect.DeepEqual(got, want) { // IT-030
 			t.Fatalf("eventRecord.Props = %+v, want %+v", got, want)
 		}
@@ -197,11 +229,11 @@ func TestHostedComponentRender(t *testing.T) {
 			t.Fatalf("got %q, want it to contain %q", string(safe.Block), "[REDACTED]")
 		}
 		part, _ := transcriptPart(t, f.transcript(t, f.db), safe.BlockID)
-		if strings.Contains(string(part.Data), "sk-live-fixture-sensitive-9231") {
-			t.Fatalf("got %q, want it to omit %q", string(part.Data), "sk-live-fixture-sensitive-9231")
-		}
-		if strings.Contains(event.Content, "sk-live-fixture-sensitive-9231") {
-			t.Fatalf("got %q, want it to omit %q", event.Content, "sk-live-fixture-sensitive-9231")
+		const fixtureSecret = "sk-live-fixture-sensitive-9231"
+		for _, content := range []string{string(part.Data), event.Content, pendingEvent.Content} {
+			if strings.Contains(content, fixtureSecret) {
+				t.Fatalf("got %q, want it to omit %q", content, fixtureSecret)
+			}
 		}
 	})
 
@@ -216,7 +248,7 @@ func TestHostedComponentRender(t *testing.T) {
 			t.Parallel()
 			f := newRenderFixture(t)
 			response := f.call(t, boundTool, "toolu_failure", tc.mode)
-			if got, want := response.Result.Content[0].Text, "tool done"; got != want {
+			if got, want := response.Result.Content[0].Text, fixtureToolText; got != want {
 				t.Fatalf("response.Result.Content[0].Text = %+v, want %+v", got, want)
 			}
 			response.AfterResponse(func() {})
@@ -237,5 +269,28 @@ func TestHostedComponentRender(t *testing.T) {
 				t.Fatalf("f.renderCount(t) = %+v, want %+v", got, want)
 			}
 		})
+	}
+}
+
+func decodeProjectedComponent(t *testing.T, part transcript.UIMessagePart) store.ComponentRecord {
+	t.Helper()
+	var record store.ComponentRecord
+	if err := json.Unmarshal(part.Data, &record); err != nil {
+		t.Fatal(err)
+	}
+	return record
+}
+
+func assertComponentDelta(
+	t *testing.T, db *sessiondb.SessionDB, after int64, wantPart transcript.UIMessagePart, wantEntry transcript.Entry,
+) {
+	t.Helper()
+	page, err := db.TranscriptChanges(t.Context(), transcript.ChangeQuery{AfterSequence: after, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, entry := transcriptPart(t, contract.SessionTranscriptResponse{Entries: page.Entries}, wantPart.ID)
+	if !reflect.DeepEqual(part, wantPart) || entry.StartSequence != wantEntry.StartSequence || page.NextAfter <= after {
+		t.Fatalf("transcript delta after %d = %+v", after, page)
 	}
 }

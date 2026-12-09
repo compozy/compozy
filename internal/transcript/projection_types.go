@@ -142,6 +142,7 @@ type ProjectionResolver interface {
 	EntryIdentity(context.Context, string) (EntryIdentity, bool, error)
 	ToolEntryIdentity(context.Context, string) (EntryIdentity, bool, error)
 	LatestAssistantIdentity(context.Context, string) (EntryIdentity, bool, error)
+	ComponentClaimEntryIdentity(context.Context, string) (EntryIdentity, bool, error)
 }
 
 // DecodedEvent caches the decoded representation of one SessionEvent between

@@ -245,7 +245,7 @@ func applyDecodedEvent(builder *uiMessageBuilder, decoded *decodedStoredEvent) {
 		builder.turnID = strings.TrimSpace(decoded.parsed.TurnID)
 	}
 	if decoded.stored.Type == store.ComponentBlockEvent {
-		builder.appendComponentPart(decoded.component)
+		builder.upsertComponentPart(decoded.component)
 		return
 	}
 	parentID := decoded.agent.ParentToolCallID()

@@ -36,6 +36,8 @@ func TestResolveComponent(t *testing.T) {
 		t.Parallel()
 		f := newRenderFixture(t)
 		req := f.openUIRequest(t)
+		req.FenceIndex = 1
+		req.Props = json.RawMessage(`{"id":"ENG-142","status":"slow"}`)
 		handler := &core.BaseHandlers{Sessions: transcriptSessions{db: f.db}, SessionComponents: f.service}
 		router := gin.New()
 		const route = "/api/sessions/"
@@ -72,6 +74,13 @@ func TestResolveComponent(t *testing.T) {
 			})
 		}
 		close(start)
+		defer wg.Wait()
+		claim := decodeComponentRecord(t, f.awaitComponentEvent(t, 1))
+		pending, message := transcriptPart(t, f.transcript(t, f.db), claim.BlockID)
+		if data := decodeProjectedComponent(t, pending); data.Status != store.ComponentPending ||
+			data.FenceIndex != req.FenceIndex || data.NodePath != req.NodePath || message.Message.ID != req.EntryKey {
+			t.Fatalf("pending placement = %+v in message %s, want %+v", data, message.Message.ID, req)
+		}
 		wg.Wait()
 		want := results[0].record
 		for _, got := range results {
@@ -83,17 +92,18 @@ func TestResolveComponent(t *testing.T) {
 				t.Fatalf("resolve = %+v, want the same finalized block %+v", got.record, want)
 			}
 		}
-		if count, events := f.renderCount(t), f.events(t); count != 1 || len(events) != 1 {
-			t.Fatalf("got %d renders and %d events, want one each", count, len(events))
+		if count, events := f.renderCount(t), f.events(t); count != 1 || len(events) != 2 {
+			t.Fatalf("got %d renders and %d events, want one render and two events", count, len(events))
 		}
 		stored, err := f.db.ComponentBlock(t.Context(), want.BlockID)
 		if err != nil || stored.Status != store.ComponentOK {
 			t.Fatalf("stored snapshot = %+v, error %v", stored, err)
 		}
-		_, entry := transcriptPart(t, f.transcript(t, f.db), stored.BlockID)
-		if entry.Message.ID != req.EntryKey || stored.OpenUIName != fixtureOpenUIName {
-			t.Fatalf("resolved %s in message %s, want %s in %s",
-				stored.OpenUIName, entry.Message.ID, fixtureOpenUIName, req.EntryKey)
+		part, entry := transcriptPart(t, f.transcript(t, f.db), claim.BlockID)
+		if data := decodeProjectedComponent(t, part); data.Status != store.ComponentOK ||
+			part.ID != stored.BlockID || entry.StartSequence != message.StartSequence ||
+			entry.Message.ID != req.EntryKey || stored.OpenUIName != fixtureOpenUIName {
+			t.Fatalf("resolved placement = %+v in message %s, stored snapshot = %+v", data, entry.Message.ID, stored)
 		}
 
 		if err := f.registry.SetEnabledForProfile("fixture", store.DefaultProfileID, false); err != nil {

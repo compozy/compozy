@@ -15,7 +15,7 @@ type componentClaimReader interface {
 
 type componentRecorder interface {
 	ComponentByDedupeKey(context.Context, string) (store.ComponentRecord, error)
-	ClaimComponent(context.Context, store.ComponentRecord) (store.ComponentRecord, bool, error)
+	ClaimComponent(context.Context, store.ComponentRecord) (store.ComponentRecord, store.SessionEvent, error)
 	FinalizeComponent(context.Context, store.ComponentRecord) (store.SessionEvent, error)
 }
 
@@ -36,9 +36,12 @@ func (m *Manager) ClaimComponent(
 	ctx context.Context, sessionID string, record store.ComponentRecord,
 ) (claimed store.ComponentRecord, inserted bool, err error) {
 	err = m.withComponentRecorder(ctx, sessionID, func(recorder componentRecorder) error {
-		var claimErr error
-		claimed, inserted, claimErr = recorder.ClaimComponent(ctx, record)
-		return claimErr
+		row, event, err := recorder.ClaimComponent(ctx, record)
+		claimed, inserted = row, event.Sequence > 0
+		if err == nil && inserted {
+			m.publishSessionEventByID(ctx, sessionID, event)
+		}
+		return err
 	})
 	return claimed, inserted, err
 }

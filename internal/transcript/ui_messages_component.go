@@ -28,9 +28,9 @@ type componentPart struct {
 }
 
 type componentEvent struct {
-	Part     componentPart `json:",inline"`
-	TurnID   string        `json:"turn_id"`
-	EntryKey string        `json:"entry_key"`
+	componentPart
+	TurnID   string `json:"turn_id"`
+	EntryKey string `json:"entry_key"`
 }
 
 func decodeComponentEvent(stored store.SessionEvent) *decodedStoredEvent {
@@ -39,9 +39,10 @@ func decodeComponentEvent(stored store.SessionEvent) *decodedStoredEvent {
 		parsed: event{ID: stored.ID, Type: stored.Type, TurnID: stored.TurnID, Timestamp: stored.Timestamp},
 	}
 	var component componentEvent
-	if err := jsonv2.Unmarshal([]byte(stored.Content), &component); err == nil && component.Part.BlockID != "" &&
-		(component.Part.Status == store.ComponentOK || component.Part.Status == store.ComponentError) {
-		component.Part.ToolCallID = redactStructuralString(component.Part.ToolCallID)
+	if err := jsonv2.Unmarshal([]byte(stored.Content), &component); err == nil && component.BlockID != "" &&
+		(component.Status == store.ComponentPending ||
+			component.Status == store.ComponentOK || component.Status == store.ComponentError) {
+		component.ToolCallID = redactStructuralString(component.ToolCallID)
 		decoded.component = &component
 	}
 	return decoded
@@ -50,9 +51,21 @@ func decodeComponentEvent(stored store.SessionEvent) *decodedStoredEvent {
 func (p *Projector) routeComponent(ctx context.Context, decoded *decodedStoredEvent) (EntryIdentity, bool, error) {
 	component := decoded.component
 	if component != nil {
-		switch component.Part.Origin {
+		if component.Status != store.ComponentPending {
+			blockID := component.BlockID
+			if key, ok := p.componentClaims[blockID]; ok {
+				return p.resolveIdentity(ctx, key)
+			}
+			if p.resolver != nil {
+				entry, ok, err := p.resolver.ComponentClaimEntryIdentity(ctx, blockID)
+				if err != nil || ok {
+					return entry, ok, err
+				}
+			}
+		}
+		switch component.Origin {
 		case transcriptblock.OriginTool:
-			if toolID := strings.TrimSpace(component.Part.ToolCallID); toolID != "" {
+			if toolID := strings.TrimSpace(component.ToolCallID); toolID != "" {
 				return p.resolveTool(ctx, toolID)
 			}
 			if turnID := strings.TrimSpace(component.TurnID); turnID != "" {
@@ -68,20 +81,22 @@ func (p *Projector) routeComponent(ctx context.Context, decoded *decodedStoredEv
 	return EntryIdentity{}, false, nil
 }
 
-func (b *uiMessageBuilder) appendComponentPart(component *componentEvent) {
+func (b *uiMessageBuilder) upsertComponentPart(component *componentEvent) {
 	if component == nil {
 		return
 	}
 	const partType = "data-compozy-component"
-	if _, exists := b.dataIndices[dataPartKey{kind: partType, id: component.Part.BlockID}]; exists {
-		return
-	}
-	payload, err := jsonv2.Marshal(component.Part)
+	payload, err := jsonv2.Marshal(component.componentPart)
 	if err != nil {
 		return
 	}
-	index := b.appendDataPart(partType, component.Part.BlockID, payload)
-	if toolIndex, ok := b.toolIndices[component.Part.ToolCallID]; ok {
+	// A final status updates the existing slot without closing newer streaming text.
+	if index, exists := b.dataIndices[dataPartKey{kind: partType, id: component.BlockID}]; exists {
+		b.partForUpdate(index).Data = payload
+		return
+	}
+	index := b.appendDataPart(partType, component.BlockID, payload)
+	if toolIndex, ok := b.toolIndices[component.ToolCallID]; ok {
 		b.parts[index].ParentToolCallID = b.parts[toolIndex].ParentToolCallID
 	}
 }

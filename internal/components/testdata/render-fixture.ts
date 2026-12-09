@@ -4,7 +4,7 @@ import { Extension } from "__SDK_ROOT__/index.ts";
 import { card, stack, text } from "__SDK_ROOT__/transcript/index.ts";
 
 const version = "__FIXTURE_VERSION__";
-type Props = { mode?: string; api_key?: string; title?: string };
+type Props = { mode?: string; api_key?: string; title?: string; status?: string };
 const secret = "sk-live-fixture-sensitive-9231";
 const inputSchema = { type: "object", properties: { mode: { type: "string" } } };
 
@@ -61,7 +61,9 @@ extension.tool(
 
 extension.component<Props>("issue_card", async props => {
   appendFileSync("__COUNTER_PATH__", "render\n");
-  if (props.mode === "slow") await new Promise(resolve => setTimeout(resolve, 2000));
+  if (props.mode === "slow" || props.status === "slow") {
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
   if (props.mode === "timeout") await new Promise(resolve => setTimeout(resolve, 4000));
   if (props.mode === "oversize")
     return stack(

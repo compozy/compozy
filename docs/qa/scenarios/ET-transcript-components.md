@@ -45,13 +45,16 @@ through the real extension runtime.
    call order.
 5. Reload the page, then reopen the session. Confirm the same cards are visible and the fixture
    records no new render. Repeat after disabling the extension.
-6. Re-enable the fixture and repeat with a render delay above three seconds. Confirm the tool completes
-   and the transcript shows the notice "Couldn't show Fixture issue: the extension didn't respond in time."
+6. Re-enable the fixture and repeat with a two-second render delay. Confirm the completed tool row
+   shows a skeleton, then confirm one card replaces it. Repeat with a render delay above three
+   seconds and confirm the skeleton is replaced by the notice "Couldn't show Fixture issue: the
+   extension didn't respond in time."
 7. Repeat with an unbound tool and with a bound tool that returns an error. Confirm both keep their
    ordinary transcript output and show no card or notice.
 
-E2E-001 and E2E-005 (`web/e2e/__tests__/transcript-components.spec.ts`) cover steps 2, 5, and 6
-against the acpmock lab.
+E2E-001 and E2E-005 (`web/e2e/__tests__/transcript-components.spec.ts`) cover the completed card,
+reopen, and timeout notice against the acpmock lab. IT-001 covers the pending and final transcript
+deltas with the delayed fixture renderer.
 
 ## Compose an OpenUI fence
 

@@ -35,3 +35,7 @@ SELECT COUNT(*) FROM component_blocks WHERE origin = 'agent' AND entry_key = ?;
 
 -- name: GetComponentEntryByMessageID :one
 SELECT entry_key, turn_id FROM transcript_entries WHERE message_id = ? AND kind = 'assistant';
+
+-- name: GetComponentClaimEntryKey :one
+SELECT transcript_entry_key FROM events
+WHERE id = sqlc.arg(id) AND type = 'component_block' AND archived = 0;
