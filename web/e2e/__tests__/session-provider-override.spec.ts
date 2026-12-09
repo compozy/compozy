@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 
 import {
   closeAppWindow,
+  focusUserScope,
   openAppWindow,
   sessionWindow,
   switchWorkspace,
@@ -67,6 +68,7 @@ interface SessionPayload {
       provider: string;
       reasoning_effort?: string | null;
     } | null;
+    selected?: { model?: string; provider: string } | null;
     status: string;
   };
   state: string;
@@ -613,6 +615,40 @@ test("operator persists an advertised model and non-empty reasoning effort on th
       model: catalogModel,
       reasoning_effort: "high",
     });
+});
+
+test("operator reopens a User session with its saved runtime model", async ({
+  appPage,
+  runtime,
+}) => {
+  await ensureProjectWorkspace(appPage, runtime);
+  await focusUserScope(appPage);
+  const { session } = await runtime.requestJSON<SessionEnvelope>("/api/sessions", {
+    method: "POST",
+    body: JSON.stringify({ agent_name: browserLifecycleAgent, workspace: "@user" }),
+  });
+  expect(session.workspace_id).toBe("");
+
+  const sessionPath = browserLifecycleSessionPath(session.id);
+  await appPage.goto(runtime.url(sessionPath));
+  const win = sessionWindow(appPage, session.id);
+  const runtimeTrigger = win.getByTestId("session-prompt-runtime-select");
+  await expect(runtimeTrigger).toBeEnabled();
+  await runtimeTrigger.click();
+  await appPage
+    .locator(`[data-provider="${mockAgentProvider}"][data-model="${catalogModel}"]`)
+    .click();
+  await appPage.keyboard.press("Escape");
+  await expect
+    .poll(async () => {
+      const saved = await runtime.requestJSON<SessionEnvelope>(sessionAPIPath("@user", session.id));
+      return saved.session.runtime.selected;
+    })
+    .toMatchObject({ model: catalogModel, provider: mockAgentProvider });
+
+  await closeAppWindow(appPage, win);
+  await appPage.goto(runtime.url(sessionPath));
+  await expect(runtimeTrigger).toContainText(catalogModelLabel);
 });
 
 const openCodeJourneyAgent = "opencode-journey";

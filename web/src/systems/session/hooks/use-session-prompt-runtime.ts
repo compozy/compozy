@@ -80,6 +80,7 @@ function globalProviderToOption(provider: ProviderSummary): RuntimeProviderOptio
     id: provider.name,
     name: provider.display_name?.trim() || provider.name,
     ...(provider.runtime_strategy ? { runtime_strategy: provider.runtime_strategy } : {}),
+    ...(provider.runtime_live_apply ? { runtime_live_apply: provider.runtime_live_apply } : {}),
   };
 }
 
@@ -111,15 +112,7 @@ function withProviderInventory(
   if (selected.length === 0 || options.some(option => option.id === selected)) return options;
   const disabled = inventory.get(selected);
   if (!disabled || isProviderEnabled(disabled)) return options;
-  return [
-    ...options,
-    {
-      id: disabled.name,
-      name: disabled.display_name?.trim() || disabled.name,
-      ...(disabled.runtime_strategy ? { runtime_strategy: disabled.runtime_strategy } : {}),
-      disabled: true,
-    },
-  ];
+  return [...options, { ...globalProviderToOption(disabled), disabled: true }];
 }
 
 /**
@@ -187,8 +180,10 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
   const catalogProviders: RuntimeCatalogProvider[] = providers.flatMap(provider =>
     provider.disabled ? [] : [{ id: provider.id, needsAuth: provider.needs_auth }]
   );
-  const availabilityError = workspace.error
-    ? describeWorkspaceProvidersError(workspace.error)
+  const workspaceError = isUserScope ? null : workspace.error;
+  const workspaceLoading = !isUserScope && workspace.isLoading;
+  const availabilityError = workspaceError
+    ? describeWorkspaceProvidersError(workspaceError)
     : globalProviders.error
       ? describeGlobalProvidersError(globalProviders.error)
       : null;
@@ -203,7 +198,7 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
   const canSelectRuntime =
     input.canPrompt &&
     !runtimeSelection.isPending &&
-    !workspace.isLoading &&
+    !workspaceLoading &&
     !globalProviders.isLoading &&
     availabilityError === null &&
     providers.length > 0;
@@ -303,7 +298,7 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
     },
     getRuntimeSnapshot: () => snapshotFromSelection(value, speed),
     onRetryProviders: () => {
-      void workspace.refetch();
+      if (!isUserScope) void workspace.refetch();
       void globalProviders.refetch();
     },
     onRuntimeChange: (next: RuntimeSelectorValue, normalizedSpeed?: RuntimeSpeed) => {

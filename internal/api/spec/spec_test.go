@@ -4150,9 +4150,9 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	if addGoalControlSchemas(baseline) == 0 {
 		t.Fatal("approved Goal control additions: no historical Goal schemas found")
 	}
-	// #1107: optional live runtime apply semantics on session provider options.
-	if addSessionProviderLiveApplySchemas(baseline) == 0 {
-		t.Fatal("approved runtime_live_apply addition: no historical session provider option schemas found")
+	// Workspace options and provider summaries expose the same optional live apply timing.
+	if addProviderRuntimeLiveApplySchemas(baseline) == 0 {
+		t.Fatal("approved runtime_live_apply addition: no historical provider schemas found")
 	}
 	// #1167: optional machine-only desktop block on general settings; omitted keeps the current value.
 	if addSettingsGeneralDesktop(baseline) == 0 {
@@ -5762,20 +5762,24 @@ func addSessionWorkingDir(value any) int {
 	return count
 }
 
-func addSessionProviderLiveApplySchemas(value any) int {
+func addProviderRuntimeLiveApplySchemas(value any) int {
 	count := 0
 	switch node := value.(type) {
 	case []any:
 		for _, child := range node {
-			count += addSessionProviderLiveApplySchemas(child)
+			count += addProviderRuntimeLiveApplySchemas(child)
 		}
 	case map[string]any:
 		for child := range maps.Values(node) {
-			count += addSessionProviderLiveApplySchemas(child)
+			count += addProviderRuntimeLiveApplySchemas(child)
 		}
 		properties, ok := node["properties"].(map[string]any)
-		if ok && properties["runtime_strategy"] != nil && properties["runtime_provider"] != nil &&
-			properties["home_policy"] != nil {
+		if !ok || properties["runtime_strategy"] == nil {
+			return count
+		}
+		workspaceOption := properties["runtime_provider"] != nil && properties["home_policy"] != nil
+		providerSummary := properties["reviewer_mode"] != nil && properties["auth_status"] != nil
+		if workspaceOption || providerSummary {
 			properties["runtime_live_apply"] = map[string]any{
 				"enum": []any{"next_step", "next_turn"},
 				"type": "string",

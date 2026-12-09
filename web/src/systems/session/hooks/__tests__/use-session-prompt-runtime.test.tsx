@@ -7,12 +7,14 @@ import { ComputerScopeContext } from "@/lib/computer-scope-context";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
+import { setupServer } from "msw/node";
 import { createElement, type ReactNode } from "react";
 import type { SessionPayload } from "../../types";
 import { SessionPromptRuntimeProvider } from "../../contexts/session-prompt-runtime-context";
 import { useSessionPromptRuntimeContext } from "../use-session-prompt-runtime-context";
 import { getSessionPromptRuntimeSnapshot } from "../use-session-prompt-runtime";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const runtimeSelectionMutation = vi.hoisted(() => ({
   isPending: false,
@@ -868,13 +870,7 @@ describe("SessionPromptRuntimeProvider hydration", () => {
     expect(input.canPrompt).toBe(true);
   });
 
-  it("Sources User-scope runtime providers from the global registry, not the rejected workspace detail", async () => {
-    // #2178 review HIGH: the backend WorkspaceReferenceGuard rejects
-    // GET /api/workspaces/@user with 400 user_scope_unsupported (locked by
-    // workspace_handlers_test.go), and the frontend treats workspace detail as
-    // project-only. A User-scope session must therefore build its provider
-    // options from the global provider registry while still saving through the
-    // @user session route.
+  it("Should save User-scope runtime choices with the provider inventory's apply timing", async () => {
     const { queryClient } = createHarness();
     const userSession: SessionPayload = {
       ...primarySessionFixture,
@@ -883,7 +879,10 @@ describe("SessionPromptRuntimeProvider hydration", () => {
     };
     queryClient.setQueryData<AgentPayload[]>(agentKeys.list(USER_SCOPE_SELECTOR), []);
     queryClient.setQueryData(providerKeys.lists(), {
-      providers: [provider("claude", "authenticated"), provider("codex", "authenticated")],
+      providers: [
+        { ...provider("claude", "authenticated"), runtime_live_apply: "next_step" },
+        provider("codex", "authenticated"),
+      ],
     } satisfies ProviderListResponse);
     queryClient.setQueryData(modelCatalogKeys.allModels("all", undefined, undefined, true), {
       models: [model("claude", "claude-sonnet-5-5"), model("codex", "gpt-6-astra")],
@@ -920,5 +919,68 @@ describe("SessionPromptRuntimeProvider hydration", () => {
       expect.objectContaining({ id: userSession.id }),
       expect.objectContaining({ onSuccess: expect.any(Function) })
     );
+
+    const callbacks = runtimeSelectionMutation.mutate.mock.lastCall![1];
+    act(() => {
+      const selected = { provider: "claude", model: "claude-sonnet-5-5" };
+      callbacks.onSuccess({
+        badge: "running",
+        runtime: { selection_revision: 1, selected, effective: selected },
+      });
+      callbacks.onSettled();
+    });
+    expect(result.current.runtime.applyNotice).toEqual({
+      text: "Applies at the agent's next step.",
+      tone: "neutral",
+    });
+  });
+
+  it("Should recover User-scope provider availability without fetching workspace detail", async () => {
+    const { queryClient, wrapper } = createHarness();
+    const workspaceId = USER_SCOPE_SELECTOR;
+    const workspaceError = new Error("User scope does not have workspace detail");
+    const workspaceRequest = vi.fn(() => HttpResponse.json({}, { status: 400 }));
+    const inventory = {
+      providers: [provider("claude", "authenticated")],
+    } satisfies ProviderListResponse;
+    const server = setupServer(
+      http.get("*/api/providers", () => HttpResponse.json({}, { status: 403 }), { once: true }),
+      http.get("*/api/providers", () => HttpResponse.json(inventory)),
+      http.get("*/api/workspaces/:workspaceId", workspaceRequest)
+    );
+    server.listen({ onUnhandledRequest: "error" });
+    onTestFinished(() => server.close());
+
+    await expect(
+      queryClient.fetchQuery({
+        queryKey: workspaceKeys.detail(workspaceId),
+        queryFn: () => Promise.reject(workspaceError),
+      })
+    ).rejects.toThrow(workspaceError);
+    queryClient.setQueryData<AgentPayload[]>(agentKeys.list(workspaceId), []);
+    queryClient.setQueryData(modelCatalogKeys.allModels("all", undefined, undefined, true), {
+      models: [model("claude", "claude-sonnet-5-5")],
+    } satisfies AllModelsListResponse);
+    const store = sessionPromptRuntimeStoreLogic.createStore(
+      sessionPromptRuntimeInput({
+        agentName: "general",
+        canPrompt: true,
+        effectiveRuntime: undefined,
+        selectedRuntime: undefined,
+        selectionRevision: 0,
+        sessionId: primarySessionFixture.id,
+        workspaceId,
+      })
+    );
+    const { result } = renderHook(() => useSessionPromptRuntime(store), { wrapper });
+
+    await waitFor(() => expect(result.current.availabilityError).not.toBeNull());
+    expect(result.current.availabilityError).not.toBe(workspaceError.message);
+    expect(result.current.canSelectRuntime).toBe(false);
+    act(() => result.current.onRetryProviders());
+
+    await waitFor(() => expect(result.current.canSelectRuntime).toBe(true));
+    expect(result.current.availabilityError).toBeNull();
+    expect(workspaceRequest).not.toHaveBeenCalled();
   });
 });

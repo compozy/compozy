@@ -15901,6 +15901,8 @@ export interface components {
       name: string;
       reviewer_mode: string;
       /** @enum {string} */
+      runtime_live_apply?: "next_step" | "next_turn";
+      /** @enum {string} */
       runtime_strategy?: "session_config" | "launch_arg" | "provider_managed";
       session_env_status?: components["schemas"]["SettingsProviderCredentialStatusPayload"][];
     };

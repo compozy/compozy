@@ -6807,6 +6807,7 @@ export type ProviderSummaryPayload = {
   enabled: boolean;
   name: string;
   reviewer_mode: string;
+  runtime_live_apply?: "next_step" | "next_turn";
   runtime_strategy?: "session_config" | "launch_arg" | "provider_managed";
   session_env_status?: Array<SettingsProviderCredentialStatusPayload>;
 };

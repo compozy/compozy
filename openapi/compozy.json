@@ -24493,6 +24493,13 @@
           "reviewer_mode": {
             "type": "string"
           },
+          "runtime_live_apply": {
+            "enum": [
+              "next_step",
+              "next_turn"
+            ],
+            "type": "string"
+          },
           "runtime_strategy": {
             "enum": [
               "session_config",
