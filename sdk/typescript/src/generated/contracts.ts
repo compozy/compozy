@@ -38,6 +38,7 @@ export type HostAPIMethod =
   | "models/refresh"
   | "models/status"
   | "observe/health"
+  | "panels/badge"
   | "resources/get"
   | "resources/list"
   | "resources/snapshot"
@@ -1532,12 +1533,37 @@ export interface DescribeResourcePath {
   profile?: string;
 }
 
+export interface PanelAnnotationMatch {
+  namespace: string;
+  kinds: string[];
+}
+
+export interface PanelActivation {
+  annotation: PanelAnnotationMatch;
+}
+
+export interface PanelSource {
+  tool: string;
+}
+
+export interface SessionPanelManifest {
+  id: string;
+  kind?: string;
+  title: string;
+  icon: string;
+  activation?: PanelActivation;
+  program?: boolean;
+  source: PanelSource;
+  default_size?: string;
+}
+
 export interface DescribeResources {
   skills?: DescribeResourcePath[];
   loops?: DescribeResourcePath[];
   agents?: DescribeResourcePath[];
   automation?: DescribeResourcePath[];
   layouts?: DescribeResourcePath[];
+  session_panels?: SessionPanelManifest[];
   cmd_palette?: CmdPaletteConfig;
 }
 
@@ -3197,6 +3223,235 @@ export interface ObserveHealth {
   tasks: TaskHealth;
   activities?: SessionActivityHealth[];
   version: string;
+}
+
+export interface PanelState {
+  word: string;
+  tone: string;
+}
+
+export interface PanelConfirmation {
+  title: string;
+  body: string;
+  action_label: string;
+}
+
+export interface PanelAction {
+  id: string;
+  label: string;
+  tool: string;
+  input: Record<string, JSONValue>;
+  fields?: string[];
+  confirm?: PanelConfirmation;
+  tone?: string;
+}
+
+export interface PanelTab {
+  id: string;
+  title: string;
+  badge?: number;
+  blocks: PanelBlock[];
+}
+
+export interface PanelMetric {
+  label: string;
+  value: JSONValue;
+  hint?: string;
+}
+
+export interface PanelSegment {
+  value: number;
+  tone: string;
+  label: string;
+}
+
+export interface PanelRowSession {
+  available: boolean;
+  state?: string;
+  provider?: string;
+  model?: string;
+  worktree_id?: string;
+  last_activity?: string;
+}
+
+export interface PanelRow {
+  id: string;
+  title: string;
+  subtitle?: string;
+  tags?: string[];
+  session_id?: string;
+  secondary_state?: string;
+  children?: PanelRow[];
+  actions?: PanelAction[];
+  detail?: PanelBlock[];
+  session?: PanelRowSession;
+}
+
+export interface PanelRowGroup {
+  title: string;
+  count: number;
+  collapsed?: boolean;
+  rows: PanelRow[];
+}
+
+export interface PanelWindow {
+  first: number;
+  last: number;
+  total: number;
+  has_earlier: boolean;
+}
+
+export interface PanelSpan {
+  type?: string;
+  text?: string;
+  name?: string;
+  ref?: string;
+  id?: string;
+  url?: string;
+  lane?: string;
+  from?: number;
+  to?: number;
+  tone?: string;
+}
+
+export interface PanelMedia {
+  asset: string;
+  caption?: string;
+  meta?: string;
+  ref?: string;
+}
+
+export interface PanelItem {
+  key?: string;
+  number?: number;
+  author?: string;
+  kind?: string;
+  time?: string;
+  spans?: PanelSpan[];
+  media?: PanelMedia[];
+  id?: string;
+  text?: string;
+  since?: string;
+  actions?: PanelAction[];
+}
+
+export interface PanelFilter {
+  id: string;
+  label: string;
+}
+
+export interface PanelNode {
+  id: string;
+  title: string;
+  session_id?: string;
+}
+
+export interface PanelMark {
+  lane: string;
+  at: number;
+  ref: string;
+}
+
+export interface PanelRange {
+  from: number;
+  to: number;
+}
+
+export interface PanelEdge {
+  from: string;
+  to: string;
+  weight: number;
+}
+
+export interface PanelMediaSeries {
+  id: string;
+  title: string;
+  items: PanelMedia[];
+}
+
+export interface PanelField {
+  id: string;
+  type: string;
+  label: string;
+  required?: boolean;
+  options?: string[];
+  default?: JSONValue;
+}
+
+export interface PanelSubmit {
+  action: PanelAction;
+  field?: string;
+}
+
+export interface PanelBlock {
+  type?: string;
+  id?: string;
+  fallback?: PanelBlock;
+  title?: string;
+  subtitle?: string;
+  state?: PanelState;
+  actions?: PanelAction[];
+  menu?: PanelAction[];
+  tool?: string;
+  input?: Record<string, JSONValue>;
+  confirm?: PanelConfirmation;
+  action?: PanelAction;
+  tabs?: PanelTab[];
+  blocks?: PanelBlock[];
+  collapsed?: boolean;
+  tone?: string;
+  text?: string;
+  hint?: string;
+  primary?: PanelBlock[];
+  secondary?: PanelBlock[];
+  metrics?: PanelMetric[];
+  segments?: PanelSegment[];
+  total?: number;
+  label?: string;
+  groups?: PanelRowGroup[];
+  window?: PanelWindow;
+  items?: PanelItem[];
+  unread_from?: number;
+  filters?: PanelFilter[];
+  search?: boolean;
+  lanes?: PanelNode[];
+  spans?: PanelSpan[];
+  marks?: PanelMark[];
+  range?: PanelRange;
+  replay?: boolean;
+  nodes?: PanelNode[];
+  edges?: PanelEdge[];
+  table_label?: string;
+  series?: PanelMediaSeries[];
+  before?: PanelMedia;
+  after?: PanelMedia;
+  fields?: PanelField[];
+  submit?: PanelSubmit;
+  placeholder?: string;
+  mentions?: string[];
+  sessions?: string[];
+}
+
+export interface Panel {
+  protocol_version?: number;
+  requires?: string[];
+  header?: PanelBlock;
+  tabs?: PanelTab[];
+  blocks?: PanelBlock[];
+}
+
+export interface PanelSourceResult {
+  tree?: Panel;
+  more: boolean;
+}
+
+export interface PanelsBadgeParams {
+  workspace_id: string;
+  session_id: string;
+  panel: string;
+  count: number;
+  tone: string;
+  open_once?: boolean;
 }
 
 export interface PayloadBase {
@@ -6796,6 +7051,7 @@ export interface GridBody {
 }
 
 export interface ViewPayload {
+  panel?: Panel;
   view: string;
   chrome?: ViewChrome;
   sections?: Section[];
@@ -6873,11 +7129,34 @@ export interface ViewFrame {
   handlers: string[];
 }
 
+export interface PanelAnnotation {
+  namespace: string;
+  key: string;
+  kind: string;
+  name: string;
+  fold: boolean;
+}
+
+export interface PanelSessionContext {
+  id: string;
+  workspace: string;
+  profile_id: string;
+  annotation: PanelAnnotation;
+}
+
+export interface PanelHostCapabilities {
+  protocol_version: number;
+  blocks: string[];
+  capabilities: string[];
+}
+
 export type WorkspaceID = string;
 
 export type ClientID = string;
 
 export interface ViewOpenRequest {
+  session?: PanelSessionContext;
+  host?: PanelHostCapabilities;
   view_session: string;
   view: string;
   profile_lens: ProfileLens;
@@ -7506,6 +7785,10 @@ export interface HostAPIMethodMap {
   "agents/heartbeat/wake": {
     params: AgentHeartbeatWakeParams;
     result: HeartbeatWakeResponse;
+  };
+  "panels/badge": {
+    params: PanelsBadgeParams;
+    result: EmptyResult;
   };
   "view/patch": {
     params: ViewFrame;

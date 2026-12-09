@@ -7,6 +7,7 @@ import (
 
 	diagnosticcontract "github.com/compozy/compozy/internal/diagnosticcontract"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
+	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/resources"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
@@ -120,17 +121,18 @@ type Manifest struct {
 
 // ResourcesConfig declares static assets packaged with an extension.
 type ResourcesConfig struct {
-	Skills        []ManifestResourcePath     `toml:"skills,omitempty"         json:"skills,omitempty"`
-	Loops         []ManifestResourcePath     `toml:"loops,omitempty"          json:"loops,omitempty"`
-	Agents        []ManifestResourcePath     `toml:"agents,omitempty"         json:"agents,omitempty"`
-	Automation    []ManifestResourcePath     `toml:"automation,omitempty"     json:"automation,omitempty"`
-	Layouts       []ManifestResourcePath     `toml:"layouts,omitempty"        json:"layouts,omitempty"`
-	Hooks         []HookConfig               `toml:"hooks,omitempty"          json:"hooks,omitempty"`
-	Tools         map[string]ToolConfig      `toml:"tools,omitempty"          json:"tools,omitempty"`
-	CommandGroups []manifestCommandGroupSpec `toml:"command_groups,omitempty" json:"command_groups,omitempty"`
-	CmdPalette    CmdPaletteConfig           `toml:"cmd_palette,omitempty"    json:"cmd_palette,omitzero"`
-	MCPServers    map[string]MCPServerConfig `toml:"mcp_servers,omitempty"    json:"mcp_servers,omitempty"`
-	Publish       ResourceGrantRequest       `toml:"publish,omitempty"        json:"publish"`
+	Skills        []ManifestResourcePath                   `toml:"skills,omitempty"         json:"skills,omitempty"`
+	Loops         []ManifestResourcePath                   `toml:"loops,omitempty"          json:"loops,omitempty"`
+	Agents        []ManifestResourcePath                   `toml:"agents,omitempty"         json:"agents,omitempty"`
+	Automation    []ManifestResourcePath                   `toml:"automation,omitempty"     json:"automation,omitempty"`
+	Layouts       []ManifestResourcePath                   `toml:"layouts,omitempty"        json:"layouts,omitempty"`
+	Hooks         []HookConfig                             `toml:"hooks,omitempty"          json:"hooks,omitempty"`
+	Tools         map[string]ToolConfig                    `toml:"tools,omitempty"          json:"tools,omitempty"`
+	CommandGroups []manifestCommandGroupSpec               `toml:"command_groups,omitempty" json:"command_groups,omitempty"`
+	SessionPanels []extensionprotocol.SessionPanelManifest `toml:"session_panels,omitempty" json:"session_panels,omitempty"`
+	CmdPalette    CmdPaletteConfig                         `toml:"cmd_palette,omitempty"    json:"cmd_palette,omitzero"`
+	MCPServers    map[string]MCPServerConfig               `toml:"mcp_servers,omitempty"    json:"mcp_servers,omitempty"`
+	Publish       ResourceGrantRequest                     `toml:"publish,omitempty"        json:"publish"`
 }
 
 // ResourceGrantRequest declares the resource families and scope ceiling an extension requests.

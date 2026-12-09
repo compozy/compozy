@@ -6429,6 +6429,297 @@ export type Pagination = {
   page_size?: number;
 };
 
+export type Panel = {
+  blocks?: Array<PanelBlock>;
+  header?: PanelBlock;
+  protocol_version?: number;
+  requires?: Array<string>;
+  tabs?: Array<PanelTab>;
+};
+
+export type PanelAction = {
+  confirm?: PanelConfirmation | null;
+  fields?: Array<string>;
+  id: string;
+  input: {
+    [key: string]: unknown;
+  };
+  label: string;
+  tone?: string;
+  tool: string;
+};
+
+export type PanelActionRequest = {
+  action_id: string;
+  confirmed?: boolean;
+  fields?: {
+    [key: string]: unknown;
+  };
+  idempotency_key: string;
+  revision: string;
+};
+
+export type PanelActionResponse = {
+  result: ToolResult;
+};
+
+export type PanelBadge = {
+  count: number;
+  open_once?: boolean;
+  tone: string;
+};
+
+export type PanelBlock = {
+  action?: PanelAction | null;
+  actions?: Array<PanelAction>;
+  after?: PanelMedia | null;
+  before?: PanelMedia | null;
+  blocks?: Array<PanelBlock>;
+  collapsed?: boolean;
+  confirm?: PanelConfirmation | null;
+  edges?: Array<PanelEdge>;
+  fallback?: PanelBlock;
+  fields?: Array<PanelField>;
+  filters?: Array<PanelFilter>;
+  groups?: Array<PanelRowGroup>;
+  hint?: string;
+  id?: string;
+  input?: {
+    [key: string]: unknown;
+  };
+  items?: Array<PanelItem>;
+  label?: string;
+  lanes?: Array<PanelNode>;
+  marks?: Array<PanelMark>;
+  mentions?: Array<string>;
+  menu?: Array<PanelAction>;
+  metrics?: Array<PanelMetric>;
+  nodes?: Array<PanelNode>;
+  placeholder?: string;
+  primary?: Array<PanelBlock>;
+  range?: PanelRange | null;
+  replay?: boolean;
+  search?: boolean;
+  secondary?: Array<PanelBlock>;
+  segments?: Array<PanelSegment>;
+  series?: Array<PanelMediaSeries>;
+  sessions?: Array<string>;
+  spans?: Array<PanelSpan>;
+  state?: PanelState | null;
+  submit?: PanelSubmit | null;
+  subtitle?: string;
+  table_label?: string;
+  tabs?: Array<PanelTab>;
+  text?: string;
+  title?: string;
+  tone?: string;
+  tool?: string;
+  total?: number;
+  type?: string;
+  unread_from?: number | null;
+  window?: PanelWindow | null;
+};
+
+export type PanelConfirmation = {
+  action_label: string;
+  body: string;
+  title: string;
+};
+
+export type PanelDescriptor = {
+  badge?: PanelBadge | null;
+  default_size?: string;
+  extension: string;
+  healthy: boolean;
+  icon: string;
+  id: string;
+  title: string;
+};
+
+export type PanelEdge = {
+  from: string;
+  to: string;
+  weight: number;
+};
+
+export type PanelError = {
+  code: string;
+  details?: {
+    [key: string]: unknown;
+  };
+  message: string;
+};
+
+export type PanelField = {
+  default?: unknown;
+  id: string;
+  label: string;
+  options?: Array<string>;
+  required?: boolean;
+  type: string;
+};
+
+export type PanelFilter = {
+  id: string;
+  label: string;
+};
+
+export type PanelHostCapabilities = {
+  blocks: Array<string>;
+  capabilities: Array<string>;
+  protocol_version: number;
+};
+
+export type PanelItem = {
+  actions?: Array<PanelAction>;
+  author?: string;
+  id?: string;
+  key?: string;
+  kind?: string;
+  media?: Array<PanelMedia>;
+  number?: number | null;
+  since?: string;
+  spans?: Array<PanelSpan>;
+  text?: string;
+  time?: string;
+};
+
+export type PanelListResponse = {
+  panels: Array<PanelDescriptor>;
+};
+
+export type PanelMark = {
+  at: number;
+  lane: string;
+  ref: string;
+};
+
+export type PanelMedia = {
+  asset: string;
+  caption?: string;
+  meta?: string;
+  ref?: string;
+};
+
+export type PanelMediaSeries = {
+  id: string;
+  items: Array<PanelMedia>;
+  title: string;
+};
+
+export type PanelMetric = {
+  hint?: string;
+  label: string;
+  value: unknown;
+};
+
+export type PanelNode = {
+  id: string;
+  session_id?: string;
+  title: string;
+};
+
+export type PanelOpenRequest = {
+  attachment_token: string;
+  blocks?: Array<string>;
+  capabilities?: Array<string>;
+  protocol_version?: number;
+};
+
+export type PanelOpenResponse = {
+  capabilities: PanelHostCapabilities;
+  first_frame: ViewFrame;
+  missing?: Array<string>;
+  revision: string;
+  stream_token: string;
+  view_session: string;
+};
+
+export type PanelRange = {
+  from: number;
+  to: number;
+};
+
+export type PanelReadResponse = {
+  more: boolean;
+  panel: string;
+  revision: string;
+  text: string;
+  tree: Panel;
+};
+
+export type PanelRow = {
+  actions?: Array<PanelAction>;
+  children?: Array<PanelRow>;
+  detail?: Array<PanelBlock>;
+  id: string;
+  secondary_state?: string;
+  session?: PanelRowSession | null;
+  session_id?: string;
+  subtitle?: string;
+  tags?: Array<string>;
+  title: string;
+};
+
+export type PanelRowGroup = {
+  collapsed?: boolean;
+  count: number;
+  rows: Array<PanelRow>;
+  title: string;
+};
+
+export type PanelRowSession = {
+  available: boolean;
+  last_activity?: string;
+  model?: string;
+  provider?: string;
+  state?: string;
+  worktree_id?: string;
+};
+
+export type PanelSegment = {
+  label: string;
+  tone: string;
+  value: number;
+};
+
+export type PanelSpan = {
+  from?: number;
+  id?: string;
+  lane?: string;
+  name?: string;
+  ref?: string;
+  text?: string;
+  to?: number;
+  tone?: string;
+  type?: string;
+  url?: string;
+};
+
+export type PanelState = {
+  tone: string;
+  word: string;
+};
+
+export type PanelSubmit = {
+  action: PanelAction;
+  field?: string;
+};
+
+export type PanelTab = {
+  badge?: number | null;
+  blocks: Array<PanelBlock>;
+  id: string;
+  title: string;
+};
+
+export type PanelWindow = {
+  first: number;
+  has_earlier: boolean;
+  last: number;
+  total: number;
+};
+
 export type ParticipantPolicy = {
   allowed_agent_names?: Array<string>;
   preferred_agent_names?: Array<string>;
@@ -8851,6 +9142,10 @@ export type SessionOwner = {
   session_id: string;
   workspace_id: string;
   workspace_name: string;
+};
+
+export type SessionPanelErrorResponse = {
+  error: PanelError;
 };
 
 export type SessionPayload = {
@@ -14182,6 +14477,7 @@ export type ViewPayload = {
   empty?: EmptyState | null;
   form?: FormBody | null;
   grid?: GridBody | null;
+  panel?: Panel;
   sections?: Array<Section>;
   view: string;
 };
@@ -45028,6 +45324,243 @@ export type MoveSessionToProfileResponses = {
 
 export type MoveSessionToProfileResponse2 =
   MoveSessionToProfileResponses[keyof MoveSessionToProfileResponses];
+
+export type ListSessionPanelsData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels";
+};
+
+export type ListSessionPanelsErrors = {
+  /**
+   * Session panel error
+   */
+  404: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  503: SessionPanelErrorResponse;
+};
+
+export type ListSessionPanelsError = ListSessionPanelsErrors[keyof ListSessionPanelsErrors];
+
+export type ListSessionPanelsResponses = {
+  /**
+   * Success
+   */
+  200: PanelListResponse;
+};
+
+export type ListSessionPanelsResponse =
+  ListSessionPanelsResponses[keyof ListSessionPanelsResponses];
+
+export type ReadSessionPanelData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    session_id: string;
+    /**
+     * Canonical panel ID
+     */
+    panel: string;
+  };
+  query?: {
+    /**
+     * Select one panel tab
+     */
+    tab?: string;
+    /**
+     * Collection sequence cursor
+     */
+    after?: number;
+    /**
+     * Maximum collection items
+     */
+    limit?: number;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}";
+};
+
+export type ReadSessionPanelErrors = {
+  /**
+   * Session panel error
+   */
+  400: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  404: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  503: SessionPanelErrorResponse;
+};
+
+export type ReadSessionPanelError = ReadSessionPanelErrors[keyof ReadSessionPanelErrors];
+
+export type ReadSessionPanelResponses = {
+  /**
+   * Success
+   */
+  200: PanelReadResponse;
+};
+
+export type ReadSessionPanelResponse = ReadSessionPanelResponses[keyof ReadSessionPanelResponses];
+
+export type InvokeSessionPanelActionData = {
+  /**
+   * JSON request body
+   */
+  body: PanelActionRequest;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    session_id: string;
+    /**
+     * Canonical panel ID
+     */
+    panel: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/actions";
+};
+
+export type InvokeSessionPanelActionErrors = {
+  /**
+   * Session panel error
+   */
+  400: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  403: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  404: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  409: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  503: SessionPanelErrorResponse;
+};
+
+export type InvokeSessionPanelActionError =
+  InvokeSessionPanelActionErrors[keyof InvokeSessionPanelActionErrors];
+
+export type InvokeSessionPanelActionResponses = {
+  /**
+   * Success
+   */
+  200: PanelActionResponse;
+};
+
+export type InvokeSessionPanelActionResponse =
+  InvokeSessionPanelActionResponses[keyof InvokeSessionPanelActionResponses];
+
+export type OpenSessionPanelData = {
+  /**
+   * JSON request body
+   */
+  body: PanelOpenRequest;
+  path: {
+    /**
+     * Workspace ID
+     */
+    workspace_id: string;
+    /**
+     * Session ID
+     */
+    session_id: string;
+    /**
+     * Canonical panel ID
+     */
+    panel: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/open";
+};
+
+export type OpenSessionPanelErrors = {
+  /**
+   * Session panel error
+   */
+  400: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  401: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  404: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  409: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  503: SessionPanelErrorResponse;
+  /**
+   * Session panel error
+   */
+  504: SessionPanelErrorResponse;
+};
+
+export type OpenSessionPanelError = OpenSessionPanelErrors[keyof OpenSessionPanelErrors];
+
+export type OpenSessionPanelResponses = {
+  /**
+   * Success
+   */
+  201: PanelOpenResponse;
+};
+
+export type OpenSessionPanelResponse = OpenSessionPanelResponses[keyof OpenSessionPanelResponses];
 
 export type ClearSessionParentData = {
   body?: never;

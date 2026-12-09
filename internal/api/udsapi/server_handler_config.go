@@ -40,6 +40,7 @@ func (s *Server) handlerDependencies() *handlerConfig {
 		approvalGrants:        s.approvalGrants,
 		approvalCoordinator:   s.approvalCoordinator,
 		cmdPalette:            s.cmdPalette,
+		sessionPanels:         s.sessionPanels,
 		clarify:               s.clarify,
 		settings:              s.settings,
 		settingsRestart:       s.settingsRestart,

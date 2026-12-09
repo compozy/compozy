@@ -236,6 +236,11 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Result: NamedType{Name: "HeartbeatWakeResponse", Value: apicontract.HeartbeatWakeResponse{}},
 	},
 	{
+		Method: HostAPIMethod("panels/badge"),
+		Params: NamedType{Name: "PanelsBadgeParams", Value: PanelsBadgeParams{}},
+		Result: NamedType{Name: "EmptyResult", Value: EmptyResult{}},
+	},
+	{
 		Method: HostAPIMethod("view/patch"),
 		Params: NamedType{Name: "ViewFrame", Value: ViewFrame{}},
 		Result: NamedType{Name: "EmptyResult", Value: EmptyResult{}},

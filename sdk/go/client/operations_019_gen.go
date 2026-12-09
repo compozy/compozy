@@ -9,6 +9,36 @@ import (
 	"strings"
 )
 
+// ListAccountApprovals List pending and recently decided approvals
+func (c *Client) ListAccountApprovals(ctx context.Context) (*AccountApprovalsResponse, error) {
+	path := "/api/account/approvals"
+	var out AccountApprovalsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAccountDevices List the account's devices
+func (c *Client) ListAccountDevices(ctx context.Context) (*AccountDevicesResponse, error) {
+	path := "/api/account/devices"
+	var out AccountDevicesResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAccountTokens List account tokens
+func (c *Client) ListAccountTokens(ctx context.Context) (*AccountTokenList, error) {
+	path := "/api/account/tokens"
+	var out AccountTokenList
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListAgentCatalogParams carries the path, query, and header parameters.
 type ListAgentCatalogParams struct {
 	Workspace *string `url:"workspace"`

@@ -26,7 +26,14 @@ func (s *Service) OpenSession(
 		return ViewSessionOpenResult{}, err
 	}
 	request.Client = client
-	descriptor, err := s.ResolveView(ctx, request.ProfileLens, request.Workspace, request.View)
+	if request.Panel != nil {
+		existing, release, err := s.reservePanelOpen(ctx, request)
+		if err != nil || release == nil {
+			return existing, err
+		}
+		defer release()
+	}
+	descriptor, err := s.resolveViewSessionDescriptor(ctx, request)
 	if err != nil {
 		return ViewSessionOpenResult{}, err
 	}
@@ -44,20 +51,31 @@ func (s *Service) OpenSession(
 		return ViewSessionOpenResult{}, err
 	}
 	s.viewSessionMu.Lock()
+	if err := s.acceptBoundPanelFrameLocked(session, validated); err != nil {
+		s.viewSessionMu.Unlock()
+		return ViewSessionOpenResult{}, s.failViewSessionOpen(ctx, session, "invalid_panel_frame", err)
+	}
 	s.viewSessions[session.id] = session
 	s.acceptViewFrameLocked(session, validated)
-	firstFrame := cloneViewFrame(session.lastFrame)
+	result := viewSessionOpenResult(session, session.lastFrame)
 	s.viewSessionMu.Unlock()
 	s.emitViewSessionEvent(ctx, EventViewSessionOpened, session)
 
-	return ViewSessionOpenResult{
-		ProfileLens: request.ProfileLens,
-		Token: SessionToken{
-			ViewSession: session.id,
-			StreamToken: session.streamToken,
-		},
-		FirstFrame: firstFrame,
-	}, nil
+	return result, nil
+}
+
+func (s *Service) resolveViewSessionDescriptor(
+	ctx context.Context, request ViewSessionOpenRequest,
+) (ViewDescriptor, error) {
+	if request.Panel != nil {
+		return ViewDescriptor{
+			ID:        request.View,
+			Extension: request.Panel.Extension,
+			Program:   true,
+			Kind:      ViewKindPanel,
+		}, nil
+	}
+	return s.ResolveView(ctx, request.ProfileLens, request.Workspace, request.View)
 }
 
 func (s *Service) validateViewSessionOpen(ctx context.Context, request ViewSessionOpenRequest) error {
@@ -96,8 +114,8 @@ func newViewSession(
 		kind:      descriptor.Kind, ctx: sessionCtx, cancel: cancel,
 		resync:        slices.Contains(request.Capabilities, ViewCapabilityResync),
 		collection:    slices.Contains(request.Capabilities, ViewCapabilityCollection),
-		hiddenTimeout: request.HiddenTimeout,
-		handlers:      make(map[string]uint64), coalescibleHandlers: make(map[string]struct{}),
+		hiddenTimeout: request.HiddenTimeout, panel: request.Panel,
+		handlers: make(map[string]uint64), coalescibleHandlers: make(map[string]struct{}),
 		ackedEffects:        make(map[string]struct{}),
 		subscribers:         make(map[uint64]*viewFrameSubscriber),
 		rejectedGenerations: make(map[uint64]struct{}),
@@ -111,27 +129,42 @@ func (s *Service) openInitialViewFrame(
 	descriptor ViewDescriptor,
 	session *viewSession,
 ) (ViewFrame, error) {
-	openCtx, cancel := context.WithTimeout(session.ctx, defaultViewOpenBudget)
+	lifetime := session.ctx
+	if request.Panel != nil {
+		lifetime = ctx
+	}
+	openCtx, cancel := context.WithTimeout(lifetime, defaultViewOpenBudget)
 	defer cancel()
-	frame, generation, err := s.viewPrograms.OpenProgram(openCtx, descriptor.Extension, ViewOpenRequest{
+	open := ViewOpenRequest{
 		ViewSession:  session.id,
 		View:         descriptor.ID,
 		ProfileLens:  request.ProfileLens,
-		Workspace:    request.Workspace,
+		Workspace:    session.providerWorkspace(),
 		Client:       request.Client,
 		Args:         cloneAnyMap(request.Args),
 		Capabilities: slices.Clone(request.Capabilities),
-	})
+	}
+	if request.Panel != nil {
+		open.Session, open.Host = &request.Panel.Session, &request.Panel.Host
+	}
+	frame, generation, err := s.requestInitialViewFrame(openCtx, session, open)
 	if err != nil {
 		return ViewFrame{}, s.failViewSessionOpen(ctx, session, "open_failed", err)
 	}
 	session.instanceGeneration = generation
+	if request.Panel != nil && ctx.Err() != nil {
+		return ViewFrame{}, s.failViewSessionOpen(ctx, session, "open_canceled", ctx.Err())
+	}
 	validated, err := validateViewFrame(descriptor.Kind, frame)
 	if err != nil {
 		return ViewFrame{}, s.failViewSessionOpen(ctx, session, "invalid_first_frame", err)
 	}
 	if validated.ViewSession != session.id || validated.Generation != 0 || validated.InReplyTo != 0 {
 		err = errors.New("cmd palette view: first frame must match the session with generation and reply zero")
+		return ViewFrame{}, s.failViewSessionOpen(ctx, session, "invalid_first_frame", err)
+	}
+	if request.Panel != nil && validated.Payload == nil {
+		err = viewValidationError("payload.panel", "the initial panel frame requires a full tree")
 		return ViewFrame{}, s.failViewSessionOpen(ctx, session, "invalid_first_frame", err)
 	}
 	if validated.Collection != nil {
@@ -148,8 +181,11 @@ func (s *Service) failViewSessionOpen(
 	cause error,
 ) error {
 	session.cancel()
+	if session.staticPanel() {
+		return cause
+	}
 	cleanupErr := s.closeViewProgram(
-		ctx, session.profileLens, session.workspace, session.extension, ViewCloseRequest{
+		ctx, session.profileLens, session.providerWorkspace(), session.extension, ViewCloseRequest{
 			ViewSession: session.id,
 			ProfileLens: session.profileLens,
 			Reason:      reason,

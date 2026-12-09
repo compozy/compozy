@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	core "github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/gin-gonic/gin"
 )
@@ -26,6 +27,7 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	const path = "/workspaces/:workspace_id/sessions"
 	workspaceSessions := sessionOperations.Group(path)
 	workspaceSessions.GET("", handlers.ListSessions)
+	core.RegisterSessionPanelRoutes(workspaceSessions, handlers.BaseHandlers)
 	registerSessionLinkRoutes(workspaceSessions, handlers)
 	workspaceSessions.GET("/:session_id/subagents", handlers.ListSessionSubagents)
 	workspaceSessions.GET("/:session_id/monitors", handlers.ListSessionMonitors)

@@ -3003,3 +3003,52 @@ ref = "deps/acme-local"
 		}
 	})
 }
+
+func TestManifestSessionPanels(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		change func(*Manifest)
+		want   string
+	}{
+		{"Should accept an unlisted icon token", func(*Manifest) {}, ""},
+		{"Should reject the reserved app tier", func(m *Manifest) {
+			m.Resources.SessionPanels[0].Kind = "app"
+		}, "reserved and not supported"},
+		{"Should require activation", func(m *Manifest) {
+			m.Resources.SessionPanels[0].Activation = nil
+		}, "activation"},
+		{"Should require a source tool", func(m *Manifest) {
+			m.Resources.SessionPanels[0].Source.Tool = ""
+		}, "source.tool"},
+		{"Should reject a mutating source tool", func(m *Manifest) {
+			m.Resources.SessionPanels[0].Source.Tool = "ext__notes__capture_note"
+		}, "not read-only"},
+		{"Should reject duplicate panel IDs", func(m *Manifest) {
+			m.Resources.SessionPanels = append(m.Resources.SessionPanels, m.Resources.SessionPanels[0])
+		}, "duplicate id"},
+		{"Should require an icon", func(m *Manifest) {
+			m.Resources.SessionPanels[0].Icon = ""
+		}, "icon"},
+		{"Should reject an emoji icon", func(m *Manifest) {
+			m.Resources.SessionPanels[0].Icon = "🐝"
+		}, "must be a lowercase icon token"},
+	} {
+		t.Run(tc.name+" [UT-026]", func(t *testing.T) {
+			t.Parallel()
+			manifest := cmdPaletteTestManifest("notes")
+			manifest.Resources.SessionPanels = []extensionprotocol.SessionPanelManifest{{
+				ID: "recent", Title: "Recent", Icon: "unlisted-lucide-token",
+				Source: extensionprotocol.PanelSource{Tool: "ext__notes__list_recent"},
+				Activation: &extensionprotocol.PanelActivation{Annotation: extensionprotocol.PanelAnnotationMatch{
+					Namespace: "notes", Kinds: []string{"lead"},
+				}},
+			}}
+			tc.change(manifest)
+			err := manifest.Validate()
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("Validate() error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

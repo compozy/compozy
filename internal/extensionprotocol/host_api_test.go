@@ -53,6 +53,7 @@ func TestAllHostAPIMethodsReturnsCanonicalWireOrder(t *testing.T) {
 			HostAPIMethodAgentsHeartbeatRollback,
 			HostAPIMethodAgentsHeartbeatStatus,
 			HostAPIMethodAgentsHeartbeatWake,
+			HostAPIMethodPanelsBadge,
 			HostAPIMethodViewPatch,
 			HostAPIMethodAutomationJobs,
 			HostAPIMethodAutomationJobsGet,

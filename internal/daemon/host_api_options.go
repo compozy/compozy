@@ -47,6 +47,7 @@ func buildHostAPIOptions(
 		extensionpkg.WithHostAPIHeartbeatWakeEvents(deps.WakeEvents),
 		extensionpkg.WithHostAPIClarify(deps.Clarify),
 		extensionpkg.WithHostAPIViewService(deps.CmdPalette),
+		extensionpkg.WithHostAPIPanelBadges(deps.PanelBadge),
 	}
 	if manager, ok := deps.Sessions.(hostAPIChildSessionManager); ok && deps.Annotations != nil {
 		if deps.Worktrees != nil {

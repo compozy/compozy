@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 )
 
 const (
@@ -16,13 +18,15 @@ const (
 
 // ViewOpenRequest is the extension-facing view/open request.
 type ViewOpenRequest struct {
-	ViewSession  string         `json:"view_session"`
-	View         string         `json:"view"`
-	ProfileLens  ProfileLens    `json:"profile_lens"`
-	Workspace    WorkspaceID    `json:"workspace"`
-	Client       ClientID       `json:"client"`
-	Args         map[string]any `json:"args,omitempty"`
-	Capabilities []string       `json:"capabilities,omitempty"`
+	Session      *extensionprotocol.PanelSessionContext   `json:"session,omitempty"`
+	Host         *extensionprotocol.PanelHostCapabilities `json:"host,omitempty"`
+	ViewSession  string                                   `json:"view_session"`
+	View         string                                   `json:"view"`
+	ProfileLens  ProfileLens                              `json:"profile_lens"`
+	Workspace    WorkspaceID                              `json:"workspace"`
+	Client       ClientID                                 `json:"client"`
+	Args         map[string]any                           `json:"args,omitempty"`
+	Capabilities []string                                 `json:"capabilities,omitempty"`
 }
 
 // ViewEvent is the extension-facing view/event request.
@@ -68,10 +72,12 @@ type ViewCloseRequest struct {
 // AttachmentToken is supplied by the owning client, StreamToken by the SSE
 // reader, and Extension by the owning extension's Host API call.
 type SessionToken struct {
-	ViewSession     string `json:"view_session"`
-	StreamToken     string `json:"stream_token,omitempty"`
-	AttachmentToken string `json:"-"`
-	Extension       string `json:"-"`
+	ViewSession        string        `json:"view_session"`
+	StreamToken        string        `json:"stream_token,omitempty"`
+	AttachmentToken    string        `json:"-"`
+	Extension          string        `json:"-"`
+	ExtensionProfile   ProfileLensID `json:"-"`
+	ExtensionWorkspace WorkspaceID   `json:"-"`
 }
 
 // ViewSessionOpenRequest is the authenticated host request to create a session.
@@ -83,14 +89,16 @@ type ViewSessionOpenRequest struct {
 	View            string
 	Args            map[string]any
 	Capabilities    []string
+	Panel           *BoundPanelView
 	HiddenTimeout   time.Duration // Host-owned grace period. Zero keeps explicit close semantics.
 }
 
 // ViewSessionOpenResult is returned to the attached client after view/open.
 type ViewSessionOpenResult struct {
-	ProfileLens ProfileLens  `json:"profile_lens"`
-	Token       SessionToken `json:"-"`
-	FirstFrame  ViewFrame    `json:"first_frame"`
+	PanelHost   *extensionprotocol.PanelHostCapabilities `json:"-"`
+	ProfileLens ProfileLens                              `json:"profile_lens"`
+	Token       SessionToken                             `json:"-"`
+	FirstFrame  ViewFrame                                `json:"first_frame"`
 }
 
 // ViewProgramProvider calls the negotiated view.provider service.

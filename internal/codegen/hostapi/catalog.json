@@ -583,6 +583,19 @@
         }
     },
     {
+        "constant": "HostAPIMethodPanelsBadge",
+        "wire": "panels/badge",
+        "family": "core",
+        "params": {
+            "name": "PanelsBadgeParams",
+            "value": "PanelsBadgeParams{}"
+        },
+        "result": {
+            "name": "EmptyResult",
+            "value": "EmptyResult{}"
+        }
+    },
+    {
         "constant": "HostAPIMethodViewPatch",
         "wire": "view/patch",
         "family": "core",

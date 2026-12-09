@@ -1409,6 +1409,8 @@ type nativeDescriptorExpectation struct {
 
 func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 	return []nativeDescriptorExpectation{
+		{id: toolspkg.ToolIDSessionPanelList, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDSessionPanelRead, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDSessionSideOpen, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDSessionSideList, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDMCPList, risk: toolspkg.RiskRead, readOnly: true},

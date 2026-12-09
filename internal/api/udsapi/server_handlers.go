@@ -54,6 +54,7 @@ func udsCoreHandlerConfig(cfg *handlerConfig) *core.BaseHandlerConfig {
 		ApprovalGrants:               cfg.approvalGrants,
 		ApprovalCoordinator:          cfg.approvalCoordinator,
 		CmdPalette:                   cfg.cmdPalette,
+		SessionPanels:                cfg.sessionPanels,
 		Clarify:                      cfg.clarify,
 		Settings:                     cfg.settings,
 		SettingsRestart:              cfg.settingsRestart,

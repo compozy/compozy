@@ -105,7 +105,14 @@ func (m *Manager) cmdPaletteProjection(
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	instances, err := m.cmdPaletteInstancesLocked(workspaceID, profile, includeDisabled)
+	instances, err := m.contributionInstancesLocked(
+		workspaceID,
+		profile,
+		includeDisabled,
+		func(resources ResourcesConfig) bool {
+			return len(resources.CmdPalette.Commands) != 0 || len(resources.CmdPalette.Views) != 0
+		},
+	)
 	if err != nil {
 		return CmdPaletteProjection{}, err
 	}
@@ -128,10 +135,11 @@ func (m *Manager) cmdPaletteProjection(
 	return projection, nil
 }
 
-func (m *Manager) cmdPaletteInstancesLocked(
+func (m *Manager) contributionInstancesLocked(
 	workspaceID string,
 	profile ProfileLens,
 	includeDisabled bool,
+	hasResources func(ResourcesConfig) bool,
 ) ([]cmdPaletteInstance, error) {
 	byName := make(map[string]*managedExtension, len(m.extensions)+len(m.devExtensions))
 	maps.Copy(byName, m.extensions)
@@ -172,8 +180,7 @@ func (m *Manager) cmdPaletteInstancesLocked(
 		if !includeDisabled && !enabled {
 			continue
 		}
-		palette := extension.manifest.Resources.CmdPalette
-		if len(palette.Commands) == 0 && len(palette.Views) == 0 {
+		if !hasResources(extension.manifest.Resources) {
 			continue
 		}
 		instances = append(instances, cmdPaletteInstance{

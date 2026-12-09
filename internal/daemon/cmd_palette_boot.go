@@ -90,6 +90,7 @@ func (d *Daemon) bootCmdPalette(
 	state.cmdPalette = registry
 	state.approvalCoordinator = coordinator
 	state.deps.CmdPalette = registry
+	d.configureSessionPanels(state, registry)
 	state.deps.ApprovalCoordinator = coordinator
 	return nil
 }

@@ -23,12 +23,13 @@ type DescribeResourcePath struct {
 }
 
 type DescribeResources struct {
-	Skills     []DescribeResourcePath `json:"skills,omitempty"`
-	Loops      []DescribeResourcePath `json:"loops,omitempty"`
-	Agents     []DescribeResourcePath `json:"agents,omitempty"`
-	Automation []DescribeResourcePath `json:"automation,omitempty"`
-	Layouts    []DescribeResourcePath `json:"layouts,omitempty"`
-	CmdPalette CmdPaletteConfig       `json:"cmd_palette,omitzero"`
+	Skills        []DescribeResourcePath `json:"skills,omitempty"`
+	Loops         []DescribeResourcePath `json:"loops,omitempty"`
+	Agents        []DescribeResourcePath `json:"agents,omitempty"`
+	Automation    []DescribeResourcePath `json:"automation,omitempty"`
+	Layouts       []DescribeResourcePath `json:"layouts,omitempty"`
+	SessionPanels []SessionPanelManifest `json:"session_panels,omitempty"`
+	CmdPalette    CmdPaletteConfig       `json:"cmd_palette,omitzero"`
 }
 
 type DescribeSDKInfo struct {

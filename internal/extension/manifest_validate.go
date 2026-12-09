@@ -67,8 +67,10 @@ func validateManifestResources(manifest *Manifest) error {
 	if err := validateManifestCommandResources(manifest); err != nil {
 		return err
 	}
-	_, err := validateManifestCmdPalette(manifest)
-	return err
+	if _, err := validateManifestCmdPalette(manifest); err != nil {
+		return err
+	}
+	return validateManifestSessionPanels(manifest)
 }
 
 func validateManifestCapabilities(manifest *Manifest) error {

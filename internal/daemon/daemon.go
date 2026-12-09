@@ -199,6 +199,7 @@ type extensionManagerDeps struct {
 	SessionHealth     core.SessionHealthReader
 	WakeEvents        core.HeartbeatWakeEventReader
 	CmdPalette        cmdpalette.ViewService
+	PanelBadge        extensionpkg.PanelBadgeWriter
 	ViewPatches       extensionpkg.ViewPatchPublisher
 	LoopRuns          extensionLoopRunReader
 	ProcessRegistry   *toolruntime.Registry

@@ -67,6 +67,7 @@ func (d *Daemon) extensionManagerDeps(
 		SessionHealth:   state.deps.SessionHealth,
 		WakeEvents:      state.deps.WakeEvents,
 		CmdPalette:      cmdPaletteViews,
+		PanelBadge:      sessionPanelBadgeWriter(state),
 		ViewPatches:     state.viewPatches,
 		LoopRuns:        loopRuns,
 		ProcessRegistry: state.processRegistry,

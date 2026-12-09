@@ -2,10 +2,7 @@
 
 package contracts
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
 
 type MetaField struct {
 	Label    string            `json:"label"`
@@ -186,8 +183,10 @@ type Pagination struct {
 	PageSize int  `json:"page_size,omitempty"`
 }
 
-type PatchOp struct {
-	Op    string          `json:"op"`
-	Path  string          `json:"path"`
-	Value json.RawMessage `json:"value,omitempty"`
+type Panel struct {
+	ProtocolVersion int          `json:"protocol_version,omitzero"`
+	Requires        []string     `json:"requires,omitempty"`
+	Header          *PanelBlock  `json:"header,omitempty"`
+	Tabs            []PanelTab   `json:"tabs,omitempty"`
+	Blocks          []PanelBlock `json:"blocks,omitempty"`
 }

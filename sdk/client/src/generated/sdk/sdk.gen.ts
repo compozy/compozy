@@ -905,6 +905,9 @@ import type {
   InvokeCmdPaletteCommandData,
   InvokeCmdPaletteCommandErrors,
   InvokeCmdPaletteCommandResponses,
+  InvokeSessionPanelActionData,
+  InvokeSessionPanelActionErrors,
+  InvokeSessionPanelActionResponses,
   InvokeToolData,
   InvokeToolErrors,
   InvokeToolResponses,
@@ -1130,6 +1133,9 @@ import type {
   ListSessionMonitorsData,
   ListSessionMonitorsErrors,
   ListSessionMonitorsResponses,
+  ListSessionPanelsData,
+  ListSessionPanelsErrors,
+  ListSessionPanelsResponses,
   ListSessionPendingInteractionsData,
   ListSessionPendingInteractionsErrors,
   ListSessionPendingInteractionsResponses,
@@ -1259,6 +1265,9 @@ import type {
   OpenCmdPaletteViewSessionData,
   OpenCmdPaletteViewSessionErrors,
   OpenCmdPaletteViewSessionResponses,
+  OpenSessionPanelData,
+  OpenSessionPanelErrors,
+  OpenSessionPanelResponses,
   OpenSessionSideData,
   OpenSessionSideErrors,
   OpenSessionSideResponses,
@@ -1409,6 +1418,9 @@ import type {
   ReadSessionFileContentData,
   ReadSessionFileContentErrors,
   ReadSessionFileContentResponses,
+  ReadSessionPanelData,
+  ReadSessionPanelErrors,
+  ReadSessionPanelResponses,
   ReadTaskRunResultData,
   ReadTaskRunResultErrors,
   ReadTaskRunResultResponses,
@@ -10405,6 +10417,99 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/move-to-profile",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List session panels
+   *
+   * @stability experimental
+   */
+  public listSessionPanels<ThrowOnError extends boolean = true>(
+    options: Options<ListSessionPanelsData, ThrowOnError>
+  ): RequestResult<ListSessionPanelsResponses, ListSessionPanelsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ListSessionPanelsResponses,
+      ListSessionPanelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels",
+      ...options,
+    });
+  }
+
+  /**
+   * Read a session panel as data
+   *
+   * @stability experimental
+   */
+  public readSessionPanel<ThrowOnError extends boolean = true>(
+    options: Options<ReadSessionPanelData, ThrowOnError>
+  ): RequestResult<ReadSessionPanelResponses, ReadSessionPanelErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ReadSessionPanelResponses,
+      ReadSessionPanelErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}",
+      ...options,
+    });
+  }
+
+  /**
+   * Run a session panel action
+   *
+   * @stability experimental
+   */
+  public invokeSessionPanelAction<ThrowOnError extends boolean = true>(
+    options: Options<InvokeSessionPanelActionData, ThrowOnError>
+  ): RequestResult<
+    InvokeSessionPanelActionResponses,
+    InvokeSessionPanelActionErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      InvokeSessionPanelActionResponses,
+      InvokeSessionPanelActionErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/actions",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Open a live session panel
+   *
+   * @stability experimental
+   */
+  public openSessionPanel<ThrowOnError extends boolean = true>(
+    options: Options<OpenSessionPanelData, ThrowOnError>
+  ): RequestResult<OpenSessionPanelResponses, OpenSessionPanelErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      OpenSessionPanelResponses,
+      OpenSessionPanelErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/open",
       ...options,
       headers: {
         "Content-Type": "application/json",

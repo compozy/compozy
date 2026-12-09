@@ -16,8 +16,15 @@ func validateViewFrame(kind ViewKind, frame ViewFrame) (ViewFrame, error) {
 	if err := validateViewFrameBody(frame); err != nil {
 		return ViewFrame{}, err
 	}
+	if kind == ViewKindPanel {
+		if err := panelViewPayload(frame); err != nil {
+			return ViewFrame{}, err
+		}
+	} else if frame.Payload != nil && frame.Payload.Panel != nil {
+		return ViewFrame{}, viewValidationError("payload.panel", "requires a panel session")
+	}
 	validated := cloneViewFrame(frame)
-	if frame.Payload != nil {
+	if frame.Payload != nil && kind != ViewKindPanel {
 		payload, err := ValidateViewPayload(kind, *frame.Payload, nil, nil)
 		if err != nil {
 			return ViewFrame{}, err
@@ -105,6 +112,7 @@ func cloneViewFrame(frame ViewFrame) ViewFrame {
 	cloned.Effects = cloneViewEffects(frame.Effects)
 	if frame.Payload != nil {
 		payload := cloneViewPayload(*frame.Payload)
+		payload.Panel = cloneViewPanelTree(frame.Payload.Panel)
 		cloned.Payload = &payload
 	}
 	if frame.Patch != nil {

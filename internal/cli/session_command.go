@@ -36,6 +36,7 @@ func newSessionCommand(deps commandDeps) *cobra.Command {
 	cmd.AddCommand(newSessionStatusCommand(deps))
 	cmd.AddCommand(newSessionMCPCommand(deps))
 	cmd.AddCommand(newSessionCommandsCommand(deps))
+	cmd.AddCommand(newSessionPanelCommand(deps))
 	cmd.AddCommand(newSessionChangesCommand(deps))
 	cmd.AddCommand(newSessionCompactCommand(deps))
 	cmd.AddCommand(newSessionUsageCommand(deps))

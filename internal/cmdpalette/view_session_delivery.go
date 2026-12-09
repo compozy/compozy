@@ -40,6 +40,7 @@ func (s *viewFrameSubscriber) offer(frame ViewFrame, resync bool) bool {
 }
 
 func (s *Service) deliverViewFrameLocked(session *viewSession, frame ViewFrame) {
+	frame = panelClientFrame(session, frame)
 	for id, subscriber := range session.subscribers {
 		wasCoalescing := subscriber.coalescing
 		if !subscriber.offer(frame, session.resync) {

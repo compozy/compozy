@@ -12,24 +12,25 @@ import (
 )
 
 type Service struct {
-	providers       []ProviderRegistration
-	clients         ClientDirectory
-	bindings        BindingsResolver
-	executor        ActionExecutor
-	newID           func() string
-	now             func() time.Time
-	personalization PersonalizationStore
-	policy          PersonalizationPolicy
-	logger          *slog.Logger
-	degradedOnce    sync.Once
-	retiredWarnings *sync.Map
-	viewProviders   []ViewProviderRegistration
-	dynamicViews    []DynamicViewProvider
-	viewStreamEpoch string
-	viewPrograms    ViewProgramProvider
-	viewAckBudget   time.Duration
-	viewSessionMu   sync.Mutex
-	viewSessions    map[string]*viewSession
+	providers        []ProviderRegistration
+	clients          ClientDirectory
+	bindings         BindingsResolver
+	executor         ActionExecutor
+	newID            func() string
+	now              func() time.Time
+	personalization  PersonalizationStore
+	policy           PersonalizationPolicy
+	logger           *slog.Logger
+	degradedOnce     sync.Once
+	retiredWarnings  *sync.Map
+	viewProviders    []ViewProviderRegistration
+	dynamicViews     []DynamicViewProvider
+	viewStreamEpoch  string
+	viewPrograms     ViewProgramProvider
+	viewAckBudget    time.Duration
+	viewSessionMu    sync.Mutex
+	viewSessions     map[string]*viewSession
+	panelOpenFlights map[panelOpenKey]chan struct{}
 
 	eventRecorder    EventRecorder
 	eventMu          sync.Mutex

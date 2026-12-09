@@ -299,6 +299,7 @@ func readAPIErrorBody(statusCode int, status string, body []byte) error {
 			parseProviderModelRefreshAPIError,
 			parseLoopInputValidationAPIError,
 			parseDaemonAPIError,
+			parseSessionPanelAPIError,
 			parseToolAPIError,
 		} {
 			if ok, err := parse(statusCode, status, body); ok {

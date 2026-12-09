@@ -128,6 +128,9 @@ func componentizeSchema(
 	if schemaRef == nil || schemaRef.Value == nil {
 		return nil
 	}
+	if bindPanelSchemaComponent(schemaRef, sources, names, schemas) {
+		return nil
+	}
 	schema := schemaRef.Value
 	if _, visited := seen[schema]; !visited {
 		seen[schema] = struct{}{}

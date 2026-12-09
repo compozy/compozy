@@ -1,6 +1,10 @@
 package cmdpalette
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
+)
 
 type ViewKind string
 
@@ -9,18 +13,20 @@ const (
 	ViewKindDetail ViewKind = "detail"
 	ViewKindForm   ViewKind = "form"
 	ViewKindGrid   ViewKind = "grid"
+	ViewKindPanel  ViewKind = "session_panel"
 )
 
 // ViewPayload is the frozen v1 view wire shared by declarative and programmable views.
 type ViewPayload struct {
-	View     string      `json:"view"`
-	Chrome   *ViewChrome `json:"chrome,omitempty"`
-	Sections []Section   `json:"sections,omitempty"`
-	Chips    []Chip      `json:"chips,omitempty"`
-	Empty    *EmptyState `json:"empty,omitempty"`
-	Detail   *DetailBody `json:"detail,omitempty"`
-	Form     *FormBody   `json:"form,omitempty"`
-	Grid     *GridBody   `json:"grid,omitempty"`
+	Panel    *extensionprotocol.Panel `json:"panel,omitempty"`
+	View     string                   `json:"view"`
+	Chrome   *ViewChrome              `json:"chrome,omitempty"`
+	Sections []Section                `json:"sections,omitempty"`
+	Chips    []Chip                   `json:"chips,omitempty"`
+	Empty    *EmptyState              `json:"empty,omitempty"`
+	Detail   *DetailBody              `json:"detail,omitempty"`
+	Form     *FormBody                `json:"form,omitempty"`
+	Grid     *GridBody                `json:"grid,omitempty"`
 }
 
 type ViewChrome struct {

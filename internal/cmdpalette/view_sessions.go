@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 )
 
 type viewSession struct {
@@ -25,6 +27,12 @@ type viewSession struct {
 	collection         bool
 	hiddenTimeout      time.Duration
 	hidden             *hiddenViewSession
+
+	panel                 *BoundPanelView
+	panelTree             *extensionprotocol.Panel
+	lastPanelFrame        time.Time
+	panelRevision         string
+	panelPreviousRevision string
 
 	lastFrame           ViewFrame
 	currentRevision     string
@@ -73,8 +81,9 @@ func (s *Service) SubscribeSessionFrames(
 	id := session.nextSubscriber
 	frames := make(chan ViewFrame, viewSessionFrameBuffer)
 	session.subscribers[id] = &viewFrameSubscriber{frames: frames}
-	replay := cloneViewFrame(session.lastFrame)
+	replay := cloneViewFrame(panelReplayFrame(session))
 	replay.Resync = session.resync && replay.Payload == nil
+	replay = panelClientFrame(session, replay)
 	s.viewSessionMu.Unlock()
 
 	cancel := sync.OnceFunc(func() {
@@ -135,8 +144,11 @@ func (s *Service) CloseClientSessions(
 	var closeErr error
 	for _, session := range closed {
 		s.emitViewSessionEvent(ctx, EventViewSessionClosed, session)
+		if session.staticPanel() {
+			continue
+		}
 		if err := s.closeViewProgram(
-			ctx, session.profileLens, session.workspace, session.extension, ViewCloseRequest{
+			ctx, session.profileLens, session.providerWorkspace(), session.extension, ViewCloseRequest{
 				ViewSession: session.id,
 				ProfileLens: session.profileLens,
 				Reason:      "client_disconnected",
@@ -199,7 +211,9 @@ func (s *Service) authorizeViewSession(
 		return nil, ErrViewSessionGone
 	}
 	if token.Extension != "" {
-		if token.Extension != session.extension {
+		if token.Extension != session.extension ||
+			(session.panel != nil && ((token.ExtensionProfile != "" && token.ExtensionProfile != session.profileLens.ID) ||
+				(token.ExtensionWorkspace != "" && token.ExtensionWorkspace != session.providerWorkspace()))) {
 			return nil, ErrViewSessionForbidden
 		}
 		return session, nil
@@ -240,11 +254,11 @@ func (s *Service) removeViewSession(id string, session *viewSession, reason stri
 
 func (s *Service) finishViewSessionClose(session *viewSession, reason string) error {
 	s.emitViewSessionEvent(session.ctx, EventViewSessionClosed, session)
-	if s.viewPrograms == nil {
+	if s.viewPrograms == nil || session.staticPanel() {
 		return nil
 	}
 	if err := s.closeViewProgram(
-		session.ctx, session.profileLens, session.workspace, session.extension, ViewCloseRequest{
+		session.ctx, session.profileLens, session.providerWorkspace(), session.extension, ViewCloseRequest{
 			ViewSession: session.id,
 			ProfileLens: session.profileLens,
 			Reason:      strings.TrimSpace(reason),

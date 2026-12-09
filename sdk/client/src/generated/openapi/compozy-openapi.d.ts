@@ -7522,6 +7522,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/panels": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List session panels */
+    get: operations["listSessionPanels"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read a session panel as data */
+    get: operations["readSessionPanel"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/actions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Run a session panel action */
+    post: operations["invokeSessionPanelAction"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/open": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Open a live session panel */
+    post: operations["openSessionPanel"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/sessions/{session_id}/parent": {
     parameters: {
       query?: never;
@@ -15530,6 +15598,277 @@ export interface components {
       has_more: boolean;
       page_size?: number;
     };
+    Panel: {
+      blocks?: components["schemas"]["PanelBlock"][];
+      header?: components["schemas"]["PanelBlock"];
+      protocol_version?: number;
+      requires?: string[];
+      tabs?: components["schemas"]["PanelTab"][];
+    };
+    PanelAction: {
+      confirm?: components["schemas"]["PanelConfirmation"] | null;
+      fields?: string[];
+      id: string;
+      input: {
+        [key: string]: unknown;
+      };
+      label: string;
+      tone?: string;
+      tool: string;
+    };
+    PanelActionRequest: {
+      action_id: string;
+      confirmed?: boolean;
+      fields?: {
+        [key: string]: unknown;
+      };
+      idempotency_key: string;
+      revision: string;
+    };
+    PanelActionResponse: {
+      result: components["schemas"]["ToolResult"];
+    };
+    PanelBadge: {
+      count: number;
+      open_once?: boolean;
+      tone: string;
+    };
+    PanelBlock: {
+      action?: components["schemas"]["PanelAction"] | null;
+      actions?: components["schemas"]["PanelAction"][];
+      after?: components["schemas"]["PanelMedia"] | null;
+      before?: components["schemas"]["PanelMedia"] | null;
+      blocks?: components["schemas"]["PanelBlock"][];
+      collapsed?: boolean;
+      confirm?: components["schemas"]["PanelConfirmation"] | null;
+      edges?: components["schemas"]["PanelEdge"][];
+      fallback?: components["schemas"]["PanelBlock"];
+      fields?: components["schemas"]["PanelField"][];
+      filters?: components["schemas"]["PanelFilter"][];
+      groups?: components["schemas"]["PanelRowGroup"][];
+      hint?: string;
+      id?: string;
+      input?: {
+        [key: string]: unknown;
+      };
+      items?: components["schemas"]["PanelItem"][];
+      label?: string;
+      lanes?: components["schemas"]["PanelNode"][];
+      marks?: components["schemas"]["PanelMark"][];
+      mentions?: string[];
+      menu?: components["schemas"]["PanelAction"][];
+      metrics?: components["schemas"]["PanelMetric"][];
+      nodes?: components["schemas"]["PanelNode"][];
+      placeholder?: string;
+      primary?: components["schemas"]["PanelBlock"][];
+      range?: components["schemas"]["PanelRange"] | null;
+      replay?: boolean;
+      search?: boolean;
+      secondary?: components["schemas"]["PanelBlock"][];
+      segments?: components["schemas"]["PanelSegment"][];
+      series?: components["schemas"]["PanelMediaSeries"][];
+      sessions?: string[];
+      spans?: components["schemas"]["PanelSpan"][];
+      state?: components["schemas"]["PanelState"] | null;
+      submit?: components["schemas"]["PanelSubmit"] | null;
+      subtitle?: string;
+      table_label?: string;
+      tabs?: components["schemas"]["PanelTab"][];
+      text?: string;
+      title?: string;
+      tone?: string;
+      tool?: string;
+      /** Format: double */
+      total?: number;
+      type?: string;
+      /** Format: int64 */
+      unread_from?: number | null;
+      window?: components["schemas"]["PanelWindow"] | null;
+    };
+    PanelConfirmation: {
+      action_label: string;
+      body: string;
+      title: string;
+    };
+    PanelDescriptor: {
+      badge?: components["schemas"]["PanelBadge"] | null;
+      default_size?: string;
+      extension: string;
+      healthy: boolean;
+      icon: string;
+      id: string;
+      title: string;
+    };
+    PanelEdge: {
+      from: string;
+      to: string;
+      /** Format: double */
+      weight: number;
+    };
+    PanelError: {
+      code: string;
+      details?: {
+        [key: string]: unknown;
+      };
+      message: string;
+    };
+    PanelField: {
+      default?: unknown;
+      id: string;
+      label: string;
+      options?: string[];
+      required?: boolean;
+      type: string;
+    };
+    PanelFilter: {
+      id: string;
+      label: string;
+    };
+    PanelHostCapabilities: {
+      blocks: string[];
+      capabilities: string[];
+      protocol_version: number;
+    };
+    PanelItem: {
+      actions?: components["schemas"]["PanelAction"][];
+      author?: string;
+      id?: string;
+      key?: string;
+      kind?: string;
+      media?: components["schemas"]["PanelMedia"][];
+      /** Format: int64 */
+      number?: number | null;
+      since?: string;
+      spans?: components["schemas"]["PanelSpan"][];
+      text?: string;
+      time?: string;
+    };
+    PanelListResponse: {
+      panels: components["schemas"]["PanelDescriptor"][];
+    };
+    PanelMark: {
+      /** Format: int64 */
+      at: number;
+      lane: string;
+      ref: string;
+    };
+    PanelMedia: {
+      asset: string;
+      caption?: string;
+      meta?: string;
+      ref?: string;
+    };
+    PanelMediaSeries: {
+      id: string;
+      items: components["schemas"]["PanelMedia"][];
+      title: string;
+    };
+    PanelMetric: {
+      hint?: string;
+      label: string;
+      value: unknown;
+    };
+    PanelNode: {
+      id: string;
+      session_id?: string;
+      title: string;
+    };
+    PanelOpenRequest: {
+      attachment_token: string;
+      blocks?: string[];
+      capabilities?: string[];
+      protocol_version?: number;
+    };
+    PanelOpenResponse: {
+      capabilities: components["schemas"]["PanelHostCapabilities"];
+      first_frame: components["schemas"]["ViewFrame"];
+      missing?: string[];
+      revision: string;
+      stream_token: string;
+      view_session: string;
+    };
+    PanelRange: {
+      /** Format: int64 */
+      from: number;
+      /** Format: int64 */
+      to: number;
+    };
+    PanelReadResponse: {
+      more: boolean;
+      panel: string;
+      revision: string;
+      text: string;
+      tree: components["schemas"]["Panel"];
+    };
+    PanelRow: {
+      actions?: components["schemas"]["PanelAction"][];
+      children?: components["schemas"]["PanelRow"][];
+      detail?: components["schemas"]["PanelBlock"][];
+      id: string;
+      secondary_state?: string;
+      session?: components["schemas"]["PanelRowSession"] | null;
+      session_id?: string;
+      subtitle?: string;
+      tags?: string[];
+      title: string;
+    };
+    PanelRowGroup: {
+      collapsed?: boolean;
+      count: number;
+      rows: components["schemas"]["PanelRow"][];
+      title: string;
+    };
+    PanelRowSession: {
+      available: boolean;
+      last_activity?: string;
+      model?: string;
+      provider?: string;
+      state?: string;
+      worktree_id?: string;
+    };
+    PanelSegment: {
+      label: string;
+      tone: string;
+      /** Format: double */
+      value: number;
+    };
+    PanelSpan: {
+      /** Format: int64 */
+      from?: number;
+      id?: string;
+      lane?: string;
+      name?: string;
+      ref?: string;
+      text?: string;
+      /** Format: int64 */
+      to?: number;
+      tone?: string;
+      type?: string;
+      url?: string;
+    };
+    PanelState: {
+      tone: string;
+      word: string;
+    };
+    PanelSubmit: {
+      action: components["schemas"]["PanelAction"];
+      field?: string;
+    };
+    PanelTab: {
+      badge?: number | null;
+      blocks: components["schemas"]["PanelBlock"][];
+      id: string;
+      title: string;
+    };
+    PanelWindow: {
+      /** Format: int64 */
+      first: number;
+      has_earlier: boolean;
+      /** Format: int64 */
+      last: number;
+      /** Format: int64 */
+      total: number;
+    };
     ParticipantPolicy: {
       allowed_agent_names?: string[];
       preferred_agent_names?: string[];
@@ -17995,6 +18334,9 @@ export interface components {
       session_id: string;
       workspace_id: string;
       workspace_name: string;
+    };
+    SessionPanelErrorResponse: {
+      error: components["schemas"]["PanelError"];
     };
     SessionPayload: {
       activity?: components["schemas"]["RuntimeActivityPayload"] | null;
@@ -23433,6 +23775,7 @@ export interface components {
       empty?: components["schemas"]["EmptyState"] | null;
       form?: components["schemas"]["FormBody"] | null;
       grid?: components["schemas"]["GridBody"] | null;
+      panel?: components["schemas"]["Panel"];
       sections?: components["schemas"]["Section"][];
       view: string;
     };
@@ -64891,6 +65234,284 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listSessionPanels: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace ID */
+        workspace_id: string;
+        /** @description Session ID */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PanelListResponse"];
+        };
+      };
+      /** @description Session panel error */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+    };
+  };
+  readSessionPanel: {
+    parameters: {
+      query?: {
+        /** @description Select one panel tab */
+        tab?: string;
+        /** @description Collection sequence cursor */
+        after?: number;
+        /** @description Maximum collection items */
+        limit?: number;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace ID */
+        workspace_id: string;
+        /** @description Session ID */
+        session_id: string;
+        /** @description Canonical panel ID */
+        panel: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PanelReadResponse"];
+        };
+      };
+      /** @description Session panel error */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+    };
+  };
+  invokeSessionPanelAction: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace ID */
+        workspace_id: string;
+        /** @description Session ID */
+        session_id: string;
+        /** @description Canonical panel ID */
+        panel: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PanelActionRequest"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PanelActionResponse"];
+        };
+      };
+      /** @description Session panel error */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+    };
+  };
+  openSessionPanel: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace ID */
+        workspace_id: string;
+        /** @description Session ID */
+        session_id: string;
+        /** @description Canonical panel ID */
+        panel: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PanelOpenRequest"];
+      };
+    };
+    responses: {
+      /** @description Success */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PanelOpenResponse"];
+        };
+      };
+      /** @description Session panel error */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
+        };
+      };
+      /** @description Session panel error */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionPanelErrorResponse"];
         };
       };
     };

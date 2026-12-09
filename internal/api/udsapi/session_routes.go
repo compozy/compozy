@@ -1,6 +1,9 @@
 package udsapi
 
-import "github.com/gin-gonic/gin"
+import (
+	core "github.com/compozy/compozy/internal/api/core"
+	"github.com/gin-gonic/gin"
+)
 
 func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 	registerSessionProcessRoutes(api, handlers)
@@ -22,6 +25,7 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 	registerSessionLayoutRoutes(api, handlers)
 	workspaceSessions := api.Group("/workspaces/:workspace_id/sessions")
 	workspaceSessions.GET("", handlers.ListSessions)
+	core.RegisterSessionPanelRoutes(workspaceSessions, handlers.BaseHandlers)
 	registerSessionLinkRoutes(workspaceSessions, handlers)
 	{
 		workspaceSessions.GET("/:session_id/subagents", handlers.ListSessionSubagents)

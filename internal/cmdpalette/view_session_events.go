@@ -36,30 +36,26 @@ func (s *Service) AdmitEvent(ctx context.Context, token SessionToken, event View
 	}
 
 	s.viewSessionMu.Lock()
-	current := s.viewSessions[session.id]
-	if current != session {
+	control, err := s.checkViewEventLocked(session, event)
+	if err != nil {
 		s.viewSessionMu.Unlock()
-		return ErrViewSessionGone
-	}
-	if event.Seq <= session.lastSeq {
-		s.viewSessionMu.Unlock()
-		return ErrViewEventSeqNotIncreasing
-	}
-	control := session.controlEvent(event.Handler)
-	if control == "" && event.Revision != session.currentRevision {
-		s.viewSessionMu.Unlock()
-		return ErrViewEventRevisionStale
+		return err
 	}
 	if control == "" && !s.handlerAcceptsEventLocked(session, event.Handler) {
 		session.lastSeq = event.Seq
 		s.viewSessionMu.Unlock()
 		return nil
 	}
-	if control == ViewEventVisibility && !validViewVisibility(event.Args) {
-		s.viewSessionMu.Unlock()
-		return ErrViewEventInvalid
-	}
 	s.ackEffectsLocked(session, event.AckEffects)
+	if session.staticPanel() {
+		session.lastSeq = event.Seq
+		s.applyViewControlEventLocked(session, control, event)
+		if control == ViewEventResync {
+			s.deliverViewFrameLocked(session, session.lastFrame)
+		}
+		s.viewSessionMu.Unlock()
+		return nil
+	}
 	coalescible := viewEventIsCoalescible(session, event)
 	if !coalescible && len(session.actions) >= maxViewActionFlights {
 		s.viewSessionMu.Unlock()
@@ -70,6 +66,9 @@ func (s *Service) AdmitEvent(ctx context.Context, token SessionToken, event View
 	event.Generation = session.nextGeneration
 	s.applyViewControlEventLocked(session, control, event)
 	event.ViewSession = session.id
+	if session.panel != nil {
+		event.Revision = session.currentRevision
+	}
 	event.Args = append([]any(nil), event.Args...)
 	flightCtx, cancel := context.WithCancel(session.ctx)
 	flight := viewEventFlight{seq: event.Seq, generation: event.Generation, cancel: cancel}
@@ -88,6 +87,23 @@ func (s *Service) AdmitEvent(ctx context.Context, token SessionToken, event View
 	go s.watchViewEventDeadline(flightCtx, session, event.Generation)
 	go s.runViewEvent(flightCtx, session, extension, event, coalescible)
 	return nil
+}
+
+func (s *Service) checkViewEventLocked(session *viewSession, event ViewEvent) (string, error) {
+	if s.viewSessions[session.id] != session {
+		return "", ErrViewSessionGone
+	}
+	if event.Seq <= session.lastSeq {
+		return "", ErrViewEventSeqNotIncreasing
+	}
+	control := session.controlEvent(event.Handler)
+	if control == "" && event.Revision != session.clientRevision() {
+		return "", ErrViewEventRevisionStale
+	}
+	if control == ViewEventVisibility && !validViewVisibility(event.Args) {
+		return "", ErrViewEventInvalid
+	}
+	return control, nil
 }
 
 func (s *Service) watchViewEventDeadline(
@@ -178,6 +194,9 @@ func (s *Service) PublishFrame(ctx context.Context, token SessionToken, frame Vi
 			)
 		}
 	}
+	if err := s.acceptBoundPanelFrameLocked(session, validated); err != nil {
+		return err
+	}
 	s.acceptViewFrameLocked(session, validated)
 	return nil
 }
@@ -208,7 +227,7 @@ func (s *Service) runViewEvent(
 	coalescible bool,
 ) {
 	frame, err := s.viewPrograms.HandleProgramEvent(
-		ctx, session.profileLens, session.workspace, extension, event,
+		ctx, session.profileLens, session.providerWorkspace(), extension, event,
 	)
 	if err == nil && frame != nil {
 		if publishErr := s.PublishFrame(

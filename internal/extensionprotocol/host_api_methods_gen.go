@@ -47,6 +47,7 @@ const (
 	HostAPIMethodAgentsHeartbeatRollback  HostAPIMethod = "agents/heartbeat/rollback"
 	HostAPIMethodAgentsHeartbeatStatus    HostAPIMethod = "agents/heartbeat/status"
 	HostAPIMethodAgentsHeartbeatWake      HostAPIMethod = "agents/heartbeat/wake"
+	HostAPIMethodPanelsBadge              HostAPIMethod = "panels/badge"
 	HostAPIMethodViewPatch                HostAPIMethod = "view/patch"
 	HostAPIMethodAutomationJobs           HostAPIMethod = "automation/jobs"
 	HostAPIMethodAutomationJobsGet        HostAPIMethod = "automation/jobs/get"
@@ -132,6 +133,7 @@ var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodAgentsHeartbeatRollback,
 	HostAPIMethodAgentsHeartbeatStatus,
 	HostAPIMethodAgentsHeartbeatWake,
+	HostAPIMethodPanelsBadge,
 	HostAPIMethodViewPatch,
 	HostAPIMethodAutomationJobs,
 	HostAPIMethodAutomationJobsGet,
