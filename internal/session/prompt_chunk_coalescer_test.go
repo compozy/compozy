@@ -19,7 +19,7 @@ import (
 func TestPromptChunkCoalescing(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should redact a registered reply secret across durable batches before stop", func(t *testing.T) {
+	t.Run("Should redact a registered reply secret across batches and telemetry before stop", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		cleanupTestManager(t, h.manager)
@@ -30,7 +30,7 @@ func TestPromptChunkCoalescing(t *testing.T) {
 			filler       = "word "
 		)
 		h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
-			events := make(chan acp.AgentEvent, promptEventBatchMaxEvents+2)
+			events := make(chan acp.AgentEvent, promptEventBatchMaxEvents+4)
 			for range promptEventBatchMaxEvents - 1 {
 				events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: filler}
 			}
@@ -38,6 +38,8 @@ func TestPromptChunkCoalescing(t *testing.T) {
 				Type: acp.EventTypeAgentMessage, Text: "Answer " + secretPrefix,
 				Raw: []byte(`{"content":{"type":"text","text":"Answer ` + secretPrefix + `"}}`),
 			}
+			events <- acp.AgentEvent{Type: acp.EventTypeUsage, Usage: &acp.TokenUsage{OutputTokens: new(int64(1))}}
+			events <- acp.AgentEvent{Type: acp.EventTypeRuntimeProgress, Text: "Still working"}
 			events <- acp.AgentEvent{
 				Type: acp.EventTypeAgentMessage, Text: secretSuffix + " then ki",
 				Raw: []byte(`{"content":{"type":"text","text":"` + secretSuffix + ` then ki"}}`),
@@ -59,6 +61,10 @@ func TestPromptChunkCoalescing(t *testing.T) {
 		if got := strings.Join(agentEventTexts(events, acp.EventTypeAgentMessage), ""); got != want {
 			t.Fatal("stream did not redact the split secret while preserving ordinary text")
 		}
+		if countAgentEvents(events, acp.EventTypeUsage) != 1 ||
+			countAgentEvents(events, acp.EventTypeRuntimeProgress) != 1 {
+			t.Fatal("telemetry updates must still be delivered while the assistant reply is being redacted")
+		}
 		notifications := h.notifier.eventsForSession(target.ID)
 		if slices.ContainsFunc(notifications, func(event acp.AgentEvent) bool {
 			return strings.Contains(string(event.Raw), secretPrefix) ||
@@ -77,7 +83,11 @@ func TestPromptChunkCoalescing(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(page.Entries) != 2 || transcript.UIMessageText(page.Entries[1].Message) != want {
+		if len(page.Entries) != 2 {
+			t.Fatalf("conversation contains %d messages, want 2", len(page.Entries))
+		}
+		got := strings.Join(strings.Fields(transcript.UIMessageText(page.Entries[1].Message)), " ")
+		if got != want {
 			t.Fatal("stopped-session transcript did not retain the redacted reply")
 		}
 	})

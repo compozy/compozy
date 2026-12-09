@@ -29,14 +29,22 @@ func (c *promptChunkCoalescer) hasPending() bool {
 }
 
 func (c *promptChunkCoalescer) redactReply(event acp.AgentEvent) acp.AgentEvent {
-	if event.Type != acp.EventTypeAgentMessage || event.ParentToolCallID() != "" {
+	switch event.Type {
+	case acp.EventTypeAgentMessage:
+		if event.ParentToolCallID() != "" {
+			c.finishReply()
+			return event
+		}
+		c.replyAt = event.Timestamp
+		if text := c.replyRedaction.Append(event.Text); text != event.Text {
+			event.Text = text
+			event.Raw = nil
+		}
+	case acp.EventTypeUsage, acp.EventTypeRuntimeProgress, acp.EventTypeRuntimeWarning,
+		acp.EventTypeNativeTask, acp.EventTypeAvailableCommands:
+		// Observations can arrive between chunks of the same reply.
+	default:
 		c.finishReply()
-		return event
-	}
-	c.replyAt = event.Timestamp
-	if text := c.replyRedaction.Append(event.Text); text != event.Text {
-		event.Text = text
-		event.Raw = nil
 	}
 	return event
 }
