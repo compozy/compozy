@@ -524,7 +524,9 @@ other command in this walkthrough reads state or runs a dry run, and changes not
        compozy agent info <agent> --workspace <ref> -o json
 
    Proof: `kind` is `always_on` and `definition_digest` is set. `effective_runtime.permissions` is
-   the level of the main session. Read `diagnostics` for loader warnings. If the read returns
+   the starting level of a new main session. The running main can differ after a definition change
+   or a reviewer fallback. Read its `effective_permissions` with `compozy__session_status` and
+   `result_view: "full"`. Read `diagnostics` for loader warnings. If the read returns
    not found, the daemon did not load the file. See Setup Workflow for common causes.
 
 2. **Validate HEARTBEAT.md.** Send the file body to the daemon validator:
@@ -534,7 +536,7 @@ other command in this walkthrough reads state or runs a dry run, and changes not
    Proof: `valid` is `true` and no entry in `diagnostics` has `severity: error`. For a valid body,
    `authority.digest` and `authority.status` describe its check-in block. This command does not
    save the file and does not read script approval. A body can validate while its script waits for
-   approval. Run `compozy agent heartbeat inspect <agent>` to read the saved policy.
+   approval. Run `compozy agent heartbeat inspect <agent> --workspace <ref>` to read the saved policy.
 
 3. **Approve the scripts.** Read the source catalog:
 
@@ -563,12 +565,12 @@ other command in this walkthrough reads state or runs a dry run, and changes not
 
        compozy agent instance show <agent> --workspace <ref> -o json
 
-   Proof: `state` is `active`, `checks_enabled` is `true`, `main_session_id` is set, and
-   `authority_status` is `approved`, or `none` without a check-in block. Each entry in `sources`
-   names its `status`. Treat `awaiting_approval: true` as a blocker, even before the first poll.
-   `next_wake_at` shows the next timer check. A new instance runs its first timer check one cadence
-   after creation. Upgraded instances keep checks off until the operator runs
-   `compozy agent instance checks on <agent>`.
+   Proof: in the `instance` object, `state` is `active`, `checks_enabled` is `true`,
+   `main_session_id` is set, and `authority_status` is `approved`, or `none` without a check-in
+   block. Each entry in `instance.sources` names its `status`. Treat `awaiting_approval: true` as a
+   blocker, even before the first poll. `next_wake_at` shows the next timer check. A new instance
+   runs its first timer check one cadence after creation. Upgraded instances keep checks off until
+   the operator runs `compozy agent instance checks on <agent> --workspace <ref>`.
 
 6. **Read the heartbeat status.** Read the policy and the wake state of the main session:
 
@@ -577,8 +579,8 @@ other command in this walkthrough reads state or runs a dry run, and changes not
    Proof: `valid`, `enabled`, and `active` are `true`. `session_health.eligible_for_wake` is `true`.
    Otherwise `session_health.ineligibility_reason` names the cause. Add `--include-wake-events` to
    read recent wake decisions. To test the wake gates without a prompt, run
-   `compozy agent heartbeat wake <agent> --session <main-session-id> --dry-run`. The dry run writes
-   nothing and returns `decision.result` and `decision.reason`.
+   `compozy agent heartbeat wake <agent> --session <main-session-id> --workspace <ref> --dry-run`.
+   The dry run writes nothing. Its JSON output has `result` and `reason` at the top level.
 
 7. **Run a dry-run check.** Poll the sources without a model turn:
 
@@ -600,14 +602,14 @@ other command in this walkthrough reads state or runs a dry run, and changes not
 
    Read the result in this order:
 
-   - `compozy agent instance check-ins <agent> --workspace <ref> -o json` gives `result`, `reason`,
-     `proposals`, and `tool_calls` for each check.
-   - `compozy agent instance reports <agent> --workspace <ref> -o json` gives each proposal. Read its
-     `action`, `item_keys`, `sources`, and `auto_accept_status`.
+   - `compozy agent instance check-ins <agent> --workspace <ref> -o json` lists `check_ins`. Each
+     entry gives `result`, `reason`, `proposals`, and `tool_calls`.
+   - `compozy agent instance reports <agent> --workspace <ref> -o json` lists `reports`. Read
+     `action`, `item_keys`, `sources`, and `auto_accept_status` for each entry in `proposals`.
    - `auto_accept_status: picked` means the daemon sent the action to the main session. `none` means
-     no automatic pick occurred, for example with `auto_accept: false`. Pick it with
-     `compozy agent instance pick <agent> <report-id> <n>`. `unapproved`, `no_main`, `inactive`,
-     `limit`, and `queue_full` name the blocker.
+     no automatic pick occurred, for example with `auto_accept: false`. Pick proposal `<n>` with
+     `compozy agent instance pick <agent> <report-id> <n> --workspace <ref>`. `unapproved`,
+     `no_main`, `inactive`, `limit`, and `queue_full` name the blocker.
    - Read the main session transcript. It shows whether the agent ran the action instructions.
 
 9. **Optional: launch a child from the instance.** Do this step only when an action delegates work.
