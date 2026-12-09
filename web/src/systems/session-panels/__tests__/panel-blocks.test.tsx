@@ -325,7 +325,11 @@ describe("media blocks (US-034)", () => {
       "/assets/after-thumb.png"
     );
     fireEvent.click(within(billing).getByRole("button", { name: /^Compare$/ }));
-    expect(within(billing).getByRole("slider")).toBeInTheDocument();
+    // An edge-aligned Base UI thumb stays `visibility: hidden` until it measures its control, and
+    // jsdom has no layout, so the query includes hidden elements.
+    expect(
+      within(billing).getByRole("slider", { name: "Compare Billing", hidden: true })
+    ).toBeInTheDocument();
     expect(
       within(billing)
         .getAllByRole("img", { name: "Before" })

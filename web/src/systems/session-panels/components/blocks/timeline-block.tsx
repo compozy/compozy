@@ -10,11 +10,10 @@ import {
 } from "@compozy/ui";
 import { ChartBar, Pause, Play, RotateCcw } from "@compozy/ui/icons";
 
-import { usePanelReplay, type PanelReplayPreset } from "../../hooks/use-panel-replay";
-import { PANEL_REPLAY_HANDLER, panelReplayArgs } from "../../lib/panel-events";
+import type { PanelReplayPreset, usePanelReplay } from "../../hooks/use-panel-replay";
+import { panelTimelineAt, usePanelTimeline } from "../../hooks/use-panel-timeline";
 import { laneSpanTone, panelRefLabel } from "../../lib/panel-format";
 import type { PanelBlock, PanelMark, PanelSpan } from "../../types";
-import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { PanelMemberAvatar } from "./panel-member-avatar";
 
 const LEGEND_LABELS: Record<LaneChartSpanTone, string> = {
@@ -80,19 +79,6 @@ function chartMarks(marks: readonly PanelMark[]): LaneChartMark[] {
   return out;
 }
 
-/** The axis: the block's `range`, else the bounds of its spans and marks. */
-function timelineRange(block: PanelBlock): { from: number; to: number } | null {
-  if (block.range && block.range.to > block.range.from) return block.range;
-  const times = [
-    ...(block.spans ?? []).flatMap(span => [span.from, span.to]),
-    ...(block.marks ?? []).map(mark => mark.at),
-  ].filter((value): value is number => typeof value === "number" && Number.isFinite(value));
-  if (times.length === 0) return null;
-  const from = Math.min(...times);
-  const to = Math.max(...times);
-  return to > from ? { from, to } : { from, to: from + 60_000 };
-}
-
 function legendFor(spans: readonly LaneChartSpan[]): LaneChartLegendItem[] {
   const present = new Set(spans.map(span => span.tone));
   return LEGEND_ORDER.filter(tone => present.has(tone)).map(tone => ({
@@ -147,23 +133,40 @@ function ReplayControls({ replay }: { replay: ReturnType<typeof usePanelReplay> 
   );
 }
 
+function ReplayPosition({
+  replay,
+  cursorMs,
+}: {
+  replay: ReturnType<typeof usePanelReplay>;
+  cursorMs: number;
+}) {
+  return (
+    <>
+      <PillGroup
+        aria-label="Replay position preset"
+        items={POSITION_ITEMS}
+        onChange={next => {
+          if (next !== "") replay.selectPreset(next);
+        }}
+        size="sm"
+        value={replay.activePreset ?? ""}
+      />
+      {replay.activePreset !== "live" ? (
+        <span className="shrink-0 text-micro text-subtle tabular-nums">
+          {formatCursor(cursorMs)}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 /**
  * `timeline`: one lane per entry over a time axis, with spans, marks and, when the block asks for
  * `replay`, an operator-driven replay cursor (US-023 AC-1, AC-2). Each new cursor position goes to
  * the program as a `replay` event, so other blocks can show the state at that time.
  */
 export function TimelineBlock({ block }: { block: PanelBlock }) {
-  const { sendEvent } = usePanelBlockHost();
-  const range = timelineRange(block);
-  const initialRatio =
-    range && typeof block.playhead === "number"
-      ? (block.playhead - range.from) / (range.to - range.from)
-      : 1;
-  const replay = usePanelReplay(ratio => {
-    if (!range) return;
-    const at = Math.round(range.from + (range.to - range.from) * ratio);
-    sendEvent?.(PANEL_REPLAY_HANDLER, panelReplayArgs(block.id, at, ratio >= 1));
-  }, initialRatio);
+  const { range, initialRatio, replay } = usePanelTimeline(block);
   const lanes = block.lanes ?? [];
   if (!range || lanes.length === 0) {
     return (
@@ -177,7 +180,7 @@ export function TimelineBlock({ block }: { block: PanelBlock }) {
   const marks = chartMarks(block.marks ?? []);
   const replayable = block.replay === true;
   const cursor = replayable ? replay.ratio : initialRatio;
-  const cursorMs = Math.round(range.from + (range.to - range.from) * cursor);
+  const cursorMs = panelTimelineAt(range, cursor);
   const visibleMarks = marks.filter(mark => Date.parse(mark.at) <= cursorMs).length;
 
   return (
@@ -201,24 +204,7 @@ export function TimelineBlock({ block }: { block: PanelBlock }) {
         scrubberLabel="Replay position"
         scrubberLeading={replayable ? <ReplayControls replay={replay} /> : undefined}
         scrubberTrailing={
-          replayable ? (
-            <>
-              <PillGroup
-                aria-label="Replay position preset"
-                items={POSITION_ITEMS}
-                onChange={next => {
-                  if (next !== "") replay.selectPreset(next);
-                }}
-                size="sm"
-                value={replay.activePreset ?? ""}
-              />
-              {replay.activePreset !== "live" ? (
-                <span className="shrink-0 text-micro text-subtle tabular-nums">
-                  {formatCursor(cursorMs)}
-                </span>
-              ) : null}
-            </>
-          ) : undefined
+          replayable ? <ReplayPosition cursorMs={cursorMs} replay={replay} /> : undefined
         }
         spans={spans}
       />

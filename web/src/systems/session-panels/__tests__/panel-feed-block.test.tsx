@@ -156,6 +156,9 @@ describe("feed block [UT-046]", () => {
     const viewport = feed.viewport();
     const before = viewport.scrollTop;
     expect(before).toBeGreaterThan(0);
+    // A browser reports the opening scroll with a scroll event; the layout stub only moves
+    // scrollTop, and the virtualizer reads its offset from scroll events alone.
+    fireEvent.scroll(viewport);
 
     fireEvent.click(screen.getByRole("button", { name: "Go to #28" }));
     fireEvent.scroll(viewport);

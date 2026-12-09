@@ -8,9 +8,11 @@ import { SUBAGENT_ROSTER_ROW_FRAME } from "@/systems/session/components/subagent
 
 import { usePanelBoundSession } from "../../hooks/use-panel-bound-session";
 import type { PanelBoundSession } from "../../lib/panel-bound-session";
-import type { PanelBlock, PanelRow } from "../../types";
+import { panelRowActionSlots, panelRowDetail } from "../../lib/panel-list-row";
+import type { PanelAction, PanelBlock, PanelRow } from "../../types";
 import { PanelActionButton, PanelActionMenu } from "./panel-action-button";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
+import { usePanelListRow } from "../../hooks/use-panel-list-row";
 import { PanelBlockDialog } from "./panel-block-dialog";
 import {
   DeletedSessionRow,
@@ -101,6 +103,50 @@ function PlainRowText({ row }: { row: PanelRow }) {
   );
 }
 
+function RowText({ row, bound, deleted }: { row: PanelRow; bound?: RowSession; deleted: boolean }) {
+  if (deleted) return <DeletedSessionRow row={row} />;
+  if (bound) return <PanelSessionRowText bound={bound} row={row} />;
+  return <PlainRowText row={row} />;
+}
+
+/** The row actions: a primary button and the overflow menu, which also opens the row dialogs. */
+function RowActions({
+  title,
+  actions,
+  dialogs,
+}: {
+  title: string;
+  actions: readonly PanelAction[];
+  dialogs: readonly PanelBlock[];
+}) {
+  const [dialogId, setDialogId] = useState<string>();
+  const dialog = dialogs.find(block => block.id === dialogId);
+  const { primary, menuItems } = panelRowActionSlots(actions, dialogs);
+  const hasDialogs = dialogs.length > 0;
+  return (
+    <>
+      {primary ? <PanelActionButton action={primary} /> : null}
+      {menuItems.length > 0 || hasDialogs ? (
+        <PanelActionMenu
+          iconOnly
+          items={menuItems}
+          label={`More actions for ${title}`}
+          trailing={
+            hasDialogs
+              ? dialogs.map(block => (
+                  <DropdownMenuItem key={block.id} onClick={() => setDialogId(block.id)}>
+                    {block.type === "composer" ? "Message" : block.title}
+                  </DropdownMenuItem>
+                ))
+              : undefined
+          }
+        />
+      ) : null}
+      {dialog ? <PanelBlockDialog block={dialog} onClose={() => setDialogId(undefined)} /> : null}
+    </>
+  );
+}
+
 function RowTrail({
   row,
   openSession,
@@ -117,11 +163,8 @@ function RowTrail({
   dialogs: readonly PanelBlock[];
 }) {
   const actions = row.actions ?? [];
-  const [dialogId, setDialogId] = useState<string>();
-  const dialog = dialogs.find(block => block.id === dialogId);
-  const [primary, ...overflow] = dialogs.length ? [] : actions;
-  const menuItems = dialogs.length ? actions : overflow;
   if (!openSession && actions.length === 0 && !hasDetail && !dialogs.length) return null;
+  const showDetailsToggle = actions.length === 0 && hasDetail;
   return (
     <div className="flex shrink-0 items-center gap-1 self-center">
       {openSession ? (
@@ -136,29 +179,10 @@ function RowTrail({
           <ArrowUpRight aria-hidden="true" className="size-3.5" />
         </Button>
       ) : null}
-      {primary ? <PanelActionButton action={primary} /> : null}
-      {menuItems.length || dialogs.length ? (
-        <PanelActionMenu
-          iconOnly
-          items={menuItems}
-          label={`More actions for ${row.title}`}
-          trailing={
-            dialogs.length
-              ? dialogs.map(block => (
-                  <DropdownMenuItem key={block.id} onClick={() => setDialogId(block.id)}>
-                    {block.type === "composer" ? "Message" : block.title}
-                  </DropdownMenuItem>
-                ))
-              : undefined
-          }
-        />
-      ) : null}
-      {dialog ? <PanelBlockDialog block={dialog} onClose={() => setDialogId(undefined)} /> : null}
-      {actions.length === 0 && hasDetail ? (
+      <RowActions actions={actions} dialogs={dialogs} title={row.title} />
+      {showDetailsToggle ? (
         <Button
-          aria-label={
-            detailOpen ? `Hide details for ${row.title}` : `Show details for ${row.title}`
-          }
+          aria-label={`${detailOpen ? "Hide" : "Show"} details for ${row.title}`}
           onClick={onToggleDetail}
           size="xs"
           type="button"
@@ -167,6 +191,59 @@ function RowTrail({
           {detailOpen ? "Hide" : "Details"}
         </Button>
       ) : null}
+    </div>
+  );
+}
+
+/** The fold toggle of a member row's helpers, shown in the inspector layout only. */
+function HelpersToggle({
+  title,
+  count,
+  folded,
+  onToggle,
+}: {
+  title: string;
+  count: number;
+  folded: boolean;
+  onToggle: () => void;
+}) {
+  if (count === 0) return null;
+  const Chevron = folded ? ChevronRight : ChevronDown;
+  return (
+    <Button
+      aria-expanded={!folded}
+      aria-label={`${folded ? "Show" : "Hide"} ${count} helpers for ${title}`}
+      onClick={onToggle}
+      size="xs"
+      type="button"
+      variant="quiet"
+    >
+      <Chevron aria-hidden="true" />+{count}
+    </Button>
+  );
+}
+
+function RowChildren({
+  rows,
+  depth,
+  blockId,
+  onInspect,
+}: {
+  rows: readonly PanelRow[];
+  depth: number;
+  blockId?: string;
+  onInspect?: (row: PanelRow) => void;
+}) {
+  if (rows.length === 0) return null;
+  return (
+    <div className="pl-3">
+      <TreeBranch>
+        {rows.map(child => (
+          <TreeBranchNode key={child.id}>
+            <PanelListRow blockId={blockId} depth={depth + 1} onInspect={onInspect} row={child} />
+          </TreeBranchNode>
+        ))}
+      </TreeBranch>
     </div>
   );
 }
@@ -187,26 +264,16 @@ function ListRowFrame({
   sessionId?: string;
   deleted?: boolean;
 }) {
-  const { renderBlocks, onOpenSession, sendEvent } = usePanelBlockHost();
-  const [detailOpen, setDetailOpen] = useState(() => initiallyExpanded);
-  const [helpersFolded, setHelpersFolded] = useState(() => Boolean(onInspect));
-  const details = (row.detail ?? []).filter(
-    block => !block.title || (block.type !== "form" && block.type !== "composer")
-  );
-  const dialogs = deleted
-    ? []
-    : (row.detail ?? []).filter(block => !details.includes(block) && block.id);
+  const state = usePanelListRow({
+    row,
+    blockId,
+    onInspect,
+    initiallyExpanded,
+    liveSessionId: bound?.kind === "live" ? sessionId : undefined,
+  });
+  const { details, dialogs } = panelRowDetail(row.detail, deleted);
   const hasDetail = details.length > 0;
-  const toggleDetail = () => {
-    if (onInspect) {
-      onInspect(row);
-      return;
-    }
-    setDetailOpen(!detailOpen);
-    if (blockId) sendEvent?.("focus", [{ block: blockId, member: detailOpen ? "" : row.id }]);
-  };
-  const openSession =
-    bound?.kind === "live" && sessionId && onOpenSession ? () => onOpenSession(sessionId) : null;
+  const showDetail = hasDetail && state.detailOpen;
   const children = row.children ?? [];
   return (
     <div
@@ -217,77 +284,49 @@ function ListRowFrame({
     >
       <div className={cn(SUBAGENT_ROSTER_ROW_FRAME, "min-h-10 items-center pl-2")}>
         <button
-          aria-expanded={hasDetail && !onInspect ? detailOpen : undefined}
+          aria-expanded={hasDetail && !onInspect ? state.detailOpen : undefined}
           className="flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 text-left outline-none focus-visible:shadow-focus-inset disabled:cursor-default"
           disabled={!hasDetail}
-          onClick={toggleDetail}
+          onClick={state.toggleDetail}
           type="button"
         >
           <RowLeading
             bound={bound}
             depth={depth}
-            detailOpen={detailOpen}
+            detailOpen={state.detailOpen}
             hasDetail={hasDetail}
             row={row}
           />
-          {deleted ? (
-            <DeletedSessionRow row={row} />
-          ) : bound ? (
-            <PanelSessionRowText bound={bound} row={row} />
-          ) : (
-            <PlainRowText row={row} />
-          )}
+          <RowText bound={bound} deleted={deleted} row={row} />
         </button>
-        {onInspect && children.length > 0 ? (
-          <Button
-            aria-expanded={!helpersFolded}
-            aria-label={`${helpersFolded ? "Show" : "Hide"} ${children.length} helpers for ${row.title}`}
-            onClick={() => setHelpersFolded(folded => !folded)}
-            size="xs"
-            type="button"
-            variant="quiet"
-          >
-            {helpersFolded ? (
-              <ChevronRight aria-hidden="true" />
-            ) : (
-              <ChevronDown aria-hidden="true" />
-            )}
-            +{children.length}
-          </Button>
+        {onInspect ? (
+          <HelpersToggle
+            count={children.length}
+            folded={state.helpersFolded}
+            onToggle={state.toggleHelpers}
+            title={row.title}
+          />
         ) : null}
         <RowTrail
-          detailOpen={detailOpen}
+          detailOpen={state.detailOpen}
           dialogs={dialogs}
           hasDetail={hasDetail}
-          onToggleDetail={toggleDetail}
-          openSession={openSession}
+          onToggleDetail={state.toggleDetail}
+          openSession={state.openSession}
           row={deleted ? { ...row, actions: [] } : row}
         />
       </div>
-      {hasDetail && detailOpen ? (
+      {showDetail ? (
         <div
           className="mt-1 mb-1 ml-2 flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-canvas-soft p-2.5"
           data-testid={`panel-list-row-${row.id}-detail`}
         >
-          {renderBlocks(details)}
+          {state.renderBlocks(details)}
         </div>
       ) : null}
-      {children.length > 0 && !helpersFolded ? (
-        <div className="pl-3">
-          <TreeBranch>
-            {children.map(child => (
-              <TreeBranchNode key={child.id}>
-                <PanelListRow
-                  blockId={blockId}
-                  depth={depth + 1}
-                  onInspect={onInspect}
-                  row={child}
-                />
-              </TreeBranchNode>
-            ))}
-          </TreeBranch>
-        </div>
-      ) : null}
+      {state.helpersFolded ? null : (
+        <RowChildren blockId={blockId} depth={depth} onInspect={onInspect} rows={children} />
+      )}
     </div>
   );
 }

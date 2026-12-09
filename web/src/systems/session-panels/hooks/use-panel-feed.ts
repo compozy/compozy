@@ -5,22 +5,28 @@ import { useEffect, useRef, useState } from "react";
 import {
   FEED_EVENT,
   FEED_RANGE_PAGE,
-  FEED_RANGE_TIMEOUT_MS,
+  feedCitesEarlierPage,
   feedEarlierCount,
   feedEarlierRange,
   feedEstimateSize,
   feedHasEarlier,
   feedRows,
   feedUnreadCount,
+  feedUnreadFrom,
   type FeedRow,
 } from "../lib/panel-feed";
 import type { PanelBlock } from "../types";
+import { usePanelFeedEarlier, type PanelFeedEarlierStatus } from "./use-panel-feed-earlier";
 import { usePanelFeedFilters, type PanelFeedFilters } from "./use-panel-feed-filters";
 
-/** One "Load earlier" request, open until the window's first item moves. */
-interface EarlierRequest {
-  from: number;
-  timedOut: boolean;
+/**
+ * "Go to newest" shows for a program label, or when new items arrived below a list that
+ * overflows while the reader is away from the end.
+ */
+function newestCueShown(label: PanelBlock["label"], list: VirtualListController<FeedRow>) {
+  if (label) return true;
+  const overflowing = list.totalSize > (list.virtualizer.scrollRect?.height ?? 0);
+  return overflowing && !list.isAtEnd && list.newBelowCount > 0;
 }
 
 export interface PanelFeed {
@@ -35,7 +41,7 @@ export interface PanelFeed {
   flashingNumber: number | null;
   earlierCount: number;
   hasEarlier: boolean;
-  earlierStatus: "idle" | "loading" | "failed";
+  earlierStatus: PanelFeedEarlierStatus;
   /** New items arrived below a list that overflows while the reader is away from the end. */
   showNewest: boolean;
   loadEarlier: () => void;
@@ -68,18 +74,15 @@ export function usePanelFeed(
   const [markedNumber, setMarkedNumber] = useState<number | null>(initialCitation);
   const [flashingNumber, setFlashingNumber] = useState<number | null>(null);
   const [readThrough, setReadThrough] = useState<number | null>(null);
-  const [earlier, setEarlier] = useState<EarlierRequest | null>(null);
   const pendingJump = useRef(initialCitation);
   const pendingNewest = useRef(false);
 
   const send = (handler: string, payload: Record<string, unknown>) =>
     sendEvent?.(handler, [{ block: blockId, ...payload }]);
   const filters = usePanelFeedFilters(block, send);
+  const earlier = usePanelFeedEarlier(feedWindow, send);
 
-  const unreadFrom =
-    typeof block.unread_from === "number" && block.unread_from !== readThrough
-      ? block.unread_from
-      : null;
+  const unreadFrom = feedUnreadFrom(block.unread_from, readThrough);
   const rows = feedRows(items, unreadFrom, nowMs);
   const [initialScroll] = useState(() => {
     const unread = rows.find(row => row.unread);
@@ -104,30 +107,14 @@ export function usePanelFeed(
     if (row && list.scrollToKey(row.key, "center")) pendingJump.current = null;
   });
 
-  const requestEarlier = (through?: number) => {
-    const range = feedEarlierRange(feedWindow, through);
-    if (!range || !feedWindow) return;
-    const from = feedWindow.first;
-    setEarlier({ from, timedOut: false });
-    send(FEED_EVENT.range, { first: range.first, last: range.last });
-    window.setTimeout(() => {
-      setEarlier(current => (current?.from === from ? { from, timedOut: true } : current));
-    }, FEED_RANGE_TIMEOUT_MS);
-  };
-
   const jumpTo = (number: number) => {
     setMarkedNumber(number);
     setFlashingNumber(reducedMotion ? null : number);
     const row = rows.find(candidate => candidate.number === number);
     if (row && list.scrollToKey(row.key, "center")) return;
     pendingJump.current = number;
-    if (
-      feedWindow &&
-      !filters.filtering &&
-      number < feedWindow.first &&
-      feedWindow.first - number < FEED_RANGE_PAGE
-    ) {
-      requestEarlier(number);
+    if (!filters.filtering && feedCitesEarlierPage(feedWindow, number)) {
+      earlier.request(number);
       return;
     }
     filters.resetFilters();
@@ -144,8 +131,6 @@ export function usePanelFeed(
     if (newest !== null) send(FEED_EVENT.focus, { read_through: newest });
   };
 
-  const pending = earlier !== null && feedWindow !== null && earlier.from === feedWindow.first;
-  const overflowing = list.totalSize > (list.virtualizer.scrollRect?.height ?? 0);
   return {
     list,
     rows,
@@ -156,9 +141,9 @@ export function usePanelFeed(
     flashingNumber,
     earlierCount: block.label ? 0 : feedEarlierCount(feedWindow, items.length),
     hasEarlier: feedHasEarlier(feedWindow, items.length) && feedEarlierRange(feedWindow) !== null,
-    earlierStatus: !pending ? "idle" : earlier?.timedOut ? "failed" : "loading",
-    showNewest: Boolean(block.label) || (overflowing && !list.isAtEnd && list.newBelowCount > 0),
-    loadEarlier: () => requestEarlier(filters.filtering ? 1 : undefined),
+    earlierStatus: earlier.status,
+    showNewest: newestCueShown(block.label, list),
+    loadEarlier: () => earlier.request(filters.filtering ? 1 : undefined),
     jumpTo,
     endFlash: () => setFlashingNumber(null),
     clearMark: () => {

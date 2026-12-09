@@ -1,7 +1,7 @@
 import dagre from "@dagrejs/dagre";
 import type { Edge, Node } from "@xyflow/react";
 
-import type { PanelEdge, PanelNode } from "../types";
+import type { PanelBlock, PanelEdge, PanelNode } from "../types";
 
 /** Above this many nodes the graph uses the compact layout (US-023 EC-2, UT-049). */
 export const PANEL_GRAPH_COMPACT_THRESHOLD = 16;
@@ -222,4 +222,32 @@ export function layoutPanelGraph(
     density,
     height: placement.height,
   };
+}
+
+/** The selection that an attached message sheet opens with: its first one or two mentions. */
+export function panelGraphSheetSelection(
+  feed: PanelBlock | undefined
+): PanelGraphSelection | undefined {
+  const [from, to] = feed?.spans?.filter(span => span.type === "mention") ?? [];
+  if (!from?.name) return undefined;
+  return {
+    edgeKey: to?.name ? panelGraphLinkKey(from.name, to.name) : null,
+    nodeId: to?.name ? null : from.name,
+    hoveredNodeId: null,
+  };
+}
+
+/** The message count of the sheet's selection: one edge's weight, or every edge of one node. */
+export function panelGraphSheetMentionCount(
+  feed: PanelBlock,
+  links: readonly PanelGraphLink[]
+): number {
+  const selection = panelGraphSheetSelection(feed);
+  if (!selection) return 0;
+  const { nodeId, edgeKey } = selection;
+  if (edgeKey) return links.find(link => link.key === edgeKey)?.weight ?? 0;
+  return links.reduce(
+    (count, link) => count + (link.from === nodeId || link.to === nodeId ? link.weight : 0),
+    0
+  );
 }

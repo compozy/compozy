@@ -1,23 +1,22 @@
 import { ConfirmDialog } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
-import { use, useState, type ReactNode } from "react";
+import { use, type ReactNode } from "react";
 
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
-import { extensionAssetUrl, type PanelScope } from "../adapters/session-panels-api";
+import type { PanelScope } from "../adapters/session-panels-api";
 import type { UsePanelActionsResult } from "../hooks/use-panel-actions";
-import { usePanelFocusTab } from "../hooks/use-panel-focus-tab";
-import { usePanelHostSession } from "../hooks/use-panel-host-session";
+import { usePanelHostView } from "../hooks/use-panel-host-view";
 import { panelSignalTone } from "../lib/panel-format";
-import { FEED_RANGE_PAGE } from "../lib/panel-feed";
-import { PANEL_TAB_SELECT_HANDLER, type PanelPhase } from "../lib/panel-session";
+import type { PanelPhase } from "../lib/panel-session";
 import {
   PANEL_HOST_CAPABILITIES,
   type PanelBlock,
   type PanelDescriptor,
   type PanelTab,
+  type PanelTree,
 } from "../types";
-import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
+import { PanelBlockHostContext } from "../contexts/panel-block-context";
 import { MemberRoster } from "./blocks/member-roster";
 import { SUPPORTED_PANEL_BLOCKS } from "./blocks/panel-block-registry";
 import { PanelBlockList, PanelBlockView } from "./blocks/panel-block-view";
@@ -56,16 +55,6 @@ export interface SessionPanelHostProps {
 
 const CRASHED_TABS_CLASS =
   "[&_[data-slot=session-panel-tabs]]:pointer-events-none [&_[data-slot=session-panel-tabs]]:opacity-45";
-
-/** The stored tab when the tree still has it, else the first root tab. */
-function currentTabOf(tabs: readonly PanelTab[], activeTab: string | undefined) {
-  return tabs.find(tab => tab.id === activeTab) ?? tabs[0];
-}
-
-/** Off the first tab, the header block condenses to one row. */
-function headerCondensedFor(tabs: readonly PanelTab[], currentTab: PanelTab | undefined): boolean {
-  return tabs.length > 0 && currentTab !== undefined && currentTab.id !== tabs[0]?.id;
-}
 
 function frameTabs(tabs: readonly PanelTab[]) {
   return tabs.map(tab => ({ value: tab.id, label: tab.title, count: tab.badge ?? undefined }));
@@ -113,85 +102,59 @@ function PanelActionConfirm({ actions }: { actions: UsePanelActionsResult }) {
   );
 }
 
+function renderPanelBlocks(blocks: readonly PanelBlock[] | undefined) {
+  return <PanelBlockList blocks={blocks} />;
+}
+
+/** The panel body: the tab on screen, then the tree's root blocks. */
+function PanelHostBody({
+  extension,
+  tree,
+  currentTab,
+  citationKey,
+  revision,
+}: {
+  extension: string;
+  revision: string | undefined;
+  tree: PanelTree;
+  currentTab: PanelTab | undefined;
+  citationKey: string | number | undefined;
+}) {
+  const showMembers = extension === "swarm" && currentTab?.id === "members";
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-3 px-4 py-3" data-revision={revision}>
+      {currentTab && showMembers ? (
+        <PanelBlockBoundary blockType="list" key={tree.header?.id}>
+          <MemberRoster blocks={currentTab.blocks} />
+        </PanelBlockBoundary>
+      ) : null}
+      {currentTab && !showMembers ? (
+        <PanelBlockList
+          blocks={currentTab.blocks}
+          key={`${tree.header?.id ?? ""}:${currentTab.id}:${citationKey}`}
+        />
+      ) : null}
+      <PanelBlockList blocks={tree.blocks} />
+    </div>
+  );
+}
+
 /**
  * One open extension panel (US-029, US-032, US-033): the view session, the host states, the
  * block tree through the registry, and the host-drawn action confirmation.
  */
-export function SessionPanelHost({
-  scope,
-  descriptor,
-  attachmentToken,
-  activeTab,
-  onSelectTab,
-  onClose,
-  eventSourceFactory,
-}: SessionPanelHostProps) {
+export function SessionPanelHost({ onClose, ...props }: SessionPanelHostProps) {
   const links = use(SessionPanelLinksContext);
-  const [feedCitation, setFeedCitation] = useState<PanelBlockHost["feedCitation"]>();
-  const { connection, actions } = usePanelHostSession({
-    scope,
-    panelId: descriptor.id,
-    attachmentToken,
+  const { descriptor } = props;
+  const view = usePanelHostView({
+    ...props,
     blocks: SUPPORTED_PANEL_BLOCKS,
-    eventSourceFactory,
-    healthy: descriptor.healthy,
-  });
-  usePanelFocusTab(connection.store, onSelectTab);
-  const { state } = connection;
-  const revision = state.snapshot?.revision;
-
-  const tree = state.snapshot?.tree;
-  const tabs = tree?.tabs ?? [];
-  const currentTab = currentTabOf(tabs, activeTab);
-  const focusTab = tree?.focus?.tab;
-  const focusRef = tree?.focus?.ref;
-  const selectTab = (tab: string) => {
-    setFeedCitation(undefined);
-    onSelectTab(tab);
-    connection.sendEvent(PANEL_TAB_SELECT_HANDLER, [tab]);
-  };
-
-  const focusFeed =
-    currentTab?.id === focusTab
-      ? currentTab?.blocks.find(block => block.type === "feed")?.id
-      : undefined;
-  const host: PanelBlockHost = {
-    extensionName: descriptor.extension,
-    workspaceId: scope.workspaceId,
-    actions: actions.store,
-    runAction: actions.run,
-    renderBlocks: (blocks: readonly PanelBlock[] | undefined) => <PanelBlockList blocks={blocks} />,
-    headerCondensed: headerCondensedFor(tabs, currentTab),
-    feedCitation: focusFeed && focusRef ? { block: focusFeed, number: focusRef } : feedCitation,
-    onTabLink: (id, ref) => {
-      const tab = tabs.find(tab => tab.id === id);
-      if (!tab) return undefined;
-      const block = tab.blocks.find(block => block.type === "feed")?.id;
-      const number = Number(ref);
-      if (!block || !Number.isSafeInteger(number) || number <= 0) return () => selectTab(id);
-      return () => {
-        setFeedCitation({ block, number });
-        onSelectTab(id);
-        connection.sendEvent("range", [
-          {
-            block,
-            first: number,
-            last: Math.min(number + FEED_RANGE_PAGE - 1, Number.MAX_SAFE_INTEGER),
-            citation: true,
-          },
-        ]);
-      };
-    },
+    renderBlocks: renderPanelBlocks,
     onOpenSession: links.onOpenSession,
-    sendEvent: connection.sendEvent,
-    assetUrl: (asset, attempt) => extensionAssetUrl(scope, descriptor.extension, asset, attempt),
-  };
-
-  const frame = {
-    title: descriptor.title,
-    icon: descriptor.icon,
-    onClose,
-  };
+  });
+  const { connection, tree, currentTab } = view;
+  const { state } = connection;
+  const frame = { title: descriptor.title, icon: descriptor.icon, onClose };
 
   if (state.phase === "opening") {
     return (
@@ -217,25 +180,17 @@ export function SessionPanelHost({
   }
 
   const crashed = state.phase === "crashed";
-  const showMembers = descriptor.extension === "swarm" && currentTab?.id === "members";
   const body = (
-    <div className="flex min-w-0 flex-1 flex-col gap-3 px-4 py-3" data-revision={revision}>
-      {currentTab && showMembers ? (
-        <PanelBlockBoundary blockType="list" key={tree.header?.id}>
-          <MemberRoster blocks={currentTab.blocks} />
-        </PanelBlockBoundary>
-      ) : null}
-      {currentTab && !showMembers ? (
-        <PanelBlockList
-          blocks={currentTab.blocks}
-          key={`${tree.header?.id ?? ""}:${currentTab.id}:${focusFeed ? focusRef : ""}`}
-        />
-      ) : null}
-      <PanelBlockList blocks={tree.blocks} />
-    </div>
+    <PanelHostBody
+      citationKey={view.citationKey}
+      currentTab={currentTab}
+      extension={descriptor.extension}
+      revision={state.snapshot?.revision}
+      tree={tree}
+    />
   );
   return (
-    <PanelBlockHostContext value={host}>
+    <PanelBlockHostContext value={view.host}>
       <SessionPanelFrame
         {...frame}
         activeTab={currentTab?.id}
@@ -251,13 +206,13 @@ export function SessionPanelHost({
             />
           ) : null
         }
-        onTabChange={selectTab}
-        tabs={frameTabs(tabs)}
+        onTabChange={view.selectTab}
+        tabs={frameTabs(view.tabs)}
         titleAccessory={state.phase === "reconnecting" ? <PanelReconnectingCue /> : undefined}
       >
         {crashed ? <PanelDimmed>{body}</PanelDimmed> : body}
       </SessionPanelFrame>
-      <PanelActionConfirm actions={actions} />
+      <PanelActionConfirm actions={view.actions} />
     </PanelBlockHostContext>
   );
 }

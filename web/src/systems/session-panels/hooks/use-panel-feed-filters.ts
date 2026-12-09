@@ -50,7 +50,8 @@ export function usePanelFeedFilters(block: PanelBlock, send: PanelFeedSend): Pan
   // A member filter keeps its chip while the program shows only that member's items.
   const seen = feedAuthors(block.items ?? []);
   const [authors, setAuthors] = useState<readonly string[]>(seen);
-  const unseen = seen.filter(author => !authors.includes(author));
+  const known = new Set(authors);
+  const unseen = seen.filter(author => !known.has(author));
   if (unseen.length > 0) setAuthors([...authors, ...unseen]);
   const { members, kinds } = feedFilterGroups(filters, authors);
 

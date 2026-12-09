@@ -4,7 +4,7 @@
 
 import type { PanelBlock, PanelItem, PanelSpan } from "../types";
 
-type PanelWindow = NonNullable<PanelBlock["window"]>;
+export type PanelWindow = NonNullable<PanelBlock["window"]>;
 
 /** Program events that the feed sends (ADR-007: UI conveniences are events, not actions). */
 export const FEED_EVENT = {
@@ -142,6 +142,19 @@ export function feedEarlierRange(
   return { first, last };
 }
 
+/** The `unread_from` the divider uses: none once the reader marked it read. */
+export function feedUnreadFrom(
+  unreadFrom: PanelBlock["unread_from"],
+  readThrough: number | null
+): number | null {
+  return typeof unreadFrom === "number" && unreadFrom !== readThrough ? unreadFrom : null;
+}
+
+/** A cited item in the page just before the window loads as an earlier range. */
+export function feedCitesEarlierPage(window: PanelWindow | null, number: number): boolean {
+  return window !== null && number < window.first && window.first - number < FEED_RANGE_PAGE;
+}
+
 /** The kind tag of an item, or null for a plain message. */
 export function feedKindLabel(kind: string | undefined): string | null {
   const value = (kind ?? "").trim().toLowerCase();
@@ -156,7 +169,12 @@ export interface FeedFilterOption {
 
 /** The lowercase author names of `items`, each once. */
 export function feedAuthors(items: readonly PanelItem[]): string[] {
-  return [...new Set(items.map(item => (item.author ?? "").toLowerCase()).filter(Boolean))];
+  const authors = new Set<string>();
+  for (const item of items) {
+    const author = (item.author ?? "").toLowerCase();
+    if (author !== "") authors.add(author);
+  }
+  return [...authors];
 }
 
 /**

@@ -10,7 +10,6 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  useMeasure,
 } from "@compozy/ui";
 import { Network } from "@compozy/ui/icons";
 import {
@@ -20,19 +19,15 @@ import {
   type EdgeTypes,
   type NodeTypes,
 } from "@xyflow/react";
-import { use, useState, type CSSProperties } from "react";
+import type { CSSProperties, Ref } from "react";
 
 import { useThemePreference } from "@/systems/theme";
 
-import { PanelGraphViewContext } from "../../contexts/panel-block-context";
-import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
-import { usePanelGraphSelection } from "../../hooks/use-panel-graph-selection";
+import { usePanelGraphBlock, type PanelGraphView } from "../../hooks/use-panel-graph-block";
 import { formatGraphWeight } from "../../lib/panel-format";
 import {
-  layoutPanelGraph,
-  panelGraphDensity,
-  panelGraphLinkKey,
-  placePanelGraph,
+  panelGraphSheetMentionCount,
+  type PanelGraphLayout,
   type PanelGraphLink,
   type PanelGraphSelection,
 } from "../../lib/panel-graph-layout";
@@ -52,29 +47,6 @@ const FLOW_TOKEN_STYLE = {
 
 const NODE_TYPES: NodeTypes = { panelNode: PanelGraphNodeView };
 const EDGE_TYPES: EdgeTypes = { panelEdge: PanelGraphEdgeView };
-
-type GraphView = "graph" | "table";
-
-function sheetSelection(feed: PanelBlock | undefined): PanelGraphSelection | undefined {
-  const [from, to] = feed?.spans?.filter(span => span.type === "mention") ?? [];
-  if (!from?.name) return undefined;
-  return {
-    edgeKey: to?.name ? panelGraphLinkKey(from.name, to.name) : null,
-    nodeId: to?.name ? null : from.name,
-    hoveredNodeId: null,
-  };
-}
-
-function sheetMentionCount(feed: PanelBlock, links: readonly PanelGraphLink[]) {
-  const selection = sheetSelection(feed);
-  if (!selection) return 0;
-  const { nodeId, edgeKey } = selection;
-  if (edgeKey) return links.find(link => link.key === edgeKey)?.weight ?? 0;
-  return links.reduce(
-    (count, link) => count + (link.from === nodeId || link.to === nodeId ? link.weight : 0),
-    0
-  );
-}
 
 function nodeTitle(nodes: readonly PanelNode[], id: string): string {
   return nodes.find(node => node.id === id)?.title ?? id;
@@ -168,6 +140,103 @@ function SelectionLine({
   );
 }
 
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+const VIEW_ITEMS: ReadonlyArray<{ value: PanelGraphView; label: string }> = [
+  { value: "graph", label: "Graph" },
+  { value: "table", label: "Table" },
+];
+
+function GraphViewBar({
+  view,
+  onViewChange,
+  nodeCount,
+  layout,
+}: {
+  view: PanelGraphView;
+  onViewChange: (view: PanelGraphView) => void;
+  nodeCount: number;
+  layout: PanelGraphLayout;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <PillGroup
+        aria-label="Graph view"
+        items={VIEW_ITEMS}
+        onChange={onViewChange}
+        size="sm"
+        value={view}
+      />
+      <span className="text-micro text-subtle tabular-nums">
+        {plural(nodeCount, "node", "nodes")} · {plural(layout.links.length, "link", "links")}
+        {layout.compact ? " · Compact" : ""}
+      </span>
+    </div>
+  );
+}
+
+function GraphCanvas({
+  label,
+  layout,
+  nodeCount,
+  measureRef,
+  onSelectLink,
+  onSelectNode,
+  onHoverNode,
+  onClear,
+}: {
+  label: string;
+  layout: PanelGraphLayout;
+  nodeCount: number;
+  measureRef: Ref<HTMLElement>;
+  onSelectLink: (link: PanelGraphLink) => void;
+  onSelectNode: (id: string) => void;
+  onHoverNode: (id: string | null) => void;
+  onClear: () => void;
+}) {
+  const { resolvedTheme } = useThemePreference();
+  const canvasHeight = Math.max(200, Math.min(layout.compact ? 360 : 280, layout.height + 16));
+  return (
+    <figure
+      aria-label={label}
+      className="relative w-full overflow-hidden rounded-md border border-line bg-canvas"
+      data-slot="panel-graph-canvas"
+      ref={measureRef}
+      style={{ ...FLOW_TOKEN_STYLE, height: canvasHeight }}
+    >
+      <ReactFlow
+        edgeTypes={EDGE_TYPES}
+        edges={layout.edges}
+        edgesReconnectable={false}
+        elementsSelectable
+        fitView
+        fitViewOptions={{ padding: 0.08, minZoom: layout.compact ? 0.45 : 0.7, maxZoom: 1.05 }}
+        forceColorMode={resolvedTheme}
+        key={`${layout.density}-${nodeCount}`}
+        maxZoom={1.5}
+        minZoom={0.4}
+        nodeTypes={NODE_TYPES}
+        nodes={layout.nodes}
+        nodesConnectable={false}
+        nodesDraggable={false}
+        onEdgeClick={(_event, edge) => {
+          const link = layout.links.find(entry => entry.key === edge.id);
+          if (link) onSelectLink(link);
+        }}
+        onNodeClick={(_event, node) => onSelectNode(node.id)}
+        onNodeMouseEnter={(_event, node) => onHoverNode(node.id)}
+        onNodeMouseLeave={() => onHoverNode(null)}
+        onPaneClick={onClear}
+        proOptions={{ hideAttribution: true }}
+      >
+        <Background gap={22} size={1} variant={BackgroundVariant.Dots} />
+      </ReactFlow>
+    </figure>
+  );
+}
+
 /**
  * `graph`: a read-only canvas of nodes and weighted edges (US-023 AC-3, AC-4). Over 16 nodes it
  * uses the compact layout; when names cannot fit it shows avatars only, with the name on hover.
@@ -175,25 +244,8 @@ function SelectionLine({
  * a `focus` event, so the program can filter other blocks to it.
  */
 export function GraphBlock({ block }: { block: PanelBlock }) {
-  const { sendEvent, onOpenSession } = usePanelBlockHost();
-  const graphView = use(PanelGraphViewContext);
-  const { resolvedTheme } = useThemePreference();
-  const [measureRef, bounds] = useMeasure<HTMLElement>();
-  const [localView, setView] = useState<GraphView>("graph");
-  const view = graphView ?? localView;
-  const feed = block.blocks?.find(child => child.type === "feed");
-  const { selection, clear, selectLink, selectNode, hoverNode, onKeyDown } = usePanelGraphSelection(
-    block.id,
-    sendEvent,
-    sheetSelection(feed)
-  );
-  const nodes = block.nodes ?? [];
-  const edges = block.edges ?? [];
-  const density = panelGraphDensity(nodes, edges, bounds.width);
-  // Places depend on the data and the width only; hover and selection only restyle them.
-  const placement = placePanelGraph(nodes, edges, density);
-  const layout = layoutPanelGraph(nodes, placement, selection);
-  const label = block.table_label?.trim() || "Links between nodes";
+  const graph = usePanelGraphBlock(block);
+  const { feed, layout, nodes, selection } = graph;
 
   if (layout.links.length === 0) {
     return (
@@ -203,94 +255,60 @@ export function GraphBlock({ block }: { block: PanelBlock }) {
     );
   }
 
-  const canvasHeight = Math.max(200, Math.min(layout.compact ? 360 : 280, layout.height + 16));
   return (
     <div
       className="flex min-w-0 flex-col gap-2"
       data-density={layout.density}
       data-slot="panel-graph-block"
-      onKeyDown={onKeyDown}
+      onKeyDown={graph.onKeyDown}
     >
-      {graphView ? null : (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <PillGroup
-            aria-label="Graph view"
-            items={[
-              { value: "graph" as const, label: "Graph" },
-              { value: "table" as const, label: "Table" },
-            ]}
-            onChange={setView}
-            size="sm"
-            value={view}
-          />
-          <span className="text-micro text-subtle tabular-nums">
-            {nodes.length} {nodes.length === 1 ? "node" : "nodes"} · {layout.links.length}{" "}
-            {layout.links.length === 1 ? "link" : "links"}
-            {layout.compact ? " · Compact" : ""}
-          </span>
-        </div>
+      {graph.viewOwned ? null : (
+        <GraphViewBar
+          layout={layout}
+          nodeCount={nodes.length}
+          onViewChange={graph.setView}
+          view={graph.view}
+        />
       )}
 
-      {view === "table" ? (
+      {graph.view === "table" ? (
         <GraphTable
-          label={label}
+          label={graph.label}
           links={layout.links}
           nodes={nodes}
-          onSelect={selectLink}
+          onSelect={graph.selectLink}
           selectedKey={selection.edgeKey}
         />
       ) : (
-        <figure
-          aria-label={label}
-          className="relative w-full overflow-hidden rounded-md border border-line bg-canvas"
-          data-slot="panel-graph-canvas"
-          ref={measureRef}
-          style={{ ...FLOW_TOKEN_STYLE, height: canvasHeight }}
-        >
-          <ReactFlow
-            edgeTypes={EDGE_TYPES}
-            edges={layout.edges}
-            edgesReconnectable={false}
-            elementsSelectable
-            fitView
-            fitViewOptions={{ padding: 0.08, minZoom: layout.compact ? 0.45 : 0.7, maxZoom: 1.05 }}
-            forceColorMode={resolvedTheme}
-            key={`${layout.density}-${nodes.length}`}
-            maxZoom={1.5}
-            minZoom={0.4}
-            nodeTypes={NODE_TYPES}
-            nodes={layout.nodes}
-            nodesConnectable={false}
-            nodesDraggable={false}
-            onEdgeClick={(_event, edge) => {
-              const link = layout.links.find(entry => entry.key === edge.id);
-              if (link) selectLink(link);
-            }}
-            onNodeClick={(_event, node) => selectNode(node.id)}
-            onNodeMouseEnter={(_event, node) => hoverNode(node.id)}
-            onNodeMouseLeave={() => hoverNode(null)}
-            onPaneClick={clear}
-            proOptions={{ hideAttribution: true }}
-          >
-            <Background gap={22} size={1} variant={BackgroundVariant.Dots} />
-          </ReactFlow>
-        </figure>
+        <GraphCanvas
+          label={graph.label}
+          layout={layout}
+          measureRef={graph.measureRef}
+          nodeCount={nodes.length}
+          onClear={graph.clear}
+          onHoverNode={graph.hoverNode}
+          onSelectLink={graph.selectLink}
+          onSelectNode={graph.selectNode}
+        />
       )}
 
       {feed ? (
         <GraphMessageSheet
           feed={feed}
-          mentionCount={sheetMentionCount(feed, layout.links)}
-          onClose={clear}
+          mentionCount={panelGraphSheetMentionCount(feed, layout.links)}
+          onClose={graph.clear}
           onName={name => {
-            if (selection.nodeId !== name && nodes.some(node => node.id === name)) selectNode(name);
+            if (selection.nodeId !== name && nodes.some(node => node.id === name)) {
+              graph.selectNode(name);
+            }
           }}
         />
-      ) : graphView ? null : (
+      ) : null}
+      {feed || graph.viewOwned ? null : (
         <SelectionLine
           links={layout.links}
           nodes={nodes}
-          onOpenSession={onOpenSession}
+          onOpenSession={graph.onOpenSession}
           selection={selection}
         />
       )}
