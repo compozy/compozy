@@ -1,6 +1,11 @@
 import { useContext } from "react";
 
-import { BlockActionsContext, BlockDraftContext, BlockSourcesContext } from "../block-context";
+import {
+  BlockActionsContext,
+  BlockDraftContext,
+  BlockSlotsContext,
+  BlockSourcesContext,
+} from "../block-context";
 
 export function useBlockActions() {
   return useContext(BlockActionsContext);
@@ -12,4 +17,8 @@ export function useBlockSources() {
 
 export function useBlockDraft() {
   return useContext(BlockDraftContext);
+}
+
+export function useBlockSlots() {
+  return useContext(BlockSlotsContext);
 }

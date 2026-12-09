@@ -18,15 +18,67 @@ export interface ComponentBlockLoadingProps {
   label?: string;
   /** Daemon-known provenance shown in the footer while the body loads. */
   provenance?: ComponentProvenance;
+  /**
+   * `true` draws a hairline section inside a parent card (an extension node of an `openui`
+   * fence) instead of a card.
+   */
+  nested?: boolean;
   className?: string;
+}
+
+function FactCellsSkeleton() {
+  return (
+    <div className="grid grid-cols-1 divide-y divide-line-soft overflow-hidden rounded-md bg-surface-2/60 shadow-hairline-inset @[360px]/card:grid-cols-3 @[360px]/card:divide-x @[360px]/card:divide-y-0">
+      {FACT_CELLS.map(cell => (
+        <div className="flex flex-col gap-1.5 px-3.5 py-2.5" key={cell}>
+          <Skeleton className="h-2.5 w-14 rounded-xs" />
+          <Skeleton className="h-4 w-24 rounded-xs" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function NestedLoading({ label, provenance, className }: ComponentBlockLoadingProps) {
+  return (
+    <SkeletonRegion className={cn("min-w-0", className)} label={label}>
+      <section
+        className="flex min-w-0 flex-col gap-2.5 border-t border-line-soft pt-3"
+        data-slot="component-block-nested-skeleton"
+      >
+        <div className="flex min-w-0 items-start justify-between gap-2.5">
+          <div className="flex min-w-0 flex-1 items-start gap-2.5">
+            {provenance ? (
+              <span
+                className="mt-0.5 flex size-5 shrink-0 items-center justify-center"
+                title={`From ${provenance.extensionTitle}`}
+              >
+                <ProvenanceMark className="size-4" provenance={provenance} />
+              </span>
+            ) : (
+              <Skeleton className="mt-0.5 size-5 shrink-0 rounded-xs" />
+            )}
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <Skeleton className="h-4 w-3/4 max-w-72 rounded-xs" />
+              <Skeleton className="h-3 w-36 rounded-xs" />
+            </div>
+          </div>
+          <Skeleton className="mt-0.5 h-pill-xs w-20 shrink-0 rounded-xxs" />
+        </div>
+        <FactCellsSkeleton />
+      </section>
+    </SkeletonRegion>
+  );
 }
 
 /** Card-sized pending skeleton that reserves the footprint of a resolved card. */
 export function ComponentBlockLoading({
   label = "Loading component",
   provenance,
+  nested = false,
   className,
 }: ComponentBlockLoadingProps) {
+  if (nested) return <NestedLoading className={className} label={label} provenance={provenance} />;
   return (
     <SkeletonRegion
       className={cn("@container/card w-full max-w-[640px] min-w-0", className)}
@@ -46,14 +98,7 @@ export function ComponentBlockLoading({
           </CardAction>
         </CardHeader>
         <CardContent className="flex flex-col gap-3 px-4">
-          <div className="grid grid-cols-1 divide-y divide-line-soft overflow-hidden rounded-md bg-surface-2/60 shadow-hairline-inset @[360px]/card:grid-cols-3 @[360px]/card:divide-x @[360px]/card:divide-y-0">
-            {FACT_CELLS.map(cell => (
-              <div className="flex flex-col gap-1.5 px-3.5 py-2.5" key={cell}>
-                <Skeleton className="h-2.5 w-14 rounded-xs" />
-                <Skeleton className="h-4 w-24 rounded-xs" />
-              </div>
-            ))}
-          </div>
+          <FactCellsSkeleton />
           <div className="flex flex-col gap-2">
             <SkeletonText className="text-small-body" lastLineWidth={0.82} lines={2} />
             <SkeletonText className="text-small-body" lastLineWidth={0.68} lines={2} />

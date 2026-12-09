@@ -2,7 +2,11 @@
  * Recursive node renderer for `ComponentBlock`. A node type outside the closed `TranscriptBlock
  * v1` vocabulary renders nothing, and its siblings still render.
  */
+import type { ReactNode } from "react";
+
+import { Blocks } from "../../../icons";
 import { cn } from "../../../lib/utils";
+import { BLOCK_SLOT_TYPE } from "./block-context";
 import { BlockIcon } from "./block-icon";
 import {
   GRID_COLUMNS_CLASS,
@@ -28,7 +32,9 @@ import { StatNodeView, StatStripView } from "./nodes/stat-node";
 import { TableNodeView } from "./nodes/table-node";
 import { TextNodeView } from "./nodes/text-node";
 import { TimelineNodeView } from "./nodes/timeline-node";
-import type { BlockNode, CardNode, StackNode } from "./types";
+import { useBlockSlots } from "./hooks/use-block-context";
+import { NestedProvenanceMark } from "./provenance-footer";
+import type { BlockNode, CardNode, ComponentProvenance, StackNode } from "./types";
 
 export function BlockChildren({ nodes, prefix }: { nodes: readonly BlockNode[]; prefix: string }) {
   return (
@@ -40,23 +46,52 @@ export function BlockChildren({ nodes, prefix }: { nodes: readonly BlockNode[]; 
   );
 }
 
-/** A card inside a card: a hairline-divided section, never a second raised card. */
-function NestedCardSection({ node, path }: { node: CardNode; path: string }) {
+function nestedMark(
+  icon: string | undefined,
+  provenance: ComponentProvenance | undefined
+): ReactNode {
+  const glyph = icon ? (
+    <BlockIcon className="size-4" token={icon} />
+  ) : provenance ? (
+    <span className="inline-flex size-4 [&>svg]:size-full">
+      {provenance.mark ?? <Blocks aria-hidden="true" />}
+    </span>
+  ) : null;
+  if (!glyph) return null;
+  if (provenance)
+    return <NestedProvenanceMark provenance={provenance}>{glyph}</NestedProvenanceMark>;
+  return (
+    <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center text-muted-foreground">
+      {glyph}
+    </span>
+  );
+}
+
+/**
+ * A card inside a card: a hairline-divided section, never a second raised card. An extension
+ * render nested in an `openui` fence passes its provenance: the mark names the extension.
+ */
+export function NestedCardSection({
+  node,
+  path,
+  provenance,
+}: {
+  node: CardNode;
+  path: string;
+  provenance?: ComponentProvenance;
+}) {
   const { title, subtitle, icon, badge } = node.props;
-  const hasMark = Boolean(icon);
+  const mark = nestedMark(icon, provenance);
+  const hasMark = Boolean(mark);
   return (
     <section
       className="flex min-w-0 flex-col gap-3 border-t border-line-soft pt-3.5"
       data-slot="component-block-nested-card"
     >
-      {title || subtitle || icon || badge ? (
+      {title || subtitle || hasMark || badge ? (
         <div className="flex min-w-0 flex-col gap-1.5 @[360px]/card:flex-row @[360px]/card:items-start @[360px]/card:gap-2.5">
           <div className="flex min-w-0 flex-1 items-start gap-2.5">
-            {hasMark ? (
-              <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center text-muted-foreground">
-                <BlockIcon className="size-4" token={icon} />
-              </span>
-            ) : null}
+            {mark}
             <div className="min-w-0 flex-1">
               {title ? (
                 <h4 className="text-small-body leading-5 font-medium text-fg-strong [overflow-wrap:anywhere]">
@@ -162,8 +197,18 @@ function DataNodeView({ node }: { node: DataNode }) {
   }
 }
 
+/** A host-filled slot: an extension node of an `openui` fence. */
+function BlockSlotView({ slot }: { slot: unknown }) {
+  const slots = useBlockSlots();
+  if (typeof slot !== "string") return null;
+  return slots?.get(slot) ?? null;
+}
+
 /** Layout, text, and record nodes; every other node type goes to `DataNodeView`. */
 export function BlockNodeView({ node, path }: { node: BlockNode; path: string }) {
+  if ((node.type as string) === BLOCK_SLOT_TYPE) {
+    return <BlockSlotView slot={(node as { slot?: unknown }).slot} />;
+  }
   switch (node.type) {
     case "card":
       return <NestedCardSection node={node} path={path} />;

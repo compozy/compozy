@@ -2,9 +2,10 @@
  * Contexts that coordinate sibling nodes inside one `ComponentBlock`:
  * - actions: which action kinds the host runs, the host callback, and action feedback;
  * - sources: `[n]` markers in `markdown` link to the block's `sources` items;
- * - draft: the variant the operator picked, used by `$active_draft` action content.
+ * - draft: the variant the operator picked, used by `$active_draft` action content;
+ * - slots: host-rendered content for slot nodes (the extension nodes of an `openui` fence).
  */
-import { createContext } from "react";
+import { createContext, type ReactNode } from "react";
 
 import type {
   ActionKind,
@@ -64,3 +65,9 @@ export function resolveActionContent(
   if (action.content === ACTIVE_DRAFT_TOKEN) return activeDraftBody(draft) ?? undefined;
   return action.content;
 }
+
+/** Node type of a host-filled slot inside a block tree. The daemon never sends it. */
+export const BLOCK_SLOT_TYPE = "openui-slot";
+
+/** Host content of each slot node, by slot key. */
+export const BlockSlotsContext = createContext<ReadonlyMap<string, ReactNode> | null>(null);

@@ -97,6 +97,26 @@
                             "chunks": ["I will check the login redirect."]
                         }
                     ]
+                },
+                {
+                    "name": "release-summary",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "show the release summary"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "chunks": [
+                                "Here is where the release stands:\n\n```openui\n",
+                                "root = Card(\"Release v0.5.4\", [stats, issue, more])\n",
+                                "stats = Stack(\"horizontal\", \"md\", [Stat(\"Merged PRs\", \"12\"), Stat(\"Open blockers\", \"1\", null, \"warning\")])\n",
+                                "issue = Ext_Fixture_IssueCard(\"ENG-142\", \"ENG-142 Fix login redirect\")\n",
+                                "more = Actions([Link(\"Open milestone\", \"https://linear.app/acme/milestone/v054\")])\n",
+                                "```\n\nRelease summary ready."
+                            ]
+                        }
+                    ]
                 }
             ]
         }

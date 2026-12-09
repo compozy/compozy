@@ -151,6 +151,9 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     linkCandidatesRoot,
     linkCandidates: (ws: string, id: string, kind: string, query: string) =>
       [...linkCandidatesRoot(ws, id), { kind, q: query }] as const,
+    /** The agent-callable component library one profile sees for this session. */
+    componentLibrary: (ws: string, id: string, profile: string) =>
+      [...detail(ws, id), "component-library", profile.trim()] as const,
     contextReset: (ws: string, id: string) => [...detail(ws, id), "context-reset"] as const,
     toolArtifact: (ws: string, artifactURI: string) =>
       [...workspace(ws), "tool-artifact", artifactURI] as const,

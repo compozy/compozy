@@ -80,7 +80,7 @@ async function renderCount(counterPath: string): Promise<number> {
   return log.split("\n").filter(line => line === "render").length;
 }
 
-test("a bound tool call shows its component card, keeps it across reload, and notes a failed render", async ({
+test("tool cards and agent openui fences render, survive reload, and note a failed render", async ({
   appPage,
   runtime,
 }) => {
@@ -136,6 +136,34 @@ test("a bound tool call shows its component card, keeps it across reload, and no
       "Couldn't show Fixture issue: the extension didn't respond in time."
     );
     await expect(window.getByTestId("component-block-row")).toHaveCount(2);
+
+    // E2E-002 (US-004). Invariant: an agent `openui` fence renders its built-ins while it
+    // streams, resolves its extension node once, and a reload replays the persisted snapshot.
+    const rendersBefore = await renderCount(counterPath);
+    await ui.composerTextarea.fill("show the release summary");
+    await ui.composerTextarea.press("Enter");
+    await expect(window.getByText("Release summary ready.")).toBeVisible({ timeout: 30_000 });
+    const fence = window
+      .locator('[data-slot="component-block-root"]')
+      .filter({ has: appPage.getByRole("heading", { name: "Release v0.5.4" }) });
+    const expectFenceRendered = async () => {
+      await expect(fence).toBeVisible({ timeout: 30_000 });
+      await expect(fence.getByText("Merged PRs")).toBeVisible();
+      await expect(fence.getByText("Open blockers")).toBeVisible();
+      await expect(fence.getByRole("heading", { name: "ENG-142 Fix login redirect" })).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(fence.getByRole("link", { name: /Open milestone/ })).toHaveAttribute(
+        "href",
+        "https://linear.app/acme/milestone/v054"
+      );
+    };
+    await expectFenceRendered();
+    await expect.poll(() => renderCount(counterPath), { timeout: 30_000 }).toBe(rendersBefore + 1);
+
+    await appPage.reload({ waitUntil: "domcontentloaded" });
+    await expectFenceRendered();
+    expect(await renderCount(counterPath)).toBe(rendersBefore + 1);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

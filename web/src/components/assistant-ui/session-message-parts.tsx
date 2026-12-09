@@ -1,7 +1,9 @@
 import { Activity } from "@compozy/ui/icons";
+import { use } from "react";
 
 import { MessageMarkdown } from "@/systems/session/components/message-markdown";
-import { Marker, MarkerMeta, type StreamMarkdownSlots } from "@compozy/ui";
+import { SessionOpenUIMessageContext, useSessionOpenUIHost } from "@/systems/session";
+import { Marker, MarkerMeta, type OpenUIFenceHost, type StreamMarkdownSlots } from "@compozy/ui";
 
 export function SessionMessageText({
   text,
@@ -9,6 +11,7 @@ export function SessionMessageText({
   reveal = false,
   slots,
   authored = false,
+  openUI,
 }: {
   text: string;
   streaming?: boolean;
@@ -18,6 +21,8 @@ export function SessionMessageText({
   slots?: StreamMarkdownSlots;
   /** Operator-typed prose (user turns): authored line breaks and safe links. */
   authored?: boolean;
+  /** Renders `openui` fences of assistant prose as component blocks. */
+  openUI?: OpenUIFenceHost;
 }) {
   return (
     <MessageMarkdown
@@ -27,8 +32,31 @@ export function SessionMessageText({
       slots={slots}
       authored={authored}
       openPaths={!authored}
+      openUI={openUI}
     />
   );
+}
+
+interface SessionAnswerTextProps {
+  /** The first timeline part of the row: it locates the row's `openui` fences in the message. */
+  partId: string;
+  text: string;
+  streaming: boolean;
+}
+
+function SessionOpenUIAnswerText({ partId, text, streaming }: SessionAnswerTextProps) {
+  const openUI = useSessionOpenUIHost(partId, text);
+  return <SessionMessageText text={text} streaming={streaming} reveal openUI={openUI} />;
+}
+
+/**
+ * Assistant prose with a smooth reveal. Inside a session transcript, its `openui` fences render
+ * as component blocks.
+ */
+export function SessionAnswerText(props: SessionAnswerTextProps) {
+  const message = use(SessionOpenUIMessageContext);
+  if (message) return <SessionOpenUIAnswerText {...props} />;
+  return <SessionMessageText text={props.text} streaming={props.streaming} reveal />;
 }
 
 /**

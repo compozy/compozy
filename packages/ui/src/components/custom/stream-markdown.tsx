@@ -6,6 +6,7 @@ import type { Components } from "streamdown";
 import { normalizeCompozyCodeLanguage } from "../../lib/code-theme";
 import { cn } from "../../lib/utils";
 import { CodeBlock } from "./code-block";
+import type { OpenUIFenceHost } from "./component-block/openui/types";
 import { MarkdownMermaid } from "./markdown-mermaid";
 import { Markdown, type MarkdownProps } from "./markdown";
 import { extendSafeMarkdownPlugins } from "./markdown-plugins";
@@ -25,6 +26,11 @@ import {
   restoreSlotText,
   type StreamMarkdownSlots,
 } from "./markdown-slots";
+import { StreamMarkdownOpenUIFence } from "./stream-markdown-openui";
+import {
+  StreamMarkdownOpenUIContext,
+  streamMarkdownOpenUI,
+} from "./stream-markdown-openui-context";
 
 type StreamMarkdownCodeProps = React.ComponentProps<"code"> & {
   node?: unknown;
@@ -72,12 +78,16 @@ function StreamMarkdownCode({
 }: StreamMarkdownCodeProps) {
   const streaming = React.use(StreamMarkdownStreamingContext);
   const decorateInlineCode = React.use(StreamMarkdownInlineCodeContext);
+  const openUI = React.use(StreamMarkdownOpenUIContext);
   const code = toCodeString(children);
   const rawLanguage = extractCodeLanguage(className);
   const isBlock = dataBlock !== undefined || rawLanguage !== "" || code.includes("\n");
 
   if (isBlock) {
     if (rawLanguage === "mermaid") return <MarkdownMermaid code={code} streaming={streaming} />;
+    if (rawLanguage === "openui" && openUI) {
+      return <StreamMarkdownOpenUIFence code={code} openUI={openUI} streaming={streaming} />;
+    }
     const normalizedLanguage = normalizeCompozyCodeLanguage(rawLanguage);
     return (
       <CodeBlock
@@ -227,6 +237,11 @@ export interface StreamMarkdownProps extends Omit<React.ComponentProps<"div">, "
    * would otherwise resolve them against the site root.
    */
   linkBase?: string;
+  /**
+   * Renders each `openui` fence as a component block (agent-authored blocks). Without it, an
+   * `openui` fence is a plain code block.
+   */
+  openUI?: OpenUIFenceHost;
 }
 
 /**
@@ -246,6 +261,7 @@ function StreamMarkdown({
   inlineCodeDecorator,
   localLinkComponent: LocalLink,
   linkBase,
+  openUI,
   className,
   ...props
 }: StreamMarkdownProps) {
@@ -278,7 +294,9 @@ function StreamMarkdown({
       <StreamMarkdownSlotsContext value={slots ?? NO_SLOTS}>
         <StreamMarkdownInlineCodeContext value={inlineCodeDecorator}>
           <StreamMarkdownLocalLinkContext value={renderLocalLink}>
-            {markdown}
+            <StreamMarkdownOpenUIContext value={streamMarkdownOpenUI(openUI, children)}>
+              {markdown}
+            </StreamMarkdownOpenUIContext>
           </StreamMarkdownLocalLinkContext>
         </StreamMarkdownInlineCodeContext>
       </StreamMarkdownSlotsContext>

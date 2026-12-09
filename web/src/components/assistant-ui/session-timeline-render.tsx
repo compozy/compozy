@@ -21,7 +21,7 @@ import {
   toggleTimelineExpansion,
   useTimelineRowContext,
 } from "./hooks/use-timeline-row-context";
-import { SessionDataEventMarker, SessionMessageText } from "./session-message-parts";
+import { SessionAnswerText, SessionDataEventMarker } from "./session-message-parts";
 import { SessionChangedFilesRowView } from "./session-changed-files-row";
 import { SessionLiveToolRowView } from "./session-live-tool-row";
 import { SessionWorkEntryView } from "./session-work-entry";
@@ -57,6 +57,7 @@ import {
   PermissionDataPart,
   RuntimeActivityNotice,
   SessionCompactionItem,
+  SessionOpenUIMessageContext,
   SessionReportPart,
   ThinkingBlock,
   useFilePathLinks,
@@ -78,7 +79,11 @@ function SessionTextRowView({ row }: { row: SessionTextRow }) {
         .filter(index => index !== undefined)
         .join(" ")}
     >
-      <SessionMessageText text={row.part.text} streaming={row.part.state === "running"} reveal />
+      <SessionAnswerText
+        partId={row.part.id}
+        text={row.part.text}
+        streaming={row.part.state === "running"}
+      />
     </div>
   );
 }
@@ -378,16 +383,18 @@ export function AssistantMessageTimeline({
 }: {
   queueTraceCount?: number | null;
 }) {
-  const { goal, rows, timelineStore } = useAssistantMessageTimeline();
+  const { goal, openUI, rows, timelineStore } = useAssistantMessageTimeline();
 
   return (
     <TimelineRowContext.Provider value={timelineStore}>
-      {goal ? <GoalPromptNotice goal={goal} /> : null}
-      {renderTimelineRows(
-        queueTraceCount === null
-          ? rows
-          : rows.map(row => (row.kind === "data" ? { ...row, count: queueTraceCount } : row))
-      )}
+      <SessionOpenUIMessageContext value={openUI}>
+        {goal ? <GoalPromptNotice goal={goal} /> : null}
+        {renderTimelineRows(
+          queueTraceCount === null
+            ? rows
+            : rows.map(row => (row.kind === "data" ? { ...row, count: queueTraceCount } : row))
+        )}
+      </SessionOpenUIMessageContext>
     </TimelineRowContext.Provider>
   );
 }

@@ -36,6 +36,47 @@ export function ProvenanceMark({
   );
 }
 
+/**
+ * The 20 px mark of a nested extension render. It names the extension and opens the provenance
+ * hover card, except for a removed extension.
+ */
+export function NestedProvenanceMark({
+  provenance,
+  children,
+}: {
+  provenance: ComponentProvenance;
+  children: ReactNode;
+}) {
+  const label = `From ${provenance.extensionTitle}`;
+  if (provenance.status === "removed") {
+    return (
+      <span
+        className="mt-0.5 flex size-5 shrink-0 items-center justify-center text-muted-foreground"
+        title={label}
+      >
+        {children}
+      </span>
+    );
+  }
+  return (
+    <HoverCard>
+      <HoverCardTrigger
+        render={
+          <span
+            aria-label={label}
+            className="mt-0.5 flex size-5 shrink-0 cursor-default items-center justify-center rounded-xs text-muted-foreground transition-colors duration-fast hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
+            tabIndex={0}
+            title={label}
+          />
+        }
+      >
+        {children}
+      </HoverCardTrigger>
+      <ProvenanceHoverCardContent provenance={provenance} />
+    </HoverCard>
+  );
+}
+
 export function ProvenanceHoverCardContent({ provenance }: { provenance: ComponentProvenance }) {
   const active = (provenance.status ?? "active") === "active";
   return (

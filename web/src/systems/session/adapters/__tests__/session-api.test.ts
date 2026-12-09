@@ -103,6 +103,7 @@ import {
   sessionContextUsageFixture,
 } from "../../mocks/context-fixtures";
 import { fetchSessionUsage, fetchSessionUsageTurns } from "../session-history-api";
+import { fetchSessionComponentLibrary, resolveSessionComponent } from "../session-component-api";
 
 const mockSession = {
   id: "sess-001",
@@ -2151,6 +2152,48 @@ describe("computer-scoped folder, pin, Later and lifecycle adapters (T-F1)", () 
         response: { matches: [], truncated: false },
         call: computerId =>
           searchSessionTranscript("", "sess-001", { q: "needle" }, undefined, computerId),
+      },
+      {
+        // UT-051: the component library and resolve routes of `openui` fences.
+        name: "fetchSessionComponentLibrary",
+        method: "GET",
+        path: "/api/sessions/sess-001/components/library?profile=default",
+        response: { root: "Card", library_schema: { $defs: {} }, components: [] },
+        call: computerId =>
+          fetchSessionComponentLibrary("sess-001", "default", undefined, computerId),
+      },
+      {
+        name: "resolveSessionComponent",
+        method: "POST",
+        path: "/api/sessions/sess-001/components/resolve?profile=default",
+        response: {
+          record: {
+            block_id: "cb_1",
+            origin: "agent",
+            component_id: "ext.linear.issue_card",
+            title: "Linear issue",
+            extension: "linear",
+            openui_name: "Ext_Linear_IssueCard",
+            fence_index: 0,
+            node_path: "root/1",
+            status: "ok",
+            live: false,
+          },
+        },
+        call: computerId =>
+          resolveSessionComponent(
+            "sess-001",
+            "default",
+            {
+              entry_key: "msg-1",
+              fence_index: 0,
+              node_path: "root/1",
+              component: "ext.linear.issue_card",
+              props: { id: "ENG-142" },
+            },
+            undefined,
+            computerId
+          ),
       },
       {
         name: "stopSession",

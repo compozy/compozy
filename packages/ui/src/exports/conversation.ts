@@ -121,3 +121,20 @@ export type {
   ComponentProvenance,
   TranscriptBlock,
 } from "../components/custom/component-block/types";
+export {
+  OpenUIFence,
+  type OpenUIFenceProps,
+} from "../components/custom/component-block/openui-fence";
+export { scanOpenUIFences } from "../components/custom/component-block/openui/fences";
+export type {
+  OpenUIComponentDescriptor,
+  OpenUIComponentStatus,
+  OpenUIFenceHost,
+  OpenUILibrary,
+  OpenUILibrarySchema,
+  OpenUIProvenanceResolver,
+  OpenUIResolveExtensionNode,
+  OpenUIResolveRequest,
+  OpenUIResolveResult,
+  OpenUISnapshot,
+} from "../components/custom/component-block/openui/types";

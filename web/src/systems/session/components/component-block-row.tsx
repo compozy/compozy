@@ -1,20 +1,8 @@
-import {
-  ComponentBlock,
-  ComponentBlockLoading,
-  ComponentBlockNotice,
-  KindIcon,
-  type ComponentProvenance,
-} from "@compozy/ui";
+import { ComponentBlock, ComponentBlockLoading, ComponentBlockNotice } from "@compozy/ui";
 import type { ReactNode } from "react";
 
-import { marketplaceBrandKeyFor, marketplaceBrandRegistry } from "@/systems/marketplace";
-
-import {
-  componentExtensionTitle,
-  componentNoticeCode,
-  componentToolLabel,
-  type SessionComponentPart,
-} from "../lib/component-part";
+import { componentNoticeCode, type SessionComponentPart } from "../lib/component-part";
+import { componentProvenance } from "../lib/component-provenance";
 
 export interface ComponentBlockRowProps {
   part: SessionComponentPart;
@@ -23,30 +11,6 @@ export interface ComponentBlockRowProps {
    * header then reads "from `linear.get_issue`". Omit it under the tool row itself.
    */
   toolName?: string;
-}
-
-/** The extension's shipped brand mark, or `undefined` for the renderer's neutral glyph. */
-function extensionMark(extension: string) {
-  const key = marketplaceBrandKeyFor({ entry_id: extension });
-  if (!key) return undefined;
-  return (
-    <KindIcon
-      className="size-full text-current"
-      kind={key}
-      registry={marketplaceBrandRegistry}
-      tone="default"
-    />
-  );
-}
-
-function componentProvenance(part: SessionComponentPart, toolName?: string): ComponentProvenance {
-  const mark = extensionMark(part.extension);
-  return {
-    extensionTitle: componentExtensionTitle(part),
-    ...(part.componentId ? { componentId: part.componentId } : {}),
-    ...(mark ? { mark } : {}),
-    ...(toolName ? { toolName: componentToolLabel(toolName) } : {}),
-  };
 }
 
 /**

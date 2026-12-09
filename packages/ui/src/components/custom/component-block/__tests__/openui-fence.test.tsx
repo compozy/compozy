@@ -1,0 +1,374 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import { OpenUIFence } from "../openui-fence";
+import type {
+  OpenUIComponentDescriptor,
+  OpenUIFenceHost,
+  OpenUILibrary,
+  OpenUIResolveExtensionNode,
+  OpenUIResolveResult,
+  OpenUISnapshot,
+} from "../openui/types";
+import type { TranscriptBlock } from "../types";
+
+const runtime = vi.hoisted(() => ({
+  createQueryManager: vi.fn(),
+  createStore: vi.fn(),
+}));
+
+vi.mock("@openuidev/lang-core", async importOriginal => {
+  const actual = await importOriginal<typeof import("@openuidev/lang-core")>();
+  return {
+    ...actual,
+    createQueryManager: runtime.createQueryManager,
+    createStore: runtime.createStore,
+  };
+});
+
+type Signature = [name: string, type: string | string[]][];
+
+/** A subset of the daemon built-ins (`internal/components/openui_builtins.go`). */
+const BUILTINS: Record<string, { args: Signature; required: string[] }> = {
+  Card: {
+    args: [
+      ["title", "string"],
+      ["children", "array"],
+      ["subtitle", "string"],
+      ["icon", "string"],
+      ["badge", "object"],
+    ],
+    required: [],
+  },
+  Stack: {
+    args: [
+      ["direction", "string"],
+      ["gap", "string"],
+      ["children", "array"],
+      ["columns", "number"],
+    ],
+    required: ["direction", "gap"],
+  },
+  Text: {
+    args: [
+      ["content", "string"],
+      ["tone", "string"],
+    ],
+    required: ["content"],
+  },
+  Stat: {
+    args: [
+      ["label", "string"],
+      ["value", ["string", "number"]],
+    ],
+    required: ["label", "value"],
+  },
+  Image: {
+    args: [
+      ["url", "string"],
+      ["alt", "string"],
+    ],
+    required: ["url", "alt"],
+  },
+  Actions: { args: [["items", "array"]], required: ["items"] },
+  Link: {
+    args: [
+      ["title", "string"],
+      ["url", "string"],
+    ],
+    required: ["title", "url"],
+  },
+  Copy: {
+    args: [
+      ["title", "string"],
+      ["text", "string"],
+    ],
+    required: ["title", "text"],
+  },
+};
+
+function definition(args: Signature, required: string[]) {
+  return {
+    type: "object",
+    properties: Object.fromEntries(args.map(([name, type]) => [name, { type }])),
+    required,
+  };
+}
+
+const ISSUE_CARD: OpenUIComponentDescriptor = {
+  openuiName: "Ext_Linear_IssueCard",
+  id: "ext.linear.issue_card",
+  title: "Linear issue",
+  status: "ok",
+};
+
+function library(
+  extensions: Record<string, unknown> = {},
+  components: OpenUIComponentDescriptor[] = []
+): OpenUILibrary {
+  const defs: Record<string, unknown> = {};
+  for (const [name, { args, required }] of Object.entries(BUILTINS)) {
+    defs[name] = definition(args, required);
+  }
+  return { root: "Card", schema: { $defs: { ...defs, ...extensions } }, components };
+}
+
+const LINEAR_LIBRARY = library(
+  { Ext_Linear_IssueCard: definition([["issue_id", "string"]], ["issue_id"]) },
+  [ISSUE_CARD]
+);
+
+function issueBlock(title: string): TranscriptBlock {
+  return {
+    block: "v1",
+    footer: "From Linear",
+    root: {
+      type: "card",
+      props: { title },
+      children: [{ type: "text", props: { content: "Open" } }],
+    },
+  };
+}
+
+function resolver(
+  result: OpenUIResolveResult | ((issue: unknown) => OpenUIResolveResult)
+): ReturnType<typeof vi.fn<OpenUIResolveExtensionNode>> {
+  return vi.fn<OpenUIResolveExtensionNode>(request =>
+    Promise.resolve(typeof result === "function" ? result(request.props.issue_id) : result)
+  );
+}
+
+function host(overrides: Partial<OpenUIFenceHost> = {}): OpenUIFenceHost {
+  return { library: LINEAR_LIBRARY, ...overrides };
+}
+
+const ISSUE_FENCE = [
+  'root = Card("Release v0.9.4", [Text("Two issues remain."), issue])',
+  'issue = Ext_Linear_IssueCard("ENG-142")',
+].join("\n");
+
+function snapshot(nodePath: string, title: string): OpenUISnapshot {
+  return {
+    fenceIndex: 0,
+    nodePath,
+    openuiName: "Ext_Linear_IssueCard",
+    componentId: "ext.linear.issue_card",
+    title: "Linear issue",
+    status: "ok",
+    block: issueBlock(title),
+  };
+}
+
+/** Slot structure and text of a render; generated ids differ between two mounts. */
+function renderedShape(container: HTMLElement) {
+  const slots = Array.from(container.querySelectorAll("[data-slot]"), element =>
+    element.getAttribute("data-slot")
+  );
+  return { slots, text: container.textContent };
+}
+
+describe("OpenUIFence", () => {
+  it("UT-028: renders the root while streaming and settles on the full-text render", () => {
+    const lines = [
+      'root = Card("Release v0.9.4", [stats, note])',
+      'stats = Stack("horizontal", "md", [Stat("Unit tests", "98%"), Stat("Coverage", "84%")])',
+      'note = Text("Ready after two fixes.")',
+    ];
+    const fenceHost = host();
+    const streamed = render(
+      <OpenUIFence code={lines[0] ?? ""} complete={false} host={fenceHost} />
+    );
+    expect(screen.getByRole("heading", { name: "Release v0.9.4" })).toBeInTheDocument();
+
+    for (let count = 2; count <= lines.length; count += 1) {
+      const code = lines.slice(0, count).join("\n");
+      streamed.rerender(
+        <OpenUIFence code={code} complete={count === lines.length} host={fenceHost} />
+      );
+    }
+    expect(screen.getByText("Unit tests")).toBeInTheDocument();
+    expect(screen.getByText("Ready after two fixes.")).toBeInTheDocument();
+    const streamedShape = renderedShape(streamed.container);
+    streamed.unmount();
+
+    const whole = render(<OpenUIFence code={lines.join("\n")} host={fenceHost} />);
+    expect(renderedShape(whole.container)).toEqual(streamedShape);
+  });
+
+  it("UT-029: falls back to an openui code block when the finished fence does not parse", () => {
+    const { container } = render(<OpenUIFence code="root = Card(" host={host()} />);
+
+    expect(container.querySelector('[data-slot="component-block"]')).toBeNull();
+    expect(container.querySelector('[data-slot="code-block-language"]')).toHaveTextContent(
+      "openui"
+    );
+    expect(container.querySelector('[data-slot="code-block-pre"]')).toHaveTextContent(
+      "root = Card("
+    );
+  });
+
+  it("UT-030: drops an unknown component and renders the rest of root", () => {
+    const code = ['root = Card("Release", [x, Text("Still here")])', 'x = Unknown("a")'].join("\n");
+    const { container } = render(<OpenUIFence code={code} host={host()} />);
+
+    expect(screen.getByText("Still here")).toBeInTheDocument();
+    expect(container).not.toHaveTextContent("Unknown");
+    expect(container.querySelector('[data-slot="code-block"]')).toBeNull();
+  });
+
+  it("UT-031: resolves an extension node once and shows a skeleton until it resolves", async () => {
+    let finish: (result: OpenUIResolveResult) => void = () => {};
+    const resolveExtensionNode = vi.fn<OpenUIResolveExtensionNode>(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        })
+    );
+    const fenceHost = host({ resolveExtensionNode });
+    const view = render(<OpenUIFence code={ISSUE_FENCE} host={fenceHost} />);
+    for (let index = 0; index < 5; index += 1) {
+      view.rerender(<OpenUIFence code={ISSUE_FENCE} host={fenceHost} />);
+    }
+
+    expect(screen.getByText("Two issues remain.")).toBeInTheDocument();
+    expect(screen.getByText("Loading Linear issue")).toBeInTheDocument();
+    expect(resolveExtensionNode).toHaveBeenCalledTimes(1);
+    expect(resolveExtensionNode).toHaveBeenCalledWith({
+      fenceIndex: 0,
+      nodePath: "root/1",
+      openuiName: "Ext_Linear_IssueCard",
+      component: "ext.linear.issue_card",
+      props: { issue_id: "ENG-142" },
+    });
+
+    await act(async () => finish({ kind: "block", block: issueBlock("ENG-142 Fix login") }));
+    expect(screen.getByRole("heading", { name: "ENG-142 Fix login" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading Linear issue")).toBeNull();
+    expect(resolveExtensionNode).toHaveBeenCalledTimes(1);
+  });
+
+  it("UT-032: resolves 20 extension nodes and shows the limit row for the 21st", async () => {
+    const ids = Array.from({ length: 21 }, (_, index) => `ENG-${index + 1}`);
+    const code = [
+      `root = Card("Cycle 42", [${ids.map((_, index) => `i${index}`).join(", ")}])`,
+      ...ids.map((id, index) => `i${index} = Ext_Linear_IssueCard("${id}")`),
+    ].join("\n");
+    const resolveExtensionNode = resolver(issue => ({
+      kind: "block",
+      block: issueBlock(String(issue)),
+    }));
+    render(<OpenUIFence code={code} host={host({ resolveExtensionNode })} />);
+
+    await waitFor(() => expect(screen.getByRole("heading", { name: "ENG-20" })).toBeVisible());
+    expect(resolveExtensionNode).toHaveBeenCalledTimes(20);
+    expect(screen.queryByRole("heading", { name: "ENG-21" })).toBeNull();
+    expect(screen.getAllByText("Component not shown (limit reached)")).toHaveLength(1);
+  });
+
+  it("UT-033: renders an agent Link as a link and drops a Tool action", () => {
+    // Deviation: url actions run in the renderer (S3a `ActionsNodeView`), so the link is an
+    // anchor that opens the URL instead of an `onAction({ kind: "url" })` callback.
+    const onAction = vi.fn();
+    const code = [
+      'root = Card("Links", [Text("Body"), Link("Open", "https://a.b"), Tool("x")])',
+    ].join("\n");
+    const { container } = render(<OpenUIFence code={code} host={host({ onAction })} />);
+
+    const link = screen.getByRole("link", { name: /Open/ });
+    expect(link).toHaveAttribute("href", "https://a.b");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(container).not.toHaveTextContent("Tool");
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "x" })).toBeNull();
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
+  it("UT-034: renders no image element for a non-https image", () => {
+    const code = 'root = Card("Shot", [Image("http://a/b.png", "alt"), Text("Caption")])';
+    const { container } = render(<OpenUIFence code={code} host={host()} />);
+
+    expect(screen.getByText("Caption")).toBeInTheDocument();
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("UT-043: replays a snapshot after the extension left the library", () => {
+    const resolveExtensionNode = resolver({ kind: "dropped" });
+    render(
+      <OpenUIFence
+        code={ISSUE_FENCE}
+        host={host({
+          library: library(),
+          snapshots: [snapshot("root/1", "ENG-142 Fix login redirect")],
+          resolveExtensionNode,
+        })}
+      />
+    );
+
+    expect(screen.getByRole("heading", { name: "ENG-142 Fix login redirect" })).toBeVisible();
+    expect(resolveExtensionNode).not.toHaveBeenCalled();
+  });
+
+  it("UT-044: replays a snapshot through an incompatible schema and drops an unsnapshotted node", () => {
+    const incompatible = library(
+      { Ext_Linear_IssueCard: definition([["issue", "object"]], ["issue"]) },
+      [ISSUE_CARD]
+    );
+    const code = [
+      'root = Card("Release v0.9.4", [Text("Two issues remain."), first, second])',
+      'first = Ext_Linear_IssueCard("ENG-142")',
+      'second = Ext_Linear_IssueCard("ENG-999")',
+    ].join("\n");
+    const resolveExtensionNode = resolver({ kind: "dropped" });
+    const { container } = render(
+      <OpenUIFence
+        code={code}
+        host={host({
+          library: incompatible,
+          snapshots: [snapshot("root/1", "ENG-142 Fix login redirect")],
+          resolveExtensionNode,
+        })}
+      />
+    );
+
+    expect(screen.getByRole("heading", { name: "ENG-142 Fix login redirect" })).toBeVisible();
+    expect(container).not.toHaveTextContent("ENG-999");
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(resolveExtensionNode).not.toHaveBeenCalled();
+  });
+
+  it("UT-049: keeps OpenUI runtime features inert", () => {
+    const onAction = vi.fn();
+    const resolveExtensionNode = resolver({ kind: "dropped" });
+    const code = [
+      'root = Card("Inert", [Text("Built-in stays"), Button("Go", @ToAssistant("hi")), Button("Run", @Run(q)), Button("Web", @OpenUrl("https://a.b"))])',
+      'q = Query("ext__fixture__get_issue", {})',
+      'm = Mutation("ext__fixture__close_issue", {})',
+      "$count = 0",
+    ].join("\n");
+    const { container } = render(
+      <OpenUIFence code={code} host={host({ onAction, resolveExtensionNode })} />
+    );
+
+    expect(screen.getByText("Built-in stays")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Go|Run|Web/ })).toBeNull();
+    expect(container).not.toHaveTextContent("ext__fixture");
+    expect(onAction).not.toHaveBeenCalled();
+    expect(resolveExtensionNode).not.toHaveBeenCalled();
+    expect(runtime.createQueryManager).not.toHaveBeenCalled();
+    expect(runtime.createStore).not.toHaveBeenCalled();
+  });
+
+  it("shows the disabled-extension notice inside the fence card", () => {
+    const inactive = library({}, [
+      { ...ISSUE_CARD, status: "extension_inactive", title: "Sentry error" },
+    ]);
+    const resolveExtensionNode = resolver({ kind: "dropped" });
+    render(
+      <OpenUIFence code={ISSUE_FENCE} host={host({ library: inactive, resolveExtensionNode })} />
+    );
+
+    expect(screen.getByText(/unavailable: the extension is disabled\./)).toBeInTheDocument();
+    expect(screen.getByText("Sentry error")).toBeInTheDocument();
+    expect(resolveExtensionNode).not.toHaveBeenCalled();
+  });
+});

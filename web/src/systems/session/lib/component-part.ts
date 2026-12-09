@@ -32,6 +32,12 @@ export interface SessionComponentPart {
   extension: string;
   /** The ACP tool call the card belongs to; `""` when the provider did not forward it. */
   toolCallId: string;
+  /** Agent origin: the fence node's OpenUI name, for example `Ext_Linear_IssueCard`. */
+  openuiName: string;
+  /** Agent origin: zero-based index of the `openui` fence in the message. */
+  fenceIndex: number;
+  /** Agent origin: position of the node in the fence, for example `root/1`. */
+  nodePath: string;
   status: SessionComponentStatus;
   /** Daemon error code of a failed render; `""` otherwise. */
   errorCode: string;
@@ -71,6 +77,9 @@ export function sessionComponentPart(name: string, data: unknown): SessionCompon
     title: stringField(data, "title") ?? "",
     extension: stringField(data, "extension") ?? "",
     toolCallId: stringField(data, "tool_call_id") ?? "",
+    openuiName: stringField(data, "openui_name") ?? "",
+    fenceIndex: typeof data.fence_index === "number" ? data.fence_index : 0,
+    nodePath: stringField(data, "node_path") ?? "",
     status: status as SessionComponentStatus,
     errorCode: stringField(data, "error_code") ?? "",
     live: data.live === true,
@@ -100,12 +109,18 @@ export function componentNoticeCode(part: SessionComponentPart): ComponentBlockE
  * snapshot footer ("From Linear"). A notice has no footer, so it falls back to
  * the extension name.
  */
-export function componentExtensionTitle(part: SessionComponentPart): string {
-  const footer = part.block?.footer?.trim() ?? "";
+export function extensionTitleOf(block: TranscriptBlock | null, extension: string): string {
+  const footer = block?.footer?.trim() ?? "";
   if (footer.startsWith("From ") && footer.length > "From ".length) {
     return footer.slice("From ".length).trim();
   }
-  return part.extension;
+  return extension;
+}
+
+/** `ext.linear.issue_card` names the extension `linear`. */
+export function componentExtensionName(componentId: string): string {
+  const match = /^ext\.([^.]+)\./u.exec(componentId);
+  return match?.[1] ?? "";
 }
 
 /** `ext__linear__get_issue` reads `linear.get_issue`; other tool ids stay as they are. */
