@@ -184,7 +184,8 @@ func TestPromptChunkCoalescing(t *testing.T) {
 			if boundaryIndex < 0 {
 				t.Fatalf("expected the stream to emit %s", tt.boundary)
 			}
-			if tt.boundary == acp.EventTypeError && events[boundaryIndex].Error != acp.ErrPromptStreamIncomplete.Error() {
+			if tt.boundary == acp.EventTypeError &&
+				events[boundaryIndex].Error != acp.ErrPromptStreamIncomplete.Error() {
 				t.Fatalf("expected the incomplete-stream error, got %q", events[boundaryIndex].Error)
 			}
 			got := strings.Join(agentEventTexts(events[:boundaryIndex], acp.EventTypeAgentMessage), "")
