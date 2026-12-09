@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -52,8 +53,37 @@ func TestNativeAgentCreate(t *testing.T) {
 		}
 		agent, err := compozyconfig.LoadAgentDef("triage", home)
 		if err != nil || agent.Label() != "Triage Lead" || agent.Kind != "always_on" ||
-			agent.Appearance["icon"] != "compass" {
+			agent.Appearance["icon"] != "compass" || agent.WorkspaceAccess != "" {
 			t.Fatalf("native identity: %#v %v", agent, err)
+		}
+
+		_, err = registry.Call(
+			t.Context(),
+			toolspkg.Scope{Operator: true},
+			toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDAgentCreate,
+				Input:  json.RawMessage(`{"name":"triage-legacy","scope":"global","prompt":"Triage.","workspace_access":""}`),
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		legacy, err := compozyconfig.LoadAgentDef("triage-legacy", home)
+		if err != nil || legacy.WorkspaceAccess != agent.WorkspaceAccess {
+			t.Fatalf("explicit empty workspace access: %#v %v", legacy, err)
+		}
+
+		_, err = registry.Call(
+			t.Context(),
+			toolspkg.Scope{Operator: true},
+			toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDAgentCreate,
+				Input:  json.RawMessage(`{"name":"triage-invalid","scope":"global","prompt":"Triage.","workspace_access":"all"}`),
+			},
+		)
+		toolErr, ok := errors.AsType[*toolspkg.ToolError](err)
+		if !ok || !slices.Contains(toolErr.ReasonCodes, toolspkg.ReasonSchemaInvalid) {
+			t.Fatalf("unknown workspace access should fail schema validation: %v", err)
 		}
 	})
 
