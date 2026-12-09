@@ -1,0 +1,148 @@
+package daemon
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+
+	"github.com/compozy/compozy/internal/computers"
+	"github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/goal"
+	"github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/worktree"
+)
+
+type moveRuntimeStore interface {
+	session.MoveJournal
+	goal.SessionProjectionReader
+	CountActiveSessionBindings(context.Context, string) (int, error)
+}
+
+func (d *Daemon) bootSessionMoves(state *bootState) {
+	manager, managerOK := state.sessions.(*session.Manager)
+	journal, journalOK := state.registry.(moveRuntimeStore)
+	if !managerOK || !journalOK || state.worktrees == nil || state.workspaceResolver == nil ||
+		state.sessionProcesses == nil || state.sessionMonitors == nil {
+		return
+	}
+	env := session.MoveEnvironment{
+		Attachments: state.sessionAttachments,
+		SourceWorkspace: func(ctx context.Context, info *session.Info) (string, error) {
+			ws, err := state.workspaceResolver.ResolveRegistration(ctx, info.WorkspaceID)
+			return ws.RootDir, err
+		},
+		HasTaskClaim: func(ctx context.Context, id string) (bool, error) {
+			count, err := journal.CountActiveSessionBindings(ctx, id)
+			return count > 0, err
+		},
+		HasActiveGoal: func(ctx context.Context, info *session.Info) (bool, error) {
+			goal, err := journal.GetSessionGoalProjection(ctx, loop.WorkspaceID(info.WorkspaceID), info.ID)
+			return goal.Found && !goal.Cleared && !goal.RunStatus.Terminal(), err
+		},
+		ResolveTarget: d.sessionMoveTargetResolver(state),
+		SourceKeyID: func(ctx context.Context, source session.MoveIdentity, account string) (string, error) {
+			host := state.runtimeWorkers.remote
+			if host == nil {
+				return "", session.ErrMoveSourceKeyUnavailable
+			}
+			return host.MoveSigningKeyID(ctx, source.ComputerID, account)
+		},
+		AccountComputer: func(ctx context.Context, id remoteproto.ComputerID) (remoteproto.AccountComputer, error) {
+			registry := state.runtimeWorkers.computers
+			if registry == nil {
+				return remoteproto.AccountComputer{}, session.ErrMoveSourceKeyUnavailable
+			}
+			computer, err := registry.AccountComputer(ctx, id)
+			if errors.Is(err, computers.ErrNotFound) {
+				err = session.ErrMoveSourceKeyInvalid
+			}
+			return computer, err
+		},
+	}
+	if state.runtimeWorkers.remote == nil {
+		manager.SetMoveDecisionCrypto(nil, remoteproto.VerifyMoveDecision)
+	}
+	bindSessionMoveRuntime(state, &env)
+	state.sessionMoves = session.NewMoveService(manager, journal, state.worktrees, state.cfg.Session.Move, env)
+}
+
+func (d *Daemon) sessionMoveTargetResolver(state *bootState) func(context.Context, string, string) (worktree.Workspace, string, error) {
+	workspaces := daemonWorktreeWorkspaceResolver{
+		resolver: state.workspaceResolver, homePaths: d.homePaths, profileNames: bootProfileNameResolver{state: state},
+	}
+	return func(ctx context.Context, repository, requestedProfile string) (worktree.Workspace, string, error) {
+		registered, err := state.workspaceResolver.List(ctx)
+		if err != nil {
+			return worktree.Workspace{}, "", err
+		}
+		slices.SortFunc(registered, func(a, b workspacepkg.Workspace) int { return cmp.Compare(a.ID, b.ID) })
+		for _, candidate := range registered {
+			if candidate.ArchivedAt != nil || candidate.RootMissing {
+				continue
+			}
+			key, err := state.worktrees.RepositoryKey(ctx, candidate.RootDir)
+			if err != nil || key != repository {
+				continue
+			}
+			profileID, err := resolveSessionMoveProfile(ctx, state.profiles, candidate.ID, requestedProfile)
+			if err != nil {
+				return worktree.Workspace{}, "", &session.MoveError{Code: "move_profile_unavailable", Cause: err}
+			}
+			ws, err := workspaces.ResolveWorktreeWorkspace(ctx, candidate.ID, profileID)
+			return ws, profileID, err
+		}
+		return worktree.Workspace{}, "", &session.MoveError{Code: "move_project_not_found"}
+	}
+}
+
+func resolveSessionMoveProfile(ctx context.Context, profiles *profile.Manager, workspaceID, requested string) (string, error) {
+	if profiles == nil {
+		if requested == "" || requested == store.DefaultProfileID {
+			return store.DefaultProfileID, nil
+		}
+		return "", profile.ErrNotFound
+	}
+	lens := profile.Lens{Kind: profile.SelectionLensWorkspace, WorkspaceID: workspaceID}
+	if requested != "" {
+		if _, err := profiles.ProfileName(ctx, requested); err == nil {
+			return requested, nil
+		} else if !errors.Is(err, profile.ErrNotFound) {
+			return "", err
+		}
+		explicit, err := profiles.Resolve(ctx, profile.ResolveInput{Lens: lens, Flag: requested})
+		return explicit.Profile.ID, err
+	}
+	selected, err := profiles.Resolve(ctx, profile.ResolveInput{Lens: lens})
+	if err != nil || selected.Source == profile.ResolutionSourceRemembered {
+		return selected.Profile.ID, err
+	}
+	active, err := profiles.Resolve(ctx, profile.ResolveInput{Lens: profile.Lens{Kind: profile.SelectionLensGlobal}})
+	return active.Profile.ID, err
+}
+
+func recoverBootSessionMoves(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
+	if state.sessionMoves == nil {
+		return nil
+	}
+	if err := state.sessionMoves.Recover(ctx); err != nil {
+		state.logger.WarnContext(ctx, "daemon: recover session moves", "error", err)
+	}
+	workerCtx, cancel := context.WithCancel(ctx)
+	worker := newOwnedWorkerGroup(cancel)
+	state.runtimeWorkers.sessionMoves = worker
+	cleanup.add(func(ctx context.Context) error { return stopOwnedWorker(ctx, "session moves", worker) })
+	finish, ok := worker.Begin()
+	if !ok {
+		return context.Canceled
+	}
+	go func() {
+		defer finish()
+		state.sessionMoves.Run(workerCtx)
+	}()
+	return nil
+}

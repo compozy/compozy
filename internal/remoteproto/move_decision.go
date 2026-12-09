@@ -118,3 +118,20 @@ func validateMoveDecision(decision SignedDecision) error {
 	}
 	return ErrMoveDecisionInvalid
 }
+
+// ReadMoveDecisionHint extracts routing fields for public key lookup. It authenticates nothing.
+func ReadMoveDecisionHint(token string) (SignedDecision, error) {
+	const maxMoveDecisionBytes = 16 << 10
+	if len(token) > maxMoveDecisionBytes {
+		return SignedDecision{}, ErrMoveDecisionInvalid
+	}
+	jws, err := parseCompact(token)
+	if err != nil || jws.header.Alg != algEdDSA || jws.header.Typ != moveDecisionType || jws.header.JWK != nil {
+		return SignedDecision{}, ErrMoveDecisionInvalid
+	}
+	var decision SignedDecision
+	if err := json.Unmarshal(jws.body, &decision); err != nil || decision.Kid != jws.header.Kid {
+		return SignedDecision{}, ErrMoveDecisionInvalid
+	}
+	return decision, validateMoveDecision(decision)
+}

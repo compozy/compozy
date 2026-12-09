@@ -101,6 +101,16 @@ func (m *Manager) validateDeletePlan(
 	if err != nil {
 		return err
 	}
+	var preparingMoves int
+	if err := exec.QueryRowContext(ctx, `SELECT COUNT(*) FROM session_moves
+		WHERE profile_id = ? AND role = 'target' AND session_id <> '' AND phase IN ('preparing', 'prepared')`, profile.ID).
+		Scan(&preparingMoves); err != nil {
+		return fmt.Errorf("profile: check session moves for %q: %w", name, err)
+	}
+	if preparingMoves > 0 {
+		return domainError("profile_owns_work", fmt.Sprintf("profile %q owns a prepared session move", name),
+			"finish or abort the move before deleting the profile", ErrOwnsWork)
+	}
 	if counts.workItems == 0 {
 		return nil
 	}

@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -17,7 +19,6 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
-	"github.com/stretchr/testify/require"
 )
 
 type moveFixture struct {
@@ -30,13 +31,21 @@ type moveFixture struct {
 func newMoveFixture(t *testing.T) moveFixture {
 	t.Helper()
 	runner, err := NewRealGitRunner(10 * time.Second)
-	require.NoError(t, err)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	root := t.TempDir()
 	runner.environ = func() []string {
 		return append(os.Environ(),
 			"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+filepath.Join(root, "gitconfig"))
 	}
-	f := moveFixture{t: t, runner: runner, root: root, source: filepath.Join(root, "source"), target: filepath.Join(root, "target")}
+	f := moveFixture{
+		t:      t,
+		runner: runner,
+		root:   root,
+		source: filepath.Join(root, "source"),
+		target: filepath.Join(root, "target"),
+	}
 	f.ws = Workspace{ID: "ws-move", Name: "Project", Root: f.target, WorktreesRoot: filepath.Join(root, "managed")}
 	f.git(root, "init", "-b", "main", f.source)
 	f.git(f.source, "config", "user.name", "Move Tests")
@@ -57,15 +66,21 @@ func newMoveFixture(t *testing.T) moveFixture {
 func (f moveFixture) git(dir string, args ...string) string {
 	f.t.Helper()
 	out, _, err := f.runner.Run(f.t.Context(), dir, args...)
-	require.NoError(f.t, err, "git %v", args)
+	if err != nil {
+		f.t.Fatalf("git %v: %v", args, err)
+	}
 	return strings.TrimSuffix(string(out), "\n")
 }
 
 func (f moveFixture) write(dir, path, content string) {
 	f.t.Helper()
 	dest := filepath.Join(dir, filepath.FromSlash(path))
-	require.NoError(f.t, os.MkdirAll(filepath.Dir(dest), 0o700))
-	require.NoError(f.t, os.WriteFile(dest, []byte(content), 0o644))
+	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+		f.t.Fatalf("unexpected error: %v", err)
+	}
+	if err := os.WriteFile(dest, []byte(content), 0o644); err != nil {
+		f.t.Fatalf("unexpected error: %v", err)
+	}
 }
 
 func (f moveFixture) service(runner GitRunner, settings config.WorktreesConfig, extra ...Option) *Service {
@@ -80,7 +95,9 @@ func (f moveFixture) capture(s *Service, source string, known ...string) MoveCap
 	c, err := s.CaptureForMove(f.t.Context(), Worktree{Path: source}, CaptureOptions{
 		MoveID: "move-abc", BundlePath: filepath.Join(f.t.TempDir(), "move-abc.1.bundle"), KnownCommits: known,
 	})
-	require.NoError(f.t, err)
+	if err != nil {
+		f.t.Fatalf("unexpected error: %v", err)
+	}
 	return c
 }
 
@@ -92,8 +109,12 @@ func (f moveFixture) importInput(c MoveCapture) ImportInput {
 func (f moveFixture) expectFile(dir, path, content string) {
 	f.t.Helper()
 	actual, err := os.ReadFile(filepath.Join(dir, path))
-	require.NoError(f.t, err)
-	require.True(f.t, bytes.Equal([]byte(content), actual), "%s: got %d bytes, want %d", path, len(actual), len(content))
+	if err != nil {
+		f.t.Fatalf("unexpected error: %v", err)
+	}
+	if !bytes.Equal([]byte(content), actual) {
+		f.t.Fatalf("%s: got %d bytes, want %d", path, len(actual), len(content))
+	}
 }
 
 type moveInterceptRunner struct {
@@ -127,21 +148,35 @@ func TestMoveCapture(t *testing.T) {
 		f.write(f.source, ".env", "ignored\n")
 		index := filepath.Join(f.source, ".git", "index")
 		before, err := os.ReadFile(index)
-		require.NoError(t, err)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
 		stat, err := os.Stat(index)
-		require.NoError(t, err)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
 		c := f.capture(s, f.source)
-		require.Equal(t, 2, c.UnpushedCommits)
-		require.Equal(t, 1, c.Staged)
-		require.Equal(t, 3, c.Unstaged)
-		require.Equal(t, "untracked", f.git(f.source, "show", c.WorktreeCommit+":new.txt"))
-		require.NotContains(t, f.git(f.source, "ls-tree", "-r", "--name-only", c.WorktreeCommit), ".env")
+		checkMoveEqual(t, c.UnpushedCommits, 2)
+		checkMoveEqual(t, c.Staged, 1)
+		checkMoveEqual(t, c.Unstaged, 3)
+		checkMoveEqual(t, f.git(f.source, "show", c.WorktreeCommit+":new.txt"), "untracked")
+		if strings.Contains(f.git(f.source, "ls-tree", "-r", "--name-only", c.WorktreeCommit), ".env") {
+			t.Fatalf(
+				"unexpected containment of %q in %v",
+				".env",
+				f.git(f.source, "ls-tree", "-r", "--name-only", c.WorktreeCommit),
+			)
+		}
 		after, err := os.ReadFile(index)
-		require.NoError(t, err)
-		require.Equal(t, before, after)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		checkMoveEqual(t, after, before)
 		current, err := os.Stat(index)
-		require.NoError(t, err)
-		require.Equal(t, stat.ModTime(), current.ModTime())
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		checkMoveEqual(t, current.ModTime(), stat.ModTime())
 	})
 }
 
@@ -155,12 +190,16 @@ func TestMoveImport(t *testing.T) {
 		base := f.git(f.source, "rev-parse", "HEAD")
 		f.write(f.source, "a.txt", "stage only\n")
 		f.write(f.source, "added.txt", "new stage only\n")
-		require.NoError(t, os.Remove(filepath.Join(f.source, "b.txt")))
+		if err := os.Remove(filepath.Join(f.source, "b.txt")); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
 		f.git(f.source, "add", "-u", "b.txt")
 		f.git(f.source, "add", "a.txt", "added.txt")
 		f.write(f.source, "c.txt", "#!/bin/sh\n")
 		if runtime.GOOS != "windows" {
-			require.NoError(t, os.Chmod(filepath.Join(f.source, "c.txt"), 0o755))
+			if err := os.Chmod(filepath.Join(f.source, "c.txt"), 0o755); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
 		}
 		binary := strings.Repeat("\x00\xff\x81Z", (1<<18)+10)
 		f.write(f.source, "binary", binary)
@@ -168,30 +207,44 @@ func TestMoveImport(t *testing.T) {
 		c := f.capture(s, f.source, base)
 		before := f.git(f.target, "for-each-ref", "refs/remotes/origin")
 		item, err := s.ImportMove(t.Context(), f.ws, f.importInput(c))
-		require.NoError(t, err)
-		require.Equal(t, c.Head, f.git(item.Path, "rev-parse", "HEAD"))
-		require.Equal(t, "a.txt\nadded.txt\nb.txt", f.git(item.Path, "diff", "--cached", "--name-only"))
-		require.Equal(t, f.git(f.source, "status", "--porcelain"), f.git(item.Path, "status", "--porcelain"))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		checkMoveEqual(t, f.git(item.Path, "rev-parse", "HEAD"), c.Head)
+		checkMoveEqual(t, f.git(item.Path, "diff", "--cached", "--name-only"), "a.txt\nadded.txt\nb.txt")
+		checkMoveEqual(t, f.git(item.Path, "status", "--porcelain"), f.git(f.source, "status", "--porcelain"))
 		f.expectFile(item.Path, "a.txt", "stage only\n")
 		f.expectFile(item.Path, "added.txt", "new stage only\n")
 		f.expectFile(item.Path, "c.txt", "#!/bin/sh\n")
 		f.expectFile(item.Path, "binary", binary)
 		_, err = os.Stat(filepath.Join(item.Path, "b.txt"))
-		require.ErrorIs(t, err, os.ErrNotExist)
-		_, err = os.Stat(filepath.Join(item.Path, ".env"))
-		require.ErrorIs(t, err, os.ErrNotExist)
-		info, err := os.Stat(c.BundlePath)
-		require.NoError(t, err)
-		if runtime.GOOS != "windows" {
-			require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-			executable, err := os.Stat(filepath.Join(item.Path, "c.txt"))
-			require.NoError(t, err)
-			require.NotZero(t, executable.Mode()&0o100)
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("got error %v, want %v", err, os.ErrNotExist)
 		}
-		require.Equal(t, before, f.git(f.target, "for-each-ref", "refs/remotes/origin"))
-		require.Empty(t, f.git(f.target, "for-each-ref", "refs/compozy/move"))
+		_, err = os.Stat(filepath.Join(item.Path, ".env"))
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("got error %v, want %v", err, os.ErrNotExist)
+		}
+		info, err := os.Stat(c.BundlePath)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if runtime.GOOS != "windows" {
+			checkMoveEqual(t, info.Mode().Perm(), os.FileMode(0o600))
+			executable, err := os.Stat(filepath.Join(item.Path, "c.txt"))
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if executable.Mode()&0o100 == 0 {
+				t.Fatalf("unexpected value %v", executable.Mode()&0o100)
+			}
+		}
+		checkMoveEqual(t, f.git(f.target, "for-each-ref", "refs/remotes/origin"), before)
+		checkMoveEqual(t, f.git(f.target, "for-each-ref", "refs/compozy/move"), "")
 		for _, args := range runner.commands {
-			require.NotContains(t, args, "push")
+			if slices.Contains(args, "push") {
+				t.Fatalf("unexpected containment of %q in %v", "push", args)
+			}
 		}
 	})
 }
@@ -223,7 +276,7 @@ func TestMoveCaptureStability(t *testing.T) {
 				writes++
 				if writes == 2 || (tc.repeat && writes == 6) {
 					f.write(dir, path, fmt.Sprintf("edited %d\n", writes))
-					require.Equal(t, status, f.git(dir, "status", "--porcelain"))
+					checkMoveEqual(t, f.git(dir, "status", "--porcelain"), status)
 				}
 			}}
 			s := f.service(runner, config.DefaultWorktreesConfig())
@@ -231,13 +284,17 @@ func TestMoveCaptureStability(t *testing.T) {
 				MoveID: "unstable", BundlePath: filepath.Join(f.root, "snapshot.bundle"),
 			})
 			if tc.repeat {
-				require.ErrorIs(t, err, ErrMoveCaptureUnstable)
-				require.Empty(t, f.git(f.source, "for-each-ref", "refs/compozy/move"))
+				if !errors.Is(err, ErrMoveCaptureUnstable) {
+					t.Fatalf("got error %v, want %v", err, ErrMoveCaptureUnstable)
+				}
+				checkMoveEqual(t, f.git(f.source, "for-each-ref", "refs/compozy/move"), "")
 			} else {
-				require.NoError(t, err)
-				require.Equal(t, "edited 2", f.git(f.source, "show", capture.WorktreeCommit+":"+path))
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				checkMoveEqual(t, f.git(f.source, "show", capture.WorktreeCommit+":"+path), "edited 2")
 			}
-			require.Equal(t, 8, writes)
+			checkMoveEqual(t, writes, 8)
 		})
 	}
 }
@@ -251,15 +308,25 @@ func TestMoveSizeLimit(t *testing.T) {
 		f.write(f.source, "large", strings.Repeat("x", (1<<20)+1))
 		est, err := s.EstimateMove(t.Context(), Worktree{Path: f.source}, 1<<20)
 		tooLarge, ok := errors.AsType[*ErrMoveBundleTooLarge](err)
-		require.True(t, ok, "estimate error: %v", err)
-		require.Equal(t, est.Bytes, tooLarge.Size)
-		require.Greater(t, est.Bytes, int64(1<<20))
-		require.True(t, tooLarge.Estimated)
+		if !ok {
+			t.Fatalf("estimate error: %v", err)
+		}
+		checkMoveEqual(t, tooLarge.Size, est.Bytes)
+		if est.Bytes <= int64(1<<20) {
+			t.Fatalf("got %v, want greater than %v", est.Bytes, int64(1<<20))
+		}
+		if !tooLarge.Estimated {
+			t.Fatal("expected tooLarge.Estimated")
+		}
 		path := filepath.Join(f.root, "exact.bundle")
-		require.NoError(t, os.WriteFile(path, make([]byte, 1<<20), 0o600))
+		if err := os.WriteFile(path, make([]byte, 1<<20), 0o600); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
 		size, _, err := moveBundleDigest(path, 1<<20)
-		require.NoError(t, err)
-		require.EqualValues(t, 1<<20, size)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		checkMoveEqual(t, size, int64(1<<20))
 	})
 }
 
@@ -275,8 +342,12 @@ func TestMoveRefusals(t *testing.T) {
 		{"Should refuse a shallow checkout", func(f moveFixture) {
 			shallow := filepath.Join(f.root, "shallow")
 			f.git(f.root, "clone", "--no-local", "--depth=1", f.source, shallow)
-			require.NoError(f.t, os.Rename(f.source, f.source+"-full"))
-			require.NoError(f.t, os.Rename(shallow, f.source))
+			if err := os.Rename(f.source, f.source+"-full"); err != nil {
+				f.t.Fatalf("unexpected error: %v", err)
+			}
+			if err := os.Rename(shallow, f.source); err != nil {
+				f.t.Fatalf("unexpected error: %v", err)
+			}
 		}, ErrMoveShallowRepository},
 		{"Should refuse an unpushed LFS pointer", func(f moveFixture) {
 			f.write(f.source, "asset", "version https://git-lfs.github.com/spec/v1\noid sha256:"+strings.Repeat("a", 64)+"\nsize 919\n")
@@ -301,14 +372,20 @@ func TestMoveRefusals(t *testing.T) {
 			switch want := tc.expected.(type) {
 			case *ErrMoveNestedRepoDirty:
 				got, ok := errors.AsType[*ErrMoveNestedRepoDirty](err)
-				require.True(t, ok, "error: %v", err)
-				require.Equal(t, want.Path, got.Path)
+				if !ok {
+					t.Fatalf("error: %v", err)
+				}
+				checkMoveEqual(t, got.Path, want.Path)
 			case *ErrMoveOriginTransportUnsupported:
 				got, ok := errors.AsType[*ErrMoveOriginTransportUnsupported](err)
-				require.True(t, ok, "error: %v", err)
-				require.Equal(t, want.Scheme, got.Scheme)
+				if !ok {
+					t.Fatalf("error: %v", err)
+				}
+				checkMoveEqual(t, got.Scheme, want.Scheme)
 			default:
-				require.ErrorIs(t, err, want)
+				if !errors.Is(err, want) {
+					t.Fatalf("got error %v, want %v", err, want)
+				}
 			}
 		})
 	}
@@ -356,19 +433,29 @@ func TestMoveBranchUpdate(t *testing.T) {
 			switch tc.kind {
 			case "diverged":
 				diverged, ok := errors.AsType[*ErrMoveBranchDiverged](err)
-				require.True(t, ok, "error: %v", err)
-				require.Equal(t, c.Head, diverged.Incoming)
-				require.Equal(t, f.git(f.target, "rev-parse", "refs/heads/topic"), diverged.Local)
+				if !ok {
+					t.Fatalf("error: %v", err)
+				}
+				checkMoveEqual(t, diverged.Incoming, c.Head)
+				checkMoveEqual(t, diverged.Local, f.git(f.target, "rev-parse", "refs/heads/topic"))
 			case "held":
-				require.ErrorIs(t, err, ErrBranchHeld)
-				require.Contains(t, err.Error(), "held")
+				if !errors.Is(err, ErrBranchHeld) {
+					t.Fatalf("got error %v, want %v", err, ErrBranchHeld)
+				}
+				if !strings.Contains(err.Error(), "held") {
+					t.Fatalf("unexpected containment of %q in %v", "held", err.Error())
+				}
 			case "race":
-				require.ErrorIs(t, err, ErrMoveBranchRace)
-				require.Equal(t, c.Head, f.git(f.target, "rev-parse", "refs/heads/topic"))
+				if !errors.Is(err, ErrMoveBranchRace) {
+					t.Fatalf("got error %v, want %v", err, ErrMoveBranchRace)
+				}
+				checkMoveEqual(t, f.git(f.target, "rev-parse", "refs/heads/topic"), c.Head)
 			default:
-				require.NoError(t, err)
-				require.Equal(t, StateReady, item.State)
-				require.Equal(t, c.Head, f.git(f.target, "rev-parse", "refs/heads/topic"))
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				checkMoveEqual(t, item.State, StateReady)
+				checkMoveEqual(t, f.git(f.target, "rev-parse", "refs/heads/topic"), c.Head)
 			}
 		})
 	}
@@ -376,55 +463,85 @@ func TestMoveBranchUpdate(t *testing.T) {
 
 func TestMoveBundlePrerequisites(t *testing.T) {
 	t.Parallel()
-	t.Run("Should reject missing prerequisites and import a self-contained retry from the frozen snapshot", func(t *testing.T) {
-		t.Parallel()
-		f := newMoveFixture(t)
-		s := f.service(f.runner, config.DefaultWorktreesConfig())
-		f.git(f.source, "commit", "--allow-empty", "-m", "missing on target")
-		known := f.git(f.source, "rev-parse", "HEAD")
-		f.write(f.source, "untracked", "frozen\n")
-		c := f.capture(s, f.source, known)
-		require.NotEmpty(t, c.Prerequisites)
-		_, err := s.ImportMove(t.Context(), f.ws, f.importInput(c))
-		require.ErrorIs(t, err, ErrMoveBundlePrerequisiteMissing)
-		f.write(f.source, "untracked", "later edit\n")
-		c.BundlePath = filepath.Join(f.root, "move-abc.2.bundle")
-		retry, err := s.RebundleForMove(t.Context(), Worktree{Path: f.source}, c, nil)
-		require.NoError(t, err)
-		require.True(t, retry.SelfContained)
-		require.NotEqual(t, c.BundleSHA256, retry.BundleSHA256)
-		item, err := s.ImportMove(t.Context(), f.ws, f.importInput(retry))
-		require.NoError(t, err)
-		f.expectFile(item.Path, "untracked", "frozen\n")
-		require.NoError(t, s.DropMoveSnapshot(t.Context(), Worktree{Path: f.source}, c))
-		require.Empty(t, f.git(f.source, "for-each-ref", "refs/compozy/move"))
-	})
-	t.Run("Should negotiate exactly the commits available after fetch or already present on fetch failure", func(t *testing.T) {
-		t.Parallel()
-		f := newMoveFixture(t)
-		base := f.git(f.source, "rev-parse", "HEAD")
-		f.git(f.source, "commit", "--allow-empty", "-m", "on origin")
-		known := f.git(f.source, "rev-parse", "HEAD")
-		remote := filepath.Join(f.root, "remote.git")
-		f.git(f.root, "clone", "--bare", "--no-local", f.source, remote)
-		f.git(remote, "update-server-info")
-		server := httptest.NewServer(http.FileServer(http.Dir(remote)))
-		t.Cleanup(server.Close)
-		f.git(f.target, "remote", "set-url", "origin", server.URL)
-		s := f.service(f.runner, config.DefaultWorktreesConfig(), WithMoveLoopbackHTTPForTests())
-		result, err := s.CheckMovePrerequisites(t.Context(), f.ws, []string{known, strings.Repeat("f", len(known))})
-		require.NoError(t, err)
-		require.Equal(t, "ok", result.Fetch, result.FetchError)
-		require.Equal(t, []string{known}, result.KnownCommits)
-		server.Close()
-		result, err = s.CheckMovePrerequisites(t.Context(), f.ws, []string{known, base, strings.Repeat("f", len(known))})
-		require.NoError(t, err)
-		require.Equal(t, "failed", result.Fetch)
-		require.NotEmpty(t, result.FetchError)
-		require.Equal(t, []string{known, base}, result.KnownCommits)
-		capture := f.capture(s, f.source, result.KnownCommits...)
-		require.Equal(t, []string{known}, capture.Prerequisites)
-	})
+	t.Run(
+		"Should reject missing prerequisites and import a self-contained retry from the frozen snapshot",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newMoveFixture(t)
+			s := f.service(f.runner, config.DefaultWorktreesConfig())
+			f.git(f.source, "commit", "--allow-empty", "-m", "missing on target")
+			known := f.git(f.source, "rev-parse", "HEAD")
+			f.write(f.source, "untracked", "frozen\n")
+			c := f.capture(s, f.source, known)
+			if len(c.Prerequisites) == 0 {
+				t.Fatalf("unexpected value %v", c.Prerequisites)
+			}
+			_, err := s.ImportMove(t.Context(), f.ws, f.importInput(c))
+			if !errors.Is(err, ErrMoveBundlePrerequisiteMissing) {
+				t.Fatalf("got error %v, want %v", err, ErrMoveBundlePrerequisiteMissing)
+			}
+			f.write(f.source, "untracked", "later edit\n")
+			c.BundlePath = filepath.Join(f.root, "move-abc.2.bundle")
+			retry, err := s.RebundleForMove(t.Context(), Worktree{Path: f.source}, c, nil)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !retry.SelfContained {
+				t.Fatal("expected retry.SelfContained")
+			}
+			if c.BundleSHA256 == retry.BundleSHA256 {
+				t.Fatalf("values unexpectedly match: %v", c.BundleSHA256)
+			}
+			item, err := s.ImportMove(t.Context(), f.ws, f.importInput(retry))
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			f.expectFile(item.Path, "untracked", "frozen\n")
+			if err := s.DropMoveSnapshot(t.Context(), Worktree{Path: f.source}, c); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			checkMoveEqual(t, f.git(f.source, "for-each-ref", "refs/compozy/move"), "")
+		},
+	)
+	t.Run(
+		"Should negotiate exactly the commits available after fetch or already present on fetch failure",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newMoveFixture(t)
+			base := f.git(f.source, "rev-parse", "HEAD")
+			f.git(f.source, "commit", "--allow-empty", "-m", "on origin")
+			known := f.git(f.source, "rev-parse", "HEAD")
+			remote := filepath.Join(f.root, "remote.git")
+			f.git(f.root, "clone", "--bare", "--no-local", f.source, remote)
+			f.git(remote, "update-server-info")
+			server := httptest.NewServer(http.FileServer(http.Dir(remote)))
+			t.Cleanup(server.Close)
+			f.git(f.target, "remote", "set-url", "origin", server.URL)
+			s := f.service(f.runner, config.DefaultWorktreesConfig(), WithMoveLoopbackHTTPForTests())
+			result, err := s.CheckMovePrerequisites(t.Context(), f.ws, []string{known, strings.Repeat("f", len(known))})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			checkMoveEqual(t, result.Fetch, "ok")
+			checkMoveEqual(t, result.KnownCommits, []string{known})
+			server.Close()
+			result, err = s.CheckMovePrerequisites(
+				t.Context(),
+				f.ws,
+				[]string{known, base, strings.Repeat("f", len(known))},
+			)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			checkMoveEqual(t, result.Fetch, "failed")
+			if len(result.FetchError) == 0 {
+				t.Fatalf("unexpected value %v", result.FetchError)
+			}
+			checkMoveEqual(t, result.KnownCommits, []string{known, base})
+			capture := f.capture(s, f.source, result.KnownCommits...)
+			checkMoveEqual(t, capture.Prerequisites, []string{known})
+		},
+	)
 }
 
 func TestMoveRawBytes(t *testing.T) {
@@ -451,23 +568,31 @@ func TestMoveRawBytes(t *testing.T) {
 		f.write(f.source, "a.txt", "raw edit\r\n")
 		c := f.capture(s, f.source)
 		item, err := s.ImportMove(t.Context(), f.ws, f.importInput(c))
-		require.NoError(t, err)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
 		f.expectFile(item.Path, "a.txt", "raw edit\r\n")
 		f.expectFile(item.Path, "stage.raw", "SOURCE:staged\r\n")
 		f.expectFile(item.Path, "work.raw", "SOURCE:unstaged\r\n")
-		require.Equal(t, "staged", f.git(item.Path, "show", ":stage.raw"))
+		checkMoveEqual(t, f.git(item.Path, "show", ":stage.raw"), "staged")
 
 		local := f.newManaged(s)
 		f.write(local.Path, "a.txt", "one line\r\n")
 		localCapture, err := s.CaptureForMove(t.Context(), local, CaptureOptions{
 			MoveID: "crlf-removal", BundlePath: filepath.Join(f.root, "local.bundle"),
 		})
-		require.NoError(t, err)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
 		f.write(local.Path, "a.txt", "one line\n")
 		outcome, err := s.RemoveIfMatchesSnapshot(t.Context(), local, localCapture.SnapshotExpectation(nil))
-		require.NoError(t, err)
-		require.True(t, outcome.Retained)
-		require.Equal(t, "changed_after_move", outcome.Reason)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !outcome.Retained {
+			t.Fatal("expected outcome.Retained")
+		}
+		checkMoveEqual(t, outcome.Reason, "changed_after_move")
 	})
 }
 
@@ -503,28 +628,46 @@ func TestMoveDeferredSetup(t *testing.T) {
 				steps = append(steps, step)
 				if step == "restored" {
 					rows, err := s.store.List(ctx, f.ws.ID)
-					require.NoError(t, err)
-					require.Len(t, rows, 1)
-					require.Equal(t, StatePending, rows[0].State)
-					require.Equal(t, PhaseCopy, rows[0].PendingPhase)
-					require.NoFileExists(t, filepath.Join(rows[0].Path, ".env"))
-					require.NoFileExists(t, filepath.Join(rows[0].Path, "setup.log"))
+					if err != nil {
+						t.Fatalf("unexpected error: %v", err)
+					}
+					if len(rows) != 1 {
+						t.Fatalf("got length %d, want %d", len(rows), 1)
+					}
+					checkMoveEqual(t, rows[0].State, StatePending)
+					checkMoveEqual(t, rows[0].PendingPhase, PhaseCopy)
+					if _, err := os.Stat(filepath.Join(rows[0].Path, ".env")); !errors.Is(err, os.ErrNotExist) {
+						t.Fatalf("expected path to be absent, got %v", err)
+					}
+					if _, err := os.Stat(filepath.Join(rows[0].Path, "setup.log")); !errors.Is(err, os.ErrNotExist) {
+						t.Fatalf("expected path to be absent, got %v", err)
+					}
 				}
 				return nil
 			}
 			item, err := s.ImportMove(t.Context(), f.ws, in)
-			require.NoError(t, err)
-			require.Equal(t, StateReady, item.State)
-			require.Equal(t, []string{"verifying", "importing", "restoring", "restored", "setup_running", "setup_done"}, steps)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			checkMoveEqual(t, item.State, StateReady)
+			checkMoveEqual(
+				t,
+				steps,
+				[]string{"verifying", "importing", "restoring", "restored", "setup_running", "setup_done"},
+			)
 			if tc.fails {
-				require.Equal(t, SetupFailed, item.SetupState)
-				require.NotEmpty(t, item.SetupError)
+				checkMoveEqual(t, item.SetupState, SetupFailed)
+				if len(item.SetupError) == 0 {
+					t.Fatalf("unexpected value %v", item.SetupError)
+				}
 			} else {
-				require.Equal(t, SetupOK, item.SetupState)
+				checkMoveEqual(t, item.SetupState, SetupOK)
 			}
 			state, _, err := s.RunDeferredSetup(t.Context(), f.ws.ID, item.ID)
-			require.NoError(t, err)
-			require.Equal(t, item.SetupState, state)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			checkMoveEqual(t, state, item.SetupState)
 			f.expectFile(item.Path, "setup.log", fmt.Sprintf("%x  package-lock.json\n", sha256.Sum256([]byte(content))))
 			f.expectFile(item.Path, ".env", "from target\n")
 		})
@@ -543,13 +686,26 @@ func TestMoveDerivedBranch(t *testing.T) {
 		c := f.capture(s, f.source)
 		in := f.importInput(c)
 		branch, err := s.PlanMoveBranch(t.Context(), f.ws, c.Branch, c.MoveID)
-		require.NoError(t, err)
-		require.Regexp(t, "^main-moved-[0-9a-f]{4}$", branch)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if found, err := regexp.MatchString("^main-moved-[0-9a-f]{4}$", branch); err != nil || !found {
+			t.Fatalf("unexpected branch %q: %v", branch, err)
+		}
 		in.TargetBranch = branch
 		item, err := s.ImportMove(t.Context(), f.ws, in)
-		require.NoError(t, err)
-		require.Equal(t, branch, item.Branch)
-		require.Equal(t, c.Head, f.git(item.Path, "rev-parse", "HEAD"))
-		require.Equal(t, rootHead, f.git(f.target, "rev-parse", "refs/heads/main"))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		checkMoveEqual(t, item.Branch, branch)
+		checkMoveEqual(t, f.git(item.Path, "rev-parse", "HEAD"), c.Head)
+		checkMoveEqual(t, f.git(f.target, "rev-parse", "refs/heads/main"), rootHead)
 	})
+}
+
+func checkMoveEqual(t *testing.T, got, want any) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
 }

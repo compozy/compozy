@@ -211,12 +211,12 @@ func renderResumeReplay(
 	historyAvailable, omitted bool,
 ) string {
 	historyID := sessionID
-	if imported != nil {
+	if imported != nil && imported.Kind != store.LineageKindMove {
 		historyID = imported.SourceSessionID
 	}
 	pointer := ""
 	// Imported context may already contain an omission note from the source bound.
-	if omitted && historyAvailable {
+	if omitted && historyAvailable && (imported == nil || imported.Kind != store.LineageKindMove) {
 		pointer = fmt.Sprintf(
 			"Earlier messages were omitted. Read them with the compozy__session_history tool "+
 				"(session_id: %s) when you need them.",

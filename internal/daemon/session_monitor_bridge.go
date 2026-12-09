@@ -48,11 +48,12 @@ func (w *monitorSessionWaker) WakeSession(ctx context.Context, notification moni
 	if guard, ok := sessions.(interface {
 		GuardMonitorMoveWake(context.Context, string) (context.Context, func(), error)
 	}); ok {
-		_, releaseMove, err := guard.GuardMonitorMoveWake(ctx, sessionID)
+		moveCtx, releaseMove, err := guard.GuardMonitorMoveWake(ctx, sessionID)
 		if err != nil {
 			return monitorMoveWakeError(sessionID, err)
 		}
-		releaseMove()
+		defer releaseMove()
+		ctx = moveCtx
 	}
 	info, err := sessions.Status(ctx, sessionID)
 	switch {
@@ -143,6 +144,9 @@ func (o monitorLifecycleObserver) OnSessionStopped(_ context.Context, stopped *s
 		return
 	}
 	info := stopped.Info()
+	if info.StopCause == session.CauseMove || info.StopReason == store.StopSessionMove {
+		return
+	}
 	// The stop cause is recorded when the stop is requested; the persisted reason is classified later.
 	shutdown := info.StopCause == session.CauseShutdown || info.StopReason == store.StopShutdown ||
 		(o.restarting != nil && o.restarting())

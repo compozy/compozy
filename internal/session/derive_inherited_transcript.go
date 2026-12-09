@@ -23,6 +23,14 @@ func (m *Manager) InheritedTranscript(
 	if !sameTranscriptOwner(&meta, child.WorkspaceID, child.ProfileID) {
 		return transcript.Page{}, 0, ErrSessionNotFound
 	}
+	if meta.Lineage != nil && meta.Lineage.Kind == store.LineageKindMove {
+		copied, err := m.readMovedTranscript(child.ID)
+		if err != nil {
+			return transcript.Page{}, 0, fmt.Errorf("%w: %w", ErrInheritedTranscriptUnavailable, err)
+		}
+		page, err := copied.page(query)
+		return page, 1, err
+	}
 	imported := meta.ImportedContext
 	if imported == nil || meta.Derivation == nil || imported.SourceSessionID == child.ID ||
 		meta.Derivation.SourceSessionID != imported.SourceSessionID ||

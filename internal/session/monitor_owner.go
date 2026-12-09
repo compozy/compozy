@@ -69,6 +69,16 @@ func (m *Manager) ResumeMonitorOwner(ctx context.Context, id, binding string) er
 	if err := m.checkPromptAdmissionSuperseded(ctx, id); err != nil {
 		return err
 	}
+	move, err := m.sessionMove(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := checkMoveOperation(&move, moveMonitorWake); err != nil {
+		if _, moved := errors.AsType[*ErrSessionMoved](err); moved {
+			return ErrMonitorOwnerStopped
+		}
+		return err
+	}
 	var checkpoint store.SessionRestartCheckpoint
 	if binding == "" || json.Unmarshal([]byte(binding), &checkpoint) != nil {
 		return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
@@ -85,6 +95,9 @@ func (m *Manager) resumeMonitorOwnerBinding(
 	}
 	ctx, releaseMove, err := m.guardMove(ctx, id, operation)
 	if err != nil {
+		if _, moved := errors.AsType[*ErrSessionMoved](err); moved && purpose == resumeForMonitor {
+			return ErrMonitorOwnerStopped
+		}
 		return err
 	}
 	defer releaseMove()

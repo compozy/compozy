@@ -50,6 +50,9 @@ func (s *Service) RepositoryKey(ctx context.Context, root string) (string, error
 	if s.pullRequests != nil {
 		return s.pullRequests.RepoKey(ctx, root)
 	}
+	if s.runner == nil {
+		return "", ErrGitUnavailable
+	}
 	out, _, err := s.runner.Run(ctx, root, "remote", "get-url", "origin")
 	if err != nil {
 		return "", err

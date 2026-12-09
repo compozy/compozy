@@ -73,6 +73,7 @@ type SessionFirstPrompt struct {
 // bounded, pruned canonical transcript taken from one source snapshot. MessagesJSON is
 // never rewritten; Consumed records the prompt dispatch that first carried it.
 type SessionImportedContext struct {
+	SourceComputerName   string                             `json:"source_computer_name,omitempty"`
 	SourceSessionID      string                             `json:"source_session_id"`
 	Kind                 LineageKind                        `json:"kind"`
 	OriginAgentName      string                             `json:"origin_agent_name"`

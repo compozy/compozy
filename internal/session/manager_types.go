@@ -260,6 +260,7 @@ type Manager struct {
 	localExecution             func() error
 	transportsListening        chan struct{}
 	transportsListeningOnce    sync.Once
+	moveService                *MoveService
 	moveDecisionSigner         MoveDecisionSigner
 	moveDecisionVerifier       MoveDecisionVerifier
 	pendingMoveStop            func(context.Context, store.SessionMove) error

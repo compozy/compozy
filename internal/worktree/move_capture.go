@@ -11,10 +11,11 @@ import (
 )
 
 type CaptureOptions struct {
-	MoveID         string
-	BundlePath     string
-	MaxBundleBytes int64 // Zero leaves sizing to the caller.
-	KnownCommits   []string
+	BeforeSnapshotRefs func(context.Context, MoveCapture) error
+	MoveID             string
+	BundlePath         string
+	MaxBundleBytes     int64 // Zero leaves sizing to the caller.
+	KnownCommits       []string
 }
 
 type MoveCapture struct {
@@ -123,6 +124,11 @@ func (s *Service) CaptureForMove(ctx context.Context, wt Worktree, opts CaptureO
 		return MoveCapture{}, err
 	}
 	capture.MoveID, capture.BundlePath, capture.MaxBundleBytes = opts.MoveID, opts.BundlePath, opts.MaxBundleBytes
+	if opts.BeforeSnapshotRefs != nil {
+		if err := opts.BeforeSnapshotRefs(ctx, capture); err != nil {
+			return MoveCapture{}, err
+		}
+	}
 	if err := git.createMoveRefs(ctx, refs, capture); err != nil {
 		return MoveCapture{}, err
 	}

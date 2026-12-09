@@ -1,0 +1,267 @@
+package session
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"os"
+	"path/filepath"
+
+	"github.com/compozy/compozy/internal/attachments"
+	"github.com/compozy/compozy/internal/fileutil"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/worktree"
+)
+
+func (s *MoveService) materializeMoveTarget(
+	ctx context.Context, row *store.SessionMove, ws worktree.Workspace, manifest MoveManifest, open MovePartReader,
+) (MovePreparedReceipt, error) {
+	dir := filepath.Join(s.manager.homePaths.SessionsDir, row.SessionID)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return MovePreparedReceipt{}, err
+	}
+	stage := filepath.Join(dir, "move-prepare")
+	if err := os.MkdirAll(filepath.Join(stage, "attachment"), 0o700); err != nil {
+		return MovePreparedReceipt{}, err
+	}
+	for _, part := range manifest.Parts {
+		if err := stageMovePart(ctx, open, stage, part); err != nil {
+			return MovePreparedReceipt{}, err
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(stage, "transcript"))
+	if err != nil {
+		return MovePreparedReceipt{}, err
+	}
+	var copied movedTranscript
+	if err := json.Unmarshal(data, &copied); err != nil {
+		return MovePreparedReceipt{}, err
+	}
+	if copied.Generation != row.Generation || copied.ChainRoot != manifest.ChainRoot {
+		return MovePreparedReceipt{}, ErrMoveConflict
+	}
+	if manifest.ReleaseRetained != nil {
+		return MovePreparedReceipt{}, moveError("move_branch_held_by_retained_worktree")
+	}
+	resources := moveTargetResources{
+		WorktreeID: "wt_" + row.MoveID[3:] + "_" + row.SessionID,
+	}
+	item, err := s.worktrees.ImportMove(ctx, ws, worktree.ImportInput{
+		Capture: worktree.MoveCapture{
+			MoveID: row.MoveID, Branch: manifest.Git.Branch, Head: manifest.Git.Head, IndexCommit: manifest.Git.Index,
+			WorktreeCommit: manifest.Git.Worktree, BundlePath: filepath.Join(stage, "bundle"),
+			BundleBytes: manifest.Parts[0].Bytes, BundleSHA256: manifest.Parts[0].SHA256, MaxBundleBytes: s.options.MaxBundleBytes,
+			SelfContained: manifest.Git.SelfContained, Prerequisites: manifest.Git.Prerequisites,
+		},
+		TargetBranch: manifest.Git.TargetBranch,
+		Create:       worktree.CreateOptions{ID: resources.WorktreeID, ProfileID: row.ProfileID, Name: manifest.Git.TargetBranch},
+		OnStep: func(ctx context.Context, step string) error {
+			row.PrepareStep = step
+			return s.update(ctx, row, false)
+		},
+		BeforeBranchUpdate: func(ctx context.Context, update worktree.MoveBranchUpdate) error {
+			resources.BranchUpdate = &update
+			return s.writeMoveTargetResources(ctx, row, &resources)
+		},
+	})
+	if err != nil {
+		return MovePreparedReceipt{}, err
+	}
+	resources.SetupError, resources.CheckoutPath = item.SetupError, item.Path
+	if err := s.writeMoveTargetResources(ctx, row, &resources); err != nil {
+		return MovePreparedReceipt{}, err
+	}
+	if err := s.installMovedAttachments(ctx, row, &resources, &copied, manifest.Parts[2:], stage); err != nil {
+		return MovePreparedReceipt{}, err
+	}
+	if err := fileutil.AtomicWriteFile(filepath.Join(dir, movedTranscriptFile), data, 0o600); err != nil {
+		return MovePreparedReceipt{}, err
+	}
+	if err := s.registerPreparedSession(ctx, row, manifest, copied, item); err != nil {
+		return MovePreparedReceipt{}, err
+	}
+	if err := os.RemoveAll(stage); err != nil {
+		return MovePreparedReceipt{}, err
+	}
+	receipt := MovePreparedReceipt{
+		MoveID: row.MoveID, ComputerID: row.TargetComputerID, SessionID: row.SessionID, Attempt: row.Attempt,
+		ManifestDigest: row.PayloadDigest, SourceSigningKID: row.SourceSigningKID, ProfileID: row.ProfileID,
+		PolicyDigest: manifest.PolicyDigest,
+	}
+	row.PreparedReceiptJSON, err = moveJSONText(receipt)
+	if err != nil {
+		return MovePreparedReceipt{}, err
+	}
+	row.Phase, row.PhaseEnteredAt = store.MovePrepared, s.manager.now()
+	if err := s.update(ctx, row, false); err != nil {
+		row.Phase, row.PreparedReceiptJSON = store.MovePreparing, ""
+		return MovePreparedReceipt{}, err
+	}
+	return receipt, nil
+}
+
+func (s *MoveService) registerPreparedSession(
+	ctx context.Context, row *store.SessionMove, manifest MoveManifest, copied movedTranscript, checkout worktree.Worktree,
+) error {
+	runtime := manifest.Session.Runtime
+	meta := store.SessionMeta{
+		ID: row.SessionID, ProfileID: row.ProfileID, WorkspaceID: row.WorkspaceID, Name: manifest.Session.Title,
+		AgentName: manifest.Session.AgentName, Provider: runtime.Provider, Model: runtime.Model,
+		ReasoningEffort: runtime.ReasoningEffort, Speed: runtime.Speed, RuntimeStatus: store.SessionRuntimeUnbound,
+		SessionType: string(SessionTypeUser), State: string(StateStopped), CreatedAt: row.CreatedAt, UpdatedAt: s.manager.now(),
+		SessionProviderExecutionState: &store.SessionProviderExecutionState{EffectivePermissions: string(manifest.Session.PermissionMode)},
+		Lineage: store.NormalizeSessionLineage(row.SessionID, &store.SessionLineage{
+			Kind: store.LineageKindMove, OriginAgentName: manifest.Session.AgentName, PermissionPolicy: manifest.Session.PermissionPolicy,
+		}),
+		SessionExecutionLocationState: &store.SessionExecutionLocationState{WorktreeID: checkout.ID, CWD: checkout.Path},
+	}
+	resolved, err := resolveStoredSessionWorkspace(ctx, &meta, s.manager.workspace, s.manager.profileNames)
+	if err != nil {
+		return err
+	}
+	meta.ImportedContext, err = s.manager.importMoveReplay(copied, manifest, s.manager.deriveBudget(&resolved))
+	if err != nil {
+		return err
+	}
+	meta.SetPendingResumeReplay(composeImportedContextBlock(*meta.ImportedContext))
+	if err := store.WriteSessionMeta(store.SessionMetaFile(filepath.Join(s.manager.homePaths.SessionsDir, row.SessionID)), &meta); err != nil {
+		return err
+	}
+	recorder, err := s.manager.openStore(ctx, store.SessionDBOwner{
+		SessionID: row.SessionID, WorkspaceID: row.WorkspaceID,
+	}, store.SessionDBFile(filepath.Join(s.manager.homePaths.SessionsDir, row.SessionID)))
+	if err != nil {
+		return err
+	}
+	if err := recorder.Close(ctx); err != nil {
+		return err
+	}
+	info := sessionCatalogInfoFromRuntime(sessionInfoFromMeta(&meta))
+	if err := s.manager.sessionCatalog.RegisterSession(ctx, &info); err != nil {
+		return err
+	}
+	return s.manager.placeMovedSession(ctx, &meta, manifest.Session.Folder)
+}
+
+func (s *MoveService) writeMoveTargetResources(ctx context.Context, row *store.SessionMove, resources *moveTargetResources) error {
+	data, err := moveJSONText(resources)
+	if err != nil {
+		return err
+	}
+	row.OwnedResourcesJSON = data
+	return s.update(ctx, row, false)
+}
+
+func readMoveTargetResources(row *store.SessionMove) (moveTargetResources, error) {
+	var resources moveTargetResources
+	if row.OwnedResourcesJSON == "" {
+		return resources, nil
+	}
+	err := json.Unmarshal([]byte(row.OwnedResourcesJSON), &resources)
+	return resources, err
+}
+
+func (s *MoveService) installMovedAttachments(
+	ctx context.Context, row *store.SessionMove, resources *moveTargetResources, copied *movedTranscript, parts []MovePart, stage string,
+) error {
+	if len(parts) == 0 {
+		return nil
+	}
+	if s.env.Attachments == nil {
+		return moveError("move_policy_unsupported")
+	}
+	names := make(map[string]string, len(copied.Attachments))
+	for _, item := range copied.Attachments {
+		if item.Copied {
+			names[item.ID] = item.Name
+		}
+	}
+	if len(names) != len(parts) {
+		return ErrMoveConflict
+	}
+	for _, part := range parts {
+		id := filepath.Base(part.Name)
+		name, ok := names[id]
+		if !ok {
+			return ErrMoveConflict
+		}
+		data, err := os.ReadFile(filepath.Join(stage, filepath.FromSlash(part.Name)))
+		if err != nil {
+			return err
+		}
+		resources.AttachmentIDs = append(resources.AttachmentIDs, id)
+		if err := s.writeMoveTargetResources(ctx, row, resources); err != nil {
+			return err
+		}
+		ref, err := s.env.Attachments.Put(ctx, attachments.PutRequest{
+			WorkspaceID: row.WorkspaceID, SessionID: row.SessionID, Name: name, Data: data,
+		})
+		if err != nil {
+			return err
+		}
+		if ref.ID != id {
+			return errors.Join(ErrMoveConflict, s.env.Attachments.Delete(ctx, row.WorkspaceID, row.SessionID, ref.ID))
+		}
+	}
+	return nil
+}
+
+func (s *MoveService) rollbackMoveTarget(ctx context.Context, row *store.SessionMove, ws worktree.Workspace) error {
+	resources, err := readMoveTargetResources(row)
+	if err != nil {
+		return err
+	}
+	if row.SessionID != "" {
+		if err := s.manager.sessionCatalog.DeleteSession(ctx, row.SessionID); err != nil && !errors.Is(err, store.ErrSessionNotFound) {
+			return err
+		}
+	}
+	if resources.BranchUpdate != nil {
+		err = s.worktrees.RollbackMoveImport(ctx, ws, *resources.BranchUpdate)
+	}
+	if s.env.Attachments != nil {
+		for _, id := range resources.AttachmentIDs {
+			deleteErr := s.env.Attachments.Delete(ctx, row.WorkspaceID, row.SessionID, id)
+			if !errors.Is(deleteErr, attachments.ErrNotFound) {
+				err = errors.Join(err, deleteErr)
+			}
+		}
+	}
+	if row.SessionID != "" {
+		err = errors.Join(err, os.RemoveAll(filepath.Join(s.manager.homePaths.SessionsDir, row.SessionID)))
+	}
+	return err
+}
+
+func (s *MoveService) failMovePrepare(ctx context.Context, row *store.SessionMove, ws worktree.Workspace, code string) error {
+	if err := s.rollbackMoveTarget(ctx, row, ws); err != nil {
+		return err
+	}
+	row.ErrorCode, row.SessionID, row.TargetSessionID, row.OwnedResourcesJSON = code, "", "", ""
+	row.Phase, row.PreparedReceiptJSON = store.MovePreparing, ""
+	return s.update(ctx, row, false)
+}
+
+func (m *Manager) placeMovedSession(ctx context.Context, meta *store.SessionMeta, name string) error {
+	if name == "" {
+		return nil
+	}
+	scope := store.SessionLayoutScope{ProfileID: meta.ProfileID, WorkspaceID: meta.WorkspaceID}
+	layout, err := m.sessionLayoutStore()
+	if errors.Is(err, ErrSessionLayoutUnavailable) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	folders, err := layout.ListSessionFolders(ctx, scope)
+	if err != nil {
+		return err
+	}
+	for _, folder := range folders {
+		if folder.Name == name {
+			return layout.MoveSession(ctx, scope, meta.ID, folder.ID)
+		}
+	}
+	return nil
+}

@@ -9,6 +9,7 @@ import (
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	terminaljournal "github.com/compozy/compozy/internal/terminal/journal"
@@ -84,6 +85,9 @@ func terminalManagerOptions(
 ) []terminalpkg.Option {
 	options := []terminalpkg.Option{
 		terminalpkg.WithProcessRegistry(state.processRegistry),
+		terminalpkg.WithSessionWriteGuard(func(ctx context.Context, id string) (context.Context, func(), error) {
+			return session.GuardMoveWriter(ctx, state.sessions, id)
+		}),
 		terminalpkg.WithLogger(state.logger),
 		terminalpkg.WithAgentNiceness(state.cfg.Daemon.Load.AgentNiceness),
 		terminalpkg.WithClock(d.now),

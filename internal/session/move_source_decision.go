@@ -1,0 +1,314 @@
+package session
+
+import (
+	"cmp"
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/transcript"
+)
+
+type MovePreparedReceipt struct {
+	MoveID           string `json:"move_id"`
+	ComputerID       string `json:"computer_id"`
+	SessionID        string `json:"session_id"`
+	Attempt          int64  `json:"attempt"`
+	ManifestDigest   string `json:"manifest_digest"`
+	SourceSigningKID string `json:"source_signing_kid"`
+	ProfileID        string `json:"profile_id"`
+	PolicyDigest     string `json:"policy_digest"`
+}
+
+type MoveActivationReceipt struct {
+	MoveID                string `json:"move_id"`
+	ComputerID            string `json:"computer_id"`
+	SessionID             string `json:"session_id"`
+	Attempt               int64  `json:"attempt"`
+	PreparedReceiptDigest string `json:"prepared_receipt_digest"`
+}
+
+type MoveDecisionInput struct {
+	Decision, ControllerID, ErrorCode string
+	PreparedReceipt                   MovePreparedReceipt
+}
+
+func (s *MoveService) Progress(ctx context.Context, id, controller, step string, attempt int64) error {
+	ctx, row, release, err := s.sourceLock(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer release()
+	now := s.manager.now()
+	if step != "heartbeat" && step != "setup_running" {
+		return ErrMoveConflict
+	}
+	if step == "setup_running" && row.Phase == store.MoveExporting && row.Attempt == attempt &&
+		row.SetupStartedAt.IsZero() && now.Before(row.DeadlineAt) {
+		row.SetupStartedAt = now
+		row.DeadlineAt = now.Add(s.options.PhaseTimeout + time.Duration(row.SetupAllowanceMS)*time.Millisecond)
+	}
+	setMoveController(&row, controller, now)
+	return s.update(ctx, &row, false)
+}
+
+func (s *MoveService) Decide(ctx context.Context, id string, input MoveDecisionInput) (string, error) {
+	ctx, row, release, err := s.sourceLock(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	return s.decideSource(ctx, &row, input, true)
+}
+
+func (s *MoveService) decideSource(ctx context.Context, row *store.SessionMove, input MoveDecisionInput, settle bool) (string, error) {
+	switch input.Decision {
+	case "commit", "abort":
+	default:
+		return "", remoteproto.ErrMoveDecisionInvalid
+	}
+	switch row.Phase {
+	case store.MoveCommitted, store.MoveMoved:
+		if input.Decision == "abort" {
+			return "", ErrMoveCommitted
+		}
+		_, digest, err := moveJSON(input.PreparedReceipt)
+		if err != nil {
+			return "", err
+		}
+		if digest != preparedMoveDigest(row) {
+			return "", ErrMoveConflict
+		}
+		return row.DecisionToken, s.touchMoveController(ctx, row, input.ControllerID)
+	case store.MoveAborted:
+		if input.Decision == "commit" {
+			return "", ErrMoveAborted
+		}
+		err := s.touchMoveController(ctx, row, input.ControllerID)
+		if settle && err == nil {
+			err = s.finishSourceAbort(ctx, row)
+		}
+		return row.DecisionToken, err
+	}
+	snapshot, admission, err := decodeMoveSource(row)
+	if err != nil {
+		return "", err
+	}
+	now := s.manager.now()
+	requestedCommit := input.Decision == "commit"
+	if requestedCommit && row.Phase == store.MoveExporting && !now.Before(row.DeadlineAt) {
+		input.Decision, input.ErrorCode = "abort", "move_timeout"
+	}
+	decision := remoteproto.SignedDecision{
+		Protocol: row.Protocol, AccountID: snapshot.AccountID, MoveID: row.MoveID, Generation: row.Generation,
+		Decision: input.Decision, Attempt: row.Attempt, ManifestDigest: row.PayloadDigest,
+		Source: remoteproto.MoveDecisionSource{ComputerID: remoteproto.ComputerID(row.SourceComputerID), SessionID: row.SourceSessionID},
+		Target: remoteproto.MoveDecisionTarget{ComputerID: remoteproto.ComputerID(row.TargetComputerID)}, IssuedAt: now.Unix(),
+	}
+	if input.Decision == "commit" {
+		if err := bindSourceCommit(row, &snapshot, admission, input.PreparedReceipt, &decision); err != nil {
+			return "", err
+		}
+		kid, err := s.env.SourceKeyID(ctx, MoveIdentity{
+			MoveComputer: MoveComputer{ComputerID: row.SourceComputerID, Name: row.SourceComputerName},
+			SessionID:    row.SourceSessionID,
+		}, snapshot.AccountID)
+		if err != nil {
+			return "", err
+		}
+		if kid != decision.Kid {
+			input.Decision, input.ErrorCode = "abort", "move_source_key_invalid"
+			decision.Decision, decision.Kid, decision.PreparedReceiptDigest = "abort", "", ""
+		}
+	}
+	token, err := s.manager.SignMoveDecision(ctx, decision)
+	if err != nil {
+		return "", err
+	}
+	next := *row
+	next.DecisionToken, next.PhaseEnteredAt, next.DeadlineAt = token, now, time.Time{}
+	next.PendingReason = ""
+	setMoveController(&next, input.ControllerID, now)
+	commit := input.Decision == "commit"
+	if commit {
+		next.Phase, next.TargetSessionID = store.MoveCommitted, input.PreparedReceipt.SessionID
+		next.Attempt, next.PayloadDigest = decision.Attempt, decision.ManifestDigest
+		next.PreparedReceiptJSON, err = moveJSONText(input.PreparedReceipt)
+		if err != nil {
+			return "", err
+		}
+		next.BundlePath, next.RetainedUntil = s.bundlePath(row, decision.Attempt), now.Add(s.options.Retention)
+		next.WorktreeDisposition = "none"
+		if snapshot.Checkout.ID != "" {
+			next.WorktreeDisposition = "retained"
+		}
+	} else {
+		next.Phase, next.ErrorCode, next.RuntimeResume = store.MoveAborted, cmp.Or(input.ErrorCode, "move_aborted"), "not_needed"
+		if snapshot.ProviderStopRequested {
+			next.RuntimeResume = "pending"
+		}
+	}
+	if err := s.update(ctx, &next, commit); err != nil {
+		return "", err
+	}
+	*row = next
+	if commit {
+		s.env.CancelMonitors(row.SessionID)
+		s.cleanupSourceCapture(ctx, row, &snapshot)
+	} else if settle {
+		err = s.finishSourceAbort(ctx, row)
+	}
+	if requestedCommit && !commit {
+		err = errors.Join(ErrMoveAborted, err)
+	}
+	return token, err
+}
+
+func bindSourceCommit(
+	row *store.SessionMove, snapshot *moveSourceSnapshot, admission MoveAdmission, receipt MovePreparedReceipt, decision *remoteproto.SignedDecision,
+) error {
+	if row.Phase != store.MoveExporting || receipt.Attempt < 1 || receipt.Attempt > int64(len(snapshot.Attempts)) ||
+		receipt.Attempt != row.Attempt || receipt.MoveID != row.MoveID || receipt.ComputerID != row.TargetComputerID ||
+		receipt.SessionID == "" || receipt.SourceSigningKID != row.SourceSigningKID || receipt.ProfileID != admission.Target.ProfileID ||
+		receipt.PolicyDigest != admission.PolicyDigest || receipt.ManifestDigest != snapshot.Attempts[receipt.Attempt-1].Digest {
+		return remoteproto.ErrMoveDecisionInvalid
+	}
+	_, digest, err := moveJSON(receipt)
+	if err != nil {
+		return err
+	}
+	decision.Kid, decision.PreparedReceiptDigest = row.SourceSigningKID, digest
+	decision.Attempt, decision.ManifestDigest = receipt.Attempt, receipt.ManifestDigest
+	return nil
+}
+
+func (s *MoveService) finishSourceAbort(ctx context.Context, row *store.SessionMove) error {
+	snapshot, _, err := decodeMoveSource(row)
+	if err != nil || snapshot.AbortSettled {
+		return err
+	}
+	s.cleanupSourceCapture(ctx, row, &snapshot)
+	if row.RuntimeResume == "pending" {
+		if _, err := s.manager.Resume(ctx, row.SessionID); err != nil {
+			if ctx.Err() != nil {
+				return err
+			}
+			s.manager.logger.Warn("session move runtime resume failed", "move_id", row.MoveID, "error", err)
+			row.RuntimeResume = "failed"
+			s.env.CancelMonitors(row.SessionID)
+		} else {
+			row.RuntimeResume = "resumed"
+		}
+		if err := s.update(ctx, row, false); err != nil {
+			return err
+		}
+	}
+	summary := fmt.Sprintf("Move to %s failed: %s", cmp.Or(row.TargetComputerName, row.TargetComputerID), row.ErrorCode)
+	monitors, err := s.env.ListMonitors(ctx, row.SessionID)
+	if err != nil {
+		return err
+	}
+	var undelivered []string
+	for _, watch := range monitors {
+		if watch.Undelivered {
+			undelivered = append(undelivered, cmp.Or(watch.Summary, watch.ID))
+		}
+	}
+	if len(undelivered) != 0 {
+		summary += ". Undelivered monitor wakes: " + strings.Join(undelivered, ", ")
+	}
+	if err := s.manager.recordMoveMarker(ctx, row, row.SessionID, transcript.MarkerSessionMoveFailed, summary); err != nil {
+		return err
+	}
+	snapshot.AbortSettled = true
+	row.SnapshotJSON, err = moveJSONText(snapshot)
+	if err != nil {
+		return err
+	}
+	return s.update(ctx, row, false)
+}
+
+func (s *MoveService) cleanupSourceCapture(ctx context.Context, row *store.SessionMove, snapshot *moveSourceSnapshot) {
+	var err error
+	if snapshot.Capture.MoveID != "" {
+		err = s.worktrees.DropMoveSnapshot(ctx, snapshot.Checkout, snapshot.Capture)
+	}
+	// A bundle may have been written before its attempt was journaled.
+	for attempt := int64(1); attempt <= maxMoveAttempts; attempt++ {
+		if row.Phase != store.MoveCommitted || attempt != row.Attempt {
+			err = errors.Join(err, removeMoveFile(s.bundlePath(row, attempt)))
+		}
+	}
+	err = errors.Join(err, os.RemoveAll(s.moveDirectory(row)))
+	if err != nil {
+		s.manager.logger.Warn("session move snapshot cleanup failed", "move_id", row.MoveID, "error", err)
+	}
+}
+
+func (s *MoveService) Complete(ctx context.Context, receipt MoveActivationReceipt, controller string) error {
+	ctx, row, release, err := s.sourceLock(ctx, receipt.MoveID)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if (row.Phase != store.MoveCommitted && row.Phase != store.MoveMoved) ||
+		receipt.ComputerID != row.TargetComputerID || receipt.SessionID != row.TargetSessionID ||
+		receipt.Attempt != row.Attempt || receipt.PreparedReceiptDigest != preparedMoveDigest(&row) {
+		return remoteproto.ErrMoveDecisionInvalid
+	}
+	if row.Phase == store.MoveMoved {
+		return s.touchMoveController(ctx, &row, controller)
+	}
+	if err := s.manager.recordMoveMarker(ctx, &row, row.SessionID, transcript.MarkerSessionMoved,
+		fmt.Sprintf("Session moved · %s → %s", cmp.Or(row.SourceComputerName, row.SourceComputerID), cmp.Or(row.TargetComputerName, row.TargetComputerID))); err != nil {
+		return err
+	}
+	row.ActivationReceiptJSON, err = moveJSONText(receipt)
+	if err != nil {
+		return err
+	}
+	now := s.manager.now()
+	row.Phase, row.PhaseEnteredAt = store.MoveMoved, now
+	setMoveController(&row, controller, now)
+	return s.update(ctx, &row, false)
+}
+
+func preparedMoveDigest(row *store.SessionMove) string {
+	var receipt MovePreparedReceipt
+	if json.Unmarshal([]byte(row.PreparedReceiptJSON), &receipt) != nil {
+		return ""
+	}
+	_, digest, err := moveJSON(receipt)
+	if err != nil {
+		return ""
+	}
+	return digest
+}
+
+func (m *Manager) recordMoveMarker(ctx context.Context, row *store.SessionMove, id, kind, summary string) error {
+	marker, err := transcript.NewMarker(kind, summary, m.now(), map[string]any{"move_id": row.MoveID})
+	if err != nil {
+		return err
+	}
+	event, err := marker.AgentEvent("", "")
+	if err != nil {
+		return err
+	}
+	content, err := marshalAgentEvent(event)
+	if err != nil {
+		return err
+	}
+	persisted, inserted, err := m.appendDurableSessionEvent(ctx, id, store.SessionEvent{
+		ID: kind + ":" + row.MoveID, SessionID: id, Type: event.Type, Content: content, Timestamp: event.Timestamp,
+	})
+	if err == nil && inserted {
+		m.publishSessionEventByID(ctx, id, persisted)
+	}
+	return err
+}

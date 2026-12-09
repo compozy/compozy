@@ -15,6 +15,8 @@ type ImportInput struct {
 	Create             CreateOptions
 	OnStep             func(context.Context, string) error
 	BeforeBranchUpdate func(context.Context, MoveBranchUpdate) error
+	// AfterRestoreFile runs after a raw checkout entry has been written and closed.
+	AfterRestoreFile func(context.Context, string) error
 }
 
 type MoveBranchUpdate struct {
@@ -106,7 +108,14 @@ func (s *Service) ImportMove(ctx context.Context, ws Workspace, in ImportInput) 
 		return Worktree{}, err
 	}
 	// Unbundle imports the objects without updating remote-tracking or temporary refs.
-	if err := git.command(ctx, "-c", "fetch.fsckObjects=true", "bundle", "unbundle", in.Capture.BundlePath); err != nil {
+	if err := git.command(
+		ctx,
+		"-c",
+		"fetch.fsckObjects=true",
+		"bundle",
+		"unbundle",
+		in.Capture.BundlePath,
+	); err != nil {
 		return Worktree{}, err
 	}
 	if err := git.validateMoveCommits(ctx, in.Capture); err != nil {
@@ -194,7 +203,7 @@ func (s *Service) restoreAndSetupMove(
 	if err != nil || head != in.Capture.Head || branch != moveHeadsPrefix+item.Branch {
 		return errors.Join(ErrMoveBranchRace, err)
 	}
-	if err := git.restoreMoveProjection(ctx, in.Capture); err != nil {
+	if err := git.restoreMoveProjection(ctx, in.Capture, in.AfterRestoreFile); err != nil {
 		return err
 	}
 	if err := in.step(ctx, "restored"); err != nil {
@@ -350,7 +359,12 @@ func (s *Service) rollbackMoveCheckout(ctx context.Context, ws Workspace, common
 		if err := s.rollbackCheckout(ctx, ws.Root, commonDir, *item); err != nil {
 			return err
 		}
-		return s.finishRemoval(ctx, ws, *item, removalMode{keepBranch: true})
+		if err := s.finishRemoval(ctx, ws, *item, removalMode{keepBranch: true}); err != nil {
+			return err
+		}
+		// A retried prepare binds the same branch and checkout name. Release that name
+		// while retaining the abandoned attempt's worktree history.
+		return s.Dismiss(ctx, ws.ID, item.ID)
 	case StatePending:
 		if err := s.rollbackCreate(ctx, ws, commonDir, *item); err != nil {
 			return err
@@ -361,7 +375,9 @@ func (s *Service) rollbackMoveCheckout(ctx context.Context, ws Workspace, common
 		s.invalidateDiscovery(ws.ID)
 		s.publishCatalogEvent(CatalogEventDeleted, *item)
 		return nil
-	case StateRemoved, StateDismissed:
+	case StateRemoved:
+		return s.Dismiss(ctx, ws.ID, item.ID)
+	case StateDismissed:
 		return nil
 	default:
 		return ErrNotReady

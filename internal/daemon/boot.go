@@ -95,6 +95,7 @@ type bootState struct {
 	sessions              SessionManager
 	sessionWakeBridge     *sessionWakeBridge
 	sessionMonitors       *monitorpkg.Service
+	sessionMoves          *session.MoveService
 	monitorPullRequests   *sessionMonitorPullRequests
 	sessionWatchGate      chan struct{}
 	sessionProcesses      *sessionprocess.Service

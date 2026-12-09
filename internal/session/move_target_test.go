@@ -1,0 +1,465 @@
+package session
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"encoding/json/v2"
+	"errors"
+	"io"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/worktree"
+)
+
+type moveTargetTestWorktrees struct {
+	MoveWorktrees
+	db *globaldb.GlobalDB
+}
+
+func (w moveTargetTestWorktrees) PlanMoveBranch(
+	_ context.Context,
+	_ worktree.Workspace,
+	branch, _ string,
+) (string, error) {
+	return branch, nil
+}
+
+func (w moveTargetTestWorktrees) CheckMovePrerequisites(
+	context.Context,
+	worktree.Workspace,
+	[]string,
+) (worktree.MovePrerequisites, error) {
+	return worktree.MovePrerequisites{}, nil
+}
+
+func (w moveTargetTestWorktrees) ImportMove(
+	ctx context.Context, ws worktree.Workspace, input worktree.ImportInput,
+) (worktree.Worktree, error) {
+	item := worktree.Worktree{
+		ID: input.Create.ID, WorkspaceID: ws.ID, ProfileID: input.Create.ProfileID, Path: ws.Root,
+		Branch: input.TargetBranch, Name: "Moved", State: worktree.StateReady, Origin: worktree.OriginManual,
+		SetupState: worktree.SetupNone, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	if err := input.BeforeBranchUpdate(
+		ctx,
+		worktree.MoveBranchUpdate{WorktreeID: item.ID, Branch: item.Branch},
+	); err != nil {
+		return worktree.Worktree{}, err
+	}
+	for _, step := range []string{"importing", "restoring", "restored", "setup_running", "setup_done"} {
+		if err := input.OnStep(ctx, step); err != nil {
+			return worktree.Worktree{}, err
+		}
+	}
+	return item, w.db.Worktrees.Insert(ctx, item)
+}
+
+func (w moveTargetTestWorktrees) RollbackMoveImport(
+	ctx context.Context,
+	ws worktree.Workspace,
+	update worktree.MoveBranchUpdate,
+) error {
+	return w.db.Worktrees.SetState(ctx, ws.ID, update.WorktreeID, worktree.StateDismissed, time.Now().UTC())
+}
+
+type moveTargetFixture struct {
+	h        *harness
+	db       *globaldb.GlobalDB
+	s        *MoveService
+	key      ed25519.PrivateKey
+	manifest MoveManifest
+	open     MovePartReader
+	keyReads *atomic.Int64
+}
+
+func moveFixtureWorktreeResolver(db *globaldb.GlobalDB) WorktreeResolver {
+	return &fakeSessionWorktreeResolver{
+		resolve: func(ctx context.Context, ws, id string) (string, string, error) {
+			wt, err := db.Worktrees.Get(ctx, ws, id)
+			if err != nil {
+				return "", "", err
+			}
+			return wt.ID, wt.Path, nil
+		},
+	}
+}
+
+func newMoveTargetFixture(t *testing.T) moveTargetFixture {
+	t.Helper()
+	db := openManagerInputQueueStore(t)
+	h := newHarness(
+		t,
+		WithSessionCatalog(db),
+		WithSessionInputQueueStore(db),
+		WithWorktreeResolver(moveFixtureWorktreeResolver(db)),
+	)
+	cleanupTestManager(t, h.manager)
+	registerManagerInputQueueWorkspace(t, db, h)
+	key, jwk, kid := moveTestCrypto(t, h.manager)
+	ws := worktree.Workspace{ID: h.workspaceID, Root: h.workspace, Worktrees: config.DefaultWorktreesConfig()}
+	reads := new(atomic.Int64)
+	s := NewMoveService(
+		h.manager,
+		db,
+		moveTargetTestWorktrees{db: db},
+		config.DefaultSessionMoveConfig(),
+		MoveEnvironment{
+			TargetAvailable: func(context.Context) error { return nil },
+			ResolveTarget: func(_ context.Context, _ string, profile string) (worktree.Workspace, string, error) {
+				if profile == "" {
+					profile = store.DefaultProfileID
+				}
+				return ws, profile, nil
+			},
+			ResolveRuntime: func(_ context.Context, _ MoveTarget, _ string, _ store.SessionPermissionPolicy, runtime MoveRuntime) (MoveRuntime, error) {
+				return runtime, nil
+			},
+			AccountComputer: func(_ context.Context, id remoteproto.ComputerID) (remoteproto.AccountComputer, error) {
+				reads.Add(1)
+				return remoteproto.AccountComputer{ID: id, AccountID: "account", SigningJWK: &jwk, SigningKID: kid}, nil
+			},
+		},
+	)
+	source := MoveIdentity{
+		MoveComputer: MoveComputer{ComputerID: "source", Name: "MacBook"},
+		SessionID:    "foreign-session",
+	}
+	copied, err := json.Marshal(movedTranscript{Generation: 1, ChainRoot: source, Items: []transcript.Entry{
+		moveTestText("user-message", "user", "earlier work"),
+	}})
+	requireMoveOK(t, err)
+	bundle := []byte("verified bundle part")
+	policy := store.NormalizeSessionPermissionPolicy(store.SessionPermissionPolicy{})
+	policyDigest, err := MoveContentDigest(policy)
+	requireMoveOK(t, err)
+	manifest := MoveManifest{
+		MoveID:     moveTestID,
+		Protocol:   remoteproto.SessionMoveProtocol,
+		AccountID:  "account",
+		Attempt:    1,
+		Generation: 1,
+		ChainRoot:  source,
+		Source:     source,
+		Target: MoveTarget{
+			MoveComputer: MoveComputer{ComputerID: "target", Name: "devbox"}, ProfileID: store.DefaultProfileID,
+			WorkspaceID: ws.ID, WorkspacePath: ws.Root,
+		},
+		Session: MoveSessionSummary{
+			Title:            "Moved topic",
+			AgentName:        "coder",
+			PermissionPolicy: policy,
+			Runtime:          MoveRuntime{Provider: "claude"},
+		},
+		SourceSigningKID:   kid,
+		PolicyDigest:       policyDigest,
+		SetupAllowanceMS:   ws.Worktrees.SetupTimeout.Milliseconds(),
+		Git:                MoveGit{Branch: "topic", TargetBranch: "topic"},
+		ContinuationPrompt: "Continue.",
+		Parts:              []MovePart{describeMovePart("bundle", bundle), describeMovePart("transcript", copied)},
+	}
+	return moveTargetFixture{h: h, db: db, s: s, key: key, manifest: manifest, keyReads: reads,
+		open: func(_ context.Context, part MovePart) (io.ReadCloser, error) {
+			data := copied
+			if part.Name == "bundle" {
+				data = bundle
+			}
+			return io.NopCloser(bytes.NewReader(data)), nil
+		},
+	}
+}
+
+func (f *moveTargetFixture) restart(t *testing.T) {
+	t.Helper()
+	requireMoveOK(t, f.h.manager.Shutdown(t.Context()))
+	restarted := *f.h
+	restarted.driver = newFakeDriver()
+	restarted.manager = newManagerWithHarness(t, &restarted, WithSessionCatalog(f.db), WithSessionInputQueueStore(f.db),
+		WithWorktreeResolver(moveFixtureWorktreeResolver(f.db)))
+	restarted.manager.SetMoveDecisionCrypto(nil, remoteproto.VerifyMoveDecision)
+	f.h = &restarted
+	f.s = NewMoveService(restarted.manager, f.db, f.s.worktrees, f.s.options, f.s.env)
+	t.Cleanup(func() {
+		ctx := testutil.Context(t)
+		if err := restarted.manager.Shutdown(ctx); err != nil {
+			t.Errorf("shutdown restarted session manager: %v", err)
+		}
+	})
+}
+
+func (f moveTargetFixture) commit(t *testing.T, receipt MovePreparedReceipt) string {
+	t.Helper()
+	digest, err := MoveContentDigest(receipt)
+	requireMoveOK(t, err)
+	m := f.manifest
+	token, err := remoteproto.SignMoveDecision(f.key, remoteproto.SignedDecision{
+		Protocol:              m.Protocol,
+		AccountID:             m.AccountID,
+		MoveID:                m.MoveID,
+		Generation:            m.Generation,
+		Attempt:               m.Attempt,
+		Decision:              "commit",
+		ManifestDigest:        receipt.ManifestDigest,
+		PreparedReceiptDigest: digest,
+		Kid:                   m.SourceSigningKID,
+		Source: remoteproto.MoveDecisionSource{
+			ComputerID: remoteproto.ComputerID(m.Source.ComputerID),
+			SessionID:  m.Source.SessionID,
+		},
+		Target: remoteproto.MoveDecisionTarget{
+			ComputerID: remoteproto.ComputerID(m.Target.ComputerID),
+		},
+		IssuedAt: time.Now().Unix(),
+	})
+	requireMoveOK(t, err)
+	return token
+}
+
+func TestSessionMovePreparedActivation(t *testing.T) {
+	t.Parallel()
+	t.Run("Should prepare a hidden session and activate once with the persisted key", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveTargetFixture(t)
+		receipt, err := f.s.Prepare(t.Context(), f.manifest, "controller", f.open)
+		requireMoveOK(t, err)
+		info, err := f.h.manager.Status(t.Context(), receipt.SessionID)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, store.LineageKindMove, info.Lineage.Kind)
+		requireMoveEqual(t, "Moved topic", info.Name)
+		requireMoveEqual(t, "coder", info.AgentName)
+		requireMoveEqual(t, "", info.ACPSessionID)
+		requireMoveEqual(t, receipt.ProfileID, info.ProfileID)
+		visible, err := f.h.manager.ListAll(t.Context())
+		requireMoveOK(t, err)
+		for _, item := range visible {
+			if item.ID == receipt.SessionID {
+				t.Fatal("prepared session appeared in the catalog")
+			}
+		}
+		_, err = f.h.manager.SendPrompt(t.Context(), receipt.SessionID, SendPromptOpts{Message: "Should be refused."})
+		requireMoveError(t, err, ErrSessionMoveInProgress)
+		f.h.driver.mu.Lock()
+		count := len(f.h.driver.startCalls)
+		f.h.driver.mu.Unlock()
+		requireMoveEqual(t, 0, count)
+		row, err := f.s.Journal(t.Context(), moveTestID)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, store.MovePrepared, row.Phase)
+		requireMoveContains(t, row.SourceSigningJWK, "Ed25519")
+		f.restart(t)
+		requireMoveOK(t, f.s.Recover(t.Context()))
+		row, err = f.s.Journal(t.Context(), moveTestID)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, store.MovePrepared, row.Phase)
+		info, err = f.h.manager.Status(t.Context(), receipt.SessionID)
+		requireMoveOK(t, err)
+		checkout, err := f.db.Worktrees.Get(t.Context(), info.WorkspaceID, info.WorktreeID)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, worktree.StateReady, checkout.State)
+		visible, err = f.h.manager.ListAll(t.Context())
+		requireMoveOK(t, err)
+		for _, item := range visible {
+			if item.ID == receipt.SessionID {
+				t.Fatal("prepared session appeared after restart")
+			}
+		}
+		requireMoveError(t, f.s.Abort(t.Context(), moveTestID, "unsigned", "controller", "target", "account"),
+			remoteproto.ErrMoveDecisionInvalid)
+		row, err = f.s.Journal(t.Context(), moveTestID)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, store.MovePrepared, row.Phase)
+		requireMoveEqual(t, receipt.SessionID, row.SessionID)
+		f.s.env.AccountComputer = func(context.Context, remoteproto.ComputerID) (remoteproto.AccountComputer, error) {
+			f.keyReads.Add(1)
+			return remoteproto.AccountComputer{}, errors.New("directory offline")
+		}
+		token := f.commit(t, receipt)
+		first, err := f.s.Activate(t.Context(), moveTestID, token, "controller")
+		requireMoveOK(t, err)
+		second, err := f.s.Activate(t.Context(), moveTestID, token, "replacement")
+		requireMoveOK(t, err)
+		requireMoveEqual(t, first, second)
+		requireMoveEqual(t, int64(1), f.keyReads.Load())
+		f.h.driver.mu.Lock()
+		defer f.h.driver.mu.Unlock()
+		requireMoveEqual(t, 1, len(f.h.driver.promptCalls))
+	})
+
+	t.Run("Should keep ownership active after a provider start fails", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveTargetFixture(t)
+		f.h.driver.startHook = func(_ acp.StartOpts, _ int) (*fakeProcess, error) {
+			return nil, errors.New("provider unavailable")
+		}
+		receipt, err := f.s.Prepare(t.Context(), f.manifest, "controller", f.open)
+		requireMoveOK(t, err)
+		_, err = f.s.Activate(t.Context(), moveTestID, f.commit(t, receipt), "controller")
+		requireMoveOK(t, err)
+		testutil.Eventually(t, "stopped arrival session", 5*time.Second, func() bool {
+			info, err := f.h.manager.Status(t.Context(), receipt.SessionID)
+			return err == nil && info.State == StateStopped && info.Failure != nil &&
+				strings.Contains(info.Failure.Summary, "provider")
+		})
+		row, err := f.s.Journal(t.Context(), moveTestID)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, store.MoveActive, row.Phase)
+	})
+}
+
+func TestSessionMoveTargetCheck(t *testing.T) {
+	t.Parallel()
+	t.Run("Should bind target profile and setup allowance and report the runtime fallback", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveTargetFixture(t)
+		f.s.env.ResolveRuntime = func(_ context.Context, target MoveTarget, agent string, _ store.SessionPermissionPolicy, runtime MoveRuntime) (MoveRuntime, error) {
+			if target.ProfileID != store.DefaultProfileID || agent != "coder" {
+				return MoveRuntime{}, errors.New("runtime resolved outside the target profile")
+			}
+			return MoveRuntime{
+				Provider:       "claude",
+				Model:          "target-default",
+				RequestedModel: runtime.Model,
+				Fallback:       true,
+			}, nil
+		}
+		input := MoveTargetCheck{
+			MoveID:           moveTestID,
+			AccountID:        "account",
+			Source:           f.manifest.Source,
+			SourceSigningKID: f.manifest.SourceSigningKID,
+			Target:           f.manifest.Target.MoveComputer,
+			Branch:           "topic",
+			Session:          f.manifest.Session,
+		}
+		input.Session.Runtime.Model = "missing"
+		check, err := f.s.CheckTarget(t.Context(), input)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, store.DefaultProfileID, check.Target.ProfileID)
+		requireMoveEqual(t, f.manifest.SetupAllowanceMS, check.SetupAllowanceMS)
+		requireMoveEqual(t, true, check.Runtime.Fallback)
+		requireMoveEqual(t, "target-default", check.Runtime.Model)
+		requireMoveEqual(t, f.manifest.PolicyDigest, check.PolicyDigest)
+		input.Session.PermissionPolicy.WorkspacePaths = []string{"/an/absolute/source/path"}
+		_, err = f.s.CheckTarget(t.Context(), input)
+		requireMoveEqual(t, "move_policy_unsupported", MoveErrorCode(err))
+	})
+}
+
+func TestSessionMoveAbortBeforePrepare(t *testing.T) {
+	t.Parallel()
+	t.Run("Should verify a deferred abort before allowing a matching payload", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveTargetFixture(t)
+		s := f.s
+		manifest := f.manifest
+		token, err := remoteproto.SignMoveDecision(f.key, remoteproto.SignedDecision{
+			Protocol:   manifest.Protocol,
+			AccountID:  manifest.AccountID,
+			MoveID:     manifest.MoveID,
+			Generation: manifest.Generation,
+			Source: remoteproto.MoveDecisionSource{
+				ComputerID: remoteproto.ComputerID(manifest.Source.ComputerID),
+				SessionID:  manifest.Source.SessionID,
+			},
+			Target: remoteproto.MoveDecisionTarget{
+				ComputerID: remoteproto.ComputerID(manifest.Target.ComputerID),
+			},
+			Decision: "abort",
+			IssuedAt: time.Now().Unix(),
+		})
+		requireMoveOK(t, err)
+		directory := s.env.AccountComputer
+		s.env.AccountComputer = func(context.Context, remoteproto.ComputerID) (remoteproto.AccountComputer, error) {
+			return remoteproto.AccountComputer{}, errors.New("directory offline")
+		}
+		requireMoveOK(
+			t,
+			s.Abort(t.Context(), manifest.MoveID, token, "controller", manifest.Target.ComputerID, manifest.AccountID),
+		)
+		row, err := s.Journal(t.Context(), manifest.MoveID)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, store.MoveAbortUnverified, row.Phase)
+		_, err = s.Prepare(t.Context(), manifest, "controller", f.open)
+		requireMoveError(t, err, ErrMoveSourceKeyUnavailable)
+		s.env.AccountComputer = directory
+		_, err = s.Prepare(t.Context(), manifest, "controller", f.open)
+		requireMoveError(t, err, ErrMoveAborted)
+		row, err = s.Journal(t.Context(), manifest.MoveID)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, store.MoveAborted, row.Phase)
+		requireMoveEqual(t, "", row.SessionID)
+	})
+}
+
+func TestSessionMoveBoundProfile(t *testing.T) {
+	t.Parallel()
+	t.Run("Should prepare and activate in the preflight profile after the active profile changes", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveTargetFixture(t)
+		ctx := t.Context()
+		active := store.DefaultProfileID
+		const otherID = "00000000000000000000000002"
+		requireMoveOK(
+			t,
+			f.db.ExecuteProfileWrite(
+				ctx,
+				"create alternate move-test profile",
+				func(exec globaldb.ProfileWriteExecutor) error {
+					_, err := exec.ExecContext(
+						ctx,
+						`INSERT INTO profiles (id, name, color, emoji, created_at) VALUES (?, 'other', '#222222', 'x', ?)`,
+						otherID,
+						store.FormatTimestamp(f.h.manager.now()),
+					)
+					return err
+				},
+			),
+		)
+		resolve := f.s.env.ResolveTarget
+		f.s.env.ResolveTarget = func(ctx context.Context, key, requested string) (worktree.Workspace, string, error) {
+			if requested == "" {
+				requested = active
+			}
+			return resolve(ctx, key, requested)
+		}
+		in := MoveTargetCheck{
+			MoveID:           moveTestID,
+			AccountID:        f.manifest.AccountID,
+			Source:           f.manifest.Source,
+			SourceSigningKID: f.manifest.SourceSigningKID,
+			Target:           f.manifest.Target.MoveComputer,
+			Branch:           f.manifest.Git.Branch,
+			Session:          f.manifest.Session,
+		}
+		before, err := f.s.CheckTarget(ctx, in)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, store.DefaultProfileID, before.Target.ProfileID)
+		active = otherID
+		current, err := f.s.CheckTarget(ctx, in)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, otherID, current.Target.ProfileID)
+		f.manifest.Target = before.Target
+		receipt, err := f.s.Prepare(ctx, f.manifest, "controller", f.open)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, before.Target.ProfileID, receipt.ProfileID)
+		_, err = f.s.Activate(ctx, moveTestID, f.commit(t, receipt), "controller")
+		requireMoveOK(t, err)
+		requireMoveOK(t, f.h.manager.WaitForPromptDrains(ctx))
+		info, err := f.h.manager.Status(ctx, receipt.SessionID)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, before.Target.ProfileID, info.ProfileID)
+		row, err := f.s.Journal(ctx, moveTestID)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, store.MoveActive, row.Phase)
+	})
+}

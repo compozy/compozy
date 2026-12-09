@@ -10,6 +10,15 @@ import (
 	"database/sql"
 )
 
+const deleteUnverifiedMoveAbort = `-- name: DeleteUnverifiedMoveAbort :exec
+DELETE FROM session_moves WHERE move_id = ? AND phase = 'abort_unverified'
+`
+
+func (q *Queries) DeleteUnverifiedMoveAbort(ctx context.Context, moveID string) error {
+	_, err := q.db.ExecContext(ctx, deleteUnverifiedMoveAbort, moveID)
+	return err
+}
+
 const expirePendingSessionMoveRequests = `-- name: ExpirePendingSessionMoveRequests :exec
 UPDATE session_move_requests SET status = 'expired', resolved_at = ?1
 WHERE session_id IN (SELECT value FROM json_each(?2)) AND status = 'pending'
@@ -263,7 +272,7 @@ func (q *Queries) GetSessionMoveRoute(ctx context.Context, moveID string) (Sessi
 	return i, err
 }
 
-const insertSessionMove = `-- name: InsertSessionMove :exec
+const insertSessionMove = `-- name: InsertSessionMove :execrows
 INSERT INTO session_moves (
     move_id, role, session_id, workspace_id, profile_id,
     protocol, phase, pending_reason, phase_entered_at, deadline_at,
@@ -289,6 +298,52 @@ INSERT INTO session_moves (
     ?41, ?42, ?43, ?44,
     ?45, ?46, ?47, ?48
 )
+ON CONFLICT(move_id) DO UPDATE SET
+    session_id = excluded.session_id,
+    workspace_id = excluded.workspace_id,
+    profile_id = excluded.profile_id,
+    protocol = excluded.protocol,
+    phase = excluded.phase,
+    pending_reason = excluded.pending_reason,
+    phase_entered_at = excluded.phase_entered_at,
+    deadline_at = excluded.deadline_at,
+    setup_allowance_ms = excluded.setup_allowance_ms,
+    setup_started_at = excluded.setup_started_at,
+    attempt = excluded.attempt,
+    prepare_step = excluded.prepare_step,
+    writers_revision = excluded.writers_revision,
+    admitted_json = excluded.admitted_json,
+    grant_json = excluded.grant_json,
+    runtime_resume = excluded.runtime_resume,
+    controller_computer_id = excluded.controller_computer_id,
+    controller_seen_at = excluded.controller_seen_at,
+    generation = excluded.generation,
+    chain_root_computer_id = excluded.chain_root_computer_id,
+    chain_root_session_id = excluded.chain_root_session_id,
+    source_computer_id = excluded.source_computer_id,
+    source_computer_name = excluded.source_computer_name,
+    source_session_id = excluded.source_session_id,
+    target_computer_id = excluded.target_computer_id,
+    target_computer_name = excluded.target_computer_name,
+    target_session_id = excluded.target_session_id,
+    request_fingerprint = excluded.request_fingerprint,
+    payload_digest = excluded.payload_digest,
+    source_signing_kid = excluded.source_signing_kid,
+    source_signing_jwk = excluded.source_signing_jwk,
+    decision_token = excluded.decision_token,
+    snapshot_json = excluded.snapshot_json,
+    writers_json = excluded.writers_json,
+    monitors_json = excluded.monitors_json,
+    owned_resources_json = excluded.owned_resources_json,
+    prepared_receipt_json = excluded.prepared_receipt_json,
+    activation_receipt_json = excluded.activation_receipt_json,
+    worktree_disposition = excluded.worktree_disposition,
+    worktree_reason = excluded.worktree_reason,
+    bundle_path = excluded.bundle_path,
+    retained_until = excluded.retained_until,
+    error_code = excluded.error_code,
+    error_message = excluded.error_message,
+    updated_at = excluded.updated_at
 `
 
 type InsertSessionMoveParams struct {
@@ -342,8 +397,8 @@ type InsertSessionMoveParams struct {
 	UpdatedAt             string         `json:"updated_at"`
 }
 
-func (q *Queries) InsertSessionMove(ctx context.Context, arg InsertSessionMoveParams) error {
-	_, err := q.db.ExecContext(ctx, insertSessionMove,
+func (q *Queries) InsertSessionMove(ctx context.Context, arg InsertSessionMoveParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertSessionMove,
 		arg.MoveID,
 		arg.Role,
 		arg.SessionID,
@@ -393,7 +448,10 @@ func (q *Queries) InsertSessionMove(ctx context.Context, arg InsertSessionMovePa
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const insertSessionMoveRequest = `-- name: InsertSessionMoveRequest :exec
@@ -691,4 +749,103 @@ func (q *Queries) ListOpenSessionMoves(ctx context.Context) ([]SessionMove, erro
 		return nil, err
 	}
 	return items, nil
+}
+
+const listUnsettledMoveEffects = `-- name: ListUnsettledMoveEffects :many
+SELECT move_id, role, session_id, workspace_id, profile_id, protocol, phase, pending_reason, phase_entered_at, deadline_at, setup_allowance_ms, setup_started_at, attempt, prepare_step, writers_revision, admitted_json, grant_json, runtime_resume, controller_computer_id, controller_seen_at, generation, chain_root_computer_id, chain_root_session_id, source_computer_id, source_computer_name, source_session_id, target_computer_id, target_computer_name, target_session_id, request_fingerprint, payload_digest, source_signing_kid, source_signing_jwk, decision_token, snapshot_json, writers_json, monitors_json, owned_resources_json, prepared_receipt_json, activation_receipt_json, worktree_disposition, worktree_reason, bundle_path, retained_until, error_code, error_message, created_at, updated_at FROM session_moves
+WHERE (role = 'source' AND phase = 'aborted' AND snapshot_json <> ''
+       AND COALESCE(json_extract(snapshot_json, '$.abort_settled'), 0) = 0)
+   OR (phase = 'active' AND owned_resources_json <> ''
+       AND COALESCE(json_extract(owned_resources_json, '$.arrival_settled'), 0) = 0)
+ORDER BY created_at, move_id
+`
+
+func (q *Queries) ListUnsettledMoveEffects(ctx context.Context) ([]SessionMove, error) {
+	rows, err := q.db.QueryContext(ctx, listUnsettledMoveEffects)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SessionMove{}
+	for rows.Next() {
+		var i SessionMove
+		if err := rows.Scan(
+			&i.MoveID,
+			&i.Role,
+			&i.SessionID,
+			&i.WorkspaceID,
+			&i.ProfileID,
+			&i.Protocol,
+			&i.Phase,
+			&i.PendingReason,
+			&i.PhaseEnteredAt,
+			&i.DeadlineAt,
+			&i.SetupAllowanceMs,
+			&i.SetupStartedAt,
+			&i.Attempt,
+			&i.PrepareStep,
+			&i.WritersRevision,
+			&i.AdmittedJson,
+			&i.GrantJson,
+			&i.RuntimeResume,
+			&i.ControllerComputerID,
+			&i.ControllerSeenAt,
+			&i.Generation,
+			&i.ChainRootComputerID,
+			&i.ChainRootSessionID,
+			&i.SourceComputerID,
+			&i.SourceComputerName,
+			&i.SourceSessionID,
+			&i.TargetComputerID,
+			&i.TargetComputerName,
+			&i.TargetSessionID,
+			&i.RequestFingerprint,
+			&i.PayloadDigest,
+			&i.SourceSigningKid,
+			&i.SourceSigningJwk,
+			&i.DecisionToken,
+			&i.SnapshotJson,
+			&i.WritersJson,
+			&i.MonitorsJson,
+			&i.OwnedResourcesJson,
+			&i.PreparedReceiptJson,
+			&i.ActivationReceiptJson,
+			&i.WorktreeDisposition,
+			&i.WorktreeReason,
+			&i.BundlePath,
+			&i.RetainedUntil,
+			&i.ErrorCode,
+			&i.ErrorMessage,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sealMovedSession = `-- name: SealMovedSession :execrows
+UPDATE sessions SET archived_at = ?1, updated_at = ?1
+WHERE id = ?2 AND state = 'stopped' AND archived_at IS NULL
+`
+
+type SealMovedSessionParams struct {
+	ArchivedAt sql.NullString `json:"archived_at"`
+	SessionID  string         `json:"session_id"`
+}
+
+func (q *Queries) SealMovedSession(ctx context.Context, arg SealMovedSessionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, sealMovedSession, arg.ArchivedAt, arg.SessionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

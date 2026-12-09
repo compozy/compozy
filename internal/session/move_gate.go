@@ -8,7 +8,9 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 var ErrSessionMoveInProgress = errors.New("session move in progress")
@@ -35,6 +37,7 @@ const (
 	moveMonitorWake
 	moveStop
 	moveMetadata
+	moveWriter
 )
 
 const moveAdmissionPrefix = "\x00session-move\x00"
@@ -90,11 +93,18 @@ func (m *Manager) guardMove(ctx context.Context, id string, operation moveOperat
 	if m.moveReader() == nil || ctx == nil {
 		return ctx, func() {}, nil
 	}
+	move, err := m.sessionMove(ctx, id)
+	if err != nil {
+		return ctx, nil, err
+	}
+	if err := checkMoveOperation(&move, operation); err != nil {
+		return ctx, nil, err
+	}
 	ctx, unlock, err := m.lockMoveAdmission(ctx, id, operation == moveQueuedTurn)
 	if err != nil {
 		return ctx, nil, err
 	}
-	move, err := m.sessionMove(ctx, id)
+	move, err = m.sessionMove(ctx, id)
 	if err == nil {
 		err = checkMoveOperation(&move, operation)
 	}
@@ -137,7 +147,7 @@ func checkMoveOperation(move *store.SessionMove, operation moveOperation) error 
 		}
 	case store.MovePending:
 		switch operation {
-		case moveHumanPrompt, moveMonitorWake, moveQueuedTurn, moveRestart, moveStop:
+		case moveHumanPrompt, moveMonitorWake, moveQueuedTurn, moveRestart, moveStop, moveWriter:
 			return nil
 		default:
 			return moveInProgress(move)
@@ -208,6 +218,41 @@ func (m *Manager) stopPendingMove(ctx context.Context, id string) error {
 
 // MoveErrorCode is the public code shared by HTTP, UDS and native tools.
 func MoveErrorCode(err error) string {
+	if typed, ok := errors.AsType[*MoveError](err); ok {
+		return typed.Code
+	}
+	for _, coded := range []error{ErrMoveConflict, ErrMoveNotFound, ErrMoveCommitted, ErrMoveAborted,
+		ErrMoveSourceKeyUnavailable, ErrMoveSourceKeyInvalid, ErrMovePrepareInterrupted, remoteproto.ErrMoveDecisionInvalid} {
+		if errors.Is(err, coded) {
+			return coded.Error()
+		}
+	}
+	if _, ok := errors.AsType[*ErrMoveWritersChanged](err); ok {
+		return "move_writers_changed"
+	}
+	if _, ok := errors.AsType[*ErrMoveWriterStopFailed](err); ok {
+		return "move_writer_stop_failed"
+	}
+	if _, ok := errors.AsType[*worktree.ErrMoveBundleTooLarge](err); ok {
+		return "move_bundle_too_large"
+	}
+	if _, ok := errors.AsType[*worktree.ErrMoveBranchDiverged](err); ok {
+		return "move_branch_diverged"
+	}
+	if _, ok := errors.AsType[*worktree.ErrMoveNestedRepoDirty](err); ok {
+		return "move_nested_repo_dirty"
+	}
+	if _, ok := errors.AsType[*worktree.ErrMoveOriginTransportUnsupported](err); ok {
+		return "move_origin_transport_unsupported"
+	}
+	for _, refusal := range []error{
+		worktree.ErrMoveNotGit, worktree.ErrMoveNoOrigin, worktree.ErrMoveDetachedHead, worktree.ErrMoveShallowRepository,
+		worktree.ErrMoveLFSUnpushed, worktree.ErrMoveCaptureUnstable, worktree.ErrMoveBundlePrerequisiteMissing, worktree.ErrMoveBranchRace,
+	} {
+		if errors.Is(err, refusal) {
+			return refusal.Error()
+		}
+	}
 	if _, ok := errors.AsType[*ErrSessionMoved](err); ok {
 		return "session_moved"
 	}
@@ -224,6 +269,48 @@ type MoveWriteGuard interface {
 func GuardMoveWrite(ctx context.Context, manager any, id string) (context.Context, func(), error) {
 	if guard, ok := manager.(MoveWriteGuard); ok {
 		return guard.GuardSessionMoveWrite(ctx, id)
+	}
+	return ctx, func() {}, nil
+}
+
+const moveWriterPrefix = "\x00session-move-writer\x00"
+
+func (m *Manager) lockMoveWriters(ctx context.Context, id string) (func(), error) {
+	_, unlock, err := m.acquireConversationOperation(ctx, moveWriterPrefix+id, false)
+	return unlock, err
+}
+
+func (m *Manager) GuardSessionMoveWriter(ctx context.Context, id string) (context.Context, func(), error) {
+	if m.moveReader() == nil {
+		return ctx, func() {}, nil
+	}
+	move, err := m.sessionMove(ctx, id)
+	if err != nil {
+		return ctx, nil, err
+	}
+	if err := checkMoveOperation(&move, moveWriter); err != nil {
+		return ctx, nil, err
+	}
+	release, err := m.lockMoveWriters(ctx, id)
+	if err != nil {
+		return ctx, nil, err
+	}
+	move, err = m.sessionMove(ctx, id)
+	if err == nil {
+		err = checkMoveOperation(&move, moveWriter)
+	}
+	if err != nil {
+		release()
+		return ctx, nil, err
+	}
+	return ctx, release, nil
+}
+
+func GuardMoveWriter(ctx context.Context, manager any, id string) (context.Context, func(), error) {
+	if writer, ok := manager.(interface {
+		GuardSessionMoveWriter(context.Context, string) (context.Context, func(), error)
+	}); ok {
+		return writer.GuardSessionMoveWriter(ctx, id)
 	}
 	return ctx, func() {}, nil
 }

@@ -44,58 +44,70 @@ func (g *SessionRepo) InsertSessionMove(ctx context.Context, row store.SessionMo
 	if row.Generation == 0 {
 		row.Generation = 1
 	}
-	return g.executeWriteQuery(ctx, "globaldb.InsertSessionMove", func(ctx context.Context, queries *sqlcgen.Queries) error {
-		return queries.InsertSessionMove(ctx, sqlcgen.InsertSessionMoveParams{
-			MoveID:                row.MoveID,
-			Role:                  row.Role,
-			SessionID:             row.SessionID,
-			WorkspaceID:           row.WorkspaceID,
-			ProfileID:             row.ProfileID,
-			Protocol:              row.Protocol,
-			Phase:                 row.Phase,
-			PendingReason:         row.PendingReason,
-			PhaseEnteredAt:        store.FormatTimestamp(row.PhaseEnteredAt),
-			DeadlineAt:            moveTimestamp(row.DeadlineAt),
-			SetupAllowanceMs:      row.SetupAllowanceMS,
-			SetupStartedAt:        moveTimestamp(row.SetupStartedAt),
-			Attempt:               row.Attempt,
-			PrepareStep:           row.PrepareStep,
-			WritersRevision:       row.WritersRevision,
-			AdmittedJson:          row.AdmittedJSON,
-			GrantJson:             row.GrantJSON,
-			RuntimeResume:         row.RuntimeResume,
-			ControllerComputerID:  row.ControllerComputerID,
-			ControllerSeenAt:      moveTimestamp(row.ControllerSeenAt),
-			Generation:            row.Generation,
-			ChainRootComputerID:   row.ChainRootComputerID,
-			ChainRootSessionID:    row.ChainRootSessionID,
-			SourceComputerID:      row.SourceComputerID,
-			SourceComputerName:    row.SourceComputerName,
-			SourceSessionID:       row.SourceSessionID,
-			TargetComputerID:      row.TargetComputerID,
-			TargetComputerName:    row.TargetComputerName,
-			TargetSessionID:       row.TargetSessionID,
-			RequestFingerprint:    row.RequestFingerprint,
-			PayloadDigest:         row.PayloadDigest,
-			SourceSigningKid:      row.SourceSigningKID,
-			SourceSigningJwk:      row.SourceSigningJWK,
-			DecisionToken:         row.DecisionToken,
-			SnapshotJson:          row.SnapshotJSON,
-			WritersJson:           row.WritersJSON,
-			MonitorsJson:          row.MonitorsJSON,
-			OwnedResourcesJson:    row.OwnedResourcesJSON,
-			PreparedReceiptJson:   row.PreparedReceiptJSON,
-			ActivationReceiptJson: row.ActivationReceiptJSON,
-			WorktreeDisposition:   row.WorktreeDisposition,
-			WorktreeReason:        row.WorktreeReason,
-			BundlePath:            row.BundlePath,
-			RetainedUntil:         moveTimestamp(row.RetainedUntil),
-			ErrorCode:             row.ErrorCode,
-			ErrorMessage:          row.ErrorMessage,
-			CreatedAt:             store.FormatTimestamp(row.CreatedAt),
-			UpdatedAt:             store.FormatTimestamp(row.UpdatedAt),
-		})
+	return g.withImmediateTransaction(ctx, "insert session move", func(exec globalSQLExecutor) error {
+		q := sqlcgen.New(exec)
+		if _, err := q.GetSessionMove(ctx, row.MoveID); !errors.Is(err, sql.ErrNoRows) {
+			if err == nil {
+				return store.ErrSessionMoveConflict
+			}
+			return err
+		}
+		_, err := q.InsertSessionMove(ctx, sessionMoveParams(&row))
+		return err
 	})
+}
+
+func sessionMoveParams(row *store.SessionMove) sqlcgen.InsertSessionMoveParams {
+	return sqlcgen.InsertSessionMoveParams{
+		MoveID:                row.MoveID,
+		Role:                  row.Role,
+		SessionID:             row.SessionID,
+		WorkspaceID:           row.WorkspaceID,
+		ProfileID:             row.ProfileID,
+		Protocol:              row.Protocol,
+		Phase:                 row.Phase,
+		PendingReason:         row.PendingReason,
+		PhaseEnteredAt:        store.FormatTimestamp(row.PhaseEnteredAt),
+		DeadlineAt:            moveTimestamp(row.DeadlineAt),
+		SetupAllowanceMs:      row.SetupAllowanceMS,
+		SetupStartedAt:        moveTimestamp(row.SetupStartedAt),
+		Attempt:               row.Attempt,
+		PrepareStep:           row.PrepareStep,
+		WritersRevision:       row.WritersRevision,
+		AdmittedJson:          row.AdmittedJSON,
+		GrantJson:             row.GrantJSON,
+		RuntimeResume:         row.RuntimeResume,
+		ControllerComputerID:  row.ControllerComputerID,
+		ControllerSeenAt:      moveTimestamp(row.ControllerSeenAt),
+		Generation:            row.Generation,
+		ChainRootComputerID:   row.ChainRootComputerID,
+		ChainRootSessionID:    row.ChainRootSessionID,
+		SourceComputerID:      row.SourceComputerID,
+		SourceComputerName:    row.SourceComputerName,
+		SourceSessionID:       row.SourceSessionID,
+		TargetComputerID:      row.TargetComputerID,
+		TargetComputerName:    row.TargetComputerName,
+		TargetSessionID:       row.TargetSessionID,
+		RequestFingerprint:    row.RequestFingerprint,
+		PayloadDigest:         row.PayloadDigest,
+		SourceSigningKid:      row.SourceSigningKID,
+		SourceSigningJwk:      row.SourceSigningJWK,
+		DecisionToken:         row.DecisionToken,
+		SnapshotJson:          row.SnapshotJSON,
+		WritersJson:           row.WritersJSON,
+		MonitorsJson:          row.MonitorsJSON,
+		OwnedResourcesJson:    row.OwnedResourcesJSON,
+		PreparedReceiptJson:   row.PreparedReceiptJSON,
+		ActivationReceiptJson: row.ActivationReceiptJSON,
+		WorktreeDisposition:   row.WorktreeDisposition,
+		WorktreeReason:        row.WorktreeReason,
+		BundlePath:            row.BundlePath,
+		RetainedUntil:         moveTimestamp(row.RetainedUntil),
+		ErrorCode:             row.ErrorCode,
+		ErrorMessage:          row.ErrorMessage,
+		CreatedAt:             store.FormatTimestamp(row.CreatedAt),
+		UpdatedAt:             store.FormatTimestamp(row.UpdatedAt),
+	}
 }
 
 func (g *SessionRepo) SessionMove(ctx context.Context, id string) (store.SessionMove, bool, error) {

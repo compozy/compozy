@@ -101,6 +101,10 @@ func (m *Manager) activateAcceptedLogicalSession(accepted *acceptedSessionStart)
 	case hookspkg.HookSessionPostResume:
 		m.dispatchSessionPostResume(ctx, accepted.session)
 	}
+	if accepted.spec.resumeReplayBlock != "" {
+		m.stageResumeReplay(accepted.spec.sessionID, accepted.spec.resumeReplayBlock)
+	}
+
 	m.notifyActivatedSession(ctx, accepted.session)
 	if _, err := m.persistSessionPresence(ctx, accepted.session, m.now()); err != nil {
 		m.sessionLogger(accepted.session).Warn(

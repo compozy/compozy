@@ -29,16 +29,19 @@ func (h *Host) start(ctx context.Context, cfg config.RemoteConfig, syncCloud boo
 	link := &controlLink{
 		cloud: h.cloud, id: identity.ComputerID, key: keys.signing, verifier: verifier,
 		logger: h.opts.Logger, outgoing: make(chan remoteproto.ControlMessage, 256), minted: make(chan struct{}, 1),
-		unlink: func(ctx context.Context) {
-			keys.ca.retire()
-			run.unlinked.Store(true)
-			run.listeners.close()
-			run.syncIngress(ctx)
-			if err := h.account.ObserveHostLink(ctx, identity.AccountID, reasonComputerUnlinked); err != nil {
-				h.opts.Logger.WarnContext(ctx, "Could not reconcile the unlinked installation", "error", err)
-			}
-			h.deleteKeys(ctx, identity)
-			h.wakeRevalidation()
+		unlink: func(ctx context.Context) error {
+			return h.retireMoveKey(ctx, identity, func() error {
+				keys.ca.retire()
+				run.unlinked.Store(true)
+				run.listeners.close()
+				run.syncIngress(ctx)
+				if err := h.account.ObserveHostLink(ctx, identity.AccountID, reasonComputerUnlinked); err != nil {
+					h.opts.Logger.WarnContext(ctx, "Could not reconcile the unlinked installation", "error", err)
+				}
+				h.deleteKeys(ctx, identity)
+				h.wakeRevalidation()
+				return nil
+			})
 		},
 	}
 	sessions, err := NewSessions(ctx, h.store, identity, verifier, SessionOptions{

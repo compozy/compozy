@@ -1,12 +1,12 @@
 package worktree
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/compozy/compozy/internal/config"
-	"github.com/stretchr/testify/require"
 )
 
 func (f moveFixture) newManaged(s *Service) Worktree {
@@ -15,7 +15,9 @@ func (f moveFixture) newManaged(s *Service) Worktree {
 	item, err := s.Create(f.t.Context(), f.ws.ID, CreateOptions{
 		ProfileID: testWorktreeProfileID, Name: "retained", BaseRef: "main",
 	})
-	require.NoError(f.t, err)
+	if err != nil {
+		f.t.Fatalf("unexpected error: %v", err)
+	}
 	return *item
 }
 
@@ -39,14 +41,18 @@ func TestRemoveMoveSnapshot(t *testing.T) {
 				f.write(item.Path, "a.txt", "later edit\n")
 			}
 			outcome, err := s.RemoveIfMatchesSnapshot(t.Context(), item, capture.SnapshotExpectation(nil))
-			require.NoError(t, err)
-			require.Equal(t, capture.Head, f.git(f.target, "rev-parse", "refs/heads/"+item.Branch))
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			checkMoveEqual(t, f.git(f.target, "rev-parse", "refs/heads/"+item.Branch), capture.Head)
 			if tc.mismatch {
-				require.Equal(t, RemoveOutcome{Retained: true, Reason: "changed_after_move"}, outcome)
+				checkMoveEqual(t, outcome, RemoveOutcome{Retained: true, Reason: "changed_after_move"})
 				f.expectFile(item.Path, "a.txt", "later edit\n")
 			} else {
-				require.Equal(t, RemoveOutcome{Removed: true}, outcome)
-				require.NoDirExists(t, item.Path)
+				checkMoveEqual(t, outcome, RemoveOutcome{Removed: true})
+				if _, err := os.Stat(item.Path); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("expected path to be absent, got %v", err)
+				}
 			}
 		})
 	}
@@ -64,29 +70,49 @@ func TestMoveIgnoredInventory(t *testing.T) {
 		f.write(item.Path, "logs/one", "line")
 		regenerable := []string{"node_modules"}
 		inventory, err := s.CountMoveIgnored(t.Context(), item, regenerable)
-		require.NoError(t, err)
-		require.Equal(t, 2, inventory.Count)
-		require.EqualValues(t, 10, inventory.Bytes)
-		require.Equal(t, regenerable, inventory.RegenerablePresent)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		checkMoveEqual(t, inventory.Count, 2)
+		checkMoveEqual(t, inventory.Bytes, int64(10))
+		checkMoveEqual(t, inventory.RegenerablePresent, regenerable)
 		f.write(item.Path, "packages/a/node_modules/nested", "nested")
 		inventory, err = s.CountMoveIgnored(t.Context(), item, regenerable)
-		require.NoError(t, err)
-		require.Equal(t, 3, inventory.Count)
-		require.EqualValues(t, 16, inventory.Bytes)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		checkMoveEqual(t, inventory.Count, 3)
+		checkMoveEqual(t, inventory.Bytes, int64(16))
 		git, err := s.moveGit(item.Path)
-		require.NoError(t, err)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
 		partial, _, err := git.ignoredInventory(t.Context(), regenerable, 1)
-		require.NoError(t, err)
-		require.True(t, partial.BytesPartial)
-		require.Equal(t, 3, partial.Count)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !partial.BytesPartial {
+			t.Fatal("expected partial.BytesPartial")
+		}
+		checkMoveEqual(t, partial.Count, 3)
 		root, err := s.CountMoveIgnored(t.Context(), Worktree{Path: f.target}, regenerable)
-		require.NoError(t, err)
-		require.Nil(t, root)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if root != nil {
+			t.Fatalf("expected nil, got %v", root)
+		}
 		c := f.capture(s, item.Path)
 		outcome, err := s.RemoveIfMatchesSnapshot(t.Context(), item, c.SnapshotExpectation(regenerable))
-		require.NoError(t, err)
-		require.True(t, outcome.Removed)
-		require.NoDirExists(t, filepath.Join(item.Path, "node_modules"))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !outcome.Removed {
+			t.Fatal("expected outcome.Removed")
+		}
+		if _, err := os.Stat(filepath.Join(item.Path, "node_modules")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected path to be absent, got %v", err)
+		}
 	})
 	t.Run("Should delete a matching checkout that contains only regenerable ignored files", func(t *testing.T) {
 		t.Parallel()
@@ -96,60 +122,99 @@ func TestMoveIgnoredInventory(t *testing.T) {
 		f.write(item.Path, "node_modules/package", "third party")
 		regenerable := []string{"node_modules"}
 		inventory, err := s.CountMoveIgnored(t.Context(), item, regenerable)
-		require.NoError(t, err)
-		require.Zero(t, inventory.Count)
-		require.Zero(t, inventory.Bytes)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if inventory.Count != 0 {
+			t.Fatalf("unexpected value %v", inventory.Count)
+		}
+		if inventory.Bytes != 0 {
+			t.Fatalf("unexpected value %v", inventory.Bytes)
+		}
 		c := f.capture(s, item.Path)
 		outcome, err := s.RemoveIfMatchesSnapshot(t.Context(), item, c.SnapshotExpectation(regenerable))
-		require.NoError(t, err)
-		require.True(t, outcome.Removed)
-		require.NoDirExists(t, item.Path)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !outcome.Removed {
+			t.Fatal("expected outcome.Removed")
+		}
+		if _, err := os.Stat(item.Path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected path to be absent, got %v", err)
+		}
 	})
 }
 
 func TestMoveReleasePreview(t *testing.T) {
 	t.Parallel()
-	t.Run("Should recheck changes before deleting and preserve the digest across detach and reattach", func(t *testing.T) {
-		t.Parallel()
-		f := newMoveFixture(t)
-		s := f.service(f.runner, config.DefaultWorktreesConfig())
-		item := f.newManaged(s)
-		expect := f.capture(s, item.Path).SnapshotExpectation([]string{"node_modules"})
-		f.write(item.Path, ".env", "original")
-		f.write(item.Path, "node_modules/a", "package")
-		preview, err := s.PreviewRelease(t.Context(), item, expect)
-		require.NoError(t, err)
-		require.Equal(t, []IgnoredMoveEntry{{Path: ".env", Bytes: 8}}, preview.Ignored.Entries)
-		f.write(item.Path, "node_modules/b", "another package")
-		cached, err := s.PreviewRelease(t.Context(), item, expect)
-		require.NoError(t, err)
-		require.Equal(t, preview.PreviewDigest, cached.PreviewDigest)
-		detachedHead := f.git(item.Path, "rev-parse", "HEAD")
-		require.NoError(t, s.DetachRetainedIfPreviewMatches(t.Context(), item, expect, preview.PreviewDigest))
-		require.Equal(t, detachedHead, f.git(item.Path, "rev-parse", "HEAD"))
-		require.Empty(t, f.git(item.Path, "branch", "--show-current"))
-		detached, err := s.PreviewRelease(t.Context(), item, expect)
-		require.NoError(t, err)
-		require.Equal(t, preview.PreviewDigest, detached.PreviewDigest)
-		require.NoError(t, s.ReattachRetained(t.Context(), item, item.Branch))
-		require.Equal(t, item.Branch, f.git(item.Path, "branch", "--show-current"))
-		for _, change := range []struct{ path, content string }{
-			{"a.txt", "later edit"},
-			{".env.local", ""},
-			{".env", "different length"},
-		} {
-			f.write(item.Path, change.path, change.content)
-			fresh, err := s.ReleaseMoveCheckout(t.Context(), item, expect, preview.PreviewDigest)
-			require.ErrorIs(t, err, ErrMoveReleasePreviewStale)
-			require.NotEqual(t, preview.PreviewDigest, fresh.PreviewDigest)
-			require.Equal(t, []MoveDifferingFile{{Path: "a.txt", Change: "modified_after_move"}}, fresh.DifferingFiles)
-			require.DirExists(t, item.Path)
-			f.expectFile(item.Path, change.path, change.content)
-			preview = fresh
-		}
-		_, err = s.ReleaseMoveCheckout(t.Context(), item, expect, preview.PreviewDigest)
-		require.NoError(t, err)
-		_, err = os.Stat(item.Path)
-		require.ErrorIs(t, err, os.ErrNotExist)
-	})
+	t.Run(
+		"Should recheck changes before deleting and preserve the digest across detach and reattach",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newMoveFixture(t)
+			s := f.service(f.runner, config.DefaultWorktreesConfig())
+			item := f.newManaged(s)
+			expect := f.capture(s, item.Path).SnapshotExpectation([]string{"node_modules"})
+			f.write(item.Path, ".env", "original")
+			f.write(item.Path, "node_modules/a", "package")
+			preview, err := s.PreviewRelease(t.Context(), item, expect)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			checkMoveEqual(t, preview.Ignored.Entries, []IgnoredMoveEntry{{Path: ".env", Bytes: 8}})
+			f.write(item.Path, "node_modules/b", "another package")
+			cached, err := s.PreviewRelease(t.Context(), item, expect)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			checkMoveEqual(t, cached.PreviewDigest, preview.PreviewDigest)
+			detachedHead := f.git(item.Path, "rev-parse", "HEAD")
+			if err := s.DetachRetainedIfPreviewMatches(t.Context(), item, expect, preview.PreviewDigest); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			checkMoveEqual(t, f.git(item.Path, "rev-parse", "HEAD"), detachedHead)
+			checkMoveEqual(t, f.git(item.Path, "branch", "--show-current"), "")
+			detached, err := s.PreviewRelease(t.Context(), item, expect)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			checkMoveEqual(t, detached.PreviewDigest, preview.PreviewDigest)
+			if err := s.ReattachRetained(t.Context(), item, item.Branch); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			checkMoveEqual(t, f.git(item.Path, "branch", "--show-current"), item.Branch)
+			for _, change := range []struct{ path, content string }{
+				{"a.txt", "later edit"},
+				{".env.local", ""},
+				{".env", "different length"},
+			} {
+				f.write(item.Path, change.path, change.content)
+				fresh, err := s.ReleaseMoveCheckout(t.Context(), item, expect, preview.PreviewDigest)
+				if !errors.Is(err, ErrMoveReleasePreviewStale) {
+					t.Fatalf("got error %v, want %v", err, ErrMoveReleasePreviewStale)
+				}
+				if preview.PreviewDigest == fresh.PreviewDigest {
+					t.Fatalf("values unexpectedly match: %v", preview.PreviewDigest)
+				}
+				checkMoveEqual(
+					t,
+					fresh.DifferingFiles,
+					[]MoveDifferingFile{{Path: "a.txt", Change: "modified_after_move"}},
+				)
+				if info, err := os.Stat(item.Path); err != nil || !info.IsDir() {
+					t.Fatalf("expected directory, got %v", err)
+				}
+				f.expectFile(item.Path, change.path, change.content)
+				preview = fresh
+			}
+			_, err = s.ReleaseMoveCheckout(t.Context(), item, expect, preview.PreviewDigest)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			_, err = os.Stat(item.Path)
+			if !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("got error %v, want %v", err, os.ErrNotExist)
+			}
+		},
+	)
 }

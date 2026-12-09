@@ -68,6 +68,10 @@ func (d *Daemon) bootRemoteHost(ctx context.Context, state *bootState, cleanup *
 		return fmt.Errorf("daemon: load hosted web app: %w", err)
 	}
 	state.remoteOperator = &remoteOperatorHandler{}
+	var retireMoveKey func(context.Context, remoteproto.ComputerID, func() error) error
+	if manager, ok := state.sessions.(*session.Manager); ok {
+		retireMoveKey = manager.RetireSessionMoveKey
+	}
 	host, err := remotehost.NewHost(
 		ctx,
 		storage,
@@ -76,6 +80,7 @@ func (d *Daemon) bootRemoteHost(ctx context.Context, state *bootState, cleanup *
 		state.cfg.Remote,
 		remotehost.HostOptions{
 			Now:                  d.now,
+			MoveKeyRetirement:    retireMoveKey,
 			Clock:                d.remoteHostClock,
 			Logger:               state.logger,
 			Home:                 d.homePaths.HomeDir,

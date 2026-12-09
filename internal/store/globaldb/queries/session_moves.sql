@@ -19,7 +19,7 @@ SELECT * FROM session_move_routes WHERE move_id = ?;
 SELECT * FROM session_move_requests
 WHERE session_id = ? AND status IN ('pending', 'confirmed');
 
--- name: InsertSessionMove :exec
+-- name: InsertSessionMove :execrows
 INSERT INTO session_moves (
     move_id, role, session_id, workspace_id, profile_id,
     protocol, phase, pending_reason, phase_entered_at, deadline_at,
@@ -44,7 +44,53 @@ INSERT INTO session_moves (
     sqlc.arg(monitors_json), sqlc.arg(owned_resources_json), sqlc.arg(prepared_receipt_json), sqlc.arg(activation_receipt_json),
     sqlc.arg(worktree_disposition), sqlc.arg(worktree_reason), sqlc.arg(bundle_path), sqlc.narg(retained_until),
     sqlc.arg(error_code), sqlc.arg(error_message), sqlc.arg(created_at), sqlc.arg(updated_at)
-);
+)
+ON CONFLICT(move_id) DO UPDATE SET
+    session_id = excluded.session_id,
+    workspace_id = excluded.workspace_id,
+    profile_id = excluded.profile_id,
+    protocol = excluded.protocol,
+    phase = excluded.phase,
+    pending_reason = excluded.pending_reason,
+    phase_entered_at = excluded.phase_entered_at,
+    deadline_at = excluded.deadline_at,
+    setup_allowance_ms = excluded.setup_allowance_ms,
+    setup_started_at = excluded.setup_started_at,
+    attempt = excluded.attempt,
+    prepare_step = excluded.prepare_step,
+    writers_revision = excluded.writers_revision,
+    admitted_json = excluded.admitted_json,
+    grant_json = excluded.grant_json,
+    runtime_resume = excluded.runtime_resume,
+    controller_computer_id = excluded.controller_computer_id,
+    controller_seen_at = excluded.controller_seen_at,
+    generation = excluded.generation,
+    chain_root_computer_id = excluded.chain_root_computer_id,
+    chain_root_session_id = excluded.chain_root_session_id,
+    source_computer_id = excluded.source_computer_id,
+    source_computer_name = excluded.source_computer_name,
+    source_session_id = excluded.source_session_id,
+    target_computer_id = excluded.target_computer_id,
+    target_computer_name = excluded.target_computer_name,
+    target_session_id = excluded.target_session_id,
+    request_fingerprint = excluded.request_fingerprint,
+    payload_digest = excluded.payload_digest,
+    source_signing_kid = excluded.source_signing_kid,
+    source_signing_jwk = excluded.source_signing_jwk,
+    decision_token = excluded.decision_token,
+    snapshot_json = excluded.snapshot_json,
+    writers_json = excluded.writers_json,
+    monitors_json = excluded.monitors_json,
+    owned_resources_json = excluded.owned_resources_json,
+    prepared_receipt_json = excluded.prepared_receipt_json,
+    activation_receipt_json = excluded.activation_receipt_json,
+    worktree_disposition = excluded.worktree_disposition,
+    worktree_reason = excluded.worktree_reason,
+    bundle_path = excluded.bundle_path,
+    retained_until = excluded.retained_until,
+    error_code = excluded.error_code,
+    error_message = excluded.error_message,
+    updated_at = excluded.updated_at;
 
 -- name: InsertSessionMoveRoute :exec
 INSERT INTO session_move_routes (
@@ -94,3 +140,18 @@ WHERE session_id IN (SELECT value FROM json_each(sqlc.arg(session_ids))) AND ses
   AND ((role = 'source' AND phase IN ('pending', 'freezing', 'exporting', 'committed', 'moved'))
     OR (role = 'target' AND phase IN ('preparing', 'prepared')))
 ORDER BY created_at DESC, move_id DESC LIMIT 1;
+
+-- name: SealMovedSession :execrows
+UPDATE sessions SET archived_at = sqlc.arg(archived_at), updated_at = sqlc.arg(archived_at)
+WHERE id = sqlc.arg(session_id) AND state = 'stopped' AND archived_at IS NULL;
+
+-- name: DeleteUnverifiedMoveAbort :exec
+DELETE FROM session_moves WHERE move_id = ? AND phase = 'abort_unverified';
+
+-- name: ListUnsettledMoveEffects :many
+SELECT * FROM session_moves
+WHERE (role = 'source' AND phase = 'aborted' AND snapshot_json <> ''
+       AND COALESCE(json_extract(snapshot_json, '$.abort_settled'), 0) = 0)
+   OR (phase = 'active' AND owned_resources_json <> ''
+       AND COALESCE(json_extract(owned_resources_json, '$.arrival_settled'), 0) = 0)
+ORDER BY created_at, move_id;

@@ -12,7 +12,9 @@ type moveProjectionEntry struct {
 	path, oldMode, newMode, oid string
 }
 
-func (g moveGit) restoreMoveProjection(ctx context.Context, capture MoveCapture) (err error) {
+func (g moveGit) restoreMoveProjection(
+	ctx context.Context, capture MoveCapture, afterWrite func(context.Context, string) error,
+) (err error) {
 	entries, err := g.moveProjection(ctx, capture.Head, capture.WorktreeCommit)
 	if err != nil {
 		return err
@@ -31,6 +33,11 @@ func (g moveGit) restoreMoveProjection(ctx context.Context, capture MoveCapture)
 		if entry.newMode != gitModeMissing {
 			if err := g.writeMoveProjectionEntry(ctx, root, entry); err != nil {
 				return err
+			}
+			if afterWrite != nil {
+				if err := afterWrite(ctx, entry.path); err != nil {
+					return err
+				}
 			}
 		}
 	}

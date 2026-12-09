@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 )
+
+var ErrSessionMoveConflict = errors.New("move_conflict")
 
 // SessionMoveReader is the journal view used by session admission and read models.
 type SessionMoveReader interface {

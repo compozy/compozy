@@ -1,0 +1,67 @@
+package globaldb
+
+import (
+	"context"
+	"time"
+
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+)
+
+// UpdateSessionMove compares the journal version and seals a committed source in the same transaction.
+func (g *SessionRepo) UpdateSessionMove(ctx context.Context, row store.SessionMove, previous time.Time, seal bool) error {
+	if err := g.checkReady(ctx, "update session move"); err != nil {
+		return err
+	}
+	return g.withImmediateTransaction(ctx, "update session move", func(exec globalSQLExecutor) error {
+		q := sqlcgen.New(exec)
+		current, err := q.GetSessionMove(ctx, row.MoveID)
+		if err != nil {
+			return err
+		}
+		if current.Role != row.Role || current.UpdatedAt != store.FormatTimestamp(previous) {
+			return store.ErrSessionMoveConflict
+		}
+		count, err := q.InsertSessionMove(ctx, sessionMoveParams(&row))
+		if err != nil {
+			return err
+		}
+		if count != 1 {
+			return store.ErrSessionMoveConflict
+		}
+		if seal {
+			count, err = q.SealMovedSession(ctx, sqlcgen.SealMovedSessionParams{
+				SessionID: row.SessionID, ArchivedAt: moveTimestamp(row.UpdatedAt),
+			})
+			if err != nil {
+				return err
+			}
+			if count != 1 {
+				return store.ErrSessionMoveConflict
+			}
+		}
+		return nil
+	})
+}
+
+func (g *SessionRepo) DeleteUnverifiedMoveAbort(ctx context.Context, id string) error {
+	return g.executeWriteQuery(ctx, "globaldb.DeleteUnverifiedMoveAbort", func(ctx context.Context, q *sqlcgen.Queries) error {
+		return q.DeleteUnverifiedMoveAbort(ctx, id)
+	})
+}
+
+func (g *SessionRepo) ListUnsettledMoveEffects(ctx context.Context) ([]store.SessionMove, error) {
+	rows, err := g.readQueries.ListUnsettledMoveEffects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	moves := make([]store.SessionMove, 0, len(rows))
+	for _, row := range rows {
+		move, err := decodeSessionMove(row)
+		if err != nil {
+			return nil, err
+		}
+		moves = append(moves, move)
+	}
+	return moves, nil
+}

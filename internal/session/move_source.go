@@ -1,0 +1,370 @@
+package session
+
+import (
+	"cmp"
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"net/url"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/workspaceaccess"
+	"github.com/compozy/compozy/internal/worktree"
+)
+
+type MoveSessionSummary struct {
+	PermissionMode   config.PermissionMode         `json:"permission_mode,omitempty"`
+	Title            string                        `json:"title"`
+	AgentName        string                        `json:"agent_name"`
+	Folder           string                        `json:"folder,omitempty"`
+	PermissionPolicy store.SessionPermissionPolicy `json:"permission_policy"`
+	Runtime          MoveRuntime                   `json:"runtime"`
+}
+
+type MoveSourceInspection struct {
+	Session                  MoveSessionSummary
+	RepositoryKey, OriginURL string
+	Checkout                 worktree.Worktree
+	Git                      worktree.MoveEstimate
+	Ignored                  *worktree.IgnoredMoveInventory
+	Writers                  []MoveWriter
+}
+
+type moveSourceSnapshot struct {
+	AccountID                string
+	Session                  MoveSessionSummary
+	RepositoryKey, OriginURL string
+	Checkout                 worktree.Worktree
+	WasActive                bool
+	ProviderStopRequested    bool
+	AbortSettled             bool `json:"abort_settled,omitempty"`
+	Capture                  worktree.MoveCapture
+	Attempts                 []moveExport
+}
+
+type moveWriters struct {
+	Current   []MoveWriter
+	Confirmed []MoveWriter
+	Stopped   []MoveWriter
+}
+
+func (s *MoveService) Inspect(ctx context.Context, id string) (MoveSourceInspection, error) {
+	ctx, release, err := s.manager.lockMoveAdmission(ctx, id, false)
+	if err != nil {
+		return MoveSourceInspection{}, err
+	}
+	defer release()
+	inspection, _, err := s.inspect(ctx, id)
+	return inspection, err
+}
+
+func (s *MoveService) inspect(ctx context.Context, id string) (MoveSourceInspection, *Info, error) {
+	info, err := s.manager.Status(ctx, id)
+	if err != nil {
+		return MoveSourceInspection{}, nil, err
+	}
+	if err := s.checkSourceEligibility(ctx, info); err != nil {
+		return MoveSourceInspection{}, nil, err
+	}
+	path, err := s.env.SourceWorkspace(ctx, info)
+	if err != nil {
+		return MoveSourceInspection{}, nil, err
+	}
+	checkout := worktree.Worktree{Path: path, WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID}
+	if info.WorktreeID != "" {
+		bound, err := s.worktrees.Get(ctx, info.WorkspaceID, info.WorktreeID)
+		if err != nil {
+			return MoveSourceInspection{}, nil, err
+		}
+		checkout = *bound
+	}
+	estimate, err := s.worktrees.EstimateMove(ctx, checkout, s.options.MaxBundleBytes)
+	if err != nil {
+		return MoveSourceInspection{}, nil, err
+	}
+	origin, err := s.worktrees.MoveOrigin(ctx, checkout.Path)
+	if err != nil {
+		return MoveSourceInspection{}, nil, err
+	}
+	repository, err := worktree.NormalizeRepoKey(origin)
+	if err != nil {
+		return MoveSourceInspection{}, nil, err
+	}
+	origin, err = movePublicOrigin(origin)
+	if err != nil {
+		return MoveSourceInspection{}, nil, err
+	}
+	ignored, err := s.worktrees.CountMoveIgnored(ctx, checkout, s.options.IgnoredRegenerable)
+	if err != nil {
+		return MoveSourceInspection{}, nil, err
+	}
+	writers, err := s.env.ListWriters(ctx, info)
+	if err != nil {
+		return MoveSourceInspection{}, nil, err
+	}
+	folder, err := s.manager.moveFolderName(ctx, info)
+	if err != nil {
+		return MoveSourceInspection{}, nil, err
+	}
+	policy := store.NormalizeSessionLineage(info.ID, info.Lineage).PermissionPolicy
+	return MoveSourceInspection{
+		Session: MoveSessionSummary{
+			Title: info.Name, AgentName: info.AgentName, Folder: folder, PermissionPolicy: policy, PermissionMode: config.PermissionMode(info.EffectivePermissions),
+			Runtime: MoveRuntime{Provider: info.Provider, Model: info.Model, ReasoningEffort: info.ReasoningEffort, Speed: info.Speed},
+		},
+		RepositoryKey: repository, OriginURL: origin, Checkout: checkout, Git: estimate, Ignored: ignored, Writers: writers,
+	}, info, nil
+}
+
+func (s *MoveService) checkSourceEligibility(ctx context.Context, info *Info) error {
+	if info.ComputerMove != nil {
+		if err := checkMoveOperation(info.ComputerMove, moveWrite); err != nil {
+			return err
+		}
+	}
+	if info.Type != SessionTypeUser || info.ArchivedAt != nil || info.InstanceID != "" || info.StopVerificationFailed ||
+		(info.InitiatorKind != "" && info.InitiatorKind != string(workspaceaccess.ActorHuman)) || store.HierarchyParentSessionID(info.Lineage) != "" ||
+		(info.State != StateActive && info.State != StateStopped) {
+		return moveError("move_not_eligible")
+	}
+	if info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 || info.PendingPermission {
+		return moveError("move_session_busy_interaction")
+	}
+	queue, err := s.manager.InputQueueSummary(ctx, info.ID)
+	if err != nil {
+		return err
+	}
+	if queue.PendingInputs > 0 {
+		return moveError("move_queued_input")
+	}
+	tree, ok := s.manager.sessionCatalog.(store.SessionTreeStore)
+	if !ok {
+		return errors.New("session: move requires session hierarchy")
+	}
+	descendants, err := tree.ListSessionDescendants(ctx, info.WorkspaceID, info.ID)
+	if err != nil {
+		return err
+	}
+	for _, child := range descendants {
+		if child.ArchivedAt == nil && (child.State != string(StateStopped) ||
+			(child.Lineage != nil && child.Lineage.Kind == store.LineageKindSide)) {
+			return moveError("move_live_descendants")
+		}
+	}
+	claimed, err := s.env.HasTaskClaim(ctx, info.ID)
+	if err != nil {
+		return err
+	}
+	if claimed {
+		return moveError("move_task_claim")
+	}
+	goal, err := s.env.HasActiveGoal(ctx, info)
+	if err != nil {
+		return err
+	}
+	if goal {
+		return moveError("move_goal_active")
+	}
+	if info.WorktreeID != "" {
+		bound, err := s.manager.sessionCatalog.ListSessions(ctx, store.SessionListQuery{
+			WorkspaceID: info.WorkspaceID, WorktreeID: info.WorktreeID, Archive: store.SessionArchiveExclude,
+			ReadScope: store.ReadScope{AllProfiles: true}, Limit: 2,
+		})
+		if err != nil {
+			return err
+		}
+		for _, item := range bound {
+			if item.ID != info.ID {
+				return moveError("move_worktree_shared")
+			}
+		}
+	}
+	return nil
+}
+
+func (s *MoveService) Admit(ctx context.Context, in MoveAdmitInput) (store.SessionMove, error) {
+	if err := validateMoveAdmission(in); err != nil {
+		return store.SessionMove{}, err
+	}
+	admitted, fingerprint, err := moveJSON(in.Admission)
+	if err != nil {
+		return store.SessionMove{}, err
+	}
+	s.keyRetirement.RLock()
+	defer s.keyRetirement.RUnlock()
+	ctx, release, err := s.manager.lockMoveAdmission(ctx, in.Source.SessionID, false)
+	if err != nil {
+		return store.SessionMove{}, err
+	}
+	defer release()
+	row, found, err := s.journal.SessionMove(ctx, in.MoveID)
+	if err != nil {
+		return store.SessionMove{}, err
+	}
+	if found {
+		if row.Role != store.MoveRoleSource || row.SourceSessionID != in.Source.SessionID || row.SourceComputerID != in.Source.ComputerID ||
+			row.RequestFingerprint != fingerprint {
+			return store.SessionMove{}, ErrMoveConflict
+		}
+		err := s.touchMoveController(ctx, &row, in.ControllerID)
+		return row, err
+	}
+	inspection, info, err := s.inspect(ctx, in.Source.SessionID)
+	if err != nil {
+		return store.SessionMove{}, err
+	}
+	if info.Prompting {
+		return store.SessionMove{}, moveError("move_not_eligible")
+	}
+	if !equalMoveWriters(inspection.Writers, in.Admission.ConfirmedWriters) {
+		return store.SessionMove{}, &ErrMoveWritersChanged{Current: inspection.Writers}
+	}
+	policyDigest, err := MovePolicyDigest(inspection.Session)
+	if err != nil {
+		return store.SessionMove{}, err
+	}
+	if policyDigest != in.Admission.PolicyDigest {
+		return store.SessionMove{}, moveError("move_policy_unsupported")
+	}
+	kid, err := s.env.SourceKeyID(ctx, in.Source, in.AccountID)
+	if err != nil {
+		return store.SessionMove{}, err
+	}
+	now := s.manager.now()
+	row = store.SessionMove{
+		MoveID: in.MoveID, Role: store.MoveRoleSource, SessionID: info.ID,
+		WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID, Protocol: in.Admission.Protocol,
+		Phase: store.MoveFreezing, PhaseEnteredAt: now, DeadlineAt: now.Add(s.options.PhaseTimeout),
+		CreatedAt: now, UpdatedAt: now, Generation: 1, WritersRevision: 1,
+		SetupAllowanceMS: in.Admission.SetupAllowanceMS, AdmittedJSON: string(admitted), RequestFingerprint: fingerprint,
+		ChainRootComputerID: in.Source.ComputerID, ChainRootSessionID: info.ID,
+		SourceComputerID: in.Source.ComputerID, SourceComputerName: in.Source.Name, SourceSessionID: info.ID,
+		TargetComputerID: in.Admission.Target.ComputerID, TargetComputerName: in.Admission.Target.Name, SourceSigningKID: kid,
+	}
+	if previous := info.ComputerMove; previous != nil && previous.Role == store.MoveRoleTarget && previous.Phase == store.MoveActive {
+		row.Generation = previous.Generation + 1
+		row.ChainRootComputerID, row.ChainRootSessionID = previous.ChainRootComputerID, previous.ChainRootSessionID
+	} else if info.Lineage != nil && info.Lineage.Kind == store.LineageKindMove {
+		previous, err := s.manager.readMovedTranscript(info.ID)
+		if err != nil {
+			return store.SessionMove{}, err
+		}
+		row.Generation = previous.Generation + 1
+		row.ChainRootComputerID, row.ChainRootSessionID = previous.ChainRoot.ComputerID, previous.ChainRoot.SessionID
+	}
+	setMoveController(&row, in.ControllerID, now)
+	if in.Grant.Local {
+		row.GrantJSON = `"local"`
+	} else if row.GrantJSON, err = moveJSONText(in.Grant); err != nil {
+		return store.SessionMove{}, err
+	}
+	snapshot := moveSourceSnapshot{
+		AccountID: in.AccountID, Session: inspection.Session, RepositoryKey: inspection.RepositoryKey,
+		OriginURL: inspection.OriginURL, Checkout: inspection.Checkout, WasActive: info.State == StateActive,
+	}
+	row.SnapshotJSON, err = moveJSONText(snapshot)
+	if err != nil {
+		return store.SessionMove{}, err
+	}
+	row.WritersJSON, err = moveJSONText(moveWriters{Confirmed: in.Admission.ConfirmedWriters})
+	if err != nil {
+		return store.SessionMove{}, err
+	}
+	if err := s.journal.InsertSessionMove(ctx, row); err != nil {
+		return store.SessionMove{}, err
+	}
+	s.manager.startTrackedPromptTask(func() {
+		if err := s.freeze(s.manager.fallbackLifecycleContext(), row.MoveID); err != nil {
+			s.manager.logger.Warn("session move freeze failed", "move_id", row.MoveID, "error", err)
+		}
+	})
+	return row, nil
+}
+
+func validateMoveAdmission(in MoveAdmitInput) error {
+	if !validMoveID(in.MoveID) || in.AccountID == "" || in.Source.ComputerID == "" || in.Source.SessionID == "" ||
+		in.Admission.Target.ComputerID == "" || in.Admission.Target.ProfileID == "" || in.Admission.Target.WorkspaceID == "" ||
+		in.Admission.TargetBranch == "" || in.Admission.SetupAllowanceMS < 0 ||
+		in.Admission.SetupAllowanceMS > (1<<63-1)/1_000_000/2 || in.Admission.RequestID != "" {
+		return moveError("move_not_eligible")
+	}
+	if _, err := remoteproto.MoveProtocol(in.Admission.Protocol); err != nil {
+		return err
+	}
+	if in.Source.ComputerID == in.Admission.Target.ComputerID {
+		return moveError("move_same_computer")
+	}
+	if !in.Grant.Local && (in.Grant.AccountID != in.AccountID || in.Grant.DeviceID == "" ||
+		!slices.Contains(in.Grant.Scopes, remoteproto.ScopeSessions) ||
+		!slices.Contains(in.Grant.Scopes, remoteproto.ScopeTerminal) ||
+		!slices.Contains(in.Grant.Scopes, remoteproto.ScopeFilesW)) {
+		return moveError("move_scope_missing")
+	}
+	return nil
+}
+
+func decodeMoveSource(row *store.SessionMove) (moveSourceSnapshot, MoveAdmission, error) {
+	var snapshot moveSourceSnapshot
+	var admission MoveAdmission
+	if err := json.Unmarshal([]byte(row.SnapshotJSON), &snapshot); err != nil {
+		return snapshot, admission, err
+	}
+	return snapshot, admission, json.Unmarshal([]byte(row.AdmittedJSON), &admission)
+}
+
+func (s *MoveService) moveDirectory(row *store.SessionMove) string {
+	return filepath.Join(s.manager.homePaths.SessionsDir, row.SessionID, "moves", row.MoveID)
+}
+
+func equalMoveWriters(left, right []MoveWriter) bool {
+	return slices.EqualFunc(sortedMoveWriters(left), sortedMoveWriters(right), func(a, b MoveWriter) bool {
+		return a.ID == b.ID && a.Kind == b.Kind && a.Name == b.Name && a.Command == b.Command &&
+			a.PID == b.PID && a.StartedAt.Equal(b.StartedAt)
+	})
+}
+
+func sortedMoveWriters(writers []MoveWriter) []MoveWriter {
+	result := slices.Clone(writers)
+	slices.SortFunc(result, func(a, b MoveWriter) int {
+		return cmp.Or(strings.Compare(a.Kind+"\x00"+a.ID, b.Kind+"\x00"+b.ID), cmp.Compare(a.PID, b.PID))
+	})
+	return result
+}
+
+func (m *Manager) moveFolderName(ctx context.Context, info *Info) (string, error) {
+	id, err := m.SessionFolderID(ctx, info.ID)
+	if err != nil || id == "" {
+		return "", err
+	}
+	folders, err := m.ListSessionFolders(ctx, store.SessionLayoutScope{ProfileID: info.ProfileID, WorkspaceID: info.WorkspaceID})
+	if err != nil {
+		return "", err
+	}
+	for _, folder := range folders {
+		if folder.ID == id {
+			return folder.Name, nil
+		}
+	}
+	return "", nil
+}
+
+func movePublicOrigin(origin string) (string, error) {
+	if !strings.Contains(origin, "://") {
+		return origin, nil
+	}
+	parsed, err := url.Parse(origin)
+	if err != nil {
+		return "", err
+	}
+	if parsed.User != nil && parsed.Scheme == "ssh" {
+		parsed.User = url.User(parsed.User.Username())
+	} else {
+		parsed.User = nil
+	}
+	return parsed.String(), nil
+}
