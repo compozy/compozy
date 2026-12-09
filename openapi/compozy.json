@@ -23974,6 +23974,9 @@
           "notify_on_complete": {
             "type": "boolean"
           },
+          "provenance": {
+            "type": "string"
+          },
           "reply_watch_id": {
             "type": "string"
           },
@@ -27651,6 +27654,31 @@
         ],
         "type": "object"
       },
+      "RunSessionComponentActionRequest": {
+        "properties": {
+          "draft_variant": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "view_session": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RunSessionComponentActionResponse": {
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/SessionComponentActionResult"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object"
+      },
       "RunSummary": {
         "properties": {
           "attempt": {
@@ -29924,6 +29952,64 @@
           "status",
           "trigger",
           "turn_id"
+        ],
+        "type": "object"
+      },
+      "SessionComponentActionResult": {
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "approval_id": {
+            "type": "string"
+          },
+          "input_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "tool_call": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionComponentActionToolCall"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "SessionComponentActionToolCall": {
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "SessionComponentActionsResponse": {
+        "properties": {
+          "available_action_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "available_action_ids"
         ],
         "type": "object"
       },
@@ -85143,6 +85229,206 @@
           }
         },
         "summary": "Resolve and persist one OpenUI extension node",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/sessions/{session_id}/components/{block_id}/actions": {
+      "get": {
+        "operationId": "getSessionComponentActions",
+        "parameters": [
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Profile owning the session",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Component block id",
+            "in": "path",
+            "name": "block_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionComponentActionsResponse"
+                }
+              }
+            },
+            "description": "Available action ids"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "component_action_forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session or component block not found"
+          }
+        },
+        "summary": "List the snapshot action ids currently available to the operator",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/sessions/{session_id}/components/{block_id}/actions/{action_id}": {
+      "post": {
+        "operationId": "runSessionComponentAction",
+        "parameters": [
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Profile owning the session",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Component block id",
+            "in": "path",
+            "name": "block_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Action id in the component",
+            "in": "path",
+            "name": "action_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunSessionComponentActionRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunSessionComponentActionResponse"
+                }
+              }
+            },
+            "description": "Action completed"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunSessionComponentActionResponse"
+                }
+              }
+            },
+            "description": "Tool approval pending"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "component_action_forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "component_block_not_found, component_action_not_found or component_live_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "component_extension_inactive or component_action_stale"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "component_action_invalid_input"
+          }
+        },
+        "summary": "Run an action by its persisted component reference",
         "tags": [
           "sessions"
         ],

@@ -315,6 +315,32 @@ func (c *Client) GetSessionCommands(ctx context.Context, params GetSessionComman
 	return &out, nil
 }
 
+// GetSessionComponentActionsParams carries the path, query, and header parameters.
+type GetSessionComponentActionsParams struct {
+	SessionID string  `url:"session_id"`
+	Profile   *string `url:"profile"`
+	BlockID   string  `url:"block_id"`
+}
+
+// GetSessionComponentActions List the snapshot action ids currently available to the operator Experimental: pin the exact SDK version.
+func (c *Client) GetSessionComponentActions(ctx context.Context, params GetSessionComponentActionsParams) (*SessionComponentActionsResponse, error) {
+	path := "/api/sessions/{session_id}/components/{block_id}/actions"
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	path = strings.ReplaceAll(path, "{block_id}", url.PathEscape(params.BlockID))
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionComponentActionsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetSessionComponentLibraryParams carries the path, query, and header parameters.
 type GetSessionComponentLibraryParams struct {
 	SessionID string  `url:"session_id"`

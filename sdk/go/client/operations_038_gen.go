@@ -11,6 +11,40 @@ import (
 	"strings"
 )
 
+// StartBrowserSession Redeem a hosted sign-in code
+func (c *Client) StartBrowserSession(ctx context.Context, params StartBrowserSessionParams, body BrowserSessionRequest) (*BrowserSessionResponse, error) {
+	path := "/remote/v1/browser/session"
+	headers := http.Header{}
+	headers.Set("DPoP", params.DPoP)
+	var out BrowserSessionResponse
+	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// StartComputerUpdateParams carries the path, query, and header parameters.
+type StartComputerUpdateParams struct {
+	ID string `url:"id"`
+}
+
+// StartComputerUpdate Start an SSH computer update
+func (c *Client) StartComputerUpdate(ctx context.Context, params StartComputerUpdateParams) (*ComputerUpdateStarted, error) {
+	path := "/api/computers/{id}/update"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	var out ComputerUpdateStarted
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// StartTaskParams carries the path, query, and header parameters.
+type StartTaskParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
 // StartTask Start one task by enqueueing executable work
 func (c *Client) StartTask(ctx context.Context, params StartTaskParams, body TaskExecutionRequest) (*TaskExecutionResponse, error) {
 	path := "/api/tasks/{id}/start"
@@ -403,15 +437,6 @@ func (f StreamGlobalSessionFrame) AsGoalSnapshotChangedPayload() (*GoalSnapshotC
 // AsSessionCommandsChangedPayload decodes this payload as SessionCommandsChangedPayload.
 func (f StreamGlobalSessionFrame) AsSessionCommandsChangedPayload() (*SessionCommandsChangedPayload, error) {
 	var out SessionCommandsChangedPayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsErrorPayload decodes this payload as ErrorPayload.
-func (f StreamGlobalSessionFrame) AsErrorPayload() (*ErrorPayload, error) {
-	var out ErrorPayload
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
 	}

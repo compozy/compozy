@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+// AgentTaskCompleteRequest is a daemon API value.
+type AgentTaskCompleteRequest struct {
+	Result         json.RawMessage `json:"result,omitempty"`
+	CreatedTaskIDs []string        `json:"created_task_ids,omitempty"`
+}
+
+// AgentTaskContextPayload is a daemon API value.
+type AgentTaskContextPayload struct {
+	Available bool                        `json:"available"`
+	Task      *TaskReferencePayload       `json:"task,omitzero"`
+	Lease     *TaskRunLeaseSummaryPayload `json:"lease,omitzero"`
+	Bundle    *ContextBundle              `json:"bundle,omitzero"`
+}
+
 // AgentTaskFailRequest is a daemon API value.
 type AgentTaskFailRequest struct {
 	Error    string          `json:"error"`
@@ -431,15 +445,3 @@ type Briefing struct {
 
 // BriefingTone is a daemon API value.
 type BriefingTone string
-
-// BrowserApprovalStatus is a daemon API value.
-type BrowserApprovalStatus struct {
-	ApprovalID string    `json:"approval_id"`
-	State      string    `json:"state"`
-	ExpiresAt  time.Time `json:"expires_at"`
-}
-
-// BrowserPeersResponse is a daemon API value.
-type BrowserPeersResponse struct {
-	Peers []HostedPeer `json:"peers"`
-}

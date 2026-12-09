@@ -3884,6 +3884,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/sessions/{session_id}/components/{block_id}/actions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the snapshot action ids currently available to the operator */
+    get: operations["getSessionComponentActions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/components/{block_id}/actions/{action_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Run an action by its persisted component reference */
+    post: operations["runSessionComponentAction"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sessions/{session_id}/events": {
     parameters: {
       query?: never;
@@ -15814,6 +15848,7 @@ export interface components {
       in_reply_to?: string;
       kind: string;
       notify_on_complete?: boolean;
+      provenance?: string;
       reply_watch_id?: string;
       session_id: string;
       title_at_send?: string;
@@ -16851,6 +16886,14 @@ export interface components {
       reason: string;
       review_text?: string;
     };
+    RunSessionComponentActionRequest: {
+      draft_variant?: string;
+      revision?: string;
+      view_session?: string;
+    };
+    RunSessionComponentActionResponse: {
+      result: components["schemas"]["SessionComponentActionResult"];
+    };
     RunSummary: {
       attempt: number;
       claim_token_hash?: string;
@@ -17482,6 +17525,19 @@ export interface components {
       status: string;
       trigger: string;
       turn_id: string;
+    };
+    SessionComponentActionResult: {
+      app?: string;
+      approval_id?: string;
+      input_id?: string;
+      kind: string;
+      tool_call?: components["schemas"]["SessionComponentActionToolCall"] | null;
+    };
+    SessionComponentActionToolCall: {
+      status: string;
+    };
+    SessionComponentActionsResponse: {
+      available_action_ids: string[];
     };
     SessionComponentDescriptor: {
       args: string[];
@@ -46210,6 +46266,132 @@ export interface operations {
         };
       };
       /** @description component_unknown, component_props_invalid or component_resolve_limit */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getSessionComponentActions: {
+    parameters: {
+      query?: {
+        /** @description Profile owning the session */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+        /** @description Component block id */
+        block_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Available action ids */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionComponentActionsResponse"];
+        };
+      };
+      /** @description component_action_forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session or component block not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  runSessionComponentAction: {
+    parameters: {
+      query?: {
+        /** @description Profile owning the session */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+        /** @description Component block id */
+        block_id: string;
+        /** @description Action id in the component */
+        action_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RunSessionComponentActionRequest"];
+      };
+    };
+    responses: {
+      /** @description Action completed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunSessionComponentActionResponse"];
+        };
+      };
+      /** @description Tool approval pending */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunSessionComponentActionResponse"];
+        };
+      };
+      /** @description component_action_forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description component_block_not_found, component_action_not_found or component_live_not_found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description component_extension_inactive or component_action_stale */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description component_action_invalid_input */
       422: {
         headers: {
           [name: string]: unknown;

@@ -7,6 +7,24 @@ import (
 	"time"
 )
 
+// CreateTaskChildRequest is a daemon API value.
+type CreateTaskChildRequest struct {
+	ID                 string          `json:"id,omitempty"`
+	Identifier         string          `json:"identifier,omitempty"`
+	Scope              TaskScope       `json:"scope"`
+	Workspace          string          `json:"workspace,omitempty"`
+	Title              string          `json:"title"`
+	Description        string          `json:"description,omitempty"`
+	Priority           Priority        `json:"priority,omitempty"`
+	MaxAttempts        *int            `json:"max_attempts,omitzero"`
+	AutoEnqueueOnReady bool            `json:"auto_enqueue_on_ready,omitzero"`
+	Draft              bool            `json:"draft,omitzero"`
+	ApprovalPolicy     ApprovalPolicy  `json:"approval_policy,omitempty"`
+	Owner              *Ownership      `json:"owner,omitempty"`
+	WakeCreator        *bool           `json:"wake_creator,omitzero"`
+	Metadata           json.RawMessage `json:"metadata,omitempty"`
+}
+
 // CreateTaskRequest is a daemon API value.
 type CreateTaskRequest struct {
 	ID                 string          `json:"id,omitempty"`
@@ -426,19 +444,3 @@ type EntitlementStatus struct {
 	ValidUntil time.Time `json:"valid_until"`
 	Plan       string    `json:"plan"`
 }
-
-// Entry is a daemon API value.
-type Entry struct {
-	Message       UIMessage `json:"message"`
-	StartSequence int64     `json:"start_sequence"`
-	Sequence      int64     `json:"sequence"`
-}
-
-// Error is a daemon API value.
-type Error struct {
-	Code   SourceErrorCode `json:"code"`
-	Detail string          `json:"detail"`
-}
-
-// ErrorCode is a daemon API value.
-type ErrorCode string

@@ -240,6 +240,8 @@ func TestAppAccessPolicy(t *testing.T) {
 			"waitForSession",
 		},
 		AppAccessDenied: {
+			"getSessionComponentActions",
+			"runSessionComponentAction",
 			"getAccount",
 			"createAccountToken",
 			"deleteAccount",

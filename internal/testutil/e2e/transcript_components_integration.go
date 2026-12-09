@@ -20,6 +20,15 @@ const (
 
 func BuildTranscriptComponentFixture(t *testing.T, version, counter string) *extensionpkg.BuildResult {
 	t.Helper()
+	return BuildTranscriptComponentActionFixture(t, version, counter, true)
+}
+
+func BuildTranscriptComponentActionFixture(
+	t *testing.T,
+	version, counter string,
+	promptGrant bool,
+) *extensionpkg.BuildResult {
+	t.Helper()
 	root := mustRepoRoot(t)
 	src, err := os.ReadFile(filepath.Join(root, "internal", "components", "testdata", "render-fixture.ts"))
 	if err != nil {
@@ -30,6 +39,9 @@ func BuildTranscriptComponentFixture(t *testing.T, version, counter string) *ext
 	src = []byte(strings.NewReplacer(
 		"__SDK_ROOT__", filepath.ToSlash(sdk), "__FIXTURE_VERSION__", version, "__COUNTER_PATH__", counter,
 	).Replace(string(src)))
+	if !promptGrant {
+		src = []byte(strings.Replace(string(src), `permissions: { requires: ["sessions/prompt"] },`, "", 1))
+	}
 	if err := os.WriteFile(filepath.Join(dir, "index.ts"), src, 0o600); err != nil {
 		t.Fatal(err)
 	}

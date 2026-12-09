@@ -6673,6 +6673,7 @@ export type PromptOriginMeta = {
   in_reply_to?: string;
   kind: string;
   notify_on_complete?: boolean;
+  provenance?: string;
   reply_watch_id?: string;
   session_id: string;
   title_at_send?: string;
@@ -7711,6 +7712,16 @@ export type RunReviewVerdict = {
   review_text?: string;
 };
 
+export type RunSessionComponentActionRequest = {
+  draft_variant?: string;
+  revision?: string;
+  view_session?: string;
+};
+
+export type RunSessionComponentActionResponse = {
+  result: SessionComponentActionResult;
+};
+
 export type RunSummary = {
   attempt: number;
   claim_token_hash?: string;
@@ -8290,6 +8301,22 @@ export type SessionCompactionPayload = {
   status: string;
   trigger: string;
   turn_id: string;
+};
+
+export type SessionComponentActionResult = {
+  app?: string;
+  approval_id?: string;
+  input_id?: string;
+  kind: string;
+  tool_call?: SessionComponentActionToolCall | null;
+};
+
+export type SessionComponentActionToolCall = {
+  status: string;
+};
+
+export type SessionComponentActionsResponse = {
+  available_action_ids: Array<string>;
 };
 
 export type SessionComponentDescriptor = {
@@ -30397,6 +30424,115 @@ export type ResolveSessionComponentResponses = {
 
 export type ResolveSessionComponentResponse2 =
   ResolveSessionComponentResponses[keyof ResolveSessionComponentResponses];
+
+export type GetSessionComponentActionsData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/actions";
+};
+
+export type GetSessionComponentActionsErrors = {
+  /**
+   * component_action_forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Session or component block not found
+   */
+  404: ErrorPayload;
+};
+
+export type GetSessionComponentActionsError =
+  GetSessionComponentActionsErrors[keyof GetSessionComponentActionsErrors];
+
+export type GetSessionComponentActionsResponses = {
+  /**
+   * Available action ids
+   */
+  200: SessionComponentActionsResponse;
+};
+
+export type GetSessionComponentActionsResponse =
+  GetSessionComponentActionsResponses[keyof GetSessionComponentActionsResponses];
+
+export type RunSessionComponentActionData = {
+  /**
+   * JSON request body
+   */
+  body: RunSessionComponentActionRequest;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+    /**
+     * Action id in the component
+     */
+    action_id: string;
+  };
+  query?: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/actions/{action_id}";
+};
+
+export type RunSessionComponentActionErrors = {
+  /**
+   * component_action_forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * component_block_not_found, component_action_not_found or component_live_not_found
+   */
+  404: ErrorPayload;
+  /**
+   * component_extension_inactive or component_action_stale
+   */
+  409: ErrorPayload;
+  /**
+   * component_action_invalid_input
+   */
+  422: ErrorPayload;
+};
+
+export type RunSessionComponentActionError =
+  RunSessionComponentActionErrors[keyof RunSessionComponentActionErrors];
+
+export type RunSessionComponentActionResponses = {
+  /**
+   * Action completed
+   */
+  200: RunSessionComponentActionResponse;
+  /**
+   * Tool approval pending
+   */
+  202: RunSessionComponentActionResponse;
+};
+
+export type RunSessionComponentActionResponse2 =
+  RunSessionComponentActionResponses[keyof RunSessionComponentActionResponses];
 
 export type ListGlobalSessionEventsData = {
   body?: never;

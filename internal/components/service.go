@@ -42,6 +42,8 @@ type Service struct {
 	store      Store
 	renderer   func() Renderer
 	logger     *slog.Logger
+	actions    func() ActionDependencies
+	metrics    actionMetrics
 
 	mu       sync.Mutex
 	inFlight map[renderKey]*resolveFlight
@@ -51,11 +53,22 @@ type Service struct {
 
 var _ mcp.ComponentRenderer = (*Service)(nil)
 
+type Option func(*Service)
+
+func WithActions(dependencies func() ActionDependencies) Option {
+	return func(s *Service) { s.actions = dependencies }
+}
+
 func NewService(
-	ctx context.Context, lifetimeID string, storage Store, renderer func() Renderer, logger *slog.Logger,
+	ctx context.Context,
+	lifetimeID string,
+	storage Store,
+	renderer func() Renderer,
+	logger *slog.Logger,
+	opts ...Option,
 ) *Service {
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	return &Service{
+	service := &Service{
 		ctx:        lifetime,
 		cancel:     cancel,
 		lifetimeID: lifetimeID,
@@ -68,6 +81,10 @@ func NewService(
 		inFlight: make(map[renderKey]*resolveFlight),
 		drained:  make(chan struct{}),
 	}
+	for _, opt := range opts {
+		opt(service)
+	}
+	return service
 }
 
 func (s *Service) RenderForTool(_ context.Context, req mcp.ToolComponentRequest) {

@@ -47,6 +47,24 @@ func (s *SessionDB) ComponentBlock(ctx context.Context, blockID string) (store.C
 	return componentRecordFromSQL(row)
 }
 
+func (s *ReadOnlySessionDB) ComponentBlock(ctx context.Context, blockID string) (store.ComponentRecord, error) {
+	row, err := sqlcgen.New(s.db).GetComponentBlock(ctx, blockID)
+	if err != nil {
+		return store.ComponentRecord{}, err
+	}
+	return componentRecordFromSQL(row)
+}
+
+func (l *readOnlyPoolLease) ComponentBlock(ctx context.Context, blockID string) (store.ComponentRecord, error) {
+	reader, ok := l.entry.recorder.(interface {
+		ComponentBlock(context.Context, string) (store.ComponentRecord, error)
+	})
+	if !ok {
+		return store.ComponentRecord{}, errors.New("store: pooled recorder cannot read component blocks")
+	}
+	return reader.ComponentBlock(ctx, blockID)
+}
+
 // ComponentByDedupeKey reads a persisted snapshot or claim.
 func (s *SessionDB) ComponentByDedupeKey(ctx context.Context, key string) (store.ComponentRecord, error) {
 	row, err := sqlcgen.New(s.readDB).GetComponentBlockByDedupeKey(ctx, key)

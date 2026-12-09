@@ -4118,6 +4118,14 @@ func addNativeReadPagingSchemas(t *testing.T, baseline map[string]any) {
 
 func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	t.Helper()
+	if addSchemaPropertiesBySignature(
+		baseline,
+		[]string{"kind", "session_id", "workspace_id", "hop", "title_at_send"}, 0,
+		[]string{"provenance"},
+		map[string]any{"provenance": map[string]any{"type": "string"}}, nil,
+	) == 0 {
+		t.Fatal("approved component provenance field: no historical prompt origin schemas found")
+	}
 	addRuntimeRestartSchemas(baseline)
 	artifactRead := baseline["paths"].(map[string]any)["/api/workspaces/{workspace_id}/tool-artifacts/{artifact_id}"].(map[string]any)["get"].(map[string]any)
 	parameters := artifactRead["parameters"].([]any)

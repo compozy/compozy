@@ -48,3 +48,29 @@ type SessionComponentRecord struct {
 	Live        bool                   `json:"live"`
 	Block       *transcriptblock.Block `json:"block,omitempty"`
 }
+
+type SessionComponentActionsResponse struct {
+	AvailableActionIDs []string `json:"available_action_ids"`
+}
+
+type RunSessionComponentActionRequest struct {
+	ViewSession  string `json:"view_session,omitempty"`
+	Revision     string `json:"revision,omitempty"`
+	DraftVariant string `json:"draft_variant,omitempty"`
+}
+
+type RunSessionComponentActionResponse struct {
+	Result SessionComponentActionResult `json:"result"`
+}
+
+type SessionComponentActionResult struct {
+	Kind       transcriptblock.ActionKind      `json:"kind"`
+	ToolCall   *SessionComponentActionToolCall `json:"tool_call,omitempty"`
+	ApprovalID string                          `json:"approval_id,omitempty"`
+	InputID    string                          `json:"input_id,omitempty"`
+	App        string                          `json:"app,omitempty"`
+}
+
+type SessionComponentActionToolCall struct {
+	Status string `json:"status"`
+}

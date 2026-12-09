@@ -239,13 +239,13 @@ type AcknowledgeAttentionRequest struct {
 
 // Action is a daemon API value.
 type Action struct {
-	Kind ActionKind     `json:"kind"`
-	Op   string         `json:"op,omitempty"`
-	Tool string         `json:"tool,omitempty"`
-	View string         `json:"view,omitempty"`
-	App  string         `json:"app,omitempty"`
-	URL  string         `json:"url,omitempty"`
-	Args map[string]any `json:"args,omitempty"`
+	Kind CmdpaletteActionKind `json:"kind"`
+	Op   string               `json:"op,omitempty"`
+	Tool string               `json:"tool,omitempty"`
+	View string               `json:"view,omitempty"`
+	App  string               `json:"app,omitempty"`
+	URL  string               `json:"url,omitempty"`
+	Args map[string]any       `json:"args,omitempty"`
 }
 
 // ActionDecl is a daemon API value.
@@ -258,6 +258,15 @@ type ActionDecl struct {
 
 // ActionKind is a daemon API value.
 type ActionKind string
+
+const (
+	ActionKindTool          ActionKind = "tool"
+	ActionKindUrl           ActionKind = "url"
+	ActionKindCopy          ActionKind = "copy"
+	ActionKindNavigate      ActionKind = "navigate"
+	ActionKindPromptSession ActionKind = "prompt_session"
+	ActionKindHandler       ActionKind = "handler"
+)
 
 // ActivityCost is a daemon API value.
 type ActivityCost struct {
@@ -434,16 +443,3 @@ type AgentCoordinatorConfigResponse struct {
 
 // AgentCreateScope is a daemon API value.
 type AgentCreateScope string
-
-// AgentDefinitionShadowPayload is a daemon API value.
-type AgentDefinitionShadowPayload struct {
-	Layer string `json:"layer"`
-	Path  string `json:"path"`
-}
-
-// AgentDiagnosticPayload is a daemon API value.
-type AgentDiagnosticPayload struct {
-	Path      string `json:"path"`
-	ErrorKind string `json:"error_kind"`
-	Message   string `json:"message"`
-}

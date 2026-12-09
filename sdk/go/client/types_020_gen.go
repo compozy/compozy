@@ -338,6 +338,25 @@ type SessionCompactionPayload struct {
 	ContextSize  *int64                                `json:"context_size,omitzero"`
 }
 
+// SessionComponentActionResult is a daemon API value.
+type SessionComponentActionResult struct {
+	Kind       ActionKind                      `json:"kind"`
+	ToolCall   *SessionComponentActionToolCall `json:"tool_call,omitempty"`
+	ApprovalID string                          `json:"approval_id,omitempty"`
+	InputID    string                          `json:"input_id,omitempty"`
+	App        string                          `json:"app,omitempty"`
+}
+
+// SessionComponentActionToolCall is a daemon API value.
+type SessionComponentActionToolCall struct {
+	Status string `json:"status"`
+}
+
+// SessionComponentActionsResponse is a daemon API value.
+type SessionComponentActionsResponse struct {
+	AvailableActionIDs []string `json:"available_action_ids"`
+}
+
 // SessionComponentDescriptor is a daemon API value.
 type SessionComponentDescriptor struct {
 	OpenUIName string                   `json:"openui_name"`
@@ -427,23 +446,4 @@ type SessionContextPayload struct {
 	ReportedTurnID string                          `json:"reported_turn_id,omitempty"`
 	ReportedAt     *time.Time                      `json:"reported_at,omitempty"`
 	Injected       *SessionContextInjectedPayload  `json:"injected,omitzero"`
-}
-
-// SessionContextRowPayload is a daemon API value.
-type SessionContextRowPayload struct {
-	Key              string    `json:"key"`
-	Label            string    `json:"label"`
-	Kind             string    `json:"kind"`
-	OwnerKind        string    `json:"owner_kind"`
-	Bytes            int64     `json:"bytes"`
-	Tokens           *int64    `json:"tokens,omitzero"`
-	DeliveredTurnID  string    `json:"delivered_turn_id"`
-	DeliverySequence int64     `json:"delivery_sequence"`
-	SentAt           time.Time `json:"sent_at"`
-	LastSeenTurnID   string    `json:"last_seen_turn_id,omitempty"`
-	Unchanged        bool      `json:"unchanged"`
-	Stale            bool      `json:"stale"`
-	Delivery         string    `json:"delivery,omitempty"`
-	HookModified     bool      `json:"hook_modified,omitzero"`
-	Name             string    `json:"name,omitempty"`
 }

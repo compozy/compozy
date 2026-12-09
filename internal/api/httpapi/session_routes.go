@@ -21,6 +21,12 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	registerSessionReadRoutes(sessions, handlers)
 	sessions.GET("/:session_id/components/library", handlers.SessionComponentLibrary)
 	sessions.POST("/:session_id/components/resolve", handlers.ResolveSessionComponent)
+	sessions.GET("/:session_id/components/:block_id/actions", handlers.SessionComponentActions)
+	sessions.POST(
+		"/:session_id/components/:block_id/actions/:action_id",
+		handlers.privilegedMutationGuard(),
+		handlers.RunSessionComponentAction,
+	)
 	sessions.POST("", handlers.CreateSession)
 
 	registerSubagentRoutes(sessionOperations, handlers)

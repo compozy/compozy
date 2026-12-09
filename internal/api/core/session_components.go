@@ -20,6 +20,13 @@ import (
 type SessionComponentService interface {
 	Library(context.Context, string, string) (components.Library, error)
 	Resolve(context.Context, components.ResolveRequest) (store.ComponentRecord, error)
+	AvailableActions(context.Context, *session.Info, string) ([]string, error)
+	RunAction(
+		context.Context,
+		*session.Info,
+		session.PromptCaller,
+		components.ActionReference,
+	) (components.ActionResult, error)
 }
 
 func (h *BaseHandlers) SessionComponentLibrary(c *gin.Context) {

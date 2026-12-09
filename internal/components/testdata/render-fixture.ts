@@ -1,7 +1,7 @@
 import { appendFileSync } from "node:fs";
 
 import { Extension } from "__SDK_ROOT__/index.ts";
-import { card, stack, text } from "__SDK_ROOT__/transcript/index.ts";
+import { actions, card, stack, text } from "__SDK_ROOT__/transcript/index.ts";
 
 const version = "__FIXTURE_VERSION__";
 type Props = { mode?: string; api_key?: string; title?: string; status?: string };
@@ -12,6 +12,7 @@ const extension = new Extension({
   name: "fixture",
   version,
   description: "Transcript components integration fixture",
+  permissions: { requires: ["sessions/prompt"] },
   subprocess: { command: "node", args: ["index.cjs"] },
   resources: {
     transcript: {
@@ -59,6 +60,38 @@ extension.tool(
   () => result
 );
 
+extension.tool("assign_issue", { description: "Assign the fixture issue", inputSchema }, () => {
+  appendFileSync("__COUNTER_PATH__", "assign\n");
+  return result;
+});
+
+const issueActions = actions([
+  { id: "assign", title: "Assign to me", kind: "tool", tool: "assign_issue", input: {} },
+  {
+    id: "invalid",
+    title: "Invalid input",
+    kind: "tool",
+    tool: "assign_issue",
+    input: { mode: 42 },
+  },
+  {
+    id: "other",
+    title: "Other extension",
+    kind: "tool",
+    tool: "ext__other__assign_issue",
+    input: {},
+  },
+  {
+    id: "fix",
+    title: "Ask agent to fix",
+    kind: "prompt_session",
+    content: "Investigate and fix ENG-142: Fix login redirect",
+  },
+  { id: "navigate", title: "Tasks", kind: "navigate", app: "tasks" },
+  { id: "copy", title: "Copy issue", kind: "copy", content: "ENG-142" },
+  { id: "open", title: "Open issue", kind: "url", url: "https://example.com/issues/ENG-142" },
+]);
+
 extension.component<Props>("issue_card", async props => {
   appendFileSync("__COUNTER_PATH__", "render\n");
   if (props.mode === "slow" || props.status === "slow") {
@@ -71,9 +104,10 @@ extension.component<Props>("issue_card", async props => {
       Array.from({ length: 500 }, () => text("row"))
     );
   if (props.mode === "crash") process.exit(17);
-  if (props.mode === "issue")
+  if (props.mode === "issue" || props.status === "actions")
     return card({ title: "ENG-142 Fix login redirect" }, [
       text("The login page redirects to /home after the session expires."),
+      issueActions,
     ]);
   return card(
     {

@@ -7,6 +7,18 @@ import (
 	"time"
 )
 
+// BrowserApprovalStatus is a daemon API value.
+type BrowserApprovalStatus struct {
+	ApprovalID string    `json:"approval_id"`
+	State      string    `json:"state"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
+// BrowserPeersResponse is a daemon API value.
+type BrowserPeersResponse struct {
+	Peers []HostedPeer `json:"peers"`
+}
+
 // BrowserSessionRequest is a daemon API value.
 type BrowserSessionRequest struct {
 	Code         string `json:"code"`
@@ -412,6 +424,9 @@ type CmdPaletteViewSessionOpenResponse struct {
 	FirstFrame  ViewFrame   `json:"first_frame"`
 }
 
+// CmdpaletteActionKind is a daemon API value.
+type CmdpaletteActionKind string
+
 // CommandFlag is a daemon API value.
 type CommandFlag struct {
 	Name       string          `json:"name"`
@@ -424,23 +439,4 @@ type CommandFlag struct {
 	Default    json.RawMessage `json:"default,omitempty"`
 	Minimum    *float64        `json:"minimum,omitempty"`
 	Maximum    *float64        `json:"maximum,omitempty"`
-}
-
-// CommandFlagType is a daemon API value.
-type CommandFlagType string
-
-const (
-	CommandFlagTypeString  CommandFlagType = "string"
-	CommandFlagTypeBoolean CommandFlagType = "boolean"
-	CommandFlagTypeInteger CommandFlagType = "integer"
-	CommandFlagTypeNumber  CommandFlagType = "number"
-)
-
-// CommandID is a daemon API value.
-type CommandID string
-
-// CompleteTaskRunRequest is a daemon API value.
-type CompleteTaskRunRequest struct {
-	Result         json.RawMessage `json:"result,omitempty"`
-	CreatedTaskIDs []string        `json:"created_task_ids,omitempty"`
 }

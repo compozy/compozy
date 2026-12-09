@@ -220,11 +220,43 @@ A list lead uses `kind` (`icon`, `avatar`, `image`, `rank`, `check`, or `dot`) a
 `value` and `tone`. A list trailing item uses `kind` (`text`, `value`, `delta`, or `badge`),
 `value`, and optional `format` and `tone`.
 
-Action kinds are `url` with `url`, `copy` with `content`, `tool` with `tool` and `input`,
-`navigate` with `app`, and `prompt_session` with `content`. A `handler` action with `handler`
-requires a live frame. A `prompt_session` action requires the `sessions/prompt` grant and an
-operator confirmation. To copy or send the selected draft body, specify `"$active_draft"` as
-the action's content.
+## Run actions from a block
+
+> Experimental in this release: names and shapes may change in the next release without a deprecation window. Pin the exact version.
+
+Use `url` with `url` or `copy` with `content` for browser actions. Use `tool` with `tool`
+and `input` to invoke a tool owned by the extension that rendered the block. A local tool name
+such as `assign_issue` resolves within that extension. The daemon applies the session's tool
+policy and records the invocation as operator activity. Use `navigate` with `app` to open
+a CompozyOS app.
+
+A `prompt_session` action requires the extension's current `sessions/prompt` grant. Declare it
+in `permissions.requires` to request the grant. The Web shows the exact `content` for confirmation
+and submits the action after the operator selects **Send**. The session records an operator message
+with `origin.kind = "component"`, `origin.provenance = "component:<component_id>"`, and
+`origin.title_at_send` for the attribution label. A busy session queues the message. Use
+`"$active_draft"` as the action content to copy or send the selected draft body. A `choice`
+option uses the session's normal operator composer flow after confirmation.
+
+The experimental operator routes work over HTTP and UDS. Both use the session's profile. On a
+linked computer, prefix the route with `/c/{computer_id}` and use a link with `sessions:operate` access.
+
+| Route | Request | Result |
+| --- | --- | --- |
+| `GET /api/sessions/{session_id}/components/{block_id}/actions` | — | `200` with `{available_action_ids: string[]}` |
+| `POST /api/sessions/{session_id}/components/{block_id}/actions/{action_id}` | `{}` for a snapshot action, or `{draft_variant: "<id>"}` to select a variant for `$active_draft` | `200` or `202` with `{result: {kind, …}}` |
+
+For `tool`, the result has `tool_call: {status: "completed"}` on success or `approval_id` with
+HTTP `202`. Resolve a pending approval through `POST /api/tools/approvals/{id}/resolve` and
+read its final execution status with `GET /api/tools/approvals/{id}`. On a linked computer, use
+its prefix for those requests too. The `prompt_session` result includes `input_id`. The
+`navigate` result includes the stored `app`.
+
+The daemon resolves action definitions and inputs from its stored block. A snapshot keeps its
+`url` and `copy` actions after the session is archived or the extension becomes inactive.
+Other actions require current authorization. Routing failures include
+`component_block_not_found`, `component_action_not_found`, `component_action_forbidden`,
+`component_extension_inactive`, and `component_action_invalid_input`.
 
 ## Compose a block in an agent message
 

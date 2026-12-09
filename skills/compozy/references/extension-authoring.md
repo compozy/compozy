@@ -270,6 +270,13 @@ for actions written directly in a fence. The session retains resolved snapshots 
 including after an extension update or disable. Set `session.component_catalog = false` to
 omit the startup catalog from new sessions.
 
+Extension-rendered blocks can add `tool`, `navigate`, and `prompt_session` actions. Reference a
+tool by its local name or its canonical ID under the rendering extension. Tool actions run under the
+session policy with operator attribution. For `prompt_session`, request `sessions/prompt` in
+`permissions.requires` and supply the exact message the operator sees before confirming. Use
+`"$active_draft"` to send the currently selected draft body. The message carries
+`component:<component_id>` provenance. Availability follows the current extension and session state.
+
 ## Command Palette Contributions
 
 Set `resources.cmd_palette` in the SDK definition to add commands, default shortcut suggestions, and

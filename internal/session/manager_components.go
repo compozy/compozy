@@ -88,3 +88,21 @@ func (m *Manager) withComponentRecorder(
 	}
 	return store.ErrClosed
 }
+
+func (m *Manager) ComponentBlock(ctx context.Context, sessionID, blockID string) (store.ComponentRecord, error) {
+	reader, cleanup, err := m.openQueryRecorder(ctx, sessionID)
+	if err != nil {
+		return store.ComponentRecord{}, err
+	}
+	components, ok := reader.(interface {
+		ComponentBlock(context.Context, string) (store.ComponentRecord, error)
+	})
+	if !ok {
+		return store.ComponentRecord{}, errors.Join(
+			errors.New("session: recorder cannot read component blocks"),
+			cleanup(),
+		)
+	}
+	record, err := components.ComponentBlock(ctx, blockID)
+	return record, errors.Join(err, cleanup())
+}

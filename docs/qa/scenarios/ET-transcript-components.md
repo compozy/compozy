@@ -72,3 +72,25 @@ deltas with the delayed fixture renderer.
 5. In a linked computer's session, repeat the fence with the extension enabled on that computer.
    Confirm the rendered card belongs to that session and the resolve uses the link's
    `sessions:operate` scope.
+
+
+## Run actions from the issue card
+
+1. Configure the fixture's tool policy to require approval. Open its issue card and select
+   **Assign to me**. Confirm the usual approval dialog appears. Approve and wait for **Done**,
+   then confirm the fixture recorded one assignment and the tool event shows operator attribution.
+2. Select **Ask agent to fix**. Confirm the dialog shows
+   `Investigate and fix ENG-142: Fix login redirect`. Cancel and confirm no message appears.
+   Repeat and select **Send** while a turn is busy. Check the queued message text and the
+   **via Fixture issue** label when it appears as an operator message.
+3. Open the issue card's **Tasks** action and confirm the Tasks app opens. Copy the issue key
+   and confirm the clipboard reads `ENG-142`.
+4. Disable the extension in the session's profile. Return to the existing card and confirm the
+   snapshot and its copy action remain available. The tool, navigation, and prompt buttons
+   disappear. Re-enable the extension without the `sessions/prompt` grant and confirm the
+   prompt action stays hidden.
+5. Repeat a tool action on a linked computer. Confirm the action and its approval are processed
+   on that computer under the link's `sessions:operate` scope.
+
+IT-009–IT-012 and IT-024 cover backend authority and approval. E2E-003 owns browser confirmation
+and attribution. The integrated QA walk verifies this scenario with a live provider.

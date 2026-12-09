@@ -710,6 +710,9 @@ import type {
   GetSessionCommandsData,
   GetSessionCommandsErrors,
   GetSessionCommandsResponses,
+  GetSessionComponentActionsData,
+  GetSessionComponentActionsErrors,
+  GetSessionComponentActionsResponses,
   GetSessionComponentLibraryData,
   GetSessionComponentLibraryErrors,
   GetSessionComponentLibraryResponses,
@@ -1646,6 +1649,9 @@ import type {
   RunLoopData,
   RunLoopErrors,
   RunLoopResponses,
+  RunSessionComponentActionData,
+  RunSessionComponentActionErrors,
+  RunSessionComponentActionResponses,
   RunWorktreeExitActionData,
   RunWorktreeExitActionErrors,
   RunWorktreeExitActionResponses,
@@ -9350,6 +9356,60 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/sessions/{session_id}/components/resolve",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List the snapshot action ids currently available to the operator
+   *
+   * @stability experimental
+   */
+  public getSessionComponentActions<ThrowOnError extends boolean = true>(
+    options: Options<GetSessionComponentActionsData, ThrowOnError>
+  ): RequestResult<
+    GetSessionComponentActionsResponses,
+    GetSessionComponentActionsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetSessionComponentActionsResponses,
+      GetSessionComponentActionsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/{block_id}/actions",
+      ...options,
+    });
+  }
+
+  /**
+   * Run an action by its persisted component reference
+   *
+   * @stability experimental
+   */
+  public runSessionComponentAction<ThrowOnError extends boolean = true>(
+    options: Options<RunSessionComponentActionData, ThrowOnError>
+  ): RequestResult<
+    RunSessionComponentActionResponses,
+    RunSessionComponentActionErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RunSessionComponentActionResponses,
+      RunSessionComponentActionErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/{block_id}/actions/{action_id}",
       ...options,
       headers: {
         "Content-Type": "application/json",

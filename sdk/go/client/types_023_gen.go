@@ -4,6 +4,16 @@ package client
 
 import "time"
 
+// SessionRuntimeTransition is a daemon API value.
+type SessionRuntimeTransition string
+
+// SessionSideCommandResult is a daemon API value.
+type SessionSideCommandResult struct {
+	SessionID            string `json:"session_id"`
+	Seed                 string `json:"seed"`
+	SourceTurnInProgress bool   `json:"source_turn_in_progress"`
+}
+
 // SessionSideItemPayload is a daemon API value.
 type SessionSideItemPayload struct {
 	ID                     string     `json:"id"`
@@ -436,11 +446,4 @@ type SettingsExtensionGitHubSourcePayload struct {
 // SettingsExtensionGitSourcePayload is a daemon API value.
 type SettingsExtensionGitSourcePayload struct {
 	Enabled bool `json:"enabled"`
-}
-
-// SettingsExtensionRateLimitPayload is a daemon API value.
-type SettingsExtensionRateLimitPayload struct {
-	Requests int    `json:"requests"`
-	Window   string `json:"window"`
-	Queue    int    `json:"queue"`
 }

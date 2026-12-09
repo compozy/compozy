@@ -31,6 +31,13 @@ Use `compozy extension component render <id> --props @props.json --json` or
 a validated block. Props can also be inline JSON. Preview creates no transcript entry.
 Use `--computer` to run on a linked computer. The target needs `settings:write`.
 
+In a transcript, operator clients use `GET /api/sessions/{session_id}/components/{block_id}/actions`
+to read current action IDs and `POST …/actions/{action_id}` to execute a stored action. Local
+and linked-computer operations use the session's profile and `sessions:operate` scope. Tool actions
+can return a pending tool approval. A confirmed `prompt_session` action needs the rendering
+extension's current grant and enters the ordinary operator input queue. For action counts, read
+`components_action_total` in `compozy__observe_metrics` for the calling profile and workspace.
+
 ## Extension Kits
 
 An extension kit is the static resource set shipped by one extension: skills, agents, Loops, automation jobs and triggers, layouts, and MCP sidecars. The manifest owns the paths. Installation enables the kit by default. Per-profile enablement and resource placement decide what is published in each profile.

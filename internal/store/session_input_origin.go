@@ -58,3 +58,17 @@ func (r SessionInputQueueInsert) normalizeOriginClass() SessionInputQueueInsert 
 // SessionInputStaleDispatchSummary is the failure summary of a lease that a
 // daemon restart left without a known dispatch outcome.
 const SessionInputStaleDispatchSummary = "daemon restarted while this input was dispatching; delivery outcome unknown"
+
+const SessionInputOriginKindComponent = "component"
+
+func NormalizeSessionInputText(text string, origin json.RawMessage) string {
+	if len(origin) > 0 {
+		var provenance struct {
+			Kind string `json:"kind"`
+		}
+		if json.Unmarshal(origin, &provenance) == nil && provenance.Kind == SessionInputOriginKindComponent {
+			return text
+		}
+	}
+	return strings.TrimSpace(text)
+}

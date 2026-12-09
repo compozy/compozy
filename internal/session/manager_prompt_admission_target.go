@@ -68,7 +68,7 @@ func (m *Manager) resolvePromptAdmissionTarget(
 }
 
 func (m *Manager) queueInstancePrompt(ctx context.Context, req promptRequest) (bool, error) {
-	if req.meta.Origin == nil && req.meta.Synthetic == nil {
+	if !req.meta.Origin.IsSessionMessage() && req.meta.Synthetic == nil {
 		return false, nil
 	}
 	reader, ok := m.promptAdmissionStore.(interface {

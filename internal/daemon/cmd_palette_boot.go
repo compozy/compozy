@@ -47,7 +47,9 @@ func (d *Daemon) bootCmdPalette(
 		now: d.now,
 	}
 	eventRecorder := &cmdPaletteEventRecorder{writer: state.registry, logger: state.logger}
-	coordinator, err := toolspkg.NewApprovalCoordinator(approvalStore, executor)
+	coordinator, err := toolspkg.NewApprovalCoordinator(approvalStore, transcriptApprovalDispatcher{
+		components: state.transcriptComponents, palette: executor,
+	})
 	if err != nil {
 		return fmt.Errorf("daemon: create tool approval coordinator: %w", err)
 	}

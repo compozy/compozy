@@ -1,6 +1,7 @@
 package contract
 
 type PromptOriginMeta struct {
+	Provenance       string `json:"provenance,omitempty"`
 	Kind             string `json:"kind"`
 	SessionID        string `json:"session_id"`
 	WorkspaceID      string `json:"workspace_id"`

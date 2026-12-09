@@ -600,6 +600,7 @@ export type PromptOriginMeta = {
   in_reply_to?: string;
   kind: string;
   notify_on_complete?: boolean;
+  provenance?: string;
   reply_watch_id?: string;
   session_id: string;
   title_at_send?: string;

@@ -81,6 +81,18 @@ type RunReviewVerdict struct {
 	ReviewText        string           `json:"review_text,omitempty"`
 }
 
+// RunSessionComponentActionRequest is a daemon API value.
+type RunSessionComponentActionRequest struct {
+	ViewSession  string `json:"view_session,omitempty"`
+	Revision     string `json:"revision,omitempty"`
+	DraftVariant string `json:"draft_variant,omitempty"`
+}
+
+// RunSessionComponentActionResponse is a daemon API value.
+type RunSessionComponentActionResponse struct {
+	Result SessionComponentActionResult `json:"result"`
+}
+
 // RunStatus is a daemon API value.
 type RunStatus string
 

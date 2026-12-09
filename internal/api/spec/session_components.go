@@ -8,6 +8,7 @@ func sessionComponentOperations() []OperationSpec {
 		pathParam("session_id", "Session id"),
 		queryParam("profile", "Profile owning the session", false),
 	}
+	actionParameters := append(append([]ParameterSpec(nil), parameters...), pathParam("block_id", "Component block id"))
 	return []OperationSpec{
 		{
 			Method: httpMethodGet, Path: path + "/library", OperationID: "getSessionComponentLibrary",
@@ -33,6 +34,46 @@ func sessionComponentOperations() []OperationSpec {
 				{Status: 409, Description: "component_extension_inactive", Body: contract.ErrorPayload{}},
 				{Status: 422, Description: "component_unknown, component_props_invalid or component_resolve_limit",
 					Body: contract.ErrorPayload{}},
+			},
+		},
+		{
+			Method: httpMethodGet, Path: path + "/{block_id}/actions", OperationID: "getSessionComponentActions",
+			Summary: "List the snapshot action ids currently available to the operator",
+			Tags:    []string{specSessionsKey}, Transports: []Transport{TransportHTTP, TransportUDS},
+			Stability: schemaStabilityExperimental, AppAccess: AppAccessDenied,
+			Parameters: actionParameters,
+			Responses: []ResponseSpec{
+				{Status: 200, Description: "Available action ids", Body: contract.SessionComponentActionsResponse{}},
+				{Status: 403, Description: "component_action_forbidden", Body: contract.ErrorPayload{}},
+				{Status: 404, Description: "Session or component block not found", Body: contract.ErrorPayload{}},
+			},
+		},
+		{
+			Method:      httpMethodPost,
+			Path:        path + "/{block_id}/actions/{action_id}",
+			OperationID: "runSessionComponentAction",
+			Summary:     "Run an action by its persisted component reference",
+			Tags:        []string{specSessionsKey},
+			Transports:  []Transport{TransportHTTP, TransportUDS},
+			Stability:   schemaStabilityExperimental,
+			AppAccess:   AppAccessDenied,
+			Parameters:  append(actionParameters, pathParam("action_id", "Action id in the component")),
+			RequestBody: contract.RunSessionComponentActionRequest{},
+			Responses: []ResponseSpec{
+				{Status: 200, Description: "Action completed", Body: contract.RunSessionComponentActionResponse{}},
+				{Status: 202, Description: "Tool approval pending", Body: contract.RunSessionComponentActionResponse{}},
+				{Status: 403, Description: "component_action_forbidden", Body: contract.ErrorPayload{}},
+				{
+					Status:      404,
+					Description: "component_block_not_found, component_action_not_found or component_live_not_found",
+					Body:        contract.ErrorPayload{},
+				},
+				{
+					Status:      409,
+					Description: "component_extension_inactive or component_action_stale",
+					Body:        contract.ErrorPayload{},
+				},
+				{Status: 422, Description: "component_action_invalid_input", Body: contract.ErrorPayload{}},
 			},
 		},
 	}
