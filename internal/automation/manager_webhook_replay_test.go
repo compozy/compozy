@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/admission"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
@@ -143,66 +144,21 @@ func TestManagerContractWebhookReplay(t *testing.T) {
 
 	t.Run("Should accept redelivery when drain closes during the first claim", func(t *testing.T) {
 		h := newManagerHarness(t)
-		current := time.Date(2026, 4, 12, 11, 0, 0, 0, time.UTC)
-		configured := managerConfigTrigger(AutomationScopeWorkspace, "webhook-during-drain", h.workspaceRoot, "webhook")
-		configured.Prompt = "Review deploy webhook"
-		configured.EndpointSlug = "deploy-review"
-		configured.WebhookSecretRef = defaultAutomationWebhookSecretRef("webhook-during-drain")
-		h.putWebhookSecret(t, configured.WebhookSecretRef, "webhook-secret")
-		cfg := compozyconfig.AutomationConfig{
-			Enabled:           true,
-			Timezone:          DefaultTimezone,
-			MaxConcurrentJobs: DefaultMaxConcurrentJobs,
-			DefaultFireLimit:  DefaultFireLimitConfig(),
-			Triggers:          []compozyconfig.AutomationTrigger{configured},
-		}
 		var gate admission.Gate
-		manager := h.newManager(t, cfg,
-			WithTriggerEngineOptions(WithTriggerEngineNow(func() time.Time { return current })),
-			WithDispatcherOptions(WithDispatcherWorkAdmission(&gate)),
+		manager, request := newDrainWebhookFixture(
+			t, h, DefaultRetryConfig(), WithDispatcherWorkAdmission(&gate),
 		)
-		if err := manager.Start(h.ctx); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := manager.Shutdown(testutil.Context(t)); err != nil {
-				t.Error(err)
-			}
-		})
-
-		trigger, err := manager.resolveConfigTrigger(h.ctx, configured)
-		if err != nil {
-			t.Fatal(err)
-		}
-		endpoint, err := FormatWebhookEndpoint(trigger.EndpointSlug, trigger.WebhookID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		payload := []byte(`{"payload":"deploy"}`)
-		signature, err := SignWebhookPayload("webhook-secret", current, payload)
-		if err != nil {
-			t.Fatal(err)
-		}
 		admissionChecks := 0
-		request := WebhookRequest{
-			Scope:       AutomationScopeWorkspace,
-			WorkspaceID: h.workspace.ID,
-			Endpoint:    endpoint,
-			DeliveryID:  "delivery-during-drain",
-			Timestamp:   current,
-			Signature:   signature,
-			Payload:     payload,
-			Admit: func(context.Context, Trigger) error {
-				admissionChecks++
-				if admissionChecks == 2 {
-					// The first commit fence runs while SQLite is claiming the delivery.
-					gate.Drain()
-					if !gate.HasInFlight() {
-						return errors.New("webhook claim was not tracked when admission closed")
-					}
+		request.Admit = func(context.Context, Trigger) error {
+			admissionChecks++
+			if admissionChecks == 2 {
+				// The first commit fence runs while SQLite is claiming the delivery.
+				gate.Drain()
+				if !gate.HasInFlight() {
+					return errors.New("webhook claim was not tracked when admission closed")
 				}
-				return nil
-			},
+			}
+			return nil
 		}
 		rejected, err := manager.HandleWebhook(h.ctx, request)
 		if !errors.Is(err, admission.ErrDraining) || len(rejected.Runs) != 0 || gate.HasInFlight() {
@@ -217,4 +173,95 @@ func TestManagerContractWebhookReplay(t *testing.T) {
 			t.Fatalf("redelivery after undrain = %#v, %v, want one completed run", accepted, err)
 		}
 	})
+
+	t.Run("Should let drain settle while a webhook waits to retry", func(t *testing.T) {
+		h := newManagerHarness(t)
+		h.sessions = newManagerSessionStub(
+			sessionAttemptPlan{events: []acp.AgentEvent{{Error: "first attempt failed"}}},
+		)
+		var gate admission.Gate
+		manager, request := newDrainWebhookFixture(t, h, DefaultBackoffRetryConfig(),
+			WithDispatcherWorkAdmission(&gate),
+			WithDispatcherSleep(func(context.Context, time.Duration) error {
+				gate.Drain()
+				if gate.HasInFlight() {
+					return errors.New("webhook retry was counted as active work")
+				}
+				return nil
+			}),
+		)
+		result, err := manager.HandleWebhook(h.ctx, request)
+		if !errors.Is(err, admission.ErrDraining) || len(result.Runs) != 1 ||
+			result.Runs[0].Status != RunFailed || result.Runs[0].Attempt != 1 {
+			t.Fatalf("delivery after drain during retry = %#v, %v, want one failed attempt", result, err)
+		}
+		if !gate.Undrain() {
+			t.Fatal("admission did not close during retry")
+		}
+		if _, err := manager.HandleWebhook(h.ctx, request); !errors.Is(err, ErrWebhookReplayDetected) {
+			t.Fatalf("redelivery after an admitted attempt error = %v, want ErrWebhookReplayDetected", err)
+		}
+		if got := h.sessions.promptCount(); got != 1 {
+			t.Fatalf("Prompt() call count = %d, want 1", got)
+		}
+	})
+}
+
+func newDrainWebhookFixture(
+	t *testing.T,
+	h *managerHarness,
+	retry RetryConfig,
+	options ...DispatcherOption,
+) (*Manager, WebhookRequest) {
+	t.Helper()
+
+	current := time.Date(2026, 4, 12, 11, 0, 0, 0, time.UTC)
+	configured := managerConfigTrigger(AutomationScopeWorkspace, "webhook-during-drain", h.workspaceRoot, "webhook")
+	configured.Prompt = "Review deploy webhook"
+	configured.EndpointSlug = "deploy-review"
+	configured.WebhookSecretRef = defaultAutomationWebhookSecretRef("webhook-during-drain")
+	configured.Retry = retry
+	h.putWebhookSecret(t, configured.WebhookSecretRef, "webhook-secret")
+	cfg := compozyconfig.AutomationConfig{
+		Enabled:           true,
+		Timezone:          DefaultTimezone,
+		MaxConcurrentJobs: DefaultMaxConcurrentJobs,
+		DefaultFireLimit:  DefaultFireLimitConfig(),
+		Triggers:          []compozyconfig.AutomationTrigger{configured},
+	}
+	manager := h.newManager(t, cfg,
+		WithTriggerEngineOptions(WithTriggerEngineNow(func() time.Time { return current })),
+		WithDispatcherOptions(options...),
+	)
+	if err := manager.Start(h.ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := manager.Shutdown(testutil.Context(t)); err != nil {
+			t.Error(err)
+		}
+	})
+
+	trigger, err := manager.resolveConfigTrigger(h.ctx, configured)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint, err := FormatWebhookEndpoint(trigger.EndpointSlug, trigger.WebhookID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte(`{"payload":"deploy"}`)
+	signature, err := SignWebhookPayload("webhook-secret", current, payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return manager, WebhookRequest{
+		Scope:       AutomationScopeWorkspace,
+		WorkspaceID: h.workspace.ID,
+		Endpoint:    endpoint,
+		DeliveryID:  "delivery-during-drain",
+		Timestamp:   current,
+		Signature:   signature,
+		Payload:     payload,
+	}
 }

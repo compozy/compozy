@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"strings"
+	"sync"
 
 	"time"
 
@@ -226,7 +227,8 @@ func (e *TriggerEngine) HandleWebhook(ctx context.Context, request WebhookReques
 		}
 		ctx = store.ContextWithMutationCommitFence(ctx, admit)
 	}
-	defer admission.Track(e.workAdmission)()
+	releaseAdmission := sync.OnceFunc(admission.Track(e.workAdmission))
+	defer releaseAdmission()
 	if err := admission.CheckRuntime(ctx, e.workAdmission); err != nil {
 		return TriggerResult{}, err
 	}
@@ -240,7 +242,10 @@ func (e *TriggerEngine) HandleWebhook(ctx context.Context, request WebhookReques
 		e.releaseWebhookDelivery(ctx, claim)
 		return TriggerResult{}, err
 	}
-	result, err := e.dispatchAfterFilter(ctx, envelope, []TriggerRegistration{registration}, claim.reservedRun)
+	// Once an attempt records the run, the dispatcher tracks subsequent attempts independently.
+	result, err := e.dispatchAfterFilter(
+		ctx, envelope, []TriggerRegistration{registration}, claim.reservedRun, releaseAdmission,
+	)
 	if len(result.Runs) == 0 {
 		e.releaseWebhookDelivery(ctx, claim)
 	}

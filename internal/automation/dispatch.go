@@ -114,6 +114,7 @@ type DispatchRequest struct {
 	CatchUp       bool                   `json:"catch_up,omitzero"`
 	CatchUpPolicy SchedulerCatchUpPolicy `json:"catch_up_policy,omitempty"`
 	onAdmitted    func(Run)
+	onRunRecorded func()
 	retainRunID   bool
 }
 
@@ -403,6 +404,10 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (_ *Run,
 			lastRun = cloneRun(run)
 			if reservedDispatch {
 				req.ReservedRun = cloneRun(run)
+			}
+			if req.onRunRecorded != nil {
+				req.onRunRecorded()
+				req.onRunRecorded = nil
 			}
 		}
 		if errors.Is(err, errScheduledAdmissionDeferred) {
