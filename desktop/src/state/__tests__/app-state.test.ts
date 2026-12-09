@@ -1,4 +1,4 @@
-import { access, mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -78,8 +78,10 @@ describe("app state publisher", () => {
     const applied: string[] = [];
     const rendered: string[] = [];
     try {
+      // A regular file where the parent directory belongs makes the write fail.
+      await writeFile(join(home, "blocked"), "");
       const publisher = new AppStatePublisher({
-        path: join(home, "missing", "app.json"),
+        path: join(home, "blocked", "app.json"),
         appVersion: "0.3.0",
         channel: "development",
         startedAt: new Date("2026-08-16T00:00:00Z"),
