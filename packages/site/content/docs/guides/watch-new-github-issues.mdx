@@ -73,6 +73,7 @@ context:
       with:
         repo: my-org/my-repo
         exclude_labels: [wontfix, duplicate]
+        assignee: none
 ---
 
 For each new GitHub issue, look up sessions with `compozy__session_list` (q `#<number>`).
@@ -90,7 +91,11 @@ What each part does:
 | `kind`                | The source to use, written `<extension>/<kind>`.                                                                        |
 | `with.repo`           | The repository as `owner/repo`. Leave it out to use the workspace's GitHub `origin` remote.                             |
 | `with.exclude_labels` | Skip issues carrying any of these labels. `labels` does the opposite: it keeps only issues carrying every listed label. |
+| `with.assignee`       | Keep issues assigned to this GitHub login. Use the literal `none` to keep only unassigned issues.                      |
+| `with.exclude_assignee` | Skip issues assigned to this GitHub login, even if the issue also matches `with.assignee`.                         |
 | The body              | Standing guidance for the check. It only runs when the source returned something new.                                   |
+
+Login comparisons ignore case. All configured filters apply on regular polls and during backfill.
 
 Check the file before saving it:
 
