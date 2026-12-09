@@ -27,6 +27,11 @@ const (
 
 // Drain closes new-work admission without interrupting already admitted work.
 func (d *Daemon) Drain(ctx context.Context) error {
+	return d.DrainFor(ctx, "")
+}
+
+// DrainFor closes admission for the UDS update owner, if the gate was open.
+func (d *Daemon) DrainFor(ctx context.Context, owner string) error {
 	if d == nil {
 		return errors.New("daemon: drain requires a daemon")
 	}
@@ -36,7 +41,7 @@ func (d *Daemon) Drain(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return fmtDrainContextError("drain", err)
 	}
-	if d.admission.Drain() {
+	if d.admission.DrainFor(owner) {
 		d.runtimeLogger().Info("daemon: new-work admission closed", "state", DrainStateDraining)
 	}
 	return nil
@@ -44,6 +49,11 @@ func (d *Daemon) Drain(ctx context.Context) error {
 
 // Undrain restores new-work admission.
 func (d *Daemon) Undrain(ctx context.Context) error {
+	return d.UndrainFor(ctx, "")
+}
+
+// UndrainFor restores admission if owner still owns the drain.
+func (d *Daemon) UndrainFor(ctx context.Context, owner string) error {
 	if d == nil {
 		return errors.New("daemon: undrain requires a daemon")
 	}
@@ -53,7 +63,7 @@ func (d *Daemon) Undrain(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return fmtDrainContextError("undrain", err)
 	}
-	if d.admission.Undrain() {
+	if d.admission.UndrainFor(owner) {
 		d.runtimeLogger().Info("daemon: new-work admission restored", "state", DrainStateActive)
 	}
 	return nil

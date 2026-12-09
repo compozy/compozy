@@ -35,8 +35,9 @@ unavailable or managed tracks. Read or control the same host-global operation th
 Use `compozy update --if-idle -o json` when the local daemon already reports `safe_to_stop: true`.
 It exits non-zero if the daemon is unsafe to stop. Use `compozy update --drain --drain-timeout 5m`
 to close admission and wait before applying an available update. The default wait is two minutes.
-If the wait fails, the command restores admission if it closed it. A pre-existing drain stays in
-effect. Choose one guard, and run `--check` and `--cancel` separately.
+If the wait fails, the command restores admission if it still owns the drain. A manual drain stays
+in effect, including one requested during the wait. Choose one guard, and run `--check` and
+`--cancel` separately.
 
 After an update, `GET /api/status` can report `daemon.runtime_restart` when the daemon still
 runs the previous executable. The Web app offers **Restart daemon** if a replacement is available.

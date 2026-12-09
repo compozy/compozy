@@ -164,8 +164,8 @@ compozy update --drain --drain-timeout 5m
 Use `--if-idle` after manually draining the daemon. It exits non-zero if the daemon has yet to
 report `safe_to_stop: true`. Use `--drain` to close admission and wait automatically. The default
 drain timeout is two minutes. If the wait fails or times out, the command exits non-zero and
-restores admission if it closed it. A pre-existing drain stays in effect. A daemon restart clears
-its in-memory drain.
+restores admission if the update still owns the drain. A manual drain stays in effect, including
+one requested while the update is waiting. A daemon restart clears its in-memory drain.
 
 Both guards apply only when an update is available. Choose one guard at a time, and use
 `--drain-timeout` only with `--drain`. For status checks and cancellation, run `--check` or

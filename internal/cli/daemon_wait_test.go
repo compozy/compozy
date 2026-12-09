@@ -744,7 +744,7 @@ func TestDrainCommandsUpdateDaemonAdmission(t *testing.T) {
 			name:      "Should drain daemon admission",
 			args:      []string{drainCommandKey},
 			wantState: contract.DrainStateDraining,
-			client: &stubClient{drainFn: func(context.Context) (DrainStatusRecord, error) {
+			client: &stubClient{drainFn: func(context.Context, string) (DrainStatusRecord, error) {
 				return DrainStatusRecord{State: contract.DrainStateDraining}, nil
 			}},
 		},
@@ -760,7 +760,7 @@ func TestDrainCommandsUpdateDaemonAdmission(t *testing.T) {
 			name:      "Should resume daemon admission",
 			args:      []string{undrainCommandKey},
 			wantState: contract.DrainStateActive,
-			client: &stubClient{undrainFn: func(context.Context) (DrainStatusRecord, error) {
+			client: &stubClient{undrainFn: func(context.Context, string) (DrainStatusRecord, error) {
 				return DrainStatusRecord{State: contract.DrainStateActive}, nil
 			}},
 		},

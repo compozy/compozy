@@ -31,7 +31,7 @@ type Checker interface {
 
 // Gate is a concurrency-safe, in-memory daemon admission gate.
 type Gate struct {
-	draining atomic.Bool
+	draining atomic.Pointer[string]
 	booting  atomic.Bool
 	load     atomic.Pointer[LoadMonitor]
 	signIn   atomic.Pointer[func() error]
@@ -39,30 +39,49 @@ type Gate struct {
 
 type bootOwnerKey struct{}
 
+var operatorDrain = new("")
+
 // BeginBoot permits only composition-root recovery until FinishBoot publishes readiness.
 // The capability is an in-process context value and cannot be supplied by clients.
 func (g *Gate) BeginBoot(ctx context.Context) context.Context {
-	g.draining.Store(false)
+	g.draining.Store(nil)
 	g.booting.Store(true)
 	return context.WithValue(ctx, bootOwnerKey{}, g)
 }
 
 var _ Checker = (*Gate)(nil)
 
-// Drain closes the gate and reports whether this call changed the state.
+// Drain closes the gate and makes it independent of any update in progress.
 func (g *Gate) Drain() bool {
+	return g.DrainFor("")
+}
+
+// DrainFor closes an open gate for owner. An empty owner claims the drain for the operator.
+func (g *Gate) DrainFor(owner string) bool {
 	if g == nil {
 		return false
 	}
-	return !g.draining.Swap(true)
+	if owner == "" {
+		return g.draining.Swap(operatorDrain) == nil
+	}
+	return g.draining.CompareAndSwap(nil, new(owner))
 }
 
 // Undrain opens the gate and reports whether this call changed the state.
 func (g *Gate) Undrain() bool {
+	return g.UndrainFor("")
+}
+
+// UndrainFor reopens the gate when owner still owns it. An empty owner forces it open.
+func (g *Gate) UndrainFor(owner string) bool {
 	if g == nil {
 		return false
 	}
-	return g.draining.Swap(false)
+	if owner == "" {
+		return g.draining.Swap(nil) != nil
+	}
+	drain := g.draining.Load()
+	return drain != nil && *drain == owner && g.draining.CompareAndSwap(drain, nil)
 }
 
 // FinishBoot publishes composition-root readiness independently of public drain control.
@@ -99,7 +118,7 @@ func (g *Gate) CheckSignIn() error {
 
 // State returns the current admission state.
 func (g *Gate) State() State {
-	if g != nil && (g.draining.Load() || g.booting.Load()) {
+	if g != nil && (g.draining.Load() != nil || g.booting.Load()) {
 		return StateDraining
 	}
 	return StateActive
@@ -139,7 +158,7 @@ func (g *Gate) CheckRuntime(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if g != nil && g.draining.Load() {
+	if g != nil && g.draining.Load() != nil {
 		return ErrDraining
 	}
 	if g != nil && g.booting.Load() && ctx.Value(bootOwnerKey{}) != g {

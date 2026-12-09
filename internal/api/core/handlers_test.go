@@ -7528,7 +7528,7 @@ type testDrainController struct {
 	settled  atomic.Bool
 }
 
-func (c *testDrainController) Drain(ctx context.Context) error {
+func (c *testDrainController) DrainFor(ctx context.Context, _ string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -7536,7 +7536,7 @@ func (c *testDrainController) Drain(ctx context.Context) error {
 	return nil
 }
 
-func (c *testDrainController) Undrain(ctx context.Context) error {
+func (c *testDrainController) UndrainFor(ctx context.Context, _ string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

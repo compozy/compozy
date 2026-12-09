@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"uuid"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/spf13/cobra"
@@ -65,6 +66,19 @@ func requireUpdateDrainSafe(ctx context.Context, client drainClient) error {
 	)
 }
 
+func (r *cliUpdateRuntime) prepareUpdateAdmission(
+	ctx context.Context, client drainClient, options updateCommandOptions,
+) (func() error, error) {
+	switch {
+	case options.ifIdle:
+		return nil, requireUpdateDrainSafe(ctx, client)
+	case options.drain:
+		return r.drainForUpdate(ctx, client, options.drainTimeout)
+	default:
+		return nil, nil
+	}
+}
+
 func (r *cliUpdateRuntime) drainForUpdate(
 	ctx context.Context, client drainClient, timeout time.Duration,
 ) (func() error, error) {
@@ -81,6 +95,7 @@ func (r *cliUpdateRuntime) drainForUpdate(
 
 	var restore func() error
 	if !status.AdmissionClosed {
+		owner := uuid.NewV4().String()
 		restore = func() error {
 			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultUnixSocketClientTimeout)
 			defer cancel()
@@ -91,12 +106,12 @@ func (r *cliUpdateRuntime) drainForUpdate(
 			if current != original {
 				return nil
 			}
-			if _, err := client.Undrain(cleanupCtx); err != nil {
+			if _, err := client.Undrain(cleanupCtx, owner); err != nil {
 				return fmt.Errorf("cli: restore daemon admission; retry with compozy undrain: %w", err)
 			}
 			return nil
 		}
-		status, err = client.Drain(waitCtx)
+		status, err = client.Drain(waitCtx, owner)
 	}
 	if err == nil {
 		err = waitForUpdateDrain(waitCtx, client, status, timeout, r.deps.pollInterval)

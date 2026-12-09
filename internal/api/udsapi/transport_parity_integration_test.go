@@ -403,6 +403,30 @@ func TestUDSTransportDaemonDrainMatchesHTTPAndCLI(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 		defer cancel()
 
+		assertStatus := func(want compozycontract.DrainStatusResponse) {
+			t.Helper()
+
+			var httpStatus, udsStatus, cliStatus compozycontract.DrainStatusResponse
+			if err := runtimeHarness.HTTPJSON(ctx, http.MethodGet, "/api/drain", nil, &httpStatus); err != nil {
+				t.Fatalf("HTTP drain status error = %v", err)
+			}
+			if err := runtimeHarness.UDSJSON(ctx, http.MethodGet, "/api/drain", nil, &udsStatus); err != nil {
+				t.Fatalf("UDS drain status error = %v", err)
+			}
+			if err := runtimeHarness.CLI.RunJSON(ctx, &cliStatus, "drain", "--status", "-o", "json"); err != nil {
+				t.Fatalf("CLI drain status error = %v", err)
+			}
+			if httpStatus != want || udsStatus != want || cliStatus != want {
+				t.Fatalf(
+					"read-only drain status = HTTP %#v UDS %#v CLI %#v, want %#v",
+					httpStatus,
+					udsStatus,
+					cliStatus,
+					want,
+				)
+			}
+		}
+
 		var httpDraining compozycontract.DrainStatusResponse
 		if err := runtimeHarness.HTTPJSON(ctx, http.MethodPost, "/api/drain", nil, &httpDraining); err != nil {
 			t.Fatalf("HTTP drain error = %v", err)
@@ -425,6 +449,7 @@ func TestUDSTransportDaemonDrainMatchesHTTPAndCLI(t *testing.T) {
 			!httpDraining.SafeToStop {
 			t.Fatalf("drain safety status = %#v, want closed and safe to stop", httpDraining)
 		}
+		assertStatus(httpDraining)
 
 		var cliActive compozycontract.DrainStatusResponse
 		if err := runtimeHarness.CLI.RunJSON(ctx, &cliActive, "undrain", "-o", "json"); err != nil {
@@ -446,18 +471,59 @@ func TestUDSTransportDaemonDrainMatchesHTTPAndCLI(t *testing.T) {
 			t.Fatalf("undrain safety status = %#v, want open and unsafe to stop", cliActive)
 		}
 
-		var httpStatus, udsStatus, cliStatus compozycontract.DrainStatusResponse
-		if err := runtimeHarness.HTTPJSON(ctx, http.MethodGet, "/api/drain", nil, &httpStatus); err != nil {
-			t.Fatalf("HTTP drain status error = %v", err)
-		}
-		if err := runtimeHarness.UDSJSON(ctx, http.MethodGet, "/api/drain", nil, &udsStatus); err != nil {
-			t.Fatalf("UDS drain status error = %v", err)
-		}
-		if err := runtimeHarness.CLI.RunJSON(ctx, &cliStatus, "drain", "--status", "-o", "json"); err != nil {
-			t.Fatalf("CLI drain status error = %v", err)
-		}
-		if httpStatus != cliActive || udsStatus != cliActive || cliStatus != cliActive {
-			t.Fatalf("read-only drain status = HTTP %#v UDS %#v CLI %#v, want %#v", httpStatus, udsStatus, cliStatus, cliActive)
+		assertStatus(cliActive)
+	})
+
+	t.Run("Should release only admission owned by the updating CLI", func(t *testing.T) {
+		t.Parallel()
+		acpmock.RequireDriver(t)
+
+		harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{})
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+
+		for _, step := range []struct {
+			path  string
+			owner string
+			state compozycontract.DrainState
+		}{
+			{"/api/drain", "", compozycontract.DrainStateDraining},
+			{"/api/drain", "update", compozycontract.DrainStateDraining},
+			{"/api/undrain", "update", compozycontract.DrainStateDraining},
+			{"/api/undrain", "", compozycontract.DrainStateActive},
+			{"/api/drain", "update", compozycontract.DrainStateDraining},
+			{"/api/undrain", "other", compozycontract.DrainStateDraining},
+			{"/api/undrain", "update", compozycontract.DrainStateActive},
+			{"/api/drain", "update", compozycontract.DrainStateDraining},
+			{"/api/drain", "", compozycontract.DrainStateDraining},
+			{"/api/undrain", "update", compozycontract.DrainStateDraining},
+		} {
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, harness.UDSURL(step.path), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if step.owner != "" {
+				req.Header.Set(compozycontract.DrainOwnerHeader, step.owner)
+			}
+			response, err := harness.UDSClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var status compozycontract.DrainStatusResponse
+			decodeErr := json.NewDecoder(response.Body).Decode(&status)
+			if err := errors.Join(decodeErr, response.Body.Close()); err != nil {
+				t.Fatal(err)
+			}
+			if response.StatusCode != http.StatusOK || status.State != step.state {
+				t.Fatalf(
+					"%s owner %q = %d %#v, want %q",
+					step.path,
+					step.owner,
+					response.StatusCode,
+					status,
+					step.state,
+				)
+			}
 		}
 	})
 }

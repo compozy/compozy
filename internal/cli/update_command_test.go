@@ -165,6 +165,8 @@ func TestUpdateCommandContract(t *testing.T) {
 		flag       string
 		start      DrainStatusRecord
 		settle     bool
+		manualRace bool
+		openOnPlan bool
 		wantErr    string
 		wantDrain  bool
 		wantResume bool
@@ -177,6 +179,11 @@ func TestUpdateCommandContract(t *testing.T) {
 		{
 			name: "Should apply an idle-gated update from a safe snapshot",
 			flag: "--if-idle", start: DrainStatusRecord{AdmissionClosed: true, SafeToStop: true},
+		},
+		{
+			name: "Should recheck admission after preparing the update",
+			flag: "--if-idle", start: DrainStatusRecord{AdmissionClosed: true, SafeToStop: true},
+			openOnPlan: true, wantErr: "admission closed: false",
 		},
 		{
 			name: "Should wait for the daemon to settle and then stage the update",
@@ -193,12 +200,18 @@ func TestUpdateCommandContract(t *testing.T) {
 			flag: "--drain", start: DrainStatusRecord{AdmissionClosed: true, ActiveTaskClaims: 1},
 			wantErr: "context deadline exceeded",
 		},
+		{
+			name: "Should preserve a manual drain that wins the race to close admission",
+			flag: "--drain", start: DrainStatusRecord{ActiveTaskClaims: 1},
+			manualRace: true, wantErr: "context deadline exceeded", wantDrain: true,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			admission := tc.start
 			var drained, resumed, polled bool
+			var drainOwner string
 			client := &stubClient{
 				getDrainStatusFn: func(context.Context) (DrainStatusRecord, error) {
 					if drained {
@@ -210,14 +223,26 @@ func TestUpdateCommandContract(t *testing.T) {
 					}
 					return admission, nil
 				},
-				drainFn: func(context.Context) (DrainStatusRecord, error) {
+				drainFn: func(_ context.Context, owner string) (DrainStatusRecord, error) {
+					if owner == "" {
+						t.Fatal("guarded drain has no owner")
+					}
 					drained = true
+					if !tc.manualRace {
+						drainOwner = owner
+					}
 					admission.AdmissionClosed = true
 					return admission, nil
 				},
-				undrainFn: func(ctx context.Context) (DrainStatusRecord, error) {
+				undrainFn: func(ctx context.Context, owner string) (DrainStatusRecord, error) {
 					if err := ctx.Err(); err != nil {
 						return DrainStatusRecord{}, err
+					}
+					if owner == "" {
+						t.Fatal("guarded cleanup has no owner")
+					}
+					if owner != drainOwner {
+						return admission, nil
 					}
 					resumed = true
 					admission.AdmissionClosed = false
@@ -241,6 +266,10 @@ func TestUpdateCommandContract(t *testing.T) {
 					planFn: func(
 						_ context.Context, actor compozyupdate.Actor, targets []compozyupdate.Target, holder compozyupdate.Holder,
 					) (compozyupdate.OperationRequest, error) {
+						if tc.openOnPlan {
+							admission.AdmissionClosed = false
+							admission.SafeToStop = false
+						}
 						return compozyupdate.OperationRequest{
 							RequestedBy: actor, Targets: targets, Holder: holder, Deadline: deps.now().Add(time.Minute),
 							App: &compozyupdate.AppOperationState{
@@ -282,6 +311,9 @@ func TestUpdateCommandContract(t *testing.T) {
 					tc.wantDrain,
 					tc.wantResume,
 				)
+			}
+			if tc.manualRace && !admission.AdmissionClosed {
+				t.Fatal("timeout reopened the operator drain")
 			}
 		})
 	}

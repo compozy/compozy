@@ -30,7 +30,8 @@ With an applicable update available, run `compozy update --if-idle` while work i
 Verify it reports the unsafe status, exits non-zero, and leaves admission and the installed version
 unchanged. Retry after a manual drain and settlement and verify the update proceeds. In a fresh
 run, hold work past a short `--drain-timeout` with `compozy update --drain`. Verify the unchanged
-version and restored admission. Repeat with a pre-existing drain and confirm it stays closed.
+version and restored admission. Repeat with a pre-existing drain and with a manual drain during
+the update wait. Confirm admission stays closed after either timeout.
 Finish the work before the timeout on another run and verify the existing update lifecycle
 completes. Record command output, exit status, admission readouts, and installed versions.
 

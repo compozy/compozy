@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/gin-gonic/gin"
 )
 
@@ -38,11 +39,15 @@ func (h *BaseHandlers) setDaemonDrainState(c *gin.Context, draining bool) {
 		RespondError(c, http.StatusServiceUnavailable, errDrainControllerUnavailable, false)
 		return
 	}
+	owner := ""
+	if h.transportName() == transportNameUDSAPI {
+		owner = c.GetHeader(contract.DrainOwnerHeader)
+	}
 	var err error
 	if draining {
-		err = h.DrainController.Drain(c.Request.Context())
+		err = h.DrainController.DrainFor(c.Request.Context(), owner)
 	} else {
-		err = h.DrainController.Undrain(c.Request.Context())
+		err = h.DrainController.UndrainFor(c.Request.Context(), owner)
 	}
 	if err != nil {
 		h.respondError(c, http.StatusInternalServerError, err)

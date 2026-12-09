@@ -150,16 +150,14 @@ func runUpdateCommand(cmd *cobra.Command, deps commandDeps, options updateComman
 		}
 		return writeUpdateFailure(cmd, record, err)
 	}
-	if options.drain {
-		restore, err := runtime.drainForUpdate(cmd.Context(), drainControl, options.drainTimeout)
-		if err != nil {
-			return failAcquiredUpdate(cmd, manager, operation, record, err)
-		}
-		if restore != nil {
-			defer func() {
-				returnErr = errors.Join(returnErr, restore())
-			}()
-		}
+	restore, err := runtime.prepareUpdateAdmission(cmd.Context(), drainControl, options)
+	if err != nil {
+		return failAcquiredUpdate(cmd, manager, operation, record, err)
+	}
+	if restore != nil {
+		defer func() {
+			returnErr = errors.Join(returnErr, restore())
+		}()
 	}
 	return runtime.runAcquiredUpdate(cmd, manager, operation, request, record)
 }
