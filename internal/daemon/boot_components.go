@@ -29,6 +29,9 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 		},
 		{name: "bootHooks", run: func() error { return d.bootHooks(ctx, state, cleanup) }},
 		{name: "bootWorktrees", run: func() error { return d.bootWorktrees(ctx, state, cleanup) }},
+		{name: "bootMonitorWaits", run: func() error {
+			return startLoopMonitorWaits(ctx, state, cleanup, d.readyCh)
+		}},
 		{name: "bootTasks", run: func() error { return d.bootTasks(ctx, state, cleanup) }},
 		{name: "bootSpawnReaper", run: func() error { return d.bootSpawnReaper(ctx, state, cleanup) }},
 		{name: "recoverBootProfileMoves", run: func() error { return recoverBootProfileMoves(ctx, state) }},

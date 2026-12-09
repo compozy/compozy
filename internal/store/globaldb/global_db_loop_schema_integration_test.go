@@ -1003,7 +1003,7 @@ func assertLoopRunStateSchema(t *testing.T, globalDB *GlobalDB) {
 	assertTableColumns(t, globalDB.db, "loop_node_waits", []string{
 		"loop_run_id", "generation", "node_id", "item_index", "kind", "resume_at", "next_escalation_at",
 		"escalation_cursor", "claim_state", "claimed_by_kind", "claimed_by_id", "claimed_at", "admission_failures",
-		"expect_json", "ahead_payload_json", "issued_epoch", "created_at",
+		"expect_json", "ahead_payload_json", "monitor_spec_json", "issued_epoch", "created_at",
 	})
 	assertTableColumns(t, globalDB.db, "loop_admission_claims", []string{
 		"profile_id",

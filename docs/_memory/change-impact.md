@@ -29,6 +29,29 @@ Owner: Windows desktop implementation, branch `feat/windows-desktop`.
 
 # Compozy Change Impact
 
+## Loop monitor waits (`wait.params.monitor`)
+
+Owner: native Loop wait implementation, branch `spec/monitor-wait`.
+
+- **Native tools / CLI / HTTP / UDS:** no new tool, verb, route, or DTO. `kind: wait` accepts a fourth
+  discriminator, `params.monitor`, with kinds `terminal`, `timer`, `pull_request`, and `session`. The
+  resumed output is a uniform JSON envelope (`kind`, `status`, `reason`, `observed_at`,
+  `elapsed_ms`) plus the kind object; `pull_request` reuses the `session pr --refresh` payload.
+- **Extensibility / hooks / config:** no hook or config change. The extension `watch-source` and the
+  session `compozy__monitor_create` path keep their current contracts; `wait.for`, `wait.until`, and
+  `wait.event` are unchanged.
+- **User state / isolation:** migration `00236_schema.sql` adds nullable `monitor_spec_json` and the
+  `monitor` kind to `loop_node_waits`, preserving every existing row. The daemon observes only the
+  run's workspace/profile through existing terminal, session, and pull request readers. Terminal
+  screens stay untrusted. Limits are per run (8), workspace (64), and daemon (256).
+- **Web / Docs / official skill:** the loop reference documents the discriminator, kinds, deadline
+  requirement, envelope, and fail-closed causes. The external `create-pr` catalog loop is
+  operator-owned outside this repository; the documented replacement pattern drops the agent waiter
+  and reads `pull_request.checks.state`.
+- **QA:** `docs/qa/scenarios/LP-durable-wait-restart.md` gains the restart re-arm and expiry steps.
+  Unit/store suites cover the linter, coordinator intent, runner resume/cancel/caps/boot, watchers,
+  parked listing, and expiry routing. No live scenario lab was walked in this session.
+
 ## Sessions by computer
 
 - **CLI, HTTP, and UDS.** `compozy config get|set shell.sessions.computers` manages the global default.

@@ -1,0 +1,87 @@
+package loop
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/task"
+)
+
+// Invariant: a wait.monitor node parks with the rendered spec, no timer resume,
+// and the node deadline; it is a fourth discriminator, not a second timer.
+func TestCoordinatorRunnerShouldParkMonitorWaitControl(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.December, 9, 12, 0, 0, 0, time.UTC)
+	definition := dsl.Definition{
+		Inputs: map[string]dsl.Input{"branch": {Type: dsl.InputTypeString, Required: true}},
+		Graph: dsl.Graph{
+			Nodes: []dsl.Node{
+				{ID: "ci_wait", Class: dsl.NodeClassControl, Kind: string(dsl.ControlWait),
+					Params: dsl.NodeParams{
+						"monitor": map[string]any{
+							"kind": "pull_request", "branch": "{{ .inputs.branch }}",
+							"until": "checks_settled",
+						},
+						"expires": map[string]any{"after": "1h"},
+					}},
+				{ID: "publish", Class: dsl.NodeClassAction, Kind: string(dsl.ActionTransform),
+					Params: dsl.NodeParams{"map": map[string]any{"published": map[string]any{"value": true}}}},
+			},
+			Edges: []dsl.Edge{{From: "ci_wait", To: "publish"}},
+		},
+	}
+	resolved := compileCoordinatorControlDefinition(t, definition)
+	loopRun := controlLoopRun("looprun-monitor-wait", map[string]any{"branch": "feature/ci"})
+	coordinatorRun := controlCoordinatorRun(loopRun, 1)
+	runner := newCoordinatorRunnerForControlTest(
+		t,
+		loopRun,
+		coordinatorRun,
+		nil,
+		coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
+			{Generation: 1, NodeID: "ci_wait", Status: generationOutputPending, Attempt: 1},
+			{Generation: 1, NodeID: "publish", Status: generationOutputPending, Attempt: 1},
+		}}},
+		resolved,
+	)
+	runner.now = func() time.Time { return now }
+	plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if plan.Terminal != nil || len(plan.NodeRuns) != 0 || !plan.Yield || !plan.GenerationInFlight {
+		t.Fatalf("monitor wait plan = terminal:%#v runs:%d yield:%v live:%v, want parked in-flight yield",
+			plan.Terminal, len(plan.NodeRuns), plan.Yield, plan.GenerationInFlight)
+	}
+	payload := coordinatorSnapshotPayloadForTest(t, plan)
+	outputs := outputsByNodeAndItemForTest(payload.Outputs)
+	waitOutput := outputs["ci_wait/0"]
+	if waitOutput.Status != generationOutputWaiting || waitOutput.Epoch != 1 || waitOutput.TaskRunID != "" {
+		t.Fatalf("wait output = %#v, want waiting epoch 1 without worker", waitOutput)
+	}
+	if len(payload.Waits) != 1 {
+		t.Fatalf("wait intents = %#v, want one monitor wait", payload.Waits)
+	}
+	intent := payload.Waits[0]
+	if intent.Kind != NodeWaitKindMonitor || intent.ResumeAt != nil {
+		t.Fatalf("monitor intent = %#v, want kind monitor without resume_at", intent)
+	}
+	if intent.NextEscalationAt == nil || !intent.NextEscalationAt.Equal(now.Add(time.Hour)) {
+		t.Fatalf("monitor intent escalation = %v, want %s", intent.NextEscalationAt, now.Add(time.Hour))
+	}
+	var monitor dsl.MonitorWait
+	if err := json.Unmarshal(intent.MonitorSpec, &monitor); err != nil {
+		t.Fatalf("decode persisted monitor spec error = %v", err)
+	}
+	if monitor.Kind != dsl.MonitorKindPullRequest || monitor.Branch != "feature/ci" ||
+		monitor.Until != dsl.MonitorPRChecksSettled {
+		t.Fatalf("persisted monitor spec = %#v, want rendered pull_request branch", monitor)
+	}
+	if len(payload.Events) != 1 || payload.Events[0].Kind != GenerationLifecycleEventNodeWaitStarted ||
+		payload.Events[0].WaitKind != NodeWaitKindMonitor {
+		t.Fatalf("wait events = %#v, want node_wait_started with monitor kind", payload.Events)
+	}
+}

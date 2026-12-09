@@ -30,6 +30,9 @@ func evaluateWaitNode(
 	if err := renderWaitUntil(eval, node, output, outputs, &params); err != nil {
 		return GenerationOutput{}, nil, err
 	}
+	if err := renderMonitorWait(eval, node, output, outputs, &params); err != nil {
+		return GenerationOutput{}, nil, err
+	}
 	now := eval.now.UTC()
 	var aheadRejectFence json.RawMessage
 	var aheadRejectCursors map[string]int64
@@ -92,16 +95,7 @@ func renderWaitUntil(
 	if params == nil || strings.TrimSpace(params.Until) == "" {
 		return nil
 	}
-	namespace, err := runtimeNamespaceWithHistory(
-		eval.run,
-		eval.generation,
-		eval.resolved.Definition.Graph,
-		eval.topology,
-		outputs,
-		eval.history,
-		node.ID,
-		output.ItemIndex,
-	)
+	namespace, err := waitRuntimeNamespace(eval, node, output, outputs)
 	if err != nil {
 		return err
 	}
@@ -119,6 +113,141 @@ func renderWaitUntil(
 	}
 	params.Until = until
 	return nil
+}
+
+// renderMonitorWait materializes the monitor's runtime-selected fields before the
+// spec is persisted with the wait, so a restart re-arms exactly what this run saw.
+func renderMonitorWait(
+	eval *controlEvalContext,
+	node dsl.Node,
+	output GenerationOutput,
+	outputs []GenerationOutput,
+	params *dsl.WaitParams,
+) error {
+	if params == nil || params.Monitor == nil {
+		return nil
+	}
+	namespace, err := waitRuntimeNamespace(eval, node, output, outputs)
+	if err != nil {
+		return err
+	}
+	monitor := params.Monitor
+	var renderErr error
+	if monitor.TerminalID, renderErr = renderMonitorString(
+		node, "params.monitor.terminal_id", monitor.TerminalID, namespace,
+	); renderErr != nil {
+		return renderErr
+	}
+	if monitor.Pattern, renderErr = renderMonitorString(
+		node, "params.monitor.pattern", monitor.Pattern, namespace,
+	); renderErr != nil {
+		return renderErr
+	}
+	if monitor.Delay, renderErr = renderMonitorString(
+		node, "params.monitor.delay", monitor.Delay, namespace,
+	); renderErr != nil {
+		return renderErr
+	}
+	if monitor.Branch, renderErr = renderMonitorString(
+		node, "params.monitor.branch", monitor.Branch, namespace,
+	); renderErr != nil {
+		return renderErr
+	}
+	targets, err := renderMonitorTargets(node, monitor.Targets, namespace)
+	if err != nil {
+		return err
+	}
+	monitor.Targets = targets
+	return nil
+}
+
+func waitRuntimeNamespace(
+	eval *controlEvalContext,
+	node dsl.Node,
+	output GenerationOutput,
+	outputs []GenerationOutput,
+) (map[string]any, error) {
+	namespace, err := runtimeNamespaceWithHistory(
+		eval.run,
+		eval.generation,
+		eval.resolved.Definition.Graph,
+		eval.topology,
+		outputs,
+		eval.history,
+		node.ID,
+		output.ItemIndex,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return namespace, nil
+}
+
+func renderMonitorString(
+	node dsl.Node,
+	field string,
+	value string,
+	namespace map[string]any,
+) (string, error) {
+	if strings.TrimSpace(value) == "" || !strings.Contains(value, "{{") {
+		return value, nil
+	}
+	rendered, err := renderActionParam(fmt.Sprintf("nodes.%s.%s", node.ID, field), value, namespace)
+	if err != nil {
+		return "", fmt.Errorf("loop: render wait node %q %s: %w", node.ID, field, err)
+	}
+	text, ok := rendered.(string)
+	if !ok {
+		return "", fmt.Errorf("%w: wait node %q %s must resolve to a string", ErrValidation, node.ID, field)
+	}
+	return text, nil
+}
+
+func renderMonitorTargets(
+	node dsl.Node,
+	targets []string,
+	namespace map[string]any,
+) ([]string, error) {
+	rendered := make([]string, 0, len(targets))
+	for index, target := range targets {
+		if !strings.Contains(target, "{{") {
+			rendered = append(rendered, target)
+			continue
+		}
+		value, err := renderActionParam(
+			fmt.Sprintf("nodes.%s.params.monitor.targets[%d]", node.ID, index),
+			target,
+			namespace,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("loop: render wait node %q monitor targets: %w", node.ID, err)
+		}
+		switch typed := value.(type) {
+		case string:
+			if trimmed := strings.TrimSpace(typed); trimmed != "" {
+				rendered = append(rendered, trimmed)
+			}
+		case []string:
+			rendered = append(rendered, typed...)
+		case []any:
+			for _, item := range typed {
+				text, ok := item.(string)
+				if !ok {
+					return nil, fmt.Errorf(
+						"%w: wait node %q monitor targets must contain session id strings",
+						ErrValidation, node.ID,
+					)
+				}
+				rendered = append(rendered, text)
+			}
+		default:
+			return nil, fmt.Errorf(
+				"%w: wait node %q monitor targets must resolve to a session id list",
+				ErrValidation, node.ID,
+			)
+		}
+	}
+	return rendered, nil
 }
 
 func captureRejectedAheadWaitEvents(
@@ -321,6 +450,26 @@ func buildNodeWaitIntent(
 		intent.ResumeAt = &resumeAt
 	case params.Event != nil:
 		intent.Kind = NodeWaitKindEvent
+	case params.Monitor != nil:
+		if params.Expires == nil || strings.TrimSpace(params.Expires.After) == "" {
+			return NodeWaitIntent{}, fmt.Errorf(
+				"%w: wait node %q monitor requires expires.after", ErrValidation, node.ID,
+			)
+		}
+		kind := strings.TrimSpace(params.Monitor.Kind)
+		if !dsl.IsKnownMonitorKind(kind) {
+			return NodeWaitIntent{}, fmt.Errorf(
+				"%w: wait node %q monitor kind %q is invalid", ErrValidation, node.ID, params.Monitor.Kind,
+			)
+		}
+		spec, err := json.Marshal(params.Monitor)
+		if err != nil {
+			return NodeWaitIntent{}, fmt.Errorf(
+				"loop: marshal wait monitor for %q: %w", node.ID, err,
+			)
+		}
+		intent.Kind = NodeWaitKindMonitor
+		intent.MonitorSpec = spec
 	default:
 		return NodeWaitIntent{}, fmt.Errorf("%w: wait node %q has no discriminator", ErrValidation, node.ID)
 	}

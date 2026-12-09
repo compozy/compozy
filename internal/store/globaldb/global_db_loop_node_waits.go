@@ -68,5 +68,8 @@ func loopNodeWaitFromGenerated(row sqlcgen.LoopNodeWait) (looppkg.NodeWait, erro
 	if row.AheadPayloadJson.Valid {
 		wait.AheadPayload = json.RawMessage(row.AheadPayloadJson.String)
 	}
+	if row.MonitorSpecJson.Valid {
+		wait.MonitorSpec = json.RawMessage(row.MonitorSpecJson.String)
+	}
 	return wait, nil
 }

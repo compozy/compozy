@@ -32,6 +32,7 @@ type daemonRuntimeWorkers struct {
 	sessionAttachments    *attachmentspkg.Sweeper
 	authoredHeartbeatWake *apiHeartbeatWakePrompter
 	loopReconciler        *loopReconcilerRuntime
+	monitorWaits          *monitorWaitRunner
 	managedDeliveries     *ownedWorkerGroup
 	providerAuthStartup   *ownedWorkerGroup
 	mcpDeclarations       *ownedWorkerGroup
@@ -70,6 +71,9 @@ func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
 	}
 	if w.loopReconciler != nil {
 		appendWrappedError(errs, "daemon: shutdown Loop reconciler", w.loopReconciler.Shutdown(ctx))
+	}
+	if w.monitorWaits != nil {
+		appendWrappedError(errs, "daemon: shutdown monitor waits", w.monitorWaits.Shutdown(ctx))
 	}
 	if w.autoTitle != nil {
 		appendWrappedError(
