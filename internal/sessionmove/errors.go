@@ -135,6 +135,8 @@ func moveMessage(code string, err error) string {
 		return "No computer knows this move."
 	case "move_conflict":
 		return "This move id was used with different data."
+	case "move_queued_input":
+		return "Clear or send its queued messages first."
 	case "move_source_key_unavailable":
 		return "Could not confirm the source computer's identity with Compozy Cloud."
 	case "move_source_key_invalid":

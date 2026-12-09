@@ -219,7 +219,11 @@ func startMoveOrigin(f *fixture) string {
 	writeFile(f, filepath.Join(seed, ".gitignore"), ".env\n")
 	runMoveFixtureGit(f, seed, "add", ".")
 	runMoveFixtureGit(f, seed, "commit", "-q", "-m", "Seed storefront")
-	runMoveFixtureGit(f, root, "clone", "-q", "--bare", seed, filepath.Join(root, "origin.git"))
+	origin := filepath.Join(root, "fixtures", "origin.git")
+	if err := os.Mkdir(filepath.Dir(origin), 0o700); err != nil {
+		f.Fatal(err)
+	}
+	runMoveFixtureGit(f, root, "clone", "-q", "--bare", seed, origin)
 	git, err := exec.LookPath("git")
 	if err != nil {
 		f.Fatal(err)
@@ -227,7 +231,7 @@ func startMoveOrigin(f *fixture) string {
 	server := httptest.NewServer(&cgi.Handler{Path: git, Root: "/", Dir: root, Args: []string{"http-backend"},
 		Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}})
 	f.Cleanup(server.Close)
-	return server.URL + "/origin.git"
+	return server.URL + "/fixtures/origin.git"
 }
 
 func cloneMoveProject(f *fixture, origin, home string) string {
