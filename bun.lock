@@ -8,7 +8,7 @@
         "@commitlint/cli": "21.3.0",
         "@commitlint/config-conventional": "21.3.0",
         "@hey-api/openapi-ts": "0.99.0",
-        "@interfere/landmines": "0.4.0",
+        "@interfere/landmines": "0.0.0",
         "@octokit/rest": "22.0.1",
         "@types/node": "26.6.11",
         "@typescript/native": "npm:typescript@7.0.2",
@@ -354,6 +354,7 @@
     },
   },
   "patchedDependencies": {
+    "@interfere/landmines@0.0.0": "patches/@interfere%2Flandmines@0.0.0.patch",
     "@assistant-ui/core@0.3.38": "patches/@assistant-ui%2Fcore@0.3.38.patch",
     "swr@2.5.1": "patches/swr@2.5.1.patch",
     "@hey-api/openapi-ts@0.99.0": "patches/@hey-api%2Fopenapi-ts@0.99.0.patch",
@@ -789,7 +790,7 @@
 
     "@inquirer/type": ["@inquirer/type@4.3.2", "", { "peerDependencies": { "@types/node": ">=18" }, "optionalPeers": ["@types/node"] }, "sha512-8qv52TJcz1pUvUcZ4VFJ2xSQQEI3DVbCUJFfVORQ6qAqgb8XaUuNZaZ6ET3D8p9ZBv2dWvNAKPamXNYk+o2vig=="],
 
-    "@interfere/landmines": ["@interfere/landmines@0.4.0", "", { "dependencies": { "@babel/parser": "8.0.4", "@babel/types": "8.0.4", "@oxlint/plugins": "1.81.0", "jsonc-parser": "3.3.1", "oxc-resolver": "11.24.2", "zod": "4.6.6" }, "peerDependencies": { "oxlint": ">=1.81.0" } }, "sha512-/ylJn+5umWpQvnDJYtYQRq4ul1p3LevAf02r74tx0VBYJky61AQvfAjST6HVNXVWrMLg+PIKvg+fm0946GqfHg=="],
+    "@interfere/landmines": ["@interfere/landmines@0.0.0", "", { "dependencies": { "@babel/parser": "8.0.4", "@babel/types": "8.0.4", "@oxlint/plugins": "1.81.0", "oxc-resolver": "11.24.2", "zod": "4.6.6" }, "peerDependencies": { "oxlint": ">=1.81.0" } }, "sha512-Mgx9QPWP4QrBZ2wj+sUvYxLi8mA4/hkEUR0r7cwgmvdXI6ktF4k1ADi+uzQAptGnB0MVIn5XlOSSV9hsZXqmnA=="],
 
     "@isaacs/fs-minipass": ["@isaacs/fs-minipass@4.0.1", "", { "dependencies": { "minipass": "^7.0.4" } }, "sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w=="],
 

@@ -10,7 +10,7 @@
         "./lint-plugins/data-boundaries.mjs",
         "./lint-plugins/computer-scope.mjs",
         { "name": "react-doctor", "specifier": "oxlint-plugin-react-doctor" },
-        { "name": "landmines-testing", "specifier": "@interfere/landmines" }
+        { "name": "landmines-testing", "specifier": "@interfere/landmines/testing" }
     ],
     "categories": {},
     "rules": {
