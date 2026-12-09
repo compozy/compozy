@@ -213,7 +213,7 @@ func (f *movedForkFixture) commitSource(t *testing.T, target *moveTargetFixture)
 	kid := f.manifest.SourceSigningKID
 	f.s.env.SourceKeyID = func(context.Context, MoveIdentity, string) (string, error) { return kid, nil }
 	f.s.env.SourceWorkspace = func(context.Context, *Info) (string, error) { return f.h.workspace, nil }
-	f.s.env.HasTaskClaim = func(context.Context, string) (bool, error) { return false, nil }
+	f.s.env.HasActiveExecution = func(context.Context, string) (bool, error) { return false, nil }
 	f.s.env.HasActiveGoal = func(context.Context, *Info) (bool, error) { return false, nil }
 	f.s.env.ListWriters = func(context.Context, *Info) ([]MoveWriter, error) { return nil, nil }
 	f.s.env.ListMonitors = func(context.Context, string) ([]MoveMonitor, error) { return nil, nil }

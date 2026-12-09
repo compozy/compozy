@@ -33,6 +33,9 @@ type movedTranscript struct {
 	Attachments  []movedAttachment  `json:"attachments,omitempty"`
 	Generation   int64              `json:"generation"`
 	ChainRoot    MoveIdentity       `json:"chain_root"`
+
+	// Attachment ownership is needed only while exporting from this computer.
+	attachmentSources map[string]string
 }
 
 func (m *Manager) readMovedTranscript(id string) (movedTranscript, error) {
@@ -112,33 +115,68 @@ func (s *MoveService) collectMoveTranscript(ctx context.Context, row *store.Sess
 	if err != nil {
 		return result, err
 	}
+	_, err = s.prependMoveTranscriptPages(
+		&result,
+		row.SessionID,
+		func(query transcript.PageQuery) (transcript.Page, error) {
+			return s.manager.TranscriptPage(ctx, row.SessionID, query)
+		},
+	)
+	if err != nil {
+		return result, err
+	}
 	if meta.Lineage != nil && meta.Lineage.Kind == store.LineageKindMove {
 		previous, err := s.manager.readMovedTranscript(row.SessionID)
 		if err != nil {
 			return result, err
 		}
-		result.Items, result.OmittedCount = previous.Items, previous.OmittedCount
+		result.Items = append(previous.Items, result.Items...)
+		result.OmittedCount += previous.OmittedCount
+		return result, nil
 	}
-	var suffix []transcript.Entry
+	err = s.prependInheritedMoveTranscript(ctx, &result, &meta)
+	return result, err
+}
+
+// Read each range newest-first while retaining only entries that fit the copy budget.
+func (s *MoveService) prependMoveTranscriptPages(
+	copied *movedTranscript, ownerID string, readPage func(transcript.PageQuery) (transcript.Page, error),
+) (bool, error) {
 	for before := int64(0); ; {
-		page, err := s.manager.TranscriptPage(ctx, row.SessionID, transcript.PageQuery{BeforeSequence: before})
+		page, err := readPage(transcript.PageQuery{BeforeSequence: before})
 		if err != nil {
-			return result, err
+			return before != 0, err
 		}
-		suffix = append(page.Entries, suffix...)
-		bounded := movedTranscript{Items: suffix}
-		if _, err := fitMovedTranscript(&bounded, s.options.MaxTranscriptBytes); err != nil {
-			return result, err
+		pageAttachments := listMovedAttachments(page.Entries)
+		copied.Items = append(page.Entries, copied.Items...)
+		if _, err := fitMovedTranscript(copied, s.options.MaxTranscriptBytes); err != nil {
+			return true, err
 		}
-		suffix = bounded.Items
-		result.OmittedCount += bounded.OmittedCount
+		copied.rememberMoveAttachmentSources(pageAttachments, ownerID)
 		if !page.HasOlder {
-			break
+			return true, nil
 		}
 		before = page.NextBeforeSequence
 	}
-	result.Items = append(result.Items, suffix...)
-	return result, nil
+}
+
+func (copied *movedTranscript) rememberMoveAttachmentSources(page []movedAttachment, ownerID string) {
+	if len(page) == 0 && len(copied.attachmentSources) == 0 {
+		return
+	}
+	if copied.attachmentSources == nil {
+		copied.attachmentSources = make(map[string]string)
+	}
+	for _, attachment := range page {
+		if copied.attachmentSources[attachment.ID] == "" {
+			copied.attachmentSources[attachment.ID] = ownerID
+		}
+	}
+	retained := make(map[string]string, len(copied.Attachments))
+	for _, attachment := range copied.Attachments {
+		retained[attachment.ID] = copied.attachmentSources[attachment.ID]
+	}
+	copied.attachmentSources = retained
 }
 
 func fitMovedTranscript(copied *movedTranscript, capBytes int64) ([]byte, error) {
@@ -238,7 +276,11 @@ func (s *MoveService) copyMoveAttachments(
 	}
 	for i := range copied.Attachments {
 		item := &copied.Attachments[i]
-		ref, err := s.env.Attachments.Stat(ctx, row.WorkspaceID, row.SessionID, item.ID)
+		ownerID := copied.attachmentSources[item.ID]
+		if ownerID == "" {
+			ownerID = row.SessionID
+		}
+		ref, err := s.env.Attachments.Stat(ctx, row.WorkspaceID, ownerID, item.ID)
 		if errors.Is(err, attachments.ErrNotFound) {
 			continue
 		}
@@ -248,7 +290,7 @@ func (s *MoveService) copyMoveAttachments(
 		if ref.Bytes > remaining {
 			continue
 		}
-		file, _, err := s.env.Attachments.Open(ctx, row.WorkspaceID, row.SessionID, item.ID)
+		file, _, err := s.env.Attachments.Open(ctx, row.WorkspaceID, ownerID, item.ID)
 		if errors.Is(err, attachments.ErrNotFound) {
 			continue
 		}

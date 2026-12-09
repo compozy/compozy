@@ -93,3 +93,7 @@ Walk:
 14. Profile isolation: move to devbox with **Profile on devbox** set to a non-default profile. The
     arrived session belongs to that profile, the devbox's other profiles show no new session, and the
     laptop copy stays in its own profile.
+15. Inherited conversation: fork or continue a laptop session with an attachment, add a message in
+    the child, and move the child. On devbox, expand **Earlier conversation**. The inherited turns
+    appear before the child's message, the attachment opens offline, and messages added to the
+    parent after the fork or continue stay on the laptop.

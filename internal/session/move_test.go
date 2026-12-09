@@ -317,6 +317,76 @@ func TestSessionMoveSource(t *testing.T) {
 
 func TestSessionMoveConversation(t *testing.T) {
 	t.Parallel()
+	for _, kind := range []store.LineageKind{store.LineageKindContinue, store.LineageKindFork} {
+		t.Run("Should export the inherited range and its attachment from a "+string(kind), func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			fs, err := attachments.OpenFilesystemAttachmentStore(ctx, attachments.FilesystemStoreConfig{
+				Root:      t.TempDir(),
+				Retention: attachments.AttachmentRetention{MaxCount: 10, MaxBytes: 1 << 20, MaxAge: time.Hour},
+				Limits:    attachments.StoreLimits{MaxFileBytes: 1 << 20, AllowedMIME: []string{"text/plain"}},
+			})
+			requireMoveOK(t, err)
+			h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithAttachmentOpener(fs) })
+			source := h.newDeriveSource(t)
+			content := []byte("The original notes")
+			ref, err := fs.Put(ctx, attachments.PutRequest{
+				WorkspaceID: h.workspaceID, SessionID: source.ID, Name: "notes.txt", Data: content,
+			})
+			requireMoveOK(t, err)
+			sent, err := h.manager.SendPrompt(ctx, source.ID, SendPromptOpts{
+				Message: "Read the notes", MessageID: "msg_move_files", IdempotencyKey: "idem_move_files",
+				Attachments: []AttachmentMeta{promptAttachmentMeta(t, ref.ID, ref.Name, ref.MIMEType, content)},
+			})
+			requireMoveOK(t, err)
+			collectEvents(t, sent.Events)
+			var derived DeriveResult
+			if kind == store.LineageKindContinue {
+				derived, err = h.manager.ContinueSession(ctx, h.continueOpts(source, "derive-before-moving"))
+			} else {
+				derived, err = h.manager.ForkSession(ctx, h.forkOpts(source, "derive-before-moving"))
+			}
+			requireMoveOK(t, err)
+			h.promptSource(t, source.ID, "Parent work after the cut")
+			h.promptSource(t, derived.ChildSessionID, "Child work before moving")
+			service := NewMoveService(
+				h.manager,
+				h.db,
+				nil,
+				config.DefaultSessionMoveConfig(),
+				MoveEnvironment{Attachments: fs},
+			)
+			row := &store.SessionMove{
+				MoveID:      moveTestID,
+				SessionID:   derived.ChildSessionID,
+				WorkspaceID: h.workspaceID,
+				Generation:  1,
+			}
+			requireMoveOK(t, os.MkdirAll(service.moveDirectory(row), 0o700))
+			parts, err := service.exportMoveTranscript(ctx, row)
+			requireMoveOK(t, err)
+			requireMoveEqual(t, 2, len(parts))
+			requireMoveEqual(t, "attachment/"+ref.ID, parts[1].Name)
+			requireMoveEqual(t, ref.SHA256, parts[1].SHA256)
+			data, err := os.ReadFile(filepath.Join(service.moveDirectory(row), "transcript"))
+			requireMoveOK(t, err)
+			var copied movedTranscript
+			requireMoveOK(t, json.Unmarshal(data, &copied))
+			var messages []string
+			for _, entry := range copied.Items {
+				for _, part := range entry.Message.Parts {
+					if entry.Message.Role == transcript.UIRoleUser && part.Type == "text" {
+						messages = append(messages, part.Text)
+					}
+				}
+			}
+			requireMoveEqual(
+				t,
+				[]string{"Start the migration", "Now run the tests", "Read the notes", "Child work before moving"},
+				messages,
+			)
+		})
+	}
 	t.Run("Should retain the first user entry and the newest entries within the transcript cap", func(t *testing.T) {
 		t.Parallel()
 		copied := movedTranscript{Items: []transcript.Entry{
