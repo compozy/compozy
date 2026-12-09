@@ -61,7 +61,7 @@ func (m *Manager) submitAdmittedGoalByTarget(
 	preparation sendPromptPreparation,
 	opts SendPromptOpts,
 ) (SendPromptResult, error) {
-	target, err := m.resolvePromptAdmissionTarget(ctx, preparation.request.target, preparation.request.runtime)
+	target, err := m.resolvePromptAdmissionTarget(ctx, &preparation.request)
 	if err != nil {
 		return SendPromptResult{}, err
 	}
@@ -108,7 +108,7 @@ func (m *Manager) submitAdmittedPromptByTarget(
 	ctx context.Context,
 	preparation sendPromptPreparation,
 ) (SendPromptResult, error) {
-	target, err := m.resolvePromptAdmissionTarget(ctx, preparation.request.target, preparation.request.runtime)
+	target, err := m.resolvePromptAdmissionTarget(ctx, &preparation.request)
 	if err != nil {
 		return SendPromptResult{}, err
 	}

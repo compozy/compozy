@@ -153,6 +153,20 @@ function InheritedPredecessor({
       return <InheritedUnavailable testSuffix={testSuffix} />;
     case "error":
       return <InheritedRetry retry={predecessor.retry} />;
+    case "skip":
+      return (
+        <InheritedPredecessor
+          enabled={
+            !seen.includes(predecessor.predecessorId) &&
+            predecessor.predecessorId !== sourceSessionId
+          }
+          messageComponents={messageComponents}
+          seen={[...seen, sourceSessionId]}
+          sourceSessionId={predecessor.predecessorId}
+          testSuffix={testSuffix}
+          workspaceId={workspaceId}
+        />
+      );
     case "ready":
       return (
         <InheritedRange

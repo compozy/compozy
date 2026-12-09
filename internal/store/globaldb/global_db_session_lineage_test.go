@@ -591,7 +591,10 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 
 		spawn := derivedInfo("sess-spawn")
 		spawn.SessionType = "spawned"
-		spawn.Lineage.Kind = store.LineageKindSpawn
+		spawn.Lineage = &store.SessionLineage{
+			Kind: store.LineageKindSpawn, SpawnDepth: 1,
+			ParentSessionID: replacement.SourceSessionID, RootSessionID: replacement.SourceSessionID,
+		}
 		if err := globalDB.RegisterSession(ctx, &spawn); err != nil {
 			t.Fatal(err)
 		}

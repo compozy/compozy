@@ -1389,6 +1389,65 @@ describe("SessionThread transcript states", () => {
       }
     );
 
+    // Invariant: an empty intermediate range cannot hide earlier available history.
+    // Owner: inherited thread reads and rendering. Suite: inherited conversation.
+    it("Should show earlier history across an empty inherited range", async () => {
+      const user = userEvent.setup();
+      const { child, origin } = inheritedChild({ replace_source: true });
+      const emptyId = origin.origin.parentSessionId;
+      const earlierId = "earlier-agent-session";
+      const firstId = "first-agent-session";
+      const base = createFetchMock();
+      const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const pathname = getPathname(input);
+        if (pathname.endsWith(`/sessions/${child.id}/transcript/inherited`)) {
+          return jsonResponse(inheritedPage([inheritedEntry(10, "user", "Latest request")], null));
+        }
+        if (pathname.endsWith(`/sessions/${earlierId}/transcript/inherited`)) {
+          return jsonResponse(
+            inheritedPage([inheritedEntry(10, "user", "Original request")], null)
+          );
+        }
+        if (pathname.endsWith(`/sessions/${emptyId}`)) {
+          return jsonResponse({
+            session: {
+              ...inheritedChild({
+                inherited_message_count: 0,
+                source_session_id: earlierId,
+              }).child,
+              id: emptyId,
+            },
+          });
+        }
+        if (pathname.endsWith(`/sessions/${earlierId}`)) {
+          return jsonResponse({
+            session: {
+              ...inheritedChild({ source_session_id: firstId }).child,
+              id: earlierId,
+            },
+          });
+        }
+        if (pathname.endsWith(`/sessions/${firstId}`)) {
+          return jsonResponse({ session: { ...child, id: firstId, derivation: null } });
+        }
+        return base(input, init);
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      renderThreadState({ status: "success", origin });
+
+      await user.click(await screen.findByTestId("session-inherited-toggle"));
+      const original = await screen.findByText("Original request");
+      const latest = await screen.findByText("Latest request");
+      expect(
+        original.compareDocumentPosition(latest) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(
+        inheritedCalls(fetchMock).some(url =>
+          url.pathname.endsWith(`/sessions/${emptyId}/transcript/inherited`)
+        )
+      ).toBe(false);
+    });
+
     it("Should stop paging and say the source is gone when an older page finds it unavailable", async () => {
       const user = userEvent.setup();
       const { child, origin } = inheritedChild();

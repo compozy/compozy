@@ -1272,6 +1272,59 @@ func TestManagerBusyInputActivationCleanup(t *testing.T) {
 func TestManagerPromptAdmissionReplay(t *testing.T) {
 	t.Parallel()
 
+	// Invariant: an exact retry uses the original runtime defaults after replacement.
+	// Owner: daemon prompt admission. Suite: TestManagerPromptAdmissionReplay.
+	t.Run("Should replay a frozen prompt with its original model default", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		var sourceID string
+		hooks := &spyHookDispatcher{
+			dispatchSessionPreStopFn: func(_ context.Context, payload hookspkg.SessionPreStopPayload) (hookspkg.SessionPreStopPayload, error) {
+				if payload.SessionID == sourceID {
+					return payload, errDeriveInjectedCrash
+				}
+				return payload, nil
+			},
+		}
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithHookSet(fullHookSet(hooks)) })
+		source := h.newDeriveSource(t)
+		sourceID = source.ID
+		input := SendPromptOpts{
+			Message: "Final note", MessageID: "last-prompt", IdempotencyKey: "last-prompt",
+			Runtime: &RuntimeSelection{Provider: source.Info().Provider},
+		}
+		first, err := h.manager.SendPrompt(ctx, sourceID, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, first.Events)
+		opts := h.continueOpts(source, "replace-active-source")
+		opts.ReplaceSource = true
+		replacement, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || replacement.Child == nil {
+			t.Fatalf("ContinueSession() = %+v, %v", replacement, err)
+		}
+		active, err := h.manager.Status(ctx, sourceID)
+		if err != nil || active.State != StateActive || active.ReplacedBySessionID != replacement.Child.ID {
+			t.Fatalf("predecessor before replay = %+v, %v, want frozen active session", active, err)
+		}
+		retry, err := h.manager.SendPrompt(ctx, sourceID, input)
+		if err != nil || !retry.Replayed || retry.NewTurnID != first.NewTurnID {
+			t.Fatalf("SendPrompt(retry) = %+v, %v, want the original turn", retry, err)
+		}
+		input.Runtime.Model = "different-model"
+		if _, err := h.manager.SendPrompt(
+			ctx,
+			sourceID,
+			input,
+		); !errors.Is(
+			err,
+			store.ErrSessionPromptIdempotencyConflict,
+		) {
+			t.Fatalf("SendPrompt(changed model) = %v, want idempotency conflict", err)
+		}
+	})
+
 	// Invariant: completed receipts replay before dead runtime checks, and new input names the successor.
 	// Owner: daemon prompt and Goal admission. Suite: TestManagerPromptAdmissionReplay.
 	t.Run("Should replay a completed admission after a process failure and replacement", func(t *testing.T) {

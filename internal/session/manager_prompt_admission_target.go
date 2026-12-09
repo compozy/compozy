@@ -1,8 +1,10 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -32,45 +34,92 @@ func (m *Manager) canonicalizeAdmissionPromptAttachments(
 }
 
 func (m *Manager) resolvePromptAdmissionTarget(
-	ctx context.Context,
-	target string,
-	requested *RuntimeSelection,
+	ctx context.Context, req *promptRequest,
 ) (promptAdmissionTarget, error) {
-	if active, ok := m.Get(target); ok {
-		active.mu.RLock()
-		replaced := active.replacedBySessionID != ""
-		active.mu.RUnlock()
-		var resolved *RuntimeSelection
-		var err error
-		if replaced {
-			resolved, err = normalizePromptRuntimeSelection(active, requested)
-		} else {
-			resolved, err = m.preparePromptRuntimeSelection(ctx, active, requested)
-		}
-		if err != nil {
-			return promptAdmissionTarget{}, err
-		}
-		workspaceID, err := sessionPromptWorkspaceID(active)
-		if err != nil {
-			return promptAdmissionTarget{}, err
-		}
-		return promptAdmissionTarget{
-			session:     active,
-			workspaceID: workspaceID,
-			runtime:     resolved,
-			meta:        active.Meta(),
-		}, nil
+	if active, ok := m.Get(req.target); ok {
+		return m.resolveActivePromptAdmissionTarget(ctx, active, req)
 	}
-
-	meta, err := m.readMetaWithContext(ctx, target)
+	meta, err := m.readMetaWithContext(ctx, req.target)
 	if err != nil {
 		return promptAdmissionTarget{}, err
 	}
-	resolved, err := normalizePromptRuntimeSelectionFromMeta(&meta, requested)
+	resolved, err := normalizePromptRuntimeSelectionFromMeta(&meta, req.runtime)
 	if err != nil {
 		return promptAdmissionTarget{}, err
+	}
+	replacement, err := m.currentSessionReplacement(ctx, req.target)
+	if err != nil {
+		return promptAdmissionTarget{}, err
+	}
+	if replacement != "" {
+		resolved, err = m.replacementReplayRuntime(ctx, meta.WorkspaceID, req, resolved)
+		if err != nil {
+			return promptAdmissionTarget{}, err
+		}
 	}
 	return promptAdmissionTarget{workspaceID: meta.WorkspaceID, runtime: resolved, meta: meta}, nil
+}
+
+func (m *Manager) resolveActivePromptAdmissionTarget(
+	ctx context.Context, active *Session, req *promptRequest,
+) (promptAdmissionTarget, error) {
+	workspaceID, err := sessionPromptWorkspaceID(active)
+	if err != nil {
+		return promptAdmissionTarget{}, err
+	}
+	active.mu.RLock()
+	replaced := active.replacedBySessionID != ""
+	active.mu.RUnlock()
+	var resolved *RuntimeSelection
+	if replaced {
+		resolved, err = normalizePromptRuntimeSelection(active, req.runtime)
+		if err == nil {
+			resolved, err = m.replacementReplayRuntime(ctx, workspaceID, req, resolved)
+		}
+	} else {
+		resolved, err = m.preparePromptRuntimeSelection(ctx, active, req.runtime)
+	}
+	if err != nil {
+		return promptAdmissionTarget{}, err
+	}
+	return promptAdmissionTarget{session: active, workspaceID: workspaceID, runtime: resolved, meta: active.Meta()}, nil
+}
+
+// The receipt preserves the defaults used when the prompt was admitted.
+func (m *Manager) replacementReplayRuntime(
+	ctx context.Context, workspaceID string, req *promptRequest, selection *RuntimeSelection,
+) (*RuntimeSelection, error) {
+	lookup, ok := m.promptAdmissionStore.(promptAdmissionLookup)
+	if !ok {
+		return selection, nil
+	}
+	admission, found, err := lookup.LookupSessionPromptAdmission(ctx, workspaceID, req.target, req.idempotencyKey)
+	if err != nil {
+		return nil, fmt.Errorf("session: read replacement prompt receipt: %w", err)
+	}
+	if !found || admission.MessageID != req.messageID {
+		return selection, nil
+	}
+	defaults := runtimeSelectionFromStore(admission.Runtime)
+	if defaults == nil {
+		return selection, nil
+	}
+	if req.runtime == nil {
+		return defaults, nil
+	}
+	if selection.Provider != "" && selection.Provider != defaults.Provider {
+		return selection, nil
+	}
+	resolved := *selection
+	resolved.Provider = cmp.Or(resolved.Provider, defaults.Provider)
+	resolved.Model = cmp.Or(resolved.Model, defaults.Model)
+	resolved.ReasoningEffort = cmp.Or(resolved.ReasoningEffort, defaults.ReasoningEffort)
+	resolved.Speed = cmp.Or(resolved.Speed, defaults.Speed)
+	resolved.ACPOptions, err = MergeRuntimeACPOptions(defaults.ACPOptions, resolved.ACPOptions)
+	if err != nil {
+		return nil, fmt.Errorf("session: merge replacement prompt options: %w", err)
+	}
+	return &resolved, nil
 }
 
 func (m *Manager) queueInstancePrompt(ctx context.Context, req promptRequest) (bool, error) {

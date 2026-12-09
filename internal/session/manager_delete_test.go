@@ -243,6 +243,10 @@ func TestManagerDelete(t *testing.T) {
 			}
 			return false
 		})
+		if !h.manager.laterOpMu.TryLock() {
+			t.Fatal("Later held its operation mutex while waiting for family locks")
+		}
+		h.manager.laterOpMu.Unlock()
 		unblock()
 		select {
 		case result := <-deletion:
@@ -259,6 +263,57 @@ func TestManagerDelete(t *testing.T) {
 			}
 		case <-ctx.Done():
 			t.Fatal("MoveToLater did not finish after deletion")
+		}
+	})
+
+	// Invariant: catalog-only deletion restores a replacement predecessor that is still in memory.
+	// Owner: daemon session deletion. Suite: TestManagerDelete.
+	t.Run("Should restore a predecessor after deleting its successor with missing history", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		var sourceID string
+		hooks := &spyHookDispatcher{
+			dispatchSessionPreStopFn: func(_ context.Context, payload hookspkg.SessionPreStopPayload) (hookspkg.SessionPreStopPayload, error) {
+				if payload.SessionID == sourceID {
+					return payload, errDeriveInjectedCrash
+				}
+				return payload, nil
+			},
+		}
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithHookSet(fullHookSet(hooks)) })
+		source := h.newDeriveSource(t)
+		sourceID = source.ID
+		opts := h.continueOpts(source, "replace-before-delete")
+		opts.ReplaceSource = true
+		result, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || result.Child == nil {
+			t.Fatalf("ContinueSession() = %+v, %v", result, err)
+		}
+		childID := result.Child.ID
+		before, err := h.manager.Status(ctx, sourceID)
+		if err != nil || before.State != StateActive || before.ReplacedBySessionID != childID {
+			t.Fatalf("predecessor before deletion = %+v, %v, want frozen active session", before, err)
+		}
+		if err := h.manager.Stop(ctx, childID); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.RemoveAll(filepath.Join(h.manager.homePaths.SessionsDir, childID)); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.Delete(ctx, childID); err != nil {
+			t.Fatal(err)
+		}
+		after, err := h.manager.Status(ctx, sourceID)
+		if err != nil || after.State != StateActive || after.ReplacedBySessionID != "" {
+			t.Fatalf("predecessor after catalog-only deletion = %+v, %v, want restored active session", after, err)
+		}
+		sessions, err := h.manager.ListForWorkspace(
+			ctx,
+			h.workspaceID,
+			store.ReadScope{ProfileID: store.DefaultProfileID},
+		)
+		if err != nil || !slices.ContainsFunc(sessions, func(info *Info) bool { return info.ID == sourceID }) {
+			t.Fatalf("workspace sessions after catalog-only deletion = %+v, %v, want predecessor", sessions, err)
 		}
 	})
 

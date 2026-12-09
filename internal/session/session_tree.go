@@ -401,8 +401,7 @@ func readDeleteTreeDescendants(
 	return descendants, ctx.Err()
 }
 
-// waitForAdmittedSpawnsContext is waitForAdmittedSpawns for a request: Spawn can
-// hold spawnMu through a slow child start, and a canceled delete stops waiting.
+// Spawn holds spawnMu through child creation, so a canceled request must release its family locks.
 func (m *Manager) waitForAdmittedSpawnsContext(ctx context.Context) error {
 	for !m.spawnMu.TryLock() {
 		select {
@@ -412,7 +411,7 @@ func (m *Manager) waitForAdmittedSpawnsContext(ctx context.Context) error {
 		}
 	}
 	m.spawnMu.Unlock()
-	return nil
+	return ctx.Err()
 }
 
 func (m *Manager) sessionTreeStore() (store.SessionTreeStore, error) {

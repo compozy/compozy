@@ -109,6 +109,47 @@ func TestManagerLaterLifecycle(t *testing.T) {
 		}
 	})
 
+	// Invariant: a canceled Later move releases family locks while an admitted spawn is still pending.
+	// Owner: daemon Later lifecycle. Suite: TestManagerLaterLifecycle.
+	t.Run("Should release family locks when Later is canceled during a spawn", func(t *testing.T) {
+		t.Parallel()
+		h, _ := newMentionHarness(t)
+		parent := createSession(t, h)
+		releaser := &recordingLaterReleaser{}
+		h.manager.SetLaterProcessReleaser(releaser)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+
+		h.manager.spawnMu.Lock()
+		done := make(chan error, 1)
+		var workers sync.WaitGroup
+		defer func() {
+			h.manager.spawnMu.Unlock()
+			workers.Wait()
+		}()
+		workers.Go(func() {
+			_, err := h.manager.MoveToLater(ctx, h.workspaceID, parent.ID, LaterRequest{})
+			done <- err
+		})
+		waitForCondition(t, "Later releasing the parent", func() bool {
+			return slices.Equal(releaser.terminatedIDs(), []string{parent.ID})
+		})
+		cancel()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("MoveToLater() = %v, want cancellation", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("MoveToLater waited for the spawn after cancellation")
+		}
+		deleteCtx, cancelDelete := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancelDelete()
+		if err := h.manager.Delete(deleteCtx, parent.ID); err != nil {
+			t.Fatalf("Delete() after canceled Later move = %v", err)
+		}
+	})
+
 	t.Run("Should park a session tree and return it at its return time", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

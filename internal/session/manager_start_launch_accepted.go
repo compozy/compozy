@@ -299,12 +299,9 @@ func (m *Manager) discardClosedSessionStart(
 		}
 		staged = &entry
 	}
-	if m.sessionCatalog != nil && accepted.storage.createdDir != "" {
+	if accepted.catalogRowCreated && staged != nil {
 		if catalogErr := m.sessionCatalog.DeleteSession(ctx, session.ID); catalogErr != nil {
-			var rollbackErr error
-			if staged != nil {
-				rollbackErr = m.rollbackStagedSessionDeletes(ctx, []stagedSessionDelete{*staged})
-			}
+			rollbackErr := m.rollbackStagedSessionDeletes(ctx, []stagedSessionDelete{*staged})
 			pending, retainErr := m.retainAcceptedSessionAfterDiscardFailure(
 				ctx,
 				accepted,
@@ -325,7 +322,7 @@ func (m *Manager) discardClosedSessionStart(
 				errors.Join(startErr, cleanupErr, directoryErr))
 		}
 	} else {
-		if err := m.restoreDiscardedResume(ctx, accepted); err != nil {
+		if err := m.settleDiscardedStart(ctx, accepted, startErr); err != nil {
 			return true, errors.Join(startErr, cleanupErr, err)
 		}
 		m.remove(session.ID)
@@ -337,11 +334,20 @@ func (m *Manager) discardClosedSessionStart(
 	return false, errors.Join(startErr, cleanupErr, directoryErr)
 }
 
-func (m *Manager) restoreDiscardedResume(ctx context.Context, accepted *acceptedSessionStart) error {
-	if accepted.spec.resumeMeta == nil {
+func (m *Manager) settleDiscardedStart(ctx context.Context, accepted *acceptedSessionStart, cause error) error {
+	prior := accepted.spec.resumeMeta
+	if prior == nil && accepted.catalogRowCreated {
+		meta := accepted.session.Meta()
+		meta.RuntimeStatus = RuntimeStatusFailed
+		meta.Failure = sessionFailureFromError(cause, store.FailureStartup)
+		meta.StopReason = new(failureStopReason(meta.Failure))
+		meta.StopDetail = failureSummary(meta.Failure, cause.Error())
+		prior = &meta
+	}
+	if prior == nil {
 		return nil
 	}
-	meta, err := m.restoreFailedResumeStart(accepted.session.MetaPath(), accepted.spec.resumeMeta, false)
+	meta, err := m.restoreFailedResumeStart(accepted.session.MetaPath(), prior, false)
 	if err != nil {
 		return err
 	}

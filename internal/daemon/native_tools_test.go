@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -10061,6 +10062,44 @@ func TestDaemonNativeTools(t *testing.T) {
 				"Registry.Call(session_prompt incomplete) message = %q, want explicit EOF failure",
 				toolErr.Message,
 			)
+		}
+
+		// Invariant: the native prompt wait ends when the caller cancels an open stream.
+		// Owner: daemon native prompt response. Suite: TestDaemonNativeTools.
+		promptEvents = make(chan acp.AgentEvent)
+		promptAccepted = make(chan struct{})
+		waitCtx, cancelWait := context.WithCancel(t.Context())
+		defer cancelWait()
+		waitDone := make(chan error, 1)
+		var waitWorker sync.WaitGroup
+		defer waitWorker.Wait()
+		defer close(promptEvents)
+		waitWorker.Go(func() {
+			_, callErr := registry.Call(
+				waitCtx,
+				toolspkg.Scope{Operator: true},
+				toolspkg.CallRequest{
+					ToolID: toolspkg.ToolIDSessionPrompt,
+					Input: json.RawMessage(
+						`{"workspace":"ws-stable","session_id":"sess-1","message":"wait","message_id":"msg-native-canceled","idempotency_key":"idem-native-canceled","wait":true}`,
+					),
+				},
+			)
+			waitDone <- callErr
+		})
+		select {
+		case <-promptAccepted:
+		case callErr := <-waitDone:
+			t.Fatalf("session_prompt returned before admission: %v", callErr)
+		case <-time.After(10 * time.Second):
+			t.Fatal("session_prompt did not reach admission")
+		}
+		cancelWait()
+		select {
+		case callErr := <-waitDone:
+			requireToolCode(t, callErr, toolspkg.ErrorCodeCanceled)
+		case <-time.After(10 * time.Second):
+			t.Fatal("session_prompt waited for the open stream after cancellation")
 		}
 
 		rewindResult, err := registry.Call(

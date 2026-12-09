@@ -123,11 +123,11 @@ func (g *SessionRepo) ReorderPinnedSessions(
 		}
 		slots := make([]int64, 0, len(sessionIDs))
 		for _, sessionID := range sessionIDs {
+			if e := requireSessionLayoutMember(ctx, q, scope, sessionID); e != nil {
+				return e
+			}
 			position, ok := current[sessionID]
 			if !ok {
-				if e := requireSessionLayoutMember(ctx, q, scope, sessionID); e != nil {
-					return e
-				}
 				return fmt.Errorf("%w: session %s is not pinned", store.ErrSessionLayoutConflict, sessionID)
 			}
 			slots = append(slots, position)

@@ -317,14 +317,14 @@ func (n *daemonNativeTools) sendSessionPrompt(
 		return toolspkg.ToolResult{}, err
 	}
 	logSessionMessageSent(ctx, origin, sessionID, messageID, mode)
-	return n.finishNativeSessionPrompt(&result, input.Wait)
+	return n.finishNativeSessionPrompt(ctx, &result, input.Wait)
 }
 
 func (n *daemonNativeTools) finishNativeSessionPrompt(
-	result *session.SendPromptResult, wait bool,
+	ctx context.Context, result *session.SendPromptResult, wait bool,
 ) (toolspkg.ToolResult, error) {
 	if wait && result.Events != nil {
-		if err := drainNativeSessionPromptEvents(result.Events); err != nil {
+		if err := drainNativeSessionPromptEvents(ctx, result.Events); err != nil {
 			return toolspkg.ToolResult{}, err
 		}
 	}

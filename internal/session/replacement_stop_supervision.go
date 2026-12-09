@@ -37,6 +37,7 @@ type replacementStopRetry struct {
 func (m *Manager) SweepReplacementStops(ctx context.Context, now time.Time) error {
 	m.replacementStopSweepMu.Lock()
 	defer m.replacementStopSweepMu.Unlock()
+	started := m.now()
 	edges, err := m.pendingReplacementStops(ctx)
 	if err != nil {
 		return err
@@ -57,7 +58,7 @@ func (m *Manager) SweepReplacementStops(ctx context.Context, now time.Time) erro
 		if now.Before(retry.next) || m.replacementAdmissionInProgress(edge.SourceID) {
 			continue
 		}
-		m.retryReplacementStop(ctx, edge, retry, now)
+		m.retryReplacementStop(ctx, edge, retry, now, started)
 	}
 	return nil
 }
@@ -99,9 +100,8 @@ func (m *Manager) pendingReplacementStops(ctx context.Context) ([]store.SessionR
 }
 
 func (m *Manager) retryReplacementStop(
-	ctx context.Context, edge store.SessionReplacementEdge, retry replacementStopRetry, now time.Time,
+	ctx context.Context, edge store.SessionReplacementEdge, retry replacementStopRetry, now, sweepStarted time.Time,
 ) {
-	started := m.now()
 	err := m.stopReplacedSource(ctx, edge.SourceID, edge.ChildID)
 	if err == nil {
 		if retry.state != "" {
@@ -128,7 +128,8 @@ func (m *Manager) retryReplacementStop(
 	if retry.delay <= delay/2 {
 		delay = max(m.replacementStopInitialDelay, retry.delay*2)
 	}
-	elapsed := max(m.now().Sub(started), 0)
+	// Include earlier attempts when translating completion to the caller's clock.
+	elapsed := max(m.now().Sub(sweepStarted), 0)
 	m.replacementStopRetries[edge] = replacementStopRetry{next: now.Add(elapsed + delay), delay: delay, state: state}
 }
 

@@ -1367,7 +1367,8 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 		scope := store.SessionLayoutScope{WorkspaceID: workspace, ProfileID: store.DefaultProfileID}
 		moveErr := db.MoveSession(ctx, scope, "conductor", "")
 		reorderErr := db.ReorderSessions(ctx, scope, "", []string{"conductor"})
-		for _, err := range []error{unpinErr, moveErr, reorderErr} {
+		pinOrderErr := db.ReorderPinnedSessions(ctx, scope, []string{"conductor", "replacement"})
+		for _, err := range []error{unpinErr, moveErr, reorderErr, pinOrderErr} {
 			refusal, ok := errors.AsType[*store.SessionReplacedError](err)
 			if !ok || refusal.SuccessorID != "replacement" {
 				t.Fatalf("frozen placement mutation = %v, want replacement refusal", err)

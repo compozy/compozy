@@ -1900,6 +1900,69 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 		}
 	})
 
+	// Invariant: each failed stop receives its full backoff, even after a slow preceding stop.
+	// Owner: daemon replacement supervision. Suite: TestDeriveCommitBoundaries.
+	t.Run("Should start each replacement retry delay after its attempt", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		base := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		var elapsed atomic.Int64
+		clock := func() time.Time { return base.Add(time.Duration(elapsed.Load())) }
+		var firstID, secondID string
+		var firstSlow atomic.Bool
+		var secondAttempts atomic.Int64
+		hooks := &spyHookDispatcher{
+			dispatchSessionPreStopFn: func(_ context.Context, payload hookspkg.SessionPreStopPayload) (hookspkg.SessionPreStopPayload, error) {
+				switch payload.SessionID {
+				case firstID:
+					if firstSlow.Swap(false) {
+						elapsed.Add(int64(2 * replacementStopRetryInitial))
+					}
+				case secondID:
+					secondAttempts.Add(1)
+				default:
+					return payload, nil
+				}
+				return payload, errDeriveInjectedCrash
+			},
+		}
+		h := newDeriveHarness(t,
+			func(*globaldb.GlobalDB) Option { return WithHookSet(fullHookSet(hooks)) },
+			func(*globaldb.GlobalDB) Option { return WithNow(clock) },
+		)
+		first, second := h.newDeriveSource(t), h.newDeriveSource(t)
+		firstID, secondID = min(first.ID, second.ID), max(first.ID, second.ID)
+		for _, source := range []*Session{first, second} {
+			opts := h.continueOpts(source, "backoff-"+source.ID)
+			opts.ReplaceSource = true
+			if result, err := h.manager.ContinueSession(ctx, opts); err != nil || result.Child == nil {
+				t.Fatalf("ContinueSession() = %+v, %v", result, err)
+			}
+		}
+		secondAttempts.Store(0)
+		firstSlow.Store(true)
+		if err := h.manager.SweepReplacementStops(ctx, clock()); err != nil {
+			t.Fatal(err)
+		}
+		if count := secondAttempts.Load(); count != 1 {
+			t.Fatalf("second stop attempts = %d, want 1", count)
+		}
+		elapsed.Add(int64(replacementStopRetryInitial - time.Nanosecond))
+		if err := h.manager.SweepReplacementStops(ctx, clock()); err != nil {
+			t.Fatal(err)
+		}
+		if count := secondAttempts.Load(); count != 1 {
+			t.Fatalf("second stop attempts before its deadline = %d, want 1", count)
+		}
+		elapsed.Add(int64(time.Nanosecond))
+		if err := h.manager.SweepReplacementStops(ctx, clock()); err != nil {
+			t.Fatal(err)
+		}
+		if count := secondAttempts.Load(); count != 2 {
+			t.Fatalf("second stop attempts at its deadline = %d, want 2", count)
+		}
+	})
+
 	// Invariant: a verified stop can finish its durable receipt after the stopped row commits.
 	// Owner: daemon stop settlement. Suite: TestDeriveCommitBoundaries.
 	t.Run("Should settle a stopped predecessor on the next eligible sweep", func(t *testing.T) {

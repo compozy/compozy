@@ -71,7 +71,9 @@ func (m *Manager) releaseAndParkLaterFamily(
 		for _, member := range pending {
 			released[member.ID] = struct{}{}
 		}
-		m.waitForAdmittedSpawns()
+		if err := m.waitForAdmittedSpawnsContext(ctx); err != nil {
+			return nil, false, err
+		}
 	}
 	return m.parkSettledLaterFamily(ctx, laterStore, workspaceID, rootID, released, req)
 }
@@ -86,6 +88,8 @@ func (m *Manager) parkSettledLaterFamily(
 	released map[string]struct{},
 	req LaterRequest,
 ) (*Info, bool, error) {
+	m.laterOpMu.Lock()
+	defer m.laterOpMu.Unlock()
 	m.lifecycleMu.Lock()
 	defer m.lifecycleMu.Unlock()
 	members, err := m.laterFamily(ctx, workspaceID, rootID, false)
@@ -123,13 +127,6 @@ func (m *Manager) unreleasedLaterMembers(
 		}
 	}
 	return pending, nil
-}
-
-// waitForAdmittedSpawns returns once every spawn admitted so far has created its
-// child: Spawn holds spawnMu from admission to child creation.
-func (m *Manager) waitForAdmittedSpawns() {
-	m.spawnMu.Lock()
-	defer m.spawnMu.Unlock()
 }
 
 // parkLaterFamily parks descendants first, so a parked root always implies a

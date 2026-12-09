@@ -106,9 +106,7 @@ func (m *Manager) MoveToLater(
 	if err != nil {
 		return nil, err
 	}
-	m.laterOpMu.Lock()
-	defer m.laterOpMu.Unlock()
-	info, err := m.moveVisibleFamilyToLater(ctx, laterStore, workspaceID, sessionID, req)
+	info, err := m.stopAndParkLaterFamily(ctx, laterStore, workspaceID, sessionID, req)
 	if err != nil {
 		return nil, err
 	}
@@ -119,12 +117,6 @@ func (m *Manager) MoveToLater(
 		return m.Status(ctx, sessionID)
 	}
 	return info, nil
-}
-
-func (m *Manager) moveVisibleFamilyToLater(
-	ctx context.Context, laterStore store.SessionLaterStore, workspaceID, sessionID string, req LaterRequest,
-) (*Info, error) {
-	return m.stopAndParkLaterFamily(ctx, laterStore, workspaceID, sessionID, req)
 }
 
 func (m *Manager) checkLaterRoot(ctx context.Context, workspaceID, sessionID string) error {
@@ -260,13 +252,13 @@ func (m *Manager) ResumeFromLater(
 	if err != nil {
 		return nil, err
 	}
-	m.laterOpMu.Lock()
-	defer m.laterOpMu.Unlock()
 	ctx, unlock, err := m.lockUnreplacedSession(ctx, sessionID)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
+	m.laterOpMu.Lock()
+	defer m.laterOpMu.Unlock()
 	members := []*Info{{ID: sessionID}}
 	if withChildren {
 		members, err = m.laterFamily(ctx, workspaceID, sessionID, true)

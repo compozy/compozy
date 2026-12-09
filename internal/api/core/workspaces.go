@@ -185,7 +185,10 @@ func (h *BaseHandlers) resolveWorkspaceDetail(
 			Workspace: registered, WorkspaceID: registered.ID, Scope: workspacepkg.ScopeWorkspace,
 		}
 	}
-	return resolved, err
+	if err != nil {
+		return workspacepkg.ResolvedWorkspace{}, fmt.Errorf("api: resolve workspace detail: %w", err)
+	}
+	return resolved, nil
 }
 
 func (h *BaseHandlers) workspaceDetailProfileProviders(
