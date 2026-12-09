@@ -29,15 +29,14 @@ func (c *promptChunkCoalescer) hasPending() bool {
 }
 
 func (c *promptChunkCoalescer) redactReply(event acp.AgentEvent) acp.AgentEvent {
-	if event.Type == acp.EventTypeAgentMessage && event.ParentToolCallID() == "" {
-		c.replyAt = event.Timestamp
-		event.Text = c.replyRedaction.Append(event.Text)
+	if event.Type != acp.EventTypeAgentMessage || event.ParentToolCallID() != "" {
+		c.finishReply()
 		return event
 	}
-	if event.ParentToolCallID() != "" || isPromptTerminalEvent(event.Type) ||
-		event.Type == acp.EventTypeThought || event.Type == acp.EventTypeToolCall ||
-		event.Type == acp.EventTypeCompaction || isPromptAttentionEvent(event.Type) {
-		c.finishReply()
+	c.replyAt = event.Timestamp
+	if text := c.replyRedaction.Append(event.Text); text != event.Text {
+		event.Text = text
+		event.Raw = nil
 	}
 	return event
 }

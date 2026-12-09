@@ -22,6 +22,7 @@ func TestPromptChunkCoalescing(t *testing.T) {
 	t.Run("Should redact a registered reply secret across durable batches before stop", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
+		cleanupTestManager(t, h.manager)
 		const (
 			secretPrefix = "kiwi-signal"
 			secretSuffix = "-moon-sugar"
@@ -33,8 +34,14 @@ func TestPromptChunkCoalescing(t *testing.T) {
 			for range promptEventBatchMaxEvents - 1 {
 				events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: filler}
 			}
-			events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "Answer " + secretPrefix}
-			events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: secretSuffix + " then ki"}
+			events <- acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, Text: "Answer " + secretPrefix,
+				Raw: []byte(`{"content":{"type":"text","text":"Answer ` + secretPrefix + `"}}`),
+			}
+			events <- acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, Text: secretSuffix + " then ki",
+				Raw: []byte(`{"content":{"type":"text","text":"` + secretSuffix + ` then ki"}}`),
+			}
 			events <- acp.AgentEvent{Type: acp.EventTypeDone}
 			close(events)
 			return events, nil
@@ -52,6 +59,13 @@ func TestPromptChunkCoalescing(t *testing.T) {
 		if got := strings.Join(agentEventTexts(events, acp.EventTypeAgentMessage), ""); got != want {
 			t.Fatal("stream did not redact the split secret while preserving ordinary text")
 		}
+		notifications := h.notifier.eventsForSession(target.ID)
+		if slices.ContainsFunc(notifications, func(event acp.AgentEvent) bool {
+			return strings.Contains(string(event.Raw), secretPrefix) ||
+				strings.Contains(string(event.Raw), secretSuffix)
+		}) {
+			t.Fatal("notification raw payload exposed a provider secret fragment")
+		}
 
 		if err := h.manager.Stop(t.Context(), target.ID); err != nil {
 			t.Fatal(err)
@@ -68,42 +82,81 @@ func TestPromptChunkCoalescing(t *testing.T) {
 		}
 	})
 
-	t.Run("Should deliver a held reply suffix before an incomplete stream error", func(t *testing.T) {
-		t.Parallel()
-		h := newHarness(t)
-		const reply = "The answer ends in kiwi"
-		h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
-			events := make(chan acp.AgentEvent, 1)
-			events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: reply}
-			close(events)
-			return events, nil
-		}
-		target := createSession(t, h)
-		unregister := redact.RegisterDynamicSecret("kiwi-fixture-continued")
-		target.addProviderSecretRedactions([]func(){unregister})
-		t.Cleanup(unregister)
-		stream, err := h.manager.Prompt(t.Context(), target.ID, "Check the ending")
-		if err != nil {
-			t.Fatal(err)
-		}
-		events := collectEvents(t, stream)
-		errorIndex := slices.IndexFunc(events, func(event acp.AgentEvent) bool {
-			return event.Type == acp.EventTypeError
+	for _, tt := range []struct {
+		name     string
+		boundary string
+		followUp []acp.AgentEvent
+	}{
+		{
+			name:     "Should deliver a held reply suffix before an incomplete stream error",
+			boundary: acp.EventTypeError,
+		},
+		{
+			name:     "Should deliver a held reply suffix before a plan update",
+			boundary: acp.EventTypePlan,
+			followUp: []acp.AgentEvent{{Type: acp.EventTypePlan}, {Type: acp.EventTypeDone}},
+		},
+		{
+			name:     "Should deliver a held reply suffix before a tool call",
+			boundary: acp.EventTypeToolCall,
+			followUp: []acp.AgentEvent{
+				{Type: acp.EventTypeToolCall, ToolCallID: "read", Title: "Read file"},
+				{Type: acp.EventTypeDone},
+			},
+		},
+		{
+			name:     "Should deliver a held reply suffix before a thought",
+			boundary: acp.EventTypeThought,
+			followUp: []acp.AgentEvent{{Type: acp.EventTypeThought, Text: "Check"}, {Type: acp.EventTypeDone}},
+		},
+		{
+			name:     "Should deliver a held reply suffix before a terminal event",
+			boundary: acp.EventTypeDone,
+			followUp: []acp.AgentEvent{{Type: acp.EventTypeDone}},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			cleanupTestManager(t, h.manager)
+			const reply = "The answer ends in kiwi"
+			h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				events := make(chan acp.AgentEvent, 1+len(tt.followUp))
+				events <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: reply}
+				for _, event := range tt.followUp {
+					events <- event
+				}
+				close(events)
+				return events, nil
+			}
+			target := createSession(t, h)
+			unregister := redact.RegisterDynamicSecret("kiwi-fixture-continued")
+			target.addProviderSecretRedactions([]func(){unregister})
+			t.Cleanup(unregister)
+			stream, err := h.manager.Prompt(t.Context(), target.ID, "Check the ending")
+			if err != nil {
+				t.Fatal(err)
+			}
+			events := collectEvents(t, stream)
+			boundaryIndex := slices.IndexFunc(events, func(event acp.AgentEvent) bool {
+				return event.Type == tt.boundary
+			})
+			if boundaryIndex < 0 {
+				t.Fatalf("expected the stream to emit %s", tt.boundary)
+			}
+			got := strings.Join(agentEventTexts(events[:boundaryIndex], acp.EventTypeAgentMessage), "")
+			if got != reply {
+				t.Fatalf("streamed reply before %s = %q, want %q", tt.boundary, got, reply)
+			}
+			page, err := h.manager.TranscriptPage(t.Context(), target.ID, transcript.PageQuery{ConversationTail: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(page.Entries) != 2 || transcript.UIMessageText(page.Entries[1].Message) != reply {
+				t.Fatalf("transcript did not retain the complete reply before %s", tt.boundary)
+			}
 		})
-		if errorIndex < 0 {
-			t.Fatal("expected the missing terminal event to report an error")
-		}
-		if got := strings.Join(agentEventTexts(events[:errorIndex], acp.EventTypeAgentMessage), ""); got != reply {
-			t.Fatalf("streamed reply = %q, want %q", got, reply)
-		}
-		page, err := h.manager.TranscriptPage(t.Context(), target.ID, transcript.PageQuery{ConversationTail: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(page.Entries) != 2 || transcript.UIMessageText(page.Entries[1].Message) != reply {
-			t.Fatal("transcript did not retain the complete reply before the error")
-		}
-	})
+	}
 
 	t.Run("Should persist a buffered tool call before its delivered permission event", func(t *testing.T) {
 		t.Parallel()
