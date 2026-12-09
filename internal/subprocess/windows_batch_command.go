@@ -1,0 +1,113 @@
+package subprocess
+
+import (
+	"strings"
+)
+
+// windowsBaseName returns the final path element using Windows separator
+// semantics (both "\" and "/"), so the shaping logic is testable on non-Windows
+// hosts with literal Windows paths.
+func windowsBaseName(path string) string {
+	if i := strings.LastIndexAny(path, `\/`); i >= 0 {
+		return path[i+1:]
+	}
+	return path
+}
+
+// isWindowsBatchFile reports whether path names a Windows batch file
+// (.cmd or .bat). The extension match is case-insensitive because PATHEXT
+// entries and the resolved executable may preserve uppercase extensions such
+// as "npx.CMD".
+func isWindowsBatchFile(path string) bool {
+	base := windowsBaseName(path)
+	dot := strings.LastIndexByte(base, '.')
+	if dot < 0 {
+		return false
+	}
+	switch strings.ToLower(base[dot:]) {
+	case ".cmd", ".bat":
+		return true
+	default:
+		return false
+	}
+}
+
+// quoteWindowsCommandToken quotes one argument for a Windows command line
+// using the same backslash/quote escaping rules as syscall.EscapeArg. It is
+// implemented here (instead of calling syscall.EscapeArg) so the shaping
+// logic is compiled and unit-tested on every host.
+func quoteWindowsCommandToken(token string) string {
+	if token == "" {
+		return `""`
+	}
+	if !strings.ContainsAny(token, " \t\"") {
+		return token
+	}
+
+	var b strings.Builder
+	b.Grow(len(token) + 2)
+	b.WriteByte('"')
+
+	backslashes := 0
+	for _, r := range token {
+		switch r {
+		case '\\':
+			backslashes++
+			b.WriteRune(r)
+		case '"':
+			b.WriteString(strings.Repeat(`\`, backslashes*2+1))
+			b.WriteByte('"')
+			backslashes = 0
+		default:
+			backslashes = 0
+			b.WriteRune(r)
+		}
+	}
+	b.WriteString(strings.Repeat(`\`, backslashes*2))
+	b.WriteByte('"')
+	return b.String()
+}
+
+// windowsSystemCmdExe returns the absolute path to cmd.exe under the given
+// Windows system root. The path is built with literal Windows separators so
+// the result is deterministic in cross-platform unit tests.
+func windowsSystemCmdExe(systemRoot string) string {
+	if systemRoot == "" {
+		systemRoot = `C:\Windows`
+	}
+	return strings.TrimRight(systemRoot, `\/`) + `\System32\cmd.exe`
+}
+
+// windowsBatchLaunchCommand builds the exact raw Windows command line that
+// starts a .cmd/.bat file through cmd.exe.
+//
+// A batch file is owned by cmd.exe. Starting the .CMD path directly makes
+// CreateProcess hand the command line to an implicit cmd.exe. When that line
+// contains more than one quoted pair (for example the space in
+// "C:\Program Files\nodejs\npx.CMD" and the space in the warm-up argument
+// "exit 0"), cmd.exe's /c quote handling falls back to its legacy rule: it
+// strips the first quote of the whole tail and the final quote, which removes
+// the opening quote around the batch path and truncates the path at its
+// first space ("'C:\...\Program' is not recognized as an internal or external
+// command").
+//
+// The command line below wraps the entire /c tail in one additional pair of
+// quotes and passes /d /s. With /s, cmd applies the legacy first/last-quote
+// stripping to that outer pair only, leaving the inner command with every
+// token correctly quoted. The returned commandLine is assigned to
+// syscall.SysProcAttr.CmdLine; cmdExe is used as exec.Cmd.Path (and thus as
+// CreateProcess's lpApplicationName).
+func windowsBatchLaunchCommand(batchPath string, args []string, systemRoot string) (cmdExe string, commandLine string) {
+	cmdExe = windowsSystemCmdExe(systemRoot)
+
+	var inner strings.Builder
+	inner.WriteString(quoteWindowsCommandToken(batchPath))
+	for _, arg := range args {
+		inner.WriteByte(' ')
+		inner.WriteString(quoteWindowsCommandToken(arg))
+	}
+
+	// The outer quotes are the pair cmd.exe strips under /d /s /c.
+	commandLine = cmdExe + ` /d /s /c "` + inner.String() + `"`
+	return cmdExe, commandLine
+}
