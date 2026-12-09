@@ -87513,7 +87513,7 @@
             "description": "Gateway Timeout"
           }
         },
-        "summary": "Computer move peer operation. Required scopes: sessions:operate",
+        "summary": "Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write",
         "tags": [
           "sessions"
         ],

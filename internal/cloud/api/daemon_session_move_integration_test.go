@@ -1249,6 +1249,7 @@ func TestDaemonSessionMovePeerScopes(t *testing.T) {
 			{http.MethodPost, "/check-target", "files:write"},
 			{http.MethodPost, moveID + "/admit", "terminal:operate"},
 			{http.MethodPost, moveID + "/reconfirm", "terminal:operate"},
+			{http.MethodPost, moveID + "/decide", "terminal:operate"},
 			{http.MethodPost, moveID + "/export", "files:write"},
 			{http.MethodGet, moveID + "/payload?attempt=1", "files:read"},
 			{http.MethodPost, moveID + "/prepare", "files:write"},
@@ -1729,8 +1730,9 @@ func assertCommittedMoveReplay(t *testing.T, lab moveDaemonLab, moveID, sessionI
 	sessionPath := "/api/workspaces/" + lab.sourceWorkspace + "/sessions/" + sessionID
 	lab.source.uds(t, http.MethodDelete, sessionPath, nil).expect(t, http.StatusNoContent, "")
 	replayed := lab.target.uds(t, http.MethodPost, fromTarget+"/decide", sessionmove.DecideRequest{
-		Protocol:        remoteproto.SessionMoveProtocol,
-		ControllerID:    string(lab.targetID),
+		PeerRequest: sessionmove.PeerRequest{
+			Protocol: remoteproto.SessionMoveProtocol, ControllerID: string(lab.targetID),
+		},
 		Decision:        "commit",
 		PreparedReceipt: receipt,
 	})
@@ -1742,9 +1744,10 @@ func assertCommittedMoveReplay(t *testing.T, lab moveDaemonLab, moveID, sessionI
 
 	fromSource := bridgeAPI(lab.targetID, fixtureMovePath+"/peer/"+moveID+"/activate")
 	delivery := sessionmove.DecisionDelivery{
-		Protocol:     remoteproto.SessionMoveProtocol,
-		ControllerID: string(lab.sourceID),
-		Token:        source.DecisionToken,
+		PeerRequest: sessionmove.PeerRequest{
+			Protocol: remoteproto.SessionMoveProtocol, ControllerID: string(lab.sourceID),
+		},
+		Token: source.DecisionToken,
 	}
 	first := lab.source.uds(t, http.MethodPost, fromSource, delivery)
 	first.expect(t, http.StatusOK, receipt.SessionID)

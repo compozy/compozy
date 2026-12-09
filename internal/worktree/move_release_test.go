@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/config"
 )
@@ -183,12 +184,31 @@ func TestMoveReleasePreview(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			checkMoveEqual(t, f.git(item.Path, "branch", "--show-current"), item.Branch)
-			for _, change := range []struct{ path, content string }{
-				{"a.txt", "later edit"},
-				{".env.local", ""},
-				{".env", "different length"},
+			for _, change := range []struct {
+				path, content string
+				sameSize      bool
+			}{
+				{"a.txt", "later edit", false},
+				{".env.local", "", false},
+				{".env", "modified", true},
+				{".env", "different length", false},
 			} {
+				var changedAt time.Time
+				path := filepath.Join(item.Path, change.path)
+				if change.sameSize {
+					info, err := os.Stat(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					checkMoveEqual(t, info.Size(), int64(len(change.content)))
+					changedAt = info.ModTime().Add(2 * time.Second)
+				}
 				f.write(item.Path, change.path, change.content)
+				if change.sameSize {
+					if err := os.Chtimes(path, changedAt, changedAt); err != nil {
+						t.Fatal(err)
+					}
+				}
 				fresh, err := s.ReleaseMoveCheckout(t.Context(), item, expect, preview.PreviewDigest)
 				if !errors.Is(err, ErrMoveReleasePreviewStale) {
 					t.Fatalf("got error %v, want %v", err, ErrMoveReleasePreviewStale)

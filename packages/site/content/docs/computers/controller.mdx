@@ -73,7 +73,8 @@ prepare, so the move finishes even when the source is offline.
 
 The controller calls the computers through `/c/{computer_id}` with your device's scopes. A move
 needs `sessions:operate`, `terminal:operate`, and `files:write` on the source, and
-`sessions:operate` and `files:write` on the target. A device without them gets
+`sessions:operate` and `files:write` on the target. The experimental peer `decide` operation uses all
+three source scopes to sign a decision. A device without the required scopes gets
 `move_scope_missing`. A browser on a hosted route can read a move's status only.
 
 See [Continue on another computer](/docs/sessions#continue-on-another-computer) for the full flow.

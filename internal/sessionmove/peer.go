@@ -335,7 +335,12 @@ func PeerRoutes() []PeerRoute {
 		{http.MethodPost, "/:move_id/export", peerExport, []remoteproto.Scope{remoteproto.ScopeFilesW}},
 		{http.MethodGet, "/:move_id/payload", peerPayload, []remoteproto.Scope{remoteproto.ScopeFilesR}},
 		{http.MethodPost, "/:move_id/prepare", peerPrepare, []remoteproto.Scope{remoteproto.ScopeFilesW}},
-		{http.MethodPost, "/:move_id/decide", peerDecide, nil},
+		{
+			http.MethodPost,
+			"/:move_id/decide",
+			peerDecide,
+			[]remoteproto.Scope{remoteproto.ScopeTerminal, remoteproto.ScopeFilesW},
+		},
 		{http.MethodPost, "/:move_id/activate", peerActivate, []remoteproto.Scope{remoteproto.ScopeFilesW}},
 		{http.MethodPost, "/:move_id/abort", decisionAbort, []remoteproto.Scope{remoteproto.ScopeFilesW}},
 		{http.MethodPost, "/:move_id/complete", peerComplete, []remoteproto.Scope{remoteproto.ScopeFilesW}},

@@ -9484,7 +9484,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Computer move peer operation. Required scopes: sessions:operate
+   * Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write
    *
    * @stability experimental
    */

@@ -152,7 +152,7 @@ type DecidePeerComputerMoveParams struct {
 	MoveID string `url:"move_id"`
 }
 
-// DecidePeerComputerMove Computer move peer operation. Required scopes: sessions:operate Experimental: pin the exact SDK version.
+// DecidePeerComputerMove Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write Experimental: pin the exact SDK version.
 func (c *Client) DecidePeerComputerMove(ctx context.Context, params DecidePeerComputerMoveParams, body DecideRequest) (*DecisionResponse, error) {
 	path := "/api/session-moves/peer/{move_id}/decide"
 	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))

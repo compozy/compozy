@@ -109,8 +109,8 @@ func (g moveGit) ignoredInventory(
 		if _, err := movePath(path); err != nil {
 			return IgnoredMoveInventory{}, "", err
 		}
-		size, partial, err := inventoryWalk(ctx, root, path, &budget, func(name string, size int64) {
-			fmt.Fprintf(contents, "%s\x00%d\x00", name, size)
+		size, partial, err := inventoryWalk(ctx, root, path, &budget, func(name string, info fs.FileInfo) {
+			fmt.Fprintf(contents, "%s\x00%d\x00%d\x00", name, info.Size(), info.ModTime().UnixNano())
 		})
 		if err != nil {
 			return IgnoredMoveInventory{}, "", err
@@ -125,7 +125,7 @@ func (g moveGit) ignoredInventory(
 }
 
 func inventoryWalk(
-	ctx context.Context, root *os.Root, path string, budget *moveInventoryBudget, visit func(string, int64),
+	ctx context.Context, root *os.Root, path string, budget *moveInventoryBudget, visit func(string, fs.FileInfo),
 ) (int64, bool, error) {
 	if budget.remaining <= 0 || time.Now().After(budget.expires) {
 		return 0, true, nil
@@ -141,7 +141,7 @@ func inventoryWalk(
 	if !info.IsDir() {
 		budget.remaining--
 		if visit != nil {
-			visit(path, info.Size())
+			visit(path, info)
 		}
 		return info.Size(), false, ctx.Err()
 	}
@@ -157,19 +157,18 @@ func inventoryWalk(
 			return errMoveInventoryBound
 		}
 		budget.remaining--
-		if entry.IsDir() {
-			if visit != nil {
-				visit(name, 0)
-			}
+		if entry.IsDir() && visit == nil {
 			return nil
 		}
 		info, err := entry.Info()
 		if err != nil {
 			return err
 		}
-		size += info.Size()
+		if !info.IsDir() {
+			size += info.Size()
+		}
 		if visit != nil {
-			visit(name, info.Size())
+			visit(name, info)
 		}
 		return nil
 	})

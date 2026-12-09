@@ -3893,7 +3893,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Computer move peer operation. Required scopes: sessions:operate */
+    /** Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write */
     post: operations["decidePeerComputerMove"];
     delete?: never;
     options?: never;
