@@ -7,6 +7,28 @@ import (
 	"time"
 )
 
+type TaskDashboardQueueDepthPayload struct {
+	Count               int       `json:"count"`
+	OldestQueuedAt      time.Time `json:"oldest_queued_at"`
+	OldestQueueAgeMilli int64     `json:"oldest_queue_age_ms"`
+}
+
+type TaskDashboardQueuePayload struct {
+	Total                 int                              `json:"total"`
+	Depth                 []TaskDashboardQueueDepthPayload `json:"depth,omitempty"`
+	OldestQueuedAt        time.Time                        `json:"oldest_queued_at"`
+	OldestQueueAgeMilli   int64                            `json:"oldest_queue_age_ms"`
+	BacklogWarning        bool                             `json:"backlog_warning"`
+	BacklogStatus         string                           `json:"backlog_status"`
+	BacklogThresholdMilli int64                            `json:"backlog_threshold_ms"`
+}
+
+type TaskDashboardStatusBreakdownPayload struct {
+	Status       Status `json:"status"`
+	Count        int    `json:"count"`
+	SharePercent int    `json:"share_percent"`
+}
+
 type TaskDashboardTotalsPayload struct {
 	TasksTotal             int `json:"tasks_total"`
 	RunsTotal              int `json:"runs_total"`
@@ -202,47 +224,4 @@ type TaskQueueDepth struct {
 	Count               int       `json:"count"`
 	OldestQueuedAt      time.Time `json:"oldest_queued_at"`
 	OldestQueueAgeMilli int64     `json:"oldest_queue_age_ms"`
-}
-
-type TaskRecoveredPayload struct {
-	Event          HookEvent `json:"event"`
-	Timestamp      time.Time `json:"timestamp"`
-	ProfileID      string    `json:"profile_id,omitempty"`
-	TaskID         string    `json:"task_id,omitempty"`
-	ParentTaskID   string    `json:"parent_task_id,omitempty"`
-	WorkspaceID    string    `json:"workspace_id,omitempty"`
-	WorkflowID     string    `json:"workflow_id,omitempty"`
-	AgentName      string    `json:"agent_name,omitempty"`
-	ActorKind      string    `json:"actor_kind,omitempty"`
-	ActorID        string    `json:"actor_id,omitempty"`
-	OriginKind     string    `json:"origin_kind,omitempty"`
-	OriginRef      string    `json:"origin_ref,omitempty"`
-	TaskStatus     string    `json:"task_status,omitempty"`
-	RunID          string    `json:"run_id,omitempty"`
-	ReleaseReason  string    `json:"release_reason,omitempty"`
-	ClaimTokenHash string    `json:"claim_token_hash,omitempty"`
-	Reason         string    `json:"reason,omitempty"`
-	Note           string    `json:"note,omitempty"`
-	At             time.Time `json:"at,omitzero"`
-}
-
-type TaskRecoveryTotals struct {
-	Requeued      int `json:"requeued"`
-	MarkedRunning int `json:"marked_running"`
-	Failed        int `json:"failed"`
-}
-
-type TaskReferencePayload struct {
-	ID              string     `json:"id"`
-	Identifier      string     `json:"identifier,omitempty"`
-	Title           string     `json:"title"`
-	Status          Status     `json:"status"`
-	Priority        Priority   `json:"priority,omitempty"`
-	Owner           *Ownership `json:"owner,omitempty"`
-	Scope           TaskScope  `json:"scope"`
-	WorkspaceID     string     `json:"workspace_id,omitempty"`
-	LatestEventSeq  int64      `json:"latest_event_seq"`
-	Paused          bool       `json:"paused,omitempty"`
-	EffectivePaused bool       `json:"effective_paused,omitempty"`
-	PausedByTaskID  string     `json:"paused_by_task_id,omitempty"`
 }

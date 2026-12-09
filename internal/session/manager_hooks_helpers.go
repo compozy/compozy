@@ -26,14 +26,17 @@ func (m *Manager) warnHookDispatch(ctx context.Context, session *Session, event 
 	)
 }
 
-func hookMessageDetails(eventType string) (string, string, bool) {
+func promptMessageEvent(eventType string) (deltaType string, endsMessage bool) {
 	switch strings.TrimSpace(eventType) {
 	case acp.EventTypeAgentMessage:
-		return hookMessageRoleAssistant, hookMessageDeltaTypeText, true
+		return hookMessageDeltaTypeText, false
 	case acp.EventTypeThought:
-		return hookMessageRoleAssistant, hookMessageDeltaTypeThought, true
+		return hookMessageDeltaTypeThought, false
+	case acp.EventTypeUsage, acp.EventTypeRuntimeProgress, acp.EventTypeRuntimeWarning,
+		acp.EventTypeNativeTask, acp.EventTypeAvailableCommands:
+		return "", false
 	default:
-		return "", "", false
+		return "", true
 	}
 }
 

@@ -18,11 +18,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/acp"
 	apicontract "github.com/compozy/compozy/internal/api/contract"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/diagnostics"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	protocol "github.com/compozy/compozy/internal/extensionprotocol"
@@ -54,6 +56,124 @@ func hostAPITestTaskCatalogFilterMapper(query *taskpkg.CatalogQuery, includeLoop
 		return
 	}
 	query.ExcludeCreatedBy = []taskpkg.ActorRef{{Kind: taskpkg.ActorKindDaemon, Ref: "loop-coordinator"}}
+}
+
+func TestHostAPIHandlerSessionsRead(t *testing.T) {
+	t.Parallel()
+	const method = "sessions/read"
+	const extensionName = "ext-session-reader"
+
+	t.Run("Should return a bounded and redacted conversation for a stopped session", func(t *testing.T) {
+		t.Parallel()
+		env := newHostAPITestEnv(t)
+		env.grant(extensionName, []string{method}, []string{"session.read"})
+		const secret = "session-read-test-secret-value"
+		t.Cleanup(diagnostics.RegisterDynamicSecret(secret))
+		ctx := testutil.Context(t)
+		sess, err := env.sessions.Create(ctx, new(session.CreateOpts{
+			AgentName: "coder", Workspace: env.workspace.ID, Type: session.SessionTypeSystem, Name: "Review " + secret,
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := env.sessions.Stop(testutil.Context(t), sess.ID); err != nil {
+				t.Errorf("stop session: %v", err)
+			}
+		})
+
+		for i := range sessionReadMessageLimit/2 + 1 {
+			input := fmt.Sprintf("Prompt %d %s %s", i, secret, strings.Repeat("é", sessionReadTextBytes))
+			events, err := env.sessions.Prompt(ctx, sess.ID, input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range events {
+			}
+		}
+		env.advanceTime(time.Minute)
+		if err := env.sessions.Stop(ctx, sess.ID); err != nil {
+			t.Fatal(err)
+		}
+		info, err := env.sessions.Status(ctx, sess.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := env.callFromWorkspace(t, extensionName, method, map[string]string{"session_id": sess.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got extensioncontract.SessionReadResult
+		decodeResult(t, result, &got)
+		if got.SessionID != sess.ID || !got.StartedAt.Equal(info.CreatedAt) ||
+			!got.UpdatedAt.Equal(info.UpdatedAt) || got.Title != diagnostics.Redact("Review "+secret) {
+			t.Fatalf("unexpected session metadata: id=%q title=%q started=%v updated=%v",
+				got.SessionID, got.Title, got.StartedAt, got.UpdatedAt)
+		}
+		if got.MessageCount != sessionReadMessageLimit+2 ||
+			len(got.Messages) != sessionReadMessageLimit || !got.HasOlder {
+			t.Fatalf("unexpected bounds: count=%d excerpts=%d has_older=%t",
+				got.MessageCount, len(got.Messages), got.HasOlder)
+		}
+		last := got.Messages[len(got.Messages)-1]
+		if got.Messages[0].Role != "user" || !strings.HasPrefix(got.Messages[0].Text, "Prompt 1 ") ||
+			last.Role != "assistant" || !strings.HasPrefix(last.Text, "ack: Prompt 6 ") {
+			t.Fatal("expected the most recent user and assistant messages in transcript order")
+		}
+		for _, message := range got.Messages {
+			if strings.Contains(message.Text, secret) || len(message.Text) > sessionReadTextBytes ||
+				!utf8.ValidString(message.Text) || !strings.HasSuffix(message.Text, "...[truncated]") {
+				t.Fatal("expected bounded, redacted UTF-8 text")
+			}
+		}
+	})
+
+	t.Run("Should omit tool payloads and tool-scoped text", func(t *testing.T) {
+		t.Parallel()
+		got := sessionReadProjection(&session.Info{}, transcriptpkg.Page{Entries: []transcriptpkg.Entry{{
+			Message: transcriptpkg.UIMessage{
+				Role: "assistant",
+				Parts: []transcriptpkg.UIMessagePart{
+					{Type: "text", Text: "Visible reply"},
+					{Type: "text", Text: "Nested reply", ParentToolCallID: "tool-1"},
+					{
+						Type:   "dynamic-tool",
+						Input:  json.RawMessage(`{"path":"private"}`),
+						Output: json.RawMessage(`"private result"`),
+					},
+					{Type: "reasoning", Text: "Private reasoning"},
+				},
+			},
+		}}})
+		want := []extensioncontract.SessionReadMessage{{Role: "assistant", Text: "Visible reply"}}
+		if !slices.Equal(got.Messages, want) {
+			t.Fatalf("messages = %#v, want %#v", got.Messages, want)
+		}
+	})
+
+	t.Run("Should require an explicit ID and deny foreign scope or a missing grant", func(t *testing.T) {
+		t.Parallel()
+		env := newHostAPITestEnv(t)
+		env.grant(extensionName, []string{method}, []string{"session.read"})
+		env.grant("ext-list-only", []string{"sessions/list"}, []string{"session.read"})
+		sess := env.createSession(t)
+		params := extensioncontract.SessionTargetParams{WorkspaceID: env.workspaceID, SessionID: sess.ID}
+		_, err := env.call(t, "ext-list-only", method, params)
+		assertCapabilityDenied(t, err, method)
+
+		_, err = env.call(t, extensionName, method, extensioncontract.SessionTargetParams{WorkspaceID: env.workspaceID})
+		assertRPCErrorCode(t, err, HostAPIInvalidParamsCode)
+
+		foreign := env.addForeignWorkspace(t)
+		_, err = env.call(t, extensionName, method, extensioncontract.SessionTargetParams{
+			WorkspaceID: foreign.WorkspaceID, SessionID: sess.ID,
+		})
+		assertRPCErrorCode(t, err, HostAPINotFoundCode)
+
+		ctx := withHostAPIInstanceKey(t.Context(), InstanceKey{Name: extensionName, ProfileID: env.marketingID})
+		_, err = env.callWithContext(ctx, t, extensionName, method, params)
+		assertRPCErrorCode(t, err, HostAPINotFoundCode)
+	})
 }
 
 func TestHostAPIHandlerSessionsListReturnsAuthorizedSessions(t *testing.T) {
