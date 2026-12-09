@@ -38,11 +38,14 @@ func (r promptRequest) validatePromptAdmissionIdentity() error {
 }
 
 func (m *Manager) lockPromptAdmission(workspaceID string, sessionID string, idempotencyKey string) func() {
-	key := strings.Join([]string{
+	return m.lockPromptKey(strings.Join([]string{
 		strings.TrimSpace(workspaceID),
 		strings.TrimSpace(sessionID),
 		strings.TrimSpace(idempotencyKey),
-	}, "\x00")
+	}, "\x00"))
+}
+
+func (m *Manager) lockPromptKey(key string) func() {
 	m.promptAdmissionMu.Lock()
 	lock := m.promptAdmissionLocks[key]
 	if lock == nil {
@@ -166,8 +169,9 @@ func promptAdmissionFingerprintVersion(
 		AttachmentIDs    []string                          `json:"attachment_ids,omitempty"`
 		// InReplyTo and Supersede are omitted when unset, so receipts admitted before they existed keep
 		// their fingerprint.
-		InReplyTo string `json:"in_reply_to,omitempty"`
-		Supersede bool   `json:"supersede,omitempty"`
+		InReplyTo     string `json:"in_reply_to,omitempty"`
+		AfterTurnOnly bool   `json:"after_turn_only,omitempty"`
+		Supersede     bool   `json:"supersede,omitempty"`
 	}{
 		Version: version, Operation: strings.TrimSpace(operation),
 		MessageID: strings.TrimSpace(req.messageID), AuthoredText: strings.TrimSpace(req.authoredMessage),
@@ -186,6 +190,7 @@ func promptAdmissionFingerprintVersion(
 		canonical.NotifyOnComplete = new(req.notifyOnComplete)
 		if req.meta.Origin != nil {
 			canonical.InReplyTo = strings.TrimSpace(req.meta.Origin.InReplyTo)
+			canonical.AfterTurnOnly = req.meta.Origin.AfterTurnOnly
 		}
 		canonical.Supersede = req.supersede
 	}

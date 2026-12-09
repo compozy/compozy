@@ -77,7 +77,7 @@ func (m *Manager) CallToolForInstance(
 		)
 	}
 
-	process, name, err := m.extensionServiceProcessForInstance(
+	process, instance, err := m.resolveExtensionServiceProcess(
 		ctx,
 		key,
 		extensionprotocol.ExtensionServiceMethodToolsCall,
@@ -86,11 +86,15 @@ func (m *Manager) CallToolForInstance(
 		return toolspkg.ToolResult{}, err
 	}
 
+	name := instance.Name
 	req.Handler = strings.TrimSpace(req.Handler)
+	if req.Caller.Kind == "" {
+		req.Caller, _ = extensionToolCaller(toolspkg.Scope{SessionID: req.SessionID})
+	}
 	req.Input = cloneRawMessage(req.Input)
 	finishTracking := func() {}
 	if m.toolCallTracker != nil {
-		invocationID, finish, trackErr := m.toolCallTracker.BeginExtensionToolCall(ctx, name, req.SessionID)
+		invocationID, finish, trackErr := m.toolCallTracker.BeginExtensionToolCall(ctx, instance, req)
 		if trackErr != nil {
 			return toolspkg.ToolResult{}, fmt.Errorf("extension: begin tool call tracking for %q: %w", name, trackErr)
 		}
@@ -169,24 +173,33 @@ func (m *Manager) extensionServiceProcessForInstance(
 	key InstanceKey,
 	method extensionprotocol.ExtensionServiceMethod,
 ) (processHandle, string, error) {
+	process, resolved, err := m.resolveExtensionServiceProcess(ctx, key, method)
+	return process, resolved.Name, err
+}
+
+func (m *Manager) resolveExtensionServiceProcess(
+	ctx context.Context,
+	key InstanceKey,
+	method extensionprotocol.ExtensionServiceMethod,
+) (processHandle, InstanceKey, error) {
 	if ctx == nil {
-		return nil, "", ErrContextRequired
+		return nil, InstanceKey{}, ErrContextRequired
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, "", err
+		return nil, InstanceKey{}, err
 	}
 	if m == nil {
-		return nil, "", ErrManagerRequired
+		return nil, InstanceKey{}, ErrManagerRequired
 	}
 	requestedKey := key.Normalize()
 	key, err := m.ensureProfileRuntime(ctx, requestedKey)
 	if err != nil {
-		return nil, requestedKey.Name, err
+		return nil, requestedKey, err
 	}
 	name := key.Name
 	methodName := string(method)
 	if strings.TrimSpace(methodName) == "" {
-		return nil, "", errors.New("extension: service method is required")
+		return nil, InstanceKey{}, errors.New("extension: service method is required")
 	}
 
 	m.mu.RLock()
@@ -196,7 +209,7 @@ func (m *Manager) extensionServiceProcessForInstance(
 	}
 	if ext == nil || ext.process == nil || !ext.active {
 		m.mu.RUnlock()
-		return nil, name, fmt.Errorf("extension: extension %q is not active: %w", name, toolspkg.ErrToolUnavailable)
+		return nil, key, fmt.Errorf("extension: extension %q is not active: %w", name, toolspkg.ErrToolUnavailable)
 	}
 	grantedMethods := extensionprotocol.CapabilityServiceMethods(ext.info.Capabilities.Provides)
 	if ext.manifest != nil {
@@ -206,11 +219,15 @@ func (m *Manager) extensionServiceProcessForInstance(
 		}
 	}
 	process := ext.process
+	resolved := ext.instanceKey()
+	if resolved.Name == "" {
+		resolved = key
+	}
 	initialize := cloneInitializeResponse(ext.initialize)
 	m.mu.RUnlock()
 
 	if !slices.Contains(grantedMethods, methodName) {
-		return nil, name, fmt.Errorf(
+		return nil, key, fmt.Errorf(
 			"extension: extension %q is not granted service method %q: %w",
 			name,
 			methodName,
@@ -218,14 +235,14 @@ func (m *Manager) extensionServiceProcessForInstance(
 		)
 	}
 	if initialize == nil || !slices.Contains(initialize.ImplementedMethods, methodName) {
-		return nil, name, fmt.Errorf(
+		return nil, key, fmt.Errorf(
 			"extension: extension %q does not implement %q: %w",
 			name,
 			methodName,
 			toolspkg.ErrToolUnavailable,
 		)
 	}
-	return process, name, nil
+	return process, resolved, nil
 }
 
 func cloneRuntimeToolDescriptors(

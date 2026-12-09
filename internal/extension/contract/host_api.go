@@ -7,6 +7,7 @@ import (
 
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/modelcatalog"
+	"github.com/compozy/compozy/internal/session"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 )
 
@@ -93,6 +94,34 @@ type SessionsPromptParams struct {
 	Mode           apicontract.PromptMode                     `json:"mode,omitempty"`
 	ExpectedTurnID string                                     `json:"expected_turn_id,omitempty"`
 	Runtime        *apicontract.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	InvocationID   string                                     `json:"invocation_id,omitempty"`
+	Wait           PromptWait                                 `json:"wait,omitempty"`
+	WhenBusy       PromptWhenBusy                             `json:"when_busy,omitempty"`
+}
+
+type PromptWait string
+
+const (
+	PromptWaitTurn      PromptWait = "turn"
+	PromptWaitAdmission PromptWait = "admission"
+)
+
+type PromptWhenBusy string
+
+const PromptWhenBusyQueue PromptWhenBusy = "queue"
+
+// SessionPromptStatusParams identifies one durable prompt admission.
+type SessionPromptStatusParams struct {
+	WorkspaceID    string `json:"workspace_id"`
+	SessionID      string `json:"session_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+// SessionPromptStatusResult reports the state of the prompt identified by the admission.
+type SessionPromptStatusResult struct {
+	State        session.PromptAdmissionState `json:"state"`
+	TurnID       string                       `json:"turn_id,omitempty"`
+	QueueEntryID string                       `json:"queue_entry_id,omitempty"`
 }
 
 // SessionRuntimeSetParams durably selects the default runtime for future prompts.

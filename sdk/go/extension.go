@@ -203,6 +203,8 @@ func Tool[TInput any](
 			TrustedWorkspace: req.trustedWorkspace,
 			SessionID:        req.sessionID,
 			InvocationID:     req.invocationID,
+			Caller:           req.caller,
+			SubjectSessionID: req.subjectSessionID,
 		})
 	})
 }

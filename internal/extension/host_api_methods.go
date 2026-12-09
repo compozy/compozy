@@ -81,6 +81,7 @@ func registerHostAPISessionMethodHandlers(
 	handlers[string(extensioncontract.HostAPIMethodSessionsHealthGet)] = handler.handleSessionsHealthGet
 	handlers[hostAPISessionsListPath] = handler.handleSessionsList
 	handlers[hostAPISessionsPromptPath] = handler.handleSessionsPrompt
+	handlers[string(extensioncontract.HostAPIMethodSessionsPromptStatus)] = handler.handleSessionsPromptStatus
 	handlers[string(extensioncontract.HostAPIMethodSessionsRuntimeSet)] = handler.handleSessionsRuntimeSet
 	handlers[string(extensioncontract.HostAPIMethodSessionsRuntimeClear)] = handler.handleSessionsRuntimeClear
 	handlers[hostAPISessionsInputsListPath] = handler.handleSessionsInputsList

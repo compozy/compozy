@@ -4,6 +4,60 @@ package contracts
 
 import "time"
 
+type ViewEvent struct {
+	ViewSession  string        `json:"view_session"`
+	Handler      string        `json:"handler"`
+	Args         []any         `json:"args,omitempty"`
+	Revision     string        `json:"revision"`
+	Seq          int64         `json:"seq"`
+	Generation   uint64        `json:"generation"`
+	AckEffects   []string      `json:"ack_effects,omitempty"`
+	EffectResult *EffectResult `json:"effect_result,omitempty"`
+}
+
+type ViewFrame struct {
+	ViewSession string          `json:"view_session"`
+	Revision    string          `json:"revision"`
+	InReplyTo   int64           `json:"in_reply_to,omitempty"`
+	Generation  uint64          `json:"generation"`
+	Payload     *ViewPayload    `json:"payload,omitempty"`
+	Patch       *ViewPatch      `json:"patch,omitempty"`
+	Collection  *ViewCollection `json:"collection,omitempty"`
+	Resync      bool            `json:"resync,omitempty"`
+	Effects     []Effect        `json:"effects,omitempty"`
+	Handlers    []string        `json:"handlers"`
+}
+
+type ViewOpenRequest struct {
+	ViewSession  string         `json:"view_session"`
+	View         string         `json:"view"`
+	ProfileLens  ProfileLens    `json:"profile_lens"`
+	Workspace    WorkspaceID    `json:"workspace"`
+	Client       ClientID       `json:"client"`
+	Args         map[string]any `json:"args,omitempty"`
+	Capabilities []string       `json:"capabilities,omitempty"`
+}
+
+type ViewPatch struct {
+	ViewID string    `json:"view_id"`
+	From   string    `json:"from"`
+	To     string    `json:"to"`
+	Ops    []PatchOp `json:"ops"`
+}
+
+type ViewPayload struct {
+	View     string      `json:"view"`
+	Chrome   *ViewChrome `json:"chrome,omitempty"`
+	Sections []Section   `json:"sections,omitempty"`
+	Chips    []Chip      `json:"chips,omitempty"`
+	Empty    *EmptyState `json:"empty,omitempty"`
+	Detail   *DetailBody `json:"detail,omitempty"`
+	Form     *FormBody   `json:"form,omitempty"`
+	Grid     *GridBody   `json:"grid,omitempty"`
+}
+
+type Visibility string
+
 type WindowManagerActor struct {
 	Kind string `json:"kind,omitempty"`
 	ID   string `json:"id,omitempty"`
@@ -173,54 +227,4 @@ type WorktreeContext struct {
 type WorktreeControlPatch struct {
 	Deny       bool   `json:"deny,omitempty"`
 	DenyReason string `json:"deny_reason,omitempty"`
-}
-
-type WorktreeObservationPatch struct{}
-
-type WorktreeObservationPayload struct {
-	Event         HookEvent `json:"event"`
-	Timestamp     time.Time `json:"timestamp"`
-	ProfileID     string    `json:"profile_id,omitempty"`
-	WorktreeID    string    `json:"worktree_id"`
-	WorkspaceID   string    `json:"workspace_id"`
-	WorkspaceRoot string    `json:"workspace_root,omitempty"`
-	Name          string    `json:"name"`
-	Branch        string    `json:"branch"`
-	Path          string    `json:"path"`
-	Origin        string    `json:"origin"`
-	RunID         string    `json:"run_id,omitempty"`
-}
-
-type WorktreePreCreatePayload struct {
-	Event         HookEvent `json:"event"`
-	Timestamp     time.Time `json:"timestamp"`
-	ProfileID     string    `json:"profile_id,omitempty"`
-	WorktreeID    string    `json:"worktree_id"`
-	WorkspaceID   string    `json:"workspace_id"`
-	WorkspaceRoot string    `json:"workspace_root,omitempty"`
-	Name          string    `json:"name"`
-	Branch        string    `json:"branch"`
-	Path          string    `json:"path"`
-	Origin        string    `json:"origin"`
-	RunID         string    `json:"run_id,omitempty"`
-	Denied        bool      `json:"denied,omitempty"`
-	DenyReason    string    `json:"deny_reason,omitempty"`
-}
-
-type WorktreePreRemovePayload struct {
-	Event      HookEvent       `json:"event"`
-	Timestamp  time.Time       `json:"timestamp"`
-	Worktree   WorktreeContext `json:"worktree"`
-	Force      bool            `json:"force"`
-	Risk       WorktreeRisk    `json:"risk"`
-	Denied     bool            `json:"denied,omitempty"`
-	DenyReason string          `json:"deny_reason,omitempty"`
-}
-
-type WorktreeRisk struct {
-	ChangedFiles    int  `json:"changed_files"`
-	Insertions      int  `json:"insertions"`
-	Deletions       int  `json:"deletions"`
-	UnpushedCommits int  `json:"unpushed_commits"`
-	ExistsOnRemote  bool `json:"exists_on_remote"`
 }

@@ -190,6 +190,7 @@ var sdkRootTypes = []NamedType{
 	{Name: "ToolResult", Value: tools.ToolResult{}},
 	{Name: "ExtensionToolRuntimeDescriptor", Value: tools.ExtensionToolRuntimeDescriptor{}},
 	{Name: "ExtensionProvideToolsResponse", Value: tools.ExtensionProvideToolsResponse{}},
+	{Name: "ToolCaller", Value: tools.ToolCaller{}},
 	{Name: "ExtensionToolCallRequest", Value: tools.ExtensionToolCallRequest{}},
 	{Name: "ExtensionToolCallResponse", Value: tools.ExtensionToolCallResponse{}},
 	{Name: "ModelSourceListParams", Value: ModelSourceListParams{}},

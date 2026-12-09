@@ -156,6 +156,9 @@ func (m *Manager) prepareSendPrompt(
 		return sendPromptPreparation{}, nil, err
 	}
 	mode, err := m.normalizeBusyInputMode(opts.Mode)
+	if opts.WhenBusyQueue {
+		mode, err = BusyInputModeQueue, nil
+	}
 	if err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
@@ -180,7 +183,10 @@ func (m *Manager) prepareSendPrompt(
 			return sendPromptPreparation{}, nil, err
 		}
 		req.supersede = opts.Supersede
-		mode = agentBusyInputMode(mode)
+		if req.meta.Origin.Kind == acp.PromptOriginKindSession {
+			req.meta.Origin.AfterTurnOnly = opts.WhenBusyQueue
+			mode = agentBusyInputMode(mode)
+		}
 	}
 	req.messageID = strings.TrimSpace(opts.MessageID)
 	req.idempotencyKey = strings.TrimSpace(opts.IdempotencyKey)

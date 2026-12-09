@@ -8,6 +8,7 @@ const (
 	HostAPIMethodSessionsList             HostAPIMethod = "sessions/list"
 	HostAPIMethodSessionsCreate           HostAPIMethod = "sessions/create"
 	HostAPIMethodSessionsPrompt           HostAPIMethod = "sessions/prompt"
+	HostAPIMethodSessionsPromptStatus     HostAPIMethod = "sessions/prompt/status"
 	HostAPIMethodSessionsRuntimeSet       HostAPIMethod = "sessions/runtime/set"
 	HostAPIMethodSessionsRuntimeClear     HostAPIMethod = "sessions/runtime/clear"
 	HostAPIMethodSessionsInputsList       HostAPIMethod = "sessions/inputs/list"

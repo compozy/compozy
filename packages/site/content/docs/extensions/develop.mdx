@@ -483,6 +483,40 @@ The host redacts secrets before limiting the title to 256 UTF-8 bytes and each e
 1,024 UTF-8 bytes. Shortened text ends with `...[truncated]`. The result contains only
 top-level conversation text. Select the session IDs and assemble any digest in the extension.
 
+### Submit a prompt and read its status
+
+Declare `sessions/prompt` to submit a prompt. Send `workspace_id`, `session_id`, `message`,
+`message_id`, and `idempotency_key`. The optional fields control admission and attribution.
+
+| Field           | Behavior                                                                                                                                                                                                                                                              |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invocation_id` | The ID of an active tool call in this extension instance. The daemon adds a sender header and applies its session-message hop and pair limits for a session sender. A session-less invocation carries operator origin. Omit the field for an extension-origin prompt. |
+| `wait`          | Use `admission` to return after acceptance or queueing with the existing prompt result. The default `turn` waits for a turn started by the request.                                                                                                                   |
+| `when_busy`     | Use `queue` to deliver after the active turn. An idle, stopped, or released session can start a turn. Send either `when_busy` or `mode`.                                                                                                                              |
+
+Declare `sessions/prompt/status` to look up a prompt by its `workspace_id`, `session_id`, and
+`idempotency_key`. The host verifies workspace and profile ownership. The result includes `state`
+(`queued`, `running`, `completed`, `failed`, `canceled`, or `unknown`) and includes `turn_id`
+and `queue_entry_id` when available. `unknown` means the key has no accepted prompt. After a
+transport failure, read the receipt before attempting delivery again.
+
+Prompt refusals carry a stable `error.data.code`: `invocation_not_found` for an expired or
+foreign invocation, `message_hop_limit` for excessive forwarding, or `message_rate_limited` for
+an exhausted sender-to-target budget. An invalid `wait` or `when_busy`, or `mode` combined with
+`when_busy`, returns JSON-RPC invalid params (`-32602`).
+
+### Identify the tool caller
+
+A `tools/call` request carries a daemon-stamped `caller.kind`: `agent_session`, `human`,
+`automation`, `extension`, or `daemon`. For an agent session, `caller.session_id` identifies
+the invoking session. For a human acting on a session, `subject_session_id` identifies the
+target, including the session selected by `compozy tool invoke --session`. Use `caller.kind`
+to recognize an operator. The existing top-level `session_id` keeps its previous meaning.
+
+The Go SDK exposes `ToolRequest.Caller` and `ToolRequest.SubjectSessionID`. TypeScript exposes
+`caller` and `subjectSessionId` on the tool handler context. These fields may be absent when
+the extension runs against an older daemon.
+
 ### Loop run usage
 
 Declare `loops/usage` to read a run's measured `tokens_used` and, when `include_children` is true,

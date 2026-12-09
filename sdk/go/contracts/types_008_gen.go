@@ -12,6 +12,8 @@ type ExtensionToolCallRequest struct {
 	Handler          string                       `json:"handler"`
 	SessionID        string                       `json:"session_id,omitempty"`
 	InvocationID     string                       `json:"invocation_id,omitempty"`
+	Caller           ToolCaller                   `json:"caller,omitzero"`
+	SubjectSessionID string                       `json:"subject_session_id,omitempty"`
 	TrustedWorkspace *ExtensionToolWorkspaceScope `json:"trusted_workspace,omitempty"`
 	Input            json.RawMessage              `json:"input"`
 }

@@ -51,6 +51,7 @@ func (s *HostedService) ActivationCatalog(
 			profileID:   launch.profileID,
 			workspaceID: launch.workspaceID,
 			agentName:   launch.agentName,
+			automation:  launch.automation,
 		}
 	}
 	served := record.servedDigest

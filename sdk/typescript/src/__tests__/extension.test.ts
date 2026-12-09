@@ -252,9 +252,10 @@ describe("Extension", () => {
           },
         },
       },
-      async ({ input, trustedWorkspace, invocationId, askClarification }) => {
+      async ({ input, trustedWorkspace, invocationId, caller, askClarification }) => {
         expect(trustedWorkspace).toEqual({ id: "workspace-1", root: "/workspace/one" });
         expect(invocationId).toBe("invocation-1");
+        expect(caller).toEqual({ kind: "agent_session", session_id: "session-1" });
         const answer = await askClarification({ question: "Deploy?", choices: ["yes", "no"] });
         return {
           content: [{ type: "text", text: `found ${input.query}: ${answer.text}` }],
@@ -299,6 +300,7 @@ describe("Extension", () => {
         handler: "search",
         session_id: "session-1",
         invocation_id: "invocation-1",
+        caller: { kind: "agent_session", session_id: "session-1" },
         trusted_workspace: { id: "workspace-1", root: "/workspace/one" },
         input: { query: "alpha" },
       })

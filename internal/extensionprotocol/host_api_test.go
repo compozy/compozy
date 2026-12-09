@@ -12,6 +12,7 @@ func TestAllHostAPIMethodsReturnsCanonicalWireOrder(t *testing.T) {
 			HostAPIMethodSessionsList,
 			HostAPIMethodSessionsCreate,
 			HostAPIMethodSessionsPrompt,
+			HostAPIMethodSessionsPromptStatus,
 			HostAPIMethodSessionsRuntimeSet,
 			HostAPIMethodSessionsRuntimeClear,
 			HostAPIMethodSessionsInputsList,

@@ -24,6 +24,11 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Result: NamedType{Name: "SessionPromptResult", Value: SessionPromptResult{}},
 	},
 	{
+		Method: HostAPIMethod("sessions/prompt/status"),
+		Params: NamedType{Name: "SessionPromptStatusParams", Value: SessionPromptStatusParams{}},
+		Result: NamedType{Name: "SessionPromptStatusResult", Value: SessionPromptStatusResult{}},
+	},
+	{
 		Method: HostAPIMethod("sessions/runtime/set"),
 		Params: NamedType{Name: "SessionRuntimeSetParams", Value: SessionRuntimeSetParams{}},
 		Result: NamedType{Name: "SessionStatus", Value: SessionStatus{}},

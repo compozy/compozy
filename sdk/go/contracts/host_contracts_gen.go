@@ -13,6 +13,7 @@ var HostAPISessionsListContract = HostAPIMethodContract[SessionsListParams, []Se
 }
 var HostAPISessionsCreateContract = HostAPIMethodContract[SessionsCreateParams, SessionCreateResult]{Method: HostAPIMethodSessionsCreate}
 var HostAPISessionsPromptContract = HostAPIMethodContract[SessionsPromptParams, SessionPromptResult]{Method: HostAPIMethodSessionsPrompt}
+var HostAPISessionsPromptStatusContract = HostAPIMethodContract[SessionPromptStatusParams, SessionPromptStatusResult]{Method: HostAPIMethodSessionsPromptStatus}
 var HostAPISessionsRuntimeSetContract = HostAPIMethodContract[SessionRuntimeSetParams, SessionStatus]{Method: HostAPIMethodSessionsRuntimeSet}
 var HostAPISessionsRuntimeClearContract = HostAPIMethodContract[SessionRuntimeClearParams, SessionStatus]{Method: HostAPIMethodSessionsRuntimeClear}
 var HostAPISessionsInputsListContract = HostAPIMethodContract[SessionInputsListParams, SessionInputListResult]{Method: HostAPIMethodSessionsInputsList}

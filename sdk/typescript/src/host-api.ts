@@ -35,6 +35,8 @@ import type {
   SessionHealthGetParams,
   SessionHealthResponse,
   SessionPromptResult,
+  SessionPromptStatusParams,
+  SessionPromptStatusResult,
   SessionReadParams,
   SessionReadResult,
   SessionSoulRefreshParams,
@@ -81,6 +83,7 @@ export class HostAPI {
     list: (params?: SessionsListParams) => Promise<SessionSummary[]>;
     create: (params: SessionsCreateParams) => Promise<SessionCreateResult>;
     prompt: (params: SessionsPromptParams) => Promise<SessionPromptResult>;
+    promptStatus: (params: SessionPromptStatusParams) => Promise<SessionPromptStatusResult>;
     stop: (params: SessionTargetParams) => Promise<Record<string, never>>;
     archive: (params: SessionTargetParams) => Promise<SessionStatus>;
     unarchive: (params: SessionTargetParams) => Promise<SessionStatus>;
@@ -140,6 +143,7 @@ export class HostAPI {
       list: async params => await this.request("sessions/list", params),
       create: async params => await this.request("sessions/create", params),
       prompt: async params => await this.request("sessions/prompt", params),
+      promptStatus: async params => await this.request("sessions/prompt/status", params),
       stop: async params => await this.request("sessions/stop", params),
       archive: async params => await this.request("sessions/archive", params),
       unarchive: async params => await this.request("sessions/unarchive", params),

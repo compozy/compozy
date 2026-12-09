@@ -51,12 +51,20 @@ func (d ExtensionToolRuntimeDescriptor) Validate() error {
 	return nil
 }
 
+// ToolCaller identifies who caused the daemon to invoke an extension tool.
+type ToolCaller struct {
+	Kind      string `json:"kind"`
+	SessionID string `json:"session_id,omitempty"`
+}
+
 // ExtensionToolCallRequest is the extension host call request.
 type ExtensionToolCallRequest struct {
 	ToolID           ToolID                       `json:"tool_id"`
 	Handler          string                       `json:"handler"`
 	SessionID        string                       `json:"session_id,omitempty"`
 	InvocationID     string                       `json:"invocation_id,omitempty"`
+	Caller           ToolCaller                   `json:"caller,omitzero"`
+	SubjectSessionID string                       `json:"subject_session_id,omitempty"`
 	TrustedWorkspace *ExtensionToolWorkspaceScope `json:"trusted_workspace,omitempty"`
 	Input            json.RawMessage              `json:"input"`
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	skillspkg "github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 
 	taskpkg "github.com/compozy/compozy/internal/task"
 
@@ -132,7 +133,8 @@ type HostAPIHandler struct {
 	now              func() time.Time
 	rateLimit        int
 	rateBurst        int
-	clarify          *hostAPIClarifyRuntime
+	clarifyBroker    toolspkg.ClarifyBroker
+	toolInvocations  hostAPIToolInvocations
 	verdictMu        sync.Mutex
 	verdictActive    map[string]int
 	// verdictPolicy validates and narrows the requested verdict runtime against

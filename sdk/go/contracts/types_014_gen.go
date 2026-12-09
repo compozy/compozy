@@ -205,6 +205,8 @@ type ProfileLens struct {
 
 type ProfileLensID string
 
+type PromptAdmissionState string
+
 type PromptDelivery string
 
 type PromptMode string
@@ -249,12 +251,4 @@ type PromptRuntimeSelectionPayload struct {
 	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
 }
 
-type ProviderModelConfigurationPayload struct {
-	ReasoningEffort *Effort `json:"reasoning_effort,omitempty"`
-	Fast            *bool   `json:"fast,omitempty"`
-	Thinking        *bool   `json:"thinking,omitempty"`
-}
-
-type ProviderModelListResponse struct {
-	Models []ProviderModelPayload `json:"models"`
-}
+type PromptWait string

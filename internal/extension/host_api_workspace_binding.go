@@ -32,6 +32,7 @@ var hostAPIWorkspaceBindings = map[extensionprotocol.HostAPIMethod]HostAPIWorksp
 	extensionprotocol.HostAPIMethodSessionsUsage:            HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSessionsCreate:           HostAPIWorkspaceBindingPath,
 	extensionprotocol.HostAPIMethodSessionsPrompt:           HostAPIWorkspaceBindingID,
+	extensionprotocol.HostAPIMethodSessionsPromptStatus:     HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSessionsRuntimeSet:       HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSessionsRuntimeClear:     HostAPIWorkspaceBindingID,
 	extensionprotocol.HostAPIMethodSessionsInputsList:       HostAPIWorkspaceBindingID,

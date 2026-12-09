@@ -151,53 +151,6 @@ func (h *HostAPIHandler) handleSessionsCreate(ctx context.Context, raw json.RawM
 	return hostAPISessionCreateResult{SessionID: info.ID}, nil
 }
 
-func (h *HostAPIHandler) handleSessionsPrompt(ctx context.Context, raw json.RawMessage) (any, error) {
-	var params hostAPISessionPromptParams
-	if err := decodeHostAPIParams(raw, &params); err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(params.SessionID) == "" {
-		return nil, invalidParamsRPCError(errors.New("session_id is required"))
-	}
-	if strings.TrimSpace(params.Message) == "" {
-		return nil, invalidParamsRPCError(errors.New("message is required"))
-	}
-	if strings.TrimSpace(params.MessageID) == "" {
-		return nil, invalidParamsRPCError(errors.New("message_id is required"))
-	}
-	if strings.TrimSpace(params.IdempotencyKey) == "" {
-		return nil, invalidParamsRPCError(errors.New("idempotency_key is required"))
-	}
-	mode := session.BusyInputMode(strings.TrimSpace(string(params.Mode)))
-	if (mode == session.BusyInputModeSteer || mode == session.BusyInputModeInterrupt) &&
-		strings.TrimSpace(params.ExpectedTurnID) == "" {
-		return nil, invalidParamsRPCError(
-			errors.New("expected_turn_id is required for steer and interrupt mode"),
-		)
-	}
-	if _, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID); err != nil {
-		return nil, err
-	}
-
-	submission, err := h.submitPrompt(
-		ctx,
-		params.SessionID,
-		hostAPIPromptRequest{
-			Message:        params.Message,
-			MessageID:      params.MessageID,
-			IdempotencyKey: params.IdempotencyKey,
-			Mode:           mode,
-			ExpectedTurnID: params.ExpectedTurnID,
-			Runtime:        hostAPIPromptRuntimeSelection(params.Runtime),
-		},
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	return hostAPISessionPromptResultFromSubmission(submission), nil
-}
-
 func (h *HostAPIHandler) handleSessionsInputsList(ctx context.Context, raw json.RawMessage) (any, error) {
 	var params hostAPISessionInputsListParams
 	if err := decodeHostAPIParams(raw, &params); err != nil {
@@ -359,50 +312,6 @@ func hostAPISessionInputFromPending(input session.PendingInput) hostAPISessionIn
 	}
 	result.Runtime = apicontract.PromptRuntimeSelectionPayloadFromSelection(input.Runtime)
 	return result
-}
-
-func hostAPIPromptRuntimeSelection(
-	payload *apicontract.PromptRuntimeSelectionPayload,
-) *session.RuntimeSelection {
-	return apicontract.PromptRuntimeSelectionFromPayload(payload)
-}
-
-func hostAPISessionPromptResultFromSubmission(
-	submission hostAPIPromptSubmission,
-) hostAPISessionPromptResult {
-	admission := submission.Admission
-	turnID := strings.TrimSpace(submission.TurnID)
-	if turnID == "" {
-		turnID = admission.Outcome().TurnID
-	}
-
-	result := hostAPISessionPromptResult{
-		Disposition:           admission.Outcome().Disposition,
-		SteerDelivery:         admission.SteerDelivery,
-		EntryID:               admission.QueueEntryID,
-		Status:                strings.TrimSpace(admission.Status),
-		Mode:                  apicontract.PromptMode(admission.Mode),
-		Delivery:              apicontract.PromptDelivery(admission.Delivery),
-		MessageID:             admission.MessageID,
-		IdempotencyKey:        admission.IdempotencyKey,
-		Replayed:              admission.Replayed,
-		TurnID:                turnID,
-		QueueEntryID:          strings.TrimSpace(admission.QueueEntryID),
-		QueuePosition:         admission.QueuePosition,
-		QueueGeneration:       admission.QueueGeneration,
-		PreviousTurnID:        strings.TrimSpace(admission.PreviousTurnID),
-		CanceledQueuedEntries: admission.CanceledQueuedEntries,
-	}
-	if admission.EstimatedSendAt != nil {
-		result.EstimatedSendAt = new(admission.EstimatedSendAt.UTC())
-	}
-	return result
-}
-
-func hostAPISessionPromptResultFromAdmission(
-	admission session.SendPromptResult,
-) hostAPISessionPromptResult {
-	return hostAPISessionPromptResultFromSubmission(hostAPIPromptSubmission{Admission: admission})
 }
 
 func (h *HostAPIHandler) handleSessionsStop(ctx context.Context, raw json.RawMessage) (any, error) {

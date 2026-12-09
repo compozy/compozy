@@ -40,6 +40,19 @@
         }
     },
     {
+        "constant": "HostAPIMethodSessionsPromptStatus",
+        "wire": "sessions/prompt/status",
+        "family": "core",
+        "params": {
+            "name": "SessionPromptStatusParams",
+            "value": "SessionPromptStatusParams{}"
+        },
+        "result": {
+            "name": "SessionPromptStatusResult",
+            "value": "SessionPromptStatusResult{}"
+        }
+    },
+    {
         "constant": "HostAPIMethodSessionsRuntimeSet",
         "wire": "sessions/runtime/set",
         "family": "core",

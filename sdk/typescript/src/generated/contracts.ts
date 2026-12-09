@@ -51,6 +51,7 @@ export type HostAPIMethod =
   | "sessions/inputs/replace"
   | "sessions/list"
   | "sessions/prompt"
+  | "sessions/prompt/status"
   | "sessions/read"
   | "sessions/runtime/clear"
   | "sessions/runtime/set"
@@ -1725,6 +1726,11 @@ export interface ExtensionProvideToolsResponse {
   tools: ExtensionToolRuntimeDescriptor[];
 }
 
+export interface ToolCaller {
+  kind: string;
+  session_id?: string;
+}
+
 export interface ExtensionToolWorkspaceScope {
   id: string;
   root: string;
@@ -1735,6 +1741,8 @@ export interface ExtensionToolCallRequest {
   handler: string;
   session_id?: string;
   invocation_id?: string;
+  caller?: ToolCaller;
+  subject_session_id?: string;
   trusted_workspace?: ExtensionToolWorkspaceScope;
   input: JSONValue;
 }
@@ -4012,6 +4020,26 @@ export interface SessionPromptResult {
   canceled_queued_entries?: number;
 }
 
+export interface SessionPromptStatusParams {
+  workspace_id: string;
+  session_id: string;
+  idempotency_key: string;
+}
+
+export type PromptAdmissionState =
+  | "unknown"
+  | "queued"
+  | "running"
+  | "completed"
+  | "failed"
+  | "canceled";
+
+export interface SessionPromptStatusResult {
+  state: PromptAdmissionState;
+  turn_id?: string;
+  queue_entry_id?: string;
+}
+
 export interface SessionReadParams {
   workspace_id?: string;
   session_id: string;
@@ -4408,6 +4436,10 @@ export interface SessionsListParams {
   archive?: string;
 }
 
+export type PromptWait = "turn" | "admission";
+
+export type PromptWhenBusy = "queue";
+
 export interface SessionsPromptParams {
   workspace_id: string;
   session_id: string;
@@ -4417,6 +4449,9 @@ export interface SessionsPromptParams {
   mode?: PromptMode;
   expected_turn_id?: string;
   runtime?: PromptRuntimeSelectionPayload;
+  invocation_id?: string;
+  wait?: PromptWait;
+  when_busy?: PromptWhenBusy;
 }
 
 export interface SessionsVerdictParams {
@@ -7217,6 +7252,10 @@ export interface HostAPIMethodMap {
   "sessions/prompt": {
     params: SessionsPromptParams;
     result: SessionPromptResult;
+  };
+  "sessions/prompt/status": {
+    params: SessionPromptStatusParams;
+    result: SessionPromptStatusResult;
   };
   "sessions/runtime/set": {
     params: SessionRuntimeSetParams;

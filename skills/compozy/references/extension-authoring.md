@@ -143,6 +143,20 @@ promote also require fresh `text`, `message_id`, and `idempotency_key`; promote 
 `expected_turn_id`. Read the list again after an action instead of maintaining a private queue or
 assuming an input was delivered from its position alone.
 
+### Prompt a session from a tool
+
+Declare `sessions/prompt` with `session.write` and `sessions/prompt/status` with
+`session.read` when an extension submits a prompt and tracks its admission. Pass the current
+tool request's `invocation_id` to have the daemon stamp the origin. Agent session origins
+carry a sender header and follow the daemon's hop and pair limits. A session-less invocation
+carries operator origin. Use the stamped `caller.kind` to identify a human tool caller and
+`subject_session_id` to identify a session the human selected.
+
+Set `wait: "admission"` to return after acceptance or queueing. Set `when_busy: "queue"` to
+deliver after the current turn. Send this field without `mode`. Read
+`sessions/prompt/status` with the workspace, session, and idempotency key after an uncertain
+delivery. Reuse the message identity and idempotency key when repeating the same admission.
+
 ### Task-run result pages
 
 Declare `tasks/runs/result` with `task.read` when an extension needs the exact bytes behind a run's

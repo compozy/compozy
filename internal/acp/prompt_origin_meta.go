@@ -5,7 +5,10 @@ import (
 	"unicode"
 )
 
-const PromptOriginKindSession = "session"
+const (
+	PromptOriginKindSession  = "session"
+	PromptOriginKindOperator = "operator"
+)
 const MaxSessionMessageHops = 8
 
 // MaxPromptOriginInReplyToLength bounds the message id an explicit reply may reference.
@@ -18,6 +21,7 @@ type PromptOriginMeta struct {
 	AgentName        string `json:"agent_name,omitempty"`
 	TitleAtSend      string `json:"title_at_send,omitempty"`
 	Hop              int    `json:"hop"`
+	AfterTurnOnly    bool   `json:"after_turn_only,omitempty"`
 	NotifyOnComplete bool   `json:"notify_on_complete,omitempty"`
 	ReplyWatchID     string `json:"reply_watch_id,omitempty"`
 	// InReplyTo is the message id this send answers; it threads the reply for the receiver.
@@ -43,6 +47,12 @@ func (m PromptOriginMeta) IsZero() bool { return m.Normalize() == (PromptOriginM
 
 func (m PromptOriginMeta) Validate() error {
 	m = m.Normalize()
+	if m.Kind == PromptOriginKindOperator {
+		if m != (PromptOriginMeta{Kind: PromptOriginKindOperator}) {
+			return invalidPromptMetadata("acp: operator prompt origin cannot include session metadata")
+		}
+		return nil
+	}
 	// An empty origin workspace is a User-scope sender (USW BR-1).
 	if m.Kind != PromptOriginKindSession || m.SessionID == "" {
 		return invalidPromptMetadata("acp: session prompt origin identity is incomplete")

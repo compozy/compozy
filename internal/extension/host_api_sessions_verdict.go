@@ -1,6 +1,7 @@
 package extensionpkg
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -127,11 +128,11 @@ func (h *HostAPIHandler) verdictParent(ctx context.Context, id string) (string, 
 	if id == "" {
 		return "", nil
 	}
-	invocation, ok := h.clarifyInvocation(ctx, id)
+	invocation, ok := h.activeToolInvocation(ctx, id)
 	if !ok {
 		return "", notFoundRPCError("tool invocation", id, errors.New("extension: active tool invocation not found"))
 	}
-	return invocation.sessionID, nil
+	return cmp.Or(invocation.sessionID, invocation.subjectSessionID), nil
 }
 
 func (h *HostAPIHandler) acquireVerdict(name string) (func(), error) {

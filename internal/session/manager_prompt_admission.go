@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 )
@@ -130,6 +132,12 @@ func (m *Manager) submitAdmittedPromptByTarget(
 		admissionReq.Mode = string(BusyInputModeQueue)
 	}
 	admissionReq.DirectDispatch = !parked && !queuedInstance && (target.session == nil || !target.session.IsPrompting())
+	req := preparation.request
+	sender := promptBudgetSender(req)
+	if sender != "" {
+		budgetKey := strings.Join([]string{"", "sender", target.workspaceID, req.target, sender}, "\x00")
+		defer m.lockPromptKey(budgetKey)()
+	}
 	unlock := m.lockPromptAdmission(target.workspaceID, preparation.request.target, admissionReq.IdempotencyKey)
 	defer unlock()
 	replayed, found, err := m.replayPromptAdmission(ctx, admissionReq)
@@ -139,6 +147,11 @@ func (m *Manager) submitAdmittedPromptByTarget(
 	if replayed != nil {
 		replayed.TargetInLater = parked && replayed.Status == store.SessionPromptResultStatusQueued
 		return *replayed, nil
+	}
+	if !found && sender != "" {
+		if err := m.checkSessionMessageBudget(ctx, sender, req.target); err != nil {
+			return SendPromptResult{}, err
+		}
 	}
 	if err := m.checkPromptAdmissionSuperseded(ctx, preparation.request.target); err != nil {
 		return SendPromptResult{}, err
@@ -168,6 +181,14 @@ func (m *Manager) submitAdmittedPromptByTarget(
 		)
 	}
 	return m.dispatchAdmittedPrompt(ctx, &target, preparation, admissionReq, queuedInstance)
+}
+
+func promptBudgetSender(req promptRequest) string {
+	origin := req.meta.Origin
+	if origin != nil && origin.Kind == acp.PromptOriginKindSession && req.meta.Synthetic == nil {
+		return origin.SessionID
+	}
+	return ""
 }
 
 func (m *Manager) dispatchAdmittedPrompt(

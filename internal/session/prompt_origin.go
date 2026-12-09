@@ -77,6 +77,9 @@ func promptOriginMessage(origin *acp.PromptOriginMeta, message string) string {
 	if origin == nil {
 		return message
 	}
+	if origin.Kind == acp.PromptOriginKindOperator {
+		return "[Message from the operator via an extension]\n\n" + message
+	}
 	reply := fmt.Sprintf("To reply, call compozy__session_prompt with session_id %q.", origin.SessionID)
 	if origin.NotifyOnComplete {
 		reply = "Your final answer in this turn is sent back to it automatically. " +

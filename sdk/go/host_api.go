@@ -20,6 +20,8 @@ const (
 	HostAPIMethodSessionsCreate HostAPIMethod = "sessions/create"
 	// HostAPIMethodSessionsPrompt prompts a session.
 	HostAPIMethodSessionsPrompt HostAPIMethod = "sessions/prompt"
+	// HostAPIMethodSessionsPromptStatus reads a prompt's durable admission state.
+	HostAPIMethodSessionsPromptStatus HostAPIMethod = "sessions/prompt/status"
 	// HostAPIMethodSessionsStop stops a session.
 	HostAPIMethodSessionsStop HostAPIMethod = "sessions/stop"
 	// HostAPIMethodSessionsArchive archives a stopped session.

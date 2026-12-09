@@ -86,6 +86,7 @@ type SendPromptOpts struct {
 	MessageID       string
 	IdempotencyKey  string
 	Mode            BusyInputMode
+	WhenBusyQueue   bool
 	Runtime         *RuntimeSelection
 	ExpectedTurnID  string
 	DeliveryContext context.Context

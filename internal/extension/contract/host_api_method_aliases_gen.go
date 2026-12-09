@@ -8,6 +8,7 @@ const (
 	HostAPIMethodSessionsList             = extensionprotocol.HostAPIMethodSessionsList
 	HostAPIMethodSessionsCreate           = extensionprotocol.HostAPIMethodSessionsCreate
 	HostAPIMethodSessionsPrompt           = extensionprotocol.HostAPIMethodSessionsPrompt
+	HostAPIMethodSessionsPromptStatus     = extensionprotocol.HostAPIMethodSessionsPromptStatus
 	HostAPIMethodSessionsRuntimeSet       = extensionprotocol.HostAPIMethodSessionsRuntimeSet
 	HostAPIMethodSessionsRuntimeClear     = extensionprotocol.HostAPIMethodSessionsRuntimeClear
 	HostAPIMethodSessionsInputsList       = extensionprotocol.HostAPIMethodSessionsInputsList

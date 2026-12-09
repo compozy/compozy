@@ -317,9 +317,14 @@ type ExtensionToolCallRequest struct {
 	Handler          string                       `json:"handler"`
 	SessionID        string                       `json:"session_id,omitempty"`
 	InvocationID     string                       `json:"invocation_id,omitempty"`
+	Caller           ToolCaller                   `json:"caller,omitzero"`
+	SubjectSessionID string                       `json:"subject_session_id,omitempty"`
 	TrustedWorkspace *ExtensionToolWorkspaceScope `json:"trusted_workspace,omitzero"`
 	Input            json.RawMessage              `json:"input"`
 }
+
+// ToolCaller is the daemon-stamped actor that invoked the tool.
+type ToolCaller = contracts.ToolCaller
 
 // ExtensionToolWorkspaceScope is daemon-authenticated invocation context.
 type ExtensionToolWorkspaceScope = contracts.ExtensionToolWorkspaceScope

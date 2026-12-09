@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -68,7 +69,7 @@ func (m *Manager) resolvePromptAdmissionTarget(
 }
 
 func (m *Manager) queueInstancePrompt(ctx context.Context, req promptRequest) (bool, error) {
-	if req.meta.Origin == nil && req.meta.Synthetic == nil {
+	if (req.meta.Origin == nil || req.meta.Origin.Kind != acp.PromptOriginKindSession) && req.meta.Synthetic == nil {
 		return false, nil
 	}
 	reader, ok := m.promptAdmissionStore.(interface {
