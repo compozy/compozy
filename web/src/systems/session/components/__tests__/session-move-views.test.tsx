@@ -1,8 +1,9 @@
 // Suite: Continue on another computer — pure views.
 // Invariant: each move surface renders the state its props describe and hands back exactly what
 // the operator reviewed: an unselectable row never submits, the divider names both computers, the
-// moved banner keeps only actions that can work, the release dialog confirms the digest on screen
-// and re-arms after a stale refresh, and the writers review marks what is new.
+// moved banner keeps only actions that can work, the card's list selects through its radio group,
+// the release dialog confirms the digest on screen and re-arms after a stale refresh, and the
+// writers review marks what is new.
 // Owning layer: the pure views in `components/session-move-*`; data wiring is out of scope.
 // Canonical suite: this file. Read models live in lib/__tests__/session-move.test.ts.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -21,14 +22,18 @@ import {
   MOVE_RELEASE_FILES_STALE,
   MOVE_RELEASE_PATH,
   MOVE_RELEASE_SIZE,
+  MOVE_TARGET_DEVBOX,
   MOVE_TARGET_DEVBOX_DEFAULT,
   MOVE_TARGET_OFFLINE,
+  MOVE_TARGET_STUDIO,
+  MOVE_TARGETS_FLEET,
   MOVE_WRITERS_CHANGED,
 } from "../../mocks/session-move-fixtures";
 import type { SessionMoveNote, SessionMoveRequestStatus } from "../../lib/session-move-view";
 import { SessionMoveWritersReview } from "../session-move-dialog-parts";
 import { SessionMoveDivider } from "../session-move-divider";
 import { SessionMoveRequestCardView } from "../session-move-request-card-view";
+import { SessionMoveTargetList } from "../session-move-target-list";
 import {
   SessionMoveToComputerDialogView,
   type SessionMoveToComputerDialogViewProps,
@@ -269,6 +274,30 @@ describe("UT-067: remove-worktree dialog", () => {
     expect(screen.getByTestId("session-release-dialog")).toHaveTextContent(
       "Fix coupon rounding uses this worktree."
     );
+  });
+});
+
+describe("UT-068: the card's computer list", () => {
+  it("Should select a computer through the radio group and filter a large fleet", async () => {
+    const onSelect = vi.fn();
+    withUI(
+      <SessionMoveTargetList
+        onSelect={onSelect}
+        selectedId={MOVE_TARGET_DEVBOX.computerId}
+        targets={MOVE_TARGETS_FLEET}
+      />
+    );
+    const group = screen.getByRole("radiogroup", { name: "Computer" });
+    expect(
+      screen.getByTestId(`session-move-target-${MOVE_TARGET_DEVBOX.computerId}`)
+    ).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(group).getByRole("radio", { name: MOVE_TARGET_STUDIO.name }));
+    expect(onSelect).toHaveBeenCalledWith(MOVE_TARGET_STUDIO.computerId);
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Filter computers" }), {
+      target: { value: MOVE_TARGET_STUDIO.name },
+    });
+    await waitFor(() => expect(within(group).getAllByRole("radio")).toHaveLength(1));
   });
 });
 

@@ -21,6 +21,7 @@ import {
   sessionMoveMonitorsCancelled,
   sessionMovePreflightWriters,
   sessionMovePullRequestLabel,
+  sessionMoveStartTarget,
   sessionMoveTargetRows,
 } from "../lib/session-move-preflight-view";
 import { sessionMoveProgressView } from "../lib/session-move-progress-view";
@@ -36,6 +37,7 @@ import type { ComputerMoveWriterPayload, SessionPayload } from "../types";
 import { useSessionMoveComputers } from "./use-session-move-computers";
 import { useSessionMoveRetarget } from "./use-session-move-retarget";
 import { useSessionMoveRun } from "./use-session-move-run";
+import { useSessionMoveTargetProfile } from "./use-session-move-target-profile";
 
 export interface UseSessionMoveDialogInput {
   source: SessionPayload;
@@ -88,14 +90,13 @@ function moveDialogModel(
   computers: ReturnType<typeof useSessionMoveComputers>,
   preflight: SessionMovePreflightResponse | undefined,
   moveId: string | null,
-  status: SessionMoveStatusResponse | undefined
+  status: SessionMoveStatusResponse | undefined,
+  selectedId: string | null
 ) {
   const { source } = input;
   const response = preflight;
   const accessReason = sessionMoveAccessReason(response?.refusal?.code);
   const rows = response ? sessionMoveTargetRows(response, computers.mark) : [];
-  const preferred = input.preferredTarget ?? null;
-  const selectedId = draft.choice ?? sessionMoveInitialTarget(rows, preferred);
   const model = sessionMoveDialogModel({
     targets: rows,
     selectedId,
@@ -180,6 +181,7 @@ function moveDialogActions({
   setDraft,
   moveId,
   preflight,
+  profileReady,
   run,
   view,
   queryClient,
@@ -189,6 +191,8 @@ function moveDialogActions({
   setDraft: Dispatch<SetStateAction<DialogDraft>>;
   moveId: string | null;
   preflight: { data: SessionMovePreflightResponse | undefined; refetch: () => unknown };
+  /** The chosen profile's preflight is ready: the start request may use `preflight.data`. */
+  profileReady: boolean;
   run: ReturnType<typeof useSessionMoveRun>;
   view: ReturnType<typeof moveDialogModel>;
   queryClient: ReturnType<typeof useQueryClient>;
@@ -209,12 +213,13 @@ function moveDialogActions({
     }
   };
   const submit = () => {
-    if (!model.target || !model.canSubmit) return;
+    if (!model.target || !model.canSubmit || !profileReady) return;
     const target = model.target;
     run.start.mutate(
       {
         source: { computer: sourceComputer, session_id: source.id },
-        target: { computer: target.computerId, profile: "" },
+        // C3: the profile the reviewed preflight resolved, never an empty one it named.
+        target: sessionMoveStartTarget(preflight.data, target.computerId),
         message: draft.message.trim(),
         add_project: target.clone ? true : undefined,
         release_retained: releaseInput(preflight.data, target.computerId),
@@ -305,9 +310,19 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
   const moveId = draft.moveId ?? openSourceMoveId(source);
   const run = useSessionMoveRun(moveId);
 
-  const response = preflight.data;
   const status = run.status.data;
-  const view = moveDialogModel(input, draft, computers, response, moveId, status);
+  const baseRows = preflight.data ? sessionMoveTargetRows(preflight.data, computers.mark) : [];
+  const chosenId =
+    draft.choice ?? sessionMoveInitialTarget(baseRows, input.preferredTarget ?? null);
+  const profile = useSessionMoveTargetProfile({
+    sourceComputer,
+    sessionId: source.id,
+    preflight: preflight.data,
+    targetId: chosenId,
+    scope: computers.scope,
+  });
+  const response = profile.response;
+  const view = moveDialogModel(input, draft, computers, response, moveId, status, chosenId);
   const { accessReason, selectedId, progress } = view;
   useMoveArrival(input, moveId, computers.scope, queryClient);
   const actions = moveDialogActions({
@@ -315,7 +330,8 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
     draft,
     setDraft,
     moveId,
-    preflight,
+    preflight: { data: response, refetch: preflight.refetch },
+    profileReady: profile.ready,
     run,
     view,
     queryClient,
@@ -328,12 +344,15 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
     loading: preflight.isPending,
     accessReason,
     sessionRefusal: accessReason ? null : (refusal ?? null),
-    preflightError: preflight.error instanceof Error ? preflight.error.message : null,
+    preflightError:
+      preflight.error instanceof Error ? preflight.error.message : (profile.error ?? null),
     source: computers.computer(sourceComputer, response?.source_name),
     targets: view.rows,
     selectedId,
     select: (computerId: string) => setDraft(previous => ({ ...previous, choice: computerId })),
     model: view.model,
+    /** The target profile line (C3): the target's profiles, the reviewed one selected. */
+    profile: profile.choice,
     capture: sessionMoveCaptureView(response?.capture),
     writers: view.writerRows,
     writersNotice: draft.notice,

@@ -31,6 +31,7 @@ import {
 import { primarySessionFixture } from "../../mocks/fixtures";
 import {
   confirmSessionMoveWriters,
+  resolveSessionMoveChain,
   sessionMoveChangedRevision,
   sessionMoveChangedWriters,
   startSessionMove,
@@ -48,9 +49,16 @@ import { applySessionMoveEventsToCache, entriesSessionMoveEvents } from "../sess
 import { invalidateSessionMoveQueries } from "../session-move-query-options";
 import { sessionMenuTree, type SessionMenuInput } from "../session-menu-tree";
 import { sessionMoveDialogModel, sessionMoveInitialTarget } from "../session-move-dialog-model";
-import { sessionMoveTargetRows } from "../session-move-preflight-view";
+import {
+  preflightTargetProfile,
+  sessionMoveProfileChoice,
+  sessionMoveStartTarget,
+  sessionMoveTargetRows,
+  withTargetPreflight,
+} from "../session-move-preflight-view";
 import {
   sessionCanMoveToComputer,
+  sessionMovedDestination,
   sessionMovedTargetName,
   sessionMovedWorktreeReason,
   sessionMoveEntry,
@@ -330,6 +338,55 @@ describe("UT-062: move dialog view model", () => {
     expect(model.notes[0]).toEqual({ kind: "after-turn" });
     expect(model.notes.at(-1)).toEqual({ kind: "pull-request", label: "PR #412" });
   });
+
+  // C3: the operator picks the target's profile, the target is preflighted again for it, and the
+  // start request sends the profile id that reviewed preflight resolved.
+  it("Should start with the profile id the reviewed preflight resolved for the chosen profile", () => {
+    const target = (profile: { id: string; name: string }) => ({
+      computer_id: "cmp_devbox",
+      computer_name: "devbox",
+      status: "connected",
+      eligible: true,
+      profile,
+    });
+    const response: SessionMovePreflightResponse = {
+      eligible: true,
+      refusal: null,
+      writers: [],
+      monitors: [],
+      targets: [target({ id: "prof_work", name: "Work" })],
+    };
+    const profiles = [
+      { id: "prof_work", name: "Work" },
+      { id: "prof_personal", name: "Personal" },
+    ];
+    const onChange = vi.fn();
+
+    const choice = sessionMoveProfileChoice(
+      preflightTargetProfile(response, "cmp_devbox"),
+      profiles,
+      onChange
+    );
+    expect(choice).toMatchObject({ value: "prof_work", options: profiles });
+    expect(sessionMoveStartTarget(response, "cmp_devbox")).toEqual({
+      computer: "cmp_devbox",
+      profile: "prof_work",
+    });
+
+    const reviewed = withTargetPreflight(response, {
+      ...response,
+      targets: [target({ id: "prof_personal", name: "Personal" })],
+    });
+    expect(sessionMoveStartTarget(reviewed, "cmp_devbox")).toEqual({
+      computer: "cmp_devbox",
+      profile: "prof_personal",
+    });
+    // The reviewed profile stays listed while the target's profile list loads.
+    expect(
+      sessionMoveProfileChoice(preflightTargetProfile(reviewed, "cmp_devbox"), undefined, onChange)
+        ?.options
+    ).toEqual([{ id: "prof_personal", name: "Personal" }]);
+  });
 });
 
 describe("UT-066: ignored-files warning", () => {
@@ -446,6 +503,34 @@ describe("Move status of the source copy", () => {
     expect(sessionMovedWorktreeReason(computerMoveFixture())).toBeNull();
     expect(sessionMovedTargetName(computerMoveFixture({ phase: "committed" }))).toBeNull();
   });
+
+  // C2, ADR-003 §6: "Open on" follows the chain through the controller, not the first hop only.
+  it("Should open the end of the chain after A → B → C, and the target when the chain stops at A", () => {
+    const moved = computerMoveFixture();
+    const studio = {
+      computer_id: "cmp_studio",
+      computer_name: "studio",
+      session_id: "sess-c7e210",
+    };
+    expect(sessionMovedDestination(moved, { hops: 2, last_seen: false, location: studio })).toEqual(
+      {
+        computerId: "cmp_studio",
+        computerName: "studio",
+        sessionId: "sess-c7e210",
+        beyondTarget: true,
+        lastSeen: false,
+      }
+    );
+    // C is unreachable: B is the last verified location, which is this copy's own target.
+    expect(
+      sessionMovedDestination(moved, { hops: 1, last_seen: true, location: moved.target })
+    ).toMatchObject({ sessionId: moved.target.session_id, beyondTarget: false, lastSeen: true });
+    // B is unreachable: the chain stops at this copy, so "Open on" keeps its own target.
+    expect(
+      sessionMovedDestination(moved, { hops: 0, last_seen: true, location: moved.source })
+    ).toMatchObject({ computerId: moved.target.computer_id, beyondTarget: false });
+    expect(sessionMovedDestination(moved, undefined).sessionId).toBe(moved.target.session_id);
+  });
 });
 
 describe("UT-061: move adapter and reread of both copies", () => {
@@ -471,6 +556,22 @@ describe("UT-061: move adapter and reread of both copies", () => {
     expect(started.move_id).toBe("mv_01");
     // A move from a remote window still goes to the controller, never through `/c/{computer}`.
     await expectFetchRequest({ method: "POST", path: "/api/session-moves", body });
+  });
+
+  it("Should resolve a moved copy's chain on the controller", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    const location = {
+      hops: 2,
+      last_seen: false,
+      location: { computer_id: "cmp_studio", computer_name: "studio", session_id: "sess-c7e210" },
+    };
+    mockJsonResponse(location);
+
+    await expect(resolveSessionMoveChain("cmp_devbox", "sess-41bd07")).resolves.toEqual(location);
+    await expectFetchRequest({
+      method: "GET",
+      path: "/api/session-moves/resolve?computer=cmp_devbox&session_id=sess-41bd07",
+    });
   });
 
   it("Should confirm the reviewed writers on the controller and read a stale list", async () => {

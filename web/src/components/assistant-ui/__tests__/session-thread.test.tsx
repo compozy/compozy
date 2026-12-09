@@ -1355,6 +1355,74 @@ describe("SessionThread transcript states", () => {
       expect(screen.getAllByTestId("session-origin-divider")).toHaveLength(1);
     });
 
+    // A copy that target registration created: lineage `move` with no local parent and a `move`
+    // derivation (C1). The replay budget and the copy budget are counted apart.
+    function movedCopy(derivation: Record<string, unknown> = {}): SessionPayload {
+      const base = continuedSessionFixture();
+      return {
+        ...base,
+        id: "sess_moved_copy",
+        lineage: {
+          ...base.lineage!,
+          kind: "move",
+          parent_session_id: "",
+          root_session_id: "",
+          origin_agent_name: "",
+        },
+        derivation: {
+          kind: "move",
+          source_session_id: "sess_on_source_computer",
+          seed: "replay",
+          first_prompt: "",
+          inherited_message_count: 3,
+          replay_message_count: 2,
+          replay_omitted_count: 1,
+          ...derivation,
+        } as SessionPayload["derivation"],
+      };
+    }
+
+    it("Should show a moved copy's earlier conversation from its move derivation", async () => {
+      const user = userEvent.setup();
+      const moved = movedCopy();
+      const inherited = sessionInheritedView(moved, fixtureWorkspaceId());
+      const fetchMock = stubInheritedFetch(moved.id, () =>
+        jsonResponse(
+          inheritedPage([inheritedEntry(10, "user", "Run the release checklist.")], null)
+        )
+      );
+      renderThreadState({ status: "success", origin: { origin: null, inherited } });
+
+      const toggle = await screen.findByTestId("session-inherited-toggle");
+      expect(toggle).toHaveTextContent("Earlier conversation · 3 messages");
+      expect(screen.queryByTestId("session-origin-divider")).not.toBeInTheDocument();
+      await user.click(toggle);
+      const panel = await screen.findByTestId("session-inherited-panel");
+      expect(await within(panel).findByText("Run the release checklist.")).toBeInTheDocument();
+      // The moved copy reads its copied transcript from itself.
+      expect(inheritedCalls(fetchMock)[0]?.pathname).toContain(`/sessions/${moved.id}/`);
+      expect(within(panel).getByTestId("session-inherited-agent-line")).toHaveTextContent(
+        "The agent gets the last 2 of 3 messages."
+      );
+      // The replay budget cut a message and the copy budget cut none: nothing reads as lost.
+      expect(within(panel).queryByTestId("session-inherited-not-copied")).not.toBeInTheDocument();
+    });
+
+    it("Should say how many items the copy left out from the copy count only", async () => {
+      const user = userEvent.setup();
+      const moved = movedCopy({ copy_omitted_count: 4, replay_omitted_count: 0 });
+      stubInheritedFetch(moved.id, () => jsonResponse(inheritedPage([], null)));
+      renderThreadState({
+        status: "success",
+        origin: { origin: null, inherited: sessionInheritedView(moved, fixtureWorkspaceId()) },
+      });
+
+      await user.click(await screen.findByTestId("session-inherited-toggle"));
+      expect(await screen.findByTestId("session-inherited-not-copied")).toHaveTextContent(
+        "4 earlier items were not copied."
+      );
+    });
+
     it("Should omit the block when the derive carried nothing", async () => {
       const { origin } = inheritedChild({ inherited_message_count: 0 });
       renderThreadState({ status: "success", origin });

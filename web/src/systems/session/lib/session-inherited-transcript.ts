@@ -40,6 +40,8 @@ export interface SessionInheritedView {
   notCopiedLine?: string | null;
 }
 
+type SessionDerivation = NonNullable<SessionPayload["derivation"]>;
+
 function messages(count: number): string {
   return count === 1 ? "1 message" : `${count.toLocaleString()} messages`;
 }
@@ -48,11 +50,11 @@ function nonNegative(value: number | null | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
-function isNativeClone(derivation: NonNullable<SessionPayload["derivation"]>): boolean {
+function isNativeClone(derivation: SessionDerivation): boolean {
   return derivation.seed === "native_fork" && derivation.native_state !== "failed";
 }
 
-function agentLine(derivation: NonNullable<SessionPayload["derivation"]>): string | null {
+function agentLine(derivation: SessionDerivation): string | null {
   if (isNativeClone(derivation))
     return "The agent continues from its own copy of this conversation.";
   const received = nonNegative(derivation.replay_message_count);
@@ -71,18 +73,25 @@ function items(count: number): string {
 }
 
 /**
- * The earlier conversation of a moved copy (lineage `move`): the transcript the move copied into
- * this session. The omitted count is what the copy left out to stay within the transcript budget.
+ * The move derivation of a copy that target registration created (C1).
+ * C1: replace with generated type after backend lands.
+ */
+type SessionMoveDerivation = SessionDerivation & { copy_omitted_count?: number | null };
+
+/**
+ * The earlier conversation of a moved copy: target registration writes `derivation.kind = "move"`
+ * and the transcript the move copied into this session. Only `copy_omitted_count` counts what the
+ * copy left out to stay within the transcript budget. The replay counts describe what the agent
+ * received, so they never feed the "not copied" line.
  */
 function movedInheritedView(
   session: SessionPayload,
+  derivation: SessionMoveDerivation,
   workspaceId: string
 ): SessionInheritedView | null {
-  const derivation = session.derivation;
-  if (session.lineage?.kind !== "move" || !derivation) return null;
   const count = nonNegative(derivation.inherited_message_count);
   if (count === 0) return null;
-  const omitted = nonNegative(derivation.replay_omitted_count) ?? 0;
+  const omitted = nonNegative(derivation.copy_omitted_count) ?? 0;
   return {
     sessionId: session.id,
     workspaceId,
@@ -94,7 +103,7 @@ function movedInheritedView(
 }
 
 /**
- * The inherited block of a continued or forked child, or `null` for every other
+ * The inherited block of a continued, forked or moved session, or `null` for every other
  * session and for a derive that carried nothing (a fork cut before any message).
  * A derive recorded before the count existed still shows the block, uncounted.
  */
@@ -103,7 +112,7 @@ export function sessionInheritedView(
   workspaceId: string
 ): SessionInheritedView | null {
   const derivation = session.derivation;
-  if (session.lineage?.kind === "move") return movedInheritedView(session, workspaceId);
+  if (derivation?.kind === "move") return movedInheritedView(session, derivation, workspaceId);
   if (sessionOriginKind(session) === null || !derivation) return null;
   const count = nonNegative(derivation.inherited_message_count);
   if (count === 0) return null;

@@ -68,7 +68,7 @@ export const Confirming: Story = {
     status: "confirming",
     writers: MOVE_WRITERS,
     notes: MOVE_NOTES_WARNINGS,
-    profile: { value: "Work", options: MOVE_PROFILES, onChange: fn() },
+    profile: { value: "prof_work", options: MOVE_PROFILES, onChange: fn() },
   },
 };
 

@@ -68,6 +68,8 @@ type scenarioManifest struct {
 	SourceComputer string `json:"source_computer,omitempty"`
 	SourceWorktree string `json:"source_worktree,omitempty"`
 	TargetProject  string `json:"target_project,omitempty"`
+	// BarrierDir holds the session move fixture barriers: the E2E test creates their files.
+	BarrierDir string `json:"barrier_dir,omitempty"`
 }
 
 type computerTarget struct {

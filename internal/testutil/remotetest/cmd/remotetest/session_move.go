@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -26,12 +28,13 @@ const (
 )
 
 // The source agent answers the echo, hold, propose and spawn prompts. The target agent answers the
-// arrival prompt. "hold" keeps the turn running, so a move waits for it (E2E-003). "propose" calls
-// the agent's proposal tool through the hosted native tools (E2E-003). "spawn" holds the turn, then
-// opens a session-owned terminal: an admitted move sees a new writer at the turn end (E2E-006).
-// Move writers come from session terminals and attributed processes, not from a background child
-// of a released ACP terminal (`bindSessionMoveRuntime`).
-const moveFixture = `{
+// arrival prompt. "hold" keeps the turn running, so a move waits for it (E2E-005). "propose" calls
+// the agent's proposal tool through the hosted native tools, then holds that same turn at the
+// propose barrier (E2E-003). "spawn" holds the turn at the spawn barrier, then opens a
+// session-owned terminal: a move admitted during the hold sees a new writer at the turn end
+// (E2E-006). Move writers come from session terminals and attributed processes, not from a
+// background child of a released ACP terminal (`bindSessionMoveRuntime`).
+const moveFixtureTemplate = `{
   "version":2,
   "agents":[{"name":"ssh-fixture-agent","provider":"acpmock","permissions":"approve-all",
   "tools":["compozy__session_computer_move_propose","compozy__terminal_exec"],
@@ -42,9 +45,11 @@ const moveFixture = `{
       {"kind":"assistant","text":"held turn done"}]},
     {"name":"propose","match":{"user_text":"propose"},"steps":[
       {"kind":"native_tool_call","tool_id":"compozy__session_computer_move_propose","tool_call_id":"e2e-move-proposal",
-        "raw_input":{"continuation_prompt":"echo","reason":"The e2e suite runs faster there."}}]},
+        "raw_input":{"continuation_prompt":"echo","reason":"The e2e suite runs faster there."}},
+      {"kind":"command_exec","command":"sh","args":["-c",{{propose_barrier}}]},
+      {"kind":"assistant","text":"proposal turn done"}]},
     {"name":"spawn","match":{"user_text":"spawn"},"steps":[
-      {"kind":"command_exec","command":"sleep","args":["12"]},
+      {"kind":"command_exec","command":"sh","args":["-c",{{spawn_barrier}}]},
       {"kind":"native_tool_call","tool_id":"compozy__terminal_exec","tool_call_id":"e2e-move-watcher",
         "raw_input":{"command":"sh","args":["-c","printf 'watcher ready\\n'; exec sleep 300"],"visible":true,"yield_ms":250}},
       {"kind":"assistant","text":"spawned a watcher"}]},
@@ -53,6 +58,54 @@ const moveFixture = `{
   ]}]
 }`
 
+// Fixture barriers are files in the lab's barrier directory (`barrier_dir` in the manifest). A
+// gated step waits until the E2E test creates its file, so the test holds a turn or the target's
+// setup at an exact point instead of racing a timer.
+const (
+	// moveProposeRelease releases the proposing turn after the operator confirmed its card.
+	moveProposeRelease = "propose-release"
+	// moveSpawnRelease lets the "spawn" turn open its terminal after the move is admitted.
+	moveSpawnRelease = "spawn-release"
+	// moveSetupHold makes the target's worktree setup wait: it touches moveSetupStarted, then waits
+	// for moveSetupRelease. Without moveSetupHold the setup does nothing.
+	moveSetupHold    = "setup-hold"
+	moveSetupStarted = "setup-started"
+	moveSetupRelease = "setup-release"
+)
+
+func moveFixture(f *fixture, barriers string) string {
+	f.Helper()
+	encode := func(script string) string {
+		raw, err := json.Marshal(script)
+		if err != nil {
+			f.Fatal(err)
+		}
+		return string(raw)
+	}
+	return strings.NewReplacer(
+		"{{propose_barrier}}", encode(moveBarrierWait(barriers, moveProposeRelease)),
+		"{{spawn_barrier}}", encode(moveBarrierWait(barriers, moveSpawnRelease)),
+	).Replace(moveFixtureTemplate)
+}
+
+// moveBarrierWait is a shell loop that returns once the named barrier file exists.
+func moveBarrierWait(barriers, name string) string {
+	return fmt.Sprintf("while [ ! -e %s ]; do sleep 0.1; done", shellQuote(filepath.Join(barriers, name)))
+}
+
+// moveSetupCommand is the target's `worktrees.setup_command`. It runs while the target prepares
+// a moved worktree (`setup_running`) and holds only when the test created moveSetupHold (E2E-004).
+func moveSetupCommand(barriers string) string {
+	return fmt.Sprintf("if [ -e %s ]; then touch %s; %s; fi",
+		shellQuote(filepath.Join(barriers, moveSetupHold)),
+		shellQuote(filepath.Join(barriers, moveSetupStarted)),
+		moveBarrierWait(barriers, moveSetupRelease))
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
+}
+
 // prepareSessionMove builds two linked Pro computers of one account with a shared loopback Git
 // origin: the controller ("This computer") holds a dirty managed-worktree session, and the
 // linked host has the same project. The cloud's account directory carries each computer's
@@ -60,12 +113,14 @@ const moveFixture = `{
 func prepareSessionMove(f *fixture, db *remotetest.Database) scenarioManifest {
 	f.Helper()
 	cloudURL := startCloudWith(f, db, "", nil, moveDirectoryHandler).Server.URL
+	barriers := f.TempDir()
 	mock := filepath.Join(f.TempDir(), "move.json")
-	writeFile(f, mock, moveFixture)
+	writeFile(f, mock, moveFixture(f, barriers))
 	origin := startMoveOrigin(f)
 
 	host := prepareDaemon(f, true)
 	configureLocalAgent(f, host, mock)
+	appendMoveSetupCommand(f, host, barriers)
 	startDaemon(f, host, cloudURL, moveLoopbackEnv+"=1")
 	signIn(f, host)
 	grantMovePro(f, db)
@@ -101,7 +156,19 @@ func prepareSessionMove(f *fixture, db *remotetest.Database) scenarioManifest {
 	result.Computers = []computerTarget{{ID: hostLink.ComputerID, Name: hostLink.Name, Socket: host.Socket}}
 	result.SessionID, result.SessionTitle, result.WorkspaceID = session.ID, moveSessionTitle, session.WorkspaceID
 	result.SourceComputer, result.SourceWorktree, result.TargetProject = controllerLink.Name, worktree, targetProject
+	result.BarrierDir = barriers
 	return result
+}
+
+// appendMoveSetupCommand gives the move target a worktree setup command that the E2E test can hold.
+func appendMoveSetupCommand(f *fixture, host daemonInstance, barriers string) {
+	f.Helper()
+	path := filepath.Join(host.Home, "config.toml")
+	original, err := os.ReadFile(path)
+	if err != nil {
+		f.Fatal(err)
+	}
+	writeFile(f, path, string(original)+fmt.Sprintf("\n[worktrees]\nsetup_command = %q\n", moveSetupCommand(barriers)))
 }
 
 // grantMovePro gives the fixture account Pro: moves need it on the controller.

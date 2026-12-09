@@ -144,7 +144,7 @@ const MOVE_BACK: Record<
 function MoveBackDialog({ phase }: { phase: MoveBackPhase }) {
   const scene = MOVE_BACK[phase];
   const [selectedId, setSelectedId] = useState(scene.selected);
-  const [profile, setProfile] = useState<string>(MOVE_PROFILES[0]);
+  const [profile, setProfile] = useState<string>(MOVE_PROFILES[0]?.id ?? "");
   const [message, setMessage] = useState("");
   const [open, setOpen] = useState(true);
   const selected = scene.targets.find(row => row.computerId === selectedId) ?? null;

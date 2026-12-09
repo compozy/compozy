@@ -27,15 +27,16 @@ import {
   type StepProgressItem,
 } from "@/systems/computers/components/step-progress-list";
 
-import type {
-  SessionMoveCapture,
-  SessionMoveComputer,
-  SessionMoveNote,
-  SessionMoveProfileChoice,
-  SessionMoveTargetRow,
-  SessionMoveWriter,
-  SessionMoveDialogPhase,
-  SessionMoveWritersNotice,
+import {
+  type SessionMoveCapture,
+  type SessionMoveComputer,
+  type SessionMoveNote,
+  type SessionMoveProfileChoice,
+  type SessionMoveTargetRow,
+  type SessionMoveWriter,
+  type SessionMoveDialogPhase,
+  type SessionMoveWritersNotice,
+  sessionMoveProfileName,
 } from "../lib/session-move-view";
 import {
   SessionMoveHeadsUp,
@@ -117,12 +118,12 @@ function ProfileRow({ target, profile }: { target: string; profile: SessionMoveP
       <span className="text-muted-foreground">Profile on {target}</span>
       <Select onValueChange={value => profile.onChange(String(value))} value={profile.value}>
         <SelectTrigger aria-label={`Profile on ${target}`} className="w-36" size="sm">
-          <SelectValue />
+          <SelectValue>{sessionMoveProfileName(profile)}</SelectValue>
         </SelectTrigger>
         <SelectContent>
           {profile.options.map(option => (
-            <SelectItem key={option} value={option}>
-              {option}
+            <SelectItem key={option.id} value={option.id}>
+              {option.name}
             </SelectItem>
           ))}
         </SelectContent>

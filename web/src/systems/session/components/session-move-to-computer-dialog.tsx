@@ -19,8 +19,6 @@ export interface SessionMoveToComputerDialogProps {
   onOpenComputers: () => void;
 }
 
-const NO_PROFILE_CHANGE = () => undefined;
-
 /**
  * "Continue on another computer" (`_uiux.md` S2, S3), driven by the controller's preflight. It
  * stays open while the move runs, and closes when the window retargets to the new copy.
@@ -88,7 +86,6 @@ function MoveDialogContent({
 }) {
   const { model, phase, progress } = dialog;
   const hold = model.releaseHold;
-  const profile = model.defaultProfile;
   const { label, submit } = moveDialogSubmit(dialog);
   const refusal =
     dialog.sessionRefusal ?? (dialog.preflightError ? { message: dialog.preflightError } : null);
@@ -110,7 +107,7 @@ function MoveDialogContent({
       pending={dialog.pending}
       phase={phase}
       primaryLabel={label}
-      profile={profile ? { value: profile, options: [profile], onChange: NO_PROFILE_CHANGE } : null}
+      profile={dialog.profile}
       releaseBlock={
         hold && model.target ? (
           <SessionMoveReleaseBlock

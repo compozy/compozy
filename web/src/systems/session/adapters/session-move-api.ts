@@ -13,6 +13,8 @@ export type CancelSessionMoveResponse = OperationResponse<"cancelComputerMove", 
 export type ConfirmSessionMoveRequest = OperationRequestBody<"confirmComputerMove">;
 export type DismissSessionMoveRequest = OperationRequestBody<"dismissComputerMove">;
 export type DismissSessionMoveResponse = OperationResponse<"dismissComputerMove", 200>;
+/** Where a move chain leads now (`GET /api/session-moves/resolve`, C2). */
+export type SessionMoveLocationResponse = OperationResponse<"resolveComputerMoveChain", 200>;
 /** Every move route answers a refusal with this body (`sessionmove.ErrorResponse`). */
 export type SessionMoveErrorBody = OperationResponse<"startComputerMove", 409>;
 
@@ -111,6 +113,24 @@ export async function fetchSessionMove(
   const fallback = "Couldn't read the move";
   const { data, error, response } = await apiClient.GET("/api/session-moves/{move_id}", {
     params: { path: { move_id: moveId } },
+    signal,
+  });
+  if (apiRequestFailed(response, error)) throwSessionMoveError(response, error, fallback);
+  return requireMoveData(data, response, fallback);
+}
+
+/**
+ * Follows a moved session's forward pointers through the controller (C2, ADR-003 §6). It answers
+ * the computer and session that hold it now, or the last verified location when the chain stops.
+ */
+export async function resolveSessionMoveChain(
+  computer: string,
+  sessionId: string,
+  signal?: AbortSignal
+): Promise<SessionMoveLocationResponse> {
+  const fallback = "Couldn't find where the session moved";
+  const { data, error, response } = await apiClient.GET("/api/session-moves/resolve", {
+    params: { query: { computer, session_id: sessionId } },
     signal,
   });
   if (apiRequestFailed(response, error)) throwSessionMoveError(response, error, fallback);

@@ -4,6 +4,7 @@ import { hashKey, queryOptions, type QueryClient } from "@tanstack/react-query";
 import {
   fetchSessionMove,
   previewSessionMove,
+  resolveSessionMoveChain,
   type SessionMoveStatusResponse,
 } from "../adapters/session-move-api";
 import { fetchReleaseCheckoutPreview } from "../adapters/session-release-checkout-api";
@@ -19,6 +20,20 @@ export const sessionMoveKeys = {
   all: computerQueryKey(LOCAL_COMPUTER_ID, "session-moves"),
   preflight: (sourceComputer: ComputerId, sessionId: string) =>
     [...sessionMoveKeys.all, "preflight", sourceComputer, sessionId] as const,
+  targetPreflight: (
+    sourceComputer: ComputerId,
+    sessionId: string,
+    targetComputer: string,
+    profileId: string
+  ) =>
+    [
+      ...sessionMoveKeys.preflight(sourceComputer, sessionId),
+      "target",
+      targetComputer,
+      profileId,
+    ] as const,
+  chain: (sourceComputer: ComputerId, sessionId: string) =>
+    [...sessionMoveKeys.all, "chain", sourceComputer, sessionId] as const,
   status: (moveId: string) => [...sessionMoveKeys.all, "status", moveId] as const,
   releasePreview: (computerId: ComputerId, sessionId: string) =>
     [...computerQueryKey(computerId, "session-moves"), "release-preview", sessionId] as const,
@@ -61,6 +76,35 @@ export function sessionMovePreflightOptions(
   });
 }
 
+/**
+ * One target's facts for the profile the operator chose (C3): the same preflight, named to that
+ * computer and profile. The start request then sends the profile this read resolved.
+ */
+export function sessionMoveTargetPreflightOptions(
+  sourceComputer: ComputerId,
+  sessionId: string,
+  targetComputer: string,
+  profileId: string,
+  enabled = true
+) {
+  return queryOptions({
+    queryKey: sessionMoveKeys.targetPreflight(sourceComputer, sessionId, targetComputer, profileId),
+    queryFn: ({ signal }) =>
+      previewSessionMove(
+        {
+          source: { computer: sourceComputer, session_id: sessionId },
+          target: { computer: targetComputer, profile: profileId },
+        },
+        signal
+      ),
+    enabled: enabled && sessionId !== "" && targetComputer !== "" && profileId !== "",
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+}
+
 /** The move record while the dialog follows it; the poll stops once the move settles. */
 export function sessionMoveStatusOptions(moveId: string | null) {
   return queryOptions({
@@ -71,6 +115,25 @@ export function sessionMoveStatusOptions(moveId: string | null) {
     refetchOnWindowFocus: false,
     refetchInterval: query =>
       isSessionMoveSettled(query.state.data?.phase) ? false : SESSION_MOVE_STATUS_POLL_MS,
+  });
+}
+
+/**
+ * Where a moved copy's session is now (C2): the controller follows the chain from this copy. The
+ * banner reads it each time it shows, so a later hop is never stale.
+ */
+export function sessionMoveChainOptions(
+  sourceComputer: ComputerId,
+  sessionId: string,
+  enabled = true
+) {
+  return queryOptions({
+    queryKey: sessionMoveKeys.chain(sourceComputer, sessionId),
+    queryFn: ({ signal }) => resolveSessionMoveChain(sourceComputer, sessionId, signal),
+    enabled: enabled && sessionId !== "",
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
 }
 

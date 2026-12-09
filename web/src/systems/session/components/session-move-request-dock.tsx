@@ -38,7 +38,6 @@ function SessionMoveRequestCard({
 }: SessionMoveRequestDockProps & { request: ComputerMoveRequestPayload }) {
   const dock = useSessionMoveRequestDock({ session, request, computerId, openInThisWindow });
   const { dialog } = dock;
-  const profile = dialog.model.defaultProfile;
   return (
     <SessionMoveRequestCardView
       agentName={agentName}
@@ -53,7 +52,7 @@ function SessionMoveRequestCard({
       onConfirm={dock.onConfirm}
       onDismiss={dock.onDismiss}
       onSelect={dialog.select}
-      profile={profile ? { value: profile, options: [profile], onChange: () => undefined } : null}
+      profile={dialog.profile}
       progressLabel={dialog.progress?.steps.find(step => step.status === "running")?.title ?? null}
       reason={request.reason}
       selectedId={dialog.selectedId}

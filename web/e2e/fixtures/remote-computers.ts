@@ -70,6 +70,8 @@ export interface RemoteComputersLab {
   source_computer?: string;
   source_worktree?: string;
   target_project?: string;
+  /** Session move fixture barriers: a gated step continues once the test creates its file. */
+  barrier_dir?: string;
 }
 
 export const test = base.extend<{ scenario: Scenario; lab: RemoteComputersLab }>({

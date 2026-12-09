@@ -18,6 +18,7 @@ import type {
   SessionMoveComputer,
   SessionMoveIgnoredFacts,
   SessionMoveNote,
+  SessionMoveProfileOption,
   SessionMoveTargetRow,
   SessionMoveWriter,
   SessionReleaseCheckoutFile,
@@ -193,7 +194,11 @@ export const MOVE_NOTES_AFTER_TURN: readonly SessionMoveNote[] = [
   ...MOVE_NOTES_DEFAULT,
 ];
 
-export const MOVE_PROFILES = ["Work", "Personal"] as const;
+/** The target's profiles: the id the move sends and the name the line shows. */
+export const MOVE_PROFILES: readonly SessionMoveProfileOption[] = [
+  { id: "prof_work", name: "Work" },
+  { id: "prof_personal", name: "Personal" },
+];
 
 /** The five spec steps (`_uiux.md` S3), identical across progress and failure states. */
 export const MOVE_STEPS_COPYING: readonly StepProgressItem[] = [

@@ -18,6 +18,8 @@ import type { ComputerMoveWriterPayload } from "../types";
 import type {
   SessionMoveCapture,
   SessionMoveIgnoredFacts,
+  SessionMoveProfileChoice,
+  SessionMoveProfileOption,
   SessionMoveReleaseHold,
   SessionMoveTargetRow,
   SessionMoveWriter,
@@ -208,4 +210,57 @@ export function sessionMoveAccessReason(
   if (code === "move_requires_pro") return "upgrade";
   if (code === "move_requires_linked_computer") return "link";
   return null;
+}
+
+/** The profile the reviewed preflight resolved for a target (`target.profile`), or null (C3). */
+export function preflightTargetProfile(
+  response: SessionMovePreflightResponse | undefined,
+  targetId: string | null
+): SessionMoveProfileOption | null {
+  const profile = response?.targets.find(target => target.computer_id === targetId)?.profile;
+  const id = profile?.id?.trim() ?? "";
+  return id === "" ? null : { id, name: profile?.name?.trim() || id };
+}
+
+/**
+ * The all-computers preflight with one target replaced by its own preflight for a chosen profile
+ * (C3). The writers, capture and monitors stay from the session-wide read.
+ */
+export function withTargetPreflight(
+  response: SessionMovePreflightResponse | undefined,
+  targeted: SessionMovePreflightResponse | undefined
+): SessionMovePreflightResponse | undefined {
+  const fresh = targeted?.targets[0];
+  if (!response || !fresh) return response;
+  return {
+    ...response,
+    targets: response.targets.map(target =>
+      target.computer_id === fresh.computer_id ? fresh : target
+    ),
+  };
+}
+
+/**
+ * The profile line for the chosen target (C3): the target's profiles, with the profile the reviewed
+ * preflight resolved selected. That profile stays listed while the target's list loads.
+ */
+export function sessionMoveProfileChoice(
+  resolved: SessionMoveProfileOption | null,
+  profiles: readonly SessionMoveProfileOption[] | undefined,
+  onChange: (profileId: string) => void
+): SessionMoveProfileChoice | null {
+  if (!resolved) return null;
+  const listed = profiles ?? [];
+  const options = listed.some(profile => profile.id === resolved.id)
+    ? listed
+    : [resolved, ...listed];
+  return { value: resolved.id, options, onChange };
+}
+
+/** The start request's target: the computer and the profile id the reviewed preflight resolved. */
+export function sessionMoveStartTarget(
+  response: SessionMovePreflightResponse | undefined,
+  targetId: string
+): { computer: string; profile: string } {
+  return { computer: targetId, profile: preflightTargetProfile(response, targetId)?.id ?? "" };
 }

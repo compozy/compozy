@@ -188,7 +188,7 @@ const openOnDevbox = () => goToState("moved");
 function ProposalCard({ scene }: { scene: CardScene }) {
   const [selection, setSelectedId] = useState<string>();
   const selectedId = selection ?? scene.selected;
-  const [profile, setProfile] = useState<string>(MOVE_PROFILES[0]);
+  const [profile, setProfile] = useState<string>(MOVE_PROFILES[0]?.id ?? "");
   const status = scene.status;
   return (
     <SessionMoveRequestCardView

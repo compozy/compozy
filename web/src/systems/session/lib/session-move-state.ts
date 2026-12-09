@@ -3,6 +3,7 @@
  * `computer_move_request` (the agent's open card). Each function maps the wire strings of
  * `_dx.md` §Computer move object to the view words the status line, banner, menu and card use.
  */
+import type { SessionMoveLocationResponse } from "../adapters/session-move-api";
 import type {
   ComputerMovePayload,
   ComputerMoveRequestPayload,
@@ -68,6 +69,42 @@ export function sessionMoveIsSealed(move: MoveOf): boolean {
 export function sessionMovedTargetName(move: MoveOf): string | null {
   const source = sourceMove(move);
   return source?.phase === "moved" ? source.target.computer_name : null;
+}
+
+/** Where "Open on" leads from a moved copy (C2, ADR-003 §6). */
+export interface SessionMovedDestination {
+  computerId: string;
+  computerName: string;
+  sessionId: string;
+  /** The session moved on from this copy's target: the banner names this computer instead. */
+  beyondTarget: boolean;
+  /** The chain stopped before its end: this is the last verified location. */
+  lastSeen: boolean;
+}
+
+/**
+ * The computer and session that "Open on" opens: the end of the chain the controller resolved,
+ * else this copy's own target. A chain that stopped at this copy (its target unreadable) falls
+ * back to the target, which the registry status then marks offline or unlinked.
+ */
+export function sessionMovedDestination(
+  move: ComputerMovePayload,
+  location: SessionMoveLocationResponse | null | undefined
+): SessionMovedDestination {
+  const target = {
+    computerId: move.target.computer_id,
+    computerName: move.target.computer_name,
+    sessionId: move.target.session_id,
+  };
+  if (!location || location.hops === 0) return { ...target, beyondTarget: false, lastSeen: false };
+  const at = location.location;
+  return {
+    computerId: at.computer_id,
+    computerName: at.computer_name || at.computer_id,
+    sessionId: at.session_id,
+    beyondTarget: at.computer_id !== target.computerId || at.session_id !== target.sessionId,
+    lastSeen: location.last_seen,
+  };
 }
 
 const WORKTREE_REASONS: ReadonlySet<string> = new Set<SessionMovedWorktreeReason>([

@@ -60,7 +60,7 @@ const meta: Meta<typeof SessionMoveToComputerDialogView> = {
     phase: "choose",
     capture: MOVE_CAPTURE,
     writers: MOVE_WRITERS_WITH_TERMINAL,
-    profile: { value: "Work", options: MOVE_PROFILES, onChange: fn() },
+    profile: { value: "prof_work", options: MOVE_PROFILES, onChange: fn() },
   },
 };
 
@@ -126,7 +126,7 @@ export const RuntimeFallback: Story = { args: choose(MOVE_TARGET_DEVBOX_FALLBACK
 export const ProfilePicked: Story = {
   args: {
     ...choose(MOVE_TARGET_DEVBOX_DEFAULT),
-    profile: { value: "Personal", options: MOVE_PROFILES, onChange: fn() },
+    profile: { value: "prof_personal", options: MOVE_PROFILES, onChange: fn() },
   },
 };
 

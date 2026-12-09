@@ -210,11 +210,22 @@ export function sessionMovedWorktreeText(
   }
 }
 
-/** How the target profile line reads and changes. */
+/** A profile on the target computer: the id the move sends and the name the line shows. */
+export interface SessionMoveProfileOption {
+  id: string;
+  name: string;
+}
+
+/** How the target profile line reads and changes (C3). `value` is the chosen profile id. */
 export interface SessionMoveProfileChoice {
   value: string;
-  options: readonly string[];
-  onChange: (value: string) => void;
+  options: readonly SessionMoveProfileOption[];
+  onChange: (profileId: string) => void;
+}
+
+/** The chosen profile's name, or its id when the list does not name it. */
+export function sessionMoveProfileName(choice: SessionMoveProfileChoice): string {
+  return choice.options.find(option => option.id === choice.value)?.name ?? choice.value;
 }
 
 /** `choose` picks a computer; `writers-changed` asks again (Q21); `progress` and `failed` run it. */

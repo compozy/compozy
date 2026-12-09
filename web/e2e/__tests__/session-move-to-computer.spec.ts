@@ -4,9 +4,11 @@
 // reviews happen before anything stops.
 // Lab: `remotetest -scenario session-move` (two real daemons, real Cloud replica, loopback Git
 // origin, acpmock agents). The agent's proposal and the new writer come from acpmock turns that
-// call real hosted native tools ("propose", "spawn").
+// call real hosted native tools ("propose", "spawn"). File barriers in the lab's `barrier_dir`
+// hold a turn or the target's setup at an exact point, so no case races a timer.
 import { execFile } from "node:child_process";
-import { appendFile } from "node:fs/promises";
+import { access, appendFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { promisify } from "node:util";
 
 import type { Locator, Page } from "@playwright/test";
@@ -22,6 +24,44 @@ import {
 const execFileAsync = promisify(execFile);
 
 const MOVE_TIMEOUT = 90_000;
+
+/** The lab's fixture barriers (`internal/testutil/remotetest/cmd/remotetest/session_move.go`). */
+const BARRIER = {
+  /** Releases the proposing turn after its card was confirmed. */
+  proposeRelease: "propose-release",
+  /** Lets the "spawn" turn open its terminal after the move is admitted. */
+  spawnRelease: "spawn-release",
+  /** Makes the target's worktree setup hold until `setupRelease`. */
+  setupHold: "setup-hold",
+  /** The target's setup created it: the move is in `setup_running`. */
+  setupStarted: "setup-started",
+  setupRelease: "setup-release",
+} as const;
+
+function barrierPath(lab: MoveLab, name: string): string {
+  if (!lab.barrier_dir) throw new Error("The session-move scenario did not seed its barriers.");
+  return join(lab.barrier_dir, name);
+}
+
+/** Creates a barrier file: the step that waits on it continues. */
+async function openBarrier(lab: MoveLab, name: string): Promise<void> {
+  await writeFile(barrierPath(lab, name), "");
+}
+
+/** Waits until the lab created a barrier file: the gated step reached that point. */
+async function awaitBarrier(lab: MoveLab, name: string): Promise<void> {
+  const path = barrierPath(lab, name);
+  await expect
+    .poll(
+      () =>
+        access(path).then(
+          () => true,
+          () => false
+        ),
+      { timeout: MOVE_TIMEOUT }
+    )
+    .toBe(true);
+}
 
 function moveTarget(lab: MoveLab): { id: string; name: string } {
   const host = lab.computers[0];
@@ -90,7 +130,6 @@ interface MoveRecord {
   move_id: string;
   phase?: string;
   target?: { session_id?: string };
-  progress?: { prepare_step?: string };
   source_worktree?: { disposition?: string; reason?: string };
 }
 
@@ -118,9 +157,10 @@ async function cliMoveSession(
 }
 
 /**
- * Moves a session and edits its worktree after the capture, while the target prepares. The
- * source then keeps the worktree as `changed_after_move` instead of removing it. An edit after
- * `cliMoveSession` returns is too late: the source removes a matching worktree at once.
+ * Moves a session and edits its worktree after the capture, while the target's setup holds at its
+ * barrier (`setup_running`). The source then keeps the worktree as `changed_after_move` instead of
+ * removing it. An edit after `cliMoveSession` returns is too late: the source removes a matching
+ * worktree at once.
  */
 async function cliMoveSessionWithLateEdit(
   lab: MoveLab,
@@ -128,17 +168,11 @@ async function cliMoveSessionWithLateEdit(
   computer: string,
   edit: () => Promise<void>
 ): Promise<void> {
+  await openBarrier(lab, BARRIER.setupHold);
   const started = await cliMove(lab, [sessionId, "--to", computer, "--yes", "--no-wait", "--json"]);
-  await expect
-    .poll(
-      async () => {
-        const move = await cliMove(lab, ["status", started.move_id, "--json"]);
-        return Boolean(move.progress?.prepare_step) || move.phase === "committed";
-      },
-      { timeout: MOVE_TIMEOUT, intervals: [100] }
-    )
-    .toBe(true);
+  await awaitBarrier(lab, BARRIER.setupStarted);
   await edit();
+  await openBarrier(lab, BARRIER.setupRelease);
   await expect
     .poll(
       async () => {
@@ -240,6 +274,7 @@ test.describe("Continue on another computer", () => {
     const session = await openSeededSession(page, lab);
     // The agent calls `compozy__session_computer_move_propose` from its own turn: the tool
     // refuses an operator call. The proposal names no computer, so the only target is preselected.
+    // The proposing turn holds at its barrier. A human prompt here would dismiss the card (BR-7).
     await cliSessionPrompt(lab, lab.session_id ?? "", "propose");
     const card = session.getByTestId("session-move-request");
     await expect(card).toBeVisible({ timeout: 20_000 });
@@ -248,13 +283,13 @@ test.describe("Continue on another computer", () => {
       "true"
     );
 
-    await cliSessionPrompt(lab, lab.session_id ?? "", "hold");
     await card.getByRole("button", { name: `Move to ${target.name}` }).click();
     await card.getByRole("button", { name: `Move to ${target.name}` }).click();
     await expect(session.getByTestId("session-status-move")).toContainText(
       `Moves to ${target.name} after this turn`,
       { timeout: 20_000 }
     );
+    await openBarrier(lab, BARRIER.proposeRelease);
     await expect(session.getByTestId(`session-computer-chip-${target.id}`)).toBeVisible({
       timeout: MOVE_TIMEOUT,
     });
@@ -313,12 +348,17 @@ test.describe("Continue on another computer", () => {
   }) => {
     const target = moveTarget(lab);
     const session = await openSeededSession(page, lab);
-    // "spawn" holds the turn, then opens a session-owned terminal. The move is admitted during
-    // the hold, so the turn end finds a writer the operator did not confirm.
+    // "spawn" holds the turn at its barrier. The move is admitted during the hold, then the turn
+    // opens a session-owned terminal, so the turn end finds a writer the operator did not confirm.
     await cliSessionPrompt(lab, lab.session_id ?? "", "spawn");
     const dialog = await openMoveDialog(page, session, lab.session_id ?? "");
     await chooseTarget(dialog, target);
     await dialog.getByRole("button", { name: `Move to ${target.name}` }).click();
+    await expect(session.getByTestId("session-status-move")).toContainText(
+      `Moves to ${target.name} after this turn`,
+      { timeout: 20_000 }
+    );
+    await openBarrier(lab, BARRIER.spawnRelease);
 
     // S7: `pending{writers_changed}` and the public confirm route.
     await expect(session.getByTestId("session-status-move")).toContainText(

@@ -1,11 +1,14 @@
-import { ChevronRight, Search } from "@compozy/ui/icons";
-import { useState, type KeyboardEvent } from "react";
+import { ChevronRight } from "@compozy/ui/icons";
+import { useState } from "react";
 
 import {
   cn,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  RadioGroup,
+  RadioGroupItem,
+  SearchInput,
   StatusDot,
   Tooltip,
   TooltipContent,
@@ -67,11 +70,58 @@ function UnavailableFlatRow({ target }: { target: SessionMoveTargetRow }) {
   );
 }
 
+function EligibleRow({
+  target,
+  selected,
+  disabled,
+}: {
+  target: SessionMoveTargetRow;
+  selected: boolean;
+  disabled: boolean;
+}) {
+  const id = `session-move-target-radio-${target.computerId}`;
+  return (
+    <label
+      className={cn(
+        "flex min-h-10 w-full min-w-0 items-center gap-2.5 px-3 py-2 transition-colors duration-fast",
+        disabled ? "cursor-default opacity-70" : "cursor-pointer",
+        selected ? "bg-selected" : !disabled && "hover:bg-surface-2"
+      )}
+      data-selected={selected ? "true" : undefined}
+      htmlFor={id}
+    >
+      <RadioGroupItem
+        aria-label={target.name}
+        data-testid={`session-move-target-${target.computerId}`}
+        id={id}
+        value={target.computerId}
+      />
+      <ComputerPlatformIcon
+        className="size-3.5 shrink-0"
+        iconKind={target.iconKind}
+        platform={target.platform}
+        size="sm"
+        tone="muted"
+      />
+      <span className="flex min-w-0 flex-1 items-baseline gap-2">
+        <span className="shrink-0 text-small-body font-medium text-fg">{target.name}</span>
+        {target.isThisComputer ? (
+          <span className="shrink-0 text-micro text-subtle">This computer</span>
+        ) : null}
+        <span className="min-w-0 flex-1 truncate font-mono text-mono-id text-subtle">
+          {target.projectPath ?? "No project yet"}
+        </span>
+      </span>
+      <StatusDot className="shrink-0" size="sm" tone="success" />
+    </label>
+  );
+}
+
 /**
- * Flush single-container radio list of target computers for the agent move card (`_uiux.md` S6):
- * flat rows separated by hairlines (never card-in-card), neutral selection with a clear radio
- * mark, optional search above four devices, and unavailable computers collapsed by default with
- * their reason on hover.
+ * Flush single-container radio list of target computers for the agent move card (`_uiux.md` S6).
+ * It composes `RadioGroup` for selection, focus and arrow keys, and `SearchInput` above four
+ * devices. The rows are the domain part: flat rows separated by hairlines (never card-in-card),
+ * and unavailable computers collapsed by default with their reason on hover.
  */
 export function SessionMoveTargetList({
   targets,
@@ -105,95 +155,43 @@ export function SessionMoveTargetList({
   const showUnavailable =
     unavailableOpen || (normalizedQuery.length > 0 && filteredUnavailable.length > 0);
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    if (disabled || filteredEligible.length <= 1) return;
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    event.preventDefault();
-    const step = event.key === "ArrowDown" ? 1 : -1;
-    const next =
-      filteredEligible[(index + step + filteredEligible.length) % filteredEligible.length];
-    if (next) onSelect(next.computerId);
-  };
-
   return (
     <div
       className={cn("overflow-hidden rounded-md border border-line-soft bg-canvas/50", className)}
       data-testid="session-move-target-list"
     >
       {showSearch ? (
-        <div className="flex items-center gap-2 border-b border-line-soft px-3 py-1.5">
-          <Search aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-          <input
+        <div className="border-b border-line-soft px-2 py-1.5">
+          <SearchInput
             aria-label="Filter computers"
-            className="w-full bg-transparent text-small-body text-fg outline-none placeholder:text-subtle"
+            containerClassName="w-full"
             disabled={disabled}
-            onChange={event => setQuery(event.target.value)}
+            onChange={setQuery}
             placeholder={`Filter ${targets.length} computers…`}
-            type="text"
             value={query}
           />
         </div>
       ) : null}
 
-      <div
+      <RadioGroup
         aria-label={ariaLabel}
-        className="max-h-40 divide-y divide-line-soft overflow-y-auto"
-        role="radiogroup"
+        className="max-h-40 gap-0 divide-y divide-line-soft overflow-y-auto"
+        disabled={disabled}
+        onValueChange={value => onSelect(String(value))}
+        value={selectedId ?? ""}
       >
-        {filteredEligible.map((target, index) => {
-          const selected = target.computerId === selectedId;
-          return (
-            <button
-              aria-checked={selected}
-              className={cn(
-                "flex min-h-10 w-full min-w-0 items-center gap-2.5 px-3 py-2 text-left transition-colors duration-fast",
-                "focus-visible:shadow-focus-inset focus-visible:outline-none",
-                disabled ? "cursor-default opacity-70" : "cursor-pointer",
-                selected ? "bg-selected" : !disabled && "hover:bg-surface-2"
-              )}
-              data-selected={selected ? "true" : undefined}
-              data-testid={`session-move-target-${target.computerId}`}
-              disabled={disabled}
-              key={target.computerId}
-              onClick={() => onSelect(target.computerId)}
-              onKeyDown={event => handleKeyDown(event, index)}
-              role="radio"
-              tabIndex={selected || (selectedId === null && index === 0) ? 0 : -1}
-              type="button"
-            >
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "grid size-3.5 shrink-0 place-items-center rounded-full border transition-colors",
-                  selected ? "border-fg bg-fg" : "border-line-strong bg-transparent"
-                )}
-              >
-                {selected ? <span className="size-1.5 rounded-full bg-canvas" /> : null}
-              </span>
-              <ComputerPlatformIcon
-                className="size-3.5 shrink-0"
-                iconKind={target.iconKind}
-                platform={target.platform}
-                size="sm"
-                tone="muted"
-              />
-              <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                <span className="shrink-0 text-small-body font-medium text-fg">{target.name}</span>
-                {target.isThisComputer ? (
-                  <span className="shrink-0 text-micro text-subtle">This computer</span>
-                ) : null}
-                <span className="min-w-0 flex-1 truncate font-mono text-mono-id text-subtle">
-                  {target.projectPath ?? "No project yet"}
-                </span>
-              </span>
-              <StatusDot className="shrink-0" size="sm" tone="success" />
-            </button>
-          );
-        })}
+        {filteredEligible.map(target => (
+          <EligibleRow
+            disabled={disabled}
+            key={target.computerId}
+            selected={target.computerId === selectedId}
+            target={target}
+          />
+        ))}
         {filteredEligible.length === 0 ? (
           <p className="px-3 py-2.5 text-small-body text-muted-foreground">No matching computer.</p>
         ) : null}
-      </div>
+      </RadioGroup>
 
       {filteredUnavailable.length > 0 ? (
         <Collapsible

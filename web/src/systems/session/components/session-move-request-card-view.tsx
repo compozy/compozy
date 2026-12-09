@@ -18,15 +18,16 @@ import {
   Spinner,
 } from "@compozy/ui";
 
-import type {
-  SessionMoveCapture,
-  SessionMoveComputer,
-  SessionMoveNote,
-  SessionMoveProfileChoice,
-  SessionMoveRequestStatus,
-  SessionMoveTargetRow,
-  SessionMoveWriter,
-  SessionMoveWritersNotice,
+import {
+  type SessionMoveCapture,
+  type SessionMoveComputer,
+  type SessionMoveNote,
+  type SessionMoveProfileChoice,
+  type SessionMoveRequestStatus,
+  type SessionMoveTargetRow,
+  type SessionMoveWriter,
+  type SessionMoveWritersNotice,
+  sessionMoveProfileName,
 } from "../lib/session-move-view";
 import {
   SessionMoveHeadsUp,
@@ -227,12 +228,12 @@ function MoveRequestConfirmation({
               aria-label={`Profile on ${target.name}`}
               className="h-7 w-auto min-w-32 text-small-body"
             >
-              <SelectValue />
+              <SelectValue>{sessionMoveProfileName(props.profile)}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               {props.profile.options.map(option => (
-                <SelectItem key={option} value={option}>
-                  {option}
+                <SelectItem key={option.id} value={option.id}>
+                  {option.name}
                 </SelectItem>
               ))}
             </SelectContent>

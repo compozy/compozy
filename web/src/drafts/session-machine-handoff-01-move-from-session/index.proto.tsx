@@ -190,7 +190,7 @@ const DIALOGS: Record<string, DialogScene> = {
 function MoveDialog({ scene }: { scene: DialogScene }) {
   const [selection, setSelectedId] = useState<string>();
   const selectedId = selection ?? scene.selected;
-  const [profile, setProfile] = useState<string>(MOVE_PROFILES[0]);
+  const [profile, setProfile] = useState<string>(MOVE_PROFILES[0]?.id ?? "");
   const [message, setMessage] = useState("");
   const [open, setOpen] = useState(true);
   const choosing = scene.phase === "choose";
