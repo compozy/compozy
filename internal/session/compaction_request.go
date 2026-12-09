@@ -54,6 +54,7 @@ func (m *Manager) RequestCompaction(
 		return CompactionRequestResult{}, nil, err
 	}
 	defer releaseMove()
+	defer m.trackPromptAdmission(target)()
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return CompactionRequestResult{}, nil, err
 	}

@@ -604,6 +604,9 @@ import type {
   GetDoctorData,
   GetDoctorErrors,
   GetDoctorResponses,
+  GetDrainStatusData,
+  GetDrainStatusErrors,
+  GetDrainStatusResponses,
   GetExtensionData,
   GetExtensionErrors,
   GetExtensionInputsData,
@@ -5333,6 +5336,24 @@ export class diagnostics extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/doctor",
+      ...options,
+    });
+  }
+
+  /**
+   * Get daemon drain status without changing admission
+   */
+  public getDrainStatus<ThrowOnError extends boolean = true>(
+    options?: Options<GetDrainStatusData, ThrowOnError>
+  ): RequestResult<GetDrainStatusResponses, GetDrainStatusErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetDrainStatusResponses,
+      GetDrainStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/drain",
       ...options,
     });
   }

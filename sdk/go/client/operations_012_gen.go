@@ -9,6 +9,13 @@ import (
 	"strings"
 )
 
+// GetExtensionProvenanceParams carries the path, query, and header parameters.
+type GetExtensionProvenanceParams struct {
+	Name        string  `url:"name"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // GetExtensionProvenance Get extension provenance and trust evidence
 func (c *Client) GetExtensionProvenance(ctx context.Context, params GetExtensionProvenanceParams) (*ExtensionProvenanceResponse, error) {
 	path := "/api/extensions/{name}/provenance"
@@ -440,11 +447,4 @@ func (c *Client) GetLoopInputDefault(ctx context.Context, params GetLoopInputDef
 		return nil, err
 	}
 	return &out, nil
-}
-
-// GetLoopInputDefaultsParams carries the path, query, and header parameters.
-type GetLoopInputDefaultsParams struct {
-	WorkspaceID string `url:"workspace_id"`
-	Name        string `url:"name"`
-	Scope       string `url:"scope"`
 }

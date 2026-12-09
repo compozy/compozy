@@ -108,6 +108,7 @@ func (m *Manager) PromptWithOpts(ctx context.Context, id string, opts PromptOpts
 		return nil, err
 	}
 	defer releaseMove()
+	defer m.trackPromptAdmission(req.target)()
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return nil, err
 	}

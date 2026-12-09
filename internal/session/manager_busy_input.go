@@ -40,6 +40,7 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 		return SendPromptResult{}, err
 	}
 	defer releaseMove()
+	defer m.trackPromptAdmission(id)()
 	defer func() {
 		if err == nil {
 			m.refreshReplyWatchResult(ctx, &result)

@@ -69,6 +69,7 @@ func (m *Manager) RewindConversation(
 	if ctx == nil {
 		return ConversationRewindResult{}, errors.New("session: conversation rewind context is required")
 	}
+	defer m.trackSessionStartAdmission()()
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return ConversationRewindResult{}, err
 	}

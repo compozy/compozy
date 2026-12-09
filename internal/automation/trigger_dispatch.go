@@ -41,7 +41,7 @@ func (e *TriggerEngine) dispatchPreMatched(
 	envelope ActivationEnvelope,
 	registrations []TriggerRegistration,
 ) (TriggerResult, error) {
-	return e.dispatchMatches(ctx, envelope, registrations, false, nil)
+	return e.dispatchMatches(ctx, envelope, registrations, false, nil, nil)
 }
 
 func (e *TriggerEngine) dispatchAfterFilter(
@@ -49,8 +49,9 @@ func (e *TriggerEngine) dispatchAfterFilter(
 	envelope ActivationEnvelope,
 	registrations []TriggerRegistration,
 	reservedRun *Run,
+	onRunRecorded func(),
 ) (TriggerResult, error) {
-	return e.dispatchMatches(ctx, envelope, registrations, true, reservedRun)
+	return e.dispatchMatches(ctx, envelope, registrations, true, reservedRun, onRunRecorded)
 }
 
 func (e *TriggerEngine) dispatchMatches(
@@ -59,6 +60,7 @@ func (e *TriggerEngine) dispatchMatches(
 	registrations []TriggerRegistration,
 	filterRegistrations bool,
 	reservedRun *Run,
+	onRunRecorded func(),
 ) (TriggerResult, error) {
 	result := TriggerResult{
 		Runs: make([]Run, 0, len(registrations)),
@@ -75,10 +77,11 @@ func (e *TriggerEngine) dispatchMatches(
 
 		result.Matched++
 		run, err := e.dispatcher.Dispatch(ctx, DispatchRequest{
-			Kind:        dispatchKind,
-			Trigger:     new(registration.Trigger),
-			Envelope:    pointerToActivationEnvelope(envelope),
-			ReservedRun: cloneRun(reservedRun),
+			Kind:          dispatchKind,
+			Trigger:       new(registration.Trigger),
+			Envelope:      pointerToActivationEnvelope(envelope),
+			ReservedRun:   cloneRun(reservedRun),
+			onRunRecorded: onRunRecorded,
 		})
 		if run != nil {
 			result.Runs = append(result.Runs, *cloneRun(run))

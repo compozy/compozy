@@ -73635,6 +73635,50 @@
       }
     },
     "/api/drain": {
+      "get": {
+        "operationId": "getDrainStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DrainStatusResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Daemon drain controller is unavailable"
+          }
+        },
+        "summary": "Get daemon drain status without changing admission",
+        "tags": [
+          "diagnostics"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
       "post": {
         "operationId": "drainDaemon",
         "responses": {

@@ -187,6 +187,7 @@ func (m *Manager) prepareManagedInputPrompt(
 		)
 		return nil
 	}
+	defer m.trackPromptAdmission(session.ID)()
 	leaseCtx := m.admitManagedInputLease(session, owner)
 	if leaseCtx == nil {
 		return nil

@@ -24,6 +24,7 @@ Also read the applicable references below before the operation. Paths are relati
 - Sessions and daemon lifecycle/debugging; MCP serve; User scope and All projects; provider models, ACP options, reasoning, Fast, pricing and usage: references/runtime-operations.md.
 - Desktop app attachment, recovery and host/app updates: references/desktop.md.
 - Agent definitions, provider defaults/authentication, permissions, workspace access, MCP sidecars: references/agent-definitions.md.
+- Verify a source-backed always-on agent before its first automatic check: references/agent-definitions.md (First-Run Verification).
 - Background roles, builtin identities and fallback routing: references/runtime-operations.md; references/agent-definitions.md.
 - Virtual desktops, windows and layouts: references/window-management.md.
 - Terminals, command execution, input and journal: references/terminal.md.

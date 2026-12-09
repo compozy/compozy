@@ -25,6 +25,7 @@ func (m *Manager) ClearConversation(ctx context.Context, id string) (_ *Session,
 	if ctx == nil {
 		return nil, errors.New("session: clear conversation context is required")
 	}
+	defer m.trackSessionStartAdmission()()
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return nil, err
 	}

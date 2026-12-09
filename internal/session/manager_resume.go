@@ -125,6 +125,7 @@ func (m *Manager) resumeSession(ctx context.Context, target string, mode resumeM
 	if session, ok := m.Get(target); ok {
 		return m.waitForResumedSession(ctx, target, session)
 	}
+	defer m.trackSessionStartAdmission()()
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return nil, err
 	}
