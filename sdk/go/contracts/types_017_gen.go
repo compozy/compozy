@@ -56,6 +56,7 @@ type SessionDerivationPayload struct {
 	InheritedMessageCount *int        `json:"inherited_message_count,omitzero"`
 	ReplayMessageCount    *int        `json:"replay_message_count,omitzero"`
 	ReplayOmittedCount    *int        `json:"replay_omitted_count,omitzero"`
+	CopyOmittedCount      *int        `json:"copy_omitted_count,omitzero"`
 }
 
 type SessionEvent struct {

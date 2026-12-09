@@ -352,6 +352,18 @@ func (s *MoveService) moveDirectory(row *store.SessionMove) string {
 	return filepath.Join(s.manager.homePaths.SessionsDir, row.SessionID, "moves", row.MoveID)
 }
 
+func moveWritersCovered(current, confirmed []MoveWriter) bool {
+	for _, writer := range current {
+		if !slices.ContainsFunc(confirmed, func(approved MoveWriter) bool {
+			return writer.ID == approved.ID && writer.Kind == approved.Kind &&
+				writer.PID == approved.PID && writer.StartedAt.Equal(approved.StartedAt)
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
 func equalMoveWriters(left, right []MoveWriter) bool {
 	return slices.EqualFunc(sortedMoveWriters(left), sortedMoveWriters(right), func(a, b MoveWriter) bool {
 		return a.ID == b.ID && a.Kind == b.Kind && a.Name == b.Name && a.Command == b.Command &&

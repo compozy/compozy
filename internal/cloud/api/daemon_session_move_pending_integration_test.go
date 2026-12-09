@@ -29,11 +29,14 @@ import (
 )
 
 const (
-	moveFixtureHold         = "Wait at the turn barrier."
-	moveFixturePropose      = "Propose moving this session."
-	moveFixtureProposeHold  = "Propose a move and wait at the barrier."
-	moveFixtureContinuation = "Continue with the plan from the proposal card."
-	moveFixtureKeepSource   = "Stay on the source."
+	moveFixtureHold           = "Wait at the turn barrier."
+	moveFixturePropose        = "Propose moving this session."
+	moveFixtureProposeNamed   = "Propose moving to the build computer."
+	moveFixtureProposeUnknown = "Propose moving to an unknown computer."
+	moveFixtureNamedComputer  = "Review build computer"
+	moveFixtureProposeHold    = "Propose a move and wait at the barrier."
+	moveFixtureContinuation   = "Continue with the plan from the proposal card."
+	moveFixtureKeepSource     = "Stay on the source."
 )
 
 type moveACPFixture struct {
@@ -66,8 +69,22 @@ func newMoveACPFixture(t *testing.T) moveACPFixture {
 	propose := toolspkg.ToolIDSessionComputerMovePropose.String()
 	hold := acpmock.Step{Kind: acpmock.StepKindCommand, Command: curl, ExpectExitCode: new(0),
 		Args: []string{"--fail", "--silent", "--noproxy", "*", "--max-time", "60", barrier.URL}}
-	proposal := acpmock.Step{Kind: acpmock.StepKindNativeToolCall, ToolID: propose, ToolCallID: "fixture-move-proposal",
-		RawInput: []byte(`{"continuation_prompt":"` + moveFixtureContinuation + `","reason":"The devbox can finish this task."}`)}
+	proposal := acpmock.Step{
+		Kind:       acpmock.StepKindNativeToolCall,
+		ToolID:     propose,
+		ToolCallID: "fixture-move-proposal",
+		RawInput: []byte(
+			`{"continuation_prompt":"` + moveFixtureContinuation + `","reason":"The devbox can finish this task."}`,
+		),
+	}
+	namedProposal := proposal
+	namedProposal.ToolCallID = "fixture-named-move-proposal"
+	namedProposal.RawInput = []byte(
+		`{"computer":"` + moveFixtureNamedComputer + `","continuation_prompt":"` + moveFixtureContinuation + `"}`,
+	)
+	unknownProposal := proposal
+	unknownProposal.ToolCallID = "fixture-unknown-move-proposal"
+	unknownProposal.RawInput = []byte(`{"computer":"Unknown proposal computer"}`)
 	heldProposal := proposal
 	heldProposal.ToolCallID = "fixture-held-move-proposal"
 	fixture := acpmock.Fixture{Version: acpmock.FixtureVersion, Agents: []acpmock.AgentFixture{{
@@ -79,7 +96,21 @@ func newMoveACPFixture(t *testing.T) moveACPFixture {
 				{Kind: acpmock.StepKindAssistant, Text: "Barrier released."},
 			}},
 			{Name: "propose", Match: acpmock.TurnMatch{UserText: moveFixturePropose}, Steps: []acpmock.Step{proposal}},
-			{Name: "propose-and-hold", Match: acpmock.TurnMatch{UserText: moveFixtureProposeHold}, Steps: []acpmock.Step{heldProposal, hold}},
+			{
+				Name:  "propose-named",
+				Match: acpmock.TurnMatch{UserText: moveFixtureProposeNamed},
+				Steps: []acpmock.Step{namedProposal},
+			},
+			{
+				Name:  "propose-unknown",
+				Match: acpmock.TurnMatch{UserText: moveFixtureProposeUnknown},
+				Steps: []acpmock.Step{unknownProposal},
+			},
+			{
+				Name:  "propose-and-hold",
+				Match: acpmock.TurnMatch{UserText: moveFixtureProposeHold},
+				Steps: []acpmock.Step{heldProposal, hold},
+			},
 			{Name: "continue-local", Match: acpmock.TurnMatch{UserTextContains: moveFixtureKeepSource},
 				Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Continuing on the source."}}},
 		},
@@ -228,6 +259,42 @@ func TestDaemonSessionMovePending(t *testing.T) {
 
 // IT-009. The proposal is made through the real hosted MCP transport of the provider.
 func TestDaemonSessionMoveAgentProposal(t *testing.T) {
+	t.Run("Should accept named and omitted suggestions and reject an unknown computer", func(t *testing.T) {
+		fixture := newMoveACPFixture(t)
+		lab := newMoveDaemonLab(t, t.TempDir(), nil, moveLabOptions{sourceACP: fixture.configure})
+		lab.source.uds(t, http.MethodPatch, "/api/computers/"+string(lab.targetID), contract.PatchComputerRequest{
+			Name: new(moveFixtureNamedComputer),
+		}).expect(t, http.StatusOK, moveFixtureNamedComputer)
+		for _, prompt := range []string{moveFixtureProposeNamed, moveFixtureProposeUnknown, moveFixturePropose} {
+			id := lab.session(t, prompt)
+			response := moveFixtureSubmitPrompt(t, lab, id, prompt)
+			raw, err := io.ReadAll(response.Body)
+			if err != nil || response.StatusCode != http.StatusOK {
+				t.Fatalf("%q: HTTP %d %s %v", prompt, response.StatusCode, raw, err)
+			}
+			if prompt == moveFixtureProposeUnknown {
+				if !bytes.Contains(raw, []byte("computer_not_found")) &&
+					!bytes.Contains(raw, []byte("This computer doesn't exist.")) {
+					t.Fatalf("unknown computer result = %s", raw)
+				}
+				reply := lab.source.uds(t, http.MethodGet, controllerSessions+"/"+id, nil)
+				reply.expect(t, http.StatusOK, id)
+				if card := authJSON[contract.SessionResponse](t, reply).Session.ComputerMoveRequest; card != nil {
+					t.Fatalf("unknown computer created a card: %+v", card)
+				}
+				continue
+			}
+			card := readMoveFixtureProposal(t, lab, id)
+			if prompt == moveFixtureProposeNamed {
+				if card.Computer == nil || card.Computer.ID != string(lab.targetID) {
+					t.Fatalf("named suggestion = %+v", card.Computer)
+				}
+			} else if card.Computer != nil {
+				t.Fatalf("omitted suggestion = %+v", card.Computer)
+			}
+		}
+	})
+
 	t.Run("Should start on confirmation with the agent's continuation prompt", func(t *testing.T) {
 		fixture := newMoveACPFixture(t)
 		lab := newMoveDaemonLab(t, t.TempDir(), nil, moveLabOptions{sourceACP: fixture.configure})
@@ -270,6 +337,13 @@ func TestDaemonSessionMoveReconfirmAndDismiss(t *testing.T) {
 				startMoveFixtureWriter(t, terminals, owner)
 				release()
 				view := waitFixtureWriterRevision(t, controller, move.MoveID, 2)
+				reply := lab.source.uds(t, http.MethodGet, controllerSessions+"/"+owner.ID, nil)
+				reply.expect(t, http.StatusOK, "writers_changed")
+				ownerMove := authJSON[contract.SessionResponse](t, reply).Session.ComputerMove
+				if ownerMove == nil || ownerMove.Writers == nil || len(ownerMove.Writers.Current) != 1 ||
+					ownerMove.Writers.Current[0].ID != view.Writers.Current[0].ID {
+					t.Fatalf("source session review = %+v, controller review = %+v", ownerMove, view.Writers)
+				}
 				if surface == "HTTP" {
 					startMoveFixtureWriter(t, terminals, owner)
 					reply := controller.request(t, http.MethodPost, move.StatusURL+"/confirm", writerConfirmation(view))

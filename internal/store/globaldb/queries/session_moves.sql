@@ -151,9 +151,11 @@ DELETE FROM session_moves WHERE move_id = ? AND phase = 'abort_unverified';
 -- name: ListUnsettledMoveEffects :many
 SELECT * FROM session_moves
 WHERE (role = 'source' AND phase = 'aborted' AND snapshot_json <> ''
-       AND COALESCE(json_extract(snapshot_json, '$.abort_settled'), 0) = 0)
+       AND CASE WHEN protocol = sqlc.arg(protocol)
+           THEN COALESCE(json_extract(snapshot_json, '$.abort_settled'), 0) = 0 ELSE 1 END)
    OR (phase = 'active' AND owned_resources_json <> ''
-       AND COALESCE(json_extract(owned_resources_json, '$.arrival_settled'), 0) = 0)
+       AND CASE WHEN protocol = sqlc.arg(protocol)
+           THEN COALESCE(json_extract(owned_resources_json, '$.arrival_settled'), 0) = 0 ELSE 1 END)
 ORDER BY created_at, move_id;
 
 -- name: GetSessionMoveRouteByKey :one
@@ -186,8 +188,10 @@ WHERE role = 'source' AND phase = 'moved'
   AND (worktree_disposition = 'pending'
     OR (bundle_path <> '' AND retained_until < sqlc.arg(expired_before))
     OR (worktree_disposition = 'removed' AND snapshot_json <> ''
-      AND json_extract(snapshot_json, '$.Capture.MoveID') <> ''
-      AND COALESCE(json_extract(snapshot_json, '$.snapshot_refs_dropped'), 0) = 0))
+      AND CASE WHEN protocol = sqlc.arg(protocol)
+          THEN json_extract(snapshot_json, '$.Capture.MoveID') <> ''
+            AND COALESCE(json_extract(snapshot_json, '$.snapshot_refs_dropped'), 0) = 0
+          ELSE 1 END))
 ORDER BY created_at, move_id;
 
 -- name: ListRetainedMoveCheckouts :many

@@ -129,7 +129,11 @@ func runMoveToComputer(cmd *cobra.Command, deps commandDeps, sessionID string, f
 	}
 	if len(preflight.Targets) > 0 {
 		target := preflight.Targets[0]
-		if target.Refusal != nil && target.Refusal.Code == "move_branch_held_by_retained_worktree" && target.ReleasePreview != nil {
+		if target.Profile != nil {
+			request.Target.Profile = target.Profile.ID
+		}
+		if target.Refusal != nil && target.Refusal.Code == "move_branch_held_by_retained_worktree" &&
+			target.ReleasePreview != nil {
 			preview := target.ReleasePreview
 			request.ReleaseRetained = &contract.ComputerMoveReleaseInput{WorktreeID: preview.WorktreeID, PreviewDigest: preview.PreviewDigest}
 			preflight.Eligible = true
@@ -142,9 +146,6 @@ func runMoveToComputer(cmd *cobra.Command, deps commandDeps, sessionID string, f
 		}
 		if !flags.addProject || refusal == nil || !refusal.CanAddProject {
 			return withCommandExitCode(2, cliMoveError(refusal))
-		}
-		if len(preflight.Targets) == 1 && preflight.Targets[0].Profile != nil {
-			request.Target.Profile = preflight.Targets[0].Profile.ID
 		}
 	}
 	if err := confirmComputerMove(cmd, preflight, flags.yes); err != nil {
@@ -185,8 +186,17 @@ func confirmComputerMove(cmd *cobra.Command, result contract.ComputerMovePreflig
 		fmt.Fprintf(out, "Stops     %s · %s\n", writer.Name, writer.Command)
 	}
 	if capture := result.Capture; capture != nil && capture.IgnoredEntries > 0 {
-		fmt.Fprintf(out, "Warning   %d ignored items (%d bytes) on %s are excluded from the move.\n",
-			capture.IgnoredEntries, capture.IgnoredBytes, result.SourceName)
+		size := moveIgnoredSize(capture.IgnoredBytes)
+		if capture.IgnoredBytesPartial {
+			size = "at least " + size
+		}
+		fmt.Fprintf(
+			out,
+			"Warning   %d ignored items (%s) in the worktree on %s are deleted when the worktree is removed.\n",
+			capture.IgnoredEntries,
+			size,
+			result.SourceName,
+		)
 	}
 	action := "Move"
 	if target.ReleasePreview != nil {
@@ -207,6 +217,16 @@ func confirmComputerMove(cmd *cobra.Command, result contract.ComputerMovePreflig
 	default:
 		return withCommandExitCode(3, errors.New("Move cancelled."))
 	}
+}
+
+func moveIgnoredSize(bytes int64) string {
+	units := [...]string{"B", "KB", "MB", "GB", "TB", "PB", "EB"}
+	size, unit := float64(bytes), 0
+	for size >= 1024 && unit < len(units)-1 {
+		size /= 1024
+		unit++
+	}
+	return strings.TrimSuffix(fmt.Sprintf("%.1f", size), ".0") + " " + units[unit]
 }
 
 func waitForComputerMove(cmd *cobra.Command, client computerMoveClient, id string) error {

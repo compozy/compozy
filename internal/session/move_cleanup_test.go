@@ -89,6 +89,34 @@ func TestRecoverMovedCheckout(t *testing.T) {
 	}
 }
 
+// IT-007. The source journal still completes after the sealed session is deleted.
+func TestCompleteMoveAfterCommittedSourceDeletion(t *testing.T) {
+	t.Parallel()
+	target := newMoveTargetFixture(t)
+	ws, runner, worktrees := moveRecoveryWorktrees(t, &target)
+	target.s.worktrees = worktrees()
+	runMoveRecoveryGit(t, runner, ws.Root, "init", "-b", "main")
+	runMoveRecoveryGit(t, runner, ws.Root, "-c", "user.name=Move Tests",
+		"-c", "user.email=move@example.test", "commit", "--no-gpg-sign", "--allow-empty", "-m", "target base")
+	f := newMovedForkFixture(t, false, &target)
+	committed := f.requireSealed(t, store.MoveCommitted)
+	requireMoveOK(t, f.h.manager.Delete(t.Context(), f.source.ID))
+	_, err := f.h.manager.Status(t.Context(), f.source.ID)
+	requireMoveError(t, err, ErrSessionNotFound)
+
+	receipt, err := target.s.Activate(t.Context(), committed.MoveID, committed.DecisionToken, "controller")
+	requireMoveOK(t, err)
+	requireMoveOK(t, f.s.Complete(t.Context(), receipt, "controller"))
+	moved, err := f.s.Journal(t.Context(), committed.MoveID)
+	requireMoveOK(t, err)
+	wantReceipt, err := moveJSONText(receipt)
+	requireMoveOK(t, err)
+	requireMoveEqual(t, wantReceipt, moved.ActivationReceiptJSON)
+	requireMoveEqual(t, store.MoveMoved, moved.Phase)
+	requireMoveEqual(t, "removed", moved.WorktreeDisposition)
+	requireMoveOK(t, f.s.Complete(t.Context(), receipt, "controller"))
+}
+
 // UT-073. Bundle expiry and snapshot retention are independent.
 func TestMovedBundleRetention(t *testing.T) {
 	for _, tc := range []struct {

@@ -200,7 +200,7 @@ func TestPendingSessionMoveInputRace(t *testing.T) {
 	})
 }
 
-func TestPendingSessionMoveRecovery(t *testing.T) {
+func TestPendingSessionMoveReplaysAdmittedJSONAfterRestart(t *testing.T) {
 	t.Parallel()
 	// UT-034, UT-135 and UT-141. Recreate the runtime with the same durable rows.
 	for _, tc := range []struct {
@@ -271,6 +271,35 @@ func remoteMoveTestGrant() MoveGrant {
 // UT-114. An approval applies only to the writer revision observed by the operator.
 func TestPendingSessionMoveWriterConfirmation(t *testing.T) {
 	t.Parallel()
+	t.Run("Should freeze when an approved writer exits before the turn drains", func(t *testing.T) {
+		t.Parallel()
+		_, source, moves, input := newMoveTestSource(t)
+		release := holdMoveTurn(t, source)
+		approved := []MoveWriter{{ID: "exits", Kind: "process"}, {ID: "stays", Kind: "process"}}
+		input.Admission.ConfirmedWriters = approved
+		var exited atomic.Bool
+		moves.env.ListWriters = func(context.Context, *Info) ([]MoveWriter, error) {
+			if exited.Load() {
+				return approved[1:], nil
+			}
+			return approved, nil
+		}
+		moves.env.StopWriter = func(_ context.Context, _ *Info, writer MoveWriter) error {
+			if writer.ID != "stays" {
+				return errors.New("attempted to stop the exited writer")
+			}
+			return nil
+		}
+		moves.worktrees = moveTestWorktrees{capture: fixtureMoveCapture}
+		row, err := moves.Admit(t.Context(), input)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, store.MovePending, row.Phase)
+		exited.Store(true)
+		release()
+		requireMoveOK(t, moves.Recover(t.Context()))
+		row = completedMoveSource(t, moves, store.MoveExporting)
+		requireMoveEqual(t, approved[1:], ReadMoveJournalFacts(row).StoppedWriters)
+	})
 	t.Run("Should let writers continue until a fresh revision is confirmed", func(t *testing.T) {
 		t.Parallel()
 		h, source, moves, input := newMoveTestSource(t)

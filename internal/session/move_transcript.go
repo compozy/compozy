@@ -287,8 +287,8 @@ func (m *Manager) importMoveReplay(copied movedTranscript, manifest MoveManifest
 	return &store.SessionImportedContext{
 		Kind: store.LineageKindMove, SourceSessionID: manifest.Source.SessionID,
 		SourceComputerName: manifest.Source.Name, OriginAgentName: manifest.Session.AgentName,
-		MessagesJSON: string(data), Bytes: len(data), MessageCount: len(bounded),
-		Truncated: stats.OmittedCount+copied.OmittedCount > 0, OmittedCount: stats.OmittedCount + copied.OmittedCount,
+		MessagesJSON: string(data), Bytes: len(data), MessageCount: stats.MessageCount,
+		Truncated: stats.Truncated, OmittedCount: stats.OmittedCount,
 		SourceGeneration: manifest.Generation, SourceEpoch: 1, CreatedAt: m.now().UTC().Truncate(time.Nanosecond),
 	}, nil
 }

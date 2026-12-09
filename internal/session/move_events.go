@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json/v2"
+	"slices"
 
 	"github.com/oklog/ulid/v2"
 
@@ -59,7 +60,15 @@ func (m *Manager) publishMoveTransition(ctx context.Context, row store.SessionMo
 	}
 	if row.ErrorCode != "" {
 		data["error"] = map[string]string{"code": row.ErrorCode, "message": row.ErrorMessage}
-		data["stopped_writers"] = ReadMoveJournalFacts(row).StoppedWriters
+		data["stopped_writers"] = moveEventWriters(ReadMoveJournalFacts(row).StoppedWriters)
 	}
 	m.PublishMoveEvent(ctx, row.SessionID, kind, row.MoveID, data)
+}
+
+func moveEventWriters(writers []MoveWriter) []MoveWriter {
+	projected := slices.Clone(writers)
+	for i := range projected {
+		projected[i].ID = writers[i].ApprovalID()
+	}
+	return projected
 }

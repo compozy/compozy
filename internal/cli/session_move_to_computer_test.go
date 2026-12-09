@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json/v2"
+	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -10,6 +11,7 @@ import (
 
 type moveCommandClient struct {
 	DaemonClient
+	capture      *contract.ComputerMoveCapture
 	refusal      *contract.ComputerMoveRefusal
 	terminal     *contract.ComputerMoveRefusal
 	phase        string
@@ -19,10 +21,20 @@ type moveCommandClient struct {
 	request      contract.StartComputerMoveRequest
 }
 
-func (c *moveCommandClient) PreflightComputerMove(context.Context, contract.StartComputerMoveRequest) (contract.ComputerMovePreflightResponse, error) {
-	return contract.ComputerMovePreflightResponse{Eligible: c.refusal == nil, Refusal: c.refusal,
-		Targets: []contract.ComputerMovePreflightTarget{{ComputerName: "Target"}},
-		Writers: []contract.ComputerMoveWriterPayload{{ID: "proc_1", Name: "dev server"}}}, nil
+func (c *moveCommandClient) PreflightComputerMove(
+	context.Context,
+	contract.StartComputerMoveRequest,
+) (contract.ComputerMovePreflightResponse, error) {
+	return contract.ComputerMovePreflightResponse{
+		Eligible:   c.refusal == nil,
+		Refusal:    c.refusal,
+		SourceName: "MacBook",
+		Capture:    c.capture,
+		Targets: []contract.ComputerMovePreflightTarget{
+			{ComputerName: "Target", Profile: &contract.ComputerMoveProfile{ID: "profile_work"}},
+		},
+		Writers: []contract.ComputerMoveWriterPayload{{ID: "proc_1", Name: "dev server"}},
+	}, nil
 }
 func (c *moveCommandClient) StartComputerMove(_ context.Context, input contract.StartComputerMoveRequest) (contract.StartComputerMoveResponse, error) {
 	c.request = input
@@ -70,8 +82,35 @@ func TestSessionMoveToComputerCommand(t *testing.T) {
 				t.Fatalf("move result %s, %v", out, err)
 			}
 			if client.request.Source.Computer != "source" || client.request.Target.Computer != "cmp_target" ||
-				len(client.request.ConfirmedWriters) != 1 || client.request.ConfirmedWriters[0] != "proc_1" || client.request.IdempotencyKey == "" {
+				client.request.Target.Profile != "profile_work" ||
+				len(
+					client.request.ConfirmedWriters,
+				) != 1 || client.request.ConfirmedWriters[0] != "proc_1" || client.request.IdempotencyKey == "" {
 				t.Fatalf("admitted request = %+v", client.request)
+			}
+		})
+	}
+}
+
+func TestSessionMoveWarnsBeforeDeletingIgnoredItems(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		size    string
+		partial bool
+	}{
+		{size: "312 MB"},
+		{size: "at least 312 MB", partial: true},
+	} {
+		t.Run(tc.size, func(t *testing.T) {
+			t.Parallel()
+			client := &moveCommandClient{capture: &contract.ComputerMoveCapture{
+				IgnoredEntries: 4, IgnoredBytes: 312 << 20, IgnoredBytesPartial: tc.partial,
+			}}
+			_, stderr, err := executeRootCommand(t, newTestDeps(t, client),
+				"session", "move-to-computer", "sess_source", "--to", "Target", "--yes", "--no-wait")
+			want := "4 ignored items (" + tc.size + ") in the worktree on MacBook are deleted when the worktree is removed."
+			if err != nil || !strings.Contains(stderr, want) {
+				t.Fatalf("confirmation = %q, %v, want %q", stderr, err, want)
 			}
 		})
 	}

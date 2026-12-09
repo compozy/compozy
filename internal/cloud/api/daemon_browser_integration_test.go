@@ -58,6 +58,16 @@ func TestDaemonHostedBrowser(t *testing.T) {
 			expect(t, http.StatusOK, "moves")
 		browser.request(t, hostname, http.MethodGet, fixtureMovePath+"/mv_unknown", nil, "", "").receipt().
 			expect(t, http.StatusNotFound, "move_not_found")
+		location := browser.request(t, hostname, http.MethodGet, fixtureMovePath+"/resolve?session_id="+sessionID, nil, "", "").
+			receipt()
+		location.expect(t, http.StatusOK, sessionID)
+		if got := authJSON[contract.ComputerMoveLocation](
+			t,
+			location,
+		); got.Location.SessionID != sessionID ||
+			got.LastSeen {
+			t.Fatalf("browser move location = %+v", got)
+		}
 		browser.request(t, hostname, http.MethodPost, fixtureMovePath, nil, "", "").receipt().
 			expect(t, http.StatusForbidden, "remote_bridge_browser_denied")
 		browser.request(t, hostname, http.MethodGet, fixtureMovePath+"/peer/list-open", nil, "", "").receipt().

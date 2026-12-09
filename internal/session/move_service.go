@@ -111,6 +111,14 @@ type MoveWriter struct {
 	Command   string    `json:"command,omitempty"`
 }
 
+// ApprovalID binds a reviewed writer to the process incarnation that was listed.
+func (w MoveWriter) ApprovalID() string {
+	if w.PID == 0 {
+		return w.ID
+	}
+	return fmt.Sprintf("%s:%d:%d", w.ID, w.PID, w.StartedAt.UnixNano())
+}
+
 type MoveMonitor struct {
 	Branch      string `json:"branch,omitempty"`
 	Undelivered bool   `json:"undelivered,omitempty"`
@@ -212,10 +220,16 @@ func NewMoveService(manager *Manager, journal MoveJournal, worktrees MoveWorktre
 
 func (s *MoveService) Journal(ctx context.Context, id string) (store.SessionMove, error) {
 	row, found, err := s.journal.SessionMove(ctx, id)
-	if err == nil && !found {
-		err = ErrMoveNotFound
+	if err != nil {
+		return row, err
 	}
-	return row, err
+	if !found {
+		return row, ErrMoveNotFound
+	}
+	if _, err := remoteproto.MoveProtocol(row.Protocol); err != nil {
+		return row, fmt.Errorf("session move %s: %w", id, err)
+	}
+	return row, nil
 }
 
 func (s *MoveService) ListOpen(ctx context.Context) ([]store.SessionMove, error) {

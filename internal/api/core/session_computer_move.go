@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sessionmove"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -30,9 +32,9 @@ func computerMovePayload(move *store.SessionMove) *contract.ComputerMovePayload 
 		}
 	}
 	var writers struct {
-		Current   []contract.ComputerMoveWriterPayload `json:"current,case:ignore"`
-		Confirmed []contract.ComputerMoveWriterPayload `json:"confirmed,case:ignore"`
-		Stopped   []contract.ComputerMoveWriterPayload `json:"stopped,case:ignore"`
+		Current   []session.MoveWriter `json:"current,case:ignore"`
+		Confirmed []session.MoveWriter `json:"confirmed,case:ignore"`
+		Stopped   []session.MoveWriter `json:"stopped,case:ignore"`
 	}
 	if move.WritersJSON != "" && (move.PendingReason == "writers_changed" || move.ErrorCode != "") {
 		if err := json.Unmarshal([]byte(move.WritersJSON), &writers); err != nil {
@@ -42,13 +44,14 @@ func computerMovePayload(move *store.SessionMove) *contract.ComputerMovePayload 
 	if move.PendingReason == "writers_changed" {
 		payload.Writers = &contract.ComputerMoveWritersPayload{
 			Revision:  move.WritersRevision,
-			Current:   append([]contract.ComputerMoveWriterPayload{}, writers.Current...),
-			Confirmed: append([]contract.ComputerMoveWriterPayload{}, writers.Confirmed...),
+			Current:   sessionmove.PublicWriters(writers.Current),
+			Confirmed: sessionmove.PublicWriters(writers.Confirmed),
 		}
 	}
 	if move.ErrorCode != "" {
 		payload.Error = &contract.ComputerMoveErrorPayload{
-			Code: move.ErrorCode, Message: move.ErrorMessage, StoppedWriters: writers.Stopped,
+			Code: move.ErrorCode, Message: move.ErrorMessage,
+			StoppedWriters: sessionmove.PublicWriters(writers.Stopped),
 		}
 	}
 	return payload

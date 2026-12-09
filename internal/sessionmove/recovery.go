@@ -64,6 +64,10 @@ func (c *Coordinator) recover(ctx context.Context) {
 	known := make(map[string]bool, len(routes))
 	for _, route := range routes {
 		known[route.MoveID] = true
+		if _, err := remoteproto.MoveProtocol(route.Protocol); err != nil {
+			c.logger.WarnContext(ctx, "recover session move route", "move_id", route.MoveID, "error", err)
+			continue
+		}
 		if !terminalPhase(route.Phase) && route.Phase != "refused" {
 			c.resumeDecision(ctx, route, "")
 		}
@@ -92,9 +96,12 @@ func (c *Coordinator) recover(ctx context.Context) {
 }
 
 func (c *Coordinator) adopt(ctx context.Context, source Journal, confirmed bool) (store.SessionMoveRoute, error) {
-	c.commands.Lock()
-	defer c.commands.Unlock()
 	id := source.Row.MoveID
+	unlock, err := c.lockCommand(ctx, moveCommandKey{id: id})
+	if err != nil {
+		return store.SessionMoveRoute{}, err
+	}
+	defer unlock()
 	route, found, err := c.routes.SessionMoveRoute(ctx, id)
 	if found || err != nil {
 		return route, err

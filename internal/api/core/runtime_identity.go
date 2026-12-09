@@ -21,9 +21,13 @@ func (h *BaseHandlers) GetRuntimeIdentity(c *gin.Context) {
 	if reader, ok := h.DrainController.(DaemonReadinessReporter); ok {
 		readiness = reader.DaemonReadiness()
 	}
+	var capabilities []string
+	if h.MoveCoordinator != nil {
+		capabilities = append(capabilities, remoteproto.SessionMoveProtocol)
+	}
 	c.JSON(http.StatusOK, contract.RuntimeIdentityPayload{
 		SchemaVersion: contract.StatusSchemaVersion,
-		Capabilities:  []string{remoteproto.SessionMoveProtocol},
+		Capabilities:  capabilities,
 		Daemon: contract.DaemonIdentityPayload{
 			PID:         h.PID(),
 			StartedAt:   h.StartedAt,

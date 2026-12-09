@@ -32258,6 +32258,10 @@
       },
       "SessionDerivationPayload": {
         "properties": {
+          "copy_omitted_count": {
+            "nullable": true,
+            "type": "integer"
+          },
           "first_prompt": {
             "type": "string"
           },

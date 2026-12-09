@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"sync/atomic"
@@ -316,6 +317,46 @@ func TestSessionMovePreparedActivation(t *testing.T) {
 		requireMoveOK(t, err)
 		requireMoveEqual(t, store.MoveActive, row.Phase)
 	})
+}
+
+func TestPreparedMoveKeepsCopyAndReplayOmissionsSeparate(t *testing.T) {
+	t.Parallel()
+	f := newMoveTargetFixture(t)
+	copied := movedTranscript{Generation: f.manifest.Generation, ChainRoot: f.manifest.ChainRoot}
+	for i := range 16 {
+		copied.Items = append(copied.Items,
+			moveTestText(fmt.Sprintf("earlier-%d", i), "user", strings.Repeat("earlier work ", 1024)))
+	}
+	data, err := fitMovedTranscript(&copied, f.s.options.MaxTranscriptBytes)
+	requireMoveOK(t, err)
+	requireMoveEqual(t, 0, copied.OmittedCount)
+	f.manifest.Parts[1] = describeMovePart("transcript", data)
+	receipt, err := f.s.Prepare(
+		t.Context(),
+		f.manifest,
+		"controller",
+		func(ctx context.Context, part MovePart) (io.ReadCloser, error) {
+			if part.Name == "transcript" {
+				return io.NopCloser(bytes.NewReader(data)), nil
+			}
+			return f.open(ctx, part)
+		},
+	)
+	requireMoveOK(t, err)
+	info, err := f.h.manager.Status(t.Context(), receipt.SessionID)
+	requireMoveOK(t, err)
+	derivation := info.Derivation
+	if derivation == nil || derivation.History == nil || derivation.History.CopyOmittedCount == nil {
+		t.Fatalf("prepared derivation = %+v", derivation)
+	}
+	requireMoveEqual(t, store.LineageKindMove, derivation.Kind)
+	requireMoveEqual(t, f.manifest.Source.SessionID, derivation.SourceSessionID)
+	history := derivation.History
+	requireMoveEqual(t, 0, *history.CopyOmittedCount)
+	requireMoveEqual(t, len(copied.Items), history.MessageCount)
+	if history.ReplayOmittedCount == 0 || history.ReplayMessageCount+history.ReplayOmittedCount != len(copied.Items) {
+		t.Fatalf("prepared replay counts = %+v, copied items = %d", history, len(copied.Items))
+	}
 }
 
 func TestSessionMoveTargetCheck(t *testing.T) {

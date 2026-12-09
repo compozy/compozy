@@ -77,14 +77,22 @@ func TestDaemonSessionMoveAddProject(t *testing.T) {
 		id := lab.session(t, "Move into an existing project")
 		request := lab.request(id, "existing-project")
 		request.AddProject = true
+		preflight := lab.source.uds(t, http.MethodPost, fixtureMovePath+"/preflight", request)
+		preflight.expect(t, http.StatusOK, `"eligible":true`)
+		target := authJSON[contract.ComputerMovePreflightResponse](t, preflight).Targets[0]
+		if target.Branch == nil || target.Profile == nil {
+			t.Fatalf("preflight did not bind the branch and profile: %+v", target)
+		}
+		request.Target.Profile = target.Profile.ID
 		raw := invokeMoveTool(t, lab.source, "session_computer_move_start", "", "", request)
 		var start contract.StartComputerMoveResponse
 		if err := json.Unmarshal(raw, &start); err != nil || start.MoveID == "" {
 			t.Fatalf("start via native tool = %s, %v", raw, err)
 		}
 		move := lab.wait(t, start.MoveID, "moved")
-		if !regexp.MustCompile(`^main-moved-[0-9a-f]{4}$`).MatchString(move.TargetBranch) {
-			t.Fatalf("target branch = %q, want a derived name from main", move.TargetBranch)
+		if !regexp.MustCompile(`^main-moved-[0-9a-f]{4}$`).MatchString(target.Branch.TargetName) ||
+			move.TargetBranch != target.Branch.TargetName {
+			t.Fatalf("preflight branch = %q, imported branch = %q", target.Branch.TargetName, move.TargetBranch)
 		}
 		if branch := strings.TrimSpace(runMoveGit(t, lab.targetProject, "branch", "--show-current")); branch != "main" {
 			t.Fatalf("existing root branch = %q, want main", branch)

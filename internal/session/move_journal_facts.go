@@ -3,8 +3,10 @@ package session
 import (
 	"context"
 	"encoding/json/v2"
+	"slices"
 	"time"
 
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -50,10 +52,17 @@ func ReadMoveJournalFacts(row store.SessionMove) MoveJournalFacts {
 }
 
 func (s *MoveService) ListPeerMoves(ctx context.Context) ([]store.SessionMove, error) {
+	var rows []store.SessionMove
+	var err error
 	if journal, ok := s.journal.(interface {
 		ListPeerSessionMoves(context.Context, time.Time) ([]store.SessionMove, error)
 	}); ok {
-		return journal.ListPeerSessionMoves(ctx, s.manager.now().Add(-24*time.Hour))
+		rows, err = journal.ListPeerSessionMoves(ctx, s.manager.now().Add(-24*time.Hour))
+	} else {
+		rows, err = s.ListOpen(ctx)
 	}
-	return s.ListOpen(ctx)
+	return slices.DeleteFunc(rows, func(row store.SessionMove) bool {
+		_, err := remoteproto.MoveProtocol(row.Protocol)
+		return err != nil
+	}), err
 }

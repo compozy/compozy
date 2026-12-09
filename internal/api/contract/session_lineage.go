@@ -6,8 +6,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-// SessionDerivationPayload summarizes how a continued or forked session was seeded.
-// It is present only on sessions whose lineage kind is continue or fork.
+// SessionDerivationPayload summarizes how a continued, forked, or moved session was seeded.
 type SessionDerivationPayload struct {
 	ForkedFromMoved bool              `json:"forked_from_moved,omitzero"`
 	Kind            store.LineageKind `json:"kind"`
@@ -21,6 +20,8 @@ type SessionDerivationPayload struct {
 	// Replay counts describe the bounded replay, including the fallback for native forks.
 	ReplayMessageCount *int `json:"replay_message_count,omitzero"`
 	ReplayOmittedCount *int `json:"replay_omitted_count,omitzero"`
+	// CopyOmittedCount counts transcript items omitted by the move copy budget.
+	CopyOmittedCount *int `json:"copy_omitted_count,omitzero"`
 }
 
 // SessionLineagePayloadFromStore converts durable session lineage metadata into

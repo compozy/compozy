@@ -15,22 +15,36 @@ type ChainLocation struct {
 	Next *contract.ComputerMoveParty `json:"next,omitempty"`
 }
 
-func (c *Coordinator) ResolveChain(ctx context.Context, computer, id string) (contract.ComputerMoveLocation, error) {
+func (c *Coordinator) ResolveChain(
+	ctx context.Context,
+	computer, id string,
+	localStart, localOnly bool,
+) (contract.ComputerMoveLocation, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, "/\\") {
 		return contract.ComputerMoveLocation{}, refusal("invalid_request", "A session id is required.")
 	}
+	if localStart && computer != "" && computer != "local" && !c.local(computer) {
+		return contract.ComputerMoveLocation{}, session.ErrMoveNotFound
+	}
 	start, err := c.resolve(ctx, computer)
 	if err != nil {
 		return contract.ComputerMoveLocation{}, err
 	}
-	return followMoveChain(ctx, party(start, id), func(ctx context.Context, at contract.ComputerMoveParty) (ChainLocation, error) {
-		if at.ComputerID == "" || c.local(at.ComputerID) {
-			return c.peer.chainLocation(ctx, at.SessionID)
-		}
-		return callPeer[ChainLocation](ctx, c.client, at.ComputerID, "chain-location", at.SessionID, nil)
-	})
+	return followMoveChain(
+		ctx,
+		party(start, id),
+		func(ctx context.Context, at contract.ComputerMoveParty) (ChainLocation, error) {
+			if at.ComputerID == "" || c.local(at.ComputerID) {
+				return c.peer.chainLocation(ctx, at.SessionID)
+			}
+			if localOnly {
+				return ChainLocation{}, session.ErrMoveNotFound
+			}
+			return callPeer[ChainLocation](ctx, c.client, at.ComputerID, "chain-location", at.SessionID, nil)
+		},
+	)
 }
 
 func followMoveChain(

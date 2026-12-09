@@ -8898,6 +8898,7 @@ export type SessionConversationRewindResponse = {
 };
 
 export type SessionDerivationPayload = {
+  copy_omitted_count?: number | null;
   first_prompt: string;
   forked_from_moved?: boolean;
   inherited_message_count?: number | null;

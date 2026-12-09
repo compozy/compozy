@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
@@ -74,7 +75,7 @@ func (g *SessionRepo) DeleteUnverifiedMoveAbort(ctx context.Context, id string) 
 }
 
 func (g *SessionRepo) ListUnsettledMoveEffects(ctx context.Context) ([]store.SessionMove, error) {
-	rows, err := g.readQueries.ListUnsettledMoveEffects(ctx)
+	rows, err := g.readQueries.ListUnsettledMoveEffects(ctx, remoteproto.SessionMoveProtocol)
 	if err != nil {
 		return nil, err
 	}

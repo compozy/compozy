@@ -37,7 +37,7 @@ type Coordinator struct {
 	publish  func(context.Context, string, contract.ComputerMoveProgress)
 	ctx      context.Context
 	cancel   context.CancelFunc
-	commands sync.Mutex
+	commands map[moveCommandKey]*moveCommandLock
 	mu       sync.Mutex
 	running  map[string]chan struct{}
 	wg       sync.WaitGroup
@@ -128,8 +128,13 @@ func (c *Coordinator) Start(parent context.Context, request contract.StartComput
 	if request.Target.Computer == "" {
 		return contract.StartComputerMoveResponse{}, refusal("invalid_request", "A target computer is required.")
 	}
-	c.commands.Lock()
-	defer c.commands.Unlock()
+	if request.IdempotencyKey != "" {
+		unlock, err := c.lockCommand(ctx, moveCommandKey{start: true, id: request.IdempotencyKey})
+		if err != nil {
+			return contract.StartComputerMoveResponse{}, err
+		}
+		defer unlock()
+	}
 	digest, err := session.MoveContentDigest(request)
 	if err != nil {
 		return contract.StartComputerMoveResponse{}, err

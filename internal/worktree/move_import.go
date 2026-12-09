@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,6 +14,7 @@ import (
 type ImportInput struct {
 	Capture            MoveCapture
 	TargetBranch       string
+	BranchKey          string
 	Create             CreateOptions
 	OnStep             func(context.Context, string) error
 	BeforeBranchUpdate func(context.Context, MoveBranchUpdate) error
@@ -31,8 +33,8 @@ func (in ImportInput) step(ctx context.Context, step string) error {
 	return in.OnStep(ctx, step)
 }
 
-// PlanMoveBranch returns the name to bind at admission. Root occupancy derives a name from the move ID.
-func (s *Service) PlanMoveBranch(ctx context.Context, ws Workspace, branch, moveID string) (string, error) {
+// PlanMoveBranch returns the name to bind at admission. Root occupancy derives a name from branchKey.
+func (s *Service) PlanMoveBranch(ctx context.Context, ws Workspace, branch, branchKey string) (string, error) {
 	git, err := s.moveGit(ws.Root)
 	if err != nil {
 		return "", err
@@ -46,11 +48,11 @@ func (s *Service) PlanMoveBranch(ctx context.Context, ws Workspace, branch, move
 		return "", err
 	}
 	defer unlock()
-	return s.planMoveBranch(ctx, git, ws, commonDir, branch, moveID)
+	return s.planMoveBranch(ctx, git, ws, commonDir, branch, branchKey)
 }
 
 func (s *Service) planMoveBranch(
-	ctx context.Context, git moveGit, ws Workspace, commonDir, branch, moveID string,
+	ctx context.Context, git moveGit, ws Workspace, commonDir, branch, branchKey string,
 ) (string, error) {
 	if strings.HasPrefix(branch, "-") || git.command(ctx, "check-ref-format", moveHeadsPrefix+branch) != nil {
 		return "", ErrRefInvalid
@@ -66,8 +68,7 @@ func (s *Service) planMoveBranch(
 	target := branch
 	for _, entry := range entries {
 		if entry.Branch == branch && filepath.Clean(entry.Path) == root {
-			digest := sha256.Sum256([]byte(moveID))
-			target = fmt.Sprintf("%s-moved-%x", branch, digest[:2])
+			target = derivedMoveBranch(branch, branchKey)
 			break
 		}
 	}
@@ -77,6 +78,11 @@ func (s *Service) planMoveBranch(
 		}
 	}
 	return target, nil
+}
+
+func derivedMoveBranch(branch, branchKey string) string {
+	digest := sha256.Sum256([]byte(branchKey))
+	return fmt.Sprintf("%s-moved-%x", branch, digest[:2])
 }
 
 func (s *Service) ImportMove(ctx context.Context, ws Workspace, in ImportInput) (Worktree, error) {
@@ -132,7 +138,12 @@ func (g moveGit) importMoveBundle(ctx context.Context, capture MoveCapture) erro
 func (s *Service) materializeMove(
 	ctx context.Context, git moveGit, ws Workspace, commonDir string, in ImportInput,
 ) (_ Worktree, err error) {
-	branch, err := s.planMoveBranch(ctx, git, ws, commonDir, in.Capture.Branch, in.Capture.MoveID)
+	key := cmp.Or(in.BranchKey, in.Capture.MoveID)
+	// A move already admitted before the upgrade may have bound the old suffix.
+	if in.TargetBranch == derivedMoveBranch(in.Capture.Branch, in.Capture.MoveID) {
+		key = in.Capture.MoveID
+	}
+	branch, err := s.planMoveBranch(ctx, git, ws, commonDir, in.Capture.Branch, key)
 	if err != nil {
 		return Worktree{}, err
 	}

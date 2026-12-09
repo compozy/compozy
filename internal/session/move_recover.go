@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -44,6 +45,10 @@ func (s *MoveService) reconcile(ctx context.Context, boot, verifyKeys bool) erro
 	var result error
 	for i := range moves {
 		move := &moves[i]
+		if _, err := remoteproto.MoveProtocol(move.Protocol); err != nil {
+			result = errors.Join(result, fmt.Errorf("recover session move %s: %w", move.MoveID, err))
+			continue
+		}
 		switch {
 		case move.Role == store.MoveRoleSource:
 			result = errors.Join(result, s.recoverMoveSource(ctx, move, boot))
@@ -69,6 +74,10 @@ func (s *MoveService) reconcile(ctx context.Context, boot, verifyKeys bool) erro
 	}
 	for i := range effects {
 		move := &effects[i]
+		if _, err := remoteproto.MoveProtocol(move.Protocol); err != nil {
+			result = errors.Join(result, fmt.Errorf("recover session move %s: %w", move.MoveID, err))
+			continue
+		}
 		switch move.Phase {
 		case store.MoveAborted:
 			_, err := s.Decide(ctx, move.MoveID, MoveDecisionInput{Decision: "abort"})

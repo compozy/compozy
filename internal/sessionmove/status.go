@@ -31,7 +31,7 @@ func journalView(row store.SessionMove) Journal {
 		Source: party(session.MoveComputer{ComputerID: row.SourceComputerID, Name: row.SourceComputerName}, row.SourceSessionID),
 		Target: party(session.MoveComputer{ComputerID: row.TargetComputerID, Name: row.TargetComputerName}, row.TargetSessionID),
 		Branch: facts.Git.Branch, TargetBranch: facts.Git.TargetBranch, UnpushedCommits: facts.Git.UnpushedCommits,
-		StagedFiles: facts.Git.Staged, UnstagedFiles: facts.Git.Unstaged, Bytes: facts.Bytes, Stopped: publicWriters(facts.StoppedWriters),
+		StagedFiles: facts.Git.Staged, UnstagedFiles: facts.Git.Unstaged, Bytes: facts.Bytes, Stopped: PublicWriters(facts.StoppedWriters),
 		Runtime: moveRuntime(facts.Runtime), RetainedUntil: row.RetainedUntil,
 		Progress:     contract.ComputerMoveProgress{MoveID: row.MoveID, Phase: row.Phase, Attempt: row.Attempt, PrepareStep: row.PrepareStep, BytesTotal: facts.Bytes},
 		PhaseHistory: []contract.ComputerMovePhaseEntry{{Phase: row.Phase, Attempt: row.Attempt, At: row.PhaseEnteredAt, Error: row.ErrorCode}},
@@ -39,7 +39,7 @@ func journalView(row store.SessionMove) Journal {
 	status.PendingReason, status.DeadlineAt = row.PendingReason, row.DeadlineAt
 	if row.PendingReason == "writers_changed" {
 		status.Writers = &contract.ComputerMoveWritersPayload{
-			Revision: row.WritersRevision, Current: publicWriters(facts.CurrentWriters), Confirmed: publicWriters(facts.ConfirmedWriters),
+			Revision: row.WritersRevision, Current: PublicWriters(facts.CurrentWriters), Confirmed: PublicWriters(facts.ConfirmedWriters),
 		}
 	}
 	if row.Role == store.MoveRoleTarget {
@@ -97,6 +97,7 @@ func (j journals) status(row store.SessionMoveRoute, point checkpoint, local str
 	if source.MoveID != "" {
 		appendHistory(&result, source.PhaseHistory[0])
 	}
+	result.Attempt = max(result.Attempt, row.Attempt)
 	if target.MoveID != "" && target.Attempt >= result.Attempt {
 		appendHistory(&result, target.PhaseHistory[0])
 		result.Target.SessionID = cmp.Or(result.Target.SessionID, target.Target.SessionID)
@@ -110,6 +111,7 @@ func (j journals) status(row store.SessionMoveRoute, point checkpoint, local str
 			result.Phase = target.Phase
 		}
 	}
+	mergeMoveProgress(&result, point.Facts.Progress)
 	result.Target.Profile = cmp.Or(point.Facts.Target.Profile, result.Target.Profile)
 	if row.MoveID != "" {
 		result.Controller = "this"
@@ -128,6 +130,21 @@ func (j journals) status(row store.SessionMoveRoute, point checkpoint, local str
 		}
 	}
 	return result
+}
+
+func mergeMoveProgress(result *contract.ComputerMoveStatusResponse, progress contract.ComputerMoveProgress) {
+	result.Attempt = max(result.Attempt, result.Progress.Attempt)
+	if result.Progress.Attempt != result.Attempt {
+		result.Progress = contract.ComputerMoveProgress{
+			MoveID:  result.MoveID,
+			Attempt: result.Attempt,
+			Phase:   result.Phase,
+		}
+	}
+	if progress.Attempt == result.Attempt {
+		result.Progress.BytesDone = max(result.Progress.BytesDone, progress.BytesDone)
+		result.Progress.BytesTotal = cmp.Or(progress.BytesTotal, result.Progress.BytesTotal)
+	}
 }
 
 func appendHistory(status *contract.ComputerMoveStatusResponse, entry contract.ComputerMovePhaseEntry) {

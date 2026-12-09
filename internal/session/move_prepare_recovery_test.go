@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/worktree"
 )
@@ -248,4 +249,62 @@ func interruptMovePrepare(t *testing.T, f *moveTargetFixture) {
 	if err != nil {
 		t.Errorf("prepare returned before the crash point: %v", err)
 	}
+}
+
+func TestRecoverLeavesUnsupportedPreparingMoveUntouched(t *testing.T) {
+	t.Parallel()
+	f := newMoveTargetFixture(t)
+	ws, runner, newWorktrees := moveRecoveryWorktrees(t, &f)
+	git := newWorktrees()
+	captureMoveRecoveryFixture(t, &f, git, runner)
+	f.s.worktrees = crashMoveImport{MoveWorktrees: git, step: "restored"}
+	interruptMovePrepare(t, &f)
+
+	ctx := t.Context()
+	interrupted, err := f.s.Journal(ctx, f.manifest.MoveID)
+	requireMoveOK(t, err)
+	resources, err := readMoveTargetResources(&interrupted)
+	requireMoveOK(t, err)
+	checkout, err := f.db.Worktrees.Get(ctx, ws.ID, resources.WorktreeID)
+	requireMoveOK(t, err)
+
+	unsupported := interrupted
+	unsupported.MoveID = "mv_00000000000000000000000002"
+	unsupported.Protocol = "session_move/999"
+	unsupported.SessionID = "sess_future_move"
+	unsupported.TargetSessionID = unsupported.SessionID
+	// Transfer the interrupted checkout's recovery record to the unsupported row.
+	// The supported row still owns its target session directory.
+	interrupted.OwnedResourcesJSON = "{}"
+	requireMoveOK(t, f.s.update(ctx, &interrupted, false))
+	requireMoveOK(t, f.db.InsertSessionMove(ctx, unsupported))
+	dir := filepath.Join(f.h.manager.homePaths.SessionsDir, unsupported.SessionID)
+	requireMoveOK(t, os.Mkdir(dir, 0o700))
+	before, found, err := f.db.SessionMove(ctx, unsupported.MoveID)
+	requireMoveOK(t, err)
+	requireMoveEqual(t, true, found)
+
+	futureActive := unsupported
+	futureActive.MoveID = "mv_00000000000000000000000003"
+	futureActive.Phase = store.MoveActive
+	futureActive.OwnedResourcesJSON = "unknown future encoding"
+	requireMoveOK(t, f.db.InsertSessionMove(ctx, futureActive))
+
+	f.restart(t)
+	git = newWorktrees()
+	f.s.worktrees = git
+	requireMoveOK(t, git.RecoverCreations(ctx))
+	err = f.s.Recover(ctx)
+	requireMoveError(t, err, remoteproto.ErrMoveProtocolUnsupported)
+	requireMoveContains(t, err.Error(), futureActive.MoveID)
+	after, found, err := f.db.SessionMove(ctx, unsupported.MoveID)
+	requireMoveOK(t, err)
+	requireMoveEqual(t, true, found)
+	requireMoveEqual(t, before, after)
+	_, err = os.Stat(dir)
+	requireMoveOK(t, err)
+	assertMoveRecoveryFile(t, filepath.Join(checkout.Path, "a.txt"), "dirty a.txt\n")
+	recovered, err := f.s.Journal(ctx, interrupted.MoveID)
+	requireMoveOK(t, err)
+	requireMoveEqual(t, "move_prepare_interrupted", recovered.ErrorCode)
 }

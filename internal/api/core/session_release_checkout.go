@@ -53,9 +53,23 @@ func (h *BaseHandlers) releaseCheckoutPrincipal(c *gin.Context, scope remoteprot
 }
 
 func (h *BaseHandlers) ResolveComputerMoveChain(c *gin.Context) {
-	if !h.moveOperator(c) || !h.moveReady(c) {
+	if !h.moveReady(c) {
 		return
 	}
-	result, err := h.MoveCoordinator.ResolveChain(c.Request.Context(), c.Query("computer"), c.Query("session_id"))
+	ctx := c.Request.Context()
+	principal, remote := remotehost.PrincipalFromContext(ctx)
+	_, app := AppTokenFromContext(ctx)
+	agent := hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c))
+	localStart := remote || app || agent
+	// A hosted browser may follow the journal from its host. Other scoped readers
+	// keep status's local-only reach and receive the last location they verified.
+	localOnly := (remote && !principal.Browser) || app || agent
+	result, err := h.MoveCoordinator.ResolveChain(
+		ctx,
+		c.Query("computer"),
+		c.Query("session_id"),
+		localStart,
+		localOnly,
+	)
 	respondMove(c, http.StatusOK, result, err)
 }

@@ -117,7 +117,7 @@ func (s *MoveService) freezeSource(ctx context.Context, row *store.SessionMove) 
 	if err != nil {
 		return err
 	}
-	if !equalMoveWriters(current, writers.Confirmed) {
+	if !moveWritersCovered(current, writers.Confirmed) {
 		return s.askMoveWriters(ctx, row, writers, current)
 	}
 	snapshot.WasActive = info.State == StateActive

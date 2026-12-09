@@ -114,7 +114,7 @@ type MoveWriterConfirmation struct {
 func MoveWriterIDsMatch(writers []MoveWriter, ids []string) bool {
 	available := make([]string, 0, len(writers))
 	for _, writer := range writers {
-		available = append(available, writer.ID)
+		available = append(available, writer.ApprovalID())
 	}
 	return slices.Equal(slices.Sorted(slices.Values(available)), slices.Sorted(slices.Values(ids)))
 }
@@ -142,7 +142,7 @@ func (s *MoveService) askMoveWriters(ctx context.Context, row *store.SessionMove
 	s.manager.PublishMoveEvent(ctx, row.SessionID, events.SessionMoveWritersChanged,
 		row.MoveID+":"+row.PhaseEnteredAt.Format(time.RFC3339Nano), map[string]any{
 			"move_id": row.MoveID, "writers_revision": row.WritersRevision,
-			"current": current, "confirmed": writers.Confirmed,
+			"current": moveEventWriters(current), "confirmed": moveEventWriters(writers.Confirmed),
 		})
 	return nil
 }

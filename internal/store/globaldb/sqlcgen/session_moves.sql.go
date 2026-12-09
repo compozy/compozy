@@ -811,13 +811,20 @@ WHERE role = 'source' AND phase = 'moved'
   AND (worktree_disposition = 'pending'
     OR (bundle_path <> '' AND retained_until < ?1)
     OR (worktree_disposition = 'removed' AND snapshot_json <> ''
-      AND json_extract(snapshot_json, '$.Capture.MoveID') <> ''
-      AND COALESCE(json_extract(snapshot_json, '$.snapshot_refs_dropped'), 0) = 0))
+      AND CASE WHEN protocol = ?2
+          THEN json_extract(snapshot_json, '$.Capture.MoveID') <> ''
+            AND COALESCE(json_extract(snapshot_json, '$.snapshot_refs_dropped'), 0) = 0
+          ELSE 1 END))
 ORDER BY created_at, move_id
 `
 
-func (q *Queries) ListMovedCheckoutMaintenance(ctx context.Context, expiredBefore sql.NullString) ([]SessionMove, error) {
-	rows, err := q.db.QueryContext(ctx, listMovedCheckoutMaintenance, expiredBefore)
+type ListMovedCheckoutMaintenanceParams struct {
+	ExpiredBefore sql.NullString `json:"expired_before"`
+	Protocol      string         `json:"protocol"`
+}
+
+func (q *Queries) ListMovedCheckoutMaintenance(ctx context.Context, arg ListMovedCheckoutMaintenanceParams) ([]SessionMove, error) {
+	rows, err := q.db.QueryContext(ctx, listMovedCheckoutMaintenance, arg.ExpiredBefore, arg.Protocol)
 	if err != nil {
 		return nil, err
 	}
@@ -1220,14 +1227,16 @@ func (q *Queries) ListSessionMoveRoutes(ctx context.Context) ([]SessionMoveRoute
 const listUnsettledMoveEffects = `-- name: ListUnsettledMoveEffects :many
 SELECT move_id, role, session_id, workspace_id, profile_id, protocol, phase, pending_reason, phase_entered_at, deadline_at, setup_allowance_ms, setup_started_at, attempt, prepare_step, writers_revision, admitted_json, grant_json, runtime_resume, controller_computer_id, controller_seen_at, generation, chain_root_computer_id, chain_root_session_id, source_computer_id, source_computer_name, source_session_id, target_computer_id, target_computer_name, target_session_id, request_fingerprint, payload_digest, source_signing_kid, source_signing_jwk, decision_token, snapshot_json, writers_json, monitors_json, owned_resources_json, prepared_receipt_json, activation_receipt_json, worktree_disposition, worktree_reason, bundle_path, retained_until, error_code, error_message, created_at, updated_at FROM session_moves
 WHERE (role = 'source' AND phase = 'aborted' AND snapshot_json <> ''
-       AND COALESCE(json_extract(snapshot_json, '$.abort_settled'), 0) = 0)
+       AND CASE WHEN protocol = ?1
+           THEN COALESCE(json_extract(snapshot_json, '$.abort_settled'), 0) = 0 ELSE 1 END)
    OR (phase = 'active' AND owned_resources_json <> ''
-       AND COALESCE(json_extract(owned_resources_json, '$.arrival_settled'), 0) = 0)
+       AND CASE WHEN protocol = ?1
+           THEN COALESCE(json_extract(owned_resources_json, '$.arrival_settled'), 0) = 0 ELSE 1 END)
 ORDER BY created_at, move_id
 `
 
-func (q *Queries) ListUnsettledMoveEffects(ctx context.Context) ([]SessionMove, error) {
-	rows, err := q.db.QueryContext(ctx, listUnsettledMoveEffects)
+func (q *Queries) ListUnsettledMoveEffects(ctx context.Context, protocol string) ([]SessionMove, error) {
+	rows, err := q.db.QueryContext(ctx, listUnsettledMoveEffects, protocol)
 	if err != nil {
 		return nil, err
 	}

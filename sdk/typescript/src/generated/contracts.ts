@@ -4323,6 +4323,7 @@ export interface SessionDerivationPayload {
   inherited_message_count?: number;
   replay_message_count?: number;
   replay_omitted_count?: number;
+  copy_omitted_count?: number;
 }
 
 export interface SessionStatusResponse {

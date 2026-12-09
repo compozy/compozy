@@ -321,6 +321,8 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 				return editor.SetValue([]string{"worktrees", "setup_command"}, "cat notes.txt >> "+strconv.Quote(setupLog))
 			},
 		})
+		identity := lab.target.uds(t, http.MethodGet, "/api/status/identity", nil)
+		identity.expect(t, http.StatusOK, remoteproto.SessionMoveProtocol)
 		<-terminalServices // The target boots first.
 		terminals := <-terminalServices
 		<-monitorServices
@@ -356,7 +358,8 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 		preflight := lab.source.request(t, http.MethodPost, fixtureMovePath+"/preflight", lab.request(id, ""))
 		preflight.expect(t, http.StatusOK, `"eligible":true`)
 		preview := authJSON[contract.ComputerMovePreflightResponse](t, preflight)
-		if preview.Targets[0].Fetch != "ok" || len(preview.Writers) != 1 || preview.Writers[0].ID != string(writer.Info().ID) {
+		if preview.Targets[0].Fetch != "ok" || len(preview.Writers) != 1 ||
+			!strings.HasPrefix(preview.Writers[0].ID, string(writer.Info().ID)+":") {
 			t.Fatalf("target fetch = %+v", preview.Targets[0])
 		}
 		wantWorkspace, wantPath := lab.targetWorkspace, lab.targetProject
@@ -404,7 +407,17 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 		if targetSession.State != session.StateActive {
 			t.Fatalf("target session state = %s", targetSession.State)
 		}
-		checkout := lab.target.uds(t, http.MethodGet, "/api/workspaces/"+lab.targetWorkspace+"/worktrees/"+targetSession.WorktreeID, nil)
+		derivation := targetSession.Derivation
+		if derivation == nil || derivation.Kind != "move" || derivation.SourceSessionID != id ||
+			derivation.CopyOmittedCount == nil || *derivation.CopyOmittedCount != 0 {
+			t.Fatalf("moved session derivation = %+v", derivation)
+		}
+		checkout := lab.target.uds(
+			t,
+			http.MethodGet,
+			"/api/workspaces/"+lab.targetWorkspace+"/worktrees/"+targetSession.WorktreeID,
+			nil,
+		)
 		checkout.expect(t, http.StatusOK, branch)
 		wt := authJSON[contract.WorktreeResponse](t, checkout).Worktree
 		if index := runMoveGit(t, wt.Path, "show", ":notes.txt"); index != wantIndex {
@@ -425,9 +438,10 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 			watches[0].Description != "Watch the move fixture PR" || watches[0].Status != "active" {
 			t.Fatalf("target monitors = %+v", watches)
 		}
-		if writer.Info().Exit == nil || !slices.ContainsFunc(move.Stopped, func(p contract.ComputerMoveWriterPayload) bool {
-			return p.ID == string(writer.Info().ID)
-		}) {
+		if writer.Info().Exit == nil ||
+			!slices.ContainsFunc(move.Stopped, func(p contract.ComputerMoveWriterPayload) bool {
+				return p.ID == preview.Writers[0].ID
+			}) {
 			t.Fatalf("source dev server did not exit: %+v, stopped = %+v", writer.Info(), move.Stopped)
 		}
 		if move.SourceWorktree == nil || move.SourceWorktree.Disposition != "removed" ||

@@ -62,7 +62,12 @@ func (s *MoveService) materializeMoveTarget(
 			SelfContained: manifest.Git.SelfContained, Prerequisites: manifest.Git.Prerequisites,
 		},
 		TargetBranch: manifest.Git.TargetBranch,
-		Create:       worktree.CreateOptions{ID: resources.WorktreeID, ProfileID: row.ProfileID, Name: manifest.Git.TargetBranch},
+		BranchKey:    moveBranchKey(manifest.Source),
+		Create: worktree.CreateOptions{
+			ID:        resources.WorktreeID,
+			ProfileID: row.ProfileID,
+			Name:      manifest.Git.TargetBranch,
+		},
 		OnStep: func(ctx context.Context, step string) error {
 			row.PrepareStep = step
 			return s.update(ctx, row, false)
@@ -130,6 +135,14 @@ func (s *MoveService) registerPreparedSession(
 	meta.ImportedContext, err = s.manager.importMoveReplay(copied, manifest, s.manager.deriveBudget(&resolved))
 	if err != nil {
 		return err
+	}
+	meta.Derivation = &store.SessionDerivation{
+		Kind: store.LineageKindMove, SourceSessionID: manifest.Source.SessionID,
+		Seed: store.SessionDerivationSeedReplay, CreatedAt: meta.CreatedAt,
+		History: &store.SessionDerivedHistory{
+			MessageCount: len(copied.Items), ReplayMessageCount: meta.ImportedContext.MessageCount,
+			ReplayOmittedCount: meta.ImportedContext.OmittedCount, CopyOmittedCount: new(copied.OmittedCount),
+		},
 	}
 	meta.SetPendingResumeReplay(composeImportedContextBlock(*meta.ImportedContext))
 	if err := store.WriteSessionMeta(store.SessionMetaFile(filepath.Join(s.manager.homePaths.SessionsDir, row.SessionID)), &meta); err != nil {

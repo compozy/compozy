@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json/v2"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -566,5 +567,194 @@ func TestComputerMoveProposalRefusals(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestMoveStatusPreservesCurrentAttemptTransferProgress(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		checkpoint int64
+		wantDone   int64
+		wantTotal  int64
+	}{
+		{"Should preserve the current attempt's byte counts", 2, 128, 512},
+		{"Should discard byte counts from an older attempt", 1, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			source := remoteTestRow(store.MoveExporting)
+			source.Attempt = 2
+			target := source
+			target.Role, target.Phase, target.PrepareStep = store.MoveRoleTarget, store.MovePreparing, "restoring"
+			bridge := &testBridge{dispatch: func(computer remoteproto.ComputerID, _ *http.Request) (any, int) {
+				if computer == "cmp_A" {
+					return journalView(source), http.StatusOK
+				}
+				return journalView(target), http.StatusOK
+			}}
+			c, db := moveCoordinatorFixture(t, linkedFixtureIdentity(), bridge)
+			route := store.SessionMoveRoute{
+				MoveID:           source.MoveID,
+				Protocol:         source.Protocol,
+				Phase:            store.MovePreparing,
+				Attempt:          2,
+				SourceComputerID: source.SourceComputerID,
+				TargetComputerID: source.TargetComputerID,
+			}
+			point := checkpoint{}
+			point.Facts.Progress = contract.ComputerMoveProgress{MoveID: source.MoveID, Phase: store.MovePreparing,
+				Attempt: tc.checkpoint, PrepareStep: "importing", BytesDone: 128, BytesTotal: 512}
+			if err := encodeCheckpoint(&route, point); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.InsertSessionMoveRoute(t.Context(), route); err != nil {
+				t.Fatal(err)
+			}
+			status, err := c.Status(t.Context(), route.MoveID, false)
+			want := contract.ComputerMoveProgress{MoveID: source.MoveID, Phase: store.MovePreparing, Attempt: 2,
+				PrepareStep: "restoring", BytesDone: tc.wantDone, BytesTotal: tc.wantTotal}
+			if err != nil || status.Progress != want || status.Phase != want.Phase {
+				t.Fatalf("status = %+v, %v, want progress %+v", status, err, want)
+			}
+		})
+	}
+}
+
+func TestMoveStartRejectsReusedWriterPID(t *testing.T) {
+	t.Parallel()
+	writer := session.MoveWriter{ID: "42", Kind: "process", PID: 42, StartedAt: time.Now()}
+	bridge := &testBridge{dispatch: func(_ remoteproto.ComputerID, req *http.Request) (any, int) {
+		switch {
+		case strings.HasSuffix(req.URL.Path, "/identity"):
+			return contract.RuntimeIdentityPayload{
+				Capabilities: []string{remoteproto.SessionMoveProtocol},
+			}, http.StatusOK
+		case strings.HasSuffix(req.URL.Path, "/inspect"):
+			return Inspection{
+				MoveSourceInspection: session.MoveSourceInspection{Writers: []session.MoveWriter{writer}},
+			}, http.StatusOK
+		case strings.HasSuffix(req.URL.Path, "/check-target"):
+			return session.MoveTargetInspection{Target: session.MoveTarget{
+				MoveComputer: session.MoveComputer{ComputerID: "cmp_B"}, ProfileID: "profile_reviewed",
+			}}, http.StatusOK
+		default:
+			t.Errorf("unexpected peer operation: %s", req.URL.Path)
+			return ErrorResponse{Code: "move_conflict"}, http.StatusConflict
+		}
+	}}
+	c, db := moveCoordinatorFixture(t, linkedFixtureIdentity(), bridge)
+	input := contract.StartComputerMoveRequest{
+		Source:         contract.ComputerMoveSourceInput{Computer: "cmp_A", SessionID: "sess_source"},
+		Target:         contract.ComputerMoveTargetInput{Computer: "cmp_B"},
+		IdempotencyKey: "writer-approval",
+	}
+	review, err := c.Preflight(t.Context(), input)
+	if err != nil || !review.Eligible || len(review.Writers) != 1 {
+		t.Fatalf("preflight = %+v, %v", review, err)
+	}
+	input.ConfirmedWriters = []string{review.Writers[0].ID}
+	writer.StartedAt = writer.StartedAt.Add(time.Second)
+	_, err = c.Start(t.Context(), input)
+	failure := Failure(err)
+	if failure.Code != "move_writers_changed" || len(failure.Writers) != 1 ||
+		failure.Writers[0].ID == review.Writers[0].ID {
+		t.Fatalf("start after PID reuse = %+v", failure)
+	}
+	if _, found, err := db.SessionMoveRouteByKey(t.Context(), input.IdempotencyKey); err != nil || found {
+		t.Fatalf("route after refused approval = %t, %v", found, err)
+	}
+}
+
+func TestMoveStartDoesNotBlockUnrelatedCommands(t *testing.T) {
+	t.Parallel()
+	entered, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	bridge := &testBridge{dispatch: func(_ remoteproto.ComputerID, req *http.Request) (any, int) {
+		if strings.HasSuffix(req.URL.Path, "/identity") {
+			return contract.RuntimeIdentityPayload{
+				Capabilities: []string{remoteproto.SessionMoveProtocol},
+			}, http.StatusOK
+		}
+		var input InspectRequest
+		if err := json.UnmarshalRead(req.Body, &input); err != nil {
+			t.Errorf("decode inspect request: %v", err)
+			return ErrorResponse{Code: "invalid_request"}, http.StatusBadRequest
+		}
+		if input.SessionID == "slow" {
+			close(entered)
+			select {
+			case <-release:
+			case <-req.Context().Done():
+			}
+		}
+		return ErrorResponse{Code: "move_not_eligible"}, http.StatusConflict
+	}}
+	c, _ := moveCoordinatorFixture(t, linkedFixtureIdentity(), bridge)
+	c.timeout = 10 * time.Second
+	input := contract.StartComputerMoveRequest{
+		Source:         contract.ComputerMoveSourceInput{Computer: "cmp_A", SessionID: "slow"},
+		Target:         contract.ComputerMoveTargetInput{Computer: "cmp_B"},
+		IdempotencyKey: "slow",
+	}
+	done := make(chan error, 1)
+	go func(request contract.StartComputerMoveRequest) {
+		_, err := c.Start(t.Context(), request)
+		done <- err
+	}(input)
+	t.Cleanup(func() {
+		unblock()
+		<-done
+	})
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("first start did not enter the peer call")
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	independent := make(chan error, 1)
+	go func(request contract.StartComputerMoveRequest) {
+		_, err := c.Start(ctx, request)
+		independent <- err
+	}(contract.StartComputerMoveRequest{Source: contract.ComputerMoveSourceInput{Computer: "cmp_A", SessionID: "other"},
+		Target: input.Target, IdempotencyKey: "other"})
+	select {
+	case err := <-independent:
+		if Failure(err).Code != "move_not_eligible" {
+			t.Fatalf("unrelated start = %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("unrelated start blocked on the slow peer")
+	}
+	route, err := c.adopt(ctx, journalView(remoteTestRow(store.MoveCommitted)), false)
+	if err != nil || route.MoveID != testMoveID {
+		t.Fatalf("unrelated adoption = %+v, %v", route, err)
+	}
+}
+
+func TestMoveAdoptionHonorsCancellation(t *testing.T) {
+	t.Parallel()
+	c, db := moveCoordinatorFixture(t, linkedFixtureIdentity(), nil)
+	unlock, err := c.lockCommand(t.Context(), moveCommandKey{id: testMoveID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := c.adopt(
+		ctx,
+		journalView(remoteTestRow(store.MoveCommitted)),
+		false,
+	); !errors.Is(
+		err,
+		context.Canceled,
+	) {
+		t.Fatalf("cancelled adoption = %v", err)
+	}
+	if _, found, err := db.SessionMoveRoute(t.Context(), testMoveID); err != nil || found {
+		t.Fatalf("route after cancelled adoption = %t, %v", found, err)
 	}
 }

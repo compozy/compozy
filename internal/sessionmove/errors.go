@@ -83,7 +83,7 @@ func Failure(err error) *Error {
 	}
 	if changed, ok := errors.AsType[*session.ErrMoveWritersChanged](err); ok {
 		failure := refusal("move_writers_changed", "The running processes changed. Review them again.")
-		failure.Writers, failure.WritersRevision = publicWriters(changed.Current), changed.Revision
+		failure.Writers, failure.WritersRevision = PublicWriters(changed.Current), changed.Revision
 		return failure
 	}
 	if closed, ok := errors.AsType[*session.ErrMoveRequestClosed](err); ok {
@@ -133,10 +133,14 @@ func moveMessage(code string, err error) string {
 	return strings.ReplaceAll(strings.TrimPrefix(code, "move_"), "_", " ")
 }
 
-func publicWriters(writers []session.MoveWriter) []contract.ComputerMoveWriterPayload {
+// PublicWriters projects writer details and their confirmation IDs.
+func PublicWriters(writers []session.MoveWriter) []contract.ComputerMoveWriterPayload {
 	result := make([]contract.ComputerMoveWriterPayload, 0, len(writers))
 	for _, w := range writers {
-		result = append(result, contract.ComputerMoveWriterPayload{ID: w.ID, Kind: w.Kind, Name: w.Name, Command: w.Command})
+		result = append(
+			result,
+			contract.ComputerMoveWriterPayload{ID: w.ApprovalID(), Kind: w.Kind, Name: w.Name, Command: w.Command},
+		)
 	}
 	return result
 }

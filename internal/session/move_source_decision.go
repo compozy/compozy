@@ -296,17 +296,12 @@ func (s *MoveService) Complete(ctx context.Context, receipt MoveActivationReceip
 	if row.Phase == store.MoveMoved {
 		return errors.Join(s.touchMoveController(ctx, &row, controller), s.settleMovedCheckout(ctx, &row, s.options.Retention == 0))
 	}
-	if row.AdmittedJSON != "" {
-		var admission MoveAdmission
-		if err := json.Unmarshal([]byte(row.AdmittedJSON), &admission); err != nil {
+	// The journal outlives the source copy, which may be deleted after commit.
+	if _, err := s.manager.sessionCatalog.SessionInstanceID(ctx, row.SessionID); err == nil {
+		if err := s.recordSourceCompletion(ctx, &row); err != nil {
 			return err
 		}
-		if err := s.recordConfirmedMoveRequest(ctx, &row, admission.RequestID); err != nil {
-			return err
-		}
-	}
-	if err := s.manager.recordMoveMarker(ctx, &row, row.SessionID, transcript.MarkerSessionMoved,
-		fmt.Sprintf("Session moved · %s → %s", cmp.Or(row.SourceComputerName, row.SourceComputerID), cmp.Or(row.TargetComputerName, row.TargetComputerID))); err != nil {
+	} else if !errors.Is(err, store.ErrSessionNotFound) {
 		return err
 	}
 	row.ActivationReceiptJSON, err = moveJSONText(receipt)
@@ -323,6 +318,22 @@ func (s *MoveService) Complete(ctx context.Context, receipt MoveActivationReceip
 	err = s.settleMovedCheckout(ctx, &row, s.options.Retention == 0)
 	s.manager.publishMoveTransition(ctx, row, events.SessionMoved)
 	return err
+}
+
+func (s *MoveService) recordSourceCompletion(ctx context.Context, row *store.SessionMove) error {
+	if row.AdmittedJSON != "" {
+		var admission MoveAdmission
+		if err := json.Unmarshal([]byte(row.AdmittedJSON), &admission); err != nil {
+			return err
+		}
+		if err := s.recordConfirmedMoveRequest(ctx, row, admission.RequestID); err != nil {
+			return err
+		}
+	}
+	source := cmp.Or(row.SourceComputerName, row.SourceComputerID)
+	target := cmp.Or(row.TargetComputerName, row.TargetComputerID)
+	return s.manager.recordMoveMarker(ctx, row, row.SessionID, transcript.MarkerSessionMoved,
+		fmt.Sprintf("Session moved · %s → %s", source, target))
 }
 
 func preparedMoveDigest(row *store.SessionMove) string {

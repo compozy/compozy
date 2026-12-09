@@ -5,12 +5,15 @@ import (
 	"database/sql"
 	"time"
 
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
 func (g *SessionRepo) ListMovedCheckoutMaintenance(ctx context.Context, now time.Time) ([]store.SessionMove, error) {
-	return decodeMoveRows(g.readQueries.ListMovedCheckoutMaintenance(ctx, moveTimestamp(now)))
+	return decodeMoveRows(g.readQueries.ListMovedCheckoutMaintenance(ctx, sqlcgen.ListMovedCheckoutMaintenanceParams{
+		ExpiredBefore: moveTimestamp(now), Protocol: remoteproto.SessionMoveProtocol,
+	}))
 }
 
 func (g *SessionRepo) ListRetainedMoveCheckouts(ctx context.Context, workspace, computer, session string) ([]store.SessionMove, error) {

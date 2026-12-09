@@ -47,6 +47,10 @@ type MoveTargetInspection struct {
 	MissingProject   bool `json:"missing_project,omitzero"`
 }
 
+func moveBranchKey(source MoveIdentity) string {
+	return source.ComputerID + "\x00" + source.SessionID
+}
+
 func (s *MoveService) CheckTarget(ctx context.Context, in MoveTargetCheck) (MoveTargetInspection, error) {
 	if err := s.checkTargetAvailable(ctx); err != nil {
 		return MoveTargetInspection{}, err
@@ -66,7 +70,7 @@ func (s *MoveService) CheckTarget(ctx context.Context, in MoveTargetCheck) (Move
 	if err != nil {
 		return MoveTargetInspection{}, err
 	}
-	branch, err := s.worktrees.PlanMoveBranch(ctx, ws, in.Branch, in.MoveID)
+	branch, err := s.worktrees.PlanMoveBranch(ctx, ws, in.Branch, moveBranchKey(in.Source))
 	var preview *worktree.ReleasePreview
 	if err != nil {
 		prior, snapshot, err := s.findRetainedCheckout(ctx, ws, in.ChainRoot, in.Branch, err)

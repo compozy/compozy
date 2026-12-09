@@ -68,7 +68,7 @@ func (c *Coordinator) inspect(ctx context.Context, id string, request contract.S
 	}
 	result.inspection = inspection
 	result.response.Title = inspection.Session.Title
-	result.response.Writers = publicWriters(inspection.Writers)
+	result.response.Writers = PublicWriters(inspection.Writers)
 	for _, watch := range inspection.Monitors {
 		result.response.Monitors = append(result.response.Monitors, contract.ComputerMoveMonitor{
 			ID: watch.ID, Kind: watch.Kind, RecreateOnTarget: watch.Kind == "pull_request" && !watch.Undelivered,

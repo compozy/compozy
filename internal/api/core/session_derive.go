@@ -316,7 +316,7 @@ func SessionDerivePreviewPayload(preview session.DerivePreview) contract.Session
 }
 
 func sessionDerivationPayload(derivation *store.SessionDerivation) *contract.SessionDerivationPayload {
-	if derivation == nil || !derivation.Kind.Derivation() {
+	if derivation == nil || (!derivation.Kind.Derivation() && derivation.Kind != store.LineageKindMove) {
 		return nil
 	}
 	payload := &contract.SessionDerivationPayload{
@@ -334,6 +334,9 @@ func sessionDerivationPayload(derivation *store.SessionDerivation) *contract.Ses
 		payload.InheritedMessageCount = new(history.MessageCount)
 		payload.ReplayMessageCount = new(history.ReplayMessageCount)
 		payload.ReplayOmittedCount = new(history.ReplayOmittedCount)
+		if history.CopyOmittedCount != nil {
+			payload.CopyOmittedCount = new(*history.CopyOmittedCount)
+		}
 	}
 	return payload
 }

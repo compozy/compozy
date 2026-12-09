@@ -13,7 +13,7 @@ const (
 	SessionNativeStateFailed  = "failed"
 )
 
-// SessionDerivation is the derive record persisted in a continued or forked child's
+// SessionDerivation is the derive record persisted in a continued, forked, or moved session's
 // metadata document. It is written once at creation; only the native bootstrap state,
 // the pending route (cleared by an explicit runtime choice), and the first-prompt state
 // change afterwards.
@@ -32,6 +32,7 @@ type SessionDerivation struct {
 
 // SessionDerivedHistory records the source cut and the two populations shown in the child.
 type SessionDerivedHistory struct {
+	CopyOmittedCount   *int  `json:"copy_omitted_count,omitzero"`
 	ThroughSequence    int64 `json:"through_sequence"`
 	MessageCount       int   `json:"message_count"`
 	ReplayMessageCount int   `json:"replay_message_count"`
@@ -109,6 +110,9 @@ func CloneSessionDerivation(derivation *SessionDerivation) *SessionDerivation {
 	cloned := *derivation
 	if derivation.History != nil {
 		cloned.History = new(*derivation.History)
+		if derivation.History.CopyOmittedCount != nil {
+			cloned.History.CopyOmittedCount = new(*derivation.History.CopyOmittedCount)
+		}
 	}
 	if derivation.Native != nil {
 		native := *derivation.Native
