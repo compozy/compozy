@@ -155,10 +155,8 @@ func (s *Service) publishReleased(
 		return
 	}
 	payload := hooks.LoopExecutionReleasedPayload{
-		PayloadBase: hooks.PayloadBase{
-			Event:     hooks.HookLoopExecutionReleased,
-			Timestamp: at,
-		},
+		Event:                     hooks.HookLoopExecutionReleased,
+		Timestamp:                 at,
 		LoopExecutionClaimContext: claimHookContext(previous, principal),
 		Status:                    string(StatusQueued),
 		PreviousStatus:            string(previous.Status),

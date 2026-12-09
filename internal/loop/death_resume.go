@@ -52,7 +52,7 @@ func (r DeadNodeResumeRequest) Validate() error {
 
 // DeadNodeResumeRequestForExecution derives the exact cell identity pinned into one worker execution.
 func DeadNodeResumeRequestForExecution(
-	exec execution.Execution,
+	exec *execution.Execution,
 	workspaceID WorkspaceID,
 	sourceSessionID string,
 	checkpoint *DeathResumeCheckpoint,
@@ -61,6 +61,9 @@ func DeadNodeResumeRequestForExecution(
 	principal actor.Context,
 	confirmedAt time.Time,
 ) (DeadNodeResumeRequest, error) {
+	if exec == nil {
+		return DeadNodeResumeRequest{}, fmt.Errorf("%w: execution is required", ErrValidation)
+	}
 	metadata, err := parseCoordinatorActionRunMetadata(exec.Metadata)
 	if err != nil {
 		return DeadNodeResumeRequest{}, err

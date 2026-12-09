@@ -14,7 +14,7 @@ import (
 )
 
 func loadNodeWatchAmendment(
-	control controlEvalContext,
+	control *controlEvalContext,
 	nodeID NodeID,
 ) ([]WatchEventOverride, bool, error) {
 	if control.nodeControls == nil {

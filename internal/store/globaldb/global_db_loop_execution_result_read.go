@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"math"
 
 	"github.com/compozy/compozy/internal/actor"
@@ -112,6 +114,13 @@ func (g *LoopExecutionRepo) ReadLoopExecutionResult(
 	return page, nil
 }
 
+func (g *LoopExecutionRepo) closeResultCache() error {
+	if g == nil || g.resultCache == nil {
+		return nil
+	}
+	return g.resultCache.close()
+}
+
 func (g *LoopExecutionRepo) readPreparedExecutionResultPage(
 	cacheKey executionResultCacheKey,
 	offset int64,
@@ -119,8 +128,15 @@ func (g *LoopExecutionRepo) readPreparedExecutionResultPage(
 	effectiveLimit int64,
 	loadFull func() ([]byte, error),
 	sliceBytes func() ([]byte, error),
-) (execution.ResultPage, bool, error) {
-	if cached, hit := g.resultCache.get(cacheKey); hit {
+) (page execution.ResultPage, empty bool, retErr error) {
+	if cached, release, hit := g.resultCache.get(cacheKey); hit {
+		if release != nil {
+			defer func() {
+				if relErr := release(); relErr != nil {
+					slog.Warn("globaldb: release execution result spill", "error", relErr)
+				}
+			}()
+		}
 		if cached.empty {
 			return execution.ResultPage{}, true, nil
 		}
@@ -131,6 +147,10 @@ func (g *LoopExecutionRepo) readPreparedExecutionResultPage(
 			page, err := execution.PageResult(cached.publicBytes, offset, limit)
 			return page, false, err
 		}
+		if cached.spill != nil {
+			page, err := pageSpilledExecutionResult(cached.spill, cached.totalBytes, offset, effectiveLimit)
+			return page, false, err
+		}
 		page, err := g.pageVerifiedCleanResult(cached.totalBytes, offset, effectiveLimit, sliceBytes)
 		return page, false, err
 	}
@@ -139,15 +159,58 @@ func (g *LoopExecutionRepo) readPreparedExecutionResultPage(
 		return execution.ResultPage{}, false, err
 	}
 	prepared, publicBytes := g.preparePublicExecutionResult(raw)
-	g.resultCache.put(cacheKey, prepared)
+	if putErr := g.resultCache.put(cacheKey, prepared); putErr != nil {
+		slog.Warn("globaldb: cache execution result", "execution_id", cacheKey.executionID, "error", putErr)
+	}
 	if prepared.empty {
 		return execution.ResultPage{}, true, nil
 	}
 	if prepared.corrupt {
 		return execution.ResultPage{}, false, execution.ErrResultCorrupt
 	}
-	page, err := execution.PageResult(publicBytes, offset, limit)
+	page, err = execution.PageResult(publicBytes, offset, limit)
 	return page, false, err
+}
+
+func pageSpilledExecutionResult(
+	reader io.ReaderAt,
+	totalBytes int64,
+	offset int64,
+	effectiveLimit int64,
+) (execution.ResultPage, error) {
+	if offset > totalBytes {
+		return execution.ResultPage{}, fmt.Errorf(
+			"%w: offset %d exceeds total bytes %d", execution.ErrInvalidRange, offset, totalBytes,
+		)
+	}
+	if offset == totalBytes || effectiveLimit == 0 {
+		return execution.ResultPage{
+			DataBase64: "",
+			Offset:     offset,
+			NextOffset: offset,
+			EOF:        offset == totalBytes,
+			TotalBytes: totalBytes,
+		}, nil
+	}
+	readLen := min(effectiveLimit, totalBytes-offset)
+	buf := make([]byte, readLen)
+	n, err := reader.ReadAt(buf, offset)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return execution.ResultPage{}, fmt.Errorf("store: read spilled execution result page: %w", err)
+	}
+	if int64(n) != readLen {
+		return execution.ResultPage{}, fmt.Errorf(
+			"store: short read from spilled execution result: got %d of %d bytes", n, readLen,
+		)
+	}
+	end := offset + int64(n)
+	return execution.ResultPage{
+		DataBase64: base64.StdEncoding.EncodeToString(buf[:n]),
+		Offset:     offset,
+		NextOffset: end,
+		EOF:        end == totalBytes,
+		TotalBytes: totalBytes,
+	}, nil
 }
 
 func (g *LoopExecutionRepo) preparePublicExecutionResult(raw []byte) (preparedExecutionResult, []byte) {

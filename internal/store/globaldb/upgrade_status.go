@@ -104,6 +104,7 @@ func RemoveUpgradeStatus(statusFile string) error {
 	if clean == "" {
 		return nil
 	}
+	// #nosec G703 -- statusFile is an internal HomePaths.UpgradeStatusFile path.
 	if err := os.Remove(clean); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("globaldb: remove upgrade status %q: %w", clean, err)
 	}
@@ -145,7 +146,9 @@ func readTelemetryPublishRecord(recordPath string) (telemetryPublishRecord, bool
 		return telemetryPublishRecord{}, false, nil
 	}
 	if err != nil {
-		return telemetryPublishRecord{}, false, fmt.Errorf("globaldb: read telemetry publish record %q: %w", recordPath, err)
+		return telemetryPublishRecord{}, false, fmt.Errorf(
+			"globaldb: read telemetry publish record %q: %w", recordPath, err,
+		)
 	}
 	var record telemetryPublishRecord
 	if err := json.Unmarshal(payload, &record); err != nil {
@@ -226,6 +229,135 @@ func validateModernPublishRecord(
 		)
 	}
 	return nil
+}
+
+// bindPublishRecordToLayout enforces that every live and backup path recorded in
+// telemetry-publish.json belongs strictly to the currently opened home layout and that
+// core/telemetry backups are validly named and paired. On any divergence (for example,
+// opening a copied home directory), it fails closed so neither home is mutated.
+func bindPublishRecordToLayout(layout upgradeLayout, record *telemetryPublishRecord) error {
+	if record.Mode == "" {
+		if !sameUpgradeBoundPath(record.LiveTelemetryPath, layout.liveTelemetry) {
+			return fmt.Errorf(
+				"%w: legacy live_telemetry_path %q diverges from opened home %q",
+				ErrCorruptUpgradePublishRecord, record.LiveTelemetryPath, layout.liveTelemetry,
+			)
+		}
+		record.LiveTelemetryPath = layout.liveTelemetry
+		return nil
+	}
+	if !sameUpgradeBoundPath(record.LiveCorePath, layout.livePath) {
+		return fmt.Errorf(
+			"%w: live_core_path %q diverges from opened home %q",
+			ErrCorruptUpgradePublishRecord, record.LiveCorePath, layout.livePath,
+		)
+	}
+	record.LiveCorePath = layout.livePath
+	coreBackup, err := bindUpgradeBackupPath(record.CoreBackupPath, layout.backupsDir, false)
+	if err != nil {
+		return err
+	}
+	record.CoreBackupPath = coreBackup
+	return bindPublishRecordTelemetryPaths(layout, record)
+}
+
+func bindPublishRecordTelemetryPaths(layout upgradeLayout, record *telemetryPublishRecord) error {
+	needTelemetry := record.Mode == publishModeFreshTelemetry || record.Mode == publishModeCopiedTelemetry
+	if !needTelemetry {
+		if strings.TrimSpace(record.LiveTelemetryPath) != "" ||
+			strings.TrimSpace(record.TelemetryBackupPath) != "" {
+			return fmt.Errorf(
+				"%w: unexpected telemetry paths for mode %q",
+				ErrCorruptUpgradePublishRecord, record.Mode,
+			)
+		}
+		return nil
+	}
+	if !sameUpgradeBoundPath(record.LiveTelemetryPath, layout.liveTelemetry) {
+		return fmt.Errorf(
+			"%w: live_telemetry_path %q diverges from opened home %q",
+			ErrCorruptUpgradePublishRecord, record.LiveTelemetryPath, layout.liveTelemetry,
+		)
+	}
+	record.LiveTelemetryPath = layout.liveTelemetry
+	if record.Mode != publishModeCopiedTelemetry {
+		if strings.TrimSpace(record.TelemetryBackupPath) != "" {
+			return fmt.Errorf(
+				"%w: unexpected telemetry_backup_path for mode %q",
+				ErrCorruptUpgradePublishRecord, record.Mode,
+			)
+		}
+		return nil
+	}
+	telBackup, err := bindUpgradeBackupPath(record.TelemetryBackupPath, layout.backupsDir, true)
+	if err != nil {
+		return err
+	}
+	wantTelBackup := record.CoreBackupPath + upgradeTelemetryBackupSuffix
+	if !sameUpgradeBoundPath(telBackup, wantTelBackup) {
+		return fmt.Errorf(
+			"%w: telemetry_backup_path %q is not paired with core_backup_path %q",
+			ErrCorruptUpgradePublishRecord, telBackup, record.CoreBackupPath,
+		)
+	}
+	record.TelemetryBackupPath = wantTelBackup
+	return nil
+}
+
+func bindUpgradeBackupPath(candidate, backupsDir string, telemetry bool) (string, error) {
+	if !upgradePathDirectlyInDir(candidate, backupsDir) {
+		return "", fmt.Errorf(
+			"%w: backup path %q escapes opened backups directory %q",
+			ErrCorruptUpgradePublishRecord, candidate, backupsDir,
+		)
+	}
+	base := filepath.Base(filepath.Clean(strings.TrimSpace(candidate)))
+	valid := store.IsSQLiteUpgradeOwnedCoreBackup(base)
+	if telemetry {
+		valid = store.IsSQLiteUpgradeOwnedTelemetryBackup(base)
+	}
+	if !valid {
+		return "", fmt.Errorf(
+			"%w: backup path %q is not an upgrade-owned backup filename",
+			ErrCorruptUpgradePublishRecord, candidate,
+		)
+	}
+	return filepath.Join(backupsDir, base), nil
+}
+
+func upgradePathDirectlyInDir(candidate, expectedDir string) bool {
+	trimmed := strings.TrimSpace(candidate)
+	if trimmed == "" || strings.ContainsRune(trimmed, 0) {
+		return false
+	}
+	clean := filepath.Clean(trimmed)
+	base := filepath.Base(clean)
+	if base == "" || base == "." || base == ".." || base == string(filepath.Separator) {
+		return false
+	}
+	return sameUpgradeBoundPath(filepath.Dir(clean), expectedDir)
+}
+
+func sameUpgradeBoundPath(candidate, expected string) bool {
+	a, okA := canonicalBoundUpgradePath(candidate)
+	b, okB := canonicalBoundUpgradePath(expected)
+	return okA && okB && a == b
+}
+
+func canonicalBoundUpgradePath(path string) (string, bool) {
+	trimmed := strings.TrimSpace(path)
+	if trimmed == "" || strings.ContainsRune(trimmed, 0) {
+		return "", false
+	}
+	abs, err := filepath.Abs(filepath.Clean(trimmed))
+	if err != nil {
+		return "", false
+	}
+	parent := filepath.Dir(abs)
+	if resolvedParent, err := filepath.EvalSymlinks(parent); err == nil {
+		return filepath.Join(resolvedParent, filepath.Base(abs)), true
+	}
+	return abs, true
 }
 
 func liveCoreReferencesTelemetryIdentity(ctx context.Context, livePath, identity string) (matched bool, retErr error) {

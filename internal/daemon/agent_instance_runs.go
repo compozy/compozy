@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -31,6 +32,7 @@ func reconcileInstanceState(
 	if err != nil {
 		return err
 	}
+	actor.ReadScope = actorpkg.ReadScope{ProfileID: strings.TrimSpace(instance.ProfileID)}
 	after := ""
 	for {
 		runs, err := repo.ManagedRuns(ctx, instance.ID, after)

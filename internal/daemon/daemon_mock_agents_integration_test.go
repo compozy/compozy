@@ -1639,6 +1639,12 @@ func TestDaemonE2EWorkspaceAccessModeAndConsentMatrix(t *testing.T) {
 	})
 
 	t.Run("Should preserve CLI and spawn workspace policy parity", func(t *testing.T) {
+		if onceSession.ID == "" {
+			onceSession, _ = newWorkspaceAccessHostedSession(t, ctx, harness, "mock-cross-once", "cross-once")
+		}
+		if approveAllSession.ID == "" {
+			approveAllSession, _ = newWorkspaceAccessHostedSession(t, ctx, harness, "mock-cross-all", "cross-all")
+		}
 		assertWorkspaceAccessAgentCLIParity(t, ctx, harness, onceSession, approveAllSession, target.ID)
 		assertWorkspaceAccessSpawnParity(t, ctx, harness, onceSession, approveAllSession, target.ID)
 	})
@@ -1950,7 +1956,7 @@ func assertWorkspaceAccessAgentCLIParity(
 		targetWorkspaceID,
 		"--name",
 		loopName,
-		"--dry",
+		"--dry-run",
 		"--no-prompt",
 		"-o",
 		"json",
@@ -1982,7 +1988,7 @@ func assertWorkspaceAccessAgentCLIParity(
 		targetWorkspaceID,
 		"--name",
 		loopName,
-		"--dry",
+		"--dry-run",
 		"--no-prompt",
 		"-o",
 		"json",

@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -221,11 +222,41 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 			if got := queryUpgradeFixtureSchemaVersion(t, db.DB()); got != loopSubstrateMigrationVersion {
 				t.Fatalf("pre-00152 upgraded version = %d, want %d", got, loopSubstrateMigrationVersion)
 			}
-			// Home-root workspace migrated to user scope (''); external-only profiles discovered (IT-052).
+			// Home-root workspace migrated SQL rows to user scope ('') and queued registration removal
+			// with all discovered profiles (IT-052); verify store checks and complete removal.
+			pendingMigrations, err := db.PendingUserScopeMigrations(ctx)
+			if err != nil {
+				t.Fatalf("PendingUserScopeMigrations() error = %v", err)
+			}
+			if len(pendingMigrations) != 1 || pendingMigrations[0].SourceWorkspaceID != fixture.HomeWorkspaceID ||
+				pendingMigrations[0].Disposition != "migrate" {
+				t.Fatalf("PendingUserScopeMigrations() = %+v, want [%s/migrate]",
+					pendingMigrations, fixture.HomeWorkspaceID)
+			}
+			for _, profileID := range []string{
+				store.DefaultProfileID,
+				fixture.JournalOnlyProfileID,
+				fixture.UserJournalProfileID,
+				fixture.LayoutOnlyProfileID,
+			} {
+				if !slices.Contains(pendingMigrations[0].ProfileIDs, profileID) {
+					t.Fatalf("user_scope_migrations.profile_ids = %v, missing %q",
+						pendingMigrations[0].ProfileIDs, profileID)
+				}
+			}
+			if err := db.MarkUserScopeStoreVerified(ctx, fixture.HomeWorkspaceID, "journal"); err != nil {
+				t.Fatalf("MarkUserScopeStoreVerified(journal) error = %v", err)
+			}
+			if err := db.MarkUserScopeStoreVerified(ctx, fixture.HomeWorkspaceID, "layout"); err != nil {
+				t.Fatalf("MarkUserScopeStoreVerified(layout) error = %v", err)
+			}
+			if err := db.CompleteUserScopeMigration(ctx, fixture.HomeWorkspaceID); err != nil {
+				t.Fatalf("CompleteUserScopeMigration() error = %v", err)
+			}
 			if got := queryUpgradeFixtureCount(
 				t, db.DB(), "SELECT COUNT(*) FROM workspaces WHERE id = ?", fixture.HomeWorkspaceID,
 			); got != 0 {
-				t.Fatalf("home workspace %q still registered after 00152+00237: count=%d", fixture.HomeWorkspaceID, got)
+				t.Fatalf("home workspace %q still registered after completion: count=%d", fixture.HomeWorkspaceID, got)
 			}
 			var homeLoopWorkspace string
 			if err := db.DB().QueryRowContext(
@@ -300,6 +331,27 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 		paths1B := testUpgradeHomePaths(t)
 		seedGlobalPrefixAt(t, paths1B.DatabaseFile, "00190_freeze_telemetry_export.sql")
 		seedGlobalTelemetryAt(t, paths1B.DatabaseFile, 190)
+		raw1B := openUpgradeFixtureRawSQLite(t, paths1B.DatabaseFile)
+		if _, err := raw1B.ExecContext(
+			ctx,
+			`INSERT INTO workspaces (id, root_dir, add_dirs, name, default_agent, created_at, updated_at)
+			 VALUES ('ws-b1b', ?, '[]', 'b1b-app', 'coder', '2026-10-20T00:00:00Z', '2026-10-20T00:00:00Z');
+			 INSERT INTO tasks (
+				id, profile_id, scope, workspace_id, title, priority, max_attempts, status,
+				approval_policy, approval_state, created_by_kind, created_by_ref, origin_kind, origin_ref,
+				created_at, updated_at
+			 ) VALUES (
+				'task-b1b-preupgrade', '00000000000000000000000000', 'workspace', 'ws-b1b',
+				'Bucket 1B pre-upgrade task', 'medium', 3, 'ready',
+				'none', 'not_required', 'human', 'operator', 'cli', 'compozy-cli',
+				'2026-10-20T12:00:00Z', '2026-10-20T12:00:00Z'
+			 )`,
+			filepath.Join(filepath.Dir(paths1B.DatabaseFile), "ws-b1b"),
+		); err != nil {
+			closeUpgradeFixtureDB(t, raw1B)
+			t.Fatalf("seed Bucket 1B pre-upgrade task: %v", err)
+		}
+		closeUpgradeFixtureDB(t, raw1B)
 		db1B, err := openGlobalMigrationUpgradeWithOptions(
 			t,
 			paths1B.DatabaseFile,
@@ -409,7 +461,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ResolveHomePathsFrom() error = %v", err)
 			}
-			const corruptIntent = "{corrupt-legacy-terminal-command"
+			const corruptIntent = `{"legacy_bad":true}`
 			rawDB := openUpgradeFixtureRawSQLite(t, fixture.DBPath)
 			if _, err := rawDB.ExecContext(
 				ctx,

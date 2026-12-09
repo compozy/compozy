@@ -16,7 +16,7 @@ const subLoopEnteredOutputRef = "sub_loop_entered"
 
 func (r *CoordinatorRunner) buildInitialControlAwareCoordinatorPlan(
 	ctx context.Context,
-	taskRun execution.Execution,
+	taskRun *execution.Execution,
 	run Run,
 	generation int,
 	resolved *ResolvedDefinition,

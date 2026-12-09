@@ -174,7 +174,10 @@ func (s *Service) RecoverOnBoot(
 		return nil, err
 	}
 	if normalized.Action == BootRecoveryFail {
-		return nil, fmt.Errorf("%w: boot failure recovery must execute through a durable terminal command", ErrValidation)
+		return nil, fmt.Errorf(
+			"%w: boot failure recovery must execute through a durable terminal command",
+			ErrValidation,
+		)
 	}
 	var (
 		previous  Lease
@@ -187,67 +190,76 @@ func (s *Service) RecoverOnBoot(
 			return readErr
 		}
 		previous = current
-		switch normalized.Action {
-		case BootRecoveryRequeue:
-			if current.Status != StatusClaimed {
-				return fmt.Errorf(
-					"%w: execution %q cannot requeue from %q",
-					ErrInvalidStatusTransition,
-					current.ExecutionID,
-					current.Status,
-				)
-			}
-			rec, recErr := store.RecoverExecutionOnBoot(ctx, BootRecoveryMutation{
-				previous: current,
-				action:   BootRecoveryRequeue,
-				at:       at,
-				reason:   normalized.Reason,
-			})
-			recovered = rec
-			return recErr
-		case BootRecoveryMarkRunning:
-			switch current.Status {
-			case StatusClaimed, StatusStarting:
-			case StatusRunning:
-				rec, getErr := s.store.GetExecution(ctx, current.ExecutionID)
-				recovered = rec
-				return getErr
-			default:
-				return fmt.Errorf(
-					"%w: execution %q cannot mark running from %q",
-					ErrInvalidStatusTransition,
-					current.ExecutionID,
-					current.Status,
-				)
-			}
-			if strings.TrimSpace(current.SessionID) == "" {
-				return fmt.Errorf(
-					"%w: execution %q cannot recover to running without a session binding",
-					ErrInvalidStatusTransition,
-					current.ExecutionID,
-				)
-			}
-			rec, recErr := store.RecoverExecutionOnBoot(ctx, BootRecoveryMutation{
-				previous:  current,
-				action:    BootRecoveryMarkRunning,
-				startedAt: at,
-				at:        at,
-				reason:    normalized.Reason,
-			})
-			recovered = rec
-			return recErr
-		default:
-			return fmt.Errorf("%w: unsupported boot recovery action %q", ErrValidation, normalized.Action)
-		}
+		rec, recErr := s.applyBootRecoveryMutation(ctx, store, current, normalized, at)
+		recovered = rec
+		return recErr
 	})
 	if err != nil {
 		return nil, err
 	}
 	if previous.Status != StatusRunning || normalized.Action != BootRecoveryMarkRunning {
-		s.publishLeaseRecovered(ctx, recovered, previous.Status, previous.SessionID, previous.LeaseUntil,
+		s.publishLeaseRecovered(ctx, &recovered, previous.Status, previous.SessionID, previous.LeaseUntil,
 			string(normalized.Action), normalized.Reason, at, principal)
 	}
 	return &recovered, nil
+}
+
+func (s *Service) applyBootRecoveryMutation(
+	ctx context.Context,
+	store mutationStore,
+	current Lease,
+	normalized BootRecoveryRequest,
+	at time.Time,
+) (Execution, error) {
+	switch normalized.Action {
+	case BootRecoveryRequeue:
+		canRequeue := current.Status == StatusClaimed ||
+			(current.Kind.Normalize() == KindGoalSegment &&
+				(current.Status == StatusStarting || current.Status == StatusRunning))
+		if !canRequeue {
+			return Execution{}, fmt.Errorf(
+				"%w: execution %q cannot requeue from %q",
+				ErrInvalidStatusTransition,
+				current.ExecutionID,
+				current.Status,
+			)
+		}
+		return store.RecoverExecutionOnBoot(ctx, BootRecoveryMutation{
+			previous: current,
+			action:   BootRecoveryRequeue,
+			at:       at,
+			reason:   normalized.Reason,
+		})
+	case BootRecoveryMarkRunning:
+		switch current.Status {
+		case StatusClaimed, StatusStarting:
+		case StatusRunning:
+			return s.store.GetExecution(ctx, current.ExecutionID)
+		default:
+			return Execution{}, fmt.Errorf(
+				"%w: execution %q cannot mark running from %q",
+				ErrInvalidStatusTransition,
+				current.ExecutionID,
+				current.Status,
+			)
+		}
+		if strings.TrimSpace(current.SessionID) == "" {
+			return Execution{}, fmt.Errorf(
+				"%w: execution %q cannot recover to running without a session binding",
+				ErrInvalidStatusTransition,
+				current.ExecutionID,
+			)
+		}
+		return store.RecoverExecutionOnBoot(ctx, BootRecoveryMutation{
+			previous:  current,
+			action:    BootRecoveryMarkRunning,
+			startedAt: at,
+			at:        at,
+			reason:    normalized.Reason,
+		})
+	default:
+		return Execution{}, fmt.Errorf("%w: unsupported boot recovery action %q", ErrValidation, normalized.Action)
+	}
 }
 
 func (s *Service) publishLeaseExpired(
@@ -261,10 +273,8 @@ func (s *Service) publishLeaseExpired(
 	}
 	lease := result.Execution.Lease()
 	payload := hooks.LoopExecutionLeaseExpiredPayload{
-		PayloadBase: hooks.PayloadBase{
-			Event:     hooks.HookLoopExecutionLeaseExpired,
-			Timestamp: at,
-		},
+		Event:                     hooks.HookLoopExecutionLeaseExpired,
+		Timestamp:                 at,
 		LoopExecutionClaimContext: claimHookContext(lease, principal),
 		Status:                    string(result.Execution.Status),
 		PreviousStatus:            string(result.PreviousStatus),
@@ -293,7 +303,7 @@ func (s *Service) publishLeaseRecoveredFromExpiration(
 	}
 	s.publishLeaseRecovered(
 		ctx,
-		result.Execution,
+		&result.Execution,
 		result.PreviousStatus,
 		result.PreviousSessionID,
 		result.PreviousLeaseUntil,
@@ -306,7 +316,7 @@ func (s *Service) publishLeaseRecoveredFromExpiration(
 
 func (s *Service) publishLeaseRecovered(
 	ctx context.Context,
-	exec Execution,
+	exec *Execution,
 	previousStatus Status,
 	previousSessionID string,
 	previousLeaseUntil time.Time,
@@ -315,15 +325,13 @@ func (s *Service) publishLeaseRecovered(
 	at time.Time,
 	principal actor.Context,
 ) {
-	if s.hooks == nil {
+	if s.hooks == nil || exec == nil {
 		return
 	}
 	lease := exec.Lease()
 	payload := hooks.LoopExecutionLeaseRecoveredPayload{
-		PayloadBase: hooks.PayloadBase{
-			Event:     hooks.HookLoopExecutionLeaseRecovered,
-			Timestamp: at,
-		},
+		Event:                     hooks.HookLoopExecutionLeaseRecovered,
+		Timestamp:                 at,
 		LoopExecutionClaimContext: claimHookContext(lease, principal),
 		Status:                    string(exec.Status),
 		PreviousStatus:            string(previousStatus),

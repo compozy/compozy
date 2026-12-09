@@ -581,7 +581,7 @@ func TestDaemonLoopAPIServiceShouldAssembleGenerationDetailFromLineage(t *testin
 	service := &daemonLoopAPIService{persistence: persistence}
 	run := looppkg.Run{ID: "run-lineage", WorkspaceID: "ws-lineage", Generation: 3}
 
-	generations, err := service.loopGenerations(t.Context(), run)
+	generations, err := service.loopGenerations(t.Context(), &run)
 	if err != nil {
 		t.Fatalf("loopGenerations() error = %v", err)
 	}
@@ -669,7 +669,7 @@ func TestDaemonLoopAPIServiceShouldWrapGenerationHistoryErrors(t *testing.T) {
 			t.Parallel()
 
 			service := &daemonLoopAPIService{persistence: tt.persistence}
-			_, err := service.loopGenerations(t.Context(), run)
+			_, err := service.loopGenerations(t.Context(), &run)
 			if !errors.Is(err, errPersistence) {
 				t.Fatalf("loopGenerations() error = %v, want wrapped persistence error", err)
 			}

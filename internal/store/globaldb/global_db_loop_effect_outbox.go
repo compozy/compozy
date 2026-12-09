@@ -201,7 +201,7 @@ func effectResultEventPayload(ack looppkg.EffectAcknowledgement) map[string]any 
 		loopRunEventPayloadKeyItemIndex:  ack.Entry.ItemIndex,
 		"entry_index":                    ack.Entry.EntryIndex,
 		globalDBOutcomeKey:               ack.Outcome,
-		"code":                           strings.TrimSpace(ack.Code),
+		loopRunEventPayloadKeyCode:       strings.TrimSpace(ack.Code),
 		"cause":                          strings.TrimSpace(ack.Cause),
 		"duration_ms":                    ack.Duration.Milliseconds(),
 	}

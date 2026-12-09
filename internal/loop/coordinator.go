@@ -209,7 +209,7 @@ func (r *CoordinatorRunner) Run(
 	if err != nil {
 		return CoordinatorCompletionPlan{}, err
 	}
-	plan, err := r.buildCoordinatorPlan(ctx, exec, loopRun, resolved)
+	plan, err := r.buildCoordinatorPlan(ctx, &exec, loopRun, resolved)
 	if err != nil {
 		return CoordinatorCompletionPlan{}, err
 	}
@@ -228,7 +228,7 @@ func (r *CoordinatorRunner) Run(
 
 func (r *CoordinatorRunner) buildCoordinatorPlan(
 	ctx context.Context,
-	exec execution.Execution,
+	exec *execution.Execution,
 	run Run,
 	resolved *ResolvedDefinition,
 ) (CoordinatorCompletionPlan, error) {
@@ -293,7 +293,7 @@ func (r *CoordinatorRunner) buildCoordinatorPlan(
 
 func (r *CoordinatorRunner) buildExistingGenerationPlan(
 	ctx context.Context,
-	exec execution.Execution,
+	exec *execution.Execution,
 	run Run,
 	resolved *ResolvedDefinition,
 	effective EffectiveConfig,

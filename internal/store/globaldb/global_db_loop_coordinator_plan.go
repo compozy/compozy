@@ -356,12 +356,10 @@ func reserveCoordinatorConcurrentProgressWithExecutor(
 		return fmt.Errorf("store: generate concurrent-progress coordinator execution id: %w", err)
 	}
 	res := execution.Reservation{
-		Key: execution.Key{
-			ReadScope:   actor.ReadScope{ProfileID: loopRun.ProfileID},
-			WorkspaceID: string(loopRun.WorkspaceID),
-			RunID:       string(loopRun.ID),
-			ExecutionID: execID,
-		},
+		ReadScope:      actor.ReadScope{ProfileID: loopRun.ProfileID},
+		WorkspaceID:    string(loopRun.WorkspaceID),
+		RunID:          string(loopRun.ID),
+		ExecutionID:    execID,
 		Kind:           execution.KindCoordinator,
 		Origin:         mutation.Actor.Origin,
 		IdempotencyKey: coordinatorConcurrentProgressWakeKey(current.LoopRunID, current.ID),

@@ -425,9 +425,10 @@ SET status = 'queued',
     claim_token_hash = NULL,
     lease_until = NULL,
     heartbeat_at = NULL,
-    session_id = NULL
+    session_id = NULL,
+    started_at = NULL
 WHERE id = ?1
-  AND status = 'claimed'
+  AND (status = 'claimed' OR (kind = 'goal_segment' AND status IN ('starting', 'running')))
 `
 
 func (q *Queries) RecoverBootRequeueExecution(ctx context.Context, id string) (int64, error) {

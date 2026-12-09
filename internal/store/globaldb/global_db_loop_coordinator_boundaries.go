@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
@@ -164,7 +165,7 @@ func applyCoordinatorContinueBoundaryWithExecutor(
 	finalizer looppkg.GenerationStateFinalizer,
 	result *looppkg.CoordinatorCompletionResult,
 ) error {
-	enqueued, err := reserveCoordinatorPlanExecutionsWithExecutor(
+	enqueued, remapped, err := reserveCoordinatorPlanExecutionsWithExecutor(
 		ctx, exec, &mutation.Plan, current, mutation.Actor.Origin, mutation.At,
 	)
 	if err != nil {
@@ -172,6 +173,9 @@ func applyCoordinatorContinueBoundaryWithExecutor(
 	}
 	snapshot := state.snapshot
 	if state.postReserveSnapshot != nil {
+		if err := remapSnapshotOutputExecutionIDs(state.postReserveSnapshot, remapped); err != nil {
+			return err
+		}
 		if err := finalizer.WriteGenerationSnapshot(ctx, exec, *state.postReserveSnapshot); err != nil {
 			return err
 		}
@@ -180,16 +184,37 @@ func applyCoordinatorContinueBoundaryWithExecutor(
 		); err != nil {
 			return err
 		}
-		quarantinedContinuations, err := quarantinedLoopContinuationOutputs(state.postReserveSnapshot)
-		if err != nil {
-			return err
-		}
+		quarantinedContinuations := quarantinedLoopContinuationOutputs(state.postReserveSnapshot)
 		if len(quarantinedContinuations) == 0 || len(mutation.Plan.NodeCells) > 0 {
 			snapshot = *state.postReserveSnapshot
 		}
 	}
 	result.EnqueuedExecutions = enqueued
 	return applyCoordinatorYieldBoundary(ctx, exec, snapshot, result)
+}
+
+func remapSnapshotOutputExecutionIDs(
+	snapshot *looppkg.GenerationSnapshot,
+	remapped map[string]string,
+) error {
+	if snapshot == nil || len(remapped) == 0 {
+		return nil
+	}
+	payload, err := looppkg.GenerationSnapshotPayloadFrom(snapshot.Payload)
+	if err != nil {
+		return err
+	}
+	changed := false
+	for i := range payload.Outputs {
+		if nextID, ok := remapped[payload.Outputs[i].ExecutionID]; ok {
+			payload.Outputs[i].ExecutionID = nextID
+			changed = true
+		}
+	}
+	if changed {
+		snapshot.Payload = payload
+	}
+	return nil
 }
 
 func applyCoordinatorBudgetBoundary(
@@ -327,4 +352,68 @@ func activateCoordinatorHumanApproval(
 		},
 		mutation.At,
 	)
+}
+
+func applyCoordinatorRunStopsWithExecutor(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	specs []looppkg.CoordinatorStopSpec,
+	now time.Time,
+) error {
+	stoppedAny := false
+	for _, spec := range specs {
+		normalized := spec.Normalize()
+		child, err := getLoopRunByIDWithExecutor(ctx, exec, looppkg.RunID(normalized.LoopRunID))
+		if err != nil {
+			return err
+		}
+		if child.Status.Terminal() {
+			continue
+		}
+		if err := updateLoopBoundaryStatusWithEffects(
+			ctx, exec, child, looppkg.StatusFailed, looppkg.TransitionCauseContract,
+			now, child.Generation, nil, nil, nil,
+		); err != nil {
+			return err
+		}
+		stoppedAny = true
+	}
+	if stoppedAny {
+		return sweepOrphanedLoopOutputBlobsWithExecutor(ctx, exec)
+	}
+	return nil
+}
+
+func validateCoordinatorParentClosesWithExecutor(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	parentRunID looppkg.RunID,
+	plan *looppkg.CoordinatorCompletionPlan,
+) error {
+	if len(plan.ParentCloses) == 0 {
+		return nil
+	}
+	if plan.Terminal == nil {
+		return fmt.Errorf("%w: parent-close actions require a terminal parent", execution.ErrValidation)
+	}
+	for _, raw := range plan.ParentCloses {
+		spec := raw.Normalize()
+		child, err := getLoopRunByIDWithExecutor(ctx, exec, looppkg.RunID(spec.ChildLoopRunID))
+		if err != nil {
+			return err
+		}
+		if child.ParentLoopRunID != parentRunID || spec.ParentLoopRunID != string(parentRunID) {
+			return fmt.Errorf(
+				"%w: child Loop run %q is not owned by parent %q",
+				looppkg.ErrTransitionConflict, child.ID, parentRunID,
+			)
+		}
+		if spec.ParentStatus != strings.TrimSpace(plan.Terminal.Status) {
+			return fmt.Errorf(
+				"%w: parent-close status %q does not match terminal %q",
+				execution.ErrValidation, spec.ParentStatus, plan.Terminal.Status,
+			)
+		}
+	}
+	return nil
 }

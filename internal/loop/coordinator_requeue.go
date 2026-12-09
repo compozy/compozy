@@ -10,7 +10,7 @@ import (
 
 func (r *CoordinatorRunner) buildPendingRequeuePlan(
 	ctx context.Context,
-	taskRun execution.Execution,
+	taskRun *execution.Execution,
 	run Run,
 	graph dsl.Graph,
 	currentOutputs []GenerationOutput,

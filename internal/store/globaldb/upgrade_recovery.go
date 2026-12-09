@@ -25,6 +25,9 @@ func reconcilePendingUpgradePublication(
 	if err != nil || !found {
 		return err
 	}
+	if err := bindPublishRecordToLayout(layout, &record); err != nil {
+		return err
+	}
 	targetVersion := record.TargetVersion
 	if targetVersion <= 0 {
 		targetVersion = loopSubstrateMigrationVersion
@@ -32,7 +35,7 @@ func reconcilePendingUpgradePublication(
 	if liveVersion >= targetVersion {
 		return reconcileCommittedPublish(ctx, layout, &record)
 	}
-	return reconcileUncommittedPublish(ctx, layout, &record, liveVersion)
+	return reconcileUncommittedPublish(ctx, layout, &record, liveVersion, targetVersion)
 }
 
 func reconcileCommittedPublish(
@@ -113,12 +116,24 @@ func verifyCommittedBackupPair(
 	layout upgradeLayout,
 	record *telemetryPublishRecord,
 ) error {
+	if !upgradePathDirectlyInDir(record.CoreBackupPath, layout.backupsDir) ||
+		!store.IsSQLiteUpgradeOwnedCoreBackup(record.CoreBackupPath) {
+		return fmt.Errorf("core backup %q is not bound to %q", record.CoreBackupPath, layout.backupsDir)
+	}
 	if err := verifyCommittedBackupFile(
 		ctx, record.CoreBackupPath, layout.livePath, record.SourceVersion, true,
 	); err != nil {
 		return err
 	}
 	if record.Mode == publishModeCopiedTelemetry && strings.TrimSpace(record.TelemetryBackupPath) != "" {
+		wantTel := record.CoreBackupPath + upgradeTelemetryBackupSuffix
+		if !sameUpgradeBoundPath(record.TelemetryBackupPath, wantTel) ||
+			!store.IsSQLiteUpgradeOwnedTelemetryBackup(record.TelemetryBackupPath) {
+			return fmt.Errorf(
+				"telemetry backup %q is not paired with core backup %q",
+				record.TelemetryBackupPath, record.CoreBackupPath,
+			)
+		}
 		return verifyCommittedBackupFile(ctx, record.TelemetryBackupPath, layout.liveTelemetry, 0, false)
 	}
 	return nil
@@ -172,36 +187,28 @@ func reconcileUncommittedPublish(
 	ctx context.Context,
 	layout upgradeLayout,
 	record *telemetryPublishRecord,
-	liveVersion int64,
+	liveVersion, targetVersion int64,
 ) error {
 	mode := record.Mode
 	if mode == "" {
 		mode = publishModeFreshTelemetry
 	}
-	liveTelemetry := layout.liveTelemetry
-	if strings.TrimSpace(record.LiveTelemetryPath) != "" {
-		liveTelemetry = record.LiveTelemetryPath
-	}
-	liveCore := layout.livePath
-	if strings.TrimSpace(record.LiveCorePath) != "" {
-		liveCore = record.LiveCorePath
-	}
 	switch mode {
 	case publishModeFreshTelemetry:
 		if err := rollbackUncommittedFreshTelemetry(
-			ctx, liveCore, liveTelemetry, record.Identity, liveVersion,
+			ctx, layout.livePath, layout.liveTelemetry, record.Identity, liveVersion,
 		); err != nil {
 			return err
 		}
 	case publishModeCopiedTelemetry:
 		if err := reconcileUncommittedCopiedTelemetry(
-			ctx, liveCore, liveTelemetry, record, liveVersion,
+			ctx, layout.livePath, layout.liveTelemetry, record, liveVersion, targetVersion,
 		); err != nil {
 			return err
 		}
 	}
 	return cleanupUncommittedRollbackArtifacts(
-		layout.telemetryPublishFile, record.CoreBackupPath, record.TelemetryBackupPath,
+		layout.telemetryPublishFile, layout.backupsDir, record.CoreBackupPath, record.TelemetryBackupPath,
 	)
 }
 
@@ -209,12 +216,13 @@ func reconcileUncommittedCopiedTelemetry(
 	ctx context.Context,
 	liveCore, liveTelemetry string,
 	record *telemetryPublishRecord,
-	liveVersion int64,
+	liveVersion, targetVersion int64,
 ) error {
 	backupPath := strings.TrimSpace(record.TelemetryBackupPath)
 	if backupPath == "" {
 		return verifyUnchangedCopiedTelemetryWithoutBackup(ctx, liveCore, liveTelemetry, record, liveVersion)
 	}
+	// #nosec G703 -- backupPath was strictly bound to layout.backupsDir by bindPublishRecordToLayout.
 	backupInfo, statErr := os.Lstat(backupPath)
 	if errors.Is(statErr, os.ErrNotExist) {
 		return verifyUnchangedCopiedTelemetryWithoutBackup(ctx, liveCore, liveTelemetry, record, liveVersion)
@@ -222,6 +230,7 @@ func reconcileUncommittedCopiedTelemetry(
 	if statErr != nil {
 		return fmt.Errorf("globaldb: inspect telemetry rollback backup %q: %w", backupPath, statErr)
 	}
+	// #nosec G703 -- liveTelemetry is strictly layout.liveTelemetry from the opened home.
 	liveInfo, liveErr := os.Lstat(liveTelemetry)
 	if liveErr == nil && os.SameFile(backupInfo, liveInfo) {
 		// Hardlink still shares live inode: telemetry swap never occurred.
@@ -231,7 +240,7 @@ func reconcileUncommittedCopiedTelemetry(
 		return fmt.Errorf("globaldb: inspect live telemetry %q during rollback: %w", liveTelemetry, liveErr)
 	}
 	return restoreCopiedTelemetryBackup(
-		ctx, liveCore, liveTelemetry, backupPath, record.Identity, record.Phase, liveVersion,
+		ctx, liveCore, liveTelemetry, backupPath, record.Identity, record.Phase, liveVersion, targetVersion,
 	)
 }
 
@@ -302,6 +311,7 @@ func recoverUncommittedTelemetryPublish(
 	layout := upgradeLayout{
 		homeDir:              filepath.Dir(livePath),
 		livePath:             livePath,
+		upgradeDir:           filepath.Dir(recordPath),
 		liveTelemetry:        liveTelemetry,
 		telemetryPublishFile: recordPath,
 		backupsDir:           filepath.Join(filepath.Dir(livePath), "backups"),

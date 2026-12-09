@@ -149,7 +149,7 @@ func (r *roleResolver) resolveEffective(
 
 	agentName := strings.TrimSpace(common.Agent)
 	if agentName == "" {
-		agentName, resolved.Inherit = defaultRoleIdentity(role)
+		resolved.Inherit = defaultRoleInherits(role)
 	}
 	if resolved.Inherit {
 		correlation := roleInvocationCorrelationFromContext(ctx, workspaceID)
@@ -187,7 +187,7 @@ func populateDisabledRoleIdentity(
 	}
 	agentName := strings.TrimSpace(common.Agent)
 	if agentName == "" {
-		agentName, resolved.Inherit = defaultRoleIdentity(role)
+		resolved.Inherit = defaultRoleInherits(role)
 	}
 	if builtin, ok := compozyconfig.BuiltinAgentDef(agentName); ok {
 		resolved.AgentName = agentName
@@ -334,13 +334,8 @@ func roleConfig(roles *compozyconfig.RolesConfig, role compozyconfig.RoleName) (
 	}
 }
 
-func defaultRoleIdentity(role compozyconfig.RoleName) (string, bool) {
-	switch role {
-	case compozyconfig.RoleAutoTitle:
-		return "", true
-	default:
-		return "", false
-	}
+func defaultRoleInherits(role compozyconfig.RoleName) bool {
+	return role == compozyconfig.RoleAutoTitle
 }
 
 func roleProvenance(

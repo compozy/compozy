@@ -59,6 +59,11 @@ records `<home>/upgrade/status.json` (`database_upgrade_disk_space`, `database_i
 active, non-daemon CLI openers exit with `database_upgrade_pending` or
 `database_upgrade_in_progress`. Diagnostic support bundles exclude both `backups/` and `upgrade/`.
 
+If startup fails at `reconcile_publish` (for example after an interrupted Bucket 1B publish or a
+corrupt `<home>/upgrade/telemetry-publish.json`), stop the daemon, restore `compozy.db` and any
+sibling `.telemetry.db` from `<home>/backups/` using the steps below, then remove
+`<home>/upgrade/telemetry-publish.json` and retry.
+
 ### Restoring a pre-v0.9.0 backup
 
 If you need to roll back to the last stable v0.8.x release after an upgrade:

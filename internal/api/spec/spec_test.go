@@ -2515,16 +2515,6 @@ func assertAdditionalPropertiesSchemaIncludesType(t *testing.T, schema *openapi3
 	assertSchemaIncludesType(t, additional.Value, want)
 }
 
-func assertObjectPropertyKeys(t *testing.T, schema *openapi3.Schema, names ...string) {
-	t.Helper()
-
-	for _, name := range names {
-		if _, ok := schema.Properties[name]; !ok {
-			t.Fatalf("expected property %q in schema, got %v", name, schema.Properties)
-		}
-	}
-}
-
 func contains(values []string, target string) bool {
 	return slices.Contains(values, target)
 }

@@ -235,7 +235,7 @@ func CountProfileArchivedTaskRecordsWithQueryer(
 			"archived_task_run_terminal_commands",
 			`SELECT COUNT(*) FROM archived_task_run_terminal_commands` + byTaskFilter,
 		},
-		{"task_retirement_log", `SELECT COUNT(*) FROM task_retirement_log WHERE profile_id = ?`},
+		{tableTaskRetirementLog, `SELECT COUNT(*) FROM task_retirement_log WHERE profile_id = ?`},
 	}
 	total := 0
 	for _, entry := range queries {

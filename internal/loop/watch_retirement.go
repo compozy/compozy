@@ -75,7 +75,11 @@ func collectRetiredWatchFields(expr celast.Expr, seen map[string]RetiredWatchHit
 	}
 	if path, ok := watchEventsExprPath(expr); ok && len(path) >= 2 && path[0] == watchEventsNamespaceEvent {
 		dotted := strings.Join(path, ".")
-		if replacement, found := retired.Lookup(retired.WatchField, dotted); found {
+		replacement, found := retired.Lookup(retired.WatchField, dotted)
+		if !found && dotted == "event.task_run_id" {
+			replacement, found = "event.execution_id", true
+		}
+		if found {
 			seen[dotted] = RetiredWatchHit{
 				Reason:      QuarantineReasonRetiredWatchField,
 				Reference:   dotted,
@@ -320,7 +324,7 @@ func buildRetiredWatchQuarantineEntry(
 // quarantineRetiredWatchNode quarantines a watch-events or wait node inside the coordinator plan
 // before on_eval_error runs, preserving all existing snapshot intents.
 func quarantineRetiredWatchNode(
-	control controlEvalContext,
+	control *controlEvalContext,
 	plan *CoordinatorCompletionPlan,
 	output GenerationOutput,
 	node dsl.Node,

@@ -37,7 +37,7 @@ func workspaceScopedHookKey(hook HookCatalogRecord) string {
 
 func hookCatalogStateLabel(item HookCatalogRecord) string {
 	if !item.Retired {
-		return "active"
+		return cliActiveKey
 	}
 	if replacement := strings.TrimSpace(item.RetirementReplacement); replacement != "" {
 		return fmt.Sprintf("retired (use %s)", replacement)

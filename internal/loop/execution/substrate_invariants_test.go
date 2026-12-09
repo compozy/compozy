@@ -35,12 +35,10 @@ func TestSubstrateInvariantsWatchingCapLateResultAndGoalLiveness(t *testing.T) {
 		principal := invariantDaemonActor()
 
 		coordRes := execution.Reservation{
-			Key: execution.Key{
-				ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
-				WorkspaceID: "ws-watch",
-				RunID:       "lr-watching",
-				ExecutionID: "exec-watch-coord",
-			},
+			ReadScope:      actor.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID:    "ws-watch",
+			RunID:          "lr-watching",
+			ExecutionID:    "exec-watch-coord",
 			Kind:           execution.KindCoordinator,
 			Origin:         principal.Origin,
 			IdempotencyKey: "watch-coord-1",
@@ -53,12 +51,10 @@ func TestSubstrateInvariantsWatchingCapLateResultAndGoalLiveness(t *testing.T) {
 		gen := int64(1)
 		itemIdx := int64(0)
 		workerRes := execution.Reservation{
-			Key: execution.Key{
-				ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
-				WorkspaceID: "ws-watch",
-				RunID:       "lr-watching",
-				ExecutionID: "exec-watch-worker",
-			},
+			ReadScope:      actor.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID:    "ws-watch",
+			RunID:          "lr-watching",
+			ExecutionID:    "exec-watch-worker",
 			Kind:           execution.KindWorker,
 			Generation:     &gen,
 			NodeID:         "step_a",
@@ -410,12 +406,10 @@ func TestSubstrateInvariantsWatchingCapLateResultAndGoalLiveness(t *testing.T) {
 		itemIdx := int64(0)
 		goalEpoch := int64(1)
 		goalRes := execution.Reservation{
-			Key: execution.Key{
-				ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
-				WorkspaceID: "ws-goal",
-				RunID:       "lr-goal",
-				ExecutionID: "exec-goal-seg-1",
-			},
+			ReadScope:        actor.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID:      "ws-goal",
+			RunID:            "lr-goal",
+			ExecutionID:      "exec-goal-seg-1",
 			Kind:             execution.KindGoalSegment,
 			Generation:       &gen,
 			NodeID:           "converge",
@@ -488,7 +482,7 @@ func TestSubstrateInvariantsWatchingCapLateResultAndGoalLiveness(t *testing.T) {
 		// Generic confirmed-death continuation rejects an empty bound session ID so Goal liveness-only
 		// sessions are never transferred into generic death-resume ownership (9059ead4d).
 		if _, err := looppkg.DeadNodeResumeRequestForExecution(
-			stored,
+			&stored,
 			looppkg.WorkspaceID("ws-goal"),
 			stored.SessionID,
 			nil,
@@ -511,7 +505,7 @@ func TestSubstrateInvariantsWatchingCapLateResultAndGoalLiveness(t *testing.T) {
 			t.Fatalf("SessionID after ReportActionSessionBound = %q, want sess-bound-worker", afterBound.SessionID)
 		}
 		req, err := looppkg.DeadNodeResumeRequestForExecution(
-			afterBound,
+			&afterBound,
 			looppkg.WorkspaceID("ws-goal"),
 			afterBound.SessionID,
 			nil,
@@ -655,12 +649,10 @@ func reserveInvariantWorker(
 	itemIdx := int64(0)
 	principal := invariantDaemonActor()
 	res := execution.Reservation{
-		Key: execution.Key{
-			ReadScope:   actor.ReadScope{ProfileID: profileID},
-			WorkspaceID: workspaceID,
-			RunID:       runID,
-			ExecutionID: execID,
-		},
+		ReadScope:      actor.ReadScope{ProfileID: profileID},
+		WorkspaceID:    workspaceID,
+		RunID:          runID,
+		ExecutionID:    execID,
 		Kind:           execution.KindWorker,
 		Generation:     &gen,
 		NodeID:         nodeID,

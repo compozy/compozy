@@ -144,9 +144,7 @@ func BenchmarkLoopWatchEventsObserverWorkerTerminal(b *testing.B) {
 	))
 	observer := newLoopWatchEventsObserverForBenchmark(b, watchStore)
 	payload := hookspkg.LoopExecutionTerminalPayload{
-		PayloadBase: hookspkg.PayloadBase{
-			Event: hookspkg.HookLoopExecutionCompleted,
-		},
+		Event:       hookspkg.HookLoopExecutionCompleted,
 		ExecutionID: "worker-exec",
 		Kind:        string(execution.KindWorker),
 		LoopRunID:   "loop-run-1",

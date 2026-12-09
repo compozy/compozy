@@ -137,7 +137,7 @@ func (r *CoordinatorRunner) recoveredChildReceiptMatches(
 		return false, err
 	}
 	if exec.Status.Normalize() != execution.StatusCompleted || exec.LoopRunID != string(parent.ID) ||
-		!executionMatchesCell(exec, output.Generation, node.ID, output.ItemIndex) {
+		!executionMatchesCell(&exec, output.Generation, node.ID, output.ItemIndex) {
 		return false, nil
 	}
 	var result completedRunLoopResult
@@ -148,7 +148,10 @@ func (r *CoordinatorRunner) recoveredChildReceiptMatches(
 	return true, nil
 }
 
-func executionMatchesCell(exec execution.Execution, generation int, nodeID dsl.NodeID, itemIndex int) bool {
+func executionMatchesCell(exec *execution.Execution, generation int, nodeID dsl.NodeID, itemIndex int) bool {
+	if exec == nil {
+		return false
+	}
 	if exec.Generation != nil && exec.NodeID != nil && exec.ItemIndex != nil {
 		return *exec.Generation == int64(generation) &&
 			strings.TrimSpace(*exec.NodeID) == string(nodeID) &&

@@ -101,7 +101,11 @@ func TestGlobalDBLoopExecutionLeaseAdversarialFencing(t *testing.T) {
 			t.Fatalf("GetExecution(%q after late claim) error = %v", execRow.ID, err)
 		}
 		if afterLate.ClaimTokenHash != stored.ClaimTokenHash {
-			t.Fatalf("ownership changed after late claim: got %q, want %q", afterLate.ClaimTokenHash, stored.ClaimTokenHash)
+			t.Fatalf(
+				"ownership changed after late claim: got %q, want %q",
+				afterLate.ClaimTokenHash,
+				stored.ClaimTokenHash,
+			)
 		}
 	})
 
@@ -268,7 +272,9 @@ func TestGlobalDBLoopExecutionWorkspaceActiveCap(t *testing.T) {
 		now := time.Date(2026, 7, 18, 22, 0, 0, 0, time.UTC)
 		workspaceID := registerWorkspaceForGlobalTests(t, globalDB, "exec-cap", t.TempDir())
 		secondProfile := seedAdversarialProfile(ctx, t, globalDB, "01ARZ3NDEKTSV4RRFFQ69G5FAV", now)
-		execA := seedAdversarialWorkerExecutions(ctx, t, globalDB, "cap-p1", workspaceID, store.DefaultProfileID, 1, now)[0]
+		execA := seedAdversarialWorkerExecutions(
+			ctx, t, globalDB, "cap-p1", workspaceID, store.DefaultProfileID, 1, now,
+		)[0]
 		execB := seedAdversarialWorkerExecutions(ctx, t, globalDB, "cap-p2", workspaceID, secondProfile, 1, now)[0]
 		svc := newExecutionServiceForTest(
 			t,
@@ -388,7 +394,9 @@ func TestGlobalDBLoopExecutionWorkspaceActiveCap(t *testing.T) {
 		globalDB := openTestGlobalDB(t)
 		ctx := testutil.Context(t)
 		now := time.Date(2026, 7, 18, 23, 0, 0, 0, time.UTC)
-		userExecs := seedAdversarialWorkerExecutions(ctx, t, globalDB, "user-exempt", "", store.DefaultProfileID, 2, now)
+		userExecs := seedAdversarialWorkerExecutions(
+			ctx, t, globalDB, "user-exempt", "", store.DefaultProfileID, 2, now,
+		)
 		svc := newExecutionServiceForTest(
 			t,
 			globalDB,

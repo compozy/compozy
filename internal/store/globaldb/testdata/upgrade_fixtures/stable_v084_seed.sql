@@ -787,7 +787,7 @@ INSERT INTO task_run_terminal_commands (
 	('cmd-coord-queued-admitted', 'run-coord-queued-nometadata', 'loop.lr-coord-queued-nometadata.coordinator', 'ws-alpha', 'canceled', 'admitted',
 	 'queued', '', '', NULL,
 	 '{"version":2,"event_ids":["tev-cmd-coord-1"],"cancellation":{"request":{"reason":"coordinator cancel"},"reconcile_task":true},"stop_required":false,"stop_reason":"cancellation"}',
-	 '{"actor":{"kind":"daemon","ref":"loop.coordinator"},"origin":{"kind":"daemon","ref":"loop.coordinator"},"authority":{"read":true,"write":true,"create_global":true,"create_workspace":true},"scope":{"operator":true}}',
+	 '{"actor":{"kind":"daemon","ref":"loop.coordinator"},"origin":{"kind":"daemon","ref":"loop.coordinator"},"authority":{"read":true,"write":true,"create_global":true,"create_workspace":true},"scope":{}}',
 	 '2026-12-08T08:16:00Z', '2026-12-08T08:16:01Z', '2026-12-08T08:16:01Z'),
 	('cmd-standalone-beta-admitted', 'run-standalone-termcmd', 'task-standalone-with-termcmd', 'ws-beta', 'canceled', 'admitted',
 	 'running', 'sess-beta-termcmd', 'sha256:beta-termcmd-hash', '2026-12-08T12:00:00Z',

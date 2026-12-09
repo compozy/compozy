@@ -64,7 +64,7 @@ func compareAndSwapLoopRunStatusWithEffects(
 		if err != nil {
 			return err
 		}
-		if _, err := settleLoopRunTerminal(ctx, exec, string(runID), terminalCause); err != nil {
+		if err := settleLoopRunTerminal(ctx, exec, string(runID), terminalCause); err != nil {
 			return err
 		}
 		if err := sweepOrphanedLoopOutputBlobsWithExecutor(ctx, exec); err != nil {

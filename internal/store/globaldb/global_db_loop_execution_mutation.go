@@ -189,11 +189,14 @@ func (s *txExecutionMutationStore) ListSessionExecutionLeases(
 	ctx context.Context,
 	release execution.SessionRelease,
 ) ([]execution.Lease, error) {
-	rows, err := sqlcgen.New(s.exec).ListSessionActiveExecutionLeases(ctx, sqlcgen.ListSessionActiveExecutionLeasesParams{
-		ProfileID:   release.ReadScope.ProfileID,
-		WorkspaceID: release.WorkspaceID,
-		SessionID:   nullableExecString(release.SessionID),
-	})
+	rows, err := sqlcgen.New(s.exec).ListSessionActiveExecutionLeases(
+		ctx,
+		sqlcgen.ListSessionActiveExecutionLeasesParams{
+			ProfileID:   release.ReadScope.ProfileID,
+			WorkspaceID: release.WorkspaceID,
+			SessionID:   nullableExecString(release.SessionID),
+		},
+	)
 	if err != nil {
 		return nil, fmt.Errorf("store: list active leases for session %q: %w", release.SessionID, err)
 	}
@@ -271,10 +274,13 @@ func checkClaimCapsWithExecutor(
 	}
 	wsID := strings.TrimSpace(previous.WorkspaceID)
 	if wsID != "" && mutation.WorkspaceActiveRunCap() > 0 {
-		count, err := queries.CountActiveWorkspaceExecutionLeases(ctx, sqlcgen.CountActiveWorkspaceExecutionLeasesParams{
-			WorkspaceID: wsID,
-			Now:         nowArg,
-		})
+		count, err := queries.CountActiveWorkspaceExecutionLeases(
+			ctx,
+			sqlcgen.CountActiveWorkspaceExecutionLeasesParams{
+				WorkspaceID: wsID,
+				Now:         nowArg,
+			},
+		)
 		if err != nil {
 			return fmt.Errorf("store: count active workspace %q leases: %w", wsID, err)
 		}

@@ -131,7 +131,7 @@ func evaluateOpenTaskGate(
 			false, false
 	}
 	switch task.Status {
-	case "draft", "blocked", "needs_attention":
+	case "draft", "blocked", upgradeStatusNeedsAttention:
 		return "task_status=" + task.Status, false, false
 	}
 	if task.OwnerKind.Valid && strings.TrimSpace(task.OwnerKind.String) != "" {
@@ -366,17 +366,17 @@ func buildUpgradeQuarantineJSON(
 		return "", "", fmt.Errorf("globaldb: encode upgrade quarantine entry: %w", err)
 	}
 	eventPayload := map[string]any{
-		"generation":  generation,
-		"node_id":     nodeID,
-		"item_index":  itemIndex,
-		"attempt":     attempt,
-		"disposition": "quarantined",
-		"reason":      reasonCode,
-		"failure": map[string]any{
-			"class": "authoring",
-			"code":  reasonCode,
-			"cause": cause,
-			"hint":  hint,
+		"generation":                 generation,
+		"node_id":                    nodeID,
+		"item_index":                 itemIndex,
+		"attempt":                    attempt,
+		"disposition":                "quarantined",
+		loopRunEventPayloadKeyReason: reasonCode,
+		instanceReportKindFailure: map[string]any{
+			"class":                    "authoring",
+			loopRunEventPayloadKeyCode: reasonCode,
+			"cause":                    cause,
+			"hint":                     hint,
 		},
 		"entry": json.RawMessage(entryBytes),
 	}
@@ -448,7 +448,7 @@ func (c *step3Classifier) validateRunFields(
 	if !isValidOriginKind(run.OriginKind) {
 		return "invalid_origin_kind"
 	}
-	if run.Status == "queued" && run.SessionID.Valid {
+	if run.Status == upgradeStatusQueued && run.SessionID.Valid {
 		return "queued_with_session"
 	}
 	if !isValidWorktreeMode(run.ResolvedWorktreeMode) ||

@@ -12673,8 +12673,6 @@ func (s nativeHeartbeatWakeEventStub) ListHeartbeatWakeEvents(
 	return append([]heartbeat.WakeEvent(nil), s.events...), nil
 }
 
-var errUnexpectedNativeTaskCall = errors.New("unexpected native task manager call")
-
 type nativeEmptyHeartbeatStore struct{}
 
 // FindHeartbeatSnapshotByDigest models a Profile with no stored Heartbeat snapshots.

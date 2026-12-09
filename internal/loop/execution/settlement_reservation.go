@@ -3,6 +3,7 @@ package execution
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -189,9 +190,7 @@ func (t *SettlementTracker) SnapshotReserved() map[string]string {
 		return nil
 	}
 	out := make(map[string]string, len(t.reserved))
-	for k, v := range t.reserved {
-		out[k] = v
-	}
+	maps.Copy(out, t.reserved)
 	return out
 }
 

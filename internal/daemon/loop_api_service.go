@@ -147,7 +147,10 @@ func newDaemonLoopAPIService(
 	if err != nil {
 		return nil, fmt.Errorf("daemon: create loop aggregate api service: %w", err)
 	}
-	execReader, _ := state.registry.(execution.Reader)
+	var execReader execution.Reader
+	if candidate, ok := state.registry.(execution.Reader); ok {
+		execReader = candidate
+	}
 	return &daemonLoopAPIService{
 		aggregate:         aggregate,
 		persistence:       persistence,
@@ -484,7 +487,7 @@ func (s *daemonLoopAPIService) RunLoop(
 	if err != nil {
 		return contract.RunLoopResponse{}, err
 	}
-	payload, err := loopRunPayload(*run)
+	payload, err := loopRunPayload(run)
 	if err != nil {
 		return contract.RunLoopResponse{}, err
 	}

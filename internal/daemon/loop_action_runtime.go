@@ -43,8 +43,8 @@ type loopActionRuntimeStore interface {
 }
 
 type loopActionRunner interface {
-	ExecuteActionRun(context.Context, execution.Execution, actorpkg.Context) (execution.ActionResult, error)
-	ActionRunTimeout(context.Context, execution.Execution) (time.Duration, bool, error)
+	ExecuteActionRun(context.Context, *execution.Execution, actorpkg.Context) (execution.ActionResult, error)
+	ActionRunTimeout(context.Context, *execution.Execution) (time.Duration, bool, error)
 }
 
 type claimedLoopAction struct {
@@ -257,24 +257,23 @@ func (r *loopActionRuntime) claimQueuedRun(
 		ClaimToken: claim.ClaimToken,
 		CellEpoch:  claim.Lease.CellEpoch,
 	}
-	started := claim.Lease
-	// Goal segments checkpoint their durable state in loop_goal_checkpoints and intentionally keep
-	// loop_executions.session_id empty; leaving them claimed lets boot recovery requeue the same
-	// generation instead of failing the segment and advancing to a fresh generation on restart.
-	if exec.Kind.Normalize() != execution.KindGoalSegment {
-		err = retrySQLitePersistence(ctx, r.persistenceAttemptTimeout, func(attemptCtx context.Context) error {
-			var startErr error
-			started, startErr = r.executions.StartAction(attemptCtx, fence, actor)
-			return startErr
-		})
-		if err != nil {
-			return nil, err
-		}
+	startedAt := r.now().UTC()
+	var started execution.Lease
+	err = retrySQLitePersistence(ctx, r.persistenceAttemptTimeout, func(attemptCtx context.Context) error {
+		var startErr error
+		started, startErr = r.executions.StartAction(attemptCtx, fence, actor)
+		return startErr
+	})
+	if err != nil {
+		return nil, err
 	}
 	active := *exec
 	active.Status = started.Status
 	active.ClaimedBy = started.ClaimedBy
 	active.ClaimedAt = started.ClaimedAt
+	if active.StartedAt.IsZero() && started.Status == execution.StatusRunning {
+		active.StartedAt = startedAt
+	}
 	active.LeaseUntil = started.LeaseUntil
 	active.ClaimTokenHash = started.ClaimTokenHash
 	return &claimedLoopAction{exec: active, fence: fence}, nil
@@ -309,7 +308,7 @@ func (r *loopActionRuntime) settleExecutedRun(
 	}
 	defer release()
 	if err == nil {
-		err = looppkg.ValidateActionRunResult(claimed.exec, result)
+		err = looppkg.ValidateActionRunResult(&claimed.exec, result)
 	}
 	var stored []byte
 	if err == nil {
@@ -415,13 +414,11 @@ func loopActionPayload(exec *execution.Execution) hookspkg.LoopExecutionEnqueued
 		return hookspkg.LoopExecutionEnqueuedPayload{}
 	}
 	return hookspkg.LoopExecutionEnqueuedPayload{
-		LoopExecutionClaimContext: hookspkg.LoopExecutionClaimContext{
-			ProfileID:   strings.TrimSpace(exec.ProfileID),
-			WorkspaceID: strings.TrimSpace(exec.WorkspaceID),
-			ExecutionID: strings.TrimSpace(exec.ID),
-			LoopRunID:   strings.TrimSpace(exec.LoopRunID),
-			Kind:        string(exec.Kind.Normalize()),
-		},
+		ProfileID:   strings.TrimSpace(exec.ProfileID),
+		WorkspaceID: strings.TrimSpace(exec.WorkspaceID),
+		ExecutionID: strings.TrimSpace(exec.ID),
+		LoopRunID:   strings.TrimSpace(exec.LoopRunID),
+		Kind:        string(exec.Kind.Normalize()),
 	}
 }
 

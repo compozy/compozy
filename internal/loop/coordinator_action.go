@@ -31,7 +31,7 @@ const coordinatorControlKindLoopAction = CoordinatorControlKindLoopAction
 // ExecuteActionRun executes one queued loop action node execution through the configured action registry.
 func (r *CoordinatorRunner) ExecuteActionRun(
 	ctx context.Context,
-	exec execution.Execution,
+	exec *execution.Execution,
 	principal actor.Context,
 ) (execution.ActionResult, error) {
 	if r == nil || r.actionRegistry == nil {
@@ -39,6 +39,9 @@ func (r *CoordinatorRunner) ExecuteActionRun(
 			"%w: coordinator action registry is required",
 			ErrActionDependencyMissing,
 		)
+	}
+	if exec == nil {
+		return execution.ActionResult{}, fmt.Errorf("%w: action execution is required", ErrValidation)
 	}
 	if !exec.Kind.Normalize().IsAction() {
 		return execution.ActionResult{}, fmt.Errorf(
@@ -205,7 +208,7 @@ func actionControlExecutionResult(raw ActionRawResult) (execution.ActionResult, 
 // ActionRunTimeout returns the parsed node timeout for one queued loop action execution.
 func (r *CoordinatorRunner) ActionRunTimeout(
 	ctx context.Context,
-	exec execution.Execution,
+	exec *execution.Execution,
 ) (time.Duration, bool, error) {
 	limit, err := r.actionRunLimit(ctx, exec)
 	return limit.duration, limit.enabled, err
@@ -215,7 +218,7 @@ func (r *CoordinatorRunner) ActionRunTimeout(
 // deterministic timeout/deadline calculation as ActionRunTimeout.
 func (r *CoordinatorRunner) ActionRunTimeoutReason(
 	ctx context.Context,
-	exec execution.Execution,
+	exec *execution.Execution,
 ) (string, error) {
 	limit, err := r.actionRunLimit(ctx, exec)
 	return limit.reasonCode, err
@@ -229,7 +232,7 @@ type actionRunLimit struct {
 
 func (r *CoordinatorRunner) actionRunLimit(
 	ctx context.Context,
-	exec execution.Execution,
+	exec *execution.Execution,
 ) (actionRunLimit, error) {
 	actionCtx, err := r.resolveActionRun(ctx, exec)
 	if err != nil {
@@ -291,8 +294,11 @@ func generationOutputForActionMetadata(
 
 func (r *CoordinatorRunner) resolveActionRun(
 	ctx context.Context,
-	exec execution.Execution,
+	exec *execution.Execution,
 ) (coordinatorActionRunContext, error) {
+	if exec == nil {
+		return coordinatorActionRunContext{}, fmt.Errorf("%w: action execution is required", ErrValidation)
+	}
 	meta, err := parseCoordinatorActionRunMetadata(exec.Metadata)
 	if err != nil {
 		return coordinatorActionRunContext{}, err
@@ -332,7 +338,7 @@ func (r *CoordinatorRunner) resolveActionRun(
 }
 
 func actionExecutionInput(
-	exec execution.Execution,
+	exec *execution.Execution,
 	principal actor.Context,
 	loopRun Run,
 	resolved *ResolvedDefinition,

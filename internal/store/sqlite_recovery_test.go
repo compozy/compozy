@@ -286,7 +286,9 @@ func TestSQLiteUpgradePublication(t *testing.T) {
 					wantValue = "upgraded"
 					assertSQLiteUpgradeValue(t, backupPath, "committed WAL")
 					if stage == "sync_home_directory" {
-						if _, okErr := os.Stat(backupPath + sqliteUpgradeBackupMarkerSuffix); !errors.Is(okErr, os.ErrNotExist) {
+						if _, okErr := os.Stat(
+							backupPath + sqliteUpgradeBackupMarkerSuffix,
+						); !errors.Is(okErr, os.ErrNotExist) {
 							t.Fatalf(".ok marker must not be written before home directory sync succeeds: %v", okErr)
 						}
 					}
@@ -788,7 +790,8 @@ func TestSQLiteUpgradeDiskSpace(t *testing.T) {
 			func(string, string) error { return syscall.EXDEV },
 		)
 		failure, ok := errors.AsType[*SQLiteUpgradeError](err)
-		if !ok || failure.Code != SQLiteUpgradeDiskSpace || failure.Path != backupsDir || failure.RequiredBytes != 4096 {
+		if !ok || failure.Code != SQLiteUpgradeDiskSpace ||
+			failure.Path != backupsDir || failure.RequiredBytes != 4096 {
 			t.Fatalf("cross-device backup space error = %#v, %v; want disk_space on backupsDir req=4096", failure, err)
 		}
 	})

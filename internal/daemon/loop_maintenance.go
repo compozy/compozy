@@ -151,12 +151,12 @@ func (r *loopMaintenanceRuntime) activateRecoveredWorkers(
 	}
 	activated := 0
 	for idx := range recovered {
-		item := recovered[idx]
+		item := &recovered[idx]
 		if item.Exhausted || item.Execution.Status.Normalize() != execution.StatusQueued ||
 			!item.Execution.IsLoopWorker() {
 			continue
 		}
-		r.workers.ActivateWorkerRun(ctx, item.Execution)
+		r.workers.ActivateWorkerRun(ctx, &item.Execution)
 		activated++
 	}
 	return activated

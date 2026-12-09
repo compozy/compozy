@@ -289,10 +289,8 @@ func TestLoopWatchEventsObserverShouldRefreshIndex(t *testing.T) {
 		}
 		watchStore.setParked([]looppkg.ParkedWatchEventSubscription{watchEventsParkedSubscriptionForTest("")})
 		if err := observer.OnLoopExecutionTerminal(t.Context(), hookspkg.LoopExecutionTerminalPayload{
-			PayloadBase: hookspkg.PayloadBase{
-				Event:     hookspkg.HookLoopExecutionCompleted,
-				Timestamp: fixedNow,
-			},
+			Event:       hookspkg.HookLoopExecutionCompleted,
+			Timestamp:   fixedNow,
 			WorkspaceID: "ws-1",
 			ExecutionID: "coordinator-exec",
 			Kind:        string(execution.KindCoordinator),
@@ -310,10 +308,8 @@ func TestLoopWatchEventsObserverShouldRefreshIndex(t *testing.T) {
 
 		watchStore.setParked(nil)
 		if err := observer.OnLoopExecutionTerminal(t.Context(), hookspkg.LoopExecutionTerminalPayload{
-			PayloadBase: hookspkg.PayloadBase{
-				Event:     hookspkg.HookLoopExecutionCompleted,
-				Timestamp: fixedNow,
-			},
+			Event:       hookspkg.HookLoopExecutionCompleted,
+			Timestamp:   fixedNow,
 			WorkspaceID: "ws-1",
 			ExecutionID: "coordinator-exec-2",
 			Kind:        string(execution.KindCoordinator),
@@ -343,10 +339,8 @@ func TestLoopWatchEventsObserverShouldRefreshIndex(t *testing.T) {
 		observer := newLoopWatchEventsObserverForTest(t, watchStore, &recordingWatchEventsBackstop{}, fixedNow)
 
 		if err := observer.OnLoopExecutionTerminal(t.Context(), hookspkg.LoopExecutionTerminalPayload{
-			PayloadBase: hookspkg.PayloadBase{
-				Event:     hookspkg.HookLoopExecutionCompleted,
-				Timestamp: fixedNow,
-			},
+			Event:       hookspkg.HookLoopExecutionCompleted,
+			Timestamp:   fixedNow,
 			WorkspaceID: "ws-1",
 			ExecutionID: "worker-exec",
 			Kind:        string(execution.KindWorker),
@@ -441,10 +435,8 @@ func TestLoopWatchEventsObserverShouldWakeForTypedWatchEvents(t *testing.T) {
 			filter: `event.payload.execution_id == "exec-done" && event.loop_run_id == "loop-run-source"`,
 			dispatch: func(ctx context.Context, observer *loopWatchEventsObserver) error {
 				return observer.OnLoopExecutionTerminal(ctx, hookspkg.LoopExecutionTerminalPayload{
-					PayloadBase: hookspkg.PayloadBase{
-						Event:     hookspkg.HookLoopExecutionCompleted,
-						Timestamp: fixedNow,
-					},
+					Event:       hookspkg.HookLoopExecutionCompleted,
+					Timestamp:   fixedNow,
 					WorkspaceID: "ws-1",
 					ExecutionID: "exec-done",
 					LoopRunID:   "loop-run-source",
@@ -463,10 +455,8 @@ func TestLoopWatchEventsObserverShouldWakeForTypedWatchEvents(t *testing.T) {
 			filter: `event.payload.error == "boom" && event.loop_run_id == "loop-run-source"`,
 			dispatch: func(ctx context.Context, observer *loopWatchEventsObserver) error {
 				return observer.OnLoopExecutionTerminal(ctx, hookspkg.LoopExecutionTerminalPayload{
-					PayloadBase: hookspkg.PayloadBase{
-						Event:     hookspkg.HookLoopExecutionFailed,
-						Timestamp: fixedNow,
-					},
+					Event:       hookspkg.HookLoopExecutionFailed,
+					Timestamp:   fixedNow,
 					WorkspaceID: "ws-1",
 					ExecutionID: "exec-failed",
 					LoopRunID:   "loop-run-source",
@@ -610,10 +600,8 @@ func TestHooksNotifierWatchEventsObserversShouldFailOpen(t *testing.T) {
 		notifier.AddLoopExecutionTerminalObserver(recorder)
 
 		if _, err := notifier.DispatchLoopExecutionCompleted(t.Context(), hookspkg.LoopExecutionTerminalPayload{
-			PayloadBase: hookspkg.PayloadBase{
-				Event:     hookspkg.HookLoopExecutionCompleted,
-				Timestamp: time.Now().UTC(),
-			},
+			Event:       hookspkg.HookLoopExecutionCompleted,
+			Timestamp:   time.Now().UTC(),
 			WorkspaceID: "ws-1",
 			ExecutionID: "exec-1",
 			LoopRunID:   "loop-run-1",
@@ -637,10 +625,8 @@ func TestHooksNotifierWatchEventsObserversShouldFailOpen(t *testing.T) {
 		notifier.AddLoopNodeTerminalObserver(recorder)
 
 		if _, err := notifier.DispatchLoopNodeTerminal(t.Context(), hookspkg.LoopNodeTerminalPayload{
-			PayloadBase: hookspkg.PayloadBase{
-				Event:     hookspkg.HookLoopNodeTerminal,
-				Timestamp: time.Now().UTC(),
-			},
+			Event:       hookspkg.HookLoopNodeTerminal,
+			Timestamp:   time.Now().UTC(),
 			LoopContext: watchEventsLoopContextForTest("node-1"),
 			RunStatus:   string(execution.StatusFailed),
 		}); err != nil {
@@ -755,10 +741,8 @@ func watchEventsLoopNodeTerminalPayloadForTest(
 	ctx := watchEventsLoopContextForTest(nodeID)
 	ctx.WorkspaceID = workspaceID
 	return hookspkg.LoopNodeTerminalPayload{
-		PayloadBase: hookspkg.PayloadBase{
-			Event:     hookspkg.HookLoopNodeTerminal,
-			Timestamp: at,
-		},
+		Event:       hookspkg.HookLoopNodeTerminal,
+		Timestamp:   at,
 		LoopContext: ctx,
 		RunStatus:   runStatus,
 	}

@@ -70,7 +70,7 @@ func appTokensOutput(result contract.AppTokensResponse, now func() time.Time) ou
 			if token.LastUsedAt != nil {
 				lastUsed = formatAge(now, *token.LastUsedAt) + " ago"
 			}
-			state := "active"
+			state := cliActiveKey
 			if token.RevokedAt != nil {
 				state = cliRevokedValue
 			}

@@ -216,8 +216,8 @@ func (s *Service) Reserve(
 
 // NotifyEnqueued dispatches loop.execution.enqueued post-commit for an execution reserved inside
 // an atomic Loop advancement or recovery transaction.
-func (s *Service) NotifyEnqueued(ctx context.Context, exec Execution, principal actor.Context) {
-	if s == nil || s.hooks == nil {
+func (s *Service) NotifyEnqueued(ctx context.Context, exec *Execution, principal actor.Context) {
+	if s == nil || s.hooks == nil || exec == nil {
 		return
 	}
 	nodeID := ""
@@ -246,25 +246,21 @@ func (s *Service) publishEnqueued(ctx context.Context, reservation Reservation, 
 		return
 	}
 	payload := hooks.LoopExecutionEnqueuedPayload{
-		PayloadBase: hooks.PayloadBase{
-			Event:     hooks.HookLoopExecutionEnqueued,
-			Timestamp: reservation.QueuedAt,
-		},
-		LoopExecutionClaimContext: hooks.LoopExecutionClaimContext{
-			ProfileID:   reservation.ReadScope.ProfileID,
-			WorkspaceID: reservation.WorkspaceID,
-			ExecutionID: reservation.ExecutionID,
-			LoopRunID:   reservation.RunID,
-			LoopName:    reservation.LoopName,
-			NodeID:      reservation.NodeID,
-			Kind:        string(reservation.Kind),
-			Attempt:     reservation.Attempt,
-			AgentName:   reservation.AgentName,
-			ActorKind:   string(principal.Actor.Kind),
-			ActorID:     principal.Actor.Ref,
-			OriginKind:  string(principal.Origin.Kind),
-			OriginRef:   principal.Origin.Ref,
-		},
+		Event:          hooks.HookLoopExecutionEnqueued,
+		Timestamp:      reservation.QueuedAt,
+		ProfileID:      reservation.ReadScope.ProfileID,
+		WorkspaceID:    reservation.WorkspaceID,
+		ExecutionID:    reservation.ExecutionID,
+		LoopRunID:      reservation.RunID,
+		LoopName:       reservation.LoopName,
+		NodeID:         reservation.NodeID,
+		Kind:           string(reservation.Kind),
+		Attempt:        reservation.Attempt,
+		AgentName:      reservation.AgentName,
+		ActorKind:      string(principal.Actor.Kind),
+		ActorID:        principal.Actor.Ref,
+		OriginKind:     string(principal.Origin.Kind),
+		OriginRef:      principal.Origin.Ref,
 		QueuedAt:       reservation.QueuedAt,
 		IdempotencyKey: reservation.IdempotencyKey,
 	}

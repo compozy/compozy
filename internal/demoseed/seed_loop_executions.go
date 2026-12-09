@@ -108,7 +108,7 @@ func todayLoopExecutions(clock timeline) []loopExecutionStory {
 			Generation: 1, NodeID: nodeBuildBundle, ItemIndex: 2, Attempt: 3,
 			PreviousExecutionID: execQuarantineAttempt2ID, Status: execution.StatusNeedsAttention,
 			SessionID: sessionSettlementWorkerID, Priority: execution.PriorityUrgent,
-			Error: "evidence payload failed its declared schema", TokensUsed: 7240,
+			Error: evidenceSchemaCause, TokensUsed: 7240,
 			StartedAt: quarantineStart.Add(21 * time.Minute), EndedAt: quarantineStart.Add(29 * time.Minute),
 		},
 		{

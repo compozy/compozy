@@ -130,11 +130,15 @@ func TestGlobalDBLoopExecutionTerminalCommandsShouldFenceAndRecover(t *testing.T
 
 		for _, contender := range []struct {
 			name  string
-			build func(execution.Execution, actor.Context, time.Time) (execution.TerminalCommand, error)
+			build func(*execution.Execution, actor.Context, time.Time) (execution.TerminalCommand, error)
 		}{
 			{
 				name: "failure",
-				build: func(exec execution.Execution, principal actor.Context, at time.Time) (execution.TerminalCommand, error) {
+				build: func(
+					exec *execution.Execution,
+					principal actor.Context,
+					at time.Time,
+				) (execution.TerminalCommand, error) {
 					return execution.NewFailureTerminalCommand(
 						"cmd-fail", exec, execution.Failure{Error: "competing failure"}, principal, at, true, nil,
 					)
@@ -142,13 +146,23 @@ func TestGlobalDBLoopExecutionTerminalCommandsShouldFenceAndRecover(t *testing.T
 			},
 			{
 				name: "needs attention",
-				build: func(exec execution.Execution, principal actor.Context, at time.Time) (execution.TerminalCommand, error) {
-					return execution.NewNeedsAttentionTerminalCommand("cmd-attn", exec, "competing diagnostic", principal, at)
+				build: func(
+					exec *execution.Execution,
+					principal actor.Context,
+					at time.Time,
+				) (execution.TerminalCommand, error) {
+					return execution.NewNeedsAttentionTerminalCommand(
+						"cmd-attn", exec, "competing diagnostic", principal, at,
+					)
 				},
 			},
 			{
 				name: "cancellation",
-				build: func(exec execution.Execution, principal actor.Context, at time.Time) (execution.TerminalCommand, error) {
+				build: func(
+					exec *execution.Execution,
+					principal actor.Context,
+					at time.Time,
+				) (execution.TerminalCommand, error) {
 					return execution.NewCancellationTerminalCommand(
 						"cmd-cancel", exec, execution.CancellationIntent{Reason: "competing cancel"}, principal, at,
 					)
@@ -174,12 +188,12 @@ func TestGlobalDBLoopExecutionTerminalCommandsShouldFenceAndRecover(t *testing.T
 					t, globalDB, func() time.Time { return now }, execution.WithSessionStopper(contenderStopper),
 				)
 				completeCmd, err := execution.NewCompletionTerminalCommand(
-					"cmd-complete", execRow, json.RawMessage(`{"ok":true}`), principal, now,
+					"cmd-complete", &execRow, json.RawMessage(`{"ok":true}`), principal, now,
 				)
 				if err != nil {
 					t.Fatalf("NewCompletionTerminalCommand() error = %v", err)
 				}
-				contenderCmd, err := contender.build(execRow, principal, now)
+				contenderCmd, err := contender.build(&execRow, principal, now)
 				if err != nil {
 					t.Fatalf("build contender command error = %v", err)
 				}
@@ -197,7 +211,12 @@ func TestGlobalDBLoopExecutionTerminalCommandsShouldFenceAndRecover(t *testing.T
 
 				_, contendErr := contenderSvc.ExecuteTerminalCommand(ctx, contenderCmd)
 				if !errors.Is(contendErr, execution.ErrTerminalCommandInProgress) {
-					t.Fatalf("%s contender error = %v, want %v", contender.name, contendErr, execution.ErrTerminalCommandInProgress)
+					t.Fatalf(
+						"%s contender error = %v, want %v",
+						contender.name,
+						contendErr,
+						execution.ErrTerminalCommandInProgress,
+					)
 				}
 				if contenderStopper.callCount() != 0 {
 					t.Fatalf("losing contender stop calls = %d, want 0", contenderStopper.callCount())
@@ -241,7 +260,7 @@ func TestGlobalDBLoopExecutionTerminalCommandsShouldFenceAndRecover(t *testing.T
 			t.Fatalf("create failure trigger error = %v", err)
 		}
 		cmd, err := execution.NewCompletionTerminalCommand(
-			"cmd-rollback", execRow, json.RawMessage(`{"ok":true}`), principal, now,
+			"cmd-rollback", &execRow, json.RawMessage(`{"ok":true}`), principal, now,
 		)
 		if err != nil {
 			t.Fatalf("NewCompletionTerminalCommand() error = %v", err)
@@ -306,7 +325,7 @@ func TestGlobalDBLoopExecutionTerminalCommandsShouldFenceAndRecover(t *testing.T
 			t, first, func() time.Time { return now }, execution.WithSessionStopper(failingStopper),
 		)
 		cmd, err := execution.NewCompletionTerminalCommand(
-			"cmd-reopen", execRow, json.RawMessage(`{"boot":true}`), principal, now,
+			"cmd-reopen", &execRow, json.RawMessage(`{"boot":true}`), principal, now,
 		)
 		if err != nil {
 			t.Fatalf("NewCompletionTerminalCommand() error = %v", err)
@@ -315,7 +334,7 @@ func TestGlobalDBLoopExecutionTerminalCommandsShouldFenceAndRecover(t *testing.T
 			t.Fatalf("ExecuteTerminalCommand(stop error) = %v, want %v", err, stopErr)
 		}
 		failCmd, err := execution.NewFailureTerminalCommand(
-			"cmd-competing-fail", execRow, execution.Failure{Error: "other"}, principal, now, true, nil,
+			"cmd-competing-fail", &execRow, execution.Failure{Error: "other"}, principal, now, true, nil,
 		)
 		if err != nil {
 			t.Fatalf("NewFailureTerminalCommand() error = %v", err)
@@ -381,10 +400,11 @@ func TestGlobalDBLoopExecutionTerminalCommandsShouldFenceAndRecover(t *testing.T
 			execution.WithSessionStopper(&recordingSessionStopper{stopErr: stopErr}),
 		)
 		bootCmd, err := execution.NewFailureTerminalCommand(
-			"cmd-orphan", execRow, execution.Failure{Error: "daemon_restart"}, daemonActor, now, true,
+			"cmd-orphan", &execRow, execution.Failure{Error: "daemon_restart"}, daemonActor, now, true,
 			&execution.RecoveryAudit{
-				Reason: "daemon_restart", SessionState: "stopped",
+				Action: execution.BootRecoveryFail, Reason: "daemon_restart", SessionState: "stopped",
 				Classification: "orphaned", Detail: "subprocess alive", StopRequired: true,
+				PreviousStatus: execRow.Status, PreviousSessionID: execRow.SessionID,
 			},
 		)
 		if err != nil {
@@ -424,7 +444,7 @@ func TestGlobalDBLoopExecutionTerminalCommandsShouldFenceAndRecover(t *testing.T
 		now := time.Date(2026, 7, 19, 12, 40, 0, 0, time.UTC)
 		_, execRow, principal := seedRunningWorkerExecutionForTerminalCommand(ctx, t, globalDB, "stale-phase", now)
 		cmd, err := execution.NewCompletionTerminalCommand(
-			"cmd-stale-phase", execRow, json.RawMessage(`{"ok":true}`), principal, now,
+			"cmd-stale-phase", &execRow, json.RawMessage(`{"ok":true}`), principal, now,
 		)
 		if err != nil {
 			t.Fatalf("NewCompletionTerminalCommand() error = %v", err)
@@ -472,7 +492,7 @@ func TestGlobalDBLoopExecutionTerminalCommandsShouldFenceAndRecover(t *testing.T
 		loopRun, execRow, principal := seedRunningWorkerExecutionForTerminalCommand(ctx, t, globalDB, "attn", now)
 		svc := newExecutionServiceForTest(t, globalDB, func() time.Time { return now })
 		cmd, err := execution.NewNeedsAttentionTerminalCommand(
-			"cmd-attn-proj", execRow, "subprocess unhealthy", principal, now,
+			"cmd-attn-proj", &execRow, "subprocess unhealthy", principal, now,
 		)
 		if err != nil {
 			t.Fatalf("NewNeedsAttentionTerminalCommand() error = %v", err)

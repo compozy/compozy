@@ -306,6 +306,7 @@ func cleanUpgradeWorkingFiles(upgradeDir string, keepFiles ...string) error {
 		if _, ok := keepSet[entry.Name()]; ok {
 			continue
 		}
+		// #nosec G703 -- entry.Name() is a direct child of layout.upgradeDir.
 		if err := os.RemoveAll(filepath.Join(upgradeDir, entry.Name())); err != nil {
 			errs = append(errs, err)
 		}
@@ -314,6 +315,7 @@ func cleanUpgradeWorkingFiles(upgradeDir string, keepFiles ...string) error {
 }
 
 func removeFileIfPresent(path string) error {
+	// #nosec G703 -- callers pass internal upgrade paths bound to the opened home layout.
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

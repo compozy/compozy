@@ -124,14 +124,3 @@ func extensionBenchmarkToolRegistry(b *testing.B, count int) (*Registry, toolspk
 	}
 	return registry, targetID
 }
-
-func extensionBenchmarkText(size int) string {
-	if size <= 0 {
-		return ""
-	}
-	buf := make([]byte, size)
-	for i := range buf {
-		buf[i] = byte('a' + (i % 26))
-	}
-	return string(buf)
-}

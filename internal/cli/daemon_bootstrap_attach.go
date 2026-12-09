@@ -147,7 +147,7 @@ func (e *bootstrapExecution) waitForLockOwnerReady(ownerPID int, emittedUpgrade 
 	timeout := e.deps.bootstrapAttachTimeout
 	parentCtx := e.cmd.Context()
 	windowCtx, windowCancel := context.WithTimeout(parentCtx, timeout)
-	defer func() { windowCancel() }()
+	defer cancelLatestContext(&windowCancel)
 	probe := bootstrapDaemonProbe{deps: e.deps, homePaths: e.homePaths}
 	serving := bootstrapServingProbe{execution: e}
 	ticker := time.NewTicker(e.deps.pollInterval)
@@ -280,4 +280,10 @@ func (e *bootstrapExecution) attachRunning(status DaemonStatus) error {
 		return writeAttachedBootstrap(e.cmd, e.options, status)
 	}
 	return e.start(bootstrapResolutionProvision, e.installedPath, true)
+}
+
+func cancelLatestContext(cancel *context.CancelFunc) {
+	if cancel != nil && *cancel != nil {
+		(*cancel)()
+	}
 }

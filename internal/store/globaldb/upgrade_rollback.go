@@ -90,20 +90,88 @@ func removeHeldTelemetryFile(telSource *store.SQLiteUpgradeSource, liveTelemetry
 func restoreCopiedTelemetryBackup(
 	ctx context.Context,
 	liveCore, liveTelemetry, backupPath, stagedIdentity, phase string,
-	liveVersion int64,
+	liveVersion, targetVersion int64,
 ) error {
 	stagedID := strings.TrimSpace(stagedIdentity)
 	if stagedID == "" {
 		return errors.New("globaldb: staged telemetry identity is required for copied telemetry rollback")
 	}
-	referenced, err := liveCoreReferencesTelemetryIdentity(ctx, liveCore, stagedID)
-	if err != nil {
-		return fmt.Errorf(errVerifyRollbackCoreIdentityFmt, err)
+	if targetVersion <= 0 || liveVersion >= targetVersion {
+		return fmt.Errorf(
+			"globaldb: refusing copied telemetry rollback at committed core schema %d (target %d)",
+			liveVersion, targetVersion,
+		)
 	}
-	if referenced {
-		return fmt.Errorf("globaldb: live core already references staged telemetry identity %q", stagedID)
+	if err := verifyUncommittedCopiedRollbackPair(ctx, liveCore, liveTelemetry, backupPath, targetVersion); err != nil {
+		if errors.Is(err, errCopiedTelemetryUnchanged) {
+			return nil
+		}
+		return err
 	}
 	return restoreBackupOverLive(ctx, liveCore, backupPath, liveTelemetry, stagedID, phase, liveVersion)
+}
+
+var errCopiedTelemetryUnchanged = errors.New("globaldb: copied telemetry shares physical file with backup")
+
+func verifyUncommittedCopiedRollbackPair(
+	ctx context.Context,
+	liveCore, liveTelemetry, backupPath string,
+	targetVersion int64,
+) error {
+	if !store.IsSQLiteUpgradeOwnedTelemetryBackup(backupPath) {
+		return fmt.Errorf("globaldb: telemetry rollback backup %q is not upgrade-owned", backupPath)
+	}
+	if err := store.ValidateSQLiteUpgradePrivateCopy(backupPath); err != nil {
+		return fmt.Errorf("globaldb: validate telemetry rollback backup %q: %w", backupPath, err)
+	}
+	// #nosec G703 -- backupPath, liveCore, and liveTelemetry are bound to the opened upgrade layout.
+	backupInfo, err := os.Lstat(backupPath)
+	if err != nil {
+		return fmt.Errorf("globaldb: stat telemetry rollback backup %q: %w", backupPath, err)
+	}
+	// #nosec G703 -- liveCore is layout.livePath from the opened home.
+	coreInfo, err := os.Lstat(liveCore)
+	if err != nil {
+		return fmt.Errorf("globaldb: stat live core %q during rollback: %w", liveCore, err)
+	}
+	if os.SameFile(backupInfo, coreInfo) {
+		return fmt.Errorf("globaldb: telemetry backup %q shares physical file with live core %q", backupPath, liveCore)
+	}
+	// #nosec G703 -- liveTelemetry is layout.liveTelemetry from the opened home.
+	if liveInfo, liveErr := os.Lstat(liveTelemetry); liveErr == nil && os.SameFile(backupInfo, liveInfo) {
+		return errCopiedTelemetryUnchanged
+	} else if liveErr != nil && !errors.Is(liveErr, os.ErrNotExist) {
+		return fmt.Errorf("globaldb: stat live telemetry %q during rollback: %w", liveTelemetry, liveErr)
+	}
+	plan, err := store.PlanMigrationsAtPath(ctx, liveCore, MigrationStream())
+	if err != nil {
+		return fmt.Errorf("globaldb: verify live core schema version during rollback: %w", err)
+	}
+	if !plan.DatabaseExists || plan.Version >= targetVersion {
+		return fmt.Errorf(
+			"globaldb: live core %q is already at schema %d (target %d); refusing telemetry rollback",
+			liveCore, plan.Version, targetVersion,
+		)
+	}
+	return verifyTelemetryBackupQuickCheck(ctx, backupPath)
+}
+
+func verifyTelemetryBackupQuickCheck(ctx context.Context, backupPath string) (retErr error) {
+	db, err := store.OpenSQLiteImmutableReadOnly(ctx, backupPath)
+	if err != nil {
+		return fmt.Errorf("globaldb: open telemetry backup %q read-only: %w", backupPath, err)
+	}
+	defer func() { retErr = errors.Join(retErr, db.Close()) }()
+	var qc string
+	if err := db.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&qc); err != nil || qc != "ok" {
+		return fmt.Errorf("globaldb: telemetry backup %q quick_check=%q err=%v", backupPath, qc, err)
+	}
+	var backupID string
+	if err := db.QueryRowContext(ctx, telemetryIdentitySelectSQL).Scan(&backupID); err != nil ||
+		strings.TrimSpace(backupID) == "" {
+		return fmt.Errorf("globaldb: telemetry backup %q missing valid identity: %w", backupPath, err)
+	}
+	return nil
 }
 
 // restoreBackupOverLive acquires exclusive access on livePath (when present), validates identity
@@ -265,6 +333,7 @@ func reverifyRollbackFenceForSwap(
 }
 
 func verifyAbsentRestoreTarget(livePath string) error {
+	// #nosec G703 -- livePath is layout.liveTelemetry bound to the opened home.
 	if _, statErr := os.Lstat(livePath); !errors.Is(statErr, os.ErrNotExist) {
 		if statErr == nil {
 			return &store.SQLiteUpgradeError{
@@ -304,7 +373,7 @@ func acquireExclusiveRestoreTarget(ctx context.Context, livePath string) (*store
 }
 
 func copySyncedRollbackTemp(backupPath, liveDir string) (tmpPath string, retErr error) {
-	// #nosec G304 -- backupPath is an internal upgrade backup file validated by the caller.
+	// #nosec G304,G703 -- backupPath is an internal upgrade backup file bound to layout.backupsDir.
 	src, err := os.Open(backupPath)
 	if err != nil {
 		return "", fmt.Errorf("globaldb: open backup %q for rollback restore: %w", backupPath, err)
@@ -356,22 +425,25 @@ func removePublishJournal(path string) error {
 // cleanupUncommittedRollbackArtifacts unlinks telemetry-publish.json and syncs its directory
 // BEFORE removing rollback backups so a crash mid-cleanup never strands future boots on
 // reconcile_publish with a missing backup.
-func cleanupUncommittedRollbackArtifacts(journalPath, coreBackupPath, telemetryBackupPath string) error {
+func cleanupUncommittedRollbackArtifacts(
+	journalPath, backupsDir, coreBackupPath, telemetryBackupPath string,
+) error {
 	if err := removePublishJournal(journalPath); err != nil {
 		return err
 	}
-	if err := removeUnmarkedUpgradeBackup(coreBackupPath); err != nil {
+	if err := removeUnmarkedUpgradeBackup(backupsDir, coreBackupPath); err != nil {
 		return err
 	}
-	return removeUnmarkedUpgradeBackup(telemetryBackupPath)
+	return removeUnmarkedUpgradeBackup(backupsDir, telemetryBackupPath)
 }
 
-func removeUnmarkedUpgradeBackup(backupPath string) error {
+func removeUnmarkedUpgradeBackup(backupsDir, backupPath string) error {
 	clean := strings.TrimSpace(backupPath)
-	if clean == "" || !store.IsSQLiteUpgradeOwnedBackup(clean) {
+	if clean == "" || !store.IsSQLiteUpgradeOwnedBackup(clean) || !upgradePathDirectlyInDir(clean, backupsDir) {
 		return nil
 	}
 	markerPath := strings.TrimSuffix(clean, upgradeTelemetryBackupSuffix) + upgradeBackupMarkerSuffix
+	// #nosec G703 -- markerPath is strictly derived inside backupsDir from an upgrade-owned filename.
 	_, err := os.Lstat(markerPath)
 	if err == nil {
 		return nil

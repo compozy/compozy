@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"strings"
@@ -203,12 +202,10 @@ func reserveDeadNodeContinuation(
 		return execution.Execution{}, err
 	}
 	res := execution.Reservation{
-		Key: execution.Key{
-			ReadScope:   actor.ReadScope{ProfileID: prepared.current.ProfileID},
-			WorkspaceID: prepared.current.WorkspaceID,
-			RunID:       string(request.RunID),
-			ExecutionID: deadNodeResumeExecutionID(request, prepared.nextEpoch),
-		},
+		ReadScope:            actor.ReadScope{ProfileID: prepared.current.ProfileID},
+		WorkspaceID:          prepared.current.WorkspaceID,
+		RunID:                string(request.RunID),
+		ExecutionID:          deadNodeResumeExecutionID(request, prepared.nextEpoch),
 		Kind:                 prepared.current.Kind,
 		Generation:           new(int64(request.Generation)),
 		NodeID:               string(request.NodeID),
@@ -226,7 +223,7 @@ func reserveDeadNodeContinuation(
 		ResolvedWorktreeRef:  prepared.current.ResolvedWorktreeRef,
 		DesignationGroupID:   prepared.current.DesignationGroupID,
 		AgentName:            prepared.current.AgentName,
-		Metadata:             jsontext.Value(metadata),
+		Metadata:             metadata,
 		QueuedAt:             request.ConfirmedAt.UTC(),
 	}
 	_, created, err := reserveLoopExecutionWithExecutor(ctx, exec, &res)

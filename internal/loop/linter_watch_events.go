@@ -145,7 +145,7 @@ func (c *lintContext) lintWatchEventsFilterReferences(node dsl.Node, namespace r
 			c.lintWatchEventsRequiredVars(node, idx, subscription, contract)
 			continue
 		}
-		if hits, _ := FindRetiredWatchFields(subscription.Filter); len(hits) > 0 {
+		if hits, err := FindRetiredWatchFields(subscription.Filter); err == nil && len(hits) > 0 {
 			for _, hit := range hits {
 				c.add(
 					node.ID,
@@ -183,7 +183,7 @@ func (c *lintContext) lintWaitEventFilterReferences(node dsl.Node, namespace ref
 		strings.TrimSpace(params.Event.Filter) == "" {
 		return
 	}
-	if hits, _ := FindRetiredWatchFields(params.Event.Filter); len(hits) > 0 {
+	if hits, err := FindRetiredWatchFields(params.Event.Filter); err == nil && len(hits) > 0 {
 		for _, hit := range hits {
 			c.add(
 				node.ID,

@@ -218,20 +218,16 @@ func watchDefinitionWithTwoNodes(t *testing.T) dsl.Definition {
 	def := validDefinition()
 	def.Graph.Nodes = []dsl.Node{
 		{
-			ID:    "watch_a",
-			Class: dsl.NodeClassSource,
-			Kind:  string(dsl.SourceWatchEvents),
-			Params: mustNodeParams(t, map[string]any{
-				"events": []map[string]any{{"kind": "loop.execution.completed"}},
-			}),
+			ID:     "watch_a",
+			Class:  dsl.NodeClassSource,
+			Kind:   string(dsl.SourceWatchEvents),
+			Events: []dsl.EventSubscription{{Kind: "loop.execution.completed"}},
 		},
 		{
-			ID:    "watch_b",
-			Class: dsl.NodeClassSource,
-			Kind:  string(dsl.SourceWatchEvents),
-			Params: mustNodeParams(t, map[string]any{
-				"events": []map[string]any{{"kind": "loop.execution.failed"}},
-			}),
+			ID:     "watch_b",
+			Class:  dsl.NodeClassSource,
+			Kind:   string(dsl.SourceWatchEvents),
+			Events: []dsl.EventSubscription{{Kind: "loop.execution.failed"}},
 		},
 	}
 	def.Graph.Edges = []dsl.Edge{{From: "watch_a", To: "watch_b"}}
@@ -500,7 +496,10 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 			t.Fatalf("limited result = %d items / %d succeeded, want 12/12", len(limited.Items), limited.Succeeded)
 		}
 		if limited.Items[3].ItemIndex != 3 {
-			t.Fatalf("limited.Items[3].ItemIndex = %d, want 3 from quarantine entry fallback", limited.Items[3].ItemIndex)
+			t.Fatalf(
+				"limited.Items[3].ItemIndex = %d, want 3 from quarantine entry fallback",
+				limited.Items[3].ItemIndex,
+			)
 		}
 
 		// Zero limit cursor-paginates all 235 candidates (12 already canceled -> skipped, 223 canceled).
@@ -556,11 +555,17 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 		}
 		entryB := mustQuarantineEntryJSON(t, "watch_b", loop.QuarantineReasonRetiredWatchEvent, false)
 		store.controls["ws-1/run-targeted"] = []loop.NodeControl{
-			{LoopRunID: "run-targeted", NodeID: "watch_a", Quarantined: true, Revision: 1, QuarantineEntry: entryWithOldAttempt},
+			{
+				LoopRunID: "run-targeted", NodeID: "watch_a", Quarantined: true,
+				Revision: 1, QuarantineEntry: entryWithOldAttempt,
+			},
 			{LoopRunID: "run-targeted", NodeID: "watch_b", Quarantined: true, Revision: 1, QuarantineEntry: entryB},
 		}
 		store.controls["ws-1/run-finished"] = []loop.NodeControl{
-			{LoopRunID: "run-finished", NodeID: "watch_a", Quarantined: true, Revision: 1, QuarantineEntry: entryWithOldAttempt},
+			{
+				LoopRunID: "run-finished", NodeID: "watch_a", Quarantined: true,
+				Revision: 1, QuarantineEntry: entryWithOldAttempt,
+			},
 		}
 		store.candidates = []loop.QuarantinedNodeCandidate{
 			{
@@ -596,14 +601,16 @@ func TestBulkQuarantineAndWatchAmend(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CancelQuarantinedByReason(targeted) error = %v", err)
 		}
-		if targetedRes.Succeeded != 1 || targetedRes.Skipped != 1 || targetedRes.Failed != 0 || len(targetedRes.Items) != 2 {
+		if targetedRes.Succeeded != 1 || targetedRes.Skipped != 1 ||
+			targetedRes.Failed != 0 || len(targetedRes.Items) != 2 {
 			t.Fatalf("targetedRes = %#v, want 1 succeeded / 1 skipped / 0 failed", targetedRes)
 		}
 		if targetedRes.Items[0].NodeID != "watch_a" || targetedRes.Items[0].Outcome != loop.BulkNodeOutcomeCanceled ||
 			targetedRes.Items[0].ItemIndex != 0 {
 			t.Fatalf("targetedRes.Items[0] = %#v, want watch_a canceled item_index=0", targetedRes.Items[0])
 		}
-		if targetedRes.Items[1].NodeID != "missing_node" || targetedRes.Items[1].Outcome != loop.BulkNodeOutcomeSkipped ||
+		if targetedRes.Items[1].NodeID != "missing_node" ||
+			targetedRes.Items[1].Outcome != loop.BulkNodeOutcomeSkipped ||
 			targetedRes.Items[1].Code != string(loop.ReasonCodeNodeNotQuarantined) {
 			t.Fatalf("targetedRes.Items[1] = %#v, want missing_node skipped node_not_quarantined", targetedRes.Items[1])
 		}

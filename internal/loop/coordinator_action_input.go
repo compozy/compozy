@@ -11,7 +11,7 @@ import (
 
 func (r *CoordinatorRunner) configureActionExecutionInput(
 	ctx context.Context,
-	taskRun execution.Execution,
+	taskRun *execution.Execution,
 	actionCtx *coordinatorActionRunContext,
 	input *ActionExecutionInput,
 ) error {

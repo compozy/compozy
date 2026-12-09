@@ -150,7 +150,7 @@ func (g *LoopRepo) enqueueWatchEventsGapWakeForSubscription(
 		return nil, err
 	}
 	if err := g.writeWatchEventsGapEvent(
-		ctx, subscription, execution.Execution{}, watchEventsMatchedEvent, string(eventspkg.OutcomeInfo), now, nil,
+		ctx, subscription, nil, watchEventsMatchedEvent, string(eventspkg.OutcomeInfo), now, nil,
 	); err != nil {
 		return nil, err
 	}
@@ -163,7 +163,7 @@ func (g *LoopRepo) enqueueWatchEventsGapWakeForSubscription(
 	)
 	if err := normalizeWatchEventsGapWakeError(wakeErr); err != nil {
 		if writeErr := g.writeWatchEventsGapEvent(
-			ctx, subscription, execution.Execution{}, watchEventsWakeErrorEvent,
+			ctx, subscription, nil, watchEventsWakeErrorEvent,
 			string(eventspkg.OutcomeFailure), now, err,
 		); writeErr != nil {
 			return nil, errors.Join(err, writeErr)
@@ -177,7 +177,7 @@ func (g *LoopRepo) enqueueWatchEventsGapWakeForSubscription(
 		eventType = watchEventsWakeEnqueuedEvent
 	}
 	if err := g.writeWatchEventsGapEvent(
-		ctx, subscription, created, eventType, string(eventspkg.OutcomeInfo), now, wakeErr,
+		ctx, subscription, &created, eventType, string(eventspkg.OutcomeInfo), now, wakeErr,
 	); err != nil {
 		return enqueued, err
 	}
@@ -267,7 +267,7 @@ func watchEventsGapQuery(
 func (g *LoopRepo) writeWatchEventsGapEvent(
 	ctx context.Context,
 	subscription looppkg.ParkedWatchEventSubscription,
-	created execution.Execution,
+	created *execution.Execution,
 	eventType string,
 	outcome string,
 	now time.Time,
@@ -277,6 +277,10 @@ func (g *LoopRepo) writeWatchEventsGapEvent(
 	if profileID == "" {
 		return fmt.Errorf("store: watch-events loop owner %q has no profile", subscription.LoopRunID)
 	}
+	createdID := ""
+	if created != nil {
+		createdID = strings.TrimSpace(created.ID)
+	}
 	content, err := json.Marshal(map[string]any{
 		columnLoopRunID:                  strings.TrimSpace(subscription.LoopRunID),
 		columnLoopName:                   strings.TrimSpace(subscription.LoopName),
@@ -284,7 +288,7 @@ func (g *LoopRepo) writeWatchEventsGapEvent(
 		watchEventsContentWorkspaceIDKey: strings.TrimSpace(subscription.WorkspaceID),
 		loopRunEventPayloadKeyGeneration: subscription.Generation,
 		watchEventsContentIdempotencyKey: watchEventsCoordinatorWakeKey(subscription.LoopRunID, subscription.NodeID),
-		watchEventsContentRunIDKey:       strings.TrimSpace(created.ID),
+		watchEventsContentRunIDKey:       createdID,
 		watchEventsContentErrorKey:       watchEventsErrorString(cause),
 	})
 	if err != nil {
@@ -297,7 +301,7 @@ func (g *LoopRepo) writeWatchEventsGapEvent(
 		Type:            eventType,
 		AgentName:       watchEventsDaemonAgentName,
 		Outcome:         outcome,
-		RunID:           strings.TrimSpace(created.ID),
+		RunID:           createdID,
 		SchedulerReason: watchEventsGapReason,
 		ActorKind:       string(actor.KindDaemon),
 		ActorID:         watchEventsRecoverySessionID,

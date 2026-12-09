@@ -471,10 +471,8 @@ func TestHooksNotifierEmitsGlobalHookDispatchSummariesForAutonomyHooks(t *testin
 		notifier.setRuntime(hooks, nil, summaries)
 
 		_, err := notifier.DispatchLoopExecutionCompleted(testutil.Context(t), hookspkg.LoopExecutionTerminalPayload{
-			PayloadBase: hookspkg.PayloadBase{
-				Event:     hookspkg.HookLoopExecutionCompleted,
-				Timestamp: fixedNow,
-			},
+			Event:       hookspkg.HookLoopExecutionCompleted,
+			Timestamp:   fixedNow,
 			WorkspaceID: "ws-1",
 			ExecutionID: "exec-2",
 			LoopRunID:   "loop-run-1",
@@ -490,20 +488,16 @@ func TestHooksNotifierEmitsGlobalHookDispatchSummariesForAutonomyHooks(t *testin
 		}
 
 		_, err = notifier.DispatchLoopExecutionReleased(testutil.Context(t), hookspkg.LoopExecutionReleasedPayload{
-			PayloadBase: hookspkg.PayloadBase{
-				Event:     hookspkg.HookLoopExecutionReleased,
-				Timestamp: fixedNow,
-			},
-			LoopExecutionClaimContext: hookspkg.LoopExecutionClaimContext{
-				ExecutionID: "exec-1",
-				LoopRunID:   "loop-run-1",
-				WorkspaceID: "ws-1",
-				Kind:        string(execution.KindWorker),
-				SessionID:   "sess-worker-1",
-				AgentName:   "worker",
-				ActorKind:   "agent_session",
-				ActorID:     "sess-worker-1",
-			},
+			Event:          hookspkg.HookLoopExecutionReleased,
+			Timestamp:      fixedNow,
+			ExecutionID:    "exec-1",
+			LoopRunID:      "loop-run-1",
+			WorkspaceID:    "ws-1",
+			Kind:           string(execution.KindWorker),
+			SessionID:      "sess-worker-1",
+			AgentName:      "worker",
+			ActorKind:      "agent_session",
+			ActorID:        "sess-worker-1",
 			Status:         string(execution.StatusQueued),
 			PreviousStatus: string(execution.StatusClaimed),
 			Reason:         "manual_release",
@@ -1213,19 +1207,15 @@ func TestHooksNotifierLoopNodeTerminalObserverFiltersAndWakes(t *testing.T) {
 		notifier.AddLoopExecutionTerminalObserver(observer)
 
 		if _, err := notifier.DispatchLoopExecutionCompleted(t.Context(), hookspkg.LoopExecutionTerminalPayload{
-			PayloadBase: hookspkg.PayloadBase{
-				Event:     hookspkg.HookLoopExecutionCompleted,
-				Timestamp: fixedNow,
-			},
+			Event:       hookspkg.HookLoopExecutionCompleted,
+			Timestamp:   fixedNow,
 			ExecutionID: "exec-no-loop",
 		}); err != nil {
 			t.Fatalf("DispatchLoopExecutionCompleted(non-loop) error = %v", err)
 		}
 		if _, err := notifier.DispatchLoopExecutionCompleted(t.Context(), hookspkg.LoopExecutionTerminalPayload{
-			PayloadBase: hookspkg.PayloadBase{
-				Event:     hookspkg.HookLoopExecutionCompleted,
-				Timestamp: fixedNow,
-			},
+			Event:       hookspkg.HookLoopExecutionCompleted,
+			Timestamp:   fixedNow,
 			ExecutionID: "exec-coordinator",
 			Kind:        string(execution.KindCoordinator),
 			LoopRunID:   "loop-run-1",
@@ -1245,10 +1235,8 @@ func TestHooksNotifierLoopNodeTerminalObserverFiltersAndWakes(t *testing.T) {
 			t.Fatalf("coordinator node wake calls = %d, want 0", got)
 		}
 		if _, err := notifier.DispatchLoopExecutionFailed(t.Context(), hookspkg.LoopExecutionTerminalPayload{
-			PayloadBase: hookspkg.PayloadBase{
-				Event:     hookspkg.HookLoopExecutionFailed,
-				Timestamp: fixedNow,
-			},
+			Event:       hookspkg.HookLoopExecutionFailed,
+			Timestamp:   fixedNow,
 			ExecutionID: "run-node",
 			Kind:        string(execution.KindWorker),
 			LoopRunID:   "loop-run-1",

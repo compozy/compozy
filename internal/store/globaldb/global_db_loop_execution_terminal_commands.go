@@ -249,14 +249,17 @@ func (g *LoopExecutionRepo) ConsumeTerminalCommand(
 	var settlement execution.TerminalCommandSettlement
 	err := g.withImmediateTransaction(ctx, "consume terminal command", func(exec globalSQLExecutor) error {
 		queries := sqlcgen.New(exec)
-		if _, delErr := queries.ConsumeLoopExecutionTerminalCommand(ctx, sqlcgen.ConsumeLoopExecutionTerminalCommandParams{
-			CommandID:     command.CommandID(),
-			ExecutionID:   command.ExecutionID(),
-			LoopRunID:     command.LoopRunID(),
-			WorkspaceID:   command.WorkspaceID(),
-			ExpectedPhase: string(command.Phase()),
-			ProfileID:     command.ProfileID(),
-		}); delErr != nil {
+		if _, delErr := queries.ConsumeLoopExecutionTerminalCommand(
+			ctx,
+			sqlcgen.ConsumeLoopExecutionTerminalCommandParams{
+				CommandID:     command.CommandID(),
+				ExecutionID:   command.ExecutionID(),
+				LoopRunID:     command.LoopRunID(),
+				WorkspaceID:   command.WorkspaceID(),
+				ExpectedPhase: string(command.Phase()),
+				ProfileID:     command.ProfileID(),
+			},
+		); delErr != nil {
 			if errors.Is(delErr, sql.ErrNoRows) {
 				return fmt.Errorf("%w: execution %q", execution.ErrTerminalCommandInProgress, command.ExecutionID())
 			}

@@ -21,6 +21,21 @@ func TestLoopBulkNodeIDsDomain(t *testing.T) {
 		}
 	})
 
+	t.Run("Should reject explicit null node_ids at JSON decode", func(t *testing.T) {
+		t.Parallel()
+		var req contract.LoopBulkNodeReasonRequest
+		if err := json.Unmarshal([]byte(`{"reason":"retired_watch_event","node_ids":null}`), &req); err == nil {
+			t.Fatalf("json.Unmarshal(reason node_ids:null) = %+v, want error", req)
+		}
+		var amendReq contract.LoopBulkNodeAmendRequest
+		if err := json.Unmarshal(
+			[]byte(`{"reason":"retired_watch_event","node_ids":null,"events":[{"kind":"loop.execution.completed"}]}`),
+			&amendReq,
+		); err == nil {
+			t.Fatalf("json.Unmarshal(amend node_ids:null) = %+v, want error", amendReq)
+		}
+	})
+
 	t.Run("Should reject explicit empty node_ids instead of widening to all nodes", func(t *testing.T) {
 		t.Parallel()
 		var req contract.LoopBulkNodeReasonRequest

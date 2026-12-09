@@ -2320,6 +2320,11 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			}
 		})
 		ctx := globalMigrationTestContext(t)
+		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO workspaces (
+			id, root_dir, name, created_at, updated_at
+		) VALUES ('ws-loop-environment', '/ws-loop-environment', 'Loop Env', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')`); err != nil {
+			t.Fatalf("seed prior workspace error = %v", err)
+		}
 		if _, err := prefixDB.ExecContext(ctx, `INSERT INTO loop_config (
 			workspace_id, loop_name, human_gate_enabled, enabled_checks_json, iteration_cap
 		) VALUES ('ws-loop-environment', 'delivery', 0, '{}', 7)`); err != nil {

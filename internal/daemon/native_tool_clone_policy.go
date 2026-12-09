@@ -1,48 +1,17 @@
 package daemon
 
 import (
-	"encoding/json"
 	"errors"
-
-	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
-
-func cloneStringPtr(value *string) *string {
-	if value == nil {
-		return nil
-	}
-	return new(strings.TrimSpace(*value))
-}
 
 func cloneIntPtr(value *int) *int {
 	if value == nil {
 		return nil
 	}
 	return new(*value)
-}
-
-func cloneBoolPtr(value *bool) *bool {
-	if value == nil {
-		return nil
-	}
-	return new(*value)
-}
-
-func cloneRawMessagePtr(value *json.RawMessage) *json.RawMessage {
-	if value == nil {
-		return nil
-	}
-	return new(cloneJSON(*value))
-}
-
-func cloneJSON(raw json.RawMessage) json.RawMessage {
-	if len(raw) == 0 {
-		return nil
-	}
-	return append(json.RawMessage(nil), raw...)
 }
 
 func nativeToolPolicyInputs(cfg *compozyconfig.Config) (toolspkg.PolicyInputs, error) {

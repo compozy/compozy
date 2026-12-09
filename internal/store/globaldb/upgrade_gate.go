@@ -205,6 +205,7 @@ func runCopyThenSwapUpgrade(
 	failPreCommit := func(step string, err error) error {
 		classified := store.ClassifySQLiteUpgradeError(layout.livePath, step, err)
 		keep := []string{layout.statusFile}
+		// #nosec G703 -- layout.telemetryPublishFile is resolved from the opened home's upgradeDir.
 		if _, statErr := os.Lstat(layout.telemetryPublishFile); !errors.Is(statErr, os.ErrNotExist) {
 			keep = append(keep, layout.telemetryPublishFile)
 		}
@@ -235,6 +236,7 @@ func runCopyThenSwapUpgrade(
 		}
 	}
 	cfg.migrationProgress.Report(MigrationProgress{Stage: MigrationStageDatabaseUpgrade, Done: true})
+	// #nosec G703 -- backupPath is allocated inside layout.backupsDir with an upgrade-owned filename.
 	_, markerErr := os.Lstat(backupPath + upgradeBackupMarkerSuffix)
 	if postCommitWarn == nil && markerErr == nil {
 		if err := store.PruneSQLiteUpgradeBackups(layout.backupsDir, upgradeBackupRetentionCount); err != nil {

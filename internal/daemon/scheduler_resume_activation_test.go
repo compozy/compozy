@@ -242,7 +242,7 @@ func TestLoopExecutionActivationDispatcherRecoverAndLaneActivation(t *testing.T)
 		state := &bootState{loops: &loopRuntime{}}
 		state.loops.activation.Store(dispatcher)
 
-		loopWorkerRunActivator{state: state}.ActivateWorkerRun(t.Context(), queued[0])
+		loopWorkerRunActivator{state: state}.ActivateWorkerRun(t.Context(), &queued[0])
 		if storeStub.listCalls != 0 {
 			t.Fatalf("ListExecutionsByStatus calls = %d, want 0", storeStub.listCalls)
 		}

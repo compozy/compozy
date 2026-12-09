@@ -32,7 +32,7 @@ func (a executionEscalationActorAdapter) MarkExecutionNeedsAttention(
 		at = a.now().UTC()
 	}
 	cmdID := fmt.Sprintf("subprocess-health:%s:%d", strings.TrimSpace(exec.ID), at.UnixNano())
-	cmd, err := execution.NewNeedsAttentionTerminalCommand(cmdID, *exec, diagnostic, a.actor, at)
+	cmd, err := execution.NewNeedsAttentionTerminalCommand(cmdID, exec, diagnostic, a.actor, at)
 	if err != nil {
 		return execution.Execution{}, err
 	}

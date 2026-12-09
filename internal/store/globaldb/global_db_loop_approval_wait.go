@@ -97,7 +97,10 @@ func loadUniqueActiveApprovalWait(
 		&wait.LoopRunID, &wait.Generation, &wait.NodeID, &itemIndex, &wait.IssuedEpoch, &wait.CreatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
-		return looppkg.NodeWait{}, false, fmt.Errorf("%w: active approval wait disappeared", looppkg.ErrTransitionConflict)
+		return looppkg.NodeWait{}, false, fmt.Errorf(
+			"%w: active approval wait disappeared",
+			looppkg.ErrTransitionConflict,
+		)
 	}
 	if err != nil {
 		return looppkg.NodeWait{}, false, fmt.Errorf("store: load active approval wait: %w", err)

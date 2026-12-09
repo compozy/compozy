@@ -23,11 +23,11 @@ func executeLoopSubstratePostMigrationStep5(
 		return nil
 	}
 	if wrapped == nil {
-		return failUpgradeVerification(ctx, "missing_baseline", errors.New("Step 3 baseline is nil"))
+		return failUpgradeVerification(ctx, "missing_baseline", errors.New("step 3 baseline is nil"))
 	}
 	baseline, ok := wrapped.Data.(*loopSubstrateBaseline)
 	if !ok || baseline == nil {
-		return failUpgradeVerification(ctx, "invalid_baseline", errors.New("Step 3 baseline has unexpected type"))
+		return failUpgradeVerification(ctx, "invalid_baseline", errors.New("step 3 baseline has unexpected type"))
 	}
 	if err := verifySQLiteQuickCheck(ctx, readOnlyCopyDB); err != nil {
 		return failUpgradeVerification(ctx, "quick_check", err)
@@ -230,7 +230,7 @@ func verifyArchivedAndExecutionCounts(
 		{"loop_cell_state", baseline.CopiedCellStates},
 		{"loop_execution_idempotency", baseline.CopiedIdempotency},
 		{"loop_execution_capabilities", baseline.CopiedCapabilities},
-		{"loop_execution_terminal_commands", baseline.CopiedTerminalCommands},
+		{tableLoopExecutionTerminalCommands, baseline.CopiedTerminalCommands},
 	} {
 		got, err := countSQLiteTableRows(ctx, db, check.table)
 		if err != nil {

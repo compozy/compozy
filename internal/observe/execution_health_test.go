@@ -181,7 +181,15 @@ func TestLoopExecutionHealth(t *testing.T) {
 		}
 
 		now := h.observer.now()
-		seedObserveLoopRun(t, h.registry, "run-health", store.DefaultProfileID, h.workspaceID, "deploy", now.Add(-time.Hour))
+		seedObserveLoopRun(
+			t,
+			h.registry,
+			"run-health",
+			store.DefaultProfileID,
+			h.workspaceID,
+			"deploy",
+			now.Add(-time.Hour),
+		)
 		nodeClaimed := "build"
 		nodeStarting := "verify"
 		nodeRunning := "release"

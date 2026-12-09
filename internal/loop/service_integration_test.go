@@ -72,7 +72,7 @@ func TestServiceIntegrationShouldPersistConfigureAndReflectEffectiveConfig(t *te
 			t.Fatalf("Configure() error = %v", err)
 		}
 
-		cfg, err := globalDB.GetLoopConfig(ctx, "ws-1", "", "valid-loop")
+		cfg, err := globalDB.GetLoopConfig(ctx, "ws-1", store.DefaultProfileID, "valid-loop")
 		if err != nil {
 			t.Fatalf("GetLoopConfig() error = %v", err)
 		}

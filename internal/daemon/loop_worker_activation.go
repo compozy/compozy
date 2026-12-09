@@ -15,17 +15,17 @@ type loopWorkerRunActivator struct {
 
 var _ looppkg.WorkerRunActivator = loopWorkerRunActivator{}
 
-func (a loopWorkerRunActivator) ActivateWorkerRun(ctx context.Context, exec execution.Execution) {
+func (a loopWorkerRunActivator) ActivateWorkerRun(ctx context.Context, exec *execution.Execution) {
 	if a.state == nil || a.state.loops == nil {
-		a.logUnavailable(&exec, "Loop runtime is unavailable")
+		a.logUnavailable(exec, "Loop runtime is unavailable")
 		return
 	}
 	dispatcher := a.state.loops.activation.Load()
 	if dispatcher == nil {
-		a.logUnavailable(&exec, "activation dispatcher is unavailable")
+		a.logUnavailable(exec, "activation dispatcher is unavailable")
 		return
 	}
-	dispatcher.ActivateExecution(ctx, &exec)
+	dispatcher.ActivateExecution(ctx, exec)
 }
 
 func (a loopWorkerRunActivator) logUnavailable(exec *execution.Execution, reason string) {

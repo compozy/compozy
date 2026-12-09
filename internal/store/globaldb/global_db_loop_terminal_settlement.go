@@ -28,9 +28,9 @@ func settleLoopRunTerminal(
 	exec globalSQLExecutor,
 	runID string,
 	cause looppkg.TerminalCause,
-) (looppkg.SettleResult, error) {
-	outcome, err := settleLoopRunTerminalWithReason(ctx, exec, runID, cause, loopRunTerminalReason)
-	return outcome.result, err
+) error {
+	_, err := settleLoopRunTerminalWithReason(ctx, exec, runID, cause, loopRunTerminalReason)
+	return err
 }
 
 func settleLoopRunTerminalWithReason(

@@ -102,7 +102,7 @@ func TestCoordinatorRunnerShouldExecutePinnedDefinitionSnapshot(t *testing.T) {
 		if err != nil {
 			t.Fatalf("NewCoordinatorRunner() error = %v", err)
 		}
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -721,7 +721,7 @@ func TestCoordinatorRunnerShouldFailRemovedPinnedTool(t *testing.T) {
 		runner := newCoordinatorRunnerForTestWithResolvedDefinition(
 			t,
 			run,
-			coordinator,
+			&coordinator,
 			workers,
 			outputs,
 			resolved,
@@ -733,7 +733,7 @@ func TestCoordinatorRunnerShouldFailRemovedPinnedTool(t *testing.T) {
 		}
 		_, err = runner.ExecuteActionRun(
 			t.Context(),
-			execution.Execution{
+			&execution.Execution{
 				ID:        "removed-step",
 				Kind:      execution.KindWorker,
 				LoopRunID: string(run.ID),
@@ -759,7 +759,7 @@ func TestCoordinatorRunnerShouldFailRemovedPinnedTool(t *testing.T) {
 			Error:    err.Error(),
 			Metadata: failureMetadata,
 		}
-		plan, err := runner.Run(t.Context(), string(coordinator.ID))
+		plan, err := runner.Run(t.Context(), coordinator.ID)
 		if err != nil || plan.Terminal == nil || plan.Terminal.Status != string(StatusFailed) ||
 			plan.NextCoordinator != nil {
 			t.Fatalf("failed run plan = %+v, %v", plan, err)
@@ -775,13 +775,13 @@ func TestCoordinatorRunnerShouldFailRemovedPinnedTool(t *testing.T) {
 		healthyRunner := newCoordinatorRunnerForTestWithDefinition(
 			t,
 			healthy,
-			healthyCoordinator,
+			&healthyCoordinator,
 			nil,
 			coordinatorRunnerOutputs{},
 			pinnedSnapshotDefinition(),
 			WithCoordinatorActionRegistry(actions),
 		)
-		plan, err = healthyRunner.Run(t.Context(), string(healthyCoordinator.ID))
+		plan, err = healthyRunner.Run(t.Context(), healthyCoordinator.ID)
 		if err != nil || plan.Terminal == nil || plan.Terminal.Status != string(StatusDone) {
 			t.Fatalf("healthy run plan = %+v, %v", plan, err)
 		}

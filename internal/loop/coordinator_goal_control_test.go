@@ -19,13 +19,13 @@ func TestCoordinatorRunnerShouldQueueInitialGoalSegmentThroughWorkerPath(t *test
 		runner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			nil,
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {}}},
 			resolved,
 		)
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -78,7 +78,7 @@ func TestCoordinatorRunnerShouldPreserveMixedGenerationAtGoalControlBoundary(t *
 		resolved := compileCoordinatorControlDefinition(t, definition)
 		loopRun := controlLoopRun("looprun-goal-mixed-generation", map[string]any{})
 		coordinatorRun := controlCoordinatorRun(loopRun, 1)
-		goalRun := taskRunWithResult(execution.Execution{
+		goalRun := *taskRunWithResult(&execution.Execution{
 			ID:        GoalSegmentRunID(loopRun.ID, 1, "converge", 0, 1),
 			Kind:      execution.KindGoalSegment,
 			LoopRunID: string(loopRun.ID),
@@ -97,7 +97,7 @@ func TestCoordinatorRunnerShouldPreserveMixedGenerationAtGoalControlBoundary(t *
 		runner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			map[string]execution.Execution{
 				coordinatorRun.ID: coordinatorRun,
 				goalRun.ID:        goalRun,
@@ -132,7 +132,7 @@ func TestCoordinatorRunnerShouldPreserveMixedGenerationAtGoalControlBoundary(t *
 		)
 		runner.watchEventsLedger = ledger
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -243,7 +243,7 @@ func TestCoordinatorRunnerShouldPreserveDeferredGoalTerminals(t *testing.T) {
 			resolved := compileCoordinatorControlDefinition(t, definition)
 			loopRun := controlLoopRun("looprun-goal-deferred-"+tc.name, map[string]any{})
 			coordinatorRun := controlCoordinatorRun(loopRun, 1)
-			goalRun := taskRunWithResult(execution.Execution{
+			goalRun := *taskRunWithResult(&execution.Execution{
 				ID:        GoalSegmentRunID(loopRun.ID, 1, "converge", 0, 1),
 				Kind:      execution.KindGoalSegment,
 				LoopRunID: string(loopRun.ID),
@@ -277,13 +277,13 @@ func TestCoordinatorRunnerShouldPreserveDeferredGoalTerminals(t *testing.T) {
 			runner := newCoordinatorRunnerForControlTest(
 				t,
 				loopRun,
-				coordinatorRun,
+				&coordinatorRun,
 				runs,
 				outputStore,
 				resolved,
 			)
 
-			deferred, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+			deferred, err := runner.Run(t.Context(), coordinatorRun.ID)
 			if err != nil {
 				t.Fatalf("Run(deferred) error = %v", err)
 			}
@@ -299,7 +299,7 @@ func TestCoordinatorRunnerShouldPreserveDeferredGoalTerminals(t *testing.T) {
 			outputStore.outputs[1] = deferredOutputs
 			liveRun.Status = execution.StatusCompleted
 			runs[liveRun.ID] = liveRun
-			settled, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+			settled, err := runner.Run(t.Context(), coordinatorRun.ID)
 			if err != nil {
 				t.Fatalf("Run(settled) error = %v", err)
 			}
@@ -406,7 +406,7 @@ func TestResolveGoalActionControlShouldMapEveryDisposition(t *testing.T) {
 			refreshed, terminal, err := resolveGoalActionControl(
 				Run{Status: StatusRunning},
 				output,
-				taskRunWithResult(execution.Execution{}, goalControlRunResult(t, tc.control)),
+				taskRunWithResult(&execution.Execution{}, goalControlRunResult(t, tc.control)),
 			)
 			if err != nil {
 				t.Fatalf("resolveGoalActionControl() error = %v", err)

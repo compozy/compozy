@@ -1414,7 +1414,11 @@ func TestLoopCoordinatorBootGate(t *testing.T) {
 			t.Fatalf("maintenance backstop before activation error = %v", err)
 		}
 		if started != 0 || len(backstop.calls) != 0 {
-			t.Fatalf("maintenance backstop before activation = (%d, %d calls), want (0, 0)", started, len(backstop.calls))
+			t.Fatalf(
+				"maintenance backstop before activation = (%d, %d calls), want (0, 0)",
+				started,
+				len(backstop.calls),
+			)
 		}
 
 		gate.Activate()
@@ -1423,7 +1427,11 @@ func TestLoopCoordinatorBootGate(t *testing.T) {
 			t.Fatalf("maintenance backstop after activation error = %v", err)
 		}
 		if started != 1 || len(backstop.calls) != 1 {
-			t.Fatalf("maintenance backstop after activation = (%d, %d calls), want (1, 1)", started, len(backstop.calls))
+			t.Fatalf(
+				"maintenance backstop after activation = (%d, %d calls), want (1, 1)",
+				started,
+				len(backstop.calls),
+			)
 		}
 	})
 }
@@ -8845,18 +8853,6 @@ func (f *fakeSessionManager) syntheticPromptCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return len(f.syntheticPromptCalls)
-}
-
-func (f *fakeSessionManager) createCount() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.createCalls)
-}
-
-func (f *fakeSessionManager) createCall(index int) session.CreateOpts {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.createCalls[index]
 }
 
 type fakePromptOptionsSessionManager struct {

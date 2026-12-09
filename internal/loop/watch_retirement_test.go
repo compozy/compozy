@@ -54,11 +54,9 @@ func TestWatchEventRetirement(t *testing.T) {
 				ID:    "watch_retired",
 				Class: dsl.NodeClassSource,
 				Kind:  string(dsl.SourceWatchEvents),
-				Params: mustNodeParams(t, map[string]any{
-					"events": []map[string]any{
-						{"kind": "task.run.completed"},
-					},
-				}),
+				Events: []dsl.EventSubscription{
+					{Kind: "task.run.completed"},
+				},
 			},
 			{
 				ID:    "wait_retired_field",
@@ -75,12 +73,10 @@ func TestWatchEventRetirement(t *testing.T) {
 				ID:    "watch_valid",
 				Class: dsl.NodeClassSource,
 				Kind:  string(dsl.SourceWatchEvents),
-				Params: mustNodeParams(t, map[string]any{
-					"events": []map[string]any{
-						{"kind": "loop.execution.completed", "filter": `event.execution_id != ""`},
-						{"kind": "loop.execution.failed"},
-					},
-				}),
+				Events: []dsl.EventSubscription{
+					{Kind: "loop.execution.completed", Filter: `event.execution_id != ""`},
+					{Kind: "loop.execution.failed"},
+				},
 			},
 		}
 		retiredKindDef.Graph.Edges = []dsl.Edge{

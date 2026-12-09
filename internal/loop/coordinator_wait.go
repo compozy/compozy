@@ -35,7 +35,7 @@ func evaluateWaitNode(
 		return GenerationOutput{}, nil, err
 	}
 	if retiredHit != nil {
-		quarantined, qErr := quarantineRetiredWatchNode(*eval, plan, output, node, *retiredHit, now)
+		quarantined, qErr := quarantineRetiredWatchNode(eval, plan, output, node, *retiredHit, now)
 		return quarantined, nil, qErr
 	}
 	var aheadRejectFence json.RawMessage
@@ -68,7 +68,7 @@ func resolveWaitEventAmendment(
 	if params.Event == nil {
 		return false, nil, nil
 	}
-	amended, found, err := loadNodeWatchAmendment(*eval, nodeID)
+	amended, found, err := loadNodeWatchAmendment(eval, nodeID)
 	if err != nil {
 		return false, nil, err
 	}

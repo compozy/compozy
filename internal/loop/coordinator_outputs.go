@@ -117,7 +117,7 @@ func selectFailedOutput(outputs []GenerationOutput) *GenerationOutput {
 		if output.Status != generationOutputFailed {
 			continue
 		}
-		failure := classifyGenerationOutputFailure(output, execution.Execution{})
+		failure := classifyGenerationOutputFailure(output, nil)
 		if failure.Class == FailureTargetUnavailable {
 			return new(output)
 		}
@@ -162,7 +162,7 @@ func (r *CoordinatorRunner) refreshGenerationOutputFromExecution(
 	if err != nil {
 		return GenerationOutput{}, false, nil, nil, err
 	}
-	refreshed, live, stops, terminal, err := refreshGenerationOutputFromExecutionStatus(parent, graph, output, exec)
+	refreshed, live, stops, terminal, err := refreshGenerationOutputFromExecutionStatus(parent, graph, output, &exec)
 	if err != nil || refreshed.Status != generationOutputAwaitingChild {
 		return refreshed, live, stops, terminal, err
 	}
@@ -226,7 +226,7 @@ func refreshGenerationOutputFromExecutionStatus(
 	parent Run,
 	graph dsl.Graph,
 	output GenerationOutput,
-	exec execution.Execution,
+	exec *execution.Execution,
 ) (GenerationOutput, bool, []CoordinatorStopSpec, *CoordinatorTerminal, error) {
 	switch exec.Status.Normalize() {
 	case execution.StatusCompleted:
@@ -261,7 +261,7 @@ func refreshCompletedExecutionOutput(
 	parent Run,
 	graph dsl.Graph,
 	output GenerationOutput,
-	exec execution.Execution,
+	exec *execution.Execution,
 ) (GenerationOutput, bool, []CoordinatorStopSpec, *CoordinatorTerminal, error) {
 	if output.Status == generationOutputControlPending || output.Status == generationOutputAwaitingGoal {
 		refreshed, terminal, err := resolveGoalActionControl(parent, output, exec)

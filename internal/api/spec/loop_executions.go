@@ -6,6 +6,12 @@ import (
 )
 
 func loopExecutionOperations() []OperationSpec {
+	list, aggregate := loopExecutionListOperations()
+	detail, result := loopExecutionDetailOperations()
+	return []OperationSpec{list, aggregate, detail, result, loopExecutionSummaryOperation()}
+}
+
+func loopExecutionListOperations() (OperationSpec, OperationSpec) {
 	list := loopOperation(
 		httpMethodGet,
 		loopRunPath()+"/executions",
@@ -30,6 +36,10 @@ func loopExecutionOperations() []OperationSpec {
 		append(
 			[]ParameterSpec{queryParam("run_id", "Filter by Loop run", false)},
 			loopExecutionQueryParams()...)...)...)
+	return list, aggregate
+}
+
+func loopExecutionDetailOperations() (OperationSpec, OperationSpec) {
 	keyParams := withProfileScope(workspaceIDParam(), loopRunIDParam(), pathParam("execution_id", "Execution ID"))
 	missing := ResponseSpec{Status: 404, Description: "Loop execution not found", Body: contract.LoopExecutionError{}}
 	detail := loopOperation(
@@ -68,6 +78,10 @@ func loopExecutionOperations() []OperationSpec {
 			internalError(),
 		},
 	)
+	return detail, result
+}
+
+func loopExecutionSummaryOperation() OperationSpec {
 	summary := loopOperation(
 		httpMethodGet,
 		"/api/loop-executions/summary",
@@ -89,7 +103,7 @@ func loopExecutionOperations() []OperationSpec {
 		},
 	)
 	summary.AppAccess = AppAccessDenied
-	return []OperationSpec{list, aggregate, detail, result, summary}
+	return summary
 }
 
 func summarizeFinishedSessionsOperationSpec() OperationSpec {

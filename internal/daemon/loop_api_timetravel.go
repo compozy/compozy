@@ -102,7 +102,7 @@ func (s *daemonLoopAPIService) ForkLoopRun(
 	if err != nil {
 		return contract.ForkLoopResponse{}, err
 	}
-	payload, err := loopRunPayload(result.Run)
+	payload, err := loopRunPayload(&result.Run)
 	if err != nil {
 		return contract.ForkLoopResponse{}, err
 	}

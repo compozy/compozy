@@ -199,7 +199,7 @@ type Execution struct {
 }
 
 // Key returns the scoped execution identity for lifecycle mutations and reads.
-func (e Execution) Key() Key {
+func (e *Execution) Key() Key {
 	return Key{
 		ReadScope:   actor.ReadScope{ProfileID: strings.TrimSpace(e.ProfileID)},
 		WorkspaceID: strings.TrimSpace(e.WorkspaceID),
@@ -209,7 +209,7 @@ func (e Execution) Key() Key {
 }
 
 // Lease projects the execution into the compact lease ownership snapshot.
-func (e Execution) Lease() Lease {
+func (e *Execution) Lease() Lease {
 	nodeID := ""
 	if e.NodeID != nil {
 		nodeID = strings.TrimSpace(*e.NodeID)
@@ -237,17 +237,17 @@ func (e Execution) Lease() Lease {
 }
 
 // IsLoopWorker reports whether the execution is a Loop-owned worker or Goal segment.
-func (e Execution) IsLoopWorker() bool {
+func (e *Execution) IsLoopWorker() bool {
 	return e.Kind.Normalize().IsAction() && strings.TrimSpace(e.LoopRunID) != ""
 }
 
 // IsCoordinator reports whether the execution is a Loop coordinator execution.
-func (e Execution) IsCoordinator() bool {
+func (e *Execution) IsCoordinator() bool {
 	return e.Kind.Normalize().IsCoordinator() && strings.TrimSpace(e.LoopRunID) != ""
 }
 
 // ResultValue returns an isolated copy of the inline terminal result payload, if present.
-func (e Execution) ResultValue() json.RawMessage {
+func (e *Execution) ResultValue() json.RawMessage {
 	return cloneRawJSON(e.Result)
 }
 
@@ -266,12 +266,12 @@ func (e *Execution) SetExternalResult(ref string, size int64) {
 }
 
 // HasResult reports whether the execution has either inline or externalized result bytes.
-func (e Execution) HasResult() bool {
+func (e *Execution) HasResult() bool {
 	return len(e.Result) > 0 || strings.TrimSpace(e.ResultRef) != "" || e.ResultBytes > 0
 }
 
 // ToRecord projects the execution into the public list read model.
-func (e Execution) ToRecord() Record {
+func (e *Execution) ToRecord() Record {
 	rec := Record{
 		ProfileID:   e.ProfileID,
 		WorkspaceID: e.WorkspaceID,
@@ -313,7 +313,7 @@ func (e Execution) ToRecord() Record {
 }
 
 // ToDetail projects the execution into the public detail read model (never exposes raw claim tokens).
-func (e Execution) ToDetail() Detail {
+func (e *Execution) ToDetail() Detail {
 	detail := Detail{
 		Record:        e.ToRecord(),
 		RecoveryCount: e.RecoveryCount,

@@ -228,7 +228,8 @@ func (s *inMemoryStore) RecoverExpiredExecutions(
 	if err := s.tracker.WithRecoveryLock(func(reserved map[string]string) error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		for id, exec := range s.executions {
+		for id := range s.executions {
+			exec := s.executions[id]
 			if !exec.Status.ActiveLease() || exec.LeaseUntil.After(req.Now) {
 				continue
 			}
@@ -244,12 +245,13 @@ func (s *inMemoryStore) RecoverExpiredExecutions(
 			exec.ClaimedBy = actor.Ref{}
 			exec.LeaseUntil = time.Time{}
 			exhausted := false
-			if exec.Kind.IsCoordinator() {
+			switch {
+			case exec.Kind.IsCoordinator():
 				exec.Status = StatusQueued
-			} else if exec.Attempt+exec.RecoveryCount < exec.MaxAttempts {
+			case exec.Attempt+exec.RecoveryCount < exec.MaxAttempts:
 				exec.RecoveryCount++
 				exec.Status = StatusQueued
-			} else {
+			default:
 				exec.Status = StatusNeedsAttention
 				exec.Error = LeaseRecoveryExhaustedReason
 				exec.EndedAt = req.Now
@@ -277,7 +279,8 @@ func (s *inMemoryStore) ListLoopExecutions(_ context.Context, q Query) (List, er
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var records []Record
-	for _, exec := range s.executions {
+	for id := range s.executions {
+		exec := s.executions[id]
 		if !q.ReadScope.Matches(exec.ProfileID) {
 			continue
 		}
@@ -475,7 +478,7 @@ func (t *inMemoryTx) ReserveExecution(_ context.Context, r Reservation) (Reserve
 		NodeID: nodePtr, ItemIndex: r.ItemIndex, Attempt: r.Attempt, CellEpoch: r.CellEpoch,
 		GoalControlEpoch: r.GoalControlEpoch, Status: StatusQueued, MaxAttempts: r.MaxAttempts,
 		PreviousExecutionID: r.PreviousExecutionID, AgentName: r.AgentName, Origin: r.Origin,
-		IdempotencyKey: r.IdempotencyKey, Priority: r.Priority, Metadata: json.RawMessage(r.Metadata),
+		IdempotencyKey: r.IdempotencyKey, Priority: r.Priority, Metadata: r.Metadata,
 		QueuedAt: r.QueuedAt,
 	}
 	return Reserved{Key: r.Key}, nil
@@ -484,7 +487,8 @@ func (t *inMemoryTx) ReserveExecution(_ context.Context, r Reservation) (Reserve
 func (t *inMemoryTx) ClaimExecution(_ context.Context, m *ClaimMutation) error {
 	exec := t.store.executions[m.Previous().ExecutionID]
 	if exec.Kind.IsCoordinator() {
-		for _, other := range t.store.executions {
+		for id := range t.store.executions {
+			other := t.store.executions[id]
 			if other.ID != exec.ID && other.Kind.IsCoordinator() && other.Status.ActiveLease() {
 				return ErrActiveCoordinatorLease
 			}
@@ -550,7 +554,8 @@ func (t *inMemoryTx) SettleExecution(_ context.Context, m *TerminalMutation) err
 
 func (t *inMemoryTx) ListSessionExecutionLeases(_ context.Context, rel SessionRelease) ([]Lease, error) {
 	var out []Lease
-	for _, exec := range t.store.executions {
+	for id := range t.store.executions {
+		exec := t.store.executions[id]
 		if exec.ProfileID == rel.ReadScope.ProfileID &&
 			exec.WorkspaceID == rel.WorkspaceID &&
 			exec.SessionID == rel.SessionID &&
@@ -581,6 +586,7 @@ func (t *inMemoryTx) RecoverExecutionOnBoot(_ context.Context, m BootRecoveryMut
 		exec.ClaimTokenHash = ""
 		exec.ClaimedBy = actor.Ref{}
 		exec.LeaseUntil = time.Time{}
+		exec.StartedAt = time.Time{}
 	case BootRecoveryMarkRunning:
 		exec.Status = StatusRunning
 		exec.StartedAt = m.StartedAt()
@@ -600,12 +606,10 @@ func mustDaemonActor(t *testing.T) actor.Context {
 
 func workerReservation(id string, at time.Time) Reservation {
 	return Reservation{
-		Key: Key{
-			ReadScope:   actor.ReadScope{ProfileID: "profile-a"},
-			WorkspaceID: "ws-1",
-			RunID:       "loop-run-1",
-			ExecutionID: id,
-		},
+		ReadScope:      actor.ReadScope{ProfileID: "profile-a"},
+		WorkspaceID:    "ws-1",
+		RunID:          "loop-run-1",
+		ExecutionID:    id,
 		Kind:           KindWorker,
 		Generation:     new(int64(1)),
 		NodeID:         "implement",
@@ -625,34 +629,36 @@ func workerReservation(id string, at time.Time) Reservation {
 func TestServiceLifecycleAndHooks(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should enforce reservation schema invariants for coordinator, worker, and goal segments", func(t *testing.T) {
-		t.Parallel()
+	t.Run(
+		"Should enforce reservation schema invariants for coordinator, worker, and goal segments",
+		func(t *testing.T) {
+			t.Parallel()
 
-		now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
-		coordBad := workerReservation("exec-coord", now)
-		coordBad.Kind = KindCoordinator
-		if _, err := coordBad.Normalize(); !errors.Is(err, ErrValidation) {
-			t.Fatalf("coordinator with cell fields error = %v, want ErrValidation", err)
-		}
+			now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+			coordBad := workerReservation("exec-coord", now)
+			coordBad.Kind = KindCoordinator
+			if _, err := coordBad.Normalize(); !errors.Is(err, ErrValidation) {
+				t.Fatalf("coordinator with cell fields error = %v, want ErrValidation", err)
+			}
 
-		workerBad := workerReservation("exec-worker", now)
-		workerBad.GoalControlEpoch = new(int64(1))
-		if _, err := workerBad.Normalize(); !errors.Is(err, ErrValidation) {
-			t.Fatalf("worker with goal_control_epoch error = %v, want ErrValidation", err)
-		}
+			workerBad := workerReservation("exec-worker", now)
+			workerBad.GoalControlEpoch = new(int64(1))
+			if _, err := workerBad.Normalize(); !errors.Is(err, ErrValidation) {
+				t.Fatalf("worker with goal_control_epoch error = %v, want ErrValidation", err)
+			}
 
-		goalBad := workerReservation("exec-goal", now)
-		goalBad.Kind = KindGoalSegment
-		if _, err := goalBad.Normalize(); !errors.Is(err, ErrValidation) {
-			t.Fatalf("goal_segment without goal_control_epoch error = %v, want ErrValidation", err)
-		}
+			goalBad := workerReservation("exec-goal", now)
+			goalBad.Kind = KindGoalSegment
+			if _, err := goalBad.Normalize(); !errors.Is(err, ErrValidation) {
+				t.Fatalf("goal_segment without goal_control_epoch error = %v, want ErrValidation", err)
+			}
 
-		tooMany := workerReservation("exec-attempts", now)
-		tooMany.MaxAttempts = 11
-		if _, err := tooMany.Normalize(); !errors.Is(err, ErrValidation) {
-			t.Fatalf("max_attempts=11 error = %v, want ErrValidation", err)
-		}
-	})
+			tooMany := workerReservation("exec-attempts", now)
+			tooMany.MaxAttempts = 11
+			if _, err := tooMany.Normalize(); !errors.Is(err, ErrValidation) {
+				t.Fatalf("max_attempts=11 error = %v, want ErrValidation", err)
+			}
+		})
 
 	t.Run("Should run pre_claim outside tx, never leak claim tokens to hooks, and settle cleanly", func(t *testing.T) {
 		t.Parallel()
@@ -926,6 +932,53 @@ func TestServiceLifecycleAndHooks(t *testing.T) {
 			Reason: "daemon_restart",
 		}, principal); !errors.Is(err, ErrValidation) {
 			t.Fatalf("RecoverOnBoot(fail) error = %v, want ErrValidation", err)
+		}
+
+		// Goal segments can requeue from starting or running on boot so daemon restart recovers unbound Goal leases.
+		for _, tc := range []struct {
+			name   string
+			execID string
+			status Status
+		}{
+			{name: "starting", execID: "exec-goal-boot-starting", status: StatusStarting},
+			{name: "running", execID: "exec-goal-boot-running", status: StatusRunning},
+		} {
+			goalRes := workerReservation(tc.execID, clock.now())
+			goalRes.Kind = KindGoalSegment
+			goalRes.GoalControlEpoch = new(int64(1))
+			if _, err := svc.Reserve(t.Context(), goalRes, principal); err != nil {
+				t.Fatalf("Reserve(%s) error = %v", tc.name, err)
+			}
+			goalClaim, err := svc.Claim(t.Context(), ClaimRequest{
+				Key:           goalRes.Key,
+				CellEpoch:     1,
+				LeaseDuration: time.Minute,
+			}, principal)
+			if err != nil {
+				t.Fatalf("Claim(%s) error = %v", tc.name, err)
+			}
+			goalFence := Fence{Key: goalRes.Key, ClaimToken: goalClaim.ClaimToken, CellEpoch: 1}
+			if _, err := svc.MarkStarting(t.Context(), goalFence, principal); err != nil {
+				t.Fatalf("MarkStarting(%s) error = %v", tc.name, err)
+			}
+			if tc.status == StatusRunning {
+				if _, err := svc.StartAction(t.Context(), goalFence, principal); err != nil {
+					t.Fatalf("StartAction(%s) error = %v", tc.name, err)
+				}
+			}
+			requeuedGoal, err := svc.RecoverOnBoot(t.Context(), BootRecoveryRequest{
+				Key:    goalRes.Key,
+				Action: BootRecoveryRequeue,
+				Reason: "daemon_restart",
+			}, principal)
+			if err != nil || requeuedGoal.Status != StatusQueued || !requeuedGoal.StartedAt.IsZero() {
+				t.Fatalf(
+					"RecoverOnBoot(goal %s requeue) = %#v, %v; want queued with cleared started_at",
+					tc.name,
+					requeuedGoal,
+					err,
+				)
+			}
 		}
 	})
 }

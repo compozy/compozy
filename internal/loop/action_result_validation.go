@@ -11,8 +11,8 @@ import (
 
 // ValidateActionRunResult revalidates the exact durable result against the
 // output schema pinned into the task-run metadata before lease settlement.
-func ValidateActionRunResult(run execution.Execution, result execution.ActionResult) error {
-	if !run.IsLoopWorker() {
+func ValidateActionRunResult(run *execution.Execution, result execution.ActionResult) error {
+	if run == nil || !run.IsLoopWorker() {
 		return nil
 	}
 	meta, err := parseCoordinatorActionRunMetadata(run.Metadata)

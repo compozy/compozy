@@ -292,12 +292,10 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 			t.Fatalf("BackfillLoopProvenance(second) = %d, %v, want 0, nil", repairedAgain, err)
 		}
 		listed, err := globalDB.ListLoopExecutions(ctx, execution.Query{
-			Scope: execution.Scope{
-				ReadScope:   actor.ReadScope{ProfileID: storepkg.DefaultProfileID},
-				WorkspaceID: string(run.WorkspaceID),
-			},
-			RunID: string(run.ID),
-			Limit: 10,
+			ReadScope:   actor.ReadScope{ProfileID: storepkg.DefaultProfileID},
+			WorkspaceID: string(run.WorkspaceID),
+			RunID:       string(run.ID),
+			Limit:       10,
 		})
 		if err != nil {
 			t.Fatalf("ListLoopExecutions(backfilled coordinator) error = %v", err)
@@ -483,12 +481,10 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 			t.Fatalf("active coordinator metadata = %#v", metadata)
 		}
 		listed, err := globalDB.ListLoopExecutions(ctx, execution.Query{
-			Scope: execution.Scope{
-				ReadScope:   actor.ReadScope{ProfileID: storepkg.DefaultProfileID},
-				WorkspaceID: string(run.WorkspaceID),
-			},
-			RunID: string(run.ID),
-			Limit: 10,
+			ReadScope:   actor.ReadScope{ProfileID: storepkg.DefaultProfileID},
+			WorkspaceID: string(run.WorkspaceID),
+			RunID:       string(run.ID),
+			Limit:       10,
 		})
 		if err != nil {
 			t.Fatalf("ListLoopExecutions(active backfill) error = %v", err)
@@ -2149,16 +2145,24 @@ func TestGlobalDBLoopNodeInventoryShouldPaginateAndIsolateStateTruth(t *testing.
 		t.Fatalf("cross-workspace cursor error = %v, want ErrValidation", err)
 	}
 
-	for state, assertion := range map[looppkg.NodeInventoryState]func(looppkg.NodeInventoryItem) bool{
-		looppkg.NodeInventoryQuarantined: func(item looppkg.NodeInventoryItem) bool {
-			return item.Control != nil && item.Control.Quarantined && item.Wait == nil && item.Output == nil
+	for state, assertion := range map[looppkg.NodeInventoryState]func([]looppkg.NodeInventoryItem) bool{
+		looppkg.NodeInventoryQuarantined: func(items []looppkg.NodeInventoryItem) bool {
+			return len(items) == 1 && items[0].Control != nil && items[0].Control.Quarantined &&
+				items[0].Wait == nil && items[0].Output == nil
 		},
-		looppkg.NodeInventoryAttention: func(item looppkg.NodeInventoryItem) bool {
-			return item.Control != nil && item.Control.AttentionFlag == "silence" && item.Wait == nil && item.Output == nil
+		looppkg.NodeInventoryAttention: func(items []looppkg.NodeInventoryItem) bool {
+			return len(items) == 2 &&
+				items[0].NodeID == "quarantine" && items[0].Control != nil && items[0].Control.Quarantined &&
+				items[0].Wait == nil && items[0].Output == nil &&
+				items[1].NodeID == "attention" &&
+				items[1].Control != nil &&
+				items[1].Control.AttentionFlag == "silence" &&
+				items[1].Wait == nil && items[1].Output == nil
 		},
-		looppkg.NodeInventoryRetrying: func(item looppkg.NodeInventoryItem) bool {
-			return item.Output != nil && item.Attempt != nil && item.Output.Attempt == 2 &&
-				item.Control == nil && item.Wait == nil
+		looppkg.NodeInventoryRetrying: func(items []looppkg.NodeInventoryItem) bool {
+			return len(items) == 1 && items[0].Output != nil && items[0].Attempt != nil &&
+				items[0].Output.Attempt == 2 &&
+				items[0].Control == nil && items[0].Wait == nil
 		},
 	} {
 		page, queryErr := globalDB.ListNodeInventory(ctx, looppkg.NodeInventoryQuery{
@@ -2167,7 +2171,7 @@ func TestGlobalDBLoopNodeInventoryShouldPaginateAndIsolateStateTruth(t *testing.
 		if queryErr != nil {
 			t.Fatalf("ListNodeInventory(%s) error = %v", state, queryErr)
 		}
-		if len(page.Items) != 1 || !assertion(page.Items[0]) {
+		if !assertion(page.Items) {
 			t.Fatalf("%s inventory = %#v", state, page.Items)
 		}
 	}
@@ -2696,7 +2700,9 @@ func TestGlobalDBResumeDeadNodeShouldCommitOneBoundedContinuation(t *testing.T) 
 					t.Helper()
 					_, err := globalDB.RequestRunCancellation(testutil.Context(t), looppkg.CancellationMutation{
 						WorkspaceID: run.WorkspaceID, RunID: run.ID,
-						Reason: "cancel wins", Actor: operatorActorContextForTest("operator:death-race"), RequestedAt: at,
+						Reason:      "cancel wins",
+						Actor:       operatorActorContextForTest("operator:death-race"),
+						RequestedAt: at,
 					})
 					if err != nil {
 						t.Fatalf("RequestRunCancellation() error = %v", err)
@@ -3893,139 +3899,141 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 		}
 	})
 
-	t.Run("Should persist quarantined cell state and controls atomically in the boundary transaction", func(t *testing.T) {
-		t.Parallel()
+	t.Run(
+		"Should persist quarantined cell state and controls atomically in the boundary transaction",
+		func(t *testing.T) {
+			t.Parallel()
 
-		globalDB := openLoopTestGlobalDB(t)
-		ctx := testutil.Context(t)
-		now := time.Date(2026, time.August, 5, 20, 0, 0, 0, time.UTC)
-		seed := testLoopRun("looprun-quarantine-park", now, looppkg.StatusRunning)
-		created, err := globalDB.CreateLoopRunForStart(ctx, seed, dsl.ConcurrencyAllow)
-		if err != nil {
-			t.Fatalf("CreateLoopRunForStart() error = %v", err)
-		}
-		claim, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, created.ID, now.Add(time.Millisecond))
-		entry, err := json.Marshal(looppkg.QuarantineEntry{
-			NodeID:   "execute",
-			InputRef: "loop-run:" + string(created.ID) + ":node:execute:input",
-			Episodes: []looppkg.QuarantineEpisode{{
-				Generation: 1, QuarantinedAt: now,
-				Attempts: []looppkg.NodeAttempt{{
-					LoopRunID: created.ID, Generation: 1, NodeID: "execute", Attempt: 1,
-					Disposition: looppkg.AttemptQuarantined, StartedAt: now,
+			globalDB := openLoopTestGlobalDB(t)
+			ctx := testutil.Context(t)
+			now := time.Date(2026, time.August, 5, 20, 0, 0, 0, time.UTC)
+			seed := testLoopRun("looprun-quarantine-park", now, looppkg.StatusRunning)
+			created, err := globalDB.CreateLoopRunForStart(ctx, seed, dsl.ConcurrencyAllow)
+			if err != nil {
+				t.Fatalf("CreateLoopRunForStart() error = %v", err)
+			}
+			claim, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, created.ID, now.Add(time.Millisecond))
+			entry, err := json.Marshal(looppkg.QuarantineEntry{
+				NodeID:   "execute",
+				InputRef: "loop-run:" + string(created.ID) + ":node:execute:input",
+				Episodes: []looppkg.QuarantineEpisode{{
+					Generation: 1, QuarantinedAt: now,
+					Attempts: []looppkg.NodeAttempt{{
+						LoopRunID: created.ID, Generation: 1, NodeID: "execute", Attempt: 1,
+						Disposition: looppkg.AttemptQuarantined, StartedAt: now,
+					}},
 				}},
-			}},
-		})
-		if err != nil {
-			t.Fatalf("json.Marshal(quarantine entry) error = %v", err)
-		}
-		mutation := &looppkg.CoordinatorPlanMutation{
-			Fence: claimFenceForTest(claim),
-			Actor: coordinatorActorContextForTest(),
-			At:    now.Add(time.Second),
-			Plan: looppkg.CoordinatorCompletionPlan{
-				Yield: true,
-				NodeCells: []looppkg.CoordinatorCellSpec{{
-					CellID:     looppkg.NodeCellID(created.ID, 1, "execute", 0),
-					Generation: 1,
-					NodeID:     "execute",
-					ItemIndex:  0,
-					Label:      "Loop quarantine-park node execute",
-				}},
-				Snapshot: looppkg.GenerationSnapshot{
-					LoopRunID: string(created.ID), Generation: 1,
-					Payload: looppkg.GenerationSnapshotPayload{
-						Outputs: []looppkg.GenerationOutput{{
-							Generation: 1, NodeID: "execute", Status: "quarantined", Attempt: 1, Epoch: 1,
-						}},
-						Controls: []looppkg.NodeControlMutation{{
-							Kind: looppkg.NodeControlMutationQuarantine, NodeID: "execute",
-							QuarantineEntry: entry, At: now.Add(time.Second),
-						}},
+			})
+			if err != nil {
+				t.Fatalf("json.Marshal(quarantine entry) error = %v", err)
+			}
+			mutation := &looppkg.CoordinatorPlanMutation{
+				Fence: claimFenceForTest(claim),
+				Actor: coordinatorActorContextForTest(),
+				At:    now.Add(time.Second),
+				Plan: looppkg.CoordinatorCompletionPlan{
+					Yield: true,
+					NodeCells: []looppkg.CoordinatorCellSpec{{
+						CellID:     looppkg.NodeCellID(created.ID, 1, "execute", 0),
+						Generation: 1,
+						NodeID:     "execute",
+						ItemIndex:  0,
+						Label:      "Loop quarantine-park node execute",
+					}},
+					Snapshot: looppkg.GenerationSnapshot{
+						LoopRunID: string(created.ID), Generation: 1,
+						Payload: looppkg.GenerationSnapshotPayload{
+							Outputs: []looppkg.GenerationOutput{{
+								Generation: 1, NodeID: "execute", Status: "quarantined", Attempt: 1, Epoch: 1,
+							}},
+							Controls: []looppkg.NodeControlMutation{{
+								Kind: looppkg.NodeControlMutationQuarantine, NodeID: "execute",
+								QuarantineEntry: entry, At: now.Add(time.Second),
+							}},
+						},
 					},
 				},
-			},
-		}
-		if _, err := globalDB.db.ExecContext(ctx, `CREATE TEMP TRIGGER fail_quarantine_control
+			}
+			if _, err := globalDB.db.ExecContext(ctx, `CREATE TEMP TRIGGER fail_quarantine_control
 			BEFORE INSERT ON loop_node_controls
 			WHEN NEW.node_id = 'execute'
 			BEGIN SELECT RAISE(ABORT, 'forced quarantine control failure'); END`); err != nil {
-			t.Fatalf("create quarantine control failure trigger error = %v", err)
-		}
-		if _, err := globalDB.ApplyLoopCoordinatorPlan(
-			ctx,
-			mutation,
-			looppkg.NewStoreFinalizer(),
-		); err == nil || !strings.Contains(err.Error(), "forced quarantine control failure") {
-			t.Fatalf("ApplyLoopCoordinatorPlan(forced control failure) error = %v", err)
-		}
-		var cellCount int
-		if err := globalDB.db.QueryRowContext(
-			ctx,
-			`SELECT COUNT(*) FROM loop_cell_state
+				t.Fatalf("create quarantine control failure trigger error = %v", err)
+			}
+			if _, err := globalDB.ApplyLoopCoordinatorPlan(
+				ctx,
+				mutation,
+				looppkg.NewStoreFinalizer(),
+			); err == nil || !strings.Contains(err.Error(), "forced quarantine control failure") {
+				t.Fatalf("ApplyLoopCoordinatorPlan(forced control failure) error = %v", err)
+			}
+			var cellCount int
+			if err := globalDB.db.QueryRowContext(
+				ctx,
+				`SELECT COUNT(*) FROM loop_cell_state
 			 WHERE loop_run_id = ? AND generation = 1 AND node_id = 'execute' AND item_index = 0`,
-			created.ID,
-		).Scan(&cellCount); err != nil {
-			t.Fatalf("count cell state after rolled back quarantine error = %v", err)
-		}
-		if cellCount != 0 {
-			t.Fatalf("cell state rows after rolled back quarantine = %d, want 0", cellCount)
-		}
-		var controlCount int
-		if err := globalDB.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM loop_node_controls
+				created.ID,
+			).Scan(&cellCount); err != nil {
+				t.Fatalf("count cell state after rolled back quarantine error = %v", err)
+			}
+			if cellCount != 0 {
+				t.Fatalf("cell state rows after rolled back quarantine = %d, want 0", cellCount)
+			}
+			var controlCount int
+			if err := globalDB.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM loop_node_controls
 			WHERE loop_run_id = ? AND node_id = 'execute'`, created.ID).Scan(&controlCount); err != nil {
-			t.Fatalf("count node controls after rolled back quarantine error = %v", err)
-		}
-		if controlCount != 0 {
-			t.Fatalf("node controls after rolled back quarantine = %d, want 0", controlCount)
-		}
-		rolledBackCoord, err := globalDB.GetExecution(ctx, claim.Lease.ExecutionID)
-		if err != nil {
-			t.Fatalf("GetExecution(after rolled back quarantine) error = %v", err)
-		}
-		if rolledBackCoord.Status != execution.StatusClaimed {
-			t.Fatalf("coordinator status after rollback = %q, want claimed", rolledBackCoord.Status)
-		}
-		if _, err := globalDB.db.ExecContext(ctx, `DROP TRIGGER fail_quarantine_control`); err != nil {
-			t.Fatalf("drop quarantine control failure trigger error = %v", err)
-		}
-		if _, err := globalDB.ApplyLoopCoordinatorPlan(
-			ctx,
-			mutation,
-			looppkg.NewStoreFinalizer(),
-		); err != nil {
-			t.Fatalf("ApplyLoopCoordinatorPlan(quarantine) error = %v", err)
-		}
-		var cellLabel string
-		if err := globalDB.db.QueryRowContext(
-			ctx,
-			`SELECT label FROM loop_cell_state
+				t.Fatalf("count node controls after rolled back quarantine error = %v", err)
+			}
+			if controlCount != 0 {
+				t.Fatalf("node controls after rolled back quarantine = %d, want 0", controlCount)
+			}
+			rolledBackCoord, err := globalDB.GetExecution(ctx, claim.Lease.ExecutionID)
+			if err != nil {
+				t.Fatalf("GetExecution(after rolled back quarantine) error = %v", err)
+			}
+			if rolledBackCoord.Status != execution.StatusClaimed {
+				t.Fatalf("coordinator status after rollback = %q, want claimed", rolledBackCoord.Status)
+			}
+			if _, err := globalDB.db.ExecContext(ctx, `DROP TRIGGER fail_quarantine_control`); err != nil {
+				t.Fatalf("drop quarantine control failure trigger error = %v", err)
+			}
+			if _, err := globalDB.ApplyLoopCoordinatorPlan(
+				ctx,
+				mutation,
+				looppkg.NewStoreFinalizer(),
+			); err != nil {
+				t.Fatalf("ApplyLoopCoordinatorPlan(quarantine) error = %v", err)
+			}
+			var cellLabel string
+			if err := globalDB.db.QueryRowContext(
+				ctx,
+				`SELECT label FROM loop_cell_state
 			 WHERE loop_run_id = ? AND generation = 1 AND node_id = 'execute' AND item_index = 0`,
-			created.ID,
-		).Scan(&cellLabel); err != nil {
-			t.Fatalf("read persisted quarantine cell state error = %v", err)
-		}
-		if cellLabel != "Loop quarantine-park node execute" {
-			t.Fatalf("quarantined cell label = %q, want Loop quarantine-park node execute", cellLabel)
-		}
-		controls, err := globalDB.ListNodeControls(ctx, created.WorkspaceID, created.ID)
-		if err != nil {
-			t.Fatalf("ListNodeControls(after quarantine) error = %v", err)
-		}
-		if len(controls) != 1 || controls[0].NodeID != "execute" || !controls[0].Quarantined {
-			t.Fatalf("node controls after quarantine = %#v, want execute quarantined", controls)
-		}
-		if _, err := globalDB.ApplyLoopCoordinatorPlan(
-			ctx,
-			mutation,
-			looppkg.NewStoreFinalizer(),
-		); !errors.Is(err, execution.ErrInvalidStatusTransition) {
-			t.Fatalf(
-				"ApplyLoopCoordinatorPlan(quarantine replay) error = %v, want ErrInvalidStatusTransition",
-				err,
-			)
-		}
-	})
+				created.ID,
+			).Scan(&cellLabel); err != nil {
+				t.Fatalf("read persisted quarantine cell state error = %v", err)
+			}
+			if cellLabel != "Loop quarantine-park node execute" {
+				t.Fatalf("quarantined cell label = %q, want Loop quarantine-park node execute", cellLabel)
+			}
+			controls, err := globalDB.ListNodeControls(ctx, created.WorkspaceID, created.ID)
+			if err != nil {
+				t.Fatalf("ListNodeControls(after quarantine) error = %v", err)
+			}
+			if len(controls) != 1 || controls[0].NodeID != "execute" || !controls[0].Quarantined {
+				t.Fatalf("node controls after quarantine = %#v, want execute quarantined", controls)
+			}
+			if _, err := globalDB.ApplyLoopCoordinatorPlan(
+				ctx,
+				mutation,
+				looppkg.NewStoreFinalizer(),
+			); !errors.Is(err, execution.ErrInvalidStatusTransition) {
+				t.Fatalf(
+					"ApplyLoopCoordinatorPlan(quarantine replay) error = %v, want ErrInvalidStatusTransition",
+					err,
+				)
+			}
+		})
 }
 
 // Invariant: an effect acknowledgement changes one pending row and appends at most one event per
@@ -4851,8 +4859,12 @@ func TestGlobalDBLoopHistoryShouldPersistMachineFacts(t *testing.T) {
 			t.Fatalf("ListRouteCausingVerdicts() error = %v", err)
 		}
 		if got, want := len(routeCauses), 2; got != want ||
-			routeCauses[0].GateID != "gate-b" || routeCauses[0].RouteCauseRank == nil || *routeCauses[0].RouteCauseRank != 0 ||
-			routeCauses[1].GateID != "gate-a" || routeCauses[1].RouteCauseRank == nil || *routeCauses[1].RouteCauseRank != 1 {
+			routeCauses[0].GateID != "gate-b" ||
+			routeCauses[0].RouteCauseRank == nil ||
+			*routeCauses[0].RouteCauseRank != 0 ||
+			routeCauses[1].GateID != "gate-a" ||
+			routeCauses[1].RouteCauseRank == nil ||
+			*routeCauses[1].RouteCauseRank != 1 {
 			t.Fatalf("route-causing verdicts = %#v, want route rank order without unranked verdicts", routeCauses)
 		}
 		persisted, err := globalDB.GetLoopRun(ctx, created.WorkspaceID, created.ID)
@@ -6065,8 +6077,10 @@ func TestGlobalDBLoopNodePauseShouldFenceAndRestoreRetryState(t *testing.T) {
 			ID: worker1ID, ProfileID: storepkg.DefaultProfileID, WorkspaceID: string(run.WorkspaceID),
 			LoopRunID: string(run.ID), Kind: execution.KindWorker,
 			Generation: &gen, NodeID: &nodeID, ItemIndex: &lane1, Attempt: 1, CellEpoch: 1,
-			Status:   execution.StatusQueued,
-			Metadata: json.RawMessage(`{"generation":1,"node_id":"finish","item_index":1,"attempt":1,"epoch":1}`),
+			Status: execution.StatusQueued,
+			Metadata: json.RawMessage(
+				`{"generation":1,"node_id":"finish","item_index":1,"attempt":1,"epoch":1,"large_id":9007199254740993}`,
+			),
 			QueuedAt: now,
 		})
 		if _, err := globalDB.db.ExecContext(ctx, `INSERT INTO loop_generation_outputs (
@@ -6105,6 +6119,9 @@ func TestGlobalDBLoopNodePauseShouldFenceAndRestoreRetryState(t *testing.T) {
 		if claimLane.Lease.ExecutionID != worker1ID || claimedLane.CellEpoch != 3 {
 			t.Fatalf("claimed resumed lane worker = %+v, want %s at epoch 3", claimedLane, worker1ID)
 		}
+		if !strings.Contains(string(claimedLane.Metadata), `"large_id":9007199254740993`) {
+			t.Fatalf("resumed worker metadata corrupted 64-bit integer: %s", string(claimedLane.Metadata))
+		}
 
 		// Whole-node PauseNode -> ResumeNode before first claim reconciles lane 0 and keeps worker0 claimable.
 		if _, err := globalDB.PauseNode(ctx, looppkg.NodePauseMutation{
@@ -6133,6 +6150,166 @@ func TestGlobalDBLoopNodePauseShouldFenceAndRestoreRetryState(t *testing.T) {
 			t.Fatalf("claimed resumed whole-node worker = %+v, want %s at epoch 3", claimedNode, worker0ID)
 		}
 	})
+
+	t.Run(
+		"Should cancel superseded attempt-2 worker and decouple epoch ID on reset_attempts after attempt-1 failure",
+		func(t *testing.T) {
+			t.Parallel()
+
+			globalDB := openLoopTestGlobalDB(t)
+			ctx := testutil.Context(t)
+			now := time.Date(2026, time.August, 4, 9, 49, 50, 0, time.UTC)
+			run, err := globalDB.CreateLoopRunForStart(
+				ctx, testLoopRun("looprun-reset-attempts-after-fail", now, looppkg.StatusRunning), dsl.ConcurrencyAllow,
+			)
+			if err != nil {
+				t.Fatalf("CreateLoopRunForStart() error = %v", err)
+			}
+			completeInitialCoordinatorForParkedFixture(t, globalDB, run, now)
+			nodeID := "finish"
+			gen := int64(1)
+			lane0 := int64(0)
+			attempt1ID := looppkg.NodeCellAttemptRunID(run.ID, 1, nodeID, 0, 1)
+			attempt1Key := looppkg.NodeCellAttemptIdempotencyKey(run.ID, 1, nodeID, 0, 1)
+			attempt2ID := looppkg.NodeCellAttemptRunID(run.ID, 1, nodeID, 0, 2)
+			attempt2Key := looppkg.NodeCellAttemptIdempotencyKey(run.ID, 1, nodeID, 0, 2)
+			// Seed a real terminal attempt-1 failure at epoch 1 and a queued attempt-2 worker at epoch 2.
+			seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+				ID: attempt1ID, ProfileID: storepkg.DefaultProfileID, WorkspaceID: string(run.WorkspaceID),
+				LoopRunID: string(run.ID), Kind: execution.KindWorker,
+				Generation: &gen, NodeID: &nodeID, ItemIndex: &lane0, Attempt: 1, CellEpoch: 1,
+				Status:         execution.StatusFailed,
+				IdempotencyKey: attempt1Key,
+				Metadata:       json.RawMessage(`{"generation":1,"node_id":"finish","item_index":0,"attempt":1,"epoch":1}`),
+				Error:          "attempt 1 failed",
+				QueuedAt:       now,
+				EndedAt:        now.Add(10 * time.Second),
+			})
+			seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+				ID: attempt2ID, ProfileID: storepkg.DefaultProfileID, WorkspaceID: string(run.WorkspaceID),
+				LoopRunID: string(run.ID), Kind: execution.KindWorker,
+				Generation: &gen, NodeID: &nodeID, ItemIndex: &lane0, Attempt: 2, CellEpoch: 2,
+				Status:         execution.StatusQueued,
+				IdempotencyKey: attempt2Key,
+				Metadata:       json.RawMessage(`{"generation":1,"node_id":"finish","item_index":0,"attempt":2,"epoch":2}`),
+				QueuedAt:       now.Add(15 * time.Second),
+			})
+			if _, err := globalDB.db.ExecContext(ctx, `INSERT INTO loop_generation_outputs (
+			loop_run_id, generation, node_id, item_index, status, execution_id, attempt, first_scheduled_at, epoch
+		) VALUES (?, 1, 'finish', 0, 'enqueued', ?, 2, ?, 2)`,
+				run.ID, attempt2ID, now); err != nil {
+				t.Fatalf("insert attempt-2 cell output: %v", err)
+			}
+
+			actorCtx := operatorActorContextForTest("operator:reset-attempts")
+			if _, err := globalDB.PauseNode(ctx, looppkg.NodePauseMutation{
+				WorkspaceID: run.WorkspaceID, RunID: run.ID, NodeID: "finish",
+				Mode: looppkg.NodePauseDrain, Reason: "pause before reset", Actor: actorCtx,
+				RequestedAt: now.Add(time.Minute),
+			}); err != nil {
+				t.Fatalf("PauseNode() error = %v", err)
+			}
+			resumed, err := globalDB.ResumeNode(ctx, looppkg.NodeResumeMutation{
+				WorkspaceID: run.WorkspaceID, RunID: run.ID, NodeID: "finish",
+				Mode: looppkg.NodeResumeResetAttempts, Actor: actorCtx, RequestedAt: now.Add(2 * time.Minute),
+			})
+			if err != nil {
+				t.Fatalf("ResumeNode(reset_attempts) error = %v", err)
+			}
+			if resumed.Coordinator == nil {
+				t.Fatal("ResumeNode(reset_attempts).Coordinator = nil, want open coordinator")
+			}
+			// Verify attempt-2 queued worker was canceled with valid empty failure_kind (FABLE-R4-M2).
+			var attempt2Status, attempt2FailureKind string
+			if err := globalDB.db.QueryRowContext(
+				ctx, `SELECT status, failure_kind FROM loop_executions WHERE id = ?`, attempt2ID,
+			).Scan(&attempt2Status, &attempt2FailureKind); err != nil {
+				t.Fatalf("query superseded attempt-2 worker: %v", err)
+			}
+			if attempt2Status != string(execution.StatusCanceled) || attempt2FailureKind != "" {
+				t.Fatalf("superseded attempt-2 = (%q, %q), want (canceled, \"\")", attempt2Status, attempt2FailureKind)
+			}
+
+			// Run the coordinator with deterministic attempt-1 ID at the new epoch 4: must decouple ID and enqueue!
+			claim, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, run.ID, now.Add(3*time.Minute))
+			scheduledAt := now.Add(3 * time.Minute)
+			planResult, err := globalDB.ApplyLoopCoordinatorPlan(
+				ctx,
+				&looppkg.CoordinatorPlanMutation{
+					Fence: claimFenceForTest(claim),
+					Actor: coordinatorActorContextForTest(),
+					At:    scheduledAt,
+					Plan: looppkg.CoordinatorCompletionPlan{
+						Yield: true,
+						Snapshot: looppkg.GenerationSnapshot{
+							LoopRunID: string(run.ID), Generation: 1,
+							Payload: looppkg.GenerationSnapshotPayload{},
+						},
+						PostReserveSnapshot: &looppkg.GenerationSnapshot{
+							LoopRunID: string(run.ID), Generation: 1,
+							Payload: looppkg.GenerationSnapshotPayload{
+								Outputs: []looppkg.GenerationOutput{{
+									LoopRunID:        string(run.ID),
+									Generation:       1,
+									NodeID:           nodeID,
+									ItemIndex:        0,
+									Status:           "enqueued",
+									ExecutionID:      attempt1ID,
+									Attempt:          1,
+									Epoch:            4,
+									FirstScheduledAt: &scheduledAt,
+								}},
+							},
+						},
+						NodeExecutions: []looppkg.CoordinatorEnqueueSpec{{
+							ExecutionID:    attempt1ID,
+							Kind:           execution.KindWorker,
+							LoopRunID:      string(run.ID),
+							Generation:     new(1),
+							NodeID:         nodeID,
+							ItemIndex:      new(0),
+							Attempt:        1,
+							CellEpoch:      4,
+							IdempotencyKey: attempt1Key,
+							Metadata: json.RawMessage(
+								`{"generation":1,"node_id":"finish","item_index":0,"attempt":1,"epoch":4}`,
+							),
+						}},
+					},
+				},
+				looppkg.NewStoreFinalizer(),
+			)
+			if err != nil {
+				t.Fatalf("ApplyLoopCoordinatorPlan(after reset_attempts) error = %v", err)
+			}
+			wantResetID := attempt1ID + ".e4"
+			if len(planResult.EnqueuedExecutions) != 1 || planResult.EnqueuedExecutions[0].ID != wantResetID ||
+				planResult.EnqueuedExecutions[0].Attempt != 1 || planResult.EnqueuedExecutions[0].CellEpoch != 4 {
+				t.Fatalf(
+					"EnqueuedExecutions = %+v, want [%s attempt=1 epoch=4]",
+					planResult.EnqueuedExecutions,
+					wantResetID,
+				)
+			}
+			var boundExecID string
+			if err := globalDB.db.QueryRowContext(
+				ctx,
+				`SELECT execution_id FROM loop_generation_outputs
+			 WHERE loop_run_id = ? AND generation = 1 AND node_id = 'finish' AND item_index = 0`,
+				run.ID,
+			).Scan(&boundExecID); err != nil {
+				t.Fatalf("query loop_generation_outputs.execution_id: %v", err)
+			}
+			if boundExecID != wantResetID {
+				t.Fatalf("loop_generation_outputs.execution_id = %q, want %q", boundExecID, wantResetID)
+			}
+			claimReset, claimedReset := claimExactLoopExecutionForTest(
+				ctx, t, globalDB, run, wantResetID, now.Add(4*time.Minute),
+			)
+			if claimReset.Lease.ExecutionID != wantResetID || claimedReset.Attempt != 1 || claimedReset.CellEpoch != 4 {
+				t.Fatalf("claimed reset worker = %+v, want %s attempt=1 epoch=4", claimedReset, wantResetID)
+			}
+		})
 
 	t.Run("Should reject a pause on a terminal run", func(t *testing.T) {
 		t.Parallel()

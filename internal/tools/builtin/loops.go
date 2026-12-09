@@ -273,6 +273,29 @@ func loopDescriptors() []toolspkg.Descriptor {
 	return append(descriptors, loopTimeTravelTools...)
 }
 
+var loopOutputSchemas = map[toolspkg.ToolID]string{
+	toolspkg.ToolIDLoopStatus:          loopStatusOutputSchema,
+	toolspkg.ToolIDLoopRuns:            loopRunsOutputSchema,
+	toolspkg.ToolIDLoopExecutions:      loopExecutionsOutputSchema,
+	toolspkg.ToolIDLoopExecutionResult: loopExecutionResultOutputSchema,
+	toolspkg.ToolIDLoopNodesRequeue:    loopBulkQuarantineOutputSchema,
+	toolspkg.ToolIDLoopNodesCancel:     loopBulkQuarantineOutputSchema,
+	toolspkg.ToolIDLoopNodesAmend:      loopBulkQuarantineOutputSchema,
+	toolspkg.ToolIDLoopNodes:           loopNodesOutputSchema,
+	toolspkg.ToolIDLoopRequests:        loopRequestsOutputSchema,
+	toolspkg.ToolIDLoopRequest:         loopRequestOutputSchema,
+	toolspkg.ToolIDLoopRespond:         loopRespondOutputSchema,
+	toolspkg.ToolIDLoopNodeAmend:       loopNodeAmendOutputSchema,
+	toolspkg.ToolIDLoopDiff:            loopDiffOutputSchema,
+	toolspkg.ToolIDLoopRerun:           loopRerunOutputSchema,
+	toolspkg.ToolIDLoopFork:            loopForkOutputSchema,
+	toolspkg.ToolIDLoopCancel:          loopMutationOutputSchema,
+	toolspkg.ToolIDLoopNodePause:       loopMutationOutputSchema,
+	toolspkg.ToolIDLoopNodeResume:      loopMutationOutputSchema,
+	toolspkg.ToolIDLoopNodeCancel:      loopMutationOutputSchema,
+	toolspkg.ToolIDLoopNodeRequeue:     loopMutationOutputSchema,
+}
+
 func nativeLoopDescriptor(
 	id toolspkg.ToolID,
 	nativeName string,
@@ -289,55 +312,21 @@ func nativeLoopDescriptor(
 		id, nativeName, title, description, inputSchema, risk, readOnly, destructive, false,
 		[]toolspkg.ToolsetID{toolspkg.ToolsetIDLoops}, tags, searchHints,
 	)
-	switch id {
-	case toolspkg.ToolIDLoopStatus:
-		descriptor.OutputSchema = json.RawMessage(loopStatusOutputSchema)
-	case toolspkg.ToolIDLoopRuns:
-		descriptor.OutputSchema = json.RawMessage(loopRunsOutputSchema)
-	case toolspkg.ToolIDLoopExecutions:
-		descriptor.OutputSchema = json.RawMessage(loopExecutionsOutputSchema)
-	case toolspkg.ToolIDLoopExecutionResult:
-		descriptor.OutputSchema = json.RawMessage(loopExecutionResultOutputSchema)
-	case toolspkg.ToolIDLoopNodesRequeue,
-		toolspkg.ToolIDLoopNodesCancel,
-		toolspkg.ToolIDLoopNodesAmend:
-		descriptor.OutputSchema = json.RawMessage(loopBulkQuarantineOutputSchema)
-	case toolspkg.ToolIDLoopNodes:
-		descriptor.OutputSchema = json.RawMessage(loopNodesOutputSchema)
-	case toolspkg.ToolIDLoopRequests:
-		descriptor.OutputSchema = json.RawMessage(loopRequestsOutputSchema)
-	case toolspkg.ToolIDLoopRequest:
-		descriptor.OutputSchema = json.RawMessage(loopRequestOutputSchema)
-	case toolspkg.ToolIDLoopRespond:
-		descriptor.OutputSchema = json.RawMessage(loopRespondOutputSchema)
-	case toolspkg.ToolIDLoopNodeAmend:
-		descriptor.OutputSchema = json.RawMessage(loopNodeAmendOutputSchema)
-	case toolspkg.ToolIDLoopDiff:
-		descriptor.OutputSchema = json.RawMessage(loopDiffOutputSchema)
-	case toolspkg.ToolIDLoopRerun:
-		descriptor.OutputSchema = json.RawMessage(loopRerunOutputSchema)
-	case toolspkg.ToolIDLoopFork:
-		descriptor.OutputSchema = json.RawMessage(loopForkOutputSchema)
-	case toolspkg.ToolIDLoopCancel,
-		toolspkg.ToolIDLoopNodePause,
-		toolspkg.ToolIDLoopNodeResume,
-		toolspkg.ToolIDLoopNodeCancel,
-		toolspkg.ToolIDLoopNodeRequeue:
-		descriptor.OutputSchema = json.RawMessage(loopMutationOutputSchema)
+	if outputSchema, ok := loopOutputSchemas[id]; ok {
+		descriptor.OutputSchema = json.RawMessage(outputSchema)
 	}
 	descriptor = withLoopResultViews(descriptor)
 	if id != toolspkg.ToolIDGoalControl {
 		descriptor = withGoalResultViews(descriptor)
 	}
-	if id == toolspkg.ToolIDLoopApprove {
+	switch id {
+	case toolspkg.ToolIDLoopApprove:
 		return withRequiredCapabilities(descriptor, "loops.approve")
-	}
-	if id == toolspkg.ToolIDLoopRespond ||
-		id == toolspkg.ToolIDLoopNodeAmend ||
-		id == toolspkg.ToolIDLoopNodesAmend {
+	case toolspkg.ToolIDLoopRespond,
+		toolspkg.ToolIDLoopNodeAmend,
+		toolspkg.ToolIDLoopNodesAmend:
 		return withRequiredCapabilities(descriptor, "loops.respond")
-	}
-	if id == toolspkg.ToolIDLoopRerun || id == toolspkg.ToolIDLoopFork {
+	case toolspkg.ToolIDLoopRerun, toolspkg.ToolIDLoopFork:
 		return withRequiredCapabilities(descriptor, "loops.timetravel")
 	}
 	return descriptor

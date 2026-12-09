@@ -21,7 +21,7 @@ type generationFinisherState struct {
 
 func (r *CoordinatorRunner) buildGenerationFinisherPlan(
 	ctx context.Context,
-	exec execution.Execution,
+	exec *execution.Execution,
 	run Run,
 	generation int,
 	resolved *ResolvedDefinition,
@@ -194,7 +194,7 @@ func planRetryRunID(plan *CoordinatorCompletionPlan) RunID {
 
 func (r *CoordinatorRunner) buildGoalControlFinisherPlan(
 	ctx context.Context,
-	exec execution.Execution,
+	exec *execution.Execution,
 	run Run,
 	generation int,
 	resolved *ResolvedDefinition,
@@ -238,7 +238,7 @@ func (r *CoordinatorRunner) buildGoalControlFinisherPlan(
 
 func (r *CoordinatorRunner) buildLiveGenerationPlan(
 	ctx context.Context,
-	exec execution.Execution,
+	exec *execution.Execution,
 	run Run,
 	generation int,
 	resolved *ResolvedDefinition,
@@ -346,7 +346,7 @@ func (r *CoordinatorRunner) liveControlEvalContext(
 
 func (r *CoordinatorRunner) finishLiveGenerationPlan(
 	ctx context.Context,
-	exec execution.Execution,
+	exec *execution.Execution,
 	run Run,
 	generation int,
 	resolved *ResolvedDefinition,

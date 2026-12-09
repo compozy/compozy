@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 const (
@@ -65,7 +64,7 @@ func failedOutputTerminal(output GenerationOutput) CoordinatorTerminal {
 	status := StatusFailed
 	cause := TransitionCauseContract
 	reasonCode := "node_failed"
-	failure := classifyGenerationOutputFailure(output, execution.Execution{})
+	failure := classifyGenerationOutputFailure(output, nil)
 	if failure.Class == FailureTargetUnavailable {
 		reasonCode = failure.Code
 		if failure.Code != targetUnavailableReasonCode {

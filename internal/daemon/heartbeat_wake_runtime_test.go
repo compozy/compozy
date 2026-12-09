@@ -1878,7 +1878,9 @@ func TestHeartbeatSourceMaintenanceCycle(t *testing.T) {
 		if err != nil || time.Since(started) >= time.Second || cycle.StartedCoordinators != 1 {
 			t.Fatalf("cycle=%+v duration=%v err=%v", cycle, time.Since(started), err)
 		}
-		waitForCondition(t, "source still blocked after maintenance cycle", func() bool { return len(h.inputs(t)) == 1 })
+		waitForCondition(t, "source still blocked after maintenance cycle", func() bool {
+			return len(h.inputs(t)) == 1
+		})
 		if h.checks.SourceMetrics()["heartbeat_source_collections_inflight"] != 1 {
 			t.Fatal("source poll finished before maintenance assertion")
 		}

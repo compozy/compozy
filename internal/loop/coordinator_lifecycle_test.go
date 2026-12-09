@@ -163,7 +163,7 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 		runner := newCoordinatorRunnerForTestWithDefinition(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			map[string]execution.Execution{coordinatorRun.ID: coordinatorRun, workerRun.ID: workerRun},
 			outputs,
 			lifecycleDefinition(lifecycleNode("work")),
@@ -172,7 +172,7 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -213,7 +213,7 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 		dueRunner := newCoordinatorRunnerForTestWithDefinition(
 			t,
 			loopRun,
-			dueCoordinatorRun,
+			&dueCoordinatorRun,
 			map[string]execution.Execution{dueCoordinatorRun.ID: dueCoordinatorRun, workerRun.ID: workerRun},
 			outputs,
 			lifecycleDefinition(lifecycleNode("work")),
@@ -221,7 +221,7 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 		)
 		dueRunner.now = func() time.Time { return output.NextAttemptAt.Add(time.Millisecond) }
 
-		duePlan, err := dueRunner.Run(t.Context(), string(dueCoordinatorRun.ID))
+		duePlan, err := dueRunner.Run(t.Context(), dueCoordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run(due) error = %v", err)
 		}
@@ -343,7 +343,7 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 
 		failure := classifyGenerationOutputFailure(
 			GenerationOutput{Status: generationOutputFailed, OutputRef: strings.Repeat("raw-reference-", 300)},
-			execution.Execution{Error: "worker failed"},
+			&execution.Execution{Error: "worker failed"},
 		)
 		if failure.Class != FailurePayloadDeclared || failure.Code != string(FailurePayloadDeclared) ||
 			!strings.Contains(failure.Cause, "raw-reference-") || len(failure.Cause) > actionFailureTextLimit {
@@ -583,10 +583,10 @@ func runLifecycleFailurePlanWithConfigAndControls(
 		)
 	}
 	runner := newCoordinatorRunnerForLifecycleTest(
-		t, loopRun, coordinatorRun, workerRun, outputs, def, lifecycle, options...,
+		t, loopRun, &coordinatorRun, &workerRun, outputs, def, lifecycle, options...,
 	)
 	runner.now = func() time.Time { return now }
-	plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+	plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -596,8 +596,8 @@ func runLifecycleFailurePlanWithConfigAndControls(
 func newCoordinatorRunnerForLifecycleTest(
 	t *testing.T,
 	loopRun Run,
-	coordinatorRun execution.Execution,
-	workerRun execution.Execution,
+	coordinatorRun *execution.Execution,
+	workerRun *execution.Execution,
 	outputs GenerationOutputReader,
 	def dsl.Definition,
 	lifecycle LifecycleConfig,
@@ -620,8 +620,8 @@ func newCoordinatorRunnerForLifecycleTest(
 	loopRun, snapshot := pinCoordinatorResolvedForTest(t, loopRun, resolved, effective)
 	runner, err := NewCoordinatorRunner(
 		&coordinatorRunnerTaskRunReader{runs: map[string]execution.Execution{
-			coordinatorRun.ID: coordinatorRun,
-			workerRun.ID:      workerRun,
+			coordinatorRun.ID: *coordinatorRun,
+			workerRun.ID:      *workerRun,
 		}},
 		&coordinatorRunnerLoopStore{run: loopRun, snapshot: snapshot},
 		outputs,
@@ -666,14 +666,14 @@ func runLifecyclePayloadFailurePlan(
 	runner := newCoordinatorRunnerForTestWithDefinition(
 		t,
 		loopRun,
-		coordinatorRun,
+		&coordinatorRun,
 		map[string]execution.Execution{coordinatorRun.ID: coordinatorRun, workerRun.ID: workerRun},
 		outputs,
 		def,
 		WithCoordinatorNodeAttemptReader(outputs),
 	)
 	runner.now = func() time.Time { return now }
-	plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+	plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -997,15 +997,15 @@ func TestCoordinatorInvalidInputFailure(t *testing.T) {
 			runner := newCoordinatorRunnerForLifecycleTest(
 				t,
 				parent,
-				coordinator,
-				worker,
+				&coordinator,
+				&worker,
 				outputs,
 				def,
 				LifecycleConfig{},
 				WithCoordinatorNodeAttemptReader(outputs),
 			)
 			runner.now = func() time.Time { return now }
-			plan, err := runner.Run(t.Context(), string(coordinator.ID))
+			plan, err := runner.Run(t.Context(), coordinator.ID)
 			if err != nil {
 				t.Fatalf("run invalid input: %v", err)
 			}
@@ -1061,12 +1061,12 @@ func TestCoordinatorParallelInvalidInputFailure(t *testing.T) {
 			runner := newCoordinatorRunnerForTestWithGraph(
 				t,
 				parent,
-				coordinator,
+				&coordinator,
 				map[string]execution.Execution{coordinator.ID: coordinator},
 				coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: outputs}},
 				graph,
 			)
-			plan, err := runner.Run(t.Context(), string(coordinator.ID))
+			plan, err := runner.Run(t.Context(), coordinator.ID)
 			if err != nil {
 				t.Fatalf("parallel failure: %v", err)
 			}

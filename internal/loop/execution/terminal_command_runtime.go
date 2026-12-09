@@ -114,7 +114,10 @@ func (s *Service) ExecuteTerminalCommand(
 					s.releaseTerminalCommandAfterFailure(ctx, command),
 				)
 			}
-			return TerminalCommandSettlement{}, fmt.Errorf("%w: execution session stopper is unavailable", ErrValidation)
+			return TerminalCommandSettlement{}, fmt.Errorf(
+				"%w: execution session stopper is unavailable",
+				ErrValidation,
+			)
 		}
 		command, err = s.stopAdmittedTerminalCommand(ctx, command, false)
 		if err != nil {
@@ -276,7 +279,11 @@ func (s *Service) stopAdmittedTerminalCommand(
 			command.Phase(),
 		)
 	}
-	if err := s.sessionStopper.StopExecutionSession(ctx, command.Fence().SessionID(), command.StopReason()); err != nil {
+	if err := s.sessionStopper.StopExecutionSession(
+		ctx,
+		command.Fence().SessionID(),
+		command.StopReason(),
+	); err != nil {
 		return TerminalCommand{}, err
 	}
 	durabilityCtx, cancel := terminalCommandDurabilityContext(ctx)
@@ -368,7 +375,7 @@ func (s *Service) publishTerminalCommandSettlement(ctx context.Context, settleme
 		if audit := settlement.Command.RecoveryAudit(); audit != nil {
 			s.publishLeaseRecovered(
 				ctx,
-				settlement.Execution,
+				&settlement.Execution,
 				audit.PreviousStatus,
 				audit.PreviousSessionID,
 				settlement.Command.Fence().LeaseUntil(),

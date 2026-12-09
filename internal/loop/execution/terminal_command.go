@@ -55,7 +55,10 @@ type MutationFence struct {
 }
 
 // NewMutationFence snapshots the current execution ownership fields for durable terminal CAS.
-func NewMutationFence(exec Execution) MutationFence {
+func NewMutationFence(exec *Execution) MutationFence {
+	if exec == nil {
+		return MutationFence{}
+	}
 	return MutationFence{
 		executionID:    strings.TrimSpace(exec.ID),
 		loopRunID:      strings.TrimSpace(exec.LoopRunID),
@@ -146,12 +149,15 @@ type TerminalCommandRecord struct {
 
 func newTerminalCommand(
 	commandID string,
-	previous Execution,
+	previous *Execution,
 	kind TerminalCommandKind,
 	intent terminalCommandIntent,
 	principal actor.Context,
 	commandAt time.Time,
 ) (TerminalCommand, error) {
+	if previous == nil {
+		return TerminalCommand{}, fmt.Errorf("%w: terminal command requires previous execution", ErrValidation)
+	}
 	at := commandAt.UTC()
 	command := TerminalCommand{
 		commandID: strings.TrimSpace(commandID),
@@ -173,11 +179,17 @@ func newTerminalCommand(
 // NewCompletionTerminalCommand creates a durable completion intent requiring physical session stop when bound.
 func NewCompletionTerminalCommand(
 	commandID string,
-	previous Execution,
+	previous *Execution,
 	result json.RawMessage,
 	principal actor.Context,
 	commandAt time.Time,
 ) (TerminalCommand, error) {
+	if previous == nil {
+		return TerminalCommand{}, fmt.Errorf(
+			"%w: completion terminal command requires previous execution",
+			ErrValidation,
+		)
+	}
 	return newTerminalCommand(commandID, previous, TerminalCommandCompleted, terminalCommandIntent{
 		Version:      terminalCommandIntentVersion,
 		Result:       cloneRawJSON(result),
@@ -189,13 +201,16 @@ func NewCompletionTerminalCommand(
 // NewFailureTerminalCommand creates a durable failure intent with optional boot-recovery audit.
 func NewFailureTerminalCommand(
 	commandID string,
-	previous Execution,
+	previous *Execution,
 	failure Failure,
 	principal actor.Context,
 	commandAt time.Time,
 	stopSession bool,
 	recoveryAudit *RecoveryAudit,
 ) (TerminalCommand, error) {
+	if previous == nil {
+		return TerminalCommand{}, fmt.Errorf("%w: failure terminal command requires previous execution", ErrValidation)
+	}
 	normalized, err := failure.normalize()
 	if err != nil {
 		return TerminalCommand{}, err
@@ -219,11 +234,17 @@ func NewFailureTerminalCommand(
 // NewCancellationTerminalCommand creates a durable cancellation intent that stops active sessions.
 func NewCancellationTerminalCommand(
 	commandID string,
-	previous Execution,
+	previous *Execution,
 	cancel CancellationIntent,
 	principal actor.Context,
 	commandAt time.Time,
 ) (TerminalCommand, error) {
+	if previous == nil {
+		return TerminalCommand{}, fmt.Errorf(
+			"%w: cancellation terminal command requires previous execution",
+			ErrValidation,
+		)
+	}
 	status := previous.Status.Normalize()
 	activeSession := (status == StatusStarting || status == StatusRunning) &&
 		strings.TrimSpace(previous.SessionID) != ""
@@ -241,7 +262,7 @@ func NewCancellationTerminalCommand(
 // NewNeedsAttentionTerminalCommand creates a durable needs_attention intent without session stop.
 func NewNeedsAttentionTerminalCommand(
 	commandID string,
-	previous Execution,
+	previous *Execution,
 	diagnostic string,
 	principal actor.Context,
 	commandAt time.Time,

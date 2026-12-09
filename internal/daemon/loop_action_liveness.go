@@ -26,7 +26,7 @@ type loopActionSessionStatus interface {
 }
 
 type loopActionSilenceWindowRunner interface {
-	ActionRunSilenceWindow(context.Context, execution.Execution) (time.Duration, error)
+	ActionRunSilenceWindow(context.Context, *execution.Execution) (time.Duration, error)
 }
 
 func (r *loopActionRuntime) executeClaimedRun(
@@ -54,7 +54,7 @@ func (r *loopActionRuntime) executeClaimedRun(
 		workspaceID,
 		silenceWindow,
 	)
-	result, runErr := r.runner.ExecuteActionRun(runCtx, claimed.exec, actor)
+	result, runErr := r.runner.ExecuteActionRun(runCtx, &claimed.exec, actor)
 	deadlineExceeded := errors.Is(runCtx.Err(), context.DeadlineExceeded)
 	cancelRun()
 	heartbeatErr := <-heartbeatErrC
@@ -234,22 +234,11 @@ func (r *loopActionRuntime) extendActionLease(
 	return err
 }
 
-func (r *loopActionRuntime) actionTimeoutForRun(
-	ctx context.Context,
-	exec *execution.Execution,
-) (time.Duration, error) {
-	timeout, authored, err := r.actionTimeoutSpecForRun(ctx, exec)
-	if err != nil || authored {
-		return timeout, err
-	}
-	return 0, nil
-}
-
 func (r *loopActionRuntime) actionTimeoutSpecForRun(
 	ctx context.Context,
 	exec *execution.Execution,
 ) (time.Duration, bool, error) {
-	timeout, authored, err := r.runner.ActionRunTimeout(ctx, *exec)
+	timeout, authored, err := r.runner.ActionRunTimeout(ctx, exec)
 	if err != nil {
 		return 0, false, err
 	}
@@ -265,11 +254,11 @@ func (r *loopActionRuntime) actionSilenceWindowForRun(
 		defaults := looppkg.DefaultLifecycleConfig()
 		return *defaults.LivenessSilenceWindow, nil
 	}
-	return provider.ActionRunSilenceWindow(ctx, *exec)
+	return provider.ActionRunSilenceWindow(ctx, exec)
 }
 
 type loopActionDeathStreakRunner interface {
-	ActionRunDeathStreakLimit(context.Context, execution.Execution) (int, error)
+	ActionRunDeathStreakLimit(context.Context, *execution.Execution) (int, error)
 }
 
 func (r *loopActionRuntime) actionDeathStreakLimitForRun(
@@ -281,11 +270,11 @@ func (r *loopActionRuntime) actionDeathStreakLimitForRun(
 		defaults := looppkg.DefaultLifecycleConfig()
 		return *defaults.ResumeDeathStreakLimit, nil
 	}
-	return provider.ActionRunDeathStreakLimit(ctx, *exec)
+	return provider.ActionRunDeathStreakLimit(ctx, exec)
 }
 
 type loopActionTimeoutReasonRunner interface {
-	ActionRunTimeoutReason(context.Context, execution.Execution) (string, error)
+	ActionRunTimeoutReason(context.Context, *execution.Execution) (string, error)
 }
 
 func (r *loopActionRuntime) actionTimeoutReasonForRun(
@@ -296,7 +285,7 @@ func (r *loopActionRuntime) actionTimeoutReasonForRun(
 	if !ok {
 		return loopActionReasonNodeTimeout, nil
 	}
-	reason, err := reasonRunner.ActionRunTimeoutReason(ctx, *exec)
+	reason, err := reasonRunner.ActionRunTimeoutReason(ctx, exec)
 	if err != nil {
 		return "", err
 	}

@@ -23,6 +23,17 @@ const (
 	upgradeDanglingReferenceEvent = "upgrade.dangling_reference"
 	upgradeLoopRunEventsTable     = "loop_run_events"
 	upgradeLoopRunIDField         = "loop_run_id"
+
+	upgradeStatusQueued         = "queued"
+	upgradeStatusClaimed        = "claimed"
+	upgradeStatusStarting       = "starting"
+	upgradeStatusRunning        = "running"
+	upgradeStatusNeedsAttention = "needs_attention"
+	upgradeActorKindDaemon      = "daemon"
+
+	tableLoopExecutionTerminalCommands = "loop_execution_terminal_commands"
+	tableTaskRetirementLog             = "task_retirement_log"
+	loopRunEventPayloadKeyCode         = "code"
 )
 
 // archivedTaskFamilyTables lists all 17 Task-family tables archived in migration 00237
@@ -60,8 +71,8 @@ var loopSubstrateNewTables = []string{
 	"loop_cell_state",
 	"loop_execution_idempotency",
 	"loop_execution_capabilities",
-	"loop_execution_terminal_commands",
-	"task_retirement_log",
+	tableLoopExecutionTerminalCommands,
+	tableTaskRetirementLog,
 }
 
 var loopSubstrateContextTables = []string{
@@ -103,11 +114,6 @@ func archivedTaskTableName(name string) string {
 		return archivedTaskTablePrefix + name
 	}
 	return name
-}
-
-func isArchivedTaskTableName(name string) bool {
-	trimmed, ok := strings.CutPrefix(name, archivedTaskTablePrefix)
-	return ok && archivedTaskFamilyTableSet[trimmed]
 }
 
 type upgradeFKViolationKey struct {
@@ -390,7 +396,7 @@ func normalizeUpgradeMaxAttempts(value int64) int64 {
 
 func isOpenExecutionStatus(status string) bool {
 	switch status {
-	case "queued", "claimed", "starting", "running":
+	case upgradeStatusQueued, upgradeStatusClaimed, upgradeStatusStarting, upgradeStatusRunning:
 		return true
 	default:
 		return false
@@ -398,12 +404,13 @@ func isOpenExecutionStatus(status string) bool {
 }
 
 func isOpenNonLoopRunStatus(status string) bool {
-	return isOpenExecutionStatus(status) || status == "needs_attention"
+	return isOpenExecutionStatus(status) || status == upgradeStatusNeedsAttention
 }
 
 func isValidExecutionStatus(status string) bool {
 	switch status {
-	case "queued", "claimed", "starting", "running", "completed", "failed", "canceled", "needs_attention":
+	case upgradeStatusQueued, upgradeStatusClaimed, upgradeStatusStarting, upgradeStatusRunning,
+		"completed", "failed", "canceled", upgradeStatusNeedsAttention:
 		return true
 	default:
 		return false
@@ -412,7 +419,7 @@ func isValidExecutionStatus(status string) bool {
 
 func isValidActorKind(kind string) bool {
 	switch kind {
-	case "human", "agent_session", "automation", "extension", "daemon":
+	case "human", "agent_session", "automation", "extension", upgradeActorKindDaemon:
 		return true
 	default:
 		return false
@@ -421,7 +428,7 @@ func isValidActorKind(kind string) bool {
 
 func isValidOriginKind(kind string) bool {
 	switch kind {
-	case "cli", "web", "uds", "http", "automation", "extension", "agent_session", "daemon":
+	case "cli", "web", "uds", "http", "automation", "extension", "agent_session", upgradeActorKindDaemon:
 		return true
 	default:
 		return false

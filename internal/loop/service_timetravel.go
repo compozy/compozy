@@ -37,7 +37,9 @@ func (s *service) RerunFromNode(ctx context.Context, input RerunInput) (RerunRes
 	if err != nil {
 		return RerunResult{}, err
 	}
-	if replay, found, replayErr := s.lookupRerunReplay(ctx, store, historyRun, input, digest); replayErr != nil || found {
+	if replay, found, replayErr := s.lookupRerunReplay(
+		ctx, store, historyRun, input, digest,
+	); replayErr != nil || found {
 		return replay, replayErr
 	}
 	if err := s.rejectExecutingTimeTravelSelfOperation(ctx, run, input.Actor); err != nil {

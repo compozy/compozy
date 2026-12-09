@@ -183,8 +183,8 @@ func (g *LoopRepo) resumeNodeWithExecutor(
 		nodeResumeEventPayload(mutation, nextRevision), mutation.RequestedAt); err != nil {
 		return err
 	}
-	coordinator, _, err := g.reserveLoopCoordinatorExecutionWithExecutor(
-		ctx, exec, run, mutation.Actor.Origin, mutation.RequestedAt, "",
+	coordinator, err := g.reserveOrReuseOpenLoopCoordinatorExecutionWithExecutor(
+		ctx, exec, run, mutation.Actor.Origin, mutation.RequestedAt,
 		fmt.Sprintf("loop.node.resume.%s.%s.%d", mutation.RunID, mutation.NodeID, nextRevision),
 	)
 	if err != nil {
@@ -371,6 +371,8 @@ func nodePauseDuration(control looppkg.NodeControl, resumedAt time.Time) time.Du
 	return duration
 }
 
+const loopRunEventPayloadKeyRevision = "revision"
+
 func nodePauseEventPayload(m looppkg.NodePauseMutation, revision int64) map[string]any {
 	payload := map[string]any{
 		loopRunEventPayloadKeyNodeID:    m.NodeID,
@@ -379,7 +381,7 @@ func nodePauseEventPayload(m looppkg.NodePauseMutation, revision int64) map[stri
 		loopRunEventPayloadKeyReason:    diagnostics.RedactAndBound(m.Reason, 1024),
 		loopRunEventPayloadKeyMode:      m.Mode,
 		"rule_id":                       strings.TrimSpace(m.RuleID),
-		"revision":                      revision,
+		loopRunEventPayloadKeyRevision:  revision,
 	}
 	if m.ItemIndex != nil {
 		payload[loopRunEventPayloadKeyItemIndex] = *m.ItemIndex
@@ -389,8 +391,11 @@ func nodePauseEventPayload(m looppkg.NodePauseMutation, revision int64) map[stri
 
 func nodeResumeEventPayload(m looppkg.NodeResumeMutation, revision int64) map[string]any {
 	payload := map[string]any{
-		loopRunEventPayloadKeyNodeID: m.NodeID, loopRunEventPayloadKeyActorKind: m.Actor.Actor.Kind,
-		loopRunEventPayloadKeyActorID: m.Actor.Actor.Ref, loopRunEventPayloadKeyMode: m.Mode, "revision": revision,
+		loopRunEventPayloadKeyNodeID:    m.NodeID,
+		loopRunEventPayloadKeyActorKind: m.Actor.Actor.Kind,
+		loopRunEventPayloadKeyActorID:   m.Actor.Actor.Ref,
+		loopRunEventPayloadKeyMode:      m.Mode,
+		loopRunEventPayloadKeyRevision:  revision,
 	}
 	if m.ItemIndex != nil {
 		payload[loopRunEventPayloadKeyItemIndex] = *m.ItemIndex

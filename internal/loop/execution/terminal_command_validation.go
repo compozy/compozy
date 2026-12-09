@@ -256,12 +256,22 @@ func validateTerminalCommandAgainstFence(command TerminalCommand) error {
 	switch command.kind {
 	case TerminalCommandCompleted:
 		if status != StatusRunning {
-			return fmt.Errorf("%w: terminal command %q cannot use source status %q", ErrValidation, command.kind, status)
+			return fmt.Errorf(
+				"%w: terminal command %q cannot use source status %q",
+				ErrValidation,
+				command.kind,
+				status,
+			)
 		}
 		expectedStop = hasSession
 	case TerminalCommandFailed:
 		if status != StatusStarting && status != StatusRunning {
-			return fmt.Errorf("%w: terminal command %q cannot use source status %q", ErrValidation, command.kind, status)
+			return fmt.Errorf(
+				"%w: terminal command %q cannot use source status %q",
+				ErrValidation,
+				command.kind,
+				status,
+			)
 		}
 		expectedStop = hasSession
 		if audit := command.intent.RecoveryAudit; audit != nil {
@@ -281,11 +291,21 @@ func validateTerminalCommandAgainstFence(command TerminalCommand) error {
 		case StatusStarting, StatusRunning:
 			expectedStop = hasSession
 		default:
-			return fmt.Errorf("%w: terminal command %q cannot use source status %q", ErrValidation, command.kind, status)
+			return fmt.Errorf(
+				"%w: terminal command %q cannot use source status %q",
+				ErrValidation,
+				command.kind,
+				status,
+			)
 		}
 	case TerminalCommandNeedsAttention:
 		if !status.Open() {
-			return fmt.Errorf("%w: terminal command %q cannot use source status %q", ErrValidation, command.kind, status)
+			return fmt.Errorf(
+				"%w: terminal command %q cannot use source status %q",
+				ErrValidation,
+				command.kind,
+				status,
+			)
 		}
 	}
 

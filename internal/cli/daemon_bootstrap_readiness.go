@@ -261,7 +261,7 @@ func (e *bootstrapExecution) waitForRuntimeMutation(
 ) (DaemonStatus, error) {
 	timeout := e.deps.bootstrapAttachTimeout
 	windowCtx, windowCancel := context.WithTimeout(ctx, timeout)
-	defer func() { windowCancel() }()
+	defer cancelLatestContext(&windowCancel)
 	ticker := time.NewTicker(e.deps.pollInterval)
 	defer ticker.Stop()
 	serving := bootstrapServingProbe{execution: e}

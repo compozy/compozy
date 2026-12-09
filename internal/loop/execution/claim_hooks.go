@@ -39,10 +39,8 @@ func (s *Service) preClaim(
 		return hooks.LoopExecutionClaimCriteria{}, nil
 	}
 	payload := hooks.LoopExecutionPreClaimPayload{
-		PayloadBase: hooks.PayloadBase{
-			Event:     hooks.HookLoopExecutionPreClaim,
-			Timestamp: at,
-		},
+		Event:                     hooks.HookLoopExecutionPreClaim,
+		Timestamp:                 at,
 		LoopExecutionClaimContext: claimHookContext(lease, principal),
 	}
 	result, err := s.hooks.DispatchLoopExecutionPreClaim(ctx, payload)
@@ -72,10 +70,8 @@ func (s *Service) publishClaimed(ctx context.Context, claim *Claim, principal ac
 		return
 	}
 	payload := hooks.LoopExecutionClaimedPayload{
-		PayloadBase: hooks.PayloadBase{
-			Event:     hooks.HookLoopExecutionClaimed,
-			Timestamp: claim.ClaimedAt,
-		},
+		Event:                     hooks.HookLoopExecutionClaimed,
+		Timestamp:                 claim.ClaimedAt,
 		LoopExecutionClaimContext: claimHookContext(claim.Lease, principal),
 		ClaimedAt:                 claim.ClaimedAt,
 		LeaseUntil:                claim.Lease.LeaseUntil,

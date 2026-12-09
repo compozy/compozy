@@ -122,9 +122,9 @@ type SchedulerCatchUpPolicy string
 type SchedulerPauseHealth struct {
 	Paused    bool      `json:"paused"`
 	PausedBy  string    `json:"paused_by,omitempty"`
-	PausedAt  time.Time `json:"paused_at,omitempty"`
+	PausedAt  time.Time `json:"paused_at,omitzero"`
 	Reason    string    `json:"reason,omitempty"`
-	UpdatedAt time.Time `json:"updated_at,omitempty"`
+	UpdatedAt time.Time `json:"updated_at,omitzero"`
 }
 
 type SchedulerSkipReason string

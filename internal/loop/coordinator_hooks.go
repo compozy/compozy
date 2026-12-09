@@ -12,7 +12,7 @@ const coordinatorGateStatusEvaluated = "evaluated"
 
 func (r *CoordinatorRunner) dispatchGenerationPre(
 	ctx context.Context,
-	exec execution.Execution,
+	exec *execution.Execution,
 	run Run,
 	intent GenerationIntent,
 ) (bool, CoordinatorCompletionPlan) {
@@ -49,7 +49,7 @@ func (r *CoordinatorRunner) dispatchGenerationPre(
 
 func (r *CoordinatorRunner) dispatchGenerationPost(
 	ctx context.Context,
-	exec execution.Execution,
+	exec *execution.Execution,
 	run Run,
 	intent GenerationIntent,
 ) {
@@ -81,7 +81,7 @@ func (r *CoordinatorRunner) dispatchGenerationPost(
 
 func (r *CoordinatorRunner) dispatchGateHooks(
 	ctx context.Context,
-	exec execution.Execution,
+	exec *execution.Execution,
 	run Run,
 	plan CoordinatorCompletionPlan,
 ) CoordinatorCompletionPlan {
@@ -149,7 +149,7 @@ func (r *CoordinatorRunner) dispatchGateHooks(
 }
 
 func (r *CoordinatorRunner) loopGateHookPayload(
-	exec execution.Execution,
+	exec *execution.Execution,
 	run Run,
 	plan CoordinatorCompletionPlan,
 	event hookspkg.HookEvent,
@@ -224,19 +224,27 @@ func deniedCoordinatorTerminal(status Status, reason string) *CoordinatorTermina
 	return terminal
 }
 
-func coordinatorLoopContext(exec execution.Execution, run Run, generation int) hookspkg.LoopContext {
+func coordinatorLoopContext(exec *execution.Execution, run Run, generation int) hookspkg.LoopContext {
+	var execID, runKind, sessionID, originKind, originRef string
+	if exec != nil {
+		execID = strings.TrimSpace(exec.ID)
+		runKind = string(exec.Kind.Normalize())
+		sessionID = strings.TrimSpace(exec.SessionID)
+		originKind = string(exec.Origin.Kind.Normalize())
+		originRef = strings.TrimSpace(exec.Origin.Ref)
+	}
 	return hookspkg.LoopContext{
-		ExecutionID:     strings.TrimSpace(exec.ID),
+		ExecutionID:     execID,
 		ProfileID:       strings.TrimSpace(run.ProfileID),
 		LoopRunID:       string(run.ID),
 		ParentLoopRunID: string(run.ParentLoopRunID),
 		WorkspaceID:     string(run.WorkspaceID),
 		LoopName:        strings.TrimSpace(run.LoopName),
 		Generation:      generation,
-		RunID:           strings.TrimSpace(exec.ID),
-		RunKind:         string(exec.Kind.Normalize()),
-		SessionID:       strings.TrimSpace(exec.SessionID),
-		OriginKind:      string(exec.Origin.Kind.Normalize()),
-		OriginRef:       strings.TrimSpace(exec.Origin.Ref),
+		RunID:           execID,
+		RunKind:         runKind,
+		SessionID:       sessionID,
+		OriginKind:      originKind,
+		OriginRef:       originRef,
 	}
 }

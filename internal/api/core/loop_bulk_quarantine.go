@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
@@ -50,6 +51,10 @@ func (h *BaseHandlers) BulkRequeueLoopNodes(c *gin.Context) {
 		h.respondLoopError(c, fmt.Errorf("%w: decode bulk requeue request: %v", looppkg.ErrValidation, err))
 		return
 	}
+	if err := validateBulkNodeIDsFilter(req.NodeIDs); err != nil {
+		h.respondLoopError(c, err)
+		return
+	}
 	h.runLoopBulkQuarantine(c, loopActionBulkNodeRequeue, func(
 		bulk LoopBulkQuarantineService,
 		workspaceID string,
@@ -65,6 +70,10 @@ func (h *BaseHandlers) BulkCancelLoopNodes(c *gin.Context) {
 	var req contract.LoopBulkNodeReasonRequest
 	if err := decodeStrictLoopJSONBody(c, &req); err != nil {
 		h.respondLoopError(c, fmt.Errorf("%w: decode bulk cancel request: %v", looppkg.ErrValidation, err))
+		return
+	}
+	if err := validateBulkNodeIDsFilter(req.NodeIDs); err != nil {
+		h.respondLoopError(c, err)
 		return
 	}
 	h.runLoopBulkQuarantine(c, loopActionBulkNodeCancel, func(
@@ -84,6 +93,10 @@ func (h *BaseHandlers) BulkAmendLoopNodes(c *gin.Context) {
 		h.respondLoopError(c, fmt.Errorf("%w: decode bulk amend request: %v", looppkg.ErrValidation, err))
 		return
 	}
+	if err := validateBulkNodeIDsFilter(req.NodeIDs); err != nil {
+		h.respondLoopError(c, err)
+		return
+	}
 	h.runLoopBulkQuarantine(c, loopActionBulkNodeAmend, func(
 		bulk LoopBulkQuarantineService,
 		workspaceID string,
@@ -92,6 +105,21 @@ func (h *BaseHandlers) BulkAmendLoopNodes(c *gin.Context) {
 	) (contract.LoopBulkNodeResponse, error) {
 		return bulk.BulkAmendLoopNodes(c.Request.Context(), workspaceID, runID, req, actor)
 	})
+}
+
+func validateBulkNodeIDsFilter(nodeIDs []string) error {
+	if nodeIDs == nil {
+		return nil
+	}
+	if len(nodeIDs) == 0 {
+		return fmt.Errorf("%w: node_ids must not be empty when specified", looppkg.ErrValidation)
+	}
+	for _, raw := range nodeIDs {
+		if strings.TrimSpace(raw) == "" {
+			return fmt.Errorf("%w: node_ids entries must be non-empty", looppkg.ErrValidation)
+		}
+	}
+	return nil
 }
 
 func (h *BaseHandlers) runLoopBulkQuarantine(

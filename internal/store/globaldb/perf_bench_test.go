@@ -59,11 +59,9 @@ func BenchmarkScopedCatalogReads(b *testing.B) {
 			}
 		})
 		query := execution.Query{
-			Scope: execution.Scope{
-				ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
-				WorkspaceID: "ws-empty",
-			},
-			Limit: 50,
+			ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: "ws-empty",
+			Limit:       50,
 		}
 		b.ReportAllocs()
 		for b.Loop() {

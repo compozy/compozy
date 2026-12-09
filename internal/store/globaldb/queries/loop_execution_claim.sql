@@ -182,9 +182,10 @@ SET status = 'queued',
     claim_token_hash = NULL,
     lease_until = NULL,
     heartbeat_at = NULL,
-    session_id = NULL
+    session_id = NULL,
+    started_at = NULL
 WHERE id = sqlc.arg(id)
-  AND status = 'claimed';
+  AND (status = 'claimed' OR (kind = 'goal_segment' AND status IN ('starting', 'running')));
 
 -- name: RecoverBootMarkRunningExecution :execrows
 UPDATE loop_executions

@@ -130,16 +130,14 @@ func TestClaimTokenExposureBoundaries(t *testing.T) {
 		now := time.Date(2026, time.April, 26, 12, 0, 0, 0, time.UTC)
 		hash := "sha256:abc"
 		detail := LoopExecutionResponse{
-			Record: execution.Record{
-				ProfileID:   "prf_default",
-				WorkspaceID: "ws-1",
-				ID:          "run-1",
-				LoopRunID:   "lr-1",
-				Kind:        execution.KindWorker,
-				Attempt:     1,
-				Status:      execution.StatusClaimed,
-				QueuedAt:    now,
-			},
+			ProfileID:      "prf_default",
+			WorkspaceID:    "ws-1",
+			ID:             "run-1",
+			LoopRunID:      "lr-1",
+			Kind:           execution.KindWorker,
+			Attempt:        1,
+			Status:         execution.StatusClaimed,
+			QueuedAt:       now,
 			ClaimTokenHash: &hash,
 		}
 

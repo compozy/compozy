@@ -377,7 +377,7 @@ func TestGlobalDBLoopReadServiceIntegration(t *testing.T) {
 		}
 		assertReadRosterStates(t, before, map[looppkg.NodeID]looppkg.NodeState{"finish": looppkg.NodeStateQuarantined})
 		readActor := operatorActorContextForTest("operator:read")
-		readActor.Scope.UserProfileID = store.DefaultProfileID
+		readActor.ReadScope = actor.ReadScope{ProfileID: store.DefaultProfileID}
 		if _, err := lifecycle.RequeueNode(
 			ctx,
 			run.WorkspaceID,

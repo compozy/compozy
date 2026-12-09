@@ -14,10 +14,8 @@ func (m *TerminalMutation) Payload() hooks.LoopExecutionTerminalPayload {
 		event = hooks.HookLoopExecutionFailed
 	}
 	return hooks.LoopExecutionTerminalPayload{
-		PayloadBase: hooks.PayloadBase{
-			Event:     event,
-			Timestamp: m.at,
-		},
+		Event:           event,
+		Timestamp:       m.at,
 		ProfileID:       owner.ReadScope.ProfileID,
 		WorkspaceID:     owner.WorkspaceID,
 		ExecutionID:     owner.ExecutionID,

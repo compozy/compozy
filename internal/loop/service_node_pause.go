@@ -79,11 +79,11 @@ func (s *service) ResumeNode(
 	activationCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), execution.DefaultLeaseDuration)
 	defer cancel()
 	if result.Coordinator != nil && s.coordinatorActivator != nil {
-		s.coordinatorActivator.ActivateCoordinatorRun(activationCtx, *result.Coordinator)
+		s.coordinatorActivator.ActivateCoordinatorRun(activationCtx, result.Coordinator)
 	}
 	if s.workerRunActivator != nil {
-		for _, worker := range result.Workers {
-			s.workerRunActivator.ActivateWorkerRun(activationCtx, worker)
+		for idx := range result.Workers {
+			s.workerRunActivator.ActivateWorkerRun(activationCtx, &result.Workers[idx])
 		}
 	}
 	return result, nil

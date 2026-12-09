@@ -89,7 +89,10 @@ func (s *Service) Heartbeat(ctx context.Context, fence Fence, usage Usage) (Leas
 		usage.LeaseDuration = DefaultLeaseDuration
 	}
 	if usage.TokensUsed < 0 || usage.LeaseDuration < 0 || usage.LeaseDuration > MaxLeaseDuration {
-		return Lease{}, fmt.Errorf("%w: heartbeat requires nonnegative usage and a lease of at most 24 hours", ErrValidation)
+		return Lease{}, fmt.Errorf(
+			"%w: heartbeat requires nonnegative usage and a lease of at most 24 hours",
+			ErrValidation,
+		)
 	}
 	var mutation HeartbeatMutation
 	err = s.store.WithExecutionMutation(ctx, "heartbeat execution", func(store mutationStore) error {
@@ -128,10 +131,8 @@ func (s *Service) publishHeartbeat(ctx context.Context, mutation HeartbeatMutati
 	}
 	owner := mutation.previous
 	payload := hooks.LoopExecutionLeaseExtendedPayload{
-		PayloadBase: hooks.PayloadBase{
-			Event:     hooks.HookLoopExecutionLeaseExtended,
-			Timestamp: mutation.at,
-		},
+		Event:       hooks.HookLoopExecutionLeaseExtended,
+		Timestamp:   mutation.at,
 		ProfileID:   owner.ReadScope.ProfileID,
 		WorkspaceID: owner.WorkspaceID,
 		ExecutionID: owner.ExecutionID,

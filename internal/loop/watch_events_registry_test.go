@@ -135,7 +135,10 @@ func TestSupportedWatchEventsShouldExposeSupportedContracts(t *testing.T) {
 		if !slices.Contains(nodeTerminal.PayloadFields, "execution_id") ||
 			slices.Contains(nodeTerminal.PayloadFields, "task_id") ||
 			slices.Contains(nodeTerminal.PayloadFields, "task_run_id") {
-			t.Fatalf("loop.node.terminal PayloadFields = %#v, want execution_id without task ids", nodeTerminal.PayloadFields)
+			t.Fatalf(
+				"loop.node.terminal PayloadFields = %#v, want execution_id without task ids",
+				nodeTerminal.PayloadFields,
+			)
 		}
 		execCompleted := contracts[hooks.HookLoopExecutionCompleted]
 		if !slices.Contains(execCompleted.PayloadFields, "execution_id") {

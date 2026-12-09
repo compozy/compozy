@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	// Embed IANA timezone data so ResolveSummaryTimeZone works on minimal hosts without zoneinfo.
 	_ "time/tzdata"
 )
 
@@ -154,7 +155,8 @@ func (q Query) decodeCursor() (*Position, error) {
 	filter := q.filters()
 	if value.Version != 1 || value.Position.QueuedAt.IsZero() || strings.TrimSpace(value.Position.ID) == "" ||
 		value.Query.ReadScope != filter.ReadScope || value.Query.WorkspaceID != filter.WorkspaceID ||
-		value.Query.AllWorkspaces != filter.AllWorkspaces || !slices.Equal(value.Query.WorkspaceIDs, filter.WorkspaceIDs) ||
+		value.Query.AllWorkspaces != filter.AllWorkspaces ||
+		!slices.Equal(value.Query.WorkspaceIDs, filter.WorkspaceIDs) ||
 		value.Query.RunID != filter.RunID || value.Query.NodeID != filter.NodeID ||
 		!slices.Equal(value.Query.Kinds, filter.Kinds) || value.Query.Status != filter.Status ||
 		!value.Query.EndedSince.Equal(filter.EndedSince) || value.Query.Limit != 0 || value.Query.Cursor != "" {

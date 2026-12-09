@@ -247,24 +247,22 @@ func TestDaemonE2ELoopRunReadCLIJourneys(t *testing.T) {
 
 		settled, stderr, err := harness.CLI.Run(
 			ctx,
-			"task",
-			"list",
-			"--include-loop",
-			"--loop-run",
+			"loop",
+			"executions",
+			"--run-id",
 			approvalRunID,
 			"--workspace",
 			workspace,
 		)
 		if err != nil {
-			t.Fatalf("settled task list error = %v stderr=%s", err, stderr)
+			t.Fatalf("settled loop executions error = %v stderr=%s", err, stderr)
 		}
-		assertSettledTaskListTranscript(t, settled)
+		assertSettledLoopExecutionsTranscript(t, settled)
 		settledJSON, stderr, err := harness.CLI.Run(
 			ctx,
-			"task",
-			"list",
-			"--include-loop",
-			"--loop-run",
+			"loop",
+			"executions",
+			"--run-id",
 			approvalRunID,
 			"--workspace",
 			workspace,
@@ -272,9 +270,9 @@ func TestDaemonE2ELoopRunReadCLIJourneys(t *testing.T) {
 			"json",
 		)
 		if err != nil {
-			t.Fatalf("structured settled task list error = %v stderr=%s", err, stderr)
+			t.Fatalf("structured settled loop executions error = %v stderr=%s", err, stderr)
 		}
-		assertSettledLoopTaskList(t, settledJSON, approvalRunID)
+		assertSettledLoopExecutionsJSON(t, settledJSON, approvalRunID)
 	})
 	t.Run("Should disconnect resume and wait for the first event E2E-003", func(t *testing.T) {
 		ctx := loopReadJourneyContext(t)
@@ -1448,44 +1446,45 @@ func assertTerminalWhyTranscript(t testing.TB, raw string) {
 	}
 }
 
-func assertSettledTaskListTranscript(t testing.TB, raw string) {
+func assertSettledLoopExecutionsTranscript(t testing.TB, raw string) {
 	t.Helper()
 	lines := strings.Split(strings.TrimSpace(raw), "\n")
-	if len(lines) < 5 || lines[0] != "Tasks" || !strings.Contains(lines[2], "STATUS") ||
-		!strings.Contains(lines[2], "LOOP") || !strings.Contains(raw, "completed") {
-		t.Fatalf("settled task list transcript = %q, want completed Loop rows", raw)
+	if len(lines) < 4 || lines[0] != "Loop executions" || !strings.Contains(lines[2], "EXECUTION") ||
+		!strings.Contains(lines[2], "KIND") || !strings.Contains(lines[2], "NODE") ||
+		!strings.Contains(lines[2], "STATUS") || !strings.Contains(raw, "finished") ||
+		!strings.Contains(raw, "Showing ") {
+		t.Fatalf("settled loop executions transcript = %q, want finished Loop execution rows", raw)
 	}
-	for _, unsettled := range []string{"in_progress", "ready", "needs_attention"} {
+	for _, unsettled := range []string{"queued", "claimed", "starting", "running", "needs attention"} {
 		if strings.Contains(raw, unsettled) {
-			t.Fatalf("settled task list transcript contains %q: %s", unsettled, raw)
+			t.Fatalf("settled loop executions transcript contains %q: %s", unsettled, raw)
 		}
 	}
 }
 
-func assertSettledLoopTaskList(t testing.TB, raw string, runID string) {
+func assertSettledLoopExecutionsJSON(t testing.TB, raw string, runID string) {
 	t.Helper()
 	var response struct {
-		Tasks []struct {
-			Status string `json:"status"`
-			Loop   *struct {
-				RunID string `json:"run_id"`
-			} `json:"loop"`
-		} `json:"tasks"`
+		Executions []struct {
+			ID        string `json:"id"`
+			LoopRunID string `json:"loop_run_id"`
+			Status    string `json:"status"`
+		} `json:"executions"`
 	}
 	if err := json.Unmarshal([]byte(raw), &response); err != nil {
-		t.Fatalf("decode settled task list error = %v; body=%s", err, raw)
+		t.Fatalf("decode settled loop executions error = %v; body=%s", err, raw)
 	}
-	if len(response.Tasks) == 0 {
-		t.Fatal("settled task list is empty")
+	if len(response.Executions) == 0 {
+		t.Fatal("settled loop executions list is empty")
 	}
-	for _, item := range response.Tasks {
-		if item.Loop == nil || item.Loop.RunID != runID {
-			t.Fatalf("settled task provenance = %#v, want run %q", item.Loop, runID)
+	for _, item := range response.Executions {
+		if item.LoopRunID != runID {
+			t.Fatalf("settled execution loop_run_id = %q, want %q", item.LoopRunID, runID)
 		}
 		switch item.Status {
 		case "completed", "failed", "canceled":
 		default:
-			t.Fatalf("settled task status = %q, want terminal", item.Status)
+			t.Fatalf("settled execution status = %q, want terminal", item.Status)
 		}
 	}
 }

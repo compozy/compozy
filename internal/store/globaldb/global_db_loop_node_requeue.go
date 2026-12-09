@@ -274,7 +274,7 @@ func (g *LoopRepo) reserveNodeRequeue(
 			exec,
 			mutation,
 			prepared.nextGeneration,
-			coordinator,
+			&coordinator,
 		)
 		if err != nil {
 			return looppkg.NodeRequeueResult{}, err

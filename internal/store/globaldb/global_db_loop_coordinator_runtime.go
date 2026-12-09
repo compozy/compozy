@@ -93,7 +93,7 @@ func updateLoopBoundaryStatusWithEffects(
 	if err != nil {
 		return err
 	}
-	_, err = settleLoopRunTerminal(ctx, exec, string(current.ID), terminalCause)
+	err = settleLoopRunTerminal(ctx, exec, string(current.ID), terminalCause)
 	return err
 }
 

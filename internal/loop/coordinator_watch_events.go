@@ -66,14 +66,16 @@ func evaluateWatchEventsNode(
 ) (GenerationOutput, *CoordinatorTerminal, error) {
 	control := evaluation.control
 	runtime := control.watchEventsRuntime
-	amended, hasAmendment, err := loadNodeWatchAmendment(control, node.ID)
+	amended, hasAmendment, err := loadNodeWatchAmendment(&control, node.ID)
 	if err != nil {
 		return GenerationOutput{}, nil, err
 	}
 	contracts := effectiveWatchEventsContracts(control.resolved.WatchEventsContracts, hasAmendment)
 	effectiveSubs := watchEventSubscriptionRefs(node, amended, hasAmendment)
 	if hit, retiredFound := DetectRetiredWatchSubscriptions(effectiveSubs); retiredFound {
-		quarantined, qErr := quarantineRetiredWatchNode(control, evaluation.plan, output, node, *hit, runtime.now().UTC())
+		quarantined, qErr := quarantineRetiredWatchNode(
+			&control, evaluation.plan, output, node, *hit, runtime.now().UTC(),
+		)
 		return quarantined, nil, qErr
 	}
 	if runtime.ledger == nil || runtime.cursorReader == nil {
@@ -96,7 +98,7 @@ func evaluateWatchEventsNode(
 	}
 	if hit, retiredFound := DetectRetiredWatchSubscriptions(state.Subscriptions); retiredFound {
 		quarantined, qErr := quarantineRetiredWatchNode(
-			control, evaluation.plan, output, node, *hit, runtime.now().UTC(),
+			&control, evaluation.plan, output, node, *hit, runtime.now().UTC(),
 		)
 		return quarantined, nil, qErr
 	}

@@ -88,7 +88,11 @@ func TestProfileDetailReadHTTPUDSTransportParityIT070(t *testing.T) {
 					t.Fatalf("decode scoped foreign loop run error: %v; body=%s", err, httpResponse.Body.String())
 				}
 				if payload.Error != looppkg.ErrRunNotFound.Error() {
-					t.Fatalf("scoped foreign loop run error = %q, want %q", payload.Error, looppkg.ErrRunNotFound.Error())
+					t.Fatalf(
+						"scoped foreign loop run error = %q, want %q",
+						payload.Error,
+						looppkg.ErrRunNotFound.Error(),
+					)
 				}
 				return
 			}

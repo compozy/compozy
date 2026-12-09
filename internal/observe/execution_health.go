@@ -37,7 +37,7 @@ type StuckLoopExecution struct {
 type LoopExecutionHealth struct {
 	Status                 string                   `json:"status"`
 	QueueDepthTotal        int                      `json:"queue_depth_total"`
-	OldestQueuedAt         time.Time                `json:"oldest_queued_at,omitempty"`
+	OldestQueuedAt         time.Time                `json:"oldest_queued_at,omitzero"`
 	OldestQueueAgeMilli    int64                    `json:"oldest_queue_age_ms"`
 	ActiveExecutions       int                      `json:"active_executions"`
 	ActiveOrphanExecutions int                      `json:"active_orphan_executions"`
@@ -49,9 +49,9 @@ type LoopExecutionHealth struct {
 type SchedulerPauseHealth struct {
 	Paused    bool      `json:"paused"`
 	PausedBy  string    `json:"paused_by,omitempty"`
-	PausedAt  time.Time `json:"paused_at,omitempty"`
+	PausedAt  time.Time `json:"paused_at,omitzero"`
 	Reason    string    `json:"reason,omitempty"`
-	UpdatedAt time.Time `json:"updated_at,omitempty"`
+	UpdatedAt time.Time `json:"updated_at,omitzero"`
 }
 
 type openExecutionReader interface {

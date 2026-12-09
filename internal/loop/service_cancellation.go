@@ -313,5 +313,5 @@ func (s *service) activateCancellationResult(ctx context.Context, result *Cancel
 	}
 	activationCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), execution.DefaultLeaseDuration)
 	defer cancel()
-	s.coordinatorActivator.ActivateCoordinatorRun(activationCtx, *result.Coordinator)
+	s.coordinatorActivator.ActivateCoordinatorRun(activationCtx, result.Coordinator)
 }

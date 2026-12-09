@@ -1,7 +1,10 @@
 package contract
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"time"
 )
 
@@ -157,6 +160,32 @@ type LoopBulkNodeReasonRequest struct {
 	Limit   int      `json:"limit,omitzero"`
 }
 
+// UnmarshalJSON distinguishes omitted node_ids from explicit null or empty arrays.
+func (r *LoopBulkNodeReasonRequest) UnmarshalJSON(data []byte) error {
+	if r == nil {
+		return errors.New("nil bulk node request")
+	}
+	if isJSONNull(data) {
+		return errors.New("request body must be a JSON object")
+	}
+	var decoded struct {
+		Reason  string                 `json:"reason"`
+		NodeIDs strictBulkNodeIDsField `json:"node_ids"`
+		Note    string                 `json:"note"`
+		Limit   int                    `json:"limit"`
+	}
+	if err := decodeStrictBulkJSON(data, &decoded); err != nil {
+		return err
+	}
+	*r = LoopBulkNodeReasonRequest{
+		Reason:  decoded.Reason,
+		NodeIDs: decoded.NodeIDs.values,
+		Note:    decoded.Note,
+		Limit:   decoded.Limit,
+	}
+	return nil
+}
+
 // LoopBulkNodeAmendRequest replaces watch/wait subscriptions on quarantined nodes matching Reason.
 type LoopBulkNodeAmendRequest struct {
 	Reason  string                   `json:"reason"`
@@ -164,6 +193,82 @@ type LoopBulkNodeAmendRequest struct {
 	Events  []LoopWatchEventOverride `json:"events"`
 	Note    string                   `json:"note,omitempty"`
 	Limit   int                      `json:"limit,omitzero"`
+}
+
+// UnmarshalJSON distinguishes omitted node_ids from explicit null or empty arrays.
+func (r *LoopBulkNodeAmendRequest) UnmarshalJSON(data []byte) error {
+	if r == nil {
+		return errors.New("nil bulk node amend request")
+	}
+	if isJSONNull(data) {
+		return errors.New("request body must be a JSON object")
+	}
+	var decoded struct {
+		Reason  string                   `json:"reason"`
+		NodeIDs strictBulkNodeIDsField   `json:"node_ids"`
+		Events  []LoopWatchEventOverride `json:"events"`
+		Note    string                   `json:"note"`
+		Limit   int                      `json:"limit"`
+	}
+	if err := decodeStrictBulkJSON(data, &decoded); err != nil {
+		return err
+	}
+	*r = LoopBulkNodeAmendRequest{
+		Reason:  decoded.Reason,
+		NodeIDs: decoded.NodeIDs.values,
+		Events:  decoded.Events,
+		Note:    decoded.Note,
+		Limit:   decoded.Limit,
+	}
+	return nil
+}
+
+type strictBulkNodeIDsField struct {
+	values []string
+}
+
+func (f *strictBulkNodeIDsField) UnmarshalJSON(data []byte) error {
+	if isJSONNull(data) {
+		return errors.New("node_ids must not be null")
+	}
+	var rawItems []json.RawMessage
+	if err := json.Unmarshal(data, &rawItems); err != nil {
+		return err
+	}
+	values := make([]string, 0, len(rawItems))
+	for _, rawItem := range rawItems {
+		if isJSONNull(rawItem) {
+			return errors.New("node_ids entries must not be null")
+		}
+		var item string
+		if err := json.Unmarshal(rawItem, &item); err != nil {
+			return err
+		}
+		values = append(values, item)
+	}
+	f.values = values
+	return nil
+}
+
+func isJSONNull(data []byte) bool {
+	return bytes.Equal(bytes.TrimSpace(data), []byte("null"))
+}
+
+func decodeStrictBulkJSON(data []byte, target any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	var extra struct{}
+	err := decoder.Decode(&extra)
+	if err == nil {
+		return errors.New("request body must contain a single JSON object")
+	}
+	if !errors.Is(err, io.EOF) {
+		return err
+	}
+	return nil
 }
 
 // LoopBulkNodeResultItem reports the isolated per-node result of one bulk quarantine operation.

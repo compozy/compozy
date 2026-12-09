@@ -1320,7 +1320,8 @@ func TestAutomationResourceSyncManagedDefinitionsPreservesRetiredTaskJobInert(t 
 			if err != nil {
 				t.Fatalf("SyncManagedDefinitions(second) error = %v", err)
 			}
-			if stats.JobsSynced != 1 || stats.JobsRemoved != 0 || stats.TriggersSynced != 0 || stats.TriggersRemoved != 0 {
+			if stats.JobsSynced != 1 || stats.JobsRemoved != 0 ||
+				stats.TriggersSynced != 0 || stats.TriggersRemoved != 0 {
 				t.Fatalf("second sync stats = %#v", stats)
 			}
 			secondRecord, err := h.jobStore.Get(h.ctx, managedActor, job.ID)
@@ -2162,7 +2163,10 @@ func TestResourceWorkspaceArchiveAdmission(t *testing.T) {
 					if err := setOverride(true); !errors.Is(err, store.ErrWorkspaceArchived) {
 						t.Fatalf("enable override = %v", err)
 					}
-				} else if _, err := put("archive-resource", version, true); !errors.Is(err, store.ErrWorkspaceArchived) {
+				} else if _, err := put("archive-resource", version, true); !errors.Is(
+					err,
+					store.ErrWorkspaceArchived,
+				) {
 					t.Fatalf("enable resource = %v", err)
 				}
 				if _, err := h.db.SetWorkspaceArchived(h.ctx, h.workspace.ID, false); err != nil {

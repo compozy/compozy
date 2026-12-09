@@ -415,6 +415,10 @@ func writeOperatorAgentFixture(t *testing.T, path string) {
 	t.Helper()
 	fixture := acpmock.Fixture{Version: acpmock.FixtureVersion, Agents: []acpmock.AgentFixture{{
 		Name: operatorTaskAgent, Provider: acpmock.ProviderName, Permissions: "approve-all",
+		Turns: []acpmock.TurnFixture{{
+			Name:  "default",
+			Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "ok"}},
+		}},
 	}}}
 	data, err := json.Marshal(fixture)
 	if err != nil {

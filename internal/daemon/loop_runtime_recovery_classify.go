@@ -39,11 +39,17 @@ func planExecutionRecovery(
 	if err != nil {
 		return nil, err
 	}
-	return planSessionExecutionRecovery(exec.Key(), exec.Status.Normalize(), evidence), nil
+	return planSessionExecutionRecovery(
+		exec.Key(),
+		exec.Kind.Normalize(),
+		exec.Status.Normalize(),
+		evidence,
+	), nil
 }
 
 func planSessionExecutionRecovery(
 	key execution.Key,
+	kind execution.Kind,
 	status execution.Status,
 	evidence executionSessionRecoveryEvidence,
 ) *execution.BootRecoveryRequest {
@@ -57,10 +63,16 @@ func planSessionExecutionRecovery(
 		if evidence.live {
 			return executionBootRecoveryRequest(key, execution.BootRecoveryMarkRunning, evidence)
 		}
+		if kind == execution.KindGoalSegment {
+			return executionBootRecoveryRequest(key, execution.BootRecoveryRequeue, evidence)
+		}
 		return executionBootRecoveryRequest(key, execution.BootRecoveryFail, evidence)
 	case execution.StatusRunning:
 		if evidence.live {
 			return nil
+		}
+		if kind == execution.KindGoalSegment {
+			return executionBootRecoveryRequest(key, execution.BootRecoveryRequeue, evidence)
 		}
 		return executionBootRecoveryRequest(key, execution.BootRecoveryFail, evidence)
 	default:

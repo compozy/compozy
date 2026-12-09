@@ -336,7 +336,7 @@ func appendGenerationLifecycleEventWithExecutor(
 			loopRunEventPredicateDiagnostic, map[string]any{
 				loopRunEventPayloadKeyGeneration: generation,
 				"predicate":                      event.Predicate,
-				"code":                           event.DiagnosticCode,
+				loopRunEventPayloadKeyCode:       event.DiagnosticCode,
 				loopRunEventPayloadKeyReason:     event.Reason,
 				"cost":                           event.Cost,
 				"cost_limit":                     event.CostLimit,

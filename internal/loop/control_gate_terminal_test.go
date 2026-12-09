@@ -168,7 +168,7 @@ func TestCoordinatorShouldSettleAuthoredBlockedTerminal(t *testing.T) {
 	runner := newCoordinatorRunnerForTestWithDefinition(
 		t,
 		loopRun,
-		coordinatorRun,
+		&coordinatorRun,
 		nil,
 		coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 			{Generation: 1, NodeID: "load", Status: generationOutputSucceeded, OutputRef: `{}`},
@@ -185,7 +185,7 @@ func TestCoordinatorShouldSettleAuthoredBlockedTerminal(t *testing.T) {
 		)),
 	)
 
-	plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+	plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}

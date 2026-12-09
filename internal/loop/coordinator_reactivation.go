@@ -32,14 +32,14 @@ type CoordinatorControlStore interface {
 
 // CoordinatorRunActivator starts a committed coordinator wake.
 type CoordinatorRunActivator interface {
-	ActivateCoordinatorRun(context.Context, execution.Execution)
+	ActivateCoordinatorRun(context.Context, *execution.Execution)
 }
 
 // CoordinatorRunActivatorFunc adapts a function to CoordinatorRunActivator.
-type CoordinatorRunActivatorFunc func(context.Context, execution.Execution)
+type CoordinatorRunActivatorFunc func(context.Context, *execution.Execution)
 
 // ActivateCoordinatorRun implements CoordinatorRunActivator.
-func (f CoordinatorRunActivatorFunc) ActivateCoordinatorRun(ctx context.Context, run execution.Execution) {
+func (f CoordinatorRunActivatorFunc) ActivateCoordinatorRun(ctx context.Context, run *execution.Execution) {
 	if f != nil {
 		f(ctx, run)
 	}

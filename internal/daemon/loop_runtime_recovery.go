@@ -321,7 +321,7 @@ func applyExecutionBootRecovery(
 	cmdID := fmt.Sprintf("boot-fail:%s:%d", strings.TrimSpace(exec.ID), at.UnixNano())
 	cmd, err := execution.NewFailureTerminalCommand(
 		cmdID,
-		*exec,
+		exec,
 		execution.Failure{Error: failureMsg, At: at},
 		principal,
 		at,

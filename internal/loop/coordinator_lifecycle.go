@@ -127,13 +127,13 @@ func (r *CoordinatorRunner) applyTerminalNodeLifecycle(
 			err,
 		)
 	}
-	attempt := nodeAttemptForExecution(run, generation, output, exec, r.now().UTC())
+	attempt := nodeAttemptForExecution(run, generation, output, &exec, r.now().UTC())
 	if output.Status == generationOutputSucceeded {
 		attempt.Disposition = AttemptSucceeded
 		if errorPolicy := nodeErrorPolicy(node); errorPolicy != nil && errorPolicy.Route != "" {
 			skipErrorRouteOnSuccess(graph, topology, node, output, &advanced)
 		}
-		events, err := r.accountActionTarget(ctx, run, node, targetInput, exec, nil, attempt.Disposition)
+		events, err := r.accountActionTarget(ctx, run, node, targetInput, &exec, nil, attempt.Disposition)
 		if err != nil {
 			return nodeLifecycleResult{}, err
 		}
@@ -141,7 +141,7 @@ func (r *CoordinatorRunner) applyTerminalNodeLifecycle(
 	}
 	return r.applyFailedNodeLifecycle(
 		ctx, run, effective, graph, topology, advanced, index, attempts,
-		controlByNode, node, targetInput, exec, attempt,
+		controlByNode, node, targetInput, &exec, attempt,
 	)
 }
 
@@ -174,7 +174,7 @@ func (r *CoordinatorRunner) applyFailedNodeLifecycle(
 	controlByNode map[NodeID]NodeControl,
 	node dsl.Node,
 	targetInput ActionExecutionInput,
-	exec execution.Execution,
+	exec *execution.Execution,
 	attempt NodeAttempt,
 ) (nodeLifecycleResult, error) {
 	output := advanced[index]
@@ -361,7 +361,7 @@ func nodeAttemptForExecution(
 	run Run,
 	generation int,
 	output GenerationOutput,
-	exec execution.Execution,
+	exec *execution.Execution,
 	now time.Time,
 ) NodeAttempt {
 	startedAt := exec.StartedAt
@@ -403,15 +403,19 @@ func applyFailureToAttempt(attempt *NodeAttempt, failure ClassifiedFailure) {
 	attempt.Target = failure.Target
 }
 
-func classifyGenerationOutputFailure(output GenerationOutput, exec execution.Execution) ClassifiedFailure {
+func classifyGenerationOutputFailure(output GenerationOutput, exec *execution.Execution) ClassifiedFailure {
 	runtimeRef := generationOutputRuntimePayload(output)
 	failure := actionFailureFromOutputRef(runtimeRef)
 	if failure.Code == "" {
+		execError := ""
+		if exec != nil {
+			execError = strings.TrimSpace(exec.Error)
+		}
 		failure = NewActionFailure(
 			string(FailurePayloadDeclared),
 			firstNonEmpty(
 				strings.TrimSpace(runtimeRef),
-				strings.TrimSpace(exec.Error),
+				execError,
 				"node execution failed",
 			),
 			"",

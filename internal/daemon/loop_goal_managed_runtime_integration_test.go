@@ -2242,18 +2242,20 @@ func newLoopGoalManagedRuntimeFixture(
 	}
 
 	taskRunID := "taskrun-goal-managed-" + suffix
+	fixtureSessionID := "daemon-fixture-" + taskRunID
 	nowText := now.Format(time.RFC3339Nano)
 	if _, err := connection.DB().ExecContext(testutil.Context(t), `INSERT INTO loop_executions (
 		id, profile_id, workspace_id, loop_run_id, kind, generation, node_id, item_index,
 		attempt, cell_epoch, goal_control_epoch, status, claimed_by_kind, claimed_by_ref,
-		origin_kind, origin_ref, metadata_json, queued_at, claimed_at, started_at
+		session_id, origin_kind, origin_ref, metadata_json, queued_at, claimed_at, started_at
 	) VALUES (
 		?, ?, ?, ?, 'goal_segment', 1, 'converge', 0,
 		1, 0, 1, 'running', 'daemon', 'goal-managed-test',
-		'daemon', 'goal-managed-test',
+		?, 'daemon', 'goal-managed-test',
 		'{"generation":1,"node_id":"converge","item_index":0,"attempt":1,"epoch":0,"goal_segment_epoch":1}',
 		?, ?, ?
-	)`, taskRunID, store.DefaultProfileID, resolvedWorkspace.ID, string(run.ID), nowText, nowText, nowText); err != nil {
+	)`, taskRunID, store.DefaultProfileID, resolvedWorkspace.ID, string(run.ID),
+		fixtureSessionID, nowText, nowText, nowText); err != nil {
 		t.Fatalf("seed managed Goal execution: %v", err)
 	}
 

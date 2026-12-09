@@ -16,7 +16,7 @@ func (r *CoordinatorRunner) accountActionTarget(
 	run Run,
 	node dsl.Node,
 	input ActionExecutionInput,
-	taskRun execution.Execution,
+	taskRun *execution.Execution,
 	failure *ClassifiedFailure,
 	disposition AttemptDisposition,
 ) ([]GenerationLifecycleEventIntent, error) {

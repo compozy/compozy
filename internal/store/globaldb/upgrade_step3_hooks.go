@@ -20,7 +20,7 @@ type upgradeWorkspaceRootSpec struct {
 }
 
 type upgradeHookDeclEntry struct {
-	Event   string `yaml:"event" toml:"event"`
+	Event   string `yaml:"event"   toml:"event"`
 	Enabled *bool  `yaml:"enabled" toml:"enabled"`
 }
 

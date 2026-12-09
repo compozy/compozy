@@ -348,97 +348,105 @@ func TestGlobalDBLoopExecutionInvariantsAndLateArrivals(t *testing.T) {
 		}
 	})
 
-	t.Run("Should keep late large results bounded without mutating newer cell while counting tokens", func(t *testing.T) {
-		t.Parallel()
+	t.Run(
+		"Should keep late large results bounded without mutating newer cell while counting tokens",
+		func(t *testing.T) {
+			t.Parallel()
 
-		globalDB := openLoopTestGlobalDB(t)
-		ctx := testutil.Context(t)
-		now := time.Date(2026, 7, 11, 17, 0, 0, 0, time.UTC)
-		loopRun, err := globalDB.CreateLoopRunForStart(
-			ctx,
-			testLoopRun("looprun-late-large", now, looppkg.StatusRunning),
-			dsl.ConcurrencyAllow,
-		)
-		if err != nil {
-			t.Fatalf("CreateLoopRunForStart() error = %v", err)
-		}
-		lateID := "exec-late-epoch-1"
-		newerID := "exec-newer-epoch-2"
-		nodeID := "work"
-		gen := int64(1)
-		itemIdx := int64(0)
-		if _, err := globalDB.DB().ExecContext(ctx, `INSERT INTO loop_generations (
+			globalDB := openLoopTestGlobalDB(t)
+			ctx := testutil.Context(t)
+			now := time.Date(2026, 7, 11, 17, 0, 0, 0, time.UTC)
+			loopRun, err := globalDB.CreateLoopRunForStart(
+				ctx,
+				testLoopRun("looprun-late-large", now, looppkg.StatusRunning),
+				dsl.ConcurrencyAllow,
+			)
+			if err != nil {
+				t.Fatalf("CreateLoopRunForStart() error = %v", err)
+			}
+			lateID := "exec-late-epoch-1"
+			newerID := "exec-newer-epoch-2"
+			nodeID := "work"
+			gen := int64(1)
+			itemIdx := int64(0)
+			if _, err := globalDB.DB().ExecContext(ctx, `INSERT INTO loop_generations (
 			loop_run_id, generation, parent_generation, origin, created_at
 		) VALUES (?, 1, 0, 'initial', ?) ON CONFLICT DO NOTHING`,
-			loopRun.ID, store.FormatTimestamp(now)); err != nil {
-			t.Fatalf("insert generation error = %v", err)
-		}
-		// Cell has already advanced to epoch=2 with newerID.
-		if _, err := globalDB.DB().ExecContext(ctx, `INSERT INTO loop_generation_outputs (
+				loopRun.ID, store.FormatTimestamp(now)); err != nil {
+				t.Fatalf("insert generation error = %v", err)
+			}
+			// Cell has already advanced to epoch=2 with newerID.
+			if _, err := globalDB.DB().ExecContext(ctx, `INSERT INTO loop_generation_outputs (
 			loop_run_id, generation, node_id, item_index, status, execution_id, attempt, epoch
 		) VALUES (?, 1, ?, 0, 'running', ?, 2, 2)`, loopRun.ID, nodeID, newerID); err != nil {
-			t.Fatalf("insert generation output error = %v", err)
-		}
-		meta, _ := json.Marshal(map[string]any{
-			"generation": 1, "node_id": nodeID, "item_index": 0, "attempt": 1, "epoch": 1,
-		})
-		seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
-			ID: lateID, ProfileID: loopRun.ProfileID, WorkspaceID: string(loopRun.WorkspaceID),
-			LoopRunID: string(loopRun.ID), Kind: execution.KindWorker,
-			Generation: &gen, NodeID: &nodeID, ItemIndex: &itemIdx, Attempt: 1, CellEpoch: 1,
-			Status: execution.StatusQueued, Metadata: meta, QueuedAt: now,
-		})
-		claim, _ := claimExactLoopExecutionForTest(ctx, t, globalDB, loopRun, lateID, now)
-		largeText := strings.Repeat("é", 4000)
-		largePayload, _ := json.Marshal(map[string]string{"text": largeText})
-		svc := newExecutionServiceForTest(t, globalDB, func() time.Time { return now.Add(time.Second) })
-		if _, err := svc.Complete(ctx, claimFenceForTest(claim), execution.Completion{
-			Result:     largePayload,
-			TokensUsed: 777,
-			At:         now.Add(time.Second),
-		}, coordinatorActorContextForTest()); err != nil {
-			t.Fatalf("Complete(late large result) error = %v", err)
-		}
+				t.Fatalf("insert generation output error = %v", err)
+			}
+			meta, _ := json.Marshal(map[string]any{
+				"generation": 1, "node_id": nodeID, "item_index": 0, "attempt": 1, "epoch": 1,
+			})
+			seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+				ID: lateID, ProfileID: loopRun.ProfileID, WorkspaceID: string(loopRun.WorkspaceID),
+				LoopRunID: string(loopRun.ID), Kind: execution.KindWorker,
+				Generation: &gen, NodeID: &nodeID, ItemIndex: &itemIdx, Attempt: 1, CellEpoch: 1,
+				Status: execution.StatusQueued, Metadata: meta, QueuedAt: now,
+			})
+			claim, _ := claimExactLoopExecutionForTest(ctx, t, globalDB, loopRun, lateID, now)
+			largeText := strings.Repeat("é", 4000)
+			largePayload, _ := json.Marshal(map[string]string{"text": largeText})
+			svc := newExecutionServiceForTest(t, globalDB, func() time.Time { return now.Add(time.Second) })
+			if _, err := svc.Complete(ctx, claimFenceForTest(claim), execution.Completion{
+				Result:     largePayload,
+				TokensUsed: 777,
+				At:         now.Add(time.Second),
+			}, coordinatorActorContextForTest()); err != nil {
+				t.Fatalf("Complete(late large result) error = %v", err)
+			}
 
-		// Newer cell stays untouched.
-		var status, currentExecID string
-		var epoch int64
-		if err := globalDB.DB().QueryRowContext(
-			ctx,
-			`SELECT status, execution_id, epoch FROM loop_generation_outputs
+			// Newer cell stays untouched.
+			var status, currentExecID string
+			var epoch int64
+			if err := globalDB.DB().QueryRowContext(
+				ctx,
+				`SELECT status, execution_id, epoch FROM loop_generation_outputs
 			 WHERE loop_run_id = ? AND generation = 1 AND node_id = ? AND item_index = 0`,
-			loopRun.ID, nodeID,
-		).Scan(&status, &currentExecID, &epoch); err != nil {
-			t.Fatalf("query cell error = %v", err)
-		}
-		if status != "running" || currentExecID != newerID || epoch != 2 {
-			t.Fatalf("cell mutated by late arrival: (%q, %q, %d), want (running, %q, 2)", status, currentExecID, epoch, newerID)
-		}
-		// Late tokens STILL count.
-		updatedLoop, err := globalDB.GetLoopRunByID(ctx, loopRun.ID)
-		if err != nil {
-			t.Fatalf("GetLoopRunByID() error = %v", err)
-		}
-		if updatedLoop.TokensUsed != 777 {
-			t.Fatalf("loop TokensUsed = %d, want 777 from late arrival", updatedLoop.TokensUsed)
-		}
-		// UTF-8 edge paging works cleanly on original execution result.
-		page, err := globalDB.ReadLoopExecutionResult(ctx, claim.Lease.Key, 0, 25)
-		if err != nil {
-			t.Fatalf("ReadLoopExecutionResult() error = %v", err)
-		}
-		if page.TotalBytes != int64(len(largePayload)) || page.EOF || page.DataBase64 == "" {
-			t.Fatalf("ReadLoopExecutionResult() = %+v, want paged partial UTF-8 slice", page)
-		}
-		// Offset at TotalBytes returns EOF with empty data (UT-019).
-		eofPage, err := globalDB.ReadLoopExecutionResult(ctx, claim.Lease.Key, page.TotalBytes, 64)
-		if err != nil {
-			t.Fatalf("ReadLoopExecutionResult(at EOF) error = %v", err)
-		}
-		if !eofPage.EOF || eofPage.DataBase64 != "" {
-			t.Fatalf("ReadLoopExecutionResult(at EOF) = %+v, want eof=true empty data", eofPage)
-		}
-	})
+				loopRun.ID, nodeID,
+			).Scan(&status, &currentExecID, &epoch); err != nil {
+				t.Fatalf("query cell error = %v", err)
+			}
+			if status != "running" || currentExecID != newerID || epoch != 2 {
+				t.Fatalf(
+					"cell mutated by late arrival: (%q, %q, %d), want (running, %q, 2)",
+					status,
+					currentExecID,
+					epoch,
+					newerID,
+				)
+			}
+			// Late tokens STILL count.
+			updatedLoop, err := globalDB.GetLoopRunByID(ctx, loopRun.ID)
+			if err != nil {
+				t.Fatalf("GetLoopRunByID() error = %v", err)
+			}
+			if updatedLoop.TokensUsed != 777 {
+				t.Fatalf("loop TokensUsed = %d, want 777 from late arrival", updatedLoop.TokensUsed)
+			}
+			// UTF-8 edge paging works cleanly on original execution result.
+			page, err := globalDB.ReadLoopExecutionResult(ctx, claim.Lease.Key, 0, 25)
+			if err != nil {
+				t.Fatalf("ReadLoopExecutionResult() error = %v", err)
+			}
+			if page.TotalBytes != int64(len(largePayload)) || page.EOF || page.DataBase64 == "" {
+				t.Fatalf("ReadLoopExecutionResult() = %+v, want paged partial UTF-8 slice", page)
+			}
+			// Offset at TotalBytes returns EOF with empty data (UT-019).
+			eofPage, err := globalDB.ReadLoopExecutionResult(ctx, claim.Lease.Key, page.TotalBytes, 64)
+			if err != nil {
+				t.Fatalf("ReadLoopExecutionResult(at EOF) error = %v", err)
+			}
+			if !eofPage.EOF || eofPage.DataBase64 != "" {
+				t.Fatalf("ReadLoopExecutionResult(at EOF) = %+v, want eof=true empty data", eofPage)
+			}
+		})
 
 	t.Run("Should keep watching Loops claimable for coordinators while workers stay parked", func(t *testing.T) {
 		t.Parallel()

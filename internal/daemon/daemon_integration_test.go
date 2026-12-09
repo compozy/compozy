@@ -252,7 +252,7 @@ func TestBootRecoversOrphanedLoopExecutionsOnBoot(t *testing.T) {
 		t.Fatalf("boot() error = %v", err)
 	}
 	t.Cleanup(func() {
-		if err := d.Shutdown(ctx); err != nil {
+		if err := d.Shutdown(testutil.Context(t)); err != nil {
 			t.Fatalf("Shutdown() error = %v", err)
 		}
 	})

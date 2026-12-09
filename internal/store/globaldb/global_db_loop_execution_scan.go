@@ -27,47 +27,7 @@ var (
 	_ execution.LoopRunLivenessReader = (*GlobalDB)(nil)
 )
 
-type loopExecutionRow struct {
-	ID                   string
-	ProfileID            string
-	WorkspaceID          string
-	LoopRunID            string
-	Kind                 string
-	Generation           sql.NullInt64
-	NodeID               sql.NullString
-	ItemIndex            sql.NullInt64
-	Attempt              int64
-	CellEpoch            sql.NullInt64
-	GoalControlEpoch     sql.NullInt64
-	Status               string
-	RecoveryCount        int64
-	MaxAttempts          int64
-	PreviousExecutionID  sql.NullString
-	FailureKind          string
-	ClaimedByKind        sql.NullString
-	ClaimedByRef         sql.NullString
-	ClaimToken           sql.NullString
-	ClaimTokenHash       sql.NullString
-	LeaseUntil           sql.NullString
-	HeartbeatAt          sql.NullString
-	SessionID            sql.NullString
-	WorktreeID           sql.NullString
-	ResolvedWorktreeMode string
-	ResolvedWorktreeRef  string
-	OriginKind           string
-	OriginRef            string
-	IdempotencyKey       sql.NullString
-	Priority             string
-	MetadataJson         sql.NullString
-	ResultJson           sql.NullString
-	Error                sql.NullString
-	TokensUsed           int64
-	QueuedAt             string
-	ClaimedAt            sql.NullString
-	StartedAt            sql.NullString
-	EndedAt              sql.NullString
-	LoopName             string
-}
+type loopExecutionRow = sqlcgen.GetLoopExecutionByIDRow
 
 func scanLoopExecutionRow(scanner interface{ Scan(...any) error }) (loopExecutionRow, error) {
 	var r loopExecutionRow
@@ -104,8 +64,7 @@ func scanLoopExecutionListRow(scanner interface{ Scan(...any) error }) (loopExec
 }
 
 func executionFromGetByIDRow(row *sqlcgen.GetLoopExecutionByIDRow) (execution.Execution, error) {
-	r := loopExecutionRow(*row)
-	return executionFromRow(&r)
+	return executionFromRow(row)
 }
 
 func executionFromScopedRow(row *sqlcgen.GetScopedLoopExecutionRow) (execution.Execution, error) {

@@ -101,7 +101,7 @@ func (g *LoopRepo) reserveRequeuedNodeContinuationRunsWithExecutor(
 	exec globalSQLExecutor,
 	mutation looppkg.NodeRequeueMutation,
 	generation int,
-	coordinator execution.Execution,
+	coordinator *execution.Execution,
 ) ([]execution.Execution, error) {
 	continuations, err := listRequeuedNodeContinuationRuns(ctx, exec, mutation.RunID, mutation.NodeID, generation)
 	if err != nil {
@@ -117,8 +117,8 @@ func (g *LoopRepo) reserveRequeuedNodeContinuationRunsWithExecutor(
 	if err != nil {
 		return nil, err
 	}
-	workers, err := reserveCoordinatorPlanExecutionsWithExecutor(
-		ctx, exec, &plan, &coordinator, mutation.Actor.Origin, mutation.RequestedAt,
+	workers, _, err := reserveCoordinatorPlanExecutionsWithExecutor(
+		ctx, exec, &plan, coordinator, mutation.Actor.Origin, mutation.RequestedAt,
 	)
 	if err != nil {
 		return nil, err

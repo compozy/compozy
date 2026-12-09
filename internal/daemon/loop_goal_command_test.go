@@ -506,7 +506,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 			first.Origin.CreationProfileRef != fixture.profileRef {
 			t.Fatalf("started Goal identity = %#v", first)
 		}
-		fixture.assertPinnedGoalDefinition(t, first, goalCommandCursorModel)
+		fixture.assertPinnedGoalDefinition(t, &first, goalCommandCursorModel)
 
 		conflict, err := fixture.service.Handle(
 			ctx,
@@ -712,11 +712,8 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 		if decision.Result.Snapshot == nil {
 			t.Fatal("provider-native Goal snapshot = nil")
 		}
-		fixture.assertPinnedGoalDefinition(
-			t,
-			fixture.mustRun(t, decision.Result.Snapshot.RunID),
-			goalCommandCursorModel,
-		)
+		pinnedRun := fixture.mustRun(t, decision.Result.Snapshot.RunID)
+		fixture.assertPinnedGoalDefinition(t, &pinnedRun, goalCommandCursorModel)
 	})
 
 	t.Run("Should rewrite draft into the ordinary idle-only prompt path", func(t *testing.T) {
@@ -904,7 +901,12 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 			}
 			assertGoalCommandOutcome(t, decision, want, "")
 			run := fixture.mustRun(t, decision.Result.Snapshot.RunID)
-			snapshot, err := fixture.db.GetLoopDefinitionSnapshot(ctx, run.WorkspaceID, run.ProfileID, run.DefinitionDigest)
+			snapshot, err := fixture.db.GetLoopDefinitionSnapshot(
+				ctx,
+				run.WorkspaceID,
+				run.ProfileID,
+				run.DefinitionDigest,
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1465,7 +1467,7 @@ func (f goalCommandHandlerFixture) mustRun(t *testing.T, runID string) looppkg.R
 
 func (f goalCommandHandlerFixture) assertPinnedGoalDefinition(
 	t *testing.T,
-	run looppkg.Run,
+	run *looppkg.Run,
 	wantRuntimeModel string,
 ) {
 	t.Helper()

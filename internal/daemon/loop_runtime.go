@@ -136,6 +136,8 @@ func (d *Daemon) TaskArchive() TaskArchiveExporter {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	exporter, _ := d.registry.(TaskArchiveExporter)
-	return exporter
+	if exporter, ok := d.registry.(TaskArchiveExporter); ok {
+		return exporter
+	}
+	return nil
 }

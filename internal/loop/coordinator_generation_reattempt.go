@@ -10,7 +10,7 @@ import (
 )
 
 func buildReattemptCoordinatorPlan(
-	exec execution.Execution,
+	exec *execution.Execution,
 	run Run,
 	currentGeneration int,
 	nextGeneration int,
@@ -37,7 +37,7 @@ func buildReattemptCoordinatorPlan(
 }
 
 func buildFreshGenerationCoordinatorPlan(
-	exec execution.Execution,
+	exec *execution.Execution,
 	run Run,
 	currentGeneration int,
 	nextGeneration int,
@@ -62,7 +62,7 @@ func buildFreshGenerationCoordinatorPlan(
 }
 
 func buildNextGenerationCoordinatorPlan(
-	_ execution.Execution,
+	_ *execution.Execution,
 	run Run,
 	currentGeneration int,
 	nextGeneration int,

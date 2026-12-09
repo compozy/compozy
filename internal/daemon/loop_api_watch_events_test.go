@@ -117,7 +117,7 @@ func TestLoopWatchEventsReadModel(t *testing.T) {
 			t.Fatalf("EventsPendingOutputRef() error = %v", err)
 		}
 		state, err := loopWatchEventsReadModel(
-			looppkg.Run{Generation: 1},
+			&looppkg.Run{Generation: 1},
 			&document,
 			[]contract.LoopGenerationPayload{{
 				Generation: 1,
@@ -165,7 +165,7 @@ func TestLoopWatchEventsReadModel(t *testing.T) {
 			}},
 		}}
 		state, err := loopWatchEventsReadModel(
-			run,
+			&run,
 			watchEventsDefinition(loopWatchEventsTestWatchNodeID, string(dsl.SourceWatchEvents)),
 			generations,
 		)
@@ -203,7 +203,7 @@ func TestLoopWatchEventsReadModel(t *testing.T) {
 			Outputs:    []contract.LoopGenerationOutput{{NodeID: "watch", Status: "succeeded", OutputRef: ref}},
 		}}
 		state, err := loopWatchEventsReadModel(
-			run,
+			&run,
 			watchEventsDefinition(loopWatchEventsTestWatchNodeID, string(dsl.SourceWatchEvents)),
 			generations,
 		)
@@ -222,7 +222,7 @@ func TestLoopWatchEventsReadModel(t *testing.T) {
 			Outputs:    []contract.LoopGenerationOutput{{NodeID: "load", Status: "succeeded"}},
 		}}
 		state, err := loopWatchEventsReadModel(
-			run,
+			&run,
 			watchEventsDefinition("load", string(dsl.SourceFileImport)),
 			generations,
 		)
@@ -252,7 +252,7 @@ func TestLoopWatchEventsReadModel(t *testing.T) {
 			}},
 		}}
 		state, err := loopWatchEventsReadModel(
-			run,
+			&run,
 			watchEventsDefinition(loopWatchEventsTestWatchNodeID, string(dsl.SourceWatchEvents)),
 			generations,
 		)
@@ -280,7 +280,7 @@ func TestLoopWatchEventsReadModel(t *testing.T) {
 			},
 		}}
 		state, err := loopWatchEventsReadModel(
-			run,
+			&run,
 			watchEventsDefinition(loopWatchEventsTestWatchNodeID, string(dsl.SourceWatchEvents)),
 			generations,
 		)

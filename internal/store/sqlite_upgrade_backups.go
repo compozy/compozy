@@ -22,6 +22,20 @@ func IsSQLiteUpgradeOwnedBackup(name string) bool {
 	return isSQLiteUpgradeOwnedEntry(filepath.Base(strings.TrimSpace(name)))
 }
 
+// IsSQLiteUpgradeOwnedCoreBackup reports whether filename matches a publisher-owned core .db backup.
+func IsSQLiteUpgradeOwnedCoreBackup(name string) bool {
+	return isSQLiteUpgradeOwnedBaseDB(filepath.Base(strings.TrimSpace(name)))
+}
+
+// IsSQLiteUpgradeOwnedTelemetryBackup reports whether filename matches a publisher-owned .telemetry.db backup.
+func IsSQLiteUpgradeOwnedTelemetryBackup(name string) bool {
+	base := filepath.Base(strings.TrimSpace(name))
+	if !strings.HasSuffix(base, sqliteUpgradeTelemetryBackupSuffix) {
+		return false
+	}
+	return isSQLiteUpgradeOwnedBaseDB(strings.TrimSuffix(base, sqliteUpgradeTelemetryBackupSuffix))
+}
+
 func isSQLiteUpgradeOwnedBaseDB(name string) bool {
 	return sqliteUpgradeOwnedBaseDBPattern.MatchString(name)
 }

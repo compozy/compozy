@@ -10,7 +10,7 @@ import (
 
 func (r *CoordinatorRunner) finishIdleGenerationPlan(
 	ctx context.Context,
-	taskRun execution.Execution,
+	taskRun *execution.Execution,
 	run Run,
 	generation int,
 	resolved *ResolvedDefinition,

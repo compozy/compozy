@@ -11,7 +11,7 @@ import (
 
 func (r *CoordinatorRunner) finishSucceededGenerationPlan(
 	ctx context.Context,
-	taskRun execution.Execution,
+	taskRun *execution.Execution,
 	run Run,
 	generation int,
 	resolved *ResolvedDefinition,
@@ -110,7 +110,7 @@ func pendingBestConditionContext(
 
 func (r *CoordinatorRunner) buildStopWhenNextGenerationPlan(
 	ctx context.Context,
-	taskRun execution.Execution,
+	taskRun *execution.Execution,
 	run Run,
 	generation int,
 	graph dsl.Graph,
@@ -149,7 +149,7 @@ func (r *CoordinatorRunner) buildStopWhenNextGenerationPlan(
 
 func (r *CoordinatorRunner) buildFailedGenerationPlan(
 	ctx context.Context,
-	taskRun execution.Execution,
+	taskRun *execution.Execution,
 	run Run,
 	generation int,
 	def dsl.Definition,
@@ -230,7 +230,7 @@ func (r *CoordinatorRunner) buildFailedGenerationPlan(
 }
 
 func exactTargetUnavailableFailure(output GenerationOutput) bool {
-	failure := classifyGenerationOutputFailure(output, execution.Execution{})
+	failure := classifyGenerationOutputFailure(output, nil)
 	return failure.Class == FailureTargetUnavailable && failure.Code == targetUnavailableReasonCode
 }
 
@@ -250,6 +250,6 @@ func deferTargetUnavailableFailure(
 func shouldTerminalizeFailedGeneration(run Run, failed GenerationOutput, status string, live bool) bool {
 	return live || status != string(StatusFailed) ||
 		normalizeReattemptStrategy(run.ReattemptStrategy) == ReattemptHalt ||
-		classifyGenerationOutputFailure(failed, execution.Execution{}).Code == string(tools.ErrorCodeInvalidInput) ||
-		classifyGenerationOutputFailure(failed, execution.Execution{}).Code == string(ReasonCodeUnknownActionKind)
+		classifyGenerationOutputFailure(failed, nil).Code == string(tools.ErrorCodeInvalidInput) ||
+		classifyGenerationOutputFailure(failed, nil).Code == string(ReasonCodeUnknownActionKind)
 }

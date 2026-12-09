@@ -9,7 +9,7 @@ import (
 
 func (r *CoordinatorRunner) finishInitialControlPlan(
 	ctx context.Context,
-	exec execution.Execution,
+	exec *execution.Execution,
 	plan *CoordinatorCompletionPlan,
 	run Run,
 	generation int,

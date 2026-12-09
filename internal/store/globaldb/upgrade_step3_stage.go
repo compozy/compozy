@@ -137,7 +137,7 @@ func (c *step3Classifier) recordNodePause(
 	if _, exists := c.nodePauses[ctrlKey]; !exists {
 		actorKind := strings.TrimSpace(task.PausedBy)
 		if !isValidActorKind(actorKind) {
-			actorKind = "daemon"
+			actorKind = upgradeActorKindDaemon
 		}
 		actorID := strings.TrimSpace(task.PausedBy)
 		if actorID == "" {

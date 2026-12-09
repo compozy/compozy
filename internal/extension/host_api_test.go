@@ -284,8 +284,7 @@ func TestHostAPIHandlerLoopExecutions(t *testing.T) {
 		env := newHostAPITestEnv(t)
 		for _, method := range []string{"tasks", "tasks/get", "tasks/create", "tasks/runs"} {
 			err := env.checker.CheckHostAPI("ext-retired-task", method)
-			var retiredErr *ErrHostAPIRetiredError
-			if !errors.As(err, &retiredErr) {
+			if _, ok := errors.AsType[*ErrHostAPIRetiredError](err); !ok {
 				t.Fatalf("CheckHostAPI(%q) = %v, want ErrHostAPIRetiredError", method, err)
 			}
 			_, callErr := env.call(t, "ext-retired-task", method, map[string]any{"id": "task-1"})
@@ -304,31 +303,6 @@ func TestHostAPIHandlerLoopExecutions(t *testing.T) {
 			}
 		}
 	})
-}
-
-func (e *hostAPITestEnv) seedLoopExecution(t *testing.T, id, workspaceID, profileID string) execution.Key {
-	t.Helper()
-	ctx, now := t.Context(), e.currentTime()
-	runID := "loop-" + id
-	if _, err := e.registry.DB().ExecContext(ctx, `INSERT INTO loop_runs
-		(id, profile_id, workspace_id, loop_name, status, last_progress_at, inputs_json, created_at)
-		VALUES (?, ?, ?, 'delivery', 'done', ?, '{}', ?)`, runID, profileID, workspaceID, now, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.registry.DB().ExecContext(ctx, `INSERT INTO loop_executions
-		(id, profile_id, workspace_id, loop_run_id, kind, generation, node_id, item_index,
-		status, attempt, origin_kind, origin_ref, queued_at, ended_at, metadata_json, result_json)
-		VALUES (?, ?, ?, ?, 'worker', 1, 'work', 0, 'completed', 1, 'daemon', 'loop-coordinator', ?, ?, '{}', ?)`,
-		id, profileID, workspaceID, runID, store.FormatTimestamp(now), store.FormatTimestamp(now),
-		`{"message":"Olá世界"}`); err != nil {
-		t.Fatal(err)
-	}
-	return execution.Key{
-		ReadScope:   actorpkg.ReadScope{ProfileID: profileID},
-		WorkspaceID: workspaceID,
-		RunID:       runID,
-		ExecutionID: id,
-	}
 }
 
 func TestHostAPIHandlerSessionsListReturnsAuthorizedSessions(t *testing.T) {
@@ -3690,25 +3664,6 @@ func (e *hostAPITestEnv) call(t testing.TB, extName string, method string, param
 	return e.handler.Handle(testutil.Context(t), extName, method, eRaw)
 }
 
-func (e *hostAPITestEnv) callFromWorkspace(
-	t testing.TB,
-	extName string,
-	method string,
-	params any,
-) (any, error) {
-	t.Helper()
-
-	ctx := withHostAPIResourceSession(testutil.Context(t), &hostAPIResourceSession{
-		Actor: resources.MutationActor{
-			Kind:     resources.MutationActorKindExtension,
-			ID:       extName,
-			Source:   extensionResourceSource(extName),
-			MaxScope: resources.ResourceScope{Kind: resources.ResourceScopeKindWorkspace, ID: e.workspaceID},
-		},
-	})
-	return e.callWithContext(ctx, t, extName, method, params)
-}
-
 func (e *hostAPITestEnv) callWithContext(
 	ctx context.Context,
 	t testing.TB,
@@ -3851,41 +3806,29 @@ func (e *hostAPITestEnv) createSession(t *testing.T) *session.Session {
 	return sess
 }
 
-func (e *hostAPITestEnv) useSessionsWithoutObserver(t *testing.T) {
+func (e *hostAPITestEnv) seedLoopExecution(t *testing.T, id, workspaceID, profileID string) execution.Key {
 	t.Helper()
-
-	sessions, err := session.NewManager(
-		session.WithHomePaths(e.homePaths),
-		session.WithRuntimeMCPReader(runtimemcp.Reader{DigestKey: []byte("session-runtime-mcp-test-key")}),
-		session.WithDriver(e.driver),
-		session.WithWorkspaceResolver(e.workspaces),
-		session.WithStore(storeSessionDB),
-		session.WithSessionCatalog(e.registry),
-		session.WithSessionPromptAdmissionStore(e.registry),
-		session.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
-		session.WithNow(func() time.Time { return e.currentTime() }),
-		session.WithSessionIDGenerator(sequentialSessionIDGenerator("sess")),
-		session.WithTurnIDGenerator(sequentialSessionIDGenerator("turn")),
-	)
-	if err != nil {
-		t.Fatalf("session.NewManager(without observer) error = %v", err)
+	ctx, now := t.Context(), e.currentTime()
+	runID := "loop-" + id
+	if _, err := e.registry.DB().ExecContext(ctx, `INSERT INTO loop_runs
+		(id, profile_id, workspace_id, loop_name, status, last_progress_at, inputs_json, created_at)
+		VALUES (?, ?, ?, 'delivery', 'done', ?, '{}', ?)`, runID, profileID, workspaceID, now, now); err != nil {
+		t.Fatal(err)
 	}
-
-	sessions.SetMCPAuthorityResolver(hostAPITestMCPAuthority{sessions: sessions})
-
-	e.sessions = sessions
-	e.handler = NewHostAPIHandler(
-		e.sessions,
-		nil,
-		e.skills,
-		WithHostAPILoopExecutions(e.registry),
-		WithHostAPIProfileReader(e.profiles),
-		WithHostAPICapabilityChecker(e.checker),
-		WithHostAPIWorkspaceResolver(e.workspaces),
-		WithHostAPIResourceStore(e.resources),
-		WithHostAPINow(func() time.Time { return e.currentTime() }),
-		WithHostAPIRateLimit(1000, 1000),
-	)
+	if _, err := e.registry.DB().ExecContext(ctx, `INSERT INTO loop_executions
+		(id, profile_id, workspace_id, loop_run_id, kind, generation, node_id, item_index,
+		status, attempt, origin_kind, origin_ref, queued_at, ended_at, metadata_json, result_json)
+		VALUES (?, ?, ?, ?, 'worker', 1, 'work', 0, 'completed', 1, 'daemon', 'loop-coordinator', ?, ?, '{}', ?)`,
+		id, profileID, workspaceID, runID, store.FormatTimestamp(now), store.FormatTimestamp(now),
+		`{"message":"Olá世界"}`); err != nil {
+		t.Fatal(err)
+	}
+	return execution.Key{
+		ReadScope:   actorpkg.ReadScope{ProfileID: profileID},
+		WorkspaceID: workspaceID,
+		RunID:       runID,
+		ExecutionID: id,
+	}
 }
 
 type hostAPISessionSource struct {

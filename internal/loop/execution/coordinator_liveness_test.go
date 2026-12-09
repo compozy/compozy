@@ -47,12 +47,10 @@ func newCoordinatorLivenessHarness(t *testing.T, suffix string) *coordinatorLive
 	}
 	h.service = svc
 	res := Reservation{
-		Key: Key{
-			ReadScope:   actor.ReadScope{ProfileID: "profile-a"},
-			WorkspaceID: "ws-1",
-			RunID:       h.loopRunID,
-			ExecutionID: h.execID,
-		},
+		ReadScope:      actor.ReadScope{ProfileID: "profile-a"},
+		WorkspaceID:    "ws-1",
+		RunID:          h.loopRunID,
+		ExecutionID:    h.execID,
 		Kind:           KindCoordinator,
 		Attempt:        1,
 		MaxAttempts:    DefaultMaxAttempts,
@@ -270,7 +268,7 @@ func TestCoordinatorInFlightRegistryShouldKeepReplacementsReachable(t *testing.T
 		t.Parallel()
 
 		svc := &Service{}
-		oldLease := Lease{Key: Key{ExecutionID: "same-exec", RunID: "same-loop"}, ClaimTokenHash: "old-hash"}
+		oldLease := Lease{ExecutionID: "same-exec", RunID: "same-loop", ClaimTokenHash: "old-hash"}
 		oldCtx, oldCancel := context.WithCancelCause(t.Context())
 		defer oldCancel(nil)
 		oldKey, unregisterOld := svc.registerInFlightCoordinator(oldLease, oldCancel)
@@ -308,7 +306,7 @@ func TestCoordinatorInFlightRegistryShouldKeepReplacementsReachable(t *testing.T
 		t.Parallel()
 
 		svc := &Service{}
-		lease := Lease{Key: Key{ExecutionID: "exec-reg", RunID: "loop-reg"}}
+		lease := Lease{ExecutionID: "exec-reg", RunID: "loop-reg"}
 		var oldCause, newCause error
 		_, unregisterOld := svc.registerInFlightCoordinator(lease, func(c error) { oldCause = c })
 		_, unregisterNew := svc.registerInFlightCoordinator(lease, func(c error) { newCause = c })

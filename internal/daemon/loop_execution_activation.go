@@ -186,22 +186,18 @@ func loopExecutionEnqueuedPayload(exec *execution.Execution) (hooks.LoopExecutio
 		agentName = strings.TrimSpace(metadata.AgentName)
 	}
 	return hooks.LoopExecutionEnqueuedPayload{
-		PayloadBase: hooks.PayloadBase{
-			Event: hooks.HookLoopExecutionEnqueued,
-		},
-		LoopExecutionClaimContext: hooks.LoopExecutionClaimContext{
-			ProfileID:   key.ReadScope.ProfileID,
-			WorkspaceID: key.WorkspaceID,
-			ExecutionID: key.ExecutionID,
-			LoopRunID:   key.RunID,
-			LoopName:    loopName,
-			NodeID:      nodeID,
-			Kind:        string(kind),
-			Attempt:     exec.Attempt,
-			AgentName:   agentName,
-			OriginKind:  string(exec.Origin.Kind),
-			OriginRef:   exec.Origin.Ref,
-		},
+		Event:          hooks.HookLoopExecutionEnqueued,
+		ProfileID:      key.ReadScope.ProfileID,
+		WorkspaceID:    key.WorkspaceID,
+		ExecutionID:    key.ExecutionID,
+		LoopRunID:      key.RunID,
+		LoopName:       loopName,
+		NodeID:         nodeID,
+		Kind:           string(kind),
+		Attempt:        exec.Attempt,
+		AgentName:      agentName,
+		OriginKind:     string(exec.Origin.Kind),
+		OriginRef:      exec.Origin.Ref,
 		QueuedAt:       exec.QueuedAt,
 		IdempotencyKey: exec.IdempotencyKey,
 	}, nil

@@ -245,11 +245,10 @@ func TestDaemonNativeExtensionTools(t *testing.T) {
 		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDExtensionsInventory, toolspkg.ToolIDExtensionsInstall} {
 			err := nativeExtensionToolError(id, actorpkg.ErrPermissionDenied)
 			toolErr, ok := errors.AsType[*toolspkg.ToolError](err)
-			if !ok || toolErr.Code != toolspkg.ErrorCodeBackendFailed || !errors.Is(err, actorpkg.ErrPermissionDenied) ||
-				!strings.Contains(
-					toolErr.Message,
-					"extension access",
-				) || !strings.Contains(toolErr.Message, "operator") {
+			missingDetail := !strings.Contains(toolErr.Message, "extension access") ||
+				!strings.Contains(toolErr.Message, "operator")
+			if !ok || toolErr.Code != toolspkg.ErrorCodeBackendFailed ||
+				!errors.Is(err, actorpkg.ErrPermissionDenied) || missingDetail {
 				t.Fatalf("permission error = %#v, want compatible scope refusal", err)
 			}
 		}

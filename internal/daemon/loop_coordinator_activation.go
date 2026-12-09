@@ -18,14 +18,14 @@ type loopCoordinatorRunActivator struct {
 
 var _ looppkg.CoordinatorRunActivator = loopCoordinatorRunActivator{}
 
-func (a loopCoordinatorRunActivator) ActivateCoordinatorRun(ctx context.Context, exec execution.Execution) {
+func (a loopCoordinatorRunActivator) ActivateCoordinatorRun(ctx context.Context, exec *execution.Execution) {
 	if a.state == nil || a.state.loops == nil || a.state.loops.coordinatorBackstop == nil {
-		a.logFailure(&exec, "coordinator backstop is unavailable", nil)
+		a.logFailure(exec, "coordinator backstop is unavailable", nil)
 		return
 	}
 	actor, err := actorpkg.DeriveDaemonContext("loop-control-activation", "loop.control")
 	if err != nil {
-		a.logFailure(&exec, "derive coordinator activation actor", err)
+		a.logFailure(exec, "derive coordinator activation actor", err)
 		return
 	}
 	activationCtx, cancel := context.WithTimeout(
@@ -38,7 +38,7 @@ func (a loopCoordinatorRunActivator) ActivateCoordinatorRun(ctx context.Context,
 		time.Now().UTC(),
 		actor,
 	); err != nil {
-		a.logFailure(&exec, "start coordinator backstop", err)
+		a.logFailure(exec, "start coordinator backstop", err)
 	}
 }
 

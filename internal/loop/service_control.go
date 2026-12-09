@@ -289,7 +289,7 @@ func (s *service) reactivateCoordinatorControl(
 	if s.coordinatorActivator != nil {
 		activationCtx, cancel := loopPostCommitContext(ctx)
 		defer cancel()
-		s.coordinatorActivator.ActivateCoordinatorRun(activationCtx, result.Run)
+		s.coordinatorActivator.ActivateCoordinatorRun(activationCtx, &result.Run)
 	}
 	return nil
 }
@@ -340,7 +340,7 @@ func (s *service) reactivateGoalControl(
 	if s.goalRunActivator != nil {
 		activationCtx, cancel := loopPostCommitContext(ctx)
 		defer cancel()
-		s.goalRunActivator.ActivateGoalRun(activationCtx, result.Run)
+		s.goalRunActivator.ActivateGoalRun(activationCtx, &result.Run)
 	}
 	return true, nil
 }

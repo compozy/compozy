@@ -1129,108 +1129,111 @@ func TestManagedHeartbeatAuthoringServiceSafetyBoundaries(t *testing.T) {
 		assertHeartbeatFileContent(t, externalHeartbeatPath, "external sentinel")
 	})
 
-	t.Run("Should preserve session health, wake audit, and execution leases across authoring writes", func(t *testing.T) {
-		t.Parallel()
+	t.Run(
+		"Should preserve session health, wake audit, and execution leases across authoring writes",
+		func(t *testing.T) {
+			t.Parallel()
 
-		fixture := newHeartbeatFixture(t)
-		session := compozystore.SessionInfo{
-			ID:            "sess-authoring",
-			AgentName:     "coder",
-			Provider:      "claude",
-			WorkspaceID:   fixture.workspaceID,
-			ProfileID:     compozystore.DefaultProfileID,
-			RuntimeStatus: compozystore.SessionRuntimeUnbound,
-			State:         "active",
-			CreatedAt:     fixture.now,
-			UpdatedAt:     fixture.now,
-		}
-		if err := fixture.db.RegisterSession(fixture.ctx, &(session)); err != nil {
-			t.Fatalf("RegisterSession() error = %v", err)
-		}
-		healthBefore, err := fixture.db.UpsertSessionHealth(
-			fixture.ctx,
-			managedHeartbeatSessionHealth(fixture.workspaceID, session.ID, fixture.now.Add(time.Minute)),
-		)
-		if err != nil {
-			t.Fatalf("UpsertSessionHealth(before) error = %v", err)
-		}
+			fixture := newHeartbeatFixture(t)
+			session := compozystore.SessionInfo{
+				ID:            "sess-authoring",
+				AgentName:     "coder",
+				Provider:      "claude",
+				WorkspaceID:   fixture.workspaceID,
+				ProfileID:     compozystore.DefaultProfileID,
+				RuntimeStatus: compozystore.SessionRuntimeUnbound,
+				State:         "active",
+				CreatedAt:     fixture.now,
+				UpdatedAt:     fixture.now,
+			}
+			if err := fixture.db.RegisterSession(fixture.ctx, &(session)); err != nil {
+				t.Fatalf("RegisterSession() error = %v", err)
+			}
+			healthBefore, err := fixture.db.UpsertSessionHealth(
+				fixture.ctx,
+				managedHeartbeatSessionHealth(fixture.workspaceID, session.ID, fixture.now.Add(time.Minute)),
+			)
+			if err != nil {
+				t.Fatalf("UpsertSessionHealth(before) error = %v", err)
+			}
 
-		claimedAt := time.Date(2026, 5, 2, 14, 0, 0, 0, time.UTC)
-		execRecord := seedHeartbeatLeasedRunningExecution(
-			fixture.ctx,
-			t,
-			fixture.db,
-			fixture.workspaceID,
-			session.ID,
-			claimedAt,
-		)
+			claimedAt := time.Date(2026, 5, 2, 14, 0, 0, 0, time.UTC)
+			execRecord := seedHeartbeatLeasedRunningExecution(
+				fixture.ctx,
+				t,
+				fixture.db,
+				fixture.workspaceID,
+				session.ID,
+				claimedAt,
+			)
 
-		first, err := fixture.authoring.Put(fixture.ctx, heartbeat.PutRequest{
-			Target: fixture.target,
-			Body:   validHeartbeatBody("Initial safety policy", "Initial policy does not touch runtime state."),
-		})
-		if err != nil {
-			t.Fatalf("Put(first) error = %v", err)
-		}
-		second, err := fixture.authoring.Put(fixture.ctx, heartbeat.PutRequest{
-			Target: fixture.target,
-			Body: validHeartbeatBody(
-				"Updated safety policy",
-				"Updated policy remains advisory and does not touch runtime state.",
-			),
-			ExpectedDigest: first.Policy.Digest,
-		})
-		if err != nil {
-			t.Fatalf("Put(second) error = %v", err)
-		}
-		if second.Policy.Digest == first.Policy.Digest {
-			t.Fatalf("Put(second).Policy.Digest = %q, want changed digest", second.Policy.Digest)
-		}
+			first, err := fixture.authoring.Put(fixture.ctx, heartbeat.PutRequest{
+				Target: fixture.target,
+				Body:   validHeartbeatBody("Initial safety policy", "Initial policy does not touch runtime state."),
+			})
+			if err != nil {
+				t.Fatalf("Put(first) error = %v", err)
+			}
+			second, err := fixture.authoring.Put(fixture.ctx, heartbeat.PutRequest{
+				Target: fixture.target,
+				Body: validHeartbeatBody(
+					"Updated safety policy",
+					"Updated policy remains advisory and does not touch runtime state.",
+				),
+				ExpectedDigest: first.Policy.Digest,
+			})
+			if err != nil {
+				t.Fatalf("Put(second) error = %v", err)
+			}
+			if second.Policy.Digest == first.Policy.Digest {
+				t.Fatalf("Put(second).Policy.Digest = %q, want changed digest", second.Policy.Digest)
+			}
 
-		healthAfter, err := fixture.db.GetSessionHealth(fixture.ctx, session.ID)
-		if err != nil {
-			t.Fatalf("GetSessionHealth(after) error = %v", err)
-		}
-		if healthAfter.Health != healthBefore.Health ||
-			healthAfter.State != healthBefore.State ||
-			healthAfter.ActivePrompt != healthBefore.ActivePrompt ||
-			healthAfter.EligibleForWake != healthBefore.EligibleForWake ||
-			!healthAfter.UpdatedAt.Equal(healthBefore.UpdatedAt) {
-			t.Fatalf("session health after authoring = %#v, want unchanged %#v", healthAfter, healthBefore)
-		}
-		states, err := fixture.db.ListHeartbeatWakeState(fixture.ctx, heartbeat.WakeStateListQuery{
-			WorkspaceID: fixture.workspaceID,
-			AgentName:   "coder",
-		})
-		if err != nil {
-			t.Fatalf("ListHeartbeatWakeState() error = %v", err)
-		}
-		if got := len(states); got != 0 {
-			t.Fatalf("len(ListHeartbeatWakeState()) = %d, want 0", got)
-		}
-		events, err := fixture.db.ListHeartbeatWakeEvents(fixture.ctx, heartbeat.WakeEventListQuery{
-			WorkspaceID: fixture.workspaceID,
-			AgentName:   "coder",
-		})
-		if err != nil {
-			t.Fatalf("ListHeartbeatWakeEvents() error = %v", err)
-		}
-		if got := len(events); got != 0 {
-			t.Fatalf("len(ListHeartbeatWakeEvents()) = %d, want 0", got)
-		}
-		gotExec, err := fixture.db.GetExecution(fixture.ctx, execRecord.ID)
-		if err != nil {
-			t.Fatalf("GetExecution() error = %v", err)
-		}
-		if gotExec.Status != execRecord.Status ||
-			gotExec.SessionID != execRecord.SessionID ||
-			gotExec.ClaimTokenHash != execRecord.ClaimTokenHash ||
-			!gotExec.LeaseUntil.Equal(execRecord.LeaseUntil) ||
-			!gotExec.HeartbeatAt.Equal(execRecord.HeartbeatAt) ||
-			gotExec.ClaimedBy != execRecord.ClaimedBy {
-			t.Fatalf("execution after authoring = %#v, want ownership and lease unchanged", gotExec)
-		}
-	})
+			healthAfter, err := fixture.db.GetSessionHealth(fixture.ctx, session.ID)
+			if err != nil {
+				t.Fatalf("GetSessionHealth(after) error = %v", err)
+			}
+			if healthAfter.Health != healthBefore.Health ||
+				healthAfter.State != healthBefore.State ||
+				healthAfter.ActivePrompt != healthBefore.ActivePrompt ||
+				healthAfter.EligibleForWake != healthBefore.EligibleForWake ||
+				!healthAfter.UpdatedAt.Equal(healthBefore.UpdatedAt) {
+				t.Fatalf("session health after authoring = %#v, want unchanged %#v", healthAfter, healthBefore)
+			}
+			states, err := fixture.db.ListHeartbeatWakeState(fixture.ctx, heartbeat.WakeStateListQuery{
+				WorkspaceID: fixture.workspaceID,
+				AgentName:   "coder",
+			})
+			if err != nil {
+				t.Fatalf("ListHeartbeatWakeState() error = %v", err)
+			}
+			if got := len(states); got != 0 {
+				t.Fatalf("len(ListHeartbeatWakeState()) = %d, want 0", got)
+			}
+			events, err := fixture.db.ListHeartbeatWakeEvents(fixture.ctx, heartbeat.WakeEventListQuery{
+				WorkspaceID: fixture.workspaceID,
+				AgentName:   "coder",
+			})
+			if err != nil {
+				t.Fatalf("ListHeartbeatWakeEvents() error = %v", err)
+			}
+			if got := len(events); got != 0 {
+				t.Fatalf("len(ListHeartbeatWakeEvents()) = %d, want 0", got)
+			}
+			gotExec, err := fixture.db.GetExecution(fixture.ctx, execRecord.ID)
+			if err != nil {
+				t.Fatalf("GetExecution() error = %v", err)
+			}
+			if gotExec.Status != execRecord.Status ||
+				gotExec.SessionID != execRecord.SessionID ||
+				gotExec.ClaimTokenHash != execRecord.ClaimTokenHash ||
+				!gotExec.LeaseUntil.Equal(execRecord.LeaseUntil) ||
+				!gotExec.HeartbeatAt.Equal(execRecord.HeartbeatAt) ||
+				gotExec.ClaimedBy != execRecord.ClaimedBy {
+				t.Fatalf("execution after authoring = %#v, want ownership and lease unchanged", gotExec)
+			}
+		},
+	)
 }
 
 func seedHeartbeatLeasedRunningExecution(
@@ -2254,7 +2257,10 @@ func managedHeartbeatStaleSessionHealth(
 	return health
 }
 
-type heartbeatPolicyResolverFunc func(context.Context, heartbeat.AuthoringTarget) (heartbeat.ResolvedPolicy, bool, error)
+type heartbeatPolicyResolverFunc func(
+	context.Context,
+	heartbeat.AuthoringTarget,
+) (heartbeat.ResolvedPolicy, bool, error)
 
 func (f heartbeatPolicyResolverFunc) ResolveHeartbeatPolicy(
 	ctx context.Context,

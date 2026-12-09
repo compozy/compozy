@@ -152,7 +152,7 @@ func (v *loopRunScanValues) toRun() (looppkg.Run, error) {
 	}
 	run.PauseRequested = v.pauseRequested != 0
 	if v.pauseReason.Valid {
-		run.PauseReason = strings.TrimSpace(v.pauseReason.String)
+		run.SetPauseReason(strings.TrimSpace(v.pauseReason.String))
 	}
 	if err := applyLoopRunControlScan(&run, v); err != nil {
 		return looppkg.Run{}, err

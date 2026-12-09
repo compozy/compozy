@@ -58,7 +58,7 @@ func (r *loopActionRuntime) resumeConfirmedDeadAction(
 		return false, fmt.Errorf("daemon: Loop store does not support confirmed-death continuation")
 	}
 	request, err := looppkg.DeadNodeResumeRequestForExecution(
-		*exec,
+		exec,
 		workspaceID,
 		sessionID,
 		checkpoint,
@@ -174,7 +174,7 @@ func (r *loopActionRuntime) recoverInterruptedRun(
 func (r *loopActionRuntime) pauseInterruptedRun(
 	ctx context.Context, exec *execution.Execution, actor actorpkg.Context, workspaceID string, limit int,
 ) error {
-	request, err := looppkg.DeadNodeResumeRequestForExecution(*exec, looppkg.WorkspaceID(workspaceID),
+	request, err := looppkg.DeadNodeResumeRequestForExecution(exec, looppkg.WorkspaceID(workspaceID),
 		exec.SessionID, nil, limit, "Restart continuation requires review.", actor, r.now().UTC())
 	if err != nil {
 		return err

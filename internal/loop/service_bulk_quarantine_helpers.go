@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/actor"
@@ -187,8 +188,8 @@ func resolveCandidateItemIndex(candidate QuarantinedNodeCandidate) int {
 	if err != nil {
 		return 0
 	}
-	for i := len(entry.Episodes) - 1; i >= 0; i-- {
-		attempts := entry.Episodes[i].Attempts
+	for _, episode := range slices.Backward(entry.Episodes) {
+		attempts := episode.Attempts
 		if len(attempts) > 0 {
 			return max(0, attempts[len(attempts)-1].ItemIndex)
 		}

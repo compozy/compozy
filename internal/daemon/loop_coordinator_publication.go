@@ -64,10 +64,8 @@ func (p loopCoordinatorPublication) PublishLoopCoordinator(
 	if result.Execution.Status == execution.StatusCompleted {
 		tokensUsed := max(result.Execution.TokensUsed, result.TokensUsed)
 		_, err := p.notifier.DispatchLoopExecutionCompleted(ctx, hooks.LoopExecutionTerminalPayload{
-			PayloadBase: hooks.PayloadBase{
-				Event:     hooks.HookLoopExecutionCompleted,
-				Timestamp: p.now().UTC(),
-			},
+			Event:       hooks.HookLoopExecutionCompleted,
+			Timestamp:   p.now().UTC(),
 			ProfileID:   owner.ReadScope.ProfileID,
 			WorkspaceID: owner.WorkspaceID,
 			ExecutionID: owner.ExecutionID,
@@ -121,25 +119,21 @@ func (p loopCoordinatorPublication) publishTerminal(
 		return nil
 	}
 	_, err := p.notifier.DispatchLoopTerminal(ctx, hooks.LoopTerminalPayload{
-		PayloadBase: hooks.PayloadBase{
-			Event:     hooks.HookLoopTerminal,
-			Timestamp: p.now().UTC(),
-		},
-		LoopContext: hooks.LoopContext{
-			ProfileID:       owner.ReadScope.ProfileID,
-			WorkspaceID:     owner.WorkspaceID,
-			LoopRunID:       owner.RunID,
-			LoopName:        committed.Name,
-			ParentLoopRunID: committed.ParentRunID,
-			ExecutionID:     owner.ExecutionID,
-			RunKind:         string(execution.KindCoordinator),
-			Generation:      committed.Generation,
-			ActorKind:       string(principal.Actor.Kind),
-			ActorID:         principal.Actor.Ref,
-			OriginKind:      string(principal.Origin.Kind),
-			OriginRef:       principal.Origin.Ref,
-		},
-		Status: string(committed.Status),
+		Event:           hooks.HookLoopTerminal,
+		Timestamp:       p.now().UTC(),
+		ProfileID:       owner.ReadScope.ProfileID,
+		WorkspaceID:     owner.WorkspaceID,
+		LoopRunID:       owner.RunID,
+		LoopName:        committed.Name,
+		ParentLoopRunID: committed.ParentRunID,
+		ExecutionID:     owner.ExecutionID,
+		RunKind:         string(execution.KindCoordinator),
+		Generation:      committed.Generation,
+		ActorKind:       string(principal.Actor.Kind),
+		ActorID:         principal.Actor.Ref,
+		OriginKind:      string(principal.Origin.Kind),
+		OriginRef:       principal.Origin.Ref,
+		Status:          string(committed.Status),
 	})
 	return err
 }

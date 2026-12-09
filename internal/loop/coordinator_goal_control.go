@@ -31,7 +31,7 @@ func selectGoalControlTerminal(candidates []goalControlCandidate) *CoordinatorTe
 func resolveGoalActionControl(
 	parent Run,
 	output GenerationOutput,
-	run execution.Execution,
+	run *execution.Execution,
 ) (GenerationOutput, *CoordinatorTerminal, error) {
 	wasAwaitingGoal := output.Status == generationOutputAwaitingGoal
 	control, err := DecodeActionControlResult(run.ResultValue())

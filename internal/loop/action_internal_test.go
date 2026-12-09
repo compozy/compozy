@@ -293,11 +293,11 @@ func TestActionSchemaAndJSONInternalsShouldCoverStructuredExtraction(t *testing.
 			ID: "run-worker", Kind: execution.KindWorker, LoopRunID: "looprun-worker", Metadata: metadata,
 		}
 		valid := execution.ActionResult{Value: json.RawMessage(`{"status":"done","summary":"complete"}`)}
-		if err := ValidateActionRunResult(run, valid); err != nil {
+		if err := ValidateActionRunResult(&run, valid); err != nil {
 			t.Fatalf("ValidateActionRunResult(valid) error = %v", err)
 		}
 		invalid := execution.ActionResult{Value: json.RawMessage(`{"status":"done"}`)}
-		err := ValidateActionRunResult(run, invalid)
+		err := ValidateActionRunResult(&run, invalid)
 		if !errors.Is(err, ErrActionInvalidOutput) {
 			t.Fatalf("ValidateActionRunResult(invalid) error = %v, want ErrActionInvalidOutput", err)
 		}
@@ -321,13 +321,13 @@ func TestActionSchemaAndJSONInternalsShouldCoverStructuredExtraction(t *testing.
 		result := execution.ActionResult{Value: json.RawMessage(
 			`{"answer":"done","subagents":[],"subagents_complete":true,"await_timed_out":false}`,
 		)}
-		if err := ValidateActionRunResult(run, result); err != nil {
+		if err := ValidateActionRunResult(&run, result); err != nil {
 			t.Fatalf("ValidateActionRunResult() error = %v", err)
 		}
 		invalid := execution.ActionResult{Value: json.RawMessage(
 			`{"answer":12,"subagents":[],"subagents_complete":true,"await_timed_out":false}`,
 		)}
-		if err := ValidateActionRunResult(run, invalid); !errors.Is(err, ErrActionInvalidOutput) {
+		if err := ValidateActionRunResult(&run, invalid); !errors.Is(err, ErrActionInvalidOutput) {
 			t.Fatalf("ValidateActionRunResult() error = %v, want ErrActionInvalidOutput", err)
 		}
 	})

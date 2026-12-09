@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/compozy/compozy/internal/fileutil"
 )
@@ -51,7 +52,17 @@ func (e *SQLiteUpgradeError) Unwrap() error { return e.Cause }
 
 // IsSQLiteUpgradeInUse reports whether err indicates SQLite lock contention or file sharing conflict.
 func IsSQLiteUpgradeInUse(err error) bool {
-	return IsSQLiteBusy(err) || sqliteUpgradeSharingViolation(err)
+	if IsSQLiteBusy(err) || sqliteUpgradeSharingViolation(err) {
+		return true
+	}
+	if err == nil {
+		return false
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "sqlite_busy") ||
+		strings.Contains(lower, "sqlite_locked") ||
+		strings.Contains(lower, "database is locked") ||
+		strings.Contains(lower, "database table is locked")
 }
 
 // SQLiteUpgradeCloseBeforeRename reports whether the host OS requires closing the live SQLite handle

@@ -64,19 +64,41 @@ func TestContextForSessionActiveLeaseMetadataContract(t *testing.T) {
 			t.Fatalf("LoopExecution = %#v, want active lease summary", payload.LoopExecution)
 		}
 		if payload.LoopExecution.Lease.ExecutionID != execRecord.ID {
-			t.Fatalf("LoopExecution.Lease.ExecutionID = %q, want %q", payload.LoopExecution.Lease.ExecutionID, execRecord.ID)
+			t.Fatalf(
+				"LoopExecution.Lease.ExecutionID = %q, want %q",
+				payload.LoopExecution.Lease.ExecutionID,
+				execRecord.ID,
+			)
 		}
 		if payload.LoopExecution.Lease.ClaimTokenHash != execRecord.ClaimTokenHash {
-			t.Fatalf("LoopExecution.Lease.ClaimTokenHash = %q, want %q", payload.LoopExecution.Lease.ClaimTokenHash, execRecord.ClaimTokenHash)
+			t.Fatalf(
+				"LoopExecution.Lease.ClaimTokenHash = %q, want %q",
+				payload.LoopExecution.Lease.ClaimTokenHash,
+				execRecord.ClaimTokenHash,
+			)
 		}
-		if payload.LoopExecution.Lease.LeaseUntil == nil || !payload.LoopExecution.Lease.LeaseUntil.Equal(leaseUntil) {
-			t.Fatalf("LoopExecution.Lease.LeaseUntil = %#v, want %s", payload.LoopExecution.Lease.LeaseUntil, leaseUntil)
+		if payload.LoopExecution.Lease.LeaseUntil == nil ||
+			!payload.LoopExecution.Lease.LeaseUntil.Equal(leaseUntil) {
+			t.Fatalf(
+				"LoopExecution.Lease.LeaseUntil = %#v, want %s",
+				payload.LoopExecution.Lease.LeaseUntil,
+				leaseUntil,
+			)
 		}
-		if payload.LoopExecution.Lease.HeartbeatAt == nil || !payload.LoopExecution.Lease.HeartbeatAt.Equal(heartbeatAt) {
-			t.Fatalf("LoopExecution.Lease.HeartbeatAt = %#v, want %s", payload.LoopExecution.Lease.HeartbeatAt, heartbeatAt)
+		if payload.LoopExecution.Lease.HeartbeatAt == nil ||
+			!payload.LoopExecution.Lease.HeartbeatAt.Equal(heartbeatAt) {
+			t.Fatalf(
+				"LoopExecution.Lease.HeartbeatAt = %#v, want %s",
+				payload.LoopExecution.Lease.HeartbeatAt,
+				heartbeatAt,
+			)
 		}
 		if len(payload.ActiveExecutionLeases) != 1 || payload.ActiveExecutionLeases[0].ExecutionID != execRecord.ID {
-			t.Fatalf("ActiveExecutionLeases = %#v, want single active lease %q", payload.ActiveExecutionLeases, execRecord.ID)
+			t.Fatalf(
+				"ActiveExecutionLeases = %#v, want single active lease %q",
+				payload.ActiveExecutionLeases,
+				execRecord.ID,
+			)
 		}
 	})
 }

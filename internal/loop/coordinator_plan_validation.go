@@ -30,40 +30,8 @@ func (p CoordinatorCompletionPlan) Validate(path string) error {
 			return err
 		}
 	}
-	for idx, spec := range p.NodeCells {
-		if err := spec.Validate(fmt.Sprintf("%s.node_cells[%d]", path, idx)); err != nil {
-			return err
-		}
-	}
-	for idx, spec := range p.NodeExecutions {
-		if err := spec.Validate(fmt.Sprintf("%s.node_executions[%d]", path, idx)); err != nil {
-			return err
-		}
-	}
-	for idx, spec := range p.RunStops {
-		if err := spec.Validate(fmt.Sprintf("%s.run_stops[%d]", path, idx)); err != nil {
-			return err
-		}
-	}
-	for idx, spec := range p.ParentCloses {
-		if err := spec.Validate(fmt.Sprintf("%s.parent_closes[%d]", path, idx)); err != nil {
-			return err
-		}
-	}
-	for idx, spec := range p.LaneCancels {
-		if err := spec.Validate(fmt.Sprintf("%s.lane_cancels[%d]", path, idx)); err != nil {
-			return err
-		}
-	}
-	for idx, spec := range p.PostCommitWakes {
-		if err := spec.Validate(fmt.Sprintf("%s.post_commit_wakes[%d]", path, idx)); err != nil {
-			return err
-		}
-	}
-	for idx, spec := range p.PostCommitTimers {
-		if err := spec.Validate(fmt.Sprintf("%s.post_commit_timers[%d]", path, idx)); err != nil {
-			return err
-		}
+	if err := p.validateSpecs(path); err != nil {
+		return err
 	}
 	if p.NextCoordinator != nil {
 		if err := p.NextCoordinator.Validate(path + ".next_coordinator"); err != nil {
@@ -72,6 +40,37 @@ func (p CoordinatorCompletionPlan) Validate(path string) error {
 	}
 	if p.Terminal != nil {
 		if err := p.Terminal.Validate(path + ".terminal"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p CoordinatorCompletionPlan) validateSpecs(path string) error {
+	if err := validateCoordinatorSpecSlice(p.NodeCells, path+".node_cells"); err != nil {
+		return err
+	}
+	if err := validateCoordinatorSpecSlice(p.NodeExecutions, path+".node_executions"); err != nil {
+		return err
+	}
+	if err := validateCoordinatorSpecSlice(p.RunStops, path+".run_stops"); err != nil {
+		return err
+	}
+	if err := validateCoordinatorSpecSlice(p.ParentCloses, path+".parent_closes"); err != nil {
+		return err
+	}
+	if err := validateCoordinatorSpecSlice(p.LaneCancels, path+".lane_cancels"); err != nil {
+		return err
+	}
+	if err := validateCoordinatorSpecSlice(p.PostCommitWakes, path+".post_commit_wakes"); err != nil {
+		return err
+	}
+	return validateCoordinatorSpecSlice(p.PostCommitTimers, path+".post_commit_timers")
+}
+
+func validateCoordinatorSpecSlice[T interface{ Validate(string) error }](items []T, prefix string) error {
+	for idx, spec := range items {
+		if err := spec.Validate(fmt.Sprintf("%s[%d]", prefix, idx)); err != nil {
 			return err
 		}
 	}
@@ -103,7 +102,11 @@ func (p CoordinatorCompletionPlan) validateShape(path string) error {
 
 func (s CoordinatorCellSpec) Validate(path string) error {
 	if strings.TrimSpace(string(s.NodeID)) == "" || s.Generation < 1 || s.ItemIndex < 0 {
-		return fmt.Errorf("%w: %s requires positive generation, node_id, and nonnegative item_index", ErrValidation, path)
+		return fmt.Errorf(
+			"%w: %s requires positive generation, node_id, and nonnegative item_index",
+			ErrValidation,
+			path,
+		)
 	}
 	if strings.TrimSpace(s.Label) == "" {
 		return fmt.Errorf("%w: %s.label is required", ErrValidation, path)
@@ -122,6 +125,16 @@ func (s CoordinatorEnqueueSpec) Validate(path string) error {
 	if !kind.Valid() {
 		return fmt.Errorf("%w: %s.kind %q is invalid", ErrValidation, path, s.Kind)
 	}
+	if err := s.validateReferenceSizes(path); err != nil {
+		return err
+	}
+	if err := s.validateCellIdentity(kind, path); err != nil {
+		return err
+	}
+	return validateCoordinatorMetadataJSON(s.Metadata, path+".metadata")
+}
+
+func (s CoordinatorEnqueueSpec) validateReferenceSizes(path string) error {
 	if err := validateCoordinatorReferenceSize(s.ExecutionID, path+".execution_id"); err != nil {
 		return err
 	}
@@ -131,9 +144,10 @@ func (s CoordinatorEnqueueSpec) Validate(path string) error {
 	if err := validateCoordinatorReferenceSize(s.IdempotencyKey, path+".idempotency_key"); err != nil {
 		return err
 	}
-	if err := validateCoordinatorReferenceSize(s.DesignationGroupID, path+".designation_group_id"); err != nil {
-		return err
-	}
+	return validateCoordinatorReferenceSize(s.DesignationGroupID, path+".designation_group_id")
+}
+
+func (s CoordinatorEnqueueSpec) validateCellIdentity(kind execution.Kind, path string) error {
 	if kind == execution.KindCoordinator {
 		if strings.TrimSpace(s.LoopRunID) == "" {
 			return fmt.Errorf("%w: %s.loop_run_id is required for coordinator executions", ErrValidation, path)
@@ -142,27 +156,27 @@ func (s CoordinatorEnqueueSpec) Validate(path string) error {
 			s.CellEpoch != 0 || s.GoalControlEpoch != nil {
 			return fmt.Errorf("%w: %s coordinator execution must not carry cell identity", ErrValidation, path)
 		}
-	} else {
-		if strings.TrimSpace(s.NodeID) == "" {
-			return fmt.Errorf("%w: %s.node_id is required for action executions", ErrValidation, path)
-		}
-		if s.Generation == nil || *s.Generation < 1 {
-			return fmt.Errorf("%w: %s.generation must be positive", ErrValidation, path)
-		}
-		if s.ItemIndex == nil || *s.ItemIndex < 0 {
-			return fmt.Errorf("%w: %s.item_index must be nonnegative", ErrValidation, path)
-		}
-		if s.Attempt < 0 || s.CellEpoch < 0 {
-			return fmt.Errorf("%w: %s attempt and cell_epoch must be nonnegative", ErrValidation, path)
-		}
-		if kind == execution.KindWorker && s.GoalControlEpoch != nil {
-			return fmt.Errorf("%w: %s worker execution must not carry goal_control_epoch", ErrValidation, path)
-		}
-		if kind == execution.KindGoalSegment && (s.GoalControlEpoch == nil || *s.GoalControlEpoch < 1) {
-			return fmt.Errorf("%w: %s.goal_control_epoch is required for goal segments", ErrValidation, path)
-		}
+		return nil
 	}
-	return validateCoordinatorMetadataJSON(s.Metadata, path+".metadata")
+	if strings.TrimSpace(s.NodeID) == "" {
+		return fmt.Errorf("%w: %s.node_id is required for action executions", ErrValidation, path)
+	}
+	if s.Generation == nil || *s.Generation < 1 {
+		return fmt.Errorf("%w: %s.generation must be positive", ErrValidation, path)
+	}
+	if s.ItemIndex == nil || *s.ItemIndex < 0 {
+		return fmt.Errorf("%w: %s.item_index must be nonnegative", ErrValidation, path)
+	}
+	if s.Attempt < 0 || s.CellEpoch < 0 {
+		return fmt.Errorf("%w: %s attempt and cell_epoch must be nonnegative", ErrValidation, path)
+	}
+	if kind == execution.KindWorker && s.GoalControlEpoch != nil {
+		return fmt.Errorf("%w: %s worker execution must not carry goal_control_epoch", ErrValidation, path)
+	}
+	if kind == execution.KindGoalSegment && (s.GoalControlEpoch == nil || *s.GoalControlEpoch < 1) {
+		return fmt.Errorf("%w: %s.goal_control_epoch is required for goal segments", ErrValidation, path)
+	}
+	return nil
 }
 
 func (s CoordinatorStopSpec) Validate(path string) error {

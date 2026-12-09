@@ -39,7 +39,7 @@ func TestCoordinatorRunnerShouldParkWaitControls(t *testing.T) {
 	runner := newCoordinatorRunnerForControlTest(
 		t,
 		loopRun,
-		coordinatorRun,
+		&coordinatorRun,
 		nil,
 		coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 			{Generation: 1, NodeID: "wait_for_ack", Status: generationOutputPending, Attempt: 1},
@@ -48,7 +48,7 @@ func TestCoordinatorRunnerShouldParkWaitControls(t *testing.T) {
 		resolved,
 	)
 	runner.now = func() time.Time { return now }
-	plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+	plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -77,13 +77,13 @@ func TestCoordinatorRunnerShouldParkWaitControls(t *testing.T) {
 	initialRunner := newCoordinatorRunnerForControlTest(
 		t,
 		initialRun,
-		initialCoordinator,
+		&initialCoordinator,
 		nil,
 		coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{}},
 		resolved,
 	)
 	initialRunner.now = func() time.Time { return now }
-	initialPlan, err := initialRunner.Run(t.Context(), string(initialCoordinator.ID))
+	initialPlan, err := initialRunner.Run(t.Context(), initialCoordinator.ID)
 	if err != nil {
 		t.Fatalf("Run(initial wait) error = %v", err)
 	}
@@ -121,7 +121,7 @@ func TestCoordinatorRunnerShouldParkWaitControls(t *testing.T) {
 	templatedRunner := newCoordinatorRunnerForControlTest(
 		t,
 		templatedRun,
-		templatedCoordinator,
+		&templatedCoordinator,
 		nil,
 		coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {{
 			Generation: 1, NodeID: "wait_until_deadline", Status: generationOutputPending, Attempt: 1,
@@ -129,7 +129,7 @@ func TestCoordinatorRunnerShouldParkWaitControls(t *testing.T) {
 		templatedResolved,
 	)
 	templatedRunner.now = func() time.Time { return now }
-	templatedPlan, err := templatedRunner.Run(t.Context(), string(templatedCoordinator.ID))
+	templatedPlan, err := templatedRunner.Run(t.Context(), templatedCoordinator.ID)
 	if err != nil {
 		t.Fatalf("Run(templated until) error = %v", err)
 	}
@@ -196,7 +196,7 @@ func TestCoordinatorRunnerShouldParkAskRequests(t *testing.T) {
 			defaults := DefaultLoopDefaults()
 			defaults.Delivery.RequestExpireAfter = new("72h")
 			runner := newCoordinatorRunnerForControlTestWithDefaults(
-				t, loopRun, coordinatorRun, nil,
+				t, loopRun, &coordinatorRun, nil,
 				coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 					{Generation: 1, NodeID: "select", Status: generationOutputPending, Attempt: 1},
 					{Generation: 1, NodeID: "publish", Status: generationOutputPending, Attempt: 1},
@@ -206,7 +206,7 @@ func TestCoordinatorRunnerShouldParkAskRequests(t *testing.T) {
 			)
 			runner.now = func() time.Time { return now }
 
-			plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+			plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 			if err != nil {
 				t.Fatalf("Run() error = %v", err)
 			}
@@ -287,14 +287,14 @@ func TestCoordinatorRunnerShouldGateReviewedActionsBeforeEnqueue(t *testing.T) {
 			})
 			coordinatorRun := controlCoordinatorRun(loopRun, 1)
 			runner := newCoordinatorRunnerForControlTest(
-				t, loopRun, coordinatorRun, nil,
+				t, loopRun, &coordinatorRun, nil,
 				coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {{
 					Generation: 1, NodeID: "publish", Status: generationOutputPending, Attempt: 1,
 				}}}}, resolved,
 			)
 			runner.now = func() time.Time { return now }
 
-			plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+			plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 			if err != nil {
 				t.Fatalf("Run() error = %v", err)
 			}
@@ -356,7 +356,7 @@ func TestCoordinatorRunnerShouldParkGateApprovalWait(t *testing.T) {
 	runner := newCoordinatorRunnerForTestWithDefinition(
 		t,
 		loopRun,
-		coordinatorRun,
+		&coordinatorRun,
 		nil,
 		coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 			{Generation: 1, NodeID: "approval", Status: generationOutputPending, Attempt: 1},
@@ -383,7 +383,7 @@ func TestCoordinatorRunnerShouldParkGateApprovalWait(t *testing.T) {
 	)
 	runner.now = func() time.Time { return now }
 
-	plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+	plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -483,7 +483,7 @@ func TestCoordinatorRunnerShouldDriveFanOutAndCollectControls(t *testing.T) {
 		runner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			map[string]execution.Execution{coordinatorRun.ID: coordinatorRun, loadRun.ID: loadRun},
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{
@@ -499,7 +499,7 @@ func TestCoordinatorRunnerShouldDriveFanOutAndCollectControls(t *testing.T) {
 			resolved,
 		)
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -549,7 +549,7 @@ func TestCoordinatorRunnerShouldDriveFanOutAndCollectControls(t *testing.T) {
 		secondRunner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			nextCoordinatorRun,
+			&nextCoordinatorRun,
 			map[string]execution.Execution{
 				nextCoordinatorRun.ID: nextCoordinatorRun,
 				loadRun.ID:            loadRun,
@@ -561,7 +561,7 @@ func TestCoordinatorRunnerShouldDriveFanOutAndCollectControls(t *testing.T) {
 			resolved,
 		)
 
-		secondPlan, err := secondRunner.Run(t.Context(), string(nextCoordinatorRun.ID))
+		secondPlan, err := secondRunner.Run(t.Context(), nextCoordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("second Run() error = %v", err)
 		}
@@ -594,7 +594,7 @@ func TestCoordinatorRunnerShouldDriveFanOutAndCollectControls(t *testing.T) {
 		runner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			map[string]execution.Execution{coordinatorRun.ID: coordinatorRun, loadRun.ID: loadRun},
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{
@@ -614,7 +614,7 @@ func TestCoordinatorRunnerShouldDriveFanOutAndCollectControls(t *testing.T) {
 			resolved,
 		)
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -661,7 +661,7 @@ func TestCoordinatorRunnerShouldDriveFanOutAndCollectControls(t *testing.T) {
 		coordinatorRun := controlCoordinatorRun(loopRun, 1)
 		loadRun := controlWorkerRun(loopRun, "load", 0, execution.StatusCompleted)
 		runner := newCoordinatorRunnerForControlTest(
-			t, loopRun, coordinatorRun,
+			t, loopRun, &coordinatorRun,
 			map[string]execution.Execution{coordinatorRun.ID: coordinatorRun, loadRun.ID: loadRun},
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "load", Status: generationOutputEnqueued,
@@ -672,7 +672,7 @@ func TestCoordinatorRunnerShouldDriveFanOutAndCollectControls(t *testing.T) {
 			resolved,
 		)
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -733,13 +733,13 @@ func TestCoordinatorRunnerShouldDriveFanOutAndCollectControls(t *testing.T) {
 			runner := newCoordinatorRunnerForControlTest(
 				t,
 				loopRun,
-				coordinatorRun,
+				&coordinatorRun,
 				map[string]execution.Execution{coordinatorRun.ID: coordinatorRun, loadRun.ID: loadRun},
 				outputStore,
 				resolved,
 			)
 
-			plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+			plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 			if err != nil {
 				t.Fatalf("Run() error = %v", err)
 			}
@@ -786,7 +786,7 @@ func TestCoordinatorRunnerShouldDriveFanOutAndCollectControls(t *testing.T) {
 		runner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			map[string]execution.Execution{coordinatorRun.ID: coordinatorRun, loadRun.ID: loadRun},
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "load", Status: generationOutputEnqueued,
@@ -797,7 +797,7 @@ func TestCoordinatorRunnerShouldDriveFanOutAndCollectControls(t *testing.T) {
 			resolved,
 		)
 
-		_, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		_, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if !errors.Is(err, ErrOutputRefNotFound) {
 			t.Fatalf("Run() error = %v, want %v", err, ErrOutputRefNotFound)
 		}
@@ -828,7 +828,7 @@ func TestCoordinatorRunnerShouldDriveFanOutAndCollectControls(t *testing.T) {
 		runner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			map[string]execution.Execution{coordinatorRun.ID: coordinatorRun, loadRun.ID: loadRun},
 			coordinatorRunnerOutputs{
 				outputs: map[int][]GenerationOutput{1: {
@@ -842,7 +842,7 @@ func TestCoordinatorRunnerShouldDriveFanOutAndCollectControls(t *testing.T) {
 			resolved,
 		)
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -868,7 +868,7 @@ func TestCoordinatorRunnerShouldExhaustFanOutOverflow(t *testing.T) {
 		runner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			map[string]execution.Execution{coordinatorRun.ID: coordinatorRun, loadRun.ID: loadRun},
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{
@@ -884,7 +884,7 @@ func TestCoordinatorRunnerShouldExhaustFanOutOverflow(t *testing.T) {
 			resolved,
 		)
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -931,7 +931,7 @@ func TestCoordinatorRunnerShouldRouteBranchCondition(t *testing.T) {
 				runner := newCoordinatorRunnerForControlTest(
 					t,
 					loopRun,
-					coordinatorRun,
+					&coordinatorRun,
 					map[string]execution.Execution{coordinatorRun.ID: coordinatorRun, loadRun.ID: loadRun},
 					coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 						{
@@ -946,7 +946,7 @@ func TestCoordinatorRunnerShouldRouteBranchCondition(t *testing.T) {
 					resolved,
 				)
 
-				plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+				plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 				if err != nil {
 					t.Fatalf("Run() error = %v", err)
 				}
@@ -996,7 +996,7 @@ func TestCoordinatorRunnerShouldRouteBranchCondition(t *testing.T) {
 				coordinatorRun := controlCoordinatorRun(loopRun, 1)
 				loadRun := controlWorkerRun(loopRun, "load", 0, execution.StatusCompleted)
 				runner := newCoordinatorRunnerForControlTest(
-					t, loopRun, coordinatorRun,
+					t, loopRun, &coordinatorRun,
 					map[string]execution.Execution{coordinatorRun.ID: coordinatorRun, loadRun.ID: loadRun},
 					coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 						{Generation: 1, NodeID: "load", Status: generationOutputEnqueued, ExecutionID: loadRun.ID},
@@ -1005,7 +1005,7 @@ func TestCoordinatorRunnerShouldRouteBranchCondition(t *testing.T) {
 					}}},
 					resolved,
 				)
-				plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+				plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 				if err != nil {
 					t.Fatalf("Run() error = %v", err)
 				}
@@ -1038,7 +1038,7 @@ func TestCoordinatorRunnerShouldRouteBranchCondition(t *testing.T) {
 		runner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			map[string]execution.Execution{
 				coordinatorRun.ID: coordinatorRun,
 				loadRun.ID:        loadRun,
@@ -1046,14 +1046,17 @@ func TestCoordinatorRunnerShouldRouteBranchCondition(t *testing.T) {
 			},
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "load", Status: generationOutputEnqueued, ExecutionID: loadRun.ID},
-				{Generation: 1, NodeID: "independent", Status: generationOutputEnqueued, ExecutionID: independentRun.ID},
+				{
+					Generation: 1, NodeID: "independent", Status: generationOutputEnqueued,
+					ExecutionID: independentRun.ID,
+				},
 				{Generation: 1, NodeID: "should_route", Status: generationOutputPending},
 				{Generation: 1, NodeID: "join", Status: generationOutputPending},
 			}}},
 			resolved,
 		)
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -1080,7 +1083,7 @@ func TestCoordinatorRunnerShouldRouteBranchCondition(t *testing.T) {
 		runner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			map[string]execution.Execution{coordinatorRun.ID: coordinatorRun, loadRun.ID: loadRun},
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "load", Status: generationOutputEnqueued, ExecutionID: loadRun.ID},
@@ -1091,7 +1094,7 @@ func TestCoordinatorRunnerShouldRouteBranchCondition(t *testing.T) {
 			resolved,
 		)
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -1119,7 +1122,7 @@ func TestCoordinatorRunnerShouldRouteBranchCondition(t *testing.T) {
 		runner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			map[string]execution.Execution{coordinatorRun.ID: coordinatorRun, loadRun.ID: loadRun},
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "load", Status: generationOutputEnqueued, ExecutionID: loadRun.ID},
@@ -1131,7 +1134,7 @@ func TestCoordinatorRunnerShouldRouteBranchCondition(t *testing.T) {
 			resolved,
 		)
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -1164,7 +1167,7 @@ func TestCoordinatorRunnerShouldRouteBranchCondition(t *testing.T) {
 		runner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			map[string]execution.Execution{coordinatorRun.ID: coordinatorRun, loadRun.ID: loadRun},
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "load", Status: generationOutputEnqueued, ExecutionID: loadRun.ID},
@@ -1177,7 +1180,7 @@ func TestCoordinatorRunnerShouldRouteBranchCondition(t *testing.T) {
 			resolved,
 		)
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -1227,7 +1230,7 @@ func TestCoordinatorRunnerShouldNotEvaluateUnselectedRouteGate(t *testing.T) {
 		runner := newCoordinatorRunnerForTestWithDefinition(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			nil,
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "a_input", Status: generationOutputSucceeded, Attempt: 1},
@@ -1255,7 +1258,7 @@ func TestCoordinatorRunnerShouldNotEvaluateUnselectedRouteGate(t *testing.T) {
 			)),
 		)
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -1331,11 +1334,11 @@ func TestCoordinatorRunnerShouldSettleJoinBehindUntakenGateRoute(t *testing.T) {
 			}
 			stuck = append(stuck, output)
 		}
-		runner := newCoordinatorRunnerForTestWithResolvedDefinition(t, loopRun, coordinatorRun, nil,
+		runner := newCoordinatorRunnerForTestWithResolvedDefinition(t, loopRun, &coordinatorRun, nil,
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: stuck}}, resolved,
 			WithCoordinatorGateEvaluator(untakenRouteGateEvaluatorForTest()))
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -1421,10 +1424,10 @@ func driveCoordinatorControlGraphForTest(
 		coordinatorRun := controlCoordinatorRun(loopRun, 1)
 		coordinatorRun.ID = "run-coordinator-turn-" + strconv.Itoa(turn)
 		runs[coordinatorRun.ID] = coordinatorRun
-		runner := newCoordinatorRunnerForTestWithResolvedDefinition(t, loopRun, coordinatorRun, runs,
+		runner := newCoordinatorRunnerForTestWithResolvedDefinition(t, loopRun, &coordinatorRun, runs,
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: outputs}}, resolved,
 			WithCoordinatorGateEvaluator(untakenRouteGateEvaluatorForTest()))
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("turn %d Run() error = %v", turn, err)
 		}
@@ -1564,7 +1567,7 @@ func TestCoordinatorRunnerShouldExecuteSubLoopBody(t *testing.T) {
 		runner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			map[string]execution.Execution{coordinatorRun.ID: coordinatorRun, loadRun.ID: loadRun},
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "load", Status: generationOutputEnqueued, ExecutionID: loadRun.ID},
@@ -1576,7 +1579,7 @@ func TestCoordinatorRunnerShouldExecuteSubLoopBody(t *testing.T) {
 			resolved,
 		)
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -1610,7 +1613,7 @@ func TestCoordinatorRunnerShouldExecuteSubLoopBody(t *testing.T) {
 		runner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			map[string]execution.Execution{
 				coordinatorRun.ID: coordinatorRun,
 				draftRun.ID:       draftRun,
@@ -1631,7 +1634,7 @@ func TestCoordinatorRunnerShouldExecuteSubLoopBody(t *testing.T) {
 			resolved,
 		)
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -1653,7 +1656,7 @@ func TestCoordinatorRunnerShouldExecuteSubLoopBody(t *testing.T) {
 		runner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			map[string]execution.Execution{coordinatorRun.ID: coordinatorRun},
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "load", Status: generationOutputSucceeded},
@@ -1676,7 +1679,7 @@ func TestCoordinatorRunnerShouldExecuteSubLoopBody(t *testing.T) {
 			resolved,
 		)
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -1698,7 +1701,7 @@ func TestCoordinatorRunnerShouldExecuteSubLoopBody(t *testing.T) {
 		runner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			map[string]execution.Execution{coordinatorRun.ID: coordinatorRun},
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "load", Status: generationOutputSucceeded},
@@ -1721,7 +1724,7 @@ func TestCoordinatorRunnerShouldExecuteSubLoopBody(t *testing.T) {
 			resolved,
 		)
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -1752,7 +1755,7 @@ func TestCoordinatorRunnerShouldFailWhenSubLoopBodyFails(t *testing.T) {
 		runner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			map[string]execution.Execution{coordinatorRun.ID: coordinatorRun},
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "load", Status: generationOutputSucceeded},
@@ -1769,7 +1772,7 @@ func TestCoordinatorRunnerShouldFailWhenSubLoopBodyFails(t *testing.T) {
 			resolved,
 		)
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -1803,13 +1806,13 @@ func TestCoordinatorRunnerShouldRerunOnlyFailedFanOutItem(t *testing.T) {
 		runner := newCoordinatorRunnerForControlTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			map[string]execution.Execution{coordinatorRun.ID: coordinatorRun},
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: failedItemOutputsForTest(t)}},
 			resolved,
 		)
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -2256,7 +2259,7 @@ func compileCoordinatorControlDefinition(t *testing.T, def dsl.Definition) *Reso
 func newCoordinatorRunnerForControlTest(
 	t *testing.T,
 	loopRun Run,
-	coordinatorRun execution.Execution,
+	coordinatorRun *execution.Execution,
 	runs map[string]execution.Execution,
 	outputs GenerationOutputReader,
 	resolved *ResolvedDefinition,
@@ -2274,7 +2277,7 @@ func newCoordinatorRunnerForControlTest(
 func newCoordinatorRunnerForControlTestWithDefaults(
 	t *testing.T,
 	loopRun Run,
-	coordinatorRun execution.Execution,
+	coordinatorRun *execution.Execution,
 	runs map[string]execution.Execution,
 	outputs GenerationOutputReader,
 	resolved *ResolvedDefinition,
@@ -2282,7 +2285,7 @@ func newCoordinatorRunnerForControlTestWithDefaults(
 ) *CoordinatorRunner {
 	t.Helper()
 	if runs == nil {
-		runs = map[string]execution.Execution{coordinatorRun.ID: coordinatorRun}
+		runs = map[string]execution.Execution{coordinatorRun.ID: *coordinatorRun}
 	}
 	effective, err := ResolveEffectiveConfig(resolved, defaults, nil, LoopConfig{})
 	if err != nil {
@@ -2463,7 +2466,7 @@ func TestCoordinatorRunnerShouldBoundEventWaitAdmission(t *testing.T) {
 			runner := newCoordinatorRunnerForControlTestWithDefaults(
 				t,
 				loopRun,
-				coordinator,
+				&coordinator,
 				nil,
 				coordinatorRunnerOutputs{
 					outputs: map[int][]GenerationOutput{
@@ -2474,7 +2477,7 @@ func TestCoordinatorRunnerShouldBoundEventWaitAdmission(t *testing.T) {
 				defaults,
 			)
 			runner.now = func() time.Time { return now }
-			plan, err := runner.Run(t.Context(), string(coordinator.ID))
+			plan, err := runner.Run(t.Context(), coordinator.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2524,12 +2527,12 @@ func TestCoordinatorReviewResultViewContracts(t *testing.T) {
 			}
 			run := controlLoopRun("looprun-view-"+view, nil)
 			coordinator := controlCoordinatorRun(run, 1)
-			runner := newCoordinatorRunnerForControlTest(t, run, coordinator, nil, coordinatorRunnerOutputs{
+			runner := newCoordinatorRunnerForControlTest(t, run, &coordinator, nil, coordinatorRunnerOutputs{
 				outputs: map[int][]GenerationOutput{
 					1: {{Generation: 1, NodeID: "inspect", Status: generationOutputPending, Attempt: 1}},
 				},
 			}, resolved)
-			plan, err := runner.Run(t.Context(), string(coordinator.ID))
+			plan, err := runner.Run(t.Context(), coordinator.ID)
 			if err != nil {
 				t.Fatal(err)
 			}

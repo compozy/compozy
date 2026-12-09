@@ -40,7 +40,9 @@ func validateGoalLivePromptOwner(
 		checkpoint.BindingHandle != normalizedBindingHandle {
 		return goalControlStaleError("Goal live prompt checkpoint owner changed")
 	}
-	if err := requireGoalPromptOwner(row, key, normalizedExecutionID, normalizedQueueEntryID, bindingEpoch); err != nil {
+	if err := requireGoalPromptOwner(
+		row, key, normalizedExecutionID, normalizedQueueEntryID, bindingEpoch,
+	); err != nil {
 		return err
 	}
 	if !row.ownerEpoch.Valid || row.ownerEpoch.Int64 != controlEpoch ||

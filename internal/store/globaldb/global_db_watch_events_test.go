@@ -1797,7 +1797,7 @@ func TestGlobalDBWatchEventsCoordinatorIntegration(t *testing.T) {
 			t,
 			globalDB,
 			created,
-			wakeRun,
+			&wakeRun,
 			now.Add(44*time.Second),
 			"watch_automation",
 		)
@@ -2226,7 +2226,7 @@ func TestGlobalDBWatchEventsParkedIndexAndRecovery(t *testing.T) {
 				t,
 				globalDB,
 				created,
-				runs[0],
+				&runs[0],
 				now.Add(4*time.Second),
 				"watch_failed_executions",
 			)
@@ -2314,7 +2314,7 @@ func TestGlobalDBWatchEventsParkedIndexAndRecovery(t *testing.T) {
 				t,
 				globalDB,
 				created,
-				runs[0],
+				&runs[0],
 				now.Add(5*time.Second),
 				"watch_session_events",
 			)
@@ -2552,7 +2552,7 @@ func claimAndRunWatchEventsWakeForTest(
 	t *testing.T,
 	globalDB *GlobalDB,
 	loopRun looppkg.Run,
-	wakeExec execution.Execution,
+	wakeExec *execution.Execution,
 	now time.Time,
 	watchNodeID string,
 ) ([]looppkg.WatchEvent, map[string]looppkg.GenerationOutput) {

@@ -35,12 +35,10 @@ func (g *LoopRepo) reserveLoopCoordinatorExecutionWithExecutor(
 		execID = generated
 	}
 	res := execution.Reservation{
-		Key: execution.Key{
-			ReadScope:   actor.ReadScope{ProfileID: strings.TrimSpace(run.ProfileID)},
-			WorkspaceID: string(run.WorkspaceID),
-			RunID:       string(run.ID),
-			ExecutionID: execID,
-		},
+		ReadScope:      actor.ReadScope{ProfileID: strings.TrimSpace(run.ProfileID)},
+		WorkspaceID:    string(run.WorkspaceID),
+		RunID:          string(run.ID),
+		ExecutionID:    execID,
 		Kind:           execution.KindCoordinator,
 		Origin:         origin,
 		IdempotencyKey: strings.TrimSpace(idempotencyKey),

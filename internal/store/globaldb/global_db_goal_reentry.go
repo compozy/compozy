@@ -2,7 +2,6 @@ package globaldb
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"fmt"
 	"strings"
 	"time"
@@ -170,12 +169,10 @@ func (g *GoalRepo) reserveGoalReentrySuccessor(
 		return execution.Execution{}, 0, 0, err
 	}
 	res := execution.Reservation{
-		Key: execution.Key{
-			ReadScope:   actor.ReadScope{ProfileID: oldRun.ProfileID},
-			WorkspaceID: oldRun.WorkspaceID,
-			RunID:       string(current.state.LoopRunID),
-			ExecutionID: successorRunID,
-		},
+		ReadScope:             actor.ReadScope{ProfileID: oldRun.ProfileID},
+		WorkspaceID:           oldRun.WorkspaceID,
+		RunID:                 string(current.state.LoopRunID),
+		ExecutionID:           successorRunID,
 		Kind:                  execution.KindGoalSegment,
 		Generation:            new(int64(current.state.Generation)),
 		NodeID:                string(current.state.NodeID),
@@ -189,7 +186,7 @@ func (g *GoalRepo) reserveGoalReentrySuccessor(
 		PreviousExecutionID:   oldRun.ID,
 		RequiredCapabilities:  requiredCaps,
 		PreferredCapabilities: preferredCaps,
-		Metadata:              jsontext.Value(successorMetadata),
+		Metadata:              successorMetadata,
 		QueuedAt:              g.now(),
 	}
 	reserved, successor, err := reserveLoopExecutionWithExecutor(ctx, exec, &res)

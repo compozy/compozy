@@ -53,7 +53,7 @@ func TestTerminalCommandLifecycle(t *testing.T) {
 			Kind: KindWorker, Status: StatusRunning, SessionID: "sess-tc-1",
 			ClaimTokenHash: tokenHash, LeaseUntil: now.Add(time.Minute),
 		}
-		cmd, err := NewCompletionTerminalCommand("cmd-1", exec, json.RawMessage(`{"ok":true}`), principal, now)
+		cmd, err := NewCompletionTerminalCommand("cmd-1", &exec, json.RawMessage(`{"ok":true}`), principal, now)
 		if err != nil {
 			t.Fatalf("NewCompletionTerminalCommand() error = %v", err)
 		}
@@ -128,7 +128,7 @@ func TestTerminalCommandLifecycle(t *testing.T) {
 		}
 		cmd, err := NewFailureTerminalCommand(
 			"cmd-fail-1",
-			exec,
+			&exec,
 			Failure{Error: "worker crashed"},
 			principal,
 			clock.now(),
@@ -205,7 +205,7 @@ func TestTerminalCommandLifecycle(t *testing.T) {
 			}
 			cmd, err := NewCancellationTerminalCommand(
 				"cmd-cancel-boot",
-				exec,
+				&exec,
 				CancellationIntent{Reason: "operator cancel"},
 				principal,
 				clock.now(),
@@ -218,11 +218,16 @@ func TestTerminalCommandLifecycle(t *testing.T) {
 			}
 
 			// Conflicting intent is rejected.
-			otherCmd, err := NewNeedsAttentionTerminalCommand("cmd-other", exec, "needs review", principal, clock.now())
+			otherCmd, err := NewNeedsAttentionTerminalCommand(
+				"cmd-other", &exec, "needs review", principal, clock.now(),
+			)
 			if err != nil {
 				t.Fatalf("NewNeedsAttentionTerminalCommand() error = %v", err)
 			}
-			if _, err := svc.ExecuteTerminalCommand(t.Context(), otherCmd); !errors.Is(err, ErrTerminalCommandInProgress) {
+			if _, err := svc.ExecuteTerminalCommand(t.Context(), otherCmd); !errors.Is(
+				err,
+				ErrTerminalCommandInProgress,
+			) {
 				t.Fatalf("ExecuteTerminalCommand(conflicting) error = %v, want ErrTerminalCommandInProgress", err)
 			}
 
@@ -293,7 +298,7 @@ func TestTerminalCommandLifecycle(t *testing.T) {
 
 		// Completion command with raw claim token inside result string retains redacted normalized JSON.
 		rawResult := json.RawMessage(`{"summary":"leaked ` + rawToken + `"}`)
-		cmd, err := NewCompletionTerminalCommand("cmd-redact-complete", exec, rawResult, principal, now)
+		cmd, err := NewCompletionTerminalCommand("cmd-redact-complete", &exec, rawResult, principal, now)
 		if err != nil {
 			t.Fatalf("NewCompletionTerminalCommand() error = %v", err)
 		}
@@ -312,7 +317,7 @@ func TestTerminalCommandLifecycle(t *testing.T) {
 		// Cancellation metadata with raw claim token retains redacted normalized JSON.
 		cancelCmd, err := NewCancellationTerminalCommand(
 			"cmd-redact-cancel",
-			exec,
+			&exec,
 			CancellationIntent{
 				Reason:   "cancel " + rawToken,
 				Metadata: json.RawMessage(`{"note":"secret ` + rawToken + `"}`),
@@ -335,7 +340,7 @@ func TestTerminalCommandLifecycle(t *testing.T) {
 		// Explicit claim_token key in completion result is rejected.
 		if _, err := NewCompletionTerminalCommand(
 			"cmd-reject-field",
-			exec,
+			&exec,
 			json.RawMessage(`{"claim_token":"`+rawToken+`"}`),
 			principal,
 			now,

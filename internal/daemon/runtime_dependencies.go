@@ -28,7 +28,7 @@ func (d *Daemon) runtimeDeps(
 		soul:      state.soulCatalog,
 		heartbeat: state.heartbeatCatalog,
 	})
-	return *withProjectFileServices(&RuntimeDeps{
+	return *withProjectFileServices(withAuthoredContextRuntimeDeps(&RuntimeDeps{
 		AgentInstances:     state.agentInstances,
 		Config:             state.cfg,
 		AgentProbeConfig:   state.agentProbeConfig,
@@ -68,16 +68,7 @@ func (d *Daemon) runtimeDeps(
 		AgentResolver:         agentCatalog,
 		AgentContext:          state.situationContext,
 		AgentDefinitionSync:   state.agentSkillResources,
-		SoulAuthoring:         authoredContext.SoulAuthoring,
 		AgentMemory:           state.agentMemory,
-		SoulHistoryPurger:     authoredContext.SoulHistoryPurger,
-		SoulRefresher:         authoredContext.SoulRefresher,
-		HeartbeatAuthor:       authoredContext.HeartbeatAuthoring,
-		HeartbeatPurger:       authoredContext.HeartbeatPurger,
-		HeartbeatStatus:       authoredContext.HeartbeatStatus,
-		HeartbeatWake:         authoredContext.HeartbeatWake,
-		SessionHealth:         authoredContext.SessionHealth,
-		WakeEvents:            authoredContext.WakeEvents,
 		Roles:                 roles,
 		SkillsRegistry:        skillsRegistryAPI(state.skillsRegistry),
 		ToolRegistry:          state.toolRegistry,
@@ -93,7 +84,20 @@ func (d *Daemon) runtimeDeps(
 		StartedAt:             state.startedAt,
 		OnProviderAuthSuccess: d.providerPreStarter.Clear,
 		ProviderAuthVerdicts:  d.providerAuthVerdicts,
-	})
+	}, authoredContext))
+}
+
+func withAuthoredContextRuntimeDeps(deps *RuntimeDeps, authored authoredContextDeps) *RuntimeDeps {
+	deps.SoulAuthoring = authored.SoulAuthoring
+	deps.SoulHistoryPurger = authored.SoulHistoryPurger
+	deps.SoulRefresher = authored.SoulRefresher
+	deps.HeartbeatAuthor = authored.HeartbeatAuthoring
+	deps.HeartbeatPurger = authored.HeartbeatPurger
+	deps.HeartbeatStatus = authored.HeartbeatStatus
+	deps.HeartbeatWake = authored.HeartbeatWake
+	deps.SessionHealth = authored.SessionHealth
+	deps.WakeEvents = authored.WakeEvents
+	return deps
 }
 
 // sessionMonitorService keeps a missing monitor service a nil interface.
@@ -131,6 +135,8 @@ func taskArchiveForState(state *bootState) TaskArchiveExporter {
 	if state == nil {
 		return nil
 	}
-	exporter, _ := state.registry.(TaskArchiveExporter)
-	return exporter
+	if exporter, ok := state.registry.(TaskArchiveExporter); ok {
+		return exporter
+	}
+	return nil
 }

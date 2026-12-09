@@ -187,7 +187,7 @@ func TestLoopMaintenanceRuntimeActivatesRecoveredWorkers(t *testing.T) {
 			}
 			runtime, err := newLoopMaintenanceRuntime(
 				&recordingLeaseRecoverer{order: &order, recovered: recovered},
-				looppkg.WorkerRunActivatorFunc(func(_ context.Context, exec execution.Execution) {
+				looppkg.WorkerRunActivatorFunc(func(_ context.Context, exec *execution.Execution) {
 					order = append(order, "activate:"+exec.ID)
 					activated = append(activated, exec.ID)
 				}),

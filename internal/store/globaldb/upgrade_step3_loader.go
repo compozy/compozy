@@ -168,13 +168,13 @@ func loadUpgradeTasks(ctx context.Context, db *sql.DB, dst map[string]upgradeTas
 
 func upgradeTaskRunStatusRank(status string) int {
 	switch status {
-	case "running":
+	case upgradeStatusRunning:
 		return 0
-	case "starting":
+	case upgradeStatusStarting:
 		return 1
-	case "claimed":
+	case upgradeStatusClaimed:
 		return 2
-	case "queued":
+	case upgradeStatusQueued:
 		return 3
 	default:
 		return 4
@@ -363,7 +363,10 @@ func loadUpgradeTerminalCommands(
 			&row.SourceClaimTokenHash, &row.SourceLeaseUntil,
 			&row.IntentJSON, &row.ActorJSON, &row.CommandAt, &row.AdmittedAt, &row.UpdatedAt,
 		); err != nil {
-			return errors.Join(fmt.Errorf("globaldb: scan task_run_terminal_command for upgrade: %w", err), rows.Close())
+			return errors.Join(
+				fmt.Errorf("globaldb: scan task_run_terminal_command for upgrade: %w", err),
+				rows.Close(),
+			)
 		}
 		dst[row.RunID] = row
 	}

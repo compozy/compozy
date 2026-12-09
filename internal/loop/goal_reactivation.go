@@ -70,14 +70,14 @@ type GoalReactivationResult struct {
 
 // GoalRunActivator hands a committed Goal successor to the Loop execution activation path.
 type GoalRunActivator interface {
-	ActivateGoalRun(context.Context, execution.Execution)
+	ActivateGoalRun(context.Context, *execution.Execution)
 }
 
 // GoalRunActivatorFunc adapts a function to GoalRunActivator.
-type GoalRunActivatorFunc func(context.Context, execution.Execution)
+type GoalRunActivatorFunc func(context.Context, *execution.Execution)
 
 // ActivateGoalRun implements GoalRunActivator.
-func (f GoalRunActivatorFunc) ActivateGoalRun(ctx context.Context, exec execution.Execution) {
+func (f GoalRunActivatorFunc) ActivateGoalRun(ctx context.Context, exec *execution.Execution) {
 	if f != nil {
 		f(ctx, exec)
 	}

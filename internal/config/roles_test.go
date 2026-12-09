@@ -257,7 +257,11 @@ func TestLoadIgnoresRetiredCoordinatorRoleTable(t *testing.T) {
 		if err := EnsureHomeLayout(homePaths); err != nil {
 			t.Fatalf("EnsureHomeLayout() error = %v", err)
 		}
-		writeFile(t, homePaths.ConfigFile, "[roles.coordinator]\nprovider = \"opencode\"\nenabled = true\nttl = \"1h\"\n")
+		writeFile(
+			t,
+			homePaths.ConfigFile,
+			"[roles.coordinator]\nprovider = \"opencode\"\nenabled = true\nttl = \"1h\"\n",
+		)
 
 		if _, err := LoadForHome(homePaths, WithWorkspaceRoot(t.TempDir())); err != nil {
 			t.Fatalf("LoadForHome() error = %v, want retired roles.coordinator ignored", err)

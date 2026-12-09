@@ -200,7 +200,7 @@ func (r *CoordinatorRunner) loadPersistedRouteCauses(
 
 func (r *CoordinatorRunner) buildGateSuccessionPlan(
 	ctx context.Context,
-	taskRun execution.Execution,
+	taskRun *execution.Execution,
 	run Run,
 	currentGeneration int,
 	graph dsl.Graph,
@@ -319,7 +319,7 @@ func originForNextGeneration(causes []gateEvaluation) GenerationOrigin {
 
 func (r *CoordinatorRunner) buildReviseGenerationPlan(
 	ctx context.Context,
-	taskRun execution.Execution,
+	taskRun *execution.Execution,
 	run Run,
 	currentGeneration int,
 	nextGeneration int,

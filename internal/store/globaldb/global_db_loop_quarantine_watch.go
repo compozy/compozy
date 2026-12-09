@@ -267,7 +267,7 @@ func amendQuarantinedNodeWatchWithExecutor(
 		loopRunEventPayloadKeyActorKind: string(mutation.Actor.Actor.Kind.Normalize()),
 		loopRunEventPayloadKeyActorID:   strings.TrimSpace(mutation.Actor.Actor.Ref),
 		loopRunEventPayloadKeyReason:    strings.TrimSpace(mutation.Reason),
-		"revision":                      updated.Revision,
+		loopRunEventPayloadKeyRevision:  updated.Revision,
 	}
 	if err := appendLoopRunEventWithExecutor(
 		ctx, exec, run.ID, run.WorkspaceID, loopRunEventNodeAmended, payload, mutation.RequestedAt.UTC(),

@@ -1597,11 +1597,13 @@ func TestServiceShouldAllocateTypedGoalGrantsFromDurableControl(t *testing.T) {
 			t,
 			store,
 			validDefinition(),
-			loop.WithGoalRunActivator(loop.GoalRunActivatorFunc(func(ctx context.Context, run execution.Execution) {
+			loop.WithGoalRunActivator(loop.GoalRunActivatorFunc(func(ctx context.Context, run *execution.Execution) {
 				cancelApprove()
 				_, activationDeadline = ctx.Deadline()
 				activationActive = ctx.Err() == nil
-				activated = run
+				if run != nil {
+					activated = *run
+				}
 			})),
 		)
 		approveCtx, cancel := context.WithCancel(t.Context())
@@ -2642,7 +2644,14 @@ func TestServiceTimeTravelShouldPreserveHistoryContracts(t *testing.T) {
 		for _, row := range result.Nodes {
 			changes[row.NodeID+"/"+row.Change] = row
 		}
-		for _, key := range []string{"classify/changed", "carry/carried", "large/skipped", "new-node/rerun", "quality/verdict", "triage/changed"} {
+		for _, key := range []string{
+			"classify/changed",
+			"carry/carried",
+			"large/skipped",
+			"new-node/rerun",
+			"quality/verdict",
+			"triage/changed",
+		} {
 			if _, ok := changes[key]; !ok {
 				t.Fatalf("diff nodes = %#v, missing %s", result.Nodes, key)
 			}
@@ -3052,9 +3061,13 @@ func TestServiceCancellationShouldRecordCanceledTerminalTruth(t *testing.T) {
 					return nil
 				},
 			}),
-			loop.WithCoordinatorRunActivator(loop.CoordinatorRunActivatorFunc(func(_ context.Context, run execution.Execution) {
-				activated = run
-			})),
+			loop.WithCoordinatorRunActivator(
+				loop.CoordinatorRunActivatorFunc(func(_ context.Context, run *execution.Execution) {
+					if run != nil {
+						activated = *run
+					}
+				}),
+			),
 		)
 		run, err := svc.Start(
 			t.Context(),
@@ -3172,12 +3185,12 @@ func TestServiceCancellationShouldRecordCanceledTerminalTruth(t *testing.T) {
 			t.Fatalf("Start() error = %v", err)
 		}
 		terminateChild := loop.Run{
-			ID: "child-terminate", ProfileID: parent.ProfileID, WorkspaceID: parent.WorkspaceID, Status: loop.StatusRunning,
-			ParentLoopRunID: parent.ID,
+			ID: "child-terminate", ProfileID: parent.ProfileID, WorkspaceID: parent.WorkspaceID,
+			Status: loop.StatusRunning, ParentLoopRunID: parent.ID,
 		}
 		abandonChild := loop.Run{
-			ID: "child-abandon", ProfileID: parent.ProfileID, WorkspaceID: parent.WorkspaceID, Status: loop.StatusRunning,
-			ParentLoopRunID: parent.ID,
+			ID: "child-abandon", ProfileID: parent.ProfileID, WorkspaceID: parent.WorkspaceID,
+			Status: loop.StatusRunning, ParentLoopRunID: parent.ID,
 		}
 		store.mu.Lock()
 		storedParent := store.runs[parent.ID]
@@ -3245,7 +3258,9 @@ func TestServiceNodePauseShouldRetryCancellationDelivery(t *testing.T) {
 	t.Parallel()
 
 	base := newFakeLoopStore()
-	base.seed(loop.Run{ID: "run-1", ProfileID: storepkg.DefaultProfileID, WorkspaceID: "ws-1", Status: loop.StatusRunning})
+	base.seed(loop.Run{
+		ID: "run-1", ProfileID: storepkg.DefaultProfileID, WorkspaceID: "ws-1", Status: loop.StatusRunning,
+	})
 	store := &nodePauseRetryStore{Store: base}
 	deliveries := 0
 	svc := newTestServiceWithOptions(

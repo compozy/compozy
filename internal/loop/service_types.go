@@ -243,7 +243,6 @@ type Run struct {
 	ParentLoopRunID       RunID
 	Historical            bool
 	PauseRequested        bool
-	PauseReason           string
 	ControlActor          actor.Identity
 	ControlRequestedAt    time.Time
 	GoalContextNudgeRatio float64

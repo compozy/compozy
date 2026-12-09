@@ -271,10 +271,13 @@ func (g *LoopExecutionRepo) CountActiveWorkspaceExecutionLeases(
 	if now.IsZero() {
 		now = g.now().UTC()
 	}
-	count, err := g.readQueries.CountActiveWorkspaceExecutionLeases(ctx, sqlcgen.CountActiveWorkspaceExecutionLeasesParams{
-		WorkspaceID: trimmed,
-		Now:         nullableExecTime(now),
-	})
+	count, err := g.readQueries.CountActiveWorkspaceExecutionLeases(
+		ctx,
+		sqlcgen.CountActiveWorkspaceExecutionLeasesParams{
+			WorkspaceID: trimmed,
+			Now:         nullableExecTime(now),
+		},
+	)
 	if err != nil {
 		return 0, fmt.Errorf("store: count active workspace %q execution leases: %w", trimmed, err)
 	}

@@ -138,10 +138,7 @@ func ensureCoordinatorPlanCellsWithExecutor(
 			return fmt.Errorf("store: upsert loop cell state %s/%d: %w", spec.NodeID, spec.ItemIndex, err)
 		}
 	}
-	quarantinedContinuations, err := quarantinedLoopContinuationOutputs(plan.PostReserveSnapshot)
-	if err != nil {
-		return err
-	}
+	quarantinedContinuations := quarantinedLoopContinuationOutputs(plan.PostReserveSnapshot)
 	return ensureQuarantinedLoopContinuationCellsWithExecutor(
 		ctx, queries, plan.Snapshot, plan.PostReserveSnapshot, quarantinedContinuations, loopRunID, formattedAt,
 	)
@@ -202,13 +199,13 @@ func ensureQuarantinedLoopContinuationCellsWithExecutor(
 
 func quarantinedLoopContinuationOutputs(
 	snapshot *looppkg.GenerationSnapshot,
-) ([]looppkg.GenerationOutput, error) {
+) []looppkg.GenerationOutput {
 	if snapshot == nil {
-		return nil, nil
+		return nil
 	}
 	payload, err := looppkg.GenerationSnapshotPayloadFrom(snapshot.Payload)
 	if err != nil {
-		return nil, nil
+		return nil
 	}
 	outputs := make([]looppkg.GenerationOutput, 0)
 	for i := range payload.Outputs {
@@ -216,7 +213,7 @@ func quarantinedLoopContinuationOutputs(
 			outputs = append(outputs, payload.Outputs[i])
 		}
 	}
-	return outputs, nil
+	return outputs
 }
 
 func quarantinedLoopContinuationMetadata(
@@ -252,7 +249,7 @@ func reserveCoordinatorPlanExecutionsWithExecutor(
 	current *execution.Execution,
 	origin actor.Origin,
 	queuedAt time.Time,
-) ([]execution.Execution, error) {
+) ([]execution.Execution, map[string]string, error) {
 	specs := make([]looppkg.CoordinatorEnqueueSpec, 0, len(plan.NodeExecutions)+1)
 	specs = append(specs, plan.NodeExecutions...)
 	if plan.NextCoordinator != nil {
@@ -264,37 +261,92 @@ func reserveCoordinatorPlanExecutionsWithExecutor(
 		specs = append(specs, next)
 	}
 	enqueued := make([]execution.Execution, 0, len(specs))
+	var remapped map[string]string
 	for i := range specs {
 		res, err := coordinatorPlanExecutionReservation(&specs[i], current, origin, queuedAt)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		existing, exists, err := findCoordinatorPlanExecution(ctx, exec, &res)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if exists {
-			if existing.Status == execution.StatusQueued && existing.Kind.IsAction() &&
-				existing.CellEpoch < res.CellEpoch {
-				updated, syncErr := syncCoordinatorQueuedExecutionEpoch(
-					ctx, exec, &existing, res.CellEpoch, res.Metadata,
-				)
-				if syncErr != nil {
-					return nil, syncErr
-				}
-				enqueued = append(enqueued, updated)
+			synced, shouldReserve, origID, resolveErr := resolveCoordinatorPlanExecutionCollision(
+				ctx, exec, &existing, &res,
+			)
+			if resolveErr != nil {
+				return nil, nil, resolveErr
 			}
-			continue
+			if origID != "" {
+				if i < len(plan.NodeExecutions) {
+					plan.NodeExecutions[i].ExecutionID = res.ExecutionID
+					plan.NodeExecutions[i].IdempotencyKey = res.IdempotencyKey
+				}
+				if remapped == nil {
+					remapped = make(map[string]string)
+				}
+				remapped[origID] = res.ExecutionID
+			}
+			if synced != nil {
+				enqueued = append(enqueued, *synced)
+			}
+			if !shouldReserve {
+				continue
+			}
 		}
 		reserved, created, err := reserveLoopExecutionWithExecutor(ctx, exec, &res)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !reserved.Existing {
 			enqueued = append(enqueued, created)
 		}
 	}
-	return enqueued, nil
+	return enqueued, remapped, nil
+}
+
+func resolveCoordinatorPlanExecutionCollision(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	existing *execution.Execution,
+	res *execution.Reservation,
+) (*execution.Execution, bool, string, error) {
+	if existing.Status == execution.StatusQueued && existing.Kind.IsAction() &&
+		existing.CellEpoch < res.CellEpoch {
+		updated, err := syncCoordinatorQueuedExecutionEpoch(
+			ctx, exec, existing, res.CellEpoch, res.Metadata,
+		)
+		if err != nil {
+			return nil, false, "", err
+		}
+		return &updated, false, "", nil
+	}
+	if !existing.Kind.IsAction() || !existing.Status.Terminal() || res.CellEpoch <= existing.CellEpoch {
+		return nil, false, "", nil
+	}
+	origID := res.ExecutionID
+	res.ExecutionID = fmt.Sprintf("%s.e%d", origID, res.CellEpoch)
+	if strings.TrimSpace(res.IdempotencyKey) != "" {
+		res.IdempotencyKey = fmt.Sprintf("%s.e%d", res.IdempotencyKey, res.CellEpoch)
+	}
+	epochExisting, epochExists, err := findCoordinatorPlanExecution(ctx, exec, res)
+	if err != nil {
+		return nil, false, "", err
+	}
+	if !epochExists {
+		return nil, true, origID, nil
+	}
+	if epochExisting.Status == execution.StatusQueued && epochExisting.CellEpoch < res.CellEpoch {
+		updated, syncErr := syncCoordinatorQueuedExecutionEpoch(
+			ctx, exec, &epochExisting, res.CellEpoch, res.Metadata,
+		)
+		if syncErr != nil {
+			return nil, false, "", syncErr
+		}
+		return &updated, false, origID, nil
+	}
+	return nil, false, origID, nil
 }
 
 func coordinatorPlanExecutionReservation(
@@ -328,12 +380,10 @@ func coordinatorPlanExecutionReservation(
 		attempt = 1
 	}
 	return execution.Reservation{
-		Key: execution.Key{
-			ReadScope:   actor.ReadScope{ProfileID: current.ProfileID},
-			WorkspaceID: current.WorkspaceID,
-			RunID:       loopRunID,
-			ExecutionID: execID,
-		},
+		ReadScope:          actor.ReadScope{ProfileID: current.ProfileID},
+		WorkspaceID:        current.WorkspaceID,
+		RunID:              loopRunID,
+		ExecutionID:        execID,
 		Kind:               normalized.Kind,
 		Generation:         genPtr,
 		NodeID:             normalized.NodeID,
@@ -346,7 +396,7 @@ func coordinatorPlanExecutionReservation(
 		Origin:             origin,
 		IdempotencyKey:     normalized.IdempotencyKey,
 		DesignationGroupID: normalized.DesignationGroupID,
-		Metadata:           jsontext.Value(normalizeExecJSON(normalized.Metadata)),
+		Metadata:           normalizeExecJSON(normalized.Metadata),
 		QueuedAt:           queuedAt,
 	}, nil
 }
@@ -408,68 +458,4 @@ func syncCoordinatorQueuedExecutionEpoch(
 		updated.Metadata = json.RawMessage(rawMeta)
 	}
 	return updated, nil
-}
-
-func applyCoordinatorRunStopsWithExecutor(
-	ctx context.Context,
-	exec globalSQLExecutor,
-	specs []looppkg.CoordinatorStopSpec,
-	now time.Time,
-) error {
-	stoppedAny := false
-	for _, spec := range specs {
-		normalized := spec.Normalize()
-		child, err := getLoopRunByIDWithExecutor(ctx, exec, looppkg.RunID(normalized.LoopRunID))
-		if err != nil {
-			return err
-		}
-		if child.Status.Terminal() {
-			continue
-		}
-		if err := updateLoopBoundaryStatusWithEffects(
-			ctx, exec, child, looppkg.StatusFailed, looppkg.TransitionCauseContract,
-			now, child.Generation, nil, nil, nil,
-		); err != nil {
-			return err
-		}
-		stoppedAny = true
-	}
-	if stoppedAny {
-		return sweepOrphanedLoopOutputBlobsWithExecutor(ctx, exec)
-	}
-	return nil
-}
-
-func validateCoordinatorParentClosesWithExecutor(
-	ctx context.Context,
-	exec globalSQLExecutor,
-	parentRunID looppkg.RunID,
-	plan *looppkg.CoordinatorCompletionPlan,
-) error {
-	if len(plan.ParentCloses) == 0 {
-		return nil
-	}
-	if plan.Terminal == nil {
-		return fmt.Errorf("%w: parent-close actions require a terminal parent", execution.ErrValidation)
-	}
-	for _, raw := range plan.ParentCloses {
-		spec := raw.Normalize()
-		child, err := getLoopRunByIDWithExecutor(ctx, exec, looppkg.RunID(spec.ChildLoopRunID))
-		if err != nil {
-			return err
-		}
-		if child.ParentLoopRunID != parentRunID || spec.ParentLoopRunID != string(parentRunID) {
-			return fmt.Errorf(
-				"%w: child Loop run %q is not owned by parent %q",
-				looppkg.ErrTransitionConflict, child.ID, parentRunID,
-			)
-		}
-		if spec.ParentStatus != strings.TrimSpace(plan.Terminal.Status) {
-			return fmt.Errorf(
-				"%w: parent-close status %q does not match terminal %q",
-				execution.ErrValidation, spec.ParentStatus, plan.Terminal.Status,
-			)
-		}
-	}
-	return nil
 }

@@ -5482,7 +5482,7 @@ func TestUnixSocketClientLoopExecutionAndBulkNodeMethods(t *testing.T) {
 				case req.Method == http.MethodGet &&
 					req.URL.Path == "/api/workspaces/ws-1/loop-runs/run-1/executions/exec-1":
 					return newHTTPResponse(http.StatusOK, string(mustJSON(t, contract.LoopExecutionResponse{
-						Record: execution.Record{ID: "exec-1", LoopRunID: "run-1", Status: execution.StatusCompleted},
+						ID: "exec-1", LoopRunID: "run-1", Status: execution.StatusCompleted,
 					}))), nil
 				case req.Method == http.MethodGet &&
 					req.URL.Path == "/api/workspaces/ws-1/loop-runs/run-1/executions/exec-1/result":

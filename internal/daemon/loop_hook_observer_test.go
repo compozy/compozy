@@ -13,9 +13,9 @@ import (
 	"github.com/compozy/compozy/internal/loop/execution"
 )
 
-func daemonExecutionWithResult(exec execution.Execution, result json.RawMessage) execution.Execution {
+func daemonExecutionWithResult(exec *execution.Execution, result json.RawMessage) execution.Execution {
 	exec.SetResult(result)
-	return exec
+	return *exec
 }
 
 func TestLoopNativeHookObserverShouldProtectDurableNodeTerminalWake(t *testing.T) {
@@ -40,10 +40,8 @@ func TestLoopNativeHookObserverShouldProtectDurableNodeTerminalWake(t *testing.T
 		ctx, cancel := context.WithTimeout(t.Context(), 25*time.Millisecond)
 		defer cancel()
 		err = observer.OnLoopExecutionTerminal(ctx, hookspkg.LoopExecutionTerminalPayload{
-			PayloadBase: hookspkg.PayloadBase{
-				Event:     hookspkg.HookLoopExecutionCompleted,
-				Timestamp: fixedNow,
-			},
+			Event:       hookspkg.HookLoopExecutionCompleted,
+			Timestamp:   fixedNow,
 			ExecutionID: "run-node",
 			Kind:        string(execution.KindWorker),
 			LoopRunID:   "loop-run-1",
@@ -85,10 +83,8 @@ func TestLoopNativeHookObserverShouldProtectDurableNodeTerminalWake(t *testing.T
 		}
 
 		if err := observer.OnLoopExecutionTerminal(t.Context(), hookspkg.LoopExecutionTerminalPayload{
-			PayloadBase: hookspkg.PayloadBase{
-				Event:     hookspkg.HookLoopExecutionCompleted,
-				Timestamp: fixedNow,
-			},
+			Event:       hookspkg.HookLoopExecutionCompleted,
+			Timestamp:   fixedNow,
 			ExecutionID: "run-writer",
 			Kind:        string(execution.KindWorker),
 			LoopRunID:   "loop-run-1",
@@ -134,10 +130,8 @@ func TestLoopNativeHookObserverShouldSuppressIntermediateGoalTerminal(t *testing
 			}
 
 			if err := observer.OnLoopExecutionTerminal(t.Context(), hookspkg.LoopExecutionTerminalPayload{
-				PayloadBase: hookspkg.PayloadBase{
-					Event:     hookspkg.HookLoopExecutionCompleted,
-					Timestamp: fixedNow,
-				},
+				Event:       hookspkg.HookLoopExecutionCompleted,
+				Timestamp:   fixedNow,
 				ExecutionID: "run-goal",
 				Kind:        string(execution.KindWorker),
 				LoopRunID:   "loop-goal",
@@ -189,7 +183,7 @@ func TestLoopNativeHookObserverShouldEmitGoalTerminalAfterSettlement(t *testing.
 				ExecutionID: "run-goal-blocked",
 			}},
 			executions: map[string]execution.Execution{
-				"run-goal-blocked": daemonExecutionWithResult(execution.Execution{
+				"run-goal-blocked": daemonExecutionWithResult(&execution.Execution{
 					ID:        "run-goal-blocked",
 					Kind:      execution.KindWorker,
 					Status:    execution.StatusCompleted,
@@ -264,7 +258,7 @@ func TestLoopNativeHookObserverShouldSnapshotGoalSuppressionBeforeBackstop(t *te
 				ExecutionID: "run-goal-sync",
 			}},
 			executions: map[string]execution.Execution{
-				"run-goal-sync": daemonExecutionWithResult(execution.Execution{
+				"run-goal-sync": daemonExecutionWithResult(&execution.Execution{
 					ID:        "run-goal-sync",
 					Kind:      execution.KindWorker,
 					Status:    execution.StatusCompleted,
@@ -292,10 +286,8 @@ func TestLoopNativeHookObserverShouldSnapshotGoalSuppressionBeforeBackstop(t *te
 		}
 
 		if err := observer.OnLoopExecutionTerminal(t.Context(), hookspkg.LoopExecutionTerminalPayload{
-			PayloadBase: hookspkg.PayloadBase{
-				Event:     hookspkg.HookLoopExecutionCompleted,
-				Timestamp: fixedNow,
-			},
+			Event:       hookspkg.HookLoopExecutionCompleted,
+			Timestamp:   fixedNow,
 			ExecutionID: "run-goal-sync",
 			Kind:        string(execution.KindWorker),
 			LoopRunID:   "loop-goal-sync",

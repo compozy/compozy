@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/compozy/compozy/internal/actor"
@@ -83,9 +84,7 @@ func (e *taskArchiveExporter) exportSimpleTable(
 		if scanErr != nil {
 			return errors.Join(fmt.Errorf("store: scan %s archive row: %w", kind, scanErr), rows.Close())
 		}
-		for key, val := range extra {
-			rowMap[key] = val
-		}
+		maps.Copy(rowMap, extra)
 		if err := e.emitMap(kind, profileID, workspaceID, rowMap); err != nil {
 			return errors.Join(err, rows.Close())
 		}
@@ -287,7 +286,7 @@ func (e *taskArchiveExporter) loadGroupedArchiveMaps(query string) (map[string][
 		if scanErr != nil {
 			return nil, errors.Join(scanErr, rows.Close())
 		}
-		key, _ := rowMap["_group_key"].(string)
+		key := archiveRowString(rowMap, "_group_key")
 		delete(rowMap, "_group_key")
 		grouped[key] = append(grouped[key], rowMap)
 	}
@@ -321,8 +320,8 @@ func scanScopedArchiveRow(rows *sql.Rows, cols []string) (string, string, map[st
 	if err != nil {
 		return "", "", nil, err
 	}
-	profileID, _ := rowMap["_scope_profile_id"].(string)
-	workspaceID, _ := rowMap["_scope_workspace_id"].(string)
+	profileID := archiveRowString(rowMap, "_scope_profile_id")
+	workspaceID := archiveRowString(rowMap, "_scope_workspace_id")
 	delete(rowMap, "_scope_profile_id")
 	delete(rowMap, "_scope_workspace_id")
 	return profileID, workspaceID, rowMap, nil

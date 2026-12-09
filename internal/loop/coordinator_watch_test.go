@@ -34,10 +34,10 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 			}
 			return watchpkg.PollResponse{Ready: false, EventKey: "reviews:poll", StateDigest: "sha256:current"}, nil
 		})
-		runner := newWatchCoordinatorRunnerForTest(t, loopRun, coordinatorRun, nil, coordinatorRunnerOutputs{}, poller)
+		runner := newWatchCoordinatorRunnerForTest(t, loopRun, &coordinatorRun, nil, coordinatorRunnerOutputs{}, poller)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -106,7 +106,7 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 		runner := newWatchCoordinatorRunnerWithGraphForTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			nil,
 			coordinatorRunnerOutputs{},
 			graph,
@@ -114,7 +114,7 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -150,7 +150,7 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 		runner := newWatchCoordinatorRunnerForTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			nil,
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "watch_reviews", Status: generationOutputPending, OutputRef: pendingRef},
@@ -160,7 +160,7 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -199,7 +199,7 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 		runner := newWatchCoordinatorRunnerForTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			nil,
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "watch_reviews", Status: generationOutputPending},
@@ -209,7 +209,7 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -238,14 +238,14 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		runner := newWatchEventsCoordinatorRunnerForTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			coordinatorRunnerOutputs{},
 			compileCoordinatorControlDefinition(t, watchEventsDefinitionForTest("")),
 			ledger,
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -291,7 +291,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		runner := newWatchEventsCoordinatorRunnerForTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "watch_tasks", Status: generationOutputPending, OutputRef: pendingRef},
 				{Generation: 1, NodeID: "summarize", Status: generationOutputPending},
@@ -301,7 +301,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -330,7 +330,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		runner := newWatchEventsCoordinatorRunnerForTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "watch_tasks", Status: generationOutputPending, OutputRef: pendingRef},
 				{Generation: 1, NodeID: "summarize", Status: generationOutputPending},
@@ -340,7 +340,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -376,7 +376,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		runner := newWatchEventsCoordinatorRunnerForTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "watch_tasks", Status: generationOutputPending, OutputRef: pendingRef},
 				{Generation: 1, NodeID: "summarize", Status: generationOutputPending},
@@ -386,7 +386,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -416,7 +416,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		runner := newWatchEventsCoordinatorRunnerForTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "watch_tasks", Status: generationOutputPending, OutputRef: pendingRef},
 				{Generation: 1, NodeID: "summarize", Status: generationOutputPending},
@@ -426,7 +426,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -470,7 +470,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		runner := newWatchEventsCoordinatorRunnerForTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "watch_tasks", Status: generationOutputPending, OutputRef: pendingRef},
 				{Generation: 1, NodeID: "summarize", Status: generationOutputPending},
@@ -480,7 +480,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -541,7 +541,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 			runner := newWatchEventsCoordinatorRunnerForTest(
 				t,
 				loopRun,
-				coordinatorRun,
+				&coordinatorRun,
 				coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 					{
 						Generation: 1, NodeID: "watch_tasks", Status: generationOutputPending,
@@ -556,7 +556,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 			)
 			runner.now = func() time.Time { return now }
 
-			plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+			plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 			if err != nil {
 				t.Fatalf("Run() error = %v", err)
 			}
@@ -606,7 +606,7 @@ func TestCoordinatorRunnerEventWaitAheadArrival(t *testing.T) {
 		runner := newWatchEventsCoordinatorRunnerForTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "wait_for_task", Status: generationOutputPending, Attempt: 1},
 				{Generation: 1, NodeID: "summarize", Status: generationOutputPending, Attempt: 1},
@@ -615,7 +615,7 @@ func TestCoordinatorRunnerEventWaitAheadArrival(t *testing.T) {
 			ledger,
 		)
 		runner.now = func() time.Time { return now }
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -665,7 +665,7 @@ func TestCoordinatorRunnerEventWaitAheadArrival(t *testing.T) {
 		runner := newWatchEventsCoordinatorRunnerForTest(
 			t,
 			loopRun,
-			coordinatorRun,
+			&coordinatorRun,
 			coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
 				{Generation: 1, NodeID: "wait_for_task", Status: generationOutputPending, Attempt: 1},
 				{Generation: 1, NodeID: "summarize", Status: generationOutputPending, Attempt: 1},
@@ -674,7 +674,7 @@ func TestCoordinatorRunnerEventWaitAheadArrival(t *testing.T) {
 			ledger,
 		)
 		runner.now = func() time.Time { return now }
-		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -799,7 +799,7 @@ func watchCoordinatorRun(run Run) execution.Execution {
 func newWatchCoordinatorRunnerForTest(
 	t *testing.T,
 	loopRun Run,
-	coordinatorRun execution.Execution,
+	coordinatorRun *execution.Execution,
 	runs map[string]execution.Execution,
 	outputs GenerationOutputReader,
 	poller WatchPoller,
@@ -819,7 +819,7 @@ func newWatchCoordinatorRunnerForTest(
 func newWatchCoordinatorRunnerWithGraphForTest(
 	t *testing.T,
 	loopRun Run,
-	coordinatorRun execution.Execution,
+	coordinatorRun *execution.Execution,
 	runs map[string]execution.Execution,
 	outputs GenerationOutputReader,
 	graph dsl.Graph,
@@ -827,7 +827,7 @@ func newWatchCoordinatorRunnerWithGraphForTest(
 ) *CoordinatorRunner {
 	t.Helper()
 	if runs == nil {
-		runs = map[string]execution.Execution{coordinatorRun.ID: coordinatorRun}
+		runs = map[string]execution.Execution{coordinatorRun.ID: *coordinatorRun}
 	}
 	resolved := resolvedCoordinatorDefinitionForTest(t, dsl.Definition{Graph: graph})
 	loopRun, snapshot := pinCoordinatorResolvedForTest(
@@ -905,7 +905,7 @@ func cloneWatchEventsQueryForTest(query WatchEventsQuery) WatchEventsQuery {
 func newWatchEventsCoordinatorRunnerForTest(
 	t *testing.T,
 	loopRun Run,
-	coordinatorRun execution.Execution,
+	coordinatorRun *execution.Execution,
 	outputs GenerationOutputReader,
 	resolved *ResolvedDefinition,
 	ledger WatchEventsLedger,
@@ -918,7 +918,7 @@ func newWatchEventsCoordinatorRunnerForTest(
 		snapshotEffectiveConfig(),
 	)
 	runner, err := NewCoordinatorRunner(
-		&coordinatorRunnerTaskRunReader{runs: map[string]execution.Execution{coordinatorRun.ID: coordinatorRun}},
+		&coordinatorRunnerTaskRunReader{runs: map[string]execution.Execution{coordinatorRun.ID: *coordinatorRun}},
 		&coordinatorRunnerLoopStore{run: loopRun, snapshot: snapshot},
 		outputs,
 		slog.New(slog.NewTextHandler(io.Discard, nil)),

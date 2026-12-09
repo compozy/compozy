@@ -703,14 +703,16 @@ func TestContextForSessionKeepsLoopExecutionWhenPriorAttemptsFail(t *testing.T) 
 		zero := 0
 		service := NewService(Deps{
 			Now: fixedNow,
-			WorkspaceResolver: workspaceResolverFunc(func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
-				return workspacepkg.ResolvedWorkspace{
-					ID: "ws-unlimited", Name: "Compozy", RootDir: "/work/compozy",
-					Config: compozyconfig.Config{
-						Loops: compozyconfig.LoopsConfig{MaxActiveExecutionsPerWorkspace: &zero},
-					},
-				}, nil
-			}),
+			WorkspaceResolver: workspaceResolverFunc(
+				func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
+					return workspacepkg.ResolvedWorkspace{
+						ID: "ws-unlimited", Name: "Compozy", RootDir: "/work/compozy",
+						Config: compozyconfig.Config{
+							Loops: compozyconfig.LoopsConfig{MaxActiveExecutionsPerWorkspace: &zero},
+						},
+					}, nil
+				},
+			),
 		})
 		payload, err := service.ContextForSession(t.Context(), &session.Info{
 			ID: "sess-unlimited", ProfileID: store.DefaultProfileID, AgentName: "coder",
@@ -722,7 +724,10 @@ func TestContextForSessionKeepsLoopExecutionWhenPriorAttemptsFail(t *testing.T) 
 			t.Fatalf("ContextForSession() error = %v", err)
 		}
 		if payload.Limits.MaxActiveExecutionLeases != 0 {
-			t.Fatalf("Limits.MaxActiveExecutionLeases = %d, want 0 (explicit unlimited)", payload.Limits.MaxActiveExecutionLeases)
+			t.Fatalf(
+				"Limits.MaxActiveExecutionLeases = %d, want 0 (explicit unlimited)",
+				payload.Limits.MaxActiveExecutionLeases,
+			)
 		}
 
 		oversized := contract.AgentLoopExecutionContextPayload{
@@ -991,8 +996,10 @@ func TestAugmentCompactsRepeatedSituationSections(t *testing.T) {
 		observation := ContextObservation{Known: true, Main: true, Size: 100, Threshold: .8}
 		service := NewService(
 			Deps{
-				Now:          fixedNow,
-				ContextUsage: func(context.Context, *session.Info) (ContextObservation, error) { return observation, nil },
+				Now: fixedNow,
+				ContextUsage: func(context.Context, *session.Info) (ContextObservation, error) {
+					return observation, nil
+				},
 			},
 		)
 		sess := newSituationCompactionSession()
@@ -1318,7 +1325,10 @@ func (s executionStoreStub) GetExecution(_ context.Context, id string) (executio
 	return execution.Execution{}, execution.ErrNotFound
 }
 
-func (s executionStoreStub) ListExecutionsBySession(_ context.Context, sessionID string) ([]execution.Execution, error) {
+func (s executionStoreStub) ListExecutionsBySession(
+	_ context.Context,
+	sessionID string,
+) ([]execution.Execution, error) {
 	if s.listSessionExecutionsErr != nil {
 		return nil, s.listSessionExecutionsErr
 	}
@@ -1552,8 +1562,14 @@ func TestCapabilitiesForSession(t *testing.T) {
 			t.Error("capability read resolved loop execution context")
 			return nil
 		}
-		deps.SoulSnapshotsFunc = func() SoulSnapshotStore { t.Error("capability read resolved soul context"); return nil }
-		deps.SpawnAllowanceFunc = func() SpawnAllowanceResolver { t.Error("capability read resolved spawn limits"); return nil }
+		deps.SoulSnapshotsFunc = func() SoulSnapshotStore {
+			t.Error("capability read resolved soul context")
+			return nil
+		}
+		deps.SpawnAllowanceFunc = func() SpawnAllowanceResolver {
+			t.Error("capability read resolved spawn limits")
+			return nil
+		}
 		capabilities, err := NewService(deps).CapabilitiesForSession(t.Context(), info)
 		if err != nil {
 			t.Fatal(err)

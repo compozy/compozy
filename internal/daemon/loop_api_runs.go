@@ -117,7 +117,7 @@ func (s *daemonLoopAPIService) GetLoopRun(
 		return contract.LoopRunResponse{}, err
 	}
 	ws := run.WorkspaceID
-	generations, err := s.loopGenerations(ctx, *run)
+	generations, err := s.loopGenerations(ctx, run)
 	if err != nil {
 		return contract.LoopRunResponse{}, err
 	}
@@ -129,7 +129,7 @@ func (s *daemonLoopAPIService) GetLoopRun(
 	if err != nil {
 		return contract.LoopRunResponse{}, err
 	}
-	payload, err := loopRunPayload(*run)
+	payload, err := loopRunPayload(run)
 	if err != nil {
 		return contract.LoopRunResponse{}, err
 	}
@@ -140,7 +140,7 @@ func (s *daemonLoopAPIService) GetLoopRun(
 	if cause, ok := terminalCauses[run.ID]; ok {
 		applyLoopRunTerminalCause(&payload, cause)
 	}
-	watchEvents, err := loopWatchEventsReadModel(*run, &executedDefinition, generations)
+	watchEvents, err := loopWatchEventsReadModel(run, &executedDefinition, generations)
 	if err != nil {
 		return contract.LoopRunResponse{}, err
 	}
@@ -338,7 +338,7 @@ func (s *daemonLoopAPIService) ApproveLoopRun(
 		}
 	} else if run, getErr := s.aggregate.Get(ctx, ws, normalizedRunID); getErr != nil {
 		return getErr
-	} else if loopApprovalSelfDenied(*run, actor) {
+	} else if loopApprovalSelfDenied(run, actor) {
 		return fmt.Errorf(
 			"%w: loop run %q cannot be approved by its starter session",
 			actorpkg.ErrPermissionDenied,
@@ -355,7 +355,7 @@ func (s *daemonLoopAPIService) ApproveLoopRun(
 	)
 }
 
-func loopApprovalSelfDenied(run looppkg.Run, actor actorpkg.Context) bool {
+func loopApprovalSelfDenied(run *looppkg.Run, actor actorpkg.Context) bool {
 	return actor.Actor.Kind.Normalize() == actorpkg.KindAgentSession &&
 		run.StartedBy.Kind.Normalize() == actorpkg.KindAgentSession &&
 		strings.TrimSpace(actor.Actor.Ref) != "" &&

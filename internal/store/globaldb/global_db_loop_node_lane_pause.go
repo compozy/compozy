@@ -106,9 +106,11 @@ func (g *LoopRepo) resumeNodeLane(
 		nodeResumeEventPayload(mutation, 2), mutation.RequestedAt); err != nil {
 		return err
 	}
-	coordinator, _, err := g.reserveLoopCoordinatorExecutionWithExecutor(ctx, exec, run, mutation.Actor.Origin,
-		mutation.RequestedAt, "", fmt.Sprintf("loop.node.resume.%s.%s.%d.%d",
-			mutation.RunID, mutation.NodeID, itemIndex, mutation.RequestedAt.UnixNano()))
+	coordinator, err := g.reserveOrReuseOpenLoopCoordinatorExecutionWithExecutor(
+		ctx, exec, run, mutation.Actor.Origin, mutation.RequestedAt,
+		fmt.Sprintf("loop.node.resume.%s.%s.%d.%d",
+			mutation.RunID, mutation.NodeID, itemIndex, mutation.RequestedAt.UnixNano()),
+	)
 	if err != nil {
 		return err
 	}
@@ -283,7 +285,7 @@ func reconcilePausedNodeCellRow(
 			}
 		}
 		if _, err := exec.ExecContext(ctx, `UPDATE loop_executions
-			SET status = 'canceled', ended_at = ?, failure_kind = 'superseded'
+			SET status = 'canceled', ended_at = ?, failure_kind = ''
 			WHERE id = ? AND status = 'queued'`,
 			store.FormatTimestamp(mutation.RequestedAt.UTC()), execID); err != nil {
 			return fmt.Errorf("store: cancel superseded queued Loop worker %q: %w", execID, err)
@@ -360,11 +362,15 @@ func patchExecutionMetadataEpoch(raw string, nextEpoch int64) (string, error) {
 	if trimmed == "" {
 		return "", nil
 	}
-	var payload map[string]any
-	if err := json.Unmarshal([]byte(trimmed), &payload); err != nil {
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(trimmed), &payload); err != nil || payload == nil {
 		return "", nil
 	}
-	payload[loopMetadataEpochKey] = nextEpoch
+	encodedEpoch, err := json.Marshal(nextEpoch)
+	if err != nil {
+		return "", fmt.Errorf("store: marshal resumed worker execution epoch: %w", err)
+	}
+	payload[loopMetadataEpochKey] = json.RawMessage(encodedEpoch)
 	encoded, err := json.Marshal(payload)
 	if err != nil {
 		return "", fmt.Errorf("store: marshal resumed worker execution metadata: %w", err)
