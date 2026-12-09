@@ -1,7 +1,13 @@
 import { Webhook } from "@compozy/ui/icons";
 import { useState } from "react";
 
-import { SettingsGroup, type SettingsHookEntry } from "@/systems/settings";
+import {
+  buildHooksDisplayRows,
+  SettingsGroup,
+  type HookCatalogEntry,
+  type HookDisplayRow,
+  type SettingsHookEntry,
+} from "@/systems/settings";
 import {
   buttonVariants,
   Empty,
@@ -17,6 +23,7 @@ const HOOKS_DOCS_URL = "https://compozy.com/docs/hooks";
 
 interface HooksSectionProps {
   hooks: SettingsHookEntry[];
+  catalogHooks?: HookCatalogEntry[];
   pendingHookName: string | null;
   hookError: string | null;
   canMutate: boolean;
@@ -25,20 +32,22 @@ interface HooksSectionProps {
 
 type HookStateFilter = "all" | "on" | "off";
 
-function hookMatches(entry: SettingsHookEntry, query: string, state: HookStateFilter): boolean {
-  const enabled = entry.declaration.enabled !== false;
-  if (state === "on" && !enabled) return false;
-  if (state === "off" && enabled) return false;
+function hookMatches(row: HookDisplayRow, query: string, state: HookStateFilter): boolean {
+  const isActiveEnabled = row.retirement === null && row.enabled;
+  if (state === "on" && !isActiveEnabled) return false;
+  if (state === "off" && isActiveEnabled) return false;
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
   return (
-    entry.name.toLowerCase().includes(needle) ||
-    entry.declaration.event.toLowerCase().includes(needle)
+    row.name.toLowerCase().includes(needle) ||
+    row.event.toLowerCase().includes(needle) ||
+    (row.retirement?.replacement?.toLowerCase().includes(needle) ?? false)
   );
 }
 
 export function HooksSection({
   hooks,
+  catalogHooks = [],
   pendingHookName,
   hookError,
   canMutate,
@@ -46,7 +55,8 @@ export function HooksSection({
 }: HooksSectionProps) {
   const [query, setQuery] = useState("");
   const [stateFilter, setStateFilter] = useState<HookStateFilter>("all");
-  const visible = hooks.filter(entry => hookMatches(entry, query, stateFilter));
+  const rows = buildHooksDisplayRows(hooks, catalogHooks);
+  const visible = rows.filter(row => hookMatches(row, query, stateFilter));
   const isFiltered = query.trim() !== "" || stateFilter !== "all";
 
   return (
@@ -64,7 +74,7 @@ export function HooksSection({
           {hookError}
         </span>
       ) : null}
-      {hooks.length === 0 ? (
+      {rows.length === 0 ? (
         <Empty
           icon={Webhook}
           title="No hooks yet"
@@ -89,7 +99,7 @@ export function HooksSection({
             data-testid="settings-page-hooks-listbar"
           >
             <span className="text-small-body text-subtle">
-              Registered <span className="font-medium text-muted-foreground">{hooks.length}</span>
+              Registered <span className="font-medium text-muted-foreground">{rows.length}</span>
             </span>
             <SearchInput
               aria-label="Search hooks & events"
@@ -117,11 +127,11 @@ export function HooksSection({
             className="overflow-hidden rounded-lg bg-card shadow-card"
             data-testid="settings-page-hooks-list"
           >
-            {visible.map(entry => (
-              <li className="border-b border-line-soft last:border-b-0" key={entry.name}>
+            {visible.map(row => (
+              <li className="border-b border-line-soft last:border-b-0" key={row.name}>
                 <HookRow
-                  entry={entry}
-                  pending={pendingHookName === entry.name}
+                  row={row}
+                  pending={pendingHookName === row.name}
                   canMutate={canMutate}
                   onToggle={onToggle}
                 />
@@ -143,62 +153,82 @@ export function HooksSection({
 }
 
 function HookRow({
-  entry,
+  row,
   pending,
   canMutate,
   onToggle,
 }: {
-  entry: SettingsHookEntry;
+  row: HookDisplayRow;
   pending: boolean;
   canMutate: boolean;
   onToggle: (entry: SettingsHookEntry, nextEnabled: boolean) => void;
 }) {
-  const declaration = entry.declaration;
-  const enabled = declaration.enabled !== false;
-  const matcherSummary = summarizeMatcher(declaration.matcher);
-  const mode = declaration.mode === "sync" ? "blocking" : (declaration.mode ?? "async");
-  const commandLine = declaration.command
-    ? [declaration.command, ...(declaration.args ?? [])].join(" ")
-    : null;
+  const matcherSummary = summarizeMatcher(row.matcher);
+  const { retirement, settingsEntry } = row;
 
   return (
     <ListingRow
       className="border-b-0 py-2.5"
-      data-testid={`settings-page-hooks-row-${entry.name}`}
+      data-testid={`settings-page-hooks-row-${row.name}`}
       interactive={false}
     >
       <ListingRow.Icon>
         <Webhook className="size-3.5" />
       </ListingRow.Icon>
       <ListingRow.Main className="flex flex-col gap-1">
-        <ListingRow.Title mono>{entry.name}</ListingRow.Title>
+        <ListingRow.Title mono>{row.name}</ListingRow.Title>
         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
           <Pill mono size="xs" tone="neutral">
-            {declaration.event}
+            {row.event}
           </Pill>
-          <span className="font-mono text-mono-id text-muted-foreground">{mode}</span>
+          <span className="font-mono text-mono-id text-muted-foreground">{row.mode}</span>
           {matcherSummary ? (
             <span
               className="truncate font-mono text-mono-id text-subtle"
-              data-testid={`settings-page-hooks-row-${entry.name}-matcher`}
+              data-testid={`settings-page-hooks-row-${row.name}-matcher`}
             >
               {matcherSummary}
             </span>
           ) : null}
-          {commandLine ? (
-            <span className="truncate font-mono text-mono-id text-subtle">{commandLine}</span>
+          {row.commandLine ? (
+            <span className="truncate font-mono text-mono-id text-subtle">{row.commandLine}</span>
           ) : null}
         </span>
+        {retirement ? (
+          <span
+            className={
+              retirement.isSafetyHook
+                ? "max-w-[64ch] text-form-hint text-attn"
+                : "max-w-[64ch] text-form-hint text-muted-foreground"
+            }
+            data-testid={`settings-page-hooks-row-${row.name}-retired`}
+          >
+            {retirement.note}
+          </span>
+        ) : null}
       </ListingRow.Main>
       <ListingRow.Trail className="justify-end gap-2">
-        {pending ? <Spinner className="size-3 text-subtle" /> : null}
-        <Switch
-          data-testid={`settings-page-hooks-row-${entry.name}-toggle`}
-          checked={enabled}
-          disabled={pending || !canMutate}
-          onCheckedChange={checked => onToggle(entry, checked)}
-          aria-label={`Toggle hook ${entry.name}`}
-        />
+        {retirement ? (
+          <Pill
+            data-testid={`settings-page-hooks-row-${row.name}-retired-badge`}
+            form="hollow"
+            size="xs"
+            tone={retirement.isSafetyHook ? "attn" : "neutral"}
+          >
+            {retirement.isSafetyHook ? "Safety hook retired" : "Retired"}
+          </Pill>
+        ) : settingsEntry ? (
+          <>
+            {pending ? <Spinner className="size-3 text-subtle" /> : null}
+            <Switch
+              data-testid={`settings-page-hooks-row-${row.name}-toggle`}
+              checked={row.enabled}
+              disabled={pending || !canMutate}
+              onCheckedChange={checked => onToggle(settingsEntry, checked)}
+              aria-label={`Toggle hook ${row.name}`}
+            />
+          </>
+        ) : null}
       </ListingRow.Trail>
     </ListingRow>
   );
@@ -209,5 +239,9 @@ function summarizeMatcher(matcher: SettingsHookEntry["declaration"]["matcher"]):
     ([, value]) => value !== undefined && value !== null && value !== ""
   );
   if (entries.length === 0) return "";
-  return entries.map(([key, value]) => `${key}=${String(value)}`).join(" · ");
+  return entries
+    .map(([key, value]) =>
+      typeof value === "object" ? `${key}=${JSON.stringify(value)}` : `${key}=${String(value)}`
+    )
+    .join(" · ");
 }

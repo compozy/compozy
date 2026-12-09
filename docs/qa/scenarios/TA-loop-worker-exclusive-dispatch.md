@@ -4,9 +4,9 @@ area: TA
 title: Dispatch each Loop worker through exactly one runtime owner
 persona: Bruno
 journey: J-complete-task-tree
-expected: A Loop action worker is claimed, prompted, and completed exactly once by the Loop executor without creating a coordinator or ordinary task-role activation, while an adjacent ordinary task-role run still activates normally.
-entry_points: scheduler starvation recovery; Web agent Sessions; Web task run detail; Loop run detail
-qa_status: pass
+expected: A Loop action worker is claimed, prompted, and completed exactly once by the daemon's Loop execution runtime (`loop_executions`) with one owned session and one completion path, and emits `loop.execution.*` hooks carrying Loop filter keys (`loop_run_id`, `loop_name`, `node_id`).
+entry_points: `compozy loop executions --run-id <run-id> -o json`; Web agent Sessions; Web Loop run detail (`LoopExecutionSheet`)
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status: pass
@@ -35,3 +35,5 @@ Owning suites: `TestGlobalDBRunLeaseTerminalShouldRecordLoopNodeProgress`,
 `TestTaskRunHookContextCarriesLoopFilterKeys`, and
 `TestTerminalRunLifecycleObserverShouldReleaseCurrentSessionGeneration`.
 Evidence and validation limits: `docs/qa/reports/2026-10-16-issue-739-loop-claim.md`.
+
+QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Tasks, Coordinator, and task-role activation were removed; Loop action workers run exclusively on daemon-owned `loop_executions`, emit `loop.execution.*` hooks, and inspect through `compozy loop executions` and the Web `LoopExecutionSheet`. Reset to `untested`.

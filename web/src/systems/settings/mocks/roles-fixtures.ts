@@ -2,18 +2,6 @@ import type { RolesStatusResponse, SettingsRolesSection } from "../types";
 
 /** Editable `[roles]` section — defaults preserving current runtime behavior. */
 export const settingsRolesConfigFixture: SettingsRolesSection["config"] = {
-  coordinator: {
-    acp_options: [],
-    agent: "",
-    enabled: false,
-    fallback_chain: [],
-    max_active_sessions_per_workspace: 5,
-    max_children: 5,
-    model: "",
-    provider: "",
-    reasoning_effort: "",
-    ttl: "2h",
-  },
   auto_title: {
     acp_options: [],
     agent: "",
@@ -33,9 +21,8 @@ export const settingsRolesSectionFixture: SettingsRolesSection = {
 };
 
 /**
- * Effective projection returned by `GET /api/roles`, in the daemon's lexical
- * order (the panel reorders to product order). Coordinator is disabled by
- * default; auto_title resolves at invocation.
+ * Effective projection returned by `GET /api/roles`. `auto_title` resolves at
+ * invocation when no explicit agent or runtime override is pinned.
  */
 export const rolesStatusFixture: RolesStatusResponse = {
   roles: [
@@ -51,20 +38,6 @@ export const rolesStatusFixture: RolesStatusResponse = {
       acp_options: [],
       fallback_chain: [],
       provenance: { enabled: "default", fallback_chain: "default" },
-      diagnostics: [],
-    },
-    {
-      role: "coordinator",
-      enabled: false,
-      resolution_mode: "builtin",
-      agent: "coordinator",
-      provider: null,
-      model: null,
-      reasoning_effort: null,
-      speed: null,
-      acp_options: [],
-      fallback_chain: [],
-      provenance: { enabled: "default", fallback_chain: "default", agent: "default" },
       diagnostics: [],
     },
   ],

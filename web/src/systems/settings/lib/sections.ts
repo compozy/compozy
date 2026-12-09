@@ -93,7 +93,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDescriptor[] = [
     label: "Roles",
     icon: Route,
     group: "runtime",
-    keywords: "background agents coordinator auto-title routing model provider fallback",
+    keywords: "background agents auto-title routing model provider fallback",
   },
   {
     slug: "skills",

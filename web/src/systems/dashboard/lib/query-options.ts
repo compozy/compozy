@@ -1,11 +1,19 @@
 import { queryOptions } from "@tanstack/react-query";
 
-import { fetchPermissionEntries, fetchPermissionRollup } from "../adapters/activity-api";
-import { getHomeActivity, getHomeOverview } from "../adapters/overview-api";
 import type { ProfileScopeParams } from "@/systems/profiles";
+import type { LoopBreadthTarget } from "@/systems/workspace";
 
+import { fetchPermissionEntries, fetchPermissionRollup } from "../adapters/activity-api";
+import {
+  getHomeFinishedSessionsSummary,
+  getHomeLoopExecutionsSummary,
+  listHomeAttentionLoopNodes,
+  type HomeSummaryRequest,
+} from "../adapters/home-summary-api";
+import { getHomeActivity, getHomeOverview } from "../adapters/overview-api";
 import type { HomeActivityFilter, HomeOverviewFilter } from "../types";
 import type { ActivityFilter } from "./activity-view";
+import { NEEDS_YOU_LOOP_NODE_LIMIT } from "./home-working-now-query";
 import { dashboardKeys } from "./query-keys";
 import { OVERVIEW_REFETCH_INTERVAL } from "./query-policy";
 
@@ -29,6 +37,8 @@ export function permissionEntriesOptions(filter: ActivityFilter, profile: Profil
 
 export const OVERVIEW_STALE_TIME = 15_000;
 export const ACTIVITY_STALE_TIME = 5_000;
+export const ATTENTION_NODES_STALE_TIME = 5_000;
+export const ATTENTION_NODES_REFETCH_INTERVAL = 15_000;
 export const HOME_ACTIVITY_LIMIT = 30;
 
 /**
@@ -68,5 +78,50 @@ export function homeActivityOptions(filters: HomeActivityFilter = {}, enabled = 
     queryFn: ({ signal }) => getHomeActivity(withLimit, signal),
     staleTime: ACTIVITY_STALE_TIME,
     enabled,
+  });
+}
+
+export function homeLoopExecutionsSummaryOptions(request: HomeSummaryRequest, enabled = true) {
+  return queryOptions({
+    queryKey: dashboardKeys.loopExecutionsSummary(
+      request.scope,
+      request.endedSince,
+      request.profileScope
+    ),
+    queryFn: ({ signal }) => getHomeLoopExecutionsSummary(request, signal),
+    staleTime: OVERVIEW_STALE_TIME,
+    refetchInterval: OVERVIEW_REFETCH_INTERVAL,
+    enabled,
+  });
+}
+
+export function homeFinishedSessionsSummaryOptions(request: HomeSummaryRequest, enabled = true) {
+  return queryOptions({
+    queryKey: dashboardKeys.finishedSessionsSummary(
+      request.scope,
+      request.endedSince,
+      request.profileScope
+    ),
+    queryFn: ({ signal }) => getHomeFinishedSessionsSummary(request, signal),
+    staleTime: OVERVIEW_STALE_TIME,
+    refetchInterval: OVERVIEW_REFETCH_INTERVAL,
+    enabled,
+  });
+}
+
+export function homeLoopAttentionNodesOptions(
+  target: LoopBreadthTarget,
+  profileScope: ProfileScopeParams,
+  enabled = true,
+  refetchInterval: number | false = ATTENTION_NODES_REFETCH_INTERVAL
+) {
+  const aggregate = target.kind === "aggregate";
+  return queryOptions({
+    queryKey: dashboardKeys.attentionNodes(target, profileScope),
+    queryFn: ({ signal }) =>
+      listHomeAttentionLoopNodes(target, profileScope, NEEDS_YOU_LOOP_NODE_LIMIT, signal),
+    staleTime: ATTENTION_NODES_STALE_TIME,
+    refetchInterval,
+    enabled: (aggregate || Boolean(target.workspaceId)) && enabled,
   });
 }

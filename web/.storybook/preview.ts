@@ -163,31 +163,6 @@ function createStubStorybookRouter(
     path: "skills",
     component: Story,
   });
-  const tasksRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "tasks",
-    component: Story,
-  });
-  const taskNewRoute = createRoute({
-    getParentRoute: () => tasksRoute,
-    path: "new",
-    component: Story,
-  });
-  const taskDetailRoute = createRoute({
-    getParentRoute: () => tasksRoute,
-    path: "$id",
-    component: Story,
-  });
-  const taskEditRoute = createRoute({
-    getParentRoute: () => taskDetailRoute,
-    path: "edit",
-    component: Story,
-  });
-  const taskRunDetailRoute = createRoute({
-    getParentRoute: () => taskDetailRoute,
-    path: "runs/$runId",
-    component: Story,
-  });
   const loopsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "loops",
@@ -225,10 +200,6 @@ function createStubStorybookRouter(
       loopsRoute.addChildren([loopDetailRoute.addChildren([loopEditorRoute])]),
       loopRunDetailRoute,
       vaultRoute,
-      tasksRoute.addChildren([
-        taskNewRoute,
-        taskDetailRoute.addChildren([taskEditRoute, taskRunDetailRoute]),
-      ]),
     ]),
     history: createMemoryHistory({
       initialEntries: options?.initialEntries ?? ["/"],

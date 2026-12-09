@@ -108,7 +108,7 @@ func TestServiceIntegrationDryRunShouldCreateNoState(t *testing.T) {
 		ctx := testutil.Context(t)
 
 		loopRunsBefore := countRows(ctx, t, globalDB, "loop_runs")
-		taskRunsBefore := countRows(ctx, t, globalDB, "task_runs")
+		executionsBefore := countRows(ctx, t, globalDB, "loop_executions")
 		preview, err := svc.DryRun(ctx, "ws-1", "valid-loop", loop.Inputs{ProfileID: store.DefaultProfileID,
 			Values: map[string]any{"tasks": "task-ref"},
 		})
@@ -121,8 +121,8 @@ func TestServiceIntegrationDryRunShouldCreateNoState(t *testing.T) {
 		if got := countRows(ctx, t, globalDB, "loop_runs"); got != loopRunsBefore {
 			t.Fatalf("loop_runs count = %d, want unchanged %d", got, loopRunsBefore)
 		}
-		if got := countRows(ctx, t, globalDB, "task_runs"); got != taskRunsBefore {
-			t.Fatalf("task_runs count = %d, want unchanged %d", got, taskRunsBefore)
+		if got := countRows(ctx, t, globalDB, "loop_executions"); got != executionsBefore {
+			t.Fatalf("loop_executions count = %d, want unchanged %d", got, executionsBefore)
 		}
 	})
 }

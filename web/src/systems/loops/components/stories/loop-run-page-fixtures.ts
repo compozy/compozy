@@ -41,8 +41,7 @@ export function runningScenario(): LoopRunStoryScenario {
       4,
       nodePayload("fix_batch", 2, {
         item_index: 3,
-        task_id: "task_fix",
-        task_run_id: "tr_204",
+        execution_id: "exec_204",
       })
     ),
     frame("token_tick", 3, { tokens_used: 68_000 }),
@@ -225,7 +224,7 @@ export function failedScenario(): LoopRunStoryScenario {
     frame(
       "node_running",
       61,
-      nodePayload("fix_batch", 2, { item_index: 3, task_id: "task_fix", task_run_id: "tr_204" })
+      nodePayload("fix_batch", 2, { item_index: 3, execution_id: "exec_204" })
     ),
     frame("status_changed", 60, {
       from: "running",

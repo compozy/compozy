@@ -4,7 +4,7 @@ area: MS
 title: Route background work by global and workspace role
 persona: Dora
 journey: J-route-background-work
-expected: New coordinator and auto-title work resolves the most-specific configured identity and model across user, personal-profile, workspace, and workspace-profile layers without changing role policy or leaking across workspaces; each shadowed read exposes its winning source.
+expected: New `auto_title` background work resolves the most-specific configured identity and model across user, personal-profile, workspace, and workspace-profile layers without changing role policy or leaking across workspaces; each shadowed read exposes its winning source, and saved `[roles.coordinator]` blocks load ignored without rewriting `config.toml`.
 entry_points: config.toml; active `--profile <name>` config context; compozy config set roles.<role>.<key> <value>; compozy config set roles '<table-json>'; compozy config set --scope profile roles '<table-json>'; compozy config set --scope workspace --workspace <root> roles '<table-json>'; workspace named-profile config layer; compozy__config_list|get|set|unset over exact roles.* leaves or the structured roles table (compozy__config_path proves the selected scope target only); docs runtime/core/configuration/config-toml [roles]
 qa_status: untested
 bug_ids: BUG-20260724-coordinator-config-list-path;BUG-20260724-inherited-role-provider-resolution
@@ -51,3 +51,5 @@ Coverage remains outstanding; this skip is not a passing result. Resume from the
 report's session matrix in a future QA cycle.
 
 QA impact 2026-10-07 (memory removal): the routable roles are now `coordinator` and `auto_title` only. `[roles.dream]`, `[roles.checkpoint_summary]`, `[roles.memory_extractor]`, and `[roles.memory_controller]` tables found in any config layer (global, profile, workspace) are archived on load into a commented block and never route work; `compozy config set roles.dream.*` is refused as an unknown path. The 2026-10-05 skip was specific to that cycle; the scenario is reset to untested so the next cycle re-walks the two-role precedence and provenance matrix.
+
+QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): `coordinator` was retired from active role routing (`auto_title` is the sole active role); saved `[roles.coordinator]` sections remain recognized and ignored without rewriting `config.toml`. Status stays `untested`.

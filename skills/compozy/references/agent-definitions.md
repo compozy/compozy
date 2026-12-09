@@ -93,10 +93,10 @@ or grant-management tool.
 - **Effective per session.** The daemon resolves `effective_workspace_access` (`""` or
   `unrestricted`) once at session start and never changes it for that session; resume keeps it.
   Operator-originated sessions get the definition's value. Every agent-originated creation (spawn,
-  subagent, `compozy__session_create`, HTTP with agent credentials, tasks, automations, and loop runs
+  subagent, `compozy__session_create`, HTTP with agent credentials, automations, and loop runs
   an agent authored) gets the minimum of the authenticated creator's effective grant and the
   definition. Caller-supplied parent or provenance fields never count as the creator.
-- **Deferred execution.** Tasks, automation jobs and triggers, and Loop runs persist a
+- **Deferred execution.** Automation jobs and triggers, and Loop runs persist a
   `grant_ceiling` when authored. An agent edit of an executable field (prompt, target, agent,
   schedule, inputs) narrows it; restarts and retries keep it. Records created before this release have
   no ceiling until an operator saves them again.
@@ -160,17 +160,17 @@ It is recreated only when missing; operator edits are preserved.
 
 ## Reserved Background-Role Identities
 
-`coordinator` is a virtual CompozyOS-owned identity, not a managed or authored agent definition. It
-resolves for the coordinator role without an `AGENT.md`, uses an embedded fixed prompt, and stays
-absent from public fleet/catalog reads.
+`coordinator` remains a reserved name (retired as an active background role in CompozyOS v0.9.0)
+so legacy references never collide with user-authored agents. Do not create, update, rename,
+duplicate, or bundle-materialize that name. Every authoring surface returns `agent_name_reserved`
+and leaves the filesystem and catalog unchanged. `general` is not reserved; it remains the editable
+managed public agent described above.
 
-Do not create, update, rename, duplicate, or bundle-materialize that name. Every authoring surface
-returns `agent_name_reserved` and leaves the filesystem and catalog unchanged. `general` is not
-reserved; it remains the editable managed public agent described above.
-
-Background routing lives under `[roles.coordinator]` and `[roles.auto_title]`. A non-empty session-role `agent` selects an authored definition; it
-does not customize an embedded builtin prompt. Read the effective projection with `compozy roles list`
-or `compozy roles show <role>` before diagnosing provider or model behavior.
+Active background routing lives under `[roles.auto_title]` (saved `[roles.coordinator]` blocks in
+`config.toml` are tolerated and ignored without rewriting the file). A non-empty session-role
+`agent` selects an authored definition; it does not customize an embedded builtin prompt. Read the
+effective projection with `compozy roles list` or `compozy roles show <role>` before diagnosing
+provider or model behavior.
 
 ## Providers And MCP
 
@@ -421,9 +421,9 @@ This fallback preserves the configured `auto` intent for a later resume.
 
 At `approve-edits` and `auto`, CompozyOS-native tools are decided once, by declared risk:
 built-in coordination tools (monitors, child sessions, worktrees and bindings, session names and
-links, tasks, layouts) run without asking. A child session runs at its own agent's level, not the
+links, layouts) run without asking. A child session runs at its own agent's level, not the
 caller's. Shell commands, terminal tools, Loop tools (their command criteria run shell commands),
-Automations, task execution profiles, destructive or open-world tools, and changes to config, tool
+Automations, destructive or open-world tools, and changes to config, tool
 approvals, hooks, extensions, agent definitions or persistent agents still ask, once per call.
 Answering another session's prompts asks unless the caller is an always-on lineage answering its
 descendants. Extension and MCP tools ask unless read-only. The built-in always-on Orchestrator ships `permissions: auto`.

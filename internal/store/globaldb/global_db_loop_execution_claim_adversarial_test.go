@@ -423,8 +423,8 @@ func seedAdversarialProfile(
 	t.Helper()
 	stamp := store.FormatTimestamp(now.UTC())
 	if _, err := globalDB.DB().ExecContext(ctx, `INSERT INTO profiles (
-		id, name, color, state, is_default, created_at, updated_at
-	) VALUES (?, ?, '#336699', 'active', 0, ?, ?)`, profileID, "profile-"+profileID, stamp, stamp); err != nil {
+		id, name, color, icon, state, created_at
+	) VALUES (?, ?, '#336699', 'briefcase', 'active', ?)`, profileID, "profile-"+profileID, stamp); err != nil {
 		t.Fatalf("insert profile %q error = %v", profileID, err)
 	}
 	return profileID
@@ -443,9 +443,9 @@ func seedAdversarialLoopRun(
 	stamp := store.FormatTimestamp(now.UTC())
 	if _, err := globalDB.DB().ExecContext(ctx, `INSERT INTO loop_runs (
 		id, profile_id, workspace_id, loop_name, definition_digest, status,
-		generation, inputs_json, started_at, last_progress_at, created_at, updated_at
-	) VALUES (?, ?, ?, 'adv-loop', 'digest-adv', 'running', 1, '{}', ?, ?, ?, ?)`,
-		runID, profileID, workspaceID, stamp, stamp, stamp, stamp); err != nil {
+		generation, inputs_json, started_at, last_progress_at, created_at
+	) VALUES (?, ?, ?, 'adv-loop', 'digest-adv', 'running', 1, '{}', ?, ?, ?)`,
+		runID, profileID, workspaceID, stamp, stamp, stamp); err != nil {
 		t.Fatalf("insert loop_run %q error = %v", runID, err)
 	}
 	run, err := globalDB.GetLoopRunByID(ctx, looppkg.RunID(runID))

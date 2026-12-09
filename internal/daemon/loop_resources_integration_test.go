@@ -211,7 +211,7 @@ func TestDaemonE2ESpecCycleEnrollmentShouldKeepLoopCatalogEmpty(t *testing.T) {
 
 			actor, err := actorpkg.DeriveHumanContext(
 				"operator",
-				actorpkg.OriginCLI,
+				actorpkg.OriginKindCLI,
 				"compozy extension enable",
 			)
 			if err != nil {
@@ -232,7 +232,7 @@ func TestDaemonE2ESpecCycleEnrollmentShouldKeepLoopCatalogEmpty(t *testing.T) {
 		}
 		assertSpecCycleLoopCatalog(t, state.loopCatalog, true)
 
-		actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginCLI, "compozy extension disable")
+		actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "compozy extension disable")
 		if err != nil {
 			t.Fatalf("DeriveHumanContext(disable) error = %v", err)
 		}
@@ -649,7 +649,7 @@ func TestLoopResultViewsIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			human, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginCLI, "result-views")
+			human, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "result-views")
 			if err != nil {
 				t.Fatal(err)
 			}

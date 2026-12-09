@@ -104,7 +104,7 @@ func TestDaemonLoopResponderPolicyShouldEvaluateDurableSpawnChains(t *testing.T)
 	policy := daemonLoopResponderPolicy{
 		runs: &responderRunReaderStub{run: looppkg.Run{
 			ID: "run-1", WorkspaceID: "ws-1",
-			StartedBy: actor.Ref{Kind: actor.KindAgentSession, Ref: "starter"},
+			StartedBy: actor.Identity{Kind: actor.KindAgentSession, Ref: "starter"},
 		}},
 		sessions: responderSessionReaderStub{sessions: map[string]*session.Info{
 			"starter":    responderSessionInfo("starter", "ws-1", ""),
@@ -174,7 +174,7 @@ func responderSessionInfo(id, workspaceID, parentID string) *session.Info {
 
 func responderActorForTest(kind actor.Kind, id, workspaceID string) actor.Context {
 	return actor.Context{
-		Actor: actor.Ref{Kind: kind, Ref: id},
+		Actor: actor.Identity{Kind: kind, Ref: id},
 		Scope: actor.CallerScope{WorkspaceID: workspaceID},
 	}
 }
@@ -508,7 +508,7 @@ func TestDaemonLoopAPIServiceRunLoopForwardsProfileOwner(t *testing.T) {
 			}),
 			workspaceResolver: resolver, homePaths: homePaths,
 		}
-		actor, err := actor.DeriveHumanContext("operator", actor.OriginHTTP, "loop.run")
+		caller, err := actor.DeriveHumanContext("operator", actor.OriginKindHTTP, "loop.run")
 		if err != nil {
 			t.Fatalf("DeriveHumanActorContext() error = %v", err)
 		}
@@ -516,7 +516,7 @@ func TestDaemonLoopAPIServiceRunLoopForwardsProfileOwner(t *testing.T) {
 			Request:   contract.RunLoopRequest{},
 			ProfileID: profileID,
 			StartKind: dsl.StartHTTP,
-			Actor:     actor,
+			Actor:     caller,
 		})
 		if err != nil {
 			t.Fatalf("RunLoop() error = %v", err)
@@ -895,14 +895,14 @@ func TestDaemonLoopAPIServiceApproveLoopRun(t *testing.T) {
 			},
 		}
 		service := &daemonLoopAPIService{aggregate: aggregate}
-		actor := mustLoopApprovalActor(t, "sess-author")
+		caller := mustLoopApprovalActor(t, "sess-author")
 
 		err := service.ApproveLoopRun(
 			t.Context(),
 			"ws-1",
 			"run-1",
 			contract.ApproveLoopRunRequest{GateID: "human", Decision: contract.LoopGateDecisionApprove},
-			actor,
+			caller,
 		)
 		if !errors.Is(err, actor.ErrPermissionDenied) {
 			t.Fatalf("ApproveLoopRun() error = %v, want ErrPermissionDenied", err)
@@ -959,7 +959,7 @@ func loopApprovalRun(starterSession string) *looppkg.Run {
 		ID:          looppkg.RunID("run-1"),
 		WorkspaceID: looppkg.WorkspaceID("ws-1"),
 		Status:      looppkg.StatusNeedsApproval,
-		StartedBy: actor.Ref{
+		StartedBy: actor.Identity{
 			Kind: actor.KindAgentSession,
 			Ref:  starterSession,
 		},
@@ -968,16 +968,16 @@ func loopApprovalRun(starterSession string) *looppkg.Run {
 
 func mustLoopApprovalActor(t *testing.T, sessionID string) actor.Context {
 	t.Helper()
-	actor, err := actor.DeriveAgentSessionContextForOrigin(
+	caller, err := actor.DeriveAgentSessionContextForOrigin(
 		sessionID,
 		"ws-1",
-		actor.OriginUDS,
+		actor.OriginKindUDS,
 		"loop_approve",
 	)
 	if err != nil {
 		t.Fatalf("DeriveAgentSessionActorContextForOrigin() error = %v", err)
 	}
-	return actor
+	return caller
 }
 
 type loopRunHistoryPersistenceStub struct {
@@ -1291,6 +1291,7 @@ func (s *loopApprovalAggregateStub) Configure(
 func (s *loopApprovalAggregateStub) GetConfig(
 	context.Context,
 	looppkg.WorkspaceID,
+	string,
 	string,
 ) (*looppkg.LoopConfig, error) {
 	return nil, errors.New("unexpected GetConfig call")

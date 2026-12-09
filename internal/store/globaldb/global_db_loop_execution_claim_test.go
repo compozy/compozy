@@ -45,7 +45,7 @@ func TestGlobalDBApplyLoopCoordinatorPlanAtomicityAndFencing(t *testing.T) {
 		}
 		claim, coordExec := claimCoordinatorExecutionForTest(ctx, t, globalDB, loopRun.ID, now)
 		finalizerErr := errors.New("injected finalizer rollback")
-		_, err = globalDB.ApplyLoopCoordinatorPlan(ctx, looppkg.CoordinatorPlanMutation{
+		_, err = globalDB.ApplyLoopCoordinatorPlan(ctx, &looppkg.CoordinatorPlanMutation{
 			Fence: claimFenceForTest(claim),
 			Actor: coordinatorActorContextForTest(),
 			At:    now.Add(time.Second),
@@ -55,7 +55,7 @@ func TestGlobalDBApplyLoopCoordinatorPlanAtomicityAndFencing(t *testing.T) {
 					Generation: 1,
 					NodeID:     "work",
 					ItemIndex:  0,
-					Title:      "Work",
+					Label:      "Work",
 					Metadata:   json.RawMessage(`{"node_id":"work"}`),
 				}},
 				Snapshot: looppkg.GenerationSnapshot{
@@ -110,7 +110,7 @@ func TestGlobalDBApplyLoopCoordinatorPlanAtomicityAndFencing(t *testing.T) {
 		}
 		claim, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, loopRun.ID, now)
 		staleFence := execution.Fence{Key: claim.Lease.Key, ClaimToken: "compozy_claim_stale_token"}
-		_, err = globalDB.ApplyLoopCoordinatorPlan(ctx, looppkg.CoordinatorPlanMutation{
+		_, err = globalDB.ApplyLoopCoordinatorPlan(ctx, &looppkg.CoordinatorPlanMutation{
 			Fence: staleFence,
 			Actor: coordinatorActorContextForTest(),
 			At:    now.Add(time.Second),
@@ -129,9 +129,9 @@ func TestGlobalDBApplyLoopCoordinatorPlanAtomicityAndFencing(t *testing.T) {
 		if !errors.Is(err, execution.ErrInvalidClaimToken) {
 			t.Fatalf("ApplyLoopCoordinatorPlan(stale token) error = %v, want %v", err, execution.ErrInvalidClaimToken)
 		}
-		outputs, err := globalDB.ListLoopGenerationOutputs(ctx, loopRun.WorkspaceID, loopRun.ID, 1)
+		outputs, err := globalDB.ListGenerationOutputs(ctx, loopRun.WorkspaceID, loopRun.ID, 1)
 		if err != nil {
-			t.Fatalf("ListLoopGenerationOutputs() error = %v", err)
+			t.Fatalf("ListGenerationOutputs() error = %v", err)
 		}
 		if len(outputs) != 0 {
 			t.Fatalf("generation outputs after stale token = %#v, want empty", outputs)
@@ -153,14 +153,14 @@ func TestGlobalDBApplyLoopCoordinatorPlanAtomicityAndFencing(t *testing.T) {
 			t.Fatalf("CreateLoopRunForStart() error = %v", err)
 		}
 		if err := globalDB.SetLoopRunPauseRequested(
-			ctx, loopRun.WorkspaceID, loopRun.ID, true, operatorActorContextForTest("op-pause"), now,
+			ctx, loopRun.WorkspaceID, loopRun.ID, true, operatorActorContextForTest("op-pause"),
 		); err != nil {
 			t.Fatalf("SetLoopRunPauseRequested() error = %v", err)
 		}
 		claim, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, loopRun.ID, now.Add(time.Second))
 		gen := 1
 		itemIdx := 0
-		result, err := globalDB.ApplyLoopCoordinatorPlan(ctx, looppkg.CoordinatorPlanMutation{
+		result, err := globalDB.ApplyLoopCoordinatorPlan(ctx, &looppkg.CoordinatorPlanMutation{
 			Fence: claimFenceForTest(claim),
 			Actor: coordinatorActorContextForTest(),
 			At:    now.Add(2 * time.Second),
@@ -188,7 +188,7 @@ func TestGlobalDBApplyLoopCoordinatorPlanAtomicityAndFencing(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ApplyLoopCoordinatorPlan(pause boundary) error = %v", err)
 		}
-		if got := coordinatorResultStatus(t, result); got != string(looppkg.StatusPaused) {
+		if got := coordinatorResultStatus(t, &result); got != string(looppkg.StatusPaused) {
 			t.Fatalf("coordinator result status = %q, want paused", got)
 		}
 		if _, err := globalDB.GetExecution(ctx, "exec-should-not-enqueue"); !errors.Is(err, execution.ErrNotFound) {
@@ -214,7 +214,7 @@ func TestGlobalDBApplyLoopCoordinatorPlanAtomicityAndFencing(t *testing.T) {
 		endedAt := now.Add(2 * time.Millisecond)
 		nextAttemptAt := now.Add(time.Second)
 		firstScheduledAt := now.Add(-time.Second)
-		_, err = globalDB.ApplyLoopCoordinatorPlan(ctx, looppkg.CoordinatorPlanMutation{
+		_, err = globalDB.ApplyLoopCoordinatorPlan(ctx, &looppkg.CoordinatorPlanMutation{
 			Fence: claimFenceForTest(claim),
 			Actor: coordinatorActorContextForTest(),
 			At:    endedAt,
@@ -239,12 +239,12 @@ func TestGlobalDBApplyLoopCoordinatorPlanAtomicityAndFencing(t *testing.T) {
 							NodeID:       "work",
 							ItemIndex:    0,
 							Attempt:      1,
-							FailureClass: looppkg.FailureTransport,
+							FailureClass: new(looppkg.FailureTransport),
 							FailureCode:  "transport_timeout",
 							Cause:        "timed out",
 							Disposition:  looppkg.AttemptRetried,
 							StartedAt:    firstScheduledAt,
-							EndedAt:      endedAt,
+							EndedAt:      &endedAt,
 						}},
 					},
 				},
@@ -253,14 +253,20 @@ func TestGlobalDBApplyLoopCoordinatorPlanAtomicityAndFencing(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ApplyLoopCoordinatorPlan(retry) error = %v", err)
 		}
-		attempts, err := globalDB.ListLoopNodeAttempts(ctx, loopRun.WorkspaceID, loopRun.ID)
+		attempts, err := globalDB.ListNodeAttempts(ctx, loopRun.WorkspaceID, loopRun.ID)
 		if err != nil {
-			t.Fatalf("ListLoopNodeAttempts() error = %v", err)
+			t.Fatalf("ListNodeAttempts() error = %v", err)
 		}
 		if len(attempts) != 1 || attempts[0].Disposition != looppkg.AttemptRetried {
 			t.Fatalf("attempts = %#v, want 1 retried attempt", attempts)
 		}
-		events, err := globalDB.ListLoopRunEvents(ctx, loopRun.WorkspaceID, loopRun.ID, 0, 50)
+		events, err := globalDB.ListLoopRunEvents(ctx, looppkg.RunEventQuery{
+			ReadScope:   store.ReadScope{AllProfiles: true},
+			WorkspaceID: loopRun.WorkspaceID,
+			RunID:       loopRun.ID,
+			AfterSeq:    0,
+			Limit:       50,
+		})
 		if err != nil {
 			t.Fatalf("ListLoopRunEvents() error = %v", err)
 		}
@@ -315,7 +321,7 @@ func TestGlobalDBLoopExecutionInvariantsAndLateArrivals(t *testing.T) {
 		claim, _ := claimExactLoopExecutionForTest(ctx, t, globalDB, loopRun, execID, now)
 		svc := newExecutionServiceForTest(t, globalDB, func() time.Time { return now.Add(time.Second) })
 		if _, err := svc.Complete(ctx, claimFenceForTest(claim), execution.Completion{
-			Result:         json.RawMessage(`{"control":"pending"}`),
+			Result:         json.RawMessage(`{"kind":"goal_checkpoint","payload":{"control":"pending"}}`),
 			ControlPending: true,
 			TokensUsed:     321,
 			At:             now.Add(time.Second),
@@ -498,7 +504,8 @@ func TestGlobalDBLoopExecutionInvariantsAndLateArrivals(t *testing.T) {
 		svc := newExecutionServiceForTest(t, globalDB, func() time.Time { return now })
 
 		if _, err := globalDB.DB().ExecContext(
-			ctx, `UPDATE profiles SET state = 'archived' WHERE id = ?`, profileID,
+			ctx, `UPDATE profiles SET state = 'archived', archived_at = ? WHERE id = ?`,
+			store.FormatTimestamp(now.UTC()), profileID,
 		); err != nil {
 			t.Fatalf("archive profile error = %v", err)
 		}
@@ -508,7 +515,7 @@ func TestGlobalDBLoopExecutionInvariantsAndLateArrivals(t *testing.T) {
 			t.Fatalf("Claim(archived profile) error = %v, want ErrNoClaimableExecution", err)
 		}
 		if _, err := globalDB.DB().ExecContext(
-			ctx, `UPDATE profiles SET state = 'active' WHERE id = ?`, profileID,
+			ctx, `UPDATE profiles SET state = 'active', archived_at = NULL WHERE id = ?`, profileID,
 		); err != nil {
 			t.Fatalf("unarchive profile error = %v", err)
 		}

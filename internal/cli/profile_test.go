@@ -247,7 +247,7 @@ func TestLoopExecutionCommandProfileSelection(t *testing.T) {
 	t.Run("Should render archived task records in profile delete preview", func(t *testing.T) {
 		t.Parallel()
 		preview := renderProfileDeletePreview("marketing", contract.ProfileRemovalSummary{
-			Sessions:            2,
+			Loops:               2,
 			ArchivedTaskRecords: 14,
 		})
 		if !strings.Contains(preview, "archived task records: 14") {

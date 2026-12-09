@@ -80,15 +80,8 @@ export function useMenubarAttentionSelection(
           "Couldn't open this notification. Try again."
         );
         return;
-      case "task":
-        openItem(
-          {
-            app: "tasks",
-            binding: ownerDataScope(row.workspaceId),
-            route: { pathname: `/tasks/${encodeURIComponent(row.id)}`, search: {} },
-          },
-          "Couldn't open this notification. Try again."
-        );
+      case "retired-hook":
+        open({ app: "settings", route: { pathname: "/settings/hooks", search: {} } });
         return;
       case "automation-failure": {
         const collection = row.automationKind === "job" ? "jobs" : "triggers";

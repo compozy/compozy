@@ -162,10 +162,3 @@ func normalizeHTTPAgentSpecRoutePath(routePath string) string {
 	}
 	return strings.Join(parts, "/")
 }
-
-func (f httpapiCoordinatorRoleResolverFunc) ResolveCoordinatorRole(
-	ctx context.Context,
-	workspaceID string,
-) (compozyconfig.ResolvedCoordinatorRole, error) {
-	return f(ctx, workspaceID)
-}

@@ -3,13 +3,23 @@ import type { QueryClient } from "@tanstack/react-query";
 import { agentsListOptions } from "@/systems/agent/lib/query-options";
 import { homePrefsStore } from "@/systems/dashboard/hooks/use-home-prefs-store";
 import { homeScopeForActiveWorkspace } from "@/systems/dashboard/lib/home-scope";
-import { homeWorkingNowSessionFilters } from "@/systems/dashboard/lib/home-working-now-query";
-import { homeActivityOptions, homeOverviewOptions } from "@/systems/dashboard/lib/query-options";
+import { homeOutcomesWindowStart, homeTodayStart } from "@/systems/dashboard/lib/home-summaries";
+import {
+  homeWorkingNowLoopFilters,
+  homeWorkingNowSessionFilters,
+} from "@/systems/dashboard/lib/home-working-now-query";
+import {
+  homeActivityOptions,
+  homeFinishedSessionsSummaryOptions,
+  homeLoopAttentionNodesOptions,
+  homeLoopExecutionsSummaryOptions,
+  homeOverviewOptions,
+} from "@/systems/dashboard/lib/query-options";
+import { loopRequestAttentionOptions, loopRunsListOptions } from "@/systems/loops";
+import { readActingProfile, readProfileScopeParams } from "@/systems/profiles";
 import { sessionsListOptions } from "@/systems/session";
-import { taskDashboardOptions } from "@/systems/tasks/lib/query-options";
 
 import { resolveActiveWorkspaceSelection, settleRouteQueries } from "./-route-preload";
-import { readActingProfile, readProfileScopeParams } from "@/systems/profiles";
 
 export async function preloadHomeRoute(queryClient: QueryClient): Promise<void> {
   await preloadHomeWorkspace(queryClient);
@@ -32,6 +42,7 @@ export async function preloadHomeWorkspace(queryClient: QueryClient): Promise<vo
   const agentWorkspaceId = resolution.runtimeWorkspaceId;
   if (!agentWorkspaceId) return;
 
+  const now = new Date();
   await settleRouteQueries([
     queryClient.ensureQueryData(
       agentsListOptions(agentWorkspaceId, readActingProfile(queryClient))
@@ -58,6 +69,24 @@ export async function preloadHomeWorkspace(queryClient: QueryClient): Promise<vo
     queryClient.ensureQueryData(
       homeActivityOptions({ workspace_id: scope.workspaceParam || undefined, ...profileScope })
     ),
-    queryClient.ensureQueryData(taskDashboardOptions({ ...scope.taskScope, ...profileScope })),
+    queryClient.ensureQueryData(
+      loopRunsListOptions(scope.loopTarget, { ...homeWorkingNowLoopFilters(), ...profileScope })
+    ),
+    queryClient.ensureQueryData(loopRequestAttentionOptions(scope.loopTarget, profileScope)),
+    queryClient.ensureQueryData(homeLoopAttentionNodesOptions(scope.loopTarget, profileScope)),
+    queryClient.ensureQueryData(
+      homeLoopExecutionsSummaryOptions({
+        scope: scope.summaryScope,
+        endedSince: homeOutcomesWindowStart(now),
+        profileScope,
+      })
+    ),
+    queryClient.ensureQueryData(
+      homeFinishedSessionsSummaryOptions({
+        scope: scope.summaryScope,
+        endedSince: homeTodayStart(now),
+        profileScope,
+      })
+    ),
   ]);
 }

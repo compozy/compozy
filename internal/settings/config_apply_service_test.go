@@ -493,7 +493,6 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 			maps.Keys(roleTables),
 		), []string{
 			"auto_title",
-			"coordinator",
 		}; !slices.Equal(
 			got,
 			want,

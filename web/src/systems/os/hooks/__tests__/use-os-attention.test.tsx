@@ -43,15 +43,6 @@ vi.mock("@/systems/session/hooks/use-session-list-preferences", () => ({
     loading: false,
   })),
 }));
-vi.mock("@/systems/tasks/lib/workspace-scope", () => ({
-  taskScopeForActiveWorkspace: vi.fn(),
-}));
-vi.mock("@/systems/tasks/hooks/use-task-dashboard", () => ({
-  useTaskDashboard: vi.fn(),
-}));
-vi.mock("@/systems/tasks/hooks/use-tasks", () => ({
-  useTasks: vi.fn(),
-}));
 vi.mock("@/systems/workspace/hooks/use-active-workspace", () => ({
   useActiveWorkspace: vi.fn(),
 }));
@@ -110,7 +101,6 @@ import {
   type SessionCatalogStreamStatus,
   type SessionPayload,
 } from "@/systems/session";
-import { taskScopeForActiveWorkspace, useTaskDashboard, useTasks } from "@/systems/tasks";
 import {
   useActiveWorkspace,
   useScopedWorktreeFilter,
@@ -217,13 +207,6 @@ describe("useOsAttention", () => {
       workspaces: [workspace],
     } as never);
     vi.mocked(useScopedWorktreeFilter).mockReturnValue({ worktreeId: undefined, resolved: true });
-    vi.mocked(taskScopeForActiveWorkspace).mockReturnValue({} as never);
-    vi.mocked(useTaskDashboard).mockReturnValue({
-      data: { freshness: { stale: false }, totals: { awaiting_approval_tasks: 0 } },
-      isError: false,
-      isLoading: false,
-    } as never);
-    vi.mocked(useTasks).mockReturnValue({ data: [], isError: false, isLoading: false } as never);
     vi.mocked(useProfileReadScope).mockReturnValue({
       destination: "work",
       destinationOwner: { id: "profile-work" },
@@ -267,15 +250,11 @@ describe("useOsAttention", () => {
     expect(vi.mocked(useSessionCatalog)).toHaveBeenCalledTimes(1);
   });
 
-  // Invariant: the catalog stream carries no task, loop-request, terminal-input or
+  // Invariant: the catalog stream carries no loop-request, terminal-input or
   // cross-profile notification change, so those reads keep their poll while it is live.
   it("Should keep polling the sources the catalog stream does not cover while it is live", () => {
     renderHook(() => useOsAttention(workspace, "live", false));
 
-    expect(vi.mocked(useTaskDashboard)).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ refetchIntervalMs: 5_000 })
-    );
     expect(vi.mocked(useLoopRequestAttention)).toHaveBeenCalledWith(expect.anything(), true, true);
     const calls = vi.mocked(useQuery).mock.calls.map(([options]) => options);
     const terminal = calls.find(options => options.queryKey[2] === "terminal");
@@ -368,9 +347,9 @@ describe("useOsAttention", () => {
     expect(result.current.badges.terminal).toBeUndefined();
   });
 
-  // Invariant (W-06): under User the modal and task attention read User only — never the
+  // Invariant (W-06): under User the modal and Loop attention read User only — never the
   // aggregate — and no worktree filter applies.
-  it("Should read User sessions and tasks under User focus with no worktree filter", () => {
+  it("Should read User sessions and Loop attention under User focus with no worktree filter", () => {
     vi.mocked(useActiveWorkspace).mockReturnValue({
       dataScope: { kind: "user" },
       activeWorkspaceId: null,
@@ -382,7 +361,11 @@ describe("useOsAttention", () => {
 
     expect(workspaceForCall(MODAL_CALL)).toEqual({ kind: "user" });
     expect(vi.mocked(useScopedWorktreeFilter).mock.calls.at(-1)?.[2]).toEqual({ enabled: false });
-    expect(vi.mocked(taskScopeForActiveWorkspace)).toHaveBeenLastCalledWith({ kind: "user" });
+    expect(vi.mocked(useLoopRequestAttention)).toHaveBeenLastCalledWith(
+      { kind: "user" },
+      true,
+      true
+    );
   });
 
   it("Should drop the worktree filter entirely when the scope falls back to the workspace", () => {
@@ -464,6 +447,76 @@ describe("useOsAttention", () => {
       }),
     ]);
     expect(result.current.notificationCount).toBe(230);
+  });
+
+  it("Should surface retired safety hooks and quarantined loop nodes while hiding retired task kinds", () => {
+    notificationResponse = {
+      snapshot: "snapshot",
+      total: 3,
+      needs_you: 3,
+      finished: 0,
+      items: [
+        {
+          id: "retired-task-occ",
+          kind: "task",
+          source_id: "task-7",
+          workspace_id: "ws-other",
+          workspace_label: "other",
+          title: "Stale task approval",
+          detail: "task approval",
+          occurred_at: "2026-11-18T11:32:00Z",
+          item_index: 0,
+          generation: 0,
+          redacted: false,
+          finished: false,
+        },
+        {
+          id: "safety-hook-occ",
+          kind: "retired-hook",
+          source_id: "retired_task_pre_claim_hook",
+          workspace_id: "",
+          workspace_label: "User",
+          title: "Safety hook retired: task.run.pre_claim",
+          detail: "1 retired task.run.pre_claim safety hook no longer runs.",
+          occurred_at: "2026-11-18T11:31:00Z",
+          item_index: 0,
+          generation: 0,
+          redacted: false,
+          finished: false,
+        },
+        {
+          id: "quarantine-occ",
+          kind: "loop-node",
+          source_id: "ws-other:run-9:deploy:1:0",
+          workspace_id: "ws-other",
+          workspace_label: "other",
+          title: "release — deploy",
+          detail: "quarantined",
+          run_id: "run-9",
+          occurred_at: "2026-11-18T11:30:00Z",
+          item_index: 0,
+          generation: 1,
+          redacted: false,
+          finished: false,
+        },
+      ],
+    };
+
+    const { result } = renderHook(() => useOsAttention(workspace, "live", false));
+
+    expect(result.current.sections.needsYou).toEqual([
+      expect.objectContaining({
+        kind: "retired-hook",
+        notificationId: "safety-hook-occ",
+        title: "Safety hook retired: task.run.pre_claim",
+      }),
+      expect.objectContaining({
+        kind: "loop-node",
+        notificationId: "quarantine-occ",
+        state: "quarantined",
+        reason: "Needs a decision",
+      }),
+    ]);
   });
 
   it("Should show a failed trigger as an unread automation occurrence", () => {

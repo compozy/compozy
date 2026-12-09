@@ -129,7 +129,7 @@ A session created from inside another session records that origin in its `lineag
 Provenance sets `lineage.parent_session_id`, inherits `root_session_id` from the parent's tree, and
 computes `spawn_depth` server-side. The session stays `type: "user"` with no TTL, auto-stop, spawn
 budget, or permission narrowing — governed children come only from
-[safe spawn](/docs/autonomy/safe-spawn). Query the hierarchy with the catalog filters `parent=<id>`
+[safe spawn](/docs/sessions/safe-spawn). Query the hierarchy with the catalog filters `parent=<id>`
 (direct children) and `root=<id>` (the whole tree, root included), exposed as
 `compozy session list --parent/--root` and on `compozy__session_list`.
 
@@ -1192,5 +1192,5 @@ lineage; views show it as a root when the recorded parent is no longer available
 - Use [Resume Attach and Replay](/docs/sessions/resume) when you need to attach to an eligible live session or reconstruct prior work from durable reads.
 - Use [Event Streaming](/docs/sessions/events) when you need the exact stored and streamed session record.
 - Use [Context compaction](/docs/sessions/compaction) when a session is rebuilt into a new agent session or the agent compacts its own context.
-- Use [Runtime Autonomy](/docs/autonomy) for coordinator, task lease, and safe-spawn behavior.
+- Use [Safe Spawn](/docs/sessions/safe-spawn) and [Loop Executions and Recovery](/docs/loops/executions) for governed child sessions and execution leases.
 - Use [Permissions](/docs/sessions/permissions) when you need to control or approve agent actions.

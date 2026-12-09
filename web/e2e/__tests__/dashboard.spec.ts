@@ -117,13 +117,19 @@ test("operator sees truthful Home overview, navigation, artifacts, and transport
     "connected"
   );
   await expect(home.locator('[data-slot="home-page-meta"]')).toBeVisible();
-  await expect(home.locator('[data-slot="home-kpi-strip"] [data-slot="metric"]')).toHaveCount(4);
-  await expect(homeMetricValue(home, "Needs you")).toHaveText(
-    String(snapshot.http.attention.total)
+  const finishedTodayTotal =
+    snapshot.http.today.runs_completed + snapshot.http.today.sessions_finished;
+  const expectedMetricCount =
+    2 + (snapshot.http.attention.total === 0 ? 1 : 0) + (finishedTodayTotal > 0 ? 1 : 0);
+  await expect(home.locator('[data-slot="home-kpi-strip"] [data-slot="metric"]')).toHaveCount(
+    expectedMetricCount
   );
-  await expect(homeMetricValue(home, "Completed today")).toHaveText(
-    String(snapshot.http.today.runs_completed + snapshot.http.today.tasks_closed)
-  );
+  if (snapshot.http.attention.total === 0) {
+    await expect(homeMetricValue(home, "Needs you")).toHaveText("0");
+  }
+  if (finishedTodayTotal > 0) {
+    await expect(homeMetricValue(home, "Finished today")).toHaveText(String(finishedTodayTotal));
+  }
   await expect(homeMetricValue(home, "Usage")).toHaveText(
     formatTokenCount(snapshot.http.usage.total_tokens)
   );
@@ -142,13 +148,12 @@ test("operator sees truthful Home overview, navigation, artifacts, and transport
       .filter({ hasText: humanizeAgentSlug(homeAgentAlpha) })
   ).toBeVisible();
   await expect(home.locator('[data-slot="home-pulse"]')).toBeVisible();
-  await expect(home.locator('[data-slot="home-outcomes"]')).toBeVisible();
   await expect(home.locator('[data-slot="home-usage"]')).toBeVisible();
   await expect(home.locator('[data-slot="home-activity"]')).toBeVisible();
 
   assertOverviewParity(snapshot);
   await assertHomeNavigation(appPage, home);
-  await assertHomeViewportMatrix(appPage, browserArtifacts, home);
+  await assertHomeViewportMatrix(appPage, browserArtifacts, home, expectedMetricCount);
   await assertHomeFocus(appPage);
 
   await runtime.artifactCollector.captureJSON("browser_api_snapshots", snapshot);
@@ -169,16 +174,117 @@ test("operator sees truthful Home overview, navigation, artifacts, and transport
   expect(routeState).toMatchObject({
     home_view_visible: true,
     home_connection_status: "connected",
-    home_metric_count: 4,
-    home_needs_you_value: String(snapshot.http.attention.total),
-    home_completed_today_value: String(
-      snapshot.http.today.runs_completed + snapshot.http.today.tasks_closed
-    ),
+    home_metric_count: expectedMetricCount,
     home_usage_value: formatTokenCount(snapshot.http.usage.total_tokens),
     home_agent_count: snapshot.catalog.agents.length,
+    ...(snapshot.http.attention.total === 0 ? { home_needs_you_value: "0" } : {}),
+    ...(finishedTodayTotal > 0 ? { home_finished_today_value: String(finishedTodayTotal) } : {}),
   });
 
   await assertNoSensitiveLeak(appPage, runtime, snapshot);
+});
+
+test("E2E-005: Home displays Working now, Needs you with quarantined Loop nodes, Outcomes, and Finished today with zero Task KPIs", async ({
+  appPage,
+  runtime,
+}) => {
+  const { workspace, sessionId } = await prepareHomeRuntime(runtime);
+  await promptDashboardSession(runtime, workspace.id, sessionId, "wait for dashboard monitor");
+  await ensureProjectWorkspace(appPage, runtime);
+  await completeOnboardingIfPrompted(workspaceShell(appPage));
+
+  const today = new Date().toISOString().slice(0, 10);
+  const nowISO = new Date().toISOString();
+  const taskRequests: string[] = [];
+  appPage.on("request", request => {
+    const pathname = new URL(request.url()).pathname;
+    if (pathname.startsWith("/api/tasks") || pathname.startsWith("/api/observe/tasks")) {
+      taskRequests.push(pathname);
+    }
+  });
+
+  await appPage.route("**/api/loop-executions/summary**", async route => {
+    await route.fulfill({
+      json: {
+        days: [{ date: today, finished: 4, failed: 1, canceled: 0, replaced: 1 }],
+      },
+    });
+  });
+  await appPage.route("**/api/sessions/finished-summary**", async route => {
+    await route.fulfill({
+      json: {
+        days: [{ date: today, finished: 2 }],
+      },
+    });
+  });
+  await appPage.route("**/loop-nodes**", async route => {
+    await route.fulfill({
+      json: {
+        items: [
+          {
+            loop_run_id: "lr-quarantined-home",
+            loop_name: "release-train",
+            workspace_id: workspace.id,
+            generation: 2,
+            node_id: "deploy_prod",
+            item_index: 0,
+            state: "quarantined",
+            state_at: nowISO,
+            control: {
+              death_resume_streak: 0,
+              loop_run_id: "lr-quarantined-home",
+              node_id: "deploy_prod",
+              paused: false,
+              quarantined: true,
+              quarantined_at: nowISO,
+              quarantine_entry: {
+                reason: "upgrade_unclassified",
+                episodes: [{ attempts: [{ attempt: 1 }] }],
+              },
+              revision: 1,
+              updated_at: nowISO,
+            },
+          },
+        ],
+        next_cursor: "",
+      },
+    });
+  });
+
+  await appPage.goto(runtime.url("/"), { waitUntil: "domcontentloaded" });
+  const home = await ensureAppWindow(appPage, "Dashboard", "dashboard");
+
+  await expect(home.getByTestId("home-body")).toBeVisible();
+  // Working now shows live session work.
+  await expect(homeMetricValue(home, "Working now")).toHaveText("1");
+  await expect(home.locator('[data-slot="home-run-card"]')).toHaveCount(1);
+
+  // Needs you renders quarantined Loop node with "Needs a decision" pill & inline actions.
+  const attentionZone = home.locator('[data-slot="home-attention"]');
+  await expect(attentionZone).toBeVisible();
+  const quarantinedRow = attentionZone.locator(
+    '[data-slot="home-attention-row"][data-kind="loop_quarantined"]'
+  );
+  await expect(quarantinedRow).toBeVisible();
+  await expect(quarantinedRow).toContainText("Needs a decision");
+  await expect(quarantinedRow).toContainText("release-train");
+  await expect(quarantinedRow.getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect(quarantinedRow.getByRole("link", { name: "Open" })).toBeVisible();
+
+  // Outcomes chart backed by /api/loop-executions/summary (zero task runs copy).
+  const outcomes = home.locator('[data-slot="home-outcomes"]');
+  await expect(outcomes).toBeVisible();
+  await expect(outcomes).toContainText("80%");
+  await expect(outcomes).toContainText("finished — 4 of 5 Loop steps");
+  await expect(outcomes).not.toContainText(/task run/i);
+
+  // Finished today tile combines /api/sessions/finished-summary + /api/loop-executions/summary.
+  await expect(homeMetricValue(home, "Finished today")).toHaveText("6");
+  await expect(homeMetric(home, "Finished today")).toContainText("2 sessions · 4 Loop steps");
+
+  // Zero Task API calls or Task KPI links.
+  expect(taskRequests).toEqual([]);
+  await expect(home.locator('a[href^="/tasks"]')).toHaveCount(0);
 });
 
 test("Home reports an overview failure without misreporting daemon connectivity", async ({
@@ -237,7 +343,8 @@ test("Home preserves its overview through health loss and recovers after a daemo
       { timeout: 15_000 }
     );
     await expect(home.getByTestId("home-body")).toBeVisible();
-    await expect(home.locator('[data-slot="home-kpi-strip"] [data-slot="metric"]')).toHaveCount(4);
+    await expect(homeMetricValue(home, "Working now")).toBeVisible();
+    await expect(homeMetricValue(home, "Usage")).toBeVisible();
 
     await page.unroute(healthRequests);
     await expect(home.getByTestId("home-connection-indicator")).toHaveAttribute(
@@ -528,12 +635,11 @@ function workspaceShell(page: Page) {
 }
 
 async function assertHomeNavigation(page: Page, home: Locator): Promise<void> {
-  await home.getByRole("link", { name: /Needs you/i }).click();
-  await expect.poll(() => new URL(page.url()).pathname).toBe("/tasks");
-  await expect.poll(() => new URL(page.url()).searchParams.get("mode")).toBe("inbox");
+  await home.getByRole("link", { name: /Working now/i }).click();
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/sessions");
   // URL intent precedes the window manager's acknowledgement. Prove the
   // destination owns focus before clicking the next Dock control.
-  await expect(windowPane(appWindow(page, "tasks"))).toHaveAttribute("data-focused", "");
+  await expect(windowPane(appWindow(page, "session"))).toHaveAttribute("data-focused", "");
 
   const focusedHome = await openAppWindow(page, "Dashboard", "dashboard");
   await focusedHome
@@ -552,7 +658,8 @@ async function assertHomeViewportMatrix(
   browserArtifacts: {
     captureScreenshot(name?: string, page?: Page): Promise<unknown>;
   },
-  home: Locator
+  home: Locator,
+  expectedMetricCount: number
 ): Promise<void> {
   const viewports = [
     { width: 375, height: 812, name: "mobile" },
@@ -563,7 +670,9 @@ async function assertHomeViewportMatrix(
   for (const viewport of viewports) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await expect(home.getByTestId("home-body")).toBeVisible();
-    await expect(home.locator('[data-slot="home-kpi-strip"] [data-slot="metric"]')).toHaveCount(4);
+    await expect(home.locator('[data-slot="home-kpi-strip"] [data-slot="metric"]')).toHaveCount(
+      expectedMetricCount
+    );
     await expect(home.locator('[data-slot="home-run-card"]').first()).toBeVisible();
     await expect(home.locator('[data-slot="home-agents"]')).toBeVisible();
     await browserArtifacts.captureScreenshot(`home-${viewport.name}`, page);

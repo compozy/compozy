@@ -224,7 +224,7 @@ func TestAgentCrossWorkspaceHTTPIdentityMapping(t *testing.T) {
 					input.Actor.Origin.Kind != actorpkg.OriginKindHTTP {
 					t.Fatalf("RunLoop() ref=%q name=%q actor=%#v", workspaceRef, loopName, input.Actor)
 				}
-				return contract.RunLoopResponse{RunID: "run-cross-workspace"}, nil
+				return contract.RunLoopResponse{Run: &contract.LoopRunPayload{ID: "run-cross-workspace"}}, nil
 			},
 		}
 		workspaces := stubWorkspaceService{

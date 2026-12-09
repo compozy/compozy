@@ -5,13 +5,11 @@
 
 import type { AutomationScheduleMode } from "../types";
 import type { AutomationFormDraft } from "./automation-form-draft";
-import type { AutomationDoes, AutomationStart } from "./automation-sentence";
+import type { AutomationFormDoes, AutomationStart } from "./automation-sentence";
 import { defaultAtLocal } from "./cron-engine";
 import type { WorkspaceOption } from "./trigger-preview";
 
 type JobSchedule = AutomationFormDraft["schedule"];
-type JobTask = NonNullable<AutomationFormDraft["task"]>;
-type JobOwner = NonNullable<JobTask["owner"]>;
 
 const DEFAULT_CRON_EXPR = "0 9 * * *";
 const DEFAULT_EVERY_INTERVAL = "30m";
@@ -41,15 +39,14 @@ export function canSwitchStart(
   return mode === "create" && next !== current;
 }
 
-/** Does is fixed once created or when a Loop page chose it; tasks are schedules-only. */
+/** Does is fixed once created or when a Loop page chose it; always-on is triggers-only. */
 export function canSwitchDoes(
   draft: Pick<AutomationFormDraft, "start">,
-  context: { mode: "create" | "edit"; lockedLoop?: string; current: AutomationDoes },
-  next: AutomationDoes
+  context: { mode: "create" | "edit"; lockedLoop?: string; current: AutomationFormDoes },
+  next: AutomationFormDoes
 ): boolean {
   if (context.mode === "edit" || context.lockedLoop !== undefined) return false;
   if (next === context.current) return false;
-  if (next === "task") return draft.start === "schedule";
   if (next === "always-on") return draft.start !== "schedule";
   return true;
 }
@@ -88,9 +85,4 @@ export function optionsOpenByDefault(
   retryStrategy: string
 ): boolean {
   return mode === "edit" || retryStrategy === "backoff" || draft.enabled === false;
-}
-
-/** The task owner for a "For" choice; "Anyone available" has none. */
-export function taskOwnerFor(kind: JobOwner["kind"] | "", ref: string): JobOwner | null {
-  return kind === "" ? null : { kind, ref };
 }

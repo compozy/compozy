@@ -9,6 +9,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/retired"
 )
 
 // applyLoopSubstrateSpecCutover reconciles the historical OpenAPI baseline with the approved
@@ -39,9 +40,10 @@ func removeRetiredTaskPaths(baseline map[string]any) {
 
 func removeRetiredHookEventsFromBaseline(t *testing.T, baseline map[string]any) {
 	t.Helper()
-	retired := make(map[string]struct{}, len(hooks.RetiredHookEvents()))
-	for _, ev := range hooks.RetiredHookEvents() {
-		retired[string(ev)] = struct{}{}
+	retiredNames := retired.Names(retired.HookEvent)
+	retiredEvents := make(map[string]struct{}, len(retiredNames))
+	for _, ev := range retiredNames {
+		retiredEvents[ev] = struct{}{}
 	}
 	watchKindValues := make([]any, 0, len(contract.LoopWatchEventKindValues()))
 	for _, kind := range contract.LoopWatchEventKindValues() {
@@ -58,7 +60,7 @@ func removeRetiredHookEventsFromBaseline(t *testing.T, baseline map[string]any) 
 					filtered := make([]any, 0, len(values))
 					for _, item := range values {
 						if name, isStr := item.(string); isStr {
-							if _, drop := retired[name]; drop {
+							if _, drop := retiredEvents[name]; drop {
 								continue
 							}
 						}

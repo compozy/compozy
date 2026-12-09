@@ -1,33 +1,40 @@
 ---
 title: Handoff Between Agents
-description: Use durable task state and managed sessions to hand work from one agent to another.
+description: Carry work from one agent to another through durable sessions, subagents, and multi-step Loops.
 ---
 
-Use a task when a handoff needs an owner, a run history, review, or retry visibility. Put the
-requested outcome, relevant files, completed work, and remaining checks in the task description.
-The next agent reads that persisted context rather than depending on a conversation window.
+Use session continuation, subagent delegation, or a Loop when work needs to move cleanly from one
+agent to another without copying prompts across terminals. CompozyOS keeps the transcript, diff,
+and execution history in the daemon so the next agent starts with grounded state.
 
-## Start the work
+## Continue a session with another agent
+
+Carry a conversation to a different agent or runtime while keeping the original session intact:
 
 ```bash
-compozy task create --scope workspace --workspace project --title "Review the release change"
-compozy task start <task-id> -o json
-compozy task run list <task-id> -o json
+compozy session continue <session-id> --agent reviewer --prompt "Review the diff and list blocking issues." -o json
 ```
 
-Choose worker and reviewer agents in [Task setup](/docs/autonomy/execution-profiles). A workspace
-[coordinator](/docs/autonomy/coordinator) can decompose work and create follow-up tasks when enabled.
-Claim tokens, leases, and the task service remain authoritative for ownership and completion.
+In the Web UI, use the composer's agent picker or **Continue with another agent…** on the session.
+Agents can delegate the same handoff with `compozy__session_continue` or spawn a bounded helper
+through [Safe Spawn](/docs/sessions/safe-spawn) and [Subagents](/docs/sessions/subagents).
 
-## Preserve the handoff evidence
+## Preserve handoff evidence
 
-Record the task ID, run ID, session ID, inspected files, produced artifacts, and validation results.
-Use the task's **Runs** and **Activity** views to inspect progress. Read the session's history for
-the work itself. For a single interactive follow-up, prompt or steer the managed session through
+Keep the session ID, linked pull request or branch, diff summary (`compozy session changes`), and
+session history (`compozy session history`). For interactive follow-up across multiple sessions,
+send a session message with `compozy session prompt` or `compozy__session_prompt` through
 [session orchestration](/docs/sessions/orchestration).
 
-## Review and continue
+## Coordinate multi-step delivery with a Loop
 
-When a task requires review, submit evidence through the [review gate](/docs/autonomy/review-gate).
-A rejected run can produce a continuation run with persisted guidance. A passing review records the
-accepted result. Neither an agent message nor a finished subprocess replaces that task transition.
+When a handoff needs deterministic stages, verification gates, retries, and execution attempt
+history, run a [Loop](/docs/loops) instead of manual session turns:
+
+```bash
+compozy loop run --name <loop-name> --workspace project -o json
+compozy loop executions --run-id <run-id> -o json
+```
+
+See [Loop Executions and Recovery](/docs/loops/executions) to inspect attempts, read paged results,
+and recover quarantined nodes.

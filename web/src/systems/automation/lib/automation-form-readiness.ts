@@ -76,7 +76,6 @@ export function incompleteConditionRows(
 
 function targetValid(draft: AutomationFormDraft, ctx: AutomationFormReadinessContext): boolean {
   const does = automationFormDoes(draft);
-  if (does === "task") return true;
   if (does === "loop") {
     const loopWorkspaceId = draft.loop_target?.workspace_id ?? "";
     const loopWorkspaceValid =
@@ -114,9 +113,8 @@ const MISSED_RUNS_SUMMARY: Record<AutomationCatchUpPolicy, string> = {
 
 /** Options fold summary: `No retries · up to 12/hour · skip missed · on`. */
 export function automationOptionsSummary(draft: AutomationFormDraft): string {
-  const taskTarget = automationFormDoes(draft) === "task";
   const retry =
-    taskTarget || draft.retry?.strategy !== "backoff"
+    draft.retry?.strategy !== "backoff"
       ? "No retries"
       : `Up to ${draft.retry.max_retries} ${draft.retry.max_retries === 1 ? "retry" : "retries"}`;
   const limit = draft.fire_limit ?? { max: 12, window: "1h" };

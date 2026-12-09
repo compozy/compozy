@@ -54,7 +54,7 @@ function node(overrides: Partial<LoopRosterNode> = {}): LoopRosterNode {
       },
     ],
     session_id: "ses-5d871c99",
-    cell_task_id: "loop.looprun-8f3ab2c1d4e5f607.g1.node.revisor-estilo.0",
+    latest_execution_id: "exec_8f3ab2c1d4e5f607",
     started_at: "2026-08-19T18:41:07Z",
     ended_at: "2026-08-19T18:43:38Z",
     ...overrides,
@@ -90,7 +90,7 @@ describe("buildNodePanel", () => {
         node_id: "rota-manual",
         state: "not_taken",
         session_id: undefined,
-        cell_task_id: undefined,
+        latest_execution_id: undefined,
         attempts: [],
         attempt: 0,
       }),
@@ -195,5 +195,42 @@ describe("buildNodePanel", () => {
       graph: GRAPH,
     });
     expect(panel.links.map(link => link.kind)).toContain("child-run");
+  });
+
+  it("Should omit the record link when a materialized node has no execution id yet", () => {
+    const panel = buildNodePanel({
+      node: node({ latest_execution_id: undefined, attempts: [] }),
+      graph: GRAPH,
+    });
+    expect(panel.latestExecutionId).toBeNull();
+    expect(panel.links.map(link => link.kind)).toEqual(["session"]);
+  });
+
+  it("Should label the record link in attempt words and cap inline attempts at four", () => {
+    const single = buildNodePanel({
+      node: node({
+        attempt: 1,
+        attempts: [{ attempt: 1, state: "completed", disposition: "settled" }],
+      }),
+      graph: GRAPH,
+    });
+    expect(single.links.find(link => link.kind === "record")?.label).toBe("View attempt");
+    expect(single.attempts[0]?.chip.label).toBe("finished");
+
+    const many = buildNodePanel({
+      node: node({
+        attempt: 6,
+        attempts: [1, 2, 3, 4, 5, 6].map(n => ({
+          attempt: n,
+          state: n === 6 ? "completed" : "superseded",
+          disposition: n === 6 ? "settled" : "retried",
+        })),
+      }),
+      graph: GRAPH,
+    });
+    expect(many.attempts).toHaveLength(4);
+    expect(many.attempts.map(item => item.attempt)).toEqual([6, 5, 4, 3]);
+    expect(many.attempts[1]?.chip.label).toBe("replaced");
+    expect(many.links.find(link => link.kind === "record")?.label).toBe("View all 6 attempts");
   });
 });

@@ -21,8 +21,8 @@ export function appWindow(page: Page, app: string): Locator {
 /**
  * Open an OS app window from the Dock and return its window locator.
  *
- * `title` is the control's accessible name (the app title, e.g. `"Tasks"`); `app`
- * is the lowercase app identity (e.g. `"tasks"`). Settings opens from the rail
+ * `title` is the control's accessible name (the app title, e.g. `"Loops"`); `app`
+ * is the lowercase app identity (e.g. `"loops"`). Settings opens from the rail
  * foot — or the compact tab bar's trailing foot, the same control.
  */
 export async function openAppWindow(page: Page, title: string, app: string): Promise<Locator> {

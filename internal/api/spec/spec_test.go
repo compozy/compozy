@@ -2122,10 +2122,9 @@ func TestSchemaCustomizerCoversAdditionalEnums(t *testing.T) {
 		typ  any
 	}{
 		{name: "ActorKind", typ: actor.KindHuman},
-		{name: "ActorOriginKind", typ: actor.OriginHTTP},
-		{name: "LoopExecutionKind", typ: execution.KindAgent},
+		{name: "ActorOriginKind", typ: actor.OriginKindHTTP},
+		{name: "LoopExecutionKind", typ: execution.KindWorker},
 		{name: "LoopExecutionStatus", typ: execution.StatusQueued},
-		{name: "ResolvedWorktreeMode", typ: contract.ResolvedWorktreeModePerRun},
 		{name: "LoopEnvironmentMode", typ: contract.LoopEnvironmentModePerRun},
 		{name: "AutomationSchedulerCatchUpPolicy", typ: automationpkg.SchedulerCatchUpPolicySkipMissed},
 		{name: "IssueSeverity", typ: contract.IssueSeverityError},

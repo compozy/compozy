@@ -325,8 +325,8 @@ func TestCreateAllowedToolsOverrideNarrowsAgentProfile(t *testing.T) {
 					t.Fatal("session lineage = nil, want root lineage")
 				}
 				wantTools := []string{
-					toolspkg.ToolIDSessionList.String(),
 					toolspkg.ToolIDSessionCreate.String(),
+					toolspkg.ToolIDSessionList.String(),
 				}
 				if len(tt.denyTools) > 0 || len(tt.override) > 0 {
 					wantTools = []string{toolspkg.ToolIDSessionList.String()}

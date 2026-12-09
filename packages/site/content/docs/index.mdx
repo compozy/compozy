@@ -80,8 +80,8 @@ pages are always one link away.
 
 ## What "batteries included" means here
 
-Everything in these docs shares one daemon-owned state: a task can start a session, permissions
-bound it, and another agent can continue the work without rebuilding context by hand.
+Everything in these docs shares one daemon-owned state: a Loop or automation can start a session,
+permissions bound it, and another agent can continue the work without rebuilding context by hand.
 
 ```bash
 # no Docker, no Postgres — one local binary
@@ -104,8 +104,8 @@ two rows until you need them.
   </GroupRow>
 
   <GroupRow name="Core concepts">
-    [Sessions](/docs/sessions), [agents](/docs/agents), [autonomy](/docs/autonomy),
-    [workspaces](/docs/workspaces), and [profiles](/docs/profiles).
+    [Sessions](/docs/sessions), [agents](/docs/agents), [workspaces](/docs/workspaces), and
+    [profiles](/docs/profiles).
   </GroupRow>
   <GroupRow name="Automation">
     [Automations](/docs/automation) that start on schedules, events, and links, plus goal-seeking

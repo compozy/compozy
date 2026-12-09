@@ -205,7 +205,7 @@ describe("duplicate draft mapping", () => {
     model: "gpt-5.4",
     tools: ["compozy__skill_view"],
     toolsets: ["compozy__catalog"],
-    deny_tools: ["compozy__task_*"],
+    deny_tools: ["compozy__loop_*"],
     origin: "workspace",
     definition_digest: "d".repeat(64),
     category_path: ["Engineering", "Release"],

@@ -252,7 +252,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 				assertGoalCommandOutcome(t, paused, session.GoalOutcomePaused, "")
 			}
 			actor, err := actorpkg.DeriveHumanContextForWorkspace("operator", fixture.workspaceID,
-				actorpkg.OriginHTTP, "http")
+				actorpkg.OriginKindHTTP, "http")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -501,7 +501,8 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 		first := fixture.mustRun(t, started.Result.Snapshot.RunID)
 		if first.ProfileID != fixture.profileID || first.ProfileID == store.DefaultProfileID ||
 			first.StartedBy.Kind != actorpkg.KindHuman || first.StartedBy.Ref != "operator" ||
-			first.StartedOrigin.Kind != actorpkg.OriginHTTP || first.Origin.CreationProfileRef != fixture.profileRef {
+			first.StartedOrigin.Kind != actorpkg.OriginKindHTTP ||
+			first.Origin.CreationProfileRef != fixture.profileRef {
 			t.Fatalf("started Goal identity = %#v", first)
 		}
 		fixture.assertPinnedGoalDefinition(t, first, goalCommandCursorModel)
@@ -1027,7 +1028,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 		}
 		run := fixture.mustRun(t, decision.Result.Snapshot.RunID)
 		if run.StartedBy.Kind != actorpkg.KindAgentSession || run.StartedBy.Ref != "agent-operator" ||
-			run.StartedOrigin.Kind != actorpkg.OriginUDS {
+			run.StartedOrigin.Kind != actorpkg.OriginKindUDS {
 			t.Fatalf("agent-started Run identity = %#v", run)
 		}
 	})

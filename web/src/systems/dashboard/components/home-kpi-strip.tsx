@@ -1,34 +1,49 @@
 import { Link } from "@tanstack/react-router";
 
-import { Metric, MetricGrid, SkeletonText, Sparkline } from "@compozy/ui";
+import { Metric, MetricGrid, SkeletonText, Sparkline, type MetricGridColumns } from "@compozy/ui";
 
 import { formatHomeTokens } from "../lib/home-formatters";
-import type { HomeOverview } from "../types";
+import type { HomeFinishedTodayModel, HomeOverview } from "../types";
 import { HOME_KPI_LABELS, HOME_KPI_SPARKLINE_HEIGHT, homeUsageLabel } from "./home-zone-shape";
 
 export interface HomeKpiStripProps {
   overview: HomeOverview;
   workingNowTotal: number;
   workingNowDetail: string;
+  /** True when live Loops are running and no live sessions are; directs Working now to Loop runs. */
+  workingNowLoopsOnly?: boolean;
   /**
    * The live-work reads have not answered yet: the Working now tile waits in text blocks instead
    * of claiming zero. The Working now zone below carries the one loading status.
    */
   workingNowLoading?: boolean;
+  /**
+   * True only when nothing waits and Needs you answered cleanly: the empty Needs you tile shows
+   * only when nothing waits, otherwise the Needs you zone sits right above.
+   */
+  showEmptyNeedsYou?: boolean;
+  /** Today's finished sessions and Loop steps; falls back to `overview.today` when omitted. */
+  finishedToday?: HomeFinishedTodayModel;
 }
 
-function attentionDetail(byKind: Record<string, number>): string {
+const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+function finishedDetail(finished: HomeFinishedTodayModel): string {
   const parts: string[] = [];
-  if (byKind.approval) {
-    parts.push(`${byKind.approval} approval${byKind.approval === 1 ? "" : "s"}`);
+  if (!finished.sessionsKnown) {
+    parts.push("Sessions unavailable");
+  } else if (finished.sessions > 0) {
+    parts.push(plural(finished.sessions, "session"));
   }
-  if (byKind.needs_input) {
-    parts.push(`${byKind.needs_input} input`);
+  if (!finished.loopsKnown) {
+    parts.push("Loop steps unavailable");
+  } else if (finished.loopSteps > 0) {
+    parts.push(plural(finished.loopSteps, "Loop step"));
   }
-  if (byKind.failure) {
-    parts.push(`${byKind.failure} failure${byKind.failure === 1 ? "" : "s"}`);
+  if (finished.loopsKnown && finished.failed > 0) {
+    parts.push(`${finished.failed} failed`);
   }
-  return parts.length > 0 ? parts.join(" · ") : "nothing waiting";
+  return parts.length > 0 ? parts.join(" · ") : "nothing ended yet";
 }
 
 function usageCostDetail(overview: HomeOverview): string {
@@ -41,26 +56,52 @@ function usageCostDetail(overview: HomeOverview): string {
 
 // A linked tile lifts its own card on hover — the wrapping link has no fill of its own.
 const KPI_LINK_METRIC = "transition-colors duration-base group-hover/kpi:bg-surface-2";
+const KPI_LINK_CLASS =
+  "group/kpi min-w-0 rounded-lg focus-visible:shadow-focus-ring focus-visible:outline-none";
 
 /**
- * Zone 2 — the four at-a-glance counters. Every tile deep-links into the
- * surface that owns the number; the usage tile carries the 30d spark.
+ * Zone 2 — at-a-glance counters. Needs you appears as a tile only while nothing
+ * waits (otherwise its list sits right above). Finished today counts sessions
+ * and Loop steps and leaves when nothing ended today, giving its room to the
+ * remaining tiles.
  */
 export function HomeKpiStrip({
   overview,
   workingNowTotal,
   workingNowDetail,
+  workingNowLoopsOnly = false,
   workingNowLoading = false,
+  showEmptyNeedsYou = false,
+  finishedToday,
 }: HomeKpiStripProps) {
   const usageValues = overview.usage.days.map(day => day.tokens);
+  const finished: HomeFinishedTodayModel = finishedToday ?? {
+    sessions: overview.today.sessions_finished,
+    loopSteps: overview.today.runs_completed,
+    failed: overview.today.runs_failed,
+    sessionsKnown: true,
+    loopsKnown: true,
+    loading: false,
+  };
+  const finishedTotal = finished.sessions + finished.loopSteps;
+  const showFinishedToday =
+    finished.loading ||
+    finishedTotal > 0 ||
+    finished.failed > 0 ||
+    !finished.sessionsKnown ||
+    !finished.loopsKnown;
+
+  const columns = (2 +
+    (showEmptyNeedsYou ? 1 : 0) +
+    (showFinishedToday ? 1 : 0)) as MetricGridColumns;
+  const finishedTo =
+    finished.sessions === 0 && (finished.loopSteps > 0 || finished.failed > 0)
+      ? "/loop-runs"
+      : "/sessions";
 
   return (
-    <MetricGrid columns={4} data-slot="home-kpi-strip">
-      <Link
-        className="group/kpi min-w-0 rounded-lg focus-visible:shadow-focus-ring focus-visible:outline-none"
-        search={{ mode: "dashboard" }}
-        to="/tasks"
-      >
+    <MetricGrid columns={columns} data-slot="home-kpi-strip">
+      <Link className={KPI_LINK_CLASS} to={workingNowLoopsOnly ? "/loop-runs" : "/sessions"}>
         <Metric
           className={KPI_LINK_METRIC}
           label={HOME_KPI_LABELS.workingNow}
@@ -69,32 +110,29 @@ export function HomeKpiStrip({
           value={workingNowLoading ? <SkeletonText className="w-12" /> : workingNowTotal}
         />
       </Link>
-      <Link
-        className="group/kpi min-w-0 rounded-lg focus-visible:shadow-focus-ring focus-visible:outline-none"
-        search={{ mode: "inbox" }}
-        to="/tasks"
-      >
-        <Metric
-          className={KPI_LINK_METRIC}
-          label={HOME_KPI_LABELS.needsYou}
-          labelCase="eyebrow"
-          subtext={attentionDetail(overview.attention.by_kind ?? {})}
-          value={overview.attention.total}
-        />
-      </Link>
-      <Link
-        className="group/kpi min-w-0 rounded-lg focus-visible:shadow-focus-ring focus-visible:outline-none"
-        search={{ mode: "dashboard" }}
-        to="/tasks"
-      >
-        <Metric
-          className={KPI_LINK_METRIC}
-          label={HOME_KPI_LABELS.completedToday}
-          labelCase="eyebrow"
-          subtext={`${overview.today.runs_completed} runs, ${overview.today.tasks_closed} tasks finished`}
-          value={overview.today.runs_completed + overview.today.tasks_closed}
-        />
-      </Link>
+      {showEmptyNeedsYou ? (
+        <div className="min-w-0 rounded-lg" data-slot="home-kpi-needs-you">
+          <Metric
+            label={HOME_KPI_LABELS.needsYou}
+            labelCase="eyebrow"
+            subtext="nothing waiting"
+            value={0}
+          />
+        </div>
+      ) : null}
+      {showFinishedToday ? (
+        <Link className={KPI_LINK_CLASS} to={finishedTo}>
+          <Metric
+            className={KPI_LINK_METRIC}
+            label={HOME_KPI_LABELS.finishedToday}
+            labelCase="eyebrow"
+            subtext={
+              finished.loading ? <SkeletonText className="w-28" /> : finishedDetail(finished)
+            }
+            value={finished.loading ? <SkeletonText className="w-12" /> : finishedTotal}
+          />
+        </Link>
+      ) : null}
       <div className="min-w-0 rounded-lg" data-slot="home-kpi-usage">
         <Metric
           label={homeUsageLabel(overview.usage.window_days)}

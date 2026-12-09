@@ -37,7 +37,7 @@ which modes are meaningful for that command.
 ```bash
 compozy status --output json
 compozy session wait sess_123 --output jsonl
-compozy task list --output toon
+compozy loop executions --output toon
 ```
 
 ## Workspace Inference and Overrides
@@ -63,7 +63,7 @@ compozy session new --agent general
 compozy agent list --workspace checkout-api --output json
 
 # Set workspace context for commands in one shell invocation.
-COMPOZY_WORKSPACE="$PWD" compozy task list --output json
+COMPOZY_WORKSPACE="$PWD" compozy loop executions --output json
 ```
 
 Inside a managed agent session, the session identity fences workspace access. A positional

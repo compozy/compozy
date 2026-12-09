@@ -176,7 +176,7 @@ func TestLoopExecutionHealth(t *testing.T) {
 			StartingStuckAfter: 3 * time.Minute,
 			RunningStuckAfter:  10 * time.Minute,
 		}
-		h.sessions.sessions = []*session.Info{
+		h.source.sessions = []*session.Info{
 			{ID: "sess-live", AgentName: "coder", WorkspaceID: h.workspaceID, State: session.StateActive},
 		}
 

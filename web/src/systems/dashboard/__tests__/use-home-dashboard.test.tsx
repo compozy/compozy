@@ -1,7 +1,7 @@
 // Suite: home dashboard model
 // Invariant: dashboard sections expose current scoped data without hidden-window refresh work.
 // Boundary IN: dashboard query composition, liveness, and derived view state.
-// Boundary OUT: card rendering and task transport behavior, owned by their domain suites.
+// Boundary OUT: card rendering and Loop/session transport behavior, owned by their domain suites.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -11,35 +11,45 @@ import type { StatusPayload } from "@/systems/status";
 import { runtimeIdentityFixture, statusFixture } from "@/systems/status/mocks";
 
 import { makeEmptyHomeOverview, makeHomeOverview } from "../mocks/fixtures";
-import type { HomeOverview } from "../types";
+import type { HomeNeedsYouModel, HomeOverview, HomeWorkingNowModel } from "../types";
 
 const liveFreshness = () => ({ ...makeEmptyHomeOverview().freshness, has_live_work: true });
-const singleApproval = () => ({
-  total: 1,
-  by_kind: { approval: 1, failure: 0, needs_input: 0 },
-  items: [
-    {
-      kind: "approval" as const,
-      title: "Deploy docs site",
-      task_id: "task-approval",
-      workspace_id: "ws-proj",
-      occurred_at: "2026-07-23T10:00:00Z",
-      actions: ["approve" as const, "reject" as const, "open" as const],
-    },
-  ],
-});
-const oneRunCompleted = () => ({ runs_completed: 1, runs_failed: 0, tasks_closed: 0 });
+const oneRunCompleted = () => ({ runs_completed: 1, runs_failed: 0, sessions_finished: 0 });
+const oneSessionFinished = () => ({ runs_completed: 0, runs_failed: 0, sessions_finished: 1 });
 const busyPulse = () => ({
   ...makeEmptyHomeOverview().pulse,
   buckets: [{ weekday: 2, hour: 14, events: 3 }],
 });
 
+const emptyWorkingNow = (): HomeWorkingNowModel => ({
+  sessions: [],
+  loops: [],
+  cards: [],
+  total: 0,
+  sessionCount: 0,
+  loopCount: 0,
+  status: "ready",
+  errorMessage: null,
+});
+
+const emptyNeedsYou = (): HomeNeedsYouModel => ({
+  items: [],
+  total: 0,
+  hasMoreTotal: false,
+  snapshot: "snap-home-1",
+  status: "ready",
+  errorMessage: null,
+});
+
 const getHomeOverview = vi.fn();
 const getHomeActivity = vi.fn();
+const getHomeLoopExecutionsSummary = vi.fn();
+const getHomeFinishedSessionsSummary = vi.fn();
 const fetchStatus = vi.fn();
 const fetchRuntimeIdentity = vi.fn();
 const useHomeLive = vi.fn();
 const useHomeWorkingNow = vi.fn();
+const useHomeNeedsYou = vi.fn();
 const profileScope = vi.hoisted(() => ({
   aggregate: false,
   params: { profile: "default" } as { profile: string } | { all_profiles: true },
@@ -65,6 +75,10 @@ vi.mock("../hooks/use-home-working-now", () => ({
   useHomeWorkingNow: (...args: unknown[]) => useHomeWorkingNow(...args),
 }));
 
+vi.mock("../hooks/use-home-needs-you", () => ({
+  useHomeNeedsYou: (...args: unknown[]) => useHomeNeedsYou(...args),
+}));
+
 vi.mock("../adapters/overview-api", async importOriginal => {
   const actual = await importOriginal<typeof import("../adapters/overview-api")>();
   return {
@@ -73,6 +87,19 @@ vi.mock("../adapters/overview-api", async importOriginal => {
       getHomeOverview(...args),
     getHomeActivity: (...args: Parameters<typeof actual.getHomeActivity>) =>
       getHomeActivity(...args),
+  };
+});
+
+vi.mock("../adapters/home-summary-api", async importOriginal => {
+  const actual = await importOriginal<typeof import("../adapters/home-summary-api")>();
+  return {
+    ...actual,
+    getHomeLoopExecutionsSummary: (
+      ...args: Parameters<typeof actual.getHomeLoopExecutionsSummary>
+    ) => getHomeLoopExecutionsSummary(...args),
+    getHomeFinishedSessionsSummary: (
+      ...args: Parameters<typeof actual.getHomeFinishedSessionsSummary>
+    ) => getHomeFinishedSessionsSummary(...args),
   };
 });
 
@@ -124,9 +151,16 @@ describe("useHomeDashboard", () => {
     homePrefsStore.trigger.systemPanelClosed();
     getHomeOverview.mockReset();
     getHomeActivity.mockReset();
+    getHomeLoopExecutionsSummary.mockReset();
+    getHomeFinishedSessionsSummary.mockReset();
     useHomeLive.mockReset();
     useHomeWorkingNow.mockReset();
+    useHomeNeedsYou.mockReset();
     getHomeActivity.mockResolvedValue([]);
+    getHomeLoopExecutionsSummary.mockResolvedValue({ days: [] });
+    getHomeFinishedSessionsSummary.mockResolvedValue({ days: [] });
+    useHomeWorkingNow.mockReturnValue(emptyWorkingNow());
+    useHomeNeedsYou.mockReturnValue(emptyNeedsYou());
     fetchRuntimeIdentity.mockReset();
     fetchRuntimeIdentity.mockResolvedValue(runtimeIdentityFixture);
     fetchStatus.mockReset();
@@ -158,6 +192,8 @@ describe("useHomeDashboard", () => {
     await waitFor(() => expect(result.current.overviewStatus).toBe("ready"));
 
     expect(result.current.scope.workspaceParam).toBe("@user");
+    expect(result.current.scope.loopTarget).toEqual({ kind: "workspace", workspaceId: "@user" });
+    expect(result.current.scope.summaryScope).toEqual({ workspace_id: ["@user"] });
     expect(result.current.activeWorkspaceName).toBe("User");
     for (const [filter] of getHomeOverview.mock.calls) {
       expect(filter).toMatchObject({ workspace: "@user" });
@@ -165,10 +201,18 @@ describe("useHomeDashboard", () => {
     for (const [filter] of getHomeActivity.mock.calls) {
       expect(filter).toMatchObject({ workspace_id: "@user" });
     }
+    expect(getHomeLoopExecutionsSummary).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: { workspace_id: ["@user"] } }),
+      expect.anything()
+    );
+    expect(getHomeFinishedSessionsSummary).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: { workspace_id: ["@user"] } }),
+      expect.anything()
+    );
   });
 
-  // W-22: Home under All projects reads the explicit overview and task aggregates, never
-  // the overview's omission (which is User's tasks only), and its header names All projects.
+  // W-22: Home under All projects reads the explicit overview, Loop, and summary aggregates,
+  // never the omission (which is User-only), and its header names All projects.
   it("Should read every project under All projects through the explicit aggregates", async () => {
     getHomeOverview.mockResolvedValue(makeHomeOverview());
 
@@ -179,31 +223,46 @@ describe("useHomeDashboard", () => {
       expect(result.current.overviewStatus).toBe("ready");
     });
     expect(result.current.scope.workspaceParam).toBe("");
-    expect(result.current.scope.taskScope).toEqual({ all_workspaces: true });
+    expect(result.current.scope.loopTarget).toEqual({
+      kind: "aggregate",
+      params: { all_workspaces: true },
+    });
+    expect(result.current.scope.summaryScope).toEqual({ all_workspaces: true });
     expect(result.current.activeWorkspaceName).toBe("All projects");
     expect(result.current.agents.workspaceId).toBe("ws-home");
-    expect(result.current.overview?.attention.total).toBe(2);
     expect(getHomeOverview).toHaveBeenCalledWith(
       expect.objectContaining({ allWorkspaces: true, usageWindow: 30 }),
+      expect.anything()
+    );
+    expect(getHomeLoopExecutionsSummary).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: { all_workspaces: true } }),
+      expect.anything()
+    );
+    expect(getHomeFinishedSessionsSummary).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: { all_workspaces: true } }),
       expect.anything()
     );
     for (const [filter] of getHomeOverview.mock.calls) {
       expect(filter).not.toHaveProperty("workspace");
     }
-    // Acknowledgements name the same all-projects population the overview showed.
-    expect(result.current.notificationScope).toMatchObject({ all_workspaces: true });
-    // Working-now cards name their projects from the registered catalog.
-    const [, , names] = useHomeWorkingNow.mock.calls.at(-1) ?? [];
-    expect(names).toEqual(
-      new Map([
-        ["ws-home", "home"],
-        ["ws-proj", "proj"],
-      ])
-    );
+    expect(result.current.notificationScope).toEqual({
+      profile: "default",
+      receipt_profile: "default",
+      surface: "bell",
+    });
+    // Working-now and Needs-you cards name their projects from the registered catalog.
+    const expectedNames = new Map([
+      ["ws-home", "home"],
+      ["ws-proj", "proj"],
+    ]);
+    const [, , workingNowNames] = useHomeWorkingNow.mock.calls.at(-1) ?? [];
+    const [, , needsYouNames] = useHomeNeedsYou.mock.calls.at(-1) ?? [];
+    expect(workingNowNames).toEqual(expectedNames);
+    expect(needsYouNames).toEqual(expectedNames);
   });
 
   it.each([false, true])(
-    "Should pass liveEnabled=%s to the Home subscription after scope settles",
+    "Should pass liveEnabled=%s to the Home subscription and live hooks after scope settles",
     async liveEnabled => {
       getHomeOverview.mockResolvedValue(makeHomeOverview());
 
@@ -220,6 +279,11 @@ describe("useHomeDashboard", () => {
         enabled: liveEnabled,
       });
       expect(useHomeWorkingNow).toHaveBeenLastCalledWith(
+        expect.objectContaining({ workspaceParam: "" }),
+        liveEnabled,
+        expect.any(Map)
+      );
+      expect(useHomeNeedsYou).toHaveBeenLastCalledWith(
         expect.objectContaining({ workspaceParam: "" }),
         liveEnabled,
         expect.any(Map)
@@ -243,6 +307,14 @@ describe("useHomeDashboard", () => {
       expect.objectContaining({ all_profiles: true }),
       expect.anything()
     );
+    expect(getHomeLoopExecutionsSummary).toHaveBeenCalledWith(
+      expect.objectContaining({ profileScope: { all_profiles: true } }),
+      expect.anything()
+    );
+    expect(getHomeFinishedSessionsSummary).toHaveBeenCalledWith(
+      expect.objectContaining({ profileScope: { all_profiles: true } }),
+      expect.anything()
+    );
     expect(useHomeLive).toHaveBeenLastCalledWith({
       workspaceId: "",
       scope: { all_profiles: true },
@@ -251,10 +323,9 @@ describe("useHomeDashboard", () => {
     expect(result.current.profileAggregate).toBe(true);
   });
 
-  it("Should never issue a global overview or activity read for a project workspace on first mount", async () => {
-    // Workspace-isolation guard: the queries stay disabled until menubar
-    // workspace scope has a project id, so the daemon never sees an
-    // undefined-workspace (whole-system) overview/activity read during mount.
+  it("Should never issue a global overview, activity, or summary read for a project workspace on first mount", async () => {
+    // Workspace-isolation guard: the queries stay scoped to the selected project so
+    // the daemon never sees an undefined-workspace read during mount.
     activeWorkspaceState.activeWorkspace = {
       id: "ws-proj",
       root_dir: "/Users/tester/dev/proj",
@@ -274,10 +345,16 @@ describe("useHomeDashboard", () => {
       expect(filter).toMatchObject({ workspace: "ws-proj" });
     }
     for (const [filter] of getHomeActivity.mock.calls) {
-      // The lens rides the same filter as the workspace, so activity is never
-      // read unscoped on either axis.
       expect(filter).toMatchObject({ workspace_id: "ws-proj", profile: "default" });
     }
+    expect(getHomeLoopExecutionsSummary).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: { workspace_id: ["ws-proj"] } }),
+      expect.anything()
+    );
+    expect(getHomeFinishedSessionsSummary).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: { workspace_id: ["ws-proj"] } }),
+      expect.anything()
+    );
     expect(getHomeOverview).not.toHaveBeenCalledWith(
       expect.objectContaining({ workspace: undefined }),
       expect.anything()
@@ -287,32 +364,44 @@ describe("useHomeDashboard", () => {
       expect.anything()
     );
     expect(result.current.scope.workspaceParam).toBe("ws-proj");
-    expect(getHomeOverview).toHaveBeenCalledWith(
-      expect.objectContaining({ workspace: "ws-proj" }),
-      expect.anything()
-    );
   });
 
-  it("Should report no work only when every overview counter is zero and nothing is live", async () => {
+  it("Should report no work only when every overview, live, Needs you, and summary counter is zero", async () => {
     getHomeOverview.mockResolvedValue(makeEmptyHomeOverview());
 
     const { result } = renderHook(() => useHomeDashboard(), { wrapper: wrapper() });
     expect(result.current.hasNoWork).toBe(false);
 
-    await waitFor(() => expect(result.current.overviewStatus).toBe("ready"));
+    await waitFor(() => {
+      expect(result.current.overviewStatus).toBe("ready");
+      expect(result.current.outcomesStatus).toBe("ready");
+      expect(result.current.finishedToday.loading).toBe(false);
+    });
     expect(result.current.hasNoWork).toBe(true);
   });
 
   it.each([
-    ["live work is running", makeEmptyHomeOverview({ freshness: liveFreshness() })],
-    ["something needs the person", makeEmptyHomeOverview({ attention: singleApproval() })],
-    ["a run closed today", makeEmptyHomeOverview({ today: oneRunCompleted() })],
+    ["live work is flagged on overview", makeEmptyHomeOverview({ freshness: liveFreshness() })],
+    ["a Loop step closed today", makeEmptyHomeOverview({ today: oneRunCompleted() })],
+    ["a session finished today", makeEmptyHomeOverview({ today: oneSessionFinished() })],
     ["the pulse recorded events outside today", makeEmptyHomeOverview({ pulse: busyPulse() })],
   ])("Should keep the dashboard when %s", async (_case, overview) => {
     getHomeOverview.mockResolvedValue(overview);
 
     const { result } = renderHook(() => useHomeDashboard(), { wrapper: wrapper() });
     await waitFor(() => expect(result.current.overviewStatus).toBe("ready"));
+    expect(result.current.hasNoWork).toBe(false);
+  });
+
+  it("Should keep the dashboard when Needs you or Working now has live items", async () => {
+    getHomeOverview.mockResolvedValue(makeEmptyHomeOverview());
+    useHomeNeedsYou.mockReturnValue({ ...emptyNeedsYou(), total: 1 });
+
+    const { result } = renderHook(() => useHomeDashboard(), { wrapper: wrapper() });
+    await waitFor(() => {
+      expect(result.current.overviewStatus).toBe("ready");
+      expect(result.current.outcomesStatus).toBe("ready");
+    });
     expect(result.current.hasNoWork).toBe(false);
   });
 
@@ -398,7 +487,7 @@ describe("buildHomeSystemModel", () => {
     expect(model).toEqual({ allNormal: false, summary: "", tiles: [] });
   });
 
-  it("Should flag an unready provider or failed hook and summarize uptime with provider readiness", () => {
+  it("Should flag an unready provider or failed hook and list Loop runner alongside daemon health", () => {
     const status: StatusPayload = {
       ...statusFixture,
       providers: [provider("claude", "ready"), provider("codex", "needs_auth")],
@@ -415,17 +504,79 @@ describe("buildHomeSystemModel", () => {
 
     expect(quiet.allNormal).toBe(true);
     expect(quiet.tiles.find(tile => tile.key === "retention")?.value).toBe("Forever");
+    expect(quiet.tiles.find(tile => tile.key === "loop_executions")).toMatchObject({
+      label: "Loop runner",
+      value: "Ready",
+      detail: "Idle",
+      tone: "success",
+    });
     expect(degraded.allNormal).toBe(false);
     expect(degraded.summary).toBe("Running for 2h 0m · 1 of 2 providers ready");
     expect(degraded.tiles.map(tile => tile.key)).toEqual([
       "daemon",
       "providers",
-      "scheduler",
+      "loop_executions",
+      "automations",
       "hooks",
       "retention",
     ]);
     expect(degraded.tiles.find(tile => tile.key === "hooks")).toMatchObject({
       detail: "2 failed",
+      tone: "warning",
+    });
+  });
+
+  it("Should flag a paused Loop runner with its reason and summary", () => {
+    const paused = buildHomeSystemModel(
+      {
+        ...statusFixture,
+        providers: [provider("claude", "ready")],
+        scheduler_pause: { paused: true, reason: "Maintenance window" },
+      },
+      { hookRunsToday: 1, hookFailuresToday: 0, retentionDays: 30 }
+    );
+
+    expect(paused.allNormal).toBe(false);
+    expect(paused.summary).toContain("Loop runner paused");
+    expect(paused.tiles.find(tile => tile.key === "loop_executions")).toMatchObject({
+      label: "Loop runner",
+      value: "Paused",
+      detail: "Maintenance window",
+      tone: "warning",
+    });
+  });
+
+  it("Should flag stuck or orphaned Loop executions as warning tiles", () => {
+    const stuck = buildHomeSystemModel(
+      {
+        ...statusFixture,
+        providers: [provider("claude", "ready")],
+        loop_executions: {
+          status: "degraded",
+          queue_depth_total: 2,
+          oldest_queue_age_ms: 45_000,
+          active_executions: 1,
+          active_orphan_executions: 0,
+          stuck_executions: [
+            {
+              age_ms: 120_000,
+              execution_id: "exec-1",
+              kind: "worker",
+              loop_run_id: "lr-1",
+              status: "running",
+            },
+          ],
+        },
+      },
+      { hookRunsToday: 0, hookFailuresToday: 0, retentionDays: 30 }
+    );
+
+    expect(stuck.allNormal).toBe(false);
+    expect(stuck.summary).toContain("1 stuck Loop step");
+    expect(stuck.tiles.find(tile => tile.key === "loop_executions")).toMatchObject({
+      label: "Loop runner",
+      value: "Needs a look",
+      detail: "1 stuck step",
       tone: "warning",
     });
   });

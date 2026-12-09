@@ -58,7 +58,7 @@ export function AutomationChoiceCards<T extends string>({
   );
 }
 
-/** `🔒 Locked` / `🔒 Only scheduled automations can create tasks`. */
+/** `🔒 Locked` / `🔒 Only events and links can reach an always-on agent`. */
 export function AutomationLockLine({ children }: { children: ReactNode }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-faint">

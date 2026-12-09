@@ -16856,7 +16856,6 @@ var nativeResultViewFixtureFamilies = []func(*testing.T) []nativeResultViewFixtu
 	nativeResultViewFixturesAutomation,
 	nativeResultViewFixturesLoop,
 	nativeResultViewFixturesGoal,
-	nativeResultViewFixturesTask,
 	nativeResultViewFixturesWorkspace,
 	nativeResultViewFixturesWorktree,
 	nativeResultViewFixturesExtensions,

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/actor"
@@ -59,7 +60,7 @@ func (r ControlResult) Validate(path string) error {
 	if len(r.Payload) == 0 {
 		return fmt.Errorf("%w: %s.payload is required", ErrValidation, path)
 	}
-	if actor.HasRawClaimTokenField(r.Payload) {
+	if containsRawClaimTokenJSON(r.Payload) {
 		return fmt.Errorf("%w: %s.payload must not contain raw lease credentials", ErrValidation, path)
 	}
 	if _, err := normalizeTerminalJSON(r.Payload, MaxControlResultBytes); err != nil {
@@ -228,7 +229,7 @@ func (c Completion) normalize(limit int64) (Completion, error) {
 
 func normalizeControlResult(raw json.RawMessage) (json.RawMessage, error) {
 	// Credential rejection precedes control decoding/redaction so raw claim tokens never pass silently.
-	if actor.HasRawClaimTokenField(raw) {
+	if containsRawClaimTokenJSON(raw) {
 		return nil, fmt.Errorf("%w: terminal payload must not contain raw lease credentials", ErrValidation)
 	}
 	var control ControlResult
@@ -284,4 +285,34 @@ func normalizeTerminalJSON(raw json.RawMessage, limit int64) (json.RawMessage, e
 		return nil, ErrPayloadTooLarge
 	}
 	return redacted, nil
+}
+
+func containsRawClaimTokenJSON(raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	if actor.HasRawClaimTokenField(raw) || actor.ContainsRawClaimToken(string(raw)) {
+		return true
+	}
+	var decoded any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		return false
+	}
+	return containsRawClaimTokenValue(decoded)
+}
+
+func containsRawClaimTokenValue(value any) bool {
+	switch typed := value.(type) {
+	case map[string]any:
+		for key, nested := range typed {
+			if actor.ContainsRawClaimToken(key) || containsRawClaimTokenValue(nested) {
+				return true
+			}
+		}
+	case []any:
+		return slices.ContainsFunc(typed, containsRawClaimTokenValue)
+	case string:
+		return actor.ContainsRawClaimToken(typed)
+	}
+	return false
 }

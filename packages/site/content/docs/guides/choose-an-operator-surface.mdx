@@ -148,10 +148,11 @@ Start with:
 
 ### Let agents manage work
 
-Inside a managed session, use the native task and autonomy tools exposed by the live registry.
-Read-only catalog work starts with `compozy__task_list`; claiming, heartbeating, completing, failing,
-and releasing a run use the session-bound `compozy__task_run_*` tools. Inspect every descriptor
-before the first call.
+Inside a managed session, use the native session and Loop tools exposed by the live registry.
+Read-only inspection starts with `compozy__session_list`, `compozy__loop_runs`, and
+`compozy__loop_executions`; execution output uses `compozy__loop_execution_result`, and quarantined
+node recovery uses `compozy__loop_nodes_{requeue,cancel,amend}`. Inspect every descriptor before
+the first call.
 
 The CLI and HTTP/UDS expose equivalent operator paths when a native tool is unavailable or when a
 person needs to compare the same daemon state. The web UI may present that state, but it is not an

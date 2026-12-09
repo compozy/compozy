@@ -6,6 +6,7 @@ import {
 } from "@/lib/computer-scope";
 
 import type {
+  HookCatalogFilter,
   SettingsApplyRecordsFilter,
   SettingsAttentionFilter,
   SettingsCmdPaletteFilter,
@@ -125,6 +126,16 @@ export const settingsKeys = {
       filter.scope ?? "",
       normalizeText(filter.workspace_id),
       normalizeText(filter.profile),
+    ] as const,
+  hooksCatalog: (filter: HookCatalogFilter = {}) =>
+    [
+      ...settingsKeys.hooksRoot(),
+      "catalog",
+      normalizeText(filter.workspace),
+      normalizeText(filter.agent),
+      filter.event ?? "",
+      filter.source ?? "",
+      filter.mode ?? "",
     ] as const,
 
   mcpRoot: settingsKeysFor().mcpRoot,

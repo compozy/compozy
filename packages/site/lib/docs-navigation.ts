@@ -43,7 +43,6 @@ export const API_SECTIONS: ApiSection[] = [
       "app-tokens",
       "vault",
       "agent",
-      "tasks",
       "openai",
       "roles",
       "cmd-palette",

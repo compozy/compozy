@@ -162,8 +162,8 @@ const loopWatchEventsDefinition: LoopDefinition = {
   },
   concurrency: "allow",
   contract: {
-    goal: "Wait for a blocked task before recording the wake.",
-    definition_of_done: "The blocked task event was observed.",
+    goal: "Wait for a completed worker execution before recording the wake.",
+    definition_of_done: "The completed worker execution event was observed.",
     stop_when: "nodes.record_wake.status == 'succeeded'",
     iteration_cap: 1,
     no_progress: { window: 2 },
@@ -173,13 +173,13 @@ const loopWatchEventsDefinition: LoopDefinition = {
   graph: {
     nodes: [
       {
-        id: "task_activity",
+        id: "execution_activity",
         class: "source",
         kind: "watch-events",
         events: [
           {
-            kind: "task.status_changed",
-            filter: "event.payload.to_status == 'blocked'",
+            kind: "loop.execution.completed",
+            filter: "event.payload.kind == 'worker'",
           },
           { kind: "loop.terminal" },
         ],
@@ -191,7 +191,7 @@ const loopWatchEventsDefinition: LoopDefinition = {
         params: { map: { observed: { value: true } } },
       },
     ],
-    edges: [{ from: "task_activity", to: "record_wake" }],
+    edges: [{ from: "execution_activity", to: "record_wake" }],
   } as LoopDefinition["graph"],
   start: [{ kind: "http" }],
 };
@@ -1433,8 +1433,8 @@ test("Parked watch-events run renders its durable cursor from the real daemon", 
   const watch = appPage.getByTestId("loop-run-inspect-watch");
   await watch.scrollIntoViewIfNeeded();
   await expect(watch).toBeVisible();
-  await expect(watch).toContainText("task.status_changed");
-  await expect(watch).toContainText("event.payload.to_status == 'blocked'");
+  await expect(watch).toContainText("loop.execution.completed");
+  await expect(watch).toContainText("event.payload.kind == 'worker'");
   const cursors = appPage.getByTestId("loop-run-inspect-cursors");
   await expect(cursors.getByText("loop_run_events", { exact: true })).toBeVisible();
   await expect(cursors.getByText(String(loopCursor), { exact: true })).toBeVisible();

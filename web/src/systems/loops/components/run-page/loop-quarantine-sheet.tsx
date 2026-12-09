@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { History, Info, Lightbulb, ShieldAlert } from "@compozy/ui/icons";
+import { History, Info, Lightbulb, Pencil, ShieldAlert } from "@compozy/ui/icons";
 
 import {
   Alert,
@@ -19,22 +19,42 @@ import {
   SheetTitle,
 } from "@compozy/ui";
 
+import type { LoopDefinition, LoopWatchEventsState } from "../../types";
 import { LOOP_NODE_VERB_PRESENTATION, type LoopNodeVerb } from "../../lib/loop-node-controls";
 import { LOOP_NODE_VERB_ICONS } from "../../lib/loop-node-verb-icons";
 import type { LoopNodeLifecycle } from "../../lib/loop-node-lifecycle";
-import type { LoopQuarantineEntry } from "../../lib/loop-quarantine-entry";
+import {
+  isWatchQuarantineReason,
+  quarantineEntryNeedsWatchAmend,
+  type LoopQuarantineEntry,
+} from "../../lib/loop-quarantine-entry";
+import {
+  extractNodeWatchContext,
+  plainWaitEventLabel,
+  quarantineReasonCopy,
+  type QuarantineCauseGroup,
+} from "../../lib/loop-quarantine-recovery";
 import { LoopSection } from "../loop-section";
 import { LoopQuarantineChain } from "./loop-quarantine-chain";
+import { LoopQuarantineGroupView } from "./recovery/loop-quarantine-group-view";
+import type { LoopQuarantineGroupAction } from "./recovery/loop-quarantine-rows";
 
 interface LoopQuarantineSheetProps {
-  /** The quarantined node, or null when the sheet is closed. */
+  /** The quarantined node, or null when showing a grouped cause or closed. */
   node: LoopNodeLifecycle | null;
+  /** Optional grouped cause when reviewing many steps that share one quarantine reason. */
+  group?: QuarantineCauseGroup | null;
+  definition?: LoopDefinition;
+  watchEvents?: LoopWatchEventsState | null;
   open: boolean;
   isRequeuePending?: boolean;
   /** The run reached a terminal status, so the daemon rejects requeue and cancel. */
   runEnded?: boolean;
   onOpenChange: (open: boolean) => void;
   onVerb: (verb: LoopNodeVerb, node: LoopNodeLifecycle) => void;
+  onAmendWatch?: (node: LoopNodeLifecycle) => void;
+  onGroupAction?: (request: LoopQuarantineGroupAction) => void;
+  onInspectNode?: (nodeId: string) => void;
   /** Slot for the requeue confirm dialog, nested inside the sheet. */
   children?: ReactNode;
 }
@@ -49,38 +69,61 @@ function countGist(attempts: number, episodes: number): string {
 }
 
 /**
- * The quarantine entry sheet (US-024 AC-1, VC-R4). It renders exactly what the
- * daemon retained in the entry: the remediation hint first (it is the only thing
- * that tells the operator what to do), the at-a-glance facts, and the classified
- * attempt chain in order with its episode boundaries.
- *
- * Nothing is synthesized. If the entry carries no hint, no hint section renders;
- * if an attempt recorded no cause, its line is just the class and disposition.
- * Requeue disappears the moment refreshed truth says the node left quarantine
- * or the run ended, so the sheet can never offer a verb the daemon would now
- * reject. The entry itself stays readable either way.
+ * The quarantine decision sheet (US-024 AC-1, S8). Renders either a single quarantined
+ * step (upgrade reason, watch context, remediation hint, facts, classified failure chain)
+ * or a grouped cause list with per-step and bulk actions.
  */
 export function LoopQuarantineSheet({
   node,
+  group = null,
+  definition,
+  watchEvents,
   open,
   isRequeuePending,
   runEnded = false,
   onOpenChange,
   onVerb,
+  onAmendWatch,
+  onGroupAction,
+  onInspectNode,
   children,
 }: LoopQuarantineSheetProps) {
   const entry = node?.quarantineEntry ?? null;
+  const showGroup = !node && group !== null;
+
   return (
     <Sheet onOpenChange={onOpenChange} open={open}>
       <SheetContent
         className="flex w-full flex-col gap-0 p-0 sm:max-w-(--width-modal-sm)"
         data-testid="loop-quarantine-sheet"
       >
-        {node && entry ? (
+        {showGroup ? (
+          <>
+            <LoopQuarantineGroupView
+              group={group}
+              isPending={isRequeuePending}
+              onAmendWatch={onAmendWatch}
+              onGroupAction={onGroupAction}
+              onInspectNode={onInspectNode}
+              onVerb={onVerb}
+              runEnded={runEnded}
+            />
+            {children}
+          </>
+        ) : node && entry ? (
           <>
             <QuarantineSheetHeader entry={entry} node={node} />
             <ScrollArea className="min-h-0 flex-1">
               <div className="flex flex-col gap-5 px-5 py-4">
+                {entry.reason ? (
+                  <Alert data-testid="loop-quarantine-upgrade-reason" variant="warning">
+                    <ShieldAlert aria-hidden="true" />
+                    <AlertTitle>What happened</AlertTitle>
+                    <AlertDescription>
+                      {quarantineReasonCopy(entry.reason, 1, node.label).whatHappened}
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
                 {entry.hint ? (
                   <Alert data-testid="loop-quarantine-hint" variant="neutral">
                     <Lightbulb aria-hidden="true" />
@@ -88,13 +131,22 @@ export function LoopQuarantineSheet({
                     <AlertDescription>{entry.hint}</AlertDescription>
                   </Alert>
                 ) : null}
-                <QuarantineFacts entry={entry} />
-                <QuarantineChainSection entry={entry} />
+                <QuarantineFacts
+                  definition={definition}
+                  entry={entry}
+                  node={node}
+                  watchEvents={watchEvents}
+                />
+                {entry.episodes.length > 0 || !entry.reason ? (
+                  <QuarantineChainSection entry={entry} />
+                ) : null}
               </div>
             </ScrollArea>
             <QuarantineSheetFooter
+              entry={entry}
               isRequeuePending={isRequeuePending}
               node={node}
+              onAmendWatch={onAmendWatch}
               onVerb={onVerb}
               runEnded={runEnded}
             />
@@ -115,53 +167,86 @@ function QuarantineSheetHeader({
   node: LoopNodeLifecycle;
   entry: LoopQuarantineEntry;
 }) {
+  const description = entry.reason
+    ? quarantineReasonCopy(entry.reason, 1, node.label).title
+    : `Needs a decision after ${entry.attemptCount} ${
+        entry.attemptCount === 1 ? "try" : "tries"
+      } in round ${node.generation}`;
   return (
     <SheetHeader className="gap-2 border-b border-line px-5 py-4">
       <div className="flex items-start gap-3">
         <span
           aria-hidden="true"
-          className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-md bg-destructive-tint text-destructive ring-1 ring-destructive/24 ring-inset"
+          className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-md bg-warning-tint text-warning ring-1 ring-warning/24 ring-inset"
         >
           <ShieldAlert className="size-4" />
         </span>
         <div className="min-w-0">
-          <Eyebrow className="text-destructive">Set aside</Eyebrow>
+          <Eyebrow className="text-warning">Needs a decision</Eyebrow>
           <SheetTitle className="mt-0.5 truncate" title={node.nodeId}>
             {node.label}
           </SheetTitle>
-          <SheetDescription className="mt-1">
-            {`Set aside after ${entry.attemptCount} ${
-              entry.attemptCount === 1 ? "try" : "tries"
-            } in round ${node.generation}`}
-          </SheetDescription>
+          <SheetDescription className="mt-1">{description}</SheetDescription>
         </div>
       </div>
     </SheetHeader>
   );
 }
 
-function QuarantineFacts({ entry }: { entry: LoopQuarantineEntry }) {
+function QuarantineFacts({
+  node,
+  entry,
+  definition,
+  watchEvents,
+}: {
+  node: LoopNodeLifecycle;
+  entry: LoopQuarantineEntry;
+  definition?: LoopDefinition;
+  watchEvents?: LoopWatchEventsState | null;
+}) {
+  const isWatch = isWatchQuarantineReason(entry.reason);
+  const watchContext = isWatch ? extractNodeWatchContext(definition, node, watchEvents) : null;
+  const waitingSince = node.quarantinedAt ?? entry.quarantinedAt;
+
   return (
     <LoopSection data-testid="loop-quarantine-facts" icon={<Info />} title="At a glance">
       <div className="grid grid-cols-2 gap-2">
-        <MetadataTile
-          label="Tries"
-          value={entry.attemptCount}
-          detail={`across ${entry.episodes.length} ${
-            entry.episodes.length === 1 ? "time" : "times"
-          }`}
-        />
-        <MetadataTile
-          label="Times set aside"
-          value={entry.episodes.length}
-          detail={requeueDetail(entry.requeues.length)}
-        />
-        {entry.target ? <MetadataTile label="Target" value={entry.target} /> : null}
-        {entry.quarantinedAt ? (
+        {!entry.reason || entry.attemptCount > 0 ? (
           <MetadataTile
-            label="Set aside"
-            value={formatRelativeTime(entry.quarantinedAt)}
-            detail={formatAbsoluteTime(entry.quarantinedAt)}
+            label="Tries"
+            value={entry.attemptCount}
+            detail={`across ${entry.episodes.length} ${
+              entry.episodes.length === 1 ? "time" : "times"
+            }`}
+          />
+        ) : null}
+        {!entry.reason || entry.episodes.length > 0 ? (
+          <MetadataTile
+            label="Times held"
+            value={entry.episodes.length}
+            detail={requeueDetail(entry.requeues.length)}
+          />
+        ) : null}
+        {watchContext?.amendedKind ? (
+          <MetadataTile
+            label="Updated wait"
+            value={plainWaitEventLabel(watchContext.amendedKind)}
+            detail={watchContext.amendedFilter ?? watchContext.amendedKind}
+          />
+        ) : watchContext?.savedKind ? (
+          <MetadataTile
+            label="Waiting for"
+            value={watchContext.savedKind}
+            detail={watchContext.savedFilter || undefined}
+          />
+        ) : entry.target ? (
+          <MetadataTile label="Target" value={entry.target} />
+        ) : null}
+        {waitingSince ? (
+          <MetadataTile
+            label="Waiting since"
+            value={formatRelativeTime(waitingSince)}
+            detail={formatAbsoluteTime(waitingSince)}
           />
         ) : null}
       </div>
@@ -200,22 +285,31 @@ function QuarantineChainSection({ entry }: { entry: LoopQuarantineEntry }) {
 
 function QuarantineSheetFooter({
   node,
+  entry,
   runEnded,
   isRequeuePending,
   onVerb,
+  onAmendWatch,
 }: {
   node: LoopNodeLifecycle;
+  entry: LoopQuarantineEntry;
   runEnded: boolean;
   isRequeuePending?: boolean;
   onVerb: (verb: LoopNodeVerb, node: LoopNodeLifecycle) => void;
+  onAmendWatch?: (node: LoopNodeLifecycle) => void;
 }) {
   const CancelIcon = LOOP_NODE_VERB_ICONS.cancel;
+  const needsAmend = quarantineEntryNeedsWatchAmend(entry);
+  const copy = entry.reason ? quarantineReasonCopy(entry.reason, 1, node.label) : null;
+
   return (
     <SheetFooter className="flex-row items-center justify-between gap-3 border-t border-line px-5 py-3">
       <span className="text-small-body text-muted-foreground" data-testid="loop-quarantine-foot">
         {runEnded
           ? "This run has ended. The entry is kept as a record."
-          : "The run keeps working. Setting a step aside never stops it."}
+          : needsAmend
+            ? "Update what this step waits for before retrying it."
+            : "The run keeps working. Holding a step for a decision never stops it."}
       </span>
       <span className="flex shrink-0 items-center gap-2">
         {node.quarantined && !runEnded ? (
@@ -229,15 +323,28 @@ function QuarantineSheetFooter({
               <CancelIcon className="size-3.5" />
               {LOOP_NODE_VERB_PRESENTATION.cancel.label}
             </Button>
-            <Button
-              data-testid="loop-quarantine-requeue"
-              disabled={isRequeuePending}
-              onClick={() => onVerb("requeue", node)}
-              type="button"
-              variant="primary"
-            >
-              Retry…
-            </Button>
+            {needsAmend && onAmendWatch ? (
+              <Button
+                data-testid="loop-quarantine-amend"
+                disabled={isRequeuePending}
+                onClick={() => onAmendWatch(node)}
+                type="button"
+                variant="primary"
+              >
+                <Pencil aria-hidden="true" className="size-3.5" />
+                {copy?.singleChangeLabel ?? "Change…"}
+              </Button>
+            ) : !needsAmend ? (
+              <Button
+                data-testid="loop-quarantine-requeue"
+                disabled={isRequeuePending}
+                onClick={() => onVerb("requeue", node)}
+                type="button"
+                variant="primary"
+              >
+                Retry…
+              </Button>
+            ) : null}
           </>
         ) : null}
       </span>
@@ -248,12 +355,12 @@ function QuarantineSheetFooter({
 function QuarantineSheetEmpty({ node }: { node: LoopNodeLifecycle | null }) {
   return (
     <div className="px-5 py-6">
-      <SheetTitle>Nothing set aside</SheetTitle>
+      <SheetTitle>Nothing needs a decision</SheetTitle>
       <SheetDescription className="mt-1">
         {node
-          ? `${node.label} was not set aside, so there is nothing to show. ` +
-            "If a step is waiting on one that was set aside, open that step instead."
-          : "This step has nothing to show. Pick a step that was set aside from the Needs you panel."}
+          ? `${node.label} does not need a decision, so there is nothing to show. ` +
+            "If a step is waiting on one that needs a decision, open that step instead."
+          : "This step has nothing to show. Pick a step from the Needs you panel."}
       </SheetDescription>
     </div>
   );

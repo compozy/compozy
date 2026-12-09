@@ -2025,14 +2025,14 @@ func TestRefreshCompletedTaskRunOutputShouldValidateRunLoopAwaitResult(t *testin
 					},
 				}}}
 			}
-			output, live, stops, terminal, err := refreshCompletedTaskRunOutput(
+			output, live, stops, terminal, err := refreshCompletedExecutionOutput(
 				Run{ID: "looprun-parent", WorkspaceID: "ws-1"},
 				graph,
 				GenerationOutput{NodeID: "child", Status: generationOutputEnqueued},
 				taskRunWithResult(execution.Execution{Status: execution.StatusCompleted}, testCase.result),
 			)
 			if err != nil {
-				t.Fatalf("refreshCompletedTaskRunOutput() error = %v", err)
+				t.Fatalf("refreshCompletedExecutionOutput() error = %v", err)
 			}
 			if live || len(stops) != 0 || terminal != nil || output.Status != generationOutputFailed {
 				t.Fatalf(
@@ -2069,7 +2069,7 @@ func TestRefreshCompletedTaskRunOutputShouldRevalidateRunAgentSchema(t *testing.
 	t.Run("Should fail a completed capture missing a required field", func(t *testing.T) {
 		t.Parallel()
 
-		output, live, stops, terminal, err := refreshCompletedTaskRunOutput(
+		output, live, stops, terminal, err := refreshCompletedExecutionOutput(
 			Run{ID: "looprun-parent", WorkspaceID: "ws-1"},
 			graph,
 			GenerationOutput{NodeID: "worker", Status: generationOutputEnqueued},
@@ -2079,7 +2079,7 @@ func TestRefreshCompletedTaskRunOutputShouldRevalidateRunAgentSchema(t *testing.
 			),
 		)
 		if err != nil {
-			t.Fatalf("refreshCompletedTaskRunOutput() error = %v", err)
+			t.Fatalf("refreshCompletedExecutionOutput() error = %v", err)
 		}
 		if live || len(stops) != 0 || terminal != nil || output.Status != generationOutputFailed {
 			t.Fatalf("completed output = %#v live=%t stops=%#v terminal=%#v", output, live, stops, terminal)
@@ -2098,14 +2098,14 @@ func TestRefreshCompletedTaskRunOutputShouldRevalidateRunAgentSchema(t *testing.
 			NodeID: "worker", Status: generationOutputEnqueued, OutputRef: OutputRefForPayload(payload),
 			runtimePayload: payload,
 		}
-		refreshed, live, stops, terminal, err := refreshCompletedTaskRunOutput(
+		refreshed, live, stops, terminal, err := refreshCompletedExecutionOutput(
 			Run{ID: "looprun-parent", WorkspaceID: "ws-1"},
 			graph,
 			output,
 			execution.Execution{Status: execution.StatusCompleted},
 		)
 		if err != nil {
-			t.Fatalf("refreshCompletedTaskRunOutput() error = %v", err)
+			t.Fatalf("refreshCompletedExecutionOutput() error = %v", err)
 		}
 		if live || len(stops) != 0 || terminal != nil || refreshed.Status != generationOutputSucceeded {
 			t.Fatalf("completed output = %#v live=%t stops=%#v terminal=%#v", refreshed, live, stops, terminal)
@@ -2128,7 +2128,7 @@ func TestRefreshCompletedTaskRunOutputShouldPreserveRunLoopDetachSuccess(t *test
 				"mode": string(dsl.RunLoopDetach),
 			},
 		}}}
-		output, live, stops, terminal, err := refreshCompletedTaskRunOutput(
+		output, live, stops, terminal, err := refreshCompletedExecutionOutput(
 			Run{ID: "looprun-parent", WorkspaceID: "ws-1"},
 			graph,
 			GenerationOutput{NodeID: "child", Status: generationOutputEnqueued},
@@ -2137,7 +2137,7 @@ func TestRefreshCompletedTaskRunOutputShouldPreserveRunLoopDetachSuccess(t *test
 			}, json.RawMessage(`{"loop_run_id":"looprun-detached-child"}`)),
 		)
 		if err != nil {
-			t.Fatalf("refreshCompletedTaskRunOutput() error = %v", err)
+			t.Fatalf("refreshCompletedExecutionOutput() error = %v", err)
 		}
 		if live || len(stops) != 0 || terminal != nil {
 			t.Fatalf("live/stops/terminal = %t/%#v/%#v, want none", live, stops, terminal)
@@ -2219,7 +2219,7 @@ func TestCoordinatorRunnerShouldResolveCompletedAwaitedChildTerminal(t *testing.
 			)
 			setCoordinatorRunnerRunsForTest(t, runner, map[RunID]Run{parent.ID: parent, child.ID: child})
 
-			output, live, stops, terminal, err := runner.refreshGenerationOutputFromTaskRun(
+			output, live, stops, terminal, err := runner.refreshGenerationOutputFromExecution(
 				t.Context(),
 				parent,
 				graph,
@@ -2228,7 +2228,7 @@ func TestCoordinatorRunnerShouldResolveCompletedAwaitedChildTerminal(t *testing.
 				},
 			)
 			if err != nil {
-				t.Fatalf("refreshGenerationOutputFromTaskRun() error = %v", err)
+				t.Fatalf("refreshGenerationOutputFromExecution() error = %v", err)
 			}
 			if live || len(stops) != 0 || terminal != nil {
 				t.Fatalf("live/stops/terminal = %t/%#v/%#v, want none", live, stops, terminal)
@@ -3490,7 +3490,6 @@ func TestCoordinatorRunnerShouldStartFreshGenerationForBothNextGenerationSurface
 			}
 			coordinatorRun := execution.Execution{
 				ID:        "run-coordinator-next-" + tc.fixtureID,
-				TaskID:    "task-coordinator-next-" + tc.fixtureID,
 				Kind:      execution.KindCoordinator,
 				LoopRunID: string(run.ID),
 				Status:    execution.StatusClaimed,
@@ -3594,8 +3593,10 @@ func TestCoordinatorRunnerShouldSeedMetricRevisionFromBest(t *testing.T) {
 				BestGeneration: tc.bestGeneration, BestScore: tc.bestScore,
 			}
 			coordinatorRun := execution.Execution{
-				ID: "run-coordinator-ratchet-" + tc.name, TaskID: "task-coordinator-ratchet-" + tc.name,
-				Kind: execution.KindCoordinator, LoopRunID: string(run.ID), Status: execution.StatusClaimed,
+				ID:        "run-coordinator-ratchet-" + tc.name,
+				Kind:      execution.KindCoordinator,
+				LoopRunID: string(run.ID),
+				Status:    execution.StatusClaimed,
 			}
 			outputs := coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{
 				1: {
@@ -4099,7 +4100,6 @@ func TestCoordinatorRunnerShouldPlanReattemptStrategy(t *testing.T) {
 			}
 			coordinatorRun := execution.Execution{
 				ID:        "run-coordinator-reattempt-" + tc.name,
-				TaskID:    "task-coordinator-reattempt-" + tc.name,
 				Kind:      execution.KindCoordinator,
 				LoopRunID: string(loopRun.ID),
 				Status:    execution.StatusClaimed,

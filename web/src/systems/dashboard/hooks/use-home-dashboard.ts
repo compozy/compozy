@@ -1,27 +1,33 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import type { ConnectionStatus } from "@compozy/ui";
 
+import type { AttentionNotificationScope } from "@/systems/notifications";
+import { useProfileReadScope } from "@/systems/profiles";
+import { useDaemonConnectionStatus } from "@/systems/status";
+import { DESTINATION_COPY, useActiveWorkspace } from "@/systems/workspace";
+
 import { hasNoRecordedWork } from "../lib/home-overview-empty";
-import type { HomeSystemModel } from "../lib/home-system";
 import { homeScopeForActiveWorkspace, type HomeScope } from "../lib/home-scope";
+import type { HomeSystemModel } from "../lib/home-system";
 import { homeActivityOptions, homeOverviewOptions } from "../lib/query-options";
 import type {
   HomeActivityEvent,
+  HomeFinishedTodayModel,
+  HomeNeedsYouModel,
+  HomeOutcomesModel,
   HomeOverview,
   HomeSurfaceStatus,
   HomeUsageWindow,
   HomeWorkingNowModel,
 } from "../types";
-import { useHomeAttentionActions, type HomeAttentionActions } from "./use-home-attention-actions";
 import { useHomeAgents, type HomeAgentsModel } from "./use-home-agents";
+import { useHomeAttentionActions, type HomeAttentionActions } from "./use-home-attention-actions";
 import { useHomeLive } from "./use-home-live";
+import { useHomeNeedsYou } from "./use-home-needs-you";
 import { homePrefsStore, useHomeSystemOpen, useHomeUsageWindow } from "./use-home-prefs-store";
+import { useHomeSummaries } from "./use-home-summaries";
 import { useHomeSystem } from "./use-home-system";
 import { useHomeWorkingNow } from "./use-home-working-now";
-import { useDaemonConnectionStatus } from "@/systems/status";
-import { DESTINATION_COPY, useActiveWorkspace } from "@/systems/workspace";
-import type { AttentionNotificationScope } from "@/systems/notifications";
-import { useProfileReadScope } from "@/systems/profiles";
 
 export interface HomeDashboardModel {
   scope: HomeScope;
@@ -35,8 +41,13 @@ export interface HomeDashboardModel {
   overview: HomeOverview | undefined;
   overviewStatus: HomeSurfaceStatus;
   overviewErrorMessage: string | null;
-  /** The overview loaded and reports no work at all — the first-run read. */
+  /** The overview and live sources report no work at all — the first-run read. */
   hasNoWork: boolean;
+  needsYou: HomeNeedsYouModel;
+  outcomes: HomeOutcomesModel;
+  outcomesStatus: HomeSurfaceStatus;
+  outcomesErrorMessage: string | null;
+  finishedToday: HomeFinishedTodayModel;
   activity: HomeActivityEvent[] | undefined;
   activityStatus: HomeSurfaceStatus;
   activityErrorMessage: string | null;
@@ -68,7 +79,8 @@ function surfaceStatus(isLoading: boolean, isError: boolean, hasData: boolean): 
 const UNSETTLED_HOME_SCOPE: HomeScope = {
   dataScope: { kind: "all" },
   workspaceParam: "",
-  taskScope: { all_workspaces: true },
+  loopTarget: { kind: "aggregate", params: { all_workspaces: true } },
+  summaryScope: { all_workspaces: true },
   overview: { allWorkspaces: true },
 };
 
@@ -84,6 +96,9 @@ export function useHomeDashboard({
   const resolvedScope = homeScopeForActiveWorkspace(dataScope);
   const scopeSettled = resolvedScope !== null;
   const scope = resolvedScope ?? UNSETTLED_HOME_SCOPE;
+  const workspaceNames = new Map(
+    registeredWorkspaces.map(workspace => [workspace.id, workspace.name])
+  );
 
   const overviewQuery = useQuery(
     homeOverviewOptions(
@@ -115,14 +130,18 @@ export function useHomeDashboard({
     enabled: scopeSettled && liveEnabled,
   });
 
-  const workingNow = useHomeWorkingNow(
-    scope,
-    scopeSettled && liveEnabled,
-    new Map(registeredWorkspaces.map(workspace => [workspace.id, workspace.name]))
-  );
+  const workingNow = useHomeWorkingNow(scope, scopeSettled && liveEnabled, workspaceNames);
+  const needsYou = useHomeNeedsYou(scope, scopeSettled && liveEnabled, workspaceNames);
+
   const overviewPresentation = queryPresentation(overviewQuery, scopeSettled);
   const activityPresentation = queryPresentation(activityQuery, scopeSettled);
   const overview = overviewQuery.data;
+
+  const { outcomes, outcomesStatus, outcomesErrorMessage, finishedToday } = useHomeSummaries(
+    scope,
+    scopeSettled,
+    overview?.today
+  );
   const agents = useHomeAgents();
   const { system, loading: systemLoading } = useHomeSystem(
     overview?.system.hook_runs_today,
@@ -131,17 +150,30 @@ export function useHomeDashboard({
   );
 
   const notificationScope: AttentionNotificationScope = {
-    ...profileScope,
+    profile: destination,
     receipt_profile: destination,
-    workspace: scope.workspaceParam || undefined,
-    // The acknowledgement must name the population the overview showed (AP BR-2).
-    ...("allWorkspaces" in scope.overview ? { all_workspaces: true } : {}),
-    surface: "home",
+    surface: "bell",
   };
   const attentionActions = useHomeAttentionActions({
-    snapshot: overview?.attention.snapshot,
+    snapshot: needsYou.snapshot,
     scope: scopeSettled ? notificationScope : undefined,
   });
+
+  const hasNoWork =
+    overview !== undefined &&
+    hasNoRecordedWork(overview) &&
+    workingNow.status === "ready" &&
+    needsYou.status === "ready" &&
+    outcomesStatus === "ready" &&
+    !finishedToday.loading &&
+    finishedToday.sessionsKnown &&
+    finishedToday.loopsKnown &&
+    workingNow.total === 0 &&
+    needsYou.total === 0 &&
+    !outcomes.hasData &&
+    finishedToday.sessions === 0 &&
+    finishedToday.loopSteps === 0 &&
+    finishedToday.failed === 0;
 
   return {
     scope,
@@ -150,11 +182,17 @@ export function useHomeDashboard({
     profileAggregate: aggregate,
     connectionStatus,
     usageWindow,
-    setUsageWindow: usageWindow => homePrefsStore.trigger.usageWindowSelected({ usageWindow }),
+    setUsageWindow: nextWindow =>
+      homePrefsStore.trigger.usageWindowSelected({ usageWindow: nextWindow }),
     overview,
     overviewStatus: overviewPresentation.status,
     overviewErrorMessage: overviewPresentation.errorMessage,
-    hasNoWork: overview !== undefined && hasNoRecordedWork(overview),
+    hasNoWork,
+    needsYou,
+    outcomes,
+    outcomesStatus,
+    outcomesErrorMessage,
+    finishedToday,
     activity: activityQuery.data,
     activityStatus: activityPresentation.status,
     activityErrorMessage: activityPresentation.errorMessage,

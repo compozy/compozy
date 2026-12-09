@@ -31,7 +31,6 @@ export interface AutomationFilterHandlers {
 export const AUTOMATION_DOES_LABELS = {
   agent: "Ask an agent",
   loop: "Start a Loop",
-  task: "Create a task",
 } as const satisfies Record<AutomationListTarget, string>;
 
 const SOURCE_OPTIONS: AutomationSource[] = ["dynamic", "config", "package"];
@@ -105,7 +104,7 @@ export function applyAutomationFilterChips(
 }
 
 function asTarget(value: string | undefined): AutomationListTarget | null {
-  return value === "agent" || value === "loop" || value === "task" ? value : null;
+  return value === "agent" || value === "loop" ? value : null;
 }
 
 function asSource(value: string | undefined): AutomationSource | null {

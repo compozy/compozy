@@ -3151,7 +3151,7 @@ func TestPromptSessionHandlerReturnsStructuredGoalDecision(t *testing.T) {
 		if got := recorder.Header().Get("Content-Type"); got != "application/json; charset=utf-8" {
 			t.Fatalf("Content-Type = %q", got)
 		}
-		if !gotOpts.AllowCommands || gotOpts.Caller.Kind != string(actorpkg.ActorKindHuman) ||
+		if !gotOpts.AllowCommands || gotOpts.Caller.Kind != string(actorpkg.KindHuman) ||
 			gotOpts.Caller.ID != "local-user" || gotOpts.Caller.Source != string(actorpkg.OriginKindHTTP) {
 			t.Fatalf("SendPrompt() authenticated opts = %#v", gotOpts)
 		}

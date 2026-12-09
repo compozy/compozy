@@ -12,12 +12,7 @@ import {
 import type { ExtensionEntry } from "@/systems/extensions";
 import type { VaultSecret } from "@/systems/vault";
 import { ownerFromRow, type ProfileOwner, type ProfileOwnerLabel } from "@/systems/profiles";
-import {
-  breadthQuery,
-  DESTINATION_COPY,
-  taskBreadthParams,
-  type DataScope,
-} from "@/systems/workspace";
+import { DESTINATION_COPY, type DataScope } from "@/systems/workspace";
 
 import { compareStatusAttentionFirst } from "@/lib/status-tone";
 
@@ -106,10 +101,6 @@ export function workspaceLabel(
 
 function encodedSegment(value: string): string {
   return encodeURIComponent(value.trim());
-}
-
-export function taskRoute(id: string): OsWindowRoute {
-  return { pathname: `/tasks/${encodedSegment(id)}`, search: {} };
 }
 
 export function loopRoute(name: string, workspaceId?: string | null): OsWindowRoute {
@@ -314,11 +305,6 @@ export function projectAutomationRows(
     route: { pathname: view.detailPath, search: {} },
     ...(view.workspaceId ? { workspaceId: view.workspaceId } : {}),
   }));
-}
-
-/** Tasks: the project's, User's, or every project's (`all_workspaces`), through the task encoder. */
-export function paletteTaskFilters(scope: DataScope) {
-  return taskBreadthParams(breadthQuery(scope));
 }
 
 /**

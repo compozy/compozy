@@ -1,5 +1,8 @@
 import { computerQueryKey, LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { PROFILE_AGGREGATE, type ProfileScopeParams } from "@/systems/profiles";
+import type { LoopBreadthTarget } from "@/systems/workspace";
+
+import type { HomeSummaryWorkspaceScope } from "./home-scope";
 import type { HomeActivityFilter, HomeOverviewFilter } from "../types";
 
 function normalizeText(value?: string | null): string {
@@ -8,6 +11,14 @@ function normalizeText(value?: string | null): string {
 
 function normalizeNumber(value?: number): string {
   return value === undefined ? "" : String(value);
+}
+
+function profileLensKey(scope: ProfileScopeParams): string {
+  return "all_profiles" in scope ? PROFILE_AGGREGATE : normalizeText(scope.profile);
+}
+
+function summaryScopeKey(scope: HomeSummaryWorkspaceScope): string {
+  return "all_workspaces" in scope ? "@all" : [...scope.workspace_id].sort().join(",");
 }
 
 /** Where the usage window sits in an overview key: after `["computer", id]`, the root, and the scope. */
@@ -35,6 +46,41 @@ export const dashboardKeys = {
    */
   overviewPopulation: (queryKey: readonly unknown[]) =>
     queryKey.filter((_, index) => index !== OVERVIEW_USAGE_WINDOW_SLOT),
+
+  summariesRoot: () => [...dashboardKeys.all, "summaries"] as const,
+  loopExecutionsSummary: (
+    scope: HomeSummaryWorkspaceScope,
+    endedSince: string,
+    profileScope: ProfileScopeParams
+  ) =>
+    [
+      ...dashboardKeys.summariesRoot(),
+      "loop-executions",
+      summaryScopeKey(scope),
+      endedSince,
+      profileLensKey(profileScope),
+    ] as const,
+  finishedSessionsSummary: (
+    scope: HomeSummaryWorkspaceScope,
+    endedSince: string,
+    profileScope: ProfileScopeParams
+  ) =>
+    [
+      ...dashboardKeys.summariesRoot(),
+      "finished-sessions",
+      summaryScopeKey(scope),
+      endedSince,
+      profileLensKey(profileScope),
+    ] as const,
+
+  attentionNodesRoot: () => [...dashboardKeys.all, "attention-nodes"] as const,
+  attentionNodes: (target: LoopBreadthTarget, profileScope: ProfileScopeParams) =>
+    [
+      ...dashboardKeys.attentionNodesRoot(),
+      target.kind === "aggregate" ? "@all" : target.workspaceId,
+      target.kind === "aggregate" ? [...(target.params.workspace_ids ?? [])].sort().join(",") : "",
+      profileLensKey(profileScope),
+    ] as const,
 
   permissionRollup: (filter: string, profile: ProfileScopeParams) =>
     [...dashboardKeys.all, "permission-rollup", filter, profile] as const,

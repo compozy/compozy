@@ -1,0 +1,222 @@
+// Suite: home outcomes, finished-today projections, and KPI strip rules
+// Invariant: Outcomes zero-fills 14 UTC days from loop-executions/summary; Finished today combines
+// sessions and Loop steps without claiming zero on partial failures and omits itself when nothing
+// ended today; the Needs you KPI tile appears only when nothing waits.
+// Boundary IN: home-summaries projections, HomeOutcomesChart, and HomeKpiStrip.
+// Boundary OUT: dashboard orchestration (use-home-dashboard.test.tsx).
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@tanstack/react-router", async importOriginal => {
+  const actual = await importOriginal<typeof import("@tanstack/react-router")>();
+  return {
+    ...actual,
+    Link: ({ to, children, ...props }: Record<string, unknown>) => (
+      <a href={typeof to === "string" ? to : "#"} {...(props as Record<string, unknown>)}>
+        {children as React.ReactNode}
+      </a>
+    ),
+  };
+});
+
+import { HomeKpiStrip } from "../components/home-kpi-strip";
+import { HomeOutcomesChart } from "../components/home-outcomes-chart";
+import {
+  homeOutcomesWindowStart,
+  homeTodayStart,
+  projectFinishedToday,
+  projectLoopExecutionOutcomes,
+} from "../lib/home-summaries";
+import { makeHomeOverview } from "../mocks/fixtures";
+
+describe("home-summaries projections", () => {
+  it("Should produce calendar-day-stable start timestamps for Outcomes and Finished today", () => {
+    const morning = new Date("2026-07-23T08:15:30Z");
+    const evening = new Date("2026-07-23T22:45:10Z");
+
+    expect(homeOutcomesWindowStart(morning)).toBe("2026-07-10T00:00:00.000Z");
+    expect(homeOutcomesWindowStart(evening)).toBe("2026-07-10T00:00:00.000Z");
+
+    const localMorning = new Date(2026, 6, 23, 8, 15, 0);
+    const localEvening = new Date(2026, 6, 23, 21, 55, 0);
+    expect(homeTodayStart(localMorning)).toBe(homeTodayStart(localEvening));
+  });
+
+  it("Should zero-fill 14 UTC days and calculate success percentage excluding replaced retries", () => {
+    const now = new Date("2026-07-23T12:00:00Z");
+    const outcomes = projectLoopExecutionOutcomes(
+      {
+        days: [
+          { date: "2026-07-21", finished: 3, failed: 1, canceled: 0, replaced: 2 },
+          { date: "2026-07-23", finished: 5, failed: 0, canceled: 1, replaced: 1 },
+        ],
+      },
+      now
+    );
+
+    expect(outcomes.days).toHaveLength(14);
+    expect(outcomes.days[0]?.date).toBe("2026-07-10");
+    expect(outcomes.days[13]?.date).toBe("2026-07-23");
+    expect(outcomes.finished).toBe(8);
+    expect(outcomes.failed).toBe(1);
+    expect(outcomes.canceled).toBe(1);
+    expect(outcomes.replaced).toBe(3);
+    expect(outcomes.successPct).toBeCloseTo(80);
+    expect(outcomes.hasData).toBe(true);
+  });
+
+  it("Should combine today's finished sessions and Loop steps, flagging unavailable halves instead of zero", () => {
+    const now = new Date("2026-07-23T15:00:00Z");
+    const combined = projectFinishedToday({
+      sessionsSummary: { days: [{ date: "2026-07-23", finished: 3 }] },
+      loopSummary: {
+        days: [
+          { date: "2026-07-22", finished: 10, failed: 2, canceled: 0, replaced: 0 },
+          { date: "2026-07-23", finished: 4, failed: 1, canceled: 0, replaced: 0 },
+        ],
+      },
+      now,
+    });
+    expect(combined).toEqual({
+      sessions: 3,
+      loopSteps: 4,
+      failed: 1,
+      sessionsKnown: true,
+      loopsKnown: true,
+      loading: false,
+    });
+
+    const partial = projectFinishedToday({
+      sessionsSummary: { days: [{ date: "2026-07-23", finished: 2 }] },
+      loopError: true,
+      now,
+    });
+    expect(partial).toMatchObject({
+      sessions: 2,
+      loopSteps: 0,
+      sessionsKnown: true,
+      loopsKnown: false,
+    });
+  });
+});
+
+describe("HomeOutcomesChart", () => {
+  it("Should render Loop step counts, replaced retry note, empty state, and error state", () => {
+    const populated = projectLoopExecutionOutcomes(
+      { days: [{ date: "2026-07-23", finished: 4, failed: 1, canceled: 0, replaced: 2 }] },
+      new Date("2026-07-23T12:00:00Z")
+    );
+    const { rerender } = render(<HomeOutcomesChart outcomes={populated} status="ready" />);
+
+    expect(screen.getByText("80%")).toBeInTheDocument();
+    expect(screen.getByText("finished — 4 of 5 Loop steps")).toBeInTheDocument();
+    expect(
+      screen.getByText("Each bar counts Loop steps that ended that day. 2 replaced on retry.")
+    ).toBeInTheDocument();
+
+    const empty = projectLoopExecutionOutcomes({ days: [] }, new Date("2026-07-23T12:00:00Z"));
+    rerender(<HomeOutcomesChart outcomes={empty} status="ready" />);
+    expect(screen.getByText("No Loop steps ended in the last 14 days")).toBeInTheDocument();
+
+    rerender(
+      <HomeOutcomesChart errorMessage="Summary unavailable" outcomes={empty} status="error" />
+    );
+    expect(screen.getByText("Couldn't load Loop outcomes")).toBeInTheDocument();
+    expect(screen.getByText("Summary unavailable")).toBeInTheDocument();
+  });
+});
+
+describe("HomeKpiStrip", () => {
+  it("Should show the empty Needs you tile only when nothing waits, and never link to /tasks", () => {
+    const overview = makeHomeOverview();
+    const { container, rerender } = render(
+      <HomeKpiStrip
+        finishedToday={{
+          sessions: 2,
+          loopSteps: 3,
+          failed: 1,
+          sessionsKnown: true,
+          loopsKnown: true,
+          loading: false,
+        }}
+        overview={overview}
+        showEmptyNeedsYou={false}
+        workingNowDetail="1 session · 2 Loops"
+        workingNowTotal={3}
+      />
+    );
+
+    expect(container.querySelector('[data-slot="home-kpi-needs-you"]')).toBeNull();
+    expect(screen.getByText("Finished today")).toBeInTheDocument();
+    expect(screen.getByText("2 sessions · 3 Loop steps · 1 failed")).toBeInTheDocument();
+    expect(container.querySelector('a[href*="/tasks"]')).toBeNull();
+
+    rerender(
+      <HomeKpiStrip
+        finishedToday={{
+          sessions: 0,
+          loopSteps: 0,
+          failed: 0,
+          sessionsKnown: true,
+          loopsKnown: true,
+          loading: false,
+        }}
+        overview={overview}
+        showEmptyNeedsYou
+        workingNowDetail="2 Loops"
+        workingNowLoopsOnly
+        workingNowTotal={2}
+      />
+    );
+
+    expect(container.querySelector('[data-slot="home-kpi-needs-you"]')).not.toBeNull();
+    expect(screen.getByText("nothing waiting")).toBeInTheDocument();
+    expect(screen.queryByText("Finished today")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Working now/i })).toHaveAttribute(
+      "href",
+      "/loop-runs"
+    );
+  });
+
+  it("Should link Finished today to /loop-runs when only Loop steps ended and report partial errors", () => {
+    const overview = makeHomeOverview();
+    const { rerender } = render(
+      <HomeKpiStrip
+        finishedToday={{
+          sessions: 0,
+          loopSteps: 5,
+          failed: 0,
+          sessionsKnown: true,
+          loopsKnown: true,
+          loading: false,
+        }}
+        overview={overview}
+        workingNowDetail="no live work"
+        workingNowTotal={0}
+      />
+    );
+
+    expect(screen.getByRole("link", { name: /Finished today/i })).toHaveAttribute(
+      "href",
+      "/loop-runs"
+    );
+
+    rerender(
+      <HomeKpiStrip
+        finishedToday={{
+          sessions: 2,
+          loopSteps: 0,
+          failed: 0,
+          sessionsKnown: true,
+          loopsKnown: false,
+          loading: false,
+        }}
+        overview={overview}
+        workingNowDetail="no live work"
+        workingNowTotal={0}
+      />
+    );
+
+    expect(screen.getByText("2 sessions · Loop steps unavailable")).toBeInTheDocument();
+  });
+});

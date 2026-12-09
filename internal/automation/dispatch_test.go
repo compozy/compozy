@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/acp"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/heartbeat"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
@@ -376,7 +377,7 @@ func TestDispatchLoopTargetJobDelegatesToLoopStarterWithoutSessionRuntime(t *tes
 		if got, want := call.AutomationRunID, run.ID; got != want {
 			t.Fatalf("StartLoop().AutomationRunID = %q, want %q", got, want)
 		}
-		if got, want := call.Actor.Actor.Kind, taskpkg.ActorKindAutomation; got != want {
+		if got, want := call.Actor.Actor.Kind, actorpkg.KindAutomation; got != want {
 			t.Fatalf("StartLoop().Actor.Actor.Kind = %q, want %q", got, want)
 		}
 		if got, want := call.Actor.Actor.Ref, job.ID; got != want {

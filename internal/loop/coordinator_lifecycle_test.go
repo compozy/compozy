@@ -394,7 +394,7 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 		const taskRunID = "taskrun-terminal-read-failure"
 		firstScheduledAt := time.Now().UTC()
 		runner := &CoordinatorRunner{
-			taskRuns:     &coordinatorRunnerTaskRunReader{runs: map[string]execution.Execution{}},
+			executions:   &coordinatorRunnerTaskRunReader{runs: map[string]execution.Execution{}},
 			targetHealth: newRecordingTargetHealth(),
 		}
 		runner.targetProbes.Store(taskRunID, targetProbeObservation{})
@@ -430,7 +430,7 @@ func TestCoordinatorRunnerShouldApplyNodeFailurePrecedence(t *testing.T) {
 
 		const taskRunID = "taskrun-no-target-health"
 		firstScheduledAt := time.Date(2026, time.August, 3, 20, 30, 0, 0, time.UTC)
-		runner := &CoordinatorRunner{taskRuns: &coordinatorRunnerTaskRunReader{runs: map[string]execution.Execution{
+		runner := &CoordinatorRunner{executions: &coordinatorRunnerTaskRunReader{runs: map[string]execution.Execution{
 			taskRunID: {ID: taskRunID, Status: execution.StatusCompleted},
 		}}}
 		runner.now = func() time.Time { return firstScheduledAt }
@@ -904,7 +904,7 @@ func TestCoordinatorParkedDependencyShouldSurfaceNeedsAttention(t *testing.T) {
 			materialized := coordinatorFinisherPlan(
 				Run{ID: "looprun-parked-dependency", WorkspaceID: "ws-1"}, 2, outputs, nil,
 			)
-			if err := appendCoordinatorTasksForOutputs(
+			if err := appendCoordinatorCellsForOutputs(
 				&materialized,
 				Run{ID: "looprun-parked-dependency", WorkspaceID: "ws-1", LoopName: "delivery"},
 				2,
@@ -913,7 +913,7 @@ func TestCoordinatorParkedDependencyShouldSurfaceNeedsAttention(t *testing.T) {
 				false,
 				outputs,
 			); err != nil {
-				t.Fatalf("appendCoordinatorTasksForOutputs() error = %v", err)
+				t.Fatalf("appendCoordinatorCellsForOutputs() error = %v", err)
 			}
 			if len(materialized.NodeCells) != 0 {
 				t.Fatalf("node tasks = %#v, want parked producer and dependents excluded", materialized.NodeCells)

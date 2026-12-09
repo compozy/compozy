@@ -267,7 +267,7 @@ func newExtensionTransportEngine(
 	handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
 		TransportName: transport,
 		Extensions:    service,
-		TaskActorContextResolver: func(*gin.Context, string) (actorpkg.Context, error) {
+		ActorContextResolver: func(*gin.Context, string) (actorpkg.Context, error) {
 			return actor, nil
 		},
 	})

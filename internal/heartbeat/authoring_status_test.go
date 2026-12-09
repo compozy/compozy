@@ -16,8 +16,6 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/heartbeat"
-	looppkg "github.com/compozy/compozy/internal/loop"
-	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/execution"
 	compozystore "github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -1245,18 +1243,17 @@ func seedHeartbeatLeasedRunningExecution(
 ) execution.Execution {
 	t.Helper()
 
-	loopRun := looppkg.Run{
-		ID:          "looprun-authoring",
-		ProfileID:   compozystore.DefaultProfileID,
-		WorkspaceID: looppkg.WorkspaceID(workspaceID),
-		LoopName:    "heartbeat-safety",
-		Status:      looppkg.StatusRunning,
-		Generation:  1,
-		CreatedAt:   claimedAt.Add(-2 * time.Minute),
-		UpdatedAt:   claimedAt.Add(-2 * time.Minute),
-	}
-	if _, err := db.CreateLoopRunForStart(ctx, loopRun, dsl.ConcurrencyAllow); err != nil {
-		t.Fatalf("CreateLoopRunForStart() error = %v", err)
+	const runID = "looprun-authoring"
+	ts := compozystore.FormatTimestamp(claimedAt.Add(-2 * time.Minute))
+	if _, err := db.DB().ExecContext(
+		ctx,
+		`INSERT INTO loop_runs (
+			id, profile_id, workspace_id, loop_name, status,
+			generation, last_progress_at, inputs_json, created_at, started_at
+		) VALUES (?, ?, ?, ?, 'running', 1, ?, '{}', ?, ?)`,
+		runID, compozystore.DefaultProfileID, workspaceID, "heartbeat-safety", ts, ts, ts,
+	); err != nil {
+		t.Fatalf("insert loop_run %q: %v", runID, err)
 	}
 	svc, err := execution.NewService(
 		execution.WithStore(db),
@@ -1272,7 +1269,7 @@ func seedHeartbeatLeasedRunningExecution(
 	key := execution.Key{
 		ReadScope:   actorpkg.ReadScope{ProfileID: compozystore.DefaultProfileID},
 		WorkspaceID: workspaceID,
-		RunID:       string(loopRun.ID),
+		RunID:       runID,
 		ExecutionID: "exec-authoring",
 	}
 	gen := int64(1)

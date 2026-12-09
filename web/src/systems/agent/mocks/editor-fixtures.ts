@@ -81,7 +81,7 @@ const CHECK_IN_SETTINGS: CheckInSettings = {
   ...blankCheckIns({ defaultStop: 2, timezone: "UTC" }),
   hours: [9, 18],
   lunch: true,
-  looksAt: ["task", "session_health", "sessions_idle"],
+  looksAt: ["session_health", "sessions_idle"],
 };
 
 export function checkInsModelFixture(

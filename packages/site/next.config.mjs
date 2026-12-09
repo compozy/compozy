@@ -80,6 +80,36 @@ const config = {
         destination: "/docs/automation/events/",
         permanent: true,
       },
+      {
+        source: "/docs/autonomy/safe-spawn/",
+        destination: "/docs/sessions/safe-spawn/",
+        permanent: true,
+      },
+      {
+        source: "/docs/autonomy/:path*/",
+        destination: "/docs/loops/executions/",
+        permanent: true,
+      },
+      {
+        source: "/docs/worktrees/task-isolation/",
+        destination: "/docs/worktrees/loop-environments/",
+        permanent: true,
+      },
+      {
+        source: "/docs/cli/task/:path*/",
+        destination: "/docs/cli/loop/executions/",
+        permanent: true,
+      },
+      {
+        source: "/docs/cli/scheduler/backlog/",
+        destination: "/docs/cli/loop/executions/",
+        permanent: true,
+      },
+      {
+        source: "/docs/api/tasks/:path*/",
+        destination: "/docs/migration/#loop-substrate-0-9-0",
+        permanent: true,
+      },
     ];
   },
   turbopack: {

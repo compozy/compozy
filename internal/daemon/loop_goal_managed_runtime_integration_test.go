@@ -463,7 +463,7 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 				Environment:      &loopdsl.EnvironmentSpec{Mode: loopdsl.EnvironmentRoot},
 				GoalSegmentEpoch: 1,
 				Actor: &actorpkg.Context{
-					Actor: actorpkg.Ref{Kind: actorpkg.KindDaemon, Ref: "goal-managed-test"},
+					Actor: actorpkg.Identity{Kind: actorpkg.KindDaemon, Ref: "goal-managed-test"},
 				},
 				GoalContextNudgeRatio: new(0.8),
 			},
@@ -634,7 +634,7 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 				node := compileManagedGoalDefinition(t, "adoption-failure", fixture.agentName, "adoption-failure").Definition.Graph.Nodes[0]
 				adoptionErr := errors.New("checkpoint adoption unavailable")
 				boundary := &failingGoalBindingAdoption{ExecutorStore: fixture.goalStore, err: adoptionErr}
-				actor, err := actorpkg.DeriveHumanContext("adoption-recovery", actorpkg.OriginCLI, "cli")
+				actor, err := actorpkg.DeriveHumanContext("adoption-recovery", actorpkg.OriginKindCLI, "cli")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -1164,7 +1164,7 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("loop.NewService() error = %v", err)
 		}
-		actor, err := actorpkg.DeriveHumanContext("operator-cancel-create", actorpkg.OriginCLI, "cli")
+		actor, err := actorpkg.DeriveHumanContext("operator-cancel-create", actorpkg.OriginKindCLI, "cli")
 		if err != nil {
 			t.Fatalf("DeriveHumanContext() error = %v", err)
 		}
@@ -1340,7 +1340,7 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("loop.NewService() error = %v", err)
 		}
-		actor, err := actorpkg.DeriveHumanContext("operator-cancel", actorpkg.OriginCLI, "cli")
+		actor, err := actorpkg.DeriveHumanContext("operator-cancel", actorpkg.OriginKindCLI, "cli")
 		if err != nil {
 			t.Fatalf("DeriveHumanContext() error = %v", err)
 		}
@@ -1486,7 +1486,7 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 			t.Fatalf("loop.NewService() error = %v", err)
 		}
 		pauseActor, err := actorpkg.DeriveHumanContext(
-			"operator-pause", actorpkg.OriginCLI, "cli",
+			"operator-pause", actorpkg.OriginKindCLI, "cli",
 		)
 		if err != nil {
 			t.Fatalf("DeriveHumanContext(pause) error = %v", err)
@@ -1526,7 +1526,7 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 		fixture.assertAwaitingGoalWithoutWorker(t)
 
 		resumeActor, err := actorpkg.DeriveHumanContext(
-			"operator-resume", actorpkg.OriginCLI, "cli",
+			"operator-resume", actorpkg.OriginKindCLI, "cli",
 		)
 		if err != nil {
 			t.Fatalf("DeriveHumanContext(resume) error = %v", err)

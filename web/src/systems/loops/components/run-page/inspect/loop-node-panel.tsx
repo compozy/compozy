@@ -5,6 +5,7 @@ import { Panel, Pill, PropertyRow, Time } from "@compozy/ui";
 import { Link } from "@tanstack/react-router";
 
 import type { LoopNodeLink, LoopNodePanelModel } from "../../../lib/loop-node-panel-view";
+import type { LoopExecutionTarget } from "../executions/loop-execution-sheet";
 import { LoopNodeStateChip } from "../loop-node-state-chip";
 import { LoopRunChildRuns } from "../loop-run-child-runs";
 import { useWindowBindingSearch } from "@/systems/workspace";
@@ -13,6 +14,8 @@ interface LoopNodePanelProps {
   panel: LoopNodePanelModel;
   /** Node verbs the daemon authorises for this state. Absent, never disabled. */
   actions?: ReactNode;
+  /** Opens the S5 execution detail sheet for this step (defaulting to latest_execution_id). */
+  onOpenExecution?: (target: LoopExecutionTarget) => void;
 }
 
 /**
@@ -29,7 +32,15 @@ interface LoopNodePanelProps {
 const LINK_CLASS =
   "inline-flex items-center gap-1 text-form-label text-subtle hover:text-fg-strong";
 
-function LoopNodeLinkRow({ link }: { link: LoopNodeLink }) {
+function LoopNodeLinkRow({
+  link,
+  panel,
+  onOpenExecution,
+}: {
+  link: LoopNodeLink;
+  panel: LoopNodePanelModel;
+  onOpenExecution?: (target: LoopExecutionTarget) => void;
+}) {
   const bindingSearch = useWindowBindingSearch();
   const label = (
     <>
@@ -38,8 +49,8 @@ function LoopNodeLinkRow({ link }: { link: LoopNodeLink }) {
     </>
   );
   const testId = `loop-node-panel-link-${link.kind}`;
-  // Each destination is its own typed route: the router types the params per
-  // path, so one spread across three shapes is not something it can check.
+  // Each destination is its own typed route or overlay: sessions and child runs
+  // navigate, while execution attempts open the in-page S5 detail sheet.
   if (link.kind === "session") {
     return (
       <Link className={LINK_CLASS} data-testid={testId} params={{ id: link.id }} to="/session/$id">
@@ -61,13 +72,25 @@ function LoopNodeLinkRow({ link }: { link: LoopNodeLink }) {
     );
   }
   return (
-    <Link className={LINK_CLASS} data-testid={testId} params={{ id: link.id }} to="/tasks/$id">
+    <button
+      className={LINK_CLASS}
+      data-testid={testId}
+      onClick={() =>
+        onOpenExecution?.({
+          nodeId: panel.nodeId,
+          itemIndex: panel.itemIndex,
+          generation: panel.generation,
+          executionId: link.id,
+        })
+      }
+      type="button"
+    >
       {label}
-    </Link>
+    </button>
   );
 }
 
-export function LoopNodePanel({ panel, actions }: LoopNodePanelProps) {
+export function LoopNodePanel({ panel, actions, onOpenExecution }: LoopNodePanelProps) {
   // The panel is where one step is read in full, so the child it started is
   // shown open here rather than behind the disclosure the step list keeps shut.
   const childRuns = panel.links.flatMap(link =>
@@ -95,7 +118,7 @@ export function LoopNodePanel({ panel, actions }: LoopNodePanelProps) {
 
         {panel.neverMaterialized ? (
           <p className="text-small-body text-muted-foreground" data-testid="loop-node-panel-never">
-            This step never ran, so it has no session, record or timing to open.
+            This step hasn&apos;t started yet, so there&apos;s nothing to open.
           </p>
         ) : null}
 
@@ -133,24 +156,50 @@ export function LoopNodePanel({ panel, actions }: LoopNodePanelProps) {
         {panel.attempts.length > 0 ? (
           <div data-testid="loop-node-panel-attempts">
             <ul className="flex flex-col divide-y divide-line-soft">
-              {panel.attempts.map(attempt => (
-                <li className="flex items-center gap-2 py-1.5" key={attempt.key}>
-                  <span className="font-mono text-mono-id text-subtle">
-                    Attempt {attempt.attempt}
-                  </span>
-                  <LoopNodeStateChip chip={attempt.chip} />
-                  {attempt.failureLabel ? (
-                    <span className="text-form-hint text-muted-foreground">
-                      {attempt.failureLabel}
+              {panel.attempts.map(attempt => {
+                const content = (
+                  <>
+                    <span className="font-mono text-mono-id text-subtle">
+                      Attempt {attempt.attempt}
                     </span>
-                  ) : null}
-                  {attempt.endedAt ? (
-                    <span className="ml-auto text-form-hint text-faint">
-                      <Time iso={attempt.endedAt} />
-                    </span>
-                  ) : null}
-                </li>
-              ))}
+                    <LoopNodeStateChip chip={attempt.chip} />
+                    {attempt.failureLabel ? (
+                      <span className="text-form-hint text-muted-foreground">
+                        {attempt.failureLabel}
+                      </span>
+                    ) : null}
+                    {attempt.endedAt ? (
+                      <span className="ml-auto text-form-hint text-faint">
+                        <Time iso={attempt.endedAt} />
+                      </span>
+                    ) : null}
+                  </>
+                );
+                return (
+                  <li key={attempt.key}>
+                    {onOpenExecution && panel.latestExecutionId ? (
+                      <button
+                        className="flex w-full items-center gap-2 rounded-sm py-1.5 text-left hover:bg-hover"
+                        data-testid={`loop-node-panel-attempt-${attempt.attempt}`}
+                        onClick={() =>
+                          onOpenExecution({
+                            nodeId: panel.nodeId,
+                            itemIndex: panel.itemIndex,
+                            generation: panel.generation,
+                            executionId: panel.latestExecutionId ?? undefined,
+                            attempt: attempt.attempt,
+                          })
+                        }
+                        type="button"
+                      >
+                        {content}
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-2 py-1.5">{content}</div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         ) : null}
@@ -158,7 +207,12 @@ export function LoopNodePanel({ panel, actions }: LoopNodePanelProps) {
         {panel.links.length > 0 || panel.degradedLinks.length > 0 || actions ? (
           <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-3">
             {panel.links.map(link => (
-              <LoopNodeLinkRow key={link.kind} link={link} />
+              <LoopNodeLinkRow
+                key={link.kind}
+                link={link}
+                onOpenExecution={onOpenExecution}
+                panel={panel}
+              />
             ))}
             {panel.degradedLinks.map(degraded => (
               <Pill

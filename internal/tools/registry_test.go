@@ -250,7 +250,7 @@ func TestRuntimeRegistryIndexingAndCollisions(t *testing.T) {
 		for i := range views {
 			ids[i] = views[i].Descriptor.ID
 		}
-		if want := []ToolID{descriptor.ID, first.ID, last.ID}; !slices.Equal(ids, want) {
+		if want := []ToolID{first.ID, descriptor.ID, last.ID}; !slices.Equal(ids, want) {
 			t.Fatalf("SessionProjection(recovered) IDs = %#v, want ordered IDs %#v", ids, want)
 		}
 	})
@@ -834,7 +834,7 @@ func TestRuntimeRegistryProjections(t *testing.T) {
 					firstCalls++
 					expected := []ToolID{alpha.ID}
 					if diagnostics {
-						expected = []ToolID{hidden.ID, alpha.ID}
+						expected = []ToolID{alpha.ID, hidden.ID}
 					}
 					if scope.SessionID != "session-batch" || !slices.Equal(ids, expected) {
 						t.Fatalf("first provider batch scope = %#v, IDs = %#v", scope, ids)

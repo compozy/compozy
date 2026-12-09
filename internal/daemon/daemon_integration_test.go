@@ -936,7 +936,7 @@ func TestBootContinuesAfterCorruptExtensionAndKeepsHealthyExtensions(t *testing.
 // builtinTombstoneOperator derives the operator actor that permanent removal and removal require.
 func builtinTombstoneOperator(t *testing.T) actorpkg.Context {
 	t.Helper()
-	actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginCLI, "extension remove")
+	actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "extension remove")
 	if err != nil {
 		t.Fatalf("DeriveHumanContext() error = %v", err)
 	}
@@ -2281,7 +2281,7 @@ args = [".compozy/hooks/capture-loop-execution.sh", ".compozy/loop-execution-enq
 				AgentName:   "qa",
 				ActorKind:   string(actorpkg.KindDaemon),
 				ActorID:     "loop-coordinator",
-				OriginKind:  string(actorpkg.OriginDaemon),
+				OriginKind:  string(actorpkg.OriginKindDaemon),
 				OriginRef:   "daemon.loop-coordinator",
 			},
 			QueuedAt:       hookTime,

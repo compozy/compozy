@@ -1,7 +1,7 @@
 // Suite: breadth query encoders
 // Invariant: a DataScope plus an optional Project filter becomes one route-agnostic query; each
 // route spells it its own way — sessions send `all_workspaces` (+ `workspace_ids`) or one
-// `workspace_id` (`@user` for User), tasks send `all_workspaces` or `scope=global` for User,
+// `workspace_id` (`@user` for User),
 // automations narrow a project to its own definitions, aggregate-only routes (worktrees,
 // terminals, agents, suggestions) have params only under All projects, and Loop lists read
 // the flat aggregate route or one workspace path (`@user` for User). The filter narrows only
@@ -15,7 +15,6 @@ import {
   breadthQuery,
   loopBreadthTarget,
   sessionCatalogBreadthParams,
-  taskBreadthParams,
   USER_SCOPE,
 } from "../breadth-query";
 
@@ -25,10 +24,6 @@ describe("breadthQuery", () => {
 
     expect(query.workspaceIds).toEqual(["ws_a", "@user"]);
     expect(sessionCatalogBreadthParams(query)).toEqual({
-      all_workspaces: true,
-      workspace_ids: ["ws_a", "@user"],
-    });
-    expect(taskBreadthParams(query)).toEqual({
       all_workspaces: true,
       workspace_ids: ["ws_a", "@user"],
     });
@@ -46,14 +41,12 @@ describe("breadthQuery", () => {
 
     expect(query.workspaceIds).toBeUndefined();
     expect(sessionCatalogBreadthParams(query)).toEqual({ workspace_id: "ws_a" });
-    expect(taskBreadthParams(query)).toEqual({ scope: "workspace", workspace: "ws_a" });
   });
 
-  it("Should spell User as @user for sessions and scope=global for tasks", () => {
+  it("Should spell User as @user for sessions", () => {
     const query = breadthQuery({ kind: "user" });
 
     expect(sessionCatalogBreadthParams(query)).toEqual({ workspace_id: "@user" });
-    expect(taskBreadthParams(query)).toEqual({ scope: "global" });
   });
 
   it("Should list only a project's automations and User's as scope=global", () => {

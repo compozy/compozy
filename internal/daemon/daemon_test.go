@@ -3968,7 +3968,7 @@ func TestDaemonExtensionServiceInstallStatusEnableAndDisable(t *testing.T) {
 			withDaemonExtensionAutomation(&fakeAutomationManager{}),
 			withDaemonExtensionEventWriter(db),
 		)
-		actor, err := actorpkg.DeriveHumanContext("user-1", actorpkg.OriginCLI, "compozy extension install")
+		actor, err := actorpkg.DeriveHumanContext("user-1", actorpkg.OriginKindCLI, "compozy extension install")
 		if err != nil {
 			t.Fatalf("DeriveHumanContext() error = %v", err)
 		}
@@ -4179,7 +4179,7 @@ func TestDaemonExtensionServiceInstallStatusEnableAndDisable(t *testing.T) {
 		).(*daemonExtensionService)
 		actor, err := actorpkg.DeriveHumanContext(
 			"operator",
-			actorpkg.OriginCLI,
+			actorpkg.OriginKindCLI,
 			"concurrent portable install",
 		)
 		if err != nil {
@@ -4350,7 +4350,7 @@ func newDaemonDistributionInstallService(
 	if !ok {
 		t.Fatal("newDaemonExtensionService() did not return daemonExtensionService")
 	}
-	actor, err := actorpkg.DeriveHumanContext("user-1", actorpkg.OriginCLI, "compozy extension install")
+	actor, err := actorpkg.DeriveHumanContext("user-1", actorpkg.OriginKindCLI, "compozy extension install")
 	if err != nil {
 		t.Fatalf("DeriveHumanContext() error = %v", err)
 	}
@@ -4416,7 +4416,7 @@ func TestDaemonExtensionServiceRecordsCommittedBatchUpdatesBeforeReturningFailur
 	db := openDaemonTestGlobalDB(t)
 	fixedNow := time.Date(2026, 7, 16, 18, 0, 0, 0, time.UTC)
 	service := &daemonExtensionService{eventWriter: db, now: func() time.Time { return fixedNow }}
-	actor, err := actorpkg.DeriveHumanContext("user-1", actorpkg.OriginCLI, "compozy extension update --all")
+	actor, err := actorpkg.DeriveHumanContext("user-1", actorpkg.OriginKindCLI, "compozy extension update --all")
 	if err != nil {
 		t.Fatalf("DeriveHumanContext() error = %v", err)
 	}
@@ -4583,7 +4583,7 @@ func TestDaemonExtensionServiceRollsBackFailedInstallReload(t *testing.T) {
 			),
 			withDaemonExtensionAutomation(&fakeAutomationManager{}),
 		)
-		actor, err := actorpkg.DeriveHumanContext("user-1", actorpkg.OriginCLI, "compozy extension install")
+		actor, err := actorpkg.DeriveHumanContext("user-1", actorpkg.OriginKindCLI, "compozy extension install")
 		if err != nil {
 			t.Fatalf("DeriveHumanContext() error = %v", err)
 		}
@@ -9987,7 +9987,10 @@ func (r *recordingRegistry) ConsumeTerminalCommand(
 	_ context.Context,
 	command execution.TerminalCommand,
 ) (execution.TerminalCommandSettlement, error) {
-	return execution.TerminalCommandSettlement{ExecutionID: command.ExecutionID}, nil
+	return execution.TerminalCommandSettlement{
+		Command:   command,
+		Execution: execution.Execution{ID: command.ExecutionID()},
+	}, nil
 }
 
 func (r *recordingRegistry) ListTerminalCommands(

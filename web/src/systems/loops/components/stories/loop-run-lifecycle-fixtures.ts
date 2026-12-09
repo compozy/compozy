@@ -266,7 +266,7 @@ export function quarantinedScenario(): LoopRunStoryScenario {
     // the blocker carries the exact command that clears it.
     briefing: briefingFor(run, {
       tone: "needs_you",
-      headline: "The fix step is set aside and needs your decision",
+      headline: "The fix step needs your decision",
       detail: "GitHub rejected the credential twice. The join downstream cannot start without it.",
       blockers: [
         {
@@ -429,7 +429,8 @@ export function parkedProgressScenario(): LoopRunStoryScenario {
     briefing: briefingFor(run, {
       tone: "needs_you",
       headline: "Nothing in round 2 is moving: three steps are parked",
-      detail: "One set aside for a credential, one held by Pedro, one waiting on a staging event.",
+      detail:
+        "One waiting for a decision on a credential, one held by Pedro, one waiting on a staging event.",
       blockers: [
         {
           kind: "quarantine",

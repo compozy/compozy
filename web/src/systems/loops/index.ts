@@ -25,10 +25,28 @@ export type {
   PatchLoopRequest,
   RunLoopResult,
   LoopAmendment,
+  LoopBulkNodeAmendRequest,
+  LoopBulkNodeReasonRequest,
+  LoopBulkNodeResponse,
+  LoopBulkNodeResultItem,
+  LoopExecution,
+  LoopExecutionAggregateFilter,
+  LoopExecutionDay,
+  LoopExecutionDetail,
+  LoopExecutionFilter,
+  LoopExecutionListResponse,
+  LoopExecutionPage,
+  LoopExecutionResultPage,
+  LoopExecutionResultQuery,
+  LoopExecutionStableFilter,
+  LoopExecutionSummary,
+  LoopExecutionSummaryFilter,
+  LoopNodeInventoryAggregateFilter,
   LoopRequest,
   LoopRequestAggregates,
   LoopRequestFilter,
   LoopRequestListResult,
+  LoopWatchEventOverride,
 } from "./types";
 
 export type { LoopRequestKind } from "./lib/loop-request-vocabulary";
@@ -50,6 +68,9 @@ export {
   amendLoopNode,
   approveLoopRun,
   buildLoopStreamUrl,
+  bulkAmendLoopNodes,
+  bulkCancelLoopNodes,
+  bulkRequeueLoopNodes,
   cancelLoopRun,
   createLoop,
   deleteLoop,
@@ -58,12 +79,16 @@ export {
   getLoop,
   getLoopAnnotations,
   getLoopConfig,
+  getLoopExecution,
   getLoopRequest,
   getLoopRun,
   getLoopRunBriefing,
   getLoopRunRoster,
   getLoopRunTimeline,
   listGoalTurns,
+  listLoopExecutions,
+  listLoopExecutionsAggregate,
+  listLoopNodesAggregate,
   listLoopRequests,
   listLoopRequestsAggregate,
   listLoopRuns,
@@ -74,10 +99,12 @@ export {
   pauseLoopRun,
   putLoopAnnotations,
   putLoopConfig,
+  readLoopExecutionResult,
   rerunLoopRun,
   respondLoopRequest,
   resumeLoopRun,
   runLoop,
+  summarizeLoopExecutions,
   validateLoop,
 } from "./adapters/loops-api";
 
@@ -88,6 +115,9 @@ export {
   loopAnnotationsOptions,
   loopConfigOptions,
   loopDetailOptions,
+  loopExecutionDetailOptions,
+  loopExecutionResultOptions,
+  loopExecutionsOptions,
   loopRequestAttentionOptions,
   loopRequestsOptions,
   loopRunBriefingOptions,
@@ -261,11 +291,26 @@ export {
 // Node lifecycle (Spec 1). Only what crosses the system boundary lives here;
 // files inside `systems/loops/` import their own modules directly.
 export {
+  useBulkAmendLoopNodes,
+  useBulkCancelLoopNodes,
+  useBulkRequeueLoopNodes,
   useCancelLoopNode,
   usePauseLoopNode,
   useRequeueLoopNode,
   useResumeLoopNode,
 } from "./hooks/use-loop-node-actions";
+export {
+  useLoopExecutionDetail,
+  useLoopExecutionResult,
+  useLoopExecutions,
+} from "./hooks/use-loop-executions";
+export {
+  partitionQuarantinedNodes,
+  projectBulkQuarantineReport,
+  type BulkQuarantineAction,
+  type BulkQuarantineReport,
+  type QuarantineCauseGroup,
+} from "./lib/loop-quarantine-recovery";
 export { useLoopNodeInventory } from "./hooks/use-loop-node-inventory";
 export { useLoopNodeExists } from "./hooks/use-loop-node-exists";
 export { type LoopNodeLifecycle, projectNodeLifecycles } from "./lib/loop-node-lifecycle";
@@ -337,6 +382,19 @@ export {
   type LoopNodeVerbRequest,
 } from "./components/run-page/loop-node-control-dialog";
 export { LoopQuarantineSheet } from "./components/run-page/loop-quarantine-sheet";
+export {
+  LoopQuarantineBulkDialog,
+  type LoopQuarantineDialogRequest,
+} from "./components/run-page/recovery/loop-quarantine-bulk-dialog";
+export { LoopQuarantineResultsSheet } from "./components/run-page/recovery/loop-quarantine-results-sheet";
+export { type LoopQuarantineGroupAction } from "./components/run-page/recovery/loop-quarantine-rows";
+export { LoopUpgradePauseBanner } from "./components/run-page/loop-upgrade-pause-banner";
+export {
+  LoopExecutionSheet,
+  type LoopExecutionTarget,
+} from "./components/run-page/executions/loop-execution-sheet";
+export { LoopExecutionList } from "./components/run-page/executions/loop-execution-list";
+export { LoopExecutionResult } from "./components/run-page/executions/loop-execution-result";
 export {
   LoopRunControlDialog,
   type LoopRunConfirmVerb,

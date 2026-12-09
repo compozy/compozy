@@ -1,5 +1,12 @@
-import { useGoalTurns, type GoalTurnsRead, useLoopRunEventsRead } from "@/systems/loops";
+import { useState } from "react";
+import {
+  useGoalTurns,
+  type GoalTurnsRead,
+  type LoopExecutionTarget,
+  useLoopRunEventsRead,
+} from "@/systems/loops";
 import { useLoopNodeControls } from "./use-loop-node-controls";
+import { useLoopQuarantineRecovery } from "./use-loop-quarantine-recovery";
 import { useLoopRunDetailDialogs, type LoopRunDetailDialogs } from "./use-loop-run-detail-dialogs";
 import { useLoopRunPage } from "./use-loop-run-page";
 import { useLoopRunRequestsState } from "./use-loop-run-requests-state";
@@ -11,6 +18,9 @@ export interface UseLoopRunDetailResult {
   goalTurns?: GoalTurnsRead;
   page: ReturnType<typeof useLoopRunPage>;
   nodeControls: ReturnType<typeof useLoopNodeControls>;
+  quarantineRecovery: ReturnType<typeof useLoopQuarantineRecovery>;
+  executionTarget: LoopExecutionTarget | null;
+  onOpenExecution: (target: LoopExecutionTarget | null) => void;
   requests: ReturnType<typeof useLoopRunRequestsState>;
   timetravel: ReturnType<typeof useLoopRunTimetravel>;
   dialogs: LoopRunDetailDialogs;
@@ -31,6 +41,8 @@ export function useLoopRunDetail(
     isGenerationBusy: page.isGenerationBusy,
     amendments: page.amendments,
   });
+  const quarantineRecovery = useLoopQuarantineRecovery(workspaceId, runId, page.nodeLifecycles);
+  const [executionTarget, setExecutionTarget] = useState<LoopExecutionTarget | null>(null);
   const requests = useLoopRunRequestsState(workspaceId, runId);
   const timetravel = useLoopRunTimetravel({
     workspaceId,
@@ -65,6 +77,9 @@ export function useLoopRunDetail(
   return {
     page,
     nodeControls,
+    quarantineRecovery,
+    executionTarget,
+    onOpenExecution: setExecutionTarget,
     requests,
     timetravel,
     dialogs,

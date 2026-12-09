@@ -168,36 +168,29 @@ describe("RolesSettingsPage", () => {
     expect(pageState.handleRetry).toHaveBeenCalledTimes(1);
   });
 
-  it("renders two collapsed role rows in product order with built-in resolution lines (UT-074)", () => {
+  it("renders surviving collapsed role rows in product order without retired coordinator (UT-074)", () => {
     render(<RolesSettingsPage />);
 
     const groups = screen.getAllByTestId(/^settings-page-roles-group-/);
     expect(groups.map(node => node.dataset.testid)).toEqual([
-      "settings-page-roles-group-coordinator",
       "settings-page-roles-group-auto_title",
     ]);
-    expect(screen.getByTestId("settings-page-roles-coordinator-resolution")).toHaveTextContent(
-      /^Built in/
+    expect(screen.getByTestId("settings-page-roles-auto_title-resolution")).toHaveTextContent(
+      "Uses your default agent."
     );
-    expect(within(group("coordinator")).queryByText("BUILTIN")).not.toBeInTheDocument();
+    expect(within(group("auto_title")).queryByText("INHERIT")).not.toBeInTheDocument();
     // Every row starts closed, so the routing controls stay out of the way.
-    expect(
-      screen.queryByTestId("settings-page-roles-coordinator-runtime-select")
-    ).not.toBeVisible();
+    expect(screen.queryByTestId("settings-page-roles-auto_title-runtime-select")).not.toBeVisible();
   });
 
   it("carries enabled state on the header switch without expanding the row", () => {
     render(<RolesSettingsPage />);
 
-    const coordinator = screen.getByTestId("settings-page-roles-coordinator-enabled-switch");
-    expect(coordinator).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByTestId("settings-page-roles-auto_title-enabled-switch")).toHaveAttribute(
-      "aria-checked",
-      "true"
-    );
+    const autoTitle = screen.getByTestId("settings-page-roles-auto_title-enabled-switch");
+    expect(autoTitle).toHaveAttribute("aria-checked", "true");
 
-    fireEvent.click(coordinator);
-    expect(pageState.setRoleEnabled).toHaveBeenCalledWith("coordinator", true);
+    fireEvent.click(autoTitle);
+    expect(pageState.setRoleEnabled).toHaveBeenCalledWith("auto_title", false);
   });
 
   it("states the default-agent resolution for inherit roles without a pill (UT-075)", () => {
@@ -215,16 +208,14 @@ describe("RolesSettingsPage", () => {
     expect(screen.queryByTestId("settings-page-roles-auto_title-route")).not.toBeInTheDocument();
   });
 
-  it("renders policy rows only for roles that declare them (UT-076)", () => {
-    pageState.disclosure = disclosureFor(new Set(["coordinator", "auto_title"]));
+  it("renders routing controls and agent picker for auto_title without retired coordinator fields (UT-076)", () => {
+    pageState.disclosure = disclosureFor(new Set(["auto_title"]));
     render(<RolesSettingsPage />);
 
-    expect(screen.getByTestId("settings-page-roles-coordinator-ttl-input")).toBeInTheDocument();
     expect(
       screen.queryByTestId("settings-page-roles-auto_title-ttl-input")
     ).not.toBeInTheDocument();
-    // Every role carries a session identity, so each one offers an agent picker.
-    expect(screen.getByTestId("settings-page-roles-coordinator-agent-select")).toBeInTheDocument();
+    // Every role carries a session identity, so it offers an agent picker.
     expect(screen.getByTestId("settings-page-roles-auto_title-agent-select")).toBeInTheDocument();
   });
 
@@ -253,7 +244,7 @@ describe("RolesSettingsPage", () => {
   it("offers a bulk expand control over the role list", () => {
     render(<RolesSettingsPage />);
 
-    expect(screen.getByTestId("settings-page-roles-count")).toHaveTextContent("2 roles · 1 off");
+    expect(screen.getByTestId("settings-page-roles-count")).toHaveTextContent("1 role");
     fireEvent.click(screen.getByTestId("settings-page-roles-expand-toggle"));
     expect(pageState.disclosure.expandAll).toHaveBeenCalledTimes(1);
   });

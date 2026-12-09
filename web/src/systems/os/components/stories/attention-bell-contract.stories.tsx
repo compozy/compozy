@@ -64,7 +64,6 @@ function AttentionBellContract({ state }: { state: BellState }) {
       <AttentionBell
         sections={sections}
         sessionsDisconnected={state === "disconnected"}
-        tasksDisconnected={false}
         loopRequestsDisconnected={false}
         loading={state === "loading"}
         onSelect={fn()}

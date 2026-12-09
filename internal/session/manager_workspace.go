@@ -19,8 +19,9 @@ var ErrCreateScopeConflict = errors.New("session_create_scope_conflict")
 var ErrCoordinatorSessionRetired = errors.New("coordinator_session_retired")
 
 const (
-	sessionDefaultProfileName = "default"
-	coordinatorReadFallback   = "general"
+	sessionDefaultProfileName     = "default"
+	coordinatorReadFallback       = "general"
+	coordinatorReadFallbackPrompt = "Historical coordinator session read-only fallback."
 )
 
 // ValidateSessionResumable reports whether a persisted session type remains resumable.
@@ -361,7 +362,10 @@ func builtinCoordinatorReadFallback() (compozyconfig.AgentDef, bool) {
 	if def, ok := compozyconfig.BuiltinAgentDef(coordinatorReadFallback); ok {
 		return def, true
 	}
-	return compozyconfig.AgentDef{Name: coordinatorReadFallback}, true
+	return compozyconfig.AgentDef{
+		Name:   coordinatorReadFallback,
+		Prompt: coordinatorReadFallbackPrompt,
+	}, true
 }
 
 func resolveUserWorkspace(

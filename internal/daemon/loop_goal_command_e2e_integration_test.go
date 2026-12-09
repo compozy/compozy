@@ -1274,7 +1274,7 @@ func TestGoalCompactionRestart(t *testing.T) {
 				GoalSegmentEpoch:      1,
 				GoalContextNudgeRatio: new(0.8),
 				Actor: &actorpkg.Context{
-					Actor: actorpkg.Ref{Kind: actorpkg.KindDaemon, Ref: "goal-managed-test"},
+					Actor: actorpkg.Identity{Kind: actorpkg.KindDaemon, Ref: "goal-managed-test"},
 				},
 			})
 			finished <- executionErr

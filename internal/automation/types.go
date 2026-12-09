@@ -130,6 +130,9 @@ const (
 	ActivationSourceExtension = modelpkg.ActivationSourceExtension
 )
 
+// JobTaskOwnership preserves historical job.task owner metadata on decode.
+type JobTaskOwnership = modelpkg.JobTaskOwnership
+
 // JobTaskConfig configures direct automation-to-task materialization for one job.
 type JobTaskConfig = modelpkg.JobTaskConfig
 
