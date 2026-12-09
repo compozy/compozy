@@ -30,6 +30,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jonboulle/clockwork"
+
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cli"
@@ -54,6 +56,7 @@ const (
 
 type moveDaemonLab struct {
 	cloud                            authFixture
+	clock                            *clockwork.FakeClock
 	directory                        *moveTestDirectory
 	origin                           *httptest.Server
 	originRepo                       string
@@ -73,6 +76,7 @@ type moveLabOptions struct {
 	targetEdit         func(*config.OverlayEditor) error
 	phaseTimeout       string
 	remoteController   bool
+	independentClock   bool
 	daemonOptions      []daemon.Option
 	targetUnregistered bool
 }
@@ -95,7 +99,14 @@ func newMoveDaemonLab(
 			return remotetest.StartLocalReplicaWithHandler(t, cfg, register, directory.handler)
 		},
 	)
-	targetOptions := append([]daemon.Option{daemon.WithMoveLoopbackHTTP()}, settings.daemonOptions...)
+	clock := fixture.clock
+	if settings.independentClock {
+		// Advancing move deadlines must not expire the bridge's credentials.
+		clock = clockwork.NewFakeClockAt(fixture.clock.Now())
+	}
+	targetOptions := append(
+		[]daemon.Option{daemon.WithMoveLoopbackHTTP(), daemon.WithNow(clock.Now)},
+		settings.daemonOptions...)
 	if wrap != nil {
 		targetOptions = append(targetOptions, daemon.WithRemoteTunnelMiddleware(wrap))
 	}
@@ -116,6 +127,7 @@ func newMoveDaemonLab(
 	sourceHome := filepath.Join(root, "source")
 	var sourceAccount *account.Service
 	sourceOptions := append([]daemon.Option{daemon.WithMoveLoopbackHTTP(),
+		daemon.WithNow(clock.Now),
 		daemon.WithAccountOptions(func(a *account.Service) { sourceAccount = a })}, settings.daemonOptions...)
 	if settings.sourceACP != nil {
 		settings.sourceACP(sourceHome)
@@ -139,7 +151,7 @@ func newMoveDaemonLab(
 	if !settings.targetUnregistered {
 		targetWorkspace = registerOperatorWorkspace(t, target, targetProject)
 	}
-	return moveDaemonLab{cloud: fixture, directory: directory, origin: origin, originRepo: originRepo,
+	return moveDaemonLab{cloud: fixture, clock: clock, directory: directory, origin: origin, originRepo: originRepo,
 		sourceKeys: sourceKeys, sourceID: sourceID, sourceDevice: sourceDevice, targetProject: targetProject,
 		source: source, target: target, sourceHome: sourceHome, targetID: targetID, sourceProject: sourceProject,
 		sourceWorkspace: registerOperatorWorkspace(t, source, sourceProject),
@@ -190,7 +202,9 @@ func (lab moveDaemonLab) controller(
 	home, phaseTimeout string,
 ) (daemonAccountFixture, *daemonAccountKeyring) {
 	t.Helper()
-	host, keys := startMoveComputer(t, lab.cloud, home, false, daemonAccountBoot{edit: movePhaseEdit(phaseTimeout)})
+	host, keys := startMoveComputer(t, lab.cloud, home, false, daemonAccountBoot{
+		edit: movePhaseEdit(phaseTimeout), options: []daemon.Option{daemon.WithNow(lab.clock.Now)},
+	})
 	linkSessionComputer(t, host)
 	for _, id := range []remoteproto.ComputerID{lab.sourceID, lab.targetID} {
 		addAccountComputer(t, host, id)
@@ -1426,11 +1440,11 @@ func TestDaemonSessionMoveSourceDeadline(t *testing.T) {
 		waitMoveFixture(t, arrived, "transfer before setup")
 		source := readMovePeer(t, observer, lab.sourceID, move.MoveID).Row
 		if source.Phase != "exporting" || !source.SetupStartedAt.IsZero() ||
-			!source.DeadlineAt.Equal(lab.cloud.clock.Now().Add(time.Minute)) {
+			!source.DeadlineAt.Equal(lab.clock.Now().Add(time.Minute)) {
 			t.Fatalf("unextended source deadline = %+v", source)
 		}
 		controller.stop()
-		lab.cloud.clock.Advance(source.DeadlineAt.Sub(lab.cloud.clock.Now()))
+		lab.clock.Advance(source.DeadlineAt.Sub(lab.clock.Now()))
 		stopped := waitMovePeerPhase(t, observer, lab.sourceID, move.MoveID, "aborted").Row
 		if stopped.ErrorCode != "move_timeout" || stopped.DecisionToken == "" ||
 			!stopped.PhaseEnteredAt.Equal(source.DeadlineAt) {
@@ -1478,7 +1492,7 @@ func TestDaemonSessionMoveSourceDeadline(t *testing.T) {
 				controller.stop()
 			}
 			// Stretch the protocol clock while the real setup process waits at its barrier.
-			lab.cloud.clock.Advance(3 * time.Minute)
+			lab.clock.Advance(3 * time.Minute)
 			if source := readMovePeer(t, observer, lab.sourceID, move.MoveID).Row; source.Phase != "exporting" {
 				t.Fatalf("source stopped waiting during setup: %+v", source)
 			}
@@ -1495,11 +1509,11 @@ func TestDaemonSessionMoveSourceDeadline(t *testing.T) {
 				t.Fatalf("target did not finish preparation without the controller: %+v", prepared)
 			}
 			assertMoveTargetHidden(t, lab, prepared.TargetSessionID)
-			lab.cloud.clock.Advance(allowance.Sub(lab.cloud.clock.Now()) - time.Second)
+			lab.clock.Advance(allowance.Sub(lab.clock.Now()) - time.Second)
 			if source := readMovePeer(t, observer, lab.sourceID, move.MoveID).Row; source.Phase != "exporting" {
 				t.Fatalf("source aborted before the extended deadline: %+v", source)
 			}
-			lab.cloud.clock.Advance(time.Second)
+			lab.clock.Advance(time.Second)
 			aborted := waitMovePeerPhase(t, observer, lab.sourceID, move.MoveID, "aborted").Row
 			if aborted.ErrorCode != "move_timeout" || !aborted.PhaseEnteredAt.Equal(allowance) {
 				t.Fatalf("source missed the extended deadline: %+v", aborted)
@@ -1546,7 +1560,7 @@ func TestDaemonSessionMoveSourceDeadline(t *testing.T) {
 				}
 				writeMoveFixtureResponse(w, reply)
 			})
-		}, moveLabOptions{phaseTimeout: "1m", remoteController: true})
+		}, moveLabOptions{phaseTimeout: "1m", remoteController: true, independentClock: true})
 		controller, _ := lab.controller(t, filepath.Join(root, "c1"), "1m")
 		c2Home := filepath.Join(root, "c2")
 		replacement, keys := lab.controller(t, c2Home, "1m")
@@ -1558,7 +1572,7 @@ func TestDaemonSessionMoveSourceDeadline(t *testing.T) {
 		if source.Phase != "committed" || target.Phase != "prepared" {
 			t.Fatalf("orphaned commit: source %+v, target %+v", source, target)
 		}
-		lab.cloud.clock.Advance(2*time.Minute + time.Second)
+		lab.clock.Advance(2*time.Minute + time.Second)
 		before := deliveries.Load()
 		var result contract.ComputerMoveListResponse
 		readMoveCLI(t, &result, "list", "--open")
@@ -1575,7 +1589,10 @@ func TestDaemonSessionMoveSourceDeadline(t *testing.T) {
 		replacement.stop()
 		allow.Store(true)
 		replacement, _ = bootMoveComputer(t, lab.cloud, c2Home, daemonAccountBoot{
-			keyring: keys, direct: true, edit: movePhaseEdit("1m"),
+			keyring: keys,
+			direct:  true,
+			edit:    movePhaseEdit("1m"),
+			options: []daemon.Option{daemon.WithNow(lab.clock.Now)},
 		})
 		for _, peer := range []remoteproto.ComputerID{lab.sourceID, lab.targetID} {
 			waitComputerRoute(t, replacement, peer, remoteproto.RouteDirect)
@@ -1599,15 +1616,20 @@ func newMoveDeadlineLab(
 	t.Helper()
 	dir := t.TempDir()
 	setup := moveFixtureSetup{started: filepath.Join(dir, "started"), release: filepath.Join(dir, "release")}
-	lab := newMoveDaemonLab(t, root, wrap, moveLabOptions{phaseTimeout: "1m", remoteController: true,
-		targetEdit: func(editor *config.OverlayEditor) error {
-			if err := editor.SetValue([]string{"worktrees", "setup_timeout"}, "5m"); err != nil {
-				return err
-			}
-			command := fmt.Sprintf("touch %q; while [ ! -f %q ]; do sleep 0.05; done", setup.started, setup.release)
-			return editor.SetValue([]string{"worktrees", "setup_command"}, command)
+	lab := newMoveDaemonLab(
+		t,
+		root,
+		wrap,
+		moveLabOptions{phaseTimeout: "1m", remoteController: true, independentClock: true,
+			targetEdit: func(editor *config.OverlayEditor) error {
+				if err := editor.SetValue([]string{"worktrees", "setup_timeout"}, "5m"); err != nil {
+					return err
+				}
+				command := fmt.Sprintf("touch %q; while [ ! -f %q ]; do sleep 0.05; done", setup.started, setup.release)
+				return editor.SetValue([]string{"worktrees", "setup_command"}, command)
+			},
 		},
-	})
+	)
 	t.Cleanup(func() { _ = os.WriteFile(setup.release, nil, 0o600) })
 	return lab, setup
 }

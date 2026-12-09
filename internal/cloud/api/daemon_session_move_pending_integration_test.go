@@ -26,6 +26,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 const (
@@ -180,15 +181,33 @@ func holdMoveFixtureTurn(t *testing.T, lab moveDaemonLab, fixture moveACPFixture
 
 func submitMoveFixtureProposal(t *testing.T, lab moveDaemonLab, id string) contract.ComputerMoveRequestPayload {
 	t.Helper()
-	response := moveFixtureSubmitPrompt(t, lab, id, moveFixturePropose)
-	raw, err := io.ReadAll(response.Body)
-	if err != nil || response.StatusCode != http.StatusOK {
-		t.Fatalf("propose through the ACP turn: %d %s %v", response.StatusCode, raw, err)
-	}
-	if !bytes.Contains(raw, []byte("End your turn now.")) {
-		t.Fatalf("agent did not receive the move proposal instruction: %s", raw)
+	result := moveFixtureProposalOutput(t, lab, id, moveFixturePropose)
+	if result.State != "output-available" || !bytes.Contains(result.Output, []byte("End your turn now.")) {
+		t.Fatalf("agent did not receive the move proposal instruction: %s %s", result.State, result.Output)
 	}
 	return readMoveFixtureProposal(t, lab, id)
+}
+
+func moveFixtureProposalOutput(t *testing.T, lab moveDaemonLab, id, prompt string) transcript.UIMessagePart {
+	t.Helper()
+	response := moveFixtureSubmitPrompt(t, lab, id, prompt)
+	raw, err := io.ReadAll(response.Body)
+	if err != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("%q: HTTP %d %s %v", prompt, response.StatusCode, raw, err)
+	}
+	// The raw prompt stream omits the ACP tool result body. The transcript keeps the canonical result.
+	reply := lab.source.uds(t, http.MethodGet, controllerSessions+"/"+id+"/transcript", nil)
+	reply.expect(t, http.StatusOK, "entries")
+	page := authJSON[contract.SessionTranscriptResponse](t, reply)
+	for _, entry := range page.Entries {
+		for _, part := range entry.Message.Parts {
+			if part.Title == toolspkg.ToolIDSessionComputerMovePropose.String() && len(part.Output) != 0 {
+				return part
+			}
+		}
+	}
+	t.Fatalf("%q: transcript has no move proposal tool result", prompt)
+	return transcript.UIMessagePart{}
 }
 
 func readMoveFixtureProposal(t *testing.T, lab moveDaemonLab, id string) contract.ComputerMoveRequestPayload {
@@ -285,15 +304,11 @@ func TestDaemonSessionMoveAgentProposal(t *testing.T) {
 		}).expect(t, http.StatusOK, moveFixtureNamedComputer)
 		for _, prompt := range []string{moveFixtureProposeNamed, moveFixtureProposeUnknown, moveFixturePropose} {
 			id := lab.session(t, prompt)
-			response := moveFixtureSubmitPrompt(t, lab, id, prompt)
-			raw, err := io.ReadAll(response.Body)
-			if err != nil || response.StatusCode != http.StatusOK {
-				t.Fatalf("%q: HTTP %d %s %v", prompt, response.StatusCode, raw, err)
-			}
+			result := moveFixtureProposalOutput(t, lab, id, prompt)
 			if prompt == moveFixtureProposeUnknown {
-				if !bytes.Contains(raw, []byte("computer_not_found")) &&
-					!bytes.Contains(raw, []byte("This computer doesn't exist.")) {
-					t.Fatalf("unknown computer result = %s", raw)
+				if result.State != "output-error" || (!bytes.Contains(result.Output, []byte("computer_not_found")) &&
+					!bytes.Contains(result.Output, []byte("This computer doesn't exist."))) {
+					t.Fatalf("unknown computer result = %s %s", result.State, result.Output)
 				}
 				reply := lab.source.uds(t, http.MethodGet, controllerSessions+"/"+id, nil)
 				reply.expect(t, http.StatusOK, id)
@@ -301,6 +316,9 @@ func TestDaemonSessionMoveAgentProposal(t *testing.T) {
 					t.Fatalf("unknown computer created a card: %+v", card)
 				}
 				continue
+			}
+			if result.State != "output-available" || !bytes.Contains(result.Output, []byte("End your turn now.")) {
+				t.Fatalf("agent did not receive the move proposal instruction: %s %s", result.State, result.Output)
 			}
 			card := readMoveFixtureProposal(t, lab, id)
 			if prompt == moveFixtureProposeNamed {

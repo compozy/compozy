@@ -420,6 +420,10 @@ func (m *Manager) recordMoveMarker(ctx context.Context, row *store.SessionMove, 
 }
 
 func (m *Manager) recordSessionMoveMarker(ctx context.Context, id, kind, key, summary, metadataKey string) error {
+	meta, err := m.readMetaWithContext(ctx, id)
+	if err != nil {
+		return err
+	}
 	marker, err := transcript.NewMarker(kind, summary, m.now(), map[string]any{metadataKey: key})
 	if err != nil {
 		return err
@@ -434,7 +438,8 @@ func (m *Manager) recordSessionMoveMarker(ctx context.Context, id, kind, key, su
 		return err
 	}
 	persisted, inserted, err := m.appendDurableSessionEvent(ctx, id, store.SessionEvent{
-		ID: eventID, SessionID: id, TurnID: eventID, Type: event.Type, Content: content, Timestamp: event.Timestamp,
+		ID: eventID, SessionID: id, TurnID: eventID, Type: event.Type, AgentName: meta.AgentName,
+		Content: content, Timestamp: event.Timestamp,
 	})
 	if err == nil && inserted {
 		m.publishSessionEventByID(ctx, id, persisted)
