@@ -14,7 +14,7 @@ type activeClaimCounter interface {
 }
 
 type sessionPromptStateReader interface {
-	IsPrompting(string) bool
+	ActivePromptExecutionCount() int
 }
 
 // DrainState is the public daemon admission state.
@@ -107,11 +107,7 @@ func (d *Daemon) DrainStatus(ctx context.Context) (contract.DrainStatusResponse,
 	executionsKnown := sessions == nil
 	if promptState, ok := sessions.(sessionPromptStateReader); ok {
 		executionsKnown = true
-		for _, info := range sessions.List() {
-			if info != nil && promptState.IsPrompting(info.ID) {
-				activeExecutions++
-			}
-		}
+		activeExecutions = promptState.ActivePromptExecutionCount()
 	}
 	activeClaims := 0
 	if claimCounter != nil {

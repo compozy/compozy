@@ -519,6 +519,60 @@ func TestManagerPublishClarifyEvent(t *testing.T) {
 }
 
 func TestManagerWorkAdmission(t *testing.T) {
+	t.Run("Should count admitted work while it waits to register prompt setup", func(t *testing.T) {
+		t.Parallel()
+
+		promptCtx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		gate := &admission.Gate{}
+		checked := make(chan struct{})
+		finish := make(chan struct{})
+		setupErr := errors.New("prompt preparation failed")
+		checker := managedInputAdmissionFunc(func(ctx context.Context) error {
+			if err := gate.Check(ctx); err != nil {
+				return err
+			}
+			if ctx != promptCtx {
+				return nil
+			}
+			close(checked)
+			select {
+			case <-finish:
+				return setupErr
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+		h := newHarness(t, WithWorkAdmissionChecker(checker))
+		sess := createSession(t, h)
+		done := make(chan error, 1)
+		go func() {
+			_, err := h.manager.Prompt(promptCtx, sess.ID, "pending prompt")
+			done <- err
+		}()
+		select {
+		case <-checked:
+		case <-promptCtx.Done():
+			t.Fatal("prompt never reached admission")
+		}
+		gate.Drain()
+		if got := h.manager.ActivePromptExecutionCount(); got != 1 || h.manager.IsPrompting(sess.ID) {
+			t.Fatalf("active executions = %d, want one reservation before session setup", got)
+		}
+		close(finish)
+		select {
+		case err := <-done:
+			if !errors.Is(err, setupErr) {
+				t.Fatalf("Prompt() error = %v, want %v", err, setupErr)
+			}
+		case <-promptCtx.Done():
+			t.Fatal("prompt did not return")
+		}
+		if got := h.manager.ActivePromptExecutionCount(); got != 0 {
+			t.Fatalf("active executions after failed prompt = %d, want zero", got)
+		}
+	})
+
 	t.Run("Should preserve an admitted prompt while rejecting new work", func(t *testing.T) {
 		t.Parallel()
 

@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 	"uuid"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	compozydaemon "github.com/compozy/compozy/internal/daemon"
 	compozyupdate "github.com/compozy/compozy/internal/update"
 	"github.com/spf13/cobra"
 )
@@ -15,6 +17,7 @@ import (
 const (
 	updateDrainTimeoutFlag    = "drain-timeout"
 	defaultUpdateDrainTimeout = 2 * time.Minute
+	updateAdmissionLockName   = "update-admission.lock"
 )
 
 type updateCommandOptions struct {
@@ -78,14 +81,31 @@ func (r *cliUpdateRuntime) acquireUpdateOperation(
 		operation, err = manager.AcquireOperation(ctx, *request)
 		return operation, nil, err
 	}
-	// The lock serializes guarded updates before there is an operation for recovery to resume.
-	lock, err := r.AcquireMutationLock(ctx)
+	lock, err := compozydaemon.AcquireUpdateLock(
+		filepath.Join(r.homePaths.HomeDir, updateAdmissionLockName),
+		compozydaemon.UpdateLockOwner{PID: request.Holder.PID, StartedAt: request.Holder.PIDStartTime},
+	)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer func() {
 		err = errors.Join(err, lock.Release())
 	}()
+
+	store := manager.OperationStore()
+	existing, err := store.Read(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if existing != nil {
+		live, err := store.HolderLive(existing.Holder)
+		if err != nil {
+			return nil, nil, err
+		}
+		if live {
+			return nil, nil, &compozyupdate.BlockedError{Operation: *existing}
+		}
+	}
 
 	beforeGuard := r.deps.now()
 	if options.drain {

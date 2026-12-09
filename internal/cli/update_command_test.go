@@ -227,6 +227,7 @@ func TestUpdateCommandContract(t *testing.T) {
 			var drained, resumed, polled bool
 			var drainOwner string
 			store := newCLIUpdateOperationStore(t)
+			var deps commandDeps
 			client := &stubClient{
 				getDrainStatusFn: func(context.Context) (DrainStatusRecord, error) {
 					if tc.statusErr != nil {
@@ -243,6 +244,17 @@ func TestUpdateCommandContract(t *testing.T) {
 						}
 						polled = true
 						if tc.settle {
+							homePaths, err := deps.resolveHome()
+							if err != nil {
+								t.Fatal(err)
+							}
+							lock, err := acquireDaemonStartUpdateLock(daemonStartUpdateLockPath(homePaths))
+							if err != nil {
+								t.Fatalf("runtime mutation lock unavailable during drain wait: %v", err)
+							}
+							if err := lock.Release(); err != nil {
+								t.Fatal(err)
+							}
 							admission.ActiveTaskClaims = 0
 							admission.SafeToStop = true
 						}
@@ -276,7 +288,7 @@ func TestUpdateCommandContract(t *testing.T) {
 					return admission, nil
 				},
 			}
-			deps := newTestDeps(t, client)
+			deps = newTestDeps(t, client)
 			deps.now = time.Now
 			deps.pollInterval = time.Millisecond
 			deps.newUpdateManager = func(compozyconfig.HomePaths) (updateManager, error) {

@@ -26,6 +26,7 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 	if ctx == nil {
 		return SendPromptResult{}, errors.New("session: prompt context is required")
 	}
+	defer m.trackPromptAdmission(id)()
 	defer func() {
 		if err == nil {
 			m.refreshReplyWatchResult(ctx, &result)
