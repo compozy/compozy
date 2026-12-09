@@ -459,3 +459,33 @@ func TestTerminalTunnelPrincipalAdmission(t *testing.T) {
 		})
 	}
 }
+
+// UT-135. A journaled device grant must still match the host's current security state.
+func TestRemoteSessionMoveGrant(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		revoke bool
+	}{
+		{name: "Should refuse a revoked device even after restart", revoke: true},
+		{name: "Should refuse a device that lost terminal scope even after restart"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newSessionFixture(t, false, nil)
+			scopes := []remoteproto.Scope{remoteproto.ScopeSessions, remoteproto.ScopeTerminal, remoteproto.ScopeFilesW}
+			ctx := t.Context()
+			remoteEqual(t, true, f.sessions.AllowsMoveGrant(ctx, f.identity.AccountID, "dev_member", scopes))
+			f.snapshot.SecurityEpoch++
+			if tc.revoke {
+				f.snapshot.Devices = append(f.snapshot.Devices[:1], f.snapshot.Devices[2:]...)
+			} else {
+				f.snapshot.Devices[1].Scopes = []remoteproto.Scope{remoteproto.ScopeSessions, remoteproto.ScopeFilesW}
+			}
+			_, err := f.sessions.ApplySnapshot(ctx, f.snapshot)
+			remoteOK(t, err)
+			remoteEqual(t, false, f.sessions.AllowsMoveGrant(ctx, f.identity.AccountID, "dev_member", scopes))
+			f.restart(t, false)
+			remoteEqual(t, false, f.sessions.AllowsMoveGrant(ctx, f.identity.AccountID, "dev_member", scopes))
+		})
+	}
+}

@@ -7,6 +7,27 @@ import (
 	"time"
 )
 
+// DecisionDelivery is a daemon API value.
+type DecisionDelivery struct {
+	Protocol     string `json:"protocol"`
+	ControllerID string `json:"controller_computer_id"`
+	Token        string `json:"token"`
+}
+
+// DecisionResponse is a daemon API value.
+type DecisionResponse struct {
+	Decision string `json:"decision"`
+	KID      string `json:"kid"`
+	Token    string `json:"token"`
+}
+
+// DeleteAgentResponse is a daemon API value.
+type DeleteAgentResponse struct {
+	Name             string      `json:"name"`
+	Origin           AgentOrigin `json:"origin"`
+	UnshadowedOrigin AgentOrigin `json:"unshadowed_origin,omitempty"`
+}
+
 // DeleteLoopInputDefaultResponse is a daemon API value.
 type DeleteLoopInputDefaultResponse struct {
 	LoopName string                 `json:"loop_name"`
@@ -106,6 +127,24 @@ type DiscoveredWorktreePayload struct {
 	Selectable  bool   `json:"selectable"`
 	Unavailable bool   `json:"unavailable"`
 	Reason      string `json:"reason,omitempty"`
+}
+
+// DismissComputerMoveRequest is a daemon API value.
+type DismissComputerMoveRequest struct {
+	Computer  string `json:"computer,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+}
+
+// DismissComputerMoveResponse is a daemon API value.
+type DismissComputerMoveResponse struct {
+	Status string `json:"status"`
+}
+
+// DismissRequest is a daemon API value.
+type DismissRequest struct {
+	Protocol     string `json:"protocol"`
+	ControllerID string `json:"controller_computer_id"`
+	SessionID    string `json:"session_id,omitempty"`
 }
 
 // Disposition is a daemon API value.
@@ -407,35 +446,4 @@ type ExtensionDependencyPayload struct {
 	RegistryTier     string   `json:"registry_tier,omitempty"`
 	ConsentRequired  bool     `json:"consent_required,omitzero"`
 	RetryCommand     string   `json:"retry_command,omitempty"`
-}
-
-// ExtensionEnableError is a daemon API value.
-type ExtensionEnableError struct {
-	Error string `json:"error"`
-	Code  string `json:"code"`
-}
-
-// ExtensionEnablePreviewPayload is a daemon API value.
-type ExtensionEnablePreviewPayload struct {
-	MissingInputs      []string                    `json:"missing_inputs"`
-	Extension          string                      `json:"extension"`
-	Changes            []ExtensionKitChangePayload `json:"changes"`
-	AgentConflicts     []string                    `json:"agent_conflicts"`
-	MissingEnv         []string                    `json:"missing_env"`
-	AutomationStarting []string                    `json:"automation_starting"`
-}
-
-// ExtensionEnablementPayload is a daemon API value.
-type ExtensionEnablementPayload struct {
-	Profile string `json:"profile"`
-	Enabled bool   `json:"enabled"`
-}
-
-// ExtensionInputStatePayload is a daemon API value.
-type ExtensionInputStatePayload struct {
-	ID     string `json:"id"`
-	Type   string `json:"type"`
-	Set    bool   `json:"set"`
-	Active bool   `json:"active"`
-	State  string `json:"state,omitempty"`
 }

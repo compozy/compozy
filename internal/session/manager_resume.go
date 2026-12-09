@@ -58,6 +58,8 @@ func (m *Manager) resume(ctx context.Context, id string, mode resumeMode) (resum
 	operation := moveWrite
 	if mode != resumeAndDispatch {
 		operation = moveRestart
+	} else if ctx.Value(moveHumanPromptContextKey{}) == target {
+		operation = moveHumanPrompt
 	}
 	ctx, releaseMove, err := m.guardMove(ctx, target, operation)
 	if err != nil {

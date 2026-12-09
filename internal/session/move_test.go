@@ -106,7 +106,7 @@ func newMoveTestSource(t *testing.T, options ...Option) (*harness, *Session, *Mo
 			t.Errorf("wait for move work: %v", err)
 		}
 	})
-	inspection, err := service.Inspect(t.Context(), source.ID)
+	inspection, err := service.Inspect(t.Context(), source.ID, "")
 	requireMoveOK(t, err)
 	policyDigest, err := MovePolicyDigest(inspection.Session)
 	requireMoveOK(t, err)
@@ -887,7 +887,7 @@ func TestSessionMoveSourceRefusals(t *testing.T) {
 				store.SessionMoveRequest{RequestID: "request-move", SessionID: source.ID, Status: "pending"},
 			),
 		)
-		_, err := service.Inspect(t.Context(), source.ID)
+		_, err := service.Inspect(t.Context(), source.ID, "")
 		requireMoveOK(t, err)
 	})
 }

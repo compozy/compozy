@@ -56,6 +56,8 @@ const (
 	ToolIDSessionComputerMoveStart           ToolID = "compozy__session_computer_move_start"
 	ToolIDSessionComputerMoveReleaseCheckout ToolID = "compozy__session_computer_move_release_checkout"
 	ToolIDSessionComputerMoveStatus          ToolID = "compozy__session_computer_move_status"
+	ToolIDSessionComputerMovePropose         ToolID = "compozy__session_computer_move_propose"
+	ToolIDSessionComputerMoveConfirm         ToolID = "compozy__session_computer_move_confirm"
 	ToolIDSessionComputerMoveCancel          ToolID = "compozy__session_computer_move_cancel"
 
 	// ToolIDSessionFolderList lists one workspace's session folders.

@@ -262,13 +262,16 @@ type ComputerMoveProject struct {
 
 // ComputerMoveRefusal is a daemon API value.
 type ComputerMoveRefusal struct {
-	Code          string                      `json:"code"`
-	Message       string                      `json:"message"`
-	Computer      string                      `json:"computer,omitempty"`
-	Scope         string                      `json:"scope,omitempty"`
-	Writers       []ComputerMoveWriterPayload `json:"writers,omitempty"`
-	CanAddProject bool                        `json:"can_add_project,omitzero"`
-	OriginURL     string                      `json:"origin_url,omitempty"`
+	Code            string                      `json:"code"`
+	Message         string                      `json:"message"`
+	Computer        string                      `json:"computer,omitempty"`
+	Scope           string                      `json:"scope,omitempty"`
+	Writers         []ComputerMoveWriterPayload `json:"writers,omitempty"`
+	WritersRevision int64                       `json:"writers_revision,omitzero"`
+	Status          string                      `json:"status,omitempty"`
+	SupersededBy    string                      `json:"superseded_by,omitempty"`
+	CanAddProject   bool                        `json:"can_add_project,omitzero"`
+	OriginURL       string                      `json:"origin_url,omitempty"`
 }
 
 // ComputerMoveReleaseInput is a daemon API value.
@@ -334,6 +337,9 @@ type ComputerMoveStatusResponse struct {
 	Setup           *ComputerMoveSetup           `json:"setup,omitempty"`
 	Controller      string                       `json:"controller"`
 	Progress        ComputerMoveProgress         `json:"progress"`
+	PendingReason   string                       `json:"pending_reason,omitempty"`
+	Writers         *ComputerMoveWritersPayload  `json:"writers,omitempty"`
+	DeadlineAt      time.Time                    `json:"deadline_at,omitzero"`
 	PhaseHistory    []ComputerMovePhaseEntry     `json:"phase_history"`
 	LastAttemptAt   time.Time                    `json:"last_attempt_at,omitzero"`
 	NextAttemptAt   time.Time                    `json:"next_attempt_at,omitzero"`
@@ -435,15 +441,4 @@ type ComputerSetupPrompt struct {
 type ComputerSetupStarted struct {
 	SetupID    string      `json:"setup_id"`
 	ComputerID *ComputerID `json:"computer_id"`
-}
-
-// ComputerSetupStatus is a daemon API value.
-type ComputerSetupStatus struct {
-	SetupID    string               `json:"setup_id"`
-	Step       string               `json:"step"`
-	State      string               `json:"state"`
-	Prompt     *ComputerSetupPrompt `json:"prompt"`
-	PromptKind string               `json:"prompt_kind,omitempty"`
-	Error      *ErrorPayload        `json:"error"`
-	ComputerID *ComputerID          `json:"computer_id"`
 }

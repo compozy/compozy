@@ -30,6 +30,7 @@ const (
 	MarkerMCPAuthRequired        = "transcript_marker.mcp_auth_required"
 	MarkerFileMutationUnverified = "transcript_marker.file_mutation_unverified"
 	MarkerSessionMoved           = "transcript_marker.session_moved"
+	MarkerSessionMoveRequest     = "transcript_marker.session_move_request"
 	MarkerSessionMoveFailed      = "transcript_marker.session_move_failed"
 	MarkerRuntimeChanged         = "transcript_marker.runtime_changed"
 
@@ -186,7 +187,7 @@ func validMarkerKind(kind string) bool {
 		MarkerProviderFailure,
 		MarkerMCPAuthRequired,
 		MarkerFileMutationUnverified,
-		MarkerRuntimeChanged, MarkerSessionMoved, MarkerSessionMoveFailed:
+		MarkerRuntimeChanged, MarkerSessionMoved, MarkerSessionMoveFailed, MarkerSessionMoveRequest:
 		return true
 	default:
 		return false

@@ -36,6 +36,12 @@ func journalView(row store.SessionMove) Journal {
 		Progress:     contract.ComputerMoveProgress{MoveID: row.MoveID, Phase: row.Phase, Attempt: row.Attempt, PrepareStep: row.PrepareStep, BytesTotal: facts.Bytes},
 		PhaseHistory: []contract.ComputerMovePhaseEntry{{Phase: row.Phase, Attempt: row.Attempt, At: row.PhaseEnteredAt, Error: row.ErrorCode}},
 	}
+	status.PendingReason, status.DeadlineAt = row.PendingReason, row.DeadlineAt
+	if row.PendingReason == "writers_changed" {
+		status.Writers = &contract.ComputerMoveWritersPayload{
+			Revision: row.WritersRevision, Current: publicWriters(facts.CurrentWriters), Confirmed: publicWriters(facts.ConfirmedWriters),
+		}
+	}
 	if row.Role == store.MoveRoleTarget {
 		status.Target.Profile = row.ProfileID
 		if row.Phase == store.MovePrepared || row.Phase == store.MoveActive {

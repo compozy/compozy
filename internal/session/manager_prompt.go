@@ -121,7 +121,11 @@ func (m *Manager) PromptWithOpts(ctx context.Context, id string, opts PromptOpts
 		m.prepareMentions(ctx, &req)
 	}
 
-	return m.submitPromptRequest(ctx, req)
+	events, err := m.submitPromptRequest(ctx, req)
+	if err == nil && operation == moveHumanPrompt {
+		m.onMoveHumanInput(ctx, req.target)
+	}
+	return events, err
 }
 
 // attachDaemonLocalBudgetAdmission is shared by regular daemon-local prompts

@@ -24,6 +24,8 @@ func RegisterSessionMoveRoutes(routes gin.IRouter, h *BaseHandlers) {
 	routes.GET("/resolve", h.ResolveComputerMoveChain)
 	routes.GET("/:move_id", h.GetComputerMove)
 	routes.POST("/:move_id/cancel", h.CancelComputerMove)
+	routes.POST("/:move_id/confirm", h.ConfirmComputerMove)
+	routes.POST("/requests/:request_id/dismiss", h.DismissComputerMove)
 }
 
 func (h *BaseHandlers) StartComputerMove(c *gin.Context) {
@@ -102,6 +104,9 @@ func (h *BaseHandlers) ComputerMovePeer(operation string) gin.HandlerFunc {
 			return
 		}
 		ctx, req, id := c.Request.Context(), c.Request, c.Param("move_id")
+		if operation == "dismiss" {
+			id = c.Param("request_id")
+		}
 		peer := h.MoveCoordinator.Peer()
 		if protocol := req.Header.Get(sessionmove.ProtocolHeader); protocol != "" {
 			if _, err := remoteproto.MoveProtocol(protocol); err != nil {
@@ -185,5 +190,6 @@ func respondMoveError(c *gin.Context, err error) {
 	failure := sessionmove.Failure(err)
 	c.AbortWithStatusJSON(failure.Status, sessionmove.ErrorResponse{
 		Code: failure.Code, Error: failure.Message, Computer: failure.Computer, Scope: failure.Scope, Writers: failure.Writers, Preview: failure.Preview,
+		WritersRevision: failure.WritersRevision, Status: failure.ComputerMoveRefusal.Status, SupersededBy: failure.SupersededBy,
 	})
 }

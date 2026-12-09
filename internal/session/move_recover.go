@@ -86,6 +86,12 @@ func (s *MoveService) reconcile(ctx context.Context, boot, verifyKeys bool) erro
 
 func (s *MoveService) recoverMoveSource(ctx context.Context, row *store.SessionMove, boot bool) error {
 	switch row.Phase {
+	case store.MovePending:
+		claimed, err := s.claimPendingMove(ctx, row)
+		if claimed {
+			s.scheduleFreeze(row.MoveID)
+		}
+		return err
 	case store.MoveCommitted:
 		if boot {
 			ctx, current, release, err := s.sourceLock(ctx, row.MoveID)
@@ -97,11 +103,12 @@ func (s *MoveService) recoverMoveSource(ctx context.Context, row *store.SessionM
 				return nil
 			}
 			s.env.CancelMonitors(current.SessionID)
-			snapshot, _, err := decodeMoveSource(&current)
+			snapshot, admission, err := decodeMoveSource(&current)
 			if err != nil {
 				return err
 			}
 			s.cleanupSourceCapture(ctx, &current, &snapshot)
+			return s.recordConfirmedMoveRequest(ctx, &current, admission.RequestID)
 		}
 	case store.MoveFreezing, store.MoveExporting:
 		if !boot && s.manager.now().Before(row.DeadlineAt) {

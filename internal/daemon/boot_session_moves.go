@@ -32,6 +32,20 @@ func (d *Daemon) bootSessionMoves(state *bootState) {
 	}
 	env := session.MoveEnvironment{
 		Attachments: state.sessionAttachments,
+		MoveGrantChecker: func(ctx context.Context, grant session.MoveGrant) bool {
+			host := state.runtimeWorkers.remote
+			return host != nil && host.AllowsMoveGrant(ctx, grant.AccountID, remoteproto.DeviceID(grant.DeviceID), []remoteproto.Scope{
+				remoteproto.ScopeSessions, remoteproto.ScopeTerminal, remoteproto.ScopeFilesW,
+			})
+		},
+		ProposalComputer: func(ctx context.Context, id string) (string, string) {
+			if state.runtimeWorkers.computers != nil {
+				if view, err := state.runtimeWorkers.computers.Get(ctx, remoteproto.ComputerID(id)); err == nil {
+					return view.Name, string(view.Status)
+				}
+			}
+			return id, "offline"
+		},
 		SourceWorkspace: func(ctx context.Context, info *session.Info) (string, error) {
 			ws, err := state.workspaceResolver.ResolveRegistration(ctx, info.WorkspaceID)
 			return ws.RootDir, err

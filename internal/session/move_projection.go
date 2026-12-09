@@ -15,6 +15,9 @@ func (m *Manager) projectSessionMoves(ctx context.Context, infos []*Info, hidePr
 	if err != nil {
 		return nil, err
 	}
+	m.mu.RLock()
+	service := m.moveService
+	m.mu.RUnlock()
 	visible := infos[:0]
 	for _, info := range infos {
 		if move, ok := moves[info.ID]; ok {
@@ -24,6 +27,9 @@ func (m *Manager) projectSessionMoves(ctx context.Context, infos []*Info, hidePr
 			info.ComputerMove = &move
 		}
 		if request, ok := requests[info.ID]; ok {
+			if request.ComputerID != "" && service != nil && service.env.ProposalComputer != nil {
+				request.ComputerName, request.ComputerStatus = service.env.ProposalComputer(ctx, request.ComputerID)
+			}
 			info.ComputerMoveRequest = &request
 		}
 		visible = append(visible, info)

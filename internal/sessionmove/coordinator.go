@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"log/slog"
-	"slices"
 	"sync"
 	"time"
 
@@ -85,9 +84,10 @@ func (c *Coordinator) envelope() PeerRequest {
 func newMoveID() string { return "mv_" + ulid.Make().String() }
 
 type checkpoint struct {
-	RequestDigest string                              `json:"request_digest,omitempty"`
-	DecisionToken string                              `json:"decision_token,omitempty"`
-	Facts         contract.ComputerMoveStatusResponse `json:"facts"`
+	AdoptedForConfirmation bool                                `json:"adopted_for_confirmation,omitempty"`
+	RequestDigest          string                              `json:"request_digest,omitempty"`
+	DecisionToken          string                              `json:"decision_token,omitempty"`
+	Facts                  contract.ComputerMoveStatusResponse `json:"facts"`
 }
 
 func readCheckpoint(row store.SessionMoveRoute) (checkpoint, error) {
@@ -127,9 +127,6 @@ func (c *Coordinator) Start(parent context.Context, request contract.StartComput
 	}
 	if request.Target.Computer == "" {
 		return contract.StartComputerMoveResponse{}, refusal("invalid_request", "A target computer is required.")
-	}
-	if request.RequestID != "" {
-		return contract.StartComputerMoveResponse{}, refusal("move_not_eligible", "This move requires a feature unavailable on this computer.")
 	}
 	c.commands.Lock()
 	defer c.commands.Unlock()
@@ -258,7 +255,11 @@ func makeAdmission(flight preflight, request contract.StartComputerMoveRequest) 
 	if err := checkConfirmedMoveWriters(writers, request.ConfirmedWriters); err != nil {
 		return session.MoveAdmission{}, err
 	}
-	prompt, origin := session.ResolveMoveContinuation(request.Message, "", flight.source.Name)
+	var proposalPrompt string
+	if card := flight.inspection.Request; card != nil {
+		proposalPrompt = card.ContinuationPrompt
+	}
+	prompt, origin := session.ResolveMoveContinuation(request.Message, proposalPrompt, flight.source.Name)
 	target := flight.target
 	var release *session.MoveReleaseRetained
 	if request.ReleaseRetained != nil {
@@ -267,7 +268,7 @@ func makeAdmission(flight preflight, request contract.StartComputerMoveRequest) 
 		}
 	}
 	return session.MoveAdmission{
-		Protocol: remoteproto.SessionMoveProtocol, ContinuationPrompt: prompt, PromptOrigin: origin,
+		Protocol: remoteproto.SessionMoveProtocol, ContinuationPrompt: prompt, PromptOrigin: origin, RequestID: request.RequestID,
 		Target: target.Target, AddProject: request.AddProject, ConfirmedWriters: writers, KnownCommits: target.Prerequisites.KnownCommits,
 		TargetBranch: target.TargetBranch, Runtime: target.Runtime, PolicyDigest: target.PolicyDigest,
 		SetupAllowanceMS: target.SetupAllowanceMS, ReleaseRetained: release,
@@ -275,11 +276,7 @@ func makeAdmission(flight preflight, request contract.StartComputerMoveRequest) 
 }
 
 func checkConfirmedMoveWriters(writers []session.MoveWriter, confirmed []string) error {
-	ids := make([]string, 0, len(writers))
-	for _, writer := range writers {
-		ids = append(ids, writer.ID)
-	}
-	if !slices.Equal(slices.Sorted(slices.Values(ids)), slices.Sorted(slices.Values(confirmed))) {
+	if !session.MoveWriterIDsMatch(writers, confirmed) {
 		return &session.ErrMoveWritersChanged{Current: writers}
 	}
 	return nil

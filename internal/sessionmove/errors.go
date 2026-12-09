@@ -15,8 +15,9 @@ import (
 )
 
 type Error struct {
-	Status  int
-	Preview *contract.ReleaseCheckoutPreview
+	Status    int
+	Computers []contract.ComputerMoveRequestComputerPayload
+	Preview   *contract.ReleaseCheckoutPreview
 	contract.ComputerMoveRefusal
 }
 
@@ -34,7 +35,7 @@ func errorStatus(code string) int {
 		return http.StatusPaymentRequired
 	case "move_scope_missing", "move_operator_only":
 		return http.StatusForbidden
-	case "move_not_found", "computer_not_found":
+	case "move_not_found", "computer_not_found", "move_request_not_found":
 		return http.StatusNotFound
 	case "move_bundle_too_large":
 		return http.StatusRequestEntityTooLarge
@@ -82,7 +83,12 @@ func Failure(err error) *Error {
 	}
 	if changed, ok := errors.AsType[*session.ErrMoveWritersChanged](err); ok {
 		failure := refusal("move_writers_changed", "The running processes changed. Review them again.")
-		failure.Writers = publicWriters(changed.Current)
+		failure.Writers, failure.WritersRevision = publicWriters(changed.Current), changed.Revision
+		return failure
+	}
+	if closed, ok := errors.AsType[*session.ErrMoveRequestClosed](err); ok {
+		failure := refusal("move_request_closed", closed.Error())
+		failure.ComputerMoveRefusal.Status, failure.SupersededBy = closed.Status, closed.SupersededBy
 		return failure
 	}
 	if transport, ok := errors.AsType[*worktree.ErrMoveOriginTransportUnsupported](err); ok {
@@ -100,6 +106,10 @@ func moveMessage(code string, err error) string {
 		return "The move is committed and cannot be cancelled."
 	case "move_aborted":
 		return "The move was cancelled."
+	case "move_request_not_found":
+		return "This move request doesn't exist."
+	case "move_cancelled_by_input":
+		return "Move cancelled because you sent a message."
 	case "move_not_found":
 		return "No computer knows this move."
 	case "move_conflict":

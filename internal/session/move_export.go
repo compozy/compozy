@@ -110,13 +110,17 @@ func (s *MoveService) freezeSource(ctx context.Context, row *store.SessionMove) 
 	if err != nil {
 		return &MoveError{Code: "move_writer_stop_failed", Cause: err}
 	}
-	if !equalMoveWriters(current, admission.ConfirmedWriters) {
-		row.WritersJSON, err = moveJSONText(moveWriters{Confirmed: admission.ConfirmedWriters, Current: current})
-		if err != nil {
-			return err
-		}
-		return &ErrMoveWritersChanged{Current: current}
+	if err := s.checkSourceEligibility(ctx, info); err != nil {
+		return err
 	}
+	writers, err := readMoveWriters(row)
+	if err != nil {
+		return err
+	}
+	if !equalMoveWriters(current, writers.Confirmed) {
+		return s.askMoveWriters(ctx, row, writers, current)
+	}
+	snapshot.WasActive = info.State == StateActive
 	if snapshot.WasActive {
 		snapshot.ProviderStopRequested = true
 		row.SnapshotJSON, err = moveJSONText(snapshot)
@@ -130,7 +134,6 @@ func (s *MoveService) freezeSource(ctx context.Context, row *store.SessionMove) 
 			return err
 		}
 	}
-	writers := moveWriters{Confirmed: admission.ConfirmedWriters}
 	stopCtx, cancelStop := context.WithTimeout(ctx, s.options.WriterStopTimeout)
 	defer cancelStop()
 	for _, writer := range current {
@@ -191,7 +194,10 @@ func (s *MoveService) freezeSource(ctx context.Context, row *store.SessionMove) 
 	return err
 }
 
-type ErrMoveWritersChanged struct{ Current []MoveWriter }
+type ErrMoveWritersChanged struct {
+	Current  []MoveWriter
+	Revision int64
+}
 
 func (*ErrMoveWritersChanged) Error() string { return "move_writers_changed" }
 

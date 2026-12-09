@@ -62,6 +62,7 @@ func (m *Manager) sessionMove(ctx context.Context, id string) (store.SessionMove
 }
 
 type moveAdmissionContextKey struct{}
+type moveHumanPromptContextKey struct{}
 
 type moveAdmissionLease struct {
 	sessionID string
@@ -111,6 +112,9 @@ func (m *Manager) guardMove(ctx context.Context, id string, operation moveOperat
 	if err != nil {
 		unlock()
 		return ctx, nil, err
+	}
+	if operation == moveHumanPrompt {
+		ctx = context.WithValue(ctx, moveHumanPromptContextKey{}, strings.TrimSpace(id))
 	}
 	return ctx, unlock, nil
 }

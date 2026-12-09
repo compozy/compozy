@@ -28,6 +28,7 @@ type PeerRequest struct {
 type InspectRequest struct {
 	PeerRequest
 	SessionID string `json:"session_id"`
+	RequestID string `json:"request_id,omitempty"`
 }
 
 type CheckTargetRequest struct {
@@ -131,7 +132,7 @@ func (p *Peer) Dispatch(
 		if err != nil {
 			return nil, err
 		}
-		inspection, err := p.Service.Inspect(ctx, in.SessionID)
+		inspection, err := p.Service.Inspect(ctx, in.SessionID, in.RequestID)
 		if err != nil {
 			return nil, err
 		}
@@ -159,6 +160,23 @@ func (p *Peer) Dispatch(
 		row, err := p.Service.Admit(ctx, session.MoveAdmitInput{MoveID: id, AccountID: local.AccountID,
 			ControllerID: in.ControllerID, Source: in.Source, Admission: in.Admission, Grant: grant})
 		return journalView(row), err
+	case "reconfirm":
+		in, err := decodePeer[ReconfirmRequest](body)
+		if err != nil {
+			return nil, err
+		}
+		row, err := p.Service.Reconfirm(ctx, id, in.ControllerID, in.MoveWriterConfirmation, grant)
+		if err != nil {
+			return nil, err
+		}
+		return journalView(row), nil
+	case "dismiss":
+		in, err := decodePeer[DismissRequest](body)
+		if err != nil {
+			return nil, err
+		}
+		err = p.Service.Dismiss(ctx, in.SessionID, id)
+		return contract.DismissComputerMoveResponse{Status: "dismissed"}, err
 	case "export":
 		in, err := decodePeer[ExportRequest](body)
 		if err != nil {
@@ -236,6 +254,8 @@ func PeerRoutes() []PeerRoute {
 		{http.MethodGet, "/:move_id", "journal", nil},
 		{http.MethodGet, "/:move_id/chain-location", "chain-location", nil},
 		{http.MethodPost, "/:move_id/admit", "admit", []remoteproto.Scope{remoteproto.ScopeTerminal, remoteproto.ScopeFilesW}},
+		{http.MethodPost, "/:move_id/reconfirm", "reconfirm", []remoteproto.Scope{remoteproto.ScopeTerminal, remoteproto.ScopeFilesW}},
+		{http.MethodPost, "/requests/:request_id/dismiss", "dismiss", nil},
 		{http.MethodPost, "/:move_id/progress", "progress", nil},
 		{http.MethodPost, "/:move_id/export", "export", []remoteproto.Scope{remoteproto.ScopeFilesW}},
 		{http.MethodGet, "/:move_id/payload", "payload", []remoteproto.Scope{remoteproto.ScopeFilesR}},

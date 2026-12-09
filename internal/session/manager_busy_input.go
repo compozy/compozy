@@ -93,7 +93,11 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 	if err != nil {
 		return SendPromptResult{}, err
 	}
-	return m.submitPreparedPrompt(ctx, session, preparation)
+	result, err = m.submitPreparedPrompt(ctx, session, preparation)
+	if err == nil && operation == moveHumanPrompt {
+		m.onMovePromptResult(ctx, session.ID, result)
+	}
+	return result, err
 }
 
 func normalizePromptRuntimeSelectionFromMeta(

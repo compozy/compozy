@@ -64,6 +64,7 @@ type moveDaemonLab struct {
 }
 
 type moveLabOptions struct {
+	sourceACP          func(string)
 	targetEdit         func(*config.OverlayEditor) error
 	phaseTimeout       string
 	remoteController   bool
@@ -103,7 +104,10 @@ func newMoveDaemonLab(t *testing.T, root string, wrap func(http.Handler) http.Ha
 	var sourceAccount *account.Service
 	sourceOptions := append([]daemon.Option{daemon.WithMoveLoopbackHTTP(),
 		daemon.WithAccountOptions(func(a *account.Service) { sourceAccount = a })}, settings.daemonOptions...)
-	source, sourceKeys := startMoveComputer(t, fixture, sourceHome, true, daemonAccountBoot{options: sourceOptions, edit: phaseEdit})
+	if settings.sourceACP != nil {
+		settings.sourceACP(sourceHome)
+	}
+	source, sourceKeys := startMoveComputer(t, fixture, sourceHome, settings.sourceACP == nil, daemonAccountBoot{options: sourceOptions, edit: phaseEdit})
 	sourceDevice := sourceAccount.Status().Profile.Device.ID
 	sourceID := linkSessionComputer(t, source)
 	targetID := linkSessionComputer(t, target)
@@ -1070,6 +1074,7 @@ func TestDaemonSessionMovePeerScopes(t *testing.T) {
 		for _, probe := range []struct{ method, path, scope string }{
 			{http.MethodPost, "/check-target", "files:write"},
 			{http.MethodPost, moveID + "/admit", "terminal:operate"},
+			{http.MethodPost, moveID + "/reconfirm", "terminal:operate"},
 			{http.MethodPost, moveID + "/export", "files:write"},
 			{http.MethodGet, moveID + "/payload?attempt=1", "files:read"},
 			{http.MethodPost, moveID + "/prepare", "files:write"},
@@ -1087,6 +1092,17 @@ func TestDaemonSessionMovePeerScopes(t *testing.T) {
 		lab.source.uds(t, http.MethodGet, peer+moveID, nil).expect(t, http.StatusNotFound, "move_not_found")
 		lab.source.uds(t, http.MethodPost, bridgeAPI(lab.targetID, fixtureMovePath), nil).
 			expect(t, http.StatusForbidden, "remote_bridge_not_transitive")
+		for _, path := range []string{moveID + "/confirm", "/requests/mvr_fixture/dismiss"} {
+			lab.source.uds(t, http.MethodPost, bridgeAPI(lab.targetID, fixtureMovePath+path), nil).
+				expect(t, http.StatusForbidden, "remote_bridge_not_transitive")
+		}
+		lab.target.uds(t, http.MethodPatch, contract.RemotePath+"/devices/"+string(lab.sourceDevice),
+			map[string]any{"scopes": []string{"files:read"}}).expect(t, http.StatusOK, "files:read")
+		testutil.Eventually(t, "dismiss requires the sessions scope", 8*time.Second, func() bool {
+			reply := lab.source.uds(t, http.MethodPost, peer+"/requests/mvr_fixture/dismiss", nil)
+			return reply.StatusCode == http.StatusForbidden && bytes.Contains(reply.body, []byte("sessions:operate"))
+		})
+
 	})
 }
 

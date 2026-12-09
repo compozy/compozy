@@ -12,6 +12,8 @@ type MoveJournalFacts struct {
 	Git               MoveGit
 	Runtime           MoveRuntime
 	StoppedWriters    []MoveWriter
+	CurrentWriters    []MoveWriter
+	ConfirmedWriters  []MoveWriter
 	SetupState        string
 	MonitorsRecreated []string
 	MonitorsCancelled []string
@@ -31,7 +33,7 @@ func ReadMoveJournalFacts(row store.SessionMove) MoveJournalFacts {
 		}
 		var writers moveWriters
 		_ = json.Unmarshal([]byte(row.WritersJSON), &writers)
-		facts.StoppedWriters = writers.Stopped
+		facts.StoppedWriters, facts.CurrentWriters, facts.ConfirmedWriters = writers.Stopped, writers.Current, writers.Confirmed
 	}
 	facts.Git, facts.Runtime = manifest.Git, manifest.Session.Runtime
 	if row.Role == store.MoveRoleTarget {

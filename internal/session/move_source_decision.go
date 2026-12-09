@@ -179,6 +179,9 @@ func (s *MoveService) decideSource(ctx context.Context, row *store.SessionMove, 
 	}
 	*row = next
 	if commit {
+		if err := s.recordConfirmedMoveRequest(ctx, row, admission.RequestID); err != nil {
+			s.manager.logger.WarnContext(ctx, "publish committed move request receipt", "move_id", row.MoveID, "error", err)
+		}
 		s.manager.publishMoveTransition(ctx, *row, events.SessionMoveCommitted)
 		s.env.CancelMonitors(row.SessionID)
 		s.cleanupSourceCapture(ctx, row, &snapshot)
@@ -213,7 +216,7 @@ func bindSourceCommit(
 }
 
 func (s *MoveService) finishSourceAbort(ctx context.Context, row *store.SessionMove) error {
-	snapshot, _, err := decodeMoveSource(row)
+	snapshot, admission, err := decodeMoveSource(row)
 	if err != nil || snapshot.AbortSettled {
 		return err
 	}
@@ -248,6 +251,9 @@ func (s *MoveService) finishSourceAbort(ctx context.Context, row *store.SessionM
 		summary += ". Undelivered monitor wakes: " + strings.Join(undelivered, ", ")
 	}
 	if err := s.manager.recordMoveMarker(ctx, row, row.SessionID, transcript.MarkerSessionMoveFailed, summary); err != nil {
+		return err
+	}
+	if err := s.recordConfirmedMoveRequest(ctx, row, admission.RequestID); err != nil {
 		return err
 	}
 	snapshot.AbortSettled = true
@@ -290,6 +296,15 @@ func (s *MoveService) Complete(ctx context.Context, receipt MoveActivationReceip
 	if row.Phase == store.MoveMoved {
 		return errors.Join(s.touchMoveController(ctx, &row, controller), s.settleMovedCheckout(ctx, &row, s.options.Retention == 0))
 	}
+	if row.AdmittedJSON != "" {
+		var admission MoveAdmission
+		if err := json.Unmarshal([]byte(row.AdmittedJSON), &admission); err != nil {
+			return err
+		}
+		if err := s.recordConfirmedMoveRequest(ctx, &row, admission.RequestID); err != nil {
+			return err
+		}
+	}
 	if err := s.manager.recordMoveMarker(ctx, &row, row.SessionID, transcript.MarkerSessionMoved,
 		fmt.Sprintf("Session moved · %s → %s", cmp.Or(row.SourceComputerName, row.SourceComputerID), cmp.Or(row.TargetComputerName, row.TargetComputerID))); err != nil {
 		return err
@@ -323,7 +338,11 @@ func preparedMoveDigest(row *store.SessionMove) string {
 }
 
 func (m *Manager) recordMoveMarker(ctx context.Context, row *store.SessionMove, id, kind, summary string) error {
-	marker, err := transcript.NewMarker(kind, summary, m.now(), map[string]any{"move_id": row.MoveID})
+	return m.recordSessionMoveMarker(ctx, id, kind, row.MoveID, summary, "move_id")
+}
+
+func (m *Manager) recordSessionMoveMarker(ctx context.Context, id, kind, key, summary, metadataKey string) error {
+	marker, err := transcript.NewMarker(kind, summary, m.now(), map[string]any{metadataKey: key})
 	if err != nil {
 		return err
 	}
@@ -336,7 +355,7 @@ func (m *Manager) recordMoveMarker(ctx context.Context, row *store.SessionMove, 
 		return err
 	}
 	persisted, inserted, err := m.appendDurableSessionEvent(ctx, id, store.SessionEvent{
-		ID: kind + ":" + row.MoveID, SessionID: id, Type: event.Type, Content: content, Timestamp: event.Timestamp,
+		ID: kind + ":" + key, SessionID: id, Type: event.Type, Content: content, Timestamp: event.Timestamp,
 	})
 	if err == nil && inserted {
 		m.publishSessionEventByID(ctx, id, persisted)

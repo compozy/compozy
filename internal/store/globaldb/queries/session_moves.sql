@@ -213,3 +213,37 @@ SELECT CAST(EXISTS (
       AND owned_resources_json <> ''
       AND json_extract(owned_resources_json, '$.RetainedCheckout.MoveID') = sqlc.arg(source_move_id)
 ) AS INTEGER) AS reserved;
+
+-- name: GetSessionMoveRequest :one
+SELECT * FROM session_move_requests WHERE request_id = ?;
+
+-- name: ConfirmSessionMoveRequest :execrows
+UPDATE session_move_requests SET status = 'confirmed', move_id = sqlc.arg(move_id)
+WHERE request_id = sqlc.arg(request_id) AND session_id = sqlc.arg(session_id) AND status = 'pending';
+
+-- name: ResolveSessionMoveRequest :one
+UPDATE session_move_requests SET status = sqlc.arg(status), resolved_at = sqlc.arg(resolved_at),
+    superseded_by = sqlc.arg(superseded_by)
+WHERE request_id = sqlc.arg(request_id) AND status = 'pending'
+RETURNING *;
+
+-- name: ResolveConfirmedSessionMoveRequest :exec
+UPDATE session_move_requests SET status = sqlc.arg(status), resolved_at = sqlc.arg(resolved_at),
+    error_code = sqlc.arg(error_code)
+WHERE move_id = sqlc.arg(move_id) AND session_id = sqlc.arg(session_id) AND status = 'confirmed';
+
+-- name: GetExpiredSessionMoveRequest :one
+SELECT * FROM session_move_requests
+WHERE session_id = sqlc.arg(session_id) AND status = 'expired' AND resolved_at = sqlc.arg(resolved_at);
+
+-- name: GetMoveProposalSessionArchive :one
+SELECT archived_at FROM sessions WHERE id = ?;
+
+-- name: HasUserQueueEntriesForMove :one
+SELECT EXISTS (
+    SELECT 1 FROM session_input_queue
+    WHERE session_id = sqlc.arg(session_id)
+      AND session_generation = (SELECT input_generation FROM sessions WHERE id = sqlc.arg(session_id))
+      AND owner_kind IS NULL
+      AND status IN ('queued', 'dispatching')
+);

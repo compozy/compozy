@@ -332,6 +332,8 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/session-moves",
 		"POST /api/session-moves/preflight",
 		"POST /api/session-moves/:move_id/cancel",
+		"POST /api/session-moves/:move_id/confirm",
+		"POST /api/session-moves/requests/:request_id/dismiss",
 		"GET /api/sessions/:session_id",
 		"GET /api/sessions/:session_id/owner",
 		"GET /api/workspaces/:workspace_id/sessions",

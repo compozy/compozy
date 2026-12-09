@@ -25,6 +25,8 @@ type computerMoveClient interface {
 	GetComputerMove(context.Context, string) (contract.ComputerMoveStatusResponse, error)
 	ListComputerMoves(context.Context, bool) (contract.ComputerMoveListResponse, error)
 	CancelComputerMove(context.Context, string) (contract.CancelComputerMoveResponse, error)
+	ConfirmComputerMove(context.Context, string, contract.ConfirmComputerMoveRequest) (contract.ComputerMoveStatusResponse, error)
+	DismissComputerMove(context.Context, string, contract.DismissComputerMoveRequest) (contract.DismissComputerMoveResponse, error)
 }
 
 func (c *daemonClient) PreflightComputerMove(ctx context.Context, body contract.StartComputerMoveRequest) (contract.ComputerMovePreflightResponse, error) {
@@ -94,7 +96,8 @@ func newSessionMoveToComputerCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().BoolVar(&flags.addProject, "add-project", false, "Clone the project on the target when it is missing")
 	cmd.Flags().BoolVar(&flags.yes, "yes", false, "Confirm the move")
 	cmd.Flags().BoolVar(&flags.noWait, "no-wait", false, "Return when the move is accepted")
-	cmd.AddCommand(newComputerMoveStatusCommand(deps), newComputerMoveListCommand(deps), newComputerMoveCancelCommand(deps))
+	cmd.AddCommand(newComputerMoveStatusCommand(deps), newComputerMoveListCommand(deps), newComputerMoveCancelCommand(deps),
+		newComputerMoveConfirmCommand(deps), newComputerMoveDismissCommand(deps))
 	return cmd
 }
 
@@ -210,12 +213,18 @@ func waitForComputerMove(cmd *cobra.Command, client computerMoveClient, id strin
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	fmt.Fprintf(cmd.ErrOrStderr(), "Waiting… (Ctrl-C leaves the move running. Cancel it with: compozy session move-to-computer cancel %s)\n", id)
+	var writersRevision int64
 	for {
 		result, err := client.GetComputerMove(ctx, id)
 		if err != nil {
 			return withCommandExitCode(1, err)
 		}
 		switch result.Phase {
+		case "pending":
+			if result.Writers != nil && result.Writers.Revision != writersRevision {
+				writersRevision = result.Writers.Revision
+				fmt.Fprintf(cmd.ErrOrStderr(), "Review the updated writers: compozy session move-to-computer confirm %s\n", id)
+			}
 		case "moved":
 			if result.SourceWorktree == nil || result.SourceWorktree.Disposition != "pending" {
 				return writeCommandOutput(cmd, computerMoveStatusBundle(result))
@@ -224,7 +233,7 @@ func waitForComputerMove(cmd *cobra.Command, client computerMoveClient, id strin
 			if err := writeCommandOutput(cmd, computerMoveStatusBundle(result)); err != nil {
 				return err
 			}
-			if result.Error != nil && result.Error.Code == "move_aborted" {
+			if result.Error != nil && (result.Error.Code == "move_aborted" || result.Error.Code == "move_cancelled_by_input") {
 				return withCommandExitCode(3, cliMoveError(result.Error))
 			}
 			return withCommandExitCode(1, cliMoveError(result.Error))
@@ -252,6 +261,12 @@ func computerMoveStatusBundle(move contract.ComputerMoveStatusResponse) outputBu
 		switch move.Phase {
 		case "moved":
 			line += fmt.Sprintf("\nOpen it: compozy session attach %s --computer %s", move.Target.SessionID, move.Target.ComputerID)
+		case "pending":
+			if move.PendingReason == "writers_changed" {
+				line += "\nReview the updated writers: compozy session move-to-computer confirm " + move.MoveID
+			} else {
+				line += "\nWaiting for the current turn and queued input."
+			}
 		case "committed":
 			if !move.NextAttemptAt.IsZero() {
 				line += fmt.Sprintf("\nWaiting for %s to start the session (last attempt %s, next %s)",

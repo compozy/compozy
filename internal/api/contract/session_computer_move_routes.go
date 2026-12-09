@@ -35,13 +35,16 @@ type StartComputerMoveResponse struct {
 }
 
 type ComputerMoveRefusal struct {
-	Code          string                      `json:"code"`
-	Message       string                      `json:"message"`
-	Computer      string                      `json:"computer,omitempty"`
-	Scope         string                      `json:"scope,omitempty"`
-	Writers       []ComputerMoveWriterPayload `json:"writers,omitempty"`
-	CanAddProject bool                        `json:"can_add_project,omitzero"`
-	OriginURL     string                      `json:"origin_url,omitempty"`
+	Code            string                      `json:"code"`
+	Message         string                      `json:"message"`
+	Computer        string                      `json:"computer,omitempty"`
+	Scope           string                      `json:"scope,omitempty"`
+	Writers         []ComputerMoveWriterPayload `json:"writers,omitempty"`
+	WritersRevision int64                       `json:"writers_revision,omitzero"`
+	Status          string                      `json:"status,omitempty"`
+	SupersededBy    string                      `json:"superseded_by,omitempty"`
+	CanAddProject   bool                        `json:"can_add_project,omitzero"`
+	OriginURL       string                      `json:"origin_url,omitempty"`
 }
 
 type ComputerMoveMonitor struct {
@@ -163,6 +166,9 @@ type ComputerMoveStatusResponse struct {
 	Setup           *ComputerMoveSetup           `json:"setup,omitempty"`
 	Controller      string                       `json:"controller"`
 	Progress        ComputerMoveProgress         `json:"progress"`
+	PendingReason   string                       `json:"pending_reason,omitempty"`
+	Writers         *ComputerMoveWritersPayload  `json:"writers,omitempty"`
+	DeadlineAt      time.Time                    `json:"deadline_at,omitzero"`
 	PhaseHistory    []ComputerMovePhaseEntry     `json:"phase_history"`
 	LastAttemptAt   time.Time                    `json:"last_attempt_at,omitzero"`
 	NextAttemptAt   time.Time                    `json:"next_attempt_at,omitzero"`
@@ -182,4 +188,18 @@ type ComputerMoveLocation struct {
 	Location ComputerMoveParty `json:"location"`
 	Hops     int               `json:"hops"`
 	LastSeen bool              `json:"last_seen"`
+}
+
+type ConfirmComputerMoveRequest struct {
+	WritersRevision  int64    `json:"writers_revision"`
+	ConfirmedWriters []string `json:"confirmed_writers"`
+}
+
+type DismissComputerMoveRequest struct {
+	Computer  string `json:"computer,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+}
+
+type DismissComputerMoveResponse struct {
+	Status string `json:"status"`
 }

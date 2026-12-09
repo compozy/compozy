@@ -1394,6 +1394,8 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 		{id: toolspkg.ToolIDSessionComputerMoveStart, risk: toolspkg.RiskDestructive, destructive: true},
 		{id: toolspkg.ToolIDSessionComputerMoveStatus, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDSessionComputerMoveCancel, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDSessionComputerMoveConfirm, risk: toolspkg.RiskDestructive, destructive: true},
+		{id: toolspkg.ToolIDSessionComputerMovePropose, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDSessionSideOpen, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDSessionSideList, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDMCPList, risk: toolspkg.RiskRead, readOnly: true},
@@ -4470,9 +4472,12 @@ func TestNativeResultCatalog(t *testing.T) {
 func TestComputerMoveToolScopes(t *testing.T) {
 	t.Run("Should forward computer move status and release", func(t *testing.T) {
 		t.Parallel()
-		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDSessionComputerMoveStart, toolspkg.ToolIDSessionComputerMoveCancel} {
+		for _, id := range []toolspkg.ToolID{
+			toolspkg.ToolIDSessionComputerMoveStart, toolspkg.ToolIDSessionComputerMoveCancel,
+			toolspkg.ToolIDSessionComputerMovePropose, toolspkg.ToolIDSessionComputerMoveConfirm,
+		} {
 			if _, ok := RemoteToolScope(id.String()); ok {
-				t.Errorf("operator tool %s is forwardable", id)
+				t.Errorf("computer move tool %s is forwardable", id)
 			}
 		}
 		if scope, ok := RemoteToolScope(toolspkg.ToolIDSessionComputerMoveStatus.String()); !ok || string(scope) != "sessions:operate" {

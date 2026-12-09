@@ -41,11 +41,13 @@ func TestLocalComputerMovePrincipals(t *testing.T) {
 			core.RegisterSessionMoveRoutes(router.Group("/api/session-moves"), handlers)
 			core.RegisterSessionReleaseRoutes(router.Group("/api"), handlers)
 			router.POST("/api/tools/:id/invoke", handlers.InvokeTool)
-			paths := []string{"/api/session-moves", "/api/session-moves/mv_fixture/cancel", "/api/sessions/sess_fixture/release-checkout"}
+			paths := []string{"/api/session-moves", "/api/session-moves/mv_fixture/cancel", "/api/sessions/sess_fixture/release-checkout",
+				"/api/session-moves/mv_fixture/confirm", "/api/session-moves/requests/mvr_fixture/dismiss"}
 			if tc.code == "move_operator_only" {
 				paths = append(paths, "/api/tools/compozy__session_computer_move_start/invoke",
 					"/api/tools/compozy__session_computer_move_cancel/invoke",
-					"/api/tools/compozy__session_computer_move_release_checkout/invoke")
+					"/api/tools/compozy__session_computer_move_release_checkout/invoke",
+					"/api/tools/compozy__session_computer_move_confirm/invoke")
 			}
 			for _, path := range paths {
 				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader("{}"))

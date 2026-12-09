@@ -247,6 +247,9 @@ import type {
   CompleteTaskRunData,
   CompleteTaskRunErrors,
   CompleteTaskRunResponses,
+  ConfirmComputerMoveData,
+  ConfirmComputerMoveErrors,
+  ConfirmComputerMoveResponses,
   ContinueSessionData,
   ContinueSessionErrors,
   ContinueSessionResponses,
@@ -415,9 +418,15 @@ import type {
   DismissAutomationSuggestionData,
   DismissAutomationSuggestionErrors,
   DismissAutomationSuggestionResponses,
+  DismissComputerMoveData,
+  DismissComputerMoveErrors,
+  DismissComputerMoveResponses,
   DismissMigrationNoticeData,
   DismissMigrationNoticeErrors,
   DismissMigrationNoticeResponses,
+  DismissPeerComputerMoveData,
+  DismissPeerComputerMoveErrors,
+  DismissPeerComputerMoveResponses,
   DismissTaskData,
   DismissTaskErrors,
   DismissTaskResponses,
@@ -1475,6 +1484,9 @@ import type {
   ReadWorktreeFileBytesData,
   ReadWorktreeFileBytesErrors,
   ReadWorktreeFileBytesResponses,
+  ReconfirmPeerComputerMoveData,
+  ReconfirmPeerComputerMoveErrors,
+  ReconfirmPeerComputerMoveResponses,
   RecordCmdPaletteUsageData,
   RecordCmdPaletteUsageErrors,
   RecordCmdPaletteUsageResponses,
@@ -9265,6 +9277,35 @@ export class sessions extends HeyApiClient {
    *
    * @stability experimental
    */
+  public dismissPeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<DismissPeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    DismissPeerComputerMoveResponses,
+    DismissPeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      DismissPeerComputerMoveResponses,
+      DismissPeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/requests/{request_id}/dismiss",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate
+   *
+   * @stability experimental
+   */
   public getPeerComputerMove<ThrowOnError extends boolean = true>(
     options: Options<GetPeerComputerMoveData, ThrowOnError>
   ): RequestResult<GetPeerComputerMoveResponses, GetPeerComputerMoveErrors, ThrowOnError, "data"> {
@@ -9564,6 +9605,35 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write
+   *
+   * @stability experimental
+   */
+  public reconfirmPeerComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<ReconfirmPeerComputerMoveData, ThrowOnError>
+  ): RequestResult<
+    ReconfirmPeerComputerMoveResponses,
+    ReconfirmPeerComputerMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ReconfirmPeerComputerMoveResponses,
+      ReconfirmPeerComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/{move_id}/reconfirm",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Inspect a session and its move targets
    */
   public preflightComputerMove<ThrowOnError extends boolean = true>(
@@ -9582,6 +9652,28 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/session-moves/preflight",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Dismiss an agent move proposal
+   */
+  public dismissComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<DismissComputerMoveData, ThrowOnError>
+  ): RequestResult<DismissComputerMoveResponses, DismissComputerMoveErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      DismissComputerMoveResponses,
+      DismissComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/requests/{request_id}/dismiss",
       ...options,
       headers: {
         "Content-Type": "application/json",
@@ -9646,6 +9738,28 @@ export class sessions extends HeyApiClient {
       responseStyle: "data",
       url: "/api/session-moves/{move_id}/cancel",
       ...options,
+    });
+  }
+
+  /**
+   * Confirm a changed writer list
+   */
+  public confirmComputerMove<ThrowOnError extends boolean = true>(
+    options: Options<ConfirmComputerMoveData, ThrowOnError>
+  ): RequestResult<ConfirmComputerMoveResponses, ConfirmComputerMoveErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ConfirmComputerMoveResponses,
+      ConfirmComputerMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/{move_id}/confirm",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 

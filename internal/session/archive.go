@@ -185,6 +185,9 @@ func (m *Manager) setArchived(
 		}
 	}
 	info := sessionInfoFromCatalog(&stored)
+	if archived {
+		m.recordExpiredMoveRequest(ctx, info)
+	}
 	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, info))
 	m.publishSideFamily(ctx, workspaceID, sessionID)
 	m.publishSubagentChildFields(ctx, info)

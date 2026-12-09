@@ -146,6 +146,7 @@ func (m *Manager) ArchiveWithChildren(
 	}
 	// The archive is committed, so a failed watch release does not fail it.
 	for _, member := range slices.Concat([]*Info{tree.Root}, tree.Descendants) {
+		m.recordExpiredMoveRequest(ctx, member)
 		if err := m.releaseArchivedSessionWatches(ctx, member.ID); err != nil {
 			m.logger.Warn("session: release watches of archived member", "session_id", member.ID, "error", err)
 		}

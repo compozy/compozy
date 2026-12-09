@@ -23,6 +23,10 @@ func sessionComputerMoveOperations() []OperationSpec {
 			Responses: moveResponses(http.StatusOK, contract.ComputerMoveListResponse{})},
 		{Method: httpMethodGet, Path: path + "/{move_id}", OperationID: "getComputerMove", Summary: "Read a computer move without driving it",
 			AppAccess: AppAccessAllowed, Parameters: []ParameterSpec{moveID}, Responses: moveResponses(http.StatusOK, contract.ComputerMoveStatusResponse{})},
+		{Method: httpMethodPost, Path: path + "/{move_id}/confirm", OperationID: "confirmComputerMove", Summary: "Confirm a changed writer list",
+			Parameters: []ParameterSpec{moveID}, RequestBody: contract.ConfirmComputerMoveRequest{}, Responses: moveResponses(http.StatusOK, contract.ComputerMoveStatusResponse{})},
+		{Method: httpMethodPost, Path: path + "/requests/{request_id}/dismiss", OperationID: "dismissComputerMove", Summary: "Dismiss an agent move proposal",
+			Parameters: []ParameterSpec{pathParam("request_id", "Computer move proposal id")}, RequestBody: contract.DismissComputerMoveRequest{}, Responses: moveResponses(http.StatusOK, contract.DismissComputerMoveResponse{})},
 		{Method: httpMethodPost, Path: path + "/{move_id}/cancel", OperationID: "cancelComputerMove", Summary: "Cancel a session move before commitment",
 			Parameters: []ParameterSpec{moveID}, Responses: moveResponses(http.StatusOK, contract.CancelComputerMoveResponse{})},
 	}
@@ -73,6 +77,8 @@ func peerComputerMoveOperations(moveID ParameterSpec) []OperationSpec {
 		"chain-location": {"getPeerComputerMoveChainLocation", nil, sessionmove.ChainLocation{}},
 		"journal":        {"getPeerComputerMove", nil, sessionmove.Journal{}},
 		"admit":          {"admitPeerComputerMove", sessionmove.AdmitRequest{}, sessionmove.Journal{}},
+		"reconfirm":      {"reconfirmPeerComputerMove", sessionmove.ReconfirmRequest{}, sessionmove.Journal{}},
+		"dismiss":        {"dismissPeerComputerMove", sessionmove.DismissRequest{}, contract.DismissComputerMoveResponse{}},
 		"progress":       {"reportPeerComputerMoveProgress", sessionmove.ProgressRequest{}, struct{}{}},
 		"export":         {"exportPeerComputerMove", sessionmove.ExportRequest{}, session.MoveManifest{}},
 		"payload":        {"getPeerComputerMovePayload", nil, binaryResponse{}},
@@ -89,7 +95,7 @@ func peerComputerMoveOperations(moveID ParameterSpec) []OperationSpec {
 		for _, scope := range route.Scopes {
 			scopes = append(scopes, string(scope))
 		}
-		op := OperationSpec{Method: route.Method, Path: sessionmove.PeerPath + strings.ReplaceAll(route.Path, ":move_id", "{move_id}"),
+		op := OperationSpec{Method: route.Method, Path: sessionmove.PeerPath + strings.NewReplacer(":move_id", "{move_id}", ":request_id", "{request_id}").Replace(route.Path),
 			OperationID: body.id, Summary: "Computer move peer operation. Required scopes: " + strings.Join(scopes, ", "),
 			Tags: []string{specSessionsKey}, AppAccess: AppAccessDenied, Stability: schemaStabilityExperimental,
 			Transports: []Transport{TransportHTTP}, RequestBody: body.request, Responses: moveResponses(http.StatusOK, body.response)}
@@ -97,6 +103,8 @@ func peerComputerMoveOperations(moveID ParameterSpec) []OperationSpec {
 			op.Parameters = append(op.Parameters, moveID)
 		}
 		switch route.Operation {
+		case "dismiss":
+			op.Parameters = append(op.Parameters, pathParam("request_id", "Computer move proposal id"))
 		case "payload":
 			op.Parameters = append(op.Parameters, requiredIntQueryParam("attempt", "Exported transfer attempt"))
 			op.Responses[0].ContentType = "multipart/mixed"

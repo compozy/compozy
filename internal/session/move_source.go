@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/events"
@@ -35,6 +36,7 @@ type MoveSourceInspection struct {
 	Ignored                  *worktree.IgnoredMoveInventory
 	Writers                  []MoveWriter
 	Monitors                 []MoveMonitor
+	Request                  *store.SessionMoveRequest
 }
 
 type moveSourceSnapshot struct {
@@ -51,18 +53,28 @@ type moveSourceSnapshot struct {
 }
 
 type moveWriters struct {
-	Current   []MoveWriter
-	Confirmed []MoveWriter
-	Stopped   []MoveWriter
+	Current          []MoveWriter
+	Confirmed        []MoveWriter
+	Stopped          []MoveWriter
+	AcceptedRevision int64 `json:",omitzero"`
 }
 
-func (s *MoveService) Inspect(ctx context.Context, id string) (MoveSourceInspection, error) {
+func (s *MoveService) Inspect(ctx context.Context, id, requestID string) (MoveSourceInspection, error) {
 	ctx, release, err := s.manager.lockMoveAdmission(ctx, id, false)
 	if err != nil {
 		return MoveSourceInspection{}, err
 	}
 	defer release()
+	var request *store.SessionMoveRequest
+	if requestID != "" {
+		row, err := s.pendingMoveRequest(ctx, id, requestID)
+		if err != nil {
+			return MoveSourceInspection{}, err
+		}
+		request = &row
+	}
 	inspection, _, err := s.inspect(ctx, id)
+	inspection.Request = request
 	return inspection, err
 }
 
@@ -71,8 +83,24 @@ func (s *MoveService) inspect(ctx context.Context, id string) (MoveSourceInspect
 	if err != nil {
 		return MoveSourceInspection{}, nil, err
 	}
+	if info.ComputerMove != nil {
+		if err := checkMoveOperation(info.ComputerMove, moveWrite); err != nil {
+			return MoveSourceInspection{}, nil, err
+		}
+	}
 	if err := s.checkSourceEligibility(ctx, info); err != nil {
 		return MoveSourceInspection{}, nil, err
+	}
+	if queue, ok := s.journal.(interface {
+		HasUserQueueEntriesForMove(context.Context, string) (bool, error)
+	}); ok {
+		queued, err := queue.HasUserQueueEntriesForMove(ctx, info.ID)
+		if err != nil {
+			return MoveSourceInspection{}, nil, err
+		}
+		if queued {
+			return MoveSourceInspection{}, nil, moveError("move_queued_input")
+		}
 	}
 	path, err := s.env.SourceWorkspace(ctx, info)
 	if err != nil {
@@ -133,11 +161,6 @@ func (s *MoveService) inspect(ctx context.Context, id string) (MoveSourceInspect
 }
 
 func (s *MoveService) checkSourceEligibility(ctx context.Context, info *Info) error {
-	if info.ComputerMove != nil {
-		if err := checkMoveOperation(info.ComputerMove, moveWrite); err != nil {
-			return err
-		}
-	}
 	if info.Type != SessionTypeUser || info.ArchivedAt != nil || info.InstanceID != "" || info.StopVerificationFailed ||
 		(info.InitiatorKind != "" && info.InitiatorKind != string(workspaceaccess.ActorHuman)) || store.HierarchyParentSessionID(info.Lineage) != "" ||
 		(info.State != StateActive && info.State != StateStopped) {
@@ -145,13 +168,6 @@ func (s *MoveService) checkSourceEligibility(ctx context.Context, info *Info) er
 	}
 	if info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 || info.PendingPermission {
 		return moveError("move_session_busy_interaction")
-	}
-	queue, err := s.manager.InputQueueSummary(ctx, info.ID)
-	if err != nil {
-		return err
-	}
-	if queue.PendingInputs > 0 {
-		return moveError("move_queued_input")
 	}
 	tree, ok := s.manager.sessionCatalog.(store.SessionTreeStore)
 	if !ok {
@@ -225,15 +241,18 @@ func (s *MoveService) Admit(ctx context.Context, in MoveAdmitInput) (store.Sessi
 		err := s.touchMoveController(ctx, &row, in.ControllerID)
 		return row, err
 	}
+	if in.Admission.RequestID != "" {
+		if _, err := s.pendingMoveRequest(ctx, in.Source.SessionID, in.Admission.RequestID); err != nil {
+			return store.SessionMove{}, err
+		}
+	}
 	inspection, info, err := s.inspect(ctx, in.Source.SessionID)
 	if err != nil {
 		return store.SessionMove{}, err
 	}
-	if info.Prompting {
-		return store.SessionMove{}, moveError("move_not_eligible")
-	}
-	if !equalMoveWriters(inspection.Writers, in.Admission.ConfirmedWriters) {
-		return store.SessionMove{}, &ErrMoveWritersChanged{Current: inspection.Writers}
+	busy, err := s.moveInputBusy(ctx, info)
+	if err != nil {
+		return store.SessionMove{}, err
 	}
 	policyDigest, err := MovePolicyDigest(inspection.Session)
 	if err != nil {
@@ -256,6 +275,9 @@ func (s *MoveService) Admit(ctx context.Context, in MoveAdmitInput) (store.Sessi
 		ChainRootComputerID: in.Source.ComputerID, ChainRootSessionID: info.ID,
 		SourceComputerID: in.Source.ComputerID, SourceComputerName: in.Source.Name, SourceSessionID: info.ID,
 		TargetComputerID: in.Admission.Target.ComputerID, TargetComputerName: in.Admission.Target.Name, SourceSigningKID: kid,
+	}
+	if busy {
+		row.Phase, row.PendingReason, row.DeadlineAt = store.MovePending, movePendingTurn, time.Time{}
 	}
 	if previous := info.ComputerMove; previous != nil && previous.Role == store.MoveRoleTarget && previous.Phase == store.MoveActive {
 		row.Generation = previous.Generation + 1
@@ -286,15 +308,18 @@ func (s *MoveService) Admit(ctx context.Context, in MoveAdmitInput) (store.Sessi
 	if err != nil {
 		return store.SessionMove{}, err
 	}
-	if err := s.journal.InsertSessionMove(ctx, row); err != nil {
+	if err := s.insertAdmittedMove(ctx, row, in.Admission.RequestID); err != nil {
 		return store.SessionMove{}, err
 	}
 	s.manager.publishMoveTransition(ctx, row, events.SessionMoveRequested)
-	s.manager.startTrackedPromptTask(func() {
-		if err := s.freeze(s.manager.fallbackLifecycleContext(), row.MoveID); err != nil {
-			s.manager.logger.Warn("session move freeze failed", "move_id", row.MoveID, "error", err)
+	if in.Admission.RequestID != "" {
+		if updated, err := s.manager.Status(ctx, info.ID); err == nil {
+			s.manager.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, updated))
 		}
-	})
+	}
+	if row.Phase == store.MoveFreezing {
+		s.scheduleFreeze(row.MoveID)
+	}
 	return row, nil
 }
 
@@ -302,7 +327,7 @@ func validateMoveAdmission(in MoveAdmitInput) error {
 	if !validMoveID(in.MoveID) || in.AccountID == "" || in.Source.ComputerID == "" || in.Source.SessionID == "" ||
 		in.Admission.Target.ComputerID == "" || in.Admission.Target.ProfileID == "" || in.Admission.Target.WorkspaceID == "" ||
 		in.Admission.TargetBranch == "" || in.Admission.SetupAllowanceMS < 0 ||
-		in.Admission.SetupAllowanceMS > (1<<63-1)/1_000_000/2 || in.Admission.RequestID != "" {
+		in.Admission.SetupAllowanceMS > (1<<63-1)/1_000_000/2 {
 		return moveError("move_not_eligible")
 	}
 	if _, err := remoteproto.MoveProtocol(in.Admission.Protocol); err != nil {
@@ -311,13 +336,7 @@ func validateMoveAdmission(in MoveAdmitInput) error {
 	if in.Source.ComputerID == in.Admission.Target.ComputerID {
 		return moveError("move_same_computer")
 	}
-	if !in.Grant.Local && (in.Grant.AccountID != in.AccountID || in.Grant.DeviceID == "" ||
-		!slices.Contains(in.Grant.Scopes, remoteproto.ScopeSessions) ||
-		!slices.Contains(in.Grant.Scopes, remoteproto.ScopeTerminal) ||
-		!slices.Contains(in.Grant.Scopes, remoteproto.ScopeFilesW)) {
-		return moveError("move_scope_missing")
-	}
-	return nil
+	return validateMoveGrant(in.Grant, in.AccountID)
 }
 
 func decodeMoveSource(row *store.SessionMove) (moveSourceSnapshot, MoveAdmission, error) {

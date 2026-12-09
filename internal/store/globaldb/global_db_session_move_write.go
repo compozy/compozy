@@ -33,6 +33,25 @@ func (g *SessionRepo) UpdateSessionMove(ctx context.Context, row store.SessionMo
 		if count != 1 {
 			return store.ErrSessionMoveConflict
 		}
+		if row.Role == store.MoveRoleSource && current.Phase != row.Phase && (seal || row.Phase == store.MoveAborted) {
+			status, errorCode := "moved", ""
+			if !seal {
+				switch row.ErrorCode {
+				case "move_cancelled_by_input":
+					status = "dismissed_by_input"
+				case "move_aborted":
+					status = "dismissed"
+				default:
+					status, errorCode = "failed", row.ErrorCode
+				}
+			}
+			if err := q.ResolveConfirmedSessionMoveRequest(ctx, sqlcgen.ResolveConfirmedSessionMoveRequestParams{
+				Status: status, ErrorCode: errorCode, SessionID: row.SessionID, MoveID: row.MoveID,
+				ResolvedAt: moveTimestamp(row.UpdatedAt),
+			}); err != nil {
+				return err
+			}
+		}
 		if seal {
 			count, err = q.SealMovedSession(ctx, sqlcgen.SealMovedSessionParams{
 				SessionID: row.SessionID, ArchivedAt: moveTimestamp(row.UpdatedAt),

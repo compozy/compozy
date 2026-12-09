@@ -126,6 +126,9 @@ func peerMovePath(id, operation string) string {
 	if id == "" {
 		return PeerPath + "/" + operation
 	}
+	if operation == "dismiss" {
+		return PeerPath + "/requests/" + path.Base(id) + "/dismiss"
+	}
 	if operation == "journal" {
 		return PeerPath + "/" + path.Base(id)
 	}

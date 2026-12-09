@@ -62,7 +62,7 @@ func (c *Coordinator) inspect(ctx context.Context, id string, request contract.S
 		return result.refuse(err)
 	}
 	inspection, err := callPeer[Inspection](ctx, c.client, source.ComputerID, "inspect", "",
-		InspectRequest{PeerRequest: c.envelope(), SessionID: result.source.SessionID})
+		InspectRequest{PeerRequest: c.envelope(), SessionID: result.source.SessionID, RequestID: request.RequestID})
 	if err != nil {
 		return result.refuse(err)
 	}

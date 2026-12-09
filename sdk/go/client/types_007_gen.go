@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+// ComputerSetupStatus is a daemon API value.
+type ComputerSetupStatus struct {
+	SetupID    string               `json:"setup_id"`
+	Step       string               `json:"step"`
+	State      string               `json:"state"`
+	Prompt     *ComputerSetupPrompt `json:"prompt"`
+	PromptKind string               `json:"prompt_kind,omitempty"`
+	Error      *ErrorPayload        `json:"error"`
+	ComputerID *ComputerID          `json:"computer_id"`
+}
+
 // ComputerUpdateStarted is a daemon API value.
 type ComputerUpdateStarted struct {
 	SetupID string `json:"setup_id"`
@@ -61,6 +72,12 @@ type ConfigRuntimeStatusPayload struct {
 	RestartRequired bool                           `json:"restart_required"`
 	ApplyState      string                         `json:"apply_state"`
 	Diagnostics     []ConfigLayerDiagnosticPayload `json:"diagnostics,omitempty"`
+}
+
+// ConfirmComputerMoveRequest is a daemon API value.
+type ConfirmComputerMoveRequest struct {
+	WritersRevision  int64    `json:"writers_revision"`
+	ConfirmedWriters []string `json:"confirmed_writers"`
 }
 
 // Confirmation is a daemon API value.
@@ -425,25 +442,4 @@ type DecideRequest struct {
 	PreparedReceipt MovePreparedReceipt `json:"prepared_receipt,omitzero"`
 	ErrorCode       string              `json:"error_code,omitempty"`
 	ErrorMessage    string              `json:"error_message,omitempty"`
-}
-
-// DecisionDelivery is a daemon API value.
-type DecisionDelivery struct {
-	Protocol     string `json:"protocol"`
-	ControllerID string `json:"controller_computer_id"`
-	Token        string `json:"token"`
-}
-
-// DecisionResponse is a daemon API value.
-type DecisionResponse struct {
-	Decision string `json:"decision"`
-	KID      string `json:"kid"`
-	Token    string `json:"token"`
-}
-
-// DeleteAgentResponse is a daemon API value.
-type DeleteAgentResponse struct {
-	Name             string      `json:"name"`
-	Origin           AgentOrigin `json:"origin"`
-	UnshadowedOrigin AgentOrigin `json:"unshadowed_origin,omitempty"`
 }

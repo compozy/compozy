@@ -10,6 +10,25 @@ import (
 	"database/sql"
 )
 
+const confirmSessionMoveRequest = `-- name: ConfirmSessionMoveRequest :execrows
+UPDATE session_move_requests SET status = 'confirmed', move_id = ?1
+WHERE request_id = ?2 AND session_id = ?3 AND status = 'pending'
+`
+
+type ConfirmSessionMoveRequestParams struct {
+	MoveID    string `json:"move_id"`
+	RequestID string `json:"request_id"`
+	SessionID string `json:"session_id"`
+}
+
+func (q *Queries) ConfirmSessionMoveRequest(ctx context.Context, arg ConfirmSessionMoveRequestParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, confirmSessionMoveRequest, arg.MoveID, arg.RequestID, arg.SessionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteUnverifiedMoveAbort = `-- name: DeleteUnverifiedMoveAbort :exec
 DELETE FROM session_moves WHERE move_id = ? AND phase = 'abort_unverified'
 `
@@ -32,6 +51,35 @@ type ExpirePendingSessionMoveRequestsParams struct {
 func (q *Queries) ExpirePendingSessionMoveRequests(ctx context.Context, arg ExpirePendingSessionMoveRequestsParams) error {
 	_, err := q.db.ExecContext(ctx, expirePendingSessionMoveRequests, arg.ResolvedAt, arg.SessionIds)
 	return err
+}
+
+const getExpiredSessionMoveRequest = `-- name: GetExpiredSessionMoveRequest :one
+SELECT request_id, session_id, computer_id, continuation_prompt, reason, status, superseded_by, move_id, error_code, created_at, resolved_at FROM session_move_requests
+WHERE session_id = ?1 AND status = 'expired' AND resolved_at = ?2
+`
+
+type GetExpiredSessionMoveRequestParams struct {
+	SessionID  string         `json:"session_id"`
+	ResolvedAt sql.NullString `json:"resolved_at"`
+}
+
+func (q *Queries) GetExpiredSessionMoveRequest(ctx context.Context, arg GetExpiredSessionMoveRequestParams) (SessionMoveRequest, error) {
+	row := q.db.QueryRowContext(ctx, getExpiredSessionMoveRequest, arg.SessionID, arg.ResolvedAt)
+	var i SessionMoveRequest
+	err := row.Scan(
+		&i.RequestID,
+		&i.SessionID,
+		&i.ComputerID,
+		&i.ContinuationPrompt,
+		&i.Reason,
+		&i.Status,
+		&i.SupersededBy,
+		&i.MoveID,
+		&i.ErrorCode,
+		&i.CreatedAt,
+		&i.ResolvedAt,
+	)
+	return i, err
 }
 
 const getLatestSessionMove = `-- name: GetLatestSessionMove :one
@@ -95,6 +143,17 @@ func (q *Queries) GetLatestSessionMove(ctx context.Context, sessionID string) (S
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const getMoveProposalSessionArchive = `-- name: GetMoveProposalSessionArchive :one
+SELECT archived_at FROM sessions WHERE id = ?
+`
+
+func (q *Queries) GetMoveProposalSessionArchive(ctx context.Context, id string) (sql.NullString, error) {
+	row := q.db.QueryRowContext(ctx, getMoveProposalSessionArchive, id)
+	var archived_at sql.NullString
+	err := row.Scan(&archived_at)
+	return archived_at, err
 }
 
 const getOpenSessionMoveRequest = `-- name: GetOpenSessionMoveRequest :one
@@ -245,6 +304,29 @@ func (q *Queries) GetSessionMove(ctx context.Context, moveID string) (SessionMov
 	return i, err
 }
 
+const getSessionMoveRequest = `-- name: GetSessionMoveRequest :one
+SELECT request_id, session_id, computer_id, continuation_prompt, reason, status, superseded_by, move_id, error_code, created_at, resolved_at FROM session_move_requests WHERE request_id = ?
+`
+
+func (q *Queries) GetSessionMoveRequest(ctx context.Context, requestID string) (SessionMoveRequest, error) {
+	row := q.db.QueryRowContext(ctx, getSessionMoveRequest, requestID)
+	var i SessionMoveRequest
+	err := row.Scan(
+		&i.RequestID,
+		&i.SessionID,
+		&i.ComputerID,
+		&i.ContinuationPrompt,
+		&i.Reason,
+		&i.Status,
+		&i.SupersededBy,
+		&i.MoveID,
+		&i.ErrorCode,
+		&i.CreatedAt,
+		&i.ResolvedAt,
+	)
+	return i, err
+}
+
 const getSessionMoveRoute = `-- name: GetSessionMoveRoute :one
 SELECT move_id, protocol, source_computer_id, target_computer_id, source_session_id, request_fingerprint, idempotency_key, adopted, phase, attempt, next_attempt_at, attempts, last_error, checkpoint_json, created_at, updated_at FROM session_move_routes WHERE move_id = ?
 `
@@ -342,6 +424,23 @@ func (q *Queries) HasPreparedRetainedCheckout(ctx context.Context, arg HasPrepar
 	var reserved int64
 	err := row.Scan(&reserved)
 	return reserved, err
+}
+
+const hasUserQueueEntriesForMove = `-- name: HasUserQueueEntriesForMove :one
+SELECT EXISTS (
+    SELECT 1 FROM session_input_queue
+    WHERE session_id = ?1
+      AND session_generation = (SELECT input_generation FROM sessions WHERE id = ?1)
+      AND owner_kind IS NULL
+      AND status IN ('queued', 'dispatching')
+)
+`
+
+func (q *Queries) HasUserQueueEntriesForMove(ctx context.Context, sessionID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasUserQueueEntriesForMove, sessionID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const insertSessionMove = `-- name: InsertSessionMove :execrows
@@ -1197,6 +1296,69 @@ func (q *Queries) ListUnsettledMoveEffects(ctx context.Context) ([]SessionMove, 
 		return nil, err
 	}
 	return items, nil
+}
+
+const resolveConfirmedSessionMoveRequest = `-- name: ResolveConfirmedSessionMoveRequest :exec
+UPDATE session_move_requests SET status = ?1, resolved_at = ?2,
+    error_code = ?3
+WHERE move_id = ?4 AND session_id = ?5 AND status = 'confirmed'
+`
+
+type ResolveConfirmedSessionMoveRequestParams struct {
+	Status     string         `json:"status"`
+	ResolvedAt sql.NullString `json:"resolved_at"`
+	ErrorCode  string         `json:"error_code"`
+	MoveID     string         `json:"move_id"`
+	SessionID  string         `json:"session_id"`
+}
+
+func (q *Queries) ResolveConfirmedSessionMoveRequest(ctx context.Context, arg ResolveConfirmedSessionMoveRequestParams) error {
+	_, err := q.db.ExecContext(ctx, resolveConfirmedSessionMoveRequest,
+		arg.Status,
+		arg.ResolvedAt,
+		arg.ErrorCode,
+		arg.MoveID,
+		arg.SessionID,
+	)
+	return err
+}
+
+const resolveSessionMoveRequest = `-- name: ResolveSessionMoveRequest :one
+UPDATE session_move_requests SET status = ?1, resolved_at = ?2,
+    superseded_by = ?3
+WHERE request_id = ?4 AND status = 'pending'
+RETURNING request_id, session_id, computer_id, continuation_prompt, reason, status, superseded_by, move_id, error_code, created_at, resolved_at
+`
+
+type ResolveSessionMoveRequestParams struct {
+	Status       string         `json:"status"`
+	ResolvedAt   sql.NullString `json:"resolved_at"`
+	SupersededBy string         `json:"superseded_by"`
+	RequestID    string         `json:"request_id"`
+}
+
+func (q *Queries) ResolveSessionMoveRequest(ctx context.Context, arg ResolveSessionMoveRequestParams) (SessionMoveRequest, error) {
+	row := q.db.QueryRowContext(ctx, resolveSessionMoveRequest,
+		arg.Status,
+		arg.ResolvedAt,
+		arg.SupersededBy,
+		arg.RequestID,
+	)
+	var i SessionMoveRequest
+	err := row.Scan(
+		&i.RequestID,
+		&i.SessionID,
+		&i.ComputerID,
+		&i.ContinuationPrompt,
+		&i.Reason,
+		&i.Status,
+		&i.SupersededBy,
+		&i.MoveID,
+		&i.ErrorCode,
+		&i.CreatedAt,
+		&i.ResolvedAt,
+	)
+	return i, err
 }
 
 const sealMovedSession = `-- name: SealMovedSession :execrows

@@ -2101,7 +2101,10 @@ export type ComputerMoveRefusal = {
   message: string;
   origin_url?: string;
   scope?: string;
+  status?: string;
+  superseded_by?: string;
   writers?: Array<ComputerMoveWriterPayload>;
+  writers_revision?: number;
 };
 
 export type ComputerMoveReleaseInput = {
@@ -2145,11 +2148,13 @@ export type ComputerMoveStatusResponse = {
   branch?: string;
   bytes: number;
   controller: string;
+  deadline_at?: string;
   error?: ComputerMoveRefusal | null;
   last_attempt_at?: string;
   monitors?: ComputerMoveMonitorResult | null;
   move_id: string;
   next_attempt_at?: string;
+  pending_reason?: string;
   phase: string;
   phase_history: Array<ComputerMovePhaseEntry>;
   progress: ComputerMoveProgress;
@@ -2164,6 +2169,7 @@ export type ComputerMoveStatusResponse = {
   target_branch?: string;
   unpushed_commits: number;
   unstaged_files: number;
+  writers?: ComputerMoveWritersPayload | null;
 };
 
 export type ComputerMoveTargetInput = {
@@ -2310,6 +2316,11 @@ export type ConfigRuntimeStatusPayload = {
   status: string;
   validated: boolean;
   validation_error?: string;
+};
+
+export type ConfirmComputerMoveRequest = {
+  confirmed_writers: Array<string>;
+  writers_revision: number;
 };
 
 export type Confirmation = {
@@ -2942,6 +2953,21 @@ export type DiscoveredWorktreePayload = {
   unavailable: boolean;
 };
 
+export type DismissComputerMoveRequest = {
+  computer?: string;
+  session_id?: string;
+};
+
+export type DismissComputerMoveResponse = {
+  status: string;
+};
+
+export type DismissRequest = {
+  controller_computer_id: string;
+  protocol: string;
+  session_id?: string;
+};
+
 export type DoctorPayload = {
   duration_ms: number;
   generated_at: string;
@@ -3106,7 +3132,10 @@ export type ErrorResponse = {
   error: string;
   preview?: ReleaseCheckoutPreview | null;
   scope?: string;
+  status?: string;
+  superseded_by?: string;
   writers?: Array<ComputerMoveWriterPayload>;
+  writers_revision?: number;
 };
 
 export type ExecutionPolicy = {
@@ -4924,6 +4953,7 @@ export type InputRef = {
 export type InspectRequest = {
   controller_computer_id: string;
   protocol: string;
+  request_id?: string;
   session_id: string;
 };
 
@@ -7468,6 +7498,13 @@ export type RecapSnapshotPayload = {
   generated_at: string;
   queue_generation: number;
   transcript_cursor: number;
+};
+
+export type ReconfirmRequest = {
+  confirmed_writers: Array<string>;
+  controller_computer_id: string;
+  protocol: string;
+  writers_revision: number;
 };
 
 export type RecoverTaskRequest = {
@@ -30422,6 +30459,77 @@ export type ListPeerComputerMovesResponses = {
 export type ListPeerComputerMovesResponse =
   ListPeerComputerMovesResponses[keyof ListPeerComputerMovesResponses];
 
+export type DismissPeerComputerMoveData = {
+  /**
+   * JSON request body
+   */
+  body: DismissRequest;
+  path: {
+    /**
+     * Computer move proposal id
+     */
+    request_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/peer/requests/{request_id}/dismiss";
+};
+
+export type DismissPeerComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type DismissPeerComputerMoveError =
+  DismissPeerComputerMoveErrors[keyof DismissPeerComputerMoveErrors];
+
+export type DismissPeerComputerMoveResponses = {
+  /**
+   * OK
+   */
+  200: DismissComputerMoveResponse;
+};
+
+export type DismissPeerComputerMoveResponse =
+  DismissPeerComputerMoveResponses[keyof DismissPeerComputerMoveResponses];
+
 export type GetPeerComputerMoveData = {
   body?: never;
   path: {
@@ -31195,6 +31303,77 @@ export type ReportPeerComputerMoveProgressResponses = {
   200: unknown;
 };
 
+export type ReconfirmPeerComputerMoveData = {
+  /**
+   * JSON request body
+   */
+  body: ReconfirmRequest;
+  path: {
+    /**
+     * Computer move id
+     */
+    move_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/peer/{move_id}/reconfirm";
+};
+
+export type ReconfirmPeerComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type ReconfirmPeerComputerMoveError =
+  ReconfirmPeerComputerMoveErrors[keyof ReconfirmPeerComputerMoveErrors];
+
+export type ReconfirmPeerComputerMoveResponses = {
+  /**
+   * OK
+   */
+  200: Journal;
+};
+
+export type ReconfirmPeerComputerMoveResponse =
+  ReconfirmPeerComputerMoveResponses[keyof ReconfirmPeerComputerMoveResponses];
+
 export type PreflightComputerMoveData = {
   /**
    * JSON request body
@@ -31260,6 +31439,76 @@ export type PreflightComputerMoveResponses = {
 
 export type PreflightComputerMoveResponse =
   PreflightComputerMoveResponses[keyof PreflightComputerMoveResponses];
+
+export type DismissComputerMoveData = {
+  /**
+   * JSON request body
+   */
+  body: DismissComputerMoveRequest;
+  path: {
+    /**
+     * Computer move proposal id
+     */
+    request_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/requests/{request_id}/dismiss";
+};
+
+export type DismissComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type DismissComputerMoveError = DismissComputerMoveErrors[keyof DismissComputerMoveErrors];
+
+export type DismissComputerMoveResponses = {
+  /**
+   * OK
+   */
+  200: DismissComputerMoveResponse;
+};
+
+export type DismissComputerMoveResponse2 =
+  DismissComputerMoveResponses[keyof DismissComputerMoveResponses];
 
 export type ResolveComputerMoveChainData = {
   body?: never;
@@ -31465,6 +31714,76 @@ export type CancelComputerMoveResponses = {
 
 export type CancelComputerMoveResponse2 =
   CancelComputerMoveResponses[keyof CancelComputerMoveResponses];
+
+export type ConfirmComputerMoveData = {
+  /**
+   * JSON request body
+   */
+  body: ConfirmComputerMoveRequest;
+  path: {
+    /**
+     * Computer move id
+     */
+    move_id: string;
+  };
+  query?: never;
+  url: "/api/session-moves/{move_id}/confirm";
+};
+
+export type ConfirmComputerMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type ConfirmComputerMoveError = ConfirmComputerMoveErrors[keyof ConfirmComputerMoveErrors];
+
+export type ConfirmComputerMoveResponses = {
+  /**
+   * OK
+   */
+  200: ComputerMoveStatusResponse;
+};
+
+export type ConfirmComputerMoveResponse =
+  ConfirmComputerMoveResponses[keyof ConfirmComputerMoveResponses];
 
 export type ListSessionsData = {
   body?: never;

@@ -10,10 +10,13 @@ import (
 
 type moveCommandClient struct {
 	DaemonClient
-	refusal  *contract.ComputerMoveRefusal
-	terminal *contract.ComputerMoveRefusal
-	phase    string
-	request  contract.StartComputerMoveRequest
+	refusal      *contract.ComputerMoveRefusal
+	terminal     *contract.ComputerMoveRefusal
+	phase        string
+	writers      *contract.ComputerMoveWritersPayload
+	confirmation contract.ConfirmComputerMoveRequest
+	dismissed    string
+	request      contract.StartComputerMoveRequest
 }
 
 func (c *moveCommandClient) PreflightComputerMove(context.Context, contract.StartComputerMoveRequest) (contract.ComputerMovePreflightResponse, error) {
@@ -26,7 +29,12 @@ func (c *moveCommandClient) StartComputerMove(_ context.Context, input contract.
 	return contract.StartComputerMoveResponse{MoveID: "mv_fixture", Phase: "freezing"}, nil
 }
 func (c *moveCommandClient) GetComputerMove(context.Context, string) (contract.ComputerMoveStatusResponse, error) {
-	return contract.ComputerMoveStatusResponse{MoveID: "mv_fixture", Phase: c.phase, Attempt: 1, Error: c.terminal}, nil
+	var reason string
+	if c.writers != nil {
+		reason = "writers_changed"
+	}
+	return contract.ComputerMoveStatusResponse{MoveID: "mv_fixture", Phase: c.phase, Attempt: 1, Error: c.terminal,
+		PendingReason: reason, Writers: c.writers}, nil
 }
 
 // UT-090. The CLI maps admission, completion and cancellation to distinct exits.
@@ -99,4 +107,40 @@ func TestSessionMoveToComputerSubcommands(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (c *moveCommandClient) ConfirmComputerMove(_ context.Context, id string, request contract.ConfirmComputerMoveRequest) (contract.ComputerMoveStatusResponse, error) {
+	c.confirmation = request
+	return contract.ComputerMoveStatusResponse{MoveID: id, Phase: "freezing"}, nil
+}
+
+func (c *moveCommandClient) DismissComputerMove(_ context.Context, id string, _ contract.DismissComputerMoveRequest) (contract.DismissComputerMoveResponse, error) {
+	c.dismissed = id
+	return contract.DismissComputerMoveResponse{Status: "dismissed"}, nil
+}
+
+// UT-094. The two commands use the local controller and print their response records.
+func TestPendingComputerMoveCommands(t *testing.T) {
+	t.Run("Should submit the displayed writer revision and return the move", func(t *testing.T) {
+		t.Parallel()
+		client := &moveCommandClient{phase: "pending", writers: &contract.ComputerMoveWritersPayload{
+			Revision: 2, Current: []contract.ComputerMoveWriterPayload{{ID: "proc_fixture", Name: "dev server"}},
+		}}
+		out, _, err := executeRootCommand(t, newTestDeps(t, client), "session", "move-to-computer", "confirm", "mv_fixture", "--yes", "--json")
+		var result contract.ComputerMoveStatusResponse
+		if err != nil || json.Unmarshal([]byte(out), &result) != nil || result.Phase != "freezing" ||
+			client.confirmation.WritersRevision != 2 || len(client.confirmation.ConfirmedWriters) != 1 ||
+			client.confirmation.ConfirmedWriters[0] != "proc_fixture" {
+			t.Fatalf("confirmation = %+v, output %s, error %v", client.confirmation, out, err)
+		}
+	})
+	t.Run("Should dismiss by proposal id and return the dismissal", func(t *testing.T) {
+		t.Parallel()
+		client := &moveCommandClient{}
+		out, _, err := executeRootCommand(t, newTestDeps(t, client), "session", "move-to-computer", "dismiss", "mvr_fixture", "--json")
+		var result contract.DismissComputerMoveResponse
+		if err != nil || json.Unmarshal([]byte(out), &result) != nil || result.Status != "dismissed" || client.dismissed != "mvr_fixture" {
+			t.Fatalf("dismissed %q, output %s, error %v", client.dismissed, out, err)
+		}
+	})
 }

@@ -30,9 +30,9 @@ func computerMovePayload(move *store.SessionMove) *contract.ComputerMovePayload 
 		}
 	}
 	var writers struct {
-		Current   []contract.ComputerMoveWriterPayload `json:"current"`
-		Confirmed []contract.ComputerMoveWriterPayload `json:"confirmed"`
-		Stopped   []contract.ComputerMoveWriterPayload `json:"stopped"`
+		Current   []contract.ComputerMoveWriterPayload `json:"current,case:ignore"`
+		Confirmed []contract.ComputerMoveWriterPayload `json:"confirmed,case:ignore"`
+		Stopped   []contract.ComputerMoveWriterPayload `json:"stopped,case:ignore"`
 	}
 	if move.WritersJSON != "" && (move.PendingReason == "writers_changed" || move.ErrorCode != "") {
 		if err := json.Unmarshal([]byte(move.WritersJSON), &writers); err != nil {
@@ -41,7 +41,9 @@ func computerMovePayload(move *store.SessionMove) *contract.ComputerMovePayload 
 	}
 	if move.PendingReason == "writers_changed" {
 		payload.Writers = &contract.ComputerMoveWritersPayload{
-			Revision: move.WritersRevision, Current: writers.Current, Confirmed: writers.Confirmed,
+			Revision:  move.WritersRevision,
+			Current:   append([]contract.ComputerMoveWriterPayload{}, writers.Current...),
+			Confirmed: append([]contract.ComputerMoveWriterPayload{}, writers.Confirmed...),
 		}
 	}
 	if move.ErrorCode != "" {
@@ -68,7 +70,7 @@ func computerMoveRequestPayload(req *store.SessionMoveRequest) *contract.Compute
 		Status: req.Status, MoveID: req.MoveID, CreatedAt: req.CreatedAt,
 	}
 	if req.ComputerID != "" {
-		payload.Computer = &contract.ComputerMoveRequestComputerPayload{ID: req.ComputerID}
+		payload.Computer = &contract.ComputerMoveRequestComputerPayload{ID: req.ComputerID, Name: req.ComputerName, Status: req.ComputerStatus}
 	}
 	return payload
 }

@@ -29,6 +29,14 @@ func parseMoveTimestamp(value string) (time.Time, error) {
 }
 
 func (g *SessionRepo) InsertSessionMove(ctx context.Context, row store.SessionMove) error {
+	return g.insertSessionMove(ctx, row, "")
+}
+
+func (g *SessionRepo) AdmitSessionMove(ctx context.Context, row store.SessionMove, requestID string) error {
+	return g.insertSessionMove(ctx, row, requestID)
+}
+
+func (g *SessionRepo) insertSessionMove(ctx context.Context, row store.SessionMove, requestID string) error {
 	if err := g.checkReady(ctx, "insert session_moves"); err != nil {
 		return err
 	}
@@ -51,6 +59,17 @@ func (g *SessionRepo) InsertSessionMove(ctx context.Context, row store.SessionMo
 				return store.ErrSessionMoveConflict
 			}
 			return err
+		}
+		if requestID != "" {
+			count, err := q.ConfirmSessionMoveRequest(ctx, sqlcgen.ConfirmSessionMoveRequestParams{
+				RequestID: requestID, MoveID: row.MoveID, SessionID: row.SessionID,
+			})
+			if err != nil {
+				return err
+			}
+			if count != 1 {
+				return store.ErrSessionMoveConflict
+			}
 		}
 		_, err := q.InsertSessionMove(ctx, sessionMoveParams(&row))
 		return err
@@ -296,20 +315,17 @@ func (g *SessionRepo) InsertSessionMoveRequest(ctx context.Context, row store.Se
 		row.CreatedAt = g.now()
 	}
 	return g.executeWriteQuery(ctx, "globaldb.InsertSessionMoveRequest", func(ctx context.Context, queries *sqlcgen.Queries) error {
-		return queries.InsertSessionMoveRequest(ctx, sqlcgen.InsertSessionMoveRequestParams{
-			RequestID:          row.RequestID,
-			SessionID:          row.SessionID,
-			ComputerID:         row.ComputerID,
-			ContinuationPrompt: row.ContinuationPrompt,
-			Reason:             row.Reason,
-			Status:             row.Status,
-			SupersededBy:       row.SupersededBy,
-			MoveID:             row.MoveID,
-			ErrorCode:          row.ErrorCode,
-			CreatedAt:          store.FormatTimestamp(row.CreatedAt),
-			ResolvedAt:         moveTimestamp(row.ResolvedAt),
-		})
+		return queries.InsertSessionMoveRequest(ctx, moveRequestParams(row))
 	})
+}
+
+func moveRequestParams(row store.SessionMoveRequest) sqlcgen.InsertSessionMoveRequestParams {
+	return sqlcgen.InsertSessionMoveRequestParams{
+		RequestID: row.RequestID, SessionID: row.SessionID, ComputerID: row.ComputerID,
+		ContinuationPrompt: row.ContinuationPrompt, Reason: row.Reason, Status: row.Status,
+		SupersededBy: row.SupersededBy, MoveID: row.MoveID, ErrorCode: row.ErrorCode,
+		CreatedAt: store.FormatTimestamp(row.CreatedAt), ResolvedAt: moveTimestamp(row.ResolvedAt),
+	}
 }
 
 func (g *SessionRepo) OpenSessionMoveRequest(ctx context.Context, id string) (store.SessionMoveRequest, bool, error) {

@@ -541,3 +541,30 @@ func assertCommitWinsRace(t *testing.T, first, second *Coordinator, db *globaldb
 		t.Fatalf("cancel %v, commit %v, activated %t, aborted %t", err, commitErr, race.activated.Load(), race.aborted.Load())
 	}
 }
+
+// UT-052. A proposal cannot create a card when plan or computer validation fails.
+func TestComputerMoveProposalRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		name, plan, code string
+	}{
+		{"Should refuse a free plan", "free", "move_requires_pro"},
+		{"Should refuse an unknown computer", "pro", "computer_not_found"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			identity := linkedFixtureIdentity()
+			identity.Plan = tc.plan
+			coordinator, _ := moveCoordinatorFixture(t, identity, &testBridge{})
+			id, target, err := coordinator.Propose(t.Context(), "sess_fixture", "unknown-computer", "Continue.", "")
+			if id != "" || target != nil || err == nil || Failure(err).Code != tc.code {
+				t.Fatalf("proposal = %q %+v %v, want %s", id, target, err, tc.code)
+			}
+			if tc.code == "computer_not_found" {
+				linked := Failure(err).Computers
+				if len(linked) != 2 || linked[1].Name != "Target" {
+					t.Fatalf("proposal resolution choices = %+v", linked)
+				}
+			}
+		})
+	}
+}

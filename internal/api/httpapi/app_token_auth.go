@@ -163,7 +163,8 @@ func (s *Server) authenticateAppToken(
 	}
 	if c.Request.Method == http.MethodPost &&
 		(c.FullPath() == "/api/session-moves" || c.FullPath() == "/api/session-moves/preflight" ||
-			c.FullPath() == "/api/session-moves/:move_id/cancel") {
+			c.FullPath() == "/api/session-moves/:move_id/cancel" || c.FullPath() == "/api/session-moves/:move_id/confirm" ||
+			c.FullPath() == "/api/session-moves/requests/:request_id/dismiss") {
 		c.AbortWithStatusJSON(http.StatusForbidden, contract.ErrorPayload{Code: "move_operator_only", Error: "Only the operator can move a session."})
 		return apptoken.Token{}, false
 	}

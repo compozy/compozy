@@ -258,6 +258,7 @@ func (m *Manager) submitAdmittedDirectPrompt(
 			return err
 		}
 		committed = true
+		m.onMoveDurableInput(ctx, admission, true)
 		return nil
 	}
 	events, err := m.submitPromptRequest(ctx, req)
@@ -334,6 +335,7 @@ func (m *Manager) enqueueAdmittedBusyPrompt(
 		}
 		return SendPromptResult{}, err
 	}
+	m.onMoveDurableInput(ctx, admission, created)
 	if created {
 		m.queuedTurnLinks.remember(ctx, entry.ID)
 		m.settleSupersededQueuedInputs(ctx, session, &entry)
@@ -388,6 +390,7 @@ func (m *Manager) stageAdmittedSteerPrompt(
 	if err != nil {
 		return SendPromptResult{}, err
 	}
+	m.onMoveDurableInput(ctx, admission, created)
 	if err := m.activateSteeringInput(ctx, session, &entry); err != nil {
 		activationErr := m.cleanupInterruptingInputActivationFailure(ctx, &entry, err)
 		indeterminate := m.promptDispatchIndeterminate(ctx, admission, activationErr)
@@ -427,6 +430,7 @@ func (m *Manager) interruptAdmittedPrompt(
 	if err != nil {
 		return SendPromptResult{}, err
 	}
+	m.onMoveDurableInput(ctx, admission, created)
 	m.queuedTurnLinks.remember(ctx, entry.ID)
 	if err := m.ensureInterruptingInputActivated(ctx, session, &entry); err != nil {
 		activationErr := m.cleanupInterruptingInputActivationFailure(ctx, &entry, err)

@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"context"
+	stdjson "encoding/json"
+	"encoding/json/v2"
 	"net/http"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -91,10 +93,21 @@ func (n *daemonNativeTools) cancelComputerMove(ctx context.Context, scope toolsp
 		return toolspkg.ToolResult{}, err
 	}
 	var input struct {
-		MoveID string `json:"move_id"`
+		MoveID    string `json:"move_id"`
+		RequestID string `json:"request_id"`
 	}
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
+	}
+	if (input.MoveID == "") == (input.RequestID == "") {
+		return toolspkg.ToolResult{}, nativeRequiredInputError(req.ToolID, "move_id or request_id")
+	}
+	if input.RequestID != "" {
+		result, err := coordinator.Dismiss(ctx, input.RequestID, contract.DismissComputerMoveRequest{})
+		if err != nil {
+			return toolspkg.ToolResult{}, nativeComputerMoveError(req.ToolID, err)
+		}
+		return structuredResult(result, "Dismissed move request")
 	}
 	result, err := coordinator.Cancel(ctx, input.MoveID)
 	if err != nil {
@@ -105,5 +118,21 @@ func (n *daemonNativeTools) cancelComputerMove(ctx context.Context, scope toolsp
 
 func nativeComputerMoveError(id toolspkg.ToolID, err error) error {
 	failure := sessionmove.Failure(err)
-	return nativeComputerToolError(id, toolspkg.ErrorCode(failure.Code), failure.Message, failure.Status, err)
+	result := nativeComputerToolError(id, toolspkg.ErrorCode(failure.Code), failure.Message, failure.Status, err)
+	switch failure.Code {
+	case "computer_not_found":
+		if failure.Computers != nil {
+			computers, _ := json.Marshal(failure.Computers)
+			result.RemoteDetails = map[string]stdjson.RawMessage{"computers": computers}
+		}
+	case "move_writers_changed":
+		writers, _ := json.Marshal(failure.Writers)
+		revision, _ := json.Marshal(failure.WritersRevision)
+		result.RemoteDetails = map[string]stdjson.RawMessage{"writers": writers, "writers_revision": revision}
+	case "move_request_closed":
+		status, _ := json.Marshal(failure.ComputerMoveRefusal.Status)
+		superseded, _ := json.Marshal(failure.SupersededBy)
+		result.RemoteDetails = map[string]stdjson.RawMessage{"status": status, "superseded_by": superseded}
+	}
+	return result
 }

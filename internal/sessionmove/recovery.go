@@ -84,14 +84,14 @@ func (c *Coordinator) recover(ctx context.Context) {
 		if entry.status(store.SessionMoveRoute{}, checkpoint{}, c.peer.Identity().ComputerID, c.now()).Controller != "none" {
 			continue
 		}
-		route, err := c.adopt(ctx, entry.source)
+		route, err := c.adopt(ctx, entry.source, false)
 		if err == nil {
 			c.resumeDecision(ctx, route, entry.source.Row.DecisionToken)
 		}
 	}
 }
 
-func (c *Coordinator) adopt(ctx context.Context, source Journal) (store.SessionMoveRoute, error) {
+func (c *Coordinator) adopt(ctx context.Context, source Journal, confirmed bool) (store.SessionMoveRoute, error) {
 	c.commands.Lock()
 	defer c.commands.Unlock()
 	id := source.Row.MoveID
@@ -108,7 +108,7 @@ func (c *Coordinator) adopt(ctx context.Context, source Journal) (store.SessionM
 	if route.Phase == store.MoveAborted {
 		route.Phase = "aborting"
 	}
-	if err := encodeCheckpoint(&route, checkpoint{DecisionToken: source.Row.DecisionToken, Facts: source.Facts}); err != nil {
+	if err := encodeCheckpoint(&route, checkpoint{AdoptedForConfirmation: confirmed, DecisionToken: source.Row.DecisionToken, Facts: source.Facts}); err != nil {
 		return route, err
 	}
 	return route, c.routes.InsertSessionMoveRoute(ctx, route)
@@ -131,7 +131,13 @@ func (c *Coordinator) resumeDecision(probe context.Context, route store.SessionM
 	}
 	if token == "" {
 		source, err := c.readSource(probe, route)
-		if err != nil || source.Row.DecisionToken == "" {
+		if err != nil {
+			return
+		}
+		if source.Row.DecisionToken == "" {
+			if route.Adopted == 0 || point.AdoptedForConfirmation {
+				c.startDriver(route)
+			}
 			return
 		}
 		token = source.Row.DecisionToken
@@ -155,7 +161,7 @@ func (c *Coordinator) Cancel(ctx context.Context, id string) (contract.ComputerM
 		if combined.source.Row.MoveID == "" {
 			return contract.ComputerMoveStatusResponse{}, session.ErrMoveNotFound
 		}
-		route, err = c.adopt(ctx, combined.source)
+		route, err = c.adopt(ctx, combined.source, false)
 		if err != nil {
 			return contract.ComputerMoveStatusResponse{}, err
 		}
@@ -258,7 +264,11 @@ func (c *Coordinator) deliver(ctx context.Context, route store.SessionMoveRoute,
 	}
 	in := DecisionDelivery{PeerRequest: envelope, Token: token}
 	if !commit {
-		_, err := callPeer[struct{}](ctx, c.client, route.TargetComputerID, "abort", route.MoveID, in)
+		decision, err := remoteproto.ReadMoveDecisionHint(token)
+		if err != nil || decision.Attempt == 0 {
+			return session.MoveActivationReceipt{}, err
+		}
+		_, err = callPeer[struct{}](ctx, c.client, route.TargetComputerID, "abort", route.MoveID, in)
 		return session.MoveActivationReceipt{}, err
 	}
 	receipt, err := callPeer[session.MoveActivationReceipt](ctx, c.client, route.TargetComputerID, "activate", route.MoveID, in)

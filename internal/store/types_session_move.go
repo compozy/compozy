@@ -103,6 +103,8 @@ type SessionMoveRequest struct {
 	RequestID          string
 	SessionID          string
 	ComputerID         string
+	ComputerName       string
+	ComputerStatus     string
 	ContinuationPrompt string
 	Reason             string
 	Status             string

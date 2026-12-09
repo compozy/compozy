@@ -35,9 +35,9 @@ func (m *Manager) PromptSynthetic(
 	if err != nil {
 		return nil, err
 	}
-	operation := moveWrite
-	if opts.Metadata.Kind == acp.PromptSyntheticKindMonitor {
-		operation = moveMonitorWake
+	operation := moveMonitorWake
+	if opts.Delivery.isCommand() {
+		operation = moveWrite
 	}
 	ctx, releaseMove, err := m.guardMove(ctx, req.target, operation)
 	if err != nil {
@@ -186,9 +186,9 @@ func (m *Manager) EnqueueSyntheticWake(
 	if err != nil {
 		return store.SessionInputQueueEntry{}, err
 	}
-	operation := moveWrite
-	if opts.Metadata.Kind == acp.PromptSyntheticKindMonitor {
-		operation = moveMonitorWake
+	operation := moveMonitorWake
+	if opts.Delivery.isCommand() {
+		operation = moveWrite
 	}
 	ctx, releaseMove, err := m.guardMove(ctx, req.target, operation)
 	if err != nil {

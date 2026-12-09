@@ -83,6 +83,9 @@ func (c *Coordinator) awaitExport(ctx context.Context, route *store.SessionMoveR
 			if source.Row.DecisionToken != "" || source.Row.Phase == store.MoveExporting {
 				return source, nil
 			}
+			if source.Row.Phase == store.MovePending {
+				start = time.Now()
+			}
 			if time.Since(heartbeat) >= heartbeatInterval {
 				heartbeat = time.Now()
 				_ = c.pingSource(ctx, *route, "heartbeat")
@@ -90,7 +93,7 @@ func (c *Coordinator) awaitExport(ctx context.Context, route *store.SessionMoveR
 		} else if !transient(err) {
 			return source, err
 		}
-		if time.Since(start) >= c.timeout {
+		if route.Phase != store.MovePending && time.Since(start) >= c.timeout {
 			return source, context.DeadlineExceeded
 		}
 		if err := pause(ctx, delay); err != nil {
@@ -110,7 +113,9 @@ func (c *Coordinator) readSource(ctx context.Context, route store.SessionMoveRou
 }
 
 func (c *Coordinator) saveSource(ctx context.Context, route *store.SessionMoveRoute, point *checkpoint, source Journal) error {
-	if source.Row.Phase == route.Phase && source.Row.Attempt == route.Attempt {
+	if source.Row.Phase == route.Phase && source.Row.Attempt == route.Attempt &&
+		source.Row.PendingReason == point.Facts.PendingReason &&
+		(source.Facts.Writers == nil || point.Facts.Writers != nil && source.Facts.Writers.Revision == point.Facts.Writers.Revision) {
 		return nil
 	}
 	history, profile := point.Facts.PhaseHistory, point.Facts.Target.Profile

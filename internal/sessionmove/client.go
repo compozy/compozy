@@ -102,6 +102,7 @@ func (c client) request(ctx context.Context, computer, method, path, contentType
 	var reply ErrorResponse
 	_ = json.UnmarshalRead(io.LimitReader(resp.Body, manifestLimit), &reply)
 	failure := &Error{Status: resp.StatusCode, Preview: reply.Preview, ComputerMoveRefusal: contract.ComputerMoveRefusal{
+		WritersRevision: reply.WritersRevision, Status: reply.Status, SupersededBy: reply.SupersededBy,
 		Code: reply.Code, Message: reply.Error, Writers: reply.Writers, Computer: reply.Computer, Scope: reply.Scope,
 	}}
 	if failure.Code == "remote_scope_denied" {
@@ -114,13 +115,16 @@ func (c client) request(ctx context.Context, computer, method, path, contentType
 }
 
 type ErrorResponse struct {
-	Preview  *contract.ReleaseCheckoutPreview     `json:"preview,omitempty"`
-	Error    string                               `json:"error"`
-	Code     string                               `json:"code"`
-	Computer string                               `json:"computer,omitempty"`
-	Scope    string                               `json:"scope,omitempty"`
-	Writers  []contract.ComputerMoveWriterPayload `json:"writers,omitempty"`
-	Details  map[string]string                    `json:"details,omitempty"`
+	Preview         *contract.ReleaseCheckoutPreview     `json:"preview,omitempty"`
+	Error           string                               `json:"error"`
+	Code            string                               `json:"code"`
+	Computer        string                               `json:"computer,omitempty"`
+	Scope           string                               `json:"scope,omitempty"`
+	Writers         []contract.ComputerMoveWriterPayload `json:"writers,omitempty"`
+	WritersRevision int64                                `json:"writers_revision,omitzero"`
+	Status          string                               `json:"status,omitempty"`
+	SupersededBy    string                               `json:"superseded_by,omitempty"`
+	Details         map[string]string                    `json:"details,omitempty"`
 }
 
 func (c client) prepare(ctx context.Context, source, target, id string, attempt int64, progress *transferProgress) (session.MovePreparedReceipt, error) {

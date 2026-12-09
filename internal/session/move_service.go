@@ -170,9 +170,11 @@ type MoveEnvironment struct {
 	Attachments           attachments.Store
 	SourceKeyID           func(context.Context, MoveIdentity, string) (string, error)
 	AccountComputer       func(context.Context, remoteproto.ComputerID) (remoteproto.AccountComputer, error)
+	ProposalComputer      func(context.Context, string) (name, status string)
 	SourceWorkspace       func(context.Context, *Info) (string, error)
 	HasTaskClaim          func(context.Context, string) (bool, error)
 	HasActiveGoal         func(context.Context, *Info) (bool, error)
+	MoveGrantChecker      func(context.Context, MoveGrant) bool
 	ListWriters           func(context.Context, *Info) ([]MoveWriter, error)
 	StopWriter            func(context.Context, *Info, MoveWriter) error
 	ListMonitors          func(context.Context, string) ([]MoveMonitor, error)
@@ -201,6 +203,10 @@ func NewMoveService(manager *Manager, journal MoveJournal, worktrees MoveWorktre
 	manager.mu.Lock()
 	defer manager.mu.Unlock()
 	manager.moveService = service
+	manager.pendingMoveStop = func(ctx context.Context, row store.SessionMove) error {
+		_, err := service.decideSource(ctx, &row, MoveDecisionInput{Decision: "abort"}, true)
+		return err
+	}
 	return service
 }
 
