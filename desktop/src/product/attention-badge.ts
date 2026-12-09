@@ -3,14 +3,14 @@ import type { App, WebContents } from "electron";
 /** Platforms where Electron draws a counter badge on the app icon: the Dock and Linux launchers. */
 const BADGE_PLATFORMS = new Set<NodeJS.Platform>(["darwin", "linux"]);
 
-/** The page that reported the count. A full navigation or its destruction drops the count. */
+/** The page that reported the count. A navigation, a renderer crash or its destruction drops it. */
 export type AttentionBadgeSource = Pick<WebContents, "once" | "removeListener">;
 
 /**
  * Mirrors the product page's open attention count onto the app icon. The renderer owns the
  * count; the shell only shows it. The badge shows the count only while the shell shows a live
- * product page, so a runtime disconnect clears it and a soft reconnect restores it. A reload or
- * navigation of the reporting page drops the count until the new page reports its own.
+ * product page, so a runtime disconnect clears it and a soft reconnect restores it. A reload,
+ * navigation or renderer crash of the reporting page drops the count until a live page reports.
  */
 export class AttentionBadge {
   readonly #app: Pick<App, "setBadgeCount">;
@@ -36,6 +36,7 @@ export class AttentionBadge {
       this.#unbind();
       this.#source = source;
       source.once("did-navigate", this.#drop);
+      source.once("render-process-gone", this.#drop);
       source.once("destroyed", this.#drop);
     }
     this.#reported = count;
@@ -58,6 +59,7 @@ export class AttentionBadge {
     if (!source) return;
     this.#source = null;
     source.removeListener("did-navigate", this.#drop);
+    source.removeListener("render-process-gone", this.#drop);
     source.removeListener("destroyed", this.#drop);
   }
 

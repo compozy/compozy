@@ -156,10 +156,16 @@ describe("product bridge controller", () => {
     await setBadge(0);
     expect(run.setBadgeCount).toHaveBeenLastCalledWith(0);
 
+    // A crashed renderer cannot refresh its count, even when the window stays.
+    await setBadge(4);
+    run.productContents.emit("render-process-gone");
+    expect(run.setBadgeCount).toHaveBeenLastCalledWith(0);
+
     await setBadge(2);
     run.productContents.emit("destroyed");
     expect(run.setBadgeCount).toHaveBeenLastCalledWith(0);
     expect(run.productContents.listenerCount("did-navigate")).toBe(0);
+    expect(run.productContents.listenerCount("render-process-gone")).toBe(0);
 
     await setBadge(7);
     run.controller.unregister();
