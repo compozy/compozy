@@ -3,7 +3,8 @@
 // kept worktree's release digest only after its block shows (W8), the chosen profile's own read
 // and never an older profile's facts (W10), and a refreshed release preview after a stale one
 // (W11). The moved banner opens where the controller resolves the chain at the click and names
-// "Last seen" only from the resolver's stop flag (W12, W13).
+// "Last seen" only from the resolver's stop flag (W12, W13). An open dialog reviews and confirms
+// the writer list from the controller's current move status (UT-068).
 // Owning layer: the move containers (`SessionMoveRequestDock`, `useSessionMoveDialog`,
 // `SessionMoveComposerSlot`) over the move and session adapters, the controller's I/O boundary.
 // Canonical suite: this file. Pure views live in session-move-views.test.tsx and read models in
@@ -19,6 +20,7 @@ import { profilesListOptions } from "@/systems/profiles";
 import { defaultProfileFixture } from "@/systems/profiles/mocks";
 
 import {
+  confirmSessionMoveWriters,
   fetchSessionMove,
   previewSessionMove,
   resolveSessionMoveChain,
@@ -27,6 +29,7 @@ import {
   type SessionMovePreflightRequest,
   type SessionMovePreflightResponse,
   type SessionMovePreflightTarget,
+  type SessionMoveStatusResponse,
 } from "../../adapters/session-move-api";
 import type { SessionReleaseCheckoutPreview } from "../../adapters/session-release-checkout-api";
 import { fetchSessionById } from "../../adapters/session-owner-api";
@@ -37,7 +40,7 @@ import {
 } from "../../lib/session-move-events";
 import { sessionMoveKeys } from "../../lib/session-move-query-options";
 import { primarySessionFixture } from "../../mocks/fixtures";
-import { computerMoveFixture } from "../../mocks/session-move-fixtures";
+import { computerMoveFixture, MOVE_WRITERS_PAYLOAD } from "../../mocks/session-move-fixtures";
 import type { SessionPayload } from "../../types";
 import { SessionMoveComposerSlot } from "../session-move-composer-slot";
 import { SessionMoveRequestDock } from "../session-move-request-dock";
@@ -52,6 +55,7 @@ vi.mock("../../adapters/session-move-api", async importOriginal => ({
   previewSessionMove: vi.fn(),
   startSessionMove: vi.fn(),
   fetchSessionMove: vi.fn(),
+  confirmSessionMoveWriters: vi.fn(),
   resolveSessionMoveChain: vi.fn(),
 }));
 
@@ -213,6 +217,73 @@ describe("W8: the proposal dock confirms a kept-worktree release", () => {
       target: { computer: DEVBOX, profile: PERSONAL.id },
       release_retained: { worktree_id: "wt_fix_checkout", preview_digest: "sha256:reviewed" },
     });
+  });
+});
+
+describe("UT-068: the open dialog reviews newly reported writers", () => {
+  it("Should confirm the polled list and revision while the source snapshot stays pending", async () => {
+    const moveId = "mv_01";
+    const session = {
+      ...source,
+      computer_move: computerMoveFixture({
+        move_id: moveId,
+        phase: "pending",
+        pending_reason: "turn",
+      }),
+    };
+    const pending: SessionMoveStatusResponse = {
+      move_id: moveId,
+      phase: "pending",
+      pending_reason: "turn",
+      attempt: 0,
+      bytes: 0,
+      controller: "local",
+      phase_history: [],
+      progress: {
+        move_id: moveId,
+        phase: "pending",
+        attempt: 0,
+        prepare_step: "",
+        bytes_done: 0,
+        bytes_total: 0,
+      },
+      source: { computer_id: "local", computer_name: "MacBook", session_id: session.id },
+      target: { computer_id: DEVBOX, computer_name: "devbox", session_id: "" },
+      stopped: [],
+      staged_files: 0,
+      unstaged_files: 0,
+      unpushed_commits: 0,
+    };
+    const client = newQueryClient();
+    answerPreflight(() => preflight([]));
+    vi.mocked(fetchSessionMove).mockResolvedValue(pending);
+    const { result } = renderHook(
+      () => useSessionMoveDialog({ source: session, sourceComputer: "local", onClose: vi.fn() }),
+      { wrapper: providers(client) }
+    );
+    await waitFor(() => expect(result.current.progress).not.toBeNull());
+    expect(result.current.phase).toBe("progress");
+
+    vi.mocked(fetchSessionMove).mockResolvedValue({
+      ...pending,
+      pending_reason: "writers_changed",
+      writers: MOVE_WRITERS_PAYLOAD,
+    });
+    await act(async () => client.invalidateQueries({ queryKey: sessionMoveKeys.status(moveId) }));
+    await waitFor(() => expect(result.current.phase).toBe("writers-changed"));
+    expect(result.current.writers).toMatchObject([
+      { id: "proc_31a", isNew: false },
+      { id: "term_2", isNew: true },
+    ]);
+
+    vi.mocked(confirmSessionMoveWriters).mockResolvedValue({ ...pending, phase: "freezing" });
+    act(() => result.current.confirmWriters());
+    await waitFor(() =>
+      expect(confirmSessionMoveWriters).toHaveBeenCalledWith(moveId, {
+        writers_revision: MOVE_WRITERS_PAYLOAD.revision,
+        confirmed_writers: ["proc_31a", "term_2"],
+      })
+    );
   });
 });
 

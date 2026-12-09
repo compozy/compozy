@@ -56,9 +56,10 @@ Walk:
    this turn`. Send a message before the turn ends: the move is cancelled
    (`move_cancelled_by_input`) and the message runs on the laptop. Repeat without the message: the
    move runs after the turn.
-6. Writers changed: confirm a move during a turn in which the agent starts a second process. The
-   status line reads `Move to devbox needs your review`; **Review** marks the new process as New and
-   nothing has stopped. **Stop and move** completes the move. Repeat and do not answer: after
+6. Writers changed: confirm a move during a turn in which the agent starts a second process. Keep
+   the dialog open as the turn ends. The dialog switches from progress to review and marks the
+   new process as New. The status line reads `Move to devbox needs your review`, and nothing has
+   stopped. **Stop and move** completes the move. Repeat and do not answer: after
    `session.move.phase_timeout` the transcript shows `Move to devbox cancelled: the running processes
    changed.`
 7. Kept worktree and return: during a move, write a file in the laptop worktree after the copy and

@@ -30,14 +30,18 @@ import {
   sessionMovePreflightOptions,
   subscribeSessionMoveArrival,
 } from "../lib/session-move-query-options";
-import { sessionMoveWriters } from "../lib/session-move-state";
+import { sessionMoveWriters, sessionMoveWritersConfirmation } from "../lib/session-move-state";
 import type {
   SessionMoveDialogPhase,
   SessionMoveTargetRow,
   SessionMoveWritersNotice,
 } from "../lib/session-move-view";
 import { hasActivePrompt } from "../lib/session-running";
-import type { ComputerMoveWriterPayload, SessionPayload } from "../types";
+import type {
+  ComputerMoveWriterPayload,
+  ComputerMoveWritersPayload,
+  SessionPayload,
+} from "../types";
 import { useSessionMoveComputers } from "./use-session-move-computers";
 import { useSessionMoveRetarget } from "./use-session-move-retarget";
 import { useSessionMoveRun } from "./use-session-move-run";
@@ -61,7 +65,7 @@ interface DialogDraft {
   /** The fresh list after `409 move_writers_changed` at start. */
   writers: readonly ComputerMoveWriterPayload[] | null;
   /** The review list after a stale confirm: its revision and the list on screen. */
-  review: { revision: number; writers: readonly ComputerMoveWriterPayload[] } | null;
+  review: ComputerMoveWritersPayload | null;
 }
 
 const EMPTY_DRAFT: DialogDraft = {
@@ -101,6 +105,18 @@ function loadingRow(row: SessionMoveTargetRow, selectedId: string | null): Sessi
   };
 }
 
+function pendingWriterReview(
+  moveId: string | null,
+  move: SessionMoveStatusResponse | SessionPayload["computer_move"],
+  refreshed: ComputerMoveWritersPayload | null
+): ComputerMoveWritersPayload | null {
+  if (move?.move_id !== moveId || move.phase !== "pending") return null;
+  const current = move.pending_reason === "writers_changed" ? move.writers : null;
+  // A stale confirm can return a newer revision than the last poll.
+  if (refreshed && refreshed.revision > (current?.revision ?? 0)) return refreshed;
+  return current ?? null;
+}
+
 function moveDialogModel(
   input: UseSessionMoveDialogInput,
   draft: DialogDraft,
@@ -128,30 +144,18 @@ function moveDialogModel(
   const preflightWriters = response?.writers ?? [];
   const startWriters = draft.writers ?? preflightWriters;
   const progress = status ? sessionMoveProgressView(status) : null;
-  const sourceMove = source.computer_move;
-  const reviewWriters =
-    draft.review?.writers ??
-    (sourceMove?.move_id === moveId && sourceMove?.pending_reason === "writers_changed"
-      ? (sourceMove.writers?.current ?? null)
-      : null);
-  const reviewRevision = draft.review?.revision ?? sourceMove?.writers?.revision ?? 0;
-  const statusPending = status?.phase === "pending" || status === undefined;
+  const review = pendingWriterReview(moveId, status ?? source.computer_move, draft.review);
   let phase: SessionMoveDialogPhase = "choose";
-  if (moveId && reviewWriters && statusPending) phase = "writers-changed";
+  if (review) phase = "writers-changed";
   else if (moveId && progress?.failed) phase = "failed";
   else if (moveId) phase = "progress";
 
-  const writerRows =
-    phase === "writers-changed" && reviewWriters
-      ? sessionMoveWriters({
-          revision: reviewRevision,
-          current: [...reviewWriters],
-          confirmed: sourceMove?.writers?.confirmed ?? [],
-        })
-      : sessionMovePreflightWriters(
-          startWriters,
-          draft.writers ? preflightWriters.map(writer => writer.id) : null
-        );
+  const writerRows = review
+    ? sessionMoveWriters(review)
+    : sessionMovePreflightWriters(
+        startWriters,
+        draft.writers ? preflightWriters.map(writer => writer.id) : null
+      );
   return {
     accessReason,
     rows,
@@ -159,8 +163,7 @@ function moveDialogModel(
     model,
     startWriters,
     progress,
-    reviewWriters,
-    reviewRevision,
+    review,
     phase,
     writerRows,
   };
@@ -219,7 +222,7 @@ function moveDialogActions({
   queryClient: ReturnType<typeof useQueryClient>;
 }) {
   const { source, sourceComputer } = input;
-  const { model, startWriters, reviewWriters, reviewRevision } = view;
+  const { model, startWriters, review } = view;
   const startFailed = (error: unknown) => {
     const writers = sessionMoveChangedWriters(error);
     if (
@@ -259,24 +262,21 @@ function moveDialogActions({
     );
   };
   const confirmWriters = () => {
-    if (!moveId || !reviewWriters) return;
+    if (!moveId || !review) return;
     run.confirm.mutate(
       {
         id: moveId,
-        body: {
-          writers_revision: reviewRevision,
-          confirmed_writers: reviewWriters.map(writer => writer.id),
-        },
+        body: sessionMoveWritersConfirmation(review),
       },
       {
         onSuccess: () => setDraft(previous => ({ ...previous, review: null, notice: null })),
         onError: error => {
           const writers = sessionMoveChangedWriters(error);
           if (writers.length === 0) return;
-          const revision = sessionMoveChangedRevision(error) ?? reviewRevision + 1;
+          const revision = sessionMoveChangedRevision(error) ?? review.revision + 1;
           setDraft(previous => ({
             ...previous,
-            review: { revision, writers },
+            review: { revision, current: [...writers], confirmed: review.confirmed },
             notice: "changed-again",
           }));
         },
