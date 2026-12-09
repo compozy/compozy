@@ -94,6 +94,7 @@ function MoveDialogContent({
       capture={dialog.capture}
       committed={progress?.committed ?? false}
       error={dialog.error}
+      canSubmit={phase !== "choose" || dialog.model.canSubmit}
       loading={dialog.loading}
       message={dialog.message}
       notes={model.notes}
@@ -127,6 +128,7 @@ function MoveDialogContent({
         progress?.note ??
         (progress?.committed ? `Waiting for ${dialog.targetName} to start the session.` : null)
       }
+      targetLoading={dialog.targetLoading}
       targets={dialog.targets}
       writers={dialog.writers}
       writersNotice={dialog.writersNotice}

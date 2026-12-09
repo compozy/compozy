@@ -100,7 +100,7 @@ function movedBanner(scene: MovedScene): ReactNode {
   const target: SessionMovedBannerProps["target"] = {
     ...MOVE_TARGET_DEVBOX,
     status: scene.status,
-    lastSeen: scene.chain ? MOVE_STUDIO_COMPUTER : null,
+    openOn: scene.chain ? MOVE_STUDIO_COMPUTER : null,
     lastSeenLabel: scene.lastSeenLabel ?? null,
   };
   return (

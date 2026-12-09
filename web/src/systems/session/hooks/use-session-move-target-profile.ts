@@ -8,6 +8,7 @@ import type { SessionMovePreflightResponse } from "../adapters/session-move-api"
 import {
   preflightTargetProfile,
   sessionMoveProfileChoice,
+  targetPreflightMatches,
   withTargetPreflight,
 } from "../lib/session-move-preflight-view";
 import { sessionMoveTargetPreflightOptions } from "../lib/session-move-query-options";
@@ -61,7 +62,8 @@ export function useSessionMoveTargetProfile(input: UseSessionMoveTargetProfileIn
       profileId !== null
     )
   );
-  const response = profileId !== null ? withTargetPreflight(preflight, targeted.data) : preflight;
+  const response =
+    profileId !== null ? withTargetPreflight(preflight, targeted.data, targetId) : preflight;
   const options = profiles.data
     ? activeProfiles(profiles.data).map(profile => ({ id: profile.id, name: profile.name }))
     : undefined;
@@ -73,10 +75,18 @@ export function useSessionMoveTargetProfile(input: UseSessionMoveTargetProfileIn
   return {
     /** The preflight that the dialog shows and the start request reads. */
     response,
-    /** The chosen profile's preflight is still reading. */
+    /** The chosen profile's preflight is still reading: the target row shows as loading. */
     pending: profileId !== null && targeted.isPending,
-    /** The start request may use `response`: no chosen profile waits for its own preflight. */
-    ready: profileId === null || targeted.data !== undefined,
+    /**
+     * The start request may use `response`: no profile was chosen, or the chosen profile's own
+     * read answers for this computer and this profile. A refusal or a read still running is not.
+     */
+    ready:
+      profileId === null ||
+      (!targeted.isFetching && targetPreflightMatches(targeted.data, targetId, profileId)),
+    /** Rereads the chosen profile's preflight, when one is chosen (a stale release preview). */
+    refetch: (): Promise<unknown> =>
+      profileId !== null ? targeted.refetch() : Promise.resolve(undefined),
     error: profileId !== null && targeted.error instanceof Error ? targeted.error.message : null,
     choice,
   };

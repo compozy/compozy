@@ -46,7 +46,7 @@ import {
 import type { SessionPayload } from "../../types";
 import { sessionKeys } from "../query-keys";
 import { applySessionMoveEventsToCache, entriesSessionMoveEvents } from "../session-move-events";
-import { invalidateSessionMoveQueries } from "../session-move-query-options";
+import { invalidateSessionMoveQueries, sessionMoveKeys } from "../session-move-query-options";
 import { sessionMenuTree, type SessionMenuInput } from "../session-menu-tree";
 import { sessionMoveDialogModel, sessionMoveInitialTarget } from "../session-move-dialog-model";
 import {
@@ -54,6 +54,7 @@ import {
   sessionMoveProfileChoice,
   sessionMoveStartTarget,
   sessionMoveTargetRows,
+  targetPreflightMatches,
   withTargetPreflight,
 } from "../session-move-preflight-view";
 import {
@@ -69,7 +70,7 @@ import {
   sessionMoveWriters,
   sessionMoveWritersConfirmation,
 } from "../session-move-state";
-import { sessionMoveIgnoredNotes } from "../session-move-view";
+import { sessionMoveCaptureHelp, sessionMoveIgnoredNotes } from "../session-move-view";
 
 const live: SessionPayload = {
   ...primarySessionFixture,
@@ -373,10 +374,11 @@ describe("UT-062: move dialog view model", () => {
       profile: "prof_work",
     });
 
-    const reviewed = withTargetPreflight(response, {
-      ...response,
-      targets: [target({ id: "prof_personal", name: "Personal" })],
-    });
+    const reviewed = withTargetPreflight(
+      response,
+      { ...response, targets: [target({ id: "prof_personal", name: "Personal" })] },
+      "cmp_devbox"
+    );
     expect(sessionMoveStartTarget(reviewed, "cmp_devbox")).toEqual({
       computer: "cmp_devbox",
       profile: "prof_personal",
@@ -386,6 +388,56 @@ describe("UT-062: move dialog view model", () => {
       sessionMoveProfileChoice(preflightTargetProfile(reviewed, "cmp_devbox"), undefined, onChange)
         ?.options
     ).toEqual([{ id: "prof_personal", name: "Personal" }]);
+  });
+
+  // W10: a source-level refusal answers HTTP 200 with no target. It refuses the chosen profile and
+  // never falls back to the first profile's facts; a later read that answers for it recovers.
+  it("Should refuse the chosen profile on a targeted refusal and recover on a matching read", () => {
+    const target = (profile: { id: string; name: string }) => ({
+      computer_id: "cmp_devbox",
+      computer_name: "devbox",
+      status: "connected",
+      eligible: true,
+      profile,
+      release_preview: releasePreviewFixture("sha256:old"),
+    });
+    const response: SessionMovePreflightResponse = {
+      eligible: true,
+      refusal: null,
+      writers: [],
+      monitors: [],
+      targets: [target({ id: "prof_personal", name: "Personal" })],
+    };
+    const refused = withTargetPreflight(
+      response,
+      {
+        eligible: false,
+        refusal: { code: "move_input_queued", message: "Clear or send its queued messages first." },
+        writers: [],
+        monitors: [],
+        targets: [],
+      },
+      "cmp_devbox"
+    );
+    const row = sessionMoveTargetRows(refused!, () => ({
+      platform: "linux_x86_64",
+      iconKind: "server",
+    }))[0];
+    expect(row).toMatchObject({
+      refusal: "Clear or send its queued messages first.",
+      releaseHold: null,
+    });
+    expect(preflightTargetProfile(refused, "cmp_devbox")).toBeNull();
+    expect(sessionMoveStartTarget(refused, "cmp_devbox").profile).toBe("");
+    expect(targetPreflightMatches(undefined, "cmp_devbox", "prof_work")).toBe(false);
+
+    const recovered = { ...response, targets: [target({ id: "prof_work", name: "Work" })] };
+    expect(targetPreflightMatches(recovered, "cmp_devbox", "prof_work")).toBe(true);
+    expect(targetPreflightMatches(recovered, "cmp_studio", "prof_work")).toBe(false);
+    expect(targetPreflightMatches(recovered, "cmp_devbox", "prof_personal")).toBe(false);
+    expect(
+      sessionMoveStartTarget(withTargetPreflight(response, recovered, "cmp_devbox"), "cmp_devbox")
+    ).toEqual({ computer: "cmp_devbox", profile: "prof_work" });
   });
 });
 
@@ -411,6 +463,29 @@ describe("UT-066: ignored-files warning", () => {
   it("Should not warn for a workspace-root session", () => {
     const notes = sessionMoveIgnoredNotes(MOVE_IGNORED_WORKSPACE_ROOT);
     expect(notes.map(note => note.kind)).toEqual(["checkout-keeps-changes", "ignored-not-copied"]);
+  });
+
+  // W9, BR-10: the card's help says ignored files stay only for a kept workspace root. A managed
+  // worktree names the items deleted with it, in the dialog's own words.
+  it("Should keep ignored files on the source in the card help only for a workspace root", () => {
+    const worktree = sessionMoveCaptureHelp(
+      sessionMoveIgnoredNotes(MOVE_IGNORED_WORKTREE),
+      "MacBook",
+      "devbox"
+    );
+    expect(worktree).toContain("Ignored files such as .env are not copied.");
+    expect(worktree).toContain(
+      "4 ignored items (312 MB) in the worktree on MacBook are deleted when the worktree is removed."
+    );
+    expect(worktree).not.toMatch(/stay (in your checkout )?on MacBook\./);
+
+    const root = sessionMoveCaptureHelp(
+      sessionMoveIgnoredNotes(MOVE_IGNORED_WORKSPACE_ROOT),
+      "MacBook",
+      "devbox"
+    );
+    expect(root).toContain("They stay in your checkout on MacBook.");
+    expect(root).not.toContain("deleted");
   });
 });
 
@@ -504,32 +579,41 @@ describe("Move status of the source copy", () => {
     expect(sessionMovedTargetName(computerMoveFixture({ phase: "committed" }))).toBeNull();
   });
 
-  // C2, ADR-003 §6: "Open on" follows the chain through the controller, not the first hop only.
-  it("Should open the end of the chain after A → B → C, and the target when the chain stops at A", () => {
+  // C2, ADR-003 §6: "Open on" follows the chain through the controller, not the first hop only,
+  // and "Last seen" binds to the resolver's own stop flag and location (W13).
+  it("Should open the end of the chain and name the last verified location only when it stopped", () => {
     const moved = computerMoveFixture();
     const studio = {
       computer_id: "cmp_studio",
       computer_name: "studio",
       session_id: "sess-c7e210",
     };
+    const devbox = {
+      computerId: moved.target.computer_id,
+      computerName: moved.target.computer_name,
+      sessionId: moved.target.session_id,
+    };
+    // A → B → C resolved: C opens and nothing reads "Last seen".
     expect(sessionMovedDestination(moved, { hops: 2, last_seen: false, location: studio })).toEqual(
-      {
-        computerId: "cmp_studio",
-        computerName: "studio",
-        sessionId: "sess-c7e210",
-        beyondTarget: true,
-        lastSeen: false,
-      }
+      { computerId: "cmp_studio", computerName: "studio", sessionId: "sess-c7e210", lastSeen: null }
     );
     // C is unreachable: B is the last verified location, which is this copy's own target.
     expect(
       sessionMovedDestination(moved, { hops: 1, last_seen: true, location: moved.target })
-    ).toMatchObject({ sessionId: moved.target.session_id, beyondTarget: false, lastSeen: true });
-    // B is unreachable: the chain stops at this copy, so "Open on" keeps its own target.
+    ).toEqual({ ...devbox, lastSeen: devbox });
+    // B is unreachable: the resolver verified only this copy. "Open on" keeps its own target and
+    // "Last seen" names the location the resolver returned, never B.
     expect(
       sessionMovedDestination(moved, { hops: 0, last_seen: true, location: moved.source })
-    ).toMatchObject({ computerId: moved.target.computer_id, beyondTarget: false });
-    expect(sessionMovedDestination(moved, undefined).sessionId).toBe(moved.target.session_id);
+    ).toEqual({
+      ...devbox,
+      lastSeen: {
+        computerId: moved.source.computer_id,
+        computerName: moved.source.computer_name || moved.source.computer_id,
+        sessionId: moved.source.session_id,
+      },
+    });
+    expect(sessionMovedDestination(moved, undefined)).toEqual({ ...devbox, lastSeen: null });
   });
 });
 
@@ -658,6 +742,8 @@ describe("UT-065: a session.moved event seals the open copy", () => {
     const lensKey = keys.byId(live.id, "default");
     queryClient.setQueryData<SessionPayload>(detailKey, live);
     queryClient.setQueryData<SessionPayload>(lensKey, live);
+    const chainKey = sessionMoveKeys.chain("cmp_studio", "sess-older-copy");
+    queryClient.setQueryData(chainKey, { hops: 1, last_seen: false, location: {} });
     const entries = [
       {
         message: {
@@ -701,6 +787,8 @@ describe("UT-065: a session.moved event seals the open copy", () => {
       expect(sessionMovedTargetName(sealed?.computer_move)).toBe("devbox");
       expect(sealed?.archived_at).not.toBeNull();
     }
+    // W12: a hop can extend any chain an open moved copy resolved, so every chain rereads.
+    expect(queryClient.getQueryState(chainKey)?.isInvalidated).toBe(true);
   });
 
   it("Should put a changed writer list under review and reread on an agent proposal", () => {

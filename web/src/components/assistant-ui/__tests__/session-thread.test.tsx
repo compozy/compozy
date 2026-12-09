@@ -1425,6 +1425,44 @@ describe("SessionThread transcript states", () => {
       );
     });
 
+    // W14: the copy budget fit no entry. The block still says what was left out, and reads no
+    // rows that would pose as an unavailable source.
+    it("Should say what the copy left out when it copied no entry", async () => {
+      const user = userEvent.setup();
+      const moved = movedCopy({
+        inherited_message_count: 0,
+        copy_omitted_count: 1,
+        replay_message_count: 0,
+        replay_omitted_count: 0,
+      });
+      const fetchMock = stubInheritedFetch(moved.id, () => jsonResponse(inheritedPage([], null)));
+      renderThreadState({
+        status: "success",
+        origin: { origin: null, inherited: sessionInheritedView(moved, fixtureWorkspaceId()) },
+      });
+
+      const toggle = await screen.findByTestId("session-inherited-toggle");
+      expect(toggle).toHaveTextContent("Earlier conversation");
+      await user.click(toggle);
+      const panel = await screen.findByTestId("session-inherited-panel");
+      expect(within(panel).getByTestId("session-inherited-not-copied")).toHaveTextContent(
+        "1 earlier item was not copied."
+      );
+      expect(within(panel).queryByTestId("session-inherited-unavailable")).not.toBeInTheDocument();
+      expect(within(panel).queryByTestId("session-inherited-agent-line")).not.toBeInTheDocument();
+      expect(inheritedCalls(fetchMock)).toHaveLength(0);
+    });
+
+    it("Should omit a moved copy's block when the conversation was empty", () => {
+      const moved = movedCopy({
+        inherited_message_count: 0,
+        copy_omitted_count: 0,
+        replay_message_count: 0,
+        replay_omitted_count: 0,
+      });
+      expect(sessionInheritedView(moved, fixtureWorkspaceId())).toBeNull();
+    });
+
     it("Should omit the block when the derive carried nothing", async () => {
       const { origin } = inheritedChild({ inherited_message_count: 0 });
       renderThreadState({ status: "success", origin });

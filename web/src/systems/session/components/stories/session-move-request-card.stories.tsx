@@ -7,6 +7,7 @@ import {
   MOVE_NOTES_WARNINGS,
   MOVE_PROFILES,
   MOVE_TARGET_DEVBOX_DEFAULT,
+  MOVE_TARGET_DEVBOX_RELEASE,
   MOVE_TARGET_OFFLINE,
   MOVE_TARGET_STUDIO,
   MOVE_WRITERS,
@@ -69,6 +70,17 @@ export const Confirming: Story = {
     writers: MOVE_WRITERS,
     notes: MOVE_NOTES_WARNINGS,
     profile: { value: "prof_work", options: MOVE_PROFILES, onChange: fn() },
+  },
+};
+
+/** Confirming over a kept worktree: the dialog's release block and "Release and move". */
+export const ConfirmingReleaseHold: Story = {
+  args: {
+    status: "confirming",
+    targets: [MOVE_TARGET_DEVBOX_RELEASE, MOVE_TARGET_STUDIO],
+    selectedId: MOVE_TARGET_DEVBOX_RELEASE.computerId,
+    releaseHold: MOVE_TARGET_DEVBOX_RELEASE.releaseHold,
+    confirmLabel: "Release and move",
   },
 };
 

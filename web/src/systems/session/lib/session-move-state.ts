@@ -71,40 +71,49 @@ export function sessionMovedTargetName(move: MoveOf): string | null {
   return source?.phase === "moved" ? source.target.computer_name : null;
 }
 
-/** Where "Open on" leads from a moved copy (C2, ADR-003 §6). */
-export interface SessionMovedDestination {
+/** A session copy on one computer, as the chain resolver names it. */
+export interface SessionMoveChainParty {
   computerId: string;
   computerName: string;
   sessionId: string;
-  /** The session moved on from this copy's target: the banner names this computer instead. */
-  beyondTarget: boolean;
-  /** The chain stopped before its end: this is the last verified location. */
-  lastSeen: boolean;
+}
+
+/** Where "Open on" leads from a moved copy (C2, ADR-003 §6). */
+export interface SessionMovedDestination extends SessionMoveChainParty {
+  /**
+   * The chain stopped early (`last_seen`): the last location the resolver verified. Null when
+   * the chain resolved to its end or no answer exists yet.
+   */
+  lastSeen: SessionMoveChainParty | null;
+}
+
+function chainParty(at: SessionMoveLocationResponse["location"]): SessionMoveChainParty {
+  return {
+    computerId: at.computer_id,
+    computerName: at.computer_name || at.computer_id,
+    sessionId: at.session_id,
+  };
 }
 
 /**
- * The computer and session that "Open on" opens: the end of the chain the controller resolved,
- * else this copy's own target. A chain that stopped at this copy (its target unreadable) falls
- * back to the target, which the registry status then marks offline or unlinked.
+ * The computer and session that "Open on" opens, bound to the resolver's answer. A complete chain
+ * opens its end. A chain that stopped after a hop opens the last verified location and names it
+ * "Last seen". A chain that stopped at this copy verified only this copy: "Open on" keeps this
+ * copy's own target, whose registry status then marks it offline or unlinked.
  */
 export function sessionMovedDestination(
   move: ComputerMovePayload,
   location: SessionMoveLocationResponse | null | undefined
 ): SessionMovedDestination {
-  const target = {
+  const target: SessionMoveChainParty = {
     computerId: move.target.computer_id,
     computerName: move.target.computer_name,
     sessionId: move.target.session_id,
   };
-  if (!location || location.hops === 0) return { ...target, beyondTarget: false, lastSeen: false };
-  const at = location.location;
-  return {
-    computerId: at.computer_id,
-    computerName: at.computer_name || at.computer_id,
-    sessionId: at.session_id,
-    beyondTarget: at.computer_id !== target.computerId || at.session_id !== target.sessionId,
-    lastSeen: location.last_seen,
-  };
+  if (!location) return { ...target, lastSeen: null };
+  const at = chainParty(location.location);
+  const open = location.hops > 0 ? at : target;
+  return { ...open, lastSeen: location.last_seen ? at : null };
 }
 
 const WORKTREE_REASONS: ReadonlySet<string> = new Set<SessionMovedWorktreeReason>([

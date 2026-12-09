@@ -32,8 +32,9 @@ export const sessionMoveKeys = {
       targetComputer,
       profileId,
     ] as const,
+  chains: () => [...sessionMoveKeys.all, "chain"] as const,
   chain: (sourceComputer: ComputerId, sessionId: string) =>
-    [...sessionMoveKeys.all, "chain", sourceComputer, sessionId] as const,
+    [...sessionMoveKeys.chains(), sourceComputer, sessionId] as const,
   status: (moveId: string) => [...sessionMoveKeys.all, "status", moveId] as const,
   releasePreview: (computerId: ComputerId, sessionId: string) =>
     [...computerQueryKey(computerId, "session-moves"), "release-preview", sessionId] as const,
@@ -120,7 +121,8 @@ export function sessionMoveStatusOptions(moveId: string | null) {
 
 /**
  * Where a moved copy's session is now (C2): the controller follows the chain from this copy. The
- * banner reads it each time it shows, so a later hop is never stale.
+ * banner reads it each time it shows, every move event this client sees rereads it, and "Open on"
+ * resolves it again at the click, so a later hop is never stale.
  */
 export function sessionMoveChainOptions(
   sourceComputer: ComputerId,

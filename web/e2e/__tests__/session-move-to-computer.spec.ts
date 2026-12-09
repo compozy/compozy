@@ -24,6 +24,8 @@ import {
 const execFileAsync = promisify(execFile);
 
 const MOVE_TIMEOUT = 90_000;
+/** A prompt joins its turn; a gated turn ends only after the test opens its barrier. */
+const TURN_TIMEOUT = MOVE_TIMEOUT * 2;
 
 /** The lab's fixture barriers (`internal/testutil/remotetest/cmd/remotetest/session_move.go`). */
 const BARRIER = {
@@ -31,6 +33,10 @@ const BARRIER = {
   proposeRelease: "propose-release",
   /** Lets the "spawn" turn open its terminal after the move is admitted. */
   spawnRelease: "spawn-release",
+  /** The "hold" turn runs: input sent now queues behind it. */
+  holdStarted: "hold-started",
+  /** Ends the "hold" turn. */
+  holdRelease: "hold-release",
   /** Makes the target's worktree setup hold until `setupRelease`. */
   setupHold: "setup-hold",
   /** The target's setup created it: the move is in `setup_running`. */
@@ -107,10 +113,53 @@ async function openMoveDialog(page: Page, session: Locator, sessionId: string): 
   return dialog;
 }
 
-async function chooseTarget(dialog: Locator, target: { id: string }): Promise<void> {
-  const row = dialog.getByTestId(`session-move-target-${target.id}`);
-  await expect(row).toBeVisible({ timeout: 20_000 });
-  await row.click();
+/**
+ * Chooses the destination in the dialog's picker: the trigger opens a popup list, the option
+ * selects, and the trigger then names the chosen computer.
+ */
+async function chooseTarget(
+  page: Page,
+  dialog: Locator,
+  target: { id: string; name: string }
+): Promise<void> {
+  const trigger = dialog.getByTestId("session-move-target-picker");
+  await expect(trigger).toBeEnabled({ timeout: 20_000 });
+  await trigger.click();
+  const option = page.getByTestId(`session-move-target-${target.id}`);
+  await expect(option).toBeVisible({ timeout: 20_000 });
+  await option.click();
+  await expect(trigger).toHaveAttribute("aria-label", `Destination computer: ${target.name}`);
+}
+
+/**
+ * Runs `body` while a CLI prompt's turn holds at `barrier`. The prompt returns only when its turn
+ * ends, so it starts without an await. `release` opens the barrier. The cleanup opens it if the
+ * body did not, then joins the prompt, so no turn or CLI process outlives the case.
+ */
+async function withHeldTurn(
+  lab: MoveLab,
+  message: string,
+  barrier: string,
+  body: (release: () => Promise<void>) => Promise<void>
+): Promise<void> {
+  const turn = cliSessionPrompt(lab, lab.session_id ?? "", message, { timeout: TURN_TIMEOUT });
+  const joined = turn.then(
+    () => null,
+    (error: unknown) => error
+  );
+  let released = false;
+  const release = async () => {
+    if (released) return;
+    released = true;
+    await openBarrier(lab, barrier);
+  };
+  try {
+    await body(release);
+  } finally {
+    await release();
+    const error = await joined;
+    if (error) throw error;
+  }
 }
 
 function cliEnv(lab: MoveLab): NodeJS.ProcessEnv {
@@ -205,7 +254,7 @@ test.describe("Continue on another computer", () => {
     const target = moveTarget(lab);
     const session = await openSeededSession(page, lab);
     const dialog = await openMoveDialog(page, session, lab.session_id ?? "");
-    await chooseTarget(dialog, target);
+    await chooseTarget(page, dialog, target);
     await expect(dialog.getByText(`Profile on ${target.name}`)).toBeVisible();
     await expect(dialog.getByText("Ignored files such as .env are not copied.")).toBeVisible();
 
@@ -255,7 +304,12 @@ test.describe("Continue on another computer", () => {
     await palette.getByText("Continue on another computer…").first().click();
     const back = page.getByTestId("session-move-dialog");
     await expect(back).toBeVisible();
-    await back.locator('[data-testid^="session-move-target-"]').first().click();
+    // The only other computer is preselected; the picker names it.
+    await expect(back.getByTestId("session-move-target-picker")).toHaveAttribute(
+      "aria-label",
+      /^Destination computer: /,
+      { timeout: 20_000 }
+    );
     await back.getByRole("button", { name: /^Move to / }).click();
     await expect(moved.getByTestId(`session-computer-chip-${target.id}`)).toHaveCount(0, {
       timeout: MOVE_TIMEOUT,
@@ -274,22 +328,27 @@ test.describe("Continue on another computer", () => {
     const session = await openSeededSession(page, lab);
     // The agent calls `compozy__session_computer_move_propose` from its own turn: the tool
     // refuses an operator call. The proposal names no computer, so the only target is preselected.
-    // The proposing turn holds at its barrier. A human prompt here would dismiss the card (BR-7).
-    await cliSessionPrompt(lab, lab.session_id ?? "", "propose");
-    const card = session.getByTestId("session-move-request");
-    await expect(card).toBeVisible({ timeout: 20_000 });
-    await expect(card.getByTestId(`session-move-target-${target.id}`)).toHaveAttribute(
-      "aria-checked",
-      "true"
-    );
+    // The proposing turn holds at its barrier while the test confirms the card. A human prompt
+    // here would dismiss the card (BR-7).
+    await withHeldTurn(lab, "propose", BARRIER.proposeRelease, async release => {
+      const card = session.getByTestId("session-move-request");
+      await expect(card).toBeVisible({ timeout: 20_000 });
+      await expect(card.getByTestId(`session-move-target-${target.id}`)).toHaveAttribute(
+        "aria-checked",
+        "true"
+      );
 
-    await card.getByRole("button", { name: `Move to ${target.name}` }).click();
-    await card.getByRole("button", { name: `Move to ${target.name}` }).click();
-    await expect(session.getByTestId("session-status-move")).toContainText(
-      `Moves to ${target.name} after this turn`,
-      { timeout: 20_000 }
-    );
-    await openBarrier(lab, BARRIER.proposeRelease);
+      // The first click opens the review, the second confirms it.
+      const confirm = card.getByTestId("session-move-request-confirm");
+      await confirm.click();
+      await expect(card).toHaveAttribute("data-status", "confirming");
+      await confirm.click();
+      await expect(session.getByTestId("session-status-move")).toContainText(
+        `Moves to ${target.name} after this turn`,
+        { timeout: 20_000 }
+      );
+      await release();
+    });
     await expect(session.getByTestId(`session-computer-chip-${target.id}`)).toBeVisible({
       timeout: MOVE_TIMEOUT,
     });
@@ -329,17 +388,30 @@ test.describe("Continue on another computer", () => {
   test("E2E-005 a queued message refuses the move before anything stops", async ({ page, lab }) => {
     const target = moveTarget(lab);
     const session = await openSeededSession(page, lab);
-    await cliSessionPrompt(lab, lab.session_id ?? "", "hold");
-    await cliSessionPrompt(lab, lab.session_id ?? "", "echo");
-    const dialog = await openMoveDialog(page, session, lab.session_id ?? "");
-    await expect(dialog.getByTestId("session-move-refusal")).toContainText(
-      "Clear or send its queued messages first.",
-      { timeout: 20_000 }
-    );
-    await expect(dialog.getByRole("button", { name: `Move to ${target.name}` })).toHaveCount(0);
-    // Nothing started: the source keeps its composer.
-    await page.keyboard.press("Escape");
-    await expect(session.getByRole("textbox", { name: "Session prompt" })).toBeVisible();
+    // "hold" keeps its turn running until the test releases it, so "echo" queues behind it and
+    // stays queued across the refusal.
+    await withHeldTurn(lab, "hold", BARRIER.holdRelease, async release => {
+      await awaitBarrier(lab, BARRIER.holdStarted);
+      const queued = cliSessionPrompt(lab, lab.session_id ?? "", "echo", {
+        queue: true,
+        timeout: TURN_TIMEOUT,
+      }).then(
+        () => null,
+        (error: unknown) => error
+      );
+      const dialog = await openMoveDialog(page, session, lab.session_id ?? "");
+      await expect(dialog.getByTestId("session-move-refusal")).toContainText(
+        "Clear or send its queued messages first.",
+        { timeout: 20_000 }
+      );
+      await expect(dialog.getByRole("button", { name: `Move to ${target.name}` })).toHaveCount(0);
+      // Nothing started: the source keeps its composer.
+      await page.keyboard.press("Escape");
+      await expect(session.getByRole("textbox", { name: "Session prompt" })).toBeVisible();
+      await release();
+      const error = await queued;
+      if (error) throw error;
+    });
   });
 
   test("E2E-006 new writers during the turn ask for a review before the freeze", async ({
@@ -350,15 +422,16 @@ test.describe("Continue on another computer", () => {
     const session = await openSeededSession(page, lab);
     // "spawn" holds the turn at its barrier. The move is admitted during the hold, then the turn
     // opens a session-owned terminal, so the turn end finds a writer the operator did not confirm.
-    await cliSessionPrompt(lab, lab.session_id ?? "", "spawn");
-    const dialog = await openMoveDialog(page, session, lab.session_id ?? "");
-    await chooseTarget(dialog, target);
-    await dialog.getByRole("button", { name: `Move to ${target.name}` }).click();
-    await expect(session.getByTestId("session-status-move")).toContainText(
-      `Moves to ${target.name} after this turn`,
-      { timeout: 20_000 }
-    );
-    await openBarrier(lab, BARRIER.spawnRelease);
+    await withHeldTurn(lab, "spawn", BARRIER.spawnRelease, async release => {
+      const dialog = await openMoveDialog(page, session, lab.session_id ?? "");
+      await chooseTarget(page, dialog, target);
+      await dialog.getByRole("button", { name: `Move to ${target.name}` }).click();
+      await expect(session.getByTestId("session-status-move")).toContainText(
+        `Moves to ${target.name} after this turn`,
+        { timeout: 20_000 }
+      );
+      await release();
+    });
 
     // S7: `pending{writers_changed}` and the public confirm route.
     await expect(session.getByTestId("session-status-move")).toContainText(

@@ -224,20 +224,47 @@ export function preflightTargetProfile(
 
 /**
  * The all-computers preflight with one target replaced by its own preflight for a chosen profile
- * (C3). The writers, capture and monitors stay from the session-wide read.
+ * (C3). The writers, capture and monitors stay from the session-wide read. A targeted read that
+ * answers a refusal with no target (HTTP 200, a source-level refusal) refuses the chosen profile:
+ * the row keeps none of the old profile's facts, so the move cannot start with them.
  */
 export function withTargetPreflight(
   response: SessionMovePreflightResponse | undefined,
-  targeted: SessionMovePreflightResponse | undefined
+  targeted: SessionMovePreflightResponse | undefined,
+  targetId: string | null
 ): SessionMovePreflightResponse | undefined {
-  const fresh = targeted?.targets[0];
-  if (!response || !fresh) return response;
+  if (!response || !targeted || targetId === null) return response;
+  const fresh = targeted.targets.find(target => target.computer_id === targetId);
   return {
     ...response,
-    targets: response.targets.map(target =>
-      target.computer_id === fresh.computer_id ? fresh : target
-    ),
+    targets: response.targets.map(target => {
+      if (target.computer_id !== targetId) return target;
+      if (fresh) return fresh;
+      return {
+        computer_id: target.computer_id,
+        computer_name: target.computer_name,
+        status: target.status,
+        eligible: false,
+        refusal: targeted.refusal ?? {
+          code: "move_preflight_refused",
+          message: `Couldn't check ${target.computer_name || target.computer_id} for this profile.`,
+        },
+      };
+    }),
   };
+}
+
+/**
+ * The targeted read answers for the chosen computer and the chosen profile: only then may the
+ * start request use it (C3).
+ */
+export function targetPreflightMatches(
+  targeted: SessionMovePreflightResponse | undefined,
+  targetId: string | null,
+  profileId: string
+): boolean {
+  const fresh = targeted?.targets.find(target => target.computer_id === targetId);
+  return fresh !== undefined && fresh.profile?.id?.trim() === profileId;
 }
 
 /**

@@ -12,6 +12,7 @@ import type { ComputerId } from "@/lib/computer-scope";
 
 import type { ComputerMovePayload, ComputerMoveWritersPayload, SessionPayload } from "../types";
 import { sessionKeys } from "./query-keys";
+import { sessionMoveKeys } from "./session-move-query-options";
 
 export const SESSION_MOVE_EVENT_TYPES: ReadonlySet<string> = new Set([
   "session.move.requested",
@@ -194,7 +195,8 @@ export function applySessionMoveEvent(
 
 /**
  * Writes the move events into every cached read of this session on this computer (the detail
- * read and each profile lens), then rereads the session and the catalogs that list it.
+ * read and each profile lens), then rereads the session, the catalogs that list it and every
+ * resolved move chain.
  */
 export function applySessionMoveEventsToCache(
   queryClient: QueryClient,
@@ -221,4 +223,6 @@ export function applySessionMoveEventsToCache(
   void queryClient.invalidateQueries({ queryKey: keys.detail(workspaceId, sessionId) });
   void queryClient.invalidateQueries({ queryKey: keys.workspaceLists(workspaceId) });
   void queryClient.invalidateQueries({ queryKey: keys.workspaceLists("") });
+  // A hop anywhere can extend the chain an open moved copy resolved (C2): every banner rereads.
+  void queryClient.invalidateQueries({ queryKey: sessionMoveKeys.chains() });
 }

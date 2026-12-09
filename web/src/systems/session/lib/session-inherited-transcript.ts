@@ -38,6 +38,8 @@ export interface SessionInheritedView {
    * Its rows come from the copy itself, so the block always loads.
    */
   notCopiedLine?: string | null;
+  /** The copy holds no entry: every earlier item was left out, so the rows read empty. */
+  nothingCopied?: boolean;
 }
 
 type SessionDerivation = NonNullable<SessionPayload["derivation"]>;
@@ -60,6 +62,7 @@ function agentLine(derivation: SessionDerivation): string | null {
   const received = nonNegative(derivation.replay_message_count);
   if (received === null) return null;
   const total = received + (nonNegative(derivation.replay_omitted_count) ?? 0);
+  if (total === 0) return null;
   if (received < total) {
     return `The agent gets the last ${received.toLocaleString()} of ${messages(total)}.`;
   }
@@ -84,15 +87,20 @@ function movedInheritedView(
   workspaceId: string
 ): SessionInheritedView | null {
   const count = nonNegative(derivation.inherited_message_count);
-  if (count === 0) return null;
   const omitted = nonNegative(derivation.copy_omitted_count) ?? 0;
+  // A really empty conversation shows nothing. A copy that fit no entry still says what it left out.
+  if (count === 0 && omitted === 0) return null;
   return {
     sessionId: session.id,
     workspaceId,
-    label: count === null ? "Earlier conversation" : `Earlier conversation · ${messages(count)}`,
+    label:
+      count === null || count === 0
+        ? "Earlier conversation"
+        : `Earlier conversation · ${messages(count)}`,
     agentLine: agentLine(derivation),
     nativeClone: false,
     notCopiedLine: omitted > 0 ? `${items(omitted)} not copied.` : null,
+    nothingCopied: count === 0,
   };
 }
 

@@ -28,7 +28,8 @@ const (
 )
 
 // The source agent answers the echo, hold, propose and spawn prompts. The target agent answers the
-// arrival prompt. "hold" keeps the turn running, so a move waits for it (E2E-005). "propose" calls
+// arrival prompt. "hold" marks its turn as running at the hold-started barrier and keeps it running
+// until the hold-release barrier, so input sent meanwhile queues (E2E-005). "propose" calls
 // the agent's proposal tool through the hosted native tools, then holds that same turn at the
 // propose barrier (E2E-003). "spawn" holds the turn at the spawn barrier, then opens a
 // session-owned terminal: a move admitted during the hold sees a new writer at the turn end
@@ -41,7 +42,7 @@ const moveFixtureTemplate = `{
   "turns":[
     {"name":"echo","match":{"user_text":"echo"},"steps":[{"kind":"assistant","text":"echo from the source"}]},
     {"name":"hold","match":{"user_text":"hold"},"steps":[
-      {"kind":"command_exec","command":"sleep","args":["8"]},
+      {"kind":"command_exec","command":"sh","args":["-c",{{hold_barrier}}]},
       {"kind":"assistant","text":"held turn done"}]},
     {"name":"propose","match":{"user_text":"propose"},"steps":[
       {"kind":"native_tool_call","tool_id":"compozy__session_computer_move_propose","tool_call_id":"e2e-move-proposal",
@@ -66,6 +67,9 @@ const (
 	moveProposeRelease = "propose-release"
 	// moveSpawnRelease lets the "spawn" turn open its terminal after the move is admitted.
 	moveSpawnRelease = "spawn-release"
+	// moveHoldStarted marks the "hold" turn as running. moveHoldRelease ends that turn.
+	moveHoldStarted = "hold-started"
+	moveHoldRelease = "hold-release"
 	// moveSetupHold makes the target's worktree setup wait: it touches moveSetupStarted, then waits
 	// for moveSetupRelease. Without moveSetupHold the setup does nothing.
 	moveSetupHold    = "setup-hold"
@@ -85,6 +89,8 @@ func moveFixture(f *fixture, barriers string) string {
 	return strings.NewReplacer(
 		"{{propose_barrier}}", encode(moveBarrierWait(barriers, moveProposeRelease)),
 		"{{spawn_barrier}}", encode(moveBarrierWait(barriers, moveSpawnRelease)),
+		"{{hold_barrier}}", encode(fmt.Sprintf("touch %s; %s",
+			shellQuote(filepath.Join(barriers, moveHoldStarted)), moveBarrierWait(barriers, moveHoldRelease))),
 	).Replace(moveFixtureTemplate)
 }
 

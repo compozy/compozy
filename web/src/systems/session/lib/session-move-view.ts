@@ -161,6 +161,31 @@ export function sessionMoveIgnoredNotes(facts: SessionMoveIgnoredFacts): Session
 }
 
 /**
+ * The "About what moves" help of the agent's card, in the dialog's note words (BR-10). Ignored
+ * files never move. Only a workspace-root checkout keeps them on the source. A managed worktree
+ * deletes its counted ignored items when the source removes it.
+ */
+export function sessionMoveCaptureHelp(
+  notes: readonly SessionMoveNote[],
+  source: string,
+  target: string
+): string {
+  const lines = [sessionMoveNoteText({ kind: "ignored-not-copied" }, source, target)];
+  for (const note of notes) {
+    if (note.kind === "checkout-keeps-changes") {
+      lines.push(
+        `They stay in your checkout on ${source}.`,
+        sessionMoveNoteText(note, source, target)
+      );
+    } else if (note.kind === "ignored-deleted") {
+      lines.push(sessionMoveNoteText(note, source, target));
+    }
+  }
+  lines.push(`Your copy on ${source} stays readable.`);
+  return lines.join(" ");
+}
+
+/**
  * A move the session status line shows: `after-turn` waits for the running turn, `review` asks
  * again because the writers changed (Q21), `moving` runs, and `waiting` is committed and waits
  * for the target to start the session.

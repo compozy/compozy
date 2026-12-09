@@ -35,14 +35,14 @@ export const TargetOffline: Story = {
 /** devbox is no longer linked: Fork is the only action. */
 export const TargetUnlinked: Story = { args: { target: { ...devbox, status: "unlinked" } } };
 
-/** The session moved on to studio: Open goes to the last computer known to hold it. */
+/** The session moved on to studio: Open goes to where the chain ends now. */
 export const ChainResolved: Story = {
-  args: { target: { ...devbox, lastSeen: MOVE_STUDIO_COMPUTER } },
+  args: { target: { ...devbox, openOn: MOVE_STUDIO_COMPUTER } },
 };
 
-/** The chain could not be resolved past devbox. */
+/** The chain stopped after studio: studio is the last location the resolver verified. */
 export const ChainUnresolved: Story = {
-  args: { target: { ...devbox, status: "offline", lastSeen: MOVE_STUDIO_COMPUTER } },
+  args: { target: { ...devbox, openOn: MOVE_STUDIO_COMPUTER, lastSeen: MOVE_STUDIO_COMPUTER } },
 };
 
 /** The worktree was kept because files changed after the move. */

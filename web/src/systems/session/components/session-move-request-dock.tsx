@@ -41,7 +41,9 @@ function SessionMoveRequestCard({
   return (
     <SessionMoveRequestCardView
       agentName={agentName}
+      canConfirm={dialog.model.canSubmit}
       capture={dialog.capture}
+      confirmLabel={dialog.model.primaryLabel}
       continuationPrompt={request.continuation_prompt}
       error={dock.error}
       errorAction={dock.errorAction}
@@ -55,10 +57,13 @@ function SessionMoveRequestCard({
       profile={dialog.profile}
       progressLabel={dialog.progress?.steps.find(step => step.status === "running")?.title ?? null}
       reason={request.reason}
+      releaseHold={dialog.model.releaseHold}
+      releaseStale={dialog.releaseStale}
       selectedId={dialog.selectedId}
       source={dialog.source}
       sourceName={dialog.source.name}
       status={dock.status}
+      targetLoading={dialog.targetLoading}
       targets={dialog.targets}
       writers={dialog.writers}
       writersNotice={dialog.writersNotice}

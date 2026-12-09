@@ -39,7 +39,7 @@ export function SessionInheritedConversation({
   messageComponents,
 }: SessionInheritedConversationProps) {
   const panelId = useId();
-  const transcript = useSessionInheritedTranscript(inherited, expanded);
+  const transcript = useSessionInheritedTranscript(inherited, expanded && !inherited.nothingCopied);
   return (
     <section
       aria-label="Earlier conversation"
@@ -73,12 +73,14 @@ export function SessionInheritedConversation({
               {inherited.notCopiedLine}
             </p>
           ) : null}
-          <InheritedBody
-            messageComponents={messageComponents}
-            sourceSessionId={sourceSessionId}
-            transcript={transcript}
-            workspaceId={inherited.workspaceId}
-          />
+          {inherited.nothingCopied ? null : (
+            <InheritedBody
+              messageComponents={messageComponents}
+              sourceSessionId={sourceSessionId}
+              transcript={transcript}
+              workspaceId={inherited.workspaceId}
+            />
+          )}
         </div>
       ) : null}
     </section>

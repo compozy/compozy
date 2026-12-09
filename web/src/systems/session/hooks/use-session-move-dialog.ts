@@ -31,7 +31,11 @@ import {
   subscribeSessionMoveArrival,
 } from "../lib/session-move-query-options";
 import { sessionMoveWriters } from "../lib/session-move-state";
-import type { SessionMoveDialogPhase, SessionMoveWritersNotice } from "../lib/session-move-view";
+import type {
+  SessionMoveDialogPhase,
+  SessionMoveTargetRow,
+  SessionMoveWritersNotice,
+} from "../lib/session-move-view";
 import { hasActivePrompt } from "../lib/session-running";
 import type { ComputerMoveWriterPayload, SessionPayload } from "../types";
 import { useSessionMoveComputers } from "./use-session-move-computers";
@@ -84,6 +88,19 @@ function releaseInput(response: SessionMovePreflightResponse | undefined, target
     : null;
 }
 
+/** The chosen row while its profile's preflight reads: name and status only. */
+function loadingRow(row: SessionMoveTargetRow, selectedId: string | null): SessionMoveTargetRow {
+  if (row.computerId !== selectedId) return row;
+  return {
+    ...row,
+    clone: null,
+    derivedBranch: null,
+    runtimeFallback: null,
+    releaseHold: null,
+    defaultProfile: null,
+  };
+}
+
 function moveDialogModel(
   input: UseSessionMoveDialogInput,
   draft: DialogDraft,
@@ -91,12 +108,15 @@ function moveDialogModel(
   preflight: SessionMovePreflightResponse | undefined,
   moveId: string | null,
   status: SessionMoveStatusResponse | undefined,
-  selectedId: string | null
+  selectedId: string | null,
+  /** The chosen profile's preflight reads: the chosen row shows none of the old profile's facts. */
+  targetLoading: boolean
 ) {
   const { source } = input;
   const response = preflight;
   const accessReason = sessionMoveAccessReason(response?.refusal?.code);
-  const rows = response ? sessionMoveTargetRows(response, computers.mark) : [];
+  const read = response ? sessionMoveTargetRows(response, computers.mark) : [];
+  const rows = targetLoading ? read.map(row => loadingRow(row, selectedId)) : read;
   const model = sessionMoveDialogModel({
     targets: rows,
     selectedId,
@@ -181,7 +201,7 @@ function moveDialogActions({
   setDraft,
   moveId,
   preflight,
-  profileReady,
+  canStart,
   run,
   view,
   queryClient,
@@ -190,9 +210,10 @@ function moveDialogActions({
   draft: DialogDraft;
   setDraft: Dispatch<SetStateAction<DialogDraft>>;
   moveId: string | null;
+  /** The preflight on screen. `refetch` rereads every read that feeds it. */
   preflight: { data: SessionMovePreflightResponse | undefined; refetch: () => unknown };
-  /** The chosen profile's preflight is ready: the start request may use `preflight.data`. */
-  profileReady: boolean;
+  /** The start request may use `preflight.data` now (C3, a stale release preview). */
+  canStart: boolean;
   run: ReturnType<typeof useSessionMoveRun>;
   view: ReturnType<typeof moveDialogModel>;
   queryClient: ReturnType<typeof useQueryClient>;
@@ -213,7 +234,7 @@ function moveDialogActions({
     }
   };
   const submit = () => {
-    if (!model.target || !model.canSubmit || !profileReady) return;
+    if (!model.target || !model.canSubmit || !canStart) return;
     const target = model.target;
     run.start.mutate(
       {
@@ -222,7 +243,10 @@ function moveDialogActions({
         target: sessionMoveStartTarget(preflight.data, target.computerId),
         message: draft.message.trim(),
         add_project: target.clone ? true : undefined,
-        release_retained: releaseInput(preflight.data, target.computerId),
+        // W8: only the hold that both surfaces render with its files ("Release and move").
+        release_retained: model.releaseHold
+          ? releaseInput(preflight.data, target.computerId)
+          : null,
         confirmed_writers: startWriters.map(writer => writer.id),
         ...(input.requestId ? { request_id: input.requestId } : {}),
         idempotency_key: `web-${createClientId()}`,
@@ -322,16 +346,30 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
     scope: computers.scope,
   });
   const response = profile.response;
-  const view = moveDialogModel(input, draft, computers, response, moveId, status, chosenId);
+  const view = moveDialogModel(
+    input,
+    draft,
+    computers,
+    response,
+    moveId,
+    status,
+    chosenId,
+    profile.pending
+  );
   const { accessReason, selectedId, progress } = view;
   useMoveArrival(input, moveId, computers.scope, queryClient);
+  // W11: after a stale release preview, confirm waits until the fresh files and digest render.
+  const canStart = profile.ready && !preflight.isFetching;
   const actions = moveDialogActions({
     input,
     draft,
     setDraft,
     moveId,
-    preflight: { data: response, refetch: preflight.refetch },
-    profileReady: profile.ready,
+    preflight: {
+      data: response,
+      refetch: () => Promise.all([preflight.refetch(), profile.refetch()]),
+    },
+    canStart,
     run,
     view,
     queryClient,
@@ -350,7 +388,10 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
     targets: view.rows,
     selectedId,
     select: (computerId: string) => setDraft(previous => ({ ...previous, choice: computerId })),
-    model: view.model,
+    /** `canSubmit` also waits for the chosen profile's read and a release preview reread. */
+    model: { ...view.model, canSubmit: view.model.canSubmit && canStart },
+    /** The chosen profile's preflight reads: the target row shows as loading. */
+    targetLoading: profile.pending,
     /** The target profile line (C3): the target's profiles, the reviewed one selected. */
     profile: profile.choice,
     capture: sessionMoveCaptureView(response?.capture),

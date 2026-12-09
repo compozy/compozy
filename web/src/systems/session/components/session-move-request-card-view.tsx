@@ -15,6 +15,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Skeleton,
   Spinner,
 } from "@compozy/ui";
 
@@ -23,10 +24,12 @@ import {
   type SessionMoveComputer,
   type SessionMoveNote,
   type SessionMoveProfileChoice,
+  type SessionMoveReleaseHold,
   type SessionMoveRequestStatus,
   type SessionMoveTargetRow,
   type SessionMoveWriter,
   type SessionMoveWritersNotice,
+  sessionMoveCaptureHelp,
   sessionMoveProfileName,
 } from "../lib/session-move-view";
 import {
@@ -43,6 +46,7 @@ import {
   SettledMoveReceipt,
   WritersReviewCard,
 } from "./session-move-request-card-parts";
+import { SessionMoveReleaseBlock } from "./session-move-release-block";
 import { SessionMoveTargetList } from "./session-move-target-list";
 
 export interface SessionMoveRequestCardViewProps {
@@ -65,6 +69,19 @@ export interface SessionMoveRequestCardViewProps {
   profile?: SessionMoveProfileChoice | null;
   /** Optional source computer mark for the confirming route strip. */
   source?: SessionMoveComputer;
+  /**
+   * This session's kept worktree on the target holds the branch. Confirming shows the dialog's
+   * release block: the files and the ignored items deleted with it ("Release and move").
+   */
+  releaseHold?: SessionMoveReleaseHold | null;
+  /** Start answered `409 release_preview_stale`: the block shows the fresh preview. */
+  releaseStale?: boolean;
+  /** The confirm action while confirming: the dialog's primary label ("Release and move"). */
+  confirmLabel?: string;
+  /** False while a read the start depends on runs: the confirm action waits. */
+  canConfirm?: boolean;
+  /** The chosen profile's preflight reads: the chosen computer's facts show as loading. */
+  targetLoading?: boolean;
   sourceName: string;
   /** "1/2" when more decisions wait behind this card. */
   countLabel?: string | null;
@@ -186,7 +203,7 @@ function OpenMoveRequestCard({
           />
         )}
 
-        <MoveRequestDetails {...props} />
+        <MoveRequestDetails {...props} targetName={target?.name ?? "the other computer"} />
       </Dock.Body>
 
       <MoveRequestActions
@@ -240,6 +257,22 @@ function MoveRequestConfirmation({
           </Select>
         </div>
       ) : null}
+      {target.refusal ? <MoveRefusalNotice error={target.refusal} errorTone="destructive" /> : null}
+      {props.targetLoading ? (
+        <Skeleton
+          aria-busy="true"
+          className="h-4 w-48 rounded-sm"
+          data-testid="session-move-target-loading"
+        />
+      ) : props.releaseHold ? (
+        <SessionMoveReleaseBlock
+          branch={props.releaseHold.branch}
+          files={props.releaseHold.files}
+          ignoredCount={props.releaseHold.ignoredCount}
+          stale={props.releaseStale}
+          targetName={target.name}
+        />
+      ) : null}
       <SessionMoveHeadsUp
         notes={props.notes ?? []}
         sourceName={props.sourceName}
@@ -266,8 +299,8 @@ function MoveRequestConfirmation({
 function MoveRequestDetails(
   props: Pick<
     SessionMoveRequestCardViewProps,
-    "agentName" | "capture" | "sourceName" | "continuationPrompt"
-  >
+    "agentName" | "capture" | "sourceName" | "continuationPrompt" | "notes"
+  > & { targetName: string }
 ) {
   const [nextOpen, setNextOpen] = useState(false);
   return (
@@ -277,8 +310,7 @@ function MoveRequestDetails(
           <div className="flex min-w-0 items-center gap-1.5">
             <SessionMoveLedger capture={props.capture} />
             <HelpTip label="About what moves">
-              Ignored files such as <code className="font-mono text-mono-id">.env</code> stay on{" "}
-              {props.sourceName}. Your copy on {props.sourceName} stays readable.
+              {sessionMoveCaptureHelp(props.notes ?? [], props.sourceName, props.targetName)}
             </HelpTip>
           </div>
         ) : (
@@ -354,8 +386,18 @@ function MoveRequestActions({
         Dismiss
         <Dock.Key>Esc</Dock.Key>
       </Button>
-      <Button disabled={!canMove} onClick={props.onConfirm} size="sm" type="button">
-        {target ? `Move to ${target.name}` : "Move"}
+      <Button
+        data-testid="session-move-request-confirm"
+        disabled={!canMove || (confirming && props.canConfirm === false)}
+        onClick={props.onConfirm}
+        size="sm"
+        type="button"
+      >
+        {confirming && props.confirmLabel
+          ? props.confirmLabel
+          : target
+            ? `Move to ${target.name}`
+            : "Move"}
         <Dock.Key>⏎</Dock.Key>
       </Button>
     </Dock.Actions>

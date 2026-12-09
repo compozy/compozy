@@ -218,15 +218,22 @@ export async function cliOnboardingComplete(lab: RemoteComputersLab): Promise<vo
   });
 }
 
+/**
+ * Sends a prompt through the CLI. The command returns only when the turn it starts ends, so a
+ * caller that must act during the turn starts it without awaiting and joins it later. `queue`
+ * queues the prompt behind a running turn. `timeout` bounds the whole turn.
+ */
 export async function cliSessionPrompt(
   lab: RemoteComputersLab,
   sessionId: string,
-  message: string
+  message: string,
+  options: { queue?: boolean; timeout?: number } = {}
 ): Promise<void> {
   const binary = process.env.COMPOZY_TEST_DAEMON_BIN;
   if (!binary) throw new Error("COMPOZY_TEST_DAEMON_BIN is required for CLI session prompts.");
   const device = lab.controller;
-  await execFileAsync(binary, ["session", "prompt", sessionId, message], {
+  const args = ["session", "prompt", sessionId, message, ...(options.queue ? ["--queue"] : [])];
+  await execFileAsync(binary, args, {
     cwd: device.operator_home,
     env: {
       ...process.env,
@@ -238,6 +245,6 @@ export async function cliSessionPrompt(
       COMPOZY_PROFILE: "",
       COMPOZY_WORKSPACE: "",
     },
-    timeout: 15_000,
+    timeout: options.timeout ?? 15_000,
   });
 }

@@ -15,7 +15,9 @@ export interface SessionMovedBannerProps {
   target: SessionMoveComputer & {
     /** `unlinked` when the computer is no longer linked to this account. */
     status: ComputerStatus | "unlinked";
-    /** The session moved on from the target; the last computer known to hold it. */
+    /** The session moved on from the target: the computer "Open on" opens instead. */
+    openOn?: SessionMoveComputer | null;
+    /** The chain stopped early: the last computer the resolver verified ("Last seen on"). */
     lastSeen?: SessionMoveComputer | null;
     /** When an offline target was last seen, for example "Last seen 12 minutes ago". */
     lastSeenLabel?: string | null;
@@ -57,7 +59,7 @@ export function SessionMovedBanner({
 }: SessionMovedBannerProps) {
   const offline = target.status === "offline";
   const canOpen = !waiting && target.status !== "unlinked" && onOpen !== undefined;
-  const openName = target.lastSeen?.name ?? target.name;
+  const openName = target.openOn?.name ?? target.name;
   return (
     <div
       className="mx-auto flex w-full max-w-3xl px-3 pt-2 pb-4 sm:px-6 sm:pb-5"
@@ -75,13 +77,17 @@ export function SessionMovedBanner({
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="text-small-body text-fg">{headline(target, waiting)}</span>
               {target.lastSeen ? (
-                <span className="text-meta text-muted-foreground">
+                <span
+                  className="text-meta text-muted-foreground"
+                  data-testid="session-moved-banner-last-seen"
+                >
                   Last seen on {target.lastSeen.name}
                 </span>
-              ) : offline && !waiting ? (
+              ) : null}
+              {offline && !waiting ? (
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-muted-foreground">
                   <span>
-                    {target.name} is offline.
+                    {openName} is offline.
                     {target.lastSeenLabel ? ` ${target.lastSeenLabel}.` : null}
                   </span>
                   <ComputerStatusChip status="offline" />
