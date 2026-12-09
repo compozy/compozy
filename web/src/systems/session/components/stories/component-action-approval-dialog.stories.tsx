@@ -19,7 +19,7 @@ const SCOPE: SessionComponentScope = {
   acceptsMessages: true,
 };
 
-/** The approval the daemon opened for the CI card's "Re-run failed jobs" tool action. */
+/** The approval the daemon opened for the CI card's "Re-run failed jobs" tool action, and its resolve. */
 function approvalParameters(read: () => Promise<unknown>, approvalStatus = "pending") {
   return storybookMswParameters({
     "tool-approvals": [
@@ -29,6 +29,15 @@ function approvalParameters(read: () => Promise<unknown>, approvalStatus = "pend
           approval_status: approvalStatus,
           expires_at: "2026-12-09T21:00:00Z",
         });
+      }),
+      // Approve completes the tool run; Deny records the denial.
+      compozyApiMock.post("/api/tools/approvals/{id}/resolve", async ({ request }) => {
+        const { decision } = (await request.json()) as { decision: string };
+        return HttpResponse.json(
+          decision === "approved"
+            ? { approval_status: "approved", execution_status: "completed" }
+            : { approval_status: "denied" }
+        );
       }),
     ],
   });
