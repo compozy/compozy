@@ -88,6 +88,35 @@ func TestHostAPIHandlerSessionsListReturnsAuthorizedSessions(t *testing.T) {
 	}
 }
 
+// TestVerdictAndUsageWorkspaceBindings checks the Host API binding boundary.
+func TestVerdictAndUsageWorkspaceBindings(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		method  protocol.HostAPIMethod
+		binding HostAPIWorkspaceBinding
+		field   string
+	}{
+		{protocol.HostAPIMethodSessionsVerdict, HostAPIWorkspaceBindingPath, "workspace"},
+		{protocol.HostAPIMethodSessionsUsage, HostAPIWorkspaceBindingID, "workspace_id"},
+	} {
+		t.Run(string(tc.method), func(t *testing.T) {
+			t.Parallel()
+			binding, ok := HostAPIWorkspaceBindingFor(tc.method)
+			if !ok || binding != tc.binding {
+				t.Fatalf("binding = %v, %v; want %v", binding, ok, tc.binding)
+			}
+			raw, err := json.Marshal(map[string]string{tc.field: "foreign"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = BindHostAPIWorkspaceParams(t.Context(), raw, binding, "bound", "/bound", nil)
+			if err == nil || !strings.Contains(err.Error(), "conflicts with the bound workspace") {
+				t.Fatalf("foreign workspace error = %v", err)
+			}
+		})
+	}
+}
+
 func TestHostAPIHandlerBindsWorkspaceScopedExtensionCalls(t *testing.T) {
 	t.Parallel()
 
@@ -5000,6 +5029,7 @@ type hostAPITestEnv struct {
 type hostAPITestEnvConfig struct {
 	hooks       *hookspkg.Hooks
 	loopStarter automationpkg.LoopStarter
+	hostedMCP   session.HostedMCPLauncher
 }
 
 type hostAPITestEnvOption func(*hostAPITestEnvConfig)
@@ -5292,6 +5322,7 @@ Review the workspace changes carefully.
 		session.WithHomePaths(homePaths),
 		session.WithRuntimeMCPReader(runtimemcp.Reader{DigestKey: []byte("session-runtime-mcp-test-key")}),
 		session.WithDriver(driver),
+		session.WithHostedMCPLauncher(cfg.hostedMCP),
 		session.WithNotifier(observer),
 		session.WithWorkspaceResolver(workspaces),
 		session.WithStore(storeSessionDB),
@@ -5991,6 +6022,7 @@ type hostAPIFakeDriver struct {
 	mu        sync.Mutex
 	now       time.Time
 	processes map[*session.AgentProcess]*hostAPIFakeProcess
+	usage     *acp.TokenUsage
 	promptLog []acp.PromptRequest
 	prompts   []acp.PromptRequest
 	startSeq  atomic.Int64
@@ -6045,7 +6077,7 @@ func (d *hostAPIFakeDriver) Prompt(
 	d.prompts = append(d.prompts, req)
 	d.mu.Unlock()
 
-	events := make(chan acp.AgentEvent, 2)
+	events := make(chan acp.AgentEvent, 3)
 	go func() {
 		defer close(events)
 		events <- acp.AgentEvent{
@@ -6054,10 +6086,14 @@ func (d *hostAPIFakeDriver) Prompt(
 			Timestamp: time.Now().UTC(),
 			Text:      "ack: " + req.Message,
 		}
+		if d.usage != nil {
+			events <- acp.AgentEvent{Type: acp.EventTypeUsage, TurnID: req.TurnID, Usage: d.usage}
+		}
 		events <- acp.AgentEvent{
-			Type:      acp.EventTypeDone,
-			TurnID:    req.TurnID,
-			Timestamp: time.Now().UTC(),
+			Type:             acp.EventTypeDone,
+			TurnID:           req.TurnID,
+			Timestamp:        time.Now().UTC(),
+			PromptStopReason: acp.PromptStopReasonEndTurn,
 		}
 	}()
 	return events, nil

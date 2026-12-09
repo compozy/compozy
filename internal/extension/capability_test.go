@@ -53,6 +53,21 @@ func TestDeriveConsentAreas(t *testing.T) {
 	})
 }
 
+func TestVerdictConsentAndMarketplaceCeiling(t *testing.T) {
+	t.Parallel()
+	contract, ok := extensioncontract.PermissionContractForMethod("sessions/verdict")
+	if !ok || contract.Capability != "session.verdict" {
+		t.Fatalf("verdict permission = %#v, %v; want session.verdict", contract, ok)
+	}
+	areas, err := DeriveConsentAreas([]string{"sessions/verdict"})
+	if err != nil || !slices.Equal(areas, []ConsentArea{{Area: "sessions", Access: "verdict"}}) {
+		t.Fatalf("verdict consent = %#v, %v", areas, err)
+	}
+	if slices.Contains(sourcePolicy(SourceMarketplace).allowedConsent, contract.Capability) {
+		t.Fatal("marketplace ceiling includes session.verdict")
+	}
+}
+
 func TestCapabilityCheckerCheckShouldAllowGrantedCapability(t *testing.T) {
 	t.Parallel()
 

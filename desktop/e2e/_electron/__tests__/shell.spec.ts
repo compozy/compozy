@@ -787,10 +787,17 @@ test("E2E-006: bounded startup failure exposes retry, logs, quit, and recovers a
 }) => {
   const runtimeName = process.platform === "win32" ? "compozy.exe" : "compozy";
   const desktop = await launchDesktop({
-    prepare: async ({ home }) => {
+    prepare: async ({ home, bundleRuntimePath }) => {
       const runtime = join(home, "bin", runtimeName);
       await mkdir(resolve(runtime, ".."), { recursive: true, mode: 0o700 });
-      await writeFile(runtime, "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+      // Bootstrap probes the version of an unowned runtime before it starts it. Answer the
+      // probe with the bundled runtime so that only the daemon start fails.
+      const bundled = `'${bundleRuntimePath.replaceAll("'", "'\\''")}'`;
+      await writeFile(
+        runtime,
+        `#!/bin/sh\ncase "$1" in version|--version) exec ${bundled} "$@" ;; esac\nexit 1\n`,
+        { mode: 0o700 }
+      );
     },
   });
   await expect(
