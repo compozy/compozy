@@ -16,47 +16,48 @@ var (
 	stringValue = scalar[string]("string")
 	numberValue = scalar[float64]("number")
 	boolValue   = scalar[bool]("boolean")
+	objectValue = scalar[map[string]any]("object")
 	badgeTone   = oneOf("neutral", "info", "success", "warning", "danger")
 	textTone    = oneOf("default", "muted", "success", "warning", "danger")
 	goodWhen    = oneOf("up", "down")
 	meterStyle  = oneOf("bar", "ring")
-	badgeRule   = object("label tone", map[string]rule{propLabel: textValue, "tone": badgeTone})
+	badgeRule   = object("label tone", map[string]rule{propLabel: textValue, propTone: badgeTone})
 	numberList  = array(numberValue, 0, 0)
 )
 
 var nodeRules = map[NodeType]rule{
 	NodeCard: object("", map[string]rule{
-		"title": textValue, "subtitle": textValue, propIcon: textValue, "badge": badgeRule,
+		propTitle: textValue, propSubtitle: textValue, propIcon: textValue, "badge": badgeRule,
 	}),
 	NodeStack: object("direction gap", map[string]rule{
 		"direction": oneOf("vertical", "horizontal"), "gap": oneOf("sm", "md", "lg"), propColumns: oneOf(2.0, 3.0, 4.0),
 	}),
 	NodeText: object(propContent, map[string]rule{
-		propContent: textValue, "tone": textTone, "weight": oneOf("regular", "medium"), "variant": oneOf("callout"),
+		propContent: textValue, propTone: textTone, "weight": oneOf("regular", "medium"), propVariant: oneOf("callout"),
 	}),
 	NodeMarkdown: object(propContent, map[string]rule{propContent: stringValue}),
 	NodeBadge:    badgeRule,
 	NodeMetadata: object(propItems, map[string]rule{
 		propItems: array(object("label value", map[string]rule{
-			propLabel: textValue, "value": textValue, propImage: https, propIcon: textValue,
+			propLabel: textValue, propValue: textValue, propImage: https, propIcon: textValue,
 		}), 0, 0),
 		propOverflow: nonNegativeInt,
 	}),
 	NodeTable: validateTable,
 	NodeStat: withChecks(object("label value", map[string]rule{
-		propLabel: textValue, "value": textOrNumber, propFormat: format, "previous": numberValue,
-		"goodWhen": goodWhen, "delta": textValue, "tone": badgeTone, "spark": numberList,
+		propLabel: textValue, propValue: textOrNumber, propFormat: format, propPrevious: numberValue,
+		"goodWhen": goodWhen, "delta": textValue, propTone: badgeTone, "spark": numberList,
 		"size": oneOf("md", "hero"), propIcon: textValue, "caption": textValue, propOverflow: nonNegativeInt,
 	}), func(path string, props map[string]any) error {
-		if _, numeric := props["value"].(float64); numeric && props[propFormat] == nil {
+		if _, numeric := props[propValue].(float64); numeric && props[propFormat] == nil {
 			return invalid(fieldPath(path, propFormat), "is required for a numeric value")
 		}
 		return nil
 	}),
-	NodeProgress: withChecks(object("value", map[string]rule{
-		"value": nullable(fraction), propLabel: textValue, "tone": badgeTone, "variant": meterStyle,
-		"warnAt": fraction, "segments": array(object("label value", map[string]rule{
-			propLabel: textValue, "value": fraction, "tone": badgeTone,
+	NodeProgress: withChecks(object(propValue, map[string]rule{
+		propValue: nullable(fraction), propLabel: textValue, propTone: badgeTone, propVariant: meterStyle,
+		"warnAt": fraction, propSegments: array(object("label value", map[string]rule{
+			propLabel: textValue, propValue: fraction, propTone: badgeTone,
 		}), 0, 0), propOverflow: nonNegativeInt,
 	}), validateSegmentSum),
 	NodeImage: object("url alt", map[string]rule{
@@ -66,24 +67,24 @@ var nodeRules = map[NodeType]rule{
 	NodeChart:   validateChart,
 	NodeBreakdown: object(propItems, map[string]rule{
 		propItems: array(object("label value", map[string]rule{
-			propLabel: textValue, "value": numberValue, "tone": badgeTone,
+			propLabel: textValue, propValue: numberValue, propTone: badgeTone,
 		}), 0, 0),
-		"total": numberValue, propFormat: format, "variant": meterStyle, propOverflow: nonNegativeInt,
+		"total": numberValue, propFormat: format, propVariant: meterStyle, propOverflow: nonNegativeInt,
 	}),
 	NodeList: object(propItems, map[string]rule{
-		"variant": oneOf("rows", "check"), "max": nonNegativeInt, propOverflow: nonNegativeInt,
-		propItems: array(object("title", map[string]rule{
-			"title": textValue, "subtitle": textValue, "href": https, "lead": validateListLead,
+		propVariant: oneOf("rows", "check"), "max": nonNegativeInt, propOverflow: nonNegativeInt,
+		propItems: array(object(propTitle, map[string]rule{
+			propTitle: textValue, propSubtitle: textValue, "href": https, "lead": validateListLead,
 			"trailing": object("kind value", map[string]rule{
-				propKind: oneOf(listTrailingKindText, "value", "delta", "badge"), "value": textOrNumber,
-				propFormat: format, "tone": badgeTone,
+				propKind: oneOf(listTrailingKindText, propValue, "delta", "badge"), propValue: textOrNumber,
+				propFormat: format, propTone: badgeTone,
 			}),
 		}), 0, 0),
 	}),
 	NodeTimeline: object("variant entries", map[string]rule{
-		"variant": oneOf("steps", "agenda"), propOverflow: nonNegativeInt,
-		"entries": array(object("title", map[string]rule{
-			"time": textValue, "end": textValue, "title": textValue, "detail": textValue, "tag": textValue,
+		propVariant: oneOf("steps", "agenda"), propOverflow: nonNegativeInt,
+		"entries": array(object(propTitle, map[string]rule{
+			"time": textValue, "end": textValue, propTitle: textValue, "detail": textValue, "tag": textValue,
 			"state":  oneOf("done", "current", "upcoming", "failed"),
 			"people": array(object("name", map[string]rule{"name": textValue, propImage: https}), 0, 0),
 		}), 0, 0),
@@ -91,14 +92,14 @@ var nodeRules = map[NodeType]rule{
 	NodeGallery: object(propItems, map[string]rule{
 		propColumns: oneOf(2.0, 3.0), "max": nonNegativeInt, propOverflow: nonNegativeInt,
 		propItems: array(object("image title", map[string]rule{
-			propImage: https, "title": textValue, "subtitle": textValue, "badge": badgeRule,
+			propImage: https, propTitle: textValue, propSubtitle: textValue, "badge": badgeRule,
 			"href": https, "meta": array(textValue, 0, 0),
 		}), 0, 0),
 	}),
 	NodeDraft: object("kind body", map[string]rule{
 		propKind: oneOf("email", "post", "message"), "body": length(16 << 10),
 		"fields": array(object("label value", map[string]rule{
-			propLabel: textValue, "value": textValue,
+			propLabel: textValue, propValue: textValue,
 		}), 0, 0),
 		"variants": array(object("id label body", map[string]rule{
 			"id": textValue, propLabel: textValue, "body": length(16 << 10),
@@ -106,13 +107,13 @@ var nodeRules = map[NodeType]rule{
 	}),
 	NodeSources: object(propItems, map[string]rule{
 		propItems: array(object("id title site url", map[string]rule{
-			"id": textValue, "title": textValue, "site": textValue, propURL: https, "date": textValue,
+			"id": textValue, propTitle: textValue, "site": textValue, propURL: https, "date": textValue,
 		}), 0, 0),
 		propOverflow: nonNegativeInt,
 	}),
 	NodeChoice: object("question options", map[string]rule{
 		"question": textValue, "options": array(object("id title", map[string]rule{
-			"id": textValue, "title": textValue, "summary": textValue, "recommended": boolValue,
+			"id": textValue, propTitle: textValue, "summary": textValue, "recommended": boolValue,
 		}), 2, 5),
 	}),
 }
@@ -122,9 +123,9 @@ var truncationLimits = map[NodeType][]struct {
 	limit int
 }{
 	NodeMetadata:  {{propItems, 24}},
-	NodeTable:     {{"rows", 100}},
+	NodeTable:     {{propRows, 100}},
 	NodeStat:      {{"spark", 60}},
-	NodeProgress:  {{"segments", 8}},
+	NodeProgress:  {{propSegments, 8}},
 	NodeBreakdown: {{propItems, 12}},
 	NodeList:      {{propItems, 50}},
 	NodeTimeline:  {{"entries", 50}},
@@ -149,10 +150,10 @@ func textOrNumber(v *validation, path string, value any) error {
 }
 
 func validateSegmentSum(path string, props map[string]any) error {
-	segments := valueAs[[]any](props["segments"])
+	segments := valueAs[[]any](props[propSegments])
 	var sum float64
 	for _, segment := range segments {
-		sum += valueAs[float64](valueAs[map[string]any](segment)["value"])
+		sum += valueAs[float64](valueAs[map[string]any](segment)[propValue])
 	}
 	// Ignore roundoff at the boundary when adding decimal fractions.
 	if sum > 1+float64(len(segments))*(math.Nextafter(1, 2)-1) {
@@ -162,8 +163,8 @@ func validateSegmentSum(path string, props map[string]any) error {
 }
 
 var listLead = object(propKind, map[string]rule{
-	propKind: oneOf(listLeadKindIcon, "avatar", listLeadKindImage, "rank", "check", "dot"),
-	"value":  textOrNumber, "tone": badgeTone,
+	propKind:  oneOf(listLeadKindIcon, "avatar", listLeadKindImage, "rank", "check", "dot"),
+	propValue: textOrNumber, propTone: badgeTone,
 })
 
 func validateListLead(v *validation, path string, value any) error {
@@ -171,8 +172,8 @@ func validateListLead(v *validation, path string, value any) error {
 		return err
 	}
 	lead := valueAs[map[string]any](value)
-	if lead["value"] != nil && (lead[propKind] == listLeadKindImage || lead[propKind] == "avatar") {
-		return https(v, path+"/value", lead["value"])
+	if lead[propValue] != nil && (lead[propKind] == listLeadKindImage || lead[propKind] == "avatar") {
+		return https(v, fieldPath(path, propValue), lead[propValue])
 	}
 	return nil
 }
@@ -182,9 +183,9 @@ var chartProps = object("kind labels series", map[string]rule{
 	"labels": array(textValue, 0, 60),
 	"series": array(object("label values", map[string]rule{
 		propLabel: textValue, "values": array(nullable(numberValue), 0, 0),
-		"previous": array(nullable(numberValue), 0, 0), "tone": badgeTone,
+		propPrevious: array(nullable(numberValue), 0, 0), propTone: badgeTone,
 	}), 0, 0),
-	propFormat: format, "limit": object("value label", map[string]rule{"value": numberValue, propLabel: textValue}),
+	propFormat: format, "limit": object("value label", map[string]rule{propValue: numberValue, propLabel: textValue}),
 	"caption": textValue, "height": oneOf("sm", "md"),
 })
 
@@ -204,7 +205,7 @@ func validateChart(v *validation, path string, value any) error {
 	labels := valueAs[[]any](props["labels"])
 	for i, item := range series {
 		line := valueAs[map[string]any](item)
-		for _, key := range []string{"values", "previous"} {
+		for _, key := range []string{"values", propPrevious} {
 			if values, ok := line[key].([]any); ok && len(values) != len(labels) {
 				return invalid(path+"/series/"+strconv.Itoa(i)+"/"+key, "length must match labels")
 			}

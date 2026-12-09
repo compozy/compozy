@@ -30,6 +30,8 @@ Use `compozy extension component render <id> --props @props.json --json` or
 `POST /api/extensions/components/render` with `{component, props, workspace?}` to preview
 a validated block. Props can also be inline JSON. Preview creates no transcript entry.
 Use `--computer` to run on a linked computer. The target needs `settings:write`.
+Shell completion suggests extension names for `extension components` and component IDs for
+`extension component render` in the selected workspace.
 
 In a transcript, operator clients use `GET /api/sessions/{session_id}/components/{block_id}/actions`
 to read current action IDs and `POST …/actions/{action_id}` to execute a stored action. Local

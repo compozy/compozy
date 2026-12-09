@@ -60,21 +60,7 @@ func (d *Daemon) bootSessionRuntime(
 	if err := registerTerminalPromptRunEnd(sessions, state.terminals); err != nil {
 		return err
 	}
-	if state.notifier != nil {
-		state.notifier.setSessionProfileResolver(
-			daemonSessionProfileResolver(sessions, "daemon: hook session profile is unavailable"),
-		)
-		if state.terminals != nil {
-			state.notifier.AddTaskRunTerminalObserver(&terminalRunLifecycleObserver{
-				terminals: state.terminals, sessions: sessions,
-			})
-		}
-	}
-	if state.harnessRecorder != nil {
-		state.harnessRecorder.SetProfileResolver(
-			daemonSessionProfileResolver(sessions, "daemon: harness session profile is unavailable"),
-		)
-	}
+	configureSessionObservers(state, sessions)
 	if err := d.bootWorkspaceAccess(state, sessions); err != nil {
 		return err
 	}
@@ -94,6 +80,24 @@ func (d *Daemon) bootSessionRuntime(
 	}
 	state.deps.Resources = resourceService
 	return nil
+}
+
+func configureSessionObservers(state *bootState, sessions SessionManager) {
+	if state.notifier != nil {
+		state.notifier.setSessionProfileResolver(
+			daemonSessionProfileResolver(sessions, "daemon: hook session profile is unavailable"),
+		)
+		if state.terminals != nil {
+			state.notifier.AddTaskRunTerminalObserver(&terminalRunLifecycleObserver{
+				terminals: state.terminals, sessions: sessions,
+			})
+		}
+	}
+	if state.harnessRecorder != nil {
+		state.harnessRecorder.SetProfileResolver(
+			daemonSessionProfileResolver(sessions, "daemon: harness session profile is unavailable"),
+		)
+	}
 }
 
 func daemonSessionProfileResolver(

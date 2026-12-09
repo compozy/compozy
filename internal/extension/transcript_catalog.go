@@ -50,15 +50,15 @@ func DescribeTranscriptComponents(manifest *Manifest, profile string) ([]contrac
 			return nil, err
 		}
 		items = append(items, contract.ExtensionComponentListItem{
-			Extension: manifest.Name,
-			ExtensionComponent: contract.ExtensionComponent{
-				CompactExtensionComponent: contract.CompactExtensionComponent{
-					ID: QualifiedComponentID(manifest.Name, component.ID), OpenUIName: name,
-					Live: component.Live, Status: contract.ExtensionComponentOK,
-				},
-				Title: component.Title, Description: component.Description,
-				Tools: append([]string{}, bindings[component.ID]...), Args: append([]string{}, component.Args...),
-			},
+			Extension:   manifest.Name,
+			ID:          QualifiedComponentID(manifest.Name, component.ID),
+			OpenUIName:  name,
+			Live:        component.Live,
+			Status:      contract.ExtensionComponentOK,
+			Title:       component.Title,
+			Description: component.Description,
+			Tools:       append([]string{}, bindings[component.ID]...),
+			Args:        append([]string{}, component.Args...),
 		})
 	}
 	return items, nil
@@ -88,7 +88,9 @@ func (m *Manager) TranscriptComponentExtensions(ctx context.Context, workspaceID
 	[]*Extension, error,
 ) {
 	var extensions []*Extension
-	for _, info := range m.ListForWorkspace(workspaceID) {
+	installed := m.ListForWorkspace(workspaceID)
+	for i := range installed {
+		info := &installed[i]
 		key := ProfileInstanceKey(info.Name, profileID, workspaceID)
 		source, development, err := m.readInstanceSource(ctx, key)
 		if err != nil {
@@ -101,7 +103,7 @@ func (m *Manager) TranscriptComponentExtensions(ctx context.Context, workspaceID
 		if !loaded && !development {
 			// Disabled installations can have no in-memory manifest. Keep their identity
 			// available for inactive library descriptors and resolve errors.
-			if manifest, manifestErr := LoadInstalledManifest(&info); manifestErr == nil {
+			if manifest, manifestErr := LoadInstalledManifest(info); manifestErr == nil {
 				config, version = manifest.Resources.Transcript, manifest.Version
 			}
 		}
@@ -123,7 +125,7 @@ func (m *Manager) TranscriptComponentExtensions(ctx context.Context, workspaceID
 		// Session consumers only need component declarations. The management
 		// surface builds the same catalog from full manifests to include tools.
 		extensions = append(extensions, &Extension{
-			Info: info,
+			Info: *info,
 			Manifest: &Manifest{
 				Name: info.Name, Version: version, Resources: ResourcesConfig{Transcript: config},
 			},

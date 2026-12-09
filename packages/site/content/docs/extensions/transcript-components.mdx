@@ -153,6 +153,9 @@ compozy extension components linear --json
 compozy extension component render ext.linear.issue_card --props '{"id":"ENG-142"}' --json
 ```
 
+With shell completion enabled, `extension components` suggests extension names and
+`extension component render` suggests component IDs from the selected workspace.
+
 Use `--props @issue.json` to read props from a file. Preview validates props and returns the
 block with its node and byte counts. It leaves the session transcript untouched. A schema
 failure reports `component_props_invalid` with the failing JSON pointer. Other preview errors
@@ -171,6 +174,7 @@ HTTP and UDS expose the same JSON through `GET /api/extensions/components` with 
 with `{"component":"ext.linear.issue_card","props":{"id":"ENG-142"}}` and an optional
 `workspace` field. Select the workspace with `--workspace` on the CLI. On a linked computer,
 use `--computer` or the `/c/{computer_id}` HTTP prefix with `settings:write` scope.
+These management routes use operator access.
 
 `compozy__extensions_info` and `compozy__extensions_list` include `transcript_components`
 for extensions that declare them. The compact view gives `id`, `openui_name`, `live`, and
@@ -285,3 +289,5 @@ with `/c/{computer_id}` and use a link with `sessions:operate` access. The libra
 agent-callable extension components by `openui_name`, `id`, `title`, `args`, `live`, and `status`.
 Disabled extensions appear with `status: "extension_inactive"` in the descriptors. Their
 components are omitted from `library_schema`.
+On the local HTTP listener, browser apps can use both session routes from an origin on the
+app token's allowlist.

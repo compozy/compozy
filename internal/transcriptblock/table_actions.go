@@ -14,13 +14,13 @@ var tableProps = object("columns rows", map[string]rule{
 		propKind:   oneOf(columnKindText, "number", "delta", "badge", "bar", "sparkline", "person", "link", "date"),
 		propFormat: format,
 	}), 0, 0),
-	"rows": array(scalar[map[string]any]("object"), 0, 0), "totals": scalar[map[string]any]("object"),
-	"highlight": nonNegativeInt, propOverflow: nonNegativeInt,
+	propRows: array(objectValue, 0, 0), "totals": objectValue,
+	propHighlight: nonNegativeInt, propOverflow: nonNegativeInt,
 })
 
 var (
-	tableRow        = object("cells", map[string]rule{"cells": scalar[map[string]any]("object")})
-	tableStatusCell = object("text tone", map[string]rule{propText: textValue, "tone": badgeTone})
+	tableRow        = object(propCells, map[string]rule{propCells: objectValue})
+	tableStatusCell = object("text tone", map[string]rule{propText: textValue, propTone: badgeTone})
 	tablePersonCell = object(propText, map[string]rule{propText: textValue, propImage: https})
 	tableLinkCell   = object("text url", map[string]rule{propText: textValue, propURL: https})
 	tableSparkline  = array(numberValue, 0, 60)
@@ -38,7 +38,7 @@ func validateTable(v *validation, path string, value any) error {
 		kind := valueAs[string](column[propKind])
 		columns[key] = kind
 	}
-	rows := valueAs[[]any](props["rows"])
+	rows := valueAs[[]any](props[propRows])
 	for index, row := range rows {
 		if err := v.tableRow(path+"/rows/"+strconv.Itoa(index), row, columns); err != nil {
 			return err
@@ -49,7 +49,7 @@ func validateTable(v *validation, path string, value any) error {
 			return err
 		}
 	}
-	if highlight, ok := props["highlight"].(float64); ok && highlight >= float64(len(rows)) {
+	if highlight, ok := props[propHighlight].(float64); ok && highlight >= float64(len(rows)) {
 		return invalid(path+"/highlight", "must identify a row")
 	}
 	return nil
@@ -60,7 +60,7 @@ func (v *validation) tableRow(path string, value any, columns map[string]string)
 		return err
 	}
 	row := valueAs[map[string]any](value)
-	cells := valueAs[map[string]any](row["cells"])
+	cells := valueAs[map[string]any](row[propCells])
 	for _, key := range slices.Sorted(maps.Keys(cells)) {
 		cell := cells[key]
 		cellPath := fieldPath(path+"/cells", key)
@@ -87,7 +87,7 @@ func (v *validation) tableRow(path string, value any, columns map[string]string)
 }
 
 var actionFields = map[ActionKind]map[string]rule{
-	ActionTool:          {"tool": textValue, "input": scalar[map[string]any]("object")},
+	ActionTool:          {"tool": textValue, "input": objectValue},
 	ActionURL:           {propURL: https},
 	ActionCopy:          {propContent: textValue},
 	ActionNavigate:      {"app": textValue},
@@ -109,7 +109,7 @@ func validateAction(v *validation, path string, value any) error {
 		return invalid(fieldPath(path, propKind), "handler actions require a live frame")
 	}
 	fields := map[string]rule{
-		"id": textValue, "title": textValue, propKind: stringValue, propIcon: textValue,
+		"id": textValue, propTitle: textValue, propKind: stringValue, propIcon: textValue,
 		"primary": boolValue, "destructive": boolValue,
 	}
 	maps.Copy(fields, specific)

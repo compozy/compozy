@@ -1,8 +1,9 @@
 package sessiondb
 
 import (
-	"github.com/compozy/compozy/internal/redact"
 	"slices"
+
+	"github.com/compozy/compozy/internal/redact"
 )
 
 var persistedEventContentFields = []string{

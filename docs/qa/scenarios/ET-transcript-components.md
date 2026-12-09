@@ -27,6 +27,9 @@ qa_status: pending
 7. Re-enable the extension. Inspect it through `compozy__extensions_info` and confirm the compact
    entry contains the OpenUI name and status. Request the full view and verify the bound tool and
    argument order match the CLI.
+8. With shell completion enabled, complete `compozy extension components fi` and
+   `compozy extension component render ext.fixture.`. Confirm the suggestions include `fixture`
+   and `ext.fixture.issue_card`, respectively.
 
 The integrated QA walk owns verification of this scenario. IT-019 covers the Go scaffold
 through the real extension runtime.

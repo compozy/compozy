@@ -168,12 +168,12 @@ func (s *SessionDB) executeWrite(req sessionWriteRequest) sessionWriteResult {
 	}
 }
 
-func sessionWriteCheckpointWeight(req sessionWriteRequest, result sessionWriteResult) int {
-	switch req.kind {
+func sessionWriteCheckpointWeight(kind sessionWriteKind, eventCount int) int {
+	switch kind {
 	case sessionWriteEvent, sessionWriteEventIfAbsent:
 		return 1
 	case sessionWriteEventBatch:
-		return len(result.events)
+		return eventCount
 	case sessionWriteUsage,
 		sessionWriteComponentClaim,
 		sessionWriteComponentFinalize,

@@ -8,6 +8,7 @@ import (
 const (
 	openUIProgress = "Progress"
 	schemaTypeKey  = "type"
+	schemaItemsKey = "items"
 )
 
 type openUIBuiltin struct {
@@ -23,13 +24,13 @@ var openUIBuiltins = []openUIBuiltin{
 	{"Text", "content:string tone:string weight:string variant:string", "content"},
 	{"Markdown", "content:string", "content"},
 	{"Badge", "label:string tone:string", "label tone"},
-	{"Metadata", "items:array", "items"},
+	{"Metadata", "items:array", schemaItemsKey},
 	{"Table", "columns:array rows:array totals:object highlight:number", "columns rows"},
 	{"Stat", "label:string value:string|number delta:string tone:string format:string previous:number " +
 		"goodWhen:string spark:array size:string icon:string caption:string", "label value"},
 	{openUIProgress, "value:number|null label:string tone:string segments:array variant:string warnAt:number", "value"},
 	{"Image", "url:string alt:string aspect:string", "url alt"},
-	{"Actions", "items:array", "items"},
+	{"Actions", "items:array", schemaItemsKey},
 	{"Link", "title:string url:string", "title url"},
 	{"Copy", "title:string text:string", "title text"},
 	{
@@ -37,12 +38,12 @@ var openUIBuiltins = []openUIBuiltin{
 		"kind:string labels:array series:array format:string limit:object caption:string height:string",
 		"kind labels series",
 	},
-	{"Breakdown", "items:array total:number format:string variant:string", "items"},
-	{"List", "items:array variant:string max:number", "items"},
+	{"Breakdown", "items:array total:number format:string variant:string", schemaItemsKey},
+	{"List", "items:array variant:string max:number", schemaItemsKey},
 	{"Timeline", "variant:string entries:array", "variant entries"},
-	{"Gallery", "items:array columns:number max:number", "items"},
+	{"Gallery", "items:array columns:number max:number", schemaItemsKey},
 	{"Draft", "kind:string body:string fields:array variants:array", "kind body"},
-	{"Sources", "items:array", "items"},
+	{"Sources", "items:array", schemaItemsKey},
 	{"Choice", "question:string options:array", "question options"},
 }
 

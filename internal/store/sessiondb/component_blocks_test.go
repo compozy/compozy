@@ -119,7 +119,8 @@ func testComponentProjection(t *testing.T) {
 	}
 	finalizeComponent := func(row store.ComponentRecord) {
 		t.Helper()
-		row.Status, row.Block = store.ComponentOK, json.RawMessage(`{"block":"v1","root":{"type":"text","props":{"content":"snapshot"}}}`)
+		row.Status = store.ComponentOK
+		row.Block = json.RawMessage(`{"block":"v1","root":{"type":"text","props":{"content":"snapshot"}}}`)
 		if _, err := db.FinalizeComponent(ctx, row); err != nil {
 			t.Fatal(err)
 		}
@@ -296,7 +297,12 @@ func TestSessionDBComponentClaimRecovery(t *testing.T) {
 		if err := db.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
-		reopened, err := OpenSessionDBWithComponentRecovery(ctx, testSessionDBOwner(db.SessionID()), db.Path(), current.ClaimOwner)
+		reopened, err := OpenSessionDBWithComponentRecovery(
+			ctx,
+			testSessionDBOwner(db.SessionID()),
+			db.Path(),
+			current.ClaimOwner,
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -307,7 +313,12 @@ func TestSessionDBComponentClaimRecovery(t *testing.T) {
 		})
 		recovered, err := reopened.ComponentBlock(ctx, stale.BlockID)
 		if err != nil || recovered.Status != stale.Status || recovered.ErrorCode != stale.ErrorCode {
-			t.Fatalf("recovered claim = %+v, %v, wanted interrupted immediately (opened after %s)", recovered, err, time.Since(at))
+			t.Fatalf(
+				"recovered claim = %+v, %v, wanted interrupted immediately (opened after %s)",
+				recovered,
+				err,
+				time.Since(at),
+			)
 		}
 		active, err := reopened.ComponentBlock(ctx, current.BlockID)
 		if err != nil || active.Status != store.ComponentPending {
@@ -327,7 +338,13 @@ func TestSessionDBComponentClaimRecovery(t *testing.T) {
 			!reflect.DeepEqual(after.Entries[1], before.Entries[1]) {
 			t.Fatalf("transcript after recovery = %+v, %v", after, err)
 		}
-		assertStandaloneComponent(t, after.Entries[0], stale.BlockID, store.ComponentError, store.ComponentRenderInterrupted)
+		assertStandaloneComponent(
+			t,
+			after.Entries[0],
+			stale.BlockID,
+			store.ComponentError,
+			store.ComponentRenderInterrupted,
+		)
 	})
 }
 

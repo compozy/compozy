@@ -94,8 +94,8 @@ type catalogSource interface {
 }
 
 func (s *Service) catalog(ctx context.Context, workspaceID, profileID string) (Catalog, error) {
-	source, _ := s.renderer().(catalogSource)
-	if source == nil {
+	source, ok := s.renderer().(catalogSource)
+	if !ok {
 		return nil, nil
 	}
 	extensions, err := source.TranscriptComponentExtensions(ctx, workspaceID, profileID)

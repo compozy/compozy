@@ -146,6 +146,21 @@ func (r *completionRuntime) complete(
 	}
 
 	workspaceRef := ""
+	if kind == kindExtensionComponent && cmd != nil {
+		if flag := cmd.Flag(workspaceFlagName); flag != nil && flag.Changed {
+			resolution, err := resolveWorkspaceCandidate(
+				ctx,
+				nil,
+				r.client,
+				flag.Value.String(),
+				workspaceResolutionFlag,
+			)
+			if err != nil {
+				return nil
+			}
+			workspaceRef = resolution.ID
+		}
+	}
 	if kindNeedsWorkspace(kind) {
 		workspaceRef = strings.TrimSpace(workspaceOverride)
 		if workspaceRef == "" {
@@ -188,6 +203,8 @@ func (r *completionRuntime) candidates(
 		return r.workspaceFolders(ctx)
 	case kindExtension:
 		return r.extensions(ctx)
+	case kindExtensionComponent:
+		return r.extensionComponents(ctx, workspaceRef)
 	case kindComputer:
 		return r.computers(ctx)
 	case kindVault:

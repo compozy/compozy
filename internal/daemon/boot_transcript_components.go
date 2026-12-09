@@ -21,7 +21,10 @@ func (d *Daemon) bootTranscriptComponents(ctx context.Context, state *bootState,
 	}
 	state.transcriptComponents = components.NewService(
 		ctx, state.componentLifetimeID, storage, func() components.Renderer {
-			renderer, _ := state.currentExtensionRuntime().(components.Renderer)
+			renderer, ok := state.currentExtensionRuntime().(components.Renderer)
+			if !ok {
+				return nil
+			}
 			return renderer
 		}, state.logger, components.WithActions(func() components.ActionDependencies {
 			return components.ActionDependencies{

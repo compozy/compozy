@@ -14,7 +14,7 @@ func sessionComponentOperations() []OperationSpec {
 			Method: httpMethodGet, Path: path + "/library", OperationID: "getSessionComponentLibrary",
 			Summary: "Get the OpenUI library for the session's workspace and profile",
 			Tags:    []string{specSessionsKey}, Transports: []Transport{TransportHTTP, TransportUDS},
-			Stability: schemaStabilityExperimental, AppAccess: AppAccessDenied,
+			Stability: schemaStabilityExperimental, AppAccess: AppAccessAllowed,
 			Parameters: parameters,
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.SessionComponentLibraryResponse{}},
@@ -25,7 +25,7 @@ func sessionComponentOperations() []OperationSpec {
 			Method: httpMethodPost, Path: path + "/resolve", OperationID: "resolveSessionComponent",
 			Summary: "Resolve and persist one OpenUI extension node",
 			Tags:    []string{specSessionsKey}, Transports: []Transport{TransportHTTP, TransportUDS},
-			Stability: schemaStabilityExperimental, AppAccess: AppAccessDenied,
+			Stability: schemaStabilityExperimental, AppAccess: AppAccessAllowed,
 			Parameters:  parameters,
 			RequestBody: contract.ResolveSessionComponentRequest{},
 			Responses: []ResponseSpec{

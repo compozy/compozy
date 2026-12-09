@@ -1658,7 +1658,7 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetSessionComponentLibrary(ctx, client.GetSessionComponentLibraryParams{SessionID: \"session_id\"})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "sessions",
-            "app_access": "denied"
+            "app_access": "allowed"
         },
         "getSessionGoal": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.loops.getSessionGoal({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\" } });",
@@ -3660,7 +3660,7 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ResolveSessionComponent(ctx, client.ResolveSessionComponentParams{SessionID: \"session_id\"}, client.ResolveSessionComponentRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "sessions",
-            "app_access": "denied"
+            "app_access": "allowed"
         },
         "resolveWorkspace": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.resolveWorkspace({ body: { /* request fields */ } });",

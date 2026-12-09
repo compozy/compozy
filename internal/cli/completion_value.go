@@ -25,6 +25,7 @@ const (
 	kindSessionFolder
 	kindWorkspaceFolder
 	kindExtension
+	kindExtensionComponent
 	kindComputer
 	kindVault
 	kindToolset

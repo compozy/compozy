@@ -50,7 +50,7 @@ func newExtensionComponentsCommand(deps commandDeps) *cobra.Command {
 
 func newExtensionComponentCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "component",
+		Use:   cliComponentKey,
 		Short: "Preview transcript components",
 		Long:  experimentalExtensionComponents + "\n\nPreview transcript components.",
 	}
@@ -156,7 +156,7 @@ func extensionComponentsBundle(response contract.ExtensionComponentsResponse) ou
 	bundle := listBundle(response, response.Components, "Transcript Components",
 		[]string{"COMPONENT", "OPENUI NAME", cliTitleHeader, "LIVE", "TOOLS", cliStatusHeader},
 		extensionComponentsKey,
-		[]string{"id", "openui_name", cliOutputTitleKey, "live", "tools", automationStatusKey},
+		[]string{"id", "openui_name", cliOutputTitleKey, cliLiveKey, cliToolsKey, automationStatusKey},
 		row, row,
 	)
 	bundle.json = func(cmd *cobra.Command) error { return writeJSONWithoutWorkspaceResolution(cmd, response) }
@@ -171,15 +171,15 @@ func extensionComponentRenderBundle(response contract.RenderExtensionComponentRe
 		},
 		toon: func() (string, error) {
 			return renderToonObject("component_preview",
-				[]string{"component", "nodes", "bytes", "root"},
+				[]string{cliComponentKey, "nodes", cliBytesKey, "root"},
 				[]string{response.Component, strconv.Itoa(response.Nodes), strconv.Itoa(response.Bytes),
 					string(response.Block.Root.Type)},
 			), nil
 		},
 		human: func() (string, error) {
 			var preview strings.Builder
-			preview.WriteString(fmt.Sprintf("%s  %s  %d nodes  %.1f KiB\n",
-				response.Component, contract.ExtensionComponentOK, response.Nodes, float64(response.Bytes)/1024))
+			fmt.Fprintf(&preview, "%s  %s  %d nodes  %.1f KiB\n",
+				response.Component, contract.ExtensionComponentOK, response.Nodes, float64(response.Bytes)/1024)
 			describePreviewNode(&preview, &response.Block.Root, "")
 			return preview.String(), nil
 		},
@@ -205,7 +205,7 @@ func appendTranscriptComponentSummary(body string, components []contract.Extensi
 	summary.WriteString(strings.TrimRight(body, "\n"))
 	summary.WriteString("\n  transcript components:")
 	for _, component := range components {
-		summary.WriteString(fmt.Sprintf("\n    %s (%s)", component.ID, component.OpenUIName))
+		fmt.Fprintf(&summary, "\n    %s (%s)", component.ID, component.OpenUIName)
 		if len(component.Tools) > 0 {
 			names := make([]string, len(component.Tools))
 			for i, tool := range component.Tools {

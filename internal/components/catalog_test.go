@@ -37,7 +37,7 @@ func TestOpenUIComponentName(t *testing.T) {
 	}
 	t.Run("Should reserve the extension prefix outside the built-in vocabulary", func(t *testing.T) {
 		t.Parallel()
-		for _, name := range strings.Fields("Card Stack Text Markdown Badge Metadata Table Stat Progress Image " +
+		for name := range strings.FieldsSeq("Card Stack Text Markdown Badge Metadata Table Stat Progress Image " +
 			"Actions Chart Breakdown List Timeline Gallery Draft Sources Choice Link Copy") {
 			if pattern.MatchString(name) {
 				t.Errorf("built-in %q matches the extension naming pattern", name)

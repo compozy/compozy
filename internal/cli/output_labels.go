@@ -18,6 +18,7 @@ const (
 	cliPathKey        = "path"
 	cliSourceKey      = "source"
 	cliSourcesKey     = "sources"
+	cliToolsKey       = "tools"
 	cliNameHeader     = "NAME"
 	cliTitleHeader    = "TITLE"
 	cliKindHeader     = "KIND"

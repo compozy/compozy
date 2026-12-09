@@ -18,9 +18,10 @@ import (
 
 type completionStubClient struct {
 	*stubClient
-	listSessionFoldersFn func(context.Context, string) (contract.SessionFoldersResponse, error)
-	workspaceLayoutFn    func(context.Context) (contract.WorkspaceLayoutResponse, error)
-	listComputersFn      func(context.Context) (contract.ComputerListResponse, error)
+	listSessionFoldersFn      func(context.Context, string) (contract.SessionFoldersResponse, error)
+	workspaceLayoutFn         func(context.Context) (contract.WorkspaceLayoutResponse, error)
+	listComputersFn           func(context.Context) (contract.ComputerListResponse, error)
+	listExtensionComponentsFn func(context.Context, string, string) (contract.ExtensionComponentsResponse, error)
 }
 
 func (c *completionStubClient) ListSessionFolders(
@@ -133,6 +134,15 @@ func (c *completionStubClient) ListComputers(ctx context.Context) (contract.Comp
 		return c.listComputersFn(ctx)
 	}
 	return contract.ComputerListResponse{}, errors.New("unexpected ListComputers call")
+}
+
+func (c *completionStubClient) ListExtensionComponents(
+	ctx context.Context, extension, workspace string,
+) (contract.ExtensionComponentsResponse, error) {
+	if c.listExtensionComponentsFn != nil {
+		return c.listExtensionComponentsFn(ctx, extension, workspace)
+	}
+	return contract.ExtensionComponentsResponse{}, errors.New("unexpected ListExtensionComponents call")
 }
 
 func TestCompletionSourceMappings(t *testing.T) {
