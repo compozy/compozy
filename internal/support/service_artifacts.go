@@ -127,6 +127,8 @@ func (b *Builder) addHomeTreeArtifact(ctx context.Context, writer *bundleArchive
 		2000,
 		BundlesDir(b.HomePaths),
 		b.HomePaths.SessionAttachmentsDir,
+		b.HomePaths.BackupsDir,
+		b.HomePaths.UpgradeDir,
 	)
 	if err != nil {
 		manifest.omit("home-tree.json", diagnostics.RedactAndBound(err.Error(), 512))

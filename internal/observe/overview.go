@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 )
@@ -19,16 +21,22 @@ type OverviewStore interface {
 	ListTokenUsageByAgent(ctx context.Context, query store.OverviewDayQuery) ([]store.TokenUsageAgentTotal, error)
 	ListTokenUsageByProfile(ctx context.Context, query store.OverviewDayQuery) ([]store.TokenUsageProfileTotal, error)
 	SumTokenUsageCost(ctx context.Context, query store.OverviewDayQuery) ([]store.TokenUsageCostGroup, error)
-	CountTaskRunOutcomesByDay(ctx context.Context, query store.OverviewSinceQuery) ([]store.TaskRunOutcomeDay, error)
-	CountTasksClosedByDay(ctx context.Context, query store.OverviewSinceQuery) ([]store.TaskClosedDay, error)
+	CountLoopExecutionOutcomesByDay(
+		ctx context.Context,
+		query store.OverviewSinceQuery,
+	) ([]store.TaskRunOutcomeDay, error)
+	SummarizeFinishedSessions(
+		ctx context.Context,
+		query globaldb.FinishedSessionSummaryQuery,
+	) (globaldb.FinishedSessionSummary, error)
 	CountEventsByHourWeekday(
 		ctx context.Context,
 		query store.OverviewSinceQuery,
 	) ([]store.EventHourWeekdayBucket, error)
 	LatestEventSummaryAt(ctx context.Context, query store.OverviewWorkspaceQuery) (time.Time, error)
-
 	CountHookDispatchesSince(ctx context.Context, query store.OverviewSinceQuery) (store.HookDispatchCounts, error)
 	LongestUserSessionSince(ctx context.Context, query store.OverviewSinceQuery) (*store.LongestSessionSample, error)
+	GetSchedulerPause(ctx context.Context) (globaldb.SchedulerPauseState, error)
 }
 
 var _ OverviewStore = (*globaldb.GlobalDB)(nil)
@@ -57,30 +65,30 @@ func (o *Observer) QueryObserveOverview(ctx context.Context, query OverviewQuery
 	return OverviewView{
 		GeneratedAt: now.UTC(),
 		Attention:   parts.attention,
-		Today:       overviewToday(outcomeDays, parts.closedToday, store.LocalDay(now)),
+		Today:       overviewToday(outcomeDays, parts.finishedToday, store.LocalDay(now)),
 		Outcomes:    overviewOutcomes(outcomeDays, overviewOutcomeWindowDays),
 		Usage:       parts.usage,
 		Pulse:       parts.pulse,
-
 		System: OverviewSystem{
 			HookRunsToday:     parts.hooks.Runs,
 			HookFailuresToday: parts.hooks.Failures,
 			RetentionDays:     o.retention.RetentionDays,
 		},
-		Freshness: parts.freshness,
+		Freshness:      parts.freshness,
+		SchedulerPause: schedulerPauseHealthFromState(parts.schedulerPause),
 	}, nil
 }
 
 // overviewParts holds the independently-fetched pieces of one overview read.
 type overviewParts struct {
-	attention   OverviewAttention
-	rawOutcomes []store.TaskRunOutcomeDay
-	closedToday []store.TaskClosedDay
-	usage       OverviewUsage
-	pulse       OverviewPulse
-
-	hooks     store.HookDispatchCounts
-	freshness TaskDashboardFreshness
+	attention      OverviewAttention
+	rawOutcomes    []store.TaskRunOutcomeDay
+	finishedToday  globaldb.FinishedSessionSummary
+	usage          OverviewUsage
+	pulse          OverviewPulse
+	hooks          store.HookDispatchCounts
+	freshness      OverviewFreshness
+	schedulerPause globaldb.SchedulerPauseState
 }
 
 // fetchOverviewParts fans the independent store reads out over one errgroup so
@@ -98,27 +106,8 @@ func (o *Observer) fetchOverviewParts(
 		parts.attention, err = o.overviewAttention(gctx, query)
 		return err
 	})
-	group.Go(func() (err error) {
-		parts.rawOutcomes, err = overviewStore.CountTaskRunOutcomesByDay(gctx, store.OverviewSinceQuery{
-			ReadScope:   query.ReadScope,
-			WorkspaceID: query.WorkspaceID,
-			Since:       store.LocalDayStart(now, overviewOutcomeWindowDays-1),
-		})
-		if err != nil {
-			return fmt.Errorf("observe: query run outcomes: %w", err)
-		}
-		return nil
-	})
-	group.Go(func() (err error) {
-		parts.closedToday, err = overviewStore.CountTasksClosedByDay(gctx, store.OverviewSinceQuery{
-			ReadScope:   query.ReadScope,
-			WorkspaceID: query.WorkspaceID,
-			Since:       todayStart,
-		})
-		if err != nil {
-			return fmt.Errorf("observe: query tasks closed today: %w", err)
-		}
-		return nil
+	group.Go(func() error {
+		return fetchOverviewWorkParts(gctx, overviewStore, query, now, todayStart, &parts)
 	})
 	group.Go(func() (err error) {
 		parts.usage, err = o.overviewUsage(gctx, overviewStore, query, now)
@@ -129,19 +118,11 @@ func (o *Observer) fetchOverviewParts(
 		return err
 	})
 	group.Go(func() (err error) {
-		parts.hooks, err = overviewStore.CountHookDispatchesSince(gctx, store.OverviewSinceQuery{
-			ReadScope:   query.ReadScope,
-			WorkspaceID: query.WorkspaceID,
-			Since:       todayStart,
-		})
-		if err != nil {
-			return fmt.Errorf("observe: count hook dispatches today: %w", err)
-		}
-		return nil
-	})
-	group.Go(func() (err error) {
 		parts.freshness, err = o.overviewFreshness(gctx, overviewStore, query.ReadScope, query.WorkspaceID, now)
 		return err
+	})
+	group.Go(func() error {
+		return fetchOverviewSystemParts(gctx, overviewStore, query, todayStart, &parts)
 	})
 	if err := group.Wait(); err != nil {
 		return overviewParts{}, err
@@ -149,9 +130,73 @@ func (o *Observer) fetchOverviewParts(
 	return parts, nil
 }
 
+func fetchOverviewWorkParts(
+	ctx context.Context,
+	overviewStore OverviewStore,
+	query OverviewQuery,
+	now time.Time,
+	todayStart time.Time,
+	parts *overviewParts,
+) error {
+	outcomes, err := overviewStore.CountLoopExecutionOutcomesByDay(ctx, store.OverviewSinceQuery{
+		ReadScope:   query.ReadScope,
+		WorkspaceID: query.WorkspaceID,
+		Since:       store.LocalDayStart(now, overviewOutcomeWindowDays-1),
+	})
+	if err != nil {
+		return fmt.Errorf("observe: query loop execution outcomes: %w", err)
+	}
+	finished, err := overviewStore.SummarizeFinishedSessions(ctx, finishedSessionSummaryQuery(query, todayStart))
+	if err != nil {
+		return fmt.Errorf("observe: query finished sessions today: %w", err)
+	}
+	parts.rawOutcomes = outcomes
+	parts.finishedToday = finished
+	return nil
+}
+
+func fetchOverviewSystemParts(
+	ctx context.Context,
+	overviewStore OverviewStore,
+	query OverviewQuery,
+	todayStart time.Time,
+	parts *overviewParts,
+) error {
+	hooks, err := overviewStore.CountHookDispatchesSince(ctx, store.OverviewSinceQuery{
+		ReadScope:   query.ReadScope,
+		WorkspaceID: query.WorkspaceID,
+		Since:       todayStart,
+	})
+	if err != nil {
+		return fmt.Errorf("observe: count hook dispatches today: %w", err)
+	}
+	pause, err := overviewStore.GetSchedulerPause(ctx)
+	if err != nil {
+		return fmt.Errorf("observe: read scheduler pause state: %w", err)
+	}
+	parts.hooks = hooks
+	parts.schedulerPause = pause
+	return nil
+}
+
+func finishedSessionSummaryQuery(query OverviewQuery, since time.Time) globaldb.FinishedSessionSummaryQuery {
+	workspaceID := strings.TrimSpace(query.WorkspaceID)
+	allWorkspaces := query.AllWorkspaces || (workspaceID == "" && len(query.WorkspaceIDs) == 0)
+	return globaldb.FinishedSessionSummaryQuery{
+		ReadScope: actor.ReadScope{
+			ProfileID:   query.ReadScope.ProfileID,
+			AllProfiles: query.ReadScope.AllProfiles,
+		},
+		WorkspaceID:   workspaceID,
+		AllWorkspaces: allWorkspaces,
+		WorkspaceIDs:  query.WorkspaceIDs,
+		EndedSince:    since,
+	}
+}
+
 func overviewToday(
 	outcomeDays []store.TaskRunOutcomeDay,
-	closedToday []store.TaskClosedDay,
+	finishedToday globaldb.FinishedSessionSummary,
 	today string,
 ) OverviewToday {
 	summary := OverviewToday{}
@@ -162,11 +207,11 @@ func overviewToday(
 		summary.RunsCompleted = day.Completed
 		summary.RunsFailed = day.Failed
 	}
-	for _, day := range closedToday {
-		if day.Day != today {
+	for _, day := range finishedToday.Days {
+		if day.Date != today {
 			continue
 		}
-		summary.TasksClosed = day.Closed
+		summary.SessionsFinished += int(day.Finished)
 	}
 	return summary
 }

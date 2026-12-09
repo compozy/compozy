@@ -9,7 +9,7 @@
 - Marketplace catalog
 - Skill sources
 - Tool and Loop action result bounds
-- Autonomy scheduler
+- Worktrees and retired task config
 - Loop defaults and observability
 - Goals
 - Profile selection environment
@@ -220,10 +220,11 @@ exposure — read the Skill sources and exposure section of `references/tools-an
 `tools.default_max_result_bytes` defaults to 256 KiB. It is the outer bound for tool results and
 Loop action persistence; a smaller tool descriptor limit wins. Set `0` only to select the 16 MiB
 platform ceiling. Accepted Loop action values above 16 KiB are stored by content reference and read
-through the task-run result paging surface. This setting is restart-required and has no second
+through the Loop execution result paging surface (`compozy__loop_execution_result` /
+`compozy loop execution result`). This setting is restart-required and has no second
 Loop-specific key or Settings control.
 
-## Autonomy Scheduler
+## Worktrees And Retired Task Config
 
 `[worktrees]` controls the parent-workspace Worktree lifecycle. `root` defaults to
 `$COMPOZY_HOME/worktrees`; `run_branch_namespace` defaults to `run/`; `copy_list`,
@@ -239,22 +240,23 @@ setup environment. Failure or timeout emits a redacted `worktree.teardown_failed
 continues; stdout/stderr use `worktree.teardown_output`. Dismiss never executes commands. See
 `references/worktrees.md` for ordering, retries and missing-checkout behavior.
 
-`task.orchestration.profile.default_worktree_mode` resolves an inherited task worktree policy before
-enqueue and accepts `inherit`, `none`, or `per_run`. It defaults to `inherit`, which has root
-semantics when no higher policy supplies a mode. The key applies live to later enqueues; existing run
-snapshots do not change.
-
-`[autonomy.scheduler]` tunes the mechanical scheduler's convergence escalation ladder for starved runs. Keys are wake-cycle counts that must stay positive and monotonic (`fan_out_after` ≤ `spawn_after` ≤ `event_after` ≤ `needs_attention_after`) plus a `min_queued_age` duration. Defaults: `fan_out_after = 2`, `spawn_after = 4`, `event_after = 6`, `needs_attention_after = 10`, `min_queued_age = "2m"`. Validation rejects non-monotonic or non-positive values at load.
-
-These thresholds apply only to true convergence episodes. Compatible sessions that are starting, prompting, processing another run, or reserved earlier in the scheduler cycle hold serial backlog without consuming the ladder. Policy remains serial: saturation does not start extra task-role capacity.
+In CompozyOS v0.9.0, `[task]`, `[autonomy]`, and `[roles.coordinator]` are permanently recognized at
+load and ignored without rewriting `config.toml`, emitting a diagnostic warning. Loop execution
+capacity moved to `[loops] max_active_executions_per_workspace` (default `16`, `0` disables,
+restart-required, `@user` exempt). When unset in a config layer, CompozyOS translates any saved
+`task.orchestration.max_active_runs_per_workspace` value from that same layer automatically.
 
 ## Loop Defaults And Observability
 
+`loops.max_active_executions_per_workspace` defaults to `16` (`0` disables) and is
+restart-required. It bounds active daemon-owned Loop executions per project workspace; User-scope
+(`@user`) executions are exempt.
+
 `loops.reconcile_interval` defaults to `1m`, accepts only positive durations, and is
 restart-required. The interval controls the daemon sweep that settles execution records owned by a
-terminal or missing Loop run. Startup performs the same repair before task recovery even when the
-next interval has not elapsed. Read or change it through the structured config surfaces and confirm
-the stored value before restarting the daemon.
+terminal or missing Loop run. Startup performs the same repair before execution recovery even when
+the next interval has not elapsed. Read or change it through the structured config surfaces and
+confirm the stored value before restarting the daemon.
 
 `[loops.defaults.delivery]` and `[loops.defaults.watch]` seed new loop effective config before per-loop `loop_config` overrides; they are desired-state defaults, not the DB-backed override plane. Delivery defaults are `iteration_cap = 50`, `no_progress.window = 3`, `gates.max_revisions = 10`, `budget.tokens = 0`, `budget.wall_clock_sec = 0`, `budget.on_exceeded = "halt"`, and `fan_out_width = 4`. Watch defaults are `iteration_cap = 0`, `no_progress.window = 2`, `budget.tokens = 0`, `budget.wall_clock_sec = 0`, `budget.on_exceeded = "halt"`, and `fan_out_width = 2`; gate revisions remain unset for watch unless configured. Both families accept optional positive `requests.expire_after`, used when an ask or review request omits authored expiry, plus field-merged `runtime_defaults.worker|judge.{provider,model,reasoning}` and ordered `runtime_rules`. Rules match one exact `id`, one `type`, one `complexity`, or the conjunction `type + complexity`. The conjunction is AND. Specificity is `id > type + complexity > type > complexity`; later equal-specificity rules win per non-empty runtime field. Operator config may set any nonnegative `fan_out_width`; it controls the active lane window while each node's positive `max_fan_out` bounds logical width. No-progress window must not exceed `30`, and gate revisions must not exceed `64`. `budget.on_exceeded` accepts only `halt` or `escalate`. These paths are restart-required config lifecycle entries; use `compozy config reload -o json` and apply history to inspect activation.
 

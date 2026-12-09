@@ -6,8 +6,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 )
 
 var (
@@ -34,6 +34,7 @@ type ForkRef struct {
 }
 
 type DiffQuery struct {
+	ReadScope         actor.ReadScope
 	RunID             RunID
 	Generation        int64
 	AgainstGeneration int64
@@ -90,7 +91,7 @@ type RerunInput struct {
 	ItemIndex   *int
 	Reason      string
 	RequestID   string
-	Actor       task.ActorContext
+	Actor       actor.Context
 }
 
 type RerunResult struct {
@@ -109,7 +110,7 @@ type ForkInput struct {
 	Inputs      map[string]any
 	Reason      string
 	RequestID   string
-	Actor       task.ActorContext
+	Actor       actor.Context
 }
 
 type StartResult struct {
@@ -126,7 +127,7 @@ type TimeTravelOp struct {
 	SourceGeneration *int64
 	FromNode         NodeID
 	ItemIndex        *int
-	Actor            task.ActorContext
+	Actor            actor.Context
 	Reason           string
 	ResultRunID      RunID
 	ResultGeneration *int64

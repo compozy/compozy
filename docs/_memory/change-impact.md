@@ -1,3 +1,35 @@
+## Loop execution substrate and Tasks removal (v0.9.0; `.compozy/tasks/loop-substrate/_spec.md`)
+
+- **User state & SQLite upgrade (SD-013):**
+  - Automatic atomic copy-then-swap SQLite upgrade under an exclusive lock: stages the migrated database in `$COMPOZY_HOME/upgrade/compozy.db`, writes an owner-only (`0600`) verified backup to `$COMPOZY_HOME/backups/compozy-<schema>-<ts>.db` with a `.ok` marker (plus optional matching `.telemetry.db` backup), excludes `backups/` from support bundles, and exposes `database_upgrade_pending`/`database_upgrade_in_progress` in `GET /api/status` and desktop bootstrap.
+  - All 17 historical Task tables are retained read-only as an archive (zero silent data drop) and exported offline via `compozy tasks-archive export --out <path|-> [--workspace --profile --all-profiles --force]` across 10 JSONL record kinds with claim-token redaction.
+  - Permanent load-boundary preservation with zero file rewrites for saved `config.toml` (`[task]`, `[autonomy]`, `[roles.coordinator]`), `AGENT.md` (`compozy__tasks`/`compozy__autonomy`/`compozy__task_*`), hooks (`task.*`/`coordinator.*`), extension manifests (`tasks/*`/`task.read`/`task.write`), `job.task` automations (loaded disabled as `retired_target`), window snapshots (`tasks`/`scheduler` -> `session`), and historical `coordinator` sessions (readable, non-resumable). Repository `.compozy/tasks/*` spec files are untouched.
+- **CLI, HTTP/UDS, and OpenAPI/SDK contracts:**
+  - Added `compozy loop executions`, `compozy loop execution show|result [--output <path>]`, bulk quarantine recovery `--reason [--limit --note]` on `compozy loop node {requeue,cancel,amend}`, and `compozy tasks-archive export`.
+  - Added `/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions`, `/executions/{execution_id}`, `/executions/{execution_id}/result`, `POST .../nodes/{requeue,cancel,amend}`, `GET /api/loop-executions`, `GET /api/loop-executions/summary`, `GET /api/sessions/finished-summary`, and `GET /api/loop-nodes?attention=true`.
+  - Retired `compozy task` (hidden stub exiting 1 with migration pointer), `compozy scheduler backlog`, `paused_task_count`/`starved_run_count` from scheduler status, and all Task/Coordinator/Scheduler-backlog HTTP/UDS routes (`410 Gone`, code `task_surface_removed`). OpenAPI, TypeScript SDK, Go SDK, and CLI reference docs regenerated.
+- **Native tools:**
+  - Removed all 27 `compozy__task_*` tools and toolsets `compozy__tasks` and `compozy__autonomy`; stored agent/session references drop at load with a warning.
+  - Added 5 tools to `compozy__loops` (now 34 tools): `compozy__loop_executions`, `compozy__loop_execution_result`, `compozy__loop_nodes_requeue`, `compozy__loop_nodes_cancel`, and `compozy__loop_nodes_amend`.
+- **Extensibility, hooks, and watch events:**
+  - Added 9 sync-eligible `loop.execution.*` hooks (`enqueued`, `pre_claim`, `claimed`, `lease_extended`, `lease_expired`, `lease_recovered`, `released`, `completed`, `failed`) with matchers `agent_name`, `workspace_id`, `loop_run_id`, `loop_name`, `node_id`. Retired `task.*` and `coordinator.*` hooks and matchers (`task_id`, `run_id`, `workflow_id`, `coordinator_session_id`, `autonomy`); retired `task.run.pre_claim` hooks surface an operator Needs you safety notice skipped by Clear all until individually dismissed.
+  - Watch-events subscriptions moved to `loop.{terminal,node.terminal,execution.completed,execution.failed}` (`event.execution_id`), `automation.run.{completed,failed}`, and `event.post_record`; retired Task/Coordinator watch events and `event.task_id`/`event.payload.task_*` fields fail lint (`watch_event_retired`/`watch_field_retired`) and quarantine upgraded nodes for amend/cancel.
+  - Retired Extension Host API `tasks/*` (`host_api_retired`, manifests load with warning) and `task.read`/`task.write`; added `loops/executions/{list,get,result}` under `loop:read` (bound to the extension's trusted profile and workspace, excluded from `compozy mcp serve`).
+- **Configuration:**
+  - Added `[loops] max_active_executions_per_workspace` (default `16`, `0` disables, restart-required, `@user` exempt) with automatic per-layer fallback from saved `task.orchestration.max_active_runs_per_workspace`.
+  - `[task]`, `[autonomy]`, and `[roles.coordinator]` are permanently recognized and ignored without rewriting `config.toml`; active `[roles]` roster retains `auto_title` only.
+- **Workspace and profile data isolation:**
+  - `loop_executions` carry immutable profile and workspace ownership checked against the owning Loop run; foreign profile/workspace reads return `loop_execution_not_found`.
+  - Claims respect profile archive/lifecycle eligibility; `compozy tasks-archive export` is profile- and workspace-scoped; `internal/profile` delete plans inventory `archived_task_records` and workspace/profile deletion purges only that scope's archive rows.
+- **Web, Docs, and Official Skill:**
+  - Removed Tasks app, scheduler backlog UI, Tasks dock/palette entries, and Task Home zones; `/tasks` redirects to `/sessions`; added `LoopExecutionSheet` (with paged result viewer and Save to file), bulk quarantine recovery UI, `upgrade_quarantine` pause banner, and Home Outcomes/Finished today/Needs you Loop backing.
+  - Updated `MIGRATION_GUIDE.md` and `packages/site/content/docs/migration/index.mdx` (identical body parity verified by `scripts/verify-migration-guide-parity.sh` / `make migration-guide-check`, which strips the required Fumadocs YAML frontmatter from `index.mdx` before diffing against `MIGRATION_GUIDE.md`) with the `v0.9.0` upgrade and rollback section (including the three-bucket `compozy.db.telemetry.db` rollback matrix: `>= 00191` untouched, `<= 00190` Bucket 1B pair restore, `<= 00190` Bucket 1A removal); retired `packages/site/content/docs/autonomy/` and `worktrees/task-isolation.mdx`; added `loops/executions.mdx` and moved `sessions/safe-spawn.mdx`; updated nav, redirects, landing/pricing copy, and site contract tests.
+  - Rewrote `skills/compozy/SKILL.md` and references (`tasks-and-orchestration.md`, `loops.md`, `native-tools.md`, `runtime-operations.md`, `configuration.md`, `extension-authoring.md`, `extensions.md`, `agent-definitions.md`, `window-management.md`, `tools-and-skills.md`, `worktrees.md`, `computers.md`, `profiles.md`, `app-sdk.md`).
+- **QA:**
+  - Deleted 75 pure Task, Coordinator, Task-UI, and Scheduler-backlog scenarios (`TA-001..020`, `TA-022..043`, `TA-045`, `TA-049..051`, 23 named `TA-*`, `ET-web-tasks-mode-url`, `MS-web-task-editor-window-modal`, `LP-task-rollup-wakes-loop`, `LP-cancel-restart-recovers`, `RT-033`, `RT-home-approve-from-dashboard`).
+  - Updated 34 mixed scenarios across Automations, Scheduler, Home, Bell, Loops, Roles, Profiles, Native Tools, Redaction, Subprocess Health, Boot Upgrade, Retired Canary, and Site SDK.
+  - Added `docs/qa/scenarios/RT-upgrade-loop-substrate-retirement.md` covering real-home copy-then-swap upgrade, restore rollback, load-boundary preservation, `tasks-archive export`, Loop execution inspection, bulk quarantine recovery, and Tasks removal verification.
+
 ## Outside-collaborator bug batch (#2154, #2147, #2139, #2135, #2134, #2125, #2091, #2087, #2086, #1969; Refs #1813, #2012)
 
 - **HTTP / UDS & OpenAPI contracts (additive only):**
@@ -7367,3 +7399,45 @@ Owner: [#2123](https://github.com/compozy/compozy/pull/2123).
 - **Web, docs and QA.** No web change. `RT-extension-verdict-sessions` covers degraded teardown,
   typed codes, user-scope usage, runtime policy, and invocation provenance. The boot reaper retries
   archive only for host-visible verdicts, leaving stopped Loop judge records visible.
+
+## Agent switch on remote computers and in-place source replacement — 2026-12-09
+
+Owner: [#2192](https://github.com/compozy/compozy/issues/2192). Follow-up: [#2202](https://github.com/compozy/compozy/issues/2202).
+
+- **HTTP, UDS, CLI and native tools (additive).** `ContinueSessionRequest` accepts optional
+  `replace_source`. `compozy session continue --replace-source` and `compozy__session_continue`
+  input `replace_source` expose it. Omitted or false keeps the previous behavior and receipt
+  fingerprint. A replacement uses stop-class approval and refuses a caller it would stop. Session
+  payloads add the current successor id and `supports_source_replacement`. Workspace detail keeps
+  `providers` and adds opt-in `profile_providers` with an unavailable indicator. New refusals:
+  `session_replaced` with `details.successor_session_id`, and `derive_source_busy` with
+  `details.work`. OpenAPI and the Go and TypeScript SDKs co-ship through `make codegen`.
+- **Storage.** Additive migration `00238_schema.sql` adds `session_replacements`. Deleting the
+  successor removes its edge and restores the predecessor. Existing rows are unchanged (SD-013).
+- **Lifecycle.** A replaced source is frozen, read-only history. Prompts, Clear, Rewind, Goal
+  start and replace, Task Run binding, monitors, reply watches, new children and side chats, Later, recursive
+  delete, attachment writes, lineage edits, pin changes, placement moves, renames, runtime selection,
+  and worktree binding refuse it with the current successor id. Automatic titles and pre-stop hook
+  patches preserve its name. Mark-seen continues to update the operator's read state.
+  Completed prompt receipts preserve their resolved runtime defaults. Exact retries recover the
+  original result after a model change or replacement. A Goal response completes its transcript turn.
+  Its existing children keep their lineage, can resume, and follow the successor as their
+  displayed parent in archive, Later, Pinned and Kanban. A running child under any predecessor
+  blocks another switch. Cleanup retains the structural parent of an archived worker. A dedicated
+  daemon worker retries an unfinished source stop with per-edge backoff (5 s to 5 min).
+  When the request includes a first message, stop eligibility starts after its durable admission.
+  Boot uses the same eligibility rule for each pending stop.
+- **Extensibility and hooks.** Replacement runs the existing stop lifecycle and its hooks. The
+  extension `sessions.list` hides replaced sources. No new hook event or config key.
+- **Workspace, profile and computer isolation.** Remote agent catalog, Continue, provider options,
+  terminal quotes, detail reads and window landing use the source computer and profile. Public
+  lists exclude replaced sources before pagination, totals and facets. Internal inventory keeps
+  them. The remote agent and instance catalogs still require `settings:write` (#2202).
+- **Web, docs, official skill and QA.** The composer picker and "Continue with another agent…"
+  work for remote sessions and replace the source in its window. The child keeps the folder, pin,
+  position and the earlier conversation across replacement, Continue and Fork links. On an older
+  remote daemon, Continue opens the child in the same window and keeps the source in the list.
+  `COPY.md`, the glossary,
+  `sessions/index.mdx`, the CLI reference, `skills/compozy/references/native-tools.md` and
+  `ET-web-session-continue` describe the behavior. This supersedes the 2026-12-05 entry's "source
+  is never mutated" and "remote computers get no picker".

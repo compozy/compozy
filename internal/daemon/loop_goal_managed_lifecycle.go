@@ -10,19 +10,20 @@ import (
 	"strings"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentinstance"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 	goalpkg "github.com/compozy/compozy/internal/loop/goal"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 type loopGoalManagedRuntimeStore interface {
 	loopGoalPromptRuntimeStore
 	goalpkg.BudgetGuard
 	goalpkg.PreparedPromptRejectionStore
-	GetTaskRun(context.Context, string) (taskpkg.Run, error)
+	GetExecution(context.Context, string) (execution.Execution, error)
 }
 
 type loopGoalManagedInputLifecycle struct {
@@ -45,7 +46,7 @@ type managedGoalOperation struct {
 	key        goalpkg.TurnKey
 	entry      store.SessionInputQueueEntry
 	checkpoint goalpkg.Checkpoint
-	taskRun    taskpkg.Run
+	exec       execution.Execution
 }
 
 // BeginSubmission rechecks waits and budget in the reserved session slot before any provider effect.
@@ -75,7 +76,7 @@ func (l *loopGoalManagedInputLifecycle) BeginSubmission(
 	boundary, turn := managedGoalReadyBoundary(&operation)
 	decision, err := l.store.FlushAndCheck(ctx, goalpkg.BudgetBoundarySnapshot{
 		Key:                  operation.key,
-		TaskRunID:            operation.taskRun.ID,
+		ExecutionID:          operation.exec.ID,
 		ExpectedControlEpoch: operation.checkpoint.ControlEpoch,
 		ExpectedBindingEpoch: operation.checkpoint.BindingEpoch,
 		ExpectedPhase:        operation.checkpoint.Phase,
@@ -97,7 +98,7 @@ func (l *loopGoalManagedInputLifecycle) BeginSubmission(
 			Key:                  operation.key,
 			ExpectedControlEpoch: claim.Owner.ControlEpoch,
 			ExpectedBindingEpoch: claim.Owner.BindingEpoch,
-			TaskRunID:            claim.Owner.TaskRunID,
+			ExecutionID:          claim.Owner.TaskRunID,
 			QueueEntryID:         claim.Owner.QueueEntryID,
 			PromptID:             claim.Owner.PromptID,
 			Outcome:              looppkg.ActionPromptOutcomeBudgetFenced,
@@ -148,7 +149,7 @@ func (l *loopGoalManagedInputLifecycle) RecordDriverAttached(
 		Key:                  operation.key,
 		ExpectedControlEpoch: receipt.Owner.ControlEpoch,
 		ExpectedBindingEpoch: receipt.Owner.BindingEpoch,
-		TaskRunID:            receipt.Owner.TaskRunID,
+		ExecutionID:          receipt.Owner.TaskRunID,
 		QueueEntryID:         receipt.Owner.QueueEntryID,
 		PromptID:             receipt.Owner.PromptID,
 		SessionID:            receipt.Owner.SessionID,
@@ -174,7 +175,7 @@ func (l *loopGoalManagedInputLifecycle) RecordRejected(
 		Key:                  operation.key,
 		ExpectedControlEpoch: rejection.Owner.ControlEpoch,
 		ExpectedBindingEpoch: rejection.Owner.BindingEpoch,
-		TaskRunID:            rejection.Owner.TaskRunID,
+		ExecutionID:          rejection.Owner.TaskRunID,
 		QueueEntryID:         rejection.Owner.QueueEntryID,
 		PromptID:             rejection.Owner.PromptID,
 		ReasonCode:           managedGoalReasonCode(rejection.ReasonCode),
@@ -201,7 +202,7 @@ func (l *loopGoalManagedInputLifecycle) RecordAmbiguous(
 		Key:                  operation.key,
 		ExpectedControlEpoch: receipt.Owner.ControlEpoch,
 		ExpectedBindingEpoch: receipt.Owner.BindingEpoch,
-		TaskRunID:            receipt.Owner.TaskRunID,
+		ExecutionID:          receipt.Owner.TaskRunID,
 		QueueEntryID:         receipt.Owner.QueueEntryID,
 		PromptID:             receipt.Owner.PromptID,
 		Cause:                looppkg.ReasonCodeGoalRecoveryAmbiguous,
@@ -236,7 +237,7 @@ func (l *loopGoalManagedInputLifecycle) RecordTerminal(
 		Key:                  operation.key,
 		ExpectedControlEpoch: terminal.Owner.ControlEpoch,
 		ExpectedBindingEpoch: terminal.Owner.BindingEpoch,
-		TaskRunID:            terminal.Owner.TaskRunID,
+		ExecutionID:          terminal.Owner.TaskRunID,
 		QueueEntryID:         terminal.Owner.QueueEntryID,
 		PromptID:             terminal.Owner.PromptID,
 		SessionID:            terminal.Owner.SessionID,
@@ -276,16 +277,19 @@ func (l *loopGoalManagedInputLifecycle) loadOwnedOperation(
 	if !managedGoalEntryMatchesOwner(&entry, owner) {
 		return managedGoalOperation{}, fmt.Errorf("%w: managed Goal queue owner changed", looppkg.ErrTransitionConflict)
 	}
-	taskRun, err := l.store.GetTaskRun(ctx, owner.TaskRunID)
+	exec, err := l.store.GetExecution(ctx, owner.TaskRunID)
 	if err != nil {
 		return managedGoalOperation{}, err
 	}
-	metadata, err := decodeManagedGoalTaskMetadata(taskRun.Metadata)
+	metadata, err := decodeManagedGoalTaskMetadata(exec.Metadata)
 	if err != nil {
 		return managedGoalOperation{}, err
 	}
-	if !managedGoalTaskMatchesOwner(taskRun, metadata, owner) {
-		return managedGoalOperation{}, fmt.Errorf("%w: managed Goal task owner changed", looppkg.ErrTransitionConflict)
+	if !managedGoalExecutionMatchesOwner(&exec, metadata, owner) {
+		return managedGoalOperation{}, fmt.Errorf(
+			"%w: managed Goal execution owner changed",
+			looppkg.ErrTransitionConflict,
+		)
 	}
 	run, err := l.store.GetLoopRunByID(ctx, looppkg.RunID(owner.LoopRunID))
 	if err != nil {
@@ -309,7 +313,7 @@ func (l *loopGoalManagedInputLifecycle) loadOwnedOperation(
 			looppkg.ErrTransitionConflict,
 		)
 	}
-	return managedGoalOperation{key: key, entry: entry, checkpoint: checkpoint, taskRun: taskRun}, nil
+	return managedGoalOperation{key: key, entry: entry, checkpoint: checkpoint, exec: exec}, nil
 }
 
 func (l *loopGoalManagedInputLifecycle) claimPreparedPrompt(
@@ -321,16 +325,16 @@ func (l *loopGoalManagedInputLifecycle) claimPreparedPrompt(
 	owner := operationOwner(operation)
 	if operation.entry.PromptKind == loopManagedPromptKindCompact {
 		return l.store.ClaimPreparedCompaction(ctx, goalpkg.ClaimPreparedCompactionRequest{
-			Key: operation.key, ExpectedControlEpoch: owner.ControlEpoch, TaskRunID: owner.TaskRunID,
+			Key: operation.key, ExpectedControlEpoch: owner.ControlEpoch, ExecutionID: owner.TaskRunID,
 			QueueEntryID: owner.QueueEntryID, PromptID: owner.PromptID, SessionID: owner.SessionID,
 			BindingHandle: operation.checkpoint.BindingHandle, BindingEpoch: owner.BindingEpoch,
 			UsageBaseTokens: usageBase, UsageBaseReported: operation.entry.OperationUsageBaseTokens != nil,
 			UsageSequence: operation.checkpoint.UsageSequence, BudgetDecision: decision,
 		})
 	}
-	actorKind, actorID := managedGoalDispatchActor(operation.taskRun)
+	actorKind, actorID := managedGoalDispatchActor(&operation.exec)
 	return l.store.ClaimPreparedWorkPrompt(ctx, goalpkg.ClaimPreparedWorkPromptRequest{
-		Key: operation.key, ExpectedControlEpoch: owner.ControlEpoch, TaskRunID: owner.TaskRunID,
+		Key: operation.key, ExpectedControlEpoch: owner.ControlEpoch, ExecutionID: owner.TaskRunID,
 		QueueEntryID: owner.QueueEntryID, PromptID: owner.PromptID, SessionID: owner.SessionID,
 		BindingHandle: operation.checkpoint.BindingHandle, BindingEpoch: owner.BindingEpoch,
 		UsageBaseTokens: usageBase, UsageBaseReported: operation.entry.OperationUsageBaseTokens != nil,
@@ -378,7 +382,7 @@ func (l *loopGoalManagedInputLifecycle) reconcileClaimError(
 		Key:                  operation.key,
 		ExpectedControlEpoch: owner.ControlEpoch,
 		ExpectedBindingEpoch: owner.BindingEpoch,
-		TaskRunID:            owner.TaskRunID,
+		ExecutionID:          owner.TaskRunID,
 		QueueEntryID:         owner.QueueEntryID,
 		PromptID:             owner.PromptID,
 		Cause:                looppkg.ReasonCodeGoalRecoveryAmbiguous,
@@ -457,15 +461,15 @@ func managedGoalUsageBase(value *int64) (int64, bool) {
 	return max(*value, 0), true
 }
 
-func managedGoalDispatchActor(run taskpkg.Run) (string, string) {
-	if run.ClaimedBy != nil {
-		kind := strings.TrimSpace(string(run.ClaimedBy.Kind.Normalize()))
-		ref := strings.TrimSpace(run.ClaimedBy.Ref)
+func managedGoalDispatchActor(exec *execution.Execution) (string, string) {
+	if exec != nil {
+		kind := strings.TrimSpace(string(exec.ClaimedBy.Kind.Normalize()))
+		ref := strings.TrimSpace(exec.ClaimedBy.Ref)
 		if kind != "" && ref != "" {
 			return kind, ref
 		}
 	}
-	return string(taskpkg.ActorKindDaemon), loopActionRuntimeActorRef
+	return string(actorpkg.KindDaemon), loopActionRuntimeActorRef
 }
 
 func managedGoalEntrySettled(entry *store.SessionInputQueueEntry) bool {

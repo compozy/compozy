@@ -4,15 +4,15 @@ import (
 	"context"
 	"errors"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func (s *daemonExtensionService) recordExtensionSecretsUpdatedEvent(
 	ctx context.Context,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	key extensionpkg.InstanceKey,
 	payload contract.ExtensionSecretsPayload,
 ) error {
@@ -22,7 +22,7 @@ func (s *daemonExtensionService) recordExtensionSecretsUpdatedEvent(
 
 func (s *daemonExtensionService) recordExtensionSecretsFailedEvent(
 	ctx context.Context,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	key extensionpkg.InstanceKey,
 ) error {
 	return s.recordExtensionSecretsEvent(ctx, eventspkg.ExtensionSecretsUpdateFailed, actor, key, nil)
@@ -31,7 +31,7 @@ func (s *daemonExtensionService) recordExtensionSecretsFailedEvent(
 func (s *daemonExtensionService) recordExtensionSecretsEvent(
 	ctx context.Context,
 	eventType string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	key extensionpkg.InstanceKey,
 	boundCount *int,
 ) error {

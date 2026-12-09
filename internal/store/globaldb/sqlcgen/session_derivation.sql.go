@@ -10,6 +10,58 @@ import (
 	"database/sql"
 )
 
+const copyReplacementPin = `-- name: CopyReplacementPin :exec
+UPDATE sessions
+SET pinned_at = (SELECT source.pinned_at FROM sessions AS source WHERE source.id = ?1),
+    pin_position = (SELECT source.pin_position FROM sessions AS source WHERE source.id = ?1)
+WHERE sessions.id = ?2
+`
+
+type CopyReplacementPinParams struct {
+	SourceID string `json:"source_id"`
+	ChildID  string `json:"child_id"`
+}
+
+func (q *Queries) CopyReplacementPin(ctx context.Context, arg CopyReplacementPinParams) error {
+	_, err := q.db.ExecContext(ctx, copyReplacementPin, arg.SourceID, arg.ChildID)
+	return err
+}
+
+const copyReplacementPlacement = `-- name: CopyReplacementPlacement :exec
+INSERT INTO session_placements (session_id, profile_id, workspace_id, folder_id, position, updated_at)
+SELECT ?1, source.profile_id, source.workspace_id, source.folder_id, source.position, source.updated_at
+FROM session_placements AS source
+WHERE source.session_id = ?2
+`
+
+type CopyReplacementPlacementParams struct {
+	ChildID  string `json:"child_id"`
+	SourceID string `json:"source_id"`
+}
+
+func (q *Queries) CopyReplacementPlacement(ctx context.Context, arg CopyReplacementPlacementParams) error {
+	_, err := q.db.ExecContext(ctx, copyReplacementPlacement, arg.ChildID, arg.SourceID)
+	return err
+}
+
+const getCurrentSessionReplacement = `-- name: GetCurrentSessionReplacement :one
+WITH RECURSIVE successors(id) AS (
+ SELECT first.child_session_id FROM session_replacements AS first WHERE first.source_session_id = ?1
+ UNION
+ SELECT replacement.child_session_id FROM session_replacements AS replacement
+ JOIN successors ON successors.id = replacement.source_session_id
+)
+SELECT CAST(successors.id AS TEXT) FROM successors
+WHERE NOT EXISTS (SELECT 1 FROM session_replacements AS next WHERE next.source_session_id = successors.id)
+`
+
+func (q *Queries) GetCurrentSessionReplacement(ctx context.Context, sourceID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getCurrentSessionReplacement, sourceID)
+	var successors_id string
+	err := row.Scan(&successors_id)
+	return successors_id, err
+}
+
 const getSessionDerivation = `-- name: GetSessionDerivation :one
 SELECT workspace_id, idempotency_key, profile_id, request_fingerprint, source_session_id,
        child_session_id, kind, outcome_json, created_at, child_deleted_at
@@ -41,6 +93,28 @@ func (q *Queries) GetSessionDerivation(ctx context.Context, arg GetSessionDeriva
 		&i.ChildDeletedAt,
 	)
 	return i, err
+}
+
+const getSessionReplacement = `-- name: GetSessionReplacement :one
+SELECT child_session_id FROM session_replacements WHERE source_session_id = ?
+`
+
+func (q *Queries) GetSessionReplacement(ctx context.Context, sourceSessionID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getSessionReplacement, sourceSessionID)
+	var child_session_id string
+	err := row.Scan(&child_session_id)
+	return child_session_id, err
+}
+
+const getSessionReplacementSource = `-- name: GetSessionReplacementSource :one
+SELECT source_session_id FROM session_replacements WHERE child_session_id = ?
+`
+
+func (q *Queries) GetSessionReplacementSource(ctx context.Context, childSessionID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getSessionReplacementSource, childSessionID)
+	var source_session_id string
+	err := row.Scan(&source_session_id)
+	return source_session_id, err
 }
 
 const getSessionSideAncestry = `-- name: GetSessionSideAncestry :one
@@ -120,6 +194,119 @@ func (q *Queries) InsertSessionDerivation(ctx context.Context, arg InsertSession
 	return result.RowsAffected()
 }
 
+const listPendingReplacementStops = `-- name: ListPendingReplacementStops :many
+SELECT replacement.source_session_id, replacement.child_session_id
+FROM session_replacements AS replacement
+JOIN sessions AS source ON source.id = replacement.source_session_id
+WHERE (replacement.source_session_id = ?1
+  OR (?1 = '' AND source.state IN ('starting', 'active', 'stopping')))
+AND NOT EXISTS (
+  SELECT 1 FROM session_derivations AS receipt
+  WHERE receipt.child_session_id = replacement.child_session_id
+    AND receipt.source_session_id = replacement.source_session_id
+    AND receipt.child_deleted_at IS NULL
+    AND COALESCE(receipt.outcome_json ->> '$.first_admission_key', '') <> ''
+    AND NOT EXISTS (
+      SELECT 1 FROM session_prompt_admissions AS admission
+      WHERE admission.workspace_id = receipt.workspace_id
+        AND admission.session_id = receipt.child_session_id
+        AND admission.idempotency_key = receipt.outcome_json ->> '$.first_admission_key'
+        AND admission.operation = 'prompt'
+    )
+)
+ORDER BY replacement.source_session_id
+`
+
+func (q *Queries) ListPendingReplacementStops(ctx context.Context, sourceID string) ([]SessionReplacement, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingReplacementStops, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SessionReplacement{}
+	for rows.Next() {
+		var i SessionReplacement
+		if err := rows.Scan(&i.SourceSessionID, &i.ChildSessionID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReplacementDisplayParents = `-- name: ListReplacementDisplayParents :many
+WITH RECURSIVE chain(source, successor) AS (
+  SELECT source_session_id, child_session_id FROM session_replacements
+  WHERE source_session_id IN (SELECT value FROM json_each(?1))
+  UNION
+  SELECT chain.source, replacement.child_session_id FROM chain
+  JOIN session_replacements AS replacement ON replacement.source_session_id = chain.successor
+)
+SELECT CAST(source AS TEXT) AS source_id, CAST(successor AS TEXT) AS successor_id FROM chain
+WHERE NOT EXISTS (SELECT 1 FROM session_replacements WHERE source_session_id = chain.successor)
+`
+
+type ListReplacementDisplayParentsRow struct {
+	SourceID    string `json:"source_id"`
+	SuccessorID string `json:"successor_id"`
+}
+
+func (q *Queries) ListReplacementDisplayParents(ctx context.Context, parentIds any) ([]ListReplacementDisplayParentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listReplacementDisplayParents, parentIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReplacementDisplayParentsRow{}
+	for rows.Next() {
+		var i ListReplacementDisplayParentsRow
+		if err := rows.Scan(&i.SourceID, &i.SuccessorID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSessionReplacements = `-- name: ListSessionReplacements :many
+SELECT source_session_id, child_session_id FROM session_replacements
+`
+
+func (q *Queries) ListSessionReplacements(ctx context.Context) ([]SessionReplacement, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionReplacements)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SessionReplacement{}
+	for rows.Next() {
+		var i SessionReplacement
+		if err := rows.Scan(&i.SourceSessionID, &i.ChildSessionID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markSessionDerivationChildDeleted = `-- name: MarkSessionDerivationChildDeleted :exec
 UPDATE session_derivations
 SET child_deleted_at = ?1
@@ -135,4 +322,66 @@ type MarkSessionDerivationChildDeletedParams struct {
 func (q *Queries) MarkSessionDerivationChildDeleted(ctx context.Context, arg MarkSessionDerivationChildDeletedParams) error {
 	_, err := q.db.ExecContext(ctx, markSessionDerivationChildDeleted, arg.ChildDeletedAt, arg.ChildSessionID)
 	return err
+}
+
+const replaceDerivedSource = `-- name: ReplaceDerivedSource :execrows
+INSERT INTO session_replacements (source_session_id, child_session_id)
+VALUES (?1, ?2)
+ON CONFLICT (source_session_id) DO NOTHING
+`
+
+type ReplaceDerivedSourceParams struct {
+	SourceID string `json:"source_id"`
+	ChildID  string `json:"child_id"`
+}
+
+func (q *Queries) ReplaceDerivedSource(ctx context.Context, arg ReplaceDerivedSourceParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, replaceDerivedSource, arg.SourceID, arg.ChildID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const sessionReplacementBlockingWork = `-- name: SessionReplacementBlockingWork :one
+WITH RECURSIVE family_parents(id) AS (
+  SELECT CAST(?1 AS TEXT) AS id
+  UNION
+  SELECT edge.source_session_id AS id
+  FROM family_parents JOIN session_replacements AS edge ON edge.child_session_id = family_parents.id
+), family_children(id) AS (
+  SELECT child.id AS id FROM family_parents
+  JOIN sessions AS parent ON parent.id = family_parents.id
+  JOIN sessions AS child ON child.parent_session_id = parent.id
+  WHERE child.workspace_id = parent.workspace_id AND child.profile_id = parent.profile_id
+    AND child.lineage_kind NOT IN ('continue','fork')
+  UNION
+  SELECT edge.child_session_id AS id
+  FROM family_children JOIN session_replacements AS edge ON edge.source_session_id = family_children.id
+)
+SELECT CAST(CASE
+  WHEN EXISTS (SELECT 1 FROM session_monitors WHERE session_monitors.session_id = ?1
+    AND status IN ('active', 'delivering')) THEN 'monitors'
+  WHEN EXISTS (SELECT 1 FROM session_input_queue WHERE session_input_queue.session_id = ?1
+    AND status IN ('queued', 'dispatching'))
+   OR EXISTS (SELECT 1 FROM session_prompt_admissions WHERE session_prompt_admissions.session_id = ?1
+    AND state IN ('reserved','dispatch_committed')) THEN 'messages'
+  WHEN EXISTS (SELECT 1 FROM session_prompt_reply_watches
+    WHERE sender_session_id = ?1 AND state IN ('armed','fired')) THEN 'replies'
+  WHEN EXISTS (SELECT 1 FROM session_prompt_reply_watches
+    WHERE target_session_id = ?1 AND state IN ('armed','fired')) THEN 'reply_owed'
+  WHEN EXISTS (SELECT 1 FROM family_children JOIN sessions AS child ON child.id = family_children.id
+    WHERE child.state IN ('starting','active','stopping')
+      AND NOT EXISTS (SELECT 1 FROM session_replacements AS edge WHERE edge.source_session_id = child.id))
+   OR EXISTS (SELECT 1 FROM family_parents
+    JOIN session_subagents AS subagent ON subagent.parent_session_id = family_parents.id
+    WHERE subagent.status IN ('queued','running','waiting')) THEN 'children'
+  ELSE '' END AS TEXT) AS blocking_work
+`
+
+func (q *Queries) SessionReplacementBlockingWork(ctx context.Context, sourceID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, sessionReplacementBlockingWork, sourceID)
+	var blocking_work string
+	err := row.Scan(&blocking_work)
+	return blocking_work, err
 }

@@ -51,9 +51,9 @@ const CONFIG: WindowManagerConfig = {
 function storyWindow(id: string, tabId: string, desktopId = STORY_DESKTOP_ID): WindowManagerWindow {
   return {
     id,
-    app: "tasks",
+    app: "loops",
     instanceKey: null,
-    route: { pathname: "/tasks", search: {} },
+    route: { pathname: "/loops", search: {} },
     navStack: [],
     desktopId,
     tabId,
@@ -75,10 +75,10 @@ const SNAPSHOT: WindowManagerSnapshot = {
       name: "Launch",
       order: 0,
       tabs: [
-        soloTab("tab:story-tasks", "w-story-tasks"),
+        soloTab("tab:story-loops", "w-story-loops"),
         soloTab("tab:story-agents", "w-story-agents"),
       ],
-      activeTabId: "tab:story-tasks",
+      activeTabId: "tab:story-loops",
     },
     {
       id: "desktop:second",
@@ -89,7 +89,7 @@ const SNAPSHOT: WindowManagerSnapshot = {
     },
   ],
   windows: {
-    "w-story-tasks": storyWindow("w-story-tasks", "tab:story-tasks"),
+    "w-story-loops": storyWindow("w-story-loops", "tab:story-loops"),
     "w-story-agents": storyWindow("w-story-agents", "tab:story-agents"),
     "w-story-review": storyWindow("w-story-review", "tab:story-review", "desktop:second"),
   },
@@ -115,7 +115,7 @@ export interface LiveStoryShellOptions {
 
 export function createLiveStoryShell({
   snapshot = SNAPSHOT,
-  focusedWindowId = "w-story-tasks",
+  focusedWindowId = "w-story-loops",
   windowManagerConfig = CONFIG,
 }: LiveStoryShellOptions = {}): OsShellHandle {
   const activeDesktopId = snapshot.desktops[0]?.id ?? STORY_DESKTOP_ID;

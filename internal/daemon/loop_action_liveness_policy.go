@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	taskpkg "github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 type loopActionLivenessPolicy struct {
@@ -17,23 +17,23 @@ type loopActionLivenessPolicy struct {
 
 func (r *loopActionRuntime) actionLivenessPolicyForRun(
 	ctx context.Context,
-	run taskpkg.Run,
+	exec *execution.Execution,
 ) (loopActionLivenessPolicy, error) {
-	actionTimeout, authoredTimeout, err := r.actionTimeoutSpecForRun(ctx, run)
+	actionTimeout, authoredTimeout, err := r.actionTimeoutSpecForRun(ctx, exec)
 	if err != nil {
 		return loopActionLivenessPolicy{}, err
 	}
-	silenceWindow, err := r.actionSilenceWindowForRun(ctx, run)
+	silenceWindow, err := r.actionSilenceWindowForRun(ctx, exec)
 	if err != nil {
 		return loopActionLivenessPolicy{}, err
 	}
-	deathStreakLimit, err := r.actionDeathStreakLimitForRun(ctx, run)
+	deathStreakLimit, err := r.actionDeathStreakLimitForRun(ctx, exec)
 	if err != nil {
 		return loopActionLivenessPolicy{}, err
 	}
 	timeoutReason := loopActionReasonNodeTimeout
 	if authoredTimeout {
-		timeoutReason, err = r.actionTimeoutReasonForRun(ctx, run)
+		timeoutReason, err = r.actionTimeoutReasonForRun(ctx, exec)
 		if err != nil {
 			return loopActionLivenessPolicy{}, err
 		}

@@ -4,10 +4,10 @@ import (
 	"context"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
 	storepkg "github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 const maxResponderLineageDepth = 256
@@ -27,9 +27,9 @@ func (p daemonLoopResponderPolicy) DeniesSelfOperation(
 	ctx context.Context,
 	workspaceID string,
 	runID string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (bool, error) {
-	if actor.Actor.Kind.Normalize() != taskpkg.ActorKindAgentSession {
+	if actor.Actor.Kind.Normalize() != actorpkg.KindAgentSession {
 		return false, nil
 	}
 	workspaceID = strings.TrimSpace(workspaceID)
@@ -43,7 +43,7 @@ func (p daemonLoopResponderPolicy) DeniesSelfOperation(
 		return false, err
 	}
 	starterID := ""
-	if run.StartedBy.Kind.Normalize() == taskpkg.ActorKindAgentSession {
+	if run.StartedBy.Kind.Normalize() == actorpkg.KindAgentSession {
 		starterID = strings.TrimSpace(run.StartedBy.Ref)
 	}
 	visited := make(map[string]struct{}, maxResponderLineageDepth)

@@ -52,3 +52,21 @@ CREATE TABLE mcp_oauth_registrations (
 				(trim(registration_access_token_ref) <> '' AND trim(registration_client_uri) <> '')
 			)
 		);
+
+CREATE TABLE mcp_auth_grant_rejections (
+    id                     TEXT NOT NULL UNIQUE,
+    scope                  TEXT NOT NULL CHECK (scope IN ('user', 'workspace', 'profile', 'workspace_profile')),
+    scope_id               TEXT NOT NULL,
+    owner                  TEXT NOT NULL,
+    server_name            TEXT NOT NULL,
+    definition_fingerprint TEXT NOT NULL,
+    profile_id             TEXT REFERENCES profiles(id) ON DELETE CASCADE,
+    workspace_id           TEXT NOT NULL,
+    notify                 BOOLEAN NOT NULL,
+    failure_class          TEXT NOT NULL,
+    http_status            INTEGER NOT NULL,
+    oauth_error            TEXT NOT NULL,
+    attempts               INTEGER NOT NULL,
+    occurred_at            TEXT NOT NULL,
+    PRIMARY KEY (scope, scope_id, owner, server_name)
+);

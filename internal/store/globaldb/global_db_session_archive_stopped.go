@@ -69,7 +69,7 @@ func listArchiveStoppedMembers(
 	rootID string,
 ) ([]store.ArchiveStoppedMember, error) {
 	rows, err := q.ListArchiveStoppedMembers(ctx, sqlcgen.ListArchiveStoppedMembersParams{
-		ProfileID: profileID, WorkspaceID: workspaceID, RootID: rootID,
+		ProfileID: profileID, WorkspaceID: workspaceID, RootID: rootID, ExplicitTree: 0,
 	})
 	if err != nil {
 		return nil, err

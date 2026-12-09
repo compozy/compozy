@@ -271,20 +271,6 @@ func TestSessionContextFromPayloadCoversHookFamilies(t *testing.T) {
 			},
 		},
 		{
-			name: "Should return session context for task-enqueued payload",
-			payload: TaskRunEnqueuedPayload{SessionID: "task-session",
-				AgentName:      "task-agent",
-				WorkspaceID:    "task-workspace",
-				SoulSnapshotID: "snap-task",
-				SoulDigest:     "digest-task"},
-			expected: SessionContext{
-				SessionID:          "task-session",
-				AgentName:          "task-agent",
-				WorkspaceID:        "task-workspace",
-				SessionSoulContext: &SessionSoulContext{SoulSnapshotID: "snap-task", SoulDigest: "digest-task"},
-			},
-		},
-		{
 			name: "Should return session context for task block payload",
 			payload: TaskBlockedPayload{AgentName: "task-agent",
 				WorkspaceID: "task-workspace"},
@@ -310,21 +296,6 @@ func TestSessionContextFromPayloadCoversHookFamilies(t *testing.T) {
 				AgentName:   "status-agent",
 				WorkspaceID: "status-workspace",
 			},
-		},
-		{
-			name:     "Should return session context for task pre-claim payload",
-			payload:  TaskRunPreClaimPayload{TaskRunContext: &TaskRunContext{SessionID: "task-pre"}},
-			expected: SessionContext{SessionID: "task-pre"},
-		},
-		{
-			name:     "Should return session context for task post-claim payload",
-			payload:  TaskRunPostClaimPayload{SessionID: "task-post"},
-			expected: SessionContext{SessionID: "task-post"},
-		},
-		{
-			name:     "Should return session context for task lease payload",
-			payload:  TaskRunLeasePayload{SessionID: "task-lease"},
-			expected: SessionContext{SessionID: "task-lease"},
 		},
 		{
 			name: "Should return session context for spawn pre-create payload",
@@ -394,20 +365,6 @@ func TestCorrelationFromPayloadCoversDispatchFamilies(t *testing.T) {
 			},
 		},
 		{
-			name:    "Should derive correlation from task-enqueued payload",
-			payload: TaskRunEnqueuedPayload{TaskRunContext: taskRunCorrelationContext()},
-			expected: DispatchCorrelation{
-				TaskID:               "task-1",
-				RunID:                "run-1",
-				LoopRunID:            "loop-run-1",
-				WorkflowID:           "workflow-1",
-				ActorKind:            "agent_session",
-				ActorID:              "session-actor",
-				ReleaseReason:        "completed",
-				CoordinatorSessionID: "coordinator-session",
-			},
-		},
-		{
 			name:     "Should derive correlation from task block payload",
 			payload:  TaskBlockedPayload{TaskContext: taskCorrelationContext()},
 			expected: taskDispatchCorrelation(),
@@ -421,21 +378,6 @@ func TestCorrelationFromPayloadCoversDispatchFamilies(t *testing.T) {
 			name:     "Should derive correlation from task status-changed payload",
 			payload:  TaskStatusChangedPayload{TaskContext: taskCorrelationContext()},
 			expected: taskDispatchCorrelation(),
-		},
-		{
-			name:     "Should derive correlation from task pre-claim payload",
-			payload:  TaskRunPreClaimPayload{TaskRunContext: new(taskRunCorrelationContext())},
-			expected: taskRunDispatchCorrelation(),
-		},
-		{
-			name:     "Should derive correlation from task post-claim payload",
-			payload:  TaskRunPostClaimPayload{TaskRunContext: taskRunCorrelationContext()},
-			expected: taskRunDispatchCorrelation(),
-		},
-		{
-			name:     "Should derive correlation from task lease payload",
-			payload:  TaskRunLeasePayload{TaskRunContext: taskRunCorrelationContext()},
-			expected: taskRunDispatchCorrelation(),
 		},
 		{
 			name: "Should derive correlation from loop terminal payload",
@@ -676,32 +618,6 @@ func taskDispatchCorrelation() DispatchCorrelation {
 		ActorKind:     "agent_session",
 		ActorID:       "session-actor",
 		ReleaseReason: "blocked",
-	}
-}
-
-func taskRunCorrelationContext() TaskRunContext {
-	return TaskRunContext{
-		TaskID:        " task-1 ",
-		RunID:         " run-1 ",
-		LoopRunID:     " loop-run-1 ",
-		WorkflowID:    " workflow-1 ",
-		ActorKind:     " agent_session ",
-		ActorID:       " session-actor ",
-		ReleaseReason: " completed ",
-		SessionID:     " coordinator-session ",
-	}
-}
-
-func taskRunDispatchCorrelation() DispatchCorrelation {
-	return DispatchCorrelation{
-		TaskID:               "task-1",
-		RunID:                "run-1",
-		LoopRunID:            "loop-run-1",
-		WorkflowID:           "workflow-1",
-		ActorKind:            "agent_session",
-		ActorID:              "session-actor",
-		ReleaseReason:        "completed",
-		CoordinatorSessionID: "coordinator-session",
 	}
 }
 

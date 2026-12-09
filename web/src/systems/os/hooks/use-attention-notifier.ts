@@ -6,15 +6,21 @@ import { toast } from "@compozy/ui";
 import { useDocumentActive } from "@/hooks/use-document-active";
 import { notifyUser } from "@/lib/user-feedback";
 import { cachedSessionOpenPullRequestNumber, isNeedsYouBadge } from "@/systems/session";
+import { mcpAuthNoticeLocation, type MCPAuthNoticeTarget } from "@/systems/settings";
 
 import {
   createAttentionDeliveryEngine,
+  takeMCPAuthDelivery,
   type AttentionDelivery,
   type AttentionDeliveryContext,
   type AttentionDeliveryEngine,
   type AttentionDeliveryTarget,
 } from "../lib/attention-delivery";
-import { subscribeAttentionEdges, subscribeOperatorNotifications } from "../lib/attention-edge-bus";
+import {
+  subscribeAttentionEdges,
+  subscribeMCPAuthGrantRejections,
+  subscribeOperatorNotifications,
+} from "../lib/attention-edge-bus";
 import type { PresentAttentionToast } from "../lib/attention-toast-request";
 import { systemNotificationContent } from "../lib/attention-notification-content";
 import { createAttentionSoundPlayer } from "../lib/attention-sound";
@@ -30,6 +36,7 @@ import {
 } from "./use-attention-jump";
 import { useAttentionPolicy } from "./use-attention-policy";
 import { useLayoutUpgradeToast } from "./use-layout-upgrade-toast";
+import { useOsShell } from "./use-os-shell";
 import { useAgentIdentityResolverView } from "@/systems/agent/hooks/use-agent-identity-view";
 
 export const MAX_VISIBLE_NEEDS_YOU_TOASTS = 4;
@@ -72,6 +79,8 @@ function targetsFromSections(sections: OsAttentionSections): Map<string, Attenti
  * already reads sessions: an existing Session window when one qualifies, not a new tab (#1927).
  */
 export function attentionJumpTargetFor(delivery: AttentionDelivery): AttentionJumpTarget | null {
+  // An ended MCP sign-in names no session: it opens Settings instead.
+  if (delivery.kind === "mcp-auth") return null;
   if (delivery.kind === "agent") {
     return {
       sessionId: delivery.notification.session_id,
@@ -100,8 +109,13 @@ function activate(
   delivery: AttentionDelivery,
   jump: AttentionJump,
   openBell: () => void,
-  resolve: AttentionDeliveryContext["resolve"]
+  resolve: AttentionDeliveryContext["resolve"],
+  openMCPAuth: (target: MCPAuthNoticeTarget, noticeId: string) => void
 ): void {
+  if (delivery.kind === "mcp-auth") {
+    openMCPAuth(delivery.notice.mcp_auth.target, delivery.notice.occurrence_id);
+    return;
+  }
   const target = attentionJumpTargetFor(delivery);
   // A grouped completion lands on the list, not on a session — there is no
   // single session it could honestly claim to be about.
@@ -149,6 +163,17 @@ export function useAttentionNotifier({
   const queryClient = useQueryClient();
   const appActive = useDocumentActive();
   const jump = useAttentionJump();
+  const { coordinator } = useOsShell();
+  // The same Settings row the bell item opens, with Reauthorize on it.
+  const openMCPAuth = (target: MCPAuthNoticeTarget, noticeId: string) => {
+    void coordinator
+      .userOpen({ app: "settings", route: mcpAuthNoticeLocation(target, noticeId) })
+      .catch(() =>
+        notifyUser({ message: "Couldn't open this notification. Try again.", tone: "error" })
+      );
+  };
+  // Occurrences this client already told, across stream reconnects.
+  const [toldMCPAuth] = useState(() => new Set<string>());
   // Stable per-mount instances: the engine owns timers and pending state, so a
   // fresh one would silently drop in-flight deliveries. A lazy `useState`
   // initializer gives one instance for the life of the mount without writing a
@@ -184,7 +209,9 @@ export function useAttentionNotifier({
   useEffect(() => {
     if (!bellOpen) return;
     for (const id of toast.activeIds()) {
-      if (/^(needs-you|finished|agent|attention-overflow|layout-upgrade):/.test(String(id))) {
+      if (
+        /^(needs-you|finished|agent|mcp-auth|attention-overflow|layout-upgrade):/.test(String(id))
+      ) {
         toast.dismiss(id);
       }
     }
@@ -215,7 +242,8 @@ export function useAttentionNotifier({
         presentToast({
           kind: "delivery",
           delivery,
-          onActivate: () => activate(delivery, jump, onOpenBell, contextRef.current.resolve),
+          onActivate: () =>
+            activate(delivery, jump, onOpenBell, contextRef.current.resolve, openMCPAuth),
         });
       }
     }
@@ -225,7 +253,8 @@ export function useAttentionNotifier({
       for (const delivery of batch) {
         showSystemNotification({
           ...systemNotificationContent(delivery, name => identityOfRef.current(name).label),
-          onActivate: () => activate(delivery, jump, onOpenBell, contextRef.current.resolve),
+          onActivate: () =>
+            activate(delivery, jump, onOpenBell, contextRef.current.resolve, openMCPAuth),
         });
       }
     }
@@ -250,13 +279,19 @@ export function useAttentionNotifier({
     const unsubscribeNotifications = subscribeOperatorNotifications(notification =>
       engine.ingestNotification(notification)
     );
+    // An ended sign-in names no session, so it skips the engine's session resolution.
+    const unsubscribeMCPAuth = subscribeMCPAuthGrantRejections(notice => {
+      const delivery = takeMCPAuthDelivery(notice, toldMCPAuth, contextRef.current);
+      if (delivery) renderRef.current([delivery]);
+    });
     return () => {
       unsubscribeEdges();
       unsubscribeNotifications();
+      unsubscribeMCPAuth();
       engineRef.current = null;
       engine.dispose();
     };
-  }, [streamLive]);
+  }, [streamLive, toldMCPAuth]);
 
   useEffect(() => {
     contextRef.current = context;

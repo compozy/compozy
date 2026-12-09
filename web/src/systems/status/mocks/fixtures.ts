@@ -94,17 +94,15 @@ export const statusFixture: StatusPayload = {
     },
     scheduler_running: true,
   },
-  tasks: {
+  loop_executions: {
     status: "ok",
     queue_depth_total: 0,
     oldest_queue_age_ms: 0,
-    active_orphan_runs: 0,
-    forced_stops_since_start: 0,
-    recovery_since_start: {
-      requeued: 0,
-      marked_running: 0,
-      failed: 0,
-    },
+    active_executions: 0,
+    active_orphan_executions: 0,
+  },
+  scheduler_pause: {
+    paused: false,
   },
   subprocess_health: {
     status: "ok",

@@ -20,15 +20,10 @@ import (
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/compozy/compozy/internal/workspacefiles"
-	"github.com/gin-gonic/gin"
 )
-
-// TaskActorContextResolver derives the trusted task-domain actor envelope for one API request.
-type TaskActorContextResolver func(c *gin.Context, action string) (taskpkg.ActorContext, error)
 
 // BaseHandlerConfig configures a shared handler set for one transport.
 type BaseHandlerConfig struct {
@@ -63,8 +58,8 @@ type BaseHandlerConfig struct {
 	Clarify                      toolspkg.ClarifyBroker
 	Automation                   AutomationManager
 	Loops                        LoopService
-	TaskDesignations             TaskDesignationStore
-	Tasks                        TaskService
+	Scheduler                    SchedulerService
+	FinishedSessions             FinishedSessionSummarizer
 	Profiles                     ProfileService
 	SupportBundles               SupportBundleService
 	Settings                     SettingsService
@@ -101,13 +96,12 @@ type BaseHandlerConfig struct {
 	HeartbeatWake               HeartbeatWakeService
 	SessionHealth               SessionHealthReader
 	HeartbeatWakeEvents         HeartbeatWakeEventReader
-	CoordinatorRole             CoordinatorRoleResolver
 	Roles                       RolesStatusProvider
 	SkillsRegistry              SkillsRegistry
 	SkillResources              SkillResourceSyncer
 	SkillExposures              store.SkillExposureRepository
 	SkillExposureEvents         store.EventSummaryStore
-	TaskActorContextResolver    TaskActorContextResolver
+	ActorContextResolver        ActorContextResolver
 	RuntimeMemory               doctor.RuntimeMemorySnapshotSource
 	HostLoad                    doctor.HostLoadSnapshotSource
 	DeadEntities                doctor.DeadEntitySource
@@ -164,8 +158,8 @@ type BaseHandlers struct {
 	Clarify                      toolspkg.ClarifyBroker
 	Automation                   AutomationManager
 	Loops                        LoopService
-	TaskDesignations             TaskDesignationStore
-	Tasks                        TaskService
+	Scheduler                    SchedulerService
+	FinishedSessions             FinishedSessionSummarizer
 	Profiles                     ProfileService
 	SupportBundles               SupportBundleService
 	Settings                     SettingsService
@@ -200,13 +194,12 @@ type BaseHandlers struct {
 	HeartbeatWake                HeartbeatWakeService
 	SessionHealth                SessionHealthReader
 	HeartbeatWakeEvents          HeartbeatWakeEventReader
-	CoordinatorRole              CoordinatorRoleResolver
 	Roles                        RolesStatusProvider
 	SkillsRegistry               SkillsRegistry
 	SkillResources               SkillResourceSyncer
 	SkillExposures               store.SkillExposureRepository
 	SkillExposureEvents          store.EventSummaryStore
-	TaskActorContextResolver     TaskActorContextResolver
+	ActorContextResolver         ActorContextResolver
 	RuntimeMemory                doctor.RuntimeMemorySnapshotSource
 	HostLoad                     doctor.HostLoadSnapshotSource
 	DeadEntities                 doctor.DeadEntitySource
@@ -296,8 +289,8 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		Clarify:                      cfg.Clarify,
 		Automation:                   cfg.Automation,
 		Loops:                        cfg.Loops,
-		TaskDesignations:             cfg.TaskDesignations,
-		Tasks:                        cfg.Tasks,
+		Scheduler:                    cfg.Scheduler,
+		FinishedSessions:             cfg.FinishedSessions,
 		Profiles:                     cfg.Profiles,
 		SupportBundles:               cfg.SupportBundles,
 		Settings:                     cfg.Settings,
@@ -324,13 +317,12 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		AgentContextService:          cfg.AgentContextService,
 		SoulHistoryPurger:            cfg.SoulHistoryPurger,
 		HeartbeatHistoryPurger:       cfg.HeartbeatHistoryPurger,
-		CoordinatorRole:              cfg.CoordinatorRole,
 		Roles:                        cfg.Roles,
 		SkillsRegistry:               cfg.SkillsRegistry,
 		SkillResources:               cfg.SkillResources,
 		SkillExposures:               cfg.SkillExposures,
 		SkillExposureEvents:          cfg.SkillExposureEvents,
-		TaskActorContextResolver:     cfg.TaskActorContextResolver,
+		ActorContextResolver:         cfg.ActorContextResolver,
 		RuntimeMemory:                cfg.RuntimeMemory,
 		HostLoad:                     cfg.HostLoad,
 		DeadEntities:                 cfg.DeadEntities,

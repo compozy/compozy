@@ -32,6 +32,7 @@
         <p id="boot-detail" class="boot__detail" hidden></p>
         <p id="boot-error-code" class="boot__error-code" hidden></p>
         <div id="boot-pulse" class="boot__points boot__pulse" aria-hidden="true" hidden></div>
+        <p id="boot-result" class="boot__result" role="status" aria-atomic="true" hidden></p>
         <div
           id="boot-controls"
           class="boot__actions"
@@ -41,6 +42,24 @@
         >
           <button id="boot-retry" class="boot__btn" data-variant="primary" type="button" hidden>
             Try again
+          </button>
+          <button
+            id="boot-save-report"
+            class="boot__btn"
+            data-variant="primary"
+            type="button"
+            hidden
+          >
+            Save report
+          </button>
+          <button
+            id="boot-open-issues"
+            class="boot__btn boot__btn--link"
+            data-variant="primary"
+            type="button"
+            hidden
+          >
+            Open GitHub issues
           </button>
           <button id="boot-open-config" class="boot__btn" type="button" hidden>
             Open config file
@@ -122,7 +141,6 @@
           </div>
         </section>
       </section>
-      <p id="boot-result" class="boot__result" role="status" aria-atomic="true" hidden></p>
     </main>
   </body>
 </html>

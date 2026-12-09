@@ -26,6 +26,7 @@ import (
 
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/acp"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
@@ -36,10 +37,10 @@ import (
 	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/retired"
 	"github.com/compozy/compozy/internal/session"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/windowmanager"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -165,9 +166,6 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"DELETE /api/workspaces/:workspace_id/sessions/:session_id/attachments/:attachment_id",
 			"DELETE /api/workspaces/:workspace_id/sessions/:session_id/parent",
 			"DELETE /api/workspaces/:workspace_id/sessions/:session_id/runtime",
-			"DELETE /api/tasks/:id",
-			"DELETE /api/tasks/:id/dependencies/:depends_on_id",
-			"DELETE /api/tasks/:id/execution-profile",
 			"DELETE /api/vault/secrets",
 			"DELETE /api/workspaces/:workspace_id",
 			"DELETE /api/workspaces/:workspace_id/worktrees/:worktree_id",
@@ -202,7 +200,6 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/agents/:name/soul",
 			"GET /api/agents/:name/soul/history",
 			"GET /api/agent/context",
-			"GET /api/agent/coordinator/config",
 			"GET /api/agent/me",
 			"GET /api/agent/soul",
 			"GET /api/automation/jobs",
@@ -223,6 +220,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/automation/triggers/:id/runs",
 			"GET /api/workspaces/:workspace_id/automation/suggestions",
 			"GET /api/doctor",
+			"GET /api/drain",
 			"POST /api/drain",
 			"GET /api/extensions",
 			"GET /api/extensions/commands",
@@ -301,8 +299,6 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/agents/:name/memory/validate",
 			"PUT /api/agents/:name/memory",
 
-			"GET /api/observe/tasks/dashboard",
-			"GET /api/observe/tasks/inbox",
 			"GET /api/model-catalog/*catalog_path",
 			"GET /api/provider-usage",
 			"GET /api/provider-usage/providers/:provider_id",
@@ -318,6 +314,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/sessions",
 			"GET /api/sessions/attention-summary",
 			"GET /api/sessions/facets",
+			"GET /api/sessions/finished-summary",
 			"GET /api/sessions/history-cleanup",
 			"GET /api/sessions/catalog-stream",
 			"GET /api/sessions/:session_id",
@@ -418,22 +415,6 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/skills/:name/content",
 			"GET /api/skills/:name/shadows",
 			"GET /api/scheduler",
-			"GET /api/scheduler/backlog",
-			"GET /api/task-runs/:id",
-			"GET /api/task-runs/:id/result",
-			"GET /api/task-runs/:id/reviews",
-			"GET /api/runs/:id/inspect",
-			"GET /api/task-reviews/:id",
-			"GET /api/tasks",
-			"GET /api/tasks/:id",
-			"GET /api/tasks/:id/blocks",
-			"GET /api/tasks/:id/inspect",
-			"GET /api/tasks/:id/execution-profile",
-			"GET /api/tasks/:id/reviews",
-			"GET /api/tasks/:id/stream",
-			"GET /api/tasks/:id/timeline",
-			"GET /api/tasks/:id/tree",
-			"GET /api/tasks/:id/runs",
 			"GET /api/tools",
 			"GET /api/tools/approvals/:id",
 			"GET /api/tools/:id",
@@ -455,6 +436,9 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/workspaces/:workspace_id/loop-runs/:run_id/events",
 			"GET /api/workspaces/:workspace_id/loop-runs/:run_id/briefing",
 			"GET /api/workspaces/:workspace_id/loop-runs/:run_id/nodes",
+			"GET /api/workspaces/:workspace_id/loop-runs/:run_id/executions",
+			"GET /api/workspaces/:workspace_id/loop-runs/:run_id/executions/:execution_id",
+			"GET /api/workspaces/:workspace_id/loop-runs/:run_id/executions/:execution_id/result",
 			"GET /api/workspaces/:workspace_id/loop-runs/:run_id/nodes/:node_id/request",
 			"GET /api/workspaces/:workspace_id/loop-runs/:run_id/timeline",
 			"GET /api/workspaces/:workspace_id/loop-runs/:run_id/turns",
@@ -462,6 +446,9 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/workspaces/:workspace_id/loops",
 			"GET /api/loops",
 			"GET /api/loop-runs",
+			"GET /api/loop-executions",
+			"GET /api/loop-executions/summary",
+			"GET /api/loop-nodes",
 			"GET /api/agents/aggregate",
 			"GET /api/automation/suggestions",
 			"GET /api/terminals",
@@ -487,7 +474,6 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"PATCH /api/settings/window-manager",
 			"PATCH /api/settings/observability",
 			"PATCH /api/settings/skills",
-			"PATCH /api/tasks/:id",
 			"PATCH /api/workspaces/:workspace_id",
 			"PATCH /api/workspaces/:workspace_id/loops/:name",
 			"PATCH /api/workspaces/:workspace_id/sessions/:session_id",
@@ -509,13 +495,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/agent/notify",
 			"POST /api/agent/soul/validate",
 			"POST /api/agent/spawn",
-			"POST /api/agent/tasks/:run_id/complete",
-			"POST /api/agent/tasks/:run_id/fail",
-			"POST /api/agent/tasks/:run_id/heartbeat",
-			"POST /api/agent/tasks/:run_id/release",
-			"POST /api/agent/tasks/:run_id/start",
 			"POST /api/agents/:name/duplicate",
-			"POST /api/agent/tasks/claim-next",
 			"POST /api/agents",
 			"POST /api/agents/draft-instructions",
 			"POST /api/agents/:name/heartbeat/rollback",
@@ -539,18 +519,15 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/marketplace/refresh",
 			"POST /api/model-catalog/*catalog_path",
 			"POST /api/providers/:provider_id/auth/probe",
-			"POST /api/runs/:id/fail",
-			"POST /api/runs/:id/recover",
-			"POST /api/runs/:id/release",
-			"POST /api/runs/:id/retry",
-			"POST /api/runs/bulk/fail",
-			"POST /api/runs/bulk/release",
 			"POST /api/scheduler/drain",
 			"POST /api/scheduler/pause",
 			"POST /api/scheduler/resume",
 			"POST /api/workspaces/:workspace_id/loop-runs/:run_id/approve",
 			"POST /api/workspaces/:workspace_id/loop-runs/:run_id/cancel",
 			"POST /api/workspaces/:workspace_id/loop-runs/:run_id/fork",
+			"POST /api/workspaces/:workspace_id/loop-runs/:run_id/nodes/requeue",
+			"POST /api/workspaces/:workspace_id/loop-runs/:run_id/nodes/cancel",
+			"POST /api/workspaces/:workspace_id/loop-runs/:run_id/nodes/amend",
 			"POST /api/workspaces/:workspace_id/loop-runs/:run_id/nodes/:node_id/cancel",
 			"POST /api/workspaces/:workspace_id/loop-runs/:run_id/nodes/:node_id/amend",
 			"POST /api/workspaces/:workspace_id/loop-runs/:run_id/nodes/:node_id/pause",
@@ -629,31 +606,6 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"POST /api/skills/:name/enable",
 			"POST /api/skills/:name/expose",
 			"POST /api/skills/:name/unexpose",
-			"POST /api/task-runs/:id/attach-session",
-			"POST /api/task-runs/:id/cancel",
-			"POST /api/task-runs/:id/complete",
-			"POST /api/task-runs/:id/fail",
-			"POST /api/task-runs/:id/reviews",
-			"POST /api/task-runs/:id/start",
-			"POST /api/task-reviews/:id/verdict",
-			"POST /api/tasks",
-			"POST /api/tasks/:id/approve",
-			"POST /api/tasks/:id/blocks",
-			"POST /api/tasks/:id/blocks/:block_id/clear",
-			"POST /api/tasks/:id/cancel",
-			"POST /api/tasks/:id/children",
-			"POST /api/tasks/:id/dependencies",
-			"POST /api/tasks/:id/pause",
-			"POST /api/tasks/:id/publish",
-			"POST /api/tasks/:id/recover",
-			"POST /api/tasks/:id/reject",
-			"POST /api/tasks/:id/resume",
-			"POST /api/tasks/:id/runs",
-			"POST /api/tasks/:id/runs/fan-out",
-			"POST /api/tasks/:id/start",
-			"POST /api/tasks/:id/triage/archive",
-			"POST /api/tasks/:id/triage/dismiss",
-			"POST /api/tasks/:id/triage/read",
 			"POST /api/cmd-palette/commands/:id/invoke",
 			"POST /api/cmd-palette/view-sessions/:session/events",
 			"POST /api/cmd-palette/views/:id/open",
@@ -694,8 +646,6 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"PUT /api/workspaces/:workspace_id/loops/:name/config",
 			"PUT /api/workspaces/:workspace_id/loops/:name/input-defaults",
 			"PUT /api/workspaces/:workspace_id/loops/:name/input-defaults/:key",
-			"PUT /api/tasks/:id/execution-profile",
-			"PATCH /api/tasks/:id/execution-profile/worktree",
 			"PUT /api/vault/secrets",
 			"PUT /api/workspaces/:workspace_id/sessions/:session_id/prompt/queue/:queue_entry_id",
 			"PUT /api/workspaces/:workspace_id/sessions/:session_id/parent",
@@ -881,56 +831,38 @@ func TestWorktreeRoutesMatchTransportParityContractIT033(t *testing.T) {
 	apitestutil.AssertWorktreeRouteParity(t, apitestutil.WorktreeRouteKeysFromGin(engine.Routes()))
 }
 
-func TestTaskBlockHandlersReturnUDSStatusAndBody(t *testing.T) {
+func TestRetiredTaskRoutesReturnGoneUDS(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should return 201 with created block payload", func(t *testing.T) {
-		t.Parallel()
-
-		homePaths := newTestHomePaths(t)
-		now := time.Date(2026, 7, 3, 14, 0, 0, 0, time.UTC)
-		manager := &apitestutil.StubTaskManager{
-			BlockTaskFn: func(_ context.Context, req taskpkg.BlockRequest, actor taskpkg.ActorContext) (taskpkg.TaskBlock, error) {
-				return taskpkg.TaskBlock{
-					ID:        "block-uds",
-					TaskID:    req.TaskID,
-					Kind:      req.Kind,
-					Reason:    req.Reason,
-					CreatedBy: actor.Actor,
-					CreatedAt: now,
-				}, nil
-			},
-		}
-		engine := newTestRouter(t, newTestHandlersWithRuntime(
-			t,
-			&stubSessionManager{},
-			stubObserver{},
-			nil,
-			manager,
-
-			stubWorkspaceService{},
-			nil,
-			homePaths,
-		))
-
-		recorder := performRequest(
-			t,
-			engine,
-			http.MethodPost,
-			"/api/tasks/task-uds/blocks",
-			[]byte(`{"kind":"capability","reason":"missing gpu"}`),
-		)
-		if recorder.Code != http.StatusCreated {
-			t.Fatalf("status = %d, want %d; body=%s", recorder.Code, http.StatusCreated, recorder.Body.String())
-		}
-		var response contract.TaskBlockResponse
-		decodeJSONResponse(t, recorder, &response)
-		if response.Block.ID != "block-uds" ||
-			response.Block.TaskID != "task-uds" ||
-			response.Block.Kind != taskpkg.BlockKindCapability {
-			t.Fatalf("response.Block = %#v, want capability block for task-uds", response.Block)
-		}
-	})
+	engine := newTestRouter(t, newTestHandlers(t, &stubSessionManager{}, stubObserver{}, newTestHomePaths(t)))
+	cases := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/tasks"},
+		{http.MethodPost, "/api/tasks/task-uds/blocks"},
+		{http.MethodGet, "/api/task-runs/run-1"},
+		{http.MethodGet, "/api/observe/tasks/dashboard"},
+		{http.MethodPost, "/api/agent/tasks/claim-next"},
+		{http.MethodGet, "/api/agent/coordinator/config"},
+		{http.MethodGet, "/api/scheduler/backlog"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			t.Parallel()
+			recorder := performRequest(t, engine, tc.method, tc.path, nil)
+			if recorder.Code != http.StatusGone {
+				t.Fatalf("status = %d, want 410; body=%s", recorder.Code, recorder.Body.String())
+			}
+			var payload contract.RetiredSurfaceErrorPayload
+			decodeJSONResponse(t, recorder, &payload)
+			if payload.Code != core.RetiredTaskSurfaceCode ||
+				!strings.Contains(payload.Message, retired.RemovalVersion) ||
+				payload.Replacement == "" {
+				t.Fatalf("retired payload = %#v", payload)
+			}
+		})
+	}
 }
 
 func TestSettingsRoutesUseSharedCoreHandlers(t *testing.T) {
@@ -2372,8 +2304,8 @@ func TestPromptSessionHandlerReturnsStructuredGoalDecision(t *testing.T) {
 		if got := recorder.Header().Get("Content-Type"); got != "application/json; charset=utf-8" {
 			t.Fatalf("Content-Type = %q", got)
 		}
-		if !gotOpts.AllowCommands || gotOpts.Caller.Kind != string(taskpkg.ActorKindHuman) ||
-			gotOpts.Caller.ID != "local-user" || gotOpts.Caller.Source != string(taskpkg.OriginKindUDS) {
+		if !gotOpts.AllowCommands || gotOpts.Caller.Kind != string(actorpkg.KindHuman) ||
+			gotOpts.Caller.ID != "local-user" || gotOpts.Caller.Source != string(actorpkg.OriginKindUDS) {
 			t.Fatalf("SendPrompt() authenticated opts = %#v", gotOpts)
 		}
 		var decoded contract.SendPromptResultResponse
@@ -3082,7 +3014,7 @@ func TestExtensionKitAndSecretsRoutesReachUDSService(t *testing.T) {
 		ListSecretsFn: func(
 			_ context.Context,
 			name string,
-			actor taskpkg.ActorContext,
+			actor actorpkg.Context,
 		) (contract.ExtensionSecretsPayload, error) {
 			if name != "kit" || !actor.Authority.Read {
 				t.Fatalf("ListExtensionSecrets() name=%q actor=%#v", name, actor)
@@ -3093,7 +3025,7 @@ func TestExtensionKitAndSecretsRoutesReachUDSService(t *testing.T) {
 			_ context.Context,
 			name string,
 			req contract.SetExtensionSecretsRequest,
-			actor taskpkg.ActorContext,
+			actor actorpkg.Context,
 		) (contract.ExtensionSecretsPayload, error) {
 			if name != "kit" || !actor.Authority.Write || len(req.Bindings) != 1 ||
 				req.Bindings[0].EnvName != "API_KEY" || req.Bindings[0].Value == nil {
@@ -3105,7 +3037,7 @@ func TestExtensionKitAndSecretsRoutesReachUDSService(t *testing.T) {
 				BoundEnvKeys: []string{"API_KEY"},
 			}, nil
 		},
-		DeleteSecretFn: func(_ context.Context, name, envName string, actor taskpkg.ActorContext) error {
+		DeleteSecretFn: func(_ context.Context, name, envName string, actor actorpkg.Context) error {
 			if name != "kit" || envName != "API_KEY" || !actor.Authority.Write {
 				t.Fatalf("DeleteExtensionSecret() name=%q env=%q actor=%#v", name, envName, actor)
 			}
@@ -3574,7 +3506,6 @@ func TestSignedOutRouteRegistration(t *testing.T) {
 					httpapi.WithHomePaths(newTestHomePaths(t)),
 					httpapi.WithHost("127.0.0.1"),
 					httpapi.WithSessionManager(&stubSessionManager{}),
-					httpapi.WithTaskService(&stubTaskManager{}),
 					httpapi.WithObserver(stubObserver{}),
 					httpapi.WithWorkspaceResolver(stubWorkspaceService{}),
 					httpapi.WithAccountService(gate),

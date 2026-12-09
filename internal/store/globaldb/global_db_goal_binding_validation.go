@@ -13,7 +13,7 @@ import (
 
 func validateActiveGoalPromptBinding(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	key goal.TurnKey,
 	handle string,
 	bindingEpoch int64,

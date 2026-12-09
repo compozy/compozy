@@ -28,7 +28,7 @@ func (g *GoalRepo) BeginJudgeAttempt(
 	}
 	now := g.now()
 	var attempt goal.JudgeAttempt
-	err := g.withTaskImmediateTransaction(ctx, "begin goal judge attempt", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "begin goal judge attempt", func(exec globalSQLExecutor) error {
 		var err error
 		attempt, err = beginJudgeAttemptWithExecutor(ctx, exec, req, now)
 		return err
@@ -41,7 +41,7 @@ func (g *GoalRepo) BeginJudgeAttempt(
 
 func beginJudgeAttemptWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.BeginJudgeAttemptRequest,
 	now time.Time,
 ) (goal.JudgeAttempt, error) {
@@ -57,7 +57,7 @@ func beginJudgeAttemptWithExecutor(
 		return goal.JudgeAttempt{}, goalPromptFencedError("Goal pause intent won before judge start")
 	}
 	if err := validateJudgeCheckpointOwner(checkpoint, req.ExpectedControlEpoch,
-		req.ExpectedBindingEpoch, req.TaskRunID, req.PromptID); err != nil {
+		req.ExpectedBindingEpoch, req.ExecutionID, req.PromptID); err != nil {
 		return goal.JudgeAttempt{}, err
 	}
 	if err := validateActiveGoalPromptBinding(
@@ -97,7 +97,7 @@ func beginJudgeAttemptWithExecutor(
 
 func insertGoalJudgeAttempt(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.BeginJudgeAttemptRequest,
 	now time.Time,
 ) error {
@@ -115,7 +115,7 @@ func insertGoalJudgeAttempt(
 
 func attachGoalJudgeAttempt(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.BeginJudgeAttemptRequest,
 	now time.Time,
 ) error {
@@ -124,7 +124,7 @@ func attachGoalJudgeAttempt(
 		LoopRunID: string(req.Key.LoopRunID), Generation: int64(req.Key.Generation),
 		NodeID: string(req.Key.NodeID), ItemIndex: int64(req.Key.ItemIndex),
 		ControlEpoch: req.ExpectedControlEpoch, BindingEpoch: goalNullableInt64(&req.ExpectedBindingEpoch),
-		TaskRunID: goalNullableString(req.TaskRunID), PromptID: goalNullableString(req.PromptID),
+		ExecutionID: goalNullableString(req.ExecutionID), PromptID: goalNullableString(req.PromptID),
 	})
 	if err != nil {
 		return fmt.Errorf("store: attach goal judge attempt to checkpoint: %w", err)
@@ -145,7 +145,7 @@ func (g *GoalRepo) CompleteJudgeAttempt(
 	}
 	now := g.now()
 	var completed goal.JudgeAttempt
-	err := g.withTaskImmediateTransaction(ctx, "complete goal judge attempt", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "complete goal judge attempt", func(exec globalSQLExecutor) error {
 		var err error
 		completed, err = completeJudgeAttemptWithExecutor(ctx, exec, req, now)
 		return err
@@ -158,7 +158,7 @@ func (g *GoalRepo) CompleteJudgeAttempt(
 
 func completeJudgeAttemptWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.CompleteJudgeAttemptRequest,
 	now time.Time,
 ) (goal.JudgeAttempt, error) {
@@ -173,7 +173,7 @@ func completeJudgeAttemptWithExecutor(
 		checkpoint,
 		req.ExpectedControlEpoch,
 		req.ExpectedBindingEpoch,
-		req.TaskRunID,
+		req.ExecutionID,
 		req.PromptID,
 	); err != nil {
 		return goal.JudgeAttempt{}, err
@@ -247,7 +247,7 @@ func (g *GoalRepo) GetJudgeAttempt(
 
 func getGoalJudgeAttemptWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	key goal.TurnKey,
 	attemptID string,
 ) (goal.JudgeAttempt, error) {
@@ -270,7 +270,7 @@ func getGoalJudgeAttemptWithExecutor(
 
 func findGoalJudgeAttemptWithDigest(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	key goal.TurnKey,
 	attemptID string,
 ) (goal.JudgeAttempt, bool, string, error) {

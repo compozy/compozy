@@ -209,29 +209,6 @@ func TestHostAPIBinding(t *testing.T) {
 		}
 	})
 
-	t.Run("Should force task creation into workspace scope", func(t *testing.T) {
-		t.Parallel()
-
-		bound, err := bindHostAPIParams(
-			t.Context(),
-			json.RawMessage(`{"title":"Ship"}`),
-			workspaceBindingTask,
-			"ws-1",
-			"/workspace",
-			nil,
-		)
-		if err != nil {
-			t.Fatalf("bindHostAPIParams() error = %v", err)
-		}
-		var payload map[string]any
-		if err := json.Unmarshal(bound, &payload); err != nil {
-			t.Fatalf("json.Unmarshal(bound) error = %v", err)
-		}
-		if payload["scope"] != "workspace" || payload["workspace"] != "/workspace" {
-			t.Fatalf("bound task = %#v, want workspace scope/root", payload)
-		}
-	})
-
 	t.Run("Should force automation into workspace scope and make bound fields optional", func(t *testing.T) {
 		t.Parallel()
 
@@ -563,14 +540,14 @@ func TestHostAPIMCPServerRoundTrip(t *testing.T) {
 			t.Fatalf("InvokeHostAPI call = %#v, want bound workspace and sessions/list", observed)
 		}
 
-		call.Name = "compozy_host__tasks__create"
-		call.Arguments = map[string]any{"title": "Ship"}
+		call.Name = "compozy_host__loops__usage"
+		call.Arguments = map[string]any{}
 		if _, err := clientSession.CallTool(t.Context(), call); err != nil {
-			t.Fatalf("client.CallTool(tasks/create without bound fields) error = %v", err)
+			t.Fatalf("client.CallTool(loops/usage without bound fields) error = %v", err)
 		}
 		observed = invoker.lastCall(t)
-		if observed.method != "tasks/create" {
-			t.Fatalf("InvokeHostAPI method = %q, want tasks/create", observed.method)
+		if observed.method != "loops/usage" {
+			t.Fatalf("InvokeHostAPI method = %q, want loops/usage", observed.method)
 		}
 	})
 }

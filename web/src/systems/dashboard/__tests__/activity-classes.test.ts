@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   homeActivityTone,
   isQuietActivityEvent,
-  isTaskLifecycleEvent,
+  isWorkLifecycleEvent,
 } from "../lib/activity-classes";
 
 describe("isQuietActivityEvent", () => {
@@ -15,7 +15,9 @@ describe("isQuietActivityEvent", () => {
   });
 
   it("Should keep lifecycle and problem events loud", () => {
-    expect(isQuietActivityEvent({ type: "task.run_completed", outcome: "success" })).toBe(false);
+    expect(isQuietActivityEvent({ type: "loop.execution.completed", outcome: "success" })).toBe(
+      false
+    );
     expect(isQuietActivityEvent({ type: "message", outcome: "info" })).toBe(false);
     expect(isQuietActivityEvent({ type: "memory.dream.completed", outcome: "info" })).toBe(false);
     expect(isQuietActivityEvent({ type: "tool.call_failed", outcome: "failure" })).toBe(false);
@@ -26,18 +28,21 @@ describe("isQuietActivityEvent", () => {
 });
 
 describe("homeActivityTone", () => {
-  it("Should remap failure to danger and default missing outcomes to neutral", () => {
+  it("Should remap failure to destructive and default missing outcomes to neutral", () => {
     expect(homeActivityTone({ outcome: "failure" })).toBe("destructive");
     expect(homeActivityTone({ outcome: "info" })).toBe("neutral");
     expect(homeActivityTone({})).toBe("neutral");
   });
 });
 
-describe("isTaskLifecycleEvent", () => {
-  it("Should match every task-family event", () => {
-    expect(isTaskLifecycleEvent({ type: "task.approved" })).toBe(true);
-    expect(isTaskLifecycleEvent({ type: "task.run_failed" })).toBe(true);
-    expect(isTaskLifecycleEvent({ type: "task.custom_future_event" })).toBe(true);
-    expect(isTaskLifecycleEvent({ type: "session.started" })).toBe(false);
+describe("isWorkLifecycleEvent", () => {
+  it("Should match Loop and session lifecycle events without matching generic messages", () => {
+    expect(isWorkLifecycleEvent({ type: "loop.execution.completed" })).toBe(true);
+    expect(isWorkLifecycleEvent({ type: "loop.execution.failed" })).toBe(true);
+    expect(isWorkLifecycleEvent({ type: "loop.request_opened" })).toBe(true);
+    expect(isWorkLifecycleEvent({ type: "session.started" })).toBe(true);
+    expect(isWorkLifecycleEvent({ type: "session.completed" })).toBe(true);
+    expect(isWorkLifecycleEvent({ type: "message" })).toBe(false);
+    expect(isWorkLifecycleEvent({ type: "tool.call_completed" })).toBe(false);
   });
 });

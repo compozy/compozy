@@ -2366,7 +2366,7 @@ func TestLoadPersistedConfigArchivesRetiredMemory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if cfg.Roles.AutoTitle.Model != "title-model" || cfg.Roles.Coordinator.MaxChildren != 3 {
+			if cfg.Roles.AutoTitle.Model != "title-model" {
 				t.Fatalf("retained config was not applied: %#v", cfg)
 			}
 			first, err := os.ReadFile(path)

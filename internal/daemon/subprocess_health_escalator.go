@@ -8,40 +8,40 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/subprocess"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 const maxSubprocessHealthEscalationDiagnosticBytes = 1024
 
-type subprocessHealthRunSource interface {
-	ListTaskRuns(context.Context, taskpkg.RunQuery) ([]taskpkg.Run, error)
+type subprocessHealthExecutionSource interface {
+	ListExecutionsBySession(context.Context, string) ([]execution.Execution, error)
 }
 
 type subprocessHealthEscalationActor interface {
-	MarkRunNeedsAttention(context.Context, string, string) (taskpkg.Run, error)
+	MarkExecutionNeedsAttention(context.Context, *execution.Execution, string) (execution.Execution, error)
 }
 
 type subprocessHealthEscalator struct {
-	runs      subprocessHealthRunSource
-	actor     subprocessHealthEscalationActor
-	threshold int
-	logger    *slog.Logger
+	executions subprocessHealthExecutionSource
+	actor      subprocessHealthEscalationActor
+	threshold  int
+	logger     *slog.Logger
 }
 
 var _ session.SubprocessHealthNotifier = (*subprocessHealthEscalator)(nil)
 var _ subprocessHealthRuntimeNotifier = (*subprocessHealthEscalator)(nil)
 
 func newSubprocessHealthEscalator(
-	runs subprocessHealthRunSource,
+	executions subprocessHealthExecutionSource,
 	actor subprocessHealthEscalationActor,
 	threshold int,
 	logger *slog.Logger,
 ) (*subprocessHealthEscalator, error) {
-	if runs == nil {
-		return nil, errors.New("daemon: subprocess health run source is required")
+	if executions == nil {
+		return nil, errors.New("daemon: subprocess health execution source is required")
 	}
 	if actor == nil {
 		return nil, errors.New("daemon: subprocess health escalation actor is required")
@@ -53,10 +53,10 @@ func newSubprocessHealthEscalator(
 		logger = slog.Default()
 	}
 	return &subprocessHealthEscalator{
-		runs:      runs,
-		actor:     actor,
-		threshold: threshold,
-		logger:    logger,
+		executions: executions,
+		actor:      actor,
+		threshold:  threshold,
+		logger:     logger,
 	}, nil
 }
 
@@ -103,64 +103,67 @@ func (e *subprocessHealthEscalator) escalate(
 	if sessionID == "" {
 		return
 	}
-	runs, err := e.runs.ListTaskRuns(ctx, taskpkg.RunQuery{SessionID: sessionID})
+	executions, err := e.executions.ListExecutionsBySession(ctx, sessionID)
 	if err != nil {
-		e.logFailure("list task runs", observation, taskpkg.Run{}, err)
+		e.logFailure("list loop executions", observation, nil, err)
 		return
 	}
-	candidates := activeTaskRunsForSession(runs, sessionID)
+	candidates := activeExecutionsForSession(executions, sessionID)
 	if len(candidates) == 0 {
 		return
 	}
 	if len(candidates) != 1 {
 		e.logFailure(
-			"resolve task run",
+			"resolve loop execution",
 			observation,
-			taskpkg.Run{},
-			fmt.Errorf("daemon: session %q has %d nonterminal task runs", sessionID, len(candidates)),
+			nil,
+			fmt.Errorf("daemon: session %q has %d nonterminal loop executions", sessionID, len(candidates)),
 		)
 		return
 	}
 
-	run := candidates[0]
-	if confirmedCrash && run.IsLoopWorker() {
+	exec := &candidates[0]
+	if confirmedCrash && exec.IsLoopWorker() {
 		return
 	}
 	diagnostic := diagnostics.RedactAndBound(
 		"subprocess health degraded: "+strings.TrimSpace(reason),
 		maxSubprocessHealthEscalationDiagnosticBytes,
 	)
-	updated, err := e.actor.MarkRunNeedsAttention(ctx, run.ID, diagnostic)
-	if errors.Is(err, taskpkg.ErrInvalidStatusTransition) {
+	updated, err := e.actor.MarkExecutionNeedsAttention(ctx, exec, diagnostic)
+	if errors.Is(err, execution.ErrInvalidStatusTransition) ||
+		errors.Is(err, execution.ErrConflict) ||
+		errors.Is(err, execution.ErrTerminalCommandInProgress) {
 		return
 	}
 	if err != nil {
-		e.logFailure("mark task run needs attention", observation, run, err)
+		e.logFailure("mark loop execution needs attention", observation, exec, err)
 		return
 	}
 	e.logger.Warn(
-		"daemon: subprocess health escalated task run",
-		"workspace_id", strings.TrimSpace(observation.WorkspaceID),
+		"daemon: subprocess health escalated loop execution",
+		daemonWorkspaceIDKey, strings.TrimSpace(observation.WorkspaceID),
 		"session_id", sessionID,
 		"agent_name", strings.TrimSpace(observation.AgentName),
-		"task_id", updated.TaskID,
-		"run_id", updated.ID,
-		"status", updated.Status.String(),
+		daemonLoopRunIDKey, strings.TrimSpace(updated.LoopRunID),
+		daemonExecutionIDKey, strings.TrimSpace(updated.ID),
+		daemonStatusField, string(updated.Status),
 	)
 }
 
-func activeTaskRunsForSession(runs []taskpkg.Run, sessionID string) []taskpkg.Run {
-	active := make([]taskpkg.Run, 0, 1)
-	for _, run := range runs {
-		if strings.TrimSpace(run.SessionID) != sessionID {
+func activeExecutionsForSession(executions []execution.Execution, sessionID string) []execution.Execution {
+	active := make([]execution.Execution, 0, 1)
+	for idx := range executions {
+		exec := &executions[idx]
+		if strings.TrimSpace(exec.SessionID) != sessionID {
 			continue
 		}
-		switch run.Status.Normalize() {
-		case taskpkg.TaskRunStatusQueued,
-			taskpkg.TaskRunStatusClaimed,
-			taskpkg.TaskRunStatusStarting,
-			taskpkg.TaskRunStatusRunning:
-			active = append(active, run)
+		switch exec.Status.Normalize() {
+		case execution.StatusQueued,
+			execution.StatusClaimed,
+			execution.StatusStarting,
+			execution.StatusRunning:
+			active = append(active, *exec)
 		}
 	}
 	return active
@@ -169,17 +172,23 @@ func activeTaskRunsForSession(runs []taskpkg.Run, sessionID string) []taskpkg.Ru
 func (e *subprocessHealthEscalator) logFailure(
 	operation string,
 	observation session.SubprocessHealthSnapshot,
-	run taskpkg.Run,
+	exec *execution.Execution,
 	err error,
 ) {
+	loopRunID := ""
+	executionID := ""
+	if exec != nil {
+		loopRunID = strings.TrimSpace(exec.LoopRunID)
+		executionID = strings.TrimSpace(exec.ID)
+	}
 	e.logger.Error(
 		"daemon: subprocess health escalation failed",
 		"operation", operation,
-		"workspace_id", strings.TrimSpace(observation.WorkspaceID),
+		daemonWorkspaceIDKey, strings.TrimSpace(observation.WorkspaceID),
 		"session_id", strings.TrimSpace(observation.SessionID),
 		"agent_name", strings.TrimSpace(observation.AgentName),
-		"task_id", strings.TrimSpace(run.TaskID),
-		"run_id", strings.TrimSpace(run.ID),
+		daemonLoopRunIDKey, loopRunID,
+		daemonExecutionIDKey, executionID,
 		"error", err,
 	)
 }

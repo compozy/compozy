@@ -30,7 +30,7 @@ func (g *LoopRepo) AmendNodeOutput(
 		return looppkg.NodeAmendment{}, looppkg.NewRequestValidationError(err)
 	}
 	var amendment looppkg.NodeAmendment
-	err := g.withTaskImmediateTransaction(ctx, "amend Loop node output", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "amend Loop node output", func(exec globalSQLExecutor) error {
 		originalRef, sequence, err := loadAmendmentTarget(ctx, exec, input)
 		if err != nil {
 			return err
@@ -86,7 +86,7 @@ func (g *LoopRepo) AmendNodeOutput(
 
 func loadAmendmentTarget(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	input looppkg.AmendInput,
 ) (string, int, error) {
 	var recordedRef, status string

@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -16,7 +16,7 @@ func (s *service) Start(
 	ws WorkspaceID,
 	name string,
 	inputs Inputs,
-	actor task.ActorContext,
+	actor actorpkg.Context,
 ) (*Run, error) {
 	if err := actor.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: actor context: %w", ErrValidation, err)
@@ -57,7 +57,7 @@ func (s *service) StartInline(
 	definition dsl.Definition,
 	inputs Inputs,
 	origin RunOrigin,
-	actor task.ActorContext,
+	actor actorpkg.Context,
 ) (*Run, error) {
 	if err := actor.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: actor context: %w", ErrValidation, err)
@@ -89,7 +89,7 @@ func (s *service) ReplaceInline(
 	definition dsl.Definition,
 	inputs Inputs,
 	origin RunOrigin,
-	actor task.ActorContext,
+	actor actorpkg.Context,
 ) (InlineReplaceResult, error) {
 	if strings.TrimSpace(string(expectedRunID)) == "" {
 		return InlineReplaceResult{}, fmt.Errorf("%w: expected Run ID is required", ErrValidation)
@@ -148,26 +148,20 @@ func (s *service) prepareResolvedStart(
 	resolved *ResolvedDefinition,
 	inputs Inputs,
 	origin RunOrigin,
-	actor task.ActorContext,
+	actor actorpkg.Context,
 ) (Run, error) {
 	if err := s.checkLocalExecution(); err != nil {
 		return Run{}, err
 	}
-	inputs.ProfileID = strings.TrimSpace(inputs.ProfileID)
-	if inputs.ProfileID == "" {
-		return Run{}, fmt.Errorf("%w: profile id is required", ErrValidation)
+	if err := validateStartProfileScope(&inputs, actor); err != nil {
+		return Run{}, err
 	}
 	origin = origin.Normalize()
 	if err := origin.Validate(); err != nil {
 		return Run{}, err
 	}
 	resolvedInputs, err := s.resolveEffectiveInputs(
-		ctx,
-		ws,
-		inputs.ProfileID,
-		loopName,
-		resolved.Definition,
-		inputs.Values,
+		ctx, ws, inputs.ProfileID, loopName, resolved.Definition, inputs.Values,
 	)
 	if err != nil {
 		return Run{}, err
@@ -178,13 +172,7 @@ func (s *service) prepareResolvedStart(
 		return Run{}, err
 	}
 	effective, err := s.effectiveConfig(
-		ctx,
-		ws,
-		inputs.ProfileID,
-		loopName,
-		resolved,
-		inputs.InheritedEnvironment,
-		inputs.ConfigOverrides,
+		ctx, ws, inputs.ProfileID, loopName, resolved, inputs.InheritedEnvironment, inputs.ConfigOverrides,
 	)
 	if err != nil {
 		return Run{}, err
@@ -205,18 +193,32 @@ func (s *service) prepareResolvedStart(
 		return Run{}, fmt.Errorf("loop: generate run id: %w", err)
 	}
 	return s.startResolved(
-		ctx,
-		runID,
-		ws,
-		loopName,
-		resolved,
-		effective,
-		resolvedInputs.Values,
-		inputs,
-		origin,
-		policy,
-		actor,
+		ctx, runID, ws, loopName, resolved, effective, resolvedInputs.Values, inputs, origin, policy, actor,
 	)
+}
+
+func validateStartProfileScope(inputs *Inputs, actor actorpkg.Context) error {
+	inputs.ProfileID = strings.TrimSpace(inputs.ProfileID)
+	if inputs.ProfileID == "" {
+		return fmt.Errorf("%w: profile id is required", ErrValidation)
+	}
+	if actor.ReadScope.AllProfiles {
+		return fmt.Errorf(
+			"%w: %w: loop starts require a single profile scope",
+			ErrValidation,
+			actorpkg.ErrReadScopeInvalid,
+		)
+	}
+	if scoped := strings.TrimSpace(actor.ReadScope.ProfileID); scoped != "" && scoped != inputs.ProfileID {
+		return fmt.Errorf(
+			"%w: %w: actor profile scope %q does not match loop start profile %q",
+			ErrValidation,
+			actorpkg.ErrReadScopeInvalid,
+			scoped,
+			inputs.ProfileID,
+		)
+	}
+	return nil
 }
 
 func WithLocalExecutionChecker(check func() error) Option {
@@ -255,7 +257,7 @@ func (s *service) startResolved(
 	inputs Inputs,
 	origin RunOrigin,
 	policy GoalRunPolicy,
-	actor task.ActorContext,
+	actor actorpkg.Context,
 ) (Run, error) {
 	snapshot, digest, err := BuildExecutedDefinitionSnapshot(resolved, effective)
 	if err != nil {

@@ -24,9 +24,9 @@ describe("buildAutomationRunView", () => {
   it.each([
     { name: "session", run: makeDetailRun(), link: { kind: "session", id: "sess_9f2a1c" } },
     {
-      name: "task",
+      name: "archived task",
       run: makeDetailRun({ status: "delegated", session_id: undefined, task_id: "task_42" }),
-      link: { kind: "task", id: "task_42" },
+      link: null,
     },
     {
       name: "nothing recorded",
@@ -37,6 +37,20 @@ describe("buildAutomationRunView", () => {
     const view = buildAutomationRunView(run, morningDigestJob);
     if (link === null) expect(view.link).toBeNull();
     else expect(view.link).toMatchObject(link);
+  });
+
+  it("Should keep historical task runs readable without linking to a removed task route", () => {
+    const view = buildAutomationRunView(
+      makeDetailRun({ status: "delegated", session_id: undefined, task_id: "task_42" }),
+      morningDigestJob
+    );
+
+    expect(view.link).toBeNull();
+    expect(view.icon).toBe("task");
+    expect(view.meta).toEqual({ text: "Archived task", monoId: "task_42" });
+    expect(view.drawerLines[0]?.text).toBe(
+      "Created a historical task record. Past run details stay readable here."
+    );
   });
 
   it.each([

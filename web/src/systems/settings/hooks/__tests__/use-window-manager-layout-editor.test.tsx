@@ -47,17 +47,17 @@ function documentWith(desktopName: string): WindowManagerLayoutDocument {
           {
             id: "tab-main",
             pinned: false,
-            root: { id: "leaf-one", kind: "leaf", windowId: "app:tasks" },
+            root: { id: "leaf-one", kind: "leaf", windowId: "app:loops" },
           },
         ],
       },
     ],
     windows: {
-      "app:tasks": {
-        id: "app:tasks",
-        app: "tasks",
+      "app:loops": {
+        id: "app:loops",
+        app: "loops",
         instanceKey: null,
-        route: { pathname: "/tasks", search: {} },
+        route: { pathname: "/loops", search: {} },
         navStack: [],
         desktopId: "desktop-one",
         tabId: "tab-main",

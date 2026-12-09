@@ -427,7 +427,7 @@ func decodeListCursor(raw string, kind string, fingerprint string) (ListCursorPo
 
 func validateListTarget(target string) error {
 	switch target {
-	case "", "agent", "loop", "task", "agent_instance":
+	case "", "agent", "loop", automationTargetTask, "agent_instance":
 		return nil
 	default:
 		return fmt.Errorf("automation: target must be one of agent, agent_instance, loop or task: %q", target)

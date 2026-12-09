@@ -304,13 +304,8 @@ func TestSchedulerAdvancesDurableCursorBeforeDispatch(t *testing.T) {
 		}
 		scheduler := newTestScheduler(t, dispatcher, WithSchedulerClock(fakeClock), WithSchedulerStore(store))
 
-		job := testJob(AutomationScopeWorkspace, "pre-dispatch-advance", "ws-scheduled-task")
+		job := testJob(AutomationScopeWorkspace, "pre-dispatch-advance", "ws-scheduled-agent")
 		job.Schedule = &ScheduleSpec{Mode: ScheduleModeEvery, Interval: "1m"}
-		job.AgentName = ""
-		job.Prompt = ""
-		job.Task = &JobTaskConfig{
-			Title: "Run scheduled task",
-		}
 		if _, err := scheduler.Register(t.Context(), job); err != nil {
 			t.Fatalf("Register() error = %v", err)
 		}
@@ -321,6 +316,28 @@ func TestSchedulerAdvancesDurableCursorBeforeDispatch(t *testing.T) {
 		waitForTimers(t, fakeClock, 1)
 		fakeClock.Advance(time.Minute)
 		dispatcher.waitForDispatchCount(t, 1, 2*time.Second)
+	})
+
+	t.Run("Should skip scheduling retired task targets", func(t *testing.T) {
+		t.Parallel()
+
+		baseTime := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)
+		fakeClock := clockwork.NewFakeClockAt(baseTime)
+		store := newMemorySchedulerStore()
+		dispatcher := newStubScheduleDispatcher()
+		scheduler := newTestScheduler(t, dispatcher, WithSchedulerClock(fakeClock), WithSchedulerStore(store))
+
+		job := testJob(AutomationScopeWorkspace, "retired-task-job", "ws-retired")
+		job.AgentName = ""
+		job.Prompt = ""
+		job.Task = &JobTaskConfig{Title: "Retired task"}
+		state, err := scheduler.Register(t.Context(), job)
+		if err != nil {
+			t.Fatalf("Register(retired) error = %v", err)
+		}
+		if state.Registered {
+			t.Fatalf("Register(retired).Registered = true, want false")
+		}
 	})
 }
 

@@ -5,10 +5,10 @@
  */
 
 import {
-  automationDoesOf,
   automationStartOf,
   capitalize,
   formatOnceAt,
+  isRetiredAutomationTarget,
   zoneLabel,
 } from "./automation-sentence";
 import { isAutomationTrigger, type AutomationEntity } from "./automation-entity";
@@ -122,7 +122,7 @@ const DOES_WORDS = {
   agent: "Ask an agent",
   "always-on": "Tell an always-on agent",
   loop: "Start a Loop",
-  task: "Create a task",
+  retired: "Retired task target",
 } as const satisfies Record<AutomationDoes, string>;
 
 /** Subhead kind word: `On a schedule` · `On an event` · `From a link`. */
@@ -147,16 +147,17 @@ export function automationDeleteConsequence(
   entity: AutomationEntity,
   agentLabel: (name: string) => string = name => name
 ): string {
+  if (isRetiredAutomationTarget(entity)) {
+    return "This retired automation no longer runs. Past runs stay in the log.";
+  }
   if (automationStartOf(entity) !== "schedule") {
     return "Matching events will stop starting it. Past runs stay in the log.";
   }
   const target = projectAutomationTarget(entity);
   const stops =
-    automationDoesOf(entity) === "task"
-      ? "creating tasks"
-      : target.kind === "loop"
-        ? `starting the Loop ${target.loopName}`
-        : `asking ${agentLabel(target.agentName)}`;
+    target.kind === "loop"
+      ? `starting the Loop ${target.loopName}`
+      : `asking ${agentLabel(target.agentName)}`;
   return `Its schedule will stop ${stops}. Past runs stay in the log.`;
 }
 

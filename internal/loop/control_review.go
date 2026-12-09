@@ -9,7 +9,6 @@ import (
 
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -17,7 +16,7 @@ const reviewBypassedOutputRef = "review:bypassed"
 
 func evaluateActionReview(
 	eval *controlEvalContext,
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	output GenerationOutput,
 	node dsl.Node,
 	outputs []GenerationOutput,
@@ -107,14 +106,14 @@ type reviewRequest struct {
 }
 
 func appendReviewRequest(
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	eval *controlEvalContext,
 	output GenerationOutput,
 	node dsl.Node,
 	request reviewRequest,
 ) (GenerationOutput, error) {
 	output.Status = generationOutputWaiting
-	output.TaskRunID = ""
+	output.ExecutionID = ""
 	output.NextAttemptAt = nil
 	output.Epoch++
 	payload, err := GenerationSnapshotPayloadFrom(plan.Snapshot.Payload)

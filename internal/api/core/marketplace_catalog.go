@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	marketplacepkg "github.com/compozy/compozy/internal/marketplace"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/gin-gonic/gin"
 )
 
@@ -23,7 +23,7 @@ type MarketplaceListRequest struct {
 	Scope       string
 	WorkspaceID string
 	ProfileName string
-	Actor       *taskpkg.ActorContext
+	Actor       *actorpkg.Context
 }
 
 // ListMarketplace serves the one-catalog envelope on HTTP and UDS.

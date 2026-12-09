@@ -4,9 +4,9 @@ area: ET
 title: Navigate peer views from the toolbar strip
 persona: Cora
 journey: J-organize-tabbed-work
-expected: Tasks and Marketplace render peer-view navigation as the leading toolbar-strip group in views, filters, spacer, display-mode order; the topbar head remains title plus controls only, drill-in back and crumbs remain reachable, and routes without peers render no invented views group.
-entry_points: web /tasks; web /marketplace; task and marketplace drill-in routes; packages/site configuration docs
-qa_status: pass
+expected: Marketplace renders peer-view navigation as the leading toolbar-strip group in views, filters, spacer, display-mode order (Tasks was removed in v0.9.0); the topbar head remains title plus controls only, drill-in back and crumbs remain reachable, and routes without peers render no invented views group.
+entry_points: web /marketplace; marketplace drill-in routes; packages/site configuration docs
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status: pass
@@ -18,3 +18,5 @@ overlaps: ET-web-window-routing-lifecycle; ET-web-route-chrome-topbar
 
 Derived from J-organize-tabbed-work navigation. Covers discoverability, plain-language hierarchy,
 keyboard reachability, absent-view truthfulness, and the D3 design-system migration.
+
+QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Tasks app and `/tasks` routes were removed (navigating to `/tasks` redirects to `/sessions`); peer-view toolbar strip verification now covers Marketplace and surviving tabbed routes. Reset to `untested`.

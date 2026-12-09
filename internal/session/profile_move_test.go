@@ -414,6 +414,37 @@ func (h *profileMoveHarness) archivedAt(t *testing.T, sessionID string) bool {
 func TestManagerMoveToProfile(t *testing.T) {
 	t.Parallel()
 
+	// Invariant: profile move preserves the ownership of replacement history.
+	// Owner: profile move admission. Suite: TestManagerMoveToProfile.
+	t.Run("Should refuse moving a cleared replacement successor", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		ctx := testutil.Context(t)
+		opts := h.continueOpts(h.newDeriveSource(t), "move-after-clear")
+		opts.ReplaceSource = true
+		replacement, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || replacement.Child == nil {
+			t.Fatalf("ContinueSession() = %+v, %v", replacement, err)
+		}
+		cleared, err := h.manager.ClearConversation(ctx, replacement.Child.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := waitForSessionStartRun(ctx, h.manager.sessionStartRun(cleared.ID)); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.Stop(ctx, cleared.ID); err != nil {
+			t.Fatal(err)
+		}
+		_, err = h.manager.MoveToProfile(ctx, MoveToProfileOpts{
+			SessionID: cleared.ID, WorkspaceID: h.workspaceID,
+			ProfileID: store.DefaultProfileID, TargetProfileID: profileMoveTargetID,
+		})
+		if refusal, ok := errors.AsType[*ProfileMoveError](err); !ok || refusal.Reason != ProfileMoveRefusalNotMovable {
+			t.Fatalf("profile move error = %v, want replacement refusal", err)
+		}
+	})
+
 	t.Run(
 		"Should copy the session into the target profile on a new worktree and archive the original",
 		func(t *testing.T) {

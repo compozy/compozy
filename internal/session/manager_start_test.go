@@ -109,6 +109,47 @@ func TestSessionStartDropsUnrestrictedAgentModeUnderRestrictedPermissions(t *tes
 func TestCreateAcceptedLogicalRuntimeLifecycle(t *testing.T) {
 	t.Parallel()
 
+	// Invariant: a failed logical create settles its catalog row and preserves a pre-existing directory.
+	// Owner: accepted start cleanup. Suite: TestCreateAcceptedLogicalRuntimeLifecycle.
+	t.Run("Should settle a failed create with a pre-existing directory", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		failure := errors.New("recorder unavailable")
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option {
+			return WithStore(func(context.Context, store.SessionDBOwner, string) (EventRecorder, error) {
+				return nil, failure
+			})
+		})
+		const sessionID = "sess-existing-directory"
+		dir := filepath.Join(h.manager.homePaths.SessionsDir, sessionID)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		before, err := os.Stat(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = h.manager.CreateAccepted(ctx, new(CreateAcceptedOpts{Session: CreateOpts{
+			AgentName: "coder", Workspace: h.workspaceID, DesiredSessionID: sessionID,
+		}}))
+		if !errors.Is(err, failure) {
+			t.Fatalf("CreateAccepted() = %v, want recorder failure", err)
+		}
+		after, err := os.Stat(dir)
+		if err != nil || !os.SameFile(before, after) {
+			t.Fatalf("session directory changed after failed create: %v", err)
+		}
+		rows, err := h.db.ListSessions(ctx, store.SessionListQuery{
+			ID: sessionID, ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+		})
+		if err != nil || len(rows) != 1 || rows[0].State != string(StateStopped) {
+			t.Fatalf("catalog after failed create = %+v, %v, want stopped row", rows, err)
+		}
+		if _, active := h.manager.Get(sessionID); active {
+			t.Fatal("failed create remained active")
+		}
+	})
+
 	t.Run("Should register an instance main before exposing the accepted session", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)

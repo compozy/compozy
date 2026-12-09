@@ -74,6 +74,9 @@ func (e *EffectivePolicyEvaluator) evaluateCallContext(
 	if d.ID == ToolIDMCPAllow {
 		requireApproval(&decision, e.inputs.ApprovalAvailable)
 	}
+	if SessionContinueReplacesSource(d, input) {
+		d.Risk, d.Destructive = RiskDestructive, true
+	}
 	if e.inputs.CheckIn == nil && !e.inputSkipsPermissionCeiling(d, input) {
 		e.applyPermissionCeiling(d, &decision)
 	}

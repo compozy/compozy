@@ -1,17 +1,20 @@
 import { useSelector, useStore } from "@xstate/store-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import {
-  createHomeAttentionActionsLogic,
-  type HomeAttentionResolvedKind,
-} from "./home-attention-actions-store";
+import { loopsKeys, useRequeueLoopNode } from "@/systems/loops";
 import {
   acknowledgeAttentionNotifications,
   notificationKeys,
   type AttentionNotificationScope,
 } from "@/systems/notifications";
+import { sessionKeys } from "@/systems/session";
+
 import { dashboardKeys } from "../lib/query-keys";
-import { useApproveTask, useRejectTask, useRetryTaskRun } from "@/systems/tasks";
+import type { HomeNeedsYouRetryTarget } from "../types";
+import {
+  createHomeAttentionActionsLogic,
+  type HomeAttentionResolvedKind,
+} from "./home-attention-actions-store";
 
 export type { HomeAttentionResolvedKind } from "./home-attention-actions-store";
 
@@ -22,14 +25,12 @@ export interface HomeAttentionActions {
   acknowledgementPending: boolean;
   acknowledgementError: string | null;
   onAcknowledge: (id?: string) => void;
-  /** Every task_id/run_id with a mutation in flight; each row stays disabled until it settles. */
+  /** Every Needs-you item id with a mutation in flight; each row stays disabled until it settles. */
   pendingIds: ReadonlySet<string>;
-  onApprove: (taskId: string) => void;
-  onReject: (taskId: string) => void;
-  onRetry: (runId: string) => void;
+  onRetryNode: (itemId: string, target: HomeNeedsYouRetryTarget) => void;
 }
 
-/** Owns Needs-you mutations and reconciles overview counters after success. */
+/** Owns Home Needs-you mutations (acknowledgements and quarantined Loop node retries). */
 export function useHomeAttentionActions(acknowledgement?: {
   snapshot?: string;
   scope?: AttentionNotificationScope;
@@ -49,11 +50,10 @@ export function useHomeAttentionActions(acknowledgement?: {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: dashboardKeys.overviewRoot() }),
         queryClient.invalidateQueries({ queryKey: notificationKeys.attentionRoot() }),
+        queryClient.invalidateQueries({ queryKey: sessionKeys.lists() }),
       ]),
   });
-  const approveTask = useApproveTask();
-  const rejectTask = useRejectTask();
-  const retryTaskRun = useRetryTaskRun();
+  const requeueLoopNode = useRequeueLoopNode();
   const store = useStore(homeAttentionActionsLogic);
   const operations = useSelector(store, snapshot => snapshot.context.operations);
 
@@ -64,8 +64,14 @@ export function useHomeAttentionActions(acknowledgement?: {
     if (operation.status === "resolved") resolvedById[id] = operation.resolved;
   }
 
-  const refreshOverview = () =>
-    queryClient.invalidateQueries({ queryKey: dashboardKeys.overviewRoot() });
+  const refreshNeedsYou = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: dashboardKeys.overviewRoot() }),
+      queryClient.invalidateQueries({ queryKey: dashboardKeys.attentionNodesRoot() }),
+      queryClient.invalidateQueries({ queryKey: loopsKeys.runsRoot() }),
+      queryClient.invalidateQueries({ queryKey: loopsKeys.requestsRoot() }),
+      queryClient.invalidateQueries({ queryKey: notificationKeys.attentionRoot() }),
+    ]);
 
   return {
     resolvedById,
@@ -81,23 +87,17 @@ export function useHomeAttentionActions(acknowledgement?: {
         id,
       });
     },
-    onApprove: taskId =>
-      store.trigger.approveRequested({
-        id: taskId,
-        execute: id => approveTask.mutateAsync({ id }),
-        refreshOverview,
-      }),
-    onReject: taskId =>
-      store.trigger.rejectRequested({
-        id: taskId,
-        execute: id => rejectTask.mutateAsync({ id }),
-        refreshOverview,
-      }),
-    onRetry: runId =>
+    onRetryNode: (itemId, target) =>
       store.trigger.retryRequested({
-        id: runId,
-        execute: id => retryTaskRun.mutateAsync({ runId: id }),
-        refreshOverview,
+        id: itemId,
+        execute: () =>
+          requeueLoopNode.mutateAsync({
+            workspaceId: target.workspaceId,
+            runId: target.runId,
+            nodeId: target.nodeId,
+            data: { item_index: target.itemIndex },
+          }),
+        refresh: refreshNeedsYou,
       }),
   };
 }

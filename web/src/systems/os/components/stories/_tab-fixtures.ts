@@ -57,7 +57,7 @@ export const STORY_WINDOWS = {
   review: storyOsWindow("w-review", "session", "session-review"),
   dash: storyOsWindow("w-dash", "dashboard"),
   agents: storyOsWindow("w-agents", "agents"),
-  tasks: storyOsWindow("w-tasks", "tasks"),
+  loops: storyOsWindow("w-loops", "loops"),
   terminal: storyOsWindow("w-terminal", "terminal"),
   files: storyOsWindow("w-files", "files"),
   docs: storyOsWindow("w-docs", "files"),

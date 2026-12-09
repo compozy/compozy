@@ -39,7 +39,7 @@ import {
 export function HomeKpiStripSkeleton({ usageWindow }: { usageWindow: HomeUsageWindow }) {
   return (
     <MetricGrid aria-hidden="true" columns={4}>
-      {[HOME_KPI_LABELS.workingNow, HOME_KPI_LABELS.needsYou, HOME_KPI_LABELS.completedToday].map(
+      {[HOME_KPI_LABELS.workingNow, HOME_KPI_LABELS.needsYou, HOME_KPI_LABELS.finishedToday].map(
         label => (
           <div className="min-w-0 rounded-lg" key={label}>
             <Metric

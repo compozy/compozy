@@ -15,7 +15,7 @@ export const HOME_ZONE_PAIR_CLASS = "grid grid-cols-1 items-stretch gap-5 min-[1
 export const HOME_KPI_LABELS = {
   workingNow: "Working now",
   needsYou: "Needs you",
-  completedToday: "Completed today",
+  finishedToday: "Finished today",
 } as const;
 
 /** The usage tile's sparkline height; its placeholder reserves the taller head row it makes. */

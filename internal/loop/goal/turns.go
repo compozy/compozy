@@ -115,7 +115,7 @@ func (segment *segmentState) promptOwner(turn int) loop.ActionPromptOwner {
 	}
 	return loop.ActionPromptOwner{
 		LoopRunID:     segment.key.LoopRunID,
-		TaskRunID:     segment.input.CorrelationID,
+		ExecutionID:   segment.input.CorrelationID,
 		Generation:    segment.key.Generation,
 		NodeID:        segment.key.NodeID,
 		ItemIndex:     segment.key.ItemIndex,
@@ -370,7 +370,7 @@ func (e *Executor) completeTurn(
 		Key:                  segment.key,
 		ExpectedControlEpoch: segment.checkpoint.ControlEpoch,
 		ExpectedBindingEpoch: bindingEpoch,
-		TaskRunID:            segment.input.CorrelationID,
+		ExecutionID:          segment.input.CorrelationID,
 		QueueEntryID:         segment.checkpoint.QueueEntryID,
 		PromptID:             result.PromptID,
 		Result:               result,

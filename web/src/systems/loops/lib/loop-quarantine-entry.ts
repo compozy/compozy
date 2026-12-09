@@ -1,3 +1,5 @@
+import type { LoopWatchEventOverride } from "../types";
+
 /**
  * The quarantine entry reader (US-024 AC-1): the daemon retains a sanitized,
  * self-contained repair record per quarantined node — the classified attempt
@@ -8,6 +10,15 @@
  * throwing on the run page.
  *
  */
+
+export const WATCH_QUARANTINE_REASONS = new Set<string>([
+  "retired_watch_event",
+  "retired_watch_field",
+]);
+
+export function isWatchQuarantineReason(reason: string | undefined): boolean {
+  return typeof reason === "string" && WATCH_QUARANTINE_REASONS.has(reason);
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -61,12 +72,24 @@ export interface LoopQuarantineRequeue {
   generation: number;
 }
 
+/** Replacement watch/wait events recorded on a quarantined node before requeue. */
+export interface LoopQuarantineWatchAmendment {
+  events: LoopWatchEventOverride[];
+  actorKind: string;
+  actorId: string;
+  reason?: string;
+  amendedAt?: string;
+}
+
 export interface LoopQuarantineEntry {
   nodeId: string;
+  /** Upgrade or specialized quarantine reason (`upgrade_unclassified`, `retired_watch_event`, etc.). */
+  reason?: string;
   inputRef: string;
   target: string;
   episodes: LoopQuarantineEpisode[];
   requeues: LoopQuarantineRequeue[];
+  watchAmendment?: LoopQuarantineWatchAmendment;
   /** The daemon dropped older episodes/requeues to stay inside the entry size cap. */
   truncated: boolean;
   /** Total attempts across every retained episode (the "4 attempts" headline). */
@@ -75,6 +98,12 @@ export interface LoopQuarantineEntry {
   hint: string;
   /** The newest episode's quarantine stamp. */
   quarantinedAt?: string;
+}
+
+/** True when a watch-retired node still needs its event or filter changed before it can be retried. */
+export function quarantineEntryNeedsWatchAmend(entry: LoopQuarantineEntry | null): boolean {
+  if (!entry || !isWatchQuarantineReason(entry.reason)) return false;
+  return !entry.watchAmendment || entry.watchAmendment.events.length === 0;
 }
 
 function readAttempt(value: unknown): LoopQuarantineAttempt | null {
@@ -124,6 +153,28 @@ function readRequeue(value: unknown): LoopQuarantineRequeue | null {
   };
 }
 
+function readWatchAmendment(value: unknown): LoopQuarantineWatchAmendment | undefined {
+  const record = asRecord(value);
+  if (!record) return undefined;
+  const events: LoopWatchEventOverride[] = [];
+  for (const item of array(record.events)) {
+    const entry = asRecord(item);
+    if (!entry) continue;
+    const kind = stringField(entry, "kind");
+    if (kind === "") continue;
+    const filter = stringField(entry, "filter");
+    events.push(filter === "" ? { kind } : { kind, filter });
+  }
+  if (events.length === 0) return undefined;
+  return {
+    events,
+    actorKind: stringField(record, "actor_kind"),
+    actorId: stringField(record, "actor_id"),
+    reason: stringField(record, "reason") || undefined,
+    amendedAt: stringField(record, "amended_at") || undefined,
+  };
+}
+
 /**
  * Reads one durable quarantine entry. Returns null when the payload is absent or
  * carries no node identity — the sheet then renders nothing rather than an empty
@@ -146,12 +197,15 @@ export function readQuarantineEntry(value: unknown): LoopQuarantineEntry | null 
   }
   const attempts = episodes.flatMap(episode => episode.attempts);
   const newest = attempts[attempts.length - 1];
+  const reason = stringField(record, "reason") || undefined;
   return {
     nodeId,
+    reason,
     inputRef: stringField(record, "input_ref"),
     target: stringField(record, "target"),
     episodes,
     requeues,
+    watchAmendment: readWatchAmendment(record.watch_amendment),
     truncated: record.truncated === true,
     attemptCount: attempts.length,
     hint: newest?.hint ?? "",

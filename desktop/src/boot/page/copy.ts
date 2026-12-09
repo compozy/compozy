@@ -24,10 +24,33 @@ const WORK_NAMES: Record<StepId, string> = {
   connect: "Connecting",
 };
 
-/** The headline: a journey that replaces a runtime reads as an update from start to finish. */
+const ERROR_TITLES: Readonly<Record<string, string>> = {
+  database_upgrade_disk_space: "Not enough disk space",
+  database_in_use: "CompozyOS is open somewhere else",
+  database_upgrade_failed: "The update could not finish",
+};
+
+export const UPGRADE_REPORT_SAVED_DETAIL =
+  "Your data is safe and unchanged. Add the saved report to a new issue so the team can look into it.";
+
+/** Formats a backend upgrade step identifier such as "step_4_convert" as "Step 4". */
+export function formatUpgradeStep(step: unknown): string {
+  const text = publicSafeText(step, "");
+  if (!text) return "";
+  const match = /^step_(\d+)(?:_|$)/iu.exec(text);
+  return match ? `Step ${match[1]}` : text;
+}
+
+/** The headline: errors name their cause; journeys that upgrade data read as an update. */
 export function titleFor(snapshot: ShellSnapshot, view: JourneyView): string {
-  const inJourney = view.layout === "journey" && snapshot.state !== "error";
-  if (inJourney && snapshot.from_version) return "Updating CompozyOS";
+  if (snapshot.state === "error") {
+    const code = snapshot.error?.code;
+    return (code && ERROR_TITLES[code]) || TITLES.error;
+  }
+  const inJourney = view.layout === "journey";
+  if (inJourney && (snapshot.from_version || (view.current === "migrate" && view.work === null))) {
+    return "Updating CompozyOS";
+  }
   if (inJourney && snapshot.state !== "updating") return TITLES.provisioning;
   return TITLES[snapshot.state];
 }
@@ -63,6 +86,13 @@ export function detailFor(
   const waiting = waitLine(snapshot.boot);
   if (waiting) return waiting;
   if (view.current === "migrate") {
+    if (
+      snapshot.completed === undefined &&
+      snapshot.total === undefined &&
+      snapshot.pct === undefined
+    ) {
+      return "Getting your data ready for this version. Large databases can take several minutes.";
+    }
     return snapshot.work === "sessions"
       ? `Upgrading your session history${target}. This runs once.`
       : `Upgrading your data${target}. This runs once.`;
@@ -74,6 +104,9 @@ export function detailFor(
   }
   const step = readinessLine(snapshot.boot);
   if (step) return step;
+  if (snapshot.state === "starting" && snapshot.boot?.retry_reason === "database_in_use") {
+    return "Another CompozyOS process is using your data. Trying again.";
+  }
   if (view.layout === "journey" && (view.current === "start" || view.current === "connect")) {
     return "Starting the runtime with your data.";
   }
@@ -85,6 +118,7 @@ export function detailFor(
 
 export function workNameFor(step: StepId, unit: "sessions" | "records" | undefined): string {
   if (step === "migrate" && unit === "sessions") return "Upgrading sessions";
+  if (step === "migrate" && unit === undefined) return "Updating your data";
   return WORK_NAMES[step];
 }
 

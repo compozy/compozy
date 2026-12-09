@@ -21,7 +21,7 @@ import (
 const sessionPinScopeCTE = `WITH RECURSIVE pin_walk(pin_seed, pin_member, pin_carried, pin_workspace, pin_profile,
  pin_active) AS (
  SELECT id, id, 0, workspace_id, profile_id, archived_at IS NULL AND parked_at IS NULL
- FROM sessions WHERE pinned_at IS NOT NULL
+ FROM sessions WHERE pinned_at IS NOT NULL AND ` + sessionNotReplaced + `
  UNION
  SELECT pin_walk.pin_seed, pin_child.id, 1, pin_walk.pin_workspace, pin_walk.pin_profile, 1
  FROM sessions AS pin_child
@@ -30,6 +30,13 @@ const sessionPinScopeCTE = `WITH RECURSIVE pin_walk(pin_seed, pin_member, pin_ca
  AND pin_child.workspace_id = pin_walk.pin_workspace AND pin_child.profile_id = pin_walk.pin_profile
  AND (pin_child.lineage_kind NOT IN ('continue', 'fork')
  OR (pin_child.lineage_kind = 'continue' AND pin_walk.pin_carried = 1))
+ UNION
+ SELECT pin_walk.pin_seed, predecessor.id, pin_walk.pin_carried, pin_walk.pin_workspace, pin_walk.pin_profile, 1
+ FROM pin_walk
+ JOIN session_replacements AS replacement ON replacement.child_session_id = pin_walk.pin_member
+ JOIN sessions AS predecessor ON predecessor.id = replacement.source_session_id
+ WHERE pin_walk.pin_active = 1
+ AND predecessor.workspace_id = pin_walk.pin_workspace AND predecessor.profile_id = pin_walk.pin_profile
 ), pin_scope(pin_member, pin_root, pin_root_position) AS (
  SELECT DISTINCT pin_walk.pin_member, pin_walk.pin_seed, COALESCE(pin_root_row.pin_position, 0)
  FROM pin_walk JOIN sessions AS pin_root_row ON pin_root_row.id = pin_walk.pin_seed

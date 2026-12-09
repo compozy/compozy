@@ -48,7 +48,7 @@ type Checkpoint struct {
 	TurnLimit                  int
 	BrokenStreak               int
 	RecoveryStreak             int
-	TaskRunID                  string
+	ExecutionID                string
 	QueueEntryID               string
 	PromptID                   string
 	PromptKind                 string
@@ -130,7 +130,7 @@ type ControlCheckpointRequest struct {
 	ExpectedControlEpoch int64
 	ExpectedBindingEpoch int64
 	ExpectedPhase        string
-	TaskRunID            string
+	ExecutionID          string
 	QueueEntryID         string
 	PromptID             string
 	Disposition          loop.ActionDisposition
@@ -175,7 +175,7 @@ type BeginCompactionCancelRequest struct {
 	Key                  TurnKey
 	ExpectedControlEpoch int64
 	ExpectedBindingEpoch int64
-	TaskRunID            string
+	ExecutionID          string
 	QueueEntryID         string
 	PromptID             string
 	Cause                string
@@ -187,7 +187,7 @@ type BindCheckpointRequest struct {
 	ExpectedControlEpoch int64
 	ExpectedBindingEpoch int64
 	ExpectedPhase        string
-	TaskRunID            string
+	ExecutionID          string
 	SessionID            string
 	BindingHandle        string
 	BindingEpoch         int64

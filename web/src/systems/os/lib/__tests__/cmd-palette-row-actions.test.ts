@@ -76,18 +76,18 @@ const SESSION: OsPaletteSessionResult = {
 };
 
 const TAB: OsPaletteTabResult = {
-  windowId: "window:tasks",
-  app: "tasks",
-  label: "Tasks",
+  windowId: "window:loops",
+  app: "loops",
+  label: "Loops",
   desktopName: "Alpha",
   needsInput: false,
 };
 
 const DOMAIN_ROW: OsPaletteDomainRow = {
-  key: "task:tk_1",
+  key: "loop:lp_1",
   label: "Ship the palette",
-  app: "tasks",
-  route: { pathname: "/tasks/tk_1", search: {} },
+  app: "loops",
+  route: { pathname: "/loops/lp_1", search: {} },
 };
 
 function worktree(overrides: Partial<OsPaletteWorktreeResult> = {}): OsPaletteWorktreeResult {
@@ -288,9 +288,9 @@ describe("cmd-palette row subject resolution", () => {
   it("Should resolve every row kind back from its list value", () => {
     expect(resolvePaletteRowSubject(sources, "session.new")?.kind).toBe("command");
     expect(resolvePaletteRowSubject(sources, "session:session:refactor")?.kind).toBe("session");
-    expect(resolvePaletteRowSubject(sources, "tab:window:tasks")?.kind).toBe("tab");
+    expect(resolvePaletteRowSubject(sources, "tab:window:loops")?.kind).toBe("tab");
     expect(resolvePaletteRowSubject(sources, "worktree:worktree:acme")?.kind).toBe("worktree");
-    expect(resolvePaletteRowSubject(sources, "task:tk_1")?.kind).toBe("domain");
+    expect(resolvePaletteRowSubject(sources, "loop:lp_1")?.kind).toBe("domain");
   });
 
   it("Should resolve a value the lists no longer carry to nothing", () => {

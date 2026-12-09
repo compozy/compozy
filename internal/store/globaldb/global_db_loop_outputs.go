@@ -154,36 +154,36 @@ func appliedRuntimeEventPayload(
 	}
 }
 
-// LookupLoopGenerationOutputStatus returns the output correlated with one worker task run.
+// LookupLoopGenerationOutputStatus returns the output correlated with one worker execution.
 func (g *LoopRepo) LookupLoopGenerationOutputStatus(
 	ctx context.Context,
 	workspaceID string,
 	loopRunID string,
-	taskRunID string,
+	executionID string,
 ) (string, bool, error) {
 	if err := g.checkReady(ctx, "lookup loop generation output status"); err != nil {
 		return "", false, err
 	}
 	workspaceID = strings.TrimSpace(workspaceID)
 	loopRunID = strings.TrimSpace(loopRunID)
-	taskRunID = strings.TrimSpace(taskRunID)
-	if loopRunID == "" || taskRunID == "" {
+	executionID = strings.TrimSpace(executionID)
+	if loopRunID == "" || executionID == "" {
 		return "", false, fmt.Errorf(
-			"%w: workspace_id, loop_run_id, and task_run_id are required",
+			"%w: workspace_id, loop_run_id, and execution_id are required",
 			looppkg.ErrValidation,
 		)
 	}
 	status, err := g.readQueries.GetLoopGenerationOutputStatus(ctx, sqlcgen.GetLoopGenerationOutputStatusParams{
-		LoopRunID: loopRunID, TaskRunID: nullString(taskRunID), WorkspaceID: workspaceID,
+		LoopRunID: loopRunID, ExecutionID: nullString(executionID), WorkspaceID: workspaceID,
 	})
 	if err != nil {
 		if errorsIsNoRows(err) {
 			return "", false, nil
 		}
 		return "", false, fmt.Errorf(
-			"store: lookup loop run %q output for task run %q: %w",
+			"store: lookup loop run %q output for execution %q: %w",
 			loopRunID,
-			taskRunID,
+			executionID,
 			err,
 		)
 	}
@@ -230,7 +230,7 @@ func (g *LoopRepo) GetGenerationOutputPayload(
 
 func getLoopOutputByRefWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	outputRef string,
 ) (json.RawMessage, error) {
 	raw, err := sqlcgen.New(exec).GetLoopOutputBlob(ctx, outputRef)
@@ -243,7 +243,7 @@ func getLoopOutputByRefWithExecutor(
 	return json.RawMessage(raw), nil
 }
 
-func sweepOrphanedLoopOutputBlobsWithExecutor(ctx context.Context, exec taskSQLExecutor) error {
+func sweepOrphanedLoopOutputBlobsWithExecutor(ctx context.Context, exec globalSQLExecutor) error {
 	if err := sqlcgen.New(exec).SweepOrphanedLoopOutputBlobs(ctx); err != nil {
 		return fmt.Errorf("store: sweep orphaned loop output blobs: %w", err)
 	}
@@ -252,7 +252,7 @@ func sweepOrphanedLoopOutputBlobsWithExecutor(ctx context.Context, exec taskSQLE
 
 func upsertLoopOutputBlobWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	outputRef string,
 	payload json.RawMessage,
 	now time.Time,

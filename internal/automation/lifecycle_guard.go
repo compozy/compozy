@@ -100,7 +100,7 @@ func (m *Manager) validateJobDefinition(ctx context.Context, job Job) error {
 	if err := validateJobDaemonLifecycleCommand(job); err != nil {
 		return err
 	}
-	if err := job.Validate("job"); err != nil {
+	if err := job.ValidateForWrite("job"); err != nil {
 		return err
 	}
 	if err := ValidateJobAgentName(job, "job"); err != nil {

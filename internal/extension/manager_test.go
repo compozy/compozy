@@ -2727,11 +2727,17 @@ func (h *extensionHelperServer) handleRequest(req helperRequest) error {
 		if err := h.sendResult(req.ID, subprocess.HealthCheckResponse{Healthy: true}); err != nil {
 			return err
 		}
-		if h.scenario == "retired_host_call" {
+		switch h.scenario {
+		case "retired_host_call":
 			h.mu.Lock()
 			h.pendingReq = "host-retired"
 			h.mu.Unlock()
 			return h.sendRequest("host-retired", "memory/recall", map[string]string{"query": "needle"})
+		case "retired_task_host_call":
+			h.mu.Lock()
+			h.pendingReq = "host-retired-task"
+			h.mu.Unlock()
+			return h.sendRequest("host-retired-task", "tasks/get", map[string]string{"id": "task-1"})
 		}
 		return nil
 
@@ -2859,7 +2865,7 @@ func (h *extensionHelperServer) handleResponse(resp helperResponse) {
 	if h.pendingReq == "" || fmt.Sprint(resp.ID) != h.pendingReq || h.marker == "" {
 		return
 	}
-	if h.scenario == "retired_host_call" && len(resp.Error) > 0 {
+	if (h.scenario == "retired_host_call" || h.scenario == "retired_task_host_call") && len(resp.Error) > 0 {
 		if err := fileutil.AtomicWriteFile(h.marker, resp.Error, 0o600); err != nil {
 			h.pendingReq = ""
 			return

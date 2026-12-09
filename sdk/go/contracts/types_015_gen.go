@@ -83,8 +83,6 @@ type ResolutionReason string
 
 type ResolutionStatus string
 
-type ResolvedWorktreeMode string
-
 type ResourceGetParams struct {
 	Kind ResourceKind `json:"kind"`
 	ID   string       `json:"id"`
@@ -136,4 +134,9 @@ type ResourcesListParams struct {
 	Kind  ResourceKind   `json:"kind,omitempty"`
 	Scope *ResourceScope `json:"scope,omitempty"`
 	Limit int            `json:"limit,omitempty"`
+}
+
+type ResourcesSnapshotParams struct {
+	SourceVersion int64                    `json:"source_version"`
+	Records       []ResourceSnapshotRecord `json:"records"`
 }

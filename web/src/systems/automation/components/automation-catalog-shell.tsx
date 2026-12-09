@@ -125,7 +125,7 @@ export function AutomationCatalogShell({
         data-testid="automations-list-empty"
         icon={Zap}
         panel={unfilteredEmptyPanel}
-        support="An automation runs an agent, a Loop or a task on a schedule, or when something happens."
+        support="An automation runs an agent or a Loop on a schedule, or when something happens."
         title={emptyForScope("automations", profileScope.scopeLabel)}
       />
     );

@@ -3,7 +3,16 @@
 import type { BootMethod } from "../boot-contract";
 import type { ShellSnapshot, ShellStateName } from "../../state/app-state";
 import { publicSafeText } from "../../state/public-safe-text";
-import { clock, detailFor, estimateFor, statusWordFor, titleFor, workNameFor } from "./copy";
+import {
+  UPGRADE_REPORT_SAVED_DETAIL,
+  clock,
+  detailFor,
+  estimateFor,
+  statusWordFor,
+  titleFor,
+  workNameFor,
+} from "./copy";
+import { renderLoadedDiagnosticRows, renderSnapshotDiagnosticRows } from "./diagnostics";
 import { BootJourney, type JourneyView } from "./journey";
 import { PointField } from "./points";
 import { BootRunner } from "./runner";
@@ -59,6 +68,8 @@ const lead = byId("boot-lead");
 const errorCode = byId("boot-error-code");
 const controls = byId("boot-controls");
 const retry = byId<HTMLButtonElement>("boot-retry");
+const saveReport = byId<HTMLButtonElement>("boot-save-report");
+const openIssues = byId<HTMLButtonElement>("boot-open-issues");
 const openConfig = byId<HTMLButtonElement>("boot-open-config");
 const openLogs = byId<HTMLButtonElement>("boot-open-logs");
 const quit = byId<HTMLButtonElement>("boot-quit");
@@ -97,6 +108,7 @@ let runnerAutoplay = false;
 let diagnosticsLoaded = false;
 /** A slow step's Diagnostics button keeps the report open across later snapshots. */
 let diagnosticsRequested = false;
+let upgradeReportSaved = false;
 
 function setResult(message: string, level: "status" | "success" | "error" = "status"): void {
   const text = publicSafeText(message, "");
@@ -111,71 +123,23 @@ function show(node: HTMLElement, visible: boolean): void {
   node.hidden = !visible;
 }
 
-function addDiagnostic(label: string, value: unknown): void {
-  const text = publicSafeText(value, "");
-  if (!text) return;
-  const row = document.createElement("div");
-  const term = document.createElement("dt");
-  const description = document.createElement("dd");
-  term.textContent = label;
-  description.textContent = text;
-  row.append(term, description);
-  diagnostics.append(row);
-}
-
 /** A report belongs to one outcome: entering or leaving a failure drops it and its open panel. */
 function resetDiagnostics(): void {
   diagnosticsLoaded = false;
   diagnosticsRequested = false;
+  upgradeReportSaved = false;
   diagnostics.replaceChildren();
 }
 
 /** Before diagnostics load, technical details show what the snapshot already knows. */
 function renderSnapshotDiagnostics(): void {
   if (diagnosticsLoaded) return;
-  diagnostics.replaceChildren();
-  addDiagnostic("Error code", snapshot.error?.code);
-}
-
-interface DiagnosticReportView {
-  readonly schema_version?: unknown;
-  readonly boot_id?: unknown;
-  readonly boot_phase?: unknown;
-  readonly app_version?: unknown;
-  readonly runtime_version?: unknown;
-  readonly runtime_owned?: unknown;
-  readonly current_error?: { readonly code?: unknown; readonly safe_message?: unknown } | null;
-  readonly previous_crash?: {
-    readonly boot_phase?: unknown;
-    readonly boot_id?: unknown;
-    readonly started_at?: unknown;
-  } | null;
+  renderSnapshotDiagnosticRows(diagnostics, snapshot);
 }
 
 function showDiagnostics(report: unknown): void {
-  const value = report as DiagnosticReportView | null;
-  if (!value || typeof value !== "object" || value.schema_version !== 1) {
-    throw new Error("Diagnostics could not be loaded.");
-  }
+  renderLoadedDiagnosticRows(diagnostics, snapshot, report);
   diagnosticsLoaded = true;
-  diagnostics.replaceChildren();
-  addDiagnostic("Error code", value.current_error?.code);
-  addDiagnostic("Current error", value.current_error?.safe_message);
-  addDiagnostic("Boot phase", value.boot_phase);
-  addDiagnostic("Boot ID", value.boot_id);
-  addDiagnostic("App version", value.app_version);
-  addDiagnostic("Runtime version", value.runtime_version);
-  addDiagnostic(
-    "Runtime owner",
-    value.runtime_owned === true
-      ? "Managed by CompozyOS"
-      : value.runtime_owned === false
-        ? "External"
-        : ""
-  );
-  addDiagnostic("Previous crash phase", value.previous_crash?.boot_phase);
-  addDiagnostic("Previous crash boot ID", value.previous_crash?.boot_id);
-  addDiagnostic("Previous crash started", value.previous_crash?.started_at);
   show(technical, true);
   show(diagnose, false);
   show(copy, true);
@@ -187,13 +151,14 @@ async function invoke(
   method: BootMethod,
   params: Record<string, unknown>,
   pending: string,
-  onSuccess: (response: unknown) => void
+  onSuccess: (response: unknown) => void,
+  preserveResult = false
 ): Promise<void> {
   const label = button.textContent;
   button.disabled = true;
   button.setAttribute("aria-busy", "true");
   button.textContent = pending;
-  setResult("");
+  if (!preserveResult) setResult("");
   try {
     onSuccess(await window.compozyBoot.invoke(method, params));
   } catch (error) {
@@ -222,6 +187,25 @@ const onDiagnose = (button: HTMLButtonElement) => () =>
 retry.addEventListener(
   "click",
   () => void invoke(retry, "retry", {}, "Retrying…", () => setResult("Retry started.", "success"))
+);
+saveReport.addEventListener(
+  "click",
+  () =>
+    void invoke(saveReport, "export_diagnostics", { consent: true }, "Saving…", response => {
+      const value = response as { bundle_path?: unknown } | null;
+      if (!value || typeof value.bundle_path !== "string") {
+        throw new Error("Report could not be saved.");
+      }
+      upgradeReportSaved = true;
+      show(saveReport, false);
+      show(openIssues, true);
+      detail.textContent = UPGRADE_REPORT_SAVED_DETAIL;
+      setResult(`Report saved to ${value.bundle_path}`, "success");
+    })
+);
+openIssues.addEventListener(
+  "click",
+  () => void invoke(openIssues, "open_issues", {}, "Opening…", () => {}, true)
 );
 openConfig.addEventListener(
   "click",
@@ -393,7 +377,10 @@ function paint(view: JourneyView): void {
   const heading = titleFor(snapshot, view);
   if (title.textContent !== heading) title.textContent = heading;
   title.setAttribute("aria-live", failed ? "assertive" : "polite");
-  const reason = detailFor(snapshot, view);
+  const reason =
+    failed && snapshot.error?.code === "database_upgrade_failed" && upgradeReportSaved
+      ? UPGRADE_REPORT_SAVED_DETAIL
+      : detailFor(snapshot, view);
   detail.textContent = reason ?? "";
   show(detail, reason !== null);
   detail.setAttribute("role", failed ? "alert" : "status");
@@ -419,23 +406,49 @@ function paint(view: JourneyView): void {
 function render(payload: unknown): void {
   const input = payload && typeof payload === "object" ? (payload as ShellSnapshot) : null;
   const wasFailed = snapshot.state === "error";
+  const previousCode = snapshot.error?.code;
   snapshot = input && STATES.has(input.state) ? input : { ...input, state: "error" };
   const failed = snapshot.state === "error";
-  // A retry or a new failure must not show the previous outcome's report.
-  if (failed !== wasFailed) resetDiagnostics();
-  show(retry, failed);
+  const code = snapshot.error?.code;
+  // A retry or a different failure must not show the previous outcome's report.
+  if (failed !== wasFailed || code !== previousCode) resetDiagnostics();
+  const upgradeFailed = failed && code === "database_upgrade_failed";
+  const upgradeRecoverable =
+    failed && (code === "database_upgrade_disk_space" || code === "database_in_use");
+  show(retry, failed && !upgradeFailed);
+  show(saveReport, upgradeFailed && !upgradeReportSaved);
+  show(openIssues, upgradeFailed && upgradeReportSaved);
   // Only a config failure is fixed by editing the file, so only it offers to open it.
-  show(openConfig, failed && snapshot.error?.code === "config_invalid");
-  show(openLogs, failed || snapshot.state === "skew" || snapshot.state === "disconnected");
-  show(quit, failed || snapshot.state === "skew" || snapshot.state === "disconnected");
-  show(controls, retry.hidden !== true || openLogs.hidden !== true);
-  show(technical, failed || diagnosticsRequested);
+  show(openConfig, failed && code === "config_invalid");
+  show(
+    openLogs,
+    (failed && !upgradeFailed && !upgradeRecoverable) ||
+      snapshot.state === "skew" ||
+      snapshot.state === "disconnected"
+  );
+  show(
+    quit,
+    (failed && !upgradeFailed && !upgradeRecoverable) ||
+      snapshot.state === "skew" ||
+      snapshot.state === "disconnected"
+  );
+  show(
+    controls,
+    retry.hidden !== true ||
+      saveReport.hidden !== true ||
+      openIssues.hidden !== true ||
+      openLogs.hidden !== true
+  );
+  show(technical, (failed && !upgradeRecoverable) || diagnosticsRequested);
   show(backToProgress, !failed && diagnosticsRequested);
   show(diagnose, !diagnosticsLoaded);
   show(copy, diagnosticsLoaded);
   show(exportButton, diagnosticsLoaded);
   if (failed) renderSnapshotDiagnostics();
-  setResult("");
+  if (upgradeFailed && !diagnosticsLoaded) {
+    void window.compozyBoot.invoke("diagnose", {}).then(showDiagnostics, () => undefined);
+  }
+  if (!upgradeReportSaved) setResult("");
   renderVersions();
   paint(journey.observe(snapshot, performance.now()));
 }

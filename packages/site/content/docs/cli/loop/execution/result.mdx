@@ -1,0 +1,58 @@
+---
+title: "compozy loop execution result"
+description: "Read or save a Loop execution result"
+---
+
+## compozy loop execution result
+
+Read or save a Loop execution result
+
+```
+compozy loop execution result [flags]
+```
+
+### Examples
+
+```
+  # Output example
+  compozy loop execution result --workspace <workspace> --run-id <run> --execution <execution>
+```
+
+### Options
+
+```
+      --all-profiles       Read across every profile and include owner labels
+      --execution string   Execution ID
+  -o, --format string      Output format: human, json, jsonl, or toon (default "human")
+  -h, --help               help for result
+      --limit int          Bytes per page (0 uses 65536; maximum 65536)
+      --offset int         First byte to read
+      --output string      Save all remaining bytes to a new file
+      --run-id string      Loop run ID
+      --workspace string   Override workspace (ID, name, or path)
+```
+
+### Options inherited from parent commands
+
+```
+      --computer string   Target a computer by name or ID
+      --json              Emit JSON output
+      --profile string    Act as a profile for this command
+```
+
+## Output Formats
+
+The `-o, --format` flag accepts these values. A renderer is supported only when this command writes that result; `jsonl` is for commands that emit one JSON record per line.
+
+| Format  | Command result                          |
+| ------- | --------------------------------------- |
+| `human` | Interactive terminal rendering          |
+| `json`  | Machine-readable JSON rendering         |
+| `jsonl` | One JSON record per line when supported |
+| `toon`  | Compact agent-readable rendering        |
+
+Example:
+
+```bash
+compozy loop execution result --workspace <workspace> --run-id <run> --execution <execution> -o json
+```

@@ -4,17 +4,18 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
-	taskpkg "github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 func (g *LoopRepo) reserveCancellationCoordinator(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 	mutation looppkg.CancellationMutation,
-) (*taskpkg.Run, error) {
-	coordinator, err := g.reserveOrReuseOpenLoopCoordinatorRunWithExecutor(
+) (*execution.Execution, error) {
+	coordinator, err := g.reserveOrReuseOpenLoopCoordinatorExecutionWithExecutor(
 		ctx,
 		exec,
 		run,
@@ -28,9 +29,9 @@ func (g *LoopRepo) reserveCancellationCoordinator(
 	return &coordinator, nil
 }
 
-func cancellationWakeOrigin() taskpkg.Origin {
-	return taskpkg.Origin{
-		Kind: taskpkg.OriginKindDaemon,
+func cancellationWakeOrigin() actor.Origin {
+	return actor.Origin{
+		Kind: actor.OriginKindDaemon,
 		Ref:  "loop.cancellation:cancel",
 	}
 }

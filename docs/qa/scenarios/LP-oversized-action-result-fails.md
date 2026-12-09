@@ -4,9 +4,9 @@ area: LP
 title: Bound oversized Loop action results without leaking a lease
 persona: Bruno
 journey: J-complete-partial-loop
-expected: A Loop action result above 64 KiB but within the effective action budget succeeds through a durable result reference, while a result above that budget fails the owning node with a bounded diagnostic and releases its lease across fresh CLI, HTTP, UDS, Host API, native-tool, and Web reads.
-entry_points: Loop action execution; `compozy task run result`; GET /api/task-runs/:id/result; tasks/runs/result; compozy__task_run_result; Web task result
-qa_status: pass
+expected: A Loop action result above 64 KiB but within the effective action budget succeeds through a durable result reference, while a result above that budget fails the owning node with a bounded diagnostic and releases its execution lease across fresh CLI, HTTP, UDS, Host API, native-tool, and Web reads.
+entry_points: Loop action execution; `compozy loop execution result --output`; `GET /api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}/result`; Host API `loops/executions/result`; `compozy__loop_execution_result`; Web `LoopExecutionSheet`
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status: pass
@@ -23,3 +23,5 @@ QA 2026-08-20: a 70,000-byte builtin transform completed because that executor e
 QA impact 2026-08-31: the 64 KiB failure contract was removed. Loop action values now use the effective result budget and durable result references; this scenario was reset for the new success and failure boundaries.
 
 QA 2026-08-31: a 71,694-byte transform completed with only `result_ref` and `result_bytes` in the run envelope, then reproduced the same SHA-256 after daemon restart. A 307,200-byte transform exceeded the 256 KiB action budget and failed as `action_result_too_large` with the node, action kind, actual bytes, limit, and recovery guidance; it published no result and retained no lease.
+
+QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Result paging moved from retired `compozy task run result` / `/api/task-runs/:id/result` / `tasks/runs/result` / `compozy__task_run_result` to `compozy loop execution result [--output]`, `GET /api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}/result`, Host API `loops/executions/result`, `compozy__loop_execution_result`, and the Web `LoopExecutionSheet` (including Save to file). Reset to `untested`.

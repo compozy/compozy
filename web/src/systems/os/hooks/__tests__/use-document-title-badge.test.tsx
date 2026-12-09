@@ -1,7 +1,7 @@
 // Suite: document title badge
-// Invariant: the tab title carries the cross-workspace needs-you total while it
-// is above zero, returns to the clean title at zero, and never accumulates the
-// count into its own base.
+// Invariant: the tab title and, in the desktop app, the app icon badge carry the
+// cross-workspace needs-you total while it is above zero, return to clean at zero
+// and on unmount, and the title never accumulates the count into its own base.
 // Owning layer: unit (systems/os/hooks + lib)
 import { act, renderHook } from "@testing-library/react";
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -97,6 +97,27 @@ describe("useDocumentTitleBadge (UT-054)", () => {
     unmount();
 
     expect(document.title).toBe(BASE_TITLE);
+  });
+
+  it("Should mirror the count onto the desktop app icon and clear it on unmount", () => {
+    const setBadgeCount = vi.fn(async (_count: number) => undefined);
+    window.compozyShell = { attention: { setBadgeCount } } as unknown as Window["compozyShell"];
+    try {
+      const { rerender, unmount } = renderHook(({ count }) => useDocumentTitleBadge(count), {
+        initialProps: { count: 2 },
+      });
+      expect(setBadgeCount).toHaveBeenLastCalledWith(2);
+
+      rerender({ count: 0 });
+      expect(setBadgeCount).toHaveBeenLastCalledWith(0);
+      rerender({ count: 7 });
+      expect(setBadgeCount).toHaveBeenLastCalledWith(7);
+
+      unmount();
+      expect(setBadgeCount).toHaveBeenLastCalledWith(0);
+    } finally {
+      delete window.compozyShell;
+    }
   });
 
   it("Should format over whatever base title the document declares", () => {

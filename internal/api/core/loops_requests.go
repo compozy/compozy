@@ -64,7 +64,8 @@ func (h *BaseHandlers) GetLoopRequest(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if !h.requireLoopRunProfile(c, service, false) {
+	readScope, ok := h.requireLoopRunProfileWithResponder(c, service, c.Param("run_id"), false, h.respondLoopError)
+	if !ok {
 		return
 	}
 	itemIndex, err := optionalRequestItemIndex(c)
@@ -78,7 +79,7 @@ func (h *BaseHandlers) GetLoopRequest(c *gin.Context) {
 		return
 	}
 	response, err := service.GetLoopRequest(c.Request.Context(), c.Param("workspace_id"),
-		c.Param("run_id"), generation, c.Param("node_id"), itemIndex)
+		c.Param("run_id"), generation, c.Param("node_id"), itemIndex, readScope)
 	if err != nil {
 		h.respondLoopError(c, err)
 		return
@@ -109,9 +110,9 @@ func (h *BaseHandlers) RespondLoopRequest(c *gin.Context) {
 		return
 	}
 	workspaceID := c.Param("workspace_id")
-	actor, err := h.taskActorContextForWorkspace(c, loopActionRespond, workspaceID)
+	actor, err := h.actorContextForWorkspace(c, loopActionRespond, workspaceID)
 	if err != nil {
-		h.respondError(c, StatusForTaskError(err), err)
+		h.respondError(c, StatusForActorError(err), err)
 		return
 	}
 	response, err := service.RespondLoopRequest(c.Request.Context(), workspaceID,

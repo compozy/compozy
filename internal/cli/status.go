@@ -175,7 +175,10 @@ func renderStatusHuman(status *StatusRecord, now func() time.Time) string {
 		{Label: "Sessions", Value: fmt.Sprintf("%d active / %d total", status.Sessions.Active, status.Sessions.Total)},
 		{Label: "Health", Value: stringOrDash(status.Health.Status)},
 		{Label: "Subprocess Health", Value: stringOrDash(status.SubprocessHealth.Status)},
-		{Label: "Needs Attention", Value: fmt.Sprintf("%d task runs", statusNeedsAttentionRuns(status.Tasks))},
+		{
+			Label: "Needs Attention",
+			Value: fmt.Sprintf("%d loop executions", statusNeedsAttentionExecutions(status.LoopExecutions)),
+		},
 		{Label: "Config", Value: stringOrDash(status.Config.Status)},
 		{Label: "OTel", Value: statusOTelLine(status.OTel)},
 		{Label: "Log Tail", Value: stringOrDash(status.LogTail.Status)},
@@ -198,7 +201,7 @@ func renderStatusHuman(status *StatusRecord, now func() time.Time) string {
 		}
 		sections = append(sections, renderHumanTable(
 			"Providers",
-			[]string{providerNameValue, providerStateValue, taskModeValue, "Default", providerMessageValue},
+			[]string{providerNameValue, providerStateValue, cliOutputModeValue, "Default", providerMessageValue},
 			rows,
 		))
 	}
@@ -251,19 +254,13 @@ func renderStatusToon(status *StatusRecord, now func() time.Time) string {
 		strconv.Itoa(len(status.Providers)),
 		strconv.Itoa(len(status.MCPServers)),
 		status.SubprocessHealth.Status,
-		strconv.Itoa(statusNeedsAttentionRuns(status.Tasks)),
+		strconv.Itoa(statusNeedsAttentionExecutions(status.LoopExecutions)),
 		status.Config.Status,
 	})
 }
 
-func statusNeedsAttentionRuns(tasks contract.TaskHealthPayload) int {
-	total := 0
-	for _, runTotal := range tasks.RunTotals {
-		if strings.TrimSpace(runTotal.Status) == "needs_attention" {
-			total += runTotal.Count
-		}
-	}
-	return total
+func statusNeedsAttentionExecutions(executions contract.LoopExecutionHealthPayload) int {
+	return executions.ByStatus["needs_attention"]
 }
 
 // statusOTelLine renders OTLP export status; a daemon that predates export reports none.

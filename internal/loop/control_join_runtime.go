@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 )
 
 func collectDependenciesReady(
@@ -100,12 +99,12 @@ func collectLaneState(
 
 func evaluateCollectNode(
 	eval *controlEvalContext,
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	output GenerationOutput,
 	node dsl.Node,
 	outputs *[]GenerationOutput,
 	outputBlobs *[]GenerationOutputBlob,
-) (GenerationOutput, *task.CoordinatorTerminal, error) {
+) (GenerationOutput, *CoordinatorTerminal, error) {
 	fanOutID, ok := eval.topology.isCollectForFanOut(node.ID)
 	if !ok {
 		output.Status = generationOutputSucceeded
@@ -142,7 +141,7 @@ func evaluateCollectNode(
 
 func applyStrategyLaneCancellations(
 	eval *controlEvalContext,
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	fanOutID dsl.NodeID,
 	items []int,
 	outputs *[]GenerationOutput,
@@ -175,13 +174,13 @@ func applyStrategyLaneCancellations(
 		cell.Status = generationOutputCanceled
 		cell.OutputRef = strategyCanceledReasonCode
 		cell.NextAttemptAt = nil
-		cell.TaskRunID = ""
+		cell.ExecutionID = ""
 		payload.StrategyCancellations = append(payload.StrategyCancellations, StrategyCancellationIntent{
 			NodeID: cell.NodeID, ItemIndex: cell.ItemIndex, ActorKind: "system", ActorID: nodeCancellationStrategy,
 			ReasonCode: strategyCanceledReasonCode, At: eval.now.UTC(),
 		})
 		if strings.TrimSpace(cell.SessionID) != "" {
-			plan.LaneCancels = append(plan.LaneCancels, task.CoordinatorLaneCancelSpec{
+			plan.LaneCancels = append(plan.LaneCancels, CoordinatorLaneCancelSpec{
 				LoopRunID: string(eval.run.ID), NodeID: cell.NodeID, ItemIndex: cell.ItemIndex,
 				SessionIDs: []string{cell.SessionID}, ReasonCode: strategyCanceledReasonCode,
 			})

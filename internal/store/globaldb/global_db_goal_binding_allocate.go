@@ -25,10 +25,10 @@ func (g *GoalRepo) AllocateSessionBindingAttempt(
 		return goal.SessionBinding{}, err
 	}
 	var prepared goal.SessionBinding
-	err := g.withTaskImmediateTransaction(
+	err := g.withImmediateTransaction(
 		ctx,
 		"allocate goal session binding attempt",
-		func(exec taskSQLExecutor) error {
+		func(exec globalSQLExecutor) error {
 			var allocateErr error
 			prepared, allocateErr = allocateSessionBindingAttemptWithExecutor(ctx, exec, &normalized)
 			return allocateErr
@@ -51,7 +51,7 @@ func normalizeAllocateBindingRequest(
 		return err
 	}
 	req.ExpectedCheckpointPhase = strings.TrimSpace(req.ExpectedCheckpointPhase)
-	req.ExpectedTaskRunID = strings.TrimSpace(req.ExpectedTaskRunID)
+	req.ExpectedExecutionID = strings.TrimSpace(req.ExpectedExecutionID)
 	req.ExpectedQueueEntryID = strings.TrimSpace(req.ExpectedQueueEntryID)
 	req.ExpectedPromptID = strings.TrimSpace(req.ExpectedPromptID)
 	req.ExpectedCheckpointSessionID = strings.TrimSpace(req.ExpectedCheckpointSessionID)
@@ -61,7 +61,7 @@ func normalizeAllocateBindingRequest(
 	req.CreationOptions.SessionID = strings.TrimSpace(req.CreationOptions.SessionID)
 	if req.CellFence != nil {
 		fence := *req.CellFence
-		fence.TaskRunID = strings.TrimSpace(fence.TaskRunID)
+		fence.ExecutionID = strings.TrimSpace(fence.ExecutionID)
 		req.CellFence = &fence
 	}
 	if err := validateAllocateBindingRequest(req); err != nil {
@@ -98,7 +98,7 @@ func validateGoalBindingAllocationFence(req *goal.AllocateBindingAttemptRequest)
 	if req.Key.WorkspaceID != req.CheckpointKey.WorkspaceID || req.TargetBindingEpoch < 1 ||
 		req.Key.LoopRunID != req.CheckpointKey.LoopRunID || req.ExpectedControlEpoch < 1 ||
 		!goalCheckpointPhaseValid(req.ExpectedCheckpointPhase) ||
-		req.ExpectedCheckpointPhase == goalCheckpointPhaseTerminal || req.ExpectedTaskRunID == "" ||
+		req.ExpectedCheckpointPhase == goalCheckpointPhaseTerminal || req.ExpectedExecutionID == "" ||
 		req.ExpectedCheckpointBindingEpoch < 0 || (!checkpointBindingEmpty && !checkpointBindingComplete) ||
 		req.IdentityHandle == "" || req.CreationOptions.SessionID != "" {
 		return fmt.Errorf("%w: complete Goal binding allocation fence is required", looppkg.ErrValidation)
@@ -108,14 +108,14 @@ func validateGoalBindingAllocationFence(req *goal.AllocateBindingAttemptRequest)
 
 func validateCellBindingAllocationFence(req *goal.AllocateBindingAttemptRequest) error {
 	if req.ExpectedControlEpoch != 0 || req.ExpectedCheckpointPhase != "" ||
-		req.ExpectedTaskRunID != "" || req.ExpectedQueueEntryID != "" || req.ExpectedPromptID != "" ||
+		req.ExpectedExecutionID != "" || req.ExpectedQueueEntryID != "" || req.ExpectedPromptID != "" ||
 		req.ExpectedCheckpointBindingEpoch != 0 || req.ExpectedCheckpointSessionID != "" ||
 		req.ExpectedCheckpointHandle != "" {
 		return fmt.Errorf("%w: binding allocation cannot mix cell and Goal owners", looppkg.ErrValidation)
 	}
 	fence := req.CellFence
 	if fence.Key != req.CheckpointKey || req.Key.WorkspaceID != fence.Key.WorkspaceID ||
-		req.Key.LoopRunID != fence.Key.LoopRunID || fence.Epoch < 0 || fence.TaskRunID == "" ||
+		req.Key.LoopRunID != fence.Key.LoopRunID || fence.Epoch < 0 || fence.ExecutionID == "" ||
 		req.TargetBindingEpoch != fence.Epoch+1 ||
 		req.IdentityHandle == "" || req.CreationOptions.SessionID != "" {
 		return fmt.Errorf("%w: complete action cell binding allocation fence is required", looppkg.ErrValidation)
@@ -125,7 +125,7 @@ func validateCellBindingAllocationFence(req *goal.AllocateBindingAttemptRequest)
 
 func allocateSessionBindingAttemptWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req *goal.AllocateBindingAttemptRequest,
 ) (goal.SessionBinding, error) {
 	if err := validateBindingRunWorkspace(ctx, exec, req.Key); err != nil {
@@ -163,7 +163,7 @@ func allocateSessionBindingAttemptWithExecutor(
 
 func validateBindingAllocationOwner(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req *goal.AllocateBindingAttemptRequest,
 ) error {
 	checkpoint, err := loadGoalCheckpointWithExecutor(ctx, exec, req.CheckpointKey)
@@ -171,7 +171,7 @@ func validateBindingAllocationOwner(
 		return err
 	}
 	if checkpoint.ControlEpoch != req.ExpectedControlEpoch ||
-		checkpoint.Phase != req.ExpectedCheckpointPhase || checkpoint.TaskRunID != req.ExpectedTaskRunID ||
+		checkpoint.Phase != req.ExpectedCheckpointPhase || checkpoint.ExecutionID != req.ExpectedExecutionID ||
 		checkpoint.QueueEntryID != req.ExpectedQueueEntryID || checkpoint.PromptID != req.ExpectedPromptID ||
 		checkpoint.BindingEpoch != req.ExpectedCheckpointBindingEpoch ||
 		checkpoint.SessionID != req.ExpectedCheckpointSessionID ||
@@ -195,7 +195,7 @@ func validateBindingAllocationOwner(
 
 func allocateNextSessionBindingAttempt(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req *goal.AllocateBindingAttemptRequest,
 	profileRef string,
 	policyDigest string,

@@ -74,7 +74,7 @@ func (r *loopGoalPromptRecovery) ReconcileTerminalFromEvents(
 		Key:                  identity.Key,
 		ExpectedControlEpoch: identity.ExpectedControlEpoch,
 		ExpectedBindingEpoch: identity.ExpectedBindingEpoch,
-		TaskRunID:            entry.TaskRunID,
+		ExecutionID:          entry.TaskRunID,
 		QueueEntryID:         entry.ID,
 		PromptID:             entry.PromptID,
 		SessionID:            entry.SessionID,

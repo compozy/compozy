@@ -79,24 +79,9 @@ type AgentContextResponse struct {
 	Context AgentContextPayload `json:"context"`
 }
 
-// AgentTaskClaimResponse wraps the synchronous task claim response.
-type AgentTaskClaimResponse struct {
-	Claim AgentTaskClaimPayload `json:"claim"`
-}
-
-// AgentTaskLeaseResponse wraps a safe task-run lease projection.
-type AgentTaskLeaseResponse struct {
-	Lease TaskRunLeaseSummaryPayload `json:"lease"`
-}
-
 // AgentSpawnResponse wraps a safe spawn result.
 type AgentSpawnResponse struct {
 	Spawn AgentSpawnPayload `json:"spawn"`
-}
-
-// AgentCoordinatorConfigResponse wraps coordinator config read state.
-type AgentCoordinatorConfigResponse struct {
-	Coordinator CoordinatorConfigPayload `json:"coordinator"`
 }
 
 // JobsResponse wraps the shared automation job list payload.
@@ -148,106 +133,9 @@ type RunResponse struct {
 	Run RunPayload `json:"run"`
 }
 
-// TasksResponse wraps the shared task list payload.
-type TasksResponse struct {
-	Tasks  []TaskCatalogItemPayload `json:"tasks"`
-	Page   CountedCursorPagePayload `json:"page"`
-	Facets TaskCatalogFacetsPayload `json:"facets"`
-}
-
-// TaskResponse wraps one shared task payload.
-type TaskResponse struct {
-	Task TaskPayload `json:"task"`
-}
-
-// TaskExecutionResponse wraps one explicit task execution-boundary result.
-type TaskExecutionResponse struct {
-	Task TaskPayload    `json:"task"`
-	Run  TaskRunPayload `json:"run"`
-}
-
-// TaskDetailResponse wraps one shared expanded task payload.
-type TaskDetailResponse struct {
-	Task TaskDetailPayload `json:"task"`
-}
-
-// TaskTimelineResponse wraps the shared task timeline payload.
-type TaskTimelineResponse struct {
-	Timeline []TaskTimelineItemPayload `json:"timeline"`
-}
-
-// TaskTreeResponse wraps the shared task-tree payload.
-type TaskTreeResponse struct {
-	Tree TaskTreePayload `json:"tree"`
-}
-
-// TaskRunsResponse wraps the shared task-run list payload.
-type TaskRunsResponse struct {
-	Runs []TaskRunPayload `json:"runs"`
-}
-
-// TaskRunResponse wraps one shared task-run payload.
-type TaskRunResponse struct {
-	Run TaskRunPayload `json:"run"`
-}
-
-// RetryTaskRunResponse wraps one retry source and newly queued run payload.
-type RetryTaskRunResponse struct {
-	PreviousRun TaskRunPayload `json:"previous_run"`
-	Run         TaskRunPayload `json:"run"`
-}
-
-// BulkForceTaskRunResponse wraps bounded per-row force-operation results.
-type BulkForceTaskRunResponse struct {
-	Results []BulkForceTaskRunItemPayload `json:"results"`
-}
-
-// TaskRunReviewRequestResponse wraps one review request and idempotent-create marker.
-type TaskRunReviewRequestResponse struct {
-	Review  TaskRunReviewPayload `json:"review"`
-	Created bool                 `json:"created"`
-}
-
-// TaskRunReviewResponse wraps one task-run review payload.
-type TaskRunReviewResponse struct {
-	Review TaskRunReviewPayload `json:"review"`
-}
-
-// TaskRunReviewsResponse wraps a task-run review list.
-type TaskRunReviewsResponse struct {
-	Reviews []TaskRunReviewPayload `json:"reviews"`
-}
-
-// TaskRunReviewVerdictResponse wraps one recorded review verdict result.
-type TaskRunReviewVerdictResponse struct {
-	Review          TaskRunReviewPayload `json:"review"`
-	ContinuationRun *TaskRunPayload      `json:"continuation_run,omitzero"`
-	CircuitOpened   bool                 `json:"circuit_opened,omitzero"`
-}
-
-// TaskRunDetailResponse wraps one shared task-run detail payload.
-type TaskRunDetailResponse struct {
-	Run TaskRunDetailPayload `json:"run"`
-}
-
-// TaskDashboardResponse wraps the shared task dashboard payload.
-type TaskDashboardResponse struct {
-	Dashboard TaskDashboardPayload `json:"dashboard"`
-}
-
 // ObserveOverviewResponse wraps the shared home overview payload.
 type ObserveOverviewResponse struct {
 	Overview ObserveOverviewPayload `json:"overview"`
-}
-
-// TaskInboxResponse wraps the shared task inbox payload.
-type TaskInboxResponse struct {
-	Inbox TaskInboxPayload `json:"inbox"`
-}
-
-// TaskTriageStateResponse wraps the shared task triage-state payload.
-type TaskTriageStateResponse struct {
-	Triage TaskTriageStatePayload `json:"triage"`
 }
 
 // WebhookDeliveryResponse wraps the shared webhook delivery result payload.
@@ -273,12 +161,6 @@ type HookEventsResponse struct {
 // LogsListResponse wraps the runtime logs payload.
 type LogsListResponse struct {
 	Events []LogEventPayload `json:"events"`
-}
-
-// FanOutTaskRunsResponse wraps designated sibling runs enqueued for one task.
-type FanOutTaskRunsResponse struct {
-	DesignationGroupID string           `json:"designation_group_id"`
-	Runs               []TaskRunPayload `json:"runs"`
 }
 
 // WorkspacesResponse wraps the shared workspace list payload.

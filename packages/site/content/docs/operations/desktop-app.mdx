@@ -164,3 +164,17 @@ These desktop-only preferences survive app restarts in `desktop-window.json`
 under the selected CompozyOS home, alongside window geometry and zoom. Existing
 window files remain valid. Browser users continue to use their browser's spelling
 and context-menu preferences; no daemon `config.toml` key is needed.
+
+## Attention count on the app icon
+
+The desktop app shows the open attention count on its app icon. This is the same number that the
+attention bell and the tab title show. Muting a workspace silences its notifications but keeps its
+count, as in the bell.
+
+- On macOS, the Dock icon shows the count. macOS can require notification permission for CompozyOS
+  before it shows a Dock badge.
+- On Linux, docks and taskbars that support the LauncherEntry D-Bus API show the count.
+- On Windows, the taskbar icon shows no count.
+
+The badge clears when the count goes to zero, when the runtime disconnects, and when the app quits.
+It has no config key.

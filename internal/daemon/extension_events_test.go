@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cmdpalette"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -29,13 +29,13 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 		cases := []struct {
 			name      string
 			eventType string
-			emit      func(*daemonExtensionService, taskpkg.ActorContext) error
+			emit      func(*daemonExtensionService, actorpkg.Context) error
 			want      map[string]any
 		}{
 			{
 				name:      "Should emit the secrets-updated projection",
 				eventType: eventspkg.ExtensionSecretsUpdated,
-				emit: func(service *daemonExtensionService, actor taskpkg.ActorContext) error {
+				emit: func(service *daemonExtensionService, actor actorpkg.Context) error {
 					return service.recordExtensionSecretsUpdatedEvent(
 						t.Context(),
 						actor,
@@ -50,7 +50,7 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 			{
 				name:      "Should emit the secrets-failed projection",
 				eventType: eventspkg.ExtensionSecretsUpdateFailed,
-				emit: func(service *daemonExtensionService, actor taskpkg.ActorContext) error {
+				emit: func(service *daemonExtensionService, actor actorpkg.Context) error {
 					return service.recordExtensionSecretsFailedEvent(
 						t.Context(), actor, extensionpkg.InstanceKey{Name: "kit", WorkspaceID: "ws-1"},
 					)
@@ -60,7 +60,7 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 			{
 				name:      "Should emit the enable-result projection",
 				eventType: eventspkg.ExtensionEnabled,
-				emit: func(service *daemonExtensionService, actor taskpkg.ActorContext) error {
+				emit: func(service *daemonExtensionService, actor actorpkg.Context) error {
 					return service.recordExtensionEnableEvents(
 						t.Context(),
 						actor,
@@ -83,7 +83,7 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 					eventWriter: writer,
 					now:         func() time.Time { return time.Date(2026, 8, 2, 16, 0, 0, 0, time.UTC) },
 				}
-				actor, err := taskpkg.DeriveHumanActorContext("operator-1", taskpkg.OriginKindCLI, "cli")
+				actor, err := actorpkg.DeriveHumanContext("operator-1", actorpkg.OriginKindCLI, "cli")
 				if err != nil {
 					t.Fatalf("DeriveHumanActorContext() error = %v", err)
 				}
@@ -118,7 +118,7 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 		service, _ := newExtensionSecretsTestService(t, []string{"API_KEY"}, newExtensionSecretVaultFake())
 		writer := &extensionEventRecorder{}
 		service.eventWriter = writer
-		actor, err := taskpkg.DeriveHumanActorContext("operator-1", taskpkg.OriginKindHTTP, "http")
+		actor, err := actorpkg.DeriveHumanContext("operator-1", actorpkg.OriginKindHTTP, "http")
 		if err != nil {
 			t.Fatalf("DeriveHumanActorContext() error = %v", err)
 		}
@@ -158,7 +158,7 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 				},
 			},
 		}
-		actor, err := taskpkg.DeriveHumanActorContext("operator-1", taskpkg.OriginKindCLI, "cli")
+		actor, err := actorpkg.DeriveHumanContext("operator-1", actorpkg.OriginKindCLI, "cli")
 		if err != nil {
 			t.Fatalf("DeriveHumanActorContext() error = %v", err)
 		}

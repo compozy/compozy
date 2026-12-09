@@ -8,12 +8,14 @@ import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
+import { loopsKeys } from "@/systems/loops";
+import { notificationKeys } from "@/systems/notifications";
 import type { ProfileScopeParams } from "@/systems/profiles";
-import { tasksKeys } from "@/systems/tasks";
 
-import { makeHomeOverview } from "../mocks/fixtures";
 import { useHomeLive, type HomeLiveEventSource } from "../hooks/use-home-live";
+import { dashboardKeys } from "../lib/query-keys";
 import { homeActivityOptions, homeOverviewOptions } from "../lib/query-options";
+import { makeHomeOverview } from "../mocks/fixtures";
 import type { HomeActivityEvent } from "../types";
 
 // Every read the home surface makes states its lens, so the stream states one
@@ -69,10 +71,13 @@ function observeAggregateReads(
   seeded = true,
   additionalKeys: QueryKey[] = []
 ) {
-  const keys = [
+  const keys: QueryKey[] = [
     homeOverviewOptions({ profile: "default" }).queryKey,
-    tasksKeys.dashboardRoot(),
-    tasksKeys.inboxRoot(),
+    dashboardKeys.summariesRoot(),
+    dashboardKeys.attentionNodesRoot(),
+    loopsKeys.runsRoot(),
+    loopsKeys.requestsRoot(),
+    notificationKeys.attentionRoot(),
     ...additionalKeys,
   ];
   let pending: { index: number; settle: (error?: Error) => void }[] = [];
@@ -97,6 +102,7 @@ function observeAggregateReads(
     return { observer, unsubscribe: observer.subscribe(() => {}) };
   });
   return {
+    count: keys.length,
     requests: () => requests,
     requestsByQuery: () => [...requestsByQuery],
     cancellations: () => cancellations,
@@ -129,31 +135,27 @@ describe("useHomeLive", () => {
       () => useHomeLive({ scope: SCOPED, eventSourceFactory: factory }),
       { wrapper }
     );
-    act(() => sources[0]?.emit(activityEvent("evt-first", "task.run_started")));
+    act(() => sources[0]?.emit(activityEvent("evt-first", "loop.execution.started")));
     await act(async () => {
-      reads.releaseQuery(1);
-      reads.releaseQuery(2);
-      reads.releaseQuery(3);
+      for (let index = 1; index < reads.count; index += 1) reads.releaseQuery(index);
     });
-    expect(reads.values()).toEqual([0, 1, 1, 1]);
+    expect(reads.values()).toEqual([0, ...Array(reads.count - 1).fill(1)]);
 
     act(() => {
       revision = 2;
-      sources[0]?.emit(activityEvent("evt-final", "task.run_completed"));
+      sources[0]?.emit(activityEvent("evt-final", "loop.execution.completed"));
     });
-    expect(reads.requestsByQuery()).toEqual([1, 2, 2, 2]);
+    expect(reads.requestsByQuery()).toEqual([1, ...Array(reads.count - 1).fill(2)]);
     await act(async () => {
-      reads.releaseQuery(1);
-      reads.releaseQuery(2);
-      reads.releaseQuery(3);
+      for (let index = 1; index < reads.count; index += 1) reads.releaseQuery(index);
     });
-    expect(reads.values()).toEqual([0, 2, 2, 2]);
+    expect(reads.values()).toEqual([0, ...Array(reads.count - 1).fill(2)]);
     expect(reads.cancellations()).toBe(0);
 
     await act(async () => reads.releaseQuery(0));
-    expect(reads.requestsByQuery()).toEqual([2, 2, 2, 2]);
+    expect(reads.requestsByQuery()).toEqual(Array(reads.count).fill(2));
     await act(async () => reads.releaseQuery(0));
-    expect(reads.values()).toEqual([2, 2, 2, 2]);
+    expect(reads.values()).toEqual(Array(reads.count).fill(2));
     unmount();
     reads.close();
   });
@@ -176,21 +178,27 @@ describe("useHomeLive", () => {
     expect(cached?.map(event => event.id)).toEqual(["evt-2", "evt-1"]);
   });
 
-  it("Should refresh task aggregates immediately on task lifecycle events", () => {
+  it("Should refresh Loop and Home aggregates immediately on Loop and session lifecycle events", () => {
     const { queryClient, sources, factory, wrapper } = harness();
     const overviewKey = homeOverviewOptions({ profile: "default" }).queryKey;
     queryClient.setQueryData(overviewKey, makeHomeOverview());
-    queryClient.setQueryData(tasksKeys.dashboardRoot(), { seeded: true });
-    queryClient.setQueryData(tasksKeys.inboxRoot(), { seeded: true });
+    queryClient.setQueryData(dashboardKeys.summariesRoot(), { seeded: true });
+    queryClient.setQueryData(dashboardKeys.attentionNodesRoot(), { seeded: true });
+    queryClient.setQueryData(loopsKeys.runsRoot(), { seeded: true });
+    queryClient.setQueryData(loopsKeys.requestsRoot(), { seeded: true });
+    queryClient.setQueryData(notificationKeys.attentionRoot(), { seeded: true });
 
     renderHook(() => useHomeLive({ scope: SCOPED, eventSourceFactory: factory }), { wrapper });
     act(() => {
-      sources[0]?.emit(activityEvent("evt-task", "task.run_completed"));
+      sources[0]?.emit(activityEvent("evt-loop", "loop.execution.completed"));
     });
 
     expect(queryClient.getQueryState(overviewKey)?.isInvalidated).toBe(true);
-    expect(queryClient.getQueryState(tasksKeys.dashboardRoot())?.isInvalidated).toBe(true);
-    expect(queryClient.getQueryState(tasksKeys.inboxRoot())?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(dashboardKeys.summariesRoot())?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(dashboardKeys.attentionNodesRoot())?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(loopsKeys.runsRoot())?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(loopsKeys.requestsRoot())?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(notificationKeys.attentionRoot())?.isInvalidated).toBe(true);
   });
 
   it("Should coalesce in-flight lifecycle changes and preserve the latest aggregate data", async () => {
@@ -204,19 +212,19 @@ describe("useHomeLive", () => {
 
     act(() => {
       for (revision = 1; revision <= 100; revision += 1) {
-        sources[0]?.emit(activityEvent(`evt-${revision}`, "task.run_completed"));
+        sources[0]?.emit(activityEvent(`evt-${revision}`, "loop.execution.completed"));
       }
       revision = 100;
     });
-    expect(reads.requests()).toBe(3);
+    expect(reads.requests()).toBe(reads.count);
     expect(reads.cancellations()).toBe(0);
 
     await act(async () => reads.release());
-    expect(reads.requests()).toBe(6);
+    expect(reads.requests()).toBe(reads.count * 2);
     expect(reads.cancellations()).toBe(0);
     await act(async () => reads.release());
-    expect(reads.values()).toEqual([100, 100, 100]);
-    expect(reads.requests()).toBe(6);
+    expect(reads.values()).toEqual(Array(reads.count).fill(100));
+    expect(reads.requests()).toBe(reads.count * 2);
 
     unmount();
     reads.close();
@@ -231,16 +239,16 @@ describe("useHomeLive", () => {
       { wrapper }
     );
     act(() => {
-      sources[0]?.emit(activityEvent("evt-first", "task.run_started"));
+      sources[0]?.emit(activityEvent("evt-first", "session.started"));
       revision = 2;
-      sources[0]?.emit(activityEvent("evt-final", "task.run_completed"));
+      sources[0]?.emit(activityEvent("evt-final", "session.completed"));
     });
 
     await act(async () => reads.release(new Error("transient network failure")));
-    expect(reads.requests()).toBe(6);
+    expect(reads.requests()).toBe(reads.count * 2);
     expect(reads.cancellations()).toBe(0);
     await act(async () => reads.release());
-    expect(reads.values()).toEqual([2, 2, 2]);
+    expect(reads.values()).toEqual(Array(reads.count).fill(2));
 
     unmount();
     reads.close();
@@ -255,20 +263,20 @@ describe("useHomeLive", () => {
       { wrapper }
     );
     act(() => {
-      sources[0]?.emit(activityEvent("evt-first", "task.run_started"));
+      sources[0]?.emit(activityEvent("evt-first", "loop.execution.started"));
       revision = 2;
-      sources[0]?.emit(activityEvent("evt-final", "task.run_completed"));
+      sources[0]?.emit(activityEvent("evt-final", "loop.execution.completed"));
     });
-    expect(reads.requests()).toBe(3);
+    expect(reads.requests()).toBe(reads.count);
 
     unmount();
-    expect(reads.requests()).toBe(3);
+    expect(reads.requests()).toBe(reads.count);
     await act(async () => reads.release());
-    expect(reads.requests()).toBe(6);
+    expect(reads.requests()).toBe(reads.count * 2);
     expect(reads.cancellations()).toBe(0);
     await act(async () => reads.release());
-    expect(reads.values()).toEqual([2, 2, 2]);
-    expect(reads.requests()).toBe(6);
+    expect(reads.values()).toEqual(Array(reads.count).fill(2));
+    expect(reads.requests()).toBe(reads.count * 2);
     reads.close();
   });
 
@@ -284,24 +292,24 @@ describe("useHomeLive", () => {
       );
       act(() => {
         revision = 1;
-        sources[0]?.emit(activityEvent("evt-first", "task.run_started"));
+        sources[0]?.emit(activityEvent("evt-first", "loop.execution.started"));
         revision = 2;
-        sources[0]?.emit(activityEvent("evt-final", "task.run_completed"));
+        sources[0]?.emit(activityEvent("evt-final", "loop.execution.completed"));
         if (mode === "disabled") reads.setEnabled(false);
       });
-      expect(reads.requests()).toBe(3);
+      expect(reads.requests()).toBe(reads.count);
       unmount();
       await act(async () => reads.release());
       if (mode === "disabled") {
-        expect(reads.values()).toEqual([1, 1, 1]);
-        expect(reads.invalidated()).toEqual([true, true, true]);
-        expect(reads.requests()).toBe(3);
+        expect(reads.values()).toEqual(Array(reads.count).fill(1));
+        expect(reads.invalidated()).toEqual(Array(reads.count).fill(true));
+        expect(reads.requests()).toBe(reads.count);
         act(() => reads.setEnabled(true));
       }
-      expect(reads.requests()).toBe(6);
+      expect(reads.requests()).toBe(reads.count * 2);
       await act(async () => reads.release());
-      expect(reads.values()).toEqual([2, 2, 2]);
-      expect(reads.invalidated()).toEqual([false, false, false]);
+      expect(reads.values()).toEqual(Array(reads.count).fill(2));
+      expect(reads.invalidated()).toEqual(Array(reads.count).fill(false));
       reads.close();
     }
   );
@@ -322,9 +330,9 @@ describe("useHomeLive", () => {
       { wrapper }
     );
     act(() => {
-      sources[0]?.emit(activityEvent("evt-old", "task.run_started"));
+      sources[0]?.emit(activityEvent("evt-old", "loop.execution.started"));
       revision = 2;
-      sources[0]?.emit(activityEvent("evt-old-final", "task.run_completed"));
+      sources[0]?.emit(activityEvent("evt-old-final", "loop.execution.completed"));
     });
     scope = AGGREGATE;
     rerender();
@@ -333,27 +341,26 @@ describe("useHomeLive", () => {
     rerender();
     act(() => {
       revision = 3;
-      sources[2]?.emit(activityEvent("evt-current", "task.run_started"));
+      sources[2]?.emit(activityEvent("evt-current", "loop.execution.started"));
       revision = 4;
-      sources[2]?.emit(activityEvent("evt-current-final", "task.run_completed"));
+      sources[2]?.emit(activityEvent("evt-current-final", "loop.execution.completed"));
     });
-    expect(retiredReads.requests()).toBe(3);
-    expect(currentReads.requests()).toBe(3);
+    expect(retiredReads.requests()).toBe(retiredReads.count);
+    expect(currentReads.requests()).toBe(currentReads.count);
 
     await act(async () => retiredReads.release());
-    expect(retiredReads.requests()).toBe(6);
-    expect(currentReads.requests()).toBe(3);
-    // Settling the retired generation must not consume the replacement generation's trailing read.
+    expect(retiredReads.requests()).toBe(retiredReads.count * 2);
+    expect(currentReads.requests()).toBe(currentReads.count);
     await act(async () => currentReads.release());
-    expect(currentReads.requests()).toBe(6);
+    expect(currentReads.requests()).toBe(currentReads.count * 2);
     await act(async () => {
       retiredReads.release();
       currentReads.release();
     });
-    expect(retiredReads.values()).toEqual([4, 4, 4]);
-    expect(currentReads.values()).toEqual([4, 4, 4]);
-    expect(retiredReads.requests()).toBe(6);
-    expect(currentReads.requests()).toBe(6);
+    expect(retiredReads.values()).toEqual(Array(retiredReads.count).fill(4));
+    expect(currentReads.values()).toEqual(Array(currentReads.count).fill(4));
+    expect(retiredReads.requests()).toBe(retiredReads.count * 2);
+    expect(currentReads.requests()).toBe(currentReads.count * 2);
     expect(retiredReads.cancellations()).toBe(0);
     expect(currentReads.cancellations()).toBe(0);
 
@@ -376,8 +383,6 @@ describe("useHomeLive", () => {
     });
     expect(queryClient.getQueryState(overviewKey)?.isInvalidated).toBe(true);
 
-    // Re-seeding clears the invalidation; a second non-lifecycle event inside the
-    // 60s window must not invalidate the overview again.
     queryClient.setQueryData(
       overviewKey,
       makeHomeOverview({ generated_at: "2026-07-23T12:01:00Z" })
@@ -422,8 +427,6 @@ describe("useHomeLive", () => {
       wrapper,
     });
     act(() => {
-      // Valid id/type but a non-RFC3339 timestamp the old min(1) guard accepted;
-      // <Time> would render "Invalid Date". The schema must fail it closed.
       sources[0]?.emit({ id: "evt-bad", type: "message", timestamp: "yesterday" });
     });
 
@@ -457,7 +460,7 @@ describe("useHomeLive", () => {
     act(() => {
       deliverQueued?.(
         new MessageEvent("message", {
-          data: JSON.stringify(activityEvent("evt-late", "task.run_completed")),
+          data: JSON.stringify(activityEvent("evt-late", "loop.execution.completed")),
         })
       );
     });
@@ -470,8 +473,6 @@ describe("useHomeLive", () => {
     const { sources, factory, wrapper } = harness();
     renderHook(() => useHomeLive({ scope: AGGREGATE, eventSourceFactory: factory }), { wrapper });
 
-    // An omitted selector resolves to `default` server-side, so the aggregate
-    // has to be explicit or the feed silently narrows to one profile.
     expect(sources[0]?.url).toBe("/api/logs/stream?all_profiles=true");
   });
 
@@ -494,7 +495,6 @@ describe("useHomeLive", () => {
     scope = AGGREGATE;
     rerender();
 
-    // A distinct url, and the source that spoke for the old lens is shut.
     expect(sources).toHaveLength(2);
     expect(sources[0]?.closed).toBe(true);
     expect(sources[1]?.url).not.toBe(sources[0]?.url);
@@ -507,7 +507,6 @@ describe("useHomeLive", () => {
       "evt-2",
       "evt-9",
     ]);
-    // The profile the operator left keeps exactly what it had.
     expect(queryClient.getQueryData<HomeActivityEvent[]>(scopedKey)?.map(e => e.id)).toEqual([
       "evt-1",
     ]);
@@ -519,7 +518,7 @@ describe("useHomeLive", () => {
     act(() => {
       deliverRetired?.(
         new MessageEvent("message", {
-          data: JSON.stringify(activityEvent("evt-retired", "task.run_completed")),
+          data: JSON.stringify(activityEvent("evt-retired", "loop.execution.completed")),
         })
       );
       sources[2]?.emit(activityEvent("evt-returned", "message"));

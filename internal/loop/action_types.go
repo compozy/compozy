@@ -6,9 +6,9 @@ import (
 	"errors"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	speedpkg "github.com/compozy/compozy/internal/speed"
-	"github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -106,18 +106,18 @@ type ActionExecutionInput struct {
 	Namespace        map[string]any
 	Contract         *dsl.Contract
 	ToolScope        tools.Scope
-	Actor            *task.ActorContext
+	Actor            *actor.Context
 	CorrelationID    string
 	RuntimeSelection *ActionRuntimeSelection
 	Environment      *dsl.EnvironmentSpec
 	OriginSessionID  string
 	*ActionExecutionProvenance
-	ProvenanceParentSessionID string
-	GoalContextNudgeRatio     *float64
-	UsageReporter             ActionUsageReporter
-	PersistedTaskTokensUsed   int64
-	GoalSegmentEpoch          int64
-	AdmittedParams            dsl.NodeParams
+	ProvenanceParentSessionID    string
+	GoalContextNudgeRatio        *float64
+	UsageReporter                ActionUsageReporter
+	PersistedExecutionTokensUsed int64
+	GoalSegmentEpoch             int64
+	AdmittedParams               dsl.NodeParams
 }
 
 // ActionExecutionProvenance keeps optional immutable origin digests compact.
@@ -158,9 +158,9 @@ func (in ActionExecutionInput) RuntimeSelectionOrZero() ActionRuntimeSelection {
 }
 
 // ActorOrZero returns the authenticated actor without copying it through each action helper.
-func (in ActionExecutionInput) ActorOrZero() task.ActorContext {
+func (in ActionExecutionInput) ActorOrZero() actor.Context {
 	if in.Actor == nil {
-		return task.ActorContext{}
+		return actor.Context{}
 	}
 	return *in.Actor
 }
@@ -240,7 +240,7 @@ type ActionEventRangeReader interface {
 
 // ActionLoopStarter is the run-loop seam implemented by loop.Service.
 type ActionLoopStarter interface {
-	Start(ctx context.Context, ws WorkspaceID, name string, inputs Inputs, actor task.ActorContext) (*Run, error)
+	Start(ctx context.Context, ws WorkspaceID, name string, inputs Inputs, principal actor.Context) (*Run, error)
 }
 
 // ActionSessionBinder binds and prompts ACP sessions for run-agent.
@@ -274,7 +274,7 @@ type ActionSessionBindRequest struct {
 	CellFence                      *ActionSessionCellFence
 	ExpectedControlEpoch           int64
 	ExpectedCheckpointPhase        string
-	ExpectedTaskRunID              string
+	ExpectedExecutionID            string
 	ExpectedQueueEntryID           string
 	ExpectedPromptID               string
 	ExpectedCheckpointBindingEpoch int64
@@ -305,8 +305,8 @@ func (r ActionSessionBindRequest) RuntimeValue() RuntimeSpec {
 
 // ActionSessionCellFence identifies the live ordinary-action cell allowed to activate a session binding.
 type ActionSessionCellFence struct {
-	Epoch     int64
-	TaskRunID string
+	Epoch       int64
+	ExecutionID string
 }
 
 // ActionSessionCreationError carries provider-effect certainty without importing session internals.

@@ -430,19 +430,20 @@ describe("AutomationEditorDialog", () => {
     expect(sentence()).toHaveTextContent("start the Loop review-and-fix.");
   });
 
-  it("UT-101 keeps Create a task to schedules and moves a task selection to Ask an agent", () => {
+  it("UT-101 offers agent, always-on, and Loop targets without Create a task, and moves always-on back to agent on schedule", () => {
     render(<EditorHarness draft={readyDraft()} />);
 
-    fireEvent.click(screen.getByTestId("automation-does-task"));
-    expect(screen.getByTestId("automation-task-title")).toBeInTheDocument();
+    expect(screen.queryByTestId("automation-does-task")).not.toBeInTheDocument();
+    expect(screen.getByTestId("automation-does-always-on")).toBeDisabled();
 
     fireEvent.click(screen.getByTestId("automation-start-event"));
+    expect(screen.queryByTestId("automation-does-task")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("automation-does-always-on"));
+    expect(screen.getByTestId("automation-does-always-on")).toHaveAttribute("aria-checked", "true");
 
-    const task = screen.getByTestId("automation-does-task");
-    expect(task).toBeDisabled();
-    expect(task).toHaveTextContent("Only scheduled automations can create tasks");
+    fireEvent.click(screen.getByTestId("automation-start-schedule"));
+    expect(screen.getByTestId("automation-does-always-on")).toBeDisabled();
     expect(screen.getByTestId("automation-does-agent")).toHaveAttribute("aria-checked", "true");
-    expect(screen.queryByTestId("automation-task-title")).not.toBeInTheDocument();
   });
 
   it("UT-102 needs a fix when the Loop can't start this way or no agent exists", () => {
@@ -489,12 +490,6 @@ describe("AutomationEditorDialog", () => {
     fireEvent.click(screen.getByTestId("automation-retry-backoff"));
     expect(screen.getByTestId("automation-options-summary")).toHaveTextContent(
       "Up to 3 retries · up to 12/hour · skip missed · on"
-    );
-
-    fireEvent.click(screen.getByTestId("automation-does-task"));
-    expect(screen.getByTestId("automation-retry-backoff")).toBeDisabled();
-    expect(screen.getByTestId("automation-form-options")).toHaveTextContent(
-      "The task handles its own retries."
     );
 
     fireEvent.click(screen.getByTestId("automation-start-event"));
@@ -578,8 +573,9 @@ describe("AutomationEditorDialog", () => {
       "The agent and the kind of target stay. The message can change."
     );
     expect(screen.getByTestId("automation-does-agent")).toHaveTextContent(AGENT);
+    expect(screen.getByTestId("automation-does-always-on")).toBeDisabled();
     expect(screen.getByTestId("automation-does-loop")).toBeDisabled();
-    expect(screen.getByTestId("automation-does-task")).toBeDisabled();
+    expect(screen.queryByTestId("automation-does-task")).not.toBeInTheDocument();
     expect(screen.getByTestId("automation-agent-input")).toBeDisabled();
     expect(screen.getByTestId("automation-prompt-input")).toBeEnabled();
   });

@@ -1,17 +1,15 @@
 package loop
 
-import "github.com/compozy/compozy/internal/task"
-
-func noOpCoordinatorPlan(run Run) task.CoordinatorCompletionPlan {
-	return terminalCoordinatorPlan(run, &task.CoordinatorTerminal{
+func noOpCoordinatorPlan(run Run) CoordinatorCompletionPlan {
+	return terminalCoordinatorPlan(run, &CoordinatorTerminal{
 		Status: string(StatusNoOp),
 		Cause:  string(TransitionCauseContract),
 	})
 }
 
-func terminalCoordinatorPlan(run Run, terminal *task.CoordinatorTerminal) task.CoordinatorCompletionPlan {
-	return task.CoordinatorCompletionPlan{
-		Snapshot: task.GenerationSnapshot{
+func terminalCoordinatorPlan(run Run, terminal *CoordinatorTerminal) CoordinatorCompletionPlan {
+	return CoordinatorCompletionPlan{
+		Snapshot: GenerationSnapshot{
 			LoopRunID:  string(run.ID),
 			Generation: max(1, run.Generation),
 		},

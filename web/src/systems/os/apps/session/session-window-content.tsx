@@ -252,6 +252,7 @@ export function SessionWindowContent({
     successorId,
     alwaysOnMain,
     alwaysOnMainKnown,
+    alwaysOnMainReadFailed,
     remoteOfflineComputerName,
     remoteEntitlementPausedComputerName,
   } = page;
@@ -275,6 +276,7 @@ export function SessionWindowContent({
     workspaceId,
     computerId,
     alwaysOnMain: alwaysOnMainKnown ? alwaysOnMain : null,
+    alwaysOnMainReadFailed,
     sideChatInterceptor: sideChat.submitInterceptor,
     openInThisWindow: sidebar.onSelectSession,
   });
@@ -286,6 +288,10 @@ export function SessionWindowContent({
       host={derive.deriveHost}
       openInNewWindow={derive.openInNewWindow}
       openInThisWindow={sidebar.onSelectSession}
+      openReplacement={(child, source) => {
+        if (sessionRowKeyFor(source) === sessionRowKeyFor(session)) sidebar.onSelectSession(child);
+        else derive.openReplacement(child, source);
+      }}
       // Like Fork, the palette's same-setup session starts on this computer only.
       paletteSession={focused && !isRemoteComputerId(computerId) ? session : null}
     >
@@ -329,14 +335,16 @@ export function SessionWindowContent({
                     }
                   >
                     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                      <SessionWindowNotice
-                        agentName={agentName}
-                        controls={controls}
-                        isForking={deadSession.isForking}
-                        onFork={deadSession.fork}
-                        session={session}
-                        sessionId={sessionId}
-                      />
+                      {session.replaced_by_session_id ? null : (
+                        <SessionWindowNotice
+                          agentName={agentName}
+                          controls={controls}
+                          isForking={deadSession.isForking}
+                          onFork={deadSession.fork}
+                          session={session}
+                          sessionId={sessionId}
+                        />
+                      )}
                       <SessionReportSendContext value={successorId ? null : onSendPrompt}>
                         <SessionThread
                           liveDataEnabled={liveDataEnabled && !remoteComposerBlocked}
@@ -349,7 +357,9 @@ export function SessionWindowContent({
                           failure={session.failure}
                           statusSession={session}
                           stopCompletionNote={controls.stopCompletionNote}
-                          canPrompt={controls.canPrompt && !remoteComposerBlocked}
+                          canPrompt={
+                            successorId === null && controls.canPrompt && !remoteComposerBlocked
+                          }
                           onCancelPrompt={controls.handleCancelPrompt}
                           onQueuePrompt={controls.handleQueuePrompt}
                           onSteerPrompt={controls.handleSteerPrompt}
@@ -432,9 +442,11 @@ export function SessionWindowContent({
                       />
                       {successorId ? (
                         <SupersededNotice
-                          onOpenCurrent={() =>
-                            sidebar.onSelectSession({ ...session, id: successorId })
-                          }
+                          onOpenCurrent={() => {
+                            if (session.replaced_by_session_id)
+                              derive.onOpenOriginSource(successorId);
+                            else sidebar.onSelectSession({ ...session, id: successorId });
+                          }}
                         />
                       ) : null}
                     </div>

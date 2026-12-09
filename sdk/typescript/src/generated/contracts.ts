@@ -33,6 +33,9 @@ export type HostAPIMethod =
   | "automation/triggers/update"
   | "clarify/ask"
   | "logs/list"
+  | "loops/executions/get"
+  | "loops/executions/list"
+  | "loops/executions/result"
   | "loops/usage"
   | "models/list"
   | "models/refresh"
@@ -51,6 +54,7 @@ export type HostAPIMethod =
   | "sessions/inputs/replace"
   | "sessions/list"
   | "sessions/prompt"
+  | "sessions/read"
   | "sessions/runtime/clear"
   | "sessions/runtime/set"
   | "sessions/soul/refresh"
@@ -61,24 +65,6 @@ export type HostAPIMethod =
   | "sessions/usage"
   | "sessions/verdict"
   | "skills/list"
-  | "tasks"
-  | "tasks/cancel"
-  | "tasks/create"
-  | "tasks/dashboard"
-  | "tasks/get"
-  | "tasks/inbox"
-  | "tasks/runs"
-  | "tasks/runs/attach_session"
-  | "tasks/runs/cancel"
-  | "tasks/runs/complete"
-  | "tasks/runs/enqueue"
-  | "tasks/runs/fail"
-  | "tasks/runs/get"
-  | "tasks/runs/result"
-  | "tasks/runs/start"
-  | "tasks/timeline"
-  | "tasks/tree"
-  | "tasks/update"
   | "view/patch";
 
 export interface AcceptedCapabilities {
@@ -140,25 +126,6 @@ export type HookEvent =
   | "permission.denied"
   | "context.pre_compact"
   | "context.post_compact"
-  | "coordinator.pre_spawn"
-  | "coordinator.spawned"
-  | "coordinator.decision"
-  | "coordinator.stopped"
-  | "coordinator.failed"
-  | "task.blocked"
-  | "task.unblocked"
-  | "task.needs_attention"
-  | "task.recovered"
-  | "task.status_changed"
-  | "task.run.enqueued"
-  | "task.run.pre_claim"
-  | "task.run.post_claim"
-  | "task.run.lease_extended"
-  | "task.run.lease_expired"
-  | "task.run.lease_recovered"
-  | "task.run.released"
-  | "task.run.completed"
-  | "task.run.failed"
   | "loop.started"
   | "loop.generation.pre"
   | "loop.generation.post"
@@ -199,7 +166,16 @@ export type HookEvent =
   | "terminal.recording_stopped"
   | "terminal.subscriber_evicted"
   | "terminal.limit_rejected"
-  | "agent.instance.proposal.picked";
+  | "agent.instance.proposal.picked"
+  | "loop.execution.enqueued"
+  | "loop.execution.pre_claim"
+  | "loop.execution.claimed"
+  | "loop.execution.lease_extended"
+  | "loop.execution.lease_expired"
+  | "loop.execution.lease_recovered"
+  | "loop.execution.released"
+  | "loop.execution.completed"
+  | "loop.execution.failed";
 
 export interface AgentCrashedPayload {
   event: HookEvent;
@@ -807,17 +783,15 @@ export interface ScheduleSpec {
   misfire_grace_seconds?: number;
 }
 
-export type OwnerKind = string;
-
-export interface Ownership {
-  kind: OwnerKind;
-  ref: string;
+export interface JobTaskOwnership {
+  kind?: string;
+  ref?: string;
 }
 
 export interface JobTaskConfig {
   title?: string;
   description?: string;
-  owner?: Ownership;
+  owner?: JobTaskOwnership;
 }
 
 export interface LoopTarget {
@@ -934,6 +908,7 @@ export interface Job {
   prompt: string;
   schedule?: ScheduleSpec;
   task?: JobTaskConfig;
+  retired_target?: boolean;
   loop_target?: LoopTarget;
   enabled: boolean;
   retry: RetryConfig;
@@ -1365,44 +1340,6 @@ export interface CoordinatorContext {
   model?: string;
 }
 
-export interface CoordinatorDecisionPayload {
-  event: HookEvent;
-  timestamp: ISODateTime;
-  profile_id?: string;
-  workspace_id?: string;
-  workspace?: string;
-  agent_name?: string;
-  coordinator_session_id?: string;
-  task_id?: string;
-  run_id?: string;
-  workflow_id?: string;
-  provider?: string;
-  model?: string;
-  decision_kind?: string;
-  decision?: string;
-  stop_reason?: string;
-  error?: string;
-}
-
-export interface CoordinatorFailedPayload {
-  event: HookEvent;
-  timestamp: ISODateTime;
-  profile_id?: string;
-  workspace_id?: string;
-  workspace?: string;
-  agent_name?: string;
-  coordinator_session_id?: string;
-  task_id?: string;
-  run_id?: string;
-  workflow_id?: string;
-  provider?: string;
-  model?: string;
-  decision_kind?: string;
-  decision?: string;
-  stop_reason?: string;
-  error?: string;
-}
-
 export interface CoordinatorLifecyclePayload {
   event: HookEvent;
   timestamp: ISODateTime;
@@ -1420,10 +1357,6 @@ export interface CoordinatorLifecyclePayload {
   decision?: string;
   stop_reason?: string;
   error?: string;
-}
-
-export interface CoordinatorObservationPatch {
-  labels?: Record<string, string>;
 }
 
 export interface CoordinatorPreSpawnPayload {
@@ -1450,44 +1383,6 @@ export interface CoordinatorSpawnPatch {
   agent_name?: string;
   provider?: string;
   model?: string;
-}
-
-export interface CoordinatorSpawnedPayload {
-  event: HookEvent;
-  timestamp: ISODateTime;
-  profile_id?: string;
-  workspace_id?: string;
-  workspace?: string;
-  agent_name?: string;
-  coordinator_session_id?: string;
-  task_id?: string;
-  run_id?: string;
-  workflow_id?: string;
-  provider?: string;
-  model?: string;
-  decision_kind?: string;
-  decision?: string;
-  stop_reason?: string;
-  error?: string;
-}
-
-export interface CoordinatorStoppedPayload {
-  event: HookEvent;
-  timestamp: ISODateTime;
-  profile_id?: string;
-  workspace_id?: string;
-  workspace?: string;
-  agent_name?: string;
-  coordinator_session_id?: string;
-  task_id?: string;
-  run_id?: string;
-  workflow_id?: string;
-  provider?: string;
-  model?: string;
-  decision_kind?: string;
-  decision?: string;
-  stop_reason?: string;
-  error?: string;
 }
 
 export interface DescribeInputBinding {
@@ -2351,9 +2246,6 @@ export type HookEventFamily =
   | "tool"
   | "permission"
   | "context"
-  | "coordinator"
-  | "task"
-  | "task.run"
   | "loop"
   | "spawn"
   | "window_manager"
@@ -2502,6 +2394,7 @@ export interface ListLogsParams {
 }
 
 export interface LoopContext {
+  execution_id?: string;
   profile_id?: string;
   loop_run_id?: string;
   parent_loop_run_id?: string;
@@ -2526,9 +2419,317 @@ export interface LoopControlPatch {
   deny_reason?: string;
 }
 
+export interface LoopExecutionClaimContext {
+  profile_id: string;
+  workspace_id: string;
+  execution_id: string;
+  loop_run_id: string;
+  loop_name: string;
+  node_id: string;
+  kind: string;
+  attempt: number;
+  session_id?: string;
+  agent_name?: string;
+  actor_kind: string;
+  actor_id: string;
+  origin_kind: string;
+  origin_ref: string;
+}
+
+export interface LoopExecutionClaimCriteria {
+  required_capabilities?: string[];
+  priority_min?: number;
+}
+
+export interface LoopExecutionClaimedPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  profile_id: string;
+  workspace_id: string;
+  execution_id: string;
+  loop_run_id: string;
+  loop_name: string;
+  node_id: string;
+  kind: string;
+  attempt: number;
+  session_id?: string;
+  agent_name?: string;
+  actor_kind: string;
+  actor_id: string;
+  origin_kind: string;
+  origin_ref: string;
+  claimed_at: ISODateTime;
+  lease_until: ISODateTime;
+}
+
+export interface LoopExecutionEnqueuedPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  profile_id: string;
+  workspace_id: string;
+  execution_id: string;
+  loop_run_id: string;
+  loop_name: string;
+  node_id: string;
+  kind: string;
+  attempt: number;
+  session_id?: string;
+  agent_name?: string;
+  actor_kind: string;
+  actor_id: string;
+  origin_kind: string;
+  origin_ref: string;
+  queued_at: ISODateTime;
+  idempotency_key?: string;
+}
+
+export type LoopExecutionKind = string;
+
+export interface LoopExecutionLeaseExpiredPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  profile_id: string;
+  workspace_id: string;
+  execution_id: string;
+  loop_run_id: string;
+  loop_name: string;
+  node_id: string;
+  kind: string;
+  attempt: number;
+  session_id?: string;
+  agent_name?: string;
+  actor_kind: string;
+  actor_id: string;
+  origin_kind: string;
+  origin_ref: string;
+  status: string;
+  previous_status: string;
+  previous_session_id?: string;
+  previous_lease_until: ISODateTime;
+  expired_at: ISODateTime;
+  recovery_count: number;
+  reason?: string;
+}
+
+export interface LoopExecutionLeaseExtendedPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  profile_id: string;
+  workspace_id: string;
+  execution_id: string;
+  loop_run_id: string;
+  loop_name: string;
+  node_id: string;
+  kind: string;
+  attempt: number;
+  session_id: string;
+  agent_name?: string;
+  status: string;
+  lease_until: ISODateTime;
+  tokens_used: number;
+}
+
+export interface LoopExecutionLeaseRecoveredPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  profile_id: string;
+  workspace_id: string;
+  execution_id: string;
+  loop_run_id: string;
+  loop_name: string;
+  node_id: string;
+  kind: string;
+  attempt: number;
+  session_id?: string;
+  agent_name?: string;
+  actor_kind: string;
+  actor_id: string;
+  origin_kind: string;
+  origin_ref: string;
+  status: string;
+  previous_status: string;
+  previous_session_id?: string;
+  previous_lease_until: ISODateTime;
+  recovered_at: ISODateTime;
+  recovery_action?: string;
+  recovery_reason?: string;
+  recovery_count: number;
+}
+
+export interface LoopExecutionPage {
+  total: number;
+  limit: number;
+  has_more: boolean;
+  next_cursor: string;
+}
+
+export interface LoopExecutionParams {
+  workspace_id?: string;
+  run_id: string;
+  execution_id: string;
+}
+
+export interface LoopExecutionPreClaimPatch {
+  deny?: boolean;
+  deny_reason?: string;
+  add_required_capabilities?: string[];
+  priority_min?: number;
+}
+
+export interface LoopExecutionPreClaimPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  profile_id: string;
+  workspace_id: string;
+  execution_id: string;
+  loop_run_id: string;
+  loop_name: string;
+  node_id: string;
+  kind: string;
+  attempt: number;
+  session_id?: string;
+  agent_name?: string;
+  actor_kind: string;
+  actor_id: string;
+  origin_kind: string;
+  origin_ref: string;
+  criteria: LoopExecutionClaimCriteria;
+  denied?: boolean;
+  deny_reason?: string;
+}
+
+export type LoopExecutionStatus = string;
+
+export interface LoopExecutionRecord {
+  profile_id: string;
+  workspace_id: string;
+  id: string;
+  loop_run_id: string;
+  kind: LoopExecutionKind;
+  generation?: number;
+  node_id?: string;
+  item_index?: number;
+  attempt: number;
+  status: LoopExecutionStatus;
+  session_id?: string;
+  tokens_used: number;
+  queued_at: ISODateTime;
+  started_at?: ISODateTime;
+  ended_at?: ISODateTime;
+  failure_kind: string;
+  error?: string;
+  has_result: boolean;
+  previous_execution_id?: string;
+}
+
+export interface LoopExecutionReleasedPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  profile_id: string;
+  workspace_id: string;
+  execution_id: string;
+  loop_run_id: string;
+  loop_name: string;
+  node_id: string;
+  kind: string;
+  attempt: number;
+  session_id?: string;
+  agent_name?: string;
+  actor_kind: string;
+  actor_id: string;
+  origin_kind: string;
+  origin_ref: string;
+  status: string;
+  previous_status: string;
+  previous_lease_until: ISODateTime;
+  reason?: string;
+}
+
+export interface LoopExecutionResponse {
+  profile_id: string;
+  workspace_id: string;
+  id: string;
+  loop_run_id: string;
+  kind: LoopExecutionKind;
+  generation?: number;
+  node_id?: string;
+  item_index?: number;
+  attempt: number;
+  status: LoopExecutionStatus;
+  session_id?: string;
+  tokens_used: number;
+  queued_at: ISODateTime;
+  started_at?: ISODateTime;
+  ended_at?: ISODateTime;
+  failure_kind: string;
+  error?: string;
+  has_result: boolean;
+  previous_execution_id?: string;
+  recovery_count: number;
+  claim_token_hash?: string;
+  lease_until?: ISODateTime;
+  worktree_id?: string;
+}
+
+export interface LoopExecutionResultParams {
+  workspace_id?: string;
+  run_id: string;
+  execution_id: string;
+  offset?: number;
+  limit?: number;
+}
+
+export interface LoopExecutionResultResponse {
+  data_base64: string;
+  offset: number;
+  next_offset: number;
+  eof: boolean;
+  total_bytes: number;
+}
+
+export interface LoopExecutionTerminalPayload {
+  event: HookEvent;
+  timestamp: ISODateTime;
+  profile_id: string;
+  workspace_id: string;
+  execution_id: string;
+  loop_run_id: string;
+  loop_name: string;
+  node_id: string;
+  kind: string;
+  attempt: number;
+  session_id: string;
+  agent_name?: string;
+  status: string;
+  tokens_used: number;
+  actor_kind: string;
+  actor_id: string;
+  origin_kind: string;
+  origin_ref: string;
+  error?: string;
+  failure_metadata?: JSONValue;
+}
+
+export interface LoopExecutionsParams {
+  workspace_id?: string;
+  run_id?: string;
+  node_id?: string;
+  kind?: LoopExecutionKind[];
+  status?: LoopExecutionStatus;
+  ended_since?: ISODateTime;
+  cursor?: string;
+  limit?: number;
+}
+
+export interface LoopExecutionsResponse {
+  executions: LoopExecutionRecord[];
+  page: LoopExecutionPage;
+}
+
 export interface LoopGatePostPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  execution_id?: string;
   profile_id?: string;
   loop_run_id?: string;
   parent_loop_run_id?: string;
@@ -2565,6 +2766,7 @@ export interface LoopGatePrePatch {
 export interface LoopGatePrePayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  execution_id?: string;
   profile_id?: string;
   loop_run_id?: string;
   parent_loop_run_id?: string;
@@ -2605,6 +2807,7 @@ export type LoopGenerationOrigin =
 export interface LoopGenerationPostPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  execution_id?: string;
   profile_id?: string;
   loop_run_id?: string;
   parent_loop_run_id?: string;
@@ -2639,6 +2842,7 @@ export interface LoopGenerationPrePatch {
 export interface LoopGenerationPrePayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  execution_id?: string;
   profile_id?: string;
   loop_run_id?: string;
   parent_loop_run_id?: string;
@@ -2668,6 +2872,7 @@ export interface LoopGenerationPrePayload {
 export interface LoopLifecyclePayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  execution_id?: string;
   profile_id?: string;
   loop_run_id?: string;
   parent_loop_run_id?: string;
@@ -2694,6 +2899,7 @@ export interface LoopLifecyclePayload {
 export interface LoopNodeTerminalPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  execution_id?: string;
   profile_id?: string;
   loop_run_id?: string;
   parent_loop_run_id?: string;
@@ -2728,6 +2934,7 @@ export interface LoopObservationPatch {
 export interface LoopStartedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  execution_id?: string;
   profile_id?: string;
   loop_run_id?: string;
   parent_loop_run_id?: string;
@@ -2754,6 +2961,7 @@ export interface LoopStartedPayload {
 export interface LoopTerminalPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  execution_id?: string;
   profile_id?: string;
   loop_run_id?: string;
   parent_loop_run_id?: string;
@@ -3094,62 +3302,36 @@ export interface ProbeResult {
   duration_ms: number;
 }
 
-export interface TaskQueueDepth {
-  count: number;
-  oldest_queued_at: ISODateTime;
-  oldest_queue_age_ms: number;
-}
-
 export type OriginKind = string;
 
-export interface StuckTaskRun {
-  task_id: string;
-  run_id: string;
-  status: RunStatus;
-  origin_kind: OriginKind;
+export interface StuckLoopExecution {
+  execution_id: string;
+  loop_run_id: string;
+  kind: LoopExecutionKind;
+  node_id?: string;
+  status: LoopExecutionStatus;
+  origin_kind?: OriginKind;
   session_id?: string;
   age_ms: number;
 }
 
-export type Status = string;
-
-export interface TaskStatusTotal {
-  scope: Scope;
-  status: Status;
-  count: number;
-}
-
-export interface TaskRunTotal {
-  status: RunStatus;
-  origin_kind: OriginKind;
-  count: number;
-}
-
-export interface TaskOwnerTotal {
-  owner_kind: OwnerKind;
-  owner_ref: string;
-  count: number;
-}
-
-export interface TaskRecoveryTotals {
-  requeued: number;
-  marked_running: number;
-  failed: number;
-}
-
-export interface TaskHealth {
+export interface LoopExecutionHealth {
   status: string;
   queue_depth_total: number;
-  oldest_queued_at: ISODateTime;
+  oldest_queued_at?: ISODateTime;
   oldest_queue_age_ms: number;
-  queue_depth?: TaskQueueDepth[];
-  stuck_runs?: StuckTaskRun[];
-  active_orphan_runs: number;
-  task_totals?: TaskStatusTotal[];
-  run_totals?: TaskRunTotal[];
-  owner_totals?: TaskOwnerTotal[];
-  forced_stops_since_start: number;
-  recovery_since_start: TaskRecoveryTotals;
+  active_executions: number;
+  active_orphan_executions: number;
+  stuck_executions?: StuckLoopExecution[];
+  by_status?: Record<string, number>;
+}
+
+export interface SchedulerPauseHealth {
+  paused: boolean;
+  paused_by?: string;
+  paused_at?: ISODateTime;
+  reason?: string;
+  updated_at?: ISODateTime;
 }
 
 export interface SessionActivityHealth {
@@ -3183,7 +3365,8 @@ export interface ObserveHealth {
   retention: RetentionHealth;
   failures: FailureHealth;
   agent_probes?: ProbeResult[];
-  tasks: TaskHealth;
+  loop_executions: LoopExecutionHealth;
+  scheduler_pause: SchedulerPauseHealth;
   activities?: SessionActivityHealth[];
   version: string;
 }
@@ -4011,6 +4194,26 @@ export interface SessionPromptResult {
   canceled_queued_entries?: number;
 }
 
+export interface SessionReadParams {
+  workspace_id?: string;
+  session_id: string;
+}
+
+export interface SessionReadMessage {
+  role: string;
+  text: string;
+}
+
+export interface SessionReadResult {
+  session_id: string;
+  title: string;
+  started_at: ISODateTime;
+  updated_at: ISODateTime;
+  message_count: number;
+  messages: SessionReadMessage[];
+  has_older: boolean;
+}
+
 export interface SessionRuntimeClearParams {
   workspace_id: string;
   session_id: string;
@@ -4314,6 +4517,7 @@ export interface SessionLineagePayload {
 export interface SessionDerivationPayload {
   kind: LineageKind;
   source_session_id: string;
+  replace_source?: boolean;
   seed: string;
   native_state?: string;
   native_fork_error?: string;
@@ -4707,90 +4911,6 @@ export interface SubagentSettledPayload {
   duration_ms: number;
 }
 
-export type Priority = string;
-
-export type ApprovalPolicy = string;
-
-export type ApprovalState = string;
-
-export type BlockedSource = string;
-
-export type BlockKind = string;
-
-export interface BlockedReason {
-  source: BlockedSource;
-  kind?: BlockKind;
-  reason?: string;
-  block_id?: string;
-  depends_on_task_ids?: string[];
-}
-
-export type ActorKind = string;
-
-export interface ActorIdentity {
-  kind: ActorKind;
-  ref: string;
-}
-
-export interface Origin {
-  kind: OriginKind;
-  ref: string;
-}
-
-export type LoopProvenanceRole = "coordinator" | "cell";
-
-export interface LoopProvenance {
-  run_id: string;
-  loop_name?: string;
-  role: LoopProvenanceRole;
-  generation?: number;
-  node_id?: string;
-  item_index?: number;
-}
-
-export interface Task {
-  id: string;
-  profile_id: string;
-  profile_name: string;
-  profile_color?: string;
-  profile_icon?: string;
-  identifier?: string;
-  scope: Scope;
-  workspace_id?: string;
-  parent_task_id?: string;
-  title: string;
-  description?: string;
-  priority?: Priority;
-  max_attempts?: number;
-  auto_enqueue_on_ready?: boolean;
-  status: Status;
-  approval_policy?: ApprovalPolicy;
-  approval_state?: ApprovalState;
-  draft?: boolean;
-  owner?: Ownership;
-  current_run_id?: string;
-  latest_event_seq: number;
-  paused?: boolean;
-  paused_by?: string;
-  paused_at?: ISODateTime;
-  paused_reason?: string;
-  effective_paused?: boolean;
-  paused_by_task_id?: string;
-  blocked_reasons?: BlockedReason[];
-  needs_attention?: boolean;
-  needs_attention_reason?: string;
-  needs_attention_at?: ISODateTime;
-  needs_attention_by?: ActorIdentity;
-  wake_creator: boolean;
-  created_by: ActorIdentity;
-  origin: Origin;
-  created_at: ISODateTime;
-  updated_at: ISODateTime;
-  closed_at?: ISODateTime;
-  metadata?: JSONValue;
-  loop?: LoopProvenance;
-}
-
 export interface TaskBlockedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
@@ -4816,12 +4936,6 @@ export interface TaskBlockedPayload {
   clear_note?: string;
 }
 
-export interface TaskCancelParams {
-  id: string;
-  reason?: string;
-  metadata?: JSONValue;
-}
-
 export interface TaskContext {
   profile_id?: string;
   task_id?: string;
@@ -4837,459 +4951,6 @@ export interface TaskContext {
   run_id?: string;
   release_reason?: string;
   claim_token_hash?: string;
-}
-
-export interface TaskCreateParams {
-  id?: string;
-  identifier?: string;
-  scope: Scope;
-  workspace?: string;
-  title: string;
-  description?: string;
-  priority?: Priority;
-  max_attempts?: number;
-  auto_enqueue_on_ready?: boolean;
-  draft?: boolean;
-  approval_policy?: ApprovalPolicy;
-  owner?: Ownership;
-  wake_creator?: boolean;
-  metadata?: JSONValue;
-}
-
-export interface TaskDashboardTotalsPayload {
-  tasks_total: number;
-  runs_total: number;
-  draft_tasks: number;
-  pending_tasks: number;
-  ready_tasks: number;
-  in_progress_tasks: number;
-  blocked_tasks: number;
-  completed_tasks: number;
-  failed_tasks: number;
-  canceled_tasks: number;
-  awaiting_approval_tasks: number;
-  dependency_blocked_tasks: number;
-  queued_runs: number;
-  claimed_runs: number;
-  starting_runs: number;
-  running_runs: number;
-  completed_runs: number;
-  failed_runs: number;
-  canceled_runs: number;
-  active_runs: number;
-}
-
-export interface TaskDashboardInProgressCardPayload {
-  tasks: number;
-  active_runs: number;
-  running_runs: number;
-  starting_runs: number;
-  claimed_runs: number;
-  queued_runs: number;
-  health_status: string;
-}
-
-export interface TaskDashboardBlockedCardPayload {
-  tasks: number;
-  awaiting_approval: number;
-  awaiting_dependencies: number;
-  health_status: string;
-}
-
-export interface TaskDashboardFailedCardPayload {
-  tasks: number;
-  failed_runs: number;
-  forced_stops: number;
-  health_status: string;
-}
-
-export interface TaskLatencyMetricPayload {
-  samples: number;
-  average_ms: number;
-  maximum_ms: number;
-}
-
-export interface TaskDashboardLatencyCardPayload {
-  claim_latency_ms: TaskLatencyMetricPayload;
-  start_latency_ms: TaskLatencyMetricPayload;
-}
-
-export interface TaskDashboardCardsPayload {
-  in_progress: TaskDashboardInProgressCardPayload;
-  blocked: TaskDashboardBlockedCardPayload;
-  failed: TaskDashboardFailedCardPayload;
-  latency: TaskDashboardLatencyCardPayload;
-}
-
-export interface TaskDashboardStatusBreakdownPayload {
-  status: Status;
-  count: number;
-  share_percent: number;
-}
-
-export interface TaskDashboardQueueDepthPayload {
-  count: number;
-  oldest_queued_at: ISODateTime;
-  oldest_queue_age_ms: number;
-}
-
-export interface TaskDashboardQueuePayload {
-  total: number;
-  depth?: TaskDashboardQueueDepthPayload[];
-  oldest_queued_at: ISODateTime;
-  oldest_queue_age_ms: number;
-  backlog_warning: boolean;
-  backlog_status: string;
-  backlog_threshold_ms: number;
-}
-
-export interface TaskDashboardHealthPayload {
-  status: string;
-  stuck_runs: number;
-  active_orphan_runs: number;
-  queue_backlog: boolean;
-}
-
-export interface TaskDashboardActiveRunPayload {
-  task_id: string;
-  task_identifier?: string;
-  task_title: string;
-  task_status: Status;
-  task_priority?: Priority;
-  task_owner?: Ownership;
-  scope: Scope;
-  workspace_id?: string;
-  latest_event_seq: number;
-  run_id: string;
-  run_status: RunStatus;
-  attempt: number;
-  max_attempts: number;
-  session_id?: string;
-  last_activity_at: ISODateTime;
-  age_ms: number;
-  health_status: string;
-  stuck: boolean;
-  error?: string;
-}
-
-export interface TaskDashboardActiveRunsPayload {
-  total: number;
-  running: number;
-  starting: number;
-  claimed: number;
-  queued: number;
-  items?: TaskDashboardActiveRunPayload[];
-}
-
-export interface TaskDashboardFreshnessPayload {
-  observed_at: ISODateTime;
-  latest_activity_at: ISODateTime;
-  age_ms: number;
-  stale_after_ms: number;
-  has_live_work: boolean;
-  status: string;
-  stale: boolean;
-}
-
-export interface TaskDashboard {
-  totals: TaskDashboardTotalsPayload;
-  cards: TaskDashboardCardsPayload;
-  status_breakdown?: TaskDashboardStatusBreakdownPayload[];
-  queue: TaskDashboardQueuePayload;
-  health: TaskDashboardHealthPayload;
-  active_runs: TaskDashboardActiveRunsPayload;
-  freshness: TaskDashboardFreshnessPayload;
-}
-
-export interface TaskDashboardParams {
-  all_workspaces?: boolean;
-  workspace_ids?: string[];
-  scope?: Scope;
-  workspace?: string;
-  worktree?: string;
-  owner_kind?: OwnerKind;
-  owner_ref?: string;
-  origin_kind?: OriginKind;
-}
-
-export type DependencyKind = string;
-
-export interface TaskReferencePayload {
-  id: string;
-  identifier?: string;
-  title: string;
-  status: Status;
-  priority?: Priority;
-  owner?: Ownership;
-  scope: Scope;
-  workspace_id?: string;
-  latest_event_seq: number;
-  paused?: boolean;
-  effective_paused?: boolean;
-  paused_by_task_id?: string;
-}
-
-export interface TaskDependencyReferencePayload {
-  task_id: string;
-  depends_on_task_id: string;
-  kind: DependencyKind;
-  created_at: ISODateTime;
-  depends_on: TaskReferencePayload;
-}
-
-export type ResolvedWorktreeMode = string;
-
-export interface RunDesignationSummary {
-  index: number;
-  brief?: string;
-}
-
-export interface TaskRunSummaryPayload {
-  id: string;
-  task_id: string;
-  status: RunStatus;
-  attempt: number;
-  recovery_count: number;
-  previous_run_id?: string;
-  failure_kind?: string;
-  max_attempts: number;
-  session_id?: string;
-  worktree_id?: string;
-  resolved_worktree_mode: ResolvedWorktreeMode;
-  resolved_worktree_ref?: string;
-  claimed_by?: ActorIdentity;
-  claim_token_hash?: string;
-  lease_until?: ISODateTime;
-  heartbeat_at?: ISODateTime;
-  designation_group_id?: string;
-  designation?: RunDesignationSummary;
-  queued_at: ISODateTime;
-  claimed_at?: ISODateTime;
-  started_at?: ISODateTime;
-  ended_at?: ISODateTime;
-  error?: string;
-}
-
-export interface TaskSummaryPayload {
-  id: string;
-  profile_id: string;
-  profile_name: string;
-  profile_color?: string;
-  profile_icon?: string;
-  identifier?: string;
-  scope: Scope;
-  workspace_id?: string;
-  parent_task_id?: string;
-  title: string;
-  priority?: Priority;
-  max_attempts?: number;
-  auto_enqueue_on_ready?: boolean;
-  status: Status;
-  approval_policy?: ApprovalPolicy;
-  approval_state?: ApprovalState;
-  draft?: boolean;
-  owner?: Ownership;
-  current_run_id?: string;
-  latest_event_seq: number;
-  paused?: boolean;
-  paused_by?: string;
-  paused_at?: ISODateTime;
-  paused_reason?: string;
-  effective_paused?: boolean;
-  paused_by_task_id?: string;
-  blocked_reasons?: BlockedReason[];
-  needs_attention?: boolean;
-  needs_attention_reason?: string;
-  needs_attention_at?: ISODateTime;
-  needs_attention_by?: ActorIdentity;
-  wake_creator: boolean;
-  created_by: ActorIdentity;
-  origin: Origin;
-  created_at: ISODateTime;
-  updated_at: ISODateTime;
-  closed_at?: ISODateTime;
-  child_count?: number;
-  dependency_count?: number;
-  dependencies?: TaskDependencyReferencePayload[];
-  active_run?: TaskRunSummaryPayload;
-  last_activity_at?: ISODateTime;
-}
-
-export interface TaskDependencyPayload {
-  task_id: string;
-  depends_on_task_id: string;
-  kind: DependencyKind;
-  created_at: ISODateTime;
-}
-
-export interface TaskRun {
-  id: string;
-  profile_id?: string;
-  profile_name?: string;
-  profile_color?: string;
-  profile_icon?: string;
-  task_id: string;
-  status: RunStatus;
-  attempt: number;
-  recovery_count: number;
-  previous_run_id?: string;
-  failure_kind?: string;
-  claimed_by?: ActorIdentity;
-  session_id?: string;
-  worktree_id?: string;
-  resolved_worktree_mode: ResolvedWorktreeMode;
-  resolved_worktree_ref?: string;
-  origin: Origin;
-  idempotency_key?: string;
-  designation_group_id?: string;
-  claim_token_hash?: string;
-  lease_until?: ISODateTime;
-  heartbeat_at?: ISODateTime;
-  designation?: RunDesignationSummary;
-  queued_at: ISODateTime;
-  claimed_at?: ISODateTime;
-  started_at?: ISODateTime;
-  ended_at?: ISODateTime;
-  error?: string;
-  metadata?: JSONValue;
-  result?: JSONValue;
-  result_ref?: string;
-  result_bytes?: number;
-}
-
-export interface TaskDesignationRollupPayload {
-  designation_group_id: string;
-  task_id: string;
-  summary: JSONValue;
-  created_at: ISODateTime;
-}
-
-export interface TaskEventPayload {
-  id: string;
-  task_id: string;
-  run_id?: string;
-  event_type: string;
-  actor: ActorIdentity;
-  origin: Origin;
-  payload?: JSONValue;
-  timestamp: ISODateTime;
-}
-
-export interface TaskDetail {
-  summary: TaskSummaryPayload;
-  task: Task;
-  children?: TaskSummaryPayload[];
-  dependencies?: TaskDependencyPayload[];
-  dependency_references?: TaskDependencyReferencePayload[];
-  runs?: TaskRun[];
-  designation_rollups?: TaskDesignationRollupPayload[];
-  events?: TaskEventPayload[];
-}
-
-export type TaskInboxLane = string;
-
-export interface TaskInboxTaskPayload {
-  id: string;
-  identifier?: string;
-  title: string;
-  status: Status;
-  priority?: Priority;
-  owner?: Ownership;
-  scope: Scope;
-  workspace_id?: string;
-  latest_event_seq: number;
-}
-
-export interface TaskCatalogRunPayload {
-  id: string;
-  task_id: string;
-  status: RunStatus;
-  attempt: number;
-  recovery_count: number;
-  previous_run_id?: string;
-  failure_kind?: string;
-  max_attempts: number;
-  session_id?: string;
-  worktree_id?: string;
-  resolved_worktree_mode: ResolvedWorktreeMode;
-  resolved_worktree_ref?: string;
-  claimed_by?: ActorIdentity;
-  lease_until?: ISODateTime;
-  heartbeat_at?: ISODateTime;
-  queued_at: ISODateTime;
-  claimed_at?: ISODateTime;
-  started_at?: ISODateTime;
-  ended_at?: ISODateTime;
-  error?: string;
-}
-
-export interface TaskTriageStatePayload {
-  task_id: string;
-  actor: ActorIdentity;
-  read: boolean;
-  archived: boolean;
-  dismissed: boolean;
-  last_seen_activity_at?: ISODateTime;
-  updated_at: ISODateTime;
-}
-
-export interface TaskInboxItemPayload {
-  task: TaskInboxTaskPayload;
-  lane: TaskInboxLane;
-  approval_policy?: ApprovalPolicy;
-  approval_state?: ApprovalState;
-  blocking_reason?: string;
-  latest_activity_at: ISODateTime;
-  run?: TaskCatalogRunPayload;
-  triage: TaskTriageStatePayload;
-}
-
-export interface TaskInboxLaneGroupPayload {
-  lane: TaskInboxLane;
-  count: number;
-  unread_count: number;
-  items?: TaskInboxItemPayload[];
-}
-
-export interface TaskInboxStatusFacetPayload {
-  status: Status;
-  count: number;
-}
-
-export interface TaskInboxPriorityFacetPayload {
-  priority: Priority;
-  count: number;
-}
-
-export interface TaskInboxFacetsPayload {
-  statuses: TaskInboxStatusFacetPayload[];
-  priorities: TaskInboxPriorityFacetPayload[];
-}
-
-export interface TaskInbox {
-  unread_total: number;
-  archived_total: number;
-  groups: TaskInboxLaneGroupPayload[];
-  page: CountedCursorPagePayload;
-  facets: TaskInboxFacetsPayload;
-}
-
-export type CatalogScope = string;
-
-export interface TaskInboxParams {
-  scope?: CatalogScope;
-  workspace?: string;
-  workspace_ids?: string[];
-  worktree?: string;
-  owner_kind?: OwnerKind;
-  owner_ref?: string;
-  lane?: TaskInboxLane;
-  status?: Status;
-  priority?: Priority;
-  unread?: boolean;
-  query?: string;
-  cursor?: string;
-  limit?: number;
 }
 
 export interface TaskNeedsAttentionPayload {
@@ -5340,475 +5001,6 @@ export interface TaskRecoveredPayload {
   at?: ISODateTime;
 }
 
-export interface TaskRunAttachSessionParams {
-  id: string;
-  session_id: string;
-}
-
-export interface TaskRunCancelParams {
-  id: string;
-  reason?: string;
-  metadata?: JSONValue;
-}
-
-export interface TaskRunClaimCriteria {
-  run_id?: string;
-  run_kind?: string;
-  workspace_id?: string;
-  target_session_id?: string;
-  claimer_session_id?: string;
-  agent_name?: string;
-  required_capabilities?: string[];
-  priority_min?: number;
-}
-
-export interface TaskRunCompleteParams {
-  id: string;
-  result?: JSONValue;
-  created_task_ids?: string[];
-}
-
-export interface TaskRunCompletedPayload {
-  event: HookEvent;
-  timestamp: ISODateTime;
-  profile_id?: string;
-  task_id?: string;
-  run_id?: string;
-  run_kind?: string;
-  wake_id?: string;
-  owner_key?: string;
-  target_session_id?: string;
-  loop_run_id?: string;
-  workspace_id?: string;
-  workflow_id?: string;
-  agent_name?: string;
-  session_id?: string;
-  actor_kind?: string;
-  actor_id?: string;
-  origin_kind?: string;
-  origin_ref?: string;
-  task_status?: string;
-  run_status?: string;
-  soul_snapshot_id?: string;
-  soul_digest?: string;
-  attempt?: number;
-  lease_until: ISODateTime;
-  release_reason?: string;
-  error?: string;
-  previous_run_status?: string;
-  previous_session_id?: string;
-  recovery_action?: string;
-  recovery_reason?: string;
-}
-
-export interface TaskRunContext {
-  profile_id?: string;
-  task_id?: string;
-  run_id?: string;
-  run_kind?: string;
-  wake_id?: string;
-  owner_key?: string;
-  target_session_id?: string;
-  loop_run_id?: string;
-  workspace_id?: string;
-  workflow_id?: string;
-  agent_name?: string;
-  session_id?: string;
-  actor_kind?: string;
-  actor_id?: string;
-  origin_kind?: string;
-  origin_ref?: string;
-  task_status?: string;
-  run_status?: string;
-  soul_snapshot_id?: string;
-  soul_digest?: string;
-  attempt?: number;
-  lease_until: ISODateTime;
-  release_reason?: string;
-  error?: string;
-}
-
-export interface TaskRunSessionPayload {
-  session_id: string;
-  workspace_id?: string;
-  agent_name?: string;
-  name?: string;
-  state?: string;
-  created_at: ISODateTime;
-  updated_at: ISODateTime;
-}
-
-export type CostStatus = "actual" | "estimated" | "included" | "unknown";
-
-export type CostSource = "agent_reported" | "catalog_config" | "models_dev" | "builtin" | "none";
-
-export interface TaskRunOperationalSummaryPayload {
-  last_activity_at: ISODateTime;
-  last_event_type?: string;
-  tool_call_count?: number;
-  turn_count?: number;
-  input_tokens?: number;
-  output_tokens?: number;
-  total_tokens?: number;
-  total_cost?: number;
-  cost_currency?: string;
-  cost_status?: CostStatus;
-  cost_source?: CostSource;
-}
-
-export interface TaskRunDetail {
-  run: TaskRun;
-  task?: TaskReferencePayload;
-  session?: TaskRunSessionPayload;
-  summary: TaskRunOperationalSummaryPayload;
-}
-
-export interface TaskRunEnqueueParams {
-  task_id: string;
-  idempotency_key?: string;
-  metadata?: JSONValue;
-}
-
-export interface TaskRunEnqueuedPayload {
-  event: HookEvent;
-  timestamp: ISODateTime;
-  profile_id?: string;
-  task_id?: string;
-  run_id?: string;
-  run_kind?: string;
-  wake_id?: string;
-  owner_key?: string;
-  target_session_id?: string;
-  loop_run_id?: string;
-  workspace_id?: string;
-  workflow_id?: string;
-  agent_name?: string;
-  session_id?: string;
-  actor_kind?: string;
-  actor_id?: string;
-  origin_kind?: string;
-  origin_ref?: string;
-  task_status?: string;
-  run_status?: string;
-  soul_snapshot_id?: string;
-  soul_digest?: string;
-  attempt?: number;
-  lease_until: ISODateTime;
-  release_reason?: string;
-  error?: string;
-  idempotency_key?: string;
-}
-
-export interface TaskRunFailParams {
-  id: string;
-  error: string;
-  metadata?: JSONValue;
-}
-
-export interface TaskRunFailedPayload {
-  event: HookEvent;
-  timestamp: ISODateTime;
-  profile_id?: string;
-  task_id?: string;
-  run_id?: string;
-  run_kind?: string;
-  wake_id?: string;
-  owner_key?: string;
-  target_session_id?: string;
-  loop_run_id?: string;
-  workspace_id?: string;
-  workflow_id?: string;
-  agent_name?: string;
-  session_id?: string;
-  actor_kind?: string;
-  actor_id?: string;
-  origin_kind?: string;
-  origin_ref?: string;
-  task_status?: string;
-  run_status?: string;
-  soul_snapshot_id?: string;
-  soul_digest?: string;
-  attempt?: number;
-  lease_until: ISODateTime;
-  release_reason?: string;
-  error?: string;
-  previous_run_status?: string;
-  previous_session_id?: string;
-  recovery_action?: string;
-  recovery_reason?: string;
-}
-
-export interface TaskRunGetParams {
-  id: string;
-}
-
-export interface TaskRunLeaseExpiredPayload {
-  event: HookEvent;
-  timestamp: ISODateTime;
-  profile_id?: string;
-  task_id?: string;
-  run_id?: string;
-  run_kind?: string;
-  wake_id?: string;
-  owner_key?: string;
-  target_session_id?: string;
-  loop_run_id?: string;
-  workspace_id?: string;
-  workflow_id?: string;
-  agent_name?: string;
-  session_id?: string;
-  actor_kind?: string;
-  actor_id?: string;
-  origin_kind?: string;
-  origin_ref?: string;
-  task_status?: string;
-  run_status?: string;
-  soul_snapshot_id?: string;
-  soul_digest?: string;
-  attempt?: number;
-  lease_until: ISODateTime;
-  release_reason?: string;
-  error?: string;
-  previous_run_status?: string;
-  previous_session_id?: string;
-  recovery_action?: string;
-  recovery_reason?: string;
-}
-
-export interface TaskRunLeaseExtendedPayload {
-  event: HookEvent;
-  timestamp: ISODateTime;
-  profile_id?: string;
-  task_id?: string;
-  run_id?: string;
-  run_kind?: string;
-  wake_id?: string;
-  owner_key?: string;
-  target_session_id?: string;
-  loop_run_id?: string;
-  workspace_id?: string;
-  workflow_id?: string;
-  agent_name?: string;
-  session_id?: string;
-  actor_kind?: string;
-  actor_id?: string;
-  origin_kind?: string;
-  origin_ref?: string;
-  task_status?: string;
-  run_status?: string;
-  soul_snapshot_id?: string;
-  soul_digest?: string;
-  attempt?: number;
-  lease_until: ISODateTime;
-  release_reason?: string;
-  error?: string;
-  previous_run_status?: string;
-  previous_session_id?: string;
-  recovery_action?: string;
-  recovery_reason?: string;
-}
-
-export interface TaskRunLeasePayload {
-  event: HookEvent;
-  timestamp: ISODateTime;
-  profile_id?: string;
-  task_id?: string;
-  run_id?: string;
-  run_kind?: string;
-  wake_id?: string;
-  owner_key?: string;
-  target_session_id?: string;
-  loop_run_id?: string;
-  workspace_id?: string;
-  workflow_id?: string;
-  agent_name?: string;
-  session_id?: string;
-  actor_kind?: string;
-  actor_id?: string;
-  origin_kind?: string;
-  origin_ref?: string;
-  task_status?: string;
-  run_status?: string;
-  soul_snapshot_id?: string;
-  soul_digest?: string;
-  attempt?: number;
-  lease_until: ISODateTime;
-  release_reason?: string;
-  error?: string;
-  previous_run_status?: string;
-  previous_session_id?: string;
-  recovery_action?: string;
-  recovery_reason?: string;
-}
-
-export interface TaskRunLeaseRecoveredPayload {
-  event: HookEvent;
-  timestamp: ISODateTime;
-  profile_id?: string;
-  task_id?: string;
-  run_id?: string;
-  run_kind?: string;
-  wake_id?: string;
-  owner_key?: string;
-  target_session_id?: string;
-  loop_run_id?: string;
-  workspace_id?: string;
-  workflow_id?: string;
-  agent_name?: string;
-  session_id?: string;
-  actor_kind?: string;
-  actor_id?: string;
-  origin_kind?: string;
-  origin_ref?: string;
-  task_status?: string;
-  run_status?: string;
-  soul_snapshot_id?: string;
-  soul_digest?: string;
-  attempt?: number;
-  lease_until: ISODateTime;
-  release_reason?: string;
-  error?: string;
-  previous_run_status?: string;
-  previous_session_id?: string;
-  recovery_action?: string;
-  recovery_reason?: string;
-}
-
-export interface TaskRunObservationPatch {
-  labels?: Record<string, string>;
-}
-
-export interface TaskRunPostClaimPayload {
-  event: HookEvent;
-  timestamp: ISODateTime;
-  profile_id?: string;
-  task_id?: string;
-  run_id?: string;
-  run_kind?: string;
-  wake_id?: string;
-  owner_key?: string;
-  target_session_id?: string;
-  loop_run_id?: string;
-  workspace_id?: string;
-  workflow_id?: string;
-  agent_name?: string;
-  session_id?: string;
-  actor_kind?: string;
-  actor_id?: string;
-  origin_kind?: string;
-  origin_ref?: string;
-  task_status?: string;
-  run_status?: string;
-  soul_snapshot_id?: string;
-  soul_digest?: string;
-  attempt?: number;
-  lease_until: ISODateTime;
-  release_reason?: string;
-  error?: string;
-  claimed_at: ISODateTime;
-}
-
-export interface TaskRunPreClaimPatch {
-  deny?: boolean;
-  deny_reason?: string;
-  add_required_capabilities?: string[];
-  priority_min?: number;
-}
-
-export interface TaskRunPreClaimPayload {
-  event: HookEvent;
-  timestamp: ISODateTime;
-  profile_id?: string;
-  task_id?: string;
-  run_id?: string;
-  run_kind?: string;
-  wake_id?: string;
-  owner_key?: string;
-  target_session_id?: string;
-  loop_run_id?: string;
-  workspace_id?: string;
-  workflow_id?: string;
-  agent_name?: string;
-  session_id?: string;
-  actor_kind?: string;
-  actor_id?: string;
-  origin_kind?: string;
-  origin_ref?: string;
-  task_status?: string;
-  run_status?: string;
-  soul_snapshot_id?: string;
-  soul_digest?: string;
-  attempt?: number;
-  lease_until: ISODateTime;
-  release_reason?: string;
-  error?: string;
-  criteria: TaskRunClaimCriteria;
-  denied?: boolean;
-  deny_reason?: string;
-}
-
-export interface TaskRunReleasedPayload {
-  event: HookEvent;
-  timestamp: ISODateTime;
-  profile_id?: string;
-  task_id?: string;
-  run_id?: string;
-  run_kind?: string;
-  wake_id?: string;
-  owner_key?: string;
-  target_session_id?: string;
-  loop_run_id?: string;
-  workspace_id?: string;
-  workflow_id?: string;
-  agent_name?: string;
-  session_id?: string;
-  actor_kind?: string;
-  actor_id?: string;
-  origin_kind?: string;
-  origin_ref?: string;
-  task_status?: string;
-  run_status?: string;
-  soul_snapshot_id?: string;
-  soul_digest?: string;
-  attempt?: number;
-  lease_until: ISODateTime;
-  release_reason?: string;
-  error?: string;
-  previous_run_status?: string;
-  previous_session_id?: string;
-  recovery_action?: string;
-  recovery_reason?: string;
-}
-
-export interface TaskRunResultPage {
-  run_id: string;
-  result_ref?: string;
-  offset: number;
-  bytes: number;
-  total_bytes: number;
-  data_base64: string;
-  next_offset?: number;
-  eof: boolean;
-}
-
-export interface TaskRunResultParams {
-  id: string;
-  offset?: number;
-  limit?: number;
-}
-
-export interface TaskRunStartParams {
-  id: string;
-  idempotency_key?: string;
-}
-
-export interface TaskRunsParams {
-  id: string;
-  status?: RunStatus;
-  session_id?: string;
-  limit?: number;
-}
-
 export interface TaskStatusChangedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
@@ -5828,47 +5020,6 @@ export interface TaskStatusChangedPayload {
   claim_token_hash?: string;
   from_status: string;
   to_status: string;
-}
-
-export interface TaskTargetParams {
-  id: string;
-}
-
-export interface TaskTimelineItem {
-  sequence: number;
-  event_id: string;
-  task: TaskReferencePayload;
-  run?: TaskRunSummaryPayload;
-  event_type: string;
-  reason?: string;
-  actor: ActorIdentity;
-  origin: Origin;
-  payload?: JSONValue;
-  timestamp: ISODateTime;
-}
-
-export interface TaskTimelineParams {
-  id: string;
-  after_sequence?: number;
-  limit?: number;
-}
-
-export interface TaskTreeNodePayload {
-  task: TaskReferencePayload;
-  parent_task_id?: string;
-  depth: number;
-  child_count?: number;
-  active_run?: TaskRunSummaryPayload;
-  last_activity_at: ISODateTime;
-}
-
-export interface TaskTree {
-  root: TaskTreeNodePayload;
-  descendants?: TaskTreeNodePayload[];
-}
-
-export interface TaskTreeParams {
-  id: string;
 }
 
 export interface TaskUnblockedPayload {
@@ -5894,101 +5045,6 @@ export interface TaskUnblockedPayload {
   details?: JSONValue;
   cleared_at?: ISODateTime;
   clear_note?: string;
-}
-
-export interface TaskUpdateParams {
-  id: string;
-  title?: string;
-  description?: string;
-  priority?: Priority;
-  max_attempts?: number;
-  auto_enqueue_on_ready?: boolean;
-  approval_policy?: ApprovalPolicy;
-  metadata?: JSONValue;
-  owner?: Ownership;
-  clear_owner?: boolean;
-}
-
-export type CatalogSort = string;
-
-export interface TasksParams {
-  all_workspaces?: boolean;
-  workspace_ids?: string[];
-  scope?: CatalogScope;
-  workspace?: string;
-  status?: Status;
-  priority?: Priority;
-  include_drafts?: boolean;
-  include_loop?: boolean;
-  loop_run_id?: string;
-  approval_state?: ApprovalState;
-  owner_kind?: OwnerKind;
-  owner_ref?: string;
-  parent_task_id?: string;
-  worktree?: string;
-  query?: string;
-  sort?: CatalogSort;
-  cursor?: string;
-  limit?: number;
-}
-
-export interface TaskCatalogItemPayload {
-  id: string;
-  profile_id: string;
-  profile_name: string;
-  profile_color?: string;
-  profile_icon?: string;
-  identifier?: string;
-  scope: Scope;
-  workspace_id?: string;
-  parent_task_id?: string;
-  title: string;
-  priority?: Priority;
-  max_attempts?: number;
-  auto_enqueue_on_ready?: boolean;
-  status: Status;
-  approval_policy?: ApprovalPolicy;
-  approval_state?: ApprovalState;
-  draft?: boolean;
-  owner?: Ownership;
-  current_run_id?: string;
-  latest_event_seq: number;
-  needs_attention?: boolean;
-  needs_attention_reason?: string;
-  needs_attention_at?: ISODateTime;
-  needs_attention_by?: ActorIdentity;
-  wake_creator: boolean;
-  created_by: ActorIdentity;
-  origin: Origin;
-  created_at: ISODateTime;
-  updated_at: ISODateTime;
-  closed_at?: ISODateTime;
-  child_count?: number;
-  dependency_count?: number;
-  active_run?: TaskCatalogRunPayload;
-  last_activity_at?: ISODateTime;
-  loop?: LoopProvenance;
-}
-
-export interface TaskCatalogStatusFacetPayload {
-  status: Status;
-  count: number;
-}
-
-export interface TaskCatalogOwnerFacetPayload {
-  owner: Ownership;
-  count: number;
-}
-
-export interface TaskCatalogFacetsPayload {
-  statuses: TaskCatalogStatusFacetPayload[];
-  owners: TaskCatalogOwnerFacetPayload[];
-}
-
-export interface TasksResponse {
-  tasks: TaskCatalogItemPayload[];
-  page: CountedCursorPagePayload;
-  facets: TaskCatalogFacetsPayload;
 }
 
 export interface TerminalExit {
@@ -6996,25 +6052,6 @@ export interface HookPayloadByEvent {
   "permission.denied": PermissionDeniedPayload;
   "context.pre_compact": ContextPreCompactPayload;
   "context.post_compact": ContextPostCompactPayload;
-  "coordinator.pre_spawn": CoordinatorPreSpawnPayload;
-  "coordinator.spawned": CoordinatorSpawnedPayload;
-  "coordinator.decision": CoordinatorDecisionPayload;
-  "coordinator.stopped": CoordinatorStoppedPayload;
-  "coordinator.failed": CoordinatorFailedPayload;
-  "task.blocked": TaskBlockedPayload;
-  "task.unblocked": TaskUnblockedPayload;
-  "task.needs_attention": TaskNeedsAttentionPayload;
-  "task.recovered": TaskRecoveredPayload;
-  "task.status_changed": TaskStatusChangedPayload;
-  "task.run.enqueued": TaskRunEnqueuedPayload;
-  "task.run.pre_claim": TaskRunPreClaimPayload;
-  "task.run.post_claim": TaskRunPostClaimPayload;
-  "task.run.lease_extended": TaskRunLeaseExtendedPayload;
-  "task.run.lease_expired": TaskRunLeaseExpiredPayload;
-  "task.run.lease_recovered": TaskRunLeaseRecoveredPayload;
-  "task.run.released": TaskRunReleasedPayload;
-  "task.run.completed": TaskRunCompletedPayload;
-  "task.run.failed": TaskRunFailedPayload;
   "loop.started": LoopStartedPayload;
   "loop.generation.pre": LoopGenerationPrePayload;
   "loop.generation.post": LoopGenerationPostPayload;
@@ -7056,6 +6093,15 @@ export interface HookPayloadByEvent {
   "terminal.subscriber_evicted": TerminalSubscriberEvictedPayload;
   "terminal.limit_rejected": TerminalLimitRejectedPayload;
   "agent.instance.proposal.picked": AgentInstancePayload;
+  "loop.execution.enqueued": LoopExecutionEnqueuedPayload;
+  "loop.execution.pre_claim": LoopExecutionPreClaimPayload;
+  "loop.execution.claimed": LoopExecutionClaimedPayload;
+  "loop.execution.lease_extended": LoopExecutionLeaseExtendedPayload;
+  "loop.execution.lease_expired": LoopExecutionLeaseExpiredPayload;
+  "loop.execution.lease_recovered": LoopExecutionLeaseRecoveredPayload;
+  "loop.execution.released": LoopExecutionReleasedPayload;
+  "loop.execution.completed": LoopExecutionTerminalPayload;
+  "loop.execution.failed": LoopExecutionTerminalPayload;
 }
 
 export interface HookPatchByEvent {
@@ -7108,25 +6154,6 @@ export interface HookPatchByEvent {
   "permission.denied": PermissionDeniedPatch;
   "context.pre_compact": ContextPreCompactPatch;
   "context.post_compact": ContextPostCompactPatch;
-  "coordinator.pre_spawn": CoordinatorSpawnPatch;
-  "coordinator.spawned": CoordinatorObservationPatch;
-  "coordinator.decision": CoordinatorObservationPatch;
-  "coordinator.stopped": CoordinatorObservationPatch;
-  "coordinator.failed": CoordinatorObservationPatch;
-  "task.blocked": TaskObservationPatch;
-  "task.unblocked": TaskObservationPatch;
-  "task.needs_attention": TaskObservationPatch;
-  "task.recovered": TaskObservationPatch;
-  "task.status_changed": TaskObservationPatch;
-  "task.run.enqueued": TaskRunObservationPatch;
-  "task.run.pre_claim": TaskRunPreClaimPatch;
-  "task.run.post_claim": TaskRunObservationPatch;
-  "task.run.lease_extended": TaskRunObservationPatch;
-  "task.run.lease_expired": TaskRunObservationPatch;
-  "task.run.lease_recovered": TaskRunObservationPatch;
-  "task.run.released": TaskRunObservationPatch;
-  "task.run.completed": TaskRunObservationPatch;
-  "task.run.failed": TaskRunObservationPatch;
   "loop.started": LoopObservationPatch;
   "loop.generation.pre": LoopGenerationPrePatch;
   "loop.generation.post": LoopObservationPatch;
@@ -7168,6 +6195,15 @@ export interface HookPatchByEvent {
   "terminal.subscriber_evicted": TerminalObservationPatch;
   "terminal.limit_rejected": TerminalObservationPatch;
   "agent.instance.proposal.picked": AgentInstanceObservationPatch;
+  "loop.execution.enqueued": LoopObservationPatch;
+  "loop.execution.pre_claim": LoopExecutionPreClaimPatch;
+  "loop.execution.claimed": LoopObservationPatch;
+  "loop.execution.lease_extended": LoopObservationPatch;
+  "loop.execution.lease_expired": LoopObservationPatch;
+  "loop.execution.lease_recovered": LoopObservationPatch;
+  "loop.execution.released": LoopObservationPatch;
+  "loop.execution.completed": LoopObservationPatch;
+  "loop.execution.failed": LoopObservationPatch;
 }
 
 export interface HostAPIMethodMap {
@@ -7226,6 +6262,10 @@ export interface HostAPIMethodMap {
   "sessions/events": {
     params: SessionEventsParams;
     result: SessionEvent[];
+  };
+  "sessions/read": {
+    params: SessionReadParams;
+    result: SessionReadResult;
   };
   "sessions/soul/refresh": {
     params: SessionSoulRefreshParams;
@@ -7395,77 +6435,17 @@ export interface HostAPIMethodMap {
     params: AutomationRunsParams | undefined;
     result: Run[];
   };
-  tasks: {
-    params: TasksParams | undefined;
-    result: TasksResponse;
+  "loops/executions/list": {
+    params: LoopExecutionsParams;
+    result: LoopExecutionsResponse;
   };
-  "tasks/get": {
-    params: TaskTargetParams;
-    result: TaskDetail;
+  "loops/executions/get": {
+    params: LoopExecutionParams;
+    result: LoopExecutionResponse;
   };
-  "tasks/timeline": {
-    params: TaskTimelineParams;
-    result: TaskTimelineItem[];
-  };
-  "tasks/tree": {
-    params: TaskTreeParams;
-    result: TaskTree;
-  };
-  "tasks/dashboard": {
-    params: TaskDashboardParams | undefined;
-    result: TaskDashboard;
-  };
-  "tasks/inbox": {
-    params: TaskInboxParams | undefined;
-    result: TaskInbox;
-  };
-  "tasks/create": {
-    params: TaskCreateParams;
-    result: Task;
-  };
-  "tasks/update": {
-    params: TaskUpdateParams;
-    result: Task;
-  };
-  "tasks/cancel": {
-    params: TaskCancelParams;
-    result: Task;
-  };
-  "tasks/runs": {
-    params: TaskRunsParams;
-    result: TaskRun[];
-  };
-  "tasks/runs/get": {
-    params: TaskRunGetParams;
-    result: TaskRunDetail;
-  };
-  "tasks/runs/result": {
-    params: TaskRunResultParams;
-    result: TaskRunResultPage;
-  };
-  "tasks/runs/enqueue": {
-    params: TaskRunEnqueueParams;
-    result: TaskRun;
-  };
-  "tasks/runs/start": {
-    params: TaskRunStartParams;
-    result: TaskRun;
-  };
-  "tasks/runs/attach_session": {
-    params: TaskRunAttachSessionParams;
-    result: TaskRun;
-  };
-  "tasks/runs/complete": {
-    params: TaskRunCompleteParams;
-    result: TaskRun;
-  };
-  "tasks/runs/fail": {
-    params: TaskRunFailParams;
-    result: TaskRun;
-  };
-  "tasks/runs/cancel": {
-    params: TaskRunCancelParams;
-    result: TaskRun;
+  "loops/executions/result": {
+    params: LoopExecutionResultParams;
+    result: LoopExecutionResultResponse;
   };
   "resources/list": {
     params: ResourcesListParams | undefined;

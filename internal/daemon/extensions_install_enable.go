@@ -4,16 +4,16 @@ import (
 	"context"
 	"slices"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func (s *daemonExtensionService) enableInstalledExtension(
 	ctx context.Context, prepared preparedDaemonExtensionInstall, req contract.InstallExtensionRequest,
-	actor taskpkg.ActorContext, item *contract.ExtensionPayload,
+	actor actorpkg.Context, item *contract.ExtensionPayload,
 ) error {
 	var result contract.ExtensionEnableResult
 	var err error

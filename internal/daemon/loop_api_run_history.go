@@ -12,7 +12,7 @@ import (
 
 func (s *daemonLoopAPIService) loopGenerations(
 	ctx context.Context,
-	run looppkg.Run,
+	run *looppkg.Run,
 ) ([]contract.LoopGenerationPayload, error) {
 	attempts := []looppkg.NodeAttempt{}
 	if reader, ok := s.persistence.(looppkg.NodeAttemptReader); ok {

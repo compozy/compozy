@@ -27,6 +27,13 @@ func (m *Manager) persistSessionLifecycleState(ctx context.Context, session *Ses
 	if session == nil {
 		return fmt.Errorf("session: session is required")
 	}
+	if register && session.hasPendingReplacementReceipt() {
+		// Archive and Later check projected membership under the same lock.
+		if err := m.lifecycleMu.LockContext(ctx); err != nil {
+			return fmt.Errorf("session: await replacement lifecycle lock: %w", err)
+		}
+		defer m.lifecycleMu.Unlock()
+	}
 	session.persistMu.Lock()
 	defer session.persistMu.Unlock()
 	return m.persistSessionLifecycleStateLocked(ctx, session, register)

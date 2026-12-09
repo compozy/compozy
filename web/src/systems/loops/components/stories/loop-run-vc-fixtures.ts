@@ -339,7 +339,7 @@ export function vcPrunedSessionScenario(): LoopRunStoryScenario {
     rosterNodes: [
       rosterNode("review", "succeeded", {
         session_id: "ses-77120a3f",
-        cell_task_id: "task_review",
+        latest_execution_id: "exec_review",
         started_at: storyAt(15),
         ended_at: storyAt(12),
         attempts: [

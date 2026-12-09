@@ -128,7 +128,7 @@ test("operator creates an event automation with a condition from the one editor"
   await expect(dialog).toBeVisible();
   await dialog.getByTestId("automation-start-event").click();
   await dialog.getByTestId("automation-event-session.stopped").click();
-  await expect(dialog.getByTestId("automation-does-task")).toBeDisabled();
+  await expect(dialog.getByTestId("automation-does-task")).toHaveCount(0);
 
   await dialog.getByTestId("automation-name-input").fill("summarize-failures");
   await dialog.getByTestId("automation-condition-add").click();
@@ -292,4 +292,78 @@ test("a cold-loaded create link opens the editor and clears on close", async ({
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
   await expect(appPage).toHaveURL(/\/automations(?:\?(?!.*create=).*)?$/);
+});
+
+test("S10: a retired job.task automation stays listed, disabled, and preserved with replacement guidance", async ({
+  appPage,
+  runtime,
+}) => {
+  test.setTimeout(120_000);
+  await ensureProjectWorkspace(appPage, runtime);
+  await completeOnboardingIfPrompted(automationOperatorSelectors(appPage));
+
+  const retiredJob = {
+    profile_id: "00000000000000000000000000",
+    profile_name: "default",
+    id: "job-retired-task",
+    name: "dependency-review",
+    agent_name: "",
+    prompt: "",
+    schedule: { mode: "cron", expr: "0 8 * * 1" },
+    scheduler: { job_id: "job-retired-task", registered: false },
+    next_run: null,
+    scope: "global",
+    source: "config",
+    target_kind: "retired_target",
+    enabled: false,
+    retry: { strategy: "none", max_retries: 0, base_delay: "" },
+    fire_limit: { max: 12, window: "1h" },
+    task: {
+      title: "Review dependency updates",
+      owner: { kind: "pool", ref: "reviewers" },
+    },
+    created_at: "2026-09-29T10:00:00Z",
+    updated_at: "2026-10-01T12:00:00Z",
+  };
+
+  await appPage.route("**/api/automation/jobs**", async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/api/automation/jobs") {
+      await route.fulfill({
+        json: {
+          jobs: [retiredJob],
+          page: { has_more: false, limit: 50, total: 1 },
+        },
+      });
+      return;
+    }
+    if (url.pathname === `/api/automation/jobs/${retiredJob.id}`) {
+      await route.fulfill({ json: { job: retiredJob } });
+      return;
+    }
+    if (url.pathname === `/api/automation/jobs/${retiredJob.id}/runs`) {
+      await route.fulfill({
+        json: { runs: [], page: { has_more: false, limit: 20, total: 0 } },
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  const win = await openAppWindow(appPage, "Automations", "automations");
+  const row = win.getByTestId(`automation-row-job-${retiredJob.id}`);
+  await expect(row).toBeVisible();
+  await expect(row.getByTestId("automation-retired-badge")).toHaveText("Retired");
+  await expect(win.getByTestId(`automation-switch-${retiredJob.id}`)).toHaveCount(0);
+  await expect(row.getByTestId(`automation-sentence-${retiredJob.id}`)).toContainText(
+    /agent or Loop/i
+  );
+
+  await row.getByRole("link", { name: `Open ${retiredJob.name}`, exact: true }).click();
+  await expect(win.getByTestId("automation-detail-panel")).toBeVisible();
+  await expect(win.getByTestId("automation-enable-switch")).toHaveCount(0);
+  await expect(win.getByTestId("automation-run-now-btn")).toHaveCount(0);
+  await expect(win.getByTestId("automation-pause-line")).toContainText(/agent or Loop/i);
+  await expect(win.getByTestId("automation-lockbar")).toContainText(/retired task target/i);
+  await expect(win.getByTestId("automation-detail-panel")).toContainText("Retired task target");
 });

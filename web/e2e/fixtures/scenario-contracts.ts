@@ -130,20 +130,6 @@ export interface TransportSnapshot<THTTP, TUDS, TCLI> {
   cli: TCLI;
 }
 
-export interface TaskLoopProvenanceSnapshot {
-  run_id: string;
-  loop_name?: string;
-  role: "coordinator" | "cell";
-  generation?: number;
-  node_id?: string;
-  item_index?: number;
-}
-
-export interface TaskCatalogSemanticItem {
-  id: string;
-  loop?: TaskLoopProvenanceSnapshot;
-}
-
 export const standardViewportMatrix = [
   { name: "mobile", width: 375, height: 812 },
   { name: "tablet", width: 768, height: 1024 },
@@ -218,10 +204,10 @@ export const e2eScenarioContracts: ScenarioContract[] = [
     "web/e2e/__tests__/session-hardening.spec.ts"
   ),
   webScenario(
-    "TC-TASKS-001",
-    "tasks",
-    "operator cancels a running task run and sees transport parity",
-    "web/e2e/__tests__/tasks-hardening.spec.ts"
+    "TC-LOOPS-001",
+    "loops",
+    "operator inspects loop executions, quarantine recovery, and transport parity",
+    "web/e2e/__tests__/loop-run.spec.ts"
   ),
   webScenario(
     "TC-JOBS-001",
@@ -334,7 +320,7 @@ export const e2eScenarioContracts: ScenarioContract[] = [
 export const defaultModuleCoverageRequirements: ModuleCoverageRequirement[] = [
   "dashboard",
   "sessions",
-  "tasks",
+  "loops",
   "skills",
   "settings",
   "extensibility-tools-resources",
@@ -600,44 +586,6 @@ export function assertSameRuntimeFields(
       );
     }
   }
-}
-
-export function assertTaskCatalogSemanticParity(
-  label: string,
-  expected: TaskCatalogSemanticItem[],
-  actual: TaskCatalogSemanticItem[]
-): void {
-  const normalizedExpected = normalizeTaskCatalogSemanticItems(expected);
-  const normalizedActual = normalizeTaskCatalogSemanticItems(actual);
-  if (JSON.stringify(normalizedActual) !== JSON.stringify(normalizedExpected)) {
-    throw new Error(
-      `${label} task catalog mismatch: got ${JSON.stringify(normalizedActual)}, want ${JSON.stringify(normalizedExpected)}`
-    );
-  }
-}
-
-function normalizeTaskCatalogSemanticItems(
-  items: TaskCatalogSemanticItem[]
-): TaskCatalogSemanticItem[] {
-  return items
-    .map(item => ({
-      id: item.id,
-      ...(item.loop ? { loop: normalizeTaskLoopProvenance(item.loop) } : {}),
-    }))
-    .sort((left, right) => left.id.localeCompare(right.id));
-}
-
-function normalizeTaskLoopProvenance(
-  provenance: TaskLoopProvenanceSnapshot
-): TaskLoopProvenanceSnapshot {
-  return {
-    run_id: provenance.run_id,
-    ...(provenance.loop_name === undefined ? {} : { loop_name: provenance.loop_name }),
-    role: provenance.role,
-    ...(provenance.generation === undefined ? {} : { generation: provenance.generation }),
-    ...(provenance.node_id === undefined ? {} : { node_id: provenance.node_id }),
-    ...(provenance.item_index === undefined ? {} : { item_index: provenance.item_index }),
-  };
 }
 
 export function assertNoSensitiveArtifactPayload(

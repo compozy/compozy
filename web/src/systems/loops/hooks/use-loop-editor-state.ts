@@ -1,4 +1,5 @@
-import { useSelector, useStore } from "@xstate/store-react";
+import { useSelector } from "@xstate/store-react";
+import { useStoreBinding } from "@/hooks/use-store-binding";
 
 import type { EditorEdge, EditorNode } from "../lib/codec";
 import type { NodeFieldEdit } from "../lib/loop-editor-draft";
@@ -13,8 +14,8 @@ import {
 
 export type { LoopEditorSidebarTab, LoopEditorView };
 
-export function useLoopEditorState() {
-  const store = useStore(loopEditorLogic, undefined);
+export function useLoopEditorState(scopeKey: string) {
+  const { store } = useStoreBinding(scopeKey, () => loopEditorLogic.createStore(undefined));
   const context = useSelector(store, state => state.context);
 
   return {

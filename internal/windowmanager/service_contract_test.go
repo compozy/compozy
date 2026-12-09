@@ -228,7 +228,7 @@ func TestLayoutDocumentContract(t *testing.T) {
 						`"tabs":[{"id":"tab-w1","pinned":false,"root":{"id":"leaf-w1","kind":"leaf","window_id":"w1"}}]}`
 				}
 				raw := fmt.Sprintf(`{"version":%d,"workspace_id":"workspace-a","desktops":[%s],
-				"windows":{"w1":{"id":"w1","app":"tasks","desktop_id":"saved",%s,
+				"windows":{"w1":{"id":"w1","app":"loops","desktop_id":"saved",%s,
 				"route":{"pathname":"/imported","search":{"source":"file"}},
 				"nav_stack":[{"pathname":"/import-history","search":{"source":"file"}}]}},"overrides":{}}`, version, desktop, binding)
 				var document LayoutDocument

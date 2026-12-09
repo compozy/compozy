@@ -8,8 +8,8 @@ import (
 	"time"
 
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // ListLoopRosterOutputs returns every generation output for one workspace-owned run.
@@ -35,15 +35,15 @@ func (g *LoopRepo) ListLoopRosterOutputs(
 		output, mapErr := generationOutputFromGenerated(sqlcgen.ListLoopGenerationOutputsRow{
 			Generation: row.Generation, NodeID: row.NodeID, ItemIndex: row.ItemIndex, Status: row.Status,
 			OutputID: row.OutputID, ArtifactName: row.ArtifactName,
-			OutputRef: row.OutputRef, TaskRunID: row.TaskRunID, ChildLoopRunID: row.ChildLoopRunID,
+			OutputRef: row.OutputRef, ExecutionID: row.ExecutionID, ChildLoopRunID: row.ChildLoopRunID,
 			ResolvedRuntimeJson: row.ResolvedRuntimeJson, Attempt: row.Attempt, NextAttemptAt: row.NextAttemptAt,
 			FirstScheduledAt: row.FirstScheduledAt, Epoch: row.Epoch, SessionID: row.SessionID,
 		})
 		if mapErr != nil {
 			return nil, mapErr
 		}
-		output.TaskRunStatus = taskpkg.ParseRunStatus(row.TaskRunStatus).Normalize()
-		output.TaskRunTokensUsed = row.TaskRunTokensUsed
+		output.ExecutionStatus = execution.Status(row.ExecutionStatus).Normalize()
+		output.ExecutionTokensUsed = row.ExecutionTokensUsed
 		outputs = append(outputs, output)
 	}
 	return outputs, nil

@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"os/exec"
 
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/loop/gate"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/toolruntime"
 )
 
@@ -18,7 +18,7 @@ func (r loopGateCommandRunner) registerCommand(
 		return nil, nil
 	}
 	owner := toolruntime.ProcessOwner{RunID: req.LoopRunID}
-	if identity, ok := taskpkg.CoordinatorExecution(ctx); ok {
+	if identity, ok := execution.CoordinatorExecution(ctx); ok {
 		owner.RunID = identity.LoopRunID
 		owner.ToolCallID = identity.EvaluationID
 	}

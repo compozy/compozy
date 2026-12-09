@@ -119,23 +119,11 @@ describe("web Storybook config", () => {
     await router.navigate({ to: "/automations/jobs/$jobId", params: { jobId: "morning-digest" } });
     expect(router.state.location.pathname).toBe("/automations/jobs/morning-digest");
 
-    await router.navigate({ to: "/tasks" });
-    expect(router.state.location.pathname).toBe("/tasks");
+    await router.navigate({ to: "/loops" });
+    expect(router.state.location.pathname).toBe("/loops");
 
-    await router.navigate({ to: "/tasks/new", search: () => ({ template: undefined }) });
-    expect(router.state.location.pathname).toBe("/tasks/new");
-
-    await router.navigate({ to: "/tasks/$id", params: { id: "task_001" } });
-    expect(router.state.location.pathname).toBe("/tasks/task_001");
-
-    await router.navigate({ to: "/tasks/$id/edit", params: { id: "task_001" } });
-    expect(router.state.location.pathname).toBe("/tasks/task_001/edit");
-
-    await router.navigate({
-      to: "/tasks/$id/runs/$runId",
-      params: { id: "task_001", runId: "run_001" },
-    });
-    expect(router.state.location.pathname).toBe("/tasks/task_001/runs/run_001");
+    await router.navigate({ to: "/loop-runs/$runId", params: { runId: "looprun_001" } });
+    expect(router.state.location.pathname).toBe("/loop-runs/looprun_001");
   });
 
   it("creates an app router rooted in the real route tree for nested settings stories", async () => {
@@ -156,7 +144,7 @@ describe("web Storybook config", () => {
   it("Should reset app state before rendering an app-route story", async () => {
     setActiveWorkspaceId("workspace:stale");
     storybookAppStateLoader({
-      parameters: { router: { kind: "app", initialEntries: ["/tasks"] } },
+      parameters: { router: { kind: "app", initialEntries: ["/sessions"] } },
     });
 
     expect(activeWorkspaceStore.getSnapshot().context.selectedWorkspaceId).toBeNull();

@@ -202,7 +202,11 @@ func (s *Service) capabilitiesSection(
 // limits reports the calling session's own effective spawn budget, the same values the
 // spawn engine enforces for its governed children. Without the engine's ancestor walk,
 // it falls back to the session-type allowance.
-func (s *Service) limits(ctx context.Context, info *session.Info) (contract.AgentLimitsPayload, error) {
+func (s *Service) limits(
+	ctx context.Context,
+	info *session.Info,
+	workspaceSnapshot *workspacepkg.ResolvedWorkspace,
+) (contract.AgentLimitsPayload, error) {
 	allowance := session.ChildSpawnAllowanceFor(info.Type, session.LineageSpawnBudget(info.Lineage))
 	if resolver := s.spawnAllowanceValue(); resolver != nil {
 		resolved, err := resolver.ChildSpawnAllowance(ctx, info)
@@ -213,14 +217,18 @@ func (s *Service) limits(ctx context.Context, info *session.Info) (contract.Agen
 			return contract.AgentLimitsPayload{}, err
 		}
 	}
+	maxActiveExecutionLeases := compozyconfig.DefaultLoopMaxActiveExecutionsPerWorkspace
+	if workspaceSnapshot != nil {
+		maxActiveExecutionLeases = workspaceSnapshot.Config.Loops.ActiveExecutionLimit()
+	}
 	return contract.AgentLimitsPayload{
-		MaxChildren:           allowance.Budget.MaxChildren,
-		MaxSpawnDepth:         allowance.Budget.MaxDepth,
-		MaxActivePerWorkspace: allowance.Budget.MaxActivePerWorkspace,
-		GovernedSpawnDepth:    allowance.GovernedDepth,
-		CanSpawnChildren:      allowance.Allowed,
-		SpawnBlockedReason:    allowance.BlockedReason,
-		MaxActiveTaskLeases:   defaultMaxActiveTaskLeases,
-		ContextSectionLimit:   s.limit(),
+		MaxChildren:              allowance.Budget.MaxChildren,
+		MaxSpawnDepth:            allowance.Budget.MaxDepth,
+		MaxActivePerWorkspace:    allowance.Budget.MaxActivePerWorkspace,
+		GovernedSpawnDepth:       allowance.GovernedDepth,
+		CanSpawnChildren:         allowance.Allowed,
+		SpawnBlockedReason:       allowance.BlockedReason,
+		MaxActiveExecutionLeases: maxActiveExecutionLeases,
+		ContextSectionLimit:      s.limit(),
 	}, nil
 }

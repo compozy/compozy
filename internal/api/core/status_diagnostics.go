@@ -34,7 +34,7 @@ func diagnosticItemsFromStatus(status *contract.StatusPayload, includeProviders 
 		automationDiagnosticItem(status.Automation),
 		skillDiagnosticItem(status.Skills),
 		logTailDiagnosticItem(status.LogTail),
-		taskDiagnosticItem(status.Tasks),
+		loopExecutionDiagnosticItem(status.LoopExecutions),
 	}
 	items = append(items, configLayerDiagnosticItems(status.Config.Diagnostics)...)
 	if includeProviders {

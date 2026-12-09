@@ -1,14 +1,9 @@
 package config
 
-import (
-	"time"
-
-	speedpkg "github.com/compozy/compozy/internal/speed"
-)
+import speedpkg "github.com/compozy/compozy/internal/speed"
 
 type rolesOverlay struct {
-	Coordinator coordinatorRoleOverlay `toml:"coordinator"`
-	AutoTitle   roleOverlay            `toml:"auto_title"`
+	AutoTitle roleOverlay `toml:"auto_title"`
 }
 
 type roleOverlay struct {
@@ -22,15 +17,7 @@ type roleOverlay struct {
 	FallbackChain   *[]RoleFallback       `toml:"fallback_chain"`
 }
 
-type coordinatorRoleOverlay struct {
-	roleOverlay
-	TTL                           *time.Duration `toml:"ttl"`
-	MaxChildren                   *int           `toml:"max_children"`
-	MaxActiveSessionsPerWorkspace *int           `toml:"max_active_sessions_per_workspace"`
-}
-
 func (o rolesOverlay) Apply(dst *RolesConfig) {
-	o.Coordinator.Apply(&dst.Coordinator)
 	o.AutoTitle.Apply(&dst.AutoTitle)
 }
 
@@ -58,18 +45,5 @@ func (o roleOverlay) Apply(dst *RoleConfig) {
 	}
 	if o.FallbackChain != nil {
 		dst.FallbackChain = cloneRoleFallbacks(*o.FallbackChain)
-	}
-}
-
-func (o coordinatorRoleOverlay) Apply(dst *CoordinatorRoleConfig) {
-	o.roleOverlay.Apply(&dst.RoleConfig)
-	if o.TTL != nil {
-		dst.TTL = *o.TTL
-	}
-	if o.MaxChildren != nil {
-		dst.MaxChildren = *o.MaxChildren
-	}
-	if o.MaxActiveSessionsPerWorkspace != nil {
-		dst.MaxActiveSessionsPerWorkspace = *o.MaxActiveSessionsPerWorkspace
 	}
 }

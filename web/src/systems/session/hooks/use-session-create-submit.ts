@@ -348,13 +348,14 @@ async function executeCreatedSession(
 ): Promise<CreatedSessionPayload> {
   try {
     const session = await create;
-    if (quote) stageChosenSessionTerminalQuote(session.id, quote);
+    const sessionKey = sessionRowKeyFor({
+      id: session.id,
+      computerId: session.computer_id ?? computerId,
+    });
+    if (quote) stageChosenSessionTerminalQuote(sessionKey, quote);
     if (pendingPrompt?.trim()) {
       sessionStore.trigger.firstPromptQueued({
-        sessionId: sessionRowKeyFor({
-          id: session.id,
-          computerId: session.computer_id ?? computerId,
-        }),
+        sessionId: sessionKey,
         text: pendingPrompt,
       });
     }

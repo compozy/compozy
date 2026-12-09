@@ -28,7 +28,6 @@ workspace = "/repo"
 schedule = { mode = "every", interval = "30m" }
 agent = "monitor"
 prompt = "Check system health"
-task = { title = "Check health" }
 
 [[automation.triggers]]
 scope = "workspace"

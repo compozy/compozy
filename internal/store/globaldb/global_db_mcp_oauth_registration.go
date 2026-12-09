@@ -190,7 +190,7 @@ func (g *VaultRepo) DeleteMCPAuthorizationState(ctx context.Context, target mcpa
 				return err
 			}
 		}
-		return nil
+		return deleteMCPAuthGrantRejection(ctx, queries, target)
 	})
 }
 

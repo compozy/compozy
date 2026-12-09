@@ -18,6 +18,11 @@ export type OperatorNotificationEventPayload = Extract<
   SessionCatalogStreamPayload,
   { notification_id: string }
 >;
+/** A provider ended an MCP sign-in (#2141): live-only, the bell keeps the durable occurrence. */
+export type MCPAuthGrantRejectedEventPayload = Extract<
+  SessionCatalogStreamPayload,
+  { occurrence_id: string }
+>;
 export type SessionsQuery = OperationQuery<"listSessions"> & {
   /** `_dx.md`: hides always-on main sessions from rows, cards and counts. */
   exclude_instance_main?: boolean;
@@ -54,10 +59,6 @@ export type SessionQuietWarningPayload = NonNullable<SessionSupervisionPayload["
 export type AgentMePayload = OperationResponse<"getAgentMe", 200>["me"];
 export type AgentContextPayload = OperationResponse<"getAgentContext", 200>["context"];
 export type AgentSpawnPayload = OperationResponse<"spawnAgentSession", 201>["spawn"];
-export type CoordinatorConfigPayload = OperationResponse<
-  "getAgentCoordinatorConfig",
-  200
->["coordinator"];
 
 export type SessionEventsResponse = OperationResponse<"listSessionEvents", 200>;
 export type SessionEventPayload = SessionEventsResponse["events"][number];

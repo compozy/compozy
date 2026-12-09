@@ -186,7 +186,7 @@ describe("useAutomationsPage", () => {
     );
   });
 
-  it("Should send facets to both lists and never ask triggers for task targets", async () => {
+  it("Should send target and enabled facets to both automation lists", async () => {
     const { result } = renderHook(() => useAutomationsPage({ target: "loop", enabled: true }), {
       wrapper: wrapper(),
     });
@@ -195,14 +195,13 @@ describe("useAutomationsPage", () => {
     expect(mocks.listTriggers.mock.calls[0]?.[0]).toMatchObject({ target: "loop", enabled: true });
 
     vi.clearAllMocks();
-    const tasks = renderHook(() => useAutomationsPage({ target: "task", start: "event" }), {
+    const agents = renderHook(() => useAutomationsPage({ target: "agent", start: "event" }), {
       wrapper: wrapper(),
     });
-    await waitFor(() => expect(tasks.result.current.counts.schedule).toBe(4));
-    expect(mocks.listJobs.mock.calls[0]?.[0]).toMatchObject({ target: "task" });
-    expect(mocks.listTriggers).not.toHaveBeenCalled();
-    expect(tasks.result.current.items).toEqual([]);
-    expect(tasks.result.current.counts.event).toBe(0);
+    await waitFor(() => expect(agents.result.current.counts.schedule).toBe(4));
+    expect(mocks.listJobs.mock.calls[0]?.[0]).toMatchObject({ target: "agent" });
+    expect(mocks.listTriggers.mock.calls[0]?.[0]).toMatchObject({ target: "agent" });
+    expect(agents.result.current.counts.event).toBe(3);
   });
 
   it("W-19 lists only the selected project's automations in project mode", async () => {
@@ -402,6 +401,20 @@ describe("useAutomationsPage", () => {
 
     act(() => result.current.runNow(digest));
     act(() => result.current.toggleEnabled(digest, false));
+    expect(mocks.triggerJob).not.toHaveBeenCalled();
+    expect(mocks.updateJob).not.toHaveBeenCalled();
+  });
+
+  it("Should refuse Run now and toggle on retired task-target automations", async () => {
+    const { result } = renderHook(() => useAutomationsPage({}), { wrapper: wrapper() });
+    await waitFor(() => expect(result.current.items).toHaveLength(7));
+    const retired = result.current.items.find(item => item.id === "dependency-review")!;
+
+    expect(retired.retiredNote).toBeDefined();
+    expect(retired.canRunNow).toBe(false);
+    expect(retired.canEdit).toBe(false);
+    act(() => result.current.runNow(retired));
+    act(() => result.current.toggleEnabled(retired, true));
     expect(mocks.triggerJob).not.toHaveBeenCalled();
     expect(mocks.updateJob).not.toHaveBeenCalled();
   });

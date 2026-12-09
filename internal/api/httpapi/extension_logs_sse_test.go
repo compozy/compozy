@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/gin-gonic/gin"
 )
 
@@ -27,14 +27,14 @@ func TestExtensionLogsRouteAndSSEFollow(t *testing.T) {
 func testExtensionLogsTransportShutdown(t *testing.T) {
 	t.Parallel()
 
-	actor, err := taskpkg.DeriveHumanActorContextForWorkspace(
+	actor, err := actorpkg.DeriveHumanContextForWorkspace(
 		"operator",
 		"workspace-a",
-		taskpkg.OriginKindHTTP,
+		actorpkg.OriginKindHTTP,
 		"extensions.logs",
 	)
 	if err != nil {
-		t.Fatalf("DeriveHumanActorContextForWorkspace() error = %v", err)
+		t.Fatalf("DeriveHumanContextForWorkspace() error = %v", err)
 	}
 	service := stubExtensionService{
 		ExtensionLogsFn: func(
@@ -42,7 +42,7 @@ func testExtensionLogsTransportShutdown(t *testing.T) {
 			string,
 			int64,
 			string,
-			taskpkg.ActorContext,
+			actorpkg.Context,
 		) (contract.ExtensionLogsResponse, error) {
 			return contract.ExtensionLogsResponse{StreamEpoch: "epoch-current"}, nil
 		},
@@ -55,7 +55,7 @@ func testExtensionLogsTransportShutdown(t *testing.T) {
 		service,
 		newTestHomePaths(t),
 	)
-	handlers.TaskActorContextResolver = func(_ *gin.Context, _ string) (taskpkg.ActorContext, error) {
+	handlers.ActorContextResolver = func(_ *gin.Context, _ string) (actorpkg.Context, error) {
 		return actor, nil
 	}
 	streamDone := make(chan struct{})
@@ -105,14 +105,14 @@ func testExtensionLogsTransportShutdown(t *testing.T) {
 func testExtensionLogsRouteAndSSEFollow(t *testing.T) {
 	t.Parallel()
 
-	actor, err := taskpkg.DeriveHumanActorContextForWorkspace(
+	actor, err := actorpkg.DeriveHumanContextForWorkspace(
 		"operator",
 		"workspace-a",
-		taskpkg.OriginKindHTTP,
+		actorpkg.OriginKindHTTP,
 		"extensions.logs",
 	)
 	if err != nil {
-		t.Fatalf("DeriveHumanActorContextForWorkspace() error = %v", err)
+		t.Fatalf("DeriveHumanContextForWorkspace() error = %v", err)
 	}
 	entry := contract.ExtensionLogPayload{
 		Sequence:       1,
@@ -127,7 +127,7 @@ func testExtensionLogsRouteAndSSEFollow(t *testing.T) {
 			name string,
 			after int64,
 			streamEpoch string,
-			gotActor taskpkg.ActorContext,
+			gotActor actorpkg.Context,
 		) (contract.ExtensionLogsResponse, error) {
 			if name != "dev-extension" {
 				t.Fatalf("extension name = %q, want dev-extension", name)
@@ -153,7 +153,7 @@ func testExtensionLogsRouteAndSSEFollow(t *testing.T) {
 		service,
 		newTestHomePaths(t),
 	)
-	handlers.TaskActorContextResolver = func(_ *gin.Context, _ string) (taskpkg.ActorContext, error) {
+	handlers.ActorContextResolver = func(_ *gin.Context, _ string) (actorpkg.Context, error) {
 		return actor, nil
 	}
 	engine := newTestRouter(t, handlers)
@@ -241,14 +241,14 @@ func testExtensionLogsRouteAndSSEFollow(t *testing.T) {
 func testExtensionLogsEmptyReset(t *testing.T) {
 	t.Parallel()
 
-	actor, err := taskpkg.DeriveHumanActorContextForWorkspace(
+	actor, err := actorpkg.DeriveHumanContextForWorkspace(
 		"operator",
 		"workspace-a",
-		taskpkg.OriginKindHTTP,
+		actorpkg.OriginKindHTTP,
 		"extensions.logs",
 	)
 	if err != nil {
-		t.Fatalf("DeriveHumanActorContextForWorkspace() error = %v", err)
+		t.Fatalf("DeriveHumanContextForWorkspace() error = %v", err)
 	}
 	service := stubExtensionService{
 		ExtensionLogsFn: func(
@@ -256,7 +256,7 @@ func testExtensionLogsEmptyReset(t *testing.T) {
 			_ string,
 			_ int64,
 			_ string,
-			_ taskpkg.ActorContext,
+			_ actorpkg.Context,
 		) (contract.ExtensionLogsResponse, error) {
 			return contract.ExtensionLogsResponse{
 				Logs: []contract.ExtensionLogPayload{}, StreamEpoch: "epoch-empty",
@@ -271,7 +271,7 @@ func testExtensionLogsEmptyReset(t *testing.T) {
 		service,
 		newTestHomePaths(t),
 	)
-	handlers.TaskActorContextResolver = func(_ *gin.Context, _ string) (taskpkg.ActorContext, error) {
+	handlers.ActorContextResolver = func(_ *gin.Context, _ string) (actorpkg.Context, error) {
 		return actor, nil
 	}
 	server := httptest.NewServer(newTestRouter(t, handlers))
@@ -316,14 +316,14 @@ func testExtensionLogsEmptyReset(t *testing.T) {
 func testExtensionLogsLiveEpochReset(t *testing.T) {
 	t.Parallel()
 
-	actor, err := taskpkg.DeriveHumanActorContextForWorkspace(
+	actor, err := actorpkg.DeriveHumanContextForWorkspace(
 		"operator",
 		"workspace-a",
-		taskpkg.OriginKindHTTP,
+		actorpkg.OriginKindHTTP,
 		"extensions.logs",
 	)
 	if err != nil {
-		t.Fatalf("DeriveHumanActorContextForWorkspace() error = %v", err)
+		t.Fatalf("DeriveHumanContextForWorkspace() error = %v", err)
 	}
 	calls := 0
 	service := stubExtensionService{
@@ -332,7 +332,7 @@ func testExtensionLogsLiveEpochReset(t *testing.T) {
 			_ string,
 			_ int64,
 			_ string,
-			_ taskpkg.ActorContext,
+			_ actorpkg.Context,
 		) (contract.ExtensionLogsResponse, error) {
 			calls++
 			switch calls {
@@ -364,7 +364,7 @@ func testExtensionLogsLiveEpochReset(t *testing.T) {
 		service,
 		newTestHomePaths(t),
 	)
-	handlers.TaskActorContextResolver = func(_ *gin.Context, _ string) (taskpkg.ActorContext, error) {
+	handlers.ActorContextResolver = func(_ *gin.Context, _ string) (actorpkg.Context, error) {
 		return actor, nil
 	}
 	server := httptest.NewServer(newTestRouter(t, handlers))

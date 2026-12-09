@@ -21,6 +21,7 @@ type SessionDerivation struct {
 	Kind            LineageKind             `json:"kind"`
 	SourceSessionID string                  `json:"source_session_id"`
 	IdempotencyKey  string                  `json:"idempotency_key"`
+	ReplaceSource   bool                    `json:"replace_source,omitempty"`
 	Seed            string                  `json:"seed"`
 	Native          *SessionNativeBootstrap `json:"native,omitzero"`
 	PendingRoute    *SessionPendingRoute    `json:"pending_route,omitzero"`

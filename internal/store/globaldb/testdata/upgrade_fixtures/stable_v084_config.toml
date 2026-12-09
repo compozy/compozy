@@ -1,0 +1,79 @@
+# Stable v0.8.4 (schema 00236) upgrade fixture config.toml.
+# Covers retired [task], [autonomy], [roles.coordinator], job.task,
+# task.run.pre_claim + other retired hooks, and surviving hooks with retired matchers.
+
+[task.orchestration]
+summary_max_bytes = 4096
+max_active_runs_per_workspace = 8
+default_max_runtime = "30m"
+
+[task.recovery]
+allow_agent_force = true
+
+[autonomy]
+block_recurrence_limit = 3
+
+[autonomy.scheduler]
+fan_out_after = 2
+spawn_after = 4
+event_after = 6
+needs_attention_after = 10
+min_queued_age = "2m"
+
+[roles.coordinator]
+enabled = true
+ttl = "2h"
+max_children = 3
+max_active_sessions_per_workspace = 4
+
+[[automation.jobs]]
+scope = "global"
+name = "legacy-task-job"
+agent = "coder"
+prompt = "Triage overnight backlog items"
+enabled = true
+schedule = { mode = "every", interval = "24h" }
+task = { title = "Nightly triage", description = "Retired job.task automation entry" }
+
+[[hooks.declarations]]
+name = "safety-pre-claim"
+event = "task.run.pre_claim"
+mode = "sync"
+
+[hooks.declarations.executor]
+command = "/bin/true"
+
+[[hooks.declarations]]
+name = "notify-run-done"
+event = "task.run.completed"
+mode = "async"
+
+[hooks.declarations.executor]
+command = "/bin/true"
+
+[[hooks.declarations]]
+name = "notify-task-blocked"
+event = "task.blocked"
+mode = "async"
+
+[hooks.declarations.executor]
+command = "/bin/true"
+
+[[hooks.declarations]]
+name = "notify-coordinator-spawned"
+event = "coordinator.spawned"
+mode = "async"
+
+[hooks.declarations.executor]
+command = "/bin/true"
+
+[[hooks.declarations]]
+name = "surviving-with-retired-matcher"
+event = "session.post_create"
+mode = "async"
+
+[hooks.declarations.matcher]
+task_id = "task-standalone-completed"
+
+[hooks.declarations.executor]
+command = "/bin/true"
