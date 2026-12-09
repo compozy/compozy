@@ -245,10 +245,10 @@ option uses the session's normal operator composer flow after confirmation.
 The experimental operator routes work over HTTP and UDS. Both use the session's profile. On a
 linked computer, prefix the route with `/c/{computer_id}` and use a link with `sessions:operate` access.
 
-| Route | Request | Result |
-| --- | --- | --- |
-| `GET /api/sessions/{session_id}/components/{block_id}/actions` | — | `200` with `{available_action_ids: string[]}` |
-| `POST /api/sessions/{session_id}/components/{block_id}/actions/{action_id}` | `{}` for a snapshot action, or `{draft_variant: "<id>"}` to select a variant for `$active_draft` | `200` or `202` with `{result: {kind, …}}` |
+| Route                                                                       | Request                                                                                          | Result                                        |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| `GET /api/sessions/{session_id}/components/{block_id}/actions`              | —                                                                                                | `200` with `{available_action_ids: string[]}` |
+| `POST /api/sessions/{session_id}/components/{block_id}/actions/{action_id}` | `{}` for a snapshot action, or `{draft_variant: "<id>"}` to select a variant for `$active_draft` | `200` or `202` with `{result: {kind, …}}`     |
 
 For `tool`, the result has `tool_call: {status: "completed"}` on success or `approval_id` with
 HTTP `202`. Resolve a pending approval through `POST /api/tools/approvals/{id}/resolve` and
