@@ -22,27 +22,7 @@ func sessionComponentOperations() []OperationSpec {
 				{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
 			},
 		},
-		{
-			Method: httpMethodPost, Path: path + "/resolve", OperationID: "resolveSessionComponent",
-			Summary: "Resolve and persist one OpenUI extension node",
-			Tags:    []string{specSessionsKey}, Transports: []Transport{TransportHTTP, TransportUDS},
-			Stability: schemaStabilityExperimental, AppAccess: AppAccessAllowed,
-			Parameters:  parameters,
-			RequestBody: contract.ResolveSessionComponentRequest{},
-			Responses: []ResponseSpec{
-				{Status: 200, Description: "Finalized snapshot", Body: contract.ResolveSessionComponentResponse{}},
-				{
-					Status:      400,
-					Description: "Aggregate or invalid profile selection",
-					Body:        contract.ProfileErrorPayload{},
-				},
-				{Status: 403, Description: "Workspace access denied", Body: contract.ErrorPayload{}},
-				{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
-				{Status: 409, Description: "component_extension_inactive", Body: contract.ErrorPayload{}},
-				{Status: 422, Description: "component_unknown, component_props_invalid or component_resolve_limit",
-					Body: contract.ErrorPayload{}},
-			},
-		},
+		resolveSessionComponentOperation(path, parameters),
 		{
 			Method: httpMethodGet, Path: path + "/{block_id}/actions", OperationID: "getSessionComponentActions",
 			Summary: "List the snapshot action ids currently available to the operator",
@@ -82,6 +62,31 @@ func sessionComponentOperations() []OperationSpec {
 				},
 				{Status: 422, Description: "component_action_invalid_input", Body: contract.ErrorPayload{}},
 			},
+		},
+	}
+}
+
+// resolveSessionComponentOperation documents the resolve route that persists one OpenUI node.
+func resolveSessionComponentOperation(path string, parameters []ParameterSpec) OperationSpec {
+	return OperationSpec{
+		Method: httpMethodPost, Path: path + "/resolve", OperationID: "resolveSessionComponent",
+		Summary: "Resolve and persist one OpenUI extension node",
+		Tags:    []string{specSessionsKey}, Transports: []Transport{TransportHTTP, TransportUDS},
+		Stability: schemaStabilityExperimental, AppAccess: AppAccessAllowed,
+		Parameters:  parameters,
+		RequestBody: contract.ResolveSessionComponentRequest{},
+		Responses: []ResponseSpec{
+			{Status: 200, Description: "Finalized snapshot", Body: contract.ResolveSessionComponentResponse{}},
+			{
+				Status:      400,
+				Description: "Aggregate or invalid profile selection",
+				Body:        contract.ProfileErrorPayload{},
+			},
+			{Status: 403, Description: "Workspace access denied", Body: contract.ErrorPayload{}},
+			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
+			{Status: 409, Description: "component_extension_inactive", Body: contract.ErrorPayload{}},
+			{Status: 422, Description: "component_unknown, component_props_invalid or component_resolve_limit",
+				Body: contract.ErrorPayload{}},
 		},
 	}
 }
