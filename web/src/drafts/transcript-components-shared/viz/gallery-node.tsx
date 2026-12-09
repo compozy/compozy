@@ -37,7 +37,7 @@ export function GalleryNodeView({ columns = 3, items, max }: GalleryNode["props"
   return (
     <div className="flex min-w-0 flex-col gap-3" data-slot="component-block-gallery">
       <div className={cn("grid gap-3", gridClass)}>
-        {visible.map((item, index) => {
+        {visible.map(item => {
           const tileContent = (
             <>
               <div className="relative aspect-[4/3] w-full overflow-hidden bg-surface-2">
@@ -107,14 +107,14 @@ export function GalleryNodeView({ columns = 3, items, max }: GalleryNode["props"
                 "text-inherit no-underline focus-visible:shadow-focus-ring focus-visible:outline-none"
               )}
               href={item.href}
-              key={item.id ?? `${item.title}-${index}`}
+              key={item.id ?? item.title}
               rel="noreferrer noopener"
               target="_blank"
             >
               {tileContent}
             </a>
           ) : (
-            <article className={tileClass} key={item.id ?? `${item.title}-${index}`}>
+            <article className={tileClass} key={item.id ?? item.title}>
               {tileContent}
             </article>
           );

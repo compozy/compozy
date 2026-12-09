@@ -4,14 +4,7 @@
  */
 import { ArrowUpRight } from "@compozy/ui/icons";
 
-import {
-  CardFooter,
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-  Pill,
-  Time,
-} from "@compozy/ui";
+import { CardFooter, HoverCard, HoverCardContent, HoverCardTrigger, Pill, Time } from "@compozy/ui";
 
 import { ExtensionMark } from "./extension-mark";
 import type { ComponentLiveState, ComponentProvenance } from "./types";
@@ -138,9 +131,9 @@ export function ProvenanceFooter({
           <HoverCard>
             <HoverCardTrigger
               render={
-                <span
-                  className="cursor-default font-medium text-muted-foreground underline-offset-4 transition-colors duration-fast hover:text-fg hover:underline [@media(hover:none)]:pointer-events-none"
-                  tabIndex={0}
+                <button
+                  className="inline cursor-default font-medium text-muted-foreground underline-offset-4 transition-colors duration-fast hover:text-fg hover:underline [@media(hover:none)]:pointer-events-none"
+                  type="button"
                 />
               }
             >

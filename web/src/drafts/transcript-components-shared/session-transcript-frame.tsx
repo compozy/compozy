@@ -21,7 +21,7 @@ import {
 } from "@compozy/ui";
 
 import { ComputerChip } from "@/systems/computers/components/computer-chip";
-import { COMPUTERS_PRO, type ComputerFixture } from "@/systems/computers/mocks/remote-computers-fixtures";
+import type { ComputerFixture } from "@/systems/computers/mocks/remote-computers-fixtures";
 import { SessionPullRequestChip } from "@/systems/session/components/session-pull-request-chip";
 import type { SessionRuntimeLabel } from "@/systems/session/hooks/use-session-runtime-label";
 import type { SessionPullRequestFacts } from "@/systems/session/lib/session-pull-request";
@@ -58,14 +58,11 @@ export {
   type UserTurnWithProvenanceProps,
 } from "./transcript-rows";
 
-/** Linked computer fixture (`devbox` connected over SSH) for Screen 01 state 7. */
-export const DEVBOX_COMPUTER: ComputerFixture = COMPUTERS_PRO[2]!;
-
 const CHECKOUT_SESSION_ID = "sess-checkout-flake";
 
 /** One consistent model label across the sidebar rail and the composer (F27). */
 function draftRailRuntimeLabel(session: SessionPayload): SessionRuntimeLabel {
-  const provider = session.runtime.effective.provider.trim() || "claude";
+  const provider = session.runtime.effective?.provider.trim() || "claude";
   if (provider === "codex") {
     return { provider: "codex", label: "Codex · GPT-6 Astra", model: "GPT-6 Astra" };
   }
@@ -85,7 +82,7 @@ function buildCheckoutSession(
     state: "active",
     badge: isRunning ? "running" : "done",
     board_column: isRunning ? "working" : "in_review",
-    branch: prFacts?.branch ?? null,
+    branch: prFacts?.branch ?? undefined,
     pull_request: prFacts?.pull_request ?? null,
     pull_request_lookup: prFacts?.pull_request_lookup ?? null,
     archived_at: null,
@@ -239,12 +236,13 @@ export function TranscriptSessionFrame({
     md: SIDEBAR_PANEL_WIDTH_MD_BREAKPOINT,
   });
   const isNarrow = viewport === "drawer";
-  const [sentReplies, setSentReplies] = useState<readonly string[]>([]);
+  const [sentReplies, setSentReplies] = useState<readonly { id: string; text: string }[]>([]);
 
   const handleSend = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
-    setSentReplies(prev => [...prev, trimmed]);
+    // Replies only append, so the position at send time is a stable id.
+    setSentReplies(prev => [...prev, { id: `reply-${prev.length}`, text: trimmed }]);
   };
 
   const working = isRunning || sentReplies.length > 0;
@@ -295,8 +293,8 @@ export function TranscriptSessionFrame({
       >
         {children}
         {sentReplies.map((reply, index) => (
-          <div className="flex flex-col gap-4" key={`reply-${index}`}>
-            <UserTurn>{reply}</UserTurn>
+          <div className="flex flex-col gap-4" key={reply.id}>
+            <UserTurn>{reply.text}</UserTurn>
             {index === sentReplies.length - 1 ? <WorkingLine who="Claude" /> : null}
           </div>
         ))}

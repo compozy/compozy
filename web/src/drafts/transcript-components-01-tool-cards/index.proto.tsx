@@ -22,6 +22,7 @@ import {
 } from "../transcript-components-shared/component-block-view";
 import {
   CI_RUN_TIMELINE,
+  DEVBOX_COMPUTER,
   GITHUB_PROVENANCE,
   LINEAR_ISSUE_BLOCK,
   LINEAR_ISSUE_LONG_BLOCK,
@@ -29,14 +30,16 @@ import {
 } from "../transcript-components-shared/fixtures";
 import {
   AgentTurn,
-  DEVBOX_COMPUTER,
   FoldedToolTurn,
   TranscriptSessionFrame,
   TranscriptToolRow,
   UserTurn,
   WorkingLine,
 } from "../transcript-components-shared/session-transcript-frame";
-import type { ComponentFailureReason, TranscriptAction } from "../transcript-components-shared/types";
+import type {
+  ComponentFailureReason,
+  TranscriptAction,
+} from "../transcript-components-shared/types";
 import {
   GITHUB_GET_RUN_INPUT,
   GITHUB_GET_RUN_RESULT,
@@ -79,7 +82,9 @@ function IssueCardTurn({ remote = false }: { remote?: boolean }) {
       <UserTurn>{USER_PROMPT}</UserTurn>
       <div className="flex min-w-0 flex-col gap-3">
         <TranscriptToolRow
-          attached={<ComponentBlockView block={LINEAR_ISSUE_BLOCK} provenance={LINEAR_PROVENANCE} />}
+          attached={
+            <ComponentBlockView block={LINEAR_ISSUE_BLOCK} provenance={LINEAR_PROVENANCE} />
+          }
           extensionId="linear"
           extensionTitle="Linear"
           input={LINEAR_GET_ISSUE_INPUT}
@@ -123,10 +128,7 @@ function PendingTurn() {
 
 function SeveralCallsTurn() {
   return (
-    <TranscriptSessionFrame
-      prFacts={CI_RUN_TIMELINE.settledFailed.prFacts}
-      scrollAnchor="top"
-    >
+    <TranscriptSessionFrame prFacts={CI_RUN_TIMELINE.settledFailed.prFacts} scrollAnchor="top">
       <UserTurn>
         Check COMP-2481 alongside CI run #4821 on fix/checkout-flake and locate the selector wait.
       </UserTurn>

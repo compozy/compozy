@@ -1,7 +1,7 @@
 /** The Sessions app's window: its rail of project groups beside the session pane. */
 import { protoHref } from "@protohq/cli";
 import { FolderPlus, MessageSquare, MessageSquarePlus, Plus, UserPlus } from "@compozy/ui/icons";
-import { createContext, use, useState, type ReactNode } from "react";
+import { createContext, use, useMemo, useState, type ReactNode } from "react";
 
 import {
   Button,
@@ -351,10 +351,16 @@ export function SessionRail({
   extraSessions,
   runtimeLabel = boardRuntimeFixture,
 }: SessionRailProps) {
-  const resolveSession: RailLookup["resolveSession"] = id => extraSessions?.[id] ?? boardSession(id);
-  const totals = railTotals(railRowIds({ groups, flatRows }), resolveSession);
+  const lookup = useMemo<RailLookup>(
+    () => ({
+      resolveSession: id => extraSessions?.[id] ?? boardSession(id),
+      runtimeLabel,
+    }),
+    [extraSessions, runtimeLabel]
+  );
+  const totals = railTotals(railRowIds({ groups, flatRows }), lookup.resolveSession);
   return (
-    <RailLookupContext value={{ resolveSession, runtimeLabel }}>
+    <RailLookupContext value={lookup}>
       <aside
         aria-label="Sessions"
         className="flex h-full shrink-0 flex-col overflow-hidden bg-sunken pt-1.5"

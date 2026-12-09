@@ -81,8 +81,9 @@ function EverydayFrame({
           <SendToSessionDialog
             message={pendingPrompt.message}
             onCancel={onCancelPrompt}
-            onConfirm={onConfirmPrompt}
-            sourceTitle={pendingPrompt.sourceTitle}
+            onConfirm={() => onConfirmPrompt(pendingPrompt.message)}
+            open
+            sourceLabel={pendingPrompt.sourceTitle}
           />
         ) : undefined
       }
@@ -95,10 +96,10 @@ function EverydayFrame({
       <div className="flex flex-col gap-3">
         {toolRow ? (
           <TranscriptToolRow
-            arg={toolRow.arg}
-            duration={toolRow.duration}
-            name={toolRow.name}
-            payload={toolRow.payload}
+            preview={toolRow.arg}
+            result={{ content: toolRow.payload }}
+            stat={toolRow.duration}
+            toolName={toolRow.name}
           />
         ) : null}
         {card}
@@ -106,7 +107,7 @@ function EverydayFrame({
       </div>
       {sentPrompt ? (
         <div className="flex flex-col gap-4">
-          <UserTurnWithProvenance source={sentPrompt.sourceTitle}>
+          <UserTurnWithProvenance via={sentPrompt.sourceTitle}>
             {sentPrompt.message}
           </UserTurnWithProvenance>
           <WorkingLine who="Claude" />
@@ -120,7 +121,7 @@ export default function EverydayPrototype({ state }: PrototypeProps) {
   return <EverydayPrototypeBody key={state} state={state} />;
 }
 
-function EverydayPrototypeBody({ state }: PrototypeProps) {
+function EverydayPrototypeBody({ state }: Pick<PrototypeProps, "state">) {
   const [pendingPrompt, setPendingPrompt] = useState<{
     sourceTitle: string;
     message: string;
@@ -148,10 +149,7 @@ function EverydayPrototypeBody({ state }: PrototypeProps) {
         <EverydayFrame
           agentReply="You have a two-hour open block right after the pipeline review before your 1:1 with Priya."
           card={
-            <ComponentBlockView
-              block={CALENDAR_TODAY_BLOCK}
-              provenance={CALENDAR_PROVENANCE}
-            />
+            <ComponentBlockView block={CALENDAR_TODAY_BLOCK} provenance={CALENDAR_PROVENANCE} />
           }
           prompt="What's on my calendar today?"
           sessionTitle="Daily briefing"
@@ -178,10 +176,7 @@ function EverydayPrototypeBody({ state }: PrototypeProps) {
         <EverydayFrame
           agentReply="It left the Prior Velho depot this morning and needs a signature at reception when the courier arrives this afternoon."
           card={
-            <ComponentBlockView
-              block={PACKAGE_TRACKING_BLOCK}
-              provenance={SHIPPING_PROVENANCE}
-            />
+            <ComponentBlockView block={PACKAGE_TRACKING_BLOCK} provenance={SHIPPING_PROVENANCE} />
           }
           prompt="Where is my package?"
           sessionTitle="Deliveries"
@@ -246,10 +241,7 @@ function EverydayPrototypeBody({ state }: PrototypeProps) {
         <EverydayFrame
           agentReply="The short workspace clip outperformed text posts by more than two-to-one on both impressions and clicks."
           card={
-            <ComponentBlockView
-              block={SOCIAL_PERFORMANCE_BLOCK}
-              provenance={BUFFER_PROVENANCE}
-            />
+            <ComponentBlockView block={SOCIAL_PERFORMANCE_BLOCK} provenance={BUFFER_PROVENANCE} />
           }
           prompt="How did last week's posts perform?"
           sessionTitle="Weekly social review"
@@ -277,10 +269,7 @@ function EverydayPrototypeBody({ state }: PrototypeProps) {
         <EverydayFrame
           agentReply="Cantinho and Prado both still have tables around 20:00; Taberna is walk-in only so arrive early if you pick it."
           card={
-            <ComponentBlockView
-              block={RESTAURANT_PICKS_BLOCK}
-              provenance={PLACES_PROVENANCE}
-            />
+            <ComponentBlockView block={RESTAURANT_PICKS_BLOCK} provenance={PLACES_PROVENANCE} />
           }
           prompt="Find dinner for 4 near Chiado tonight"
           sessionTitle="Dinner in Lisbon"
@@ -335,12 +324,7 @@ function EverydayPrototypeBody({ state }: PrototypeProps) {
       return (
         <EverydayFrame
           agentReply="Mild afternoon with a cooler drop after sunset — a light jacket is plenty if you are heading out tonight."
-          card={
-            <ComponentBlockView
-              block={WEATHER_LISBON_BLOCK}
-              provenance={WEATHER_PROVENANCE}
-            />
-          }
+          card={<ComponentBlockView block={WEATHER_LISBON_BLOCK} provenance={WEATHER_PROVENANCE} />}
           prompt="What's the temperature in Lisbon?"
           sessionTitle="Lisbon weather"
           toolRow={{

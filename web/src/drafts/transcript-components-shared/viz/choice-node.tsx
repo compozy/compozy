@@ -110,7 +110,12 @@ export function ChoiceNodeView({
                     {option.title}
                   </span>
                   {option.recommended ? (
-                    <Pill className="rounded-xxs px-1.5 font-medium" form="tint" size="xs" tone="info">
+                    <Pill
+                      className="rounded-xxs px-1.5 font-medium"
+                      form="tint"
+                      size="xs"
+                      tone="info"
+                    >
                       Recommended
                     </Pill>
                   ) : null}

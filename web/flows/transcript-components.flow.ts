@@ -273,7 +273,11 @@ export const flow = defineFlow({
     ["everyday-calendar", "content-calendar", { on: "Plan next week's posts" }],
     ["content-calendar", "content-launch-post", { on: "Draft Monday launch post" }],
     ["content-launch-post", "content-social", { on: "Review last week's post reach" }],
-    ["content-launch-post", "send-dialog", { on: "Send active variant to session", kind: "overlay" }],
+    [
+      "content-launch-post",
+      "send-dialog",
+      { on: "Send active variant to session", kind: "overlay" },
+    ],
     ["everyday-calendar", "research-sources", { on: "Check EU AI Act updates" }],
     ["everyday-calendar", "decision-choose-plan", { on: "Compare hosting tiers" }],
     ["decision-choose-plan", "send-dialog", { on: "Pick plan option", kind: "overlay" }],

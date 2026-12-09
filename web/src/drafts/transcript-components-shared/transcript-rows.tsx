@@ -15,7 +15,7 @@ import {
 } from "@compozy/ui";
 
 import { ExpandedToolContent } from "@/systems/session/components/tool-renderers/expanded-tool-content";
-import { resolveToolDisplay } from "@/systems/session/lib/tool-display";
+import { resolveToolDisplay, type ToolDisplay } from "@/systems/session/lib/tool-display";
 import type { ToolUseResult, UIMessage } from "@/systems/session/types";
 
 import { ExtensionMark } from "./extension-mark";
@@ -72,45 +72,68 @@ export interface TranscriptToolRowProps {
   attachedDensity?: "card" | "notice";
 }
 
-/**
- * Draft-safe tool row built from `@compozy/ui` `ToolCallRow` + `resolveToolDisplay` +
- * `ExpandedToolContent`. Mirrors production `SessionToolCallRow` without touching the network.
- */
-export function TranscriptToolRow({
+const ABSORBED_STAT = <span className="text-subtle">failed</span>;
+
+interface ToolRowDisplay {
+  failed: boolean;
+  verb: string;
+  preview?: string;
+  previewVariant: "chip" | "code" | "text";
+  icon: ToolDisplay["icon"];
+  stat?: ReactNode;
+  statLabel?: string;
+}
+
+/** Resolves verb, preview, and stat like production `SessionToolCallRow` (ADR-009). */
+function toolRowDisplay({
   toolName,
   verb,
   preview,
   previewVariant,
-  extensionId,
-  extensionTitle,
-  status = "success",
+  status,
   stat,
   statLabel,
   input,
-  result,
   errorMessage,
-  defaultExpanded = false,
-  onRail = false,
-  attached,
-  attachedDensity = "card",
-}: TranscriptToolRowProps) {
+}: Pick<
+  TranscriptToolRowProps,
+  | "toolName"
+  | "verb"
+  | "preview"
+  | "previewVariant"
+  | "stat"
+  | "statLabel"
+  | "input"
+  | "errorMessage"
+> & { status: ToolCallStatus }): ToolRowDisplay {
   const tense = status === "pending" || status === "running" ? "active" : "past";
   const display = resolveToolDisplay({ toolName, args: input }, tense);
   const failed = status === "failed" || status === "absorbed";
+  const absorbed = status === "absorbed";
+  const fallbackPreview = failed
+    ? (errorMessage?.split(/\r?\n/u)[0] ?? "Tool call failed")
+    : display.target;
+  const fallbackVariant =
+    failed && !preview ? "text" : display.targetKind === "text" ? "text" : "chip";
+  return {
+    failed,
+    verb: verb ?? display.verb,
+    preview: preview ?? fallbackPreview,
+    previewVariant: previewVariant ?? fallbackVariant,
+    icon: display.icon,
+    // Absorbed failures carry the subtle `"failed"` word.
+    stat: stat ?? (absorbed ? ABSORBED_STAT : undefined),
+    statLabel: statLabel ?? (absorbed ? "failed" : undefined),
+  };
+}
 
-  const resolvedVerb = verb ?? display.verb;
-  const resolvedPreview =
-    preview ??
-    (failed ? (errorMessage?.split(/\r?\n/u)[0] ?? "Tool call failed") : display.target);
-  const resolvedPreviewVariant =
-    previewVariant ?? (failed && !preview ? "text" : display.targetKind === "text" ? "text" : "chip");
-
-  // Mirror `SessionToolCallRow` (ADR-009): absorbed failures carry the subtle `"failed"` word.
-  const resolvedStat =
-    stat ?? (status === "absorbed" ? <span className="text-subtle">failed</span> : undefined);
-  const resolvedStatLabel = statLabel ?? (status === "absorbed" ? "failed" : undefined);
-
-  const uiMessage: UIMessage = {
+function toolRowMessage(
+  toolName: string,
+  failed: boolean,
+  input?: Record<string, unknown>,
+  result?: ToolUseResult
+): UIMessage {
+  return {
     id: `msg-${toolName}`,
     role: "tool_result",
     content: "",
@@ -120,21 +143,45 @@ export function TranscriptToolRow({
     toolError: failed,
     timestamp: 1_765_290_600_000,
   };
+}
 
-  const icon = onRail
-    ? null
-    : extensionId
-      ? (
-          <ExtensionMark
-            className="size-3.5 text-subtle"
-            extensionId={extensionId}
-            extensionTitle={extensionTitle ?? extensionId}
-            size="xs"
-          />
-        )
-      : display.icon;
+function AttachedBlock({ density, children }: { density: "card" | "notice"; children: ReactNode }) {
+  return (
+    <div
+      className={cn(
+        "pl-0 @[460px]/transcript:pl-transcript-detail-indent",
+        density === "notice" ? "mt-1" : "mt-2"
+      )}
+      data-slot="transcript-attached-block"
+    >
+      {children}
+    </div>
+  );
+}
 
-  const copyPayload = formatCopyPayload(toolName, input, result, errorMessage);
+/**
+ * Draft-safe tool row built from `@compozy/ui` `ToolCallRow` + `resolveToolDisplay` +
+ * `ExpandedToolContent`. Mirrors production `SessionToolCallRow` without touching the network.
+ */
+export function TranscriptToolRow({
+  status = "success",
+  defaultExpanded = false,
+  onRail = false,
+  attached,
+  attachedDensity = "card",
+  ...props
+}: TranscriptToolRowProps) {
+  const { toolName, extensionId, extensionTitle, input, result, errorMessage } = props;
+  const row = toolRowDisplay({ ...props, status });
+  const extensionIcon = extensionId ? (
+    <ExtensionMark
+      className="size-3.5 text-subtle"
+      extensionId={extensionId}
+      extensionTitle={extensionTitle ?? extensionId}
+      size="xs"
+    />
+  ) : null;
+  const icon = onRail ? null : (extensionIcon ?? row.icon);
   const hasBody = Boolean(input || result || errorMessage);
 
   return (
@@ -146,32 +193,24 @@ export function TranscriptToolRow({
             copiedLabel="Tool details copied"
             copyFailedLabel="Couldn't copy tool details"
             copyLabel="Copy tool details"
-            value={copyPayload}
+            value={formatCopyPayload(toolName, input, result, errorMessage)}
           />
         }
         defaultExpanded={defaultExpanded}
-        errorMessage={failed ? errorMessage : undefined}
+        errorMessage={row.failed ? errorMessage : undefined}
         icon={icon}
-        preview={resolvedPreview ? <span title={resolvedPreview}>{resolvedPreview}</span> : undefined}
-        previewVariant={resolvedPreviewVariant}
-        stat={resolvedStat}
-        statLabel={resolvedStatLabel}
+        preview={row.preview ? <span title={row.preview}>{row.preview}</span> : undefined}
+        previewVariant={row.previewVariant}
+        stat={row.stat}
+        statLabel={row.statLabel}
         status={status}
-        toolName={resolvedVerb}
+        toolName={row.verb}
       >
-        {hasBody ? <ExpandedToolContent message={uiMessage} /> : null}
+        {hasBody ? (
+          <ExpandedToolContent message={toolRowMessage(toolName, row.failed, input, result)} />
+        ) : null}
       </ToolCallRow>
-      {attached ? (
-        <div
-          className={cn(
-            "pl-0 @[460px]/transcript:pl-transcript-detail-indent",
-            attachedDensity === "notice" ? "mt-1" : "mt-2"
-          )}
-          data-slot="transcript-attached-block"
-        >
-          {attached}
-        </div>
-      ) : null}
+      {attached ? <AttachedBlock density={attachedDensity}>{attached}</AttachedBlock> : null}
     </div>
   );
 }
@@ -214,7 +253,9 @@ export function FoldedToolTurn({
         <div
           aria-hidden={!expanded}
           className={
-            expanded ? "session-fold-body session-rail mt-1 flex min-w-0 flex-col gap-0.5" : undefined
+            expanded
+              ? "session-fold-body session-rail mt-1 flex min-w-0 flex-col gap-0.5"
+              : undefined
           }
           hidden={!expanded}
           inert={!expanded}

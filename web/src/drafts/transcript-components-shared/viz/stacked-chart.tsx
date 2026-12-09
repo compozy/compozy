@@ -39,17 +39,11 @@ export function StackedChart({
   const [hidden, setHidden] = useState<ReadonlySet<number>>(() => new Set());
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
-  const colors = useMemo(
-    () => series.map((s, i) => resolveStackedColor(s, i)),
-    [series]
-  );
+  const colors = useMemo(() => series.map((s, i) => resolveStackedColor(s, i)), [series]);
 
   const fmt = (n: number) => safeFormat(v => formatMetricValue(v, format, { unit }), n);
   const axisFmt = (n: number) =>
-    safeFormat(
-      v => formatMetricValue(v, axisFormat ?? format, { compactAxis: true }),
-      n
-    );
+    safeFormat(v => formatMetricValue(v, axisFormat ?? format, { compactAxis: true }), n);
 
   const columns = useMemo(
     () =>
@@ -102,12 +96,15 @@ export function StackedChart({
     e.preventDefault();
   };
 
-  const hovered = hoverIndex !== null ? columns[hoverIndex] ?? null : null;
+  const hovered = hoverIndex !== null ? (columns[hoverIndex] ?? null) : null;
   const flipTip = hoverIndex !== null && (hoverIndex + 0.5) / Math.max(1, columns.length) > 0.5;
 
   return (
     <div
-      className={cn("@container/stacked flex w-full min-w-0 flex-col gap-3 tabular-nums", className)}
+      className={cn(
+        "@container/stacked flex w-full min-w-0 flex-col gap-3 tabular-nums",
+        className
+      )}
       data-slot="transcript-stacked-chart"
     >
       <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-2">
@@ -274,7 +271,7 @@ export function StackedChart({
                     ? "bg-surface-2/70 text-fg-2 shadow-hairline-inset hover:bg-surface-2"
                     : "bg-transparent text-faint line-through opacity-60 shadow-hairline-inset hover:opacity-85"
                 )}
-                key={`${s.label}-${i}`}
+                key={s.label}
                 onClick={() => toggleSeries(i)}
                 type="button"
               >

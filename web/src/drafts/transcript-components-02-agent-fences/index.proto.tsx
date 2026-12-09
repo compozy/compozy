@@ -201,10 +201,10 @@ function LimitFallbackTurn() {
           block={LIMIT_FALLBACK_SUMMARY_BLOCK}
           extraChildren={
             <div className="flex flex-col gap-2.5">
-              {LIMIT_FALLBACK_ISSUES.map((issueBlock, index) => (
+              {LIMIT_FALLBACK_ISSUES.map(issueBlock => (
                 <ComponentBlockView
                   block={issueBlock}
-                  key={`limit-issue-${index}`}
+                  key={issueBlock.root.id}
                   nested
                   provenance={LINEAR_PROVENANCE}
                 />
@@ -225,9 +225,7 @@ function InertRuntimeTurn() {
     <TranscriptSessionFrame galleryNote="OpenUI runtime constructs (Query, @Run, $selectedSuite) in this fence rendered nothing; only static built-in nodes appear (US-004.EC-8).">
       <UserTurn>Show the v0.9.4 failing suites and let me filter or trigger re-runs.</UserTurn>
       <div className="flex min-w-0 flex-col gap-3">
-        <AgentTurn>
-          Here is the current snapshot for `v0.9.4` on `fix/checkout-flake`:
-        </AgentTurn>
+        <AgentTurn>Here is the current snapshot for `v0.9.4` on `fix/checkout-flake`:</AgentTurn>
         <ComponentBlockView block={INERT_RUNTIME_RESULT_BLOCK} />
       </div>
     </TranscriptSessionFrame>

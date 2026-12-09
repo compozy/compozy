@@ -112,7 +112,7 @@ export function TimelineNodeView({ variant, entries }: TimelineNode["props"]) {
         className="m-0 grid list-none divide-y divide-line-soft border-y border-line-soft p-0"
         data-slot="component-block-timeline-agenda"
       >
-        {entries.map((entry, index) => {
+        {entries.map(entry => {
           const isCurrent = entry.state === "current";
           const isDone = entry.state === "done";
           const barClass = isCurrent
@@ -129,7 +129,7 @@ export function TimelineNodeView({ variant, entries }: TimelineNode["props"]) {
                 "flex min-h-12 items-start gap-3 py-2.5 transition-colors duration-100",
                 isCurrent && "-mx-2 rounded-sm bg-surface-2/60 px-2"
               )}
-              key={entry.id ?? `agenda-${index}`}
+              key={entry.id ?? `${entry.time ?? ""}-${entry.title}`}
             >
               {/* Left time rail + vertical accent bar */}
               {entry.time ? (
@@ -162,7 +162,12 @@ export function TimelineNodeView({ variant, entries }: TimelineNode["props"]) {
                     {entry.title}
                   </span>
                   {isCurrent ? (
-                    <Pill className="rounded-xxs px-1.5 font-medium" form="tint" size="xs" tone="info">
+                    <Pill
+                      className="rounded-xxs px-1.5 font-medium"
+                      form="tint"
+                      size="xs"
+                      tone="info"
+                    >
                       <Pill.Dot size="sm" tone="info" />
                       Now
                     </Pill>
@@ -197,10 +202,7 @@ export function TimelineNodeView({ variant, entries }: TimelineNode["props"]) {
   }
 
   return (
-    <ol
-      className="m-0 flex list-none flex-col p-0"
-      data-slot="component-block-timeline-steps"
-    >
+    <ol className="m-0 flex list-none flex-col p-0" data-slot="component-block-timeline-steps">
       {entries.map((entry, index) => {
         const isLast = index === entries.length - 1;
         const state = entry.state ?? "upcoming";
@@ -211,7 +213,7 @@ export function TimelineNodeView({ variant, entries }: TimelineNode["props"]) {
         return (
           <li
             className="relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 pb-4 last:pb-0"
-            key={entry.id ?? `step-${index}`}
+            key={entry.id ?? entry.title}
           >
             {/* Vertical rail column */}
             <div className="relative flex flex-col items-center self-stretch pt-0.5">
@@ -219,10 +221,7 @@ export function TimelineNodeView({ variant, entries }: TimelineNode["props"]) {
               {!isLast ? (
                 <span
                   aria-hidden="true"
-                  className={cn(
-                    "mt-1 w-px flex-1",
-                    isDone ? "bg-fg/40" : "bg-line-soft"
-                  )}
+                  className={cn("mt-1 w-px flex-1", isDone ? "bg-fg/40" : "bg-line-soft")}
                 />
               ) : null}
             </div>

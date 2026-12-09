@@ -194,7 +194,8 @@ function TableOverflowTurn() {
       prFacts={CI_RUN_TIMELINE.settledFailed.prFacts}
     >
       <UserTurn>
-        Check Sentry CHECKOUT-7Q and show which web releases are hitting the payment selector timeout.
+        Check Sentry CHECKOUT-7Q and show which web releases are hitting the payment selector
+        timeout.
       </UserTurn>
       <div className="flex min-w-0 flex-col gap-3">
         <TranscriptToolRow
@@ -214,9 +215,9 @@ function TableOverflowTurn() {
           verb="Fetched"
         />
         <AgentTurn>
-          The spike starts in `compozy-web@0.9.4+1042` (`214` events, `48` users) and `+1041`
-          (`186` events, `41` users) right after the 4-shard CI change; the earlier 98 releases
-          account for the remaining `884` events across `223` users.
+          The spike starts in `compozy-web@0.9.4+1042` (`214` events, `48` users) and `+1041` (`186`
+          events, `41` users) right after the 4-shard CI change; the earlier 98 releases account for
+          the remaining `884` events across `223` users.
         </AgentTurn>
       </div>
     </TranscriptSessionFrame>

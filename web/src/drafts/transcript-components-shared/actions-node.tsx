@@ -29,11 +29,7 @@ import {
 } from "@compozy/ui";
 
 import { TranscriptTokenIcon } from "./extension-mark";
-import type {
-  ComponentActionFeedback,
-  ExtensionLifecycleStatus,
-  TranscriptAction,
-} from "./types";
+import type { ComponentActionFeedback, ExtensionLifecycleStatus, TranscriptAction } from "./types";
 import { useActiveDraft } from "./viz/draft-node";
 
 const MAX_VISIBLE_ACTIONS = 3;
@@ -67,13 +63,7 @@ function DrawnCheckIcon({ className }: { className?: string }) {
   );
 }
 
-function CopyActionButton({
-  action,
-  dimmed,
-}: {
-  action: TranscriptAction;
-  dimmed: boolean;
-}) {
+function CopyActionButton({ action, dimmed }: { action: TranscriptAction; dimmed: boolean }) {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const draftCtx = useActiveDraft();
@@ -173,11 +163,7 @@ function ActionButton({
     );
   }
 
-  const variant = action.destructive
-    ? "destructive"
-    : isPrimary
-      ? "default"
-      : "secondary";
+  const variant = action.destructive ? "destructive" : isPrimary ? "default" : "secondary";
 
   return (
     <Button
@@ -231,7 +217,9 @@ export function ActionsNodeView({
   const remaining =
     feedback.status === "resolved"
       ? runnable.filter(item =>
-          resolvedActionId ? item.id !== resolvedActionId : item.kind === "url" || item.kind === "copy"
+          resolvedActionId
+            ? item.id !== resolvedActionId
+            : item.kind === "url" || item.kind === "copy"
         )
       : runnable;
 

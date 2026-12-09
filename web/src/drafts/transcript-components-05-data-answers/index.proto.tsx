@@ -68,10 +68,10 @@ function DataAnswerFrame({
       <div className="flex flex-col gap-3">
         {toolRow ? (
           <TranscriptToolRow
-            arg={toolRow.arg}
-            duration={toolRow.duration}
-            name={toolRow.name}
-            payload={toolRow.payload}
+            preview={toolRow.arg}
+            result={{ content: toolRow.payload }}
+            stat={toolRow.duration}
+            toolName={toolRow.name}
           />
         ) : null}
         {card}
@@ -115,9 +115,7 @@ export default function DataAnswersPrototype({ state }: PrototypeProps) {
       return (
         <DataAnswerFrame
           agentReply="Margin widened every month as revenue grew faster than fixed payroll; you can copy the table straight into a spreadsheet."
-          card={
-            <ComponentBlockView block={FINANCE_SHEET_BLOCK} provenance={SHEETS_PROVENANCE} />
-          }
+          card={<ComponentBlockView block={FINANCE_SHEET_BLOCK} provenance={SHEETS_PROVENANCE} />}
           prompt="Show me the Q3 P&L from the finance sheet"
           sessionTitle="Q3 finance close"
           toolRow={{
@@ -145,10 +143,7 @@ export default function DataAnswersPrototype({ state }: PrototypeProps) {
         <DataAnswerFrame
           agentReply="Still under the monthly cap, though the last two weeks ran above weekly pace because of extra GPU inference capacity."
           card={
-            <ComponentBlockView
-              block={BUDGET_VS_ACTUAL_BLOCK}
-              provenance={AWS_COST_PROVENANCE}
-            />
+            <ComponentBlockView block={BUDGET_VS_ACTUAL_BLOCK} provenance={AWS_COST_PROVENANCE} />
           }
           prompt="Are we over budget on cloud this month?"
           sessionTitle="December cloud spend"
@@ -233,12 +228,7 @@ export default function DataAnswersPrototype({ state }: PrototypeProps) {
       return (
         <DataAnswerFrame
           agentReply="Kestrel Health and Nordic Grid are closest to signature before year-end; both have cleared security review."
-          card={
-            <ComponentBlockView
-              block={SALES_PIPELINE_BLOCK}
-              provenance={HUBSPOT_PROVENANCE}
-            />
-          }
+          card={<ComponentBlockView block={SALES_PIPELINE_BLOCK} provenance={HUBSPOT_PROVENANCE} />}
           prompt="Pipeline by stage this quarter"
           sessionTitle="Q4 pipeline review"
           toolRow={{

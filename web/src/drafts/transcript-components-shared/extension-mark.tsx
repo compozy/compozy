@@ -67,7 +67,8 @@ import type { TranscriptIconToken } from "./types";
 
 export { SentryMark };
 
-type BrandGlyph = ComponentType<SVGProps<SVGSVGElement>>;
+/** The only props the marks receive here; brand logos narrow other SVG attributes (`mode`). */
+type BrandGlyph = ComponentType<Pick<SVGProps<SVGSVGElement>, "aria-hidden" | "className">>;
 
 const BRAND_GLYPHS: Readonly<Record<string, BrandGlyph>> = {
   linear: LinearLogo,

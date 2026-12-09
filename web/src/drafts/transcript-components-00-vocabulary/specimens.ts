@@ -23,7 +23,8 @@ export const TEXT_AND_CALLOUT_SPECIMEN: TranscriptBlock = {
           {
             type: "text",
             props: {
-              content: "Default regular (400) — body prose inside a card keeps calm reading contrast.",
+              content:
+                "Default regular (400) — body prose inside a card keeps calm reading contrast.",
               tone: "default",
               weight: "regular",
             },
@@ -201,7 +202,12 @@ export const METADATA_SPECIMEN: TranscriptBlock = {
             },
             { label: "Region", value: "EU-West · Lisbon (WET)", icon: "globe" },
             { label: "Renewal window", value: "Dec 18, 2026 · Annual billing", icon: "calendar" },
-            { label: "Security review", value: "SOC 2 Type II cleared", tone: "success", icon: "shield" },
+            {
+              label: "Security review",
+              value: "SOC 2 Type II cleared",
+              tone: "success",
+              icon: "shield",
+            },
           ],
         },
       },
@@ -216,7 +222,8 @@ export const PROGRESS_SPECIMEN: TranscriptBlock = {
     props: {
       icon: "aws",
       title: "Progress — segmented usage meter, ring & bar",
-      subtitle: "AffectUI UsageMeter segments with warnAt 80%, ProjectCard arc ring, and linear bar",
+      subtitle:
+        "AffectUI UsageMeter segments with warnAt 80%, ProjectCard arc ring, and linear bar",
     },
     children: [
       {
@@ -278,7 +285,8 @@ export const BREAKDOWN_SPECIMEN: TranscriptBlock = {
     props: {
       icon: "hubspot",
       title: "Breakdown — bar & ring variants",
-      subtitle: "AffectUI CompactBreakdown · hover cross-links bar/ring, big figure, and ranked rows",
+      subtitle:
+        "AffectUI CompactBreakdown · hover cross-links bar/ring, big figure, and ranked rows",
     },
     children: [
       {

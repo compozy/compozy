@@ -4,11 +4,18 @@
  * Every card fixture is a pure `TranscriptBlock v1` JSON tree built strictly from the 11 built-in
  * node types. Numbers agree across screens and carry thousand separators.
  */
+import {
+  COMPUTERS_PRO,
+  type ComputerFixture,
+} from "@/systems/computers/mocks/remote-computers-fixtures";
 import type { SessionPullRequestFacts } from "@/systems/session/lib/session-pull-request";
 
 import assigneeDanielImg from "./assets/assignee-daniel.jpg";
 import assigneeElenaImg from "./assets/assignee-elena.jpg";
 import type { ComponentProvenance, TranscriptBlock } from "./types";
+
+/** Linked computer fixture (`devbox` connected over SSH) for Screen 01 state 7. */
+export const DEVBOX_COMPUTER: ComputerFixture = COMPUTERS_PRO[2]!;
 
 export {
   CI_FAILURE_SUMMARY_ONE_FAILED_TEXT,
@@ -239,8 +246,16 @@ export const LINEAR_ISSUE_LONG_BLOCK: TranscriptBlock = {
             { label: "Priority", value: "High — release blocker", tone: "warning", icon: "alert" },
             { label: "Cycle", value: "Cycle 42 (Dec 2 – Dec 15)", icon: "clock" },
             { label: "Branch", value: "fix/checkout-flake", icon: "git-branch" },
-            { label: "Latest CI run", value: "#4821 · 4 of 6 jobs passed (2 failed)", icon: "workflow" },
-            { label: "Linked error", value: "Sentry CHECKOUT-7Q · 1,284 events in 24 h", icon: "sentry" },
+            {
+              label: "Latest CI run",
+              value: "#4821 · 4 of 6 jobs passed (2 failed)",
+              icon: "workflow",
+            },
+            {
+              label: "Linked error",
+              value: "Sentry CHECKOUT-7Q · 1,284 events in 24 h",
+              icon: "sentry",
+            },
           ],
         },
       },

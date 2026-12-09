@@ -127,7 +127,9 @@ function BusySessionTurn() {
         <DraftSessionQueueStrip
           onClear={() => setQueued([])}
           onEdit={(id, nextText) =>
-            setQueued(prev => prev.map(item => (item.id === id ? { ...item, text: nextText } : item)))
+            setQueued(prev =>
+              prev.map(item => (item.id === id ? { ...item, text: nextText } : item))
+            )
           }
           onRemove={id =>
             setQueued(prev =>
@@ -227,8 +229,8 @@ function SentTurn() {
       <AgentTurn>
         I see both failures in run `#4821`: `e2e-chromium` (`2m 18s`) and `e2e-webkit` (`2m 49s`)
         both hit the 15 s locator deadline on `[data-test=pay]` while shards contend on the shared
-        SQLite seed file. I&apos;ll isolate fixture seeding per Playwright worker and wait explicitly
-        for `POST /api/payments/intent` before asserting visibility.
+        SQLite seed file. I&apos;ll isolate fixture seeding per Playwright worker and wait
+        explicitly for `POST /api/payments/intent` before asserting visibility.
       </AgentTurn>
     </TranscriptSessionFrame>
   );

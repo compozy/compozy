@@ -11,20 +11,10 @@
  */
 import type { ReactNode } from "react";
 
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  HoverCard,
-  HoverCardTrigger,
-  LiveBadge,
-  cn,
-} from "@compozy/ui";
+import { Card, CardContent, HoverCard, HoverCardTrigger, cn } from "@compozy/ui";
 
 import { ActionsNodeView } from "./actions-node";
+import { ComponentBlockHeader } from "./component-block-header";
 import { COMPONENT_BLOCK_CSS } from "./component-block-styles";
 import { ExtensionMark, TranscriptTokenIcon } from "./extension-mark";
 import {
@@ -121,10 +111,11 @@ function renderNode(node: TranscriptNode, ctx: RenderContext, key: string): Reac
       if (direction === "horizontal" && isAllStatNodes(children)) {
         return <StatStripView columns={node.props.columns} key={key} stats={children} />;
       }
-      if (node.props.columns && node.props.columns >= 2) {
+      const columns = node.props.columns;
+      if (columns !== undefined && columns !== 1) {
         return (
           <div
-            className={cn("grid min-w-0", GRID_COLUMNS_CLASS[node.props.columns], gap)}
+            className={cn("grid min-w-0", GRID_COLUMNS_CLASS[columns], gap)}
             data-slot="component-block-grid"
             key={key}
           >
@@ -258,7 +249,9 @@ function NestedCardSection({
           </div>
         </div>
         {node.props.badge ? (
-          <div className={cn("min-w-0 max-w-full shrink-0", markGlyph && "pl-7.5 @[360px]/card:pl-0")}>
+          <div
+            className={cn("min-w-0 max-w-full shrink-0", markGlyph && "pl-7.5 @[360px]/card:pl-0")}
+          >
             <BadgeNodeView label={node.props.badge.label} tone={node.props.badge.tone} />
           </div>
         ) : null}
@@ -296,6 +289,127 @@ export interface ComponentBlockViewProps {
   className?: string;
 }
 
+/** Wraps a block body in the sibling `sources` ↔ `markdown` and `draft` ↔ `actions` contexts. */
+function BlockContexts({ root, children }: { root: TranscriptNode; children: ReactNode }) {
+  const sources = collectSources(root);
+  let wrapped = children;
+  if (sources) wrapped = <SourcesProvider items={sources}>{wrapped}</SourcesProvider>;
+  if (containsDraft(root)) wrapped = <DraftBodyProvider>{wrapped}</DraftBodyProvider>;
+  return <>{wrapped}</>;
+}
+
+function BlockShell({ className, children }: { className: string; children: ReactNode }) {
+  return (
+    <div className={className}>
+      <style href="transcript-component-block" precedence="default">
+        {COMPONENT_BLOCK_CSS}
+      </style>
+      {children}
+    </div>
+  );
+}
+
+const CARD_SHELL_CLASS = "@container/card w-full max-w-[640px] min-w-0";
+
+function cardHasHeader(
+  props: CardNode["props"],
+  live: ComponentLiveState,
+  provenance?: ComponentProvenance
+): boolean {
+  return Boolean(
+    props.title ||
+    props.subtitle ||
+    props.icon ||
+    props.badge ||
+    live.status === "connected" ||
+    live.status === "paused" ||
+    provenance?.sourceToolName
+  );
+}
+
+/** With `extraChildren`, a trailing `actions` node renders after them so actions stay last. */
+function splitTrailingActions(
+  children: readonly TranscriptNode[],
+  hasExtraChildren: boolean
+): { body: readonly TranscriptNode[]; trailing: TranscriptNode | null } {
+  const last = children[children.length - 1];
+  if (hasExtraChildren && last?.type === "actions") {
+    return { body: children.slice(0, -1), trailing: last };
+  }
+  return { body: children, trailing: null };
+}
+
+interface BlockBodyProps {
+  ctx: RenderContext;
+  provenance?: ComponentProvenance;
+  live: ComponentLiveState;
+  streamingCaret: boolean;
+  extraChildren?: ReactNode;
+  className?: string;
+}
+
+/** A block whose root is not a `card`: the root renders as the only body node. */
+function RootBlockCard({
+  root,
+  ctx,
+  provenance,
+  live,
+  streamingCaret,
+  extraChildren,
+  className,
+}: BlockBodyProps & { root: TranscriptNode }) {
+  return (
+    <BlockShell className={cn(CARD_SHELL_CLASS, className)}>
+      <Card className="gap-4 py-4" data-slot="component-block">
+        <CardContent className="flex flex-col gap-4 px-4">
+          <BlockContexts root={root}>
+            {renderNode(root, ctx, root.id ?? "root")}
+            {extraChildren}
+            {streamingCaret ? <StreamingCaret /> : null}
+          </BlockContexts>
+        </CardContent>
+        {provenance ? <ProvenanceFooter live={live} provenance={provenance} /> : null}
+      </Card>
+    </BlockShell>
+  );
+}
+
+/** A block whose root is a `card`: header from the card props, children as body nodes. */
+function CardBlock({
+  root,
+  ctx,
+  provenance,
+  live,
+  streamingCaret,
+  extraChildren,
+  className,
+}: BlockBodyProps & { root: CardNode }) {
+  const children = root.children ?? [];
+  const { body, trailing } = splitTrailingActions(children, Boolean(extraChildren));
+  const hasBody = children.length > 0 || Boolean(extraChildren) || streamingCaret;
+
+  return (
+    <BlockShell className={cn(CARD_SHELL_CLASS, className)}>
+      <Card className="gap-4 py-4" data-slot="component-block">
+        {cardHasHeader(root.props, live, provenance) ? (
+          <ComponentBlockHeader live={live} props={root.props} provenance={provenance} />
+        ) : null}
+        {hasBody ? (
+          <CardContent className="flex flex-col gap-4 px-4">
+            <BlockContexts root={root}>
+              {body.map((child, index) => renderNode(child, ctx, child.id ?? `node-${index}`))}
+              {extraChildren}
+              {trailing ? renderNode(trailing, ctx, trailing.id ?? "trailing-actions") : null}
+              {streamingCaret ? <StreamingCaret /> : null}
+            </BlockContexts>
+          </CardContent>
+        ) : null}
+        {provenance ? <ProvenanceFooter live={live} provenance={provenance} /> : null}
+      </Card>
+    </BlockShell>
+  );
+}
+
 export function ComponentBlockView({
   block,
   provenance,
@@ -308,152 +422,30 @@ export function ComponentBlockView({
   className,
 }: ComponentBlockViewProps) {
   const root = block.root;
-  const extensionStatus: ExtensionLifecycleStatus = provenance?.status ?? "active";
   const ctx: RenderContext = {
-    extensionStatus,
+    extensionStatus: provenance?.status ?? "active",
     actionFeedback,
     onAction,
   };
 
-  const sources = collectSources(root);
-  const hasDraft = containsDraft(root);
-  const wrapContexts = (node: ReactNode): ReactNode => {
-    let wrapped = node;
-    if (sources) wrapped = <SourcesProvider items={sources}>{wrapped}</SourcesProvider>;
-    if (hasDraft) wrapped = <DraftBodyProvider>{wrapped}</DraftBodyProvider>;
-    return wrapped;
-  };
-
   if (nested && root.type === "card") {
     return (
-      <div className={cn("min-w-0", className)}>
-        <style href="transcript-component-block" precedence="default">
-          {COMPONENT_BLOCK_CSS}
-        </style>
-        {wrapContexts(<NestedCardSection ctx={ctx} node={root} provenance={provenance} />)}
-      </div>
+      <BlockShell className={cn("min-w-0", className)}>
+        <BlockContexts root={root}>
+          <NestedCardSection ctx={ctx} node={root} provenance={provenance} />
+        </BlockContexts>
+      </BlockShell>
     );
   }
 
-  if (root.type !== "card") {
-    return (
-      <div className={cn("@container/card w-full max-w-[640px] min-w-0", className)}>
-        <style href="transcript-component-block" precedence="default">
-          {COMPONENT_BLOCK_CSS}
-        </style>
-        <Card className="gap-4 py-4" data-slot="component-block">
-          <CardContent className="flex flex-col gap-4 px-4">
-            {wrapContexts(
-              <>
-                {renderNode(root, ctx, root.id ?? "root")}
-                {extraChildren}
-                {streamingCaret ? <StreamingCaret /> : null}
-              </>
-            )}
-          </CardContent>
-          {provenance ? <ProvenanceFooter live={live} provenance={provenance} /> : null}
-        </Card>
-      </div>
-    );
-  }
-
-  const { title, subtitle, icon, badge } = root.props;
-  const children = root.children ?? [];
-  const trailingActions =
-    extraChildren && children.length > 0 && children[children.length - 1]?.type === "actions"
-      ? children[children.length - 1]!
-      : null;
-  const bodyChildren = trailingActions ? children.slice(0, -1) : children;
-  const hasLiveHeader = live.status === "connected" || live.status === "paused";
-  const hasHeader = Boolean(
-    title || subtitle || icon || badge || hasLiveHeader || provenance?.sourceToolName
-  );
-
-  return (
-    <div className={cn("@container/card w-full max-w-[640px] min-w-0", className)}>
-      <style href="transcript-component-block" precedence="default">
-        {COMPONENT_BLOCK_CSS}
-      </style>
-      <Card className="gap-4 py-4" data-slot="component-block">
-        {hasHeader ? (
-          <CardHeader className="grid-cols-1 gap-x-3 gap-y-0.5 px-4 has-data-[slot=card-action]:grid-cols-1 @[380px]/card:has-data-[slot=card-action]:grid-cols-[1fr_auto]">
-            <div className="flex min-w-0 items-start gap-2.5">
-              {icon ? (
-                <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center text-muted-foreground">
-                  <TranscriptTokenIcon className="size-5" token={icon} />
-                </span>
-              ) : provenance ? (
-                <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center">
-                  <ExtensionMark
-                    extensionId={provenance.extensionId}
-                    extensionTitle={provenance.extensionTitle}
-                    size="md"
-                  />
-                </span>
-              ) : null}
-              <div className="grid min-w-0 flex-1 gap-0.5">
-                {title ? (
-                  <CardTitle className="text-item-title leading-5 font-medium tracking-normal text-fg-strong [overflow-wrap:anywhere]">
-                    {title}
-                  </CardTitle>
-                ) : null}
-                {subtitle || provenance?.sourceToolName ? (
-                  <CardDescription className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-meta leading-4 text-muted-foreground">
-                    {subtitle ? (
-                      <span className="min-w-0 [overflow-wrap:anywhere]">{subtitle}</span>
-                    ) : null}
-                    {subtitle && provenance?.sourceToolName ? (
-                      <span aria-hidden="true" className="text-faint">
-                        ·
-                      </span>
-                    ) : null}
-                    {provenance?.sourceToolName ? (
-                      <span className="inline-flex items-center gap-1 text-transcript-caption text-subtle">
-                        from{" "}
-                        <code className="font-mono text-mono-id text-muted-foreground">
-                          {provenance.sourceToolName}
-                        </code>
-                      </span>
-                    ) : null}
-                  </CardDescription>
-                ) : null}
-              </div>
-            </div>
-            {badge || hasLiveHeader ? (
-              <CardAction
-                className={cn(
-                  "col-start-1 row-span-1 row-start-2 flex min-w-0 max-w-full flex-wrap items-center gap-2 justify-self-start pt-1.5 @[380px]/card:col-start-2 @[380px]/card:row-span-2 @[380px]/card:row-start-1 @[380px]/card:justify-self-end @[380px]/card:pt-0.5",
-                  (icon || provenance) && "pl-7.5 @[380px]/card:pl-0"
-                )}
-              >
-                {live.status === "connected" ? (
-                  <LiveBadge label="Live" pulse tone="success" />
-                ) : live.status === "paused" ? (
-                  <LiveBadge label="Live updates paused" pulse={false} tone="neutral" />
-                ) : null}
-                {badge ? <BadgeNodeView label={badge.label} tone={badge.tone} /> : null}
-              </CardAction>
-            ) : null}
-          </CardHeader>
-        ) : null}
-        {children.length > 0 || extraChildren || streamingCaret ? (
-          <CardContent className="flex flex-col gap-4 px-4">
-            {wrapContexts(
-              <>
-                {bodyChildren.map((child, index) =>
-                  renderNode(child, ctx, child.id ?? `node-${index}`)
-                )}
-                {extraChildren}
-                {trailingActions
-                  ? renderNode(trailingActions, ctx, trailingActions.id ?? "trailing-actions")
-                  : null}
-                {streamingCaret ? <StreamingCaret /> : null}
-              </>
-            )}
-          </CardContent>
-        ) : null}
-        {provenance ? <ProvenanceFooter live={live} provenance={provenance} /> : null}
-      </Card>
-    </div>
-  );
+  const bodyProps: BlockBodyProps = {
+    ctx,
+    provenance,
+    live,
+    streamingCaret,
+    extraChildren,
+    className,
+  };
+  if (root.type !== "card") return <RootBlockCard root={root} {...bodyProps} />;
+  return <CardBlock root={root} {...bodyProps} />;
 }

@@ -10,6 +10,28 @@ import type { GoodWhen, NumericFormat, TranscriptTone } from "../types";
 export const isFiniteNumber = (n: unknown): n is number =>
   typeof n === "number" && Number.isFinite(n);
 
+/** Hoisted `Intl` formatters: at most N fraction digits, indexed by N (0–2). */
+const MAX_FRACTION_FORMATS: readonly Intl.NumberFormat[] = [
+  new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }),
+  new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }),
+  new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }),
+];
+
+const maxFractionFormat = (digits: number): Intl.NumberFormat =>
+  MAX_FRACTION_FORMATS[digits] ?? MAX_FRACTION_FORMATS[1]!;
+
+const CURRENCY_WHOLE = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0,
+});
+
+const CURRENCY_CENTS = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+const SHORT_DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+
 /** Replaces ASCII hyphen-minus at the start of formatted numbers with Unicode minus (`−`). */
 export const withRealMinus = (text: string): string => text.replace(/^-/u, "\u2212");
 
@@ -82,11 +104,7 @@ function formatCurrency(n: number, code: "USD" | "EUR", compactAxis: boolean): s
     if (abs >= 1000) return `${sign}${symbol}${+(abs / 1000).toFixed(abs >= 10000 ? 0 : 1)}k`;
   }
   const hasCents = !Number.isInteger(abs) && abs < 1000;
-  const digits = hasCents ? 2 : 0;
-  const formatted = new Intl.NumberFormat("en-US", {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(abs);
+  const formatted = (hasCents ? CURRENCY_CENTS : CURRENCY_WHOLE).format(abs);
   return `${sign}${symbol}${formatted}`;
 }
 
@@ -129,10 +147,16 @@ export function formatMetricValue(
       break;
     case "percent": {
       const abs = Math.abs(value);
-      const digits = compactAxis ? (Number.isInteger(value) ? 0 : 1) : abs >= 100 ? 0 : abs > 0 && abs < 1 ? 2 : 1;
-      out = `${withRealMinus(
-        new Intl.NumberFormat("en-US", { maximumFractionDigits: digits }).format(value)
-      )}%`;
+      const digits = compactAxis
+        ? Number.isInteger(value)
+          ? 0
+          : 1
+        : abs >= 100
+          ? 0
+          : abs > 0 && abs < 1
+            ? 2
+            : 1;
+      out = `${withRealMinus(maxFractionFormat(digits).format(value))}%`;
       break;
     }
     case "duration":
@@ -145,9 +169,7 @@ export function formatMetricValue(
       out = `${withRealMinus(String(Math.round(value)))}${compactAxis ? "°" : "\u00a0°F"}`;
       break;
     case "date":
-      out = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(
-        new Date(value)
-      );
+      out = SHORT_DATE.format(new Date(value));
       break;
     default:
       out = compactAxis
@@ -186,9 +208,7 @@ export function computeDeltaFromPrevious(
   const direction: "up" | "down" = rawChange > 0 ? "up" : "down";
   const good = (direction === "up") === (goodWhen === "up");
   const digits = abs >= 100 ? 0 : abs < 1 ? 2 : 1;
-  const formattedAbs = new Intl.NumberFormat("en-US", { maximumFractionDigits: digits }).format(
-    abs
-  );
+  const formattedAbs = maxFractionFormat(digits).format(abs);
   return {
     direction,
     text: isRate ? `${formattedAbs}\u00a0pts` : `${formattedAbs}%`,

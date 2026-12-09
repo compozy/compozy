@@ -52,15 +52,15 @@ inputs and fails on a secret default or an unlisted binding name.
 `compozy extension init <name> --template <template> [--dir <path>]` writes source plus
 `package.json` or `go.mod` and nothing else.
 
-| Template               | Use for                                                            |
-| ---------------------- | ------------------------------------------------------------------ |
-| `tool-provider-ts`     | Agent-callable tools in TypeScript (default).                      |
-| `tool-provider-go`     | Agent-callable tools in Go.                                        |
-| `transcript-component-ts` | A static transcript component and a bound tool in TypeScript. |
-| `transcript-component-go` | A static transcript component and a bound tool in Go. |
-| `view-provider-ts`     | A programmable palette view with React.                            |
-| `loop-watch-source-go` | The `loop.watch_source` provide surface.                           |
-| `heartbeat-source-go`  | Check-in source polling with bounded keyed items and opaque state. |
+| Template                  | Use for                                                            |
+| ------------------------- | ------------------------------------------------------------------ |
+| `tool-provider-ts`        | Agent-callable tools in TypeScript (default).                      |
+| `tool-provider-go`        | Agent-callable tools in Go.                                        |
+| `transcript-component-ts` | A static transcript component and a bound tool in TypeScript.      |
+| `transcript-component-go` | A static transcript component and a bound tool in Go.              |
+| `view-provider-ts`        | A programmable palette view with React.                            |
+| `loop-watch-source-go`    | The `loop.watch_source` provide surface.                           |
+| `heartbeat-source-go`     | Check-in source polling with bounded keyed items and opaque state. |
 
 ## Declaration Shape
 
@@ -171,15 +171,15 @@ available through direct read methods, but must be unarchived before a prompt or
 
 Closed set, validated at build, install, and load.
 
-| Provide             | Extension must implement                                | Public |
-| ------------------- | ------------------------------------------------------- | ------ |
-| `tool.provider`     | `provide_tools`, `tools/call`                           | yes    |
-| `model.source`      | `models/list`                                           | yes    |
-| `loop.watch_source` | `watch/poll`                                            | yes    |
-| `heartbeat.source`  | `heartbeat/source_poll`                                 | yes    |
-| `view.provider`     | `view/open`, `view/event`, `view/close`                 | yes    |
-| `transcript.component_provider` | `component/render` | experimental |
-| `forge.provider`    | `forge/capabilities`, `forge/status`, `forge/pr_create` | yes    |
+| Provide                         | Extension must implement                                | Public       |
+| ------------------------------- | ------------------------------------------------------- | ------------ |
+| `tool.provider`                 | `provide_tools`, `tools/call`                           | yes          |
+| `model.source`                  | `models/list`                                           | yes          |
+| `loop.watch_source`             | `watch/poll`                                            | yes          |
+| `heartbeat.source`              | `heartbeat/source_poll`                                 | yes          |
+| `view.provider`                 | `view/open`, `view/event`, `view/close`                 | yes          |
+| `transcript.component_provider` | `component/render`                                      | experimental |
+| `forge.provider`                | `forge/capabilities`, `forge/status`, `forge/pr_create` | yes          |
 
 Missing a required service method fails the build.
 

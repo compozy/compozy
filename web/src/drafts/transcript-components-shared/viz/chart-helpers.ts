@@ -78,11 +78,7 @@ export function computeTrendGeometry(options: {
   const span = max - min || 1;
 
   const yOf = (v: number) =>
-    spark
-      ? sHi === sLo
-        ? 50
-        : 10 + ((sHi - v) / (sHi - sLo)) * 80
-      : ((max - v) / span) * 100;
+    spark ? (sHi === sLo ? 50 : 10 + ((sHi - v) / (sHi - sLo)) * 80) : ((max - v) / span) * 100;
 
   const zeroY = spark ? 100 : Math.min(100, Math.max(0, yOf(0)));
   const ys = values.map(row => row.map(v => (v === null ? null : yOf(v))));

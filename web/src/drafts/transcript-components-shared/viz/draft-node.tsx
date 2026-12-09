@@ -6,7 +6,7 @@
  * quiet surface. Exposes `DraftBodyContext` so sibling card `actions` (`Copy`, `Send to session`)
  * always operate on whichever variant the operator currently selected.
  */
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { Markdown, cn } from "@compozy/ui";
 
@@ -26,17 +26,18 @@ export function DraftBodyProvider({ children }: { children: ReactNode }) {
     label: null,
   });
 
-  const setActiveDraft = (body: string, label: string | null) => {
-    setState(prev => (prev.body === body && prev.label === label ? prev : { body, label }));
-  };
-
-  return (
-    <DraftContext.Provider
-      value={{ activeBody: state.body, activeLabel: state.label, setActiveDraft }}
-    >
-      {children}
-    </DraftContext.Provider>
+  const value = useMemo<DraftContextValue>(
+    () => ({
+      activeBody: state.body,
+      activeLabel: state.label,
+      setActiveDraft: (body, label) => {
+        setState(prev => (prev.body === body && prev.label === label ? prev : { body, label }));
+      },
+    }),
+    [state]
   );
+
+  return <DraftContext value={value}>{children}</DraftContext>;
 }
 
 export function useActiveDraft(): DraftContextValue | null {
@@ -55,7 +56,7 @@ export function DraftNodeView({ kind, fields, body, variants }: DraftNode["props
 
   const activeVariant =
     variants && variants.length > 0
-      ? variants.find(v => v.id === selectedId) ?? variants[0]!
+      ? (variants.find(v => v.id === selectedId) ?? variants[0]!)
       : null;
 
   const shownFields = activeVariant?.fields ?? fields;
@@ -108,10 +109,10 @@ export function DraftNodeView({ kind, fields, body, variants }: DraftNode["props
 
           {shownFields.length > 0 ? (
             <dl className="m-0 grid gap-y-1">
-              {shownFields.map((field, index) => (
+              {shownFields.map(field => (
                 <div
                   className="grid grid-cols-[minmax(56px,auto)_minmax(0,1fr)] items-baseline gap-x-3 text-meta leading-5"
-                  key={`${field.label}-${index}`}
+                  key={field.label}
                 >
                   <dt className="truncate text-subtle">{field.label}</dt>
                   <dd className="m-0 min-w-0 truncate font-medium text-fg" title={field.value}>

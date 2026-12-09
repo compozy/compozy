@@ -138,8 +138,7 @@ export function SendToSessionDialog({
         isPending
           ? {
               "aria-busy": true,
-              className:
-                "relative disabled:bg-primary disabled:text-primary-foreground",
+              className: "relative disabled:bg-primary disabled:text-primary-foreground",
             }
           : undefined
       }

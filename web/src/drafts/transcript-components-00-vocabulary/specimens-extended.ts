@@ -22,7 +22,8 @@ export const CHART_LINE_AND_AREA_SPECIMEN: TranscriptBlock = {
     props: {
       icon: "chart-bar",
       title: "Chart — line (current vs previous) & area",
-      subtitle: "AffectUI TrendChart · neutral viz ink · dashed previous period · direct end labels",
+      subtitle:
+        "AffectUI TrendChart · neutral viz ink · dashed previous period · direct end labels",
     },
     children: [
       {
@@ -123,10 +124,7 @@ export const CHART_SPARKLINE_HEATMAP_EMPTY_SPECIMEN: TranscriptBlock = {
         props: {
           kind: "heatmap",
           labels: ["2", "3", "4", "5", "6", "7", "8", "9"],
-          tooltipLabels: [
-            "Dec 2", "Dec 3", "Dec 4", "Dec 5",
-            "Dec 6", "Dec 7", "Dec 8", "Dec 9",
-          ],
+          tooltipLabels: ["Dec 2", "Dec 3", "Dec 4", "Dec 5", "Dec 6", "Dec 7", "Dec 8", "Dec 9"],
           unit: "calls",
           series: [
             { label: "sheets", values: [4, 7, 12, 9, 0, 2, 11, 14] },

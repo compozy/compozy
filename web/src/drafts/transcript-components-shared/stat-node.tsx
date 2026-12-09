@@ -9,7 +9,7 @@
  * - `size="md"` (20 px weight-500 `tabular-nums`, optional 14 px icon + sparkline).
  * - Live motion: numeric values roll smoothly over 720 ms ONLY on subsequent updates, never on mount.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Metric, cn, type MetricTone } from "@compozy/ui";
 
@@ -41,10 +41,7 @@ interface ParsedDelta {
   good?: boolean | null;
 }
 
-function parseDelta(
-  raw: string,
-  goodWhen?: GoodWhen
-): ParsedDelta {
+function parseDelta(raw: string, goodWhen?: GoodWhen): ParsedDelta {
   const trimmed = raw.trim();
   const [head, ...rest] = trimmed.split(/\s+/u);
   const pillSource = head ?? trimmed;
@@ -103,11 +100,7 @@ function deltaToneClass(
     : "bg-destructive-tint text-destructive";
 }
 
-function formatStatValue(
-  value: string | number,
-  format?: NumericFormat,
-  unit?: string
-): string {
+function formatStatValue(value: string | number, format?: NumericFormat, unit?: string): string {
   if (typeof value === "number") {
     if (!isFiniteNumber(value)) return "—";
     return safeFormat(n => formatMetricValue(n, format ?? "number", { unit }), value);
@@ -210,27 +203,8 @@ function resolveDelta(props: StatNode["props"]): ParsedDelta | null {
   return null;
 }
 
-export function StatNodeView(props: StatNode["props"] & { grouped?: boolean }) {
-  const {
-    label,
-    value,
-    format,
-    unit,
-    spark,
-    sparkLabels,
-    size = "md",
-    icon,
-    caption,
-    tone,
-    grouped = false,
-  } = props;
-
-  const formatted = formatStatValue(value, format, unit);
-  const { display, swapKey } = useRollingStatText(formatted);
-  const parsed = resolveDelta(props);
-  const metricTone: MetricTone = !parsed && tone ? (METRIC_TONE[tone] ?? "default") : "default";
-
-  const deltaNode = parsed ? (
+function StatDelta({ parsed, tone }: { parsed: ParsedDelta; tone?: TranscriptTone }) {
+  return (
     <span className="inline-flex max-w-full flex-wrap items-center gap-1.5">
       <span
         className={cn(
@@ -245,68 +219,105 @@ export function StatNodeView(props: StatNode["props"] & { grouped?: boolean }) {
         <span className="truncate text-transcript-caption text-subtle">{parsed.contextText}</span>
       ) : null}
     </span>
-  ) : undefined;
+  );
+}
 
-  const sparkNode =
-    spark && spark.length > 1 ? (
-      <TrendChart
-        axis={false}
-        format={format}
-        height={size === "hero" ? 44 : 30}
-        label={label}
-        labels={sparkLabels ?? spark.map((_, i) => `#${i + 1}`)}
-        series={[{ label, values: spark }]}
-        unit={unit}
-        variant="sparkline"
-      />
-    ) : null;
+type StatViewProps = StatNode["props"] & { grouped?: boolean };
 
-  // Hero stat: one unboxed focal point (`aui-weather`, balances, MRR, open task count).
-  if (size === "hero") {
-    return (
-      <div
-        className="flex min-w-0 flex-col gap-2 @[400px]/card:flex-row @[400px]/card:items-end @[400px]/card:justify-between"
-        data-slot="component-block-stat-hero"
-      >
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 text-meta font-normal text-muted-foreground">
-            {icon ? <TranscriptTokenIcon className="size-4 text-subtle" token={icon} /> : null}
-            <span className="truncate">{label}</span>
-          </div>
-          <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
-            <span
-              className={cn(
-                "text-[32px] leading-9 font-medium tracking-tight text-fg-strong tabular-nums",
-                swapKey > 0 && "tcb-live-swap"
-              )}
-              key={swapKey}
-            >
-              {display}
-            </span>
-            {deltaNode}
-          </div>
-          {caption ? (
-            <p className="m-0 mt-1 text-small-body leading-5 text-muted-foreground [overflow-wrap:anywhere]">
-              {caption}
-            </p>
-          ) : null}
+function StatSpark({
+  spark,
+  sparkLabels,
+  label,
+  format,
+  unit,
+  size,
+}: Pick<StatViewProps, "sparkLabels" | "label" | "format" | "unit" | "size"> & {
+  spark: readonly number[];
+}) {
+  return (
+    <TrendChart
+      axis={false}
+      format={format}
+      height={size === "hero" ? 44 : 30}
+      label={label}
+      labels={sparkLabels ?? spark.map((_, i) => `#${i + 1}`)}
+      series={[{ label, values: spark }]}
+      unit={unit}
+      variant="sparkline"
+    />
+  );
+}
+
+function sparkValues(spark?: readonly number[]): readonly number[] | null {
+  return spark && spark.length > 1 ? spark : null;
+}
+
+interface StatBodyProps {
+  props: StatViewProps;
+  display: string;
+  swapKey: number;
+  delta: ReactNode;
+}
+
+/** Hero stat: one unboxed focal point (`aui-weather`, balances, MRR, open task count). */
+function HeroStat({ props, display, swapKey, delta }: StatBodyProps) {
+  const { label, icon, caption } = props;
+  const spark = sparkValues(props.spark);
+  return (
+    <div
+      className="flex min-w-0 flex-col gap-2 @[400px]/card:flex-row @[400px]/card:items-end @[400px]/card:justify-between"
+      data-slot="component-block-stat-hero"
+    >
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 text-meta font-normal text-muted-foreground">
+          {icon ? <TranscriptTokenIcon className="size-4 text-subtle" token={icon} /> : null}
+          <span className="truncate">{label}</span>
         </div>
-        {sparkNode ? (
-          <div className="w-full shrink-0 @[400px]/card:w-36">{sparkNode}</div>
+        <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
+          <span
+            className={cn(
+              "text-[32px] leading-9 font-medium tracking-tight text-fg-strong tabular-nums",
+              swapKey > 0 && "tcb-live-swap"
+            )}
+            key={swapKey}
+          >
+            {display}
+          </span>
+          {delta}
+        </div>
+        {caption ? (
+          <p className="m-0 mt-1 text-small-body leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+            {caption}
+          </p>
         ) : null}
       </div>
-    );
-  }
+      {spark ? (
+        <div className="w-full shrink-0 @[400px]/card:w-36">
+          <StatSpark {...props} spark={spark} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
-  const labelNode = icon ? (
+function StatLabel({ label, icon }: { label: string; icon: NonNullable<StatViewProps["icon"]> }) {
+  return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
       <TranscriptTokenIcon className="size-3.5 shrink-0 text-subtle" token={icon} />
       <span className="truncate">{label}</span>
     </span>
-  ) : (
-    label
   );
+}
 
+function TileStat({
+  props,
+  display,
+  swapKey,
+  delta,
+  metricTone,
+}: StatBodyProps & { metricTone: MetricTone }) {
+  const { label, icon, caption, grouped = false } = props;
+  const spark = sparkValues(props.spark);
   return (
     <div
       className={cn(
@@ -319,10 +330,10 @@ export function StatNodeView(props: StatNode["props"] & { grouped?: boolean }) {
     >
       <Metric
         className="gap-1 bg-transparent p-0 [box-shadow:none] [&_[data-slot=metric-label]]:text-eyebrow [&_[data-slot=metric-label]]:font-normal [&_[data-slot=metric-label]]:text-subtle [&_[data-slot=metric-subtext]]:flex [&_[data-slot=metric-subtext]]:items-center [&_[data-slot=metric-subtext]]:overflow-visible [&_[data-slot=metric-value]]:font-medium"
-        label={labelNode}
+        label={icon ? <StatLabel icon={icon} label={label} /> : label}
         labelCase="sentence"
         size="default"
-        subtext={deltaNode}
+        subtext={delta}
         tone={metricTone}
         value={
           <span className={swapKey > 0 ? "tcb-live-swap" : undefined} key={swapKey}>
@@ -333,9 +344,26 @@ export function StatNodeView(props: StatNode["props"] & { grouped?: boolean }) {
       {caption ? (
         <p className="m-0 text-transcript-caption leading-4 text-subtle">{caption}</p>
       ) : null}
-      {sparkNode ? <div className="pt-0.5">{sparkNode}</div> : null}
+      {spark ? (
+        <div className="pt-0.5">
+          <StatSpark {...props} spark={spark} />
+        </div>
+      ) : null}
     </div>
   );
+}
+
+export function StatNodeView(props: StatViewProps) {
+  const formatted = formatStatValue(props.value, props.format, props.unit);
+  const { display, swapKey } = useRollingStatText(formatted);
+  const parsed = resolveDelta(props);
+  const delta = parsed ? <StatDelta parsed={parsed} tone={props.tone} /> : undefined;
+  const body: StatBodyProps = { props, display, swapKey, delta };
+
+  if (props.size === "hero") return <HeroStat {...body} />;
+  const metricTone: MetricTone =
+    !parsed && props.tone ? (METRIC_TONE[props.tone] ?? "default") : "default";
+  return <TileStat {...body} metricTone={metricTone} />;
 }
 
 function statGridColsClass(count: number): string {
@@ -365,8 +393,8 @@ export function StatStripView({
       )}
       data-slot="component-block-stat-strip"
     >
-      {stats.map((node, index) => (
-        <StatNodeView grouped key={node.id ?? `${node.props.label}-${index}`} {...node.props} />
+      {stats.map(node => (
+        <StatNodeView grouped key={node.id ?? node.props.label} {...node.props} />
       ))}
     </div>
   );

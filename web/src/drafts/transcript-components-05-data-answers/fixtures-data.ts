@@ -132,11 +132,7 @@ export const GITHUB_OPEN_TASKS_BLOCK: TranscriptBlock = {
 const NOV_LABELS = Array.from({ length: 30 }, (_, i) => `Nov ${i + 1}`);
 /** Sums cleanly to 38 PRs across November 2026. */
 const NOV_PR_DAILY: readonly number[] = [
-  0, 2, 1, 3, 2, 1, 0,
-  0, 2, 1, 2, 3, 1, 0,
-  0, 2, 1, 2, 1, 2, 0,
-  0, 2, 1, 3, 2, 1, 0,
-  1, 2,
+  0, 2, 1, 3, 2, 1, 0, 0, 2, 1, 2, 3, 1, 0, 0, 2, 1, 2, 1, 2, 0, 0, 2, 1, 3, 2, 1, 0, 1, 2,
 ];
 
 /** State 2 (`prs-last-month`): agent `openui` fence (no extension footer). */
@@ -256,8 +252,20 @@ export const FINANCE_SHEET_BLOCK: TranscriptBlock = {
           highlight: "sep",
           columns: [
             { key: "month", label: "Month" },
-            { key: "revenue", label: "Revenue", kind: "number", format: "currency:USD", align: "right" },
-            { key: "expenses", label: "Expenses", kind: "number", format: "currency:USD", align: "right" },
+            {
+              key: "revenue",
+              label: "Revenue",
+              kind: "number",
+              format: "currency:USD",
+              align: "right",
+            },
+            {
+              key: "expenses",
+              label: "Expenses",
+              kind: "number",
+              format: "currency:USD",
+              align: "right",
+            },
             { key: "net", label: "Net", kind: "number", format: "currency:USD", align: "right" },
             {
               key: "margin",
@@ -275,11 +283,23 @@ export const FINANCE_SHEET_BLOCK: TranscriptBlock = {
             },
             {
               id: "aug",
-              cells: { month: "August", revenue: 448000, expenses: 331000, net: 117000, margin: 26.1 },
+              cells: {
+                month: "August",
+                revenue: 448000,
+                expenses: 331000,
+                net: 117000,
+                margin: 26.1,
+              },
             },
             {
               id: "sep",
-              cells: { month: "September", revenue: 495000, expenses: 346000, net: 149000, margin: 30.1 },
+              cells: {
+                month: "September",
+                revenue: 495000,
+                expenses: 346000,
+                net: 149000,
+                margin: 30.1,
+              },
             },
           ],
           totals: {

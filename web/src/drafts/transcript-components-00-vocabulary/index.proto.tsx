@@ -336,7 +336,10 @@ function ChromeAndStatesSheet() {
             <div className="flex flex-col gap-1.5">
               <ComponentBlockFailureNotice componentTitle="Stripe MRR" reason="timeout" />
               <ComponentBlockFailureNotice componentTitle="Q3 P&L sheet" reason="invalid" />
-              <ComponentBlockFailureNotice componentTitle="Meta Ads insights" reason="unavailable" />
+              <ComponentBlockFailureNotice
+                componentTitle="Meta Ads insights"
+                reason="unavailable"
+              />
               <ComponentBlockFailureNotice componentTitle="Linear issue" reason="disabled" />
               <ComponentBlockFailureNotice componentTitle="CI run" reason="interrupted" />
             </div>

@@ -82,9 +82,12 @@ export function BadgeNodeView({
 }
 
 function DefaultCalloutIcon({ tone }: { tone: TextTone }) {
-  if (tone === "success") return <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />;
-  if (tone === "warning") return <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />;
-  if (tone === "danger") return <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />;
+  if (tone === "success")
+    return <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />;
+  if (tone === "warning")
+    return <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />;
+  if (tone === "danger")
+    return <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />;
   return <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-subtle" />;
 }
 
@@ -140,28 +143,37 @@ function shouldClampMarkdown(content: string, truncated?: boolean): boolean {
   return content.split(/\r?\n/u).length > MARKDOWN_CLAMP_LINES;
 }
 
+/** Splits a line into citation, bold, and plain tokens keyed by their character offset. */
+function inlineTokens(line: string): { token: string; start: number }[] {
+  const tokens: { token: string; start: number }[] = [];
+  let start = 0;
+  for (const token of line.split(/(\[\d+\]|\*\*[^*]+\*\*)/gu)) {
+    tokens.push({ token, start });
+    start += token.length;
+  }
+  return tokens;
+}
+
 /** Renders bold `**text**` and inline `[n]` citations linked to sibling `sources` (`cited-answer-clean`). */
 function CitedProseBlock({ content }: { content: string }) {
   const paragraphs = content.split(/\n{2,}/u).filter(p => p.trim().length > 0);
 
-  const renderInline = (line: string) => {
-    const tokens = line.split(/(\[\d+\]|\*\*[^*]+\*\*)/gu);
-    return tokens.map((token, index) => {
+  const renderInline = (line: string) =>
+    inlineTokens(line).map(({ token, start }) => {
       const citeMatch = /^\[(\d+)\]$/u.exec(token);
       if (citeMatch) {
-        return <InlineCitationMarker key={index} num={Number(citeMatch[1])} />;
+        return <InlineCitationMarker key={start} num={Number(citeMatch[1])} />;
       }
       const boldMatch = /^\*\*([^*]+)\*\*$/u.exec(token);
       if (boldMatch) {
         return (
-          <strong className="font-medium text-fg-strong" key={index}>
+          <strong className="font-medium text-fg-strong" key={start}>
             {boldMatch[1]}
           </strong>
         );
       }
-      return <Fragment key={index}>{token}</Fragment>;
+      return <Fragment key={start}>{token}</Fragment>;
     });
-  };
 
   return (
     <div className="flex flex-col gap-2.5 text-small-body leading-5 text-fg-2">
@@ -360,14 +372,12 @@ export function ProgressNodeView(props: ProgressNode["props"]) {
   return <ProgressMeterView {...props} />;
 }
 
-export function isSafeImageUrl(url?: string): boolean {
+function isSafeImageUrl(url?: string): boolean {
   if (!url) return false;
   const trimmed = url.trim();
   if (trimmed.length === 0) return false;
   return (
-    trimmed.startsWith("https://") ||
-    trimmed.startsWith("/") ||
-    trimmed.startsWith("data:image/")
+    trimmed.startsWith("https://") || trimmed.startsWith("/") || trimmed.startsWith("data:image/")
   );
 }
 

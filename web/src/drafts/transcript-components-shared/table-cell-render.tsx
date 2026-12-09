@@ -60,8 +60,7 @@ export function renderTableCellContent(cell: TableCellValue | undefined, col: Ta
   if (typeof cell === "number") {
     if (col.kind === "delta") {
       const sign = cell > 0 ? "+" : cell < 0 ? "\u2212" : "";
-      const good =
-        cell === 0 ? null : (cell > 0) === ((col.goodWhen ?? "up") === "up");
+      const good = cell === 0 ? null : cell > 0 === ((col.goodWhen ?? "up") === "up");
       const formatted = safeFormat(
         v => formatMetricValue(Math.abs(v), col.format ?? "percent"),
         cell

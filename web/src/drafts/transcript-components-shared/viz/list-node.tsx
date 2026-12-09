@@ -25,6 +25,7 @@ import {
   formatMetricValue,
   isFiniteNumber,
   safeFormat,
+  type ComputedDelta,
 } from "./format";
 
 const TEXT_TONE_CLASS: Record<TextTone, string> = {
@@ -151,102 +152,134 @@ function LeadSlot({
   }
 }
 
-function TrailingSlot({ trailing, href }: { trailing?: ListItemTrailing; href?: string }) {
-  if (!trailing && !href) return null;
+function trailingValue(trailing: ListItemTrailing): string | null {
+  if (!isFiniteNumber(trailing.value)) return trailing.text ?? null;
+  return safeFormat(
+    v => formatMetricValue(v, trailing.format ?? "number", { unit: trailing.unit }),
+    trailing.value
+  );
+}
 
-  const formattedValue =
-    trailing && isFiniteNumber(trailing.value)
-      ? safeFormat(
-          v => formatMetricValue(v, trailing.format ?? "number", { unit: trailing.unit }),
-          trailing.value
-        )
-      : trailing?.text ?? null;
+function trailingDelta(trailing: ListItemTrailing): ComputedDelta | null {
+  if (!isFiniteNumber(trailing.value) || !isFiniteNumber(trailing.previous)) return null;
+  return computeDeltaFromPrevious(
+    trailing.value,
+    trailing.previous,
+    trailing.format ?? "number",
+    trailing.goodWhen ?? "up"
+  );
+}
 
-  const computedDelta =
-    trailing && isFiniteNumber(trailing.value) && isFiniteNumber(trailing.previous)
-      ? computeDeltaFromPrevious(
-          trailing.value,
-          trailing.previous,
-          trailing.format ?? "number",
-          trailing.goodWhen ?? "up"
-        )
-      : null;
+function deltaTextClass(good: boolean | null): string {
+  if (good === true) return "text-success";
+  if (good === false) return "text-destructive";
+  return "text-subtle";
+}
 
+function deltaSign(direction: ComputedDelta["direction"]): string {
+  if (direction === "up") return "+";
+  if (direction === "down") return "\u2212";
+  return "";
+}
+
+function TrailingBadge({ badge }: { badge: NonNullable<ListItemTrailing["badge"]> }) {
   return (
-    <div className="flex shrink-0 items-center gap-2 text-right tabular-nums">
-      {trailing?.badge ? (
-        <Pill
-          className="rounded-xxs px-1.5 font-medium"
-          form="tint"
-          size="xs"
-          tone={PILL_TONE_MAP[trailing.badge.tone ?? "neutral"]}
+    <Pill
+      className="rounded-xxs px-1.5 font-medium"
+      form="tint"
+      size="xs"
+      tone={PILL_TONE_MAP[badge.tone ?? "neutral"]}
+    >
+      {badge.tone && badge.tone !== "neutral" ? (
+        <Pill.Dot size="sm" tone={PILL_TONE_MAP[badge.tone]} />
+      ) : null}
+      <span>{badge.label}</span>
+    </Pill>
+  );
+}
+
+/** Second trailing line: explicit delta text, else a computed delta, else the subtext. */
+function TrailingDetail({
+  trailing,
+  delta,
+}: {
+  trailing: ListItemTrailing;
+  delta: ComputedDelta | null;
+}) {
+  if (trailing.delta) {
+    return (
+      <span className="text-transcript-caption leading-4 whitespace-nowrap text-subtle">
+        {trailing.delta}
+      </span>
+    );
+  }
+  if (delta) {
+    return (
+      <span
+        className={cn(
+          "text-transcript-caption leading-4 font-medium whitespace-nowrap",
+          deltaTextClass(delta.good)
+        )}
+      >
+        {deltaSign(delta.direction)}
+        {delta.text}
+      </span>
+    );
+  }
+  if (!trailing.subtext) return null;
+  return (
+    <span className="text-transcript-caption leading-4 whitespace-nowrap text-subtle">
+      {trailing.subtext}
+    </span>
+  );
+}
+
+function TrailingFigures({ trailing }: { trailing: ListItemTrailing }) {
+  const value = trailingValue(trailing);
+  const delta = trailingDelta(trailing);
+  if (!value && !trailing.subtext && !trailing.delta && !delta) return null;
+  return (
+    <div className="flex flex-col items-end gap-0.5">
+      {value ? (
+        <span
+          className={cn(
+            "text-small-body leading-5 font-medium whitespace-nowrap",
+            trailing.tone ? TEXT_TONE_CLASS[trailing.tone] : "text-fg-strong"
+          )}
         >
-          {trailing.badge.tone && trailing.badge.tone !== "neutral" ? (
-            <Pill.Dot size="sm" tone={PILL_TONE_MAP[trailing.badge.tone]} />
-          ) : null}
-          <span>{trailing.badge.label}</span>
-        </Pill>
+          {value}
+        </span>
       ) : null}
-
-      {formattedValue || trailing?.subtext || trailing?.delta || computedDelta ? (
-        <div className="flex flex-col items-end gap-0.5">
-          {formattedValue ? (
-            <span
-              className={cn(
-                "text-small-body leading-5 font-medium whitespace-nowrap",
-                trailing?.tone ? TEXT_TONE_CLASS[trailing.tone] : "text-fg-strong"
-              )}
-            >
-              {formattedValue}
-            </span>
-          ) : null}
-          {trailing?.delta ? (
-            <span className="text-transcript-caption leading-4 whitespace-nowrap text-subtle">
-              {trailing.delta}
-            </span>
-          ) : computedDelta ? (
-            <span
-              className={cn(
-                "text-transcript-caption leading-4 font-medium whitespace-nowrap",
-                computedDelta.good === true
-                  ? "text-success"
-                  : computedDelta.good === false
-                    ? "text-destructive"
-                    : "text-subtle"
-              )}
-            >
-              {computedDelta.direction === "up"
-                ? "+"
-                : computedDelta.direction === "down"
-                  ? "\u2212"
-                  : ""}
-              {computedDelta.text}
-            </span>
-          ) : trailing?.subtext ? (
-            <span className="text-transcript-caption leading-4 whitespace-nowrap text-subtle">
-              {trailing.subtext}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-
-      {href ? (
-        <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
-      ) : null}
+      <TrailingDetail delta={delta} trailing={trailing} />
     </div>
   );
+}
+
+function TrailingSlot({ trailing, href }: { trailing?: ListItemTrailing; href?: string }) {
+  if (!trailing && !href) return null;
+  return (
+    <div className="flex shrink-0 items-center gap-2 text-right tabular-nums">
+      {trailing?.badge ? <TrailingBadge badge={trailing.badge} /> : null}
+      {trailing ? <TrailingFigures trailing={trailing} /> : null}
+      {href ? <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0 text-faint" /> : null}
+    </div>
+  );
+}
+
+/** Items without an id keep a key from their position in the full `items` list. */
+function keyItems(items: readonly ListItemData[]): { key: string; item: ListItemData }[] {
+  return items.map((item, position) => ({ key: item.id ?? `item-${position}`, item }));
 }
 
 export function ListNodeView({ variant = "rows", items, max }: ListNode["props"]) {
   const [expanded, setExpanded] = useState(false);
   const [checkedMap, setCheckedMap] = useState<Readonly<Record<string, boolean>>>(() => {
     const initial: Record<string, boolean> = {};
-    items.forEach((item, index) => {
-      const key = item.id ?? `item-${index}`;
+    for (const { key, item } of keyItems(items)) {
       initial[key] = Boolean(
         item.checked ?? (item.lead?.kind === "check" ? item.lead.checked : false)
       );
-    });
+    }
     return initial;
   });
 
@@ -254,8 +287,8 @@ export function ListNodeView({ variant = "rows", items, max }: ListNode["props"]
 
   const limit = max && max > 0 ? max : items.length;
   const hasOverflow = items.length > limit;
-  const visibleItems: readonly ListItemData[] =
-    hasOverflow && !expanded ? items.slice(0, limit) : items;
+  const keyedItems = keyItems(items);
+  const visibleItems = hasOverflow && !expanded ? keyedItems.slice(0, limit) : keyedItems;
   const remaining = items.length - limit;
 
   const toggleItem = (key: string) => {
@@ -265,8 +298,7 @@ export function ListNodeView({ variant = "rows", items, max }: ListNode["props"]
   return (
     <div className="flex min-w-0 flex-col" data-slot="component-block-list">
       <ul className="m-0 grid list-none divide-y divide-line-soft border-y border-line-soft p-0">
-        {visibleItems.map((item, index) => {
-          const key = item.id ?? `item-${index}`;
+        {visibleItems.map(({ key, item }) => {
           const isChecked = Boolean(checkedMap[key]);
           const barWidth =
             isFiniteNumber(item.barShare) && item.barShare > 0
