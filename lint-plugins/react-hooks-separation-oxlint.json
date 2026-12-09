@@ -1,0 +1,17 @@
+{
+    "plugins": [],
+    "categories": {
+        "correctness": "off"
+    },
+    "rules": {
+        "eslint/no-unused-vars": [
+            "warn",
+            {
+                "fix": {
+                    "imports": "safe-fix",
+                    "variables": "off"
+                }
+            }
+        ]
+    }
+}
