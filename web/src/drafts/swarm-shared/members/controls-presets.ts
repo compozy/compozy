@@ -37,10 +37,7 @@ function pauseAssignments(
   });
 }
 
-function pauseMembers(
-  members: readonly SwarmMember[],
-  keepNeedsYou: boolean
-): SwarmMember[] {
+function pauseMembers(members: readonly SwarmMember[], keepNeedsYou: boolean): SwarmMember[] {
   return members.map(member => {
     if (member.retired) return member;
     if (keepNeedsYou && (member.state === "needs_answer" || member.state === "needs_approval")) {

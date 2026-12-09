@@ -6,10 +6,7 @@ import { useLayoutEffect, useState, type RefObject } from "react";
  * in `useLayoutEffect` + `ResizeObserver` so narrow viewports (e.g. 390 px) never mount
  * a crushed docked panel first and wide resizes (e.g. 2084 px) always return to docked.
  */
-export function useContainerNarrow(
-  ref: RefObject<HTMLElement | null>,
-  breakpoint = 900
-): boolean {
+export function useContainerNarrow(ref: RefObject<HTMLElement | null>, breakpoint = 900): boolean {
   const [narrow, setNarrow] = useState<boolean>(() =>
     typeof window !== "undefined" ? window.innerWidth < breakpoint : false
   );

@@ -97,7 +97,7 @@ export function useControlsState({
     if (isReadOnlyEarlier || swarm.state === "finished") return;
     setSwarm(prev => {
       const nextPaused = prev.state !== "paused";
-      toast(nextPaused ? "Swarm paused." : "Swarm resumed.");
+      toast.message(nextPaused ? "Swarm paused." : "Swarm resumed.");
       if (nextPaused) {
         return {
           ...prev,
@@ -160,7 +160,7 @@ export function useControlsState({
       pauseCause: hitLimitNow && prev.state === "open" ? "limit_reached" : prev.pauseCause,
     }));
     setDialog(null);
-    toast(
+    toast.message(
       hitLimitNow
         ? "Limits saved. Spend limit reached, so the swarm paused."
         : "Swarm limits updated."
@@ -181,7 +181,7 @@ export function useControlsState({
       ),
     }));
     setDialog(null);
-    toast("Every member stopped. The swarm is paused.");
+    toast.message("Every member stopped. The swarm is paused.");
   };
 
   const confirmFinishSwarm = () => {
@@ -207,13 +207,13 @@ export function useControlsState({
       attention: [],
     }));
     setDialog(null);
-    toast("Swarm finished. Every member was retired.");
+    toast.message("Swarm finished. Every member was retired.");
   };
 
   const selectEarlierSwarm = (earlier: EarlierSwarmRef) => {
     setEarlierView(buildEarlierSwarmSnapshot(earlier));
     setSelectedBucket(null);
-    toast(`Viewing read-only swarm: ${earlier.title}`);
+    toast.message(`Viewing read-only swarm: ${earlier.title}`);
   };
 
   return {

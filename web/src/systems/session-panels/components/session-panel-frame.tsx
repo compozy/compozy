@@ -40,7 +40,10 @@ export function SessionPanelFrame({
   return (
     <section
       aria-label={`${title} panel`}
-      className={cn("flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-canvas text-fg", className)}
+      className={cn(
+        "flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-canvas text-fg",
+        className
+      )}
       data-slot="session-panel-frame"
       data-testid="session-panel-frame"
     >
@@ -64,7 +67,10 @@ export function SessionPanelFrame({
       </div>
       {header ? <div className="shrink-0 border-b border-line">{header}</div> : null}
       {tabs && tabs.length > 0 && activeTab !== undefined ? (
-        <div className="min-w-0 shrink-0 border-b border-line px-2.5" data-slot="session-panel-tabs">
+        <div
+          className="min-w-0 shrink-0 border-b border-line px-2.5"
+          data-slot="session-panel-tabs"
+        >
           <LaneTabs
             ariaLabel={`${title} views`}
             className="w-full min-w-0"

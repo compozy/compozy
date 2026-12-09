@@ -34,9 +34,9 @@ function StepTimestamp({ member }: { member: SwarmMember }) {
       <Tooltip>
         <TooltipTrigger
           render={
-            <span
+            <button
               className="shrink-0 cursor-default rounded-xxs text-micro text-subtle tabular-nums outline-none focus-visible:shadow-focus-ring"
-              tabIndex={0}
+              type="button"
             />
           }
         >
@@ -62,7 +62,8 @@ function StepTimestamp({ member }: { member: SwarmMember }) {
               ? "Retired"
               : "Updated";
 
-  const iso = member.state === "retired" ? (member.retiredAt ?? member.updatedAt) : member.updatedAt;
+  const iso =
+    member.state === "retired" ? (member.retiredAt ?? member.updatedAt) : member.updatedAt;
 
   return (
     <span className="shrink-0 text-micro text-subtle tabular-nums">
@@ -300,7 +301,7 @@ export function RecentMessagesSection({
                 ) : null}
                 <FeedClockTime className="ml-auto" iso={msg.time} />
               </div>
-              <Markdown className="text-small-body leading-snug text-fg" compact="tight">
+              <Markdown className="text-small-body leading-snug text-fg" compact>
                 {msg.text}
               </Markdown>
             </li>

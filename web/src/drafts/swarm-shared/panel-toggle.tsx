@@ -10,8 +10,10 @@ import type { LucideIcon } from "@compozy/ui/icons";
 import { SessionPanelToggle } from "@/systems/session/components/session-panel-toggle";
 import { cmdPaletteIconRegistry } from "@/systems/os/lib/cmd-palette-icons";
 
-export function iconTokenFor(icon: LucideIcon): string {
-  return Object.entries(cmdPaletteIconRegistry).find(([, glyph]) => glyph === icon)?.[0] ?? "puzzle";
+function iconTokenFor(icon: LucideIcon): string {
+  return (
+    Object.entries(cmdPaletteIconRegistry).find(([, glyph]) => glyph === icon)?.[0] ?? "puzzle"
+  );
 }
 
 export interface PanelToggleProps {

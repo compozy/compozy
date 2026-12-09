@@ -56,7 +56,7 @@ export function OverviewScreen({ preset }: { preset: OverviewPreset }) {
             drafts={queue.drafts}
             highlightedId={highlightedAttentionId}
             items={queue.items}
-            onAction={item => toast(`${item.title} handled.`)}
+            onAction={item => toast.message(`${item.title} handled.`)}
             onAnswer={queue.answerItem}
             onDraftChange={queue.setDraft}
             onHoverItem={setHighlightedAttentionId}
@@ -79,10 +79,7 @@ export function OverviewScreen({ preset }: { preset: OverviewPreset }) {
         ) : null}
 
         {waitingRows.length > 0 ? (
-          <WaitingChain
-            onSelectMember={() => goToDraft("swarm-08-members")}
-            rows={waitingRows}
-          />
+          <WaitingChain onSelectMember={() => goToDraft("swarm-08-members")} rows={waitingRows} />
         ) : null}
 
         <GroupProgressList

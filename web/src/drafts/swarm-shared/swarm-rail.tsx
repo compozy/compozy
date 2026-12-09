@@ -6,12 +6,11 @@
  */
 import { useState } from "react";
 
-import { SearchInput, StateGlyph, TreeBranch, TreeBranchNode } from "@compozy/ui";
+import { SearchInput, TreeBranch, TreeBranchNode } from "@compozy/ui";
 
 import { SessionListBranch } from "@/systems/session/components/session-list/session-list-branch";
 import { SessionListGroupToggle } from "@/systems/session/components/session-list/session-list-group-toggle";
 import { SessionListRowView } from "@/systems/session/components/session-list/session-list-row-view";
-import { SessionListToolbar } from "@/systems/session/components/session-list/session-list-toolbar";
 import { SESSION_SIDEBAR_DEFAULT_WIDTH } from "@/systems/session/lib/session-sidebar-width";
 import {
   SESSION_ENTRY_PRELOAD_FIXTURE,
@@ -29,6 +28,7 @@ import {
 import { selectCounts, selectLeadRowSummary, selectLiveMembers } from "./fixtures/selectors";
 import { SWARM_NOW_MS } from "./fixtures/time";
 import type { SwarmMember, SwarmSnapshot } from "./model";
+import { InertSessionListToolbar, RailTotals } from "./rail-chrome";
 import { SwarmLeadRow } from "./swarm-rail-lead-row";
 import { alignIsoToWallClock } from "./swarm-time";
 
@@ -131,48 +131,49 @@ function MemberBranchNode({
   );
 }
 
-/** Plural-correct rail footer using normal tabular sans (production SessionListTotals hardcodes singular + mono). */
-function SwarmRailTotals({
-  needsYou,
-  working,
-  idle,
-}: {
-  needsYou: number;
-  working: number;
-  idle: number;
-}) {
-  const items = [
-    {
-      key: "needsYou",
-      count: needsYou,
-      label: needsYou === 1 ? "needs you" : "need you",
-      glyph: "attention" as const,
-    },
-    { key: "working", count: working, label: "working", glyph: "running" as const },
-    { key: "idle", count: idle, label: "idle", glyph: "idle" as const },
-  ].filter(item => item.count > 0);
+type SwarmCounts = ReturnType<typeof selectCounts>;
+type LeadBadge = Parameters<typeof buildLeadSessionPayload>[2];
 
-  if (items.length === 0) return null;
-  return (
-    <footer
-      aria-label="Session totals"
-      className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-4 py-2 text-micro text-subtle tabular-nums"
-      data-testid="swarm-rail-totals"
-    >
-      {items.map(item => (
-        <span
-          className="flex items-center gap-1.5"
-          data-testid={`swarm-rail-totals-${item.key}`}
-          key={item.key}
-        >
-          <StateGlyph size="sm" state={item.glyph} still />
-          <span>
-            <span className="font-medium text-muted-foreground">{item.count}</span> {item.label}
-          </span>
-        </span>
-      ))}
-    </footer>
+function filterMembers(members: readonly SwarmMember[], normalizedQuery: string) {
+  if (!normalizedQuery) return members;
+  return members.filter(
+    member =>
+      member.name.toLowerCase().includes(normalizedQuery) ||
+      member.assignmentTitle.toLowerCase().includes(normalizedQuery)
   );
+}
+
+/** A stalled swarm or one paused at its limit needs the operator on the lead row. */
+function swarmNeedsAttention(swarm: SwarmSnapshot): boolean {
+  return (
+    swarm.state === "stalled" || (swarm.state === "paused" && swarm.pauseCause === "limit_reached")
+  );
+}
+
+function leadBadgeFor(swarm: SwarmSnapshot, counts: SwarmCounts): LeadBadge {
+  if (swarm.state === "finished") return "done";
+  if (swarmNeedsAttention(swarm)) return "needs-attention";
+  if (counts.membersNeedYou > 0) return "waiting-for-input";
+  return swarm.state === "paused" ? "idle" : "running";
+}
+
+/** Footer totals: members plus the lead row and the idle sibling sessions. */
+function railTotals(swarm: SwarmSnapshot, counts: SwarmCounts) {
+  const attention = swarmNeedsAttention(swarm);
+  const leadOpen = swarm.state === "open" ? 1 : 0;
+  const leadIdle = swarm.state === "paused" && !attention ? 1 : 0;
+  const idleSiblings = SIBLING_RAIL_SESSIONS.filter(session => session.badge === "idle").length;
+  return {
+    needsYou: counts.membersNeedYou + (attention ? 1 : 0),
+    working: counts.working + counts.starting + leadOpen,
+    idle: counts.standingBy + leadIdle + idleSiblings,
+  };
+}
+
+/** Finished swarms pin lead-row times to their finish time. */
+function leadReferenceMsFor(swarm: SwarmSnapshot): number {
+  const ms = swarm.finishedAt ? Date.parse(swarm.finishedAt) : SWARM_NOW_MS;
+  return Number.isFinite(ms) ? ms : SWARM_NOW_MS;
 }
 
 export function SwarmRail({
@@ -191,41 +192,21 @@ export function SwarmRail({
   const counts = selectCounts(swarm);
   const liveMembers = preset === "empty-members" ? [] : selectLiveMembers(swarm.members);
   const normalizedQuery = query.trim().toLowerCase();
-  const visibleMembers = normalizedQuery
-    ? liveMembers.filter(
-        member =>
-          member.name.toLowerCase().includes(normalizedQuery) ||
-          member.assignmentTitle.toLowerCase().includes(normalizedQuery)
-      )
-    : liveMembers;
-
+  const filtering = normalizedQuery.length > 0;
+  const visibleMembers = filterMembers(liveMembers, normalizedQuery);
   const topLevelMembers = visibleMembers.filter(
     member => !member.helperOf || !visibleMembers.some(other => other.name === member.helperOf)
   );
-  const swarmNeedsAttention =
-    swarm.state === "stalled" ||
-    (swarm.state === "paused" && swarm.pauseCause === "limit_reached");
-  const leadBadge =
-    swarm.state === "finished"
-      ? "done"
-      : swarmNeedsAttention
-        ? "needs-attention"
-        : counts.membersNeedYou > 0
-          ? "waiting-for-input"
-          : swarm.state === "paused"
-            ? "idle"
-            : "running";
-  const leadReferenceMs = swarm.finishedAt ? Date.parse(swarm.finishedAt) : SWARM_NOW_MS;
-  const leadRow = buildLeadSessionPayload(swarm.title, swarm.id, leadBadge, swarm.startedAt);
-  const summaryText = liveMembers.length === 0 ? "No live members" : selectLeadRowSummary(counts);
+  const leadRow = buildLeadSessionPayload(
+    swarm.title,
+    swarm.id,
+    leadBadgeFor(swarm, counts),
+    swarm.startedAt
+  );
   const branchId = `swarm-rail-branch-${swarm.id}`;
-  const isExpanded = normalizedQuery.length > 0 ? visibleMembers.length > 0 : open;
-  const activeWorking = counts.working + counts.starting + (swarm.state === "open" ? 1 : 0);
-  const leadDescendantsRunning = swarm.state === "open" && counts.working + counts.starting > 0;
-  const idleSiblings = SIBLING_RAIL_SESSIONS.filter(session => session.badge === "idle").length;
-  const needsYouTotal = counts.membersNeedYou + (swarmNeedsAttention ? 1 : 0);
-  const leadIsIdle = swarm.state === "paused" && !swarmNeedsAttention;
-  const idleTotal = counts.standingBy + (leadIsIdle ? 1 : 0) + idleSiblings;
+  const hasVisibleMembers = visibleMembers.length > 0;
+  const isExpanded = filtering ? hasVisibleMembers : open;
+  const totals = railTotals(swarm, counts);
 
   return (
     <aside
@@ -233,24 +214,7 @@ export function SwarmRail({
       className="flex h-full shrink-0 flex-col overflow-hidden bg-sunken pt-1.5"
       style={{ width }}
     >
-      <SessionListToolbar
-        foldAll={null}
-        groupBy="project"
-        groupByOptions={["none", "project"]}
-        onFoldAllChange={() => undefined}
-        onGroupByChange={() => undefined}
-        onNewFolder={() => undefined}
-        onNewSession={() => undefined}
-        onShelfChange={() => undefined}
-        onShowAutomationChange={() => undefined}
-        onShowEmptyProjectsChange={() => undefined}
-        onSortChange={() => undefined}
-        shelf="active"
-        showAutomation={false}
-        showEmptyProjects={false}
-        sort="created"
-        testIdPrefix="swarm-rail"
-      />
+      <InertSessionListToolbar testIdPrefix="swarm-rail" />
       <div className="px-3 pb-1.5">
         <SearchInput
           aria-label="Filter sessions"
@@ -276,14 +240,16 @@ export function SwarmRail({
               <SwarmLeadRow
                 branchId={branchId}
                 current={currentSessionId === leadRow.session.id}
-                descendantsRunning={leadDescendantsRunning}
+                descendantsRunning={swarm.state === "open" && counts.working + counts.starting > 0}
                 expanded={isExpanded}
                 liveCount={liveMembers.length}
                 onSelect={() => select(leadRow.session.id)}
                 onToggleExpand={() => setOpen(prev => !prev)}
-                referenceMs={Number.isFinite(leadReferenceMs) ? leadReferenceMs : SWARM_NOW_MS}
+                referenceMs={leadReferenceMsFor(swarm)}
                 session={leadRow.session}
-                summaryText={summaryText}
+                summaryText={
+                  liveMembers.length === 0 ? "No live members" : selectLeadRowSummary(counts)
+                }
                 wallNowMs={wallNowMs}
               />
               <div id={branchId}>
@@ -304,13 +270,14 @@ export function SwarmRail({
                       ))}
                     </TreeBranch>
                   )}
-                  segment={isExpanded && visibleMembers.length > 0 ? "children" : null}
+                  segment={isExpanded && hasVisibleMembers ? "children" : null}
                 />
               </div>
             </div>
 
-            {normalizedQuery.length === 0
-              ? SIBLING_RAIL_SESSIONS.map(session => (
+            {filtering
+              ? null
+              : SIBLING_RAIL_SESSIONS.map(session => (
                   <PlainSessionRow
                     current={currentSessionId === session.id}
                     key={session.id}
@@ -318,15 +285,16 @@ export function SwarmRail({
                     session={session}
                     wallNowMs={wallNowMs}
                   />
-                ))
-              : null}
+                ))}
           </div>
         </section>
       </div>
-      <SwarmRailTotals
-        idle={idleTotal}
-        needsYou={needsYouTotal}
-        working={activeWorking}
+      <RailTotals
+        idle={totals.idle}
+        itemTestIds
+        needsYou={totals.needsYou}
+        testId="swarm-rail-totals"
+        working={totals.working}
       />
     </aside>
   );

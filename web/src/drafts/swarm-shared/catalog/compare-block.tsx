@@ -19,60 +19,121 @@ export interface CompareBlockProps {
   error?: string;
 }
 
-export function CompareBlock({
-  before,
-  after,
-  initialPosition = 50,
-  loading = false,
-  error,
-}: CompareBlockProps) {
-  const divider = useCompareDivider(initialPosition);
+/** Overlay frame geometry and whether before and after sizes differ. */
+interface CompareStage {
+  sizeMismatch: boolean;
+  width: number;
+  height: number;
+  maxWidthPx: number;
+}
 
-  if (loading) {
-    return (
-      <div aria-busy="true" className="flex flex-col gap-2" data-slot="catalog-compare-block">
-        <Skeleton className="h-28 w-full rounded-lg" />
-        <Skeleton className="h-4 w-48" />
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div
-        className="flex items-center gap-2 border-b border-line py-2 text-meta text-destructive"
-        data-slot="catalog-compare-block"
-        role="alert"
-      >
-        <AlertCircle aria-hidden="true" className="size-4 shrink-0" />
-        <span>{error}</span>
-      </div>
-    );
-  }
-
+/** Frame size for the overlay: the after size wins, and a size notice leaves less height. */
+function compareStage(before: CatalogCompareAsset, after: CatalogCompareAsset): CompareStage {
   const sizeMismatch =
     before.width !== undefined &&
     before.height !== undefined &&
     after.width !== undefined &&
     after.height !== undefined &&
     (before.width !== after.width || before.height !== after.height);
+  const width = after.width ?? before.width ?? 960;
+  const height = after.height ?? before.height ?? 320;
+  const maxHeight = sizeMismatch ? 104 : 114;
+  return {
+    sizeMismatch,
+    width,
+    height,
+    maxWidthPx: Math.round((maxHeight * width) / Math.max(1, height)),
+  };
+}
 
-  const stageW = after.width ?? before.width ?? 960;
-  const stageH = after.height ?? before.height ?? 320;
-  const stageMaxH = sizeMismatch ? 104 : 114;
-  const maxStageWidthPx = Math.round((stageMaxH * stageW) / Math.max(1, stageH));
+function CompareLoading() {
+  return (
+    <div aria-busy="true" className="flex flex-col gap-2" data-slot="catalog-compare-block">
+      <Skeleton className="h-28 w-full rounded-lg" />
+      <Skeleton className="h-4 w-48" />
+    </div>
+  );
+}
+
+function CompareError({ error }: { error: string }) {
+  return (
+    <div
+      className="flex items-center gap-2 border-b border-line py-2 text-meta text-destructive"
+      data-slot="catalog-compare-block"
+      role="alert"
+    >
+      <AlertCircle aria-hidden="true" className="size-4 shrink-0" />
+      <span>{error}</span>
+    </div>
+  );
+}
+
+function CompareCaptions({
+  before,
+  after,
+}: {
+  before: CatalogCompareAsset;
+  after: CatalogCompareAsset;
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-3 text-micro text-muted-foreground">
+      <span className="truncate" title={before.caption}>
+        <span className="font-medium text-fg">Before: </span>
+        {before.caption}
+      </span>
+      <span className="truncate text-right" title={after.caption}>
+        <span className="font-medium text-fg">After: </span>
+        {after.caption}
+      </span>
+    </div>
+  );
+}
+
+function SizeMismatchNote({
+  before,
+  after,
+}: {
+  before: CatalogCompareAsset;
+  after: CatalogCompareAsset;
+}) {
+  return (
+    <div
+      className="flex items-start gap-1.5 text-micro leading-snug text-muted-foreground"
+      role="note"
+    >
+      <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-subtle" />
+      <span>
+        Sizes differ: Before is {before.width} × {before.height} and After is {after.width} ×{" "}
+        {after.height}. Fitted to the same frame.
+      </span>
+    </div>
+  );
+}
+
+function CompareView({
+  before,
+  after,
+  initialPosition,
+}: {
+  before: CatalogCompareAsset;
+  after: CatalogCompareAsset;
+  initialPosition: number;
+}) {
+  const { frameRef, position, setPosition, handlePointerDown, handlePointerMove, handlePointerUp } =
+    useCompareDivider(initialPosition);
+  const stage = compareStage(before, after);
 
   return (
     <div className="flex min-w-0 flex-col gap-1" data-slot="catalog-compare-block">
       <div
         className="relative mx-auto cursor-ew-resize overflow-hidden rounded-lg border border-line bg-sunken select-none"
-        onPointerDown={divider.handlePointerDown}
-        onPointerMove={divider.handlePointerMove}
-        onPointerUp={divider.handlePointerUp}
-        ref={divider.frameRef}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        ref={frameRef}
         style={{
-          aspectRatio: `${stageW} / ${stageH}`,
-          width: `min(100%, ${maxStageWidthPx}px)`,
+          aspectRatio: `${stage.width} / ${stage.height}`,
+          width: `min(100%, ${stage.maxWidthPx}px)`,
         }}
       >
         {/* After layer (full base) */}
@@ -86,7 +147,7 @@ export function CompareBlock({
         {/* Before layer clipped to divider percentage */}
         <div
           className="pointer-events-none absolute inset-0"
-          style={{ clipPath: `inset(0 ${100 - divider.position}% 0 0)` }}
+          style={{ clipPath: `inset(0 ${100 - position}% 0 0)` }}
         >
           <img
             alt={`Before: ${before.caption}`}
@@ -108,7 +169,7 @@ export function CompareBlock({
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-y-0 z-10 w-px bg-fg-strong"
-          style={{ left: `${divider.position}%` }}
+          style={{ left: `${position}%` }}
         >
           <span className="absolute top-1/2 left-1/2 flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-pill border border-line-strong bg-canvas text-fg shadow-card">
             <GripVertical className="size-3" />
@@ -125,37 +186,28 @@ export function CompareBlock({
           min={0}
           onValueChange={val => {
             const next = Array.isArray(val) ? (val[0] ?? 50) : val;
-            divider.setPosition(next);
+            setPosition(next);
           }}
-          value={divider.position}
+          value={position}
         />
-        <span className="shrink-0 text-micro text-subtle tabular-nums">{divider.position}%</span>
+        <span className="shrink-0 text-micro text-subtle tabular-nums">{position}%</span>
       </div>
 
-      {/* Captions */}
-      <div className="grid grid-cols-2 gap-3 text-micro text-muted-foreground">
-        <span className="truncate" title={before.caption}>
-          <span className="font-medium text-fg">Before: </span>
-          {before.caption}
-        </span>
-        <span className="truncate text-right" title={after.caption}>
-          <span className="font-medium text-fg">After: </span>
-          {after.caption}
-        </span>
-      </div>
+      <CompareCaptions after={after} before={before} />
 
-      {sizeMismatch ? (
-        <div
-          className="flex items-start gap-1.5 text-micro leading-snug text-muted-foreground"
-          role="note"
-        >
-          <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-subtle" />
-          <span>
-            Sizes differ: Before is {before.width} × {before.height} and After is {after.width} ×{" "}
-            {after.height}. Fitted to the same frame.
-          </span>
-        </div>
-      ) : null}
+      {stage.sizeMismatch ? <SizeMismatchNote after={after} before={before} /> : null}
     </div>
   );
+}
+
+export function CompareBlock({
+  before,
+  after,
+  initialPosition = 50,
+  loading = false,
+  error,
+}: CompareBlockProps) {
+  if (loading) return <CompareLoading />;
+  if (error) return <CompareError error={error} />;
+  return <CompareView after={after} before={before} initialPosition={initialPosition} />;
 }

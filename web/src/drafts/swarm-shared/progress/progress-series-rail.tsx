@@ -68,15 +68,15 @@ function SeriesDateClock({ iso }: { iso: string }) {
     <Tooltip>
       <TooltipTrigger
         render={
-          <time
+          <button
             className="cursor-default rounded-xxs tabular-nums outline-none focus-visible:shadow-focus-ring"
-            data-slot="time"
-            dateTime={iso}
-            tabIndex={0}
+            type="button"
           />
         }
       >
-        {formatMediaMonthDayClock(iso)}
+        <time data-slot="time" dateTime={iso}>
+          {formatMediaMonthDayClock(iso)}
+        </time>
       </TooltipTrigger>
       <TooltipContent>
         <Time iso={iso} mode="absolute" />
@@ -105,6 +105,243 @@ function SeriesTimeRange({
   );
 }
 
+interface ComparePair {
+  before: SwarmCapture;
+  after: SwarmCapture;
+  position: number;
+}
+
+/** Before defaults to the second-to-last capture and after to the last one. */
+function resolveComparePair(
+  captures: readonly SwarmCapture[],
+  compare: ActiveSeriesCompare
+): ComparePair | null {
+  const before =
+    captures.find(cap => cap.id === compare.beforeId) ?? captures[Math.max(0, captures.length - 2)];
+  const after = captures.find(cap => cap.id === compare.afterId) ?? captures.at(-1);
+  if (!before || !after) return null;
+  return { before, after, position: compare.position };
+}
+
+function compareTag(pair: ComparePair | null, captureId: string): string | undefined {
+  if (pair?.before.id === captureId) return "Before";
+  if (pair?.after.id === captureId) return "After";
+  return undefined;
+}
+
+function SeriesHeader({
+  series,
+  isOpen,
+  canCompare,
+  isComparing,
+  onToggleOpen,
+  onToggleCompare,
+  onSelectMember,
+}: {
+  series: SwarmCaptureSeries;
+  isOpen: boolean;
+  canCompare: boolean;
+  isComparing: boolean;
+  onToggleOpen: () => void;
+  onToggleCompare: () => void;
+  onSelectMember?: (memberName: string) => void;
+}) {
+  const { captures } = series;
+  const countWord = captures.length === 1 ? "capture" : "captures";
+  const firstIso = captures[0]?.takenAt ?? "";
+  const lastIso = captures.at(-1)?.takenAt ?? firstIso;
+  return (
+    <header className="flex flex-col gap-0.5">
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <button
+            aria-expanded={isOpen}
+            className="group/toggle flex min-w-0 items-center gap-1.5 rounded-xs text-left outline-none focus-visible:shadow-focus-ring"
+            data-testid={`series-toggle-${series.id}`}
+            onClick={onToggleOpen}
+            type="button"
+          >
+            {isOpen ? (
+              <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
+            ) : (
+              <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
+            )}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <h3 className="m-0 min-w-0 truncate text-item-title font-medium text-fg-strong group-hover/toggle:underline" />
+                }
+              >
+                {series.title}
+              </TooltipTrigger>
+              <TooltipContent>{series.title}</TooltipContent>
+            </Tooltip>
+          </button>
+          <span className="inline-flex shrink-0 items-baseline gap-1 text-micro text-subtle tabular-nums">
+            <NumberTicker value={captures.length} />
+            <span>{countWord}</span>
+          </span>
+        </div>
+
+        {canCompare ? (
+          <Button
+            aria-pressed={isComparing}
+            className={cn(isComparing && "bg-selected text-fg-strong")}
+            data-testid={`series-compare-toggle-${series.id}`}
+            onClick={onToggleCompare}
+            size="xs"
+            type="button"
+            variant={isComparing ? "secondary" : "quiet"}
+          >
+            <Columns2 aria-hidden="true" className="size-3" />
+            <span>{isComparing ? "Comparing" : "Compare"}</span>
+          </Button>
+        ) : null}
+      </div>
+
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 pl-5 text-micro text-muted-foreground">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                className="inline-flex max-w-36 items-center gap-1.5 rounded-xs text-fg-2 outline-none hover:text-fg-strong hover:underline focus-visible:shadow-focus-ring"
+                data-testid={`series-member-${series.id}`}
+                onClick={() => onSelectMember?.(series.memberName)}
+                type="button"
+              />
+            }
+          >
+            <AgentAvatar
+              appearance={{ avatar: "generated", seed: series.memberName }}
+              label={series.memberName}
+              quietIdle
+              size={16}
+              still
+            />
+            <span className="truncate">{series.memberName}</span>
+          </TooltipTrigger>
+          <TooltipContent>{series.memberName}</TooltipContent>
+        </Tooltip>
+        <span aria-hidden="true" className="text-subtle">
+          ·
+        </span>
+        <span className="inline-flex min-w-0 flex-wrap items-center gap-1 text-micro text-subtle">
+          <SeriesTimeRange count={captures.length} firstIso={firstIso} lastIso={lastIso} />
+        </span>
+      </div>
+    </header>
+  );
+}
+
+/** Caption foot and large preview for the selected capture of the open series. */
+function SeriesOpenPreview({
+  capture,
+  captureIndex,
+  total,
+  state,
+  onOpenViewer,
+  onRetryCapture,
+  onJumpToMessage,
+}: {
+  capture: SwarmCapture;
+  captureIndex: number;
+  total: number;
+  state: MediaStripItemState;
+  onOpenViewer: (captureId: string) => void;
+  onRetryCapture: (capture: SwarmCapture) => void;
+  onJumpToMessage?: (seq: number) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5" data-slot="progress-open-preview">
+      <ProgressCaptureFoot
+        capture={capture}
+        captureIndex={captureIndex}
+        onJumpToMessage={onJumpToMessage}
+        onOpenViewer={() => onOpenViewer(capture.id)}
+        state={state}
+        total={total}
+      />
+      <ProgressCapturePreview
+        capture={capture}
+        onOpenViewer={() => onOpenViewer(capture.id)}
+        onRetry={() => onRetryCapture(capture)}
+        state={state}
+      />
+    </div>
+  );
+}
+
+/** Index of the selected capture, or the newest capture when the id is unknown. */
+function selectedCaptureIndex(captures: readonly SwarmCapture[], captureId: string): number {
+  const foundIdx = captures.findIndex(cap => cap.id === captureId);
+  return clampMediaStripIndex(foundIdx >= 0 ? foundIdx : captures.length - 1, captures.length);
+}
+
+/** Open series detail: the compare view while comparing, else the selected capture preview. */
+function SeriesOpenDetail({
+  pair,
+  captures,
+  captureStates,
+  selectedCapture,
+  captureIndex,
+  seriesTitle,
+  onOpenViewer,
+  onRetryCapture,
+  onJumpToMessage,
+  onComparePositionChange,
+  onCompareSelectBefore,
+  onCompareSelectAfter,
+  onCompareSwap,
+  onCloseCompare,
+}: Pick<
+  ProgressSeriesRailProps,
+  | "captureStates"
+  | "onOpenViewer"
+  | "onRetryCapture"
+  | "onJumpToMessage"
+  | "onComparePositionChange"
+  | "onCompareSelectBefore"
+  | "onCompareSelectAfter"
+  | "onCompareSwap"
+  | "onCloseCompare"
+> & {
+  pair: ComparePair | null;
+  captures: readonly SwarmCapture[];
+  selectedCapture: SwarmCapture;
+  captureIndex: number;
+  seriesTitle: string;
+}) {
+  if (!pair) {
+    return (
+      <SeriesOpenPreview
+        capture={selectedCapture}
+        captureIndex={captureIndex}
+        onJumpToMessage={onJumpToMessage}
+        onOpenViewer={onOpenViewer}
+        onRetryCapture={onRetryCapture}
+        state={resolveCaptureState(selectedCapture, captureStates)}
+        total={captures.length}
+      />
+    );
+  }
+  return (
+    <ProgressSeriesCompare
+      afterCapture={pair.after}
+      afterState={resolveCaptureState(pair.after, captureStates)}
+      beforeCapture={pair.before}
+      beforeState={resolveCaptureState(pair.before, captureStates)}
+      captures={captures}
+      onClose={onCloseCompare}
+      onPositionChange={onComparePositionChange}
+      onSelectAfter={onCompareSelectAfter}
+      onSelectBefore={onCompareSelectBefore}
+      onSwap={onCompareSwap}
+      position={pair.position}
+      seriesTitle={seriesTitle}
+    />
+  );
+}
+
 export function ProgressSeriesRail({
   series,
   isOpen,
@@ -126,29 +363,14 @@ export function ProgressSeriesRail({
   onJumpToMessage,
 }: ProgressSeriesRailProps) {
   const { captures } = series;
-  if (captures.length === 0) return null;
+  const selectedIndex = selectedCaptureIndex(captures, selectedCaptureId);
+  const selectedCapture = captures[selectedIndex];
+  if (!selectedCapture) return null;
 
-  const foundIdx = captures.findIndex(cap => cap.id === selectedCaptureId);
-  const selectedIndex = clampMediaStripIndex(
-    foundIdx >= 0 ? foundIdx : captures.length - 1,
-    captures.length
-  );
-  const selectedCapture = captures[selectedIndex]!;
-  const firstCapture = captures[0]!;
-  const lastCapture = captures[captures.length - 1]!;
   const canCompare = captures.length >= 2;
-  const isComparing = isOpen && canCompare && compare !== null;
-
-  const beforeCapture = isComparing
-    ? (captures.find(cap => cap.id === compare.beforeId) ??
-      captures[Math.max(0, captures.length - 2)]!)
-    : null;
-  const afterCapture = isComparing
-    ? (captures.find(cap => cap.id === compare.afterId) ?? lastCapture)
-    : null;
-
-  const pairedIndex =
-    isComparing && beforeCapture ? captures.findIndex(cap => cap.id === beforeCapture.id) : null;
+  const pair = isOpen && canCompare && compare ? resolveComparePair(captures, compare) : null;
+  const isComparing = pair !== null;
+  const pairedIndex = pair ? captures.findIndex(cap => cap.id === pair.before.id) : null;
 
   const stripItems: MediaStripItem[] = captures.map(cap => ({
     id: cap.id,
@@ -159,15 +381,9 @@ export function ProgressSeriesRail({
     state: resolveCaptureState(cap, captureStates),
     width: cap.width,
     height: cap.height,
-    tag:
-      isComparing && beforeCapture?.id === cap.id
-        ? "Before"
-        : isComparing && afterCapture?.id === cap.id
-          ? "After"
-          : undefined,
+    tag: compareTag(pair, cap.id),
   }));
 
-  const activeState = resolveCaptureState(selectedCapture, captureStates);
   const countWord = captures.length === 1 ? "capture" : "captures";
 
   return (
@@ -183,89 +399,15 @@ export function ProgressSeriesRail({
       data-series-id={series.id}
       data-slot="progress-series-rail"
     >
-      <header className="flex flex-col gap-0.5">
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <button
-              aria-expanded={isOpen}
-              className="group/toggle flex min-w-0 items-center gap-1.5 rounded-xs text-left outline-none focus-visible:shadow-focus-ring"
-              data-testid={`series-toggle-${series.id}`}
-              onClick={onToggleOpen}
-              type="button"
-            >
-              {isOpen ? (
-                <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-              ) : (
-                <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-              )}
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <h3 className="m-0 min-w-0 truncate text-item-title font-medium text-fg-strong group-hover/toggle:underline" />
-                  }
-                >
-                  {series.title}
-                </TooltipTrigger>
-                <TooltipContent>{series.title}</TooltipContent>
-              </Tooltip>
-            </button>
-            <span className="inline-flex shrink-0 items-baseline gap-1 text-micro text-subtle tabular-nums">
-              <NumberTicker value={captures.length} />
-              <span>{countWord}</span>
-            </span>
-          </div>
-
-          {canCompare ? (
-            <Button
-              aria-pressed={isComparing}
-              className={cn(isComparing && "bg-selected text-fg-strong")}
-              data-testid={`series-compare-toggle-${series.id}`}
-              onClick={onToggleCompare}
-              size="xs"
-              type="button"
-              variant={isComparing ? "secondary" : "quiet"}
-            >
-              <Columns2 aria-hidden="true" className="size-3" />
-              <span>{isComparing ? "Comparing" : "Compare"}</span>
-            </Button>
-          ) : null}
-        </div>
-
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 pl-5 text-micro text-muted-foreground">
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <button
-                  className="inline-flex max-w-36 items-center gap-1.5 rounded-xs text-fg-2 outline-none hover:text-fg-strong hover:underline focus-visible:shadow-focus-ring"
-                  data-testid={`series-member-${series.id}`}
-                  onClick={() => onSelectMember?.(series.memberName)}
-                  type="button"
-                />
-              }
-            >
-              <AgentAvatar
-                appearance={{ avatar: "generated", seed: series.memberName }}
-                label={series.memberName}
-                quietIdle
-                size={16}
-                still
-              />
-              <span className="truncate">{series.memberName}</span>
-            </TooltipTrigger>
-            <TooltipContent>{series.memberName}</TooltipContent>
-          </Tooltip>
-          <span aria-hidden="true" className="text-subtle">
-            ·
-          </span>
-          <span className="inline-flex min-w-0 flex-wrap items-center gap-1 text-micro text-subtle">
-            <SeriesTimeRange
-              count={captures.length}
-              firstIso={firstCapture.takenAt}
-              lastIso={lastCapture.takenAt}
-            />
-          </span>
-        </div>
-      </header>
+      <SeriesHeader
+        canCompare={canCompare}
+        isComparing={isComparing}
+        isOpen={isOpen}
+        onSelectMember={onSelectMember}
+        onToggleCompare={onToggleCompare}
+        onToggleOpen={onToggleOpen}
+        series={series}
+      />
 
       <MediaStrip
         ariaLabel={`${series.title} captures`}
@@ -282,39 +424,22 @@ export function ProgressSeriesRail({
       />
 
       {isOpen ? (
-        isComparing && beforeCapture && afterCapture ? (
-          <ProgressSeriesCompare
-            afterCapture={afterCapture}
-            afterState={resolveCaptureState(afterCapture, captureStates)}
-            beforeCapture={beforeCapture}
-            beforeState={resolveCaptureState(beforeCapture, captureStates)}
-            captures={captures}
-            onClose={onCloseCompare}
-            onPositionChange={onComparePositionChange}
-            onSelectAfter={onCompareSelectAfter}
-            onSelectBefore={onCompareSelectBefore}
-            onSwap={onCompareSwap}
-            position={compare.position}
-            seriesTitle={series.title}
-          />
-        ) : (
-          <div className="flex flex-col gap-1.5" data-slot="progress-open-preview">
-            <ProgressCaptureFoot
-              capture={selectedCapture}
-              captureIndex={selectedIndex}
-              onJumpToMessage={onJumpToMessage}
-              onOpenViewer={() => onOpenViewer(selectedCapture.id)}
-              state={activeState}
-              total={captures.length}
-            />
-            <ProgressCapturePreview
-              capture={selectedCapture}
-              onOpenViewer={() => onOpenViewer(selectedCapture.id)}
-              onRetry={() => onRetryCapture(selectedCapture)}
-              state={activeState}
-            />
-          </div>
-        )
+        <SeriesOpenDetail
+          captureIndex={selectedIndex}
+          captureStates={captureStates}
+          captures={captures}
+          onCloseCompare={onCloseCompare}
+          onComparePositionChange={onComparePositionChange}
+          onCompareSelectAfter={onCompareSelectAfter}
+          onCompareSelectBefore={onCompareSelectBefore}
+          onCompareSwap={onCompareSwap}
+          onJumpToMessage={onJumpToMessage}
+          onOpenViewer={onOpenViewer}
+          onRetryCapture={onRetryCapture}
+          pair={pair}
+          selectedCapture={selectedCapture}
+          seriesTitle={series.title}
+        />
       ) : null}
     </section>
   );

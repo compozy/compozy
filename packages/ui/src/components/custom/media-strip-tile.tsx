@@ -25,10 +25,7 @@ export type MediaStripTileScale = "regular" | "featured" | "solo";
 export type MediaStripTileSelection = "none" | "selected" | "paired";
 
 /** The effective tile state: a runtime load failure turns `ready` into `error`. */
-export function resolveMediaStripTileState(
-  item: MediaStripItem,
-  runtimeFailed: boolean
-): MediaItemState {
+function resolveMediaStripTileState(item: MediaStripItem, runtimeFailed: boolean): MediaItemState {
   const declared = item.state ?? "ready";
   if (declared === "ready" && runtimeFailed) return "error";
   if (declared === "ready" && !item.src) return "unavailable";
@@ -205,6 +202,37 @@ export interface MediaStripTileProps {
   onHoverChange?: (hovering: boolean) => void;
 }
 
+function tileDotClass(selection: MediaStripTileSelection, featured: boolean): string {
+  if (selection !== "none") return "size-2 border-canvas bg-fg-strong";
+  return featured ? "size-1.5 border-line-strong bg-fg-2" : "size-1.5 border-line-strong bg-canvas";
+}
+
+const TILE_FRAME_CLASS: Record<MediaStripTileSelection, string> = {
+  selected: "border-line-strong ring-1 ring-line-strong",
+  paired: "border-line-strong opacity-95",
+  none: "border-line opacity-85 hover:border-line-strong hover:opacity-100",
+};
+
+function tileLabel(item: MediaStripItem, index: number, total: number, state: MediaItemState) {
+  const tag = item.tag ? `${item.tag}, ` : "";
+  return `${tag}${item.caption ?? item.alt}, ${index + 1} of ${total}${STATE_SUFFIX[state]}`;
+}
+
+function TileRetryButton({ name, onRetry }: { name: string; onRetry: () => void }) {
+  return (
+    <button
+      aria-label={`Retry loading ${name}`}
+      className="absolute bottom-1 left-1/2 inline-flex h-4.5 -translate-x-1/2 items-center gap-0.5 rounded-xxs border border-line bg-popover px-1.5 text-micro leading-none font-medium text-fg shadow-card outline-none transition-colors duration-fast ease-out hover:bg-surface-2 hover:text-fg-strong focus-visible:shadow-focus-ring"
+      data-slot="media-strip-retry"
+      onClick={onRetry}
+      type="button"
+    >
+      <RefreshCw aria-hidden="true" className="size-2.5" />
+      <span>Retry</span>
+    </button>
+  );
+}
+
 /** One thumbnail of `MediaStrip`: the image or its state plate, the rail dot, and the foot label. */
 export function MediaStripTile({
   item,
@@ -223,15 +251,8 @@ export function MediaStripTile({
 }: MediaStripTileProps) {
   const state = resolveMediaStripTileState(item, runtimeFailed);
   const selected = selection === "selected";
-  const paired = selection === "paired";
   const featured = scale !== "regular";
-  const name = item.caption ?? item.alt;
-  const dotClass =
-    selected || paired
-      ? "size-2 border-canvas bg-fg-strong"
-      : featured
-        ? "size-1.5 border-line-strong bg-fg-2"
-        : "size-1.5 border-line-strong bg-canvas";
+  const hover = (hovering: boolean) => onHoverChange?.(hovering);
 
   return (
     <div
@@ -244,24 +265,20 @@ export function MediaStripTile({
       <div className="relative">
         <button
           aria-current={selected ? "true" : undefined}
-          aria-label={`${item.tag ? `${item.tag}, ` : ""}${name}, ${index + 1} of ${total}${STATE_SUFFIX[state]}`}
+          aria-label={tileLabel(item, index, total, state)}
           className={cn(
             "relative block aspect-[16/10] w-full overflow-hidden rounded-sm border bg-sunken text-left outline-none",
             "transition-[border-color,opacity,box-shadow] duration-fast ease-out",
             "focus-visible:shadow-focus-ring",
-            selected
-              ? "border-line-strong ring-1 ring-line-strong"
-              : paired
-                ? "border-line-strong opacity-95"
-                : "border-line opacity-85 hover:border-line-strong hover:opacity-100"
+            TILE_FRAME_CLASS[selection]
           )}
           data-slot="media-strip-tile"
-          onBlur={() => onHoverChange?.(false)}
+          onBlur={() => hover(false)}
           onClick={onSelect}
           onDoubleClick={state === "ready" ? onActivate : undefined}
-          onFocus={() => onHoverChange?.(true)}
-          onMouseEnter={() => onHoverChange?.(true)}
-          onMouseLeave={() => onHoverChange?.(false)}
+          onFocus={() => hover(true)}
+          onMouseEnter={() => hover(true)}
+          onMouseLeave={() => hover(false)}
           ref={tileRef}
           tabIndex={selected ? 0 : -1}
           type="button"
@@ -269,19 +286,14 @@ export function MediaStripTile({
           <TileCanvas featured={featured} item={item} onImageError={onImageError} state={state} />
         </button>
         {state === "error" && onRetry ? (
-          <button
-            aria-label={`Retry loading ${name}`}
-            className="absolute bottom-1 left-1/2 inline-flex h-4.5 -translate-x-1/2 items-center gap-0.5 rounded-xxs border border-line bg-popover px-1.5 text-micro leading-none font-medium text-fg shadow-card outline-none transition-colors duration-fast ease-out hover:bg-surface-2 hover:text-fg-strong focus-visible:shadow-focus-ring"
-            data-slot="media-strip-retry"
-            onClick={onRetry}
-            type="button"
-          >
-            <RefreshCw aria-hidden="true" className="size-2.5" />
-            <span>Retry</span>
-          </button>
+          <TileRetryButton name={item.caption ?? item.alt} onRetry={onRetry} />
         ) : null}
       </div>
-      <TileRail emphasis={dotClass} first={index === 0} last={index === total - 1} />
+      <TileRail
+        emphasis={tileDotClass(selection, featured)}
+        first={index === 0}
+        last={index === total - 1}
+      />
       <div
         className={cn(
           "mt-0.5 flex h-4 items-center justify-center gap-1 px-0.5 transition-opacity duration-fast ease-out",

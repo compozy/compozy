@@ -12,6 +12,7 @@ import {
   TreeBranch,
   TreeBranchNode,
   cn,
+  type StateGlyphState,
 } from "@compozy/ui";
 
 import { SUBAGENT_ROSTER_ROW_FRAME } from "@/systems/session/components/subagents/subagent-roster-frame";
@@ -64,7 +65,7 @@ function renderCommitMono(text: string) {
   );
 }
 
-function liveDotClass(glyph: "running" | "idle" | "attention" | "failed" | "done" | "stopped") {
+function liveDotClass(glyph: StateGlyphState) {
   if (glyph === "attention") return "bg-attn";
   if (glyph === "failed") return "bg-destructive";
   if (glyph === "running") return "bg-success";
@@ -139,20 +140,223 @@ function RowDetailSurface({
   );
 }
 
+type LiveBinding = Extract<NonNullable<CatalogListRow["sessionBinding"]>, { kind: "live" }>;
+
+/** Neutral pills for the secondary state and each tag, in that order. */
+function RowPills({ secondaryState, tags }: { secondaryState?: string; tags: readonly string[] }) {
+  return (
+    <>
+      {secondaryState ? (
+        <Pill className="shrink-0" size="xs" tone="neutral">
+          {secondaryState}
+        </Pill>
+      ) : null}
+      {tags.map(tag => (
+        <Pill className="shrink-0" key={tag} size="xs" tone="neutral">
+          {tag}
+        </Pill>
+      ))}
+    </>
+  );
+}
+
+function LiveSessionAvatar({ title, glyph }: { title: string; glyph: StateGlyphState }) {
+  const dotClass = liveDotClass(glyph);
+  return (
+    <span className="relative inline-flex shrink-0">
+      <AgentAvatar
+        appearance={{ avatar: "generated", seed: title }}
+        label={title}
+        quietIdle
+        size={24}
+        state="idle"
+        still
+      />
+      {dotClass ? (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "absolute -right-0.5 -bottom-0.5 size-2 rounded-pill ring-2 ring-canvas",
+            dotClass
+          )}
+        />
+      ) : null}
+    </span>
+  );
+}
+
+/** Lead mark: session avatar for live rows, a disclosure chevron for detail rows, else a dot. */
+function RowLead({
+  row,
+  live,
+  detailOpen,
+}: {
+  row: CatalogListRow;
+  live: LiveBinding | null;
+  detailOpen: boolean;
+}) {
+  if (live) return <LiveSessionAvatar glyph={live.glyph} title={row.title} />;
+  if (!row.detail) {
+    return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-pill bg-indicator" />;
+  }
+  return detailOpen ? (
+    <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
+  ) : (
+    <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
+  );
+}
+
+function LiveRowBody({ row, live }: { row: CatalogListRow; live: LiveBinding }) {
+  const hasPills = Boolean(row.secondaryState) || row.tags.length > 0;
+  return (
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span className="flex min-w-0 flex-nowrap items-center gap-1.5">
+        <span
+          className="min-w-0 truncate text-small-body font-medium text-fg-strong"
+          title={row.title}
+        >
+          {row.title}
+        </span>
+        <span
+          className={cn(
+            "shrink-0 text-micro whitespace-nowrap",
+            live.glyph === "failed" ? "text-destructive" : "text-muted-foreground"
+          )}
+        >
+          {live.stateWord}
+        </span>
+      </span>
+      {hasPills ? (
+        <span className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden">
+          <RowPills secondaryState={row.secondaryState} tags={row.tags} />
+        </span>
+      ) : null}
+      <span className="flex min-w-0 flex-nowrap items-center gap-x-2 overflow-hidden text-micro text-subtle">
+        <span className="shrink-0 truncate">{live.runtime}</span>
+        {live.branch ? (
+          <span className="inline-flex min-w-0 items-center gap-1 font-mono text-mono-id">
+            <GitBranch aria-hidden="true" className="size-3 shrink-0" />
+            <span className="truncate">{live.branch}</span>
+          </span>
+        ) : null}
+        {live.glyph === "attention" ? (
+          <CatalogRelativeTime
+            className="shrink-0 text-micro text-subtle"
+            focusable={false}
+            iso={live.updatedAt}
+          />
+        ) : (
+          <CatalogClockTime
+            className="shrink-0 text-micro text-subtle"
+            focusable={false}
+            iso={live.updatedAt}
+          />
+        )}
+      </span>
+    </span>
+  );
+}
+
+function PlainRowBody({ row }: { row: CatalogListRow }) {
+  return (
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden">
+        <span
+          className="min-w-0 truncate text-small-body font-medium text-fg-strong"
+          title={row.title}
+        >
+          {row.title}
+        </span>
+        <RowPills secondaryState={row.secondaryState} tags={row.tags} />
+      </span>
+      {row.subtitle ? (
+        <span className="truncate text-micro text-muted-foreground" title={row.subtitle}>
+          {row.subtitle}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/** First action stays visible; the rest move to an overflow menu. Detail rows fall back to a toggle. */
+function RowTrailing({
+  row,
+  detailOpen,
+  onToggleDetail,
+  onRunAction,
+}: Omit<ListRowProps, "row"> & { row: CatalogListRow }) {
+  const [primaryAction, ...overflowActions] = row.actions;
+  if (primaryAction) {
+    return (
+      <div className="flex shrink-0 items-center gap-1">
+        <ActionButton action={primaryAction} onRun={onRunAction} size="xs" />
+        {overflowActions.length > 0 ? (
+          <MenuBlock
+            iconOnly
+            items={overflowActions}
+            label={`More actions for ${row.title}`}
+            onRun={onRunAction}
+          />
+        ) : null}
+      </div>
+    );
+  }
+  if (!row.detail) return null;
+  return (
+    <Button
+      aria-label={detailOpen ? `Hide details for ${row.title}` : `Show details for ${row.title}`}
+      onClick={() => onToggleDetail(row.id)}
+      size="xs"
+      type="button"
+      variant="quiet"
+    >
+      {detailOpen ? "Hide" : "Details"}
+    </Button>
+  );
+}
+
+function RowChildren({ items }: { items?: CatalogListRow["children"] }) {
+  if (!items || items.length === 0) return null;
+  return (
+    <div className="pl-3">
+      <TreeBranch>
+        {items.map(child => (
+          <TreeBranchNode key={child.id}>
+            <div className="flex min-h-7 min-w-0 items-center gap-2 rounded-md px-2 py-0.5">
+              <span
+                className="max-w-[65%] shrink-0 truncate text-meta font-medium text-fg"
+                title={child.title}
+              >
+                {child.title}
+              </span>
+              {child.subtitle ? (
+                <span
+                  className="min-w-0 flex-1 truncate text-right text-micro text-subtle"
+                  title={child.subtitle}
+                >
+                  {child.subtitle}
+                </span>
+              ) : null}
+              {child.tags.map(tag => (
+                <Pill className="shrink-0" key={tag} size="xs" tone="neutral">
+                  {tag}
+                </Pill>
+              ))}
+            </div>
+          </TreeBranchNode>
+        ))}
+      </TreeBranch>
+    </div>
+  );
+}
+
 export function ListRow({ row, detailOpen, onToggleDetail, onRunAction }: ListRowProps) {
-  if (row.sessionBinding?.kind === "restricted") {
-    return <RestrictedSessionRow row={row} />;
-  }
-  if (row.sessionBinding?.kind === "deleted") {
-    return <DeletedSessionRow row={row} />;
-  }
+  const binding = row.sessionBinding;
+  if (binding?.kind === "restricted") return <RestrictedSessionRow row={row} />;
+  if (binding?.kind === "deleted") return <DeletedSessionRow row={row} />;
 
-  const live = row.sessionBinding?.kind === "live" ? row.sessionBinding : null;
+  const live = binding?.kind === "live" ? binding : null;
   const hasDetail = Boolean(row.detail);
-  const primaryAction = row.actions[0];
-  const overflowActions = row.actions.slice(1);
-
-  const dotClass = live ? liveDotClass(live.glyph) : null;
 
   return (
     <div className="flex min-w-0 flex-col" data-row-id={row.id}>
@@ -166,178 +370,20 @@ export function ListRow({ row, detailOpen, onToggleDetail, onRunAction }: ListRo
           }}
           type="button"
         >
-          {live ? (
-            <span className="relative inline-flex shrink-0">
-              <AgentAvatar
-                appearance={{ avatar: "generated", seed: row.title }}
-                label={row.title}
-                quietIdle
-                size={24}
-                state="idle"
-                still
-              />
-              {dotClass ? (
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "absolute -right-0.5 -bottom-0.5 size-2 rounded-pill ring-2 ring-canvas",
-                    dotClass
-                  )}
-                />
-              ) : null}
-            </span>
-          ) : hasDetail ? (
-            detailOpen ? (
-              <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-            ) : (
-              <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-            )
-          ) : (
-            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-pill bg-indicator" />
-          )}
-
-          {live ? (
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="flex min-w-0 flex-nowrap items-center gap-1.5">
-                <span
-                  className="min-w-0 truncate text-small-body font-medium text-fg-strong"
-                  title={row.title}
-                >
-                  {row.title}
-                </span>
-                <span
-                  className={cn(
-                    "shrink-0 text-micro whitespace-nowrap",
-                    live.glyph === "failed" ? "text-destructive" : "text-muted-foreground"
-                  )}
-                >
-                  {live.stateWord}
-                </span>
-              </span>
-              {row.secondaryState || row.tags.length > 0 ? (
-                <span className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden">
-                  {row.secondaryState ? (
-                    <Pill className="shrink-0" size="xs" tone="neutral">
-                      {row.secondaryState}
-                    </Pill>
-                  ) : null}
-                  {row.tags.map(tag => (
-                    <Pill className="shrink-0" key={tag} size="xs" tone="neutral">
-                      {tag}
-                    </Pill>
-                  ))}
-                </span>
-              ) : null}
-              <span className="flex min-w-0 flex-nowrap items-center gap-x-2 overflow-hidden text-micro text-subtle">
-                <span className="shrink-0 truncate">{live.runtime}</span>
-                {live.branch ? (
-                  <span className="inline-flex min-w-0 items-center gap-1 font-mono text-mono-id">
-                    <GitBranch aria-hidden="true" className="size-3 shrink-0" />
-                    <span className="truncate">{live.branch}</span>
-                  </span>
-                ) : null}
-                {live.glyph === "attention" ? (
-                  <CatalogRelativeTime
-                    className="shrink-0 text-micro text-subtle"
-                    iso={live.updatedAt}
-                  />
-                ) : (
-                  <CatalogClockTime
-                    className="shrink-0 text-micro text-subtle"
-                    iso={live.updatedAt}
-                  />
-                )}
-              </span>
-            </span>
-          ) : (
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden">
-                <span
-                  className="min-w-0 truncate text-small-body font-medium text-fg-strong"
-                  title={row.title}
-                >
-                  {row.title}
-                </span>
-                {row.secondaryState ? (
-                  <Pill className="shrink-0" size="xs" tone="neutral">
-                    {row.secondaryState}
-                  </Pill>
-                ) : null}
-                {row.tags.map(tag => (
-                  <Pill className="shrink-0" key={tag} size="xs" tone="neutral">
-                    {tag}
-                  </Pill>
-                ))}
-              </span>
-              {row.subtitle ? (
-                <span className="truncate text-micro text-muted-foreground" title={row.subtitle}>
-                  {row.subtitle}
-                </span>
-              ) : null}
-            </span>
-          )}
+          <RowLead detailOpen={detailOpen} live={live} row={row} />
+          {live ? <LiveRowBody live={live} row={row} /> : <PlainRowBody row={row} />}
         </button>
-
-        {primaryAction || overflowActions.length > 0 ? (
-          <div className="flex shrink-0 items-center gap-1">
-            {primaryAction ? (
-              <ActionButton action={primaryAction} onRun={onRunAction} size="xs" />
-            ) : null}
-            {overflowActions.length > 0 ? (
-              <MenuBlock
-                iconOnly
-                items={overflowActions}
-                label={`More actions for ${row.title}`}
-                onRun={onRunAction}
-              />
-            ) : null}
-          </div>
-        ) : hasDetail ? (
-          <Button
-            aria-label={detailOpen ? `Hide details for ${row.title}` : `Show details for ${row.title}`}
-            onClick={() => onToggleDetail(row.id)}
-            size="xs"
-            type="button"
-            variant="quiet"
-          >
-            {detailOpen ? "Hide" : "Details"}
-          </Button>
-        ) : null}
+        <RowTrailing
+          detailOpen={detailOpen}
+          onRunAction={onRunAction}
+          onToggleDetail={onToggleDetail}
+          row={row}
+        />
       </div>
 
       {detailOpen ? <RowDetailSurface onRunAction={onRunAction} row={row} /> : null}
 
-      {row.children && row.children.length > 0 ? (
-        <div className="pl-3">
-          <TreeBranch>
-            {row.children.map(child => (
-              <TreeBranchNode key={child.id}>
-                <div className="flex min-h-7 min-w-0 items-center gap-2 rounded-md px-2 py-0.5">
-                  <span
-                    className="max-w-[65%] shrink-0 truncate text-meta font-medium text-fg"
-                    title={child.title}
-                  >
-                    {child.title}
-                  </span>
-                  {child.subtitle ? (
-                    <span
-                      className="min-w-0 flex-1 truncate text-right text-micro text-subtle"
-                      title={child.subtitle}
-                    >
-                      {child.subtitle}
-                    </span>
-                  ) : null}
-                  {child.tags.map(tag => (
-                    <Pill className="shrink-0" key={tag} size="xs" tone="neutral">
-                      {tag}
-                    </Pill>
-                  ))}
-                </div>
-              </TreeBranchNode>
-            ))}
-          </TreeBranch>
-        </div>
-      ) : null}
+      <RowChildren items={row.children} />
     </div>
   );
 }

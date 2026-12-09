@@ -94,10 +94,19 @@ export const NEEDS_YOU_MANY_SWARM: SwarmSnapshot = {
   ),
   assignments: NORMAL_ASSIGNMENTS.map(a => {
     if (a.id === "asgn-3") {
-      return { ...a, state: "needs_you", statusLine: "Waiting for approval to run scripts/backfill-verify.sh" };
+      return {
+        ...a,
+        state: "needs_you",
+        statusLine: "Waiting for approval to run scripts/backfill-verify.sh",
+      };
     }
     if (a.id === "asgn-4") {
-      return { ...a, state: "failed", waitingOn: undefined, statusLine: "No progress reported for 12m" };
+      return {
+        ...a,
+        state: "failed",
+        waitingOn: undefined,
+        statusLine: "No progress reported for 12m",
+      };
     }
     if (a.id === "asgn-7") {
       return { ...a, state: "failed", statusLine: "Browser runner exited with code 137" };
@@ -129,8 +138,7 @@ export const ANSWER_FAILED_SWARM: SwarmSnapshot = {
       ...QUESTION_CUTOVER_ITEM,
       status: "failed",
       answerText: "Queue webhooks in the outbox and flush after cutover",
-      errorCause:
-        "Could not deliver answer to rollout: session is reconnecting. Retry when ready.",
+      errorCause: "Could not deliver answer to rollout: session is reconnecting. Retry when ready.",
     },
   ],
 };
@@ -214,7 +222,11 @@ export const PAUSED_LIMIT_SWARM: SwarmSnapshot = {
   ...NORMAL_SWARM,
   state: "paused",
   pauseCause: "limit_reached",
-  members: CALM_MEMBERS.map(m => ({ ...m, state: "standing_by", statusLine: "Standing by while paused" })),
+  members: CALM_MEMBERS.map(m => ({
+    ...m,
+    state: "standing_by",
+    statusLine: "Standing by while paused",
+  })),
   assignments: NORMAL_ASSIGNMENTS.map(a =>
     a.id === "asgn-6" ? { ...a, state: "open", statusLine: "Paused at spend limit" } : a
   ),

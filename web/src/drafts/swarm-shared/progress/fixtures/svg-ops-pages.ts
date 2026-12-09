@@ -17,9 +17,17 @@ export function renderLedgerLagSvg(step: number, width = 1440, height = 900): st
   const hasThreshold = step >= 2;
 
   const kpis = [
-    { label: "p95 replication lag", value: steady ? "18 ms" : tuned ? "84 ms" : "412 ms", ink: steady ? "#047857" : tuned ? "#b45309" : "#b91c1c" },
+    {
+      label: "p95 replication lag",
+      value: steady ? "18 ms" : tuned ? "84 ms" : "412 ms",
+      ink: steady ? "#047857" : tuned ? "#b45309" : "#b91c1c",
+    },
     { label: "Batch size", value: tuned ? "1,000 rows" : "5,000 rows", ink: "#0f172a" },
-    { label: "Throughput", value: steady ? "14.2k rows/s" : tuned ? "11.8k rows/s" : "6.4k rows/s", ink: "#0f172a" },
+    {
+      label: "Throughput",
+      value: steady ? "14.2k rows/s" : tuned ? "11.8k rows/s" : "6.4k rows/s",
+      ink: "#0f172a",
+    },
   ];
   const cardW = Math.floor((w - 32) / 3);
   const kpiSvg = kpis
@@ -109,7 +117,13 @@ export function renderWebhookRetriesSvg(step: number, width = 1440, height = 900
   const topY = 152;
   const clean = step >= 2;
   const bars = clean ? [92, 6, 2, 0, 0] : step === 1 ? [68, 22, 10, 4, 1] : [42, 34, 26, 18, 14];
-  const labels = ["Attempt 1 (0s)", "Attempt 2 (2s)", "Attempt 3 (8s)", "Attempt 4 (32s)", "Dead-letter"];
+  const labels = [
+    "Attempt 1 (0s)",
+    "Attempt 2 (2s)",
+    "Attempt 3 (8s)",
+    "Attempt 4 (32s)",
+    "Dead-letter",
+  ];
   const chartH = 380;
   const barW = Math.floor((w - 160) / bars.length);
 

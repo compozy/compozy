@@ -119,10 +119,7 @@ export function selectLeadRowSummary(counts: SwarmCounts): string {
   return base;
 }
 
-export function selectUnreadCount(
-  messages: readonly SwarmMessage[],
-  unreadFrom?: number
-): number {
+export function selectUnreadCount(messages: readonly SwarmMessage[], unreadFrom?: number): number {
   if (unreadFrom === undefined) return 0;
   return messages.filter(message => message.seq >= unreadFrom).length;
 }

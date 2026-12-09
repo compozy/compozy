@@ -84,6 +84,183 @@ function InlineRecipients({
   );
 }
 
+/** System messages render as a quiet marker line with their `#n`. */
+function SystemMessageRow({
+  message,
+  separated,
+  faded,
+}: {
+  message: SwarmMessage;
+  separated: boolean;
+  faded: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "transition-opacity duration-fast ease-out",
+        separated ? "pt-4" : "pt-2",
+        faded && "opacity-30"
+      )}
+      data-message-seq={message.seq}
+    >
+      <Marker icon={<Info aria-hidden="true" className="size-3" />}>
+        <span className="mr-1.5 font-mono text-mono-id text-faint">#{message.seq}</span>
+        {message.text}
+      </Marker>
+    </div>
+  );
+}
+
+function MessageKindBadge({ kind }: { kind: SwarmMessageKind }) {
+  if (kind === "error") {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 text-micro font-medium text-destructive">
+        <StateGlyph size="sm" state="failed" still />
+        <span>Failed</span>
+      </span>
+    );
+  }
+  const label = KIND_LABELS[kind];
+  if (!label) return null;
+  return (
+    <Pill className="shrink-0" size="xs" tone="neutral">
+      {label}
+    </Pill>
+  );
+}
+
+/** Jump ring while a citation lands, then a quiet tint while the message stays marked. */
+function MessageHighlight({ flashing, marked }: { flashing: boolean; marked: boolean }) {
+  if (flashing) {
+    return (
+      <span
+        aria-hidden="true"
+        className="swarm-jump-ring pointer-events-none absolute -inset-px z-10 rounded-md ring-1 ring-line-strong"
+      />
+    );
+  }
+  if (!marked) return null;
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute -inset-px z-10 rounded-md bg-surface-2/40 ring-1 ring-line-strong"
+    />
+  );
+}
+
+function authorLabel(message: SwarmMessage): string {
+  return message.author.kind === "operator" ? "You" : message.author.name;
+}
+
+/**
+ * Meta line: author (first message of a run only), recipients, kind tag, `#n`, and time.
+ * Continued messages with new recipients show the line without the author.
+ */
+function MessageMetaLine({
+  message,
+  showAuthor,
+  onSelectMember,
+}: {
+  message: SwarmMessage;
+  showAuthor: boolean;
+  onSelectMember?: (name: string) => void;
+}) {
+  const label = authorLabel(message);
+  return (
+    <div className="flex min-w-0 items-center gap-1.5">
+      {showAuthor ? (
+        <button
+          className="max-w-[24ch] shrink-0 truncate text-small-body font-medium text-fg-strong outline-none hover:underline focus-visible:shadow-focus-ring"
+          onClick={() => onSelectMember?.(message.author.name)}
+          title={label}
+          type="button"
+        >
+          {label}
+        </button>
+      ) : null}
+      <InlineRecipients onSelectMember={onSelectMember} recipients={message.recipients} />
+      <MessageKindBadge kind={message.kind} />
+      <span className="ml-auto flex shrink-0 items-center gap-1.5 text-micro text-subtle">
+        <span className="font-mono text-mono-id text-subtle tabular-nums">#{message.seq}</span>
+        <FeedClockTime className="text-micro text-subtle" iso={message.time} />
+      </span>
+    </div>
+  );
+}
+
+function QuotedMessageButton({
+  seq,
+  quoted,
+  onJumpToSeq,
+}: {
+  seq: number;
+  quoted: SwarmMessage;
+  onJumpToSeq?: (seq: number) => void;
+}) {
+  return (
+    <button
+      className="flex w-full items-center gap-1.5 border-l-2 border-line-strong py-0.5 pl-2 text-left text-micro text-muted-foreground outline-none transition-colors hover:text-fg focus-visible:shadow-focus-ring"
+      data-testid={`message-quote-${seq}`}
+      onClick={() => onJumpToSeq?.(quoted.seq)}
+      type="button"
+    >
+      <CornerUpLeft aria-hidden="true" className="size-3 shrink-0 text-subtle" />
+      <span className="shrink-0 font-mono text-mono-id text-subtle">#{quoted.seq}</span>
+      <span className="shrink-0 font-medium text-fg-2">{quoted.author.name}</span>
+      <span className="min-w-0 flex-1 truncate">{quoted.text}</span>
+    </button>
+  );
+}
+
+function MessageFooter({ message }: { message: SwarmMessage }) {
+  const captures = message.captures ?? [];
+  const notWoken = message.wakeResult?.notWoken ?? [];
+  if (captures.length === 0 && notWoken.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1 pt-0.5">
+      {captures.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {captures.map(cap => (
+            <figure
+              className="m-0 flex items-center gap-2 rounded-sm border border-line bg-canvas-soft px-2 py-1"
+              key={cap.id}
+            >
+              <img alt={cap.caption} className="h-9 w-14 rounded-xxs object-cover" src={cap.src} />
+              <figcaption className="flex min-w-0 flex-col">
+                <span className="max-w-44 truncate text-micro font-medium text-fg">
+                  {cap.caption}
+                </span>
+                <span className="text-micro text-subtle tabular-nums">
+                  {cap.width}×{cap.height}
+                </span>
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      ) : null}
+
+      {notWoken.length > 0 ? (
+        <div
+          className="flex flex-col gap-0.5 text-micro text-muted-foreground"
+          data-testid={`message-not-woken-${message.seq}`}
+        >
+          {notWoken.map(entry => (
+            <span className="flex items-center gap-1.5" key={`${entry.name}-${entry.reason}`}>
+              <AlertCircle aria-hidden="true" className="size-3 shrink-0 text-subtle" />
+              <span>{formatNotWokenReason(entry.name, entry.reason)}</span>
+            </span>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function rowPaddingClass(continued: boolean, separated: boolean): string {
+  if (continued) return "pt-2";
+  return separated ? "pt-4" : "pt-1";
+}
+
 export function FeedMessageRow({
   message,
   quotedMessage,
@@ -98,45 +275,26 @@ export function FeedMessageRow({
   onSelectMember,
 }: FeedMessageRowProps) {
   if (message.kind === "system") {
-    return (
-      <div
-        className={cn(
-          "transition-opacity duration-fast ease-out",
-          separated ? "pt-4" : "pt-2",
-          faded && "opacity-30"
-        )}
-        data-message-seq={message.seq}
-      >
-        <Marker icon={<Info aria-hidden="true" className="size-3" />}>
-          <span className="mr-1.5 font-mono text-mono-id text-faint">#{message.seq}</span>
-          {message.text}
-        </Marker>
-      </div>
-    );
+    return <SystemMessageRow faded={faded} message={message} separated={separated} />;
   }
 
-  const kindLabel = KIND_LABELS[message.kind];
-  const isError = message.kind === "error";
-  const isOperator = message.author.kind === "operator";
-  const showContinuedMeta = continued && !sameRecipientsAsPrev;
-  const notWoken = message.wakeResult?.notWoken ?? [];
-  const hasFooter = Boolean(message.captures?.length) || notWoken.length > 0;
-  const kindBadge = isError ? (
-    <span className="inline-flex shrink-0 items-center gap-1 text-micro font-medium text-destructive">
-      <StateGlyph size="sm" state="failed" still />
-      <span>Failed</span>
-    </span>
-  ) : kindLabel ? (
-    <Pill className="shrink-0" size="xs" tone="neutral">
-      {kindLabel}
-    </Pill>
-  ) : null;
+  // A continued message to the same recipients drops the meta line and keeps a quiet `#n · time`.
+  const quietContinuation = continued && sameRecipientsAsPrev;
+  const body = (
+    <FeedMessageBody
+      highlightQuery={highlightQuery}
+      onJumpToSeq={onJumpToSeq}
+      onSelectMember={onSelectMember}
+      text={message.text}
+      tone="default"
+    />
+  );
 
   return (
     <article
       className={cn(
         "relative grid grid-cols-[24px_minmax(0,1fr)] gap-x-2.5 rounded-md px-1 transition-opacity duration-fast ease-out",
-        continued ? "pt-2" : separated ? "pt-4" : "pt-1",
+        rowPaddingClass(continued, separated),
         faded && "opacity-30"
       )}
       data-continued={continued ? "true" : undefined}
@@ -144,94 +302,41 @@ export function FeedMessageRow({
       data-message-seq={message.seq}
       data-slot="swarm-feed-message"
     >
-      {flashing ? (
-        <span
-          aria-hidden="true"
-          className="swarm-jump-ring pointer-events-none absolute -inset-px z-10 rounded-md ring-1 ring-line-strong"
-        />
-      ) : null}
-      {marked && !flashing ? (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute -inset-px z-10 rounded-md bg-surface-2/40 ring-1 ring-line-strong"
-        />
-      ) : null}
+      <MessageHighlight flashing={flashing} marked={marked} />
 
       <div className="self-start pt-0.5">
-        {!continued ? (
+        {continued ? null : (
           <AgentAvatar
             appearance={{
               avatar: "generated",
-              seed: isOperator ? "operator-you" : message.author.name,
+              seed: message.author.kind === "operator" ? "operator-you" : message.author.name,
             }}
-            label={isOperator ? "You" : message.author.name}
+            label={authorLabel(message)}
             quietIdle
             size={24}
             still
           />
-        ) : null}
+        )}
       </div>
 
       <div className="flex min-w-0 flex-col gap-1">
-        {!continued ? (
-          <div className="flex min-w-0 items-center gap-1.5">
-            <button
-              className="max-w-[24ch] shrink-0 truncate text-small-body font-medium text-fg-strong outline-none hover:underline focus-visible:shadow-focus-ring"
-              onClick={() => onSelectMember?.(message.author.name)}
-              title={isOperator ? "You" : message.author.name}
-              type="button"
-            >
-              {isOperator ? "You" : message.author.name}
-            </button>
-            <InlineRecipients onSelectMember={onSelectMember} recipients={message.recipients} />
-            {kindBadge}
-            <span className="ml-auto flex shrink-0 items-center gap-1.5 text-micro text-subtle">
-              <span className="font-mono text-mono-id text-subtle tabular-nums">
-                #{message.seq}
-              </span>
-              <FeedClockTime className="text-micro text-subtle" iso={message.time} />
-            </span>
-          </div>
-        ) : showContinuedMeta ? (
-          <div className="flex min-w-0 items-center gap-1.5">
-            <InlineRecipients onSelectMember={onSelectMember} recipients={message.recipients} />
-            {kindBadge}
-            <span className="ml-auto flex shrink-0 items-center gap-1.5 text-micro text-subtle">
-              <span className="font-mono text-mono-id text-subtle tabular-nums">
-                #{message.seq}
-              </span>
-              <FeedClockTime className="text-micro text-subtle" iso={message.time} />
-            </span>
-          </div>
-        ) : null}
+        {quietContinuation ? null : (
+          <MessageMetaLine
+            message={message}
+            onSelectMember={onSelectMember}
+            showAuthor={!continued}
+          />
+        )}
 
         {quotedMessage ? (
-          <button
-            className="flex w-full items-center gap-1.5 border-l-2 border-line-strong py-0.5 pl-2 text-left text-micro text-muted-foreground outline-none transition-colors hover:text-fg focus-visible:shadow-focus-ring"
-            data-testid={`message-quote-${message.seq}`}
-            onClick={() => onJumpToSeq?.(quotedMessage.seq)}
-            type="button"
-          >
-            <CornerUpLeft aria-hidden="true" className="size-3 shrink-0 text-subtle" />
-            <span className="shrink-0 font-mono text-mono-id text-subtle">
-              #{quotedMessage.seq}
-            </span>
-            <span className="shrink-0 font-medium text-fg-2">{quotedMessage.author.name}</span>
-            <span className="min-w-0 flex-1 truncate">{quotedMessage.text}</span>
-          </button>
+          <QuotedMessageButton onJumpToSeq={onJumpToSeq} quoted={quotedMessage} seq={message.seq} />
         ) : null}
 
-        {continued && sameRecipientsAsPrev ? (
+        {quietContinuation ? (
           <div className="flex items-start gap-2">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              {kindBadge}
-              <FeedMessageBody
-                highlightQuery={highlightQuery}
-                onJumpToSeq={onJumpToSeq}
-                onSelectMember={onSelectMember}
-                text={message.text}
-                tone="default"
-              />
+              <MessageKindBadge kind={message.kind} />
+              {body}
             </div>
             <span className="flex shrink-0 items-center gap-1.5 pt-0.5 text-micro text-faint">
               <span className="font-mono text-mono-id tabular-nums">#{message.seq}</span>
@@ -239,60 +344,10 @@ export function FeedMessageRow({
             </span>
           </div>
         ) : (
-          <FeedMessageBody
-            highlightQuery={highlightQuery}
-            onJumpToSeq={onJumpToSeq}
-            onSelectMember={onSelectMember}
-            text={message.text}
-            tone="default"
-          />
+          body
         )}
 
-        {hasFooter ? (
-          <div className="flex flex-col gap-1 pt-0.5">
-            {message.captures && message.captures.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {message.captures.map(cap => (
-                  <figure
-                    className="m-0 flex items-center gap-2 rounded-sm border border-line bg-canvas-soft px-2 py-1"
-                    key={cap.id}
-                  >
-                    <img
-                      alt={cap.caption}
-                      className="h-9 w-14 rounded-xxs object-cover"
-                      src={cap.src}
-                    />
-                    <figcaption className="flex min-w-0 flex-col">
-                      <span className="max-w-44 truncate text-micro font-medium text-fg">
-                        {cap.caption}
-                      </span>
-                      <span className="text-micro text-subtle tabular-nums">
-                        {cap.width}×{cap.height}
-                      </span>
-                    </figcaption>
-                  </figure>
-                ))}
-              </div>
-            ) : null}
-
-            {notWoken.length > 0 ? (
-              <div
-                className="flex flex-col gap-0.5 text-micro text-muted-foreground"
-                data-testid={`message-not-woken-${message.seq}`}
-              >
-                {notWoken.map(entry => (
-                  <span
-                    className="flex items-center gap-1.5"
-                    key={`${entry.name}-${entry.reason}`}
-                  >
-                    <AlertCircle aria-hidden="true" className="size-3 shrink-0 text-subtle" />
-                    <span>{formatNotWokenReason(entry.name, entry.reason)}</span>
-                  </span>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
+        <MessageFooter message={message} />
       </div>
     </article>
   );

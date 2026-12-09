@@ -82,8 +82,13 @@ export function useVirtualList<T>({
     initialScroll === "end" ? null : lastKeyOf(items, getKey)
   );
   const settledRef = useRef(false);
-  const prevFirstKey = useRef(firstKeyOf(items, getKey));
-  const prevLastKey = useRef(lastKeyOf(items, getKey));
+  // Lazy state keeps the opening edge keys from being rebuilt on every render.
+  const [openingEdges] = useState(() => ({
+    first: firstKeyOf(items, getKey),
+    last: lastKeyOf(items, getKey),
+  }));
+  const prevFirstKey = useRef(openingEdges.first);
+  const prevLastKey = useRef(openingEdges.last);
 
   const scrollElRef = useRef<HTMLDivElement | null>(null);
 
@@ -141,11 +146,16 @@ export function useVirtualList<T>({
       settledRef.current = true;
     };
     const timer = window.setTimeout(settle, SETTLE_MS);
-    const gestures = ["wheel", "pointerdown", "touchstart", "keydown"] as const;
-    for (const name of gestures) scrollEl.addEventListener(name, settle, { passive: true });
+    scrollEl.addEventListener("wheel", settle, { passive: true });
+    scrollEl.addEventListener("pointerdown", settle, { passive: true });
+    scrollEl.addEventListener("touchstart", settle, { passive: true });
+    scrollEl.addEventListener("keydown", settle, { passive: true });
     return () => {
       window.clearTimeout(timer);
-      for (const name of gestures) scrollEl.removeEventListener(name, settle);
+      scrollEl.removeEventListener("wheel", settle);
+      scrollEl.removeEventListener("pointerdown", settle);
+      scrollEl.removeEventListener("touchstart", settle);
+      scrollEl.removeEventListener("keydown", settle);
     };
   }, [scrollEl]);
 

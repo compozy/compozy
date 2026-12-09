@@ -11,7 +11,6 @@ import { SearchInput, StateGlyph, type TopbarSlotValue } from "@compozy/ui";
 
 import { SessionListGroupToggle } from "@/systems/session/components/session-list/session-list-group-toggle";
 import { SessionListRowView } from "@/systems/session/components/session-list/session-list-row-view";
-import { SessionListToolbar } from "@/systems/session/components/session-list/session-list-toolbar";
 import { SessionPanelToggle } from "@/systems/session/components/session-panel-toggle";
 import { SIDE_CHAT_PANEL_TOGGLE } from "@/systems/session/lib/session-side";
 import {
@@ -32,6 +31,7 @@ import {
 } from "../../always-on-agents-shared/transcript";
 import { useContainerNarrow } from "../hooks/use-container-narrow";
 import { PanelToggle } from "../panel-toggle";
+import { InertSessionListToolbar } from "../rail-chrome";
 import { RightRegion } from "../right-region";
 import { alignIsoToWallClock } from "../swarm-time";
 import {
@@ -105,24 +105,7 @@ function ReleaseSessionRail({
       className="flex h-full shrink-0 flex-col overflow-hidden bg-sunken pt-1.5"
       style={{ width: RELEASE_RAIL_WIDTH }}
     >
-      <SessionListToolbar
-        foldAll={null}
-        groupBy="project"
-        groupByOptions={["none", "project"]}
-        onFoldAllChange={() => undefined}
-        onGroupByChange={() => undefined}
-        onNewFolder={() => undefined}
-        onNewSession={() => undefined}
-        onShelfChange={() => undefined}
-        onShowAutomationChange={() => undefined}
-        onShowEmptyProjectsChange={() => undefined}
-        onSortChange={() => undefined}
-        shelf="active"
-        showAutomation={false}
-        showEmptyProjects={false}
-        sort="created"
-        testIdPrefix="release-rail"
-      />
+      <InertSessionListToolbar testIdPrefix="release-rail" />
       <div className="px-3 pb-1.5">
         <SearchInput
           aria-label="Filter sessions"

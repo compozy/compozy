@@ -22,7 +22,9 @@ export function formatStepNumber(value: number, formatOptions?: Intl.NumberForma
 }
 
 export function readSeparators(formatOptions?: Intl.NumberFormatOptions): NumberSeparators {
-  const formatter = formatOptions ? new Intl.NumberFormat("en-US", formatOptions) : DEFAULT_FORMATTER;
+  const formatter = formatOptions
+    ? new Intl.NumberFormat("en-US", formatOptions)
+    : DEFAULT_FORMATTER;
   const parts = formatter.formatToParts(-12345.6789);
   const group = parts.find(part => part.type === "group")?.value ?? ",";
   const decimal = parts.find(part => part.type === "decimal")?.value ?? ".";
@@ -46,7 +48,8 @@ export function parseNumberDraft(text: string, marks: NumberSeparators): number 
   if (marks.decimal !== ".") cleaned = cleaned.split(marks.decimal).join(".");
   const negative = /^[-−]|[-−]$|^\(.*\)$/.test(cleaned);
   cleaned = cleaned.replace(/[^\d.]/g, "");
-  if (cleaned === "" || cleaned === "." || (cleaned.match(/\./g)?.length ?? 0) > 1) return Number.NaN;
+  if (cleaned === "" || cleaned === "." || (cleaned.match(/\./g)?.length ?? 0) > 1)
+    return Number.NaN;
   const parsed = Number(cleaned) * (negative ? -1 : 1);
   return parsed;
 }

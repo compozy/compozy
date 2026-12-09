@@ -14,12 +14,48 @@ interface InvoiceRow {
 }
 
 const INVOICE_ROWS: readonly InvoiceRow[] = [
-  { id: "INV-1048", customer: "Northstar Logistics", status: "Paid", ledger: "ldg_92a1", amount: "$6,400.00" },
-  { id: "INV-1047", customer: "Helios Health Systems", status: "Paid", ledger: "ldg_91f4", amount: "$4,820.00" },
-  { id: "INV-1046", customer: "Redwood Freight Co.", status: "Pending", ledger: "ldg_91c0", amount: "$3,150.00" },
-  { id: "INV-1045", customer: "Kestrel Labs Inc.", status: "Paid", ledger: "ldg_90e8", amount: "$5,290.00" },
-  { id: "INV-1044", customer: "Veridian Retail", status: "Paid", ledger: "ldg_89b2", amount: "$2,780.00" },
-  { id: "INV-1043", customer: "Solstice Energy", status: "Paid", ledger: "ldg_88d7", amount: "$2,240.00" },
+  {
+    id: "INV-1048",
+    customer: "Northstar Logistics",
+    status: "Paid",
+    ledger: "ldg_92a1",
+    amount: "$6,400.00",
+  },
+  {
+    id: "INV-1047",
+    customer: "Helios Health Systems",
+    status: "Paid",
+    ledger: "ldg_91f4",
+    amount: "$4,820.00",
+  },
+  {
+    id: "INV-1046",
+    customer: "Redwood Freight Co.",
+    status: "Pending",
+    ledger: "ldg_91c0",
+    amount: "$3,150.00",
+  },
+  {
+    id: "INV-1045",
+    customer: "Kestrel Labs Inc.",
+    status: "Paid",
+    ledger: "ldg_90e8",
+    amount: "$5,290.00",
+  },
+  {
+    id: "INV-1044",
+    customer: "Veridian Retail",
+    status: "Paid",
+    ledger: "ldg_89b2",
+    amount: "$2,780.00",
+  },
+  {
+    id: "INV-1043",
+    customer: "Solstice Energy",
+    status: "Paid",
+    ledger: "ldg_88d7",
+    amount: "$2,240.00",
+  },
 ];
 
 function statusStyle(status: "Paid" | "Pending" | "Draft"): { bg: string; ink: string } {
@@ -28,11 +64,7 @@ function statusStyle(status: "Paid" | "Pending" | "Draft"): { bg: string; ink: s
   return { bg: "#f1f5f9", ink: "#475569" };
 }
 
-export function renderInvoicesTableSvg(
-  step: number,
-  width = 1440,
-  height = 900
-): string {
+export function renderInvoicesTableSvg(step: number, width = 1440, height = 900): string {
   const compact = width <= 1040;
   const sidebarW = compact ? 0 : 210;
   const x = sidebarW + 32;
@@ -52,7 +84,11 @@ export function renderInvoicesTableSvg(
   const kpiCards = [
     { label: "Total billed (Dec)", value: totalText, accent: "#0f172a" },
     { label: "Ledger parity", value: syncedText, accent: isFinalVerified ? "#047857" : "#b45309" },
-    { label: "Pending reconciliation", value: pendingText, accent: isFinalVerified ? "#047857" : "#b45309" },
+    {
+      label: "Pending reconciliation",
+      value: pendingText,
+      accent: isFinalVerified ? "#047857" : "#b45309",
+    },
   ]
     .map((card, i) => {
       const cx = x + i * (cardW + cardGap);
@@ -105,8 +141,11 @@ export function renderInvoicesTableSvg(
     const rowsSvg = INVOICE_ROWS.slice(0, visibleCount)
       .map((row, idx) => {
         const ry = tableY + 44 + idx * rowH;
-        const effectiveStatus: "Paid" | "Pending" | "Draft" =
-          isFinalVerified ? "Paid" : idx === 1 && step === 1 ? "Draft" : row.status;
+        const effectiveStatus: "Paid" | "Pending" | "Draft" = isFinalVerified
+          ? "Paid"
+          : idx === 1 && step === 1
+            ? "Draft"
+            : row.status;
         const highlight = (step === 2 && idx === 2) || (isFinalVerified && idx === 2);
         const st = statusStyle(effectiveStatus);
         const amountStr = step === 1 ? row.amount.replace(".00", "") : row.amount;
@@ -164,11 +203,7 @@ export function renderInvoicesTableSvg(
   }).uri;
 }
 
-export function renderPaymentHistorySvg(
-  step: number,
-  width = 1440,
-  height = 900
-): string {
+export function renderPaymentHistorySvg(step: number, width = 1440, height = 900): string {
   const sidebarW = 210;
   const x = sidebarW + 32;
   const w = width - sidebarW - 64;
@@ -183,11 +218,41 @@ export function renderPaymentHistorySvg(
   const drawerW = w - listW - 20;
 
   const payments = [
-    { id: "PAY-8821", customer: "Northstar Logistics", time: utcAligned ? "14:22 UTC" : "2:22 PM", amt: "$4,200.00", refund: false },
-    { id: "PAY-8820", customer: "Helios Health Systems", time: utcAligned ? "14:18 UTC" : "2:18 PM", amt: "$1,850.00", refund: false },
-    { id: "PAY-8819", customer: "Redwood Freight Co.", time: utcAligned ? "14:14 UTC" : "2:14 PM", amt: "-$320.00", refund: true },
-    { id: "PAY-8818", customer: "Kestrel Labs Inc.", time: utcAligned ? "13:52 UTC" : "1:52 PM", amt: "$940.00", refund: false },
-    { id: "PAY-8817", customer: "Veridian Retail", time: utcAligned ? "13:31 UTC" : "1:31 PM", amt: "$2,110.00", refund: false },
+    {
+      id: "PAY-8821",
+      customer: "Northstar Logistics",
+      time: utcAligned ? "14:22 UTC" : "2:22 PM",
+      amt: "$4,200.00",
+      refund: false,
+    },
+    {
+      id: "PAY-8820",
+      customer: "Helios Health Systems",
+      time: utcAligned ? "14:18 UTC" : "2:18 PM",
+      amt: "$1,850.00",
+      refund: false,
+    },
+    {
+      id: "PAY-8819",
+      customer: "Redwood Freight Co.",
+      time: utcAligned ? "14:14 UTC" : "2:14 PM",
+      amt: "-$320.00",
+      refund: true,
+    },
+    {
+      id: "PAY-8818",
+      customer: "Kestrel Labs Inc.",
+      time: utcAligned ? "13:52 UTC" : "1:52 PM",
+      amt: "$940.00",
+      refund: false,
+    },
+    {
+      id: "PAY-8817",
+      customer: "Veridian Retail",
+      time: utcAligned ? "13:31 UTC" : "1:31 PM",
+      amt: "$2,110.00",
+      refund: false,
+    },
   ];
 
   const listRows = payments
@@ -196,9 +261,7 @@ export function renderPaymentHistorySvg(
       const selected = drawerOpen && idx === 2;
       return [
         `<rect x="${x + 1}" y="${ry}" width="${listW - 2}" height="78" fill="${selected ? "#eff6ff" : "#ffffff"}" />`,
-        selected
-          ? `<rect x="${x + 1}" y="${ry}" width="4" height="78" fill="#2563eb" />`
-          : "",
+        selected ? `<rect x="${x + 1}" y="${ry}" width="4" height="78" fill="#2563eb" />` : "",
         `<line x1="${x}" y1="${ry + 78}" x2="${x + listW}" y2="${ry + 78}" stroke="#f1f5f9" stroke-width="1" />`,
         `<text x="${x + 20}" y="${ry + 32}" fill="#0f172a" font-family="ui-monospace,SFMono-Regular,monospace" font-size="14" font-weight="700">${p.id}</text>`,
         p.refund

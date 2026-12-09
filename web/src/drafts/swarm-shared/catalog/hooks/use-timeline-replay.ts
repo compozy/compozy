@@ -19,23 +19,18 @@ export function useTimelineReplay(initialPosition: TimelinePositionPreset = "liv
   const [ratio, setRatio] = useState<number>(PRESET_RATIO[initialPosition]);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<1 | 2>(1);
+  // Replay stops at the live edge: the clock is playing only while it has room to advance.
+  const isPlaying = playing && ratio < 1;
 
   useEffect(() => {
-    if (!playing) return;
+    if (!isPlaying) return;
     const stepMs = reducedMotion ? 450 : 120;
     const delta = (reducedMotion ? 0.06 : 0.015) * speed;
     const timer = window.setInterval(() => {
-      setRatio(prev => {
-        const next = prev + delta;
-        if (next >= 1) {
-          setPlaying(false);
-          return 1;
-        }
-        return next;
-      });
+      setRatio(prev => Math.min(1, prev + delta));
     }, stepMs);
     return () => window.clearInterval(timer);
-  }, [playing, speed, reducedMotion]);
+  }, [isPlaying, speed, reducedMotion]);
 
   const activePreset: TimelinePositionPreset | null =
     ratio <= 0.2 ? "start" : ratio >= 0.98 ? "live" : Math.abs(ratio - 0.58) < 0.08 ? "mid" : null;
@@ -47,7 +42,7 @@ export function useTimelineReplay(initialPosition: TimelinePositionPreset = "liv
 
   const togglePlay = () => {
     if (ratio >= 0.99) setRatio(0.05);
-    setPlaying(prev => !prev);
+    setPlaying(!isPlaying);
   };
 
   const scrubTo = (nextRatio: number) => {
@@ -59,7 +54,7 @@ export function useTimelineReplay(initialPosition: TimelinePositionPreset = "liv
 
   return {
     ratio,
-    playing,
+    playing: isPlaying,
     speed,
     activePreset,
     selectPreset,

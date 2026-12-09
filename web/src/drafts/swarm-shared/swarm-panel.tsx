@@ -63,13 +63,15 @@ export function SwarmPanel({
       header={
         <SwarmHeader
           density={density}
-          onFinishSwarm={() => toast("Finish confirmation opens in the controls flow.")}
+          onFinishSwarm={() => toast.message("Finish confirmation opens in the controls flow.")}
           onMessageEveryone={() => goToDraft("swarm-07-messages", "compose-mention")}
-          onOpenLimits={() => toast("Limits dialog opens in the controls flow.")}
+          onOpenLimits={() => toast.message("Limits dialog opens in the controls flow.")}
           onOpenWakes={() => goToDraft("swarm-07-messages", "not-woken")}
-          onSelectEarlierSwarm={earlier => toast(`Opened read-only snapshot: ${earlier.title}`)}
+          onSelectEarlierSwarm={earlier =>
+            toast.message(`Opened read-only snapshot: ${earlier.title}`)
+          }
           onSelectMember={() => goToDraft("swarm-08-members")}
-          onStopSwarm={() => toast("Stop confirmation opens in the controls flow.")}
+          onStopSwarm={() => toast.message("Stop confirmation opens in the controls flow.")}
           {...headerProps}
           swarm={swarm}
         />

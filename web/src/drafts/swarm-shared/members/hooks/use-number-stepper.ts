@@ -30,7 +30,9 @@ export interface UseNumberStepperOptions {
   allowOutOfRangeDraft?: boolean;
 }
 
-function animateStepRoll(el: HTMLInputElement | null, dir: 1 | -1, reduced: boolean) {
+type StepDir = 1 | -1;
+
+function animateStepRoll(el: HTMLInputElement | null, dir: StepDir, reduced: boolean) {
   if (reduced || !el || typeof el.animate !== "function") return;
   el.animate(
     [
@@ -39,6 +41,52 @@ function animateStepRoll(el: HTMLInputElement | null, dir: 1 | -1, reduced: bool
     ],
     { duration: 180, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
   );
+}
+
+/** Arrow and Page keys: direction plus whether the step is the large one. */
+const NUDGE_KEYS: Readonly<Record<string, { dir: StepDir; large: boolean }>> = {
+  ArrowUp: { dir: 1, large: false },
+  ArrowDown: { dir: -1, large: false },
+  PageUp: { dir: 1, large: true },
+  PageDown: { dir: -1, large: true },
+};
+
+function finiteOrNull(value: number | null | undefined): number | null {
+  return value != null && Number.isFinite(value) ? value : null;
+}
+
+function stepSizes(step: number, largeStep: number | undefined) {
+  const stepSize = step > 0 && Number.isFinite(step) ? step : 1;
+  const bigStep = largeStep && largeStep > 0 ? largeStep : stepSize * 10;
+  return { stepSize, bigStep };
+}
+
+/** Home and End jump to a finite bound; `null` when the key has no finite target. */
+function boundJump(key: string, lo: number, hi: number): { value: number; dir: StepDir } | null {
+  if (key === "Home" && Number.isFinite(lo)) return { value: lo, dir: -1 };
+  if (key === "End" && Number.isFinite(hi)) return { value: hi, dir: 1 };
+  return null;
+}
+
+/** A repeating hold stops once it reaches the bound in its direction. */
+function holdReachedBound(dir: StepDir, atMin: boolean, atMax: boolean): boolean {
+  return (dir > 0 && atMax) || (dir < 0 && atMin);
+}
+
+/** 400 ms first pause, then 120 ms, accelerating by 10% down to 40 ms. */
+function nextHoldDelay(delay: number): number {
+  return delay >= 400 ? 120 : Math.max(40, Math.round(delay * 0.9));
+}
+
+/** The value a typed draft commits: rounded to the step, clamped unless out-of-range is allowed. */
+function draftCommitValue(
+  parsed: number,
+  stepSize: number,
+  bounds: { lo: number; hi: number; allowOutOfRange: boolean }
+): number {
+  const rounded = roundToStep(parsed, stepSize);
+  if (bounds.allowOutOfRange) return rounded;
+  return Math.min(bounds.hi, Math.max(bounds.lo, rounded));
 }
 
 export function useNumberStepper({
@@ -60,9 +108,8 @@ export function useNumberStepper({
 
   const [draft, setDraft] = useState<string | null>(null);
 
-  const num = value != null && Number.isFinite(value) ? value : null;
-  const stepSize = step > 0 && Number.isFinite(step) ? step : 1;
-  const bigStep = largeStep && largeStep > 0 ? largeStep : stepSize * 10;
+  const num = finiteOrNull(value);
+  const { stepSize, bigStep } = stepSizes(step, largeStep);
   const lo = min ?? Number.NEGATIVE_INFINITY;
   const hi = max ?? Number.POSITIVE_INFINITY;
   const marks = readSeparators(formatOptions);
@@ -91,18 +138,14 @@ export function useNumberStepper({
       return;
     }
     if (!Number.isFinite(parsed)) return;
-    const rounded = roundToStep(parsed, stepSize);
-    if (allowOutOfRangeDraft) {
-      commitValue(rounded);
-      return;
-    }
-    commitValue(Math.min(hi, Math.max(lo, rounded)));
+    commitValue(
+      draftCommitValue(parsed, stepSize, { lo, hi, allowOutOfRange: allowOutOfRangeDraft })
+    );
   };
 
   const nudge = (dir: 1 | -1, by = stepSize) => {
     if (disabled || readOnly) return;
-    const typed = draft !== null ? parseNumberDraft(draft, marks) : num;
-    const base = typed !== null && Number.isFinite(typed) ? typed : null;
+    const base = finiteOrNull(draft !== null ? parseNumberDraft(draft, marks) : num);
     const next = computeNudgedValue({ current: base, dir, by, step: stepSize, min, max });
     setDraft(null);
     if (next === base) {
@@ -120,9 +163,7 @@ export function useNumberStepper({
   useEffect(() => stopHold, []);
 
   useEffect(() => {
-    if (holdRef.current && ((holdRef.current.dir > 0 && atMax) || (holdRef.current.dir < 0 && atMin))) {
-      stopHold();
-    }
+    if (holdRef.current && holdReachedBound(holdRef.current.dir, atMin, atMax)) stopHold();
   }, [atMax, atMin]);
 
   const startHold = (dir: 1 | -1) => {
@@ -133,7 +174,7 @@ export function useNumberStepper({
         dir,
         timer: window.setTimeout(() => {
           nudgeRef.current(dir);
-          schedule(delay >= 400 ? 120 : Math.max(40, Math.round(delay * 0.9)));
+          schedule(nextHoldDelay(delay));
         }, delay),
       };
     };
@@ -146,28 +187,18 @@ export function useNumberStepper({
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing || readOnly) return;
-    if (event.key === "ArrowUp") {
+    const nudgeKey = NUDGE_KEYS[event.key];
+    if (nudgeKey) {
       event.preventDefault();
-      nudge(1);
-    } else if (event.key === "ArrowDown") {
-      event.preventDefault();
-      nudge(-1);
-    } else if (event.key === "PageUp") {
-      event.preventDefault();
-      nudge(1, bigStep);
-    } else if (event.key === "PageDown") {
-      event.preventDefault();
-      nudge(-1, bigStep);
-    } else if (event.key === "Home" && Number.isFinite(lo)) {
+      nudge(nudgeKey.dir, nudgeKey.large ? bigStep : stepSize);
+      return;
+    }
+    const jump = boundJump(event.key, lo, hi);
+    if (jump) {
       event.preventDefault();
       setDraft(null);
-      commitValue(lo);
-      animateStepRoll(inputRef.current, -1, reduced);
-    } else if (event.key === "End" && Number.isFinite(hi)) {
-      event.preventDefault();
-      setDraft(null);
-      commitValue(hi);
-      animateStepRoll(inputRef.current, 1, reduced);
+      commitValue(jump.value);
+      animateStepRoll(inputRef.current, jump.dir, reduced);
     } else if (event.key === "Enter") {
       commitDraft();
     } else if (event.key === "Escape" && draft !== null) {

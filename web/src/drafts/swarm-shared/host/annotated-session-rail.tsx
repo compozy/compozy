@@ -7,14 +7,14 @@
 import type { LucideIcon } from "@compozy/ui/icons";
 import { useState } from "react";
 
-import { SearchInput, StateGlyph, TreeBranch } from "@compozy/ui";
+import { SearchInput, TreeBranch } from "@compozy/ui";
 
 import { SessionListBranch } from "@/systems/session/components/session-list/session-list-branch";
 import { SessionListGroupToggle } from "@/systems/session/components/session-list/session-list-group-toggle";
-import { SessionListToolbar } from "@/systems/session/components/session-list/session-list-toolbar";
 import type { SessionPayload } from "@/systems/session/types";
 import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
 
+import { InertSessionListToolbar, RailTotals } from "../rail-chrome";
 import {
   AnnotatedParentRow,
   NestedChildNode,
@@ -29,42 +29,55 @@ import {
 
 const HOST_RAIL_DEFAULT_WIDTH = 264;
 
-function RailFooterTotals({
-  needsYou,
-  working,
-  idle,
-}: {
-  needsYou: number;
-  working: number;
-  idle: number;
-}) {
-  const items = [
-    {
-      key: "needsYou",
-      count: needsYou,
-      label: needsYou === 1 ? "needs you" : "need you",
-      glyph: "attention" as const,
-    },
-    { key: "working", count: working, label: "working", glyph: "running" as const },
-    { key: "idle", count: idle, label: "idle", glyph: "idle" as const },
-  ].filter(item => item.count > 0);
+/** Footer totals: plain rails count badges; annotated rails use the extension summary. */
+function annotatedRailTotals(
+  parentSession: SessionPayload,
+  siblings: readonly SessionPayload[],
+  summary: AnnotatedParentSummary,
+  plainParent: boolean
+) {
+  if (plainParent) {
+    const plainSessions = [parentSession, ...siblings];
+    const needsYou = plainSessions.filter(
+      session => session.badge === "waiting-for-input" || session.badge === "needs-attention"
+    ).length;
+    const working = plainSessions.filter(session => session.badge === "running").length;
+    return { needsYou, working, idle: Math.max(0, plainSessions.length - needsYou - working) };
+  }
+  const parentActive = summary.parentActive ?? parentSession.badge === "running";
+  const standingBy =
+    summary.standingByCount ??
+    Math.max(
+      0,
+      summary.liveCount - summary.workingCount - summary.needsYouCount - summary.failedCount
+    );
+  return {
+    needsYou: summary.needsYouCount,
+    working: summary.workingCount + (parentActive ? 1 : 0),
+    idle: standingBy + siblings.length,
+  };
+}
 
-  if (items.length === 0) return null;
+/** Live search result count under the filter input. */
+function matchCountLabel(total: number): string {
+  if (total === 0) return "No matching sessions";
+  return `${total} ${total === 1 ? "match" : "matches"}`;
+}
+
+function ArchivedChildrenNote({ count, onOpenPanel }: { count: number; onOpenPanel?: () => void }) {
   return (
-    <footer
-      aria-label="Session totals"
-      className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-4 py-2 text-micro text-subtle tabular-nums"
-      data-testid="host-rail-totals"
-    >
-      {items.map(item => (
-        <span className="flex items-center gap-1.5" key={item.key}>
-          <StateGlyph size="sm" state={item.glyph} still />
-          <span>
-            <span className="font-medium text-muted-foreground">{item.count}</span> {item.label}
-          </span>
-        </span>
-      ))}
-    </footer>
+    <div className="flex items-center justify-between gap-2 py-1 pr-2 pl-6 text-micro text-subtle">
+      <span className="tabular-nums">{count} archived</span>
+      {onOpenPanel ? (
+        <button
+          className="rounded-xs text-micro text-muted-foreground underline decoration-line-strong underline-offset-2 outline-none hover:text-fg focus-visible:shadow-focus-ring"
+          onClick={onOpenPanel}
+          type="button"
+        >
+          View in panel
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -120,9 +133,7 @@ export function AnnotatedSessionRail({
   const matchingSiblings =
     normalizedQuery.length === 0
       ? siblings
-      : siblings.filter(session =>
-          (session.name ?? "").toLowerCase().includes(normalizedQuery)
-        );
+      : siblings.filter(session => (session.name ?? "").toLowerCase().includes(normalizedQuery));
 
   const summaryText = formatAnnotatedSummary(summary);
   const isSearchActive = normalizedQuery.length > 0;
@@ -131,22 +142,7 @@ export function AnnotatedSessionRail({
   const defaultOpenSet = new Set(defaultExpandedChildren);
   const select = (id: string) => onSelectSession?.(id);
 
-  const plainSessions = [parentSession, ...siblings];
-  const needsYouTotal = plainParent
-    ? plainSessions.filter(
-        session => session.badge === "waiting-for-input" || session.badge === "needs-attention"
-      ).length
-    : summary.needsYouCount;
-  const workingTotal = plainParent
-    ? plainSessions.filter(session => session.badge === "running").length
-    : summary.workingCount + ((summary.parentActive ?? parentSession.badge === "running") ? 1 : 0);
-  const idleTotal = plainParent
-    ? Math.max(0, plainSessions.length - needsYouTotal - workingTotal)
-    : (summary.standingByCount ??
-        Math.max(
-          0,
-          summary.liveCount - summary.workingCount - summary.needsYouCount - summary.failedCount
-        )) + siblings.length;
+  const totals = annotatedRailTotals(parentSession, siblings, summary, plainParent);
   const totalMatches = filtered.matchCount + matchingSiblings.length;
 
   return (
@@ -155,24 +151,7 @@ export function AnnotatedSessionRail({
       className="flex h-full shrink-0 flex-col overflow-hidden bg-sunken pt-1.5"
       style={{ width }}
     >
-      <SessionListToolbar
-        foldAll={null}
-        groupBy="project"
-        groupByOptions={["none", "project"]}
-        onFoldAllChange={() => undefined}
-        onGroupByChange={() => undefined}
-        onNewFolder={() => undefined}
-        onNewSession={() => undefined}
-        onShelfChange={() => undefined}
-        onShowAutomationChange={() => undefined}
-        onShowEmptyProjectsChange={() => undefined}
-        onSortChange={() => undefined}
-        shelf="active"
-        showAutomation={false}
-        showEmptyProjects={false}
-        sort="created"
-        testIdPrefix="host-rail"
-      />
+      <InertSessionListToolbar testIdPrefix="host-rail" />
       <div className="px-3 pb-1.5">
         <SearchInput
           aria-label="Filter sessions"
@@ -187,9 +166,7 @@ export function AnnotatedSessionRail({
             className="m-0 mt-1 px-0.5 text-micro text-subtle tabular-nums"
             data-testid="host-rail-match-count"
           >
-            {totalMatches === 0
-              ? "No matching sessions"
-              : `${totalMatches} ${totalMatches === 1 ? "match" : "matches"}`}
+            {matchCountLabel(totalMatches)}
           </p>
         ) : null}
       </div>
@@ -200,7 +177,10 @@ export function AnnotatedSessionRail({
               collapsed={false}
               count={1 + matchingSiblings.length}
               identity={
-                <WorkspaceBadge identity={{ kind: "project", name: projectName }} variant="chrome" />
+                <WorkspaceBadge
+                  identity={{ kind: "project", name: projectName }}
+                  variant="chrome"
+                />
               }
             />
           </div>
@@ -253,18 +233,10 @@ export function AnnotatedSessionRail({
                           ))}
                         </TreeBranch>
                         {summary.archivedCount > 0 && !isSearchActive ? (
-                          <div className="flex items-center justify-between gap-2 py-1 pr-2 pl-6 text-micro text-subtle">
-                            <span className="tabular-nums">{summary.archivedCount} archived</span>
-                            {onOpenPanel ? (
-                              <button
-                                className="rounded-xs text-micro text-muted-foreground underline decoration-line-strong underline-offset-2 outline-none hover:text-fg focus-visible:shadow-focus-ring"
-                                onClick={onOpenPanel}
-                                type="button"
-                              >
-                                View in panel
-                              </button>
-                            ) : null}
-                          </div>
+                          <ArchivedChildrenNote
+                            count={summary.archivedCount}
+                            onOpenPanel={onOpenPanel}
+                          />
                         ) : null}
                       </div>
                     )}
@@ -286,7 +258,12 @@ export function AnnotatedSessionRail({
           </div>
         </section>
       </div>
-      <RailFooterTotals idle={idleTotal} needsYou={needsYouTotal} working={workingTotal} />
+      <RailTotals
+        idle={totals.idle}
+        needsYou={totals.needsYou}
+        testId="host-rail-totals"
+        working={totals.working}
+      />
     </aside>
   );
 }

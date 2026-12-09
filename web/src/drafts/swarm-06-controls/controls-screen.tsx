@@ -6,15 +6,7 @@
  */
 import { ArrowLeft, MessageSquare, SlidersHorizontal } from "@compozy/ui/icons";
 
-import {
-  Button,
-  Pill,
-  Time,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-  toast,
-} from "@compozy/ui";
+import { Button, Pill, Time, Tooltip, TooltipContent, TooltipTrigger, toast } from "@compozy/ui";
 
 import { useOpenOnMount } from "../sessions-by-computer-kit/hooks/use-open-on-mount";
 import { GroupProgressList } from "../swarm-05-overview/group-progress-list";
@@ -134,14 +126,13 @@ function EarlierSwarmNotice({
             <Tooltip>
               <TooltipTrigger
                 render={
-                  <time
+                  <button
                     className="cursor-default rounded-xxs text-subtle tabular-nums outline-none focus-visible:shadow-focus-ring"
-                    dateTime={finishedAt}
-                    tabIndex={0}
+                    type="button"
                   />
                 }
               >
-                {formatShortMonthDay(finishedAt)}
+                <time dateTime={finishedAt}>{formatShortMonthDay(finishedAt)}</time>
               </TooltipTrigger>
               <TooltipContent>
                 <Time iso={finishedAt} mode="absolute" />
@@ -150,13 +141,7 @@ function EarlierSwarmNotice({
           </>
         ) : null}
       </span>
-      <Button
-        className="shrink-0"
-        onClick={onReturn}
-        size="xs"
-        type="button"
-        variant="quiet"
-      >
+      <Button className="shrink-0" onClick={onReturn} size="xs" type="button" variant="quiet">
         <ArrowLeft aria-hidden="true" className="size-3" />
         Current swarm
       </Button>
@@ -185,15 +170,14 @@ export function ControlsScreen({ preset }: { preset: ControlsPreset }) {
     return true;
   });
   const showAttentionQueue =
-    swarm.state !== "finished" &&
-    (queueItems.length > 0 || (!isStalled && !isPausedAtLimit));
+    swarm.state !== "finished" && (queueItems.length > 0 || (!isStalled && !isPausedAtLimit));
 
   const handleAttentionAction = (item: SwarmAttentionItem) => {
     if (item.kind === "limit_reached" || item.kind === "failed_add") {
       state.openLimits();
       return;
     }
-    toast(`${item.title} handled.`);
+    toast.message(`${item.title} handled.`);
   };
 
   const panel = (
@@ -268,10 +252,7 @@ export function ControlsScreen({ preset }: { preset: ControlsPreset }) {
         />
 
         {waitingRows.length > 0 ? (
-          <WaitingChain
-            onSelectMember={() => goToDraft("swarm-08-members")}
-            rows={waitingRows}
-          />
+          <WaitingChain onSelectMember={() => goToDraft("swarm-08-members")} rows={waitingRows} />
         ) : null}
       </div>
     </SwarmPanel>

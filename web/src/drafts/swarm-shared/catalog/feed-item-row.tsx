@@ -56,8 +56,124 @@ function ClampedMarkdown({ text }: { text: string }) {
         className="-ml-1 justify-self-start"
         expanded={expanded}
         onToggle={toggle}
+        testId="catalog-feed-item-clamp-toggle"
       />
     </>
+  );
+}
+
+/** System entries render as a quiet marker line, never as an authored row. */
+function SystemFeedRow({ item, separated }: { item: CatalogFeedItem; separated: boolean }) {
+  return (
+    <div className={cn("py-1", separated && "mt-3")} data-feed-number={item.number}>
+      <Marker icon={<Info aria-hidden="true" className="size-3" />}>
+        {item.number !== undefined ? (
+          <span className="mr-1.5 font-mono text-mono-id text-faint">#{item.number}</span>
+        ) : null}
+        {item.spans.map(s => s.value).join("")}
+      </Marker>
+    </div>
+  );
+}
+
+/** Jump ring while a citation lands, then a quiet tint while the entry stays marked. */
+function FeedRowHighlight({ flashing, marked }: { flashing: boolean; marked: boolean }) {
+  if (flashing) {
+    return (
+      <span
+        aria-hidden="true"
+        className="swarm-jump-ring pointer-events-none absolute -inset-px z-10 rounded-md ring-1 ring-line-strong"
+      />
+    );
+  }
+  if (!marked) return null;
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute -inset-px z-10 rounded-md bg-surface-2/40 ring-1 ring-line-strong"
+    />
+  );
+}
+
+function FeedRowHeader({
+  item,
+  onSelectAuthor,
+}: {
+  item: CatalogFeedItem;
+  onSelectAuthor?: (author: string) => void;
+}) {
+  const kindMeta = item.kind ? KIND_META[item.kind] : undefined;
+  return (
+    <div className="flex min-w-0 items-center gap-1.5">
+      <button
+        className="max-w-[22ch] shrink-0 truncate text-small-body font-medium text-fg-strong outline-none hover:underline focus-visible:shadow-focus-ring"
+        onClick={() => onSelectAuthor?.(item.author)}
+        title={item.author}
+        type="button"
+      >
+        {item.author}
+      </button>
+      {kindMeta ? (
+        <Pill className="shrink-0" size="xs" tone={kindMeta.tone}>
+          {kindMeta.label}
+        </Pill>
+      ) : null}
+      <span className="ml-auto flex shrink-0 items-center gap-1.5 text-micro text-subtle">
+        {item.number !== undefined ? (
+          <span className="font-mono text-mono-id text-subtle tabular-nums">#{item.number}</span>
+        ) : null}
+        <CatalogClockTime className="text-micro text-subtle" iso={item.time} />
+      </span>
+    </div>
+  );
+}
+
+function QuotedEntry({
+  quoted,
+  onJumpToNumber,
+}: {
+  quoted: CatalogFeedItem;
+  onJumpToNumber?: (num: number) => void;
+}) {
+  return (
+    <button
+      className="flex w-full items-center gap-1.5 border-l-2 border-line-strong py-0.5 pl-2 text-left text-micro text-muted-foreground outline-none transition-colors hover:text-fg focus-visible:shadow-focus-ring"
+      onClick={() => {
+        if (quoted.number !== undefined) onJumpToNumber?.(quoted.number);
+      }}
+      type="button"
+    >
+      <CornerUpLeft aria-hidden="true" className="size-3 shrink-0 text-subtle" />
+      {quoted.number !== undefined ? (
+        <span className="shrink-0 font-mono text-mono-id text-subtle">#{quoted.number}</span>
+      ) : null}
+      <span className="shrink-0 font-medium text-fg-2">{quoted.author}</span>
+      <span className="min-w-0 flex-1 truncate">
+        {quoted.markdown ?? quoted.spans.map(s => s.value).join("")}
+      </span>
+    </button>
+  );
+}
+
+function FeedMediaStrip({ media }: { media: CatalogFeedItem["media"] }) {
+  if (media.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-2 pt-0.5">
+      {media.map(cap => (
+        <figure
+          className="m-0 flex items-center gap-2 rounded-sm border border-line bg-canvas-soft px-2 py-1"
+          key={cap.id}
+        >
+          <img alt={cap.caption} className="h-9 w-14 rounded-xxs object-cover" src={cap.asset} />
+          <figcaption className="flex min-w-0 flex-col">
+            <span className="max-w-44 truncate text-micro font-medium text-fg">{cap.caption}</span>
+            <span className="text-micro text-subtle tabular-nums">
+              {cap.width}×{cap.height}
+            </span>
+          </figcaption>
+        </figure>
+      ))}
+    </div>
   );
 }
 
@@ -70,20 +186,7 @@ export function FeedItemRow({
   onJumpToNumber,
   onSelectAuthor,
 }: FeedItemRowProps) {
-  if (item.kind === "system") {
-    return (
-      <div className={cn("py-1", separated && "mt-3")} data-feed-number={item.number}>
-        <Marker icon={<Info aria-hidden="true" className="size-3" />}>
-          {item.number !== undefined ? (
-            <span className="mr-1.5 font-mono text-mono-id text-faint">#{item.number}</span>
-          ) : null}
-          {item.spans.map(s => s.value).join("")}
-        </Marker>
-      </div>
-    );
-  }
-
-  const kindMeta = item.kind ? KIND_META[item.kind] : undefined;
+  if (item.kind === "system") return <SystemFeedRow item={item} separated={separated} />;
 
   return (
     <article
@@ -94,18 +197,7 @@ export function FeedItemRow({
       data-feed-number={item.number}
       data-marked={marked ? "true" : undefined}
     >
-      {flashing ? (
-        <span
-          aria-hidden="true"
-          className="swarm-jump-ring pointer-events-none absolute -inset-px z-10 rounded-md ring-1 ring-line-strong"
-        />
-      ) : null}
-      {marked && !flashing ? (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute -inset-px z-10 rounded-md bg-surface-2/40 ring-1 ring-line-strong"
-        />
-      ) : null}
+      <FeedRowHighlight flashing={flashing} marked={marked} />
 
       <div className="pt-0.5">
         <AgentAvatar
@@ -118,83 +210,14 @@ export function FeedItemRow({
       </div>
 
       <div className="flex min-w-0 flex-col gap-1">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <button
-            className="max-w-[22ch] shrink-0 truncate text-small-body font-medium text-fg-strong outline-none hover:underline focus-visible:shadow-focus-ring"
-            onClick={() => onSelectAuthor?.(item.author)}
-            title={item.author}
-            type="button"
-          >
-            {item.author}
-          </button>
-          {kindMeta ? (
-            <Pill className="shrink-0" size="xs" tone={kindMeta.tone}>
-              {kindMeta.label}
-            </Pill>
-          ) : null}
-          <span className="ml-auto flex shrink-0 items-center gap-1.5 text-micro text-subtle">
-            {item.number !== undefined ? (
-              <span className="font-mono text-mono-id text-subtle tabular-nums">
-                #{item.number}
-              </span>
-            ) : null}
-            <CatalogClockTime className="text-micro text-subtle" iso={item.time} />
-          </span>
-        </div>
-
-        {quoted ? (
-          <button
-            className="flex w-full items-center gap-1.5 border-l-2 border-line-strong py-0.5 pl-2 text-left text-micro text-muted-foreground outline-none transition-colors hover:text-fg focus-visible:shadow-focus-ring"
-            onClick={() => {
-              if (quoted.number !== undefined) onJumpToNumber?.(quoted.number);
-            }}
-            type="button"
-          >
-            <CornerUpLeft aria-hidden="true" className="size-3 shrink-0 text-subtle" />
-            {quoted.number !== undefined ? (
-              <span className="shrink-0 font-mono text-mono-id text-subtle">#{quoted.number}</span>
-            ) : null}
-            <span className="shrink-0 font-medium text-fg-2">{quoted.author}</span>
-            <span className="min-w-0 flex-1 truncate">
-              {quoted.markdown ?? quoted.spans.map(s => s.value).join("")}
-            </span>
-          </button>
-        ) : null}
-
+        <FeedRowHeader item={item} onSelectAuthor={onSelectAuthor} />
+        {quoted ? <QuotedEntry onJumpToNumber={onJumpToNumber} quoted={quoted} /> : null}
         {item.markdown ? (
           <ClampedMarkdown text={item.markdown} />
         ) : (
-          <TextSpanRun
-            onCite={onJumpToNumber}
-            onMention={onSelectAuthor}
-            spans={item.spans}
-          />
+          <TextSpanRun onCite={onJumpToNumber} onMention={onSelectAuthor} spans={item.spans} />
         )}
-
-        {item.media.length > 0 ? (
-          <div className="flex flex-wrap gap-2 pt-0.5">
-            {item.media.map(cap => (
-              <figure
-                className="m-0 flex items-center gap-2 rounded-sm border border-line bg-canvas-soft px-2 py-1"
-                key={cap.id}
-              >
-                <img
-                  alt={cap.caption}
-                  className="h-9 w-14 rounded-xxs object-cover"
-                  src={cap.asset}
-                />
-                <figcaption className="flex min-w-0 flex-col">
-                  <span className="max-w-44 truncate text-micro font-medium text-fg">
-                    {cap.caption}
-                  </span>
-                  <span className="text-micro text-subtle tabular-nums">
-                    {cap.width}×{cap.height}
-                  </span>
-                </figcaption>
-              </figure>
-            ))}
-          </div>
-        ) : null}
+        <FeedMediaStrip media={item.media} />
       </div>
     </article>
   );

@@ -100,8 +100,7 @@ export function HostRightRegion({
 
   const effectiveDrawerWidth = controlledDrawerWidth ?? innerDrawerWidth;
   const activeOverlayHost = overlayContainer !== undefined ? overlayContainer : localOverlayHost;
-  const dockedDefaultSize =
-    syncedSizePercent !== undefined ? `${syncedSizePercent}%` : storedSize;
+  const dockedDefaultSize = syncedSizePercent !== undefined ? `${syncedSizePercent}%` : storedSize;
 
   const handleDrawerWidthChange = (next: number) => {
     setInnerDrawerWidth(next);

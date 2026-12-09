@@ -55,8 +55,10 @@ function panelName(panel: (typeof PANELS)[keyof typeof PANELS], open: boolean): 
 }
 
 function resolveIcon(token: string): { Glyph: LucideIcon; token: string } {
-  const Glyph = cmdPaletteIconRegistry[token];
-  return Glyph ? { Glyph, token } : { Glyph: Puzzle, token: UNLISTED_ICON };
+  if (!Object.hasOwn(cmdPaletteIconRegistry, token)) {
+    return { Glyph: Puzzle, token: UNLISTED_ICON };
+  }
+  return { Glyph: cmdPaletteIconRegistry[token], token };
 }
 
 function namedLabel(
@@ -72,6 +74,62 @@ function namedLabel(
   return parts.join(", ");
 }
 
+/** An unhealthy panel shows only its alert mark. Else the count, then the attention glyph. */
+function NamedToggleMarks({
+  count,
+  attention,
+  unhealthyReason,
+  testId,
+}: {
+  count: number;
+  attention: boolean;
+  unhealthyReason: string | undefined;
+  testId: string;
+}) {
+  if (unhealthyReason) {
+    return (
+      <AlertCircle
+        aria-hidden="true"
+        className="size-3 shrink-0 text-destructive"
+        data-testid={`${testId}-unhealthy`}
+      />
+    );
+  }
+  return (
+    <>
+      {count > 0 ? (
+        <span className="text-micro tabular-nums" data-testid={`${testId}-count`}>
+          {count > MAX_SHOWN_COUNT ? `${MAX_SHOWN_COUNT}+` : count}
+        </span>
+      ) : null}
+      {attention ? (
+        <StateGlyph
+          aria-hidden="true"
+          data-testid={`${testId}-attention`}
+          size="sm"
+          state="attention"
+        />
+      ) : null}
+    </>
+  );
+}
+
+function NamedToggleTooltip({
+  name,
+  shortcut,
+  unhealthyReason,
+}: Pick<NamedPanelToggleProps, "name" | "shortcut" | "unhealthyReason">) {
+  if (unhealthyReason) {
+    return (
+      <span className="flex max-w-68 flex-col gap-0.5 whitespace-normal">
+        <span className="font-medium">{name}</span>
+        <span className="text-micro text-muted-foreground">{unhealthyReason}</span>
+      </span>
+    );
+  }
+  return shortcut ? `${name} · ${shortcut}` : name;
+}
+
 function NamedPanelToggle({
   icon,
   name,
@@ -84,8 +142,7 @@ function NamedPanelToggle({
   testId = "session-panel-toggle",
 }: NamedPanelToggleProps) {
   const { Glyph, token } = resolveIcon(icon);
-  const hasCount = count > 0 && !unhealthyReason;
-  const size = hasCount || unhealthyReason ? "sm" : "icon-sm";
+  const size = count > 0 || unhealthyReason ? "sm" : "icon-sm";
   return (
     <Tooltip>
       <TooltipTrigger
@@ -108,37 +165,15 @@ function NamedPanelToggle({
         }
       >
         <Glyph aria-hidden="true" className="size-4" data-icon={token} />
-        {hasCount ? (
-          <span className="text-micro tabular-nums" data-testid={`${testId}-count`}>
-            {count > MAX_SHOWN_COUNT ? `${MAX_SHOWN_COUNT}+` : count}
-          </span>
-        ) : null}
-        {unhealthyReason ? (
-          <AlertCircle
-            aria-hidden="true"
-            className="size-3 shrink-0 text-destructive"
-            data-testid={`${testId}-unhealthy`}
-          />
-        ) : attention ? (
-          <StateGlyph
-            aria-hidden="true"
-            data-testid={`${testId}-attention`}
-            size="sm"
-            state="attention"
-          />
-        ) : null}
+        <NamedToggleMarks
+          attention={attention}
+          count={count}
+          testId={testId}
+          unhealthyReason={unhealthyReason}
+        />
       </TooltipTrigger>
       <TooltipContent>
-        {unhealthyReason ? (
-          <span className="flex max-w-68 flex-col gap-0.5 whitespace-normal">
-            <span className="font-medium">{name}</span>
-            <span className="text-micro text-muted-foreground">{unhealthyReason}</span>
-          </span>
-        ) : shortcut ? (
-          `${name} · ${shortcut}`
-        ) : (
-          name
-        )}
+        <NamedToggleTooltip name={name} shortcut={shortcut} unhealthyReason={unhealthyReason} />
       </TooltipContent>
     </Tooltip>
   );

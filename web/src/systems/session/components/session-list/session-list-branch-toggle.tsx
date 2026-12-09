@@ -65,90 +65,115 @@ function escalation(glyph: StateGlyphState | null): StateGlyphState | null {
 
 const pluralize = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
-/**
- * The meta line's branch control: one discreet indicator per kind of
- * descendant (child sessions, subagents), with an escalation glyph only when one
- * needs you or failed, and one chevron for the fold. With
- * one kind the indicator and chevron are a single toggle; with both, the
- * indicators become segments a rubber pill travels between, and the selected
- * segment folds the branch when pressed again.
- */
-export function SessionListBranchToggle({
+/** The child-session indicator: group summary, nested "+N" chip, or plain count. */
+function childIndicator({
   session,
   childCount,
   childSignal,
-  subagentCounts,
   summary,
-  nested = false,
-  segment,
-  onChange,
-  branchId,
-  testIdPrefix,
-}: SessionListBranchToggleProps) {
-  const indicators: Indicator[] = [];
-  if (childCount > 0 && summary) {
-    indicators.push({
+  nested,
+}: Pick<
+  SessionListBranchToggleProps,
+  "session" | "childCount" | "childSignal" | "summary" | "nested"
+>): Indicator | null {
+  if (childCount <= 0) return null;
+  if (summary) {
+    return {
       segment: "children",
       icon: summary.icon,
       text: summary.text,
       glyph: null,
       label: summary.text,
       words: true,
-    });
-  } else if (childCount > 0 && nested) {
-    indicators.push({
+    };
+  }
+  if (nested) {
+    return {
       segment: "children",
       icon: null,
       text: `+${childCount}`,
       glyph: null,
       label: `${pluralize(childCount, "nested session")} under ${getSessionDisplayTitle(session)}`,
       words: true,
-    });
-  } else if (childCount > 0) {
-    indicators.push({
-      segment: "children",
-      icon: CornerDownRight,
-      text: String(childCount),
-      glyph: escalation(childSignal),
-      label: pluralize(childCount, "child session"),
-    });
+    };
   }
-  if (subagentCounts !== null) {
-    const chip = subagentChipState(subagentCounts, isSessionRunning(session));
-    indicators.push({
-      segment: "subagents",
-      icon: Bot,
-      text: chip?.text ?? String(subagentCounts.total),
-      glyph: escalation(chip?.glyph ?? null),
-      label: chip?.ariaLabel ?? pluralize(subagentCounts.total, "subagent"),
-    });
-  }
-  const press = (clicked: SessionThreadSegment | "chevron") =>
-    onChange(nextSessionThreadSegment(segment, clicked, childCount > 0));
-  const toggleTestId = `${testIdPrefix}-thread-toggle-${session.id}`;
-  const only = indicators.length === 1 ? indicators[0] : undefined;
-  if (indicators.length === 0) return null;
+  return {
+    segment: "children",
+    icon: CornerDownRight,
+    text: String(childCount),
+    glyph: escalation(childSignal),
+    label: pluralize(childCount, "child session"),
+  };
+}
 
-  if (only) {
-    return (
-      <button
-        type="button"
-        className={cn(INDICATOR, "hover:bg-surface-2", only.words && "min-w-0")}
-        aria-expanded={segment !== null}
-        aria-controls={branchId}
-        aria-label={only.segment === "children" ? `Toggle ${only.label}` : only.label}
-        data-slot="session-branch-toggle"
-        data-segment={only.segment}
-        data-state={only.glyph ?? undefined}
-        data-testid={toggleTestId}
-        onClick={() => press("chevron")}
-      >
-        <IndicatorBody indicator={only} />
-        <Chevron open={segment !== null} />
-      </button>
-    );
-  }
+function subagentIndicator(
+  session: SessionPayload,
+  subagentCounts: SessionSubagentCounts | null
+): Indicator | null {
+  if (subagentCounts === null) return null;
+  const chip = subagentChipState(subagentCounts, isSessionRunning(session));
+  return {
+    segment: "subagents",
+    icon: Bot,
+    text: chip?.text ?? String(subagentCounts.total),
+    glyph: escalation(chip?.glyph ?? null),
+    label: chip?.ariaLabel ?? pluralize(subagentCounts.total, "subagent"),
+  };
+}
 
+function segmentPillIndex(segment: SessionThreadSegment | null): number | null {
+  if (segment === null) return null;
+  return segment === "children" ? 0 : 1;
+}
+
+interface BranchToggleViewProps {
+  session: SessionPayload;
+  segment: SessionThreadSegment | null;
+  branchId: string;
+  testIdPrefix: string;
+  press: (clicked: SessionThreadSegment | "chevron") => void;
+}
+
+/** One kind of descendant: the indicator and the chevron are a single toggle. */
+function SingleBranchToggle({
+  indicator,
+  segment,
+  branchId,
+  press,
+  toggleTestId,
+}: Omit<BranchToggleViewProps, "session" | "testIdPrefix"> & {
+  indicator: Indicator;
+  toggleTestId: string;
+}) {
+  return (
+    <button
+      type="button"
+      className={cn(INDICATOR, "hover:bg-surface-2", indicator.words && "min-w-0")}
+      aria-expanded={segment !== null}
+      aria-controls={branchId}
+      aria-label={indicator.segment === "children" ? `Toggle ${indicator.label}` : indicator.label}
+      data-slot="session-branch-toggle"
+      data-segment={indicator.segment}
+      data-state={indicator.glyph ?? undefined}
+      data-testid={toggleTestId}
+      onClick={() => press("chevron")}
+    >
+      <IndicatorBody indicator={indicator} />
+      <Chevron open={segment !== null} />
+    </button>
+  );
+}
+
+/** Both kinds: segments a rubber pill travels between, plus one fold chevron. */
+function SegmentedBranchToggle({
+  indicators,
+  session,
+  segment,
+  branchId,
+  testIdPrefix,
+  press,
+  toggleTestId,
+}: BranchToggleViewProps & { indicators: readonly Indicator[]; toggleTestId: string }) {
   return (
     <span className="inline-flex items-center" data-slot="session-branch-toggle">
       <span
@@ -174,10 +199,7 @@ export function SessionListBranchToggle({
           </button>
         ))}
         {/* The row's own hover and selected plates are surface-2/selected: the pill steps above both. */}
-        <SegmentPill
-          index={segment === null ? null : segment === "children" ? 0 : 1}
-          className="bg-line-strong"
-        />
+        <SegmentPill index={segmentPillIndex(segment)} className="bg-line-strong" />
       </span>
       <button
         type="button"
@@ -191,6 +213,61 @@ export function SessionListBranchToggle({
         <Chevron open={segment !== null} />
       </button>
     </span>
+  );
+}
+
+/**
+ * The meta line's branch control: one discreet indicator per kind of
+ * descendant (child sessions, subagents), with an escalation glyph only when one
+ * needs you or failed, and one chevron for the fold. With
+ * one kind the indicator and chevron are a single toggle; with both, the
+ * indicators become segments a rubber pill travels between, and the selected
+ * segment folds the branch when pressed again.
+ */
+export function SessionListBranchToggle({
+  session,
+  childCount,
+  childSignal,
+  subagentCounts,
+  summary,
+  nested = false,
+  segment,
+  onChange,
+  branchId,
+  testIdPrefix,
+}: SessionListBranchToggleProps) {
+  const indicators = [
+    childIndicator({ session, childCount, childSignal, summary, nested }),
+    subagentIndicator(session, subagentCounts),
+  ].filter((indicator): indicator is Indicator => indicator !== null);
+  const press = (clicked: SessionThreadSegment | "chevron") =>
+    onChange(nextSessionThreadSegment(segment, clicked, childCount > 0));
+  const toggleTestId = `${testIdPrefix}-thread-toggle-${session.id}`;
+  const only = indicators.length === 1 ? indicators[0] : undefined;
+  if (indicators.length === 0) return null;
+
+  if (only) {
+    return (
+      <SingleBranchToggle
+        branchId={branchId}
+        indicator={only}
+        press={press}
+        segment={segment}
+        toggleTestId={toggleTestId}
+      />
+    );
+  }
+
+  return (
+    <SegmentedBranchToggle
+      branchId={branchId}
+      indicators={indicators}
+      press={press}
+      segment={segment}
+      session={session}
+      testIdPrefix={testIdPrefix}
+      toggleTestId={toggleTestId}
+    />
   );
 }
 

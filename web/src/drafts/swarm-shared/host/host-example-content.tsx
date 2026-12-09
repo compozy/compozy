@@ -128,7 +128,7 @@ export function ExampleTabContent({
           <MemberRow
             key={member.id}
             member={member}
-            onSelect={selected => toast(`${selected.name}: ${selected.statusLine}`)}
+            onSelect={selected => toast.message(`${selected.name}: ${selected.statusLine}`)}
           />
         ))}
       </div>
@@ -155,7 +155,7 @@ export function ExampleTabContent({
         drafts={queue.drafts}
         highlightedId={highlightedAttentionId}
         items={queue.items}
-        onAction={item => toast(`${item.title} handled.`)}
+        onAction={item => toast.message(`${item.title} handled.`)}
         onAnswer={queue.answerItem}
         onDraftChange={queue.setDraft}
         onHoverItem={setHighlightedAttentionId}
@@ -180,7 +180,7 @@ export function ExampleTabContent({
 
       {waitingRows.length > 0 ? (
         <WaitingChain
-          onSelectMember={name => toast(`Member: ${name}`)}
+          onSelectMember={name => toast.message(`Member: ${name}`)}
           rows={waitingRows}
         />
       ) : null}
@@ -210,11 +210,7 @@ export function ExampleExtensionPanel({
 
   return (
     <SwarmPanel onClose={onClose} onTabChange={handleTab} swarm={swarm} tab={tab}>
-      <ExampleTabContent
-        middleBlockOverride={middleBlockOverride}
-        swarm={swarm}
-        tab={tab}
-      />
+      <ExampleTabContent middleBlockOverride={middleBlockOverride} swarm={swarm} tab={tab} />
     </SwarmPanel>
   );
 }
@@ -254,7 +250,12 @@ export function SecondaryExtensionPanel({ onClose }: { onClose?: () => void }) {
           <Eyebrow className="text-muted-foreground">Recent spans</Eyebrow>
           <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
             {[
-              { id: "sp-1", name: "postgres.query ledger_entries", ms: "148 ms", state: "attention" as const },
+              {
+                id: "sp-1",
+                name: "postgres.query ledger_entries",
+                ms: "148 ms",
+                state: "attention" as const,
+              },
               { id: "sp-2", name: "rpc.post_message #42", ms: "19 ms", state: "done" as const },
               { id: "sp-3", name: "worktree.status backfill", ms: "31 ms", state: "done" as const },
             ].map(span => (

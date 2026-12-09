@@ -46,6 +46,191 @@ const KIND_OPTIONS: readonly { id: MessagesKindFilter; label: string }[] = [
   { id: "error", label: "Errors" },
 ];
 
+interface StripMember {
+  id: string;
+  name: string;
+}
+
+/** Lead first, then up to seven members; a focused member outside that set slots in after lead. */
+function memberStripFor(
+  members: readonly SwarmMember[],
+  focusedMember: string | null
+): readonly StripMember[] {
+  const lead: StripMember = { id: "lead", name: "lead" };
+  const rest = members.slice(0, 7).map(member => ({ id: member.id, name: member.name }));
+  const strip = [lead, ...rest];
+  if (!focusedMember || strip.some(item => item.name === focusedMember)) return strip;
+  return [lead, { id: `focus-${focusedMember}`, name: focusedMember }, ...rest];
+}
+
+function MessagesSearchRow({
+  searchQuery,
+  matchCount,
+  onSearchChange,
+  onClose,
+}: {
+  searchQuery: string;
+  matchCount: number;
+  onSearchChange: (next: string) => void;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      className="flex h-10 shrink-0 items-center gap-2 border-b border-line bg-canvas px-3"
+      data-mode="search"
+      data-slot="swarm-messages-toolbar"
+    >
+      <SearchInput
+        aria-label="Search messages"
+        autoFocus
+        containerClassName="min-w-0 flex-1"
+        data-testid="messages-search-input"
+        onChange={onSearchChange}
+        placeholder="Search messages…"
+        value={searchQuery}
+      />
+      {searchQuery.trim().length > 0 ? (
+        <span
+          className="shrink-0 text-micro text-subtle tabular-nums"
+          data-testid="messages-search-count"
+        >
+          {matchCount === 1 ? "1 match" : `${matchCount} matches`}
+        </span>
+      ) : null}
+      <Button
+        aria-label="Close search"
+        data-testid="messages-search-close"
+        onClick={onClose}
+        size="icon-xs"
+        type="button"
+        variant="quiet"
+      >
+        <X aria-hidden="true" className="size-3.5" />
+      </Button>
+    </div>
+  );
+}
+
+function MemberFilterStrip({
+  members,
+  focusedMember,
+  focusedMatchCount,
+  everyoneSelected,
+  onSelectEveryone,
+  onSelectMember,
+}: {
+  members: readonly SwarmMember[];
+  focusedMember: string | null;
+  focusedMatchCount: number;
+  everyoneSelected: boolean;
+  onSelectEveryone: () => void;
+  onSelectMember: (name: string) => void;
+}) {
+  return (
+    <div className="swarm-edge-mask-right flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pr-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <button
+        aria-pressed={everyoneSelected}
+        className={cn(
+          "inline-flex h-6 shrink-0 items-center rounded-pill border px-2 text-micro font-medium outline-none transition-colors focus-visible:shadow-focus-ring",
+          everyoneSelected
+            ? "border-line-strong bg-selected text-fg-strong"
+            : "border-transparent bg-surface-2 text-muted-foreground hover:text-fg"
+        )}
+        data-testid="filter-member-all"
+        onClick={onSelectEveryone}
+        type="button"
+      >
+        Everyone
+      </button>
+      {memberStripFor(members, focusedMember).map(member => {
+        const active = focusedMember === member.name;
+        return (
+          <button
+            aria-pressed={active}
+            className={cn(
+              "inline-flex h-6 max-w-40 shrink-0 items-center gap-1.5 rounded-pill border px-1.5 pr-2 text-micro font-medium outline-none transition-colors focus-visible:shadow-focus-ring",
+              active
+                ? "border-line-strong bg-selected text-fg-strong"
+                : "border-transparent bg-surface-2/80 text-muted-foreground hover:bg-surface-2 hover:text-fg"
+            )}
+            data-testid={`filter-member-${member.name}`}
+            key={member.id}
+            onClick={() => onSelectMember(member.name)}
+            title={member.name}
+            type="button"
+          >
+            <AgentAvatar
+              appearance={{ avatar: "generated", seed: member.name }}
+              label={member.name}
+              quietIdle
+              size={16}
+              still
+            />
+            <span className="truncate">{member.name}</span>
+            {active ? (
+              <span className="shrink-0 text-subtle tabular-nums">{focusedMatchCount}</span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Kind filter dropdown; the trigger shows the active kind and its match count. */
+function KindFilterMenu({
+  kindFilter,
+  matchCount,
+  onSelectKind,
+}: {
+  kindFilter: MessagesKindFilter;
+  matchCount: number;
+  onSelectKind: (kind: MessagesKindFilter) => void;
+}) {
+  const filtered = kindFilter !== "all";
+  const activeLabel = KIND_OPTIONS.find(option => option.id === kindFilter)?.label;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            aria-label={
+              filtered ? `Filter: ${activeLabel ?? kindFilter}` : "Filter messages by kind"
+            }
+            className={cn(filtered && "bg-selected text-fg-strong")}
+            data-testid="messages-kind-filter-trigger"
+            size={filtered ? "xs" : "icon-xs"}
+            type="button"
+            variant="quiet"
+          />
+        }
+      >
+        <Filter aria-hidden="true" className="size-3.5" />
+        {filtered ? (
+          <span className="inline-flex items-center gap-1">
+            <span>{activeLabel}</span>
+            <span className="text-subtle tabular-nums">{matchCount}</span>
+          </span>
+        ) : null}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-40">
+        {KIND_OPTIONS.map(option => (
+          <DropdownMenuItem
+            data-testid={`filter-kind-${option.id}`}
+            key={option.id}
+            onClick={() => onSelectKind(option.id)}
+          >
+            <span className="flex-1">{option.label}</span>
+            {kindFilter === option.id ? (
+              <Check aria-hidden="true" className="size-3.5 text-fg-strong" />
+            ) : null}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export function MessagesToolbar({
   members,
   focusedMember,
@@ -58,58 +243,18 @@ export function MessagesToolbar({
   onSearchChange,
 }: MessagesToolbarProps) {
   const [searchOpen, setSearchOpen] = useState(searchQuery.length > 0);
-  const showingSearch = searchOpen || searchQuery.length > 0;
-  const activeKind = KIND_OPTIONS.find(option => option.id === kindFilter);
-  const everyoneSelected = focusedMember === null && kindFilter === "all";
-  const baseStrip = [
-    { id: "lead", name: "lead" },
-    ...members.slice(0, 7).map(member => ({ id: member.id, name: member.name })),
-  ];
-  const memberStrip =
-    focusedMember && !baseStrip.some(item => item.name === focusedMember)
-      ? [baseStrip[0]!, { id: `focus-${focusedMember}`, name: focusedMember }, ...baseStrip.slice(1)]
-      : baseStrip;
 
-  const handleCloseSearch = () => {
-    onSearchChange("");
-    setSearchOpen(false);
-  };
-
-  if (showingSearch) {
+  if (searchOpen || searchQuery.length > 0) {
     return (
-      <div
-        className="flex h-10 shrink-0 items-center gap-2 border-b border-line bg-canvas px-3"
-        data-mode="search"
-        data-slot="swarm-messages-toolbar"
-      >
-        <SearchInput
-          aria-label="Search messages"
-          autoFocus
-          containerClassName="min-w-0 flex-1"
-          data-testid="messages-search-input"
-          onChange={onSearchChange}
-          placeholder="Search messages…"
-          value={searchQuery}
-        />
-        {searchQuery.trim().length > 0 ? (
-          <span
-            className="shrink-0 text-micro text-subtle tabular-nums"
-            data-testid="messages-search-count"
-          >
-            {matchCount === 1 ? "1 match" : `${matchCount} matches`}
-          </span>
-        ) : null}
-        <Button
-          aria-label="Close search"
-          data-testid="messages-search-close"
-          onClick={handleCloseSearch}
-          size="icon-xs"
-          type="button"
-          variant="quiet"
-        >
-          <X aria-hidden="true" className="size-3.5" />
-        </Button>
-      </div>
+      <MessagesSearchRow
+        matchCount={matchCount}
+        onClose={() => {
+          onSearchChange("");
+          setSearchOpen(false);
+        }}
+        onSearchChange={onSearchChange}
+        searchQuery={searchQuery}
+      />
     );
   }
 
@@ -119,100 +264,24 @@ export function MessagesToolbar({
       data-mode="filters"
       data-slot="swarm-messages-toolbar"
     >
-      <div className="swarm-edge-mask-right flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pr-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <button
-          aria-pressed={everyoneSelected}
-          className={cn(
-            "inline-flex h-6 shrink-0 items-center rounded-pill border px-2 text-micro font-medium outline-none transition-colors focus-visible:shadow-focus-ring",
-            everyoneSelected
-              ? "border-line-strong bg-selected text-fg-strong"
-              : "border-transparent bg-surface-2 text-muted-foreground hover:text-fg"
-          )}
-          data-testid="filter-member-all"
-          onClick={() => {
-            onSelectMember(null);
-            onSelectKind("all");
-          }}
-          type="button"
-        >
-          Everyone
-        </button>
-        {memberStrip.map(member => {
-          const active = focusedMember === member.name;
-          return (
-            <button
-              aria-pressed={active}
-              className={cn(
-                "inline-flex h-6 max-w-40 shrink-0 items-center gap-1.5 rounded-pill border px-1.5 pr-2 text-micro font-medium outline-none transition-colors focus-visible:shadow-focus-ring",
-                active
-                  ? "border-line-strong bg-selected text-fg-strong"
-                  : "border-transparent bg-surface-2/80 text-muted-foreground hover:bg-surface-2 hover:text-fg"
-              )}
-              data-testid={`filter-member-${member.name}`}
-              key={member.id}
-              onClick={() => onSelectMember(member.name)}
-              title={member.name}
-              type="button"
-            >
-              <AgentAvatar
-                appearance={{ avatar: "generated", seed: member.name }}
-                label={member.name}
-                quietIdle
-                size={16}
-                still
-              />
-              <span className="truncate">{member.name}</span>
-              {active ? (
-                <span className="shrink-0 text-subtle tabular-nums">{focusedMatchCount}</span>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
+      <MemberFilterStrip
+        everyoneSelected={focusedMember === null && kindFilter === "all"}
+        focusedMatchCount={focusedMatchCount}
+        focusedMember={focusedMember}
+        members={members}
+        onSelectEveryone={() => {
+          onSelectMember(null);
+          onSelectKind("all");
+        }}
+        onSelectMember={onSelectMember}
+      />
 
       <div className="flex shrink-0 items-center gap-1">
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                aria-label={
-                  kindFilter === "all"
-                    ? "Filter messages by kind"
-                    : `Filter: ${activeKind?.label ?? kindFilter}`
-                }
-                className={cn(kindFilter !== "all" && "bg-selected text-fg-strong")}
-                data-testid="messages-kind-filter-trigger"
-                size={kindFilter === "all" ? "icon-xs" : "xs"}
-                type="button"
-                variant="quiet"
-              />
-            }
-          >
-            <Filter aria-hidden="true" className="size-3.5" />
-            {kindFilter !== "all" ? (
-              <span className="inline-flex items-center gap-1">
-                <span>{activeKind?.label}</span>
-                <span className="text-subtle tabular-nums">{matchCount}</span>
-              </span>
-            ) : null}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-40">
-            {KIND_OPTIONS.map(option => {
-              const active = kindFilter === option.id;
-              return (
-                <DropdownMenuItem
-                  data-testid={`filter-kind-${option.id}`}
-                  key={option.id}
-                  onClick={() => onSelectKind(option.id)}
-                >
-                  <span className="flex-1">{option.label}</span>
-                  {active ? <Check aria-hidden="true" className="size-3.5 text-fg-strong" /> : null}
-                </DropdownMenuItem>
-              );
-            })}
-          </DropdownMenuContent>
-        </DropdownMenu>
-
+        <KindFilterMenu
+          kindFilter={kindFilter}
+          matchCount={matchCount}
+          onSelectKind={onSelectKind}
+        />
         <Tooltip>
           <TooltipTrigger
             render={

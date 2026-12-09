@@ -9,17 +9,14 @@ import { useState } from "react";
 import type { DraftTab } from "../always-on-agents-shared/draft-shell";
 import { LEAD_TRANSCRIPT_TURNS, type LeadTranscriptTurn } from "../swarm-shared/fixtures/sessions";
 import { selectCounts } from "../swarm-shared/fixtures/selectors";
-import {
-  adaptSwarmToRailProps,
-  swarmPanelSpec,
-} from "../swarm-shared/host/host-example-adapters";
+import { adaptSwarmToRailProps, swarmPanelSpec } from "../swarm-shared/host/host-example-adapters";
 import { ExampleExtensionPanel } from "../swarm-shared/host/host-example-content";
 import type { RightRegionActivePanel } from "../swarm-shared/host/host-model";
+import { HostSessionWindow } from "../swarm-shared/host/host-session-window";
 import {
   DEFAULT_HOST_COMPOSER_PLACEHOLDER,
   DEFAULT_SIBLING_TAB_TITLE,
-  HostSessionWindow,
-} from "../swarm-shared/host/host-session-window";
+} from "../swarm-shared/host/host-window-constants";
 import type { SwarmSnapshot } from "../swarm-shared/model";
 import { SessionKanbanScreen } from "./session-kanban-screen";
 
@@ -128,10 +125,7 @@ export function SessionListScreen({ preset }: { preset: SessionListPreset }) {
       onToggleRightPanel={setActiveRightPanel}
       rail={railProps}
       rightPanelNode={
-        <ExampleExtensionPanel
-          onClose={() => setActiveRightPanel("none")}
-          swarm={preset.swarm}
-        />
+        <ExampleExtensionPanel onClose={() => setActiveRightPanel("none")} swarm={preset.swarm} />
       }
       rightPanelTitle={panelSpec.title}
       sessionBadge={counts.needsOperator}

@@ -212,8 +212,7 @@ export const VOLUME_RETRY_CAP_ITEM: SwarmAttentionItem = {
   memberName: LONG_MEMBER_NAMES[1],
   sessionId: "sess-sw-vol-002",
   title: "Should the cutover webhook retry cap stay at 5 attempts?",
-  detail:
-    "webhook-retry-policy-integration measured transient 502 spikes during staging replay.",
+  detail: "webhook-retry-policy-integration measured transient 502 spikes during staging replay.",
   status: "open",
   allowOwnWords: true,
   choices: [

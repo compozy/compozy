@@ -20,7 +20,7 @@ export interface SwarmAnnotatedSession {
   helperOfSessionId?: string;
 }
 
-function memberStateToBadge(state: SwarmMemberState): string {
+function memberStateToBadge(state: SwarmMemberState): SessionPayload["badge"] {
   switch (state) {
     case "working":
       return "running";
@@ -61,7 +61,7 @@ export function memberToSessionPayload(
     badge,
     waiting_on: member.state === "waiting_on" ? "sessions" : undefined,
     parent_title: parentTitle,
-    branch: member.branch?.name ?? null,
+    branch: member.branch?.name,
     archived_at: member.retired ? (member.retiredAt ?? isoAgo(5)) : null,
     created_at: member.startedAt,
     updated_at: member.updatedAt,
@@ -83,7 +83,7 @@ export function memberToSessionPayload(
 export function buildLeadSessionPayload(
   title: string,
   swarmId: string,
-  badge: string,
+  badge: SessionPayload["badge"],
   updatedAt: string
 ): SwarmAnnotatedSession {
   const session: SessionPayload = {

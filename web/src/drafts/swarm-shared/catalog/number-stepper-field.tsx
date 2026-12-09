@@ -1,5 +1,5 @@
 /**
- * Stepper number input ported from AffectUI `number-input-clean.tsx` onto Compozy tokens.
+ * Stepper number input ported from AffectUI `number-input-clean.tsx` onto CompozyOS tokens.
  * Supports − / + buttons with hold-to-repeat, ArrowUp/Down, PageUp/Down, Home/End, and unit.
  */
 import { Minus, Plus } from "@compozy/ui/icons";

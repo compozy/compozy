@@ -48,7 +48,6 @@ export function AttentionQuestion({
   onAnswer,
   onRetry,
 }: AttentionQuestionProps) {
-  const boxRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const capped = choices.slice(0, 5);
   const sending = status === "sending";
@@ -60,11 +59,9 @@ export function AttentionQuestion({
     onAnswer(trimmed);
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  // Digit shortcuts run from a focused choice row, so the free-text input keeps its digits.
+  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (sending || event.metaKey || event.ctrlKey || event.altKey) return;
-    const target = event.target as HTMLElement;
-    if (target.tagName === "INPUT" || target.tagName === "TEXTAREA") return;
-
     const digit = Number(event.key);
     if (digit >= 1 && digit <= capped.length) {
       event.preventDefault();
@@ -79,7 +76,7 @@ export function AttentionQuestion({
   };
 
   return (
-    <div className="flex flex-col gap-1.5" onKeyDown={handleKeyDown} ref={boxRef} tabIndex={-1}>
+    <div className="flex flex-col gap-1.5">
       {detail ? <p className="m-0 text-meta leading-snug text-muted-foreground">{detail}</p> : null}
 
       <ChoiceList aria-label={title} role="group">
@@ -94,6 +91,7 @@ export function AttentionQuestion({
               disabled={sending}
               key={choice.id}
               onClick={() => onAnswer(choice.title)}
+              onKeyDown={handleKeyDown}
             >
               <ChoiceKey>{num}</ChoiceKey>
               <span className="flex min-w-0 flex-1 flex-col text-left">
@@ -160,8 +158,16 @@ export function AttentionQuestion({
           className="flex items-center justify-between gap-2 rounded-md border border-line bg-destructive-tint px-2.5 py-1.5 text-xs text-destructive"
           role="alert"
         >
-          <span className="min-w-0 flex-1 leading-snug">{errorCause ?? "Couldn't send answer."}</span>
-          <Button className="shrink-0" onClick={onRetry} size="xs" type="button" variant="secondary">
+          <span className="min-w-0 flex-1 leading-snug">
+            {errorCause ?? "Couldn't send answer."}
+          </span>
+          <Button
+            className="shrink-0"
+            onClick={onRetry}
+            size="xs"
+            type="button"
+            variant="secondary"
+          >
             <RotateCcw aria-hidden="true" className="size-3" />
             Retry
           </Button>

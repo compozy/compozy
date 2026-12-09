@@ -9,18 +9,16 @@ import type {
   SwarmMessage,
   SwarmSnapshot,
 } from "../model";
-import {
-  axisBreaks,
-  axisScale,
-  formatSpanDuration,
-  type AxisScale,
-} from "./activity-axis";
+import { axisBreaks, axisScale, formatSpanDuration, type AxisScale } from "./activity-axis";
 
 export type ActivityViewMode = "lanes" | "graph" | "table";
 export type ReplaySpeed = 1 | 2 | 4;
 
 /** Pixel height of one lane row in the Activity lane chart (32 px fits all 8 lanes with no scroll). */
 export const LANE_ROW_HEIGHT = 32;
+
+/** Pixel width of the "Needs you" flag pinned to the right end of a lane block. */
+export const NEEDS_YOU_FLAG_WIDTH_PX = 82;
 
 export interface VisibleLaneSpan {
   id: string;
@@ -210,7 +208,7 @@ export function buildLaneChartModel({
 
   const allMarks = marks
     .map(mark => ({ ...mark, label: normalizeMarkLabel(mark.label) }))
-    .toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const visibleMarks = allMarks.filter(mark => Date.parse(mark.at) <= playheadMs);
 
   const messagesByAuthor = new Map<string, { seq: number; timeMs: number }[]>();
@@ -257,8 +255,7 @@ export function buildLaneChartModel({
         toIso: new Date(endMs).toISOString(),
         tone: span.tone,
         label: spanLabelFallback(span, member),
-        isActiveAtPlayhead:
-          isAtPlayhead && (span.tone === "working" || span.tone === "needs_you"),
+        isActiveAtPlayhead: isAtPlayhead && (span.tone === "working" || span.tone === "needs_you"),
         messageSeqs: seqs,
       });
     }

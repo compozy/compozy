@@ -42,8 +42,7 @@ function scrollActiveTabIntoView(list: HTMLElement, behavior: ScrollBehavior): v
   const maxScroll = Math.max(0, list.scrollWidth - list.clientWidth);
 
   const leftClearance = activeLeft > FADE_CLEARANCE_PX ? FADE_CLEARANCE_PX : 0;
-  const rightClearance =
-    list.scrollWidth - activeRight > FADE_CLEARANCE_PX ? FADE_CLEARANCE_PX : 0;
+  const rightClearance = list.scrollWidth - activeRight > FADE_CLEARANCE_PX ? FADE_CLEARANCE_PX : 0;
 
   let target: number | null = null;
   if (activeRect.width >= list.clientWidth) {

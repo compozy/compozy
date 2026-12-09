@@ -57,9 +57,22 @@ export function ImageCompare({
   getValueText,
   className,
 }: ImageCompareProps) {
-  const drag = useImageCompareDrag({ value, defaultValue, onValueChange });
-  const { percent } = drag;
-  const layout = resolveCompareBoxLayout(before, after, drag.measuredBefore, drag.measuredAfter);
+  // Destructured so the compiler does not treat every field as part of the stage refs.
+  const {
+    percent,
+    dragging,
+    measuredBefore,
+    measuredAfter,
+    stageRef,
+    sliderContainerRef,
+    commitValue,
+    handlePointerDown,
+    handlePointerMove,
+    handlePointerEnd,
+    handleBeforeLoad,
+    handleAfterLoad,
+  } = useImageCompareDrag({ value, defaultValue, onValueChange });
+  const layout = resolveCompareBoxLayout(before, after, measuredBefore, measuredAfter);
   const roundedPct = Math.round(percent);
   const stageMaxHeight = layout.sizesDiffer
     ? "clamp(156px, 25vh, 360px)"
@@ -72,7 +85,7 @@ export function ImageCompare({
   return (
     <div
       className={cn("flex flex-col gap-1.5", className)}
-      data-dragging={drag.dragging ? "true" : undefined}
+      data-dragging={dragging ? "true" : undefined}
       data-sizes-differ={layout.sizesDiffer ? "true" : undefined}
       data-slot="image-compare"
     >
@@ -110,15 +123,15 @@ export function ImageCompare({
       <div
         className={cn(
           "relative mx-auto touch-none overflow-hidden rounded-md border border-line bg-sunken select-none",
-          drag.dragging ? "cursor-ew-resize" : "cursor-col-resize"
+          dragging ? "cursor-ew-resize" : "cursor-col-resize"
         )}
         data-slot="image-compare-stage"
-        onDoubleClick={() => drag.commitValue(CENTER)}
-        onPointerCancel={drag.handlePointerEnd}
-        onPointerDown={drag.handlePointerDown}
-        onPointerMove={drag.handlePointerMove}
-        onPointerUp={drag.handlePointerEnd}
-        ref={drag.stageRef}
+        onDoubleClick={() => commitValue(CENTER)}
+        onPointerCancel={handlePointerEnd}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerEnd}
+        ref={stageRef}
         style={{
           aspectRatio: String(layout.aspectRatio),
           width: "100%",
@@ -128,7 +141,7 @@ export function ImageCompare({
       >
         <ImageCompareLayer
           heightPct={layout.afterHeightPct}
-          onLoad={drag.handleAfterLoad}
+          onLoad={handleAfterLoad}
           side={after}
           sizesDiffer={layout.sizesDiffer}
           widthPct={layout.afterWidthPct}
@@ -140,7 +153,7 @@ export function ImageCompare({
         >
           <ImageCompareLayer
             heightPct={layout.beforeHeightPct}
-            onLoad={drag.handleBeforeLoad}
+            onLoad={handleBeforeLoad}
             side={before}
             sizesDiffer={layout.sizesDiffer}
             widthPct={layout.beforeWidthPct}
@@ -162,7 +175,7 @@ export function ImageCompare({
         </div>
       </div>
 
-      <div className="flex items-center gap-2.5 pt-0.5" ref={drag.sliderContainerRef}>
+      <div className="flex items-center gap-2.5 pt-0.5" ref={sliderContainerRef}>
         <Slider
           aria-label={ariaLabel}
           className="min-w-0 flex-1"
@@ -172,7 +185,7 @@ export function ImageCompare({
           min={0}
           onValueChange={next => {
             const numeric = Array.isArray(next) ? next[0] : next;
-            if (typeof numeric === "number") drag.commitValue(numeric);
+            if (typeof numeric === "number") commitValue(numeric);
           }}
           step={step}
           tone="neutral"
@@ -184,7 +197,7 @@ export function ImageCompare({
         {roundedPct !== CENTER ? (
           <Button
             aria-label="Center comparison divider"
-            onClick={() => drag.commitValue(CENTER)}
+            onClick={() => commitValue(CENTER)}
             size="xs"
             type="button"
             variant="quiet"

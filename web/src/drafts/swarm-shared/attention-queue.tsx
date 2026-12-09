@@ -42,7 +42,7 @@ export function AttentionQueue({
   const amberOwnerId =
     openTarget && !isDestructive(openTarget.kind)
       ? openTarget.id
-      : openItems.find(item => !isDestructive(item.kind))?.id ?? null;
+      : (openItems.find(item => !isDestructive(item.kind))?.id ?? null);
 
   if (items.length === 0) {
     return (
@@ -57,7 +57,11 @@ export function AttentionQueue({
   }
 
   return (
-    <section aria-label="Needs you" className="flex flex-col gap-2" data-slot="swarm-attention-queue">
+    <section
+      aria-label="Needs you"
+      className="flex flex-col gap-2"
+      data-slot="swarm-attention-queue"
+    >
       <div aria-live="polite" className="sr-only" role="status">
         {announcement}
       </div>
@@ -65,9 +69,7 @@ export function AttentionQueue({
         <Eyebrow className="text-muted-foreground">
           {openItems.length > 0 ? `Needs you · ${openItems.length}` : "Needs you"}
         </Eyebrow>
-        {openItems.length > 1 ? (
-          <span className="text-micro text-subtle">Oldest first</span>
-        ) : null}
+        {openItems.length > 1 ? <span className="text-micro text-subtle">Oldest first</span> : null}
       </div>
       <div className="flex flex-col divide-y divide-line-soft overflow-hidden rounded-lg border border-line bg-canvas-soft">
         {items.map(item => {

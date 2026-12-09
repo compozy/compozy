@@ -55,11 +55,7 @@ export function MemberDetailView({
   const canRetire = isLive && member.role !== "lead";
 
   const roleText =
-    member.role === "lead"
-      ? "Lead"
-      : member.helperOf
-        ? `Helper of ${member.helperOf}`
-        : "Member";
+    member.role === "lead" ? "Lead" : member.helperOf ? `Helper of ${member.helperOf}` : "Member";
 
   return (
     <div

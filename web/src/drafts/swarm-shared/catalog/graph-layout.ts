@@ -81,7 +81,7 @@ export function layoutCatalogGraph(
   const focusNodeId = opts.hoveredNodeId ?? opts.selectedNodeId;
   const neighborhood = buildNeighborhood(focusNodeId, edges);
   const selectedEdge = opts.selectedEdgeId
-    ? edges.find(e => e.id === opts.selectedEdgeId) ?? null
+    ? (edges.find(e => e.id === opts.selectedEdgeId) ?? null)
     : null;
 
   let minY = Number.POSITIVE_INFINITY;

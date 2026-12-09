@@ -58,11 +58,7 @@ export function HostPanelStateView({
 }: HostPanelStateViewProps) {
   if (kind === "opening") {
     return (
-      <HostPanelOpeningSkeleton
-        onClose={onClose}
-        panelIcon={PanelIcon}
-        panelTitle={panelTitle}
-      />
+      <HostPanelOpeningSkeleton onClose={onClose} panelIcon={PanelIcon} panelTitle={panelTitle} />
     );
   }
 
@@ -76,7 +72,12 @@ export function HostPanelStateView({
         <Empty
           action={
             onRetry ? (
-              <Button data-testid="host-panel-retry" onClick={onRetry} size="sm" variant="secondary">
+              <Button
+                data-testid="host-panel-retry"
+                onClick={onRetry}
+                size="sm"
+                variant="secondary"
+              >
                 <RotateCcw aria-hidden="true" className="size-3.5" />
                 Retry
               </Button>
@@ -201,10 +202,7 @@ export function HostPanelStateView({
                 ) : null}
               </div>
             </Alert>
-            <div
-              aria-disabled="true"
-              className="pointer-events-none opacity-45 select-none"
-            >
+            <div aria-disabled="true" className="pointer-events-none opacity-45 select-none">
               {panelHeader}
             </div>
           </div>
@@ -215,10 +213,7 @@ export function HostPanelStateView({
         tabs={panelTabs}
         title={panelTitle}
       >
-        <div
-          aria-disabled="true"
-          className="pointer-events-none opacity-45 select-none"
-        >
+        <div aria-disabled="true" className="pointer-events-none opacity-45 select-none">
           {panelBody}
         </div>
       </PanelFrame>

@@ -18,7 +18,11 @@ export function WaitingChain({ rows, onSelectMember }: WaitingChainProps) {
   if (rows.length === 0) return null;
 
   return (
-    <section aria-label="Waiting chain" className="flex flex-col gap-2" data-slot="swarm-waiting-chain">
+    <section
+      aria-label="Waiting chain"
+      className="flex flex-col gap-2"
+      data-slot="swarm-waiting-chain"
+    >
       <div className="flex items-center justify-between gap-2">
         <Eyebrow className="text-muted-foreground">Waiting on another member</Eyebrow>
         <span className="text-micro text-subtle tabular-nums">{rows.length}</span>
@@ -66,7 +70,10 @@ export function WaitingChain({ rows, onSelectMember }: WaitingChainProps) {
                   <span className="max-w-36 truncate">{row.blocker.name}</span>
                 </button>
               </div>
-              <p className="m-0 truncate text-micro text-muted-foreground" title={row.waiter.statusLine}>
+              <p
+                className="m-0 truncate text-micro text-muted-foreground"
+                title={row.waiter.statusLine}
+              >
                 {row.waiter.statusLine}
               </p>
             </div>

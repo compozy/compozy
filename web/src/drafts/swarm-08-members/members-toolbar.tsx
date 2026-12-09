@@ -118,9 +118,7 @@ export function MembersToolbar({
                   "inline-flex h-6 shrink-0 items-center gap-1 rounded-sm px-1 text-micro whitespace-nowrap tabular-nums outline-none",
                   "transition-[opacity,background-color,color] duration-fast ease-out motion-reduce:transition-none",
                   "hover:bg-surface-2 hover:text-fg focus-visible:shadow-focus-ring",
-                  active
-                    ? "bg-selected font-medium text-fg-strong"
-                    : "text-muted-foreground",
+                  active ? "bg-selected font-medium text-fg-strong" : "text-muted-foreground",
                   faded && "opacity-45"
                 )}
                 data-testid={`members-filter-${bucket}`}
@@ -136,8 +134,7 @@ export function MembersToolbar({
                   <span>
                     <NumberTicker className="font-medium text-fg" value={failedSplit.failed} />{" "}
                     failed,{" "}
-                    <NumberTicker className="font-medium text-fg" value={failedSplit.stuck} />{" "}
-                    stuck
+                    <NumberTicker className="font-medium text-fg" value={failedSplit.stuck} /> stuck
                   </span>
                 ) : (
                   <>

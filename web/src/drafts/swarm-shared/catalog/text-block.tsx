@@ -31,7 +31,9 @@ export function TextSpanRun({
   className,
 }: TextSpanRunProps) {
   return (
-    <span className={cn("text-small-body leading-relaxed text-fg [overflow-wrap:anywhere]", className)}>
+    <span
+      className={cn("text-small-body leading-relaxed text-fg [overflow-wrap:anywhere]", className)}
+    >
       {spans.map((span, idx) => {
         const key = `${span.kind}-${span.value}-${String(span.ref ?? idx)}`;
 
@@ -48,7 +50,7 @@ export function TextSpanRun({
                 label={`@${name}`}
                 onOpen={() => {
                   if (onMention) onMention(name);
-                  else toast(`Filtered to @${name}`);
+                  else toast.message(`Filtered to @${name}`);
                 }}
                 target={name}
               />
@@ -57,14 +59,15 @@ export function TextSpanRun({
         }
 
         if (span.kind === "cite") {
-          const refNum = typeof span.ref === "number" ? span.ref : Number(span.value.replace(/^#/, ""));
+          const refNum =
+            typeof span.ref === "number" ? span.ref : Number(span.value.replace(/^#/, ""));
           return (
             <button
               className="mx-0.5 inline-flex items-baseline rounded-xxs bg-surface-2 px-1.5 py-0.5 font-mono text-mono-id text-fg-strong outline-none hover:underline focus-visible:shadow-focus-ring"
               key={key}
               onClick={() => {
                 if (Number.isFinite(refNum) && onCite) onCite(refNum);
-                else toast(`Jumped to ${span.value}`);
+                else toast.message(`Jumped to ${span.value}`);
               }}
               type="button"
             >
@@ -81,7 +84,7 @@ export function TextSpanRun({
               key={key}
               onClick={() => {
                 if (onOpenSession) onOpenSession(sessionId);
-                else toast(`Opened session ${sessionId}`);
+                else toast.message(`Opened session ${sessionId}`);
               }}
               type="button"
             >
@@ -108,7 +111,7 @@ export function TextSpanRun({
             <button
               className="mx-0.5 inline-flex items-center gap-1 text-brand-strong underline decoration-line-strong underline-offset-3 outline-none hover:decoration-brand-strong focus-visible:shadow-focus-ring"
               key={key}
-              onClick={() => toast(`Navigated to ${href}`)}
+              onClick={() => toast.message(`Navigated to ${href}`)}
               type="button"
             >
               <Link2 aria-hidden="true" className="size-3 shrink-0" />
@@ -121,9 +124,9 @@ export function TextSpanRun({
           <Tooltip key={key}>
             <TooltipTrigger
               render={
-                <span
-                  className="mx-0.5 inline-flex items-center gap-1 rounded-xxs bg-surface-2 px-1.5 py-0.5 text-micro text-subtle"
-                  tabIndex={0}
+                <button
+                  className="mx-0.5 inline-flex cursor-default items-center gap-1 rounded-xxs bg-surface-2 px-1.5 py-0.5 text-micro text-subtle"
+                  type="button"
                 />
               }
             >

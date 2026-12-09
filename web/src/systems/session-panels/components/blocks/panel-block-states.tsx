@@ -22,8 +22,8 @@ export function UnsupportedPanelBlock({
         <p className="m-0 text-small-body font-medium text-fg">Block not supported</p>
         <p className="m-0 text-micro leading-relaxed text-muted-foreground">
           This version cannot show <MonoId value={blockType || "unknown"} /> from{" "}
-          <span className="font-medium text-fg-2">{extensionName}</span>, and the extension sent
-          no fallback.
+          <span className="font-medium text-fg-2">{extensionName}</span>, and the extension sent no
+          fallback.
         </p>
       </div>
     </div>
@@ -43,7 +43,10 @@ interface PanelBlockBoundaryState {
  * Isolates one block: a block that throws while it renders shows a quiet placeholder with Retry,
  * and the other blocks of the panel stay live (US-032 AC-2).
  */
-export class PanelBlockBoundary extends Component<PanelBlockBoundaryProps, PanelBlockBoundaryState> {
+export class PanelBlockBoundary extends Component<
+  PanelBlockBoundaryProps,
+  PanelBlockBoundaryState
+> {
   state: PanelBlockBoundaryState = { error: null };
 
   static getDerivedStateFromError(error: Error): PanelBlockBoundaryState {
@@ -51,7 +54,11 @@ export class PanelBlockBoundary extends Component<PanelBlockBoundaryProps, Panel
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error(`Panel block "${this.props.blockType}" failed to render`, error, info.componentStack);
+    console.error(
+      `Panel block "${this.props.blockType}" failed to render`,
+      error,
+      info.componentStack
+    );
   }
 
   private retry = (): void => this.setState({ error: null });

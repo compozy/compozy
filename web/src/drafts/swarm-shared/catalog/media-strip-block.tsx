@@ -63,7 +63,7 @@ export function MediaStripBlock({ series, loading = false, error }: MediaStripBl
     );
   }
 
-  const activeSeries = viewer ? series.find(s => s.id === viewer.seriesId) ?? null : null;
+  const activeSeries = viewer ? (series.find(s => s.id === viewer.seriesId) ?? null) : null;
   const readyItems: CatalogMediaItem[] = activeSeries
     ? activeSeries.items.filter(item => {
         if (item.loading) return false;
@@ -73,7 +73,7 @@ export function MediaStripBlock({ series, loading = false, error }: MediaStripBl
     : [];
   const activeViewerItem =
     viewer && readyItems.length > 0
-      ? readyItems[Math.max(0, Math.min(viewer.index, readyItems.length - 1))] ?? null
+      ? (readyItems[Math.max(0, Math.min(viewer.index, readyItems.length - 1))] ?? null)
       : null;
 
   const openViewer = (seriesId: string, itemId: string) => {
@@ -167,7 +167,7 @@ export function MediaStripBlock({ series, loading = false, error }: MediaStripBl
                       {item.ref !== undefined ? (
                         <button
                           className="ml-auto shrink-0 font-mono text-mono-id text-brand-strong outline-none hover:underline focus-visible:shadow-focus-ring"
-                          onClick={() => toast(`Jumped to entry #${item.ref}`)}
+                          onClick={() => toast.message(`Jumped to entry #${item.ref}`)}
                           type="button"
                         >
                           #{item.ref}
@@ -187,7 +187,10 @@ export function MediaStripBlock({ series, loading = false, error }: MediaStripBl
         </section>
       ))}
 
-      <Dialog onOpenChange={open => (!open ? setViewer(null) : undefined)} open={Boolean(activeViewerItem)}>
+      <Dialog
+        onOpenChange={open => (!open ? setViewer(null) : undefined)}
+        open={Boolean(activeViewerItem)}
+      >
         <DialogContent className="max-w-3xl">
           {activeViewerItem && viewer ? (
             <>
@@ -213,7 +216,9 @@ export function MediaStripBlock({ series, loading = false, error }: MediaStripBl
                 <Button
                   disabled={viewer.index <= 0}
                   onClick={() =>
-                    setViewer(prev => (prev ? { ...prev, index: Math.max(0, prev.index - 1) } : null))
+                    setViewer(prev =>
+                      prev ? { ...prev, index: Math.max(0, prev.index - 1) } : null
+                    )
                   }
                   size="sm"
                   type="button"
@@ -226,7 +231,9 @@ export function MediaStripBlock({ series, loading = false, error }: MediaStripBl
                   disabled={viewer.index >= readyItems.length - 1}
                   onClick={() =>
                     setViewer(prev =>
-                      prev ? { ...prev, index: Math.min(readyItems.length - 1, prev.index + 1) } : null
+                      prev
+                        ? { ...prev, index: Math.min(readyItems.length - 1, prev.index + 1) }
+                        : null
                     )
                   }
                   size="sm"

@@ -1,6 +1,6 @@
 /**
  * Accessible matrix table alternative for S10 Mention Graph (US-023 AC-4).
- * Ported from AffectUI `conflict-radar-clean.tsx` onto semantic HTML `<table>` and Compozy tokens.
+ * Ported from AffectUI `conflict-radar-clean.tsx` onto semantic HTML `<table>` and CompozyOS tokens.
  * Fits 440 px cleanly up to 10 members with avatar-only column heads (full name on hover/focus),
  * empty zero-mention cells, and horizontal scroll with a sticky first column above 10 members.
  */
@@ -122,10 +122,10 @@ export function MentionMatrixTable({
                     <Tooltip>
                       <TooltipTrigger
                         render={
-                          <span
+                          <button
                             aria-label={label}
-                            className="flex w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-xs px-0.5 py-1 outline-none focus-visible:shadow-focus-ring"
-                            tabIndex={0}
+                            className="flex w-full min-w-0 cursor-default flex-col items-center justify-center gap-0.5 rounded-xs px-0.5 py-1 outline-none focus-visible:shadow-focus-ring"
+                            type="button"
                           />
                         }
                       >
@@ -171,9 +171,9 @@ export function MentionMatrixTable({
                     <Tooltip>
                       <TooltipTrigger
                         render={
-                          <span
-                            className="flex min-w-0 items-center gap-1.5 rounded-xxs outline-none focus-visible:shadow-focus-ring"
-                            tabIndex={0}
+                          <button
+                            className="flex min-w-0 cursor-default items-center gap-1.5 rounded-xxs text-left outline-none focus-visible:shadow-focus-ring"
+                            type="button"
                           />
                         }
                       >
@@ -203,10 +203,7 @@ export function MentionMatrixTable({
 
                     return (
                       <td
-                        className={cn(
-                          "p-0.5 text-center align-middle",
-                          isSelf && "bg-sunken/35"
-                        )}
+                        className={cn("p-0.5 text-center align-middle", isSelf && "bg-sunken/35")}
                         key={`${cell.from}-${cell.to}`}
                       >
                         {isSelf ? (

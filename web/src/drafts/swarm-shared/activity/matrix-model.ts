@@ -5,7 +5,7 @@
 import type { SwarmMentionEdge, SwarmMessage } from "../model";
 
 export function sortParticipantNames(names: Iterable<string>): string[] {
-  return [...names].toSorted((a, b) => {
+  return [...names].sort((a, b) => {
     if (a === "lead") return -1;
     if (b === "lead") return 1;
     if (a === "operator") return 1;

@@ -41,19 +41,21 @@ export function SwarmTitleControl({
 }) {
   if (earlierSwarms.length === 0) {
     return (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <h2
-              className="m-0 min-w-0 truncate text-item-title font-semibold tracking-tight text-fg-strong focus-visible:shadow-focus-ring focus-visible:outline-none"
-              tabIndex={0}
-            />
-          }
-        >
-          {title}
-        </TooltipTrigger>
-        <TooltipContent>{title}</TooltipContent>
-      </Tooltip>
+      <h2 className="m-0 flex min-w-0 text-item-title font-semibold tracking-tight text-fg-strong">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                className="min-w-0 cursor-default truncate text-left focus-visible:shadow-focus-ring focus-visible:outline-none"
+                type="button"
+              />
+            }
+          >
+            {title}
+          </TooltipTrigger>
+          <TooltipContent>{title}</TooltipContent>
+        </Tooltip>
+      </h2>
     );
   }
 

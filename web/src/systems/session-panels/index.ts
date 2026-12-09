@@ -1,14 +1,8 @@
 // Public barrel of the session panels system (`_spec.md` web boundaries).
 export * from "./right-region";
-export {
-  SessionPanelHost,
-  PANEL_TAB_SELECT_HANDLER,
-  type SessionPanelHostProps,
-} from "./components/session-panel-host";
-export {
-  SessionPanelLinksContext,
-  type SessionPanelLinks,
-} from "./components/session-panel-links";
+export { SessionPanelHost, type SessionPanelHostProps } from "./components/session-panel-host";
+export { PANEL_TAB_SELECT_HANDLER } from "./lib/panel-session";
+export { SessionPanelLinksContext, type SessionPanelLinks } from "./components/session-panel-links";
 export {
   PANEL_BLOCK_RENDERERS,
   SUPPORTED_PANEL_BLOCKS,

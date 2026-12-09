@@ -65,6 +65,7 @@ export function ComposerBlock({
         >
           {mentions.map(name => (
             <button
+              aria-selected={false}
               className="flex items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-meta text-fg outline-none hover:bg-surface-2 focus-visible:shadow-focus-ring"
               key={name}
               onClick={() => insertMention(name)}

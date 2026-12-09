@@ -7,10 +7,7 @@
 import { ClipboardCheck } from "@compozy/ui/icons";
 
 import { BlockRenderer } from "../swarm-shared/catalog/block-renderer";
-import {
-  RELEASE_HEADER_BLOCK,
-  RELEASE_SNAPSHOT,
-} from "../swarm-shared/catalog/fixtures-release";
+import { RELEASE_HEADER_BLOCK, RELEASE_SNAPSHOT } from "../swarm-shared/catalog/fixtures-release";
 import { ReleaseWindow } from "../swarm-shared/catalog/release-window";
 import { goToState } from "../swarm-shared/go-to-state";
 import { PanelFrame } from "../swarm-shared/panel-frame";
@@ -73,10 +70,6 @@ export function CatalogScreen({ preset }: { preset: CatalogPreset }) {
   );
 
   return (
-    <ReleaseWindow
-      attentionCount={attentionCount}
-      panel={panel}
-      panelTitle="Release checks"
-    />
+    <ReleaseWindow attentionCount={attentionCount} panel={panel} panelTitle="Release checks" />
   );
 }

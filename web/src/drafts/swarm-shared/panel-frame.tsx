@@ -31,12 +31,68 @@ export interface PanelFrameProps<T extends string = string> {
   className?: string;
 }
 
+/** Shared empty tab list so the default keeps a stable identity. */
+const NO_TABS: readonly PanelFrameTab[] = [];
+
+const ESCAPE_IGNORED_TARGETS =
+  "input, textarea, [contenteditable='true'], [role='menu'], [role='dialog']";
+
+/** Edge fade on the tab row for each side that can still scroll. */
+function tabEdgeFadeClass(canScrollLeft: boolean, canScrollRight: boolean): string {
+  if (canScrollLeft && canScrollRight) {
+    return "[mask-image:linear-gradient(to_right,transparent,black_20px,black_calc(100%_-_20px),transparent)]";
+  }
+  if (canScrollRight) {
+    return "[mask-image:linear-gradient(to_right,black_0,black_calc(100%_-_20px),transparent)]";
+  }
+  if (canScrollLeft) {
+    return "[mask-image:linear-gradient(to_right,transparent,black_20px,black_100%)]";
+  }
+  return "";
+}
+
+/** Plain-text panel name for labels, or null when the title is rich content. */
+function panelName(title: ReactNode): string | null {
+  return typeof title === "string" ? title : null;
+}
+
+function PanelFrameTitleRow({
+  title,
+  icon,
+  titleAccessory,
+  onClose,
+}: Pick<PanelFrameProps, "title" | "icon" | "titleAccessory" | "onClose">) {
+  const name = panelName(title);
+  return (
+    <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-4">
+      {icon ? <span className="shrink-0 text-muted-foreground">{icon}</span> : null}
+      <span className="min-w-0 truncate text-item-title font-medium text-fg-strong">{title}</span>
+      {titleAccessory ? (
+        <div className="flex shrink-0 items-center gap-1.5">{titleAccessory}</div>
+      ) : null}
+      {onClose ? (
+        <Button
+          aria-label={name ? `Close ${name} panel` : "Close panel"}
+          className="ml-auto shrink-0"
+          data-testid="session-panel-close"
+          onClick={onClose}
+          size="icon-sm"
+          type="button"
+          variant="quiet"
+        >
+          <X aria-hidden="true" className="size-4" />
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 export function PanelFrame<T extends string = string>({
   title,
   icon,
   titleAccessory,
   header,
-  tabs,
+  tabs = NO_TABS as readonly PanelFrameTab<T>[],
   activeTab,
   onTabChange,
   onClose,
@@ -47,46 +103,36 @@ export function PanelFrame<T extends string = string>({
 }: PanelFrameProps<T>) {
   const tabRowRef = useRef<HTMLDivElement>(null);
   const tabLayoutKey = tabs
-    ?.map(item => `${item.value}:${item.count === undefined ? "" : String(item.count)}`)
+    .map(item => `${item.value}:${item.count === undefined ? "" : String(item.count)}`)
     .join("|");
   const { canScrollLeft, canScrollRight } = useHorizontalTabScroll(
     tabRowRef,
     activeTab,
     tabLayoutKey
   );
-
-  const tabEdgeFadeClass =
-    canScrollLeft && canScrollRight
-      ? "[mask-image:linear-gradient(to_right,transparent,black_20px,black_calc(100%_-_20px),transparent)]"
-      : canScrollRight
-        ? "[mask-image:linear-gradient(to_right,black_0,black_calc(100%_-_20px),transparent)]"
-        : canScrollLeft
-          ? "[mask-image:linear-gradient(to_right,transparent,black_20px,black_100%)]"
-          : "";
+  const name = panelName(title);
 
   const handleTabChange = (next: T) => {
     if (onTabChange) {
       onTabChange(next);
       return;
     }
-    const target = tabs?.find(item => item.value === next);
+    const target = tabs.find(item => item.value === next);
     if (target?.href) window.location.assign(target.href);
   };
 
+  // Escape closes the panel unless an input, menu, or dialog inside it owns the key.
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key !== "Escape" || !onClose) return;
-    if (event.defaultPrevented) return;
+    if (event.key !== "Escape" || !onClose || event.defaultPrevented) return;
     const target = event.target as HTMLElement | null;
-    if (target?.closest("input, textarea, [contenteditable='true'], [role='menu'], [role='dialog']")) {
-      return;
-    }
+    if (target?.closest(ESCAPE_IGNORED_TARGETS)) return;
     event.stopPropagation();
     onClose();
   };
 
   return (
     <section
-      aria-label={typeof title === "string" ? `${title} panel` : "Extension panel"}
+      aria-label={name ? `${name} panel` : "Extension panel"}
       className={cn(
         "flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-canvas text-fg",
         className
@@ -94,32 +140,20 @@ export function PanelFrame<T extends string = string>({
       data-slot="session-panel-frame"
       onKeyDown={handleKeyDown}
     >
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-4">
-        {icon ? <span className="shrink-0 text-muted-foreground">{icon}</span> : null}
-        <span className="min-w-0 truncate text-item-title font-medium text-fg-strong">{title}</span>
-        {titleAccessory ? <div className="flex shrink-0 items-center gap-1.5">{titleAccessory}</div> : null}
-        {onClose ? (
-          <Button
-            aria-label={typeof title === "string" ? `Close ${title} panel` : "Close panel"}
-            className="ml-auto shrink-0"
-            data-testid="session-panel-close"
-            onClick={onClose}
-            size="icon-sm"
-            type="button"
-            variant="quiet"
-          >
-            <X aria-hidden="true" className="size-4" />
-          </Button>
-        ) : null}
-      </div>
+      <PanelFrameTitleRow
+        icon={icon}
+        onClose={onClose}
+        title={title}
+        titleAccessory={titleAccessory}
+      />
 
       {header ? <div className="shrink-0 border-b border-line">{header}</div> : null}
 
-      {tabs && tabs.length > 0 && activeTab !== undefined ? (
+      {tabs.length > 0 && activeTab !== undefined ? (
         <div className="min-w-0 shrink-0 border-b border-line px-2.5" ref={tabRowRef}>
-          <div className={cn("min-w-0", tabEdgeFadeClass)}>
+          <div className={cn("min-w-0", tabEdgeFadeClass(canScrollLeft, canScrollRight))}>
             <LaneTabs
-              ariaLabel={typeof title === "string" ? `${title} views` : "Panel views"}
+              ariaLabel={name ? `${name} views` : "Panel views"}
               className="w-full min-w-0"
               items={tabs}
               listClassName={cn(

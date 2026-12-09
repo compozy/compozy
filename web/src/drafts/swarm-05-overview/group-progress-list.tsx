@@ -61,8 +61,7 @@ function AssignmentRow({
   allowAmberGlyph: boolean;
 }) {
   const rawGlyph = assignmentGlyph(assignment.state);
-  const glyph: StateGlyphState =
-    rawGlyph === "attention" && !allowAmberGlyph ? "idle" : rawGlyph;
+  const glyph: StateGlyphState = rawGlyph === "attention" && !allowAmberGlyph ? "idle" : rawGlyph;
   return (
     <li
       className={cn(
@@ -91,7 +90,10 @@ function AssignmentRow({
         >
           {assignment.title}
         </span>
-        <span className="truncate text-micro leading-tight text-subtle" title={assignment.statusLine}>
+        <span
+          className="truncate text-micro leading-tight text-subtle"
+          title={assignment.statusLine}
+        >
           {assignment.statusLine}
         </span>
       </span>
@@ -110,6 +112,7 @@ function GroupSection({
   memberMap,
   selectedBucket,
   defaultFolded,
+  defaultShowFinished,
   hideFinishedByDefault,
   amberAssignmentId,
 }: {
@@ -117,11 +120,13 @@ function GroupSection({
   memberMap: ReadonlyMap<string, SwarmMember>;
   selectedBucket: HeaderMemberBucket | null;
   defaultFolded: boolean;
+  /** Seeds the local "show finished" toggle once; later prop changes do not reset it. */
+  defaultShowFinished: boolean;
   hideFinishedByDefault: boolean;
   amberAssignmentId: string | null;
 }) {
   const [folded, setFolded] = useState(defaultFolded);
-  const [showFinished, setShowFinished] = useState(!hideFinishedByDefault);
+  const [showFinished, setShowFinished] = useState(defaultShowFinished);
 
   const activeRows = entry.assignments.filter(a => a.state !== "finished");
   const finishedRows = entry.assignments.filter(a => a.state === "finished");
@@ -255,6 +260,7 @@ export function GroupProgressList({
           <GroupSection
             amberAssignmentId={amberAssignmentId}
             defaultFolded={defaultFolded}
+            defaultShowFinished={!hideFinishedByDefault}
             entry={entry}
             hideFinishedByDefault={hideFinishedByDefault}
             key={entry.group.id}

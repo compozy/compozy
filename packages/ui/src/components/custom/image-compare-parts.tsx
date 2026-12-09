@@ -35,15 +35,15 @@ export function ImageCompareSideMeta({
           <Tooltip>
             <TooltipTrigger
               render={
-                <time
-                  className="cursor-default truncate rounded-xxs text-subtle tabular-nums outline-none focus-visible:shadow-focus-ring"
-                  data-slot="time"
-                  dateTime={side.timestamp}
-                  tabIndex={0}
+                <button
+                  className="min-w-0 cursor-default truncate rounded-xxs text-subtle tabular-nums outline-none focus-visible:shadow-focus-ring"
+                  type="button"
                 />
               }
             >
-              {formatMediaClockTime(side.timestamp)}
+              <time data-slot="time" dateTime={side.timestamp}>
+                {formatMediaClockTime(side.timestamp)}
+              </time>
             </TooltipTrigger>
             <TooltipContent>
               <Time iso={side.timestamp} mode="absolute" />

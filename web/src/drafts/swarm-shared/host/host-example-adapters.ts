@@ -18,11 +18,7 @@ import { isoAgo, SWARM_NOW_MS } from "../fixtures/time";
 import type { SwarmSnapshot } from "../model";
 import { alignIsoToWallClock } from "../swarm-time";
 import type { AnnotatedSessionRailProps } from "./annotated-session-rail";
-import type {
-  AnnotatedChildItem,
-  AnnotatedParentSummary,
-  ExtensionPanelSpec,
-} from "./host-model";
+import type { AnnotatedChildItem, AnnotatedParentSummary, ExtensionPanelSpec } from "./host-model";
 
 export function adaptSwarmToRailProps(
   swarm: SwarmSnapshot,
@@ -252,7 +248,12 @@ export function buildHostKanbanSessions(
           mergeable: "mergeable",
           ready_to_merge: true,
         },
-        pull_request_lookup: { state: "ok", cause: "", observed_at: align(isoAgo(5)), stale: false },
+        pull_request_lookup: {
+          state: "ok",
+          cause: "",
+          observed_at: align(isoAgo(5)),
+          stale: false,
+        },
       },
     ],
     done: [

@@ -98,7 +98,7 @@ function LaneLabel({ lane }: { lane: LaneChartLane }) {
     <div className="flex min-w-0 items-center gap-2">
       {lane.leading ? (
         <Tooltip>
-          <TooltipTrigger render={<span className="shrink-0" tabIndex={0} />}>
+          <TooltipTrigger render={<button className="shrink-0 cursor-default" type="button" />}>
             {lane.leading}
           </TooltipTrigger>
           <TooltipContent>
@@ -155,11 +155,11 @@ export function LaneChartLaneRow({
           <Tooltip key={`gap-${gap.start}`}>
             <TooltipTrigger
               render={
-                <span
-                  className="absolute inset-y-0 z-10 flex items-center justify-center border-x border-dashed border-line-strong bg-sunken text-micro text-faint"
+                <button
+                  className="absolute inset-y-0 z-10 flex cursor-default items-center justify-center border-x border-dashed border-line-strong bg-sunken text-micro text-faint"
                   data-slot="lane-chart-break"
                   style={{ left: at(gap.start), width: LANE_AXIS_BREAK_PX }}
-                  tabIndex={0}
+                  type="button"
                 />
               }
             >

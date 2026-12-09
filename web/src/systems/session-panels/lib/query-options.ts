@@ -35,4 +35,3 @@ export function sortedPanels(panels: readonly PanelDescriptor[]): PanelDescripto
       left.extension.localeCompare(right.extension) || left.id.localeCompare(right.id)
   );
 }
-

@@ -10,19 +10,9 @@
 import { ChevronDown, ChevronRight, Users } from "@compozy/ui/icons";
 import type { Ref } from "react";
 
-import {
-  Button,
-  Empty,
-  Eyebrow,
-  ListGroup,
-  TreeBranch,
-  TreeBranchNode,
-} from "@compozy/ui";
+import { Button, Empty, Eyebrow, ListGroup, TreeBranch, TreeBranchNode } from "@compozy/ui";
 
-import {
-  selectRetiredMembers,
-  type HeaderMemberBucket,
-} from "../swarm-shared/fixtures/selectors";
+import { selectRetiredMembers, type HeaderMemberBucket } from "../swarm-shared/fixtures/selectors";
 import { swarmMemberSignal, type SwarmMember } from "../swarm-shared/model";
 import type { MemberActionHandlers } from "../swarm-shared/members/member-actions-menu";
 import { RetiredMemberRow } from "../swarm-shared/members/retired-member-row";
@@ -91,9 +81,7 @@ function PreviousMembersSection({
         ) : (
           <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
         )}
-        <Eyebrow className="text-muted-foreground">
-          Previous members ({retired.length})
-        </Eyebrow>
+        <Eyebrow className="text-muted-foreground">Previous members ({retired.length})</Eyebrow>
         <span className="ml-auto text-micro text-subtle">{open ? "Hide" : "Show"}</span>
       </button>
 

@@ -38,5 +38,7 @@ export function panelMetricValue(value: unknown): string {
 
 /** Same-origin paths only (the daemon refuses any other link, ADR-006). */
 export function isSameOriginPath(url: string | undefined): url is string {
-  return typeof url === "string" && url.startsWith("/") && !url.startsWith("//") && !url.includes("\\");
+  return (
+    typeof url === "string" && url.startsWith("/") && !url.startsWith("//") && !url.includes("\\")
+  );
 }

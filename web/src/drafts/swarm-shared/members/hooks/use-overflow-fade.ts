@@ -43,11 +43,7 @@ export function useOverflowFade(contentKey: string) {
   }, [contentKey]);
 
   const maskClass =
-    hasLeft && hasRight
-      ? "swarm-edge-mask-x"
-      : hasRight
-        ? "swarm-edge-mask-right"
-        : undefined;
+    hasLeft && hasRight ? "swarm-edge-mask-x" : hasRight ? "swarm-edge-mask-right" : undefined;
 
   return {
     scrollRef,

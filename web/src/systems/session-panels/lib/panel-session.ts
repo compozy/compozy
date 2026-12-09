@@ -3,6 +3,9 @@ import type { PanelViewFrame } from "../types";
 
 import { applyPanelFrame, type PanelSnapshot } from "./panel-tree";
 
+/** The program event that tells the panel which root tab the operator selected. */
+export const PANEL_TAB_SELECT_HANDLER = "tab.select";
+
 /**
  * The host state of one open panel (`_uiux.md` S3):
  * - `opening`: no tree yet; the skeleton shows.
@@ -175,7 +178,8 @@ export function panelFailure(error: unknown): PanelFailure {
   }
   return {
     code: "unavailable",
-    message: error instanceof Error && error.message !== "" ? error.message : "The panel is unavailable.",
+    message:
+      error instanceof Error && error.message !== "" ? error.message : "The panel is unavailable.",
     details: {},
   };
 }

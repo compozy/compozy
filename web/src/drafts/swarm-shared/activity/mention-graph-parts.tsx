@@ -1,81 +1,27 @@
 /**
- * Custom XYFlow node (regular, compact, and 24 px-on-screen avatar-only), separated
- * bidirectional edge with directional chevron, viewport fitter, and top-right zoom controls.
- * Dimmed state lowers contrast via muted text and border tokens (never low node opacity) so
- * unselected elements stay legible in both light and dark themes.
+ * Custom XYFlow separated bidirectional edge with directional chevron, viewport fitter, and
+ * top-right zoom controls. The node lives in `mention-graph-node.tsx`. Dimmed edges lower
+ * contrast via muted border tokens (never low opacity) so they stay legible in both themes.
  */
 import { Maximize, ZoomIn, ZoomOut } from "@compozy/ui/icons";
 import {
   BaseEdge,
   EdgeLabelRenderer,
-  Handle,
   Panel,
-  Position,
   getBezierPath,
   useNodesInitialized,
   useReactFlow,
   type EdgeProps,
-  type NodeProps,
 } from "@xyflow/react";
-import { useEffect, type KeyboardEvent } from "react";
+import { useEffect } from "react";
 
-import {
-  Button,
-  StateGlyph,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-  cn,
-  type StateGlyphState,
-} from "@compozy/ui";
+import { Button, cn } from "@compozy/ui";
 
-import { AgentAvatar } from "../../always-on-agents-shared/agent-avatar";
-import type { GraphViewport, MentionFlowEdge, MentionFlowNode } from "./graph-model";
+import type { GraphViewport, MentionFlowEdge } from "./graph-model";
 
 const EDGE_INTERACTION_WIDTH = 28;
 const PAIR_ENDPOINT_OFFSET_PX = 11;
 const PAIR_CURVE_BOW_PX = 20;
-
-function nodeGlyphState(state: MentionFlowNode["data"]["state"]): StateGlyphState | null {
-  if (state === "operator") return null;
-  if (state === "needs_answer" || state === "needs_approval") return "attention";
-  if (state === "failed" || state === "stuck") return "failed";
-  if (state === "working") return "running";
-  if (state === "waiting_on") return "delegated";
-  if (state === "retired") return "stopped";
-  return "idle";
-}
-
-function NodeHandles() {
-  return (
-    <>
-      <Handle
-        className="pointer-events-none opacity-0"
-        id="target-top"
-        position={Position.Top}
-        type="target"
-      />
-      <Handle
-        className="pointer-events-none opacity-0"
-        id="source-top"
-        position={Position.Top}
-        type="source"
-      />
-      <Handle
-        className="pointer-events-none opacity-0"
-        id="source-bottom"
-        position={Position.Bottom}
-        type="source"
-      />
-      <Handle
-        className="pointer-events-none opacity-0"
-        id="target-bottom"
-        position={Position.Bottom}
-        type="target"
-      />
-    </>
-  );
-}
 
 /**
  * Separates opposing edges between a pair onto opposite sides of their canonical top->bottom axis
@@ -133,205 +79,37 @@ function buildSeparatedEdgePath({
   return { path, arrowPath, labelX, labelY };
 }
 
-export function MentionGraphNode({ data }: NodeProps<MentionFlowNode>) {
-  const glyph = nodeGlyphState(data.state);
-  const seed = data.role === "operator" ? "operator-you" : data.name;
-  const isNeedsYou = data.state === "needs_answer" || data.state === "needs_approval";
-  const isFailed = data.state === "failed" || data.state === "stuck";
-  const isLead = data.role === "lead";
+function edgeChipClass(isSelected: boolean, dimmed: boolean): string {
+  if (isSelected) return "border-line-strong bg-primary text-primary-foreground shadow-card";
+  if (dimmed) return "border-line-soft bg-canvas text-subtle";
+  return "border-line bg-elevated text-fg-2 shadow-card";
+}
 
-  const surfaceClass = data.dimmed
-    ? "border-line-soft bg-canvas shadow-none"
-    : isNeedsYou
-      ? "border-attn/60 bg-canvas-soft shadow-card"
-      : isFailed
-        ? "border-destructive/50 bg-canvas-soft shadow-card"
-        : data.selected
-          ? "border-line-strong bg-selected shadow-card"
-          : isLead
-            ? "border-line-strong bg-canvas-soft shadow-card"
-            : "border-line bg-canvas-soft shadow-card";
-
-  const titleClass = data.dimmed ? "text-muted-foreground" : "text-fg-strong";
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Enter" && event.key !== " ") return;
-    event.preventDefault();
-    event.stopPropagation();
-    data.onSelectNode?.(data.name);
+/** Weight, emphasis, and stroke for one edge from its data and XYFlow selection. */
+function edgeVisuals(data: MentionFlowEdge["data"], selected: boolean | undefined) {
+  const weight = data?.weight ?? 1;
+  const isSelected = Boolean(selected || data?.selected);
+  const dimmed = Boolean(data?.dimmed);
+  const baseWidth = Math.min(3.2, 1.15 + weight * 0.36);
+  let strokeWidth = baseWidth;
+  // Muted border token keeps dimmed edges readable on both light and dark surfaces without low opacity.
+  let strokeColor = "var(--color-indicator)";
+  if (isSelected) {
+    strokeWidth = baseWidth + 0.6;
+    strokeColor = "var(--color-fg-strong)";
+  } else if (dimmed) {
+    strokeWidth = Math.max(1.1, baseWidth * 0.72);
+    strokeColor = "var(--color-line-strong)";
+  }
+  return {
+    weight,
+    side: data?.bidirectionalSide ?? 0,
+    isSelected,
+    dimmed,
+    showChip: data?.showChip !== false,
+    strokeWidth,
+    strokeColor,
   };
-
-  if (data.avatarOnly) {
-    const tileSize = Math.max(32, data.avatarSize + 6);
-    return (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <div
-              aria-label={`${data.displayName}, ${data.totalMentions} ${data.totalMentions === 1 ? "mention" : "mentions"}`}
-              className={cn(
-                "relative flex items-center justify-center overflow-visible rounded-full border outline-none transition-colors duration-fast ease-out focus-visible:shadow-focus-ring",
-                surfaceClass,
-                data.retired && "border-dashed"
-              )}
-              data-avatar-only="true"
-              data-dim={data.dimmed ? "true" : undefined}
-              data-node-name={data.name}
-              data-slot="mention-graph-node"
-              onBlur={() => data.onFocusNode?.(null)}
-              onFocus={() => data.onFocusNode?.(data.name)}
-              onKeyDown={handleKeyDown}
-              style={{ width: tileSize, height: tileSize }}
-              tabIndex={0}
-            />
-          }
-        >
-          <NodeHandles />
-          <span className={data.dimmed ? "opacity-75" : undefined}>
-            <AgentAvatar
-              appearance={{ avatar: "generated", seed }}
-              label={data.displayName}
-              quietIdle
-              size={data.avatarSize}
-              state={glyph ?? undefined}
-              still={data.reducedMotion || data.state !== "working"}
-            />
-          </span>
-          {data.showName ? (
-            <span
-              className={cn(
-                "pointer-events-none absolute top-full left-1/2 z-20 mt-1 rounded-xxs border px-1.5 py-0.5 text-micro leading-none font-medium whitespace-nowrap",
-                data.dimmed
-                  ? "border-line-soft bg-canvas text-muted-foreground"
-                  : "border-line bg-elevated text-fg-strong shadow-card"
-              )}
-              data-slot="mention-node-floating-label"
-              style={{
-                transform: `translateX(-50%) scale(${data.labelScale.toFixed(2)})`,
-                transformOrigin: "top center",
-              }}
-            >
-              {data.displayName}
-            </span>
-          ) : null}
-        </TooltipTrigger>
-        <TooltipContent side="top">
-          <span className="font-medium text-fg-strong">{data.displayName}</span>
-          <span className="ml-1.5 text-subtle tabular-nums">
-            {data.totalMentions} {data.totalMentions === 1 ? "mention" : "mentions"}
-          </span>
-        </TooltipContent>
-      </Tooltip>
-    );
-  }
-
-  if (data.compact) {
-    return (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <div
-              className={cn(
-                "relative flex h-[48px] w-[60px] flex-col items-center justify-center gap-0.5 rounded-md border px-1 outline-none transition-colors duration-fast ease-out focus-visible:shadow-focus-ring",
-                surfaceClass,
-                data.retired && "border-dashed"
-              )}
-              data-compact="true"
-              data-dim={data.dimmed ? "true" : undefined}
-              data-node-name={data.name}
-              data-slot="mention-graph-node"
-              onBlur={() => data.onFocusNode?.(null)}
-              onFocus={() => data.onFocusNode?.(data.name)}
-              onKeyDown={handleKeyDown}
-              tabIndex={0}
-            />
-          }
-        >
-          <NodeHandles />
-          <span className={data.dimmed ? "opacity-75" : undefined}>
-            <AgentAvatar
-              appearance={{ avatar: "generated", seed }}
-              label={data.displayName}
-              quietIdle
-              size={24}
-              state={glyph ?? undefined}
-              still={data.reducedMotion || data.state !== "working"}
-            />
-          </span>
-          <span
-            className={cn(
-              "w-full truncate text-center text-micro leading-tight font-medium",
-              titleClass
-            )}
-          >
-            {data.displayName}
-          </span>
-        </TooltipTrigger>
-        <TooltipContent side="top">
-          <span className="font-medium text-fg-strong">{data.displayName}</span>
-          <span className="ml-1.5 text-subtle tabular-nums">
-            {data.totalMentions} {data.totalMentions === 1 ? "mention" : "mentions"}
-          </span>
-        </TooltipContent>
-      </Tooltip>
-    );
-  }
-
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <div
-            className={cn(
-              "relative flex h-[40px] w-[98px] items-center gap-1.5 rounded-md border px-2 outline-none transition-colors duration-fast ease-out focus-visible:shadow-focus-ring",
-              surfaceClass,
-              data.retired && "border-dashed"
-            )}
-            data-dim={data.dimmed ? "true" : undefined}
-            data-node-name={data.name}
-            data-slot="mention-graph-node"
-            onBlur={() => data.onFocusNode?.(null)}
-            onFocus={() => data.onFocusNode?.(data.name)}
-            onKeyDown={handleKeyDown}
-            tabIndex={0}
-          />
-        }
-      >
-        <NodeHandles />
-        <span className={data.dimmed ? "shrink-0 opacity-75" : "shrink-0"}>
-          <AgentAvatar
-            appearance={{ avatar: "generated", seed }}
-            label={data.displayName}
-            quietIdle
-            size={20}
-            state={glyph ?? undefined}
-            still={data.reducedMotion || data.state !== "working"}
-          />
-        </span>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span className={cn("truncate text-small-body leading-tight font-medium", titleClass)}>
-            {data.displayName}
-          </span>
-          <span className="flex items-center gap-1 text-micro leading-tight text-subtle tabular-nums">
-            {isLead ? (
-              <span>Lead</span>
-            ) : glyph ? (
-              <StateGlyph
-                size="sm"
-                state={glyph}
-                still={data.reducedMotion || data.state !== "working"}
-              />
-            ) : null}
-            <span>{data.totalMentions}</span>
-          </span>
-        </div>
-      </TooltipTrigger>
-      <TooltipContent side="top">
-        {data.displayName} · {data.totalMentions}{" "}
-        {data.totalMentions === 1 ? "mention" : "mentions"}
-      </TooltipContent>
-    </Tooltip>
-  );
 }
 
 export function MentionGraphEdge({
@@ -345,11 +123,8 @@ export function MentionGraphEdge({
   data,
   selected,
 }: EdgeProps<MentionFlowEdge>) {
-  const weight = data?.weight ?? 1;
-  const side = data?.bidirectionalSide ?? 0;
-  const isSelected = Boolean(selected || data?.selected);
-  const dimmed = Boolean(data?.dimmed);
-  const showChip = data?.showChip !== false;
+  const visuals = edgeVisuals(data, selected);
+  const { weight, isSelected, dimmed } = visuals;
 
   const [bezierPath, bezierX, bezierY] = getBezierPath({
     sourceX,
@@ -361,18 +136,10 @@ export function MentionGraphEdge({
   });
 
   const separated =
-    side !== 0
-      ? buildSeparatedEdgePath({ sourceX, sourceY, targetX, targetY, side })
+    visuals.side !== 0
+      ? buildSeparatedEdgePath({ sourceX, sourceY, targetX, targetY, side: visuals.side })
       : { path: bezierPath, arrowPath: null, labelX: bezierX, labelY: bezierY };
-
-  const baseWidth = Math.min(3.2, 1.15 + weight * 0.36);
-  const strokeWidth = isSelected ? baseWidth + 0.6 : dimmed ? Math.max(1.1, baseWidth * 0.72) : baseWidth;
-  // Muted border token keeps dimmed edges readable on both light and dark surfaces without low opacity.
-  const strokeColor = isSelected
-    ? "var(--color-fg-strong)"
-    : dimmed
-      ? "var(--color-line-strong)"
-      : "var(--color-indicator)";
+  const { strokeColor, strokeWidth } = visuals;
 
   return (
     <>
@@ -398,7 +165,7 @@ export function MentionGraphEdge({
           strokeWidth={1.5}
         />
       ) : null}
-      {showChip ? (
+      {visuals.showChip ? (
         <EdgeLabelRenderer>
           <div
             className={cn(
@@ -414,11 +181,7 @@ export function MentionGraphEdge({
             <span
               className={cn(
                 "inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-xxs border px-1 text-micro font-medium tabular-nums",
-                isSelected
-                  ? "border-line-strong bg-primary text-primary-foreground shadow-card"
-                  : dimmed
-                    ? "border-line-soft bg-canvas text-subtle"
-                    : "border-line bg-elevated text-fg-2 shadow-card"
+                edgeChipClass(isSelected, dimmed)
               )}
             >
               {weight}
@@ -440,9 +203,11 @@ export function MentionGraphViewport({
 }) {
   const flow = useReactFlow();
   const nodesInitialized = useNodesInitialized();
+  const { x, y, zoom } = viewport;
+  // Layout and node measurement changes re-apply the same target viewport.
   useEffect(() => {
-    void flow.setViewport(viewport, { duration: 0 });
-  }, [flow, layoutKey, nodesInitialized, viewport.x, viewport.y, viewport.zoom]);
+    void flow.setViewport({ x, y, zoom }, { duration: 0 });
+  }, [flow, layoutKey, nodesInitialized, x, y, zoom]);
   return null;
 }
 

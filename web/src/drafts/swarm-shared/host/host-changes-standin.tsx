@@ -46,20 +46,14 @@ const SAMPLE_CHANGED_FILES: readonly ChangedFileEntry[] = [
     additions: 52,
     deletions: 28,
     status: "modified",
-    preview: [
-      "- return s.readLegacyInvoices(ctx, query)",
-      "+ return s.readDualLedger(ctx, query)",
-    ],
+    preview: ["- return s.readLegacyInvoices(ctx, query)", "+ return s.readDualLedger(ctx, query)"],
   },
   {
     path: "web/src/systems/billing/invoices-table.tsx",
     additions: 32,
     deletions: 14,
     status: "modified",
-    preview: [
-      "- const rows = data.legacyRows;",
-      "+ const rows = data.ledgerRows;",
-    ],
+    preview: ["- const rows = data.legacyRows;", "+ const rows = data.ledgerRows;"],
   },
 ];
 

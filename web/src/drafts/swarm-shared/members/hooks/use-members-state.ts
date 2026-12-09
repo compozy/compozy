@@ -131,7 +131,7 @@ export function useMembersState({
       ),
     }));
     setDialog(null);
-    toast(`Stopped ${memberName}'s turn.`);
+    toast.message(`Stopped ${memberName}'s turn.`);
   };
 
   const confirmChangeModel = (memberName: string, nextValue: RuntimeSelectorValue) => {
@@ -161,7 +161,7 @@ export function useMembersState({
       ),
     }));
     setDialog(null);
-    toast(`Model for ${memberName} set to ${modelLabel} from its next turn.`);
+    toast.message(`Model for ${memberName} set to ${modelLabel} from its next turn.`);
   };
 
   const confirmRetire = (memberName: string) => {
@@ -189,7 +189,7 @@ export function useMembersState({
       }),
     }));
     setDialog(null);
-    toast(`Retired ${memberName}.`);
+    toast.message(`Retired ${memberName}.`);
   };
 
   return {

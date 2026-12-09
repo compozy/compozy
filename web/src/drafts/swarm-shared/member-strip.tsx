@@ -14,11 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger, cn } from "@compozy/ui";
 
 import { AgentAvatar } from "../always-on-agents-shared/agent-avatar";
 import { memberHeaderBucket, type HeaderMemberBucket } from "./fixtures/selectors";
-import {
-  SWARM_MEMBER_STATE_ORDER,
-  swarmMemberSignal,
-  type SwarmMember,
-} from "./model";
+import { SWARM_MEMBER_STATE_ORDER, swarmMemberSignal, type SwarmMember } from "./model";
 import { NumberTicker } from "./number-ticker";
 
 export interface MemberStripProps {
@@ -73,9 +69,7 @@ const BUCKET_META: Record<
 
 function sortMembersByUrgency(members: readonly SwarmMember[]): SwarmMember[] {
   const rank = new Map(SWARM_MEMBER_STATE_ORDER.map((state, idx) => [state, idx]));
-  return [...members].sort(
-    (a, b) => (rank.get(a.state) ?? 99) - (rank.get(b.state) ?? 99)
-  );
+  return [...members].sort((a, b) => (rank.get(a.state) ?? 99) - (rank.get(b.state) ?? 99));
 }
 
 /** Row-3 left piece: non-overlapping 20 px avatars (4 px gap) or cells (> 10), plus "+N retired". */

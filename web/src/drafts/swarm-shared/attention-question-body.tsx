@@ -1,6 +1,6 @@
 /**
  * Open question body inside an attention `Dock`.
- * Ported from AffectUI `decision-card-clean.tsx` onto Compozy `ChoiceList`, `ChoiceRow`,
+ * Ported from AffectUI `decision-card-clean.tsx` onto CompozyOS `ChoiceList`, `ChoiceRow`,
  * `ChoiceKey`, and `ChoiceFree`. Titles wrap to two lines without truncation, and
  * "Recommended" sits on the hint line under the title so it never takes title width.
  */
@@ -29,6 +29,23 @@ export interface AttentionQuestionBodyProps {
   onRetry: () => void;
 }
 
+function choiceButtons(box: HTMLElement | null): HTMLButtonElement[] {
+  return [...(box?.querySelectorAll<HTMLButtonElement>("[data-choice-idx]") ?? [])];
+}
+
+/** Arrow keys move between choice rows; ArrowDown on the last row moves to the own-words input. */
+function nextChoiceTarget(
+  buttons: readonly HTMLButtonElement[],
+  index: number,
+  key: "ArrowDown" | "ArrowUp",
+  ownInput: HTMLInputElement | null
+): HTMLElement | undefined {
+  if (key === "ArrowUp") return index > 0 ? buttons[index - 1] : undefined;
+  if (index >= 0 && index < buttons.length - 1) return buttons[index + 1];
+  if (index === buttons.length - 1 && ownInput) return ownInput;
+  return buttons[0];
+}
+
 export function AttentionQuestionBody({
   item,
   draft,
@@ -48,12 +65,9 @@ export function AttentionQuestionBody({
     onAnswer(trimmed);
   };
 
-  const handleContainerKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  // Shortcuts run from a focused choice row, so the own-words input keeps its digits.
+  const handleChoiceKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (sending || event.metaKey || event.ctrlKey || event.altKey) return;
-    const target = event.target as HTMLElement;
-    const inInput = target.tagName === "INPUT" || target.tagName === "TEXTAREA";
-    if (inInput) return;
-
     const digit = Number(event.key);
     if (digit >= 1 && digit <= choices.length) {
       event.preventDefault();
@@ -66,19 +80,11 @@ export function AttentionQuestionBody({
       inputRef.current?.focus();
       return;
     }
-    const buttons = [
-      ...(boxRef.current?.querySelectorAll<HTMLButtonElement>("[data-choice-idx]") ?? []),
-    ];
-    const currentIdx = buttons.indexOf(target as HTMLButtonElement);
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      if (currentIdx >= 0 && currentIdx < buttons.length - 1) buttons[currentIdx + 1]?.focus();
-      else if (currentIdx === buttons.length - 1 && item.allowOwnWords) inputRef.current?.focus();
-      else buttons[0]?.focus();
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      if (currentIdx > 0) buttons[currentIdx - 1]?.focus();
-    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const buttons = choiceButtons(boxRef.current);
+    const ownInput = item.allowOwnWords ? inputRef.current : null;
+    nextChoiceTarget(buttons, buttons.indexOf(event.currentTarget), event.key, ownInput)?.focus();
   };
 
   const handleOwnInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -87,22 +93,20 @@ export function AttentionQuestionBody({
       sendOwnWords();
     } else if (event.key === "ArrowUp" && !draft) {
       event.preventDefault();
-      const buttons = boxRef.current?.querySelectorAll<HTMLButtonElement>("[data-choice-idx]");
-      buttons?.[buttons.length - 1]?.focus();
+      choiceButtons(boxRef.current).at(-1)?.focus();
     }
   };
 
   return (
-    <div
-      className="flex flex-col gap-2"
-      onKeyDown={handleContainerKeyDown}
-      ref={boxRef}
-      tabIndex={-1}
-    >
+    <div className="flex flex-col gap-2" ref={boxRef}>
       {item.detail ? <p className="m-0 text-meta text-muted-foreground">{item.detail}</p> : null}
 
       {sending ? (
-        <Dock.Status className="flex items-center gap-2" data-testid="attention-sending" role="status">
+        <Dock.Status
+          className="flex items-center gap-2"
+          data-testid="attention-sending"
+          role="status"
+        >
           <Spinner className="size-3 shrink-0" />
           <span className="min-w-0 truncate">
             Sending answer{item.answerText ? `: ${item.answerText}` : "…"}
@@ -150,6 +154,7 @@ export function AttentionQuestionBody({
                 disabled={sending}
                 key={choice.id}
                 onClick={() => onAnswer(choice.title)}
+                onKeyDown={handleChoiceKeyDown}
               >
                 <ChoiceKey className="mt-0.5">{keyNum}</ChoiceKey>
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">

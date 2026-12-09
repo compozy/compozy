@@ -1,15 +1,20 @@
 import { ConfirmDialog } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
-import { use, useEffect, useEffectEvent } from "react";
+import { use, type ReactNode } from "react";
 
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
 import { panelAssetURL, type PanelScope } from "../adapters/session-panels-api";
-import { usePanelActions } from "../hooks/use-panel-actions";
-import { usePanelConnection } from "../hooks/use-panel-connection";
+import type { UsePanelActionsResult } from "../hooks/use-panel-actions";
+import { usePanelHostSession } from "../hooks/use-panel-host-session";
 import { panelSignalTone } from "../lib/panel-format";
-import type { PanelPhase } from "../lib/panel-session";
-import { PANEL_HOST_CAPABILITIES, type PanelBlock, type PanelDescriptor } from "../types";
+import { PANEL_TAB_SELECT_HANDLER, type PanelPhase } from "../lib/panel-session";
+import {
+  PANEL_HOST_CAPABILITIES,
+  type PanelBlock,
+  type PanelDescriptor,
+  type PanelTab,
+} from "../types";
 import { PanelBlockHostContext, type PanelBlockHost } from "./blocks/panel-block-context";
 import { SUPPORTED_PANEL_BLOCKS } from "./blocks/panel-block-registry";
 import { PanelBlockList, PanelBlockView } from "./blocks/panel-block-view";
@@ -34,9 +39,6 @@ function blockedPhase(phase: PanelPhase): "timeout" | "mismatch" | "missing" | "
   return phase === "timeout" || phase === "mismatch" || phase === "missing" ? phase : "unavailable";
 }
 
-/** The program event that tells the panel which root tab the operator chose. */
-export const PANEL_TAB_SELECT_HANDLER = "tab.select";
-
 export interface SessionPanelHostProps {
   scope: PanelScope;
   descriptor: PanelDescriptor;
@@ -46,6 +48,65 @@ export interface SessionPanelHostProps {
   onSelectTab: (tab: string) => void;
   onClose: () => void;
   eventSourceFactory?: (url: string) => StreamEventSource;
+}
+
+const CRASHED_TABS_CLASS =
+  "[&_[data-slot=session-panel-tabs]]:pointer-events-none [&_[data-slot=session-panel-tabs]]:opacity-45";
+
+/** The stored tab when the tree still has it, else the first root tab. */
+function currentTabOf(tabs: readonly PanelTab[], activeTab: string | undefined) {
+  return tabs.find(tab => tab.id === activeTab) ?? tabs[0];
+}
+
+/** Off the first tab, the header block condenses to one row. */
+function headerCondensedFor(tabs: readonly PanelTab[], currentTab: PanelTab | undefined): boolean {
+  return tabs.length > 0 && currentTab !== undefined && currentTab.id !== tabs[0]?.id;
+}
+
+function frameTabs(tabs: readonly PanelTab[]) {
+  return tabs.map(tab => ({ value: tab.id, label: tab.title, count: tab.badge ?? undefined }));
+}
+
+/** A crashed panel shows the crash band above its dimmed header. */
+function PanelHeaderSlot({
+  header,
+  crashed,
+  extensionName,
+  onRetry,
+}: {
+  header: ReactNode;
+  crashed: boolean;
+  extensionName: string;
+  onRetry: () => void;
+}) {
+  if (!crashed) return header;
+  return (
+    <>
+      <PanelCrashBand extensionName={extensionName} onRetry={onRetry} />
+      {header ? <PanelDimmed>{header}</PanelDimmed> : null}
+    </>
+  );
+}
+
+/** The host-drawn confirmation for an action that asks before it runs. */
+function PanelActionConfirm({ actions }: { actions: UsePanelActionsResult }) {
+  const confirming = useSelector(actions.store, snapshot => snapshot.context.confirming);
+  const confirm = confirming?.action.confirm;
+  if (!confirming || !confirm) return null;
+  return (
+    <ConfirmDialog
+      cancelLabel="Cancel"
+      confirmLabel={confirm.action_label}
+      description={confirm.body}
+      onConfirm={actions.confirm}
+      onOpenChange={open => {
+        if (!open) actions.cancelConfirm();
+      }}
+      open
+      title={confirm.title}
+      tone={panelSignalTone(confirming.action.tone) === "danger" ? "destructive" : "neutral"}
+    />
+  );
 }
 
 /**
@@ -62,39 +123,20 @@ export function SessionPanelHost({
   eventSourceFactory,
 }: SessionPanelHostProps) {
   const links = use(SessionPanelLinksContext);
-  const connection = usePanelConnection({
+  const { connection, actions } = usePanelHostSession({
     scope,
     panelId: descriptor.id,
     attachmentToken,
     blocks: SUPPORTED_PANEL_BLOCKS,
     eventSourceFactory,
+    healthy: descriptor.healthy,
   });
   const { state } = connection;
-  const actions = usePanelActions({
-    scope,
-    panelId: descriptor.id,
-    revision: () => connection.store.getSnapshot().context.snapshot?.revision ?? null,
-    onStale: connection.reload,
-  });
-  const confirming = useSelector(actions.store, snapshot => snapshot.context.confirming);
   const revision = state.snapshot?.revision;
-
-  // A new tree carries new bindings: a denial or an error of the old revision no longer holds.
-  useEffect(() => {
-    actions.store.trigger.reset();
-  }, [actions.store, revision]);
-
-  // The extension came back after a crash: reconnect without the operator's Retry.
-  const recover = useEffectEvent(() => {
-    if (connection.store.getSnapshot().context.phase === "crashed") connection.retry();
-  });
-  useEffect(() => {
-    if (descriptor.healthy) recover();
-  }, [descriptor.healthy]);
 
   const tree = state.snapshot?.tree;
   const tabs = tree?.tabs ?? [];
-  const currentTab = tabs.find(tab => tab.id === activeTab) ?? tabs[0];
+  const currentTab = currentTabOf(tabs, activeTab);
   const selectTab = (tab: string) => {
     onSelectTab(tab);
     connection.sendEvent(PANEL_TAB_SELECT_HANDLER, [tab]);
@@ -106,7 +148,7 @@ export function SessionPanelHost({
     actions: actions.store,
     runAction: actions.run,
     renderBlocks: (blocks: readonly PanelBlock[] | undefined) => <PanelBlockList blocks={blocks} />,
-    headerCondensed: tabs.length > 0 && currentTab !== undefined && currentTab.id !== tabs[0]?.id,
+    headerCondensed: headerCondensedFor(tabs, currentTab),
     onOpenSession: links.onOpenSession,
     sendEvent: connection.sendEvent,
     assetUrl: asset => panelAssetURL(scope, descriptor.extension, asset),
@@ -142,7 +184,6 @@ export function SessionPanelHost({
   }
 
   const crashed = state.phase === "crashed";
-  const header = tree.header ? <PanelBlockView block={tree.header} /> : null;
   const body = (
     <div className="flex min-w-0 flex-1 flex-col gap-3 px-4 py-3" data-revision={revision}>
       {currentTab ? <PanelBlockList blocks={currentTab.blocks} /> : null}
@@ -154,41 +195,25 @@ export function SessionPanelHost({
       <SessionPanelFrame
         {...frame}
         activeTab={currentTab?.id}
-        className={
-          crashed
-            ? "[&_[data-slot=session-panel-tabs]]:pointer-events-none [&_[data-slot=session-panel-tabs]]:opacity-45"
-            : undefined
-        }
+        className={crashed ? CRASHED_TABS_CLASS : undefined}
         header={
-          crashed ? (
-            <>
-              <PanelCrashBand extensionName={descriptor.extension} onRetry={connection.retry} />
-              {header ? <PanelDimmed>{header}</PanelDimmed> : null}
-            </>
-          ) : (
-            header
-          )
+          // The frame draws its header strip only when the slot has content.
+          crashed || tree.header ? (
+            <PanelHeaderSlot
+              crashed={crashed}
+              extensionName={descriptor.extension}
+              header={tree.header ? <PanelBlockView block={tree.header} /> : null}
+              onRetry={connection.retry}
+            />
+          ) : null
         }
         onTabChange={selectTab}
-        tabs={tabs.map(tab => ({ value: tab.id, label: tab.title, count: tab.badge ?? undefined }))}
+        tabs={frameTabs(tabs)}
         titleAccessory={state.phase === "reconnecting" ? <PanelReconnectingCue /> : undefined}
       >
         {crashed ? <PanelDimmed>{body}</PanelDimmed> : body}
       </SessionPanelFrame>
-      {confirming?.action.confirm ? (
-        <ConfirmDialog
-          cancelLabel="Cancel"
-          confirmLabel={confirming.action.confirm.action_label}
-          description={confirming.action.confirm.body}
-          onConfirm={actions.confirm}
-          onOpenChange={open => {
-            if (!open) actions.cancelConfirm();
-          }}
-          open
-          title={confirming.action.confirm.title}
-          tone={panelSignalTone(confirming.action.tone) === "danger" ? "destructive" : "neutral"}
-        />
-      ) : null}
+      <PanelActionConfirm actions={actions} />
     </PanelBlockHostContext>
   );
 }

@@ -39,13 +39,7 @@ export interface RosterMemberRowProps {
   actions: MemberActionHandlers;
 }
 
-function HelperFoldChip({
-  parentName,
-  fold,
-}: {
-  parentName: string;
-  fold: HelperFoldSpec;
-}) {
+function HelperFoldChip({ parentName, fold }: { parentName: string; fold: HelperFoldSpec }) {
   return (
     <button
       aria-expanded={!fold.folded}
@@ -73,6 +67,71 @@ function HelperFoldChip({
         <ChevronDown aria-hidden="true" className="size-2.5" />
       )}
     </button>
+  );
+}
+
+/** Name, state glyph, optional state word, and rate-limit or helper notes. */
+function RosterNameLine({
+  member,
+  glyph,
+  resting,
+  stateWord,
+  surfacedHelper,
+}: {
+  member: SwarmMember;
+  glyph: ReturnType<typeof swarmMemberSignal>["glyph"];
+  resting: boolean;
+  stateWord: string | null;
+  surfacedHelper: boolean;
+}) {
+  return (
+    <span className="flex min-w-0 items-center gap-1.5 leading-tight">
+      <span
+        className={cn(
+          "min-w-0 flex-[0_1_auto] truncate text-small-body font-medium",
+          resting ? "text-fg" : "text-fg-strong"
+        )}
+      >
+        {member.name}
+      </span>
+      <StateGlyph className="shrink-0" size="sm" state={glyph} still={member.state !== "working"} />
+      {stateWord ? (
+        <span className="min-w-0 flex-[0_9999_auto] truncate text-micro text-muted-foreground">
+          {stateWord}
+        </span>
+      ) : null}
+      {member.rateLimited ? (
+        <span className="min-w-0 flex-[0_9999_auto] truncate text-micro text-subtle">
+          · Rate limited
+        </span>
+      ) : null}
+      {surfacedHelper && member.helperOf ? (
+        <span className="hidden min-w-0 flex-[0_9999_auto] truncate text-micro text-subtle @[400px]/row:inline">
+          · helper of {member.helperOf}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function RosterMemberTooltipBody({ member, word }: { member: SwarmMember; word: string }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <span className="font-medium text-fg-strong break-all">{member.name}</span>
+      <span className="text-micro text-muted-foreground">{word}</span>
+      <span className="text-micro text-subtle">
+        {member.assignmentTitle} · {member.model}
+      </span>
+    </div>
+  );
+}
+
+function rowMainClass(isHelperRow: boolean): string {
+  return cn(
+    SUBAGENT_ROSTER_MAIN_FRAME,
+    isHelperRow
+      ? "h-10 min-h-0 grid-cols-[20px_minmax(0,1fr)] items-center gap-2 py-0"
+      : "h-10 min-h-0 grid-cols-[24px_minmax(0,1fr)] items-center gap-2.5 py-0"
   );
 }
 
@@ -112,12 +171,7 @@ export function RosterMemberRow({
             <button
               aria-label={`${member.name}: ${signal.word}. ${activityLine}`}
               aria-pressed={selected}
-              className={cn(
-                SUBAGENT_ROSTER_MAIN_FRAME,
-                isHelperRow
-                  ? "h-10 min-h-0 grid-cols-[20px_minmax(0,1fr)] items-center gap-2 py-0"
-                  : "h-10 min-h-0 grid-cols-[24px_minmax(0,1fr)] items-center gap-2.5 py-0"
-              )}
+              className={rowMainClass(isHelperRow)}
               data-testid={`member-row-${member.name}`}
               onClick={() => onSelect(member)}
               type="button"
@@ -134,37 +188,13 @@ export function RosterMemberRow({
           />
 
           <span className="flex min-w-0 flex-col">
-            <span className="flex min-w-0 items-center gap-1.5 leading-tight">
-              <span
-                className={cn(
-                  "min-w-0 flex-[0_1_auto] truncate text-small-body font-medium",
-                  resting ? "text-fg" : "text-fg-strong"
-                )}
-              >
-                {member.name}
-              </span>
-              <StateGlyph
-                className="shrink-0"
-                size="sm"
-                state={signal.glyph}
-                still={member.state !== "working"}
-              />
-              {visibleStateWord ? (
-                <span className="min-w-0 flex-[0_9999_auto] truncate text-micro text-muted-foreground">
-                  {visibleStateWord}
-                </span>
-              ) : null}
-              {member.rateLimited ? (
-                <span className="min-w-0 flex-[0_9999_auto] truncate text-micro text-subtle">
-                  · Rate limited
-                </span>
-              ) : null}
-              {surfacedHelper && member.helperOf ? (
-                <span className="hidden min-w-0 flex-[0_9999_auto] truncate text-micro text-subtle @[400px]/row:inline">
-                  · helper of {member.helperOf}
-                </span>
-              ) : null}
-            </span>
+            <RosterNameLine
+              glyph={signal.glyph}
+              member={member}
+              resting={resting}
+              stateWord={visibleStateWord}
+              surfacedHelper={surfacedHelper}
+            />
 
             <span className="flex min-w-0 items-center gap-1.5 text-meta leading-tight text-muted-foreground">
               <span className="min-w-0 flex-1 truncate">{activityLine}</span>
@@ -175,20 +205,12 @@ export function RosterMemberRow({
           </span>
         </TooltipTrigger>
         <TooltipContent className="max-w-72 whitespace-normal" side="top">
-          <div className="flex flex-col gap-0.5">
-            <span className="font-medium text-fg-strong break-all">{member.name}</span>
-            <span className="text-micro text-muted-foreground">{signal.word}</span>
-            <span className="text-micro text-subtle">
-              {member.assignmentTitle} · {member.model}
-            </span>
-          </div>
+          <RosterMemberTooltipBody member={member} word={signal.word} />
         </TooltipContent>
       </Tooltip>
 
       <div className="flex shrink-0 items-center gap-1.5">
-        {helperFold && helperFold.count > 0 ? (
-          <HelperFoldChip fold={helperFold} parentName={member.name} />
-        ) : null}
+        {helperFold?.count ? <HelperFoldChip fold={helperFold} parentName={member.name} /> : null}
         <span className="text-micro text-subtle tabular-nums">{member.elapsedLabel}</span>
         <MemberActionsMenu handlers={actions} member={member} />
       </div>

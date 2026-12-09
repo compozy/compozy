@@ -55,7 +55,8 @@ export function UnsupportedBlock({
           </code>
         </span>
         <span className="text-micro text-subtle">
-          {reason ?? "This host version cannot render this block type and no fallback was declared."}
+          {reason ??
+            "This host version cannot render this block type and no fallback was declared."}
         </span>
       </div>
     </div>

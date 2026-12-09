@@ -28,20 +28,20 @@ export function VirtualList<T>({
   className,
   ...props
 }: VirtualListProps<T>) {
-  const { virtualizer, items, getKey } = list;
+  const { virtualizer, items, getKey, scrollRef, handleScroll, totalSize, virtualItems } = list;
   // The controller reads the rows on every render: the virtualizer instance is stable, so a
   // compiled reader of it would keep its first, unmeasured output.
   return (
     <div
       className={cn("min-h-0 overflow-y-auto", className)}
       data-slot="virtual-list"
-      onScroll={list.handleScroll}
-      ref={list.scrollRef}
+      onScroll={handleScroll}
+      ref={scrollRef}
       {...props}
     >
       {header}
-      <div className="relative w-full" style={{ height: list.totalSize }}>
-        {list.virtualItems.map(row => {
+      <div className="relative w-full" style={{ height: totalSize }}>
+        {virtualItems.map(row => {
           const item = items[row.index];
           if (item === undefined) return null;
           return (

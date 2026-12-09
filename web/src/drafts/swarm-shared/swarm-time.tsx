@@ -99,12 +99,58 @@ export function dayDividerLabel(iso: string): string {
   const target = new Date(iso);
   const base = new Date(SWARM_NOW_ISO);
   if (!Number.isFinite(target.getTime())) return "";
-  const targetMidnight = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
+  const targetMidnight = new Date(
+    target.getFullYear(),
+    target.getMonth(),
+    target.getDate()
+  ).getTime();
   const baseMidnight = new Date(base.getFullYear(), base.getMonth(), base.getDate()).getTime();
   const diffDays = Math.round((baseMidnight - targetMidnight) / 86_400_000);
   if (diffDays === 0) return "Today";
   if (diffDays === 1) return "Yesterday";
   return MONTH_DAY_FORMATTER.format(target);
+}
+
+const TIME_TRIGGER_CLASS =
+  "cursor-default rounded-xxs font-sans tabular-nums outline-none focus-visible:shadow-focus-ring";
+
+/**
+ * Time label with the absolute timestamp in a tooltip. A focusable label is a real button so
+ * keyboard users reach the tooltip; inside buttons and interactive rows it stays a plain `<time>`.
+ */
+function TimeTooltip({
+  iso,
+  text,
+  focusable = true,
+  className,
+}: {
+  iso: string;
+  text: string;
+  focusable?: boolean;
+  className?: string;
+}) {
+  return (
+    <Tooltip>
+      {focusable ? (
+        <TooltipTrigger
+          render={<button className={cn(TIME_TRIGGER_CLASS, className)} type="button" />}
+        >
+          <time data-slot="time" dateTime={iso}>
+            {text}
+          </time>
+        </TooltipTrigger>
+      ) : (
+        <TooltipTrigger
+          render={
+            <time className={cn(TIME_TRIGGER_CLASS, className)} data-slot="time" dateTime={iso} />
+          }
+        >
+          {text}
+        </TooltipTrigger>
+      )}
+      <TooltipContent>{formatAbsoluteTime(iso)}</TooltipContent>
+    </Tooltip>
+  );
 }
 
 export interface PinnedElapsedProps {
@@ -134,26 +180,7 @@ export function PinnedElapsed({
   const label = formatPinnedElapsed(iso, referenceMs);
   const text = prefix && label ? `${prefix} ${label}` : label;
 
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <time
-            className={cn(
-              "cursor-default rounded-xxs font-sans tabular-nums outline-none focus-visible:shadow-focus-ring",
-              className
-            )}
-            data-slot="time"
-            dateTime={iso}
-            tabIndex={focusable ? 0 : undefined}
-          />
-        }
-      >
-        {text}
-      </TooltipTrigger>
-      <TooltipContent>{formatAbsoluteTime(iso)}</TooltipContent>
-    </Tooltip>
-  );
+  return <TimeTooltip className={className} focusable={focusable} iso={iso} text={text} />;
 }
 
 export interface PinnedRelativeProps {
@@ -178,50 +205,12 @@ export function PinnedRelative({
   const label = formatPinnedRelative(iso, nowMs);
   const text = prefix && label ? `${prefix} ${label}` : label;
 
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <time
-            className={cn(
-              "cursor-default rounded-xxs font-sans tabular-nums outline-none focus-visible:shadow-focus-ring",
-              className
-            )}
-            data-slot="time"
-            dateTime={iso}
-            tabIndex={focusable ? 0 : undefined}
-          />
-        }
-      >
-        {text}
-      </TooltipTrigger>
-      <TooltipContent>{formatAbsoluteTime(iso)}</TooltipContent>
-    </Tooltip>
-  );
+  return <TimeTooltip className={className} focusable={focusable} iso={iso} text={text} />;
 }
 
 /** Time-only ("12:44") with absolute timestamp on hover and focus. */
 export function FeedClockTime({ iso, className }: { iso: string; className?: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <time
-            className={cn(
-              "cursor-default rounded-xxs font-sans tabular-nums outline-none focus-visible:shadow-focus-ring",
-              className
-            )}
-            data-slot="time"
-            dateTime={iso}
-            tabIndex={0}
-          />
-        }
-      >
-        {formatClockOnly(iso)}
-      </TooltipTrigger>
-      <TooltipContent>{formatAbsoluteTime(iso)}</TooltipContent>
-    </Tooltip>
-  );
+  return <TimeTooltip className={className} iso={iso} text={formatClockOnly(iso)} />;
 }
 
 export interface AttentionRelativeTimeProps {

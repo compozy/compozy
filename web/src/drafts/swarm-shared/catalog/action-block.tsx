@@ -4,7 +4,7 @@
  * inline reason, in-flight lock with `<Spinner />`, inline error retry, and `DropdownMenu`.
  */
 import { MoreHorizontal, RotateCcw, ShieldOff } from "@compozy/ui/icons";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import {
   Button,
@@ -23,6 +23,7 @@ import {
 } from "@compozy/ui";
 
 import type { CatalogAction } from "./catalog-types";
+import { useActionExecution } from "./hooks/use-action-execution";
 
 function mapButtonVariant(tone: CatalogAction["tone"]): "primary" | "secondary" | "destructive" {
   if (tone === "primary") return "primary";
@@ -41,11 +42,11 @@ function InlineConfirmCard({
 }) {
   if (!action.confirm) return null;
   return (
-    <div
+    <dialog
       aria-labelledby={`confirm-title-${action.id}`}
-      className="flex w-full flex-col gap-1.5 rounded-lg border border-line-strong bg-popover p-2.5 shadow-card"
+      className="static m-0 flex w-full flex-col gap-1.5 rounded-lg border border-line-strong bg-popover p-2.5 text-fg shadow-card"
       data-slot="catalog-inline-confirm"
-      role="alertdialog"
+      open
     >
       <p
         className="m-0 text-small-body font-medium text-fg-strong"
@@ -67,7 +68,86 @@ function InlineConfirmCard({
           {action.confirm.actionLabel}
         </Button>
       </div>
+    </dialog>
+  );
+}
+
+function DisabledReasonNote({ reason }: { reason?: string }) {
+  if (!reason) return null;
+  return (
+    <p className="m-0 flex items-start gap-1.5 text-micro text-muted-foreground">
+      <ShieldOff aria-hidden="true" className="mt-0.5 size-3 shrink-0 text-subtle" />
+      <span>{reason}</span>
+    </p>
+  );
+}
+
+function ActionErrorRetry({ error, onRetry }: { error?: string; onRetry: () => void }) {
+  if (!error) return null;
+  return (
+    <div
+      className="flex items-center gap-2 rounded-md border border-line bg-destructive-tint px-2.5 py-1.5 text-micro text-destructive"
+      role="alert"
+    >
+      <span className="min-w-0 flex-1">{error}</span>
+      <Button onClick={onRetry} size="xs" type="button" variant="secondary">
+        <RotateCcw aria-hidden="true" className="size-3" />
+        Retry
+      </Button>
     </div>
+  );
+}
+
+/** Wraps a policy-blocked control in a hover tooltip that names the reason. */
+function BlockedReasonTooltip({ children, reason }: { children: ReactNode; reason?: string }) {
+  if (!reason) return children;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="inline-flex" />}>{children}</TooltipTrigger>
+      <TooltipContent>{reason}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** Renders the host confirmation prompt inline, or as a `ConfirmDialog` otherwise. */
+function ActionConfirm({
+  action,
+  inline,
+  onConfirm,
+  onOpenChange,
+  open,
+}: {
+  action: CatalogAction;
+  inline: boolean;
+  onConfirm: () => void;
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+}) {
+  if (!action.confirm) return null;
+  const confirmAndClose = () => {
+    onOpenChange(false);
+    onConfirm();
+  };
+  if (inline) {
+    return open ? (
+      <InlineConfirmCard
+        action={action}
+        onCancel={() => onOpenChange(false)}
+        onConfirm={confirmAndClose}
+      />
+    ) : null;
+  }
+  return (
+    <ConfirmDialog
+      cancelLabel="Cancel"
+      confirmLabel={action.confirm.actionLabel}
+      description={action.confirm.body}
+      onConfirm={confirmAndClose}
+      onOpenChange={onOpenChange}
+      open={open}
+      title={action.confirm.title}
+      tone={action.tone === "destructive" ? "destructive" : "neutral"}
+    />
   );
 }
 
@@ -92,19 +172,7 @@ export function ActionButton({
   className,
 }: ActionButtonProps) {
   const [confirmOpen, setConfirmOpen] = useState(defaultConfirmOpen);
-  const [localInFlight, setLocalInFlight] = useState(false);
-
-  const inFlight = Boolean(action.inFlight) || localInFlight;
-  const blocked = Boolean(action.disabledReason);
-  const disabled = blocked || inFlight;
-
-  const execute = () => {
-    if (disabled) return;
-    setLocalInFlight(true);
-    onRun?.(action);
-    toast(`Ran ${action.label} (${action.tool})`);
-    window.setTimeout(() => setLocalInFlight(false), 320);
-  };
+  const { blocked, disabled, execute, inFlight } = useActionExecution(action, onRun);
 
   const handleClick = () => {
     if (disabled) return;
@@ -115,82 +183,36 @@ export function ActionButton({
     execute();
   };
 
-  const button = (
-    <Button
-      aria-busy={inFlight || undefined}
-      className={className}
-      data-action-id={action.id}
-      disabled={disabled}
-      onClick={handleClick}
-      size={size}
-      type="button"
-      variant={mapButtonVariant(action.tone)}
-    >
-      {inFlight ? <Spinner className="size-3" /> : null}
-      {blocked ? <ShieldOff aria-hidden="true" className="size-3.5" /> : null}
-      <span>{action.label}</span>
-    </Button>
-  );
-
   return (
     <div className="inline-flex min-w-0 flex-col items-start gap-1">
-      {blocked ? (
-        <Tooltip>
-          <TooltipTrigger render={<span className="inline-flex" tabIndex={0} />}>
-            {button}
-          </TooltipTrigger>
-          <TooltipContent>{action.disabledReason}</TooltipContent>
-        </Tooltip>
-      ) : (
-        button
-      )}
-
-      {showInlineReason && action.disabledReason ? (
-        <p className="m-0 flex items-start gap-1.5 text-micro text-muted-foreground">
-          <ShieldOff aria-hidden="true" className="mt-0.5 size-3 shrink-0 text-subtle" />
-          <span>{action.disabledReason}</span>
-        </p>
-      ) : null}
-
-      {action.error ? (
-        <div
-          className="flex items-center gap-2 rounded-md border border-line bg-destructive-tint px-2.5 py-1.5 text-micro text-destructive"
-          role="alert"
+      <BlockedReasonTooltip reason={action.disabledReason}>
+        <Button
+          aria-busy={inFlight || undefined}
+          className={className}
+          data-action-id={action.id}
+          disabled={disabled}
+          onClick={handleClick}
+          size={size}
+          type="button"
+          variant={mapButtonVariant(action.tone)}
         >
-          <span className="min-w-0 flex-1">{action.error}</span>
-          <Button onClick={execute} size="xs" type="button" variant="secondary">
-            <RotateCcw aria-hidden="true" className="size-3" />
-            Retry
-          </Button>
-        </div>
-      ) : null}
+          {inFlight ? <Spinner className="size-3" /> : null}
+          {blocked ? <ShieldOff aria-hidden="true" className="size-3.5" /> : null}
+          <span>{action.label}</span>
+        </Button>
+      </BlockedReasonTooltip>
 
-      {action.confirm && inlineConfirm && confirmOpen ? (
-        <InlineConfirmCard
-          action={action}
-          onCancel={() => setConfirmOpen(false)}
-          onConfirm={() => {
-            setConfirmOpen(false);
-            execute();
-          }}
-        />
-      ) : null}
+      {showInlineReason ? <DisabledReasonNote reason={action.disabledReason} /> : null}
 
-      {action.confirm && !inlineConfirm ? (
-        <ConfirmDialog
-          cancelLabel="Cancel"
-          confirmLabel={action.confirm.actionLabel}
-          description={action.confirm.body}
-          onConfirm={() => {
-            setConfirmOpen(false);
-            execute();
-          }}
-          onOpenChange={setConfirmOpen}
-          open={confirmOpen}
-          title={action.confirm.title}
-          tone={action.tone === "destructive" ? "destructive" : "neutral"}
-        />
-      ) : null}
+      <ActionErrorRetry error={action.error} onRetry={execute} />
+
+      <ActionConfirm
+        action={action}
+        inline={inlineConfirm}
+        onConfirm={execute}
+        onOpenChange={setConfirmOpen}
+        open={confirmOpen}
+      />
     </div>
   );
 }
@@ -202,41 +224,17 @@ export interface ActionBlockProps {
   onRun?: (action: CatalogAction) => void;
 }
 
-export function ActionBlock({
+/** Described action row whose confirmation, when requested open, renders inline below it. */
+function DescribedActionBlock({
   action,
   description,
-  defaultConfirmOpen = false,
+  defaultConfirmOpen,
   onRun,
-}: ActionBlockProps) {
+}: Required<Pick<ActionBlockProps, "description" | "defaultConfirmOpen">> &
+  Pick<ActionBlockProps, "action" | "onRun">) {
   const [inlineOpen, setInlineOpen] = useState(defaultConfirmOpen);
-  const [localInFlight, setLocalInFlight] = useState(false);
-
-  if (!description) {
-    return (
-      <div className="flex min-w-0 flex-col items-start gap-1" data-slot="catalog-action-block">
-        <ActionButton
-          action={action}
-          defaultConfirmOpen={defaultConfirmOpen}
-          inlineConfirm={defaultConfirmOpen}
-          onRun={onRun}
-          showInlineReason
-          size="xs"
-        />
-      </div>
-    );
-  }
-
-  const inFlight = Boolean(action.inFlight) || localInFlight;
-  const blocked = Boolean(action.disabledReason);
-  const disabled = blocked || inFlight;
-
-  const execute = () => {
-    if (disabled) return;
-    setLocalInFlight(true);
-    onRun?.(action);
-    toast(`Ran ${action.label} (${action.tool})`);
-    window.setTimeout(() => setLocalInFlight(false), 320);
-  };
+  const { disabled, execute } = useActionExecution(action, onRun);
+  const inlineConfirm = Boolean(action.confirm) && defaultConfirmOpen;
 
   return (
     <div
@@ -246,15 +244,10 @@ export function ActionBlock({
       <div className="flex min-w-0 items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <p className="m-0 text-meta leading-snug text-fg">{description}</p>
-          {action.disabledReason ? (
-            <p className="m-0 flex items-start gap-1 text-micro text-muted-foreground">
-              <ShieldOff aria-hidden="true" className="mt-0.5 size-3 shrink-0 text-subtle" />
-              <span>{action.disabledReason}</span>
-            </p>
-          ) : null}
+          <DisabledReasonNote reason={action.disabledReason} />
         </div>
         <div className="shrink-0">
-          {action.confirm && defaultConfirmOpen ? (
+          {inlineConfirm ? (
             <Button
               data-action-id={action.id}
               disabled={disabled}
@@ -271,16 +264,45 @@ export function ActionBlock({
         </div>
       </div>
 
-      {action.confirm && defaultConfirmOpen && inlineOpen ? (
-        <InlineConfirmCard
+      {inlineConfirm ? (
+        <ActionConfirm
           action={action}
-          onCancel={() => setInlineOpen(false)}
-          onConfirm={() => {
-            setInlineOpen(false);
-            execute();
-          }}
+          inline
+          onConfirm={execute}
+          onOpenChange={setInlineOpen}
+          open={inlineOpen}
         />
       ) : null}
+    </div>
+  );
+}
+
+export function ActionBlock({
+  action,
+  description,
+  defaultConfirmOpen = false,
+  onRun,
+}: ActionBlockProps) {
+  if (description) {
+    return (
+      <DescribedActionBlock
+        action={action}
+        defaultConfirmOpen={defaultConfirmOpen}
+        description={description}
+        onRun={onRun}
+      />
+    );
+  }
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1" data-slot="catalog-action-block">
+      <ActionButton
+        action={action}
+        defaultConfirmOpen={defaultConfirmOpen}
+        inlineConfirm={defaultConfirmOpen}
+        onRun={onRun}
+        showInlineReason
+        size="xs"
+      />
     </div>
   );
 }
@@ -307,7 +329,7 @@ export function MenuBlock({ label, items, iconOnly = false, onRun }: MenuBlockPr
       return;
     }
     onRun?.(item);
-    toast(`Ran ${item.label} (${item.tool})`);
+    toast.message(`Ran ${item.label} (${item.tool})`);
   };
 
   return (
@@ -366,7 +388,7 @@ export function MenuBlock({ label, items, iconOnly = false, onRun }: MenuBlockPr
             const chosen = pendingConfirm;
             setPendingConfirm(null);
             onRun?.(chosen);
-            toast(`Ran ${chosen.label} (${chosen.tool})`);
+            toast.message(`Ran ${chosen.label} (${chosen.tool})`);
           }}
           onOpenChange={open => {
             if (!open) setPendingConfirm(null);

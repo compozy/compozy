@@ -144,7 +144,8 @@ export function FormBlock({
           (field.min !== undefined && val < field.min) ||
           (field.max !== undefined && val > field.max)
         ) {
-          nextErrors[field.name] = `Must be between ${field.min ?? 0}${field.unit ?? ""} and ${field.max ?? 100}${field.unit ?? ""}.`;
+          nextErrors[field.name] =
+            `Must be between ${field.min ?? 0}${field.unit ?? ""} and ${field.max ?? 100}${field.unit ?? ""}.`;
         }
       }
     }
@@ -155,7 +156,7 @@ export function FormBlock({
     setSubmitting(true);
     window.setTimeout(() => {
       setSubmitting(false);
-      toast(`Saved via ${submit.action.tool}`);
+      toast.message(`Saved via ${submit.action.tool}`);
     }, 550);
   };
 
@@ -270,12 +271,7 @@ export function FormBlock({
 
       <div className="flex items-center justify-end gap-2 border-t border-line pt-2.5">
         {submitting ? (
-          <Button
-            onClick={() => setSubmitting(false)}
-            size="sm"
-            type="button"
-            variant="quiet"
-          >
+          <Button onClick={() => setSubmitting(false)} size="sm" type="button" variant="quiet">
             Cancel
           </Button>
         ) : null}

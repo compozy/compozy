@@ -34,7 +34,7 @@ function initialValue(field: PanelField): unknown {
 }
 
 /** The first problem of one field, or null. The daemon checks the same rules again. */
-export function panelFieldError(field: PanelField, value: unknown): string | null {
+function panelFieldError(field: PanelField, value: unknown): string | null {
   const empty = value === "" || value === null || value === undefined;
   if (field.required && empty) return `${field.label} is required.`;
   if (empty) return null;
@@ -46,7 +46,7 @@ export function panelFieldError(field: PanelField, value: unknown): string | nul
 }
 
 /** The submitted field values: numbers as numbers, empty optional fields left out. */
-export function panelFieldValues(fields: readonly PanelField[], values: FieldValues): FieldValues {
+function panelFieldValues(fields: readonly PanelField[], values: FieldValues): FieldValues {
   const out: FieldValues = {};
   for (const field of fields) {
     const value = values[field.id];
@@ -70,7 +70,12 @@ function RuntimeField({
   const catalog = useSettingsRuntimeCatalog();
   const current: RuntimeSelectorValue =
     value && typeof value === "object"
-      ? { provider: "", model: "", reasoning_effort: "", ...(value as Partial<RuntimeSelectorValue>) }
+      ? {
+          provider: "",
+          model: "",
+          reasoning_effort: "",
+          ...(value as Partial<RuntimeSelectorValue>),
+        }
       : { provider: "", model: "", reasoning_effort: "" };
   return (
     <RuntimeSelector

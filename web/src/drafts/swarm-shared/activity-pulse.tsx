@@ -95,7 +95,11 @@ export function ActivityPulse({
       : undefined);
 
   return (
-    <section aria-label="Last hour activity" className="flex flex-col gap-1.5" data-slot="swarm-pulse">
+    <section
+      aria-label="Last hour activity"
+      className="flex flex-col gap-1.5"
+      data-slot="swarm-pulse"
+    >
       <div className="flex min-h-4 items-center justify-between gap-2">
         <Eyebrow className="text-muted-foreground">Last hour</Eyebrow>
         <span className="flex min-w-0 items-center gap-1 truncate text-micro text-subtle tabular-nums">

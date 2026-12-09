@@ -45,7 +45,11 @@ function ResolvedRow({ source, text }: { source: string; text: string }) {
   );
 }
 
-export function AttentionBlock({ items: initialItems, loading = false, error }: AttentionBlockProps) {
+export function AttentionBlock({
+  items: initialItems,
+  loading = false,
+  error,
+}: AttentionBlockProps) {
   const [items, setItems] = useState<readonly CatalogAttentionEntry[]>(initialItems);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
 
@@ -77,14 +81,18 @@ export function AttentionBlock({ items: initialItems, loading = false, error }: 
   const resolveItem = (id: string, answerText: string) => {
     setItems(prev =>
       prev.map(entry =>
-        entry.id === id ? { ...entry, status: "answered", answerText, errorCause: undefined } : entry
+        entry.id === id
+          ? { ...entry, status: "answered", answerText, errorCause: undefined }
+          : entry
       )
     );
   };
 
   const retryItem = (id: string) => {
     setItems(prev =>
-      prev.map(entry => (entry.id === id ? { ...entry, status: "sending", errorCause: undefined } : entry))
+      prev.map(entry =>
+        entry.id === id ? { ...entry, status: "sending", errorCause: undefined } : entry
+      )
     );
     window.setTimeout(() => {
       setItems(prev =>
@@ -108,9 +116,7 @@ export function AttentionBlock({ items: initialItems, loading = false, error }: 
 
         if (item.status === "answered") {
           const source = item.kind === "program" ? item.title : item.sourceName;
-          return (
-            <ResolvedRow key={item.id} source={source} text={item.answerText ?? "Done"} />
-          );
+          return <ResolvedRow key={item.id} source={source} text={item.answerText ?? "Done"} />;
         }
 
         if (item.kind === "approval") {
@@ -173,7 +179,12 @@ export function AttentionBlock({ items: initialItems, loading = false, error }: 
                   role="alert"
                 >
                   <span>{item.errorCause}</span>
-                  <Button onClick={() => retryItem(item.id)} size="xs" type="button" variant="secondary">
+                  <Button
+                    onClick={() => retryItem(item.id)}
+                    size="xs"
+                    type="button"
+                    variant="secondary"
+                  >
                     <RotateCcw aria-hidden="true" className="size-3" />
                     Retry
                   </Button>

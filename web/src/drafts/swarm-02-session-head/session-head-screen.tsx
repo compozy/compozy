@@ -25,10 +25,8 @@ import {
 } from "../swarm-shared/host/host-example-content";
 import type { ExtensionPanelSpec, RightRegionActivePanel } from "../swarm-shared/host/host-model";
 import { PaletteAndCheatsheetStandIn } from "../swarm-shared/host/host-palette-cheatsheet";
-import {
-  DEFAULT_HOST_COMPOSER_PLACEHOLDER,
-  HostSessionWindow,
-} from "../swarm-shared/host/host-session-window";
+import { HostSessionWindow } from "../swarm-shared/host/host-session-window";
+import { DEFAULT_HOST_COMPOSER_PLACEHOLDER } from "../swarm-shared/host/host-window-constants";
 import type { SwarmSnapshot } from "../swarm-shared/model";
 import { NarrowHeadSplitScreen } from "./narrow-head-split-screen";
 
@@ -122,82 +120,124 @@ function buildPanelsForMode(
   return [swarmPanelSpec(swarm)];
 }
 
-export function SessionHeadScreen({ preset }: { preset: SessionHeadPreset }) {
-  const [activeRightPanel, setActiveRightPanel] = useState<RightRegionActivePanel>(
-    preset.mode === "open" ? "ext.swarm.swarm" : "none"
-  );
-  const [paletteOpen, setPaletteOpen] = useState(preset.mode === "command-palette");
-  const [composerText, setComposerText] = useState<string | null>(
-    preset.mode === "slash-command" ? "/" : null
-  );
+type SessionHeadMode = SessionHeadPreset["mode"];
 
-  const panels = buildPanelsForMode(preset.swarm, preset.mode);
+/** Slash-command and grant-notice presets show a plain session before any swarm starts. */
+function isPlainSessionMode(mode: SessionHeadMode): boolean {
+  return mode === "slash-command" || mode === "grant-notice";
+}
 
-  if (preset.mode === "narrow") {
-    return <NarrowHeadSplitScreen panels={panels} swarm={preset.swarm} />;
-  }
+function sessionTitleFor(mode: SessionHeadMode, swarm: SwarmSnapshot): string {
+  if (mode === "grant-notice") return "Subagent · check billing migrations";
+  if (mode === "slash-command") return "Billing table migration";
+  return swarm.title;
+}
 
-  const isPlainSession = preset.mode === "slash-command" || preset.mode === "grant-notice";
-  const sessionTitle =
-    preset.mode === "grant-notice"
-      ? "Subagent · check billing migrations"
-      : preset.mode === "slash-command"
-        ? "Billing table migration"
-        : preset.swarm.title;
+function turnsForMode(mode: SessionHeadMode): readonly LeadTranscriptTurn[] {
+  if (mode === "grant-notice") return GRANT_NOTICE_TURNS;
+  if (mode === "slash-command") return SLASH_PRE_SWARM_TURNS;
+  if (mode === "closed" || mode === "closed-count") return CALM_TRANSCRIPT_TURNS;
+  return LEAD_TRANSCRIPT_TURNS;
+}
 
-  const counts = selectCounts(preset.swarm);
-  const railProps = adaptSwarmToRailProps(preset.swarm, {
+function railPropsFor(swarm: SwarmSnapshot, mode: SessionHeadMode) {
+  const isPlainSession = isPlainSessionMode(mode);
+  return adaptSwarmToRailProps(swarm, {
     defaultExpanded: false,
     plainParent: isPlainSession,
-    parentTitleOverride: isPlainSession ? sessionTitle : undefined,
+    parentTitleOverride: isPlainSession ? sessionTitleFor(mode, swarm) : undefined,
     parentBadgeOverride: isPlainSession ? "idle" : undefined,
   });
-  const activePanelSpec = panels.find(item => item.id === activeRightPanel);
+}
 
-  const rightPanelNode =
-    activeRightPanel === "review" ? (
-      <HostChangesStandIn onClose={() => setActiveRightPanel("none")} />
-    ) : activeRightPanel === SECONDARY_EXTENSION_PANEL_SPEC.id ? (
-      <SecondaryExtensionPanel onClose={() => setActiveRightPanel("none")} />
-    ) : (
-      <ExampleExtensionPanel
-        onClose={() => setActiveRightPanel("none")}
-        swarm={preset.swarm}
-      />
-    );
+/** Review shows "Changes"; extension panels show their own title. */
+function rightPanelTitleFor(
+  activeRightPanel: RightRegionActivePanel,
+  panels: readonly ExtensionPanelSpec[]
+): string {
+  if (activeRightPanel === "review") return "Changes";
+  return panels.find(item => item.id === activeRightPanel)?.title ?? "Swarm";
+}
+
+/** Palette commands that toggle a right-region panel; other commands only show a toast. */
+const PALETTE_PANEL_COMMANDS: Readonly<Record<string, RightRegionActivePanel>> = {
+  "session.panel.toggle": "ext.swarm.swarm",
+  "session.review.toggle": "review",
+};
+
+function RightPanelContent({
+  activeRightPanel,
+  swarm,
+  onClose,
+}: {
+  activeRightPanel: RightRegionActivePanel;
+  swarm: SwarmSnapshot;
+  onClose: () => void;
+}) {
+  if (activeRightPanel === "review") return <HostChangesStandIn onClose={onClose} />;
+  if (activeRightPanel === SECONDARY_EXTENSION_PANEL_SPEC.id) {
+    return <SecondaryExtensionPanel onClose={onClose} />;
+  }
+  return <ExampleExtensionPanel onClose={onClose} swarm={swarm} />;
+}
+
+function GrantRestrictionNotice({ mode }: { mode: SessionHeadMode }) {
+  if (mode !== "grant-notice") return null;
+  return (
+    <Marker
+      data-testid="host-grant-restriction-notice"
+      icon={<ShieldAlert aria-hidden="true" />}
+      tone="warning"
+    >
+      This session&rsquo;s tools are restricted by its parent. /swarm is not available here.
+    </Marker>
+  );
+}
+
+/** Wide session window for every preset except `narrow`. */
+function SessionHeadWindow({
+  preset,
+  panels,
+}: {
+  preset: SessionHeadPreset;
+  panels: readonly ExtensionPanelSpec[];
+}) {
+  const { mode, swarm } = preset;
+  const [activeRightPanel, setActiveRightPanel] = useState<RightRegionActivePanel>(
+    mode === "open" ? "ext.swarm.swarm" : "none"
+  );
+  const [paletteOpen, setPaletteOpen] = useState(mode === "command-palette");
+  const [composerText, setComposerText] = useState<string | null>(
+    mode === "slash-command" ? "/" : null
+  );
+
+  const isPlainSession = isPlainSessionMode(mode);
+  const sessionTitle = sessionTitleFor(mode, swarm);
+  const badgeCount = isPlainSession ? 0 : selectCounts(swarm).needsOperator;
+  const closeRightPanel = () => setActiveRightPanel("none");
 
   const handlePaletteCommand = (commandId: string) => {
     setPaletteOpen(false);
-    if (commandId === "session.panel.toggle") {
-      setActiveRightPanel(prev => (prev === "ext.swarm.swarm" ? "none" : "ext.swarm.swarm"));
+    const panel = PALETTE_PANEL_COMMANDS[commandId];
+    if (panel) {
+      setActiveRightPanel(prev => (prev === panel ? "none" : panel));
       return;
     }
-    if (commandId === "session.review.toggle") {
-      setActiveRightPanel(prev => (prev === "review" ? "none" : "review"));
-      return;
-    }
-    toast(`Ran command: ${commandId}`);
+    toast.message(`Ran command: ${commandId}`);
   };
 
-  const turns =
-    preset.mode === "grant-notice"
-      ? GRANT_NOTICE_TURNS
-      : preset.mode === "slash-command"
-        ? SLASH_PRE_SWARM_TURNS
-        : preset.mode === "closed" || preset.mode === "closed-count"
-          ? CALM_TRANSCRIPT_TURNS
-          : LEAD_TRANSCRIPT_TURNS;
+  const showSlashList = mode === "slash-command" && composerText === "/";
 
   return (
     <HostSessionWindow
       activeRightPanel={activeRightPanel}
       composerAbove={
-        preset.mode === "slash-command" && composerText === "/" ? (
+        showSlashList ? (
           <ComposerSlashCommandStandIn
             extensionCommands={EXAMPLE_EXTENSION_SLASH}
             onSelect={token => {
               setComposerText(`${token} `);
-              toast(`Inserted ${token}`);
+              toast.message(`Inserted ${token}`);
             }}
             selectedToken="/swarm"
           />
@@ -205,14 +245,14 @@ export function SessionHeadScreen({ preset }: { preset: SessionHeadPreset }) {
       }
       composerPlaceholder={DEFAULT_HOST_COMPOSER_PLACEHOLDER}
       composerValue={
-        composerText !== null ? (
+        composerText === null ? undefined : (
           <span className="font-mono text-fg">{composerText}</span>
-        ) : undefined
+        )
       }
       extensionPanels={panels}
-      notifications={isPlainSession ? 0 : counts.needsOperator}
+      notifications={badgeCount}
       onToggleRightPanel={setActiveRightPanel}
-      onToggleSideChats={() => toast("Side chats toggled")}
+      onToggleSideChats={() => toast.message("Side chats toggled")}
       overlay={
         paletteOpen ? (
           <PaletteAndCheatsheetStandIn
@@ -221,30 +261,34 @@ export function SessionHeadScreen({ preset }: { preset: SessionHeadPreset }) {
           />
         ) : undefined
       }
-      rail={railProps}
-      rightPanelNode={rightPanelNode}
-      rightPanelTitle={activeRightPanel === "review" ? "Changes" : (activePanelSpec?.title ?? "Swarm")}
-      sessionBadge={isPlainSession ? 0 : counts.needsOperator}
+      rail={railPropsFor(swarm, mode)}
+      rightPanelNode={
+        <RightPanelContent
+          activeRightPanel={activeRightPanel}
+          onClose={closeRightPanel}
+          swarm={swarm}
+        />
+      }
+      rightPanelTitle={rightPanelTitleFor(activeRightPanel, panels)}
+      sessionBadge={badgeCount}
       sessionIcon={
         panels.length > 0 ? (
           <Network aria-hidden="true" className="size-3.5 text-muted-foreground" />
         ) : undefined
       }
       sessionTitle={sessionTitle}
-      sideChatsCount={preset.mode === "two-panels" ? 2 : 0}
-      transcriptNotice={
-        preset.mode === "grant-notice" ? (
-          <Marker
-            data-testid="host-grant-restriction-notice"
-            icon={<ShieldAlert aria-hidden="true" />}
-            tone="warning"
-          >
-            This session&rsquo;s tools are restricted by its parent. /swarm is not available here.
-          </Marker>
-        ) : undefined
-      }
-      transcriptTurns={turns}
+      sideChatsCount={mode === "two-panels" ? 2 : 0}
+      transcriptNotice={<GrantRestrictionNotice mode={mode} />}
+      transcriptTurns={turnsForMode(mode)}
       transcriptWorkingLabel={isPlainSession ? null : "Lead"}
     />
   );
+}
+
+export function SessionHeadScreen({ preset }: { preset: SessionHeadPreset }) {
+  const panels = buildPanelsForMode(preset.swarm, preset.mode);
+  if (preset.mode === "narrow") {
+    return <NarrowHeadSplitScreen panels={panels} swarm={preset.swarm} />;
+  }
+  return <SessionHeadWindow panels={panels} preset={preset} />;
 }

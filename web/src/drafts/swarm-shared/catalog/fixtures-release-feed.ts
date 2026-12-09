@@ -36,7 +36,9 @@ export const RELEASE_EARLIER_FEED_ITEMS: readonly CatalogFeedItem[] = [
     author: "ci-runner",
     kind: "system",
     time: releaseIsoAgo(25 * 60),
-    spans: [{ kind: "text", value: "Release checklist initialized for tag v2.4.0-rc2 (build 418)." }],
+    spans: [
+      { kind: "text", value: "Release checklist initialized for tag v2.4.0-rc2 (build 418)." },
+    ],
     media: [],
   },
   {
@@ -58,7 +60,12 @@ export const RELEASE_EARLIER_FEED_ITEMS: readonly CatalogFeedItem[] = [
     author: "android-build",
     kind: "done",
     time: releaseIsoAgo(23 * 60 + 40),
-    spans: [{ kind: "text", value: "Uploaded signed AAB to Play Console internal track with zero Lint errors." }],
+    spans: [
+      {
+        kind: "text",
+        value: "Uploaded signed AAB to Play Console internal track with zero Lint errors.",
+      },
+    ],
     media: [],
   },
   {
@@ -156,8 +163,7 @@ export const RELEASE_ATTENTION_ITEMS: readonly CatalogAttentionEntry[] = [
     sessionId: "sess-and-notes",
     sourceName: "android-build",
     title: "Android 14 cold-start crash rate (99.1%)",
-    detail:
-      "Target floor is 99.5%. Six crashes came from OfflineSyncEngine warm cache migration.",
+    detail: "Target floor is 99.5%. Six crashes came from OfflineSyncEngine warm cache migration.",
     since: releaseIsoAgo(9),
     status: "failed",
     answerText: "Hold Android at 10% phased rollout",

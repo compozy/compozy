@@ -5,7 +5,7 @@
  * placeholder, invalid block error, and extension disabled while open.
  */
 import { Network, Unplug } from "@compozy/ui/icons";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Marker, toast } from "@compozy/ui";
 
@@ -13,24 +13,23 @@ import { LEAD_TRANSCRIPT_TURNS, type LeadTranscriptTurn } from "../swarm-shared/
 import { selectCounts } from "../swarm-shared/fixtures/selectors";
 import { useHostPanelRecovery } from "../swarm-shared/host/hooks/use-host-panel-recovery";
 import { HostChangesStandIn } from "../swarm-shared/host/host-changes-standin";
-import {
-  adaptSwarmToRailProps,
-  swarmPanelSpec,
-} from "../swarm-shared/host/host-example-adapters";
+import { adaptSwarmToRailProps, swarmPanelSpec } from "../swarm-shared/host/host-example-adapters";
 import {
   ExampleExtensionPanel,
   useExamplePanelFrameSlots,
 } from "../swarm-shared/host/host-example-content";
-import type { HostPanelStateKind, RightRegionActivePanel } from "../swarm-shared/host/host-model";
+import type {
+  ExtensionPanelSpec,
+  HostPanelStateKind,
+  RightRegionActivePanel,
+} from "../swarm-shared/host/host-model";
 import {
   HostInvalidBlock,
   HostUnsupportedBlock,
 } from "../swarm-shared/host/host-panel-state-blocks";
 import { HostPanelStateView } from "../swarm-shared/host/host-panel-states";
-import {
-  DEFAULT_HOST_COMPOSER_PLACEHOLDER,
-  HostSessionWindow,
-} from "../swarm-shared/host/host-session-window";
+import { HostSessionWindow } from "../swarm-shared/host/host-session-window";
+import { DEFAULT_HOST_COMPOSER_PLACEHOLDER } from "../swarm-shared/host/host-window-constants";
 import type { SwarmSnapshot } from "../swarm-shared/model";
 
 export interface PanelStatesPreset {
@@ -51,6 +50,106 @@ const DISABLED_TRANSCRIPT_TURNS: readonly LeadTranscriptTurn[] = [
   },
 ];
 
+/** The block that replaces the panel's middle block in the block-error states. */
+function middleOverrideFor(
+  kind: HostPanelStateKind,
+  extensionName: string,
+  onRetry: () => void
+): ReactNode | undefined {
+  if (kind === "unsupported-block") {
+    return <HostUnsupportedBlock blockType="heatmap_v2" extensionName={extensionName} />;
+  }
+  if (kind === "invalid-block") {
+    return (
+      <HostInvalidBlock
+        blockType="sparkline"
+        expected="an array of numbers"
+        fieldPath="blocks[1].points"
+        onRetry={onRetry}
+        received='"invalid"'
+      />
+    );
+  }
+  return undefined;
+}
+
+/**
+ * Session window props that change once the extension is disabled: the panel, badges, and
+ * working line go away, and a transcript notice explains why.
+ */
+function windowStateProps(isDisabled: boolean, spec: ExtensionPanelSpec, needsOperator: number) {
+  if (!isDisabled) {
+    return {
+      extensionPanels: [spec],
+      notifications: needsOperator,
+      sessionBadge: needsOperator,
+      sessionIcon: <Network aria-hidden="true" className="size-3.5 text-muted-foreground" />,
+      transcriptNotice: undefined,
+      transcriptTurns: LEAD_TRANSCRIPT_TURNS,
+      transcriptWorkingLabel: "Lead",
+    };
+  }
+  return {
+    extensionPanels: [],
+    notifications: 0,
+    sessionBadge: 0,
+    sessionIcon: undefined,
+    transcriptNotice: (
+      <Marker
+        data-testid="host-panel-disabled-notice"
+        icon={<Unplug aria-hidden="true" />}
+        tone="neutral"
+      >
+        The {spec.title} panel closed because the {spec.extensionName} extension was disabled.
+      </Marker>
+    ),
+    transcriptTurns: DISABLED_TRANSCRIPT_TURNS,
+    transcriptWorkingLabel: null,
+  };
+}
+
+function PanelStatesRightPanel({
+  swarm,
+  frameSlots,
+  spec,
+  kind,
+  reviewOpen,
+  onClose,
+  onRetry,
+}: {
+  swarm: SwarmSnapshot;
+  frameSlots: ReturnType<typeof useExamplePanelFrameSlots>;
+  spec: ExtensionPanelSpec;
+  kind: HostPanelStateKind;
+  reviewOpen: boolean;
+  onClose: () => void;
+  onRetry: () => void;
+}) {
+  if (reviewOpen) return <HostChangesStandIn onClose={onClose} />;
+  return (
+    <HostPanelStateView
+      activePanelTab={frameSlots.activePanelTab}
+      extensionName={spec.extensionName}
+      kind={kind}
+      loadedPanel={
+        <ExampleExtensionPanel
+          middleBlockOverride={middleOverrideFor(kind, spec.extensionName, onRetry)}
+          onClose={onClose}
+          swarm={swarm}
+        />
+      }
+      onClose={onClose}
+      onPanelTabChange={frameSlots.onPanelTabChange}
+      onRetry={onRetry}
+      panelBody={frameSlots.panelBody}
+      panelHeader={frameSlots.panelHeader}
+      panelIcon={spec.icon}
+      panelTabs={frameSlots.panelTabs}
+      panelTitle={spec.title}
+    />
+  );
+}
+
 export function PanelStatesScreen({ preset }: { preset: PanelStatesPreset }) {
   const recovery = useHostPanelRecovery(preset.kind);
   const isDisabled = recovery.kind === "disabled";
@@ -70,78 +169,30 @@ export function PanelStatesScreen({ preset }: { preset: PanelStatesPreset }) {
 
   const handleRetry = () => {
     recovery.retry();
-    toast(`${spec.title} panel reconnected.`);
+    toast.message(`${spec.title} panel reconnected.`);
   };
-
-  const middleOverride =
-    recovery.kind === "unsupported-block" ? (
-      <HostUnsupportedBlock blockType="heatmap_v2" extensionName={spec.extensionName} />
-    ) : recovery.kind === "invalid-block" ? (
-      <HostInvalidBlock
-        blockType="sparkline"
-        expected="an array of numbers"
-        fieldPath="blocks[1].points"
-        onRetry={handleRetry}
-        received='"invalid"'
-      />
-    ) : undefined;
-
-  const panelNode = isReviewOpen ? (
-    <HostChangesStandIn onClose={() => setActiveRightPanel("none")} />
-  ) : (
-    <HostPanelStateView
-      activePanelTab={frameSlots.activePanelTab}
-      extensionName={spec.extensionName}
-      kind={recovery.kind}
-      loadedPanel={
-        <ExampleExtensionPanel
-          middleBlockOverride={middleOverride}
-          onClose={() => setActiveRightPanel("none")}
-          swarm={preset.swarm}
-        />
-      }
-      onClose={() => setActiveRightPanel("none")}
-      onPanelTabChange={frameSlots.onPanelTabChange}
-      onRetry={handleRetry}
-      panelBody={frameSlots.panelBody}
-      panelHeader={frameSlots.panelHeader}
-      panelIcon={spec.icon}
-      panelTabs={frameSlots.panelTabs}
-      panelTitle={spec.title}
-    />
-  );
 
   return (
     <HostSessionWindow
+      {...windowStateProps(isDisabled, spec, counts.needsOperator)}
       activeRightPanel={isDisabled ? "none" : activeRightPanel}
       composerPlaceholder={DEFAULT_HOST_COMPOSER_PLACEHOLDER}
-      extensionPanels={isDisabled ? [] : [spec]}
-      notifications={isDisabled ? 0 : counts.needsOperator}
       onToggleRightPanel={setActiveRightPanel}
-      onToggleSideChats={() => toast("Side chats toggled")}
+      onToggleSideChats={() => toast.message("Side chats toggled")}
       rail={railProps}
-      rightPanelNode={panelNode}
+      rightPanelNode={
+        <PanelStatesRightPanel
+          frameSlots={frameSlots}
+          kind={recovery.kind}
+          onClose={() => setActiveRightPanel("none")}
+          onRetry={handleRetry}
+          reviewOpen={isReviewOpen}
+          spec={spec}
+          swarm={preset.swarm}
+        />
+      }
       rightPanelTitle={isReviewOpen ? "Changes" : spec.title}
-      sessionBadge={isDisabled ? 0 : counts.needsOperator}
-      sessionIcon={
-        isDisabled ? undefined : (
-          <Network aria-hidden="true" className="size-3.5 text-muted-foreground" />
-        )
-      }
       sessionTitle={preset.swarm.title}
-      transcriptNotice={
-        isDisabled ? (
-          <Marker
-            data-testid="host-panel-disabled-notice"
-            icon={<Unplug aria-hidden="true" />}
-            tone="neutral"
-          >
-            The {spec.title} panel closed because the {spec.extensionName} extension was disabled.
-          </Marker>
-        ) : undefined
-      }
-      transcriptTurns={isDisabled ? DISABLED_TRANSCRIPT_TURNS : LEAD_TRANSCRIPT_TURNS}
-      transcriptWorkingLabel={isDisabled ? null : "Lead"}
     />
   );
 }

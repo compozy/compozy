@@ -20,11 +20,7 @@ export interface RetiredMemberRowProps {
   onOpenConversation: (member: SwarmMember) => void;
 }
 
-export function RetiredMemberRow({
-  member,
-  onSelect,
-  onOpenConversation,
-}: RetiredMemberRowProps) {
+export function RetiredMemberRow({ member, onSelect, onOpenConversation }: RetiredMemberRowProps) {
   const reason = uncommonRetiredReason(member);
   const retiredIso = member.retiredAt ?? member.updatedAt;
 
@@ -58,9 +54,7 @@ export function RetiredMemberRow({
           <span className="min-w-0 flex-[0_1_auto] truncate text-small-body text-muted-foreground">
             {member.name}
           </span>
-          {reason ? (
-            <span className="shrink-0 text-micro text-subtle">· {reason}</span>
-          ) : null}
+          {reason ? <span className="shrink-0 text-micro text-subtle">· {reason}</span> : null}
         </TooltipTrigger>
         <TooltipContent className="max-w-72 whitespace-normal" side="top">
           <div className="flex flex-col gap-0.5">

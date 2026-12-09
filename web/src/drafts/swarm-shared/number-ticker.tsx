@@ -1,6 +1,6 @@
 /**
  * Odometer-style rolling number for header counts, badges, and usage totals.
- * Ported from AffectUI `affectui-motion/number-ticker.tsx` using Compozy tokens.
+ * Ported from AffectUI `affectui-motion/number-ticker.tsx` using CompozyOS tokens.
  */
 import "./swarm.css";
 

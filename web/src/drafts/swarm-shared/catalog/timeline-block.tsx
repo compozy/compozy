@@ -15,7 +15,7 @@ import {
 } from "@compozy/ui";
 
 import { AgentAvatar } from "../../always-on-agents-shared/agent-avatar";
-import { formatClockMs } from "./catalog-time";
+import { formatClockMs } from "./catalog-time-format";
 import type {
   CatalogTimelineLane,
   CatalogTimelineMark,

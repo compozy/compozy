@@ -1,9 +1,6 @@
 import { useState } from "react";
 
-import {
-  invokeSessionPanelAction,
-  type PanelScope,
-} from "../adapters/session-panels-api";
+import { invokeSessionPanelAction, type PanelScope } from "../adapters/session-panels-api";
 import {
   actionIsRunning,
   newIdempotencyKey,

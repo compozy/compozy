@@ -126,6 +126,65 @@ function runtimeNextModelLabel(runtime: SessionRuntimeLabel): string {
 }
 
 /**
+ * An annotated group head (US-018): line 2 carries its summary instead of the model, and its
+ * leading mark shows a group session that needs you.
+ */
+function rowModelView(
+  session: SessionPayload,
+  runtime: SessionRuntimeLabel,
+  descendantsEscalation: SessionDescendantsEscalation | null | undefined
+) {
+  const group = annotatedGroupSummary(session);
+  if (!group) {
+    return {
+      model: runtimeModelLabel(runtime),
+      nextModel: runtimeNextModelLabel(runtime),
+      escalation: descendantsEscalation,
+    };
+  }
+  return {
+    model: "",
+    nextModel: "",
+    escalation: group.needsYou > 0 ? ("attention" as const) : descendantsEscalation,
+  };
+}
+
+/** The meta line's agent face and provider mark. Both navigate like the row. */
+function SessionRowMarks({
+  session,
+  agent,
+  runtime,
+  keyboardFocus,
+  onActivate,
+}: {
+  session: SessionPayload;
+  agent: ReturnType<typeof useAgentIdentityView>;
+  runtime: SessionRuntimeLabel;
+  keyboardFocus: number | null;
+  onActivate: (event: React.MouseEvent<HTMLElement>) => void;
+}) {
+  return (
+    <>
+      {session.agent_name ? (
+        <SessionListAgentMark
+          appearance={agent.appearance}
+          label={agent.label}
+          onClick={onActivate}
+          sessionId={session.id}
+        />
+      ) : null}
+      <SessionListProviderMark
+        sessionId={session.id}
+        runtime={runtime}
+        delay={SESSION_ROW_MARK_TOOLTIP_DELAY}
+        keyboardFocus={keyboardFocus}
+        onClick={onActivate}
+      />
+    </>
+  );
+}
+
+/**
  * Two-line session row. Line 1 belongs to the title: only the end slot shares it,
  * holding the compact time at rest and the row actions on hover or focus. Line 2
  * carries where and who runs it (project, owner, the agent's face, the provider
@@ -207,9 +266,7 @@ function SessionListRowBody({
 }: SessionListRowBodyProps) {
   const title = useSessionDisplayTitle(session);
   const signal = sessionBadgeSignal(session.badge, sessionWaitingOn(session));
-  // An annotated group head: line 2 carries its summary, not the model, and its leading mark
-  // shows a group session that needs you (US-018).
-  const group = annotatedGroupSummary(session);
+  const modelView = rowModelView(session, runtime, descendantsEscalation);
   const { keyboardFocus, focusHandlers } = useKeyboardFocusToken();
   const actionsVisible = showActions && !selection?.mode;
   const agent = useAgentIdentityView(session.agent_name, {
@@ -247,7 +304,7 @@ function SessionListRowBody({
             session={session}
             selection={selection}
             descendantsRunning={descendantsRunning}
-            descendantsEscalation={(group?.needsYou ?? 0) > 0 ? "attention" : descendantsEscalation}
+            descendantsEscalation={modelView.escalation}
           />
         }
         testId={`${testIdPrefix}-session-${session.id}`}
@@ -268,30 +325,20 @@ function SessionListRowBody({
       <SessionRowMetaLine
         className={location ? "row-start-3" : undefined}
         session={session}
-        model={group ? "" : runtimeModelLabel(runtime)}
-        nextModel={group ? "" : runtimeNextModelLabel(runtime)}
+        model={modelView.model}
+        nextModel={modelView.nextModel}
         badge={badge}
         computer={computer}
         owner={owner}
         meta={meta}
         mark={
-          <>
-            {session.agent_name ? (
-              <SessionListAgentMark
-                appearance={agent.appearance}
-                label={agent.label}
-                onClick={activate}
-                sessionId={session.id}
-              />
-            ) : null}
-            <SessionListProviderMark
-              sessionId={session.id}
-              runtime={runtime}
-              delay={SESSION_ROW_MARK_TOOLTIP_DELAY}
-              keyboardFocus={keyboardFocus}
-              onClick={activate}
-            />
-          </>
+          <SessionRowMarks
+            agent={agent}
+            keyboardFocus={keyboardFocus}
+            onActivate={activate}
+            runtime={runtime}
+            session={session}
+          />
         }
         trailing={<SessionRowTrailing>{trailing}</SessionRowTrailing>}
       />

@@ -112,9 +112,7 @@ export function LaneRetiredRow({
               <span className="text-subtle tabular-nums">{retiredMembers.length}</span>
             </span>
           </TooltipTrigger>
-          <TooltipContent side="right">
-            Previous members · {retiredMembers.length}
-          </TooltipContent>
+          <TooltipContent side="right">Previous members · {retiredMembers.length}</TooltipContent>
         </Tooltip>
 
         <div className="relative h-full">

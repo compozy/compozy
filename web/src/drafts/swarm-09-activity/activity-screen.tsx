@@ -5,6 +5,7 @@
  * Lanes, Graph, and Table together.
  */
 import { MotionConfig, useReducedMotionConfig } from "motion/react";
+import type { ReactNode } from "react";
 
 import { formatAxisOffset } from "../swarm-shared/activity/activity-axis";
 import {
@@ -102,23 +103,107 @@ function buildToolbarSummary({
   return `${graphNodeCount} participants · ${linkPhrase}`;
 }
 
+type ClockState = "live" | "replay" | "paused";
+
+/** Start position for the playhead, snapped to whole minutes inside the window. */
+function initialPlayheadFor(fromMs: number, toMs: number, share: number): number {
+  if (share <= 0) return fromMs;
+  if (share >= 1) return toMs;
+  const rawPlayheadMs = fromMs + (toMs - fromMs) * share;
+  const snapped = fromMs + Math.round((rawPlayheadMs - fromMs) / 60_000) * 60_000;
+  return Math.min(toMs, Math.max(fromMs, snapped));
+}
+
+function clockStateFor(playing: boolean, isAtLive: boolean): ClockState {
+  if (playing) return "replay";
+  return isAtLive ? "live" : "paused";
+}
+
+/** Forces reduced motion for the preview when the preset asks for it. */
+function ReducedMotionScope({ force, children }: { force: boolean; children: ReactNode }) {
+  if (!force) return children;
+  return <MotionConfig reducedMotion="always">{children}</MotionConfig>;
+}
+
+/** One shared clock drives the lanes, the mention table, and the mention graph. */
+function ActivityViewBody({
+  view,
+  preset,
+  laneModel,
+  graphActiveEdges,
+  clockState,
+  motionMode,
+  playheadMs,
+  fromMs,
+  toMs,
+  retiredMembers,
+  reducedMotion,
+  showRetired,
+  selectedEdgeId,
+  onSelectEdgeId,
+}: {
+  view: ActivityViewMode;
+  preset: ActivityPreset;
+  laneModel: ReturnType<typeof buildLaneChartModel>;
+  graphActiveEdges: ReturnType<typeof buildMentionGraphLayout>["activeEdges"];
+  clockState: ClockState;
+  motionMode: "live" | "still";
+  playheadMs: number;
+  fromMs: number;
+  toMs: number;
+  retiredMembers: ReturnType<typeof selectRetiredMembers>;
+  reducedMotion: boolean;
+  showRetired: boolean;
+  selectedEdgeId: string | null;
+  onSelectEdgeId: (edgeId: string | null) => void;
+}) {
+  if (view === "lanes") {
+    return (
+      <ActivityLaneChart
+        clockState={clockState}
+        curves={laneModel.curves}
+        fromMs={fromMs}
+        motionMode={motionMode}
+        playheadMs={playheadMs}
+        retiredMembers={retiredMembers}
+        retiredPreviewSpans={preset.retiredPreviewSpans}
+        rows={laneModel.rows}
+        scale={laneModel.scale}
+        toMs={toMs}
+      />
+    );
+  }
+  if (view === "table") {
+    return (
+      <MentionMatrixTable
+        mentionEdges={graphActiveEdges}
+        messages={preset.messages}
+        onSelectEdgeId={onSelectEdgeId}
+        playheadMs={playheadMs}
+        selectedEdgeId={selectedEdgeId}
+      />
+    );
+  }
+  return (
+    <MentionGraph
+      mentionEdges={preset.activity.mentionEdges}
+      messages={preset.messages}
+      onSelectEdgeId={onSelectEdgeId}
+      playheadMs={playheadMs}
+      reducedMotion={reducedMotion}
+      selectedEdgeId={selectedEdgeId}
+      showRetired={showRetired}
+      swarm={preset.swarm}
+    />
+  );
+}
+
 export function ActivityScreen({ preset }: { preset: ActivityPreset }) {
   const systemReduced = useReducedMotionConfig();
   const reducedMotion = Boolean(preset.forceReducedMotion || systemReduced);
   const fromMs = Date.parse(preset.activity.from);
   const toMs = Date.parse(preset.activity.to);
-  const share = preset.initialPlayheadShare ?? 1;
-  const rawPlayheadMs = fromMs + (toMs - fromMs) * share;
-  const snappedPlayheadMs =
-    share <= 0
-      ? fromMs
-      : share >= 1
-        ? toMs
-        : Math.min(
-            toMs,
-            Math.max(fromMs, fromMs + Math.round((rawPlayheadMs - fromMs) / 60_000) * 60_000)
-          );
-  const initialPlayheadMs = snappedPlayheadMs;
+  const initialPlayheadMs = initialPlayheadFor(fromMs, toMs, preset.initialPlayheadShare ?? 1);
 
   const viewState = useActivityViewState({
     initialView: preset.initialView,
@@ -136,11 +221,7 @@ export function ActivityScreen({ preset }: { preset: ActivityPreset }) {
 
   const counts = selectCounts(preset.swarm);
   const retiredMembers = selectRetiredMembers(preset.swarm.members);
-  const clockState: "live" | "replay" | "paused" = clock.playing
-    ? "replay"
-    : clock.isAtLive
-      ? "live"
-      : "paused";
+  const clockState = clockStateFor(clock.playing, clock.isAtLive);
   const motionMode: "live" | "still" = reducedMotion || clockState === "paused" ? "still" : "live";
 
   const laneModel = buildLaneChartModel({
@@ -205,56 +286,35 @@ export function ActivityScreen({ preset }: { preset: ActivityPreset }) {
           view={viewState.view}
         />
 
-        {viewState.view === "lanes" ? (
-          <ActivityLaneChart
-            clockState={clockState}
-            curves={laneModel.curves}
-            fromMs={fromMs}
-            motionMode={motionMode}
-            playheadMs={clock.playheadMs}
-            retiredMembers={retiredMembers}
-            retiredPreviewSpans={preset.retiredPreviewSpans}
-            rows={laneModel.rows}
-            scale={laneModel.scale}
-            toMs={toMs}
-          />
-        ) : viewState.view === "table" ? (
-          <MentionMatrixTable
-            mentionEdges={graphPreview.activeEdges}
-            messages={preset.messages}
-            onSelectEdgeId={viewState.setSelectedEdgeId}
-            playheadMs={clock.playheadMs}
-            selectedEdgeId={viewState.selectedEdgeId}
-          />
-        ) : (
-          <MentionGraph
-            mentionEdges={preset.activity.mentionEdges}
-            messages={preset.messages}
-            onSelectEdgeId={viewState.setSelectedEdgeId}
-            playheadMs={clock.playheadMs}
-            reducedMotion={reducedMotion}
-            selectedEdgeId={viewState.selectedEdgeId}
-            showRetired={viewState.showRetired}
-            swarm={preset.swarm}
-          />
-        )}
+        <ActivityViewBody
+          clockState={clockState}
+          fromMs={fromMs}
+          graphActiveEdges={graphPreview.activeEdges}
+          laneModel={laneModel}
+          motionMode={motionMode}
+          onSelectEdgeId={viewState.setSelectedEdgeId}
+          playheadMs={clock.playheadMs}
+          preset={preset}
+          reducedMotion={reducedMotion}
+          retiredMembers={retiredMembers}
+          selectedEdgeId={viewState.selectedEdgeId}
+          showRetired={viewState.showRetired}
+          toMs={toMs}
+          view={viewState.view}
+        />
       </div>
     </SwarmPanel>
   );
 
-  const screen = (
-    <SwarmWindow
-      onPanelOpenChange={viewState.setPanelOpen}
-      panel={panel}
-      panelOpen={viewState.panelOpen}
-      railPreset={preset.railPreset ?? "folded"}
-      swarm={preset.swarm}
-    />
-  );
-
-  return preset.forceReducedMotion ? (
-    <MotionConfig reducedMotion="always">{screen}</MotionConfig>
-  ) : (
-    screen
+  return (
+    <ReducedMotionScope force={Boolean(preset.forceReducedMotion)}>
+      <SwarmWindow
+        onPanelOpenChange={viewState.setPanelOpen}
+        panel={panel}
+        panelOpen={viewState.panelOpen}
+        railPreset={preset.railPreset ?? "folded"}
+        swarm={preset.swarm}
+      />
+    </ReducedMotionScope>
   );
 }

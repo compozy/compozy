@@ -67,9 +67,9 @@ function MemberPreviewStrip({
           <Tooltip>
             <TooltipTrigger
               render={
-                <span
-                  className="min-w-0 flex-1 truncate text-small-body font-medium text-fg-strong outline-none focus-visible:shadow-focus-ring"
-                  tabIndex={0}
+                <button
+                  className="min-w-0 flex-1 cursor-default truncate text-left text-small-body font-medium text-fg-strong outline-none focus-visible:shadow-focus-ring"
+                  type="button"
                 />
               }
             >
@@ -120,11 +120,8 @@ function MemberPreviewStrip({
   );
 }
 
-export function MemberGridView({
-  members,
-  filter = null,
-  onInspectMember,
-}: MemberGridViewProps) {
+/** Each cell button owns grid keys, so arrow, Enter, Space, and Escape act only on cells. */
+export function MemberGridView({ members, filter = null, onInspectMember }: MemberGridViewProps) {
   const helpId = useId();
   const liveMembers = sortMembersByUrgency(members.filter(m => !m.retired));
   const retiredMembers = members.filter(m => m.retired);
@@ -140,7 +137,6 @@ export function MemberGridView({
       className="flex flex-col gap-3 px-4 py-3"
       data-slot="swarm-member-grid"
       data-testid="member-grid-view"
-      onKeyDown={grid.handleGridKeyDown}
       onMouseLeave={() => grid.setHoveredIndex(null)}
     >
       <p className="sr-only" id={helpId}>
@@ -188,6 +184,7 @@ export function MemberGridView({
                         data-pinned={isPinned || undefined}
                         onClick={() => grid.togglePin(index)}
                         onFocus={() => grid.setFocusedIndex(index)}
+                        onKeyDown={grid.handleGridKeyDown}
                         onMouseEnter={() => grid.setHoveredIndex(index)}
                         ref={grid.registerCell(member.id)}
                         tabIndex={grid.activeIndex === index ? 0 : -1}
@@ -228,7 +225,10 @@ export function MemberGridView({
       {retiredMembers.length > 0 ? (
         <section
           aria-label={`Previous members (${retiredMembers.length})`}
-          className={cn("flex flex-col gap-2", liveMembers.length > 0 && "border-t border-line pt-3")}
+          className={cn(
+            "flex flex-col gap-2",
+            liveMembers.length > 0 && "border-t border-line pt-3"
+          )}
         >
           <div className="flex items-center justify-between gap-2">
             <Eyebrow className="text-muted-foreground">
@@ -268,6 +268,7 @@ export function MemberGridView({
                   key={member.id}
                   onClick={() => grid.togglePin(index)}
                   onFocus={() => grid.setFocusedIndex(index)}
+                  onKeyDown={grid.handleGridKeyDown}
                   onMouseEnter={() => grid.setHoveredIndex(index)}
                   ref={grid.registerCell(member.id)}
                   tabIndex={grid.activeIndex === index ? 0 : -1}

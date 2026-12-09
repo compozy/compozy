@@ -3,18 +3,10 @@
  * same-bucket helper nesting, bucket counts (with separate failed/stuck tally),
  * activity-line deduplication, retired reason filtering, and plural formatting.
  */
-import {
-  memberHeaderBucket,
-  type HeaderMemberBucket,
-} from "../fixtures/selectors";
+import { memberHeaderBucket, type HeaderMemberBucket } from "../fixtures/selectors";
 import { SWARM_MEMBER_STATE_ORDER, type SwarmMember, type SwarmMemberState } from "../model";
 
-export type RosterGroupKey =
-  | "needs_you"
-  | "failed"
-  | "working"
-  | "waiting"
-  | "standing_by";
+export type RosterGroupKey = "needs_you" | "failed" | "working" | "waiting" | "standing_by";
 
 export interface RosterGroupEntry {
   member: SwarmMember;

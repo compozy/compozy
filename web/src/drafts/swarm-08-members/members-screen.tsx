@@ -61,9 +61,9 @@ export function MembersScreen({ preset }: { preset: MembersPreset }) {
 
   const actionHandlers: MemberActionHandlers = {
     onOpenConversation: (member: SwarmMember) =>
-      toast(`Opened session conversation for ${member.name}.`),
+      toast.message(`Opened session conversation for ${member.name}.`),
     onMessage: (member: SwarmMember) => {
-      toast(`Messaging @${member.name} in Messages.`);
+      toast.message(`Messaging @${member.name} in Messages.`);
       goToDraft("swarm-07-messages", "compose-mention");
     },
     onStopTurn: (member: SwarmMember) =>

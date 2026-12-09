@@ -4,14 +4,7 @@
  * `condensed` density (single 44 px row with in-place expand chevron).
  * Title gets the row; actions render as icon buttons with tooltips so the title never cuts.
  */
-import {
-  AlertCircle,
-  ChevronDown,
-  ChevronUp,
-  Play,
-  RotateCcw,
-  Upload,
-} from "@compozy/ui/icons";
+import { AlertCircle, ChevronDown, ChevronUp, Play, RotateCcw, Upload } from "@compozy/ui/icons";
 import { useState } from "react";
 
 import {
@@ -90,7 +83,7 @@ function HeaderIconAction({
 
   const run = () => {
     onRun?.(action);
-    toast(`Ran ${action.label} (${action.tool})`);
+    toast.message(`Ran ${action.label} (${action.tool})`);
   };
 
   return (
@@ -131,92 +124,135 @@ function HeaderIconAction({
   );
 }
 
-export function HeaderBlock({
-  title,
-  subtitle,
-  density = "full",
+function metricToneClass(tone: CatalogMetric["tone"]): string {
+  if (tone === "warning") return "text-attn";
+  if (tone === "destructive") return "text-destructive";
+  return "text-fg-strong";
+}
+
+function HeaderLoadingState() {
+  return (
+    <div
+      aria-busy="true"
+      className="flex h-11 items-center justify-between gap-2 px-4"
+      data-slot="catalog-header-block"
+    >
+      <Skeleton className="h-4 w-40" />
+      <Skeleton className="h-5 w-20" />
+    </div>
+  );
+}
+
+function HeaderErrorState({ error, onRetry }: { error: string; onRetry?: () => void }) {
+  return (
+    <div
+      className="flex items-center justify-between gap-3 px-4 py-2.5 text-small-body text-destructive"
+      data-slot="catalog-header-block"
+      role="alert"
+    >
+      <span className="flex min-w-0 items-center gap-2">
+        <AlertCircle aria-hidden="true" className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1">{error}</span>
+      </span>
+      {onRetry ? (
+        <Button onClick={onRetry} size="xs" type="button" variant="secondary">
+          <RotateCcw aria-hidden="true" className="size-3" />
+          Retry
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function HeaderStateWord({
   state,
-  metrics,
+  elapsed,
+}: {
+  state: HeaderBlockProps["state"];
+  elapsed?: string;
+}) {
+  const glyph = state.glyph ?? defaultGlyphForTone(state.tone);
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1.5 text-micro tabular-nums",
+        stateWordToneClass(state.tone)
+      )}
+    >
+      <StateGlyph size="sm" state={glyph} still={glyph !== "running"} />
+      <span className="font-medium">{state.word}</span>
+      {elapsed ? (
+        <>
+          <span aria-hidden="true" className="text-subtle">
+            ·
+          </span>
+          <span className="text-subtle">{elapsed}</span>
+        </>
+      ) : null}
+    </span>
+  );
+}
+
+function HeaderExpandToggle({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            aria-expanded={expanded}
+            aria-label={expanded ? "Collapse release summary" : "Expand release summary"}
+            onClick={onToggle}
+            size="icon-xs"
+            type="button"
+            variant="quiet"
+          />
+        }
+      >
+        {expanded ? (
+          <ChevronUp aria-hidden="true" className="size-3.5" />
+        ) : (
+          <ChevronDown aria-hidden="true" className="size-3.5" />
+        )}
+      </TooltipTrigger>
+      <TooltipContent>{expanded ? "Collapse summary" : "Show summary"}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function HeaderTopRow({
+  title,
+  state,
+  elapsed,
+  condensed,
   actions,
   menu,
-  loading = false,
-  error,
-  onRetry,
   onRunAction,
-}: HeaderBlockProps) {
-  const [expanded, setExpanded] = useState(false);
-
-  if (loading) {
-    return (
-      <div
-        aria-busy="true"
-        className="flex h-11 items-center justify-between gap-2 px-4"
-        data-slot="catalog-header-block"
-      >
-        <Skeleton className="h-4 w-40" />
-        <Skeleton className="h-5 w-20" />
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div
-        className="flex items-center justify-between gap-3 px-4 py-2.5 text-small-body text-destructive"
-        data-slot="catalog-header-block"
-        role="alert"
-      >
-        <span className="flex min-w-0 items-center gap-2">
-          <AlertCircle aria-hidden="true" className="size-4 shrink-0" />
-          <span className="min-w-0 flex-1">{error}</span>
-        </span>
-        {onRetry ? (
-          <Button onClick={onRetry} size="xs" type="button" variant="secondary">
-            <RotateCcw aria-hidden="true" className="size-3" />
-            Retry
-          </Button>
-        ) : null}
-      </div>
-    );
-  }
-
-  const glyph = state.glyph ?? defaultGlyphForTone(state.tone);
-  const isCondensed = density === "condensed" && !expanded;
-  const elapsedMetric = metrics.find(m => m.label.toLowerCase().includes("elapsed"));
-
-  const topRow = (
-    <div className={cn("flex items-center gap-2", isCondensed ? "h-11 px-4" : "h-7")}>
+  toggle,
+}: Pick<HeaderBlockProps, "title" | "state" | "actions" | "menu" | "onRunAction"> & {
+  elapsed?: string;
+  condensed: boolean;
+  /** Present only for the condensed density, which can expand to the full summary. */
+  toggle?: { expanded: boolean; onToggle: () => void };
+}) {
+  return (
+    <div className={cn("flex items-center gap-2", condensed ? "h-11 px-4" : "h-7")}>
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <h1
-                className="m-0 min-w-0 truncate text-item-title font-semibold tracking-tight text-fg-strong focus-visible:shadow-focus-ring focus-visible:outline-none"
-                tabIndex={0}
-              />
-            }
-          >
-            {title}
-          </TooltipTrigger>
-          <TooltipContent>{title}</TooltipContent>
-        </Tooltip>
-        <span
-          className={cn(
-            "inline-flex shrink-0 items-center gap-1.5 text-micro tabular-nums",
-            stateWordToneClass(state.tone)
-          )}
-        >
-          <StateGlyph size="sm" state={glyph} still={glyph !== "running"} />
-          <span className="font-medium">{state.word}</span>
-          {isCondensed && elapsedMetric ? (
-            <>
-              <span aria-hidden="true" className="text-subtle">
-                ·
-              </span>
-              <span className="text-subtle">{elapsedMetric.value}</span>
-            </>
-          ) : null}
-        </span>
+        <h1 className="m-0 flex min-w-0 text-item-title font-semibold tracking-tight text-fg-strong">
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  className="min-w-0 cursor-default truncate text-left focus-visible:shadow-focus-ring focus-visible:outline-none"
+                  type="button"
+                />
+              }
+            >
+              {title}
+            </TooltipTrigger>
+            <TooltipContent>{title}</TooltipContent>
+          </Tooltip>
+        </h1>
+        <HeaderStateWord elapsed={elapsed} state={state} />
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5">
@@ -226,31 +262,75 @@ export function HeaderBlock({
         {menu.length > 0 ? (
           <MenuBlock iconOnly items={menu} label="More release controls" onRun={onRunAction} />
         ) : null}
-        {density === "condensed" ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  aria-expanded={expanded}
-                  aria-label={expanded ? "Collapse release summary" : "Expand release summary"}
-                  onClick={() => setExpanded(prev => !prev)}
-                  size="icon-xs"
-                  type="button"
-                  variant="quiet"
-                />
-              }
-            >
-              {expanded ? (
-                <ChevronUp aria-hidden="true" className="size-3.5" />
-              ) : (
-                <ChevronDown aria-hidden="true" className="size-3.5" />
-              )}
-            </TooltipTrigger>
-            <TooltipContent>{expanded ? "Collapse summary" : "Show summary"}</TooltipContent>
-          </Tooltip>
+        {toggle ? (
+          <HeaderExpandToggle expanded={toggle.expanded} onToggle={toggle.onToggle} />
         ) : null}
       </div>
     </div>
+  );
+}
+
+function HeaderMetricValue({ metric }: { metric: CatalogMetric }) {
+  if (metric.numericValue === undefined) return metric.value;
+  return (
+    <>
+      <NumberTicker value={metric.numericValue} />
+      {metric.suffix ? <span className="text-subtle">{metric.suffix}</span> : null}
+    </>
+  );
+}
+
+function HeaderMetric({ metric }: { metric: CatalogMetric }) {
+  const inner = (
+    <div className="flex items-baseline gap-1.5 text-micro tabular-nums">
+      <dt className="text-subtle">{metric.label}</dt>
+      <dd className={cn("m-0 font-medium", metricToneClass(metric.tone))}>
+        <HeaderMetricValue metric={metric} />
+      </dd>
+    </div>
+  );
+  if (!metric.hint) return <div>{inner}</div>;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<div className="cursor-default" />}>{inner}</TooltipTrigger>
+      <TooltipContent>{metric.hint}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function HeaderMetrics({ metrics }: { metrics: readonly CatalogMetric[] }) {
+  if (metrics.length === 0) return null;
+  return (
+    <dl className="m-0 flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5">
+      {metrics.map(metric => (
+        <HeaderMetric key={metric.id} metric={metric} />
+      ))}
+    </dl>
+  );
+}
+
+/** Condensed density shows one row until the operator expands the full summary. */
+function HeaderContent({
+  density,
+  subtitle,
+  metrics,
+  ...rowProps
+}: Omit<HeaderBlockProps, "loading" | "error" | "onRetry" | "density"> & {
+  density: HeaderDensity;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const condensable = density === "condensed";
+  const isCondensed = condensable && !expanded;
+  const elapsedMetric = metrics.find(m => m.label.toLowerCase().includes("elapsed"));
+  const toggle = condensable ? { expanded, onToggle: () => setExpanded(prev => !prev) } : undefined;
+
+  const topRow = (
+    <HeaderTopRow
+      {...rowProps}
+      condensed={isCondensed}
+      elapsed={isCondensed ? elapsedMetric?.value : undefined}
+      toggle={toggle}
+    />
   );
 
   if (isCondensed) {
@@ -268,53 +348,24 @@ export function HeaderBlock({
       data-slot="catalog-header-block"
     >
       {topRow}
-
       {subtitle ? (
         <p className="m-0 truncate text-meta text-muted-foreground" title={subtitle}>
           {subtitle}
         </p>
       ) : null}
-
-      {metrics.length > 0 ? (
-        <dl className="m-0 flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5">
-          {metrics.map(metric => {
-            const inner = (
-              <div className="flex items-baseline gap-1.5 text-micro tabular-nums">
-                <dt className="text-subtle">{metric.label}</dt>
-                <dd
-                  className={cn(
-                    "m-0 font-medium",
-                    metric.tone === "warning"
-                      ? "text-attn"
-                      : metric.tone === "destructive"
-                        ? "text-destructive"
-                        : "text-fg-strong"
-                  )}
-                >
-                  {metric.numericValue !== undefined ? (
-                    <>
-                      <NumberTicker value={metric.numericValue} />
-                      {metric.suffix ? <span className="text-subtle">{metric.suffix}</span> : null}
-                    </>
-                  ) : (
-                    metric.value
-                  )}
-                </dd>
-              </div>
-            );
-
-            if (!metric.hint) return <div key={metric.id}>{inner}</div>;
-            return (
-              <Tooltip key={metric.id}>
-                <TooltipTrigger render={<div className="cursor-default" tabIndex={0} />}>
-                  {inner}
-                </TooltipTrigger>
-                <TooltipContent>{metric.hint}</TooltipContent>
-              </Tooltip>
-            );
-          })}
-        </dl>
-      ) : null}
+      <HeaderMetrics metrics={metrics} />
     </header>
   );
+}
+
+export function HeaderBlock({
+  density = "full",
+  loading = false,
+  error,
+  onRetry,
+  ...props
+}: HeaderBlockProps) {
+  if (loading) return <HeaderLoadingState />;
+  if (error) return <HeaderErrorState error={error} onRetry={onRetry} />;
+  return <HeaderContent {...props} density={density} />;
 }

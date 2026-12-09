@@ -4,10 +4,7 @@
  */
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
 
-import {
-  NORMAL_SWARM,
-  PARTIAL_USAGE_SWARM,
-} from "../swarm-shared/fixtures/swarm";
+import { NORMAL_SWARM, PARTIAL_USAGE_SWARM } from "../swarm-shared/fixtures/swarm";
 import {
   LONG_TITLE_SWARM,
   NEAR_LIMIT_SWARM,

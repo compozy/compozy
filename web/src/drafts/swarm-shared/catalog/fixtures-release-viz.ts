@@ -131,15 +131,49 @@ export const RELEASE_TIMELINE_SPANS: readonly CatalogTimelineSpan[] = [
 ];
 
 export const RELEASE_TIMELINE_MARKS: readonly CatalogTimelineMark[] = [
-  { id: "mk-1", lane: "ios-build", at: releaseIsoAgo(75), ref: 9, label: "IPA uploaded (#9)", kind: "event" },
-  { id: "mk-2", lane: "android-build", at: releaseIsoAgo(27), ref: 13, label: "Crash threshold tripped (#13)", kind: "failed" },
-  { id: "mk-3", lane: "store-assets", at: releaseIsoAgo(14), ref: 14, label: "Profile expiry flagged (#14)", kind: "attention" },
-  { id: "mk-4", lane: "qa-smoke", at: releaseIsoAgo(4), ref: 15, label: "Symbol audit finished (#15)", kind: "event" },
+  {
+    id: "mk-1",
+    lane: "ios-build",
+    at: releaseIsoAgo(75),
+    ref: 9,
+    label: "IPA uploaded (#9)",
+    kind: "event",
+  },
+  {
+    id: "mk-2",
+    lane: "android-build",
+    at: releaseIsoAgo(27),
+    ref: 13,
+    label: "Crash threshold tripped (#13)",
+    kind: "failed",
+  },
+  {
+    id: "mk-3",
+    lane: "store-assets",
+    at: releaseIsoAgo(14),
+    ref: 14,
+    label: "Profile expiry flagged (#14)",
+    kind: "attention",
+  },
+  {
+    id: "mk-4",
+    lane: "qa-smoke",
+    at: releaseIsoAgo(4),
+    ref: 15,
+    label: "Symbol audit finished (#15)",
+    kind: "event",
+  },
 ];
 
 export const RELEASE_GRAPH_SMALL_NODES: readonly CatalogGraphNode[] = [
   { id: "n-tag", title: "v2.4.0-rc2 tag", subtitle: "Git ref", state: "done" },
-  { id: "n-ios", title: "iOS build 418", subtitle: "Xcode Cloud", state: "running", sessionId: "sess-ios-418" },
+  {
+    id: "n-ios",
+    title: "iOS build 418",
+    subtitle: "Xcode Cloud",
+    state: "running",
+    sessionId: "sess-ios-418",
+  },
   { id: "n-and", title: "Android build 418", subtitle: "Gradle 8.9", state: "failed" },
   { id: "n-shots", title: "Store captures", subtitle: "10 locales", state: "attention" },
   { id: "n-smoke", title: "Device smoke", subtitle: "24 tests", state: "done" },
@@ -147,27 +181,101 @@ export const RELEASE_GRAPH_SMALL_NODES: readonly CatalogGraphNode[] = [
 ];
 
 export const RELEASE_GRAPH_SMALL_EDGES: readonly CatalogGraphEdge[] = [
-  { id: "e-1", from: "n-tag", to: "n-ios", weight: 3, label: "3 artifacts", notes: ["IPA archive", "dSYM bundle", "Privacy manifest"] },
-  { id: "e-2", from: "n-tag", to: "n-and", weight: 2, label: "2 artifacts", notes: ["Signed AAB", "ProGuard map"] },
-  { id: "e-3", from: "n-ios", to: "n-shots", weight: 4, label: "4 captures", notes: ["Checkout v2.4", "Welcome hero", "Offline banner", "Alerts"] },
-  { id: "e-4", from: "n-ios", to: "n-smoke", weight: 2, label: "2 suites", notes: ["iPhone 16 Pro", "iPad Air"] },
-  { id: "e-5", from: "n-and", to: "n-smoke", weight: 2, label: "2 suites", notes: ["Pixel 9", "Android 14 emulator"] },
-  { id: "e-6", from: "n-shots", to: "n-submit", weight: 1, label: "metadata", notes: ["App Store Connect sync"] },
-  { id: "e-7", from: "n-smoke", to: "n-submit", weight: 3, label: "3 sign-offs", notes: ["QA green", "Billing verified", "Crash floor"] },
+  {
+    id: "e-1",
+    from: "n-tag",
+    to: "n-ios",
+    weight: 3,
+    label: "3 artifacts",
+    notes: ["IPA archive", "dSYM bundle", "Privacy manifest"],
+  },
+  {
+    id: "e-2",
+    from: "n-tag",
+    to: "n-and",
+    weight: 2,
+    label: "2 artifacts",
+    notes: ["Signed AAB", "ProGuard map"],
+  },
+  {
+    id: "e-3",
+    from: "n-ios",
+    to: "n-shots",
+    weight: 4,
+    label: "4 captures",
+    notes: ["Checkout v2.4", "Welcome hero", "Offline banner", "Alerts"],
+  },
+  {
+    id: "e-4",
+    from: "n-ios",
+    to: "n-smoke",
+    weight: 2,
+    label: "2 suites",
+    notes: ["iPhone 16 Pro", "iPad Air"],
+  },
+  {
+    id: "e-5",
+    from: "n-and",
+    to: "n-smoke",
+    weight: 2,
+    label: "2 suites",
+    notes: ["Pixel 9", "Android 14 emulator"],
+  },
+  {
+    id: "e-6",
+    from: "n-shots",
+    to: "n-submit",
+    weight: 1,
+    label: "metadata",
+    notes: ["App Store Connect sync"],
+  },
+  {
+    id: "e-7",
+    from: "n-smoke",
+    to: "n-submit",
+    weight: 3,
+    label: "3 sign-offs",
+    notes: ["QA green", "Billing verified", "Crash floor"],
+  },
 ];
 
 const COMPACT_STAGE_SEEDS = [
-  "tag-verify", "ios-compile", "ios-sign", "ios-notarize", "ios-dsym",
-  "and-compile", "and-sign", "and-lint", "and-proguard", "locale-en",
-  "locale-ja", "locale-de", "locale-fr", "locale-es", "smoke-ios",
-  "smoke-and", "billing-qa", "crash-gate", "legal-notice", "store-submit",
+  "tag-verify",
+  "ios-compile",
+  "ios-sign",
+  "ios-notarize",
+  "ios-dsym",
+  "and-compile",
+  "and-sign",
+  "and-lint",
+  "and-proguard",
+  "locale-en",
+  "locale-ja",
+  "locale-de",
+  "locale-fr",
+  "locale-es",
+  "smoke-ios",
+  "smoke-and",
+  "billing-qa",
+  "crash-gate",
+  "legal-notice",
+  "store-submit",
 ] as const;
 
 export const RELEASE_GRAPH_COMPACT_NODES: readonly CatalogGraphNode[] = COMPACT_STAGE_SEEDS.map(
   (id, idx) => ({
     id,
     title: id,
-    state: idx === 17 ? "failed" : idx === 10 ? "attention" : idx < 8 ? "done" : idx < 15 ? "running" : "idle",
+    state:
+      idx === 17
+        ? "failed"
+        : idx === 10
+          ? "attention"
+          : idx < 8
+            ? "done"
+            : idx < 15
+              ? "running"
+              : "idle",
   })
 );
 
@@ -280,20 +388,21 @@ export const RELEASE_MEDIA_SERIES: readonly CatalogMediaSeries[] = [
   },
 ];
 
-export const RELEASE_COMPARE_MATCHING: { before: CatalogCompareAsset; after: CatalogCompareAsset } = {
-  before: {
-    asset: COMPARE_CHECKOUT_BEFORE_SVG,
-    caption: "v2.3.4 checkout sheet (baseline)",
-    width: 960,
-    height: 320,
-  },
-  after: {
-    asset: COMPARE_CHECKOUT_AFTER_SVG,
-    caption: "v2.4.0 build 418 (annual pill + full-width CTA)",
-    width: 960,
-    height: 320,
-  },
-};
+export const RELEASE_COMPARE_MATCHING: { before: CatalogCompareAsset; after: CatalogCompareAsset } =
+  {
+    before: {
+      asset: COMPARE_CHECKOUT_BEFORE_SVG,
+      caption: "v2.3.4 checkout sheet (baseline)",
+      width: 960,
+      height: 320,
+    },
+    after: {
+      asset: COMPARE_CHECKOUT_AFTER_SVG,
+      caption: "v2.4.0 build 418 (annual pill + full-width CTA)",
+      width: 960,
+      height: 320,
+    },
+  };
 
 export const RELEASE_COMPARE_MISMATCHED: {
   before: CatalogCompareAsset;

@@ -9,12 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { PANEL_RECONNECT_ATTEMPTS } from "../lib/panel-session";
 import { walkPanelBlocks } from "../lib/panel-tree";
-import {
-  collectionFrame,
-  fullFrame,
-  patchFrame,
-  releasePanelTree,
-} from "../mocks/panel-fixtures";
+import { collectionFrame, fullFrame, patchFrame, releasePanelTree } from "../mocks/panel-fixtures";
 import { createPanelSessionStore } from "../stores/panel-session-store";
 import type { PanelBlock, PanelTree } from "../types";
 
@@ -40,7 +35,9 @@ function block(tree: PanelTree | undefined, id: string): PanelBlock {
 }
 
 function feedNumbers(store: ReturnType<typeof createPanelSessionStore>): number[] {
-  return (block(context(store).snapshot?.tree, "activity").items ?? []).map(item => item.number ?? -1);
+  return (block(context(store).snapshot?.tree, "activity").items ?? []).map(
+    item => item.number ?? -1
+  );
 }
 
 describe("panel session store [UT-043]", () => {
@@ -208,7 +205,11 @@ describe("panel session store [UT-043]", () => {
     expect(context(store).snapshot).toBe(before);
 
     store.trigger.retryRequested();
-    expect(context(store)).toMatchObject({ phase: "reconnecting", failure: null, reconnectAttempts: 0 });
+    expect(context(store)).toMatchObject({
+      phase: "reconnecting",
+      failure: null,
+      reconnectAttempts: 0,
+    });
   });
 
   it("Should map a first open failure to timeout, mismatch or unavailable", () => {

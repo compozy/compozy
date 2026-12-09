@@ -16,11 +16,7 @@ import {
   VOLUME_RETIRED_MEMBERS,
 } from "../fixtures/members";
 import { NORMAL_MESSAGES, VOLUME_MESSAGES } from "../fixtures/messages";
-import {
-  NORMAL_SWARM,
-  STARTING_SWARM,
-  VOLUME_SWARM,
-} from "../fixtures/swarm";
+import { NORMAL_SWARM, STARTING_SWARM, VOLUME_SWARM } from "../fixtures/swarm";
 import { isoAgo } from "../fixtures/time";
 import type { SwarmMember, SwarmMessage, SwarmSnapshot } from "../model";
 
@@ -342,10 +338,7 @@ const DELETED_MEMBER_MESSAGES: readonly SwarmMessage[] = [
 ];
 
 /** Messages lookup across normal, volume, and deleted-member fixtures. */
-export function messagesForMember(
-  memberName: string,
-  useVolume: boolean
-): SwarmMessage[] {
+export function messagesForMember(memberName: string, useVolume: boolean): SwarmMessage[] {
   if (memberName === DELETED_SESSION_MEMBER.name) {
     return [...DELETED_MEMBER_MESSAGES].reverse();
   }

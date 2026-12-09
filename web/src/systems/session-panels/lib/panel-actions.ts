@@ -38,9 +38,11 @@ export type PanelActionFailure =
 export function panelActionFailure(error: unknown): PanelActionFailure {
   if (error instanceof SessionPanelApiError) {
     if (error.code === "tool_denied") return { kind: "denied", message: error.message };
-    if (error.code === "action_stale") return { kind: "stale", message: PANEL_ACTION_STALE_MESSAGE };
+    if (error.code === "action_stale")
+      return { kind: "stale", message: PANEL_ACTION_STALE_MESSAGE };
   }
-  const message = error instanceof Error && error.message !== "" ? error.message : "The action failed.";
+  const message =
+    error instanceof Error && error.message !== "" ? error.message : "The action failed.";
   return { kind: "failed", message };
 }
 

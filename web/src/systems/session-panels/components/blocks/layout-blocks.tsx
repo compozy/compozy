@@ -19,7 +19,11 @@ export function TabsBlock({ block }: { block: PanelBlock }) {
       <div className="border-b border-line">
         <LaneTabs
           ariaLabel={block.label ?? "Sections"}
-          items={tabs.map(tab => ({ value: tab.id, label: tab.title, count: tab.badge ?? undefined }))}
+          items={tabs.map(tab => ({
+            value: tab.id,
+            label: tab.title,
+            count: tab.badge ?? undefined,
+          }))}
           listClassName="w-full overflow-x-auto"
           onChange={setActiveId}
           value={current.id}

@@ -1,6 +1,6 @@
 /**
  * Selected capture caption and artifact-to-message metadata foot rendered beneath a
- * series filmstrip (`agent-loop-clean.tsx` artifact-to-step link on flat Compozy hairlines).
+ * series filmstrip (`agent-loop-clean.tsx` artifact-to-step link on flat CompozyOS hairlines).
  */
 import { Maximize2, MessageSquare } from "@compozy/ui/icons";
 

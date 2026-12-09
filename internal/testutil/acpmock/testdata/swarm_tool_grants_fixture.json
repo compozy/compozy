@@ -9,7 +9,10 @@
             "turns": [
                 {
                     "name": "load-swarm-skill",
-                    "match": { "turn_source": "user", "user_text_contains": "Inspect the swarm skill" },
+                    "match": {
+                        "turn_source": "user",
+                        "user_text_contains": "Inspect the swarm skill"
+                    },
                     "steps": [
                         {
                             "kind": "native_tool_call",

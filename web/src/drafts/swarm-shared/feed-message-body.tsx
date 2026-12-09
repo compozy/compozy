@@ -1,13 +1,13 @@
 /**
  * Markdown body renderer for S8 Messages rows.
- * Renders every body through Compozy `<Markdown>` in normal text color (even for failed
+ * Renders every body through CompozyOS `<Markdown>` in normal text color (even for failed
  * messages; failure is shown by a compact mark in the row header), converts outside-code
  * `#n` citations and `@member` mentions into neutral interactive controls, highlights
  * active search matches inside prose and inline code, and applies `useMessageClamp`.
  */
 import { Children, cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
 
-import { Markdown, cn } from "@compozy/ui";
+import { Markdown, cn, type MarkdownProps } from "@compozy/ui";
 
 import { MessageClampToggle } from "@/components/assistant-ui/message-clamp-toggle";
 import { SessionMentionChip } from "@/components/assistant-ui/session-composer-mention-chip";
@@ -16,8 +16,9 @@ import {
   useMessageClamp,
 } from "@/components/assistant-ui/use-message-clamp";
 
-const INLINE_CODE_CLASS =
-  "rounded-xs bg-code-bg px-1 py-px font-mono text-form-input text-fg";
+type MarkdownComponents = NonNullable<MarkdownProps["components"]>;
+
+const INLINE_CODE_CLASS = "rounded-xs bg-code-bg px-1 py-px font-mono text-form-input text-fg";
 
 /**
  * Converts `#12` citations and `@member` mentions outside fenced/inline code spans
@@ -90,11 +91,10 @@ export function FeedMessageBody({
   const source = prepareMarkdownBody(text);
   const needle = highlightQuery?.trim() ?? "";
 
-  const highlightOverrides = needle
-    ? {
-        p: ({ children }: { children?: ReactNode }) => (
-          <p>{highlightChildren(children, needle)}</p>
-        ),
+  // Streamdown types every override with its loose element props; these read the standard ones.
+  const highlightOverrides: MarkdownComponents = needle
+    ? ({
+        p: ({ children }: { children?: ReactNode }) => <p>{highlightChildren(children, needle)}</p>,
         li: ({ children }: { children?: ReactNode }) => (
           <li>{highlightChildren(children, needle)}</li>
         ),
@@ -114,7 +114,7 @@ export function FeedMessageBody({
             </code>
           );
         },
-      }
+      } as MarkdownComponents)
     : {};
 
   return (
@@ -158,10 +158,7 @@ export function FeedMessageBody({
                 );
               }
               return (
-                <a
-                  className="text-fg-2 underline decoration-fg-2 underline-offset-2"
-                  href={href}
-                >
+                <a className="text-fg-2 underline decoration-fg-2 underline-offset-2" href={href}>
                   {needle ? highlightChildren(children, needle) : children}
                 </a>
               );

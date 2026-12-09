@@ -23,6 +23,74 @@ export interface ExtensionPanelToggleProps {
   testId?: string;
 }
 
+function toggleAriaLabel({
+  name,
+  count,
+  attention,
+  unhealthyReason,
+}: {
+  name: string;
+  count: number;
+  attention: boolean;
+  unhealthyReason?: string;
+}): string {
+  if (unhealthyReason) return `${name}, unavailable: ${unhealthyReason}`;
+  const needsYou = attention ? ", needs you" : "";
+  if (count > 0) return `${name}, ${count}${needsYou}`;
+  return `${name}${needsYou}`;
+}
+
+/** Unhealthy panels explain the reason; healthy panels show the name and chord. */
+function ToggleTooltipBody({
+  name,
+  shortcut,
+  unhealthyReason,
+}: {
+  name: string;
+  shortcut?: string;
+  unhealthyReason?: string;
+}) {
+  if (unhealthyReason) {
+    return (
+      <div className="flex max-w-68 flex-col gap-0.5 whitespace-normal">
+        <span className="font-medium text-fg-strong">{name}</span>
+        <span className="text-micro text-muted-foreground">{unhealthyReason}</span>
+      </div>
+    );
+  }
+  return shortcut ? `${name} · ${shortcut}` : name;
+}
+
+/** Unhealthy beats attention: an unavailable panel shows the alert mark only. */
+function ToggleStatusMark({
+  testId,
+  attention,
+  unhealthy,
+}: {
+  testId: string;
+  attention: boolean;
+  unhealthy: boolean;
+}) {
+  if (unhealthy) {
+    return (
+      <AlertCircle
+        aria-hidden="true"
+        className="size-3 shrink-0 text-destructive"
+        data-testid={`${testId}-unhealthy`}
+      />
+    );
+  }
+  if (!attention) return null;
+  return (
+    <StateGlyph
+      aria-hidden="true"
+      data-testid={`${testId}-attention`}
+      size="sm"
+      state="attention"
+    />
+  );
+}
+
 export function ExtensionPanelToggle({
   icon: Glyph,
   name,
@@ -37,26 +105,7 @@ export function ExtensionPanelToggle({
 }: ExtensionPanelToggleProps) {
   const [tooltipOpen, setTooltipOpen] = useState(defaultTooltipOpen);
   const hasCount = count > 0;
-  const displayCount = count > 99 ? "99+" : String(count);
-
-  const ariaLabel = unhealthyReason
-    ? `${name}, unavailable: ${unhealthyReason}`
-    : hasCount
-      ? `${name}, ${count}${attention ? ", needs you" : ""}`
-      : attention
-        ? `${name}, needs you`
-        : name;
-
-  const tooltipBody = unhealthyReason ? (
-    <div className="flex max-w-68 flex-col gap-0.5 whitespace-normal">
-      <span className="font-medium text-fg-strong">{name}</span>
-      <span className="text-micro text-muted-foreground">{unhealthyReason}</span>
-    </div>
-  ) : shortcut ? (
-    `${name} · ${shortcut}`
-  ) : (
-    name
-  );
+  const unhealthy = Boolean(unhealthyReason);
 
   return (
     <Tooltip
@@ -66,18 +115,18 @@ export function ExtensionPanelToggle({
       <TooltipTrigger
         render={
           <Button
-            aria-label={ariaLabel}
+            aria-label={toggleAriaLabel({ name, count, attention, unhealthyReason })}
             aria-pressed={open}
             className={cn(
               open && "text-brand-strong hover:text-brand-strong",
-              unhealthyReason && !open && "text-muted-foreground"
+              unhealthy && !open && "text-muted-foreground"
             )}
             data-attention={attention ? "true" : undefined}
             data-state={open ? "open" : "closed"}
             data-testid={testId}
-            data-unhealthy={unhealthyReason ? "true" : undefined}
+            data-unhealthy={unhealthy ? "true" : undefined}
             onClick={onToggle}
-            size={hasCount || attention || unhealthyReason ? "sm" : "icon-sm"}
+            size={hasCount || attention || unhealthy ? "sm" : "icon-sm"}
             type="button"
             variant="quiet"
           />
@@ -86,25 +135,14 @@ export function ExtensionPanelToggle({
         <Glyph aria-hidden="true" className="size-4" />
         {hasCount ? (
           <span className="text-micro tabular-nums" data-testid={`${testId}-count`}>
-            {displayCount}
+            {count > 99 ? "99+" : String(count)}
           </span>
         ) : null}
-        {unhealthyReason ? (
-          <AlertCircle
-            aria-hidden="true"
-            className="size-3 shrink-0 text-destructive"
-            data-testid={`${testId}-unhealthy`}
-          />
-        ) : attention ? (
-          <StateGlyph
-            aria-hidden="true"
-            data-testid={`${testId}-attention`}
-            size="sm"
-            state="attention"
-          />
-        ) : null}
+        <ToggleStatusMark attention={attention} testId={testId} unhealthy={unhealthy} />
       </TooltipTrigger>
-      <TooltipContent side="bottom">{tooltipBody}</TooltipContent>
+      <TooltipContent side="bottom">
+        <ToggleTooltipBody name={name} shortcut={shortcut} unhealthyReason={unhealthyReason} />
+      </TooltipContent>
     </Tooltip>
   );
 }

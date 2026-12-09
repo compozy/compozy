@@ -70,10 +70,7 @@ export function CatalogGraphNodeView({ data }: NodeProps) {
         </span>
         {!compact && node.subtitle ? (
           <span
-            className={cn(
-              "truncate text-micro",
-              dimmed ? "text-subtle" : "text-muted-foreground"
-            )}
+            className={cn("truncate text-micro", dimmed ? "text-subtle" : "text-muted-foreground")}
           >
             {node.subtitle}
           </span>

@@ -89,20 +89,20 @@ export function axisBreaks(
     cursor = Math.max(cursor, end);
   }
 
-  const lengths = covered.map(([start, end]) => end - start).toSorted((a, b) => a - b);
+  const lengths = covered.map(([start, end]) => end - start).sort((a, b) => a - b);
   const median = lengths[Math.floor(lengths.length / 2)] ?? 0;
   const least = Math.max(BREAK_MIN_MS, medianFactor * median);
 
   const breaks: AxisBreak[] = [];
   let visible = to - from;
-  for (const item of idle.toSorted((a, b) => b.end - b.start - (a.end - a.start))) {
+  for (const item of idle.sort((a, b) => b.end - b.start - (a.end - a.start))) {
     const length = item.end - item.start;
     if (length <= visible * BREAK_SHARE || length < least) break;
     breaks.push(item);
     visible -= length;
   }
 
-  return breaks.toSorted((a, b) => a.start - b.start);
+  return breaks.sort((a, b) => a.start - b.start);
 }
 
 /** Projects a timestamp onto the axis; times inside a collapsed break pin to its start. */
@@ -285,4 +285,16 @@ export function axisLabelBox(
 /** True when two horizontal label boxes collide within `gapPx` breathing room. */
 export function boxesOverlap(a: HorizontalBox, b: HorizontalBox, gapPx = 3): boolean {
   return a.maxX + gapPx > b.minX && a.minX - gapPx < b.maxX;
+}
+
+/** Text of the playhead tag: `now` while live, `start` at the origin, otherwise the offset. */
+export function playheadTagFor(
+  clockState: "live" | "replay" | "paused",
+  playheadMs: number,
+  fromMs: number,
+  toMs: number
+): string {
+  if (clockState === "live") return "now";
+  if (playheadMs <= fromMs + 1) return "start";
+  return formatAxisOffset(playheadMs, toMs);
 }

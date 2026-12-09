@@ -11,24 +11,14 @@ import { toast, useTopbarSlot, type TopbarSlotValue } from "@compozy/ui";
 import { OsWindowSurface } from "@/systems/os/components/os-window-surface";
 import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
 
-import {
-  AgentTurn,
-  TranscriptColumn,
-  UserTurn,
-  WorkingLine,
-} from "../always-on-agents-shared/transcript";
-import { LEAD_TRANSCRIPT_TURNS } from "../swarm-shared/fixtures/sessions";
 import { selectCounts } from "../swarm-shared/fixtures/selectors";
+import { CompactLeadTranscript } from "../swarm-shared/host/compact-lead-transcript";
 import { HostChangesStandIn } from "../swarm-shared/host/host-changes-standin";
 import {
   ExampleExtensionPanel,
   SecondaryExtensionPanel,
 } from "../swarm-shared/host/host-example-content";
 import type { ExtensionPanelSpec, RightRegionActivePanel } from "../swarm-shared/host/host-model";
-import {
-  DEFAULT_HOST_COMPOSER_PLACEHOLDER,
-  HostComposer,
-} from "../swarm-shared/host/host-session-window";
 import { HostSplitDeskShell } from "../swarm-shared/host/host-split-desk-shell";
 import { SessionHeadActions } from "../swarm-shared/host/session-head-actions";
 import type { SwarmSnapshot } from "../swarm-shared/model";
@@ -59,19 +49,7 @@ function NarrowHeadWindowBody({
       ) : activeRightPanel === "review" ? (
         <HostChangesStandIn onClose={onClosePanel} />
       ) : (
-        <>
-          <TranscriptColumn className="px-4 py-4">
-            {LEAD_TRANSCRIPT_TURNS.map(turn =>
-              turn.role === "user" ? (
-                <UserTurn key={turn.id}>{turn.text}</UserTurn>
-              ) : (
-                <AgentTurn key={turn.id}>{turn.text}</AgentTurn>
-              )
-            )}
-            <WorkingLine who="Lead" />
-          </TranscriptColumn>
-          <HostComposer placeholder={DEFAULT_HOST_COMPOSER_PLACEHOLDER} />
-        </>
+        <CompactLeadTranscript />
       )}
     </div>
   );
@@ -95,7 +73,7 @@ export function NarrowHeadSplitScreen({
         extensionPanels={panels}
         narrowMode
         onToggleRightPanel={setActiveRightPanel}
-        onToggleSideChats={() => toast("Side chats toggled")}
+        onToggleSideChats={() => toast.message("Side chats toggled")}
         railOpen={false}
         sideChatsCount={2}
       />
@@ -109,7 +87,9 @@ export function NarrowHeadSplitScreen({
         <OsWindowSurface
           focused={false}
           glyph={<Terminal />}
-          leading={<WorkspaceBadge identity={{ kind: "project", name: "compozy" }} variant="chrome" />}
+          leading={
+            <WorkspaceBadge identity={{ kind: "project", name: "compozy" }} variant="chrome" />
+          }
           onClose={() => undefined}
           onUnsplit={() => undefined}
           title="Terminal"
@@ -132,7 +112,9 @@ export function NarrowHeadSplitScreen({
         <OsWindowSurface
           focused
           glyph={<MessageSquare />}
-          leading={<WorkspaceBadge identity={{ kind: "project", name: "compozy" }} variant="chrome" />}
+          leading={
+            <WorkspaceBadge identity={{ kind: "project", name: "compozy" }} variant="chrome" />
+          }
           onClose={() => undefined}
           onUnsplit={() => undefined}
           title={swarm.title}

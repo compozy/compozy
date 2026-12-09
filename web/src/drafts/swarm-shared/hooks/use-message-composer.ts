@@ -55,7 +55,7 @@ export function useMessageComposer({
     const caret = selectionStart ?? value.length;
     const before = value.slice(0, caret);
     const match = /(?:^|\s)@([^\s@]*)$/.exec(before);
-    setMentionQuery(match ? match[1] ?? "" : null);
+    setMentionQuery(match ? (match[1] ?? "") : null);
     if (!match) setPickerForced(false);
     setActiveIndex(0);
   };

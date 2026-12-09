@@ -97,10 +97,7 @@ export function ComposerSlashCommandStandIn({
             {sectionIdx > 0 ? (
               <div className="-mx-1 my-1 h-px bg-line" role="presentation" />
             ) : null}
-            <div
-              className="eyebrow px-2 pt-2 pb-1 text-muted-foreground"
-              role="presentation"
-            >
+            <div className="eyebrow px-2 pt-2 pb-1 text-muted-foreground" role="presentation">
               {section}
             </div>
             {commands

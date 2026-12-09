@@ -41,11 +41,7 @@ export interface MemberActionsMenuProps {
   triggerLabel?: string;
 }
 
-export function MemberActionsMenu({
-  member,
-  handlers,
-  triggerLabel,
-}: MemberActionsMenuProps) {
+export function MemberActionsMenu({ member, handlers, triggerLabel }: MemberActionsMenuProps) {
   const canOpenConversation = !member.sessionDeleted;
   const isLive = !member.retired;
   const canStopTurn = isLive && member.state === "working";
@@ -95,10 +91,7 @@ export function MemberActionsMenu({
         {canRetire ? (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={() => handlers.onRetire(member)}
-              variant="destructive"
-            >
+            <DropdownMenuItem onClick={() => handlers.onRetire(member)} variant="destructive">
               <UserCheck aria-hidden="true" className="size-3.5" />
               Retire
             </DropdownMenuItem>

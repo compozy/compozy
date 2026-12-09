@@ -31,7 +31,9 @@ export function SplitBlock({
     >
       <div className="grid min-w-0 grid-cols-1 gap-3 @min-[38rem]/block-split:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @min-[38rem]/block-split:items-start">
         <div className="flex min-w-0 flex-col gap-2">
-          {primaryTitle ? <Eyebrow className="text-muted-foreground">{primaryTitle}</Eyebrow> : null}
+          {primaryTitle ? (
+            <Eyebrow className="text-muted-foreground">{primaryTitle}</Eyebrow>
+          ) : null}
           {renderBlocks(primary)}
         </div>
         <div className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-line bg-canvas-soft p-3">

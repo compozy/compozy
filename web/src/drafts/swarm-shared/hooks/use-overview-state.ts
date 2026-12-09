@@ -40,8 +40,7 @@ export function useOverviewState(swarm: SwarmSnapshot, startAttentionOpen: boole
       : assignment
   );
 
-  const effectiveState =
-    pausedOverride === null ? swarm.state : pausedOverride ? "paused" : "open";
+  const effectiveState = pausedOverride === null ? swarm.state : pausedOverride ? "paused" : "open";
   const liveSwarm: SwarmSnapshot = {
     ...swarm,
     state: effectiveState,

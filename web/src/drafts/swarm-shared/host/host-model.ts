@@ -114,7 +114,8 @@ export function filterAnnotatedTree(
   const visibleIds = new Set<string>();
 
   for (const item of items) {
-    const haystack = `${item.displayName} ${item.subtitle ?? ""} ${item.session.name ?? ""}`.toLowerCase();
+    const haystack =
+      `${item.displayName} ${item.subtitle ?? ""} ${item.session.name ?? ""}`.toLowerCase();
     if (!haystack.includes(normalized)) continue;
     matchedIds.add(item.id);
     visibleIds.add(item.id);

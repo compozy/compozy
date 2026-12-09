@@ -9,23 +9,15 @@ import { useState } from "react";
 import { LEAD_TRANSCRIPT_TURNS } from "../swarm-shared/fixtures/sessions";
 import { selectCounts } from "../swarm-shared/fixtures/selectors";
 import { HostChangesStandIn } from "../swarm-shared/host/host-changes-standin";
-import {
-  adaptSwarmToRailProps,
-  swarmPanelSpec,
-} from "../swarm-shared/host/host-example-adapters";
+import { adaptSwarmToRailProps, swarmPanelSpec } from "../swarm-shared/host/host-example-adapters";
 import { ExampleExtensionPanel } from "../swarm-shared/host/host-example-content";
 import type { RightRegionActivePanel } from "../swarm-shared/host/host-model";
-import {
-  DEFAULT_HOST_COMPOSER_PLACEHOLDER,
-  HostSessionWindow,
-} from "../swarm-shared/host/host-session-window";
+import { HostSessionWindow } from "../swarm-shared/host/host-session-window";
+import { DEFAULT_HOST_COMPOSER_PLACEHOLDER } from "../swarm-shared/host/host-window-constants";
 import { HostSideChatDrawer } from "../swarm-shared/host/host-side-chat-drawer";
 import type { SwarmSnapshot } from "../swarm-shared/model";
 import type { PanelSizePreset } from "../swarm-shared/right-region";
-import {
-  NarrowDrawerSplitScreen,
-  TwoWindowsSyncedScreen,
-} from "./panel-frame-split-screens";
+import { NarrowDrawerSplitScreen, TwoWindowsSyncedScreen } from "./panel-frame-split-screens";
 
 export interface PanelFramePreset {
   swarm: SwarmSnapshot;
@@ -72,10 +64,7 @@ export function PanelFrameScreen({ preset }: { preset: PanelFramePreset }) {
         isReviewOpen ? (
           <HostChangesStandIn onClose={() => setActiveRightPanel("none")} />
         ) : (
-          <ExampleExtensionPanel
-            onClose={() => setActiveRightPanel("none")}
-            swarm={preset.swarm}
-          />
+          <ExampleExtensionPanel onClose={() => setActiveRightPanel("none")} swarm={preset.swarm} />
         )
       }
       rightPanelTitle={isReviewOpen ? "Changes" : spec.title}
@@ -84,9 +73,7 @@ export function PanelFrameScreen({ preset }: { preset: PanelFramePreset }) {
       sessionTitle={preset.swarm.title}
       sideChatsCount={preset.mode === "with-side-chat" ? 3 : 0}
       sideChatsOpen={sideChatOpen}
-      sideDrawer={
-        <HostSideChatDrawer onHide={() => setSideChatOpen(false)} open={sideChatOpen} />
-      }
+      sideDrawer={<HostSideChatDrawer onHide={() => setSideChatOpen(false)} open={sideChatOpen} />}
       transcriptTurns={LEAD_TRANSCRIPT_TURNS}
       transcriptWorkingLabel="Lead"
     />

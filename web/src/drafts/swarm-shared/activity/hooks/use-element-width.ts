@@ -43,7 +43,9 @@ export function useElementSize(
       const width = Math.round(node.clientWidth);
       const height = Math.round(node.clientHeight);
       if (width > 0 && height > 0) {
-        setSize(prev => (prev.width === width && prev.height === height ? prev : { width, height }));
+        setSize(prev =>
+          prev.width === width && prev.height === height ? prev : { width, height }
+        );
       }
     };
     measure();

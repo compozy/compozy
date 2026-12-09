@@ -7,13 +7,7 @@
  * - `HostInvalidBlock`: matching quiet dashed placeholder with destructive tone on the
  *   leading glyph only, validation details disclosure, and Retry.
  */
-import {
-  Blocks,
-  ChevronRight,
-  RotateCcw,
-  TriangleAlert,
-  type LucideIcon,
-} from "@compozy/ui/icons";
+import { Blocks, ChevronRight, RotateCcw, TriangleAlert, type LucideIcon } from "@compozy/ui/icons";
 
 import { Button, MonoId, Skeleton, SkeletonRegion, SkeletonText } from "@compozy/ui";
 
@@ -214,9 +208,9 @@ export function HostInvalidBlock({
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <p className="m-0 text-small-body font-medium text-fg">Could not display block</p>
           <p className="m-0 text-micro leading-relaxed text-muted-foreground">
-            The extension sent invalid data for <MonoId value={blockType} />. Expected {expected}{" "}
-            at <MonoId value={fieldPath} />, received <MonoId value={received} />. Other blocks in
-            this panel are unaffected.
+            The extension sent invalid data for <MonoId value={blockType} />. Expected {expected} at{" "}
+            <MonoId value={fieldPath} />, received <MonoId value={received} />. Other blocks in this
+            panel are unaffected.
           </p>
         </div>
         {onRetry ? (

@@ -22,7 +22,7 @@ import { selectCounts } from "../swarm-shared/fixtures/selectors";
 import { goToState } from "../swarm-shared/go-to-state";
 import { useWindowWidth } from "../swarm-shared/host/hooks/use-window-width";
 import { buildHostKanbanSessions } from "../swarm-shared/host/host-example-adapters";
-import { COMPACT_MENUBAR_CLASS } from "../swarm-shared/host/host-session-window";
+import { COMPACT_MENUBAR_CLASS } from "../swarm-shared/host/host-window-constants";
 import type { SwarmSnapshot } from "../swarm-shared/model";
 
 const COLUMN_ORDER: readonly { id: SessionBoardColumnId; label: string }[] = [
@@ -136,7 +136,12 @@ export function SessionKanbanScreen({ swarm }: { swarm: SwarmSnapshot }) {
           size="sm"
           value="board"
         />
-        <Button onClick={() => toast("New session")} size="sm" type="button" variant="primary">
+        <Button
+          onClick={() => toast.message("New session")}
+          size="sm"
+          type="button"
+          variant="primary"
+        >
           <Plus aria-hidden="true" className="size-3.5" />
           New session
         </Button>
@@ -150,7 +155,9 @@ export function SessionKanbanScreen({ swarm }: { swarm: SwarmSnapshot }) {
         app="sessions"
         className={cn("h-full", compactMenubar && COMPACT_MENUBAR_CLASS)}
         glyph={<SquareKanban />}
-        leading={<WorkspaceBadge identity={{ kind: "project", name: "compozy" }} variant="chrome" />}
+        leading={
+          <WorkspaceBadge identity={{ kind: "project", name: "compozy" }} variant="chrome" />
+        }
         notifications={counts.needsOperator}
         scope="compozy"
         sessionBadge={counts.needsOperator}
@@ -162,10 +169,8 @@ export function SessionKanbanScreen({ swarm }: { swarm: SwarmSnapshot }) {
             board={board}
             collapsedColumns={collapsed}
             currentSessionId="sess-sw-lead"
-            onColumnCollapsedChange={(id, next) =>
-              setCollapsed(prev => ({ ...prev, [id]: next }))
-            }
-            onOpen={session => toast(`Open session: ${session.name || session.id}`)}
+            onColumnCollapsedChange={(id, next) => setCollapsed(prev => ({ ...prev, [id]: next }))}
+            onOpen={session => toast.message(`Open session: ${session.name || session.id}`)}
           />
         </SessionBoardCardSlot>
       </DraftShell>

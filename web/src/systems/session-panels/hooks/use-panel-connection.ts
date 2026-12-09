@@ -13,11 +13,7 @@ import {
 } from "../adapters/session-panels-api";
 import { panelFailure, panelReconnectDelay, type PanelSessionContext } from "../lib/panel-session";
 import { createPanelSessionStore, type PanelSessionStore } from "../stores/panel-session-store";
-import {
-  PANEL_HOST_CAPABILITIES,
-  PANEL_PROTOCOL_VERSION,
-  type PanelViewFrame,
-} from "../types";
+import { PANEL_HOST_CAPABILITIES, PANEL_PROTOCOL_VERSION, type PanelViewFrame } from "../types";
 
 /** Control events that the daemon accepts whatever the program declares (`_dx.md` "Transport"). */
 const CONTROL_HANDLERS = new Set(["resync", "visibility"]);
@@ -128,8 +124,7 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
     );
     const identity = session;
     const live = () =>
-      sessionRef.current === identity &&
-      identity.epoch === store.getSnapshot().context.openEpoch;
+      sessionRef.current === identity && identity.epoch === store.getSnapshot().context.openEpoch;
     const onFrame = (event: Event) => {
       if (!(event instanceof MessageEvent) || !live()) return;
       let frame: PanelViewFrame;

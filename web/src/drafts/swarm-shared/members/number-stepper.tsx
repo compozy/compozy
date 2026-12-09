@@ -1,5 +1,5 @@
 /**
- * Number stepper input ported from AffectUI `number-input-clean.tsx` onto Compozy tokens
+ * Number stepper input ported from AffectUI `number-input-clean.tsx` onto CompozyOS tokens
  * and `@compozy/ui/icons`. Supports unit labels, hold-to-repeat `-` / `+`, Arrow/Page/Home/End
  * spinbutton keyboard controls, locale formatting, and inline error-in-place without layout shift.
  */
@@ -81,6 +81,78 @@ function StepButton({
   );
 }
 
+/** Mobile keyboard hint: negatives need text, fractions need decimals, else digits only. */
+function inputModeFor(
+  lo: number,
+  stepSize: number,
+  hasDecimals: boolean
+): "text" | "decimal" | "numeric" {
+  if (lo < 0) return "text";
+  if (!Number.isInteger(stepSize) || hasDecimals) return "decimal";
+  return "numeric";
+}
+
+function finiteOrUndefined(value: number): number | undefined {
+  return Number.isFinite(value) ? value : undefined;
+}
+
+/** Spinbutton value attributes; unbounded limits and an empty draft stay unset. */
+function spinbuttonAria(num: number | null, shown: string, lo: number, hi: number, unit?: string) {
+  const unitSuffix = unit ? ` ${unit}` : "";
+  return {
+    "aria-valuemax": finiteOrUndefined(hi),
+    "aria-valuemin": finiteOrUndefined(lo),
+    "aria-valuenow": num ?? undefined,
+    "aria-valuetext": num === null ? undefined : `${shown}${unitSuffix}`,
+  };
+}
+
+/** Field label with the optional marker on the right. */
+function StepperLabel({
+  inputId,
+  label,
+  optionalLabel,
+}: {
+  inputId: string;
+  label: ReactNode;
+  optionalLabel?: string;
+}) {
+  return (
+    <div className="flex items-baseline justify-between gap-2">
+      <label className="text-form-label font-medium text-fg-strong" htmlFor={inputId}>
+        {label}
+      </label>
+      {optionalLabel ? <span className="text-micro text-subtle">{optionalLabel}</span> : null}
+    </div>
+  );
+}
+
+function StepperMessage({
+  id,
+  invalid,
+  testId,
+  children,
+}: {
+  id: string;
+  invalid: boolean;
+  testId?: string;
+  children: ReactNode;
+}) {
+  return (
+    <p
+      aria-live={invalid ? "polite" : undefined}
+      className={cn(
+        "m-0 text-form-hint leading-snug whitespace-normal",
+        invalid ? "text-destructive" : "text-muted-foreground"
+      )}
+      data-testid={testId ? `${testId}-message` : undefined}
+      id={id}
+    >
+      {children}
+    </p>
+  );
+}
+
 export function NumberStepper({
   id,
   label,
@@ -91,7 +163,7 @@ export function NumberStepper({
   step = 1,
   largeStep,
   unit,
-  placeholder,
+  placeholder = "",
   hint,
   error,
   optionalLabel,
@@ -103,7 +175,23 @@ export function NumberStepper({
   const inputId = id ?? `${autoId}-input`;
   const messageId = `${autoId}-message`;
 
-  const stepper = useNumberStepper({
+  const {
+    inputRef,
+    num,
+    shown,
+    atMin,
+    atMax,
+    marks,
+    stepSize,
+    lo,
+    hi,
+    startHold,
+    stopHold,
+    nudge,
+    commitDraft,
+    handleInputChange,
+    handleKeyDown,
+  } = useNumberStepper({
     value,
     onValueChange,
     min,
@@ -115,11 +203,7 @@ export function NumberStepper({
 
   const invalid = Boolean(error);
   const message = error ?? hint ?? null;
-  const displayWidthCh = Math.max(2, (stepper.shown || placeholder || "").length);
-  const valueText =
-    stepper.num === null
-      ? undefined
-      : `${stepper.shown}${unit ? ` ${unit}` : ""}`;
+  const displayWidthCh = Math.max(2, (shown || placeholder).length);
 
   return (
     <div
@@ -127,14 +211,7 @@ export function NumberStepper({
       data-invalid={invalid || undefined}
       data-slot="swarm-number-stepper"
     >
-      <div className="flex items-baseline justify-between gap-2">
-        <label className="text-form-label font-medium text-fg-strong" htmlFor={inputId}>
-          {label}
-        </label>
-        {optionalLabel ? (
-          <span className="text-micro text-subtle">{optionalLabel}</span>
-        ) : null}
-      </div>
+      <StepperLabel inputId={inputId} label={label} optionalLabel={optionalLabel} />
 
       <div
         className={cn(
@@ -146,80 +223,61 @@ export function NumberStepper({
         )}
         onPointerDown={event => {
           const target = event.target as HTMLElement;
-          if (target === stepper.inputRef.current || target.closest("button")) return;
+          if (target === inputRef.current || target.closest("button")) return;
           event.preventDefault();
-          stepper.inputRef.current?.focus();
+          inputRef.current?.focus();
         }}
       >
         <input
           aria-describedby={message ? messageId : undefined}
           aria-invalid={invalid || undefined}
-          aria-valuemax={Number.isFinite(stepper.hi) ? stepper.hi : undefined}
-          aria-valuemin={Number.isFinite(stepper.lo) ? stepper.lo : undefined}
-          aria-valuenow={stepper.num ?? undefined}
-          aria-valuetext={valueText}
+          {...spinbuttonAria(num, shown, lo, hi, unit)}
           autoComplete="off"
           autoCorrect="off"
           className="h-full min-w-4 max-w-full bg-transparent text-form-input font-medium text-fg-strong tabular-nums outline-none placeholder:font-normal placeholder:text-subtle"
           data-testid={testId}
           id={inputId}
-          inputMode={
-            stepper.lo < 0
-              ? "text"
-              : !Number.isInteger(stepper.stepSize) || stepper.marks.decimals
-                ? "decimal"
-                : "numeric"
-          }
-          onBlur={stepper.commitDraft}
-          onChange={event => stepper.handleInputChange(event.target.value)}
-          onKeyDown={stepper.handleKeyDown}
-          placeholder={placeholder}
-          ref={stepper.inputRef}
+          inputMode={inputModeFor(lo, stepSize, marks.decimals)}
+          onBlur={commitDraft}
+          onChange={event => handleInputChange(event.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder={placeholder || undefined}
+          ref={inputRef}
           role="spinbutton"
           spellCheck={false}
           style={{ width: `calc(${displayWidthCh}ch + 4px)` }}
           type="text"
-          value={stepper.shown}
+          value={shown}
         />
 
         {unit ? (
-          <span className="truncate text-form-input text-muted-foreground select-none">
-            {unit}
-          </span>
+          <span className="truncate text-form-input text-muted-foreground select-none">{unit}</span>
         ) : null}
 
         <span className="ml-auto flex shrink-0 items-center gap-0.5 pl-1">
           <StepButton
-            blocked={stepper.atMin}
+            blocked={atMin}
             dir={-1}
             inputId={inputId}
-            onKeyboardStep={stepper.nudge}
-            onStartHold={stepper.startHold}
-            onStopHold={stepper.stopHold}
+            onKeyboardStep={nudge}
+            onStartHold={startHold}
+            onStopHold={stopHold}
           />
           <StepButton
-            blocked={stepper.atMax}
+            blocked={atMax}
             dir={1}
             inputId={inputId}
-            onKeyboardStep={stepper.nudge}
-            onStartHold={stepper.startHold}
-            onStopHold={stepper.stopHold}
+            onKeyboardStep={nudge}
+            onStartHold={startHold}
+            onStopHold={stopHold}
           />
         </span>
       </div>
 
       {message ? (
-        <p
-          aria-live={invalid ? "polite" : undefined}
-          className={cn(
-            "m-0 text-form-hint leading-snug whitespace-normal",
-            invalid ? "text-destructive" : "text-muted-foreground"
-          )}
-          data-testid={testId ? `${testId}-message` : undefined}
-          id={messageId}
-        >
+        <StepperMessage id={messageId} invalid={invalid} testId={testId}>
           {message}
-        </p>
+        </StepperMessage>
       ) : null}
     </div>
   );

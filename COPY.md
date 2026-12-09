@@ -342,19 +342,19 @@ A session message is a prompt one agent session sends to another; a reply wake b
 
 ### Swarm Terms
 
-| Term | Use |
-| --- | --- |
-| Swarm | The lead, members, and shared feed for one objective |
-| Lead | The session that started the swarm |
-| Member | A session added to the swarm |
-| Helper | A member added by another member |
-| Objective | The outcome supplied with `/swarm` |
-| Assignment | The member's title and brief |
-| Messages | The numbered feed. Cite an entry as `#12` |
-| Mention | `@name`, `@group`, or `@all` |
-| Standing by | A live member with no running turn |
-| Retired | A member that permanently left the swarm |
-| Capture | An image attached to a message |
+| Term        | Use                                                  |
+| ----------- | ---------------------------------------------------- |
+| Swarm       | The lead, members, and shared feed for one objective |
+| Lead        | The session that started the swarm                   |
+| Member      | A session added to the swarm                         |
+| Helper      | A member added by another member                     |
+| Objective   | The outcome supplied with `/swarm`                   |
+| Assignment  | The member's title and brief                         |
+| Messages    | The numbered feed. Cite an entry as `#12`            |
+| Mention     | `@name`, `@group`, or `@all`                         |
+| Standing by | A live member with no running turn                   |
+| Retired     | A member that permanently left the swarm             |
+| Capture     | An image attached to a message                       |
 
 ### Session List Organization Terms
 

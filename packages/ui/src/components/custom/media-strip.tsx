@@ -63,7 +63,21 @@ export function MediaStrip({
   onHoverIndex,
   className,
 }: MediaStripProps) {
-  const roving = useMediaStripRoving({
+  // Destructured so the compiler does not treat every field as part of the strip ref.
+  const {
+    activeIndex,
+    canScrollLeft,
+    canScrollRight,
+    clippedIds,
+    failedSrcs,
+    stripRef,
+    registerTile,
+    selectAt,
+    markSrcFailed,
+    clearSrcFailed,
+    handleKeyDown,
+    handleScroll,
+  } = useMediaStripRoving({
     items,
     selectedIndex,
     defaultSelectedIndex,
@@ -84,38 +98,36 @@ export function MediaStrip({
         className
       )}
       data-slot="media-strip"
-      onKeyDown={roving.handleKeyDown}
-      onScroll={roving.handleScroll}
-      ref={roving.stripRef}
+      onKeyDown={handleKeyDown}
+      onScroll={handleScroll}
+      ref={stripRef}
       role="group"
-      style={edgeMaskStyle(roving.canScrollLeft, roving.canScrollRight)}
+      style={edgeMaskStyle(canScrollLeft, canScrollRight)}
     >
       {items.map((item, index) => (
         <MediaStripTile
-          hideFoot={roving.clippedIds.has(item.id)}
+          hideFoot={clippedIds.has(item.id)}
           index={index}
           item={item}
           key={item.id}
           onActivate={() => onActivateItem?.(index, item)}
           onHoverChange={hovering => onHoverIndex?.(hovering ? index : null)}
           onImageError={() => {
-            if (item.src) roving.markSrcFailed(item.src);
+            if (item.src) markSrcFailed(item.src);
           }}
           onRetry={
             onRetryItem
               ? () => {
-                  roving.clearSrcFailed(item.src);
+                  clearSrcFailed(item.src);
                   onRetryItem(item);
                 }
               : undefined
           }
-          onSelect={() => roving.selectAt(index, false)}
-          runtimeFailed={Boolean(item.src && roving.failedSrcs.has(item.src))}
+          onSelect={() => selectAt(index, false)}
+          runtimeFailed={Boolean(item.src && failedSrcs.has(item.src))}
           scale={solo ? "solo" : featureLast && index === items.length - 1 ? "featured" : "regular"}
-          selection={
-            roving.activeIndex === index ? "selected" : pairedIndex === index ? "paired" : "none"
-          }
-          tileRef={roving.registerTile(item.id)}
+          selection={activeIndex === index ? "selected" : pairedIndex === index ? "paired" : "none"}
+          tileRef={registerTile(item.id)}
           total={items.length}
         />
       ))}

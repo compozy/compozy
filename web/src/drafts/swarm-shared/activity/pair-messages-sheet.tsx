@@ -1,6 +1,6 @@
 /**
  * Message list shown under the Mention Graph or Mention Matrix when an edge or node is selected.
- * Reuses `FeedMessageRow` so every message renders with Compozy `<Markdown>`, `#n` citations,
+ * Reuses `FeedMessageRow` so every message renders with CompozyOS `<Markdown>`, `#n` citations,
  * and `AgentAvatar`.
  */
 import { ArrowRight, ArrowUpRight, X } from "@compozy/ui/icons";

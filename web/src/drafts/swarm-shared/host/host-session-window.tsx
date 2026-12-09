@@ -6,7 +6,7 @@
  * automatically switch the panel to drawer form covering the full window without squishing.
  */
 import { MessageSquare } from "@compozy/ui/icons";
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { cn, type TopbarSlotValue } from "@compozy/ui";
 
@@ -23,27 +23,17 @@ import {
 import type { LeadTranscriptTurn } from "../fixtures/sessions";
 import type { PanelSizePreset } from "../right-region";
 import { AnnotatedSessionRail, type AnnotatedSessionRailProps } from "./annotated-session-rail";
-import { useWindowWidth } from "./hooks/use-window-width";
+import { useHostWindowLayout } from "./hooks/use-host-window-layout";
 import type { ExtensionPanelSpec, RightRegionActivePanel } from "./host-model";
 import { HostRightRegion } from "./host-right-region";
+import {
+  COMPACT_MENUBAR_CLASS,
+  DEFAULT_HOST_COMPOSER_PLACEHOLDER,
+  DEFAULT_SIBLING_TAB_TITLE,
+} from "./host-window-constants";
 import { SessionHeadActions } from "./session-head-actions";
 
-export const DEFAULT_HOST_COMPOSER_PLACEHOLDER = "Message session or type / for commands…";
-export const DEFAULT_SIBLING_TAB_TITLE = "Topbar PR chip (web slice)";
-
-export const COMPACT_MENUBAR_CLASS = [
-  "[&_[data-slot=os-menubar-safe-area]]:gap-1.5",
-  "[&_[data-slot=os-menubar-menus]]:hidden",
-  "[&_[data-slot=os-menubar-identity]+span]:hidden",
-  "[&_[data-slot=os-menubar-logo]]:shrink-0",
-  "[&_[data-slot=os-menubar-workspace]]:shrink-0",
-  "[&_[data-slot=os-menubar-workspace]]:whitespace-nowrap",
-  "[&_[data-slot=os-menubar-tray]]:shrink-0",
-].join(" ");
-
-const SHELL_COMPACT_MENUBAR_PX = 640;
-const RAIL_AUTO_HIDE_BREAKPOINT_PX = 640;
-const SIDE_DRAWER_MIN_WINDOW_PX = 900;
+/** Docked side-chat drawer width beside the transcript. */
 const SIDE_DRAWER_WIDTH_PX = 368;
 
 /**
@@ -112,6 +102,52 @@ export interface HostSessionWindowProps {
   overlay?: ReactNode;
 }
 
+function hostTabsFor(
+  customTabs: readonly DraftTab[] | undefined,
+  sessionTitle: string,
+  sessionIcon: ReactNode,
+  sessionBadge: number
+): readonly DraftTab[] {
+  if (customTabs) return customTabs;
+  return [
+    { id: "active-session", title: sessionTitle, glyph: sessionIcon, pending: sessionBadge },
+    { id: "sibling-tab", title: DEFAULT_SIBLING_TAB_TITLE },
+  ];
+}
+
+function primaryPanelOpener(
+  extensionPanels: readonly ExtensionPanelSpec[],
+  onToggleRightPanel: (next: RightRegionActivePanel) => void
+): (() => void) | undefined {
+  const primaryPanelId = extensionPanels[0]?.id;
+  return primaryPanelId ? () => onToggleRightPanel(primaryPanelId) : undefined;
+}
+
+/** Lead transcript turns, optional notice, and the working line. */
+function HostTranscript({
+  turns,
+  notice,
+  workingLabel,
+}: {
+  turns: readonly LeadTranscriptTurn[];
+  notice?: ReactNode;
+  workingLabel: string | null;
+}) {
+  return (
+    <TranscriptColumn>
+      {turns.map(turn =>
+        turn.role === "user" ? (
+          <UserTurn key={turn.id}>{turn.text}</UserTurn>
+        ) : (
+          <AgentTurn key={turn.id}>{turn.text}</AgentTurn>
+        )
+      )}
+      {notice}
+      {workingLabel ? <WorkingLine who={workingLabel} /> : null}
+    </TranscriptColumn>
+  );
+}
+
 export function HostSessionWindow({
   sessionTitle,
   sessionIcon,
@@ -143,30 +179,23 @@ export function HostSessionWindow({
   composerAbove,
   overlay,
 }: HostSessionWindowProps) {
-  const [railOpen, setRailOpen] = useState(!railClosed);
   const [inspectorOpen, setInspectorOpen] = useState(false);
-  const shellRef = useRef<HTMLDivElement>(null);
-  const windowBodyRef = useRef<HTMLDivElement>(null);
-  const [overlayHost, setOverlayHost] = useState<HTMLDivElement | null>(null);
-  const shellWidth = useWindowWidth(shellRef);
-  const windowWidth = useWindowWidth(windowBodyRef);
+  const {
+    shellRef,
+    windowBodyRef,
+    windowWidth,
+    overlayHost,
+    setOverlayHost,
+    toggleRail,
+    compactMenubar,
+    showRail,
+    showDockedSideDrawer,
+  } = useHostWindowLayout({
+    railClosed,
+    wantsSideDrawer: Boolean(sideDrawer) && sideChatsOpen,
+  });
 
-  const compactMenubar = shellWidth !== null && shellWidth < SHELL_COMPACT_MENUBAR_PX;
-  const showRail = railOpen && (windowWidth === null || windowWidth >= RAIL_AUTO_HIDE_BREAKPOINT_PX);
-  const showDockedSideDrawer =
-    Boolean(sideDrawer) &&
-    sideChatsOpen &&
-    (windowWidth === null || windowWidth >= SIDE_DRAWER_MIN_WINDOW_PX);
-
-  const tabs: readonly DraftTab[] = customTabs ?? [
-    {
-      id: "active-session",
-      title: sessionTitle,
-      glyph: sessionIcon,
-      pending: sessionBadge,
-    },
-    { id: "sibling-tab", title: DEFAULT_SIBLING_TAB_TITLE },
-  ];
+  const tabs = hostTabsFor(customTabs, sessionTitle, sessionIcon, sessionBadge);
 
   const topbar: TopbarSlotValue = {
     actions: (
@@ -177,7 +206,7 @@ export function HostSessionWindow({
         inspectorOpen={inspectorOpen}
         narrowMode={narrowHead}
         onToggleInspector={() => setInspectorOpen(prev => !prev)}
-        onToggleRail={() => setRailOpen(prev => !prev)}
+        onToggleRail={toggleRail}
         onToggleRightPanel={onToggleRightPanel}
         onToggleSideChats={onToggleSideChats}
         railOpen={showRail}
@@ -188,8 +217,6 @@ export function HostSessionWindow({
     ),
   };
 
-  const primaryPanelId = extensionPanels[0]?.id ?? "none";
-
   return (
     <div className="h-dvh w-full overflow-hidden" ref={shellRef}>
       <DraftShell
@@ -197,7 +224,9 @@ export function HostSessionWindow({
         app="sessions"
         className={cn("h-full", compactMenubar && COMPACT_MENUBAR_CLASS)}
         glyph={<MessageSquare />}
-        leading={<WorkspaceBadge identity={{ kind: "project", name: projectName }} variant="chrome" />}
+        leading={
+          <WorkspaceBadge identity={{ kind: "project", name: projectName }} variant="chrome" />
+        }
         notifications={notifications}
         overlay={overlay}
         scope={projectName}
@@ -206,61 +235,49 @@ export function HostSessionWindow({
         title={sessionTitle}
         topbar={topbar}
       >
-      <div
-        className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
-        ref={windowBodyRef}
-      >
-        {showRail ? (
-          <AnnotatedSessionRail
-            {...rail}
-            onOpenPanel={
-              primaryPanelId !== "none" ? () => onToggleRightPanel(primaryPanelId) : undefined
-            }
-          />
-        ) : null}
-        <div
-          className={
-            showRail
-              ? "flex min-h-0 min-w-0 flex-1 overflow-hidden border-l border-line"
-              : "flex min-h-0 min-w-0 flex-1 overflow-hidden"
-          }
-        >
-          <HostRightRegion
-            onPanelOpenChange={open => {
-              if (!open) onToggleRightPanel("none");
-            }}
-            overlayContainer={overlayHost}
-            panel={rightPanelNode}
-            panelOpen={activeRightPanel !== "none"}
-            panelSize={panelSize}
-            panelTitle={rightPanelTitle}
-            sideDrawer={showDockedSideDrawer ? sideDrawer : undefined}
-            sideDrawerWidthPx={showDockedSideDrawer ? SIDE_DRAWER_WIDTH_PX : 0}
-            windowWidth={windowWidth}
+        <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden" ref={windowBodyRef}>
+          {showRail ? (
+            <AnnotatedSessionRail
+              {...rail}
+              onOpenPanel={primaryPanelOpener(extensionPanels, onToggleRightPanel)}
+            />
+          ) : null}
+          <div
+            className={cn(
+              "flex min-h-0 min-w-0 flex-1 overflow-hidden",
+              showRail && "border-l border-line"
+            )}
           >
-            <TranscriptColumn>
-              {transcriptTurns.map(turn =>
-                turn.role === "user" ? (
-                  <UserTurn key={turn.id}>{turn.text}</UserTurn>
-                ) : (
-                  <AgentTurn key={turn.id}>{turn.text}</AgentTurn>
-                )
-              )}
-              {transcriptNotice}
-              {transcriptWorkingLabel ? <WorkingLine who={transcriptWorkingLabel} /> : null}
-            </TranscriptColumn>
-            <HostComposer above={composerAbove} placeholder={composerPlaceholder}>
-              {composerValue}
-            </HostComposer>
-          </HostRightRegion>
+            <HostRightRegion
+              onPanelOpenChange={open => {
+                if (!open) onToggleRightPanel("none");
+              }}
+              overlayContainer={overlayHost}
+              panel={rightPanelNode}
+              panelOpen={activeRightPanel !== "none"}
+              panelSize={panelSize}
+              panelTitle={rightPanelTitle}
+              sideDrawer={showDockedSideDrawer ? sideDrawer : undefined}
+              sideDrawerWidthPx={showDockedSideDrawer ? SIDE_DRAWER_WIDTH_PX : 0}
+              windowWidth={windowWidth}
+            >
+              <HostTranscript
+                notice={transcriptNotice}
+                turns={transcriptTurns}
+                workingLabel={transcriptWorkingLabel}
+              />
+              <HostComposer above={composerAbove} placeholder={composerPlaceholder}>
+                {composerValue}
+              </HostComposer>
+            </HostRightRegion>
+          </div>
+          <div
+            className="contain-paint pointer-events-none absolute inset-0 z-40 [&:not(:empty)]:pointer-events-auto"
+            data-slot="host-window-drawer-overlay"
+            ref={setOverlayHost}
+          />
         </div>
-        <div
-          className="contain-paint pointer-events-none absolute inset-0 z-40 [&:not(:empty)]:pointer-events-auto"
-          data-slot="host-window-drawer-overlay"
-          ref={setOverlayHost}
-        />
-      </div>
-    </DraftShell>
+      </DraftShell>
     </div>
   );
 }

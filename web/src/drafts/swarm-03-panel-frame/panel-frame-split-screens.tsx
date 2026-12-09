@@ -16,23 +16,13 @@ import { toast, useTopbarSlot, type TopbarSlotValue } from "@compozy/ui";
 import { OsWindowSurface } from "@/systems/os/components/os-window-surface";
 import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
 
-import {
-  AgentTurn,
-  TranscriptColumn,
-  UserTurn,
-  WorkingLine,
-} from "../always-on-agents-shared/transcript";
-import { LEAD_TRANSCRIPT_TURNS } from "../swarm-shared/fixtures/sessions";
 import { selectCounts } from "../swarm-shared/fixtures/selectors";
+import { CompactLeadTranscript } from "../swarm-shared/host/compact-lead-transcript";
 import { useSyncTwoWindows } from "../swarm-shared/host/hooks/use-sync-two-windows";
 import { swarmPanelSpec } from "../swarm-shared/host/host-example-adapters";
 import { ExampleExtensionPanel } from "../swarm-shared/host/host-example-content";
 import type { RightRegionActivePanel } from "../swarm-shared/host/host-model";
 import { HostRightRegion } from "../swarm-shared/host/host-right-region";
-import {
-  DEFAULT_HOST_COMPOSER_PLACEHOLDER,
-  HostComposer,
-} from "../swarm-shared/host/host-session-window";
 import { HostSplitDeskShell } from "../swarm-shared/host/host-split-desk-shell";
 import { SessionHeadActions } from "../swarm-shared/host/session-head-actions";
 import type { SwarmSnapshot } from "../swarm-shared/model";
@@ -41,24 +31,6 @@ import type { SwarmTabId } from "../swarm-shared/swarm-tabs";
 function WindowTopbarSlot({ value }: { value: TopbarSlotValue }) {
   useTopbarSlot(value);
   return null;
-}
-
-function CompactLeadTranscript() {
-  return (
-    <>
-      <TranscriptColumn className="px-4 py-4">
-        {LEAD_TRANSCRIPT_TURNS.map(turn =>
-          turn.role === "user" ? (
-            <UserTurn key={turn.id}>{turn.text}</UserTurn>
-          ) : (
-            <AgentTurn key={turn.id}>{turn.text}</AgentTurn>
-          )
-        )}
-        <WorkingLine who="Lead" />
-      </TranscriptColumn>
-      <HostComposer placeholder={DEFAULT_HOST_COMPOSER_PLACEHOLDER} />
-    </>
-  );
 }
 
 export function NarrowDrawerSplitScreen({ swarm }: { swarm: SwarmSnapshot }) {
@@ -73,7 +45,7 @@ export function NarrowDrawerSplitScreen({ swarm }: { swarm: SwarmSnapshot }) {
         activeRightPanel={activeRightPanel}
         extensionPanels={[spec]}
         onToggleRightPanel={setActiveRightPanel}
-        onToggleSideChats={() => toast("Side chats toggled")}
+        onToggleSideChats={() => toast.message("Side chats toggled")}
         railOpen={false}
       />
     ),
@@ -86,7 +58,9 @@ export function NarrowDrawerSplitScreen({ swarm }: { swarm: SwarmSnapshot }) {
         <OsWindowSurface
           focused={false}
           glyph={<Terminal />}
-          leading={<WorkspaceBadge identity={{ kind: "project", name: "compozy" }} variant="chrome" />}
+          leading={
+            <WorkspaceBadge identity={{ kind: "project", name: "compozy" }} variant="chrome" />
+          }
           onClose={() => undefined}
           onUnsplit={() => undefined}
           title="Terminal"
@@ -96,7 +70,7 @@ export function NarrowDrawerSplitScreen({ swarm }: { swarm: SwarmSnapshot }) {
               ~/Dev/compozy/compozy (feat/billing-ledger)
             </span>
             <span>$ go test ./internal/billing/...</span>
-            <span className="text-muted-foreground">ok  compozy/internal/billing  0.412s</span>
+            <span className="text-muted-foreground">ok compozy/internal/billing 0.412s</span>
           </div>
         </OsWindowSurface>
       }
@@ -107,7 +81,9 @@ export function NarrowDrawerSplitScreen({ swarm }: { swarm: SwarmSnapshot }) {
         <OsWindowSurface
           focused
           glyph={<MessageSquare />}
-          leading={<WorkspaceBadge identity={{ kind: "project", name: "compozy" }} variant="chrome" />}
+          leading={
+            <WorkspaceBadge identity={{ kind: "project", name: "compozy" }} variant="chrome" />
+          }
           onClose={() => undefined}
           onUnsplit={() => undefined}
           title={swarm.title}
@@ -119,10 +95,7 @@ export function NarrowDrawerSplitScreen({ swarm }: { swarm: SwarmSnapshot }) {
               if (!open) setActiveRightPanel("none");
             }}
             panel={
-              <ExampleExtensionPanel
-                onClose={() => setActiveRightPanel("none")}
-                swarm={swarm}
-              />
+              <ExampleExtensionPanel onClose={() => setActiveRightPanel("none")} swarm={swarm} />
             }
             panelOpen={activeRightPanel !== "none"}
             panelTitle={spec.title}
@@ -180,7 +153,7 @@ function SyncedSessionPane({
         activeRightPanel={open ? spec.id : "none"}
         extensionPanels={[spec]}
         onToggleRightPanel={next => onToggleOpen(next === spec.id)}
-        onToggleSideChats={() => toast("Side chats toggled")}
+        onToggleSideChats={() => toast.message("Side chats toggled")}
         railOpen={false}
       />
     ),

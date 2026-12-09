@@ -4,13 +4,11 @@
  * `@tanstack/react-virtual` feed (`useVirtualFeed`), right-edge `MessageTrailRail`,
  * and `FeedComposer`.
  */
-import { ArrowDown, ChevronUp, MessageSquare, SearchX, X } from "@compozy/ui/icons";
 import { useState } from "react";
 
-import { Button, Empty, cn, toast } from "@compozy/ui";
+import { toast } from "@compozy/ui";
 
 import { FeedComposer } from "../swarm-shared/feed-composer";
-import { FeedMessageRow } from "../swarm-shared/feed-message-row";
 import {
   useMessagesFeedState,
   type MessagesKindFilter,
@@ -20,8 +18,14 @@ import { MessageTrailRail } from "../swarm-shared/message-trail-rail";
 import type { SwarmMessage, SwarmSnapshot } from "../swarm-shared/model";
 import { SwarmPanel } from "../swarm-shared/swarm-panel";
 import type { SwarmRailPreset } from "../swarm-shared/swarm-rail";
-import { dayDividerLabel, dayKeyForIso } from "../swarm-shared/swarm-time";
 import { SwarmWindow } from "../swarm-shared/swarm-window";
+import {
+  ActiveFilterBar,
+  CitationJumpBanner,
+  JumpToNewestButton,
+  MessagesEmptyState,
+  MessagesViewport,
+} from "./messages-feed-parts";
 import { MessagesToolbar } from "./messages-toolbar";
 
 export interface MessagesPreset {
@@ -45,20 +49,14 @@ export interface MessagesPreset {
   railPreset?: SwarmRailPreset;
 }
 
-const RUN_GAP_MS = 5 * 60 * 1000;
+const KIND_BANNER_LABEL: Partial<Record<MessagesKindFilter, string>> = {
+  mentions_me: "Mentions me",
+  blocked: "Blocked",
+  done: "Done",
+  error: "Errors",
+};
 
-function sameRecipients(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false;
-  return a.every((name, idx) => name === b[idx]);
-}
-
-function isSameAuthorRun(prev: SwarmMessage | undefined, curr: SwarmMessage): boolean {
-  if (!prev) return false;
-  if (prev.kind === "system" || curr.kind === "system") return false;
-  if (prev.author.name !== curr.author.name || prev.author.kind !== curr.author.kind) return false;
-  return Math.abs(Date.parse(curr.time) - Date.parse(prev.time)) <= RUN_GAP_MS;
-}
-
+/** Initial row height guess for the virtualizer before a row is measured. */
 function estimateMessageHeight(msg: SwarmMessage): number {
   if (msg.kind === "system") return 34;
   if (msg.text.length > 2000) return 245;
@@ -67,10 +65,60 @@ function estimateMessageHeight(msg: SwarmMessage): number {
   return 78;
 }
 
+/** A finished swarm keeps its state; a live swarm reflects the operator's pause toggle. */
+function effectiveSwarmFor(swarm: SwarmSnapshot, paused: boolean): SwarmSnapshot {
+  if (swarm.state === "finished") return swarm;
+  return {
+    ...swarm,
+    state: paused ? "paused" : "open",
+    pauseCause: paused ? (swarm.pauseCause ?? "operator") : undefined,
+  };
+}
+
+/** Filter summary shown above the feed, or null while a search query owns the view. */
+function activeFilterLabel(
+  focusedMember: string | null,
+  kindFilter: MessagesKindFilter,
+  searchQuery: string
+): string | null {
+  if (searchQuery.trim().length > 0) return null;
+  const parts = [focusedMember ? `@${focusedMember}` : null, KIND_BANNER_LABEL[kindFilter]];
+  const label = parts.filter(Boolean).join(" · ");
+  return label.length > 0 ? label : null;
+}
+
 export function MessagesScreen({ preset }: { preset: MessagesPreset }) {
   const [panelOpen, setPanelOpen] = useState(true);
 
-  const feed = useMessagesFeedState({
+  const {
+    messages,
+    visibleMessages,
+    earlierCount,
+    bySeq,
+    paused,
+    focusedMember,
+    kindFilter,
+    searchQuery,
+    hasActiveFilter,
+    matchCount,
+    focusedMatchCount,
+    unreadFromSeq,
+    unreadCount,
+    markedSeq,
+    flashingSeq,
+    liveMembers,
+    mentionCandidates,
+    setKindFilter,
+    setSearchQuery,
+    toggleMemberFilter,
+    clearFilters,
+    loadOlder,
+    togglePaused,
+    markCited,
+    clearMark,
+    clearUnread,
+    sendMessage,
+  } = useMessagesFeedState({
     swarm: preset.swarm,
     initialMessages: preset.messages,
     earlierMessages: preset.earlierMessages,
@@ -83,8 +131,20 @@ export function MessagesScreen({ preset }: { preset: MessagesPreset }) {
     stoppedMembers: preset.stoppedMembers,
   });
 
-  const virtual = useVirtualFeed({
-    items: feed.visibleMessages,
+  const {
+    scrollRef,
+    virtualizer,
+    virtualItems,
+    totalSize,
+    visibleKeys,
+    activeKey,
+    isAtEnd,
+    newBelowCount,
+    scrollToKey,
+    scrollToBottom,
+    handleScroll,
+  } = useVirtualFeed({
+    items: visibleMessages,
     getKey: item => item.id,
     estimateSize: estimateMessageHeight,
     initialScrolledUp: preset.initialScrolledUp,
@@ -96,285 +156,113 @@ export function MessagesScreen({ preset }: { preset: MessagesPreset }) {
 
   const handleJumpToSeq = (seq: number) => {
     const key = `msg-${seq}`;
-    const jumped = virtual.scrollToKey(key, "center");
-    if (!jumped) {
-      feed.loadOlder();
-      feed.clearFilters();
-      requestAnimationFrame(() => virtual.scrollToKey(key, "center"));
+    if (!scrollToKey(key, "center")) {
+      loadOlder();
+      clearFilters();
+      requestAnimationFrame(() => scrollToKey(key, "center"));
     }
-    feed.markCited(seq);
+    markCited(seq);
   };
 
   const handleJumpToKey = (key: string) => {
-    virtual.scrollToKey(key, "center");
+    scrollToKey(key, "center");
     const seq = Number(key.replace("msg-", ""));
-    if (Number.isFinite(seq)) feed.markCited(seq);
+    if (Number.isFinite(seq)) markCited(seq);
   };
 
   const handleJumpToNewest = () => {
-    virtual.scrollToBottom();
-    feed.clearUnread();
+    scrollToBottom();
+    clearUnread();
   };
 
-  const effectiveSwarm: SwarmSnapshot =
-    preset.swarm.state === "finished"
-      ? preset.swarm
-      : {
-          ...preset.swarm,
-          state: feed.paused ? "paused" : "open",
-          pauseCause: feed.paused ? (preset.swarm.pauseCause ?? "operator") : undefined,
-        };
-  const showToolbar =
-    feed.messages.length > 0 || feed.earlierCount > 0 || feed.hasActiveFilter;
+  const effectiveSwarm = effectiveSwarmFor(preset.swarm, paused);
   const isFinished = effectiveSwarm.state === "finished";
-  const kindBannerLabel =
-    feed.kindFilter === "mentions_me"
-      ? "Mentions me"
-      : feed.kindFilter === "blocked"
-        ? "Blocked"
-        : feed.kindFilter === "done"
-          ? "Done"
-          : feed.kindFilter === "error"
-            ? "Errors"
-            : null;
-  const activeFilterParts = [
-    feed.focusedMember ? `@${feed.focusedMember}` : null,
-    kindBannerLabel,
-  ].filter(Boolean);
-  const showActiveFilterBar = activeFilterParts.length > 0 && feed.searchQuery.trim().length === 0;
+  const noMessages = messages.length === 0 && earlierCount === 0 && !hasActiveFilter;
+  const filterLabel = activeFilterLabel(focusedMember, kindFilter, searchQuery);
 
   const panel = (
     <SwarmPanel
       footer={
         isFinished ? undefined : (
           <FeedComposer
-            candidates={feed.mentionCandidates}
+            candidates={mentionCandidates}
             defaultMenuOpen={preset.defaultMentionMenuOpen}
             initialDraft={preset.initialDraft}
-            onSend={feed.sendMessage}
-            paused={feed.paused}
+            onSend={sendMessage}
+            paused={paused}
           />
         )
       }
       headerProps={{
-        onMessageEveryone: () => toast("Composer ready to message everyone."),
-        onPauseToggle: isFinished ? undefined : feed.togglePaused,
-        onSelectMember: member => feed.toggleMemberFilter(member.name),
+        onMessageEveryone: () => toast.message("Composer ready to message everyone."),
+        onPauseToggle: isFinished ? undefined : togglePaused,
+        onSelectMember: member => toggleMemberFilter(member.name),
       }}
       onClose={() => setPanelOpen(false)}
       scrollBody={false}
       swarm={effectiveSwarm}
       tab="messages"
-      unreadMessages={feed.unreadCount}
+      unreadMessages={unreadCount}
     >
       <div className="flex min-h-0 flex-1 flex-col">
-        {showToolbar ? (
+        {noMessages ? null : (
           <MessagesToolbar
-            focusedMatchCount={feed.focusedMatchCount}
-            focusedMember={feed.focusedMember}
-            kindFilter={feed.kindFilter}
-            matchCount={feed.matchCount}
-            members={feed.liveMembers}
-            onSearchChange={feed.setSearchQuery}
-            onSelectKind={feed.setKindFilter}
-            onSelectMember={feed.toggleMemberFilter}
-            searchQuery={feed.searchQuery}
+            focusedMatchCount={focusedMatchCount}
+            focusedMember={focusedMember}
+            kindFilter={kindFilter}
+            matchCount={matchCount}
+            members={liveMembers}
+            onSearchChange={setSearchQuery}
+            onSelectKind={setKindFilter}
+            onSelectMember={toggleMemberFilter}
+            searchQuery={searchQuery}
           />
+        )}
+
+        {filterLabel ? (
+          <ActiveFilterBar label={filterLabel} matchCount={matchCount} onClear={clearFilters} />
         ) : null}
 
-        {showActiveFilterBar ? (
-          <div
-            className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface-2/60 px-3 py-1 text-micro text-muted-foreground"
-            data-testid="messages-active-filter-bar"
-          >
-            <span className="truncate tabular-nums">
-              Showing <span className="font-medium text-fg-strong">{activeFilterParts.join(" · ")}</span>
-              {" · "}
-              {feed.matchCount === 1 ? "1 message" : `${feed.matchCount} messages`}
-            </span>
-            <Button
-              onClick={feed.clearFilters}
-              size="xs"
-              type="button"
-              variant="quiet"
-            >
-              Clear
-            </Button>
-          </div>
-        ) : null}
+        {markedSeq === null ? null : (
+          <CitationJumpBanner
+            markedSeq={markedSeq}
+            onClear={clearMark}
+            onLatest={handleJumpToNewest}
+          />
+        )}
 
-        {feed.markedSeq !== null ? (
-          <div
-            className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface-2 px-3 py-1.5 text-micro text-muted-foreground"
-            data-testid="citation-jump-banner"
-          >
-            <span>
-              Marked message{" "}
-              <span className="font-mono font-medium text-fg-strong">#{feed.markedSeq}</span>
-            </span>
-            <div className="flex items-center gap-1">
-              <Button onClick={handleJumpToNewest} size="xs" type="button" variant="quiet">
-                Latest
-              </Button>
-              <Button
-                aria-label="Clear marked message"
-                onClick={feed.clearMark}
-                size="icon-xs"
-                type="button"
-                variant="quiet"
-              >
-                <X aria-hidden="true" className="size-3" />
-              </Button>
-            </div>
-          </div>
-        ) : null}
-
-        {feed.messages.length === 0 && feed.earlierCount === 0 && !feed.hasActiveFilter ? (
-          <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-            <Empty
-              data-testid="messages-empty"
-              description="Members post here once they start."
-              icon={MessageSquare}
-              size="compact"
-              title="No messages yet."
-            />
-          </div>
-        ) : feed.visibleMessages.length === 0 ? (
-          <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-            <Empty
-              action={
-                <Button onClick={feed.clearFilters} size="sm" type="button" variant="secondary">
-                  Clear filters
-                </Button>
-              }
-              data-testid="messages-no-match"
-              description="Try a different member, kind, or search word."
-              icon={SearchX}
-              size="compact"
-              title="Nothing matches"
-            />
-          </div>
+        {visibleMessages.length === 0 ? (
+          <MessagesEmptyState noMessages={noMessages} onClearFilters={clearFilters} />
         ) : (
           <div className="relative flex min-h-0 flex-1">
-            <div
-              className="min-h-0 flex-1 overflow-y-auto px-3 py-2"
-              data-testid="messages-scroll-viewport"
-              onScroll={virtual.handleScroll}
-              ref={virtual.scrollRef}
-            >
-              {feed.earlierCount > 0 ? (
-                <div className="mb-2 flex justify-center">
-                  <Button
-                    data-testid="messages-load-older"
-                    onClick={feed.loadOlder}
-                    size="xs"
-                    type="button"
-                    variant="secondary"
-                  >
-                    <ChevronUp aria-hidden="true" className="size-3.5" />
-                    Load older ({feed.earlierCount} earlier)
-                  </Button>
-                </div>
-              ) : null}
-
-              <div className="relative w-full" style={{ height: virtual.totalSize }}>
-                {virtual.virtualItems.map(vItem => {
-                  const msg = feed.visibleMessages[vItem.index];
-                  if (!msg) return null;
-                  const prev = vItem.index > 0 ? feed.visibleMessages[vItem.index - 1] : undefined;
-                  const dayChanged =
-                    vItem.index === 0 || (prev ? dayKeyForIso(prev.time) !== dayKeyForIso(msg.time) : false);
-                  const showUnreadDivider =
-                    feed.unreadFromSeq !== undefined && msg.seq === feed.unreadFromSeq;
-                  const continued = !dayChanged && !showUnreadDivider && isSameAuthorRun(prev, msg);
-                  const sameRecipientsAsPrev =
-                    continued && prev !== undefined && sameRecipients(prev.recipients, msg.recipients);
-                  const separated = Boolean(prev) && !dayChanged && !showUnreadDivider && !continued;
-                  const quoted =
-                    msg.replyTo !== undefined ? feed.bySeq.get(msg.replyTo) : undefined;
-
-                  return (
-                    <div
-                      className="absolute top-0 left-0 w-full"
-                      data-index={vItem.index}
-                      key={msg.id}
-                      ref={virtual.virtualizer.measureElement}
-                      style={{ transform: `translateY(${vItem.start}px)` }}
-                    >
-                      {dayChanged ? (
-                        <div
-                          className={cn(
-                            "pb-1.5 text-micro font-medium text-subtle",
-                            vItem.index > 0 && "mt-4 border-t border-line-soft pt-3"
-                          )}
-                          data-testid={`messages-day-divider-${dayKeyForIso(msg.time)}`}
-                          role="separator"
-                        >
-                          {dayDividerLabel(msg.time)}
-                        </div>
-                      ) : null}
-
-                      {showUnreadDivider ? (
-                        <div
-                          className="mt-3 mb-1.5 flex items-center gap-2 py-0.5"
-                          data-testid="messages-unread-divider"
-                          role="separator"
-                        >
-                          <span aria-hidden="true" className="h-px flex-1 bg-line-strong" />
-                          <span className="shrink-0 text-micro font-medium text-fg-strong tabular-nums">
-                            New messages · {feed.unreadCount} unread
-                          </span>
-                          <button
-                            className="shrink-0 rounded-xs px-1 text-micro text-subtle outline-none hover:text-fg focus-visible:shadow-focus-ring"
-                            onClick={feed.clearUnread}
-                            type="button"
-                          >
-                            Mark read
-                          </button>
-                          <span aria-hidden="true" className="h-px flex-1 bg-line-strong" />
-                        </div>
-                      ) : null}
-
-                      <FeedMessageRow
-                        continued={continued}
-                        flashing={feed.flashingSeq === msg.seq}
-                        highlightQuery={feed.searchQuery}
-                        marked={feed.markedSeq === msg.seq}
-                        message={msg}
-                        onJumpToSeq={handleJumpToSeq}
-                        onSelectMember={feed.toggleMemberFilter}
-                        quotedMessage={quoted}
-                        sameRecipientsAsPrev={sameRecipientsAsPrev}
-                        separated={separated}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {!virtual.isAtEnd && virtual.newBelowCount > 0 ? (
-              <div className="pointer-events-none absolute right-6 bottom-3 left-3 z-20 flex justify-center">
-                <Button
-                  className="pointer-events-auto rounded-pill shadow-pop"
-                  data-testid="messages-jump-newest"
-                  onClick={handleJumpToNewest}
-                  size="xs"
-                  type="button"
-                  variant="primary"
-                >
-                  <ArrowDown aria-hidden="true" className="size-3.5" />
-                  <span className="tabular-nums">{virtual.newBelowCount} new</span>
-                </Button>
-              </div>
+            <MessagesViewport
+              bySeq={bySeq}
+              earlierCount={earlierCount}
+              flashingSeq={flashingSeq}
+              markedSeq={markedSeq}
+              measureElement={virtualizer.measureElement}
+              messages={visibleMessages}
+              onClearUnread={clearUnread}
+              onJumpToSeq={handleJumpToSeq}
+              onLoadOlder={loadOlder}
+              onScroll={handleScroll}
+              onSelectMember={toggleMemberFilter}
+              scrollRef={scrollRef}
+              searchQuery={searchQuery}
+              totalSize={totalSize}
+              unreadCount={unreadCount}
+              unreadFromSeq={unreadFromSeq}
+              virtualItems={virtualItems}
+            />
+            {!isAtEnd && newBelowCount > 0 ? (
+              <JumpToNewestButton count={newBelowCount} onJump={handleJumpToNewest} />
             ) : null}
-
             <MessageTrailRail
-              activeKey={virtual.activeKey}
-              messages={feed.visibleMessages}
+              activeKey={activeKey}
+              messages={visibleMessages}
               onJump={handleJumpToKey}
-              unreadFromSeq={feed.unreadFromSeq}
-              visibleKeys={virtual.visibleKeys}
+              unreadFromSeq={unreadFromSeq}
+              visibleKeys={visibleKeys}
             />
           </div>
         )}

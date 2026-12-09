@@ -37,6 +37,8 @@ interface ActiveCompareState extends ActiveSeriesCompare {
   readonly seriesId: string;
 }
 
+type CaptureStates = ReadonlyMap<string, MediaStripItemState>;
+
 function newestSeriesId(series: readonly SwarmCaptureSeries[]): string | null {
   let bestId: string | null = null;
   let bestMs = -Infinity;
@@ -78,6 +80,96 @@ function defaultComparePair(
   return { beforeId: captures[0]!.id, afterId: captures[1]!.id };
 }
 
+function initialOpenSeries(
+  series: readonly SwarmCaptureSeries[],
+  initialOpenSeriesId: string | null | undefined,
+  initialCompare: ProgressCompareInit | null
+): string | null {
+  if (initialOpenSeriesId !== undefined) return initialOpenSeriesId;
+  if (initialCompare) return initialCompare.seriesId;
+  return newestSeriesId(series);
+}
+
+function initialCompareState(init: ProgressCompareInit | null): ActiveCompareState | null {
+  if (!init) return null;
+  return {
+    seriesId: init.seriesId,
+    beforeId: init.beforeId,
+    afterId: init.afterId,
+    position: init.position ?? 50,
+  };
+}
+
+/** Member names in first-seen order. */
+function distinctMemberNames(series: readonly SwarmCaptureSeries[]): string[] {
+  return [...new Set(series.map(entry => entry.memberName))];
+}
+
+/** Keeps the open series while it is visible, else falls back to the newest visible one. */
+function resolveOpenSeriesId(
+  openSeriesId: string | null,
+  visibleSeries: readonly SwarmCaptureSeries[]
+): string | null {
+  if (openSeriesId === null) return null;
+  if (visibleSeries.some(entry => entry.id === openSeriesId)) return openSeriesId;
+  return newestSeriesId(visibleSeries);
+}
+
+function viewerView(
+  series: readonly SwarmCaptureSeries[],
+  viewer: ProgressViewerInit | null,
+  captureStates: CaptureStates
+) {
+  const viewerSeries = viewer ? (series.find(entry => entry.id === viewer.seriesId) ?? null) : null;
+  const viewerIndex = viewerSeries
+    ? Math.max(
+        0,
+        viewerSeries.captures.findIndex(cap => cap.id === viewer?.captureId)
+      )
+    : 0;
+  const viewerCapture = viewerSeries?.captures[viewerIndex] ?? null;
+  const viewerCaptureState: MediaStripItemState = viewerCapture
+    ? (captureStates.get(viewerCapture.id) ?? (viewerCapture.failed ? "error" : "ready"))
+    : "ready";
+  return { viewerSeries, viewerIndex, viewerCaptureState };
+}
+
+function withCaptureState(
+  prev: CaptureStates,
+  captureId: string,
+  state: MediaStripItemState
+): CaptureStates {
+  const next = new Map(prev);
+  next.set(captureId, state);
+  return next;
+}
+
+/** Failed-image Retry: a short simulated reload whose timers clear on unmount. */
+function useCaptureRetry() {
+  const [captureStates, setCaptureStates] = useState<CaptureStates>(() => new Map());
+  const timersRef = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      for (const timerId of timers) window.clearTimeout(timerId);
+      timers.clear();
+    };
+  }, []);
+
+  const retryCapture = (capture: SwarmCapture) => {
+    setCaptureStates(prev => withCaptureState(prev, capture.id, "loading"));
+    const timerId = window.setTimeout(() => {
+      timersRef.current.delete(timerId);
+      setCaptureStates(prev => withCaptureState(prev, capture.id, "ready"));
+      toast.message(`Reloaded capture: ${capture.caption}`);
+    }, 320);
+    timersRef.current.add(timerId);
+  };
+
+  return { captureStates, retryCapture };
+}
+
 export function useProgressState({
   series,
   initialMemberFilter = null,
@@ -89,58 +181,23 @@ export function useProgressState({
   const [panelOpen, setPanelOpen] = useState(true);
   const [selectedMember, setSelectedMember] = useState<string | null>(initialMemberFilter);
   const [hoveredMember, setHoveredMember] = useState<string | null>(null);
-  const [openSeriesId, setOpenSeriesId] = useState<string | null>(() => {
-    if (initialOpenSeriesId !== undefined) return initialOpenSeriesId;
-    if (initialCompare) return initialCompare.seriesId;
-    return newestSeriesId(series);
-  });
+  const [openSeriesId, setOpenSeriesId] = useState<string | null>(() =>
+    initialOpenSeries(series, initialOpenSeriesId, initialCompare)
+  );
   const [selectedBySeries, setSelectedBySeries] = useState<Record<string, string>>(() =>
     defaultSelectedMap(series, initialSelectedBySeries)
   );
   const [compare, setCompare] = useState<ActiveCompareState | null>(() =>
-    initialCompare
-      ? {
-          seriesId: initialCompare.seriesId,
-          beforeId: initialCompare.beforeId,
-          afterId: initialCompare.afterId,
-          position: initialCompare.position ?? 50,
-        }
-      : null
+    initialCompareState(initialCompare)
   );
   const [viewer, setViewer] = useState<ProgressViewerInit | null>(initialViewer);
-  const [captureStates, setCaptureStates] = useState<ReadonlyMap<string, MediaStripItemState>>(
-    () => new Map()
-  );
-  const timersRef = useRef<Set<number>>(new Set());
-
-  useEffect(() => {
-    const timers = timersRef.current;
-    return () => {
-      for (const timerId of timers) window.clearTimeout(timerId);
-      timers.clear();
-    };
-  }, []);
-
-  const distinctMembers: string[] = [];
-  const seenMembers = new Set<string>();
-  for (const entry of series) {
-    if (!seenMembers.has(entry.memberName)) {
-      seenMembers.add(entry.memberName);
-      distinctMembers.push(entry.memberName);
-    }
-  }
+  const { captureStates, retryCapture } = useCaptureRetry();
 
   const visibleSeries = selectedMember
     ? series.filter(entry => entry.memberName === selectedMember)
     : series;
   const totalCaptures = visibleSeries.reduce((sum, entry) => sum + entry.captures.length, 0);
-
-  const effectiveOpenSeriesId =
-    openSeriesId && visibleSeries.some(entry => entry.id === openSeriesId)
-      ? openSeriesId
-      : openSeriesId === null
-        ? null
-        : newestSeriesId(visibleSeries);
+  const effectiveOpenSeriesId = resolveOpenSeriesId(openSeriesId, visibleSeries);
 
   const toggleOpenSeries = (seriesId: string) => {
     if (effectiveOpenSeriesId === seriesId) {
@@ -181,7 +238,9 @@ export function useProgressState({
   };
 
   const setCompareBefore = (captureId: string) => {
-    setCompare(prev => (prev && captureId !== prev.afterId ? { ...prev, beforeId: captureId } : prev));
+    setCompare(prev =>
+      prev && captureId !== prev.afterId ? { ...prev, beforeId: captureId } : prev
+    );
   };
 
   const setCompareAfter = (captureId: string) => {
@@ -193,9 +252,7 @@ export function useProgressState({
   };
 
   const swapCompare = () => {
-    setCompare(prev =>
-      prev ? { ...prev, beforeId: prev.afterId, afterId: prev.beforeId } : null
-    );
+    setCompare(prev => (prev ? { ...prev, beforeId: prev.afterId, afterId: prev.beforeId } : null));
   };
 
   const closeCompare = () => setCompare(null);
@@ -231,32 +288,11 @@ export function useProgressState({
     });
   };
 
-  const retryCapture = (capture: SwarmCapture) => {
-    setCaptureStates(prev => {
-      const next = new Map(prev);
-      next.set(capture.id, "loading");
-      return next;
-    });
-    const timerId = window.setTimeout(() => {
-      timersRef.current.delete(timerId);
-      setCaptureStates(prev => {
-        const next = new Map(prev);
-        next.set(capture.id, "ready");
-        return next;
-      });
-      toast(`Reloaded capture: ${capture.caption}`);
-    }, 320);
-    timersRef.current.add(timerId);
-  };
-
-  const viewerSeries = viewer ? (series.find(entry => entry.id === viewer.seriesId) ?? null) : null;
-  const viewerIndex = viewerSeries
-    ? Math.max(0, viewerSeries.captures.findIndex(cap => cap.id === viewer?.captureId))
-    : 0;
-  const viewerCapture = viewerSeries?.captures[viewerIndex] ?? null;
-  const viewerCaptureState: MediaStripItemState = viewerCapture
-    ? (captureStates.get(viewerCapture.id) ?? (viewerCapture.failed ? "error" : "ready"))
-    : "ready";
+  const { viewerSeries, viewerIndex, viewerCaptureState } = viewerView(
+    series,
+    viewer,
+    captureStates
+  );
 
   return {
     panelOpen,
@@ -265,7 +301,7 @@ export function useProgressState({
     setSelectedMember,
     hoveredMember,
     setHoveredMember,
-    distinctMembers,
+    distinctMembers: distinctMemberNames(series),
     visibleSeries,
     totalCaptures,
     openSeriesId: effectiveOpenSeriesId,

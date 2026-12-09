@@ -28,14 +28,13 @@ import { applyTheme } from "@/systems/theme/lib/apply-theme";
 import type { DraftTab } from "../../always-on-agents-shared/draft-shell";
 import { useCanvasTheme } from "../../always-on-agents-shared/use-canvas-theme";
 import { useWindowWidth } from "./hooks/use-window-width";
-import { COMPACT_MENUBAR_CLASS } from "./host-session-window";
+import { COMPACT_MENUBAR_CLASS } from "./host-window-constants";
 
 const DOCK = [
   { id: "dashboard", name: "Dashboard", icon: "dashboard" },
   { id: "sessions", name: "Sessions", icon: "sessions" },
   { id: "terminal", name: "Terminal", icon: "terminal" },
   { id: "agents", name: "Agents", icon: "agents" },
-  { id: "tasks", name: "Tasks", icon: "tasks" },
   { id: "loops", name: "Loops", icon: "loops" },
   { id: "automations", name: "Automations", icon: "automations" },
   { id: "marketplace", name: "Marketplace", icon: "marketplace" },
@@ -170,7 +169,11 @@ export function HostSplitDeskShell({
             className="flex h-10 min-w-0 items-center gap-1 bg-rail pr-2 pl-1.5"
             data-slot="os-tab-bar"
           >
-            <div aria-label="Tabs" className="flex min-w-0 flex-1 items-center gap-1" role="tablist">
+            <div
+              aria-label="Tabs"
+              className="flex min-w-0 flex-1 items-center gap-1"
+              role="tablist"
+            >
               {tabs.map(tab => (
                 <div
                   aria-selected={tab.id === (activeTabId ?? tabs[0]!.id)}

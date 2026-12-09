@@ -54,9 +54,7 @@ export function useLaneGridKeyboard(rows: readonly LaneRowModel[]): LaneGridKeyb
   });
 
   const validActive =
-    activeId && allSpans.some(span => span.id === activeId)
-      ? activeId
-      : (allSpans[0]?.id ?? null);
+    activeId && allSpans.some(span => span.id === activeId) ? activeId : (allSpans[0]?.id ?? null);
 
   const registerBlockEl = (id: string, el: HTMLButtonElement | null) => {
     if (el) blockEls.current.set(id, el);

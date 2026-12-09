@@ -11,8 +11,9 @@ type PanelRowGroup = NonNullable<PanelBlock["groups"]>[number];
  * Above this many rows a group mounts only the rows near its viewport, so a long group (82
  * previous members) resolves its session bindings lazily.
  */
-export const PANEL_LIST_VIRTUAL_THRESHOLD = 40;
+const PANEL_LIST_VIRTUAL_THRESHOLD = 40;
 
+/** A long group mounts only the rows near its viewport. */
 function VirtualRows({ rows }: { rows: readonly PanelRow[] }) {
   const list = useVirtualList({ items: rows, getKey: row => row.id, estimateSize: () => 48 });
   return (
@@ -36,7 +37,12 @@ function GroupRows({ rows }: { rows: readonly PanelRow[] }) {
   );
 }
 
-function ListGroup({ group }: { group: PanelRowGroup }) {
+/** A group keeps its fold state by title and first row, so reordered groups keep it too. */
+function groupKey(group: PanelRowGroup): string {
+  return `${group.title}:${group.rows[0]?.id ?? ""}`;
+}
+
+function PanelListGroup({ group }: { group: PanelRowGroup }) {
   const [collapsed, setCollapsed] = useState(Boolean(group.collapsed));
   return (
     <section
@@ -89,8 +95,8 @@ export function ListBlock({ block }: { block: PanelBlock }) {
   }
   return (
     <div className="flex min-w-0 flex-col gap-2" data-slot="panel-list-block">
-      {groups.map((group, index) => (
-        <ListGroup group={group} key={`${index}:${group.title}`} />
+      {groups.map(group => (
+        <PanelListGroup group={group} key={groupKey(group)} />
       ))}
     </div>
   );

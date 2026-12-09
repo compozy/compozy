@@ -122,9 +122,7 @@ export function LimitsDialog({
 }: LimitsDialogProps) {
   const hasErrors = Boolean(errors.liveMembers || errors.spendTokens);
   const belowUsage =
-    draft.spendTokens !== null &&
-    draft.spendTokens > 0 &&
-    draft.spendTokens < currentUsageTokens;
+    draft.spendTokens !== null && draft.spendTokens > 0 && draft.spendTokens < currentUsageTokens;
 
   const spendHint = belowUsage
     ? `Below current usage (${formatTokens(currentUsageTokens)}). Saving pauses the swarm at once.`

@@ -170,11 +170,7 @@ export interface StopTurnDialogProps {
   onConfirm: (memberName: string) => void;
 }
 
-export function StopTurnDialog({
-  member,
-  onOpenChange,
-  onConfirm,
-}: StopTurnDialogProps) {
+export function StopTurnDialog({ member, onOpenChange, onConfirm }: StopTurnDialogProps) {
   return (
     <ConfirmDialog
       cancelLabel="Cancel"
@@ -182,9 +178,7 @@ export function StopTurnDialog({
       confirmLabel="Stop turn"
       contentProps={{ className: "z-[60]", "data-testid": "stop-turn-dialog" }}
       description={
-        member
-          ? `${member.name} stops what it is doing and stands by. It stays in the swarm.`
-          : ""
+        member ? `${member.name} stops what it is doing and stands by. It stays in the swarm.` : ""
       }
       icon={Square}
       onConfirm={() => {
@@ -219,8 +213,7 @@ export function RetireMemberDialog({
       <>
         {hasUnlanded && member?.branch ? (
           <>
-            Unlanded work stays in{" "}
-            <span className="font-mono text-fg">{member.branch.name}</span>.
+            Unlanded work stays in <span className="font-mono text-fg">{member.branch.name}</span>.
           </>
         ) : null}
         {hasUnlanded && liveHelpers.length > 0 ? " " : null}

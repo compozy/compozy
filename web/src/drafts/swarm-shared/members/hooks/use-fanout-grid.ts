@@ -15,10 +15,7 @@ export interface UseFanoutGridOptions {
 
 const ROW_TOLERANCE_PX = 6;
 
-export function useFanoutGrid({
-  members,
-  initialPinnedId = null,
-}: UseFanoutGridOptions) {
+export function useFanoutGrid({ members, initialPinnedId = null }: UseFanoutGridOptions) {
   const cellElementsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
@@ -26,7 +23,7 @@ export function useFanoutGrid({
 
   const total = members.length;
   const pinnedIndex = pinnedId ? members.findIndex(item => item.id === pinnedId) : -1;
-  const activeIndex = hoveredIndex ?? (pinnedIndex >= 0 ? pinnedIndex : focusedIndex ?? 0);
+  const activeIndex = hoveredIndex ?? (pinnedIndex >= 0 ? pinnedIndex : (focusedIndex ?? 0));
   const activeMember = total > 0 ? (members[Math.min(activeIndex, total - 1)] ?? null) : null;
 
   const registerCell = (memberId: string) => (el: HTMLButtonElement | null) => {
@@ -77,7 +74,8 @@ export function useFanoutGrid({
     setFocusedIndex(index);
   };
 
-  const handleGridKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  // Bound on each cell button: roving focus, pin toggle, and clear.
+  const handleGridKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (total === 0) return;
     const current = focusedIndex ?? (pinnedIndex >= 0 ? pinnedIndex : 0);
 

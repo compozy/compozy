@@ -45,7 +45,10 @@ export function MetricGridBlock({
 
   if (loading) {
     const skelRows = chunkRows(
-      Array.from({ length: Math.max(2, metrics.length || 4) }, (_, idx) => `metric-skel-${idx + 1}`),
+      Array.from(
+        { length: Math.max(2, metrics.length || 4) },
+        (_, idx) => `metric-skel-${idx + 1}`
+      ),
       cols
     );
     return (
@@ -133,9 +136,7 @@ export function MetricGridBlock({
             if (!item.hint) return <div key={item.id}>{cellBody}</div>;
             return (
               <Tooltip key={item.id}>
-                <TooltipTrigger render={<div className="min-w-0" tabIndex={0} />}>
-                  {cellBody}
-                </TooltipTrigger>
+                <TooltipTrigger render={<div className="min-w-0" />}>{cellBody}</TooltipTrigger>
                 <TooltipContent>{item.hint}</TooltipContent>
               </Tooltip>
             );

@@ -7,10 +7,7 @@ import { ArrowUp, AtSign, PauseCircle, Users } from "@compozy/ui/icons";
 import { Button, cn } from "@compozy/ui";
 
 import { AgentAvatar } from "../always-on-agents-shared/agent-avatar";
-import {
-  useMessageComposer,
-  type ComposerMentionCandidate,
-} from "./hooks/use-message-composer";
+import { useMessageComposer, type ComposerMentionCandidate } from "./hooks/use-message-composer";
 
 export interface FeedComposerProps {
   candidates: readonly ComposerMentionCandidate[];

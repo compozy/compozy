@@ -73,7 +73,11 @@ export function ProgressBlock({
 
   if (loading) {
     return (
-      <div aria-busy="true" className="flex flex-col gap-2.5 py-1" data-slot="catalog-progress-block">
+      <div
+        aria-busy="true"
+        className="flex flex-col gap-2.5 py-1"
+        data-slot="catalog-progress-block"
+      >
         <div className="flex items-center justify-between gap-2">
           <Skeleton className="h-4 w-36" />
           <Skeleton className="h-3.5 w-16" />
@@ -135,7 +139,7 @@ export function ProgressBlock({
         )}
       </div>
 
-      {/* Tick strip ported from AffectUI agent-time-split-clean with Compozy tokens */}
+      {/* Tick strip ported from AffectUI agent-time-split-clean with CompozyOS tokens */}
       <div
         aria-hidden="true"
         className="grid h-5 gap-0.5"

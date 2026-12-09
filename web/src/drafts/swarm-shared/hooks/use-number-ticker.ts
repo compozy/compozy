@@ -39,11 +39,7 @@ interface RollTrack {
   to: number;
 }
 
-export function useNumberTicker(
-  value: number,
-  parts: readonly TickerPart[],
-  duration = 450
-) {
+export function useNumberTicker(value: number, parts: readonly TickerPart[], duration = 450) {
   const reduced = useReducedMotionConfig() ?? false;
   const rolls = useRef(new Map<string, RollTrack>());
   const stacks = useRef(new Map<string, HTMLElement>());
@@ -63,9 +59,7 @@ export function useNumberTicker(
         rolls.current.set(part.key, { pos: part.digit, from: part.digit, to: part.digit });
         continue;
       }
-      const delta = growing
-        ? mod10(part.digit - existing.pos)
-        : -mod10(existing.pos - part.digit);
+      const delta = growing ? mod10(part.digit - existing.pos) : -mod10(existing.pos - part.digit);
       existing.from = existing.pos;
       existing.to = existing.pos + delta;
     }

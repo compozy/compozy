@@ -117,7 +117,12 @@ function applyCollectionToBlock(block: PanelBlock, collection: PanelViewCollecti
   if (block.type === "list") {
     const group = block.groups?.length === 1 ? block.groups[0] : undefined;
     if (!group) throw new Error("A list collection update needs a list with one group.");
-    group.rows = updatedItems(group.rows, collectionItems<PanelRow>(collection.items), collection, 0);
+    group.rows = updatedItems(
+      group.rows,
+      collectionItems<PanelRow>(collection.items),
+      collection,
+      0
+    );
     return;
   }
   throw new Error(`Block ${collection.block} is not a feed or a list.`);

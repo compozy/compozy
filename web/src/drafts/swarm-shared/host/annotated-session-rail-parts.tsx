@@ -214,7 +214,10 @@ export function AnnotatedParentRow({
           <PanelIcon aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
           <span className="truncate">{summaryText}</span>
           {liveCount > 0 ? (
-            <ChevronRight aria-hidden="true" className={cn(FOLD_CHEVRON_CLASS, expanded && "rotate-90")} />
+            <ChevronRight
+              aria-hidden="true"
+              className={cn(FOLD_CHEVRON_CLASS, expanded && "rotate-90")}
+            />
           ) : null}
         </button>
       }
@@ -258,6 +261,111 @@ export function PureSessionRow({
   );
 }
 
+/** While folded, the row's own badge carries the most urgent nested escalation. */
+function escalatedNestedSession(
+  item: AnnotatedChildItem,
+  nestedItems: readonly AnnotatedChildItem[],
+  expanded: boolean
+): SessionPayload {
+  if (expanded) return item.session;
+  const nestedUrgent = mostUrgentChildSignal(nestedItems);
+  if (nestedUrgent === "attention" && item.session.badge !== "waiting-for-input") {
+    return { ...item.session, badge: "waiting-for-input" };
+  }
+  if (nestedUrgent === "failed" && !item.needsYou) {
+    return { ...item.session, badge: "failed" };
+  }
+  return item.session;
+}
+
+function nestedModelLabel(modelLabel: string | null | undefined): ReactNode {
+  return modelLabel ? (
+    <span className="min-w-0 truncate text-micro text-subtle">{modelLabel}</span>
+  ) : null;
+}
+
+/** Search matches get an inset ring around the row. */
+function matchRingClass(matched: boolean): string {
+  return cn("rounded-md", matched && "ring-1 ring-inset ring-line-strong");
+}
+
+function NestedFoldButton({
+  item,
+  count,
+  branchId,
+  expanded,
+  onToggle,
+}: {
+  item: AnnotatedChildItem;
+  count: number;
+  branchId: string;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      aria-controls={branchId}
+      aria-expanded={expanded}
+      aria-label={`Toggle ${count} nested ${count === 1 ? "session" : "sessions"} under ${item.displayName}`}
+      className={cn(FOLD_BUTTON_BASE_CLASS, "shrink-0 px-1.5")}
+      data-testid={`host-rail-nested-toggle-${item.id}`}
+      onClick={event => {
+        event.stopPropagation();
+        onToggle();
+      }}
+      type="button"
+    >
+      <span>+{count}</span>
+      <ChevronRight
+        aria-hidden="true"
+        className={cn(FOLD_CHEVRON_CLASS, expanded && "rotate-90")}
+      />
+    </button>
+  );
+}
+
+function NestedBranch({
+  branchId,
+  nestedItems,
+  expanded,
+  matchedIds,
+  currentSessionId,
+  onSelect,
+  wallNowMs,
+}: {
+  branchId: string;
+  nestedItems: readonly AnnotatedChildItem[];
+  expanded: boolean;
+  matchedIds: ReadonlySet<string>;
+  currentSessionId: string;
+  onSelect: (sessionId: string) => void;
+  wallNowMs: number;
+}) {
+  return (
+    <div id={branchId}>
+      <SessionListBranch
+        render={() => (
+          <TreeBranch>
+            {nestedItems.map(child => (
+              <TreeBranchNode key={child.id}>
+                <div className={matchRingClass(matchedIds.has(child.id))}>
+                  <PureSessionRow
+                    current={currentSessionId === child.session.id}
+                    onSelect={() => onSelect(child.session.id)}
+                    session={child.session}
+                    wallNowMs={wallNowMs}
+                  />
+                </div>
+              </TreeBranchNode>
+            ))}
+          </TreeBranch>
+        )}
+        segment={expanded ? "children" : null}
+      />
+    </div>
+  );
+}
+
 export function NestedChildNode({
   item,
   nestedItems,
@@ -278,92 +386,57 @@ export function NestedChildNode({
   wallNowMs: number;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const expanded = forceOpen ? true : open;
-  const nestedUrgent = mostUrgentChildSignal(nestedItems);
-  const escalatedSession: SessionPayload =
-    !expanded && nestedUrgent === "attention" && item.session.badge !== "waiting-for-input"
-      ? { ...item.session, badge: "waiting-for-input" }
-      : !expanded && nestedUrgent === "failed" && !item.needsYou
-        ? { ...item.session, badge: "failed" }
-        : item.session;
+  const expanded = forceOpen || open;
+  const escalatedSession = escalatedNestedSession(item, nestedItems, expanded);
   const branchId = `host-rail-nested-${item.id}`;
-  const isMatch = matchedIds.has(item.id);
-  const hasNested = nestedItems.length > 0;
+  const current = currentSessionId === item.session.id;
+
+  if (nestedItems.length === 0) {
+    return (
+      <TreeBranchNode>
+        <div className={matchRingClass(matchedIds.has(item.id))}>
+          <PureSessionRow
+            current={current}
+            onSelect={() => onSelect(item.session.id)}
+            session={escalatedSession}
+            wallNowMs={wallNowMs}
+          />
+        </div>
+      </TreeBranchNode>
+    );
+  }
 
   return (
     <TreeBranchNode>
-      <div className={cn("rounded-md", isMatch && "ring-1 ring-inset ring-line-strong")}>
-        {hasNested ? (
-          <AnnotatedRowShell
-            current={currentSessionId === item.session.id}
-            descendantsRunning={nestedItems.some(child => child.working)}
-            onSelect={() => onSelect(item.session.id)}
-            session={escalatedSession}
-            trailing={
-              <button
-                aria-controls={branchId}
-                aria-expanded={expanded}
-                aria-label={`Toggle ${nestedItems.length} nested ${nestedItems.length === 1 ? "session" : "sessions"} under ${item.displayName}`}
-                className={cn(FOLD_BUTTON_BASE_CLASS, "shrink-0 px-1.5")}
-                data-testid={`host-rail-nested-toggle-${item.id}`}
-                onClick={event => {
-                  event.stopPropagation();
-                  setOpen(prev => !prev);
-                }}
-                type="button"
-              >
-                <span>+{nestedItems.length}</span>
-                <ChevronRight
-                  aria-hidden="true"
-                  className={cn(FOLD_CHEVRON_CLASS, expanded && "rotate-90")}
-                />
-              </button>
-            }
-            trailingClassName="shrink-0"
-            wallNowMs={wallNowMs}
-            whoExtra={modelLabel =>
-              modelLabel ? (
-                <span className="min-w-0 truncate text-micro text-subtle">{modelLabel}</span>
-              ) : null
-            }
-          />
-        ) : (
-          <PureSessionRow
-            current={currentSessionId === item.session.id}
-            onSelect={() => onSelect(item.session.id)}
-            session={escalatedSession}
-            wallNowMs={wallNowMs}
-          />
-        )}
+      <div className={matchRingClass(matchedIds.has(item.id))}>
+        <AnnotatedRowShell
+          current={current}
+          descendantsRunning={nestedItems.some(child => child.working)}
+          onSelect={() => onSelect(item.session.id)}
+          session={escalatedSession}
+          trailing={
+            <NestedFoldButton
+              branchId={branchId}
+              count={nestedItems.length}
+              expanded={expanded}
+              item={item}
+              onToggle={() => setOpen(prev => !prev)}
+            />
+          }
+          trailingClassName="shrink-0"
+          wallNowMs={wallNowMs}
+          whoExtra={nestedModelLabel}
+        />
       </div>
-      {hasNested ? (
-        <div id={branchId}>
-          <SessionListBranch
-            render={() => (
-              <TreeBranch>
-                {nestedItems.map(child => (
-                  <TreeBranchNode key={child.id}>
-                    <div
-                      className={cn(
-                        "rounded-md",
-                        matchedIds.has(child.id) && "ring-1 ring-inset ring-line-strong"
-                      )}
-                    >
-                      <PureSessionRow
-                        current={currentSessionId === child.session.id}
-                        onSelect={() => onSelect(child.session.id)}
-                        session={child.session}
-                        wallNowMs={wallNowMs}
-                      />
-                    </div>
-                  </TreeBranchNode>
-                ))}
-              </TreeBranch>
-            )}
-            segment={expanded ? "children" : null}
-          />
-        </div>
-      ) : null}
+      <NestedBranch
+        branchId={branchId}
+        currentSessionId={currentSessionId}
+        expanded={expanded}
+        matchedIds={matchedIds}
+        nestedItems={nestedItems}
+        onSelect={onSelect}
+        wallNowMs={wallNowMs}
+      />
     </TreeBranchNode>
   );
 }

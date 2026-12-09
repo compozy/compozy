@@ -8,12 +8,7 @@ import dagre from "@dagrejs/dagre";
 import type { Edge, Node } from "@xyflow/react";
 import type { CSSProperties } from "react";
 
-import type {
-  SwarmMember,
-  SwarmMentionEdge,
-  SwarmMessage,
-  SwarmSnapshot,
-} from "../model";
+import type { SwarmMember, SwarmMentionEdge, SwarmMessage, SwarmSnapshot } from "../model";
 import { filterEdgesAtPlayhead, sortParticipantNames } from "./matrix-model";
 
 /** Above 16 live members the graph switches to compact nodes and hides retired nodes by default. */
@@ -25,7 +20,7 @@ const GRAPH_PAD = 20;
 
 /**
  * XYFlow token bridge copied from `web/src/systems/loops/components/editor/loop-editor-canvas.tsx:39-47`.
- * Resolves canvas, edges, and handles through Compozy semantic tokens in both dark and light themes.
+ * Resolves canvas, edges, and handles through CompozyOS semantic tokens in both dark and light themes.
  */
 export const FLOW_TOKEN_STYLE = {
   "--xy-background-color-default": "var(--color-canvas)",

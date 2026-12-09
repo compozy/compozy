@@ -108,10 +108,7 @@ export function ProgressScreen({ preset }: { preset: ProgressPreset }) {
             />
           </div>
         ) : (
-          <div
-            className="min-h-0 flex-1 overflow-y-auto"
-            data-testid="progress-series-list"
-          >
+          <div className="min-h-0 flex-1 overflow-y-auto" data-testid="progress-series-list">
             {progress.visibleSeries.map(series => {
               const activeCompare =
                 progress.compare?.seriesId === series.id

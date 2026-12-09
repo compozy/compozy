@@ -179,7 +179,13 @@ export const VOLUME_ACTIVITY: SwarmActivityFixture = {
   mentionEdges: [
     { id: "ve-1", from: "lead", to: LONG_MEMBER_NAMES[0], weight: 6, messageSeqs: [12, 240, 284] },
     { id: "ve-2", from: "lead", to: LONG_MEMBER_NAMES[1], weight: 4, messageSeqs: [244, 291] },
-    { id: "ve-3", from: LONG_MEMBER_NAMES[2], to: LONG_MEMBER_NAMES[0], weight: 5, messageSeqs: [251, 268] },
+    {
+      id: "ve-3",
+      from: LONG_MEMBER_NAMES[2],
+      to: LONG_MEMBER_NAMES[0],
+      weight: 5,
+      messageSeqs: [251, 268],
+    },
     { id: "ve-4", from: LONG_MEMBER_NAMES[1], to: "operator", weight: 2, messageSeqs: [291] },
     { id: "ve-5", from: "rollout", to: "lead", weight: 3, messageSeqs: [242, 291] },
   ],
@@ -187,10 +193,38 @@ export const VOLUME_ACTIVITY: SwarmActivityFixture = {
 
 /** Representative summary spans for the folded "Previous members (82)" lane row. */
 export const VOLUME_RETIRED_PREVIEW_SPANS: readonly SwarmLaneSpan[] = [
-  { id: "vret-1", laneId: "ledger-index-01", from: isoAgo(188), to: isoAgo(158), tone: "working", label: "Ledger index batch 1" },
-  { id: "vret-2", laneId: "invoice-export-01", from: isoAgo(180), to: isoAgo(152), tone: "working", label: "Invoice export batch 1" },
-  { id: "vret-3", laneId: "tax-lines-01", from: isoAgo(54), to: isoAgo(28), tone: "working", label: "Tax lines batch 1" },
-  { id: "vret-4", laneId: "refund-audit-01", from: isoAgo(46), to: isoAgo(18), tone: "working", label: "Refund audit batch 1" },
+  {
+    id: "vret-1",
+    laneId: "ledger-index-01",
+    from: isoAgo(188),
+    to: isoAgo(158),
+    tone: "working",
+    label: "Ledger index batch 1",
+  },
+  {
+    id: "vret-2",
+    laneId: "invoice-export-01",
+    from: isoAgo(180),
+    to: isoAgo(152),
+    tone: "working",
+    label: "Invoice export batch 1",
+  },
+  {
+    id: "vret-3",
+    laneId: "tax-lines-01",
+    from: isoAgo(54),
+    to: isoAgo(28),
+    tone: "working",
+    label: "Tax lines batch 1",
+  },
+  {
+    id: "vret-4",
+    laneId: "refund-audit-01",
+    from: isoAgo(46),
+    to: isoAgo(18),
+    tone: "working",
+    label: "Refund audit batch 1",
+  },
 ];
 
 /** Empty mentions fixture for `graph-empty` ("Nobody has mentioned anyone yet."). */
