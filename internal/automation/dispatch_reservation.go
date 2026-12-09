@@ -62,7 +62,7 @@ func (d *Dispatcher) dispatchAttempt(ctx context.Context, req DispatchRequest, a
 			if req.Kind == DispatchKindSchedule {
 				return req.ReservedRun, errors.Join(errScheduledAdmissionDeferred, err)
 			}
-			return req.ReservedRun, err
+			return nil, err
 		}
 	}
 

@@ -22,6 +22,8 @@ finish the admitted prompt and run. Undrain and confirm new work succeeds. Repea
 daemon, and confirm the in-memory state returns to active only after boot reconciliation.
 Queue a follow-up prompt before the drain. Finish the active turn while admission is closed, then
 verify the follow-up remains queued and begins after undrain.
+Send a valid signed automation webhook while admission is closed. Confirm it receives a temporary
+refusal. After undrain, resend the same delivery ID and verify the automation runs once.
 
 Read `compozy drain --status -o json` and `GET /api/drain` over HTTP and UDS with open
 admission. Confirm the readouts match and the daemon continues to accept work. Repeat with work

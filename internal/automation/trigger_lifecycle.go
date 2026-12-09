@@ -10,6 +10,7 @@ import (
 
 	"time"
 
+	"github.com/compozy/compozy/internal/admission"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -224,6 +225,10 @@ func (e *TriggerEngine) HandleWebhook(ctx context.Context, request WebhookReques
 			return TriggerResult{}, err
 		}
 		ctx = store.ContextWithMutationCommitFence(ctx, admit)
+	}
+	defer admission.Track(e.workAdmission)()
+	if err := admission.CheckRuntime(ctx, e.workAdmission); err != nil {
+		return TriggerResult{}, err
 	}
 	claim, err := e.claimWebhookDelivery(ctx, registration.Trigger, request.DeliveryID)
 	if err != nil {

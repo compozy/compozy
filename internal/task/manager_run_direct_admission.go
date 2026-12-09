@@ -15,7 +15,7 @@ func (m *Service) admitQueuedRunForDirectExecution(
 ) (Run, Task, error) {
 	defer admission.Track(m.workAdmission)()
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
-		return Run{}, Task{}, err
+		return Run{}, Task{}, fmt.Errorf("task: admit queued run for direct execution: %w", err)
 	}
 	if err := requireWriteAuthority(actor); err != nil {
 		return Run{}, Task{}, err

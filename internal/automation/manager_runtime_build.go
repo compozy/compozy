@@ -132,6 +132,7 @@ func (m *Manager) buildTriggerRuntime(_ context.Context) (*TriggerEngine, error)
 		return nil, fmt.Errorf("automation: construct trigger engine: %w", err)
 	}
 	triggerEngine.localExecution = m.dispatcher.checkLocalExecution
+	triggerEngine.workAdmission = m.dispatcher.workAdmission
 	return triggerEngine, nil
 }
 
