@@ -190,6 +190,7 @@ type ProviderSummaryPayload struct {
 	Name             string                                    `json:"name"`
 	DisplayName      string                                    `json:"display_name,omitempty"`
 	RuntimeStrategy  ProviderRuntimeStrategy                   `json:"runtime_strategy,omitempty"`
+	RuntimeLiveApply ProviderRuntimeLiveApply                  `json:"runtime_live_apply,omitempty"`
 	Default          bool                                      `json:"default"`
 	Enabled          bool                                      `json:"enabled"`
 	AuthStatus       ProviderAuthStatusPayload                 `json:"auth_status"`

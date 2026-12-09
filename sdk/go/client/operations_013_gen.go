@@ -9,6 +9,25 @@ import (
 	"strings"
 )
 
+// GetScheduler Get scheduler pause state and Loop execution queue pressure
+func (c *Client) GetScheduler(ctx context.Context) (*SchedulerStatusResponse, error) {
+	path := "/api/scheduler"
+	var out SchedulerStatusResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetSessionParams carries the path, query, and header parameters.
+type GetSessionParams struct {
+	WorkspaceID   string  `url:"workspace_id"`
+	SessionID     string  `url:"session_id"`
+	IncludeHealth *bool   `url:"include_health"`
+	Profile       *string `url:"profile"`
+	AllProfiles   *bool   `url:"all_profiles"`
+}
+
 // GetSession Get one session snapshot
 func (c *Client) GetSession(ctx context.Context, params GetSessionParams) (*SessionResponse, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}"
@@ -428,12 +447,4 @@ func (c *Client) GetSessionInheritedTranscript(ctx context.Context, params GetSe
 		return nil, err
 	}
 	return &out, nil
-}
-
-// GetSessionMCPParams carries the path, query, and header parameters.
-type GetSessionMCPParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

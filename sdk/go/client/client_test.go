@@ -212,6 +212,30 @@ func TestClientRequests(t *testing.T) {
 				apiErr.DependenciesInstalled)
 		}
 	})
+	t.Run("Should preserve source results on a failed profile catalog refresh", func(t *testing.T) {
+		t.Parallel()
+		c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("profile") != "studio" {
+				t.Errorf("refresh URL = %s, want studio profile", r.URL)
+			}
+			w.WriteHeader(http.StatusServiceUnavailable)
+			writeResponse(t, w, `{"error":"catalog refresh failed","sources":[`+
+				`{"source_id":"provider_live:claude","provider_id":"claude","refresh_state":"failed"}]}`)
+		})
+		_, err := c.RefreshProviderModels(
+			t.Context(), RefreshProviderModelsParams{Profile: new("studio")}, ProviderModelRefreshRequest{},
+		)
+		apiErr, ok := errors.AsType[*APIError](err)
+		if !ok || apiErr.Status != http.StatusServiceUnavailable || apiErr.Message != "catalog refresh failed" {
+			t.Fatalf("RefreshProviderModels() error = %v, want the daemon API error", err)
+		}
+		want := []ModelCatalogSourceStatusPayload{{
+			SourceID: "provider_live:claude", ProviderID: "claude", RefreshState: "failed",
+		}}
+		if !slices.Equal(apiErr.Sources, want) {
+			t.Fatalf("APIError sources = %#v, want %#v", apiErr.Sources, want)
+		}
+	})
 	t.Run("Should preserve a non-JSON error response status", func(t *testing.T) {
 		t.Parallel()
 		c := testClient(t, func(w http.ResponseWriter, _ *http.Request) {

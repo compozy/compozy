@@ -9,6 +9,14 @@ import (
 	"strings"
 )
 
+// RejectTerminalInputRequestParams carries the path, query, and header parameters.
+type RejectTerminalInputRequestParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	RequestID   string  `url:"request_id"`
+	Profile     *string `url:"profile"`
+}
+
 // RejectTerminalInputRequest Reject one terminal input request
 func (c *Client) RejectTerminalInputRequest(ctx context.Context, params RejectTerminalInputRequestParams, body TerminalRejectInputRequest) (*TerminalInputRejectResponse, error) {
 	path := "/api/workspaces/{workspace_id}/terminals/{id}/input-requests/{request_id}/reject"

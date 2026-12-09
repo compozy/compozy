@@ -320,6 +320,7 @@ type ListProviderModelsParams struct {
 	SourceID     *string `url:"source_id"`
 	Refresh      *bool   `url:"refresh"`
 	IncludeStale *bool   `url:"include_stale"`
+	Profile      *string `url:"profile"`
 }
 
 // ListProviderModels List provider model catalog entries across providers
@@ -340,6 +341,9 @@ func (c *Client) ListProviderModels(ctx context.Context, params ListProviderMode
 	}
 	if params.IncludeStale != nil {
 		query.Set("include_stale", strconv.FormatBool(*params.IncludeStale))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
@@ -409,9 +413,21 @@ func (c *Client) ListProviderUsage(ctx context.Context, params ListProviderUsage
 	return &out, nil
 }
 
+// ListProvidersParams carries the path, query, and header parameters.
+type ListProvidersParams struct {
+	Profile *string `url:"profile"`
+}
+
 // ListProviders List providers and declared auth status
-func (c *Client) ListProviders(ctx context.Context) (*ProviderListResponse, error) {
+func (c *Client) ListProviders(ctx context.Context, params ListProvidersParams) (*ProviderListResponse, error) {
 	path := "/api/providers"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
 	var out ProviderListResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
@@ -423,16 +439,6 @@ func (c *Client) ListProviders(ctx context.Context) (*ProviderListResponse, erro
 func (c *Client) ListRemoteDevices(ctx context.Context) (*RemoteDevicesResponse, error) {
 	path := "/api/remote/devices"
 	var out RemoteDevicesResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListRemovedBuiltinExtensions List permanently removed built-in extensions
-func (c *Client) ListRemovedBuiltinExtensions(ctx context.Context) (*ExtensionRemovedBuiltinsResponse, error) {
-	path := "/api/extensions/removed-builtins"
-	var out ExtensionRemovedBuiltinsResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}

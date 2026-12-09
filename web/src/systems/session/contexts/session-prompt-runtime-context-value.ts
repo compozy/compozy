@@ -3,7 +3,7 @@ import { createContext } from "react";
 import type { ReasoningEffort, RuntimeSpeed } from "@/lib/api-contract";
 import type { RuntimeACPOptionSelection } from "@/systems/runtime";
 import type { SessionPromptRuntimeStore } from "../stores/session-prompt-runtime-store";
-import type { SessionPayload, SessionRuntimePayload } from "../types";
+import type { SessionPayload } from "../types";
 
 /** Runtime intent captured when a user dispatches one session prompt. */
 export interface SessionPromptRuntimeSnapshot {
@@ -15,9 +15,9 @@ export interface SessionPromptRuntimeSnapshot {
 }
 
 export const SessionPromptRuntimeContext = createContext<SessionPromptRuntimeStore | null>(null);
-/** Server-owned capabilities stay outside the prompt intent store. */
-export const SessionPromptRuntimeCapabilitiesContext = createContext<
-  SessionRuntimePayload | undefined
+/** The loaded session owns runtime capabilities and the profile used for its requests. */
+export const SessionPromptRuntimeSessionContext = createContext<
+  Pick<SessionPayload, "profile_name" | "runtime"> | undefined
 >(undefined);
 
 /** The live session badge, so runtime notes follow the turn without a reread. */

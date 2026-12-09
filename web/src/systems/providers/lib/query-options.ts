@@ -19,6 +19,7 @@ function shouldRetry(failureCount: number, error: Error): boolean {
 export interface ProviderListOptionsArgs {
   computerId?: ComputerId;
   enabled?: boolean;
+  profile?: string;
 }
 
 export interface ProviderDetailOptionsArgs {
@@ -29,11 +30,14 @@ export interface ProviderDetailOptionsArgs {
 
 export function providerListOptions(args: ProviderListOptionsArgs = {}) {
   const computerId = args.computerId ?? LOCAL_COMPUTER_ID;
+  const profile = args.profile?.trim();
   const keys = providerKeys.forComputer(computerId);
   return queryOptions({
-    queryKey: keys.lists(),
+    queryKey: keys.lists(profile),
     queryFn: ({ signal }) =>
-      isRemoteComputerId(computerId) ? listProviders(signal, computerId) : listProviders(signal),
+      profile || isRemoteComputerId(computerId)
+        ? listProviders(signal, computerId, profile)
+        : listProviders(signal),
     enabled: args.enabled ?? true,
     staleTime: STALE_TIME,
     refetchInterval: REFETCH_INTERVAL,
