@@ -237,6 +237,9 @@ func refreshGenerationOutputFromExecutionStatus(
 			setGenerationOutputRef(&output, failureRef)
 		} else if output.OutputRef == "" {
 			reasonCode := failureReasonCode(exec.Error)
+			if reasonCode == "" && exec.Status.Normalize() == execution.StatusNeedsAttention {
+				reasonCode = strings.TrimSpace(exec.Error)
+			}
 			if reasonCode != "" {
 				failure := NewActionFailure(reasonCode, reasonCode, "")
 				if failureRef, ok := ActionFailureOutputRef(failure); ok {

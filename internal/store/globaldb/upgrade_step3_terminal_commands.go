@@ -11,6 +11,7 @@ import (
 
 	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/store"
 )
 
 type legacyTerminalCancellationRequest struct {
@@ -227,6 +228,203 @@ func verifyMigratedTerminalCommands(ctx context.Context, db *sql.DB) error {
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return fmt.Errorf("iterate migrated terminal commands: %w", err)
+	}
+	return nil
+}
+
+// canonicalizeMigratedExecutionTimestamps rewrites legacy RFC3339 timestamps copied from
+// task_runs / task_run_terminal_commands into the canonical store.FormatTimestamp layout
+// so exact SQL lease-fence CAS and lexicographic range queries match upgraded rows.
+func canonicalizeMigratedExecutionTimestamps(ctx context.Context, db *sql.DB) (err error) {
+	var exists int
+	scanErr := db.QueryRowContext(
+		ctx, `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'loop_executions'`,
+	).Scan(&exists)
+	if errors.Is(scanErr, sql.ErrNoRows) {
+		return nil
+	}
+	if scanErr != nil {
+		return fmt.Errorf("check loop_executions table before timestamp canonicalization: %w", scanErr)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin migrated timestamp canonicalization tx: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			if rbErr := tx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
+				err = errors.Join(err, rbErr)
+			}
+		}
+	}()
+	if err := canonicalizeLoopExecutionTimestamps(ctx, tx); err != nil {
+		return err
+	}
+	if err := canonicalizeTerminalCommandTimestamps(ctx, tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit migrated timestamp canonicalization: %w", err)
+	}
+	committed = true
+	return nil
+}
+
+func canonicalizeLoopExecutionTimestamps(ctx context.Context, tx *sql.Tx) error {
+	type execTimestamps struct {
+		id                                                     string
+		queuedAt                                               string
+		leaseUntil, heartbeatAt, claimedAt, startedAt, endedAt sql.NullString
+	}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id, queued_at, lease_until, heartbeat_at, claimed_at, started_at, ended_at
+		FROM loop_executions`,
+	)
+	if err != nil {
+		return fmt.Errorf("query migrated loop_executions timestamps: %w", err)
+	}
+	var updates []execTimestamps
+	for rows.Next() {
+		var row execTimestamps
+		if err := rows.Scan(
+			&row.id, &row.queuedAt, &row.leaseUntil, &row.heartbeatAt,
+			&row.claimedAt, &row.startedAt, &row.endedAt,
+		); err != nil {
+			return errors.Join(
+				fmt.Errorf("scan migrated loop_executions timestamps: %w", err),
+				rows.Close(),
+			)
+		}
+		changed := false
+		for _, fieldErr := range []error{
+			canonicalizeTimestampField(&row.queuedAt, &changed),
+			canonicalizeNullTimestampField(&row.leaseUntil, &changed),
+			canonicalizeNullTimestampField(&row.heartbeatAt, &changed),
+			canonicalizeNullTimestampField(&row.claimedAt, &changed),
+			canonicalizeNullTimestampField(&row.startedAt, &changed),
+			canonicalizeNullTimestampField(&row.endedAt, &changed),
+		} {
+			if fieldErr != nil {
+				return errors.Join(
+					fmt.Errorf("canonicalize execution %q timestamps: %w", row.id, fieldErr),
+					rows.Close(),
+				)
+			}
+		}
+		if changed {
+			updates = append(updates, row)
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fmt.Errorf("iterate migrated loop_executions timestamps: %w", err)
+	}
+	for i := range updates {
+		u := &updates[i]
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE loop_executions
+			SET queued_at = ?, lease_until = ?, heartbeat_at = ?,
+			    claimed_at = ?, started_at = ?, ended_at = ?
+			WHERE id = ?`,
+			u.queuedAt, u.leaseUntil, u.heartbeatAt, u.claimedAt, u.startedAt, u.endedAt, u.id,
+		); err != nil {
+			return fmt.Errorf("update canonical timestamps for execution %q: %w", u.id, err)
+		}
+	}
+	return nil
+}
+
+func canonicalizeTerminalCommandTimestamps(ctx context.Context, tx *sql.Tx) error {
+	type cmdTimestamps struct {
+		commandID                    string
+		sourceLeaseUntil             sql.NullString
+		commandAt, admittedAt, updAt string
+	}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT command_id, source_lease_until, command_at, admitted_at, updated_at
+		FROM loop_execution_terminal_commands`,
+	)
+	if err != nil {
+		return fmt.Errorf("query migrated terminal command timestamps: %w", err)
+	}
+	var updates []cmdTimestamps
+	for rows.Next() {
+		var row cmdTimestamps
+		if err := rows.Scan(
+			&row.commandID, &row.sourceLeaseUntil, &row.commandAt, &row.admittedAt, &row.updAt,
+		); err != nil {
+			return errors.Join(
+				fmt.Errorf("scan migrated terminal command timestamps: %w", err),
+				rows.Close(),
+			)
+		}
+		changed := false
+		for _, fieldErr := range []error{
+			canonicalizeNullTimestampField(&row.sourceLeaseUntil, &changed),
+			canonicalizeTimestampField(&row.commandAt, &changed),
+			canonicalizeTimestampField(&row.admittedAt, &changed),
+			canonicalizeTimestampField(&row.updAt, &changed),
+		} {
+			if fieldErr != nil {
+				return errors.Join(
+					fmt.Errorf(
+						"canonicalize terminal command %q timestamps: %w",
+						row.commandID,
+						fieldErr,
+					),
+					rows.Close(),
+				)
+			}
+		}
+		if changed {
+			updates = append(updates, row)
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fmt.Errorf("iterate migrated terminal command timestamps: %w", err)
+	}
+	for i := range updates {
+		u := &updates[i]
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE loop_execution_terminal_commands
+			SET source_lease_until = ?, command_at = ?, admitted_at = ?, updated_at = ?
+			WHERE command_id = ?`,
+			u.sourceLeaseUntil, u.commandAt, u.admittedAt, u.updAt, u.commandID,
+		); err != nil {
+			return fmt.Errorf("update canonical timestamps for terminal command %q: %w", u.commandID, err)
+		}
+	}
+	return nil
+}
+
+func canonicalizeNullTimestampField(value *sql.NullString, changed *bool) error {
+	if !value.Valid || strings.TrimSpace(value.String) == "" {
+		return nil
+	}
+	parsed, err := store.ParseTimestamp(value.String)
+	if err != nil {
+		return err
+	}
+	formatted := store.FormatTimestamp(parsed)
+	if formatted != value.String {
+		value.String = formatted
+		*changed = true
+	}
+	return nil
+}
+
+func canonicalizeTimestampField(value *string, changed *bool) error {
+	if strings.TrimSpace(*value) == "" {
+		return nil
+	}
+	parsed, err := store.ParseTimestamp(*value)
+	if err != nil {
+		return err
+	}
+	formatted := store.FormatTimestamp(parsed)
+	if formatted != *value {
+		*value = formatted
+		*changed = true
 	}
 	return nil
 }

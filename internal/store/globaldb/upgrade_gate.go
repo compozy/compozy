@@ -450,6 +450,11 @@ func executeUpgradeSteps2To4(
 	if _, err := stepper.UpTo(ctx, targetVersion); err != nil {
 		return closeOnError(upgradeStepConvert, err)
 	}
+	if targetVersion >= loopSubstrateMigrationVersion {
+		if err := canonicalizeMigratedExecutionTimestamps(ctx, copyDB); err != nil {
+			return closeOnError(upgradeStepConvert, err)
+		}
+	}
 	return copyDB, baseline, nil
 }
 

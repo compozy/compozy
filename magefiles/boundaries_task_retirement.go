@@ -171,10 +171,12 @@ func liveTaskSQLViolations(root string) ([]string, error) {
 				return fmt.Errorf("read %q: %w", path, err)
 			}
 			if liveTaskTableSQLPattern.Match(data) {
-				violations = append(
-					violations,
-					fmt.Sprintf("%s references live Task SQL tables outside allowed retirement boundaries (IT-032)", slashRel),
+				msg := fmt.Sprintf(
+					"%s references live Task SQL tables outside allowed retirement "+
+						"boundaries (IT-032)",
+					slashRel,
 				)
+				violations = append(violations, msg)
 			}
 			return nil
 		})
