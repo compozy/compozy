@@ -68,6 +68,21 @@ type SessionsCreateParams struct {
 	Workspace string `json:"workspace,omitempty"`
 }
 
+// SessionsVerdictParams runs one isolated verdict turn.
+type SessionsVerdictParams struct {
+	Workspace string                                     `json:"workspace,omitempty"`
+	Agent     string                                     `json:"agent"`
+	Prompt    string                                     `json:"prompt"`
+	Contract  string                                     `json:"contract,omitempty"`
+	Runtime   *apicontract.PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	TimeoutMS int64                                      `json:"timeout_ms,omitempty"`
+	MaxTokens int64                                      `json:"max_tokens,omitempty"`
+	// InvocationID is optional. When set it must belong to an active invocation of
+	// the calling extension and its session becomes the verdict's provenance;
+	// when omitted the extension itself is the provenance.
+	InvocationID string `json:"invocation_id,omitempty"`
+}
+
 // SessionsPromptParams submits one prompt to an existing session.
 type SessionsPromptParams struct {
 	WorkspaceID    string                                     `json:"workspace_id"`
