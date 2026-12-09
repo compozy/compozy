@@ -330,16 +330,17 @@ block and permits the `toast`, `copy`, and `open_url` effects. Three consecutive
 acknowledgement budgets close the stream with reason `circuit_broken`. The daemon also closes a
 live session after 30 seconds without a subscriber and allows 16 live sessions per agent session.
 
-Use the following routes under `/api/sessions/{session_id}/components/{block_id}` over HTTP or
-UDS. For a linked computer, prefix the same path with `/c/{computer_id}` and use
-`sessions:operate`. Hosted browsers use a stream ticket in addition to the live stream token.
+Use the following routes over HTTP or UDS. In each path, `L` stands for
+`/api/sessions/{session_id}/components/{block_id}/live`. For a linked computer, prefix the path with
+`/c/{computer_id}` and use `sessions:operate`. Hosted browsers use a stream ticket in addition to
+the live stream token.
 
-| Method and path                    | Request                                                            | Response                                                                                                                 |
-| ---------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `POST /live`                       | Empty                                                              | `200` with `view_session`, `stream_token`, `live_token`, and `first_frame`                                               |
-| `GET /live/{view_session}/stream`  | Query parameter `token`                                            | SSE `component.live.frame` and a terminal `component.live.closed` event with `reason` when the daemon closes the session |
-| `POST /live/{view_session}/events` | `X-Compozy-Live-Token` header and `{handler, args, revision, seq}` | `202` with `{accepted: true}`                                                                                            |
-| `DELETE /live/{view_session}`      | `X-Compozy-Live-Token` header                                      | `200` with `{closed: true}`, including authenticated repeat closes during the 10-minute retention window                 |
+| Method and path                | Request                                                            | Response                                                                                                                 |
+| ------------------------------ | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `POST L`                       | Empty                                                              | `200` with `view_session`, `stream_token`, `live_token`, and `first_frame`                                               |
+| `GET L/{view_session}/stream`  | Query parameter `token`                                            | SSE `component.live.frame` and a terminal `component.live.closed` event with `reason` when the daemon closes the session |
+| `POST L/{view_session}/events` | `X-Compozy-Live-Token` header and `{handler, args, revision, seq}` | `202` with `{accepted: true}`                                                                                            |
+| `DELETE L/{view_session}`      | `X-Compozy-Live-Token` header                                      | `200` with `{closed: true}`, including authenticated repeat closes during the 10-minute retention window                 |
 
 Send handler arguments as a positional array and increase `seq` with each event. Send a
 declarative tool, navigation, or session prompt action through the action route with
