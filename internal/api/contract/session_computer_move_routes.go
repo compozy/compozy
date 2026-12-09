@@ -35,11 +35,13 @@ type StartComputerMoveResponse struct {
 }
 
 type ComputerMoveRefusal struct {
-	Code     string                      `json:"code"`
-	Message  string                      `json:"message"`
-	Computer string                      `json:"computer,omitempty"`
-	Scope    string                      `json:"scope,omitempty"`
-	Writers  []ComputerMoveWriterPayload `json:"writers,omitempty"`
+	Code          string                      `json:"code"`
+	Message       string                      `json:"message"`
+	Computer      string                      `json:"computer,omitempty"`
+	Scope         string                      `json:"scope,omitempty"`
+	Writers       []ComputerMoveWriterPayload `json:"writers,omitempty"`
+	CanAddProject bool                        `json:"can_add_project,omitzero"`
+	OriginURL     string                      `json:"origin_url,omitempty"`
 }
 
 type ComputerMoveMonitor struct {

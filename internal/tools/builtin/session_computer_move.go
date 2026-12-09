@@ -30,7 +30,7 @@ const moveComputerStartSchema = `{
 		"source":{"type":"object","required":["session_id"],"properties":{"computer":{"type":"string"},"session_id":{"type":"string","minLength":1}},"additionalProperties":false},
 		"target":{"type":"object","required":["computer"],"properties":{"computer":{"type":"string","minLength":1},"profile":{"type":"string"}},"additionalProperties":false},
 		"message":{"type":"string"},
-		"add_project":{"type":"boolean"},
+		"add_project":{"type":"boolean","description":"Clone the source project on the target when it is missing."},
 		"release_retained":{"type":["object","null"],"required":["worktree_id","preview_digest"],"properties":{"worktree_id":{"type":"string"},"preview_digest":{"type":"string"}},"additionalProperties":false},
 		"confirmed_writers":{"type":"array","items":{"type":"string"}},
 		"request_id":{"type":"string"},

@@ -6,17 +6,22 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/diagnostics"
 )
 
 const moveHeadsPrefix = "refs/heads/"
+
+const (
+	moveOriginTimeout  = 10 * time.Minute
+	MoveProjectTimeout = moveOriginTimeout + 2*defaultGitTimeout
+)
 
 var (
 	ErrMoveNotGit                    = errors.New("move_not_git")
@@ -140,7 +145,7 @@ func moveOriginProtocols(origin string, allowLoopbackHTTP bool) (string, error) 
 		case "https", "ssh":
 			return "https:ssh", nil
 		case "http":
-			if ip := net.ParseIP(parsed.Hostname()); allowLoopbackHTTP && ip != nil && ip.IsLoopback() {
+			if allowLoopbackHTTP && parsed.Hostname() == "127.0.0.1" {
 				return "https:ssh:http", nil
 			}
 		}
@@ -188,11 +193,13 @@ func (s *Service) CheckMovePrerequisites(
 		return MovePrerequisites{}, err
 	}
 	result := MovePrerequisites{Fetch: "ok", KnownCommits: []string{}}
+	fetch := git
+	fetch.options.timeout = moveOriginTimeout
 	args := []string{"fetch", "--no-recurse-submodules", "origin"}
 	if strings.HasPrefix(origin, "http://") {
 		args = append([]string{"-c", "http.followRedirects=false"}, args...)
 	}
-	if err := git.command(ctx, args...); err != nil {
+	if err := fetch.command(ctx, args...); err != nil {
 		if ctx.Err() != nil {
 			return MovePrerequisites{}, ctx.Err()
 		}

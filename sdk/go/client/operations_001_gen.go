@@ -253,6 +253,16 @@ func (c *Client) AddMarketplaceSource(ctx context.Context, params AddMarketplace
 	return &out, nil
 }
 
+// AddPeerComputerMoveProject Computer move peer operation. Required scopes: sessions:operate, settings:write, files:write Experimental: pin the exact SDK version.
+func (c *Client) AddPeerComputerMoveProject(ctx context.Context, body AddProjectRequest) (*ComputerMoveProject, error) {
+	path := "/api/session-moves/peer/add-project"
+	var out ComputerMoveProject
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // AddSessionWorkLinkParams carries the path, query, and header parameters.
 type AddSessionWorkLinkParams struct {
 	WorkspaceID string  `url:"workspace_id"`

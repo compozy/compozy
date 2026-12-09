@@ -311,6 +311,15 @@ type AddMarketplaceSourceRequest struct {
 	Name string `json:"name,omitempty"`
 }
 
+// AddProjectRequest is a daemon API value.
+type AddProjectRequest struct {
+	Protocol      string `json:"protocol"`
+	ControllerID  string `json:"controller_computer_id"`
+	RepositoryKey string `json:"repository_key"`
+	OriginURL     string `json:"origin_url"`
+	ProfileID     string `json:"profile_id,omitempty"`
+}
+
 // AddTaskDependencyRequest is a daemon API value.
 type AddTaskDependencyRequest struct {
 	DependsOnTaskID string         `json:"depends_on_task_id"`
@@ -437,11 +446,3 @@ type AgentContextSectionMetaPayload struct {
 	Returned  int  `json:"returned"`
 	Truncated bool `json:"truncated"`
 }
-
-// AgentCoordinatorConfigResponse is a daemon API value.
-type AgentCoordinatorConfigResponse struct {
-	Coordinator CoordinatorConfigPayload `json:"coordinator"`
-}
-
-// AgentCreateScope is a daemon API value.
-type AgentCreateScope string

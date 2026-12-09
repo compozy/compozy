@@ -902,6 +902,32 @@
         ],
         "type": "object"
       },
+      "AddProjectRequest": {
+        "properties": {
+          "controller_computer_id": {
+            "type": "string"
+          },
+          "origin_url": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "repository_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "controller_computer_id",
+          "origin_url",
+          "protocol",
+          "repository_key"
+        ],
+        "type": "object"
+      },
       "AddTaskDependencyRequest": {
         "properties": {
           "depends_on_task_id": {
@@ -6124,6 +6150,9 @@
           "move_id": {
             "type": "string"
           },
+          "origin_url": {
+            "type": "string"
+          },
           "profile_id": {
             "type": "string"
           },
@@ -7700,6 +7729,9 @@
       },
       "ComputerMoveRefusal": {
         "properties": {
+          "can_add_project": {
+            "type": "boolean"
+          },
           "code": {
             "type": "string"
           },
@@ -7707,6 +7739,9 @@
             "type": "string"
           },
           "message": {
+            "type": "string"
+          },
+          "origin_url": {
             "type": "string"
           },
           "scope": {
@@ -23570,7 +23605,14 @@
         ],
         "type": "object"
       },
-      "MoveTargetInspection": {},
+      "MoveTargetInspection": {
+        "properties": {
+          "missing_project": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "MoveWorkspaceRequest": {
         "properties": {
           "folder_id": {
@@ -85190,6 +85232,143 @@
           "http",
           "uds"
         ]
+      }
+    },
+    "/api/session-moves/peer/add-project": {
+      "post": {
+        "operationId": "addPeerComputerMoveProject",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddProjectRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerMoveProject"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Computer move peer operation. Required scopes: sessions:operate, settings:write, files:write",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ],
+        "x-stability": "experimental"
       }
     },
     "/api/session-moves/peer/check-target": {

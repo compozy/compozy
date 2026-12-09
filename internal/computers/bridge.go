@@ -120,7 +120,8 @@ func movePeerCanWaitForHeaders(req *http.Request) bool {
 	if !ok {
 		return false
 	}
-	if peer == "check-target" || peer == "inspect" {
+	switch peer {
+	case "check-target", "inspect", "add-project":
 		return true
 	}
 	_, operation, ok := strings.Cut(peer, "/")

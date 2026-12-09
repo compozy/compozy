@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// AgentCoordinatorConfigResponse is a daemon API value.
+type AgentCoordinatorConfigResponse struct {
+	Coordinator CoordinatorConfigPayload `json:"coordinator"`
+}
+
+// AgentCreateScope is a daemon API value.
+type AgentCreateScope string
+
 // AgentDefinitionShadowPayload is a daemon API value.
 type AgentDefinitionShadowPayload struct {
 	Layer string `json:"layer"`
@@ -435,15 +443,4 @@ type AgentMemoryRevision struct {
 // AgentMemoryRollbackRequest is a daemon API value.
 type AgentMemoryRollbackRequest struct {
 	Revision string `json:"revision"`
-}
-
-// AgentMemorySearchRequest is a daemon API value.
-type AgentMemorySearchRequest struct {
-	Query           string `json:"query"`
-	IncludeSessions bool   `json:"include_sessions,omitempty"`
-}
-
-// AgentMemorySearchResponse is a daemon API value.
-type AgentMemorySearchResponse struct {
-	Results []AgentMemorySearchResult `json:"results"`
 }

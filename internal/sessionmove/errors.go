@@ -1,6 +1,7 @@
 package sessionmove
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -43,6 +44,8 @@ func errorStatus(code string) int {
 		return http.StatusServiceUnavailable
 	case "move_timeout":
 		return http.StatusGatewayTimeout
+	case "move_clone_failed":
+		return http.StatusBadGateway
 	case "move_writer_stop_failed", "internal_error":
 		return http.StatusInternalServerError
 	default:
@@ -71,6 +74,9 @@ func Failure(err error) *Error {
 		failure.Writers = publicWriters(changed.Current)
 		return failure
 	}
+	if transport, ok := errors.AsType[*worktree.ErrMoveOriginTransportUnsupported](err); ok {
+		return refusal("move_origin_transport_unsupported", "The project's origin uses "+transport.Scheme+". Only HTTPS and SSH origins can be cloned.")
+	}
 	if code := session.MoveErrorCode(err); code != "" {
 		return refusal(code, moveMessage(code, err))
 	}
@@ -95,6 +101,10 @@ func moveMessage(code string, err error) string {
 		return "The target restarted or disconnected during preparation."
 	case "move_timeout":
 		return "A computer did not answer in time."
+	case "move_clone_failed":
+		_, detail, _ := strings.Cut(err.Error(), ": ")
+		return "Could not add the project on the target computer. Set up Git access there and try again. " +
+			diagnostics.RedactAndBound(cmp.Or(detail, "Clone failed."), 512)
 	}
 	if _, message, ok := strings.Cut(err.Error(), ": "); ok {
 		return diagnostics.RedactAndBound(message, 512)

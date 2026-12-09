@@ -34,6 +34,9 @@ import type {
   AddMarketplaceSourceData,
   AddMarketplaceSourceErrors,
   AddMarketplaceSourceResponses,
+  AddPeerComputerMoveProjectData,
+  AddPeerComputerMoveProjectErrors,
+  AddPeerComputerMoveProjectResponses,
   AddSessionWorkLinkData,
   AddSessionWorkLinkErrors,
   AddSessionWorkLinkResponses,
@@ -9125,6 +9128,35 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/session-moves",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Computer move peer operation. Required scopes: sessions:operate, settings:write, files:write
+   *
+   * @stability experimental
+   */
+  public addPeerComputerMoveProject<ThrowOnError extends boolean = true>(
+    options: Options<AddPeerComputerMoveProjectData, ThrowOnError>
+  ): RequestResult<
+    AddPeerComputerMoveProjectResponses,
+    AddPeerComputerMoveProjectErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AddPeerComputerMoveProjectResponses,
+      AddPeerComputerMoveProjectErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-moves/peer/add-project",
       ...options,
       headers: {
         "Content-Type": "application/json",

@@ -4,6 +4,17 @@ package client
 
 import "time"
 
+// AgentMemorySearchRequest is a daemon API value.
+type AgentMemorySearchRequest struct {
+	Query           string `json:"query"`
+	IncludeSessions bool   `json:"include_sessions,omitempty"`
+}
+
+// AgentMemorySearchResponse is a daemon API value.
+type AgentMemorySearchResponse struct {
+	Results []AgentMemorySearchResult `json:"results"`
+}
+
 // AgentMemorySearchResult is a daemon API value.
 type AgentMemorySearchResult struct {
 	Source    string  `json:"source"`
@@ -434,9 +445,4 @@ type AgentTaskClaimPayload struct {
 	Task  TaskReferencePayload       `json:"task"`
 	Run   TaskRunPayload             `json:"run"`
 	Lease TaskRunLeaseSummaryPayload `json:"lease"`
-}
-
-// AgentTaskClaimResponse is a daemon API value.
-type AgentTaskClaimResponse struct {
-	Claim AgentTaskClaimPayload `json:"claim"`
 }

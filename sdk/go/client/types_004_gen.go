@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// AgentTaskClaimResponse is a daemon API value.
+type AgentTaskClaimResponse struct {
+	Claim AgentTaskClaimPayload `json:"claim"`
+}
+
 // AgentTaskCompleteRequest is a daemon API value.
 type AgentTaskCompleteRequest struct {
 	Result         json.RawMessage `json:"result,omitempty"`
@@ -438,10 +443,3 @@ type Briefing struct {
 
 // BriefingTone is a daemon API value.
 type BriefingTone string
-
-// BrowserApprovalStatus is a daemon API value.
-type BrowserApprovalStatus struct {
-	ApprovalID string    `json:"approval_id"`
-	State      string    `json:"state"`
-	ExpiresAt  time.Time `json:"expires_at"`
-}

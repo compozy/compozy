@@ -395,6 +395,7 @@ type MoveTargetInspection struct {
 	SetupAllowanceMS int64
 	Runtime          MoveRuntime
 	PolicyDigest     string
+	MissingProject   bool `json:"missing_project,omitzero"`
 }
 
 // MoveWorkspaceRequest is a daemon API value.

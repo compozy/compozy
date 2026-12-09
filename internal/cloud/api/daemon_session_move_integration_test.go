@@ -64,10 +64,11 @@ type moveDaemonLab struct {
 }
 
 type moveLabOptions struct {
-	targetEdit       func(*config.OverlayEditor) error
-	phaseTimeout     string
-	remoteController bool
-	daemonOptions    []daemon.Option
+	targetEdit         func(*config.OverlayEditor) error
+	phaseTimeout       string
+	remoteController   bool
+	daemonOptions      []daemon.Option
+	targetUnregistered bool
 }
 
 func newMoveDaemonLab(t *testing.T, root string, wrap func(http.Handler) http.Handler, options ...moveLabOptions) moveDaemonLab {
@@ -111,11 +112,15 @@ func newMoveDaemonLab(t *testing.T, root string, wrap func(http.Handler) http.Ha
 		waitComputerRoute(t, source, targetID, remoteproto.RouteDirect)
 	}
 	sourceProject, targetProject, origin, originRepo := newMoveGitProjects(t)
+	var targetWorkspace string
+	if !settings.targetUnregistered {
+		targetWorkspace = registerOperatorWorkspace(t, target, targetProject)
+	}
 	return moveDaemonLab{cloud: fixture, directory: directory, origin: origin, originRepo: originRepo,
 		sourceKeys: sourceKeys, sourceID: sourceID, sourceDevice: sourceDevice, targetProject: targetProject,
 		source: source, target: target, sourceHome: sourceHome, targetID: targetID, sourceProject: sourceProject,
 		sourceWorkspace: registerOperatorWorkspace(t, source, sourceProject),
-		targetWorkspace: registerOperatorWorkspace(t, target, targetProject)}
+		targetWorkspace: targetWorkspace}
 }
 
 func movePhaseEdit(timeout string) func(*config.OverlayEditor) error {
@@ -230,7 +235,11 @@ func newMoveGitProjects(t *testing.T) (string, string, *httptest.Server, string)
 	t.Helper()
 	root := t.TempDir()
 	seed := prepareOperatorProject(t, root)
-	origin := filepath.Join(root, "origin.git")
+	const originPath = "/fixtures/origin.git"
+	origin := filepath.Join(root, "fixtures", "origin.git")
+	if err := os.Mkdir(filepath.Dir(origin), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	runMoveGit(t, root, "clone", "--bare", seed, origin)
 	git, err := exec.LookPath("git")
 	if err != nil {
@@ -240,8 +249,8 @@ func newMoveGitProjects(t *testing.T) (string, string, *httptest.Server, string)
 		Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}})
 	t.Cleanup(server.Close)
 	src, dst := filepath.Join(root, "source"), filepath.Join(root, "target")
-	runMoveGit(t, root, "clone", server.URL+"/origin.git", src)
-	runMoveGit(t, root, "clone", server.URL+"/origin.git", dst)
+	runMoveGit(t, root, "clone", server.URL+originPath, src)
+	runMoveGit(t, root, "clone", server.URL+originPath, dst)
 	return src, dst, server, origin
 }
 

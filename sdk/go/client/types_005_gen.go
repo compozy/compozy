@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// BrowserApprovalStatus is a daemon API value.
+type BrowserApprovalStatus struct {
+	ApprovalID string    `json:"approval_id"`
+	State      string    `json:"state"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
 // BrowserPeersResponse is a daemon API value.
 type BrowserPeersResponse struct {
 	Peers []HostedPeer `json:"peers"`
@@ -225,6 +232,7 @@ type CheckTargetRequest struct {
 	SourceSigningKID string             `json:"source_signing_kid"`
 	Target           MoveComputer       `json:"target"`
 	RepositoryKey    string             `json:"repository_key"`
+	OriginURL        string             `json:"origin_url,omitempty"`
 	ProfileID        string             `json:"profile_id"`
 	Branch           string             `json:"branch"`
 	Head             string             `json:"head,omitempty"`

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -97,7 +96,7 @@ func (s *MoveService) inspect(ctx context.Context, id string) (MoveSourceInspect
 	if err != nil {
 		return MoveSourceInspection{}, nil, err
 	}
-	origin, err = movePublicOrigin(origin)
+	origin, err = worktree.PublicMoveOrigin(origin)
 	if err != nil {
 		return MoveSourceInspection{}, nil, err
 	}
@@ -361,20 +360,4 @@ func (m *Manager) moveFolderName(ctx context.Context, info *Info) (string, error
 		}
 	}
 	return "", nil
-}
-
-func movePublicOrigin(origin string) (string, error) {
-	if !strings.Contains(origin, "://") {
-		return origin, nil
-	}
-	parsed, err := url.Parse(origin)
-	if err != nil {
-		return "", err
-	}
-	if parsed.User != nil && parsed.Scheme == "ssh" {
-		parsed.User = url.User(parsed.User.Username())
-	} else {
-		parsed.User = nil
-	}
-	return parsed.String(), nil
 }

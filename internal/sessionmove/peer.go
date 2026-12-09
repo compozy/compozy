@@ -143,6 +143,8 @@ func (p *Peer) Dispatch(
 			return nil, session.ErrMoveConflict
 		}
 		return p.Service.CheckTarget(ctx, in.MoveTargetCheck)
+	case "add-project":
+		return p.addProject(ctx, body)
 	case "admit":
 		in, err := decodePeer[AdmitRequest](body)
 		if err != nil {
@@ -226,6 +228,7 @@ func PeerRoutes() []PeerRoute {
 	return []PeerRoute{
 		{http.MethodPost, "/inspect", "inspect", nil},
 		{http.MethodPost, "/check-target", "check-target", []remoteproto.Scope{remoteproto.ScopeFilesW}},
+		{http.MethodPost, "/add-project", "add-project", addProjectScopes},
 		{http.MethodGet, "/list-open", "list-open", nil},
 		{http.MethodGet, "/:move_id", "journal", nil},
 		{http.MethodPost, "/:move_id/admit", "admit", []remoteproto.Scope{remoteproto.ScopeTerminal, remoteproto.ScopeFilesW}},

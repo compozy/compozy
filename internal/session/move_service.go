@@ -59,6 +59,8 @@ type MoveJournal interface {
 type MoveWorktrees interface {
 	Get(context.Context, string, string) (*worktree.Worktree, error)
 	MoveOrigin(context.Context, string) (string, error)
+	ValidateMoveOrigin(string) error
+	CloneOrigin(context.Context, string, string) (string, error)
 	EstimateMove(context.Context, worktree.Worktree, int64) (worktree.MoveEstimate, error)
 	CountMoveIgnored(context.Context, worktree.Worktree, []string) (*worktree.IgnoredMoveInventory, error)
 	CaptureForMove(context.Context, worktree.Worktree, worktree.CaptureOptions) (worktree.MoveCapture, error)
@@ -154,21 +156,24 @@ type MoveAdmitInput struct {
 
 // MoveEnvironment supplies the daemon-owned boundaries behind the session state machine.
 type MoveEnvironment struct {
-	Attachments       attachments.Store
-	SourceKeyID       func(context.Context, MoveIdentity, string) (string, error)
-	AccountComputer   func(context.Context, remoteproto.ComputerID) (remoteproto.AccountComputer, error)
-	SourceWorkspace   func(context.Context, *Info) (string, error)
-	HasTaskClaim      func(context.Context, string) (bool, error)
-	HasActiveGoal     func(context.Context, *Info) (bool, error)
-	ListWriters       func(context.Context, *Info) ([]MoveWriter, error)
-	StopWriter        func(context.Context, *Info, MoveWriter) error
-	ListMonitors      func(context.Context, string) ([]MoveMonitor, error)
-	CancelMonitors    func(string)
-	RecreatePRMonitor func(context.Context, string, string, MoveMonitor) error
-	ResolveTarget     func(context.Context, string, string) (worktree.Workspace, string, error)
-	TargetAvailable   func(context.Context) error
-	ProfileName       func(context.Context, string) string
-	ResolveRuntime    func(context.Context, MoveTarget, string, store.SessionPermissionPolicy, MoveRuntime) (MoveRuntime, error)
+	Attachments           attachments.Store
+	SourceKeyID           func(context.Context, MoveIdentity, string) (string, error)
+	AccountComputer       func(context.Context, remoteproto.ComputerID) (remoteproto.AccountComputer, error)
+	SourceWorkspace       func(context.Context, *Info) (string, error)
+	HasTaskClaim          func(context.Context, string) (bool, error)
+	HasActiveGoal         func(context.Context, *Info) (bool, error)
+	ListWriters           func(context.Context, *Info) ([]MoveWriter, error)
+	StopWriter            func(context.Context, *Info, MoveWriter) error
+	ListMonitors          func(context.Context, string) ([]MoveMonitor, error)
+	CancelMonitors        func(string)
+	RecreatePRMonitor     func(context.Context, string, string, MoveMonitor) error
+	ResolveTarget         func(context.Context, string, string) (worktree.Workspace, string, error)
+	CloneRoot             string
+	ResolveProjectProfile func(context.Context, string) (string, error)
+	RegisterProject       func(context.Context, string, string) (string, error)
+	TargetAvailable       func(context.Context) error
+	ProfileName           func(context.Context, string) string
+	ResolveRuntime        func(context.Context, MoveTarget, string, store.SessionPermissionPolicy, MoveRuntime) (MoveRuntime, error)
 }
 
 type MoveService struct {

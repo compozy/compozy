@@ -71,6 +71,7 @@ func (d *Daemon) bootSessionMoves(state *bootState) {
 	if state.runtimeWorkers.remote == nil {
 		manager.SetMoveDecisionCrypto(nil, remoteproto.VerifyMoveDecision)
 	}
+	d.bindSessionMoveProject(state, &env)
 	bindSessionMoveRuntime(state, &env)
 	state.sessionMoves = session.NewMoveService(manager, journal, state.worktrees, state.cfg.Session.Move, env)
 }

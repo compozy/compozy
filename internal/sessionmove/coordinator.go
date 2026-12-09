@@ -16,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 type RouteStore interface {
@@ -114,7 +115,11 @@ func (c *Coordinator) save(ctx context.Context, row *store.SessionMoveRoute, poi
 }
 
 func (c *Coordinator) Start(parent context.Context, request contract.StartComputerMoveRequest) (contract.StartComputerMoveResponse, error) {
-	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
+	timeout := c.timeout
+	if request.AddProject {
+		timeout += worktree.MoveProjectTimeout
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, timeout)
 	defer cancel()
 	// Once a request reaches admission it must finish journaling even if its client disconnects.
 	if err := parent.Err(); err != nil {
@@ -123,7 +128,7 @@ func (c *Coordinator) Start(parent context.Context, request contract.StartComput
 	if request.Target.Computer == "" {
 		return contract.StartComputerMoveResponse{}, refusal("invalid_request", "A target computer is required.")
 	}
-	if request.RequestID != "" || request.ReleaseRetained != nil || request.AddProject {
+	if request.RequestID != "" || request.ReleaseRetained != nil {
 		return contract.StartComputerMoveResponse{}, refusal("move_not_eligible", "This move requires a feature unavailable on this computer.")
 	}
 	c.commands.Lock()
@@ -169,6 +174,9 @@ func (c *Coordinator) Start(parent context.Context, request contract.StartComput
 
 	id := cmp.Or(row.MoveID, newMoveID())
 	flight := c.inspect(ctx, id, request)
+	if err := c.addProject(ctx, id, &flight, request); err != nil {
+		return contract.StartComputerMoveResponse{}, err
+	}
 	if !flight.response.Eligible {
 		failure := flight.response.Refusal
 		if failure == nil {
@@ -243,21 +251,28 @@ func (c *Coordinator) findStart(ctx context.Context, key, digest string) (store.
 
 func makeAdmission(flight preflight, request contract.StartComputerMoveRequest) (session.MoveAdmission, error) {
 	writers := flight.inspection.Writers
-	ids := make([]string, 0, len(writers))
-	for _, writer := range writers {
-		ids = append(ids, writer.ID)
-	}
-	if !slices.Equal(slices.Sorted(slices.Values(ids)), slices.Sorted(slices.Values(request.ConfirmedWriters))) {
-		return session.MoveAdmission{}, &session.ErrMoveWritersChanged{Current: writers}
+	if err := checkConfirmedMoveWriters(writers, request.ConfirmedWriters); err != nil {
+		return session.MoveAdmission{}, err
 	}
 	prompt, origin := session.ResolveMoveContinuation(request.Message, "", flight.source.Name)
 	target := flight.target
 	return session.MoveAdmission{
 		Protocol: remoteproto.SessionMoveProtocol, ContinuationPrompt: prompt, PromptOrigin: origin,
-		Target: target.Target, ConfirmedWriters: writers, KnownCommits: target.Prerequisites.KnownCommits,
+		Target: target.Target, AddProject: request.AddProject, ConfirmedWriters: writers, KnownCommits: target.Prerequisites.KnownCommits,
 		TargetBranch: target.TargetBranch, Runtime: target.Runtime, PolicyDigest: target.PolicyDigest,
 		SetupAllowanceMS: target.SetupAllowanceMS,
 	}, nil
+}
+
+func checkConfirmedMoveWriters(writers []session.MoveWriter, confirmed []string) error {
+	ids := make([]string, 0, len(writers))
+	for _, writer := range writers {
+		ids = append(ids, writer.ID)
+	}
+	if !slices.Equal(slices.Sorted(slices.Values(ids)), slices.Sorted(slices.Values(confirmed))) {
+		return &session.ErrMoveWritersChanged{Current: writers}
+	}
+	return nil
 }
 
 func accepted(id, phase string) contract.StartComputerMoveResponse {

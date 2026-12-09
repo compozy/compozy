@@ -76,7 +76,7 @@ func moveClient(deps commandDeps) (computerMoveClient, error) {
 
 type moveComputerFlags struct {
 	target, profile, message string
-	yes, noWait              bool
+	yes, noWait, addProject  bool
 }
 
 func newSessionMoveToComputerCommand(deps commandDeps) *cobra.Command {
@@ -91,6 +91,7 @@ func newSessionMoveToComputerCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().StringVar(&flags.target, "to", "", "Target computer name, id or local")
 	cmd.Flags().StringVar(&flags.profile, "target-profile", "", "Target profile name or id")
 	cmd.Flags().StringVar(&flags.message, "message", "", "First prompt on the target")
+	cmd.Flags().BoolVar(&flags.addProject, "add-project", false, "Clone the project on the target when it is missing")
 	cmd.Flags().BoolVar(&flags.yes, "yes", false, "Confirm the move")
 	cmd.Flags().BoolVar(&flags.noWait, "no-wait", false, "Return when the move is accepted")
 	cmd.AddCommand(newComputerMoveStatusCommand(deps), newComputerMoveListCommand(deps), newComputerMoveCancelCommand(deps))
@@ -116,6 +117,7 @@ func runMoveToComputer(cmd *cobra.Command, deps commandDeps, sessionID string, f
 	request := contract.StartComputerMoveRequest{
 		Source: contract.ComputerMoveSourceInput{Computer: source, SessionID: sessionID},
 		Target: contract.ComputerMoveTargetInput{Computer: flags.target, Profile: flags.profile}, Message: flags.message,
+		AddProject: flags.addProject,
 	}
 	preflight, err := client.PreflightComputerMove(ctx, request)
 	if err != nil {
@@ -126,7 +128,12 @@ func runMoveToComputer(cmd *cobra.Command, deps commandDeps, sessionID string, f
 		if refusal == nil && len(preflight.Targets) > 0 {
 			refusal = preflight.Targets[0].Refusal
 		}
-		return withCommandExitCode(2, cliMoveError(refusal))
+		if !flags.addProject || refusal == nil || !refusal.CanAddProject {
+			return withCommandExitCode(2, cliMoveError(refusal))
+		}
+		if len(preflight.Targets) == 1 && preflight.Targets[0].Profile != nil {
+			request.Target.Profile = preflight.Targets[0].Profile.ID
+		}
 	}
 	if err := confirmComputerMove(cmd, preflight, flags.yes); err != nil {
 		return err
@@ -156,6 +163,12 @@ func confirmComputerMove(cmd *cobra.Command, result contract.ComputerMovePreflig
 	if target.Project != nil && target.Profile != nil {
 		fmt.Fprintf(out, "Target    %s · profile %s · %s\n", target.ComputerName, target.Profile.Name, target.Project.Path)
 	}
+	if target.Refusal != nil && target.Refusal.CanAddProject {
+		fmt.Fprintf(out, "Clone     %s on %s\n", target.Refusal.OriginURL, target.ComputerName)
+		if target.Profile != nil {
+			fmt.Fprintf(out, "Profile   %s\n", target.Profile.Name)
+		}
+	}
 	for _, writer := range result.Writers {
 		fmt.Fprintf(out, "Stops     %s · %s\n", writer.Name, writer.Command)
 	}
@@ -166,7 +179,11 @@ func confirmComputerMove(cmd *cobra.Command, result contract.ComputerMovePreflig
 	if yes {
 		return nil
 	}
-	fmt.Fprintf(out, "Move %q to %s? [y/N] ", result.Title, target.ComputerName)
+	action := "Move"
+	if target.Refusal != nil && target.Refusal.CanAddProject {
+		action = "Add project and move"
+	}
+	fmt.Fprintf(out, "%s %q to %s? [y/N] ", action, result.Title, target.ComputerName)
 	answer, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
 	switch strings.ToLower(strings.TrimSpace(answer)) {
 	case "y", "yes":

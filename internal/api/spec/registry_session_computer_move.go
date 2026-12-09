@@ -52,6 +52,7 @@ func peerComputerMoveOperations(moveID ParameterSpec) []OperationSpec {
 	shapes := map[string]shape{
 		"inspect":      {"inspectComputerMoveSource", sessionmove.InspectRequest{}, sessionmove.Inspection{}},
 		"check-target": {"checkComputerMoveTarget", sessionmove.CheckTargetRequest{}, session.MoveTargetInspection{}},
+		"add-project":  {"addPeerComputerMoveProject", sessionmove.AddProjectRequest{}, contract.ComputerMoveProject{}},
 		"list-open":    {"listPeerComputerMoves", nil, []sessionmove.Journal{}},
 		"journal":      {"getPeerComputerMove", nil, sessionmove.Journal{}},
 		"admit":        {"admitPeerComputerMove", sessionmove.AdmitRequest{}, sessionmove.Journal{}},

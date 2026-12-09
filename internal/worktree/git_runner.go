@@ -352,6 +352,7 @@ type moveGitOptions struct {
 	objects    string
 	alternates string
 	protocols  string
+	timeout    time.Duration
 }
 
 type moveGitRunner interface {
@@ -359,7 +360,7 @@ type moveGitRunner interface {
 }
 
 func (r *RealGitRunner) runMoveGit(ctx context.Context, dir string, options moveGitOptions, args ...string) error {
-	_, _, err := r.runCommand(ctx, dir, options.index, "", nil, 0, &options, args...)
+	_, _, err := r.runCommand(ctx, dir, options.index, "", nil, options.timeout, &options, args...)
 	return err
 }
 

@@ -252,6 +252,14 @@ export type AddMarketplaceSourceRequest = {
   ref: string;
 };
 
+export type AddProjectRequest = {
+  controller_computer_id: string;
+  origin_url: string;
+  profile_id?: string;
+  protocol: string;
+  repository_key: string;
+};
+
 export type AddTaskDependencyRequest = {
   depends_on_task_id: string;
   kind?: "blocks";
@@ -1709,6 +1717,7 @@ export type CheckTargetRequest = {
   head?: string;
   known_candidates: Array<string>;
   move_id: string;
+  origin_url?: string;
   profile_id: string;
   protocol: string;
   repository_key: string;
@@ -2074,9 +2083,11 @@ export type ComputerMoveProject = {
 };
 
 export type ComputerMoveRefusal = {
+  can_add_project?: boolean;
   code: string;
   computer?: string;
   message: string;
+  origin_url?: string;
   scope?: string;
   writers?: Array<ComputerMoveWriterPayload>;
 };
@@ -6539,7 +6550,9 @@ export type MoveTarget = {
   workspace_path: string;
 };
 
-export type MoveTargetInspection = unknown;
+export type MoveTargetInspection = {
+  missing_project?: boolean;
+};
 
 export type MoveWorkspaceRequest = {
   folder_id?: string;
@@ -30081,6 +30094,72 @@ export type StartComputerMoveResponses = {
 
 export type StartComputerMoveResponse2 =
   StartComputerMoveResponses[keyof StartComputerMoveResponses];
+
+export type AddPeerComputerMoveProjectData = {
+  /**
+   * JSON request body
+   */
+  body: AddProjectRequest;
+  path?: never;
+  query?: never;
+  url: "/api/session-moves/peer/add-project";
+};
+
+export type AddPeerComputerMoveProjectErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type AddPeerComputerMoveProjectError =
+  AddPeerComputerMoveProjectErrors[keyof AddPeerComputerMoveProjectErrors];
+
+export type AddPeerComputerMoveProjectResponses = {
+  /**
+   * OK
+   */
+  200: ComputerMoveProject;
+};
+
+export type AddPeerComputerMoveProjectResponse =
+  AddPeerComputerMoveProjectResponses[keyof AddPeerComputerMoveProjectResponses];
 
 export type CheckComputerMoveTargetData = {
   /**

@@ -245,6 +245,9 @@ func MoveErrorCode(err error) string {
 	if _, ok := errors.AsType[*worktree.ErrMoveOriginTransportUnsupported](err); ok {
 		return "move_origin_transport_unsupported"
 	}
+	if _, ok := errors.AsType[*worktree.ErrMoveCloneFailed](err); ok {
+		return "move_clone_failed"
+	}
 	for _, refusal := range []error{
 		worktree.ErrMoveNotGit, worktree.ErrMoveNoOrigin, worktree.ErrMoveDetachedHead, worktree.ErrMoveShallowRepository,
 		worktree.ErrMoveLFSUnpushed, worktree.ErrMoveCaptureUnstable, worktree.ErrMoveBundlePrerequisiteMissing, worktree.ErrMoveBranchRace,

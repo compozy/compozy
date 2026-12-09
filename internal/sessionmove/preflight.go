@@ -136,7 +136,7 @@ func (c *Coordinator) inspectTarget(ctx context.Context, id string, flight *pref
 		check, err = callPeer[session.MoveTargetInspection](ctx, c.client, target.ComputerID, "check-target", "", CheckTargetRequest{
 			PeerRequest: c.envelope(),
 			MoveTargetCheck: session.MoveTargetCheck{MoveID: id, AccountID: c.peer.Identity().AccountID, Source: flight.source,
-				SourceSigningKID: in.SigningKID, Target: target, RepositoryKey: in.RepositoryKey, ProfileID: profile, Branch: in.Git.Branch,
+				SourceSigningKID: in.SigningKID, Target: target, RepositoryKey: in.RepositoryKey, OriginURL: in.OriginURL, ProfileID: profile, Branch: in.Git.Branch,
 				Head: in.Git.Head, KnownCandidates: in.Git.Candidates, Session: in.Session},
 		})
 	}
@@ -148,9 +148,13 @@ func (c *Coordinator) inspectTarget(ctx context.Context, id string, flight *pref
 		view.Refusal = &failure.ComputerMoveRefusal
 		return view, check
 	}
+	view.Profile = &contract.ComputerMoveProfile{ID: check.Target.ProfileID, Name: check.ProfileName}
+	if check.MissingProject {
+		c.missingProject(ctx, &view, target, flight.inspection.OriginURL)
+		return view, check
+	}
 	view.Eligible = true
 	view.Project = &contract.ComputerMoveProject{WorkspaceID: check.Target.WorkspaceID, Path: check.Target.WorkspacePath}
-	view.Profile = &contract.ComputerMoveProfile{ID: check.Target.ProfileID, Name: check.ProfileName}
 	view.Branch = &contract.ComputerMoveBranch{Name: flight.inspection.Git.Branch, TargetName: check.TargetBranch, State: check.BranchState}
 	view.Runtime = moveRuntime(check.Runtime)
 	view.Fetch, view.SetupTimeout = check.Prerequisites.Fetch, (time.Duration(check.SetupAllowanceMS) * time.Millisecond).String()

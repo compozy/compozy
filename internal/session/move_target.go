@@ -25,6 +25,7 @@ type MoveTargetCheck struct {
 	SourceSigningKID string             `json:"source_signing_kid"`
 	Target           MoveComputer       `json:"target"`
 	RepositoryKey    string             `json:"repository_key"`
+	OriginURL        string             `json:"origin_url,omitempty"`
 	ProfileID        string             `json:"profile_id"`
 	Branch           string             `json:"branch"`
 	Head             string             `json:"head,omitempty"`
@@ -41,6 +42,7 @@ type MoveTargetInspection struct {
 	SetupAllowanceMS int64
 	Runtime          MoveRuntime
 	PolicyDigest     string
+	MissingProject   bool `json:"missing_project,omitzero"`
 }
 
 func (s *MoveService) CheckTarget(ctx context.Context, in MoveTargetCheck) (MoveTargetInspection, error) {
@@ -48,6 +50,9 @@ func (s *MoveService) CheckTarget(ctx context.Context, in MoveTargetCheck) (Move
 		return MoveTargetInspection{}, err
 	}
 	ws, profile, err := s.env.ResolveTarget(ctx, in.RepositoryKey, in.ProfileID)
+	if MoveErrorCode(err) == "move_project_not_found" && in.OriginURL != "" && s.env.ResolveProjectProfile != nil {
+		return s.inspectMissingProject(ctx, in)
+	}
 	if err != nil {
 		return MoveTargetInspection{}, err
 	}
