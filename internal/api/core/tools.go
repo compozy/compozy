@@ -142,7 +142,9 @@ func (h *BaseHandlers) CreateToolApproval(c *gin.Context) {
 // InvokeTool dispatches a concrete tool invocation through the registry.
 func (h *BaseHandlers) InvokeTool(c *gin.Context) {
 	switch toolspkg.ToolID(strings.TrimSpace(c.Param("id"))) {
-	case toolspkg.ToolIDSessionComputerMoveStart, toolspkg.ToolIDSessionComputerMoveCancel, toolspkg.ToolIDSessionComputerMoveConfirm:
+	case toolspkg.ToolIDSessionComputerMoveStart,
+		toolspkg.ToolIDSessionComputerMoveCancel,
+		toolspkg.ToolIDSessionComputerMoveConfirm:
 		if !h.moveOperator(c) {
 			return
 		}

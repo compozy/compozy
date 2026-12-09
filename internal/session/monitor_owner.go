@@ -89,15 +89,8 @@ func (m *Manager) ResumeMonitorOwner(ctx context.Context, id, binding string) er
 func (m *Manager) resumeMonitorOwnerBinding(
 	ctx context.Context, id string, checkpoint store.SessionRestartCheckpoint, purpose restartOwnerResume,
 ) error {
-	operation := moveRestart
-	if purpose == resumeForMonitor {
-		operation = moveMonitorWake
-	}
-	ctx, releaseMove, err := m.guardMove(ctx, id, operation)
+	ctx, releaseMove, err := m.guardMonitorOwnerMove(ctx, id, purpose)
 	if err != nil {
-		if _, moved := errors.AsType[*ErrSessionMoved](err); moved && purpose == resumeForMonitor {
-			return ErrMonitorOwnerStopped
-		}
 		return err
 	}
 	defer releaseMove()
@@ -156,6 +149,23 @@ func (m *Manager) resumeMonitorOwnerBinding(
 	m.restartInputsHeld.Delete(id)
 	m.dispatchResumedInputs(ctx, id)
 	return nil
+}
+
+func (m *Manager) guardMonitorOwnerMove(
+	ctx context.Context, id string, purpose restartOwnerResume,
+) (context.Context, func(), error) {
+	operation := moveRestart
+	if purpose == resumeForMonitor {
+		operation = moveMonitorWake
+	}
+	ctx, releaseMove, err := m.guardMove(ctx, id, operation)
+	if err != nil {
+		if _, moved := errors.AsType[*ErrSessionMoved](err); moved && purpose == resumeForMonitor {
+			return ctx, nil, ErrMonitorOwnerStopped
+		}
+		return ctx, nil, err
+	}
+	return ctx, releaseMove, nil
 }
 
 func (m *Manager) resumeMonitorOwnerParent(

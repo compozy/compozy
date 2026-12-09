@@ -103,7 +103,7 @@ func (p *Peer) Dispatch(
 	switch operation {
 	case "chain-location":
 		return p.chainLocation(ctx, id)
-	case "journal":
+	case peerJournal:
 		row, err := p.Service.Journal(ctx, id)
 		if err != nil {
 			return nil, err
@@ -136,7 +136,11 @@ func (p *Peer) Dispatch(
 		if err != nil {
 			return nil, err
 		}
-		kid, err := p.Service.SourceSigningKeyID(ctx, session.MoveIdentity{MoveComputer: local.MoveComputer, SessionID: in.SessionID}, local.AccountID)
+		kid, err := p.Service.SourceSigningKeyID(
+			ctx,
+			session.MoveIdentity{MoveComputer: local.MoveComputer, SessionID: in.SessionID},
+			local.AccountID,
+		)
 		return Inspection{MoveSourceInspection: inspection, SigningKID: kid}, err
 	case "check-target":
 		in, err := decodePeer[CheckTargetRequest](body)
@@ -170,7 +174,7 @@ func (p *Peer) Dispatch(
 			return nil, err
 		}
 		return journalView(row), nil
-	case "dismiss":
+	case peerDismiss:
 		in, err := decodePeer[DismissRequest](body)
 		if err != nil {
 			return nil, err
@@ -194,14 +198,19 @@ func (p *Peer) Dispatch(
 		if err != nil {
 			return nil, err
 		}
-		token, err := p.Service.Decide(ctx, id, session.MoveDecisionInput{Decision: in.Decision,
-			ControllerID: in.ControllerID, ErrorCode: in.ErrorCode, ErrorMessage: in.ErrorMessage, PreparedReceipt: in.PreparedReceipt})
+		token, err := p.Service.Decide(ctx, id, session.MoveDecisionInput{
+			Decision:        in.Decision,
+			ControllerID:    in.ControllerID,
+			ErrorCode:       in.ErrorCode,
+			ErrorMessage:    in.ErrorMessage,
+			PreparedReceipt: in.PreparedReceipt,
+		})
 		if err != nil {
 			return nil, err
 		}
 		signed, err := remoteproto.ReadMoveDecisionHint(token)
 		return DecisionResponse{Decision: signed.Decision, KID: signed.Kid, Token: token}, err
-	case "activate", "abort":
+	case "activate", decisionAbort:
 		in, err := decodePeer[DecisionDelivery](body)
 		if err != nil {
 			return nil, err
@@ -228,7 +237,8 @@ func decodePeer[T any](body io.Reader) (T, error) {
 	var input T
 	var envelope PeerRequest
 	data, err := io.ReadAll(io.LimitReader(body, manifestLimit+1))
-	if err != nil || len(data) > manifestLimit || json.Unmarshal(data, &envelope) != nil || json.Unmarshal(data, &input) != nil {
+	if err != nil || len(data) > manifestLimit || json.Unmarshal(data, &envelope) != nil ||
+		json.Unmarshal(data, &input) != nil {
 		return input, refusal("invalid_request", "Invalid peer move request.")
 	}
 	if _, err := remoteproto.MoveProtocol(envelope.Protocol); err != nil {
@@ -253,8 +263,18 @@ func PeerRoutes() []PeerRoute {
 		{http.MethodGet, "/list-open", "list-open", nil},
 		{http.MethodGet, "/:move_id", "journal", nil},
 		{http.MethodGet, "/:move_id/chain-location", "chain-location", nil},
-		{http.MethodPost, "/:move_id/admit", "admit", []remoteproto.Scope{remoteproto.ScopeTerminal, remoteproto.ScopeFilesW}},
-		{http.MethodPost, "/:move_id/reconfirm", "reconfirm", []remoteproto.Scope{remoteproto.ScopeTerminal, remoteproto.ScopeFilesW}},
+		{
+			http.MethodPost,
+			"/:move_id/admit",
+			"admit",
+			[]remoteproto.Scope{remoteproto.ScopeTerminal, remoteproto.ScopeFilesW},
+		},
+		{
+			http.MethodPost,
+			"/:move_id/reconfirm",
+			"reconfirm",
+			[]remoteproto.Scope{remoteproto.ScopeTerminal, remoteproto.ScopeFilesW},
+		},
 		{http.MethodPost, "/requests/:request_id/dismiss", "dismiss", nil},
 		{http.MethodPost, "/:move_id/progress", "progress", nil},
 		{http.MethodPost, "/:move_id/export", "export", []remoteproto.Scope{remoteproto.ScopeFilesW}},

@@ -40,7 +40,7 @@ func (g moveGit) buildMoveBundle(
 	exclude := slices.Clone(known)
 	slices.Sort(exclude)
 	for _, oid := range slices.Compact(exclude) {
-		if objects[oid].kind != "commit" {
+		if objects[oid].kind != ExitPhaseCommit {
 			return MoveCapture{}, errors.New("worktree: negotiated prerequisite is not a known commit on the source")
 		}
 		args = append(args, "^"+oid)

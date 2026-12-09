@@ -83,9 +83,14 @@ func (s *MoveService) Decide(ctx context.Context, id string, input MoveDecisionI
 	return s.decideSource(ctx, &row, input, true)
 }
 
-func (s *MoveService) decideSource(ctx context.Context, row *store.SessionMove, input MoveDecisionInput, settle bool) (string, error) {
+func (s *MoveService) decideSource(
+	ctx context.Context,
+	row *store.SessionMove,
+	input MoveDecisionInput,
+	settle bool,
+) (string, error) {
 	switch input.Decision {
-	case "commit", "abort":
+	case "commit", moveDecisionAbort:
 	default:
 		return "", remoteproto.ErrMoveDecisionInvalid
 	}
@@ -119,13 +124,24 @@ func (s *MoveService) decideSource(ctx context.Context, row *store.SessionMove, 
 	now := s.manager.now()
 	requestedCommit := input.Decision == "commit"
 	if requestedCommit && row.Phase == store.MoveExporting && !now.Before(row.DeadlineAt) {
-		input.Decision, input.ErrorCode = "abort", "move_timeout"
+		input.Decision, input.ErrorCode = "abort", moveTimeoutCode
 	}
 	decision := remoteproto.SignedDecision{
-		Protocol: row.Protocol, AccountID: snapshot.AccountID, MoveID: row.MoveID, Generation: row.Generation,
-		Decision: input.Decision, Attempt: row.Attempt, ManifestDigest: row.PayloadDigest,
-		Source: remoteproto.MoveDecisionSource{ComputerID: remoteproto.ComputerID(row.SourceComputerID), SessionID: row.SourceSessionID},
-		Target: remoteproto.MoveDecisionTarget{ComputerID: remoteproto.ComputerID(row.TargetComputerID)}, IssuedAt: now.Unix(),
+		Protocol:       row.Protocol,
+		AccountID:      snapshot.AccountID,
+		MoveID:         row.MoveID,
+		Generation:     row.Generation,
+		Decision:       input.Decision,
+		Attempt:        row.Attempt,
+		ManifestDigest: row.PayloadDigest,
+		Source: remoteproto.MoveDecisionSource{
+			ComputerID: remoteproto.ComputerID(row.SourceComputerID),
+			SessionID:  row.SourceSessionID,
+		},
+		Target: remoteproto.MoveDecisionTarget{
+			ComputerID: remoteproto.ComputerID(row.TargetComputerID),
+		},
+		IssuedAt: now.Unix(),
 	}
 	if input.Decision == "commit" {
 		if err := bindSourceCommit(row, &snapshot, admission, input.PreparedReceipt, &decision); err != nil {
@@ -162,14 +178,17 @@ func (s *MoveService) decideSource(ctx context.Context, row *store.SessionMove, 
 		next.BundlePath, next.RetainedUntil = s.bundlePath(row, decision.Attempt), now.Add(s.options.Retention)
 		next.WorktreeDisposition = "none"
 		if snapshot.Checkout.ID != "" {
-			next.WorktreeDisposition = "pending"
+			next.WorktreeDisposition = ChecksPending
 		}
 	} else {
 		next.BundlePath = ""
-		if input.ErrorCode == "move_branch_diverged" || input.ErrorCode == "move_branch_held" {
+		if input.ErrorCode == "move_branch_diverged" || input.ErrorCode == moveBranchHeldCode {
 			next.ErrorMessage = diagnostics.RedactAndBound(input.ErrorMessage, 512)
 		}
-		next.Phase, next.ErrorCode, next.RuntimeResume = store.MoveAborted, cmp.Or(input.ErrorCode, "move_aborted"), "not_needed"
+		next.Phase, next.ErrorCode, next.RuntimeResume = store.MoveAborted, cmp.Or(
+			input.ErrorCode,
+			"move_aborted",
+		), "not_needed"
 		if snapshot.ProviderStopRequested {
 			next.RuntimeResume = "pending"
 		}
@@ -180,7 +199,14 @@ func (s *MoveService) decideSource(ctx context.Context, row *store.SessionMove, 
 	*row = next
 	if commit {
 		if err := s.recordConfirmedMoveRequest(ctx, row, admission.RequestID); err != nil {
-			s.manager.logger.WarnContext(ctx, "publish committed move request receipt", "move_id", row.MoveID, "error", err)
+			s.manager.logger.WarnContext(
+				ctx,
+				"publish committed move request receipt",
+				"move_id",
+				row.MoveID,
+				"error",
+				err,
+			)
 		}
 		s.manager.publishMoveTransition(ctx, *row, events.SessionMoveCommitted)
 		s.env.CancelMonitors(row.SessionID)
@@ -198,7 +224,11 @@ func (s *MoveService) decideSource(ctx context.Context, row *store.SessionMove, 
 }
 
 func bindSourceCommit(
-	row *store.SessionMove, snapshot *moveSourceSnapshot, admission MoveAdmission, receipt MovePreparedReceipt, decision *remoteproto.SignedDecision,
+	row *store.SessionMove,
+	snapshot *moveSourceSnapshot,
+	admission MoveAdmission,
+	receipt MovePreparedReceipt,
+	decision *remoteproto.SignedDecision,
 ) error {
 	if row.Phase != store.MoveExporting || receipt.Attempt < 1 || receipt.Attempt > int64(len(snapshot.Attempts)) ||
 		receipt.Attempt != row.Attempt || receipt.MoveID != row.MoveID || receipt.ComputerID != row.TargetComputerID ||
@@ -250,7 +280,13 @@ func (s *MoveService) finishSourceAbort(ctx context.Context, row *store.SessionM
 	if len(undelivered) != 0 {
 		summary += ". Undelivered monitor wakes: " + strings.Join(undelivered, ", ")
 	}
-	if err := s.manager.recordMoveMarker(ctx, row, row.SessionID, transcript.MarkerSessionMoveFailed, summary); err != nil {
+	if err := s.manager.recordMoveMarker(
+		ctx,
+		row,
+		row.SessionID,
+		transcript.MarkerSessionMoveFailed,
+		summary,
+	); err != nil {
 		return err
 	}
 	if err := s.recordConfirmedMoveRequest(ctx, row, admission.RequestID); err != nil {
@@ -294,7 +330,10 @@ func (s *MoveService) Complete(ctx context.Context, receipt MoveActivationReceip
 		return remoteproto.ErrMoveDecisionInvalid
 	}
 	if row.Phase == store.MoveMoved {
-		return errors.Join(s.touchMoveController(ctx, &row, controller), s.settleMovedCheckout(ctx, &row, s.options.Retention == 0))
+		return errors.Join(
+			s.touchMoveController(ctx, &row, controller),
+			s.settleMovedCheckout(ctx, &row, s.options.Retention == 0),
+		)
 	}
 	// The journal outlives the source copy, which may be deleted after commit.
 	if _, err := s.manager.sessionCatalog.SessionInstanceID(ctx, row.SessionID); err == nil {

@@ -34,9 +34,10 @@ func (d *Daemon) bootSessionMoves(state *bootState) {
 		Attachments: state.sessionAttachments,
 		MoveGrantChecker: func(ctx context.Context, grant session.MoveGrant) bool {
 			host := state.runtimeWorkers.remote
-			return host != nil && host.AllowsMoveGrant(ctx, grant.AccountID, remoteproto.DeviceID(grant.DeviceID), []remoteproto.Scope{
-				remoteproto.ScopeSessions, remoteproto.ScopeTerminal, remoteproto.ScopeFilesW,
-			})
+			return host != nil &&
+				host.AllowsMoveGrant(ctx, grant.AccountID, remoteproto.DeviceID(grant.DeviceID), []remoteproto.Scope{
+					remoteproto.ScopeSessions, remoteproto.ScopeTerminal, remoteproto.ScopeFilesW,
+				})
 		},
 		ProposalComputer: func(ctx context.Context, id string) (string, string) {
 			if state.runtimeWorkers.computers != nil {
@@ -60,7 +61,10 @@ func (d *Daemon) bootSessionMoves(state *bootState) {
 		},
 		ResolveTarget: d.sessionMoveTargetResolver(state),
 		ProfileName: func(ctx context.Context, id string) string {
-			name, _ := (bootProfileNameResolver{state: state}).ProfileName(ctx, id)
+			name, err := (bootProfileNameResolver{state: state}).ProfileName(ctx, id)
+			if err != nil {
+				return id
+			}
 			return cmp.Or(name, id)
 		},
 		SourceKeyID: func(ctx context.Context, source session.MoveIdentity, account string) (string, error) {
@@ -90,7 +94,9 @@ func (d *Daemon) bootSessionMoves(state *bootState) {
 	state.sessionMoves = session.NewMoveService(manager, journal, state.worktrees, state.cfg.Session.Move, env)
 }
 
-func (d *Daemon) sessionMoveTargetResolver(state *bootState) func(context.Context, string, string) (worktree.Workspace, string, error) {
+func (d *Daemon) sessionMoveTargetResolver(
+	state *bootState,
+) func(context.Context, string, string) (worktree.Workspace, string, error) {
 	workspaces := daemonWorktreeWorkspaceResolver{
 		resolver: state.workspaceResolver, homePaths: d.homePaths, profileNames: bootProfileNameResolver{state: state},
 	}
@@ -119,7 +125,11 @@ func (d *Daemon) sessionMoveTargetResolver(state *bootState) func(context.Contex
 	}
 }
 
-func resolveSessionMoveProfile(ctx context.Context, profiles *profile.Manager, workspaceID, requested string) (string, error) {
+func resolveSessionMoveProfile(
+	ctx context.Context,
+	profiles *profile.Manager,
+	workspaceID, requested string,
+) (string, error) {
 	if profiles == nil {
 		if requested == "" || requested == store.DefaultProfileID {
 			return store.DefaultProfileID, nil

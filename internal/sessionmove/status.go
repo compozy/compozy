@@ -14,7 +14,11 @@ import (
 )
 
 func party(computer session.MoveComputer, sessionID string) contract.ComputerMoveParty {
-	return contract.ComputerMoveParty{ComputerID: computer.ComputerID, ComputerName: computer.Name, SessionID: sessionID}
+	return contract.ComputerMoveParty{
+		ComputerID:   computer.ComputerID,
+		ComputerName: computer.Name,
+		SessionID:    sessionID,
+	}
 }
 
 func moveRuntime(runtime session.MoveRuntime) *contract.ComputerMoveRuntime {
@@ -27,19 +31,43 @@ func moveRuntime(runtime session.MoveRuntime) *contract.ComputerMoveRuntime {
 func journalView(row store.SessionMove) Journal {
 	facts := session.ReadMoveJournalFacts(row)
 	status := contract.ComputerMoveStatusResponse{
-		MoveID: row.MoveID, Phase: row.Phase, Attempt: row.Attempt,
-		Source: party(session.MoveComputer{ComputerID: row.SourceComputerID, Name: row.SourceComputerName}, row.SourceSessionID),
-		Target: party(session.MoveComputer{ComputerID: row.TargetComputerID, Name: row.TargetComputerName}, row.TargetSessionID),
-		Branch: facts.Git.Branch, TargetBranch: facts.Git.TargetBranch, UnpushedCommits: facts.Git.UnpushedCommits,
-		StagedFiles: facts.Git.Staged, UnstagedFiles: facts.Git.Unstaged, Bytes: facts.Bytes, Stopped: PublicWriters(facts.StoppedWriters),
-		Runtime: moveRuntime(facts.Runtime), RetainedUntil: row.RetainedUntil,
-		Progress:     contract.ComputerMoveProgress{MoveID: row.MoveID, Phase: row.Phase, Attempt: row.Attempt, PrepareStep: row.PrepareStep, BytesTotal: facts.Bytes},
-		PhaseHistory: []contract.ComputerMovePhaseEntry{{Phase: row.Phase, Attempt: row.Attempt, At: row.PhaseEnteredAt, Error: row.ErrorCode}},
+		MoveID:  row.MoveID,
+		Phase:   row.Phase,
+		Attempt: row.Attempt,
+		Source: party(
+			session.MoveComputer{ComputerID: row.SourceComputerID, Name: row.SourceComputerName},
+			row.SourceSessionID,
+		),
+		Target: party(
+			session.MoveComputer{ComputerID: row.TargetComputerID, Name: row.TargetComputerName},
+			row.TargetSessionID,
+		),
+		Branch:          facts.Git.Branch,
+		TargetBranch:    facts.Git.TargetBranch,
+		UnpushedCommits: facts.Git.UnpushedCommits,
+		StagedFiles:     facts.Git.Staged,
+		UnstagedFiles:   facts.Git.Unstaged,
+		Bytes:           facts.Bytes,
+		Stopped:         PublicWriters(facts.StoppedWriters),
+		Runtime:         moveRuntime(facts.Runtime),
+		RetainedUntil:   row.RetainedUntil,
+		Progress: contract.ComputerMoveProgress{
+			MoveID:      row.MoveID,
+			Phase:       row.Phase,
+			Attempt:     row.Attempt,
+			PrepareStep: row.PrepareStep,
+			BytesTotal:  facts.Bytes,
+		},
+		PhaseHistory: []contract.ComputerMovePhaseEntry{
+			{Phase: row.Phase, Attempt: row.Attempt, At: row.PhaseEnteredAt, Error: row.ErrorCode},
+		},
 	}
 	status.PendingReason, status.DeadlineAt = row.PendingReason, row.DeadlineAt
 	if row.PendingReason == "writers_changed" {
 		status.Writers = &contract.ComputerMoveWritersPayload{
-			Revision: row.WritersRevision, Current: PublicWriters(facts.CurrentWriters), Confirmed: PublicWriters(facts.ConfirmedWriters),
+			Revision:  row.WritersRevision,
+			Current:   PublicWriters(facts.CurrentWriters),
+			Confirmed: PublicWriters(facts.ConfirmedWriters),
 		}
 	}
 	if row.Role == store.MoveRoleTarget {
@@ -52,15 +80,24 @@ func journalView(row store.SessionMove) Journal {
 		}
 		if row.Phase == store.MoveActive {
 			status.Monitors = &contract.ComputerMoveMonitorResult{
-				Recreated: append([]string{}, facts.MonitorsRecreated...), Cancelled: append([]string{}, facts.MonitorsCancelled...),
+				Recreated: append(
+					[]string{},
+					facts.MonitorsRecreated...),
+				Canceled: append([]string{}, facts.MonitorsCancelled...),
 			}
 		}
 	}
 	if row.WorktreeDisposition != "" {
-		status.SourceWorktree = &contract.ComputerMoveWorktreePayload{Disposition: row.WorktreeDisposition, Reason: row.WorktreeReason}
+		status.SourceWorktree = &contract.ComputerMoveWorktreePayload{
+			Disposition: row.WorktreeDisposition,
+			Reason:      row.WorktreeReason,
+		}
 	}
 	if row.ErrorCode != "" {
-		status.Error = &contract.ComputerMoveRefusal{Code: row.ErrorCode, Message: cmp.Or(row.ErrorMessage, moveMessage(row.ErrorCode, &session.MoveError{Code: row.ErrorCode}))}
+		status.Error = &contract.ComputerMoveRefusal{
+			Code:    row.ErrorCode,
+			Message: cmp.Or(row.ErrorMessage, moveMessage(row.ErrorCode, &session.MoveError{Code: row.ErrorCode})),
+		}
 	}
 	// The peer journal carries the source's admitted record and signed decision.
 	// Local file locations, device grants and rollback resource paths stay on their owner.
@@ -73,14 +110,20 @@ type journals struct {
 }
 
 func (j *journals) add(value Journal) {
-	if value.Row.Role == store.MoveRoleSource {
+	switch value.Row.Role {
+	case store.MoveRoleSource:
 		j.source = value
-	} else if value.Row.Role == store.MoveRoleTarget {
+	case store.MoveRoleTarget:
 		j.target = value
 	}
 }
 
-func (j journals) status(row store.SessionMoveRoute, point checkpoint, local string, now time.Time) contract.ComputerMoveStatusResponse {
+func (j journals) status(
+	row store.SessionMoveRoute,
+	point checkpoint,
+	local string,
+	now time.Time,
+) contract.ComputerMoveStatusResponse {
 	result := point.Facts
 	source, target := j.source.Facts, j.target.Facts
 	if source.MoveID != "" {
@@ -107,7 +150,8 @@ func (j journals) status(row store.SessionMoveRoute, point checkpoint, local str
 		if target.Runtime != nil {
 			result.Runtime = target.Runtime
 		}
-		if result.Phase == store.MoveExporting && (target.Phase == store.MovePreparing || target.Phase == store.MovePrepared) {
+		if result.Phase == store.MoveExporting &&
+			(target.Phase == store.MovePreparing || target.Phase == store.MovePrepared) {
 			result.Phase = target.Phase
 		}
 	}
@@ -150,11 +194,18 @@ func mergeMoveProgress(result *contract.ComputerMoveStatusResponse, progress con
 func appendHistory(status *contract.ComputerMoveStatusResponse, entry contract.ComputerMovePhaseEntry) {
 	if !slices.Contains(status.PhaseHistory, entry) {
 		status.PhaseHistory = append(status.PhaseHistory, entry)
-		slices.SortStableFunc(status.PhaseHistory, func(a, b contract.ComputerMovePhaseEntry) int { return a.At.Compare(b.At) })
+		slices.SortStableFunc(
+			status.PhaseHistory,
+			func(a, b contract.ComputerMovePhaseEntry) int { return a.At.Compare(b.At) },
+		)
 	}
 }
 
-func (c *Coordinator) Status(ctx context.Context, id string, localOnly bool) (contract.ComputerMoveStatusResponse, error) {
+func (c *Coordinator) Status(
+	ctx context.Context,
+	id string,
+	localOnly bool,
+) (contract.ComputerMoveStatusResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	row, found, err := c.routes.SessionMoveRoute(ctx, id)
@@ -172,7 +223,12 @@ func (c *Coordinator) Status(ctx context.Context, id string, localOnly bool) (co
 	return combined.status(row, point, c.peer.Identity().ComputerID, c.now()), nil
 }
 
-func (c *Coordinator) readJournals(ctx context.Context, id string, row store.SessionMoveRoute, localOnly bool) journals {
+func (c *Coordinator) readJournals(
+	ctx context.Context,
+	id string,
+	row store.SessionMoveRoute,
+	localOnly bool,
+) journals {
 	var combined journals
 	identity := c.peer.Identity()
 	if localRow, err := c.peer.Service.Journal(ctx, id); err == nil {
@@ -252,7 +308,7 @@ func (c *Coordinator) List(ctx context.Context, open, localOnly bool) (contract.
 	results := make(map[string]contract.ComputerMoveStatusResponse)
 	identity := c.peer.Identity()
 	for _, route := range routes {
-		if route.Phase == "refused" || open && terminalPhase(route.Phase) {
+		if route.Phase == moveRefused || open && terminalPhase(route.Phase) {
 			continue
 		}
 		point, err := readCheckpoint(route)
@@ -262,7 +318,8 @@ func (c *Coordinator) List(ctx context.Context, open, localOnly bool) (contract.
 		id := route.MoveID
 		combined := peers[id]
 		result := combined.status(route, point, identity.ComputerID, c.now())
-		if !open || !terminalPhase(result.Phase) || result.Phase == store.MoveAborted && route.Phase != store.MoveAborted {
+		if !open || !terminalPhase(result.Phase) ||
+			result.Phase == store.MoveAborted && route.Phase != store.MoveAborted {
 			results[id] = result
 		}
 		delete(peers, id)
@@ -294,7 +351,8 @@ func (c *Coordinator) Wait(ctx context.Context, id string) (contract.ComputerMov
 	defer tick.Stop()
 	for {
 		result, err := c.Status(ctx, id, false)
-		cleanupPending := result.SourceWorktree != nil && result.SourceWorktree.Disposition == "pending" && result.Phase == store.MoveMoved
+		cleanupPending := result.SourceWorktree != nil && result.SourceWorktree.Disposition == "pending" &&
+			result.Phase == store.MoveMoved
 		if err != nil || terminalPhase(result.Phase) && !cleanupPending {
 			return result, err
 		}

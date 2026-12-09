@@ -18,7 +18,13 @@ func releaseToolOperator(ctx context.Context, scope toolspkg.Scope) bool {
 }
 
 func releaseToolOperatorError(id toolspkg.ToolID) error {
-	return nativeComputerToolError(id, "move_operator_only", "Only the operator can release a moved worktree.", http.StatusForbidden, nil)
+	return nativeComputerToolError(
+		id,
+		"move_operator_only",
+		"Only the operator can release a moved worktree.",
+		http.StatusForbidden,
+		nil,
+	)
 }
 
 func (n *daemonNativeTools) releaseComputerMoveCheckout(
@@ -60,7 +66,13 @@ func (n *daemonNativeTools) releaseComputerMoveCheckout(
 	}
 	if err != nil {
 		failure := sessionmove.Failure(err)
-		reply := nativeComputerToolError(req.ToolID, toolspkg.ErrorCode(failure.Code), failure.Message, failure.Status, err)
+		reply := nativeComputerToolError(
+			req.ToolID,
+			toolspkg.ErrorCode(failure.Code),
+			failure.Message,
+			failure.Status,
+			err,
+		)
 		if failure.Preview != nil {
 			data, marshalErr := stdjson.Marshal(failure.Preview)
 			if marshalErr != nil {

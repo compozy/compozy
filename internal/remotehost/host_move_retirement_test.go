@@ -10,6 +10,7 @@ import (
 
 	"github.com/jonboulle/clockwork"
 
+	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -46,10 +47,10 @@ func TestRemoteHostMoveKeyRetirement(t *testing.T) {
 			}))
 			t.Cleanup(cloudHTTP.Close)
 			t.Setenv("COMPOZY_CLOUD_URL", cloudHTTP.URL)
-			db, account, cloud := openRenameFixture(t, t.TempDir())
+			clock := clockwork.NewFakeClock()
+			db, account, cloud := openRenameFixture(t, t.TempDir(), account.WithClock(clock))
 			cfg := config.DefaultRemoteConfig()
 			cfg.Listener = "127.0.0.1:0"
-			clock := clockwork.NewFakeClock()
 			var host *remotehost.Host
 			type observation struct {
 				computer remoteproto.ComputerID

@@ -15,13 +15,17 @@ func (s *MoveService) inspectMissingProject(ctx context.Context, in MoveTargetCh
 	}
 	profile, err := s.env.ResolveProjectProfile(ctx, in.ProfileID)
 	if err != nil {
-		return MoveTargetInspection{}, &MoveError{Code: "move_profile_unavailable", Cause: err}
+		return MoveTargetInspection{}, &MoveError{Code: moveProfileUnavailableCode, Cause: err}
 	}
 	name := profile
 	if s.env.ProfileName != nil {
 		name = s.env.ProfileName(ctx, profile)
 	}
-	return MoveTargetInspection{Target: MoveTarget{MoveComputer: in.Target, ProfileID: profile}, ProfileName: name, MissingProject: true}, nil
+	return MoveTargetInspection{
+		Target:         MoveTarget{MoveComputer: in.Target, ProfileID: profile},
+		ProfileName:    name,
+		MissingProject: true,
+	}, nil
 }
 
 func (s *MoveService) AddProject(ctx context.Context, repository, origin, requestedProfile string) (MoveTarget, error) {

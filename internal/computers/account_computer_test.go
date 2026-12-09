@@ -23,7 +23,8 @@ func TestAccountComputerDirectory(t *testing.T) {
 		t.Cleanup(registry.Close)
 		ctx := t.Context()
 		first, err := registry.AccountComputer(ctx, probeComputer)
-		if err != nil || first.SigningJWK == nil || first.SigningJWK.Crv != "Ed25519" || first.SigningKID != "thumbprint" {
+		if err != nil || first.SigningJWK == nil || first.SigningJWK.Crv != "Ed25519" ||
+			first.SigningKID != "thumbprint" {
 			t.Fatalf("account computer = %#v, %v", first, err)
 		}
 		next, err := registry.AccountComputer(ctx, probeComputer)
@@ -55,7 +56,10 @@ type testAccountComputerDirectory struct {
 	calls atomic.Int32
 }
 
-func (c *testAccountComputerDirectory) Computers(context.Context, cloudclient.Credentials) ([]remoteproto.AccountComputer, error) {
+func (c *testAccountComputerDirectory) Computers(
+	context.Context,
+	cloudclient.Credentials,
+) ([]remoteproto.AccountComputer, error) {
 	payload := `[{"id":"cmp_routetest","account_id":"acc_routetest"},
 		{"id":"cmp_new","account_id":"acc_routetest"},{"id":"cmp_foreign","account_id":"acc_other"}]`
 	if c.calls.Add(1) == 1 {

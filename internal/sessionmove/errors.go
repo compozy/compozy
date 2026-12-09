@@ -14,6 +14,19 @@ import (
 	"github.com/compozy/compozy/internal/worktree"
 )
 
+const (
+	localComputer              = "local"
+	moveTargetUnavailableCode  = "move_target_unavailable"
+	moveRefused                = "refused"
+	moveNotFoundCode           = "move_not_found"
+	movePrepareInterruptedCode = "move_prepare_interrupted"
+	decisionCommit             = "commit"
+	decisionAbort              = "abort"
+	peerDismiss                = "dismiss"
+	peerJournal                = "journal"
+	moveRequestNotFoundCode    = "move_request_not_found"
+)
+
 type Error struct {
 	Status    int
 	Computers []contract.ComputerMoveRequestComputerPayload
@@ -24,7 +37,10 @@ type Error struct {
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
 
 func refusal(code, message string) *Error {
-	return &Error{Status: errorStatus(code), ComputerMoveRefusal: contract.ComputerMoveRefusal{Code: code, Message: message}}
+	return &Error{
+		Status:              errorStatus(code),
+		ComputerMoveRefusal: contract.ComputerMoveRefusal{Code: code, Message: message},
+	}
 }
 
 func errorStatus(code string) int {
@@ -35,11 +51,14 @@ func errorStatus(code string) int {
 		return http.StatusPaymentRequired
 	case "move_scope_missing", "move_operator_only":
 		return http.StatusForbidden
-	case "move_not_found", "computer_not_found", "move_request_not_found":
+	case moveNotFoundCode, "computer_not_found", "move_request_not_found":
 		return http.StatusNotFound
 	case "move_bundle_too_large":
 		return http.StatusRequestEntityTooLarge
-	case "move_source_key_unavailable", "move_prepare_interrupted", "move_target_not_admitting", "move_target_unavailable":
+	case "move_source_key_unavailable",
+		movePrepareInterruptedCode,
+		"move_target_not_admitting",
+		"move_target_unavailable":
 		if code == "move_target_unavailable" {
 			return http.StatusConflict
 		}
@@ -92,7 +111,10 @@ func Failure(err error) *Error {
 		return failure
 	}
 	if transport, ok := errors.AsType[*worktree.ErrMoveOriginTransportUnsupported](err); ok {
-		return refusal("move_origin_transport_unsupported", "The project's origin uses "+transport.Scheme+". Only HTTPS and SSH origins can be cloned.")
+		return refusal(
+			"move_origin_transport_unsupported",
+			"The project's origin uses "+transport.Scheme+". Only HTTPS and SSH origins can be cloned.",
+		)
 	}
 	if code := session.MoveErrorCode(err); code != "" {
 		return refusal(code, moveMessage(code, err))
@@ -103,13 +125,13 @@ func Failure(err error) *Error {
 func moveMessage(code string, err error) string {
 	switch code {
 	case "move_committed":
-		return "The move is committed and cannot be cancelled."
+		return "The move is committed and cannot be canceled."
 	case "move_aborted":
-		return "The move was cancelled."
+		return "The move was canceled."
 	case "move_request_not_found":
 		return "This move request doesn't exist."
-	case "move_cancelled_by_input":
-		return "Move cancelled because you sent a message."
+	case remoteproto.MoveCanceledByInputCode:
+		return "Move canceled because you sent a message."
 	case "move_not_found":
 		return "No computer knows this move."
 	case "move_conflict":

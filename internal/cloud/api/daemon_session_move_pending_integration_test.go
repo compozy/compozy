@@ -124,7 +124,15 @@ func newMoveACPFixture(t *testing.T) moveACPFixture {
 		t.Fatal(err)
 	}
 	return moveACPFixture{entered: entered, configure: func(home string) {
-		registerComputerACP(t, home, acpmock.RegisterOptions{FixturePath: path, AgentName: computerFixtureAgent, ProviderName: acpmock.ProviderName})
+		registerComputerACP(
+			t,
+			home,
+			acpmock.RegisterOptions{
+				FixturePath:  path,
+				AgentName:    computerFixtureAgent,
+				ProviderName: acpmock.ProviderName,
+			},
+		)
 	}}
 }
 
@@ -140,7 +148,12 @@ func moveFixtureSubmitPrompt(t *testing.T, lab moveDaemonLab, id, message string
 		t.Fatal(err)
 	}
 	path := "/api/workspaces/" + lab.sourceWorkspace + "/sessions/" + id + "/prompt?format=raw"
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://localhost"+path, bytes.NewReader(data))
+	request, err := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodPost,
+		"http://localhost"+path,
+		bytes.NewReader(data),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +261,12 @@ func TestDaemonSessionMovePending(t *testing.T) {
 		}
 		release()
 		waitMoveFixtureTranscript(t, lab.source, id, "Continuing on the source.")
-		reconnected, _ := startConfiguredDaemonAccount(t, lab.cloud, home, daemonAccountBoot{keyring: keys, direct: true})
+		reconnected, _ := startConfiguredDaemonAccount(
+			t,
+			lab.cloud,
+			home,
+			daemonAccountBoot{keyring: keys, direct: true},
+		)
 		waitComputerRoute(t, reconnected, lab.sourceID, "direct")
 		moveStatus := waitMoveControllerPhase(t, reconnected, move.MoveID, "aborted")
 		if moveStatus.Error == nil || moveStatus.Error.Code != "move_cancelled_by_input" {
@@ -316,10 +334,13 @@ func TestDaemonSessionMoveReconfirmAndDismiss(t *testing.T) {
 		root := t.TempDir()
 		terminalServices := make(chan terminal.Manager, 2)
 		lab := newMoveDaemonLab(t, root, nil, moveLabOptions{
-			remoteController: true, sourceACP: fixture.configure,
-			daemonOptions: []daemon.Option{daemon.WithMoveFixtureRuntime(moveFixtureForge{}, func(manager terminal.Manager) {
-				terminalServices <- manager
-			})},
+			remoteController: true,
+			sourceACP:        fixture.configure,
+			daemonOptions: []daemon.Option{
+				daemon.WithMoveFixtureRuntime(moveFixtureForge{}, func(manager terminal.Manager) {
+					terminalServices <- manager
+				}),
+			},
 		})
 		<-terminalServices
 		terminals := <-terminalServices
@@ -372,7 +393,8 @@ func TestDaemonSessionMoveReconfirmAndDismiss(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if accepted.MoveID != move.MoveID || accepted.Phase != "freezing" || accepted.Source.ComputerID != string(lab.sourceID) {
+				if accepted.MoveID != move.MoveID || accepted.Phase != "freezing" ||
+					accepted.Source.ComputerID != string(lab.sourceID) {
 					t.Fatalf("%s reconfirmed = %+v", surface, accepted)
 				}
 				waitMoveControllerPhase(t, controller, move.MoveID, "moved")
@@ -390,7 +412,14 @@ func TestDaemonSessionMoveReconfirmAndDismiss(t *testing.T) {
 
 		id = lab.session(t, "Dismiss through native tool")
 		card = submitMoveFixtureProposal(t, lab, id)
-		raw := invokeMoveTool(t, controller, "session_computer_move_cancel", "", "", map[string]string{"request_id": card.RequestID})
+		raw := invokeMoveTool(
+			t,
+			controller,
+			"session_computer_move_cancel",
+			"",
+			"",
+			map[string]string{"request_id": card.RequestID},
+		)
 		if !bytes.Contains(raw, []byte(`"dismissed"`)) {
 			t.Fatalf("cancel proposal tool result = %s", raw)
 		}
@@ -414,7 +443,11 @@ func TestDaemonSessionMoveReconfirmAndDismiss(t *testing.T) {
 	})
 }
 
-func startMoveFixtureWithReviewedWriters(t *testing.T, host daemonAccountFixture, input contract.StartComputerMoveRequest) contract.StartComputerMoveResponse {
+func startMoveFixtureWithReviewedWriters(
+	t *testing.T,
+	host daemonAccountFixture,
+	input contract.StartComputerMoveRequest,
+) contract.StartComputerMoveResponse {
 	t.Helper()
 	reply := host.uds(t, http.MethodPost, fixtureMovePath+"/preflight", input)
 	reply.expect(t, http.StatusOK, `"eligible":true`)
@@ -432,7 +465,12 @@ func writerConfirmation(view contract.ComputerMoveStatusResponse) contract.Confi
 	return input
 }
 
-func waitFixtureWriterRevision(t *testing.T, controller daemonAccountFixture, id string, revision int64) contract.ComputerMoveStatusResponse {
+func waitFixtureWriterRevision(
+	t *testing.T,
+	controller daemonAccountFixture,
+	id string,
+	revision int64,
+) contract.ComputerMoveStatusResponse {
 	t.Helper()
 	var status contract.ComputerMoveStatusResponse
 	testutil.Eventually(t, "updated writer confirmation", 15*time.Second, func() bool {

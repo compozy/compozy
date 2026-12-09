@@ -21,7 +21,10 @@ type preflight struct {
 	target     session.MoveTargetInspection
 }
 
-func (c *Coordinator) Preflight(ctx context.Context, request contract.StartComputerMoveRequest) (contract.ComputerMovePreflightResponse, error) {
+func (c *Coordinator) Preflight(
+	ctx context.Context,
+	request contract.StartComputerMoveRequest,
+) (contract.ComputerMovePreflightResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	result := c.inspect(ctx, newMoveID(), request)
@@ -30,7 +33,9 @@ func (c *Coordinator) Preflight(ctx context.Context, request contract.StartCompu
 
 func (c *Coordinator) inspect(ctx context.Context, id string, request contract.StartComputerMoveRequest) preflight {
 	result := preflight{response: contract.ComputerMovePreflightResponse{
-		Targets: []contract.ComputerMovePreflightTarget{}, Writers: []contract.ComputerMoveWriterPayload{}, Monitors: []contract.ComputerMoveMonitor{},
+		Targets:  []contract.ComputerMovePreflightTarget{},
+		Writers:  []contract.ComputerMoveWriterPayload{},
+		Monitors: []contract.ComputerMoveMonitor{},
 	}}
 	local := c.peer.Identity()
 	if local.AccountID == "" || local.ComputerID == "" {
@@ -75,8 +80,12 @@ func (c *Coordinator) inspect(ctx context.Context, id string, request contract.S
 		})
 	}
 	result.response.Capture = &contract.ComputerMoveCapture{
-		Branch: inspection.Git.Branch, UnpushedCommits: inspection.Git.UnpushedCommits, StagedFiles: inspection.Git.Staged,
-		UnstagedFiles: inspection.Git.Unstaged, EstimatedBytes: inspection.Git.Bytes, RunsInWorkspaceRoot: inspection.Checkout.ID == "",
+		Branch:                    inspection.Git.Branch,
+		UnpushedCommits:           inspection.Git.UnpushedCommits,
+		StagedFiles:               inspection.Git.Staged,
+		UnstagedFiles:             inspection.Git.Unstaged,
+		EstimatedBytes:            inspection.Git.Bytes,
+		RunsInWorkspaceRoot:       inspection.Checkout.ID == "",
 		IgnoredRegenerablePresent: []string{},
 	}
 	if ignored := inspection.Ignored; ignored != nil {
@@ -115,34 +124,69 @@ func (p preflight) refuse(err error) preflight {
 }
 
 var (
-	sourceScopes = []remoteproto.Scope{remoteproto.ScopeSessions, remoteproto.ScopeTerminal, remoteproto.ScopeFilesR, remoteproto.ScopeFilesW}
+	sourceScopes = []remoteproto.Scope{
+		remoteproto.ScopeSessions,
+		remoteproto.ScopeTerminal,
+		remoteproto.ScopeFilesR,
+		remoteproto.ScopeFilesW,
+	}
 	targetScopes = []remoteproto.Scope{remoteproto.ScopeSessions, remoteproto.ScopeFilesW}
 )
 
-func (c *Coordinator) inspectTarget(ctx context.Context, id string, flight *preflight, target session.MoveComputer, profile string, release *contract.ComputerMoveReleaseInput) (
+func (c *Coordinator) inspectTarget(
+	ctx context.Context,
+	id string,
+	flight *preflight,
+	target session.MoveComputer,
+	profile string,
+	release *contract.ComputerMoveReleaseInput,
+) (
 	contract.ComputerMovePreflightTarget, session.MoveTargetInspection,
 ) {
-	view := contract.ComputerMovePreflightTarget{ComputerID: target.ComputerID, ComputerName: target.Name, Status: "connected"}
+	view := contract.ComputerMovePreflightTarget{
+		ComputerID:   target.ComputerID,
+		ComputerName: target.Name,
+		Status:       "connected",
+	}
 	var check session.MoveTargetInspection
 	var err error
-	switch {
-	case target.ComputerID == flight.source.ComputerID:
+	switch target.ComputerID {
+	case flight.source.ComputerID:
 		err = refusal("move_same_computer", "The session already runs on this computer.")
 	default:
 		err = c.checkComputer(ctx, target, targetScopes)
 	}
 	if err == nil {
 		in := flight.inspection
-		check, err = callPeer[session.MoveTargetInspection](ctx, c.client, target.ComputerID, "check-target", "", CheckTargetRequest{
-			PeerRequest: c.envelope(),
-			MoveTargetCheck: session.MoveTargetCheck{MoveID: id, AccountID: c.peer.Identity().AccountID, Source: flight.source,
-				SourceSigningKID: in.SigningKID, Target: target, RepositoryKey: in.RepositoryKey, OriginURL: in.OriginURL, ProfileID: profile, Branch: in.Git.Branch,
-				Head: in.Git.Head, KnownCandidates: in.Git.Candidates, Session: in.Session, ChainRoot: in.ChainRoot},
-		})
+		check, err = callPeer[session.MoveTargetInspection](
+			ctx,
+			c.client,
+			target.ComputerID,
+			"check-target",
+			"",
+			CheckTargetRequest{
+				PeerRequest: c.envelope(),
+				MoveTargetCheck: session.MoveTargetCheck{
+					MoveID:           id,
+					AccountID:        c.peer.Identity().AccountID,
+					Source:           flight.source,
+					SourceSigningKID: in.SigningKID,
+					Target:           target,
+					RepositoryKey:    in.RepositoryKey,
+					OriginURL:        in.OriginURL,
+					ProfileID:        profile,
+					Branch:           in.Git.Branch,
+					Head:             in.Git.Head,
+					KnownCandidates:  in.Git.Candidates,
+					Session:          in.Session,
+					ChainRoot:        in.ChainRoot,
+				},
+			},
+		)
 	}
 	if err != nil {
 		failure := Failure(err)
-		if failure.Code == "move_target_unavailable" {
+		if failure.Code == moveTargetUnavailableCode {
 			view.Status = "offline"
 		}
 		view.Refusal = &failure.ComputerMoveRefusal
@@ -158,16 +202,29 @@ func (c *Coordinator) inspectTarget(ctx context.Context, id string, flight *pref
 		preview := releasePreview(*check.ReleasePreview)
 		view.ReleasePreview = &preview
 		if release == nil {
-			view.Refusal = &refusal("move_branch_held_by_retained_worktree", "Review the retained worktree to continue.").ComputerMoveRefusal
+			view.Refusal = &refusal(
+				"move_branch_held_by_retained_worktree",
+				"Review the retained worktree to continue.",
+			).ComputerMoveRefusal
 		} else if release.WorktreeID != preview.WorktreeID || release.PreviewDigest != preview.PreviewDigest {
 			view.Refusal = &refusal("release_preview_stale", "The worktree changed after review.").ComputerMoveRefusal
 		}
 	case release != nil:
-		view.Refusal = &refusal("release_preview_stale", "The retained worktree no longer holds this branch.").ComputerMoveRefusal
+		view.Refusal = &refusal(
+			"release_preview_stale",
+			"The retained worktree no longer holds this branch.",
+		).ComputerMoveRefusal
 	}
 	view.Eligible = view.Refusal == nil
-	view.Project = &contract.ComputerMoveProject{WorkspaceID: check.Target.WorkspaceID, Path: check.Target.WorkspacePath}
-	view.Branch = &contract.ComputerMoveBranch{Name: flight.inspection.Git.Branch, TargetName: check.TargetBranch, State: check.BranchState}
+	view.Project = &contract.ComputerMoveProject{
+		WorkspaceID: check.Target.WorkspaceID,
+		Path:        check.Target.WorkspacePath,
+	}
+	view.Branch = &contract.ComputerMoveBranch{
+		Name:       flight.inspection.Git.Branch,
+		TargetName: check.TargetBranch,
+		State:      check.BranchState,
+	}
 	view.Runtime = moveRuntime(check.Runtime)
 	view.Fetch, view.SetupTimeout = check.Prerequisites.Fetch, (time.Duration(check.SetupAllowanceMS) * time.Millisecond).String()
 	return view, check
@@ -175,7 +232,7 @@ func (c *Coordinator) inspectTarget(ctx context.Context, id string, flight *pref
 
 func (c *Coordinator) resolve(ctx context.Context, ref string) (session.MoveComputer, error) {
 	local := c.peer.Identity().MoveComputer
-	if ref == "" || ref == "local" || ref == local.ComputerID {
+	if ref == "" || ref == localComputer || ref == local.ComputerID {
 		return local, nil
 	}
 	if c.bridge != nil {
@@ -190,7 +247,11 @@ func (c *Coordinator) resolve(ctx context.Context, ref string) (session.MoveComp
 	return session.MoveComputer{}, refusal("computer_not_found", "No linked computer named "+ref+".")
 }
 
-func (c *Coordinator) checkComputer(ctx context.Context, computer session.MoveComputer, scopes []remoteproto.Scope) error {
+func (c *Coordinator) checkComputer(
+	ctx context.Context,
+	computer session.MoveComputer,
+	scopes []remoteproto.Scope,
+) error {
 	if c.local(computer.ComputerID) {
 		return nil
 	}

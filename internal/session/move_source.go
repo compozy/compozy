@@ -153,10 +153,25 @@ func (s *MoveService) inspect(ctx context.Context, id string) (MoveSourceInspect
 	return MoveSourceInspection{
 		ChainRoot: moveInspectionChainRoot(info),
 		Session: MoveSessionSummary{
-			Title: info.Name, AgentName: info.AgentName, Folder: folder, PermissionPolicy: policy, PermissionMode: config.PermissionMode(info.EffectivePermissions),
-			Runtime: MoveRuntime{Provider: info.Provider, Model: info.Model, ReasoningEffort: info.ReasoningEffort, Speed: info.Speed},
+			Title:            info.Name,
+			AgentName:        info.AgentName,
+			Folder:           folder,
+			PermissionPolicy: policy,
+			PermissionMode:   config.PermissionMode(info.EffectivePermissions),
+			Runtime: MoveRuntime{
+				Provider:        info.Provider,
+				Model:           info.Model,
+				ReasoningEffort: info.ReasoningEffort,
+				Speed:           info.Speed,
+			},
 		},
-		RepositoryKey: repository, OriginURL: origin, Checkout: checkout, Git: estimate, Ignored: ignored, Writers: writers, Monitors: monitors,
+		RepositoryKey: repository,
+		OriginURL:     origin,
+		Checkout:      checkout,
+		Git:           estimate,
+		Ignored:       ignored,
+		Writers:       writers,
+		Monitors:      monitors,
 	}, info, nil
 }
 
@@ -234,7 +249,8 @@ func (s *MoveService) Admit(ctx context.Context, in MoveAdmitInput) (store.Sessi
 		return store.SessionMove{}, err
 	}
 	if found {
-		if row.Role != store.MoveRoleSource || row.SourceSessionID != in.Source.SessionID || row.SourceComputerID != in.Source.ComputerID ||
+		if row.Role != store.MoveRoleSource || row.SourceSessionID != in.Source.SessionID ||
+			row.SourceComputerID != in.Source.ComputerID ||
 			row.RequestFingerprint != fingerprint {
 			return store.SessionMove{}, ErrMoveConflict
 		}
@@ -267,22 +283,40 @@ func (s *MoveService) Admit(ctx context.Context, in MoveAdmitInput) (store.Sessi
 	}
 	now := s.manager.now()
 	row = store.SessionMove{
-		MoveID: in.MoveID, Role: store.MoveRoleSource, SessionID: info.ID,
-		WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID, Protocol: in.Admission.Protocol,
-		Phase: store.MoveFreezing, PhaseEnteredAt: now, DeadlineAt: now.Add(s.options.PhaseTimeout),
-		CreatedAt: now, UpdatedAt: now, Generation: 1, WritersRevision: 1,
-		SetupAllowanceMS: in.Admission.SetupAllowanceMS, AdmittedJSON: string(admitted), RequestFingerprint: fingerprint,
-		ChainRootComputerID: in.Source.ComputerID, ChainRootSessionID: info.ID,
-		SourceComputerID: in.Source.ComputerID, SourceComputerName: in.Source.Name, SourceSessionID: info.ID,
-		TargetComputerID: in.Admission.Target.ComputerID, TargetComputerName: in.Admission.Target.Name, SourceSigningKID: kid,
+		MoveID:              in.MoveID,
+		Role:                store.MoveRoleSource,
+		SessionID:           info.ID,
+		WorkspaceID:         info.WorkspaceID,
+		ProfileID:           info.ProfileID,
+		Protocol:            in.Admission.Protocol,
+		Phase:               store.MoveFreezing,
+		PhaseEnteredAt:      now,
+		DeadlineAt:          now.Add(s.options.PhaseTimeout),
+		CreatedAt:           now,
+		UpdatedAt:           now,
+		Generation:          1,
+		WritersRevision:     1,
+		SetupAllowanceMS:    in.Admission.SetupAllowanceMS,
+		AdmittedJSON:        string(admitted),
+		RequestFingerprint:  fingerprint,
+		ChainRootComputerID: in.Source.ComputerID,
+		ChainRootSessionID:  info.ID,
+		SourceComputerID:    in.Source.ComputerID,
+		SourceComputerName:  in.Source.Name,
+		SourceSessionID:     info.ID,
+		TargetComputerID:    in.Admission.Target.ComputerID,
+		TargetComputerName:  in.Admission.Target.Name,
+		SourceSigningKID:    kid,
 	}
 	if busy {
 		row.Phase, row.PendingReason, row.DeadlineAt = store.MovePending, movePendingTurn, time.Time{}
 	}
-	if previous := info.ComputerMove; previous != nil && previous.Role == store.MoveRoleTarget && previous.Phase == store.MoveActive {
+	if previous := info.ComputerMove; previous != nil && previous.Role == store.MoveRoleTarget &&
+		previous.Phase == store.MoveActive {
 		row.Generation = previous.Generation + 1
 		row.ChainRootComputerID, row.ChainRootSessionID = previous.ChainRootComputerID, previous.ChainRootSessionID
-	} else if info.Lineage != nil && info.Lineage.Kind == store.LineageKindMove {
+	} else if info.Lineage != nil &&
+		info.Lineage.Kind == store.LineageKindMove {
 		previous, err := s.manager.readMovedTranscript(info.ID)
 		if err != nil {
 			return store.SessionMove{}, err
@@ -292,7 +326,7 @@ func (s *MoveService) Admit(ctx context.Context, in MoveAdmitInput) (store.Sessi
 	}
 	setMoveController(&row, in.ControllerID, now)
 	if in.Grant.Local {
-		row.GrantJSON = `"local"`
+		row.GrantJSON = moveLocalComputerJSON
 	} else if row.GrantJSON, err = moveJSONText(in.Grant); err != nil {
 		return store.SessionMove{}, err
 	}
@@ -345,7 +379,8 @@ func decodeMoveSource(row *store.SessionMove) (moveSourceSnapshot, MoveAdmission
 	if err := json.Unmarshal([]byte(row.SnapshotJSON), &snapshot); err != nil {
 		return snapshot, admission, err
 	}
-	return snapshot, admission, json.Unmarshal([]byte(row.AdmittedJSON), &admission)
+	err := json.Unmarshal([]byte(row.AdmittedJSON), &admission)
+	return snapshot, admission, err
 }
 
 func (s *MoveService) moveDirectory(row *store.SessionMove) string {
@@ -384,7 +419,10 @@ func (m *Manager) moveFolderName(ctx context.Context, info *Info) (string, error
 	if err != nil || id == "" {
 		return "", err
 	}
-	folders, err := m.ListSessionFolders(ctx, store.SessionLayoutScope{ProfileID: info.ProfileID, WorkspaceID: info.WorkspaceID})
+	folders, err := m.ListSessionFolders(
+		ctx,
+		store.SessionLayoutScope{ProfileID: info.ProfileID, WorkspaceID: info.WorkspaceID},
+	)
 	if err != nil {
 		return "", err
 	}
@@ -398,7 +436,10 @@ func (m *Manager) moveFolderName(ctx context.Context, info *Info) (string, error
 
 func moveInspectionChainRoot(info *Info) MoveIdentity {
 	if previous := info.ComputerMove; previous != nil {
-		return MoveIdentity{MoveComputer: MoveComputer{ComputerID: previous.ChainRootComputerID}, SessionID: previous.ChainRootSessionID}
+		return MoveIdentity{
+			MoveComputer: MoveComputer{ComputerID: previous.ChainRootComputerID},
+			SessionID:    previous.ChainRootSessionID,
+		}
 	}
 	return MoveIdentity{}
 }

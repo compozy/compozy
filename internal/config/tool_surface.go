@@ -51,7 +51,7 @@ var mcpStdioConfigSegments = []string{"mcp", "stdio"}
 // mcpStatusProbeTimeoutSegments names the boot-scoped MCP status probe deadline.
 var mcpStatusProbeTimeoutSegments = []string{"mcp", "status_probe_timeout"}
 
-var sessionAuthRecoverySegments = []string{"session", "auth_recovery"}
+var sessionAuthRecoverySegments = []string{sessionConfigKey, "auth_recovery"}
 
 var (
 	configToolDurationType = reflect.TypeFor[time.Duration]()

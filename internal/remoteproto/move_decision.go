@@ -10,6 +10,9 @@ import (
 // SessionMoveProtocol identifies the first session move wire codec.
 const SessionMoveProtocol = "session_move/1"
 
+// MoveCanceledByInputCode identifies a move dismissed by an incoming human message.
+const MoveCanceledByInputCode = "move_cancelled_by_input" //nolint:misspell // Existing protocol spelling.
+
 const moveDecisionType = "compozy-move-decision+jwt"
 
 var (

@@ -37,7 +37,11 @@ func (s *MoveService) checkTargetAvailable(ctx context.Context) error {
 func (s *MoveService) resolveMoveRuntime(
 	ctx context.Context, target MoveTarget, agent string, policy store.SessionPermissionPolicy, requested MoveRuntime,
 ) (MoveRuntime, error) {
-	lineage := &store.SessionLineage{Kind: store.LineageKindMove, RootSessionID: "move-preflight", PermissionPolicy: policy}
+	lineage := &store.SessionLineage{
+		Kind:             store.LineageKindMove,
+		RootSessionID:    "move-preflight",
+		PermissionPolicy: policy,
+	}
 	if err := store.ValidateSessionLineage("move-preflight", lineage); err != nil {
 		return MoveRuntime{}, &MoveError{Code: "move_policy_unsupported", Cause: err}
 	}
@@ -51,7 +55,7 @@ func (s *MoveService) resolveMoveRuntime(
 		WorkspaceID: target.WorkspaceID, ProfileID: target.ProfileID,
 	}, s.manager.workspace, s.manager.profileNames)
 	if err != nil {
-		return MoveRuntime{}, &MoveError{Code: "move_profile_unavailable", Cause: err}
+		return MoveRuntime{}, &MoveError{Code: moveProfileUnavailableCode, Cause: err}
 	}
 	artifacts, err := s.manager.resolveWorkspaceAgentArtifactsForSession(agent, SessionTypeUser, &workspace)
 	if err != nil {
@@ -68,7 +72,14 @@ func (s *MoveService) resolveMoveRuntime(
 	preStarter := providers.NewPreStarter(providers.WithAuthVerdicts(s.manager.providerAuthVerdicts))
 	start := automaticProviderStartContext{profileName: workspace.ProfileName, cwd: workspace.RootDir}
 	checkAuth := func(runtime MoveRuntime) (MoveRuntime, error) {
-		if s.manager.automaticProviderCandidateReadiness(ctx, preStarter, &workspace.Config, runtime.Provider, start, os.Environ()) == automaticProviderNotReady {
+		if s.manager.automaticProviderCandidateReadiness(
+			ctx,
+			preStarter,
+			&workspace.Config,
+			runtime.Provider,
+			start,
+			os.Environ(),
+		) == automaticProviderNotReady {
 			return MoveRuntime{}, moveError("move_provider_unauthenticated")
 		}
 		return runtime, nil
@@ -77,7 +88,13 @@ func (s *MoveService) resolveMoveRuntime(
 		return checkAuth(fallback)
 	}
 	provider, err := workspace.Config.ResolveProvider(requested.Provider)
-	if err != nil || requireEnabledRuntimeProvider(&workspace.Config, requested.Provider, admissionRuntimeChange, s.manager.logger) != nil {
+	if err != nil ||
+		requireEnabledRuntimeProvider(
+			&workspace.Config,
+			requested.Provider,
+			admissionRuntimeChange,
+			s.manager.logger,
+		) != nil {
 		return checkAuth(fallback)
 	}
 	var model *config.ProviderModelConfig

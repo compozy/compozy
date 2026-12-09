@@ -9,7 +9,7 @@ import (
 )
 
 func registerSessionMoveRoutes(api operatorRouteGroups, handlers *Handlers) {
-	core.RegisterSessionReleaseRoutes(api.router, handlers.BaseHandlers)
+	core.RegisterSessionReleaseRoutes(api.group("", remoteproto.ScopeSessions), handlers.BaseHandlers)
 	routes := api.group(core.SessionMovesPath, remoteproto.ScopeSessions)
 	core.RegisterSessionMoveRoutes(routes, handlers.BaseHandlers)
 	if !api.remote {

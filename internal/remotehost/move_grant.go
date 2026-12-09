@@ -8,14 +8,24 @@ import (
 )
 
 // AllowsMoveGrant rechecks the durable device grant without requiring a live bridge request.
-func (h *Host) AllowsMoveGrant(ctx context.Context, account string, id remoteproto.DeviceID, scopes []remoteproto.Scope) bool {
+func (h *Host) AllowsMoveGrant(
+	ctx context.Context,
+	account string,
+	id remoteproto.DeviceID,
+	scopes []remoteproto.Scope,
+) bool {
 	h.mu.Lock()
 	run := h.run
 	h.mu.Unlock()
 	return run != nil && run.sessions.AllowsMoveGrant(ctx, account, id, scopes)
 }
 
-func (s *Sessions) AllowsMoveGrant(ctx context.Context, account string, id remoteproto.DeviceID, scopes []remoteproto.Scope) bool {
+func (s *Sessions) AllowsMoveGrant(
+	ctx context.Context,
+	account string,
+	id remoteproto.DeviceID,
+	scopes []remoteproto.Scope,
+) bool {
 	s.serial.Lock()
 	defer s.serial.Unlock()
 	s.mu.RLock()

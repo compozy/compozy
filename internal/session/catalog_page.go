@@ -209,7 +209,7 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 	}
 
 	var placements map[string]store.SessionPlacement
-	if !normalized.SkipDecorations || normalized.Sort == ListSortManual || normalized.Folder != "" {
+	if catalogPageNeedsPlacement(normalized) {
 		placements, err = m.sessionCatalogPlacements(ctx, durable.Sessions, activeMatches)
 		if err != nil {
 			return ListPage{}, err
@@ -442,4 +442,8 @@ func normalizeSubagentListFilter(value string) (string, error) {
 	default:
 		return "", fmt.Errorf("%w: unsupported subagents %q", ErrListQueryInvalid, value)
 	}
+}
+
+func catalogPageNeedsPlacement(query ListQuery) bool {
+	return !query.SkipDecorations || query.Sort == ListSortManual || query.Folder != ""
 }

@@ -199,7 +199,7 @@ type OverlayEditor struct {
 }
 
 func (e *OverlayEditor) guardSessionMoveScope(path []string) error {
-	if e.scope != "" && e.scope != WriteScopeUser && len(path) >= 2 && path[0] == "session" && path[1] == "move" {
+	if e.scope != "" && e.scope != WriteScopeUser && len(path) >= 2 && path[0] == "session" && path[1] == sessionMoveConfigKey {
 		return errors.New("config: session.move must be set in user config")
 	}
 	return nil

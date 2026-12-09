@@ -60,7 +60,7 @@ func (c *Coordinator) drive(ctx context.Context, route store.SessionMoveRoute) e
 				return c.finishBeforeCommit(ctx, &route, &point, err)
 			}
 			forced = true
-		case "move_prepare_interrupted":
+		case movePrepareInterruptedCode:
 			if attempt == transferAttempts {
 				return c.finishBeforeCommit(ctx, &route, &point, err)
 			}
@@ -71,7 +71,11 @@ func (c *Coordinator) drive(ctx context.Context, route store.SessionMoveRoute) e
 	return nil
 }
 
-func (c *Coordinator) awaitExport(ctx context.Context, route *store.SessionMoveRoute, point *checkpoint) (Journal, error) {
+func (c *Coordinator) awaitExport(
+	ctx context.Context,
+	route *store.SessionMoveRoute,
+	point *checkpoint,
+) (Journal, error) {
 	start := time.Now()
 	var heartbeat time.Time
 	for delay := time.Second; ; delay = min(2*delay, 30*time.Second) {
@@ -88,7 +92,9 @@ func (c *Coordinator) awaitExport(ctx context.Context, route *store.SessionMoveR
 			}
 			if time.Since(heartbeat) >= heartbeatInterval {
 				heartbeat = time.Now()
-				_ = c.pingSource(ctx, *route, "heartbeat")
+				if err := c.pingSource(ctx, *route, "heartbeat"); err != nil {
+					c.logger.DebugContext(ctx, "session move heartbeat failed", "move_id", route.MoveID, "error", err)
+				}
 			}
 		} else if !transient(err) {
 			return source, err
@@ -112,7 +118,12 @@ func (c *Coordinator) readSource(ctx context.Context, route store.SessionMoveRou
 	return callPeer[Journal](readCtx, c.client, route.SourceComputerID, "journal", route.MoveID, nil)
 }
 
-func (c *Coordinator) saveSource(ctx context.Context, route *store.SessionMoveRoute, point *checkpoint, source Journal) error {
+func (c *Coordinator) saveSource(
+	ctx context.Context,
+	route *store.SessionMoveRoute,
+	point *checkpoint,
+	source Journal,
+) error {
 	if source.Row.Phase == route.Phase && source.Row.Attempt == route.Attempt &&
 		source.Row.PendingReason == point.Facts.PendingReason &&
 		(source.Facts.Writers == nil || point.Facts.Writers != nil && source.Facts.Writers.Revision == point.Facts.Writers.Revision) {
@@ -129,7 +140,12 @@ func (c *Coordinator) saveSource(ctx context.Context, route *store.SessionMoveRo
 }
 
 func (c *Coordinator) transfer(
-	ctx context.Context, route *store.SessionMoveRoute, point *checkpoint, attempt int64, forced bool, allowanceMS int64,
+	ctx context.Context,
+	route *store.SessionMoveRoute,
+	point *checkpoint,
+	attempt int64,
+	forced bool,
+	allowanceMS int64,
 ) (session.MovePreparedReceipt, error) {
 	var receipt session.MovePreparedReceipt
 	start := time.Now()
@@ -145,8 +161,14 @@ func (c *Coordinator) transfer(
 		if err == nil {
 			var manifest session.MoveManifest
 			exportCtx, cancel := context.WithTimeout(ctx, c.timeout)
-			manifest, err = callPeer[session.MoveManifest](exportCtx, c.client, route.SourceComputerID, "export", route.MoveID,
-				ExportRequest{PeerRequest: c.envelope(), Attempt: attempt, SelfContained: forced})
+			manifest, err = callPeer[session.MoveManifest](
+				exportCtx,
+				c.client,
+				route.SourceComputerID,
+				"export",
+				route.MoveID,
+				ExportRequest{PeerRequest: c.envelope(), Attempt: attempt, SelfContained: forced},
+			)
 			cancel()
 			if err == nil {
 				route.Attempt = attempt
@@ -190,13 +212,22 @@ type preparation struct {
 }
 
 func (c *Coordinator) prepare(
-	ctx context.Context, route *store.SessionMoveRoute, point *checkpoint, manifest session.MoveManifest, setupSeen *bool,
+	ctx context.Context,
+	route *store.SessionMoveRoute,
+	point *checkpoint,
+	manifest session.MoveManifest,
+	setupSeen *bool,
 ) (session.MovePreparedReceipt, error) {
 	var total int64
 	for _, part := range manifest.Parts {
 		total += part.Bytes
 	}
-	progress := contract.ComputerMoveProgress{MoveID: route.MoveID, Attempt: manifest.Attempt, Phase: store.MovePreparing, BytesTotal: total}
+	progress := contract.ComputerMoveProgress{
+		MoveID:     route.MoveID,
+		Attempt:    manifest.Attempt,
+		Phase:      store.MovePreparing,
+		BytesTotal: total,
+	}
 	if c.publish != nil {
 		c.publish(ctx, route.SourceSessionID, progress)
 	}
@@ -205,7 +236,14 @@ func (c *Coordinator) prepare(
 	counter := &transferProgress{}
 	done := make(chan preparation, 1)
 	go func() {
-		receipt, err := c.client.prepare(callCtx, route.SourceComputerID, route.TargetComputerID, route.MoveID, manifest.Attempt, counter)
+		receipt, err := c.client.prepare(
+			callCtx,
+			route.SourceComputerID,
+			route.TargetComputerID,
+			route.MoveID,
+			manifest.Attempt,
+			counter,
+		)
 		done <- preparation{receipt, err}
 	}()
 	tick := time.NewTicker(progressInterval)
@@ -226,7 +264,8 @@ func (c *Coordinator) prepare(
 			probeCtx, stop := context.WithTimeout(callCtx, time.Second)
 			source, err := c.readSource(probeCtx, *route)
 			stop()
-			if err == nil && (source.Row.DecisionToken != "" || !source.Row.DeadlineAt.IsZero() && c.now().After(source.Row.DeadlineAt)) {
+			if err == nil &&
+				(source.Row.DecisionToken != "" || !source.Row.DeadlineAt.IsZero() && c.now().After(source.Row.DeadlineAt)) {
 				cancel()
 				<-done
 				return session.MovePreparedReceipt{}, context.DeadlineExceeded
@@ -273,20 +312,31 @@ func (c *Coordinator) pingSource(ctx context.Context, route store.SessionMoveRou
 	return err
 }
 
-func (c *Coordinator) decide(ctx context.Context, route store.SessionMoveRoute, request DecideRequest) (DecisionResponse, error) {
+func (c *Coordinator) decide(
+	ctx context.Context,
+	route store.SessionMoveRoute,
+	request DecideRequest,
+) (DecisionResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	request.PeerRequest = c.envelope()
 	return callPeer[DecisionResponse](ctx, c.client, route.SourceComputerID, "decide", route.MoveID, request)
 }
 
-func (c *Coordinator) commit(ctx context.Context, route *store.SessionMoveRoute, point *checkpoint, receipt session.MovePreparedReceipt) error {
+func (c *Coordinator) commit(
+	ctx context.Context,
+	route *store.SessionMoveRoute,
+	point *checkpoint,
+	receipt session.MovePreparedReceipt,
+) error {
 	started := time.Now()
 	for delay := time.Second; ; delay = min(2*delay, 30*time.Second) {
-		decision, err := c.decide(ctx, *route, DecideRequest{Decision: "commit", PreparedReceipt: receipt})
+		decision, err := c.decide(ctx, *route, DecideRequest{Decision: decisionCommit, PreparedReceipt: receipt})
 		if err == nil {
 			claims, hintErr := remoteproto.ReadMoveDecisionHint(decision.Token)
-			if hintErr != nil || claims.Decision == "commit" && (claims.Attempt != receipt.Attempt || claims.ManifestDigest != receipt.ManifestDigest) {
+			if hintErr != nil ||
+				claims.Decision == "commit" &&
+					(claims.Attempt != receipt.Attempt || claims.ManifestDigest != receipt.ManifestDigest) {
 				return remoteproto.ErrMoveDecisionInvalid
 			}
 			return c.recordAndDeliver(ctx, route, point, decision.Token)
@@ -314,13 +364,22 @@ func (c *Coordinator) commit(ctx context.Context, route *store.SessionMoveRoute,
 	}
 }
 
-func (c *Coordinator) finishBeforeCommit(ctx context.Context, route *store.SessionMoveRoute, point *checkpoint, cause error) error {
+func (c *Coordinator) finishBeforeCommit(
+	ctx context.Context,
+	route *store.SessionMoveRoute,
+	point *checkpoint,
+	cause error,
+) error {
 	source, err := c.readSource(ctx, *route)
 	if err == nil && source.Row.DecisionToken != "" {
 		return c.recordAndDeliver(ctx, route, point, source.Row.DecisionToken)
 	}
 	failure := Failure(cause)
-	decision, err := c.decide(ctx, *route, DecideRequest{Decision: "abort", ErrorCode: failure.Code, ErrorMessage: failure.Message})
+	decision, err := c.decide(
+		ctx,
+		*route,
+		DecideRequest{Decision: decisionAbort, ErrorCode: failure.Code, ErrorMessage: failure.Message},
+	)
 	if err != nil {
 		if source, readErr := c.readSource(ctx, *route); readErr == nil && source.Row.DecisionToken != "" {
 			return c.recordAndDeliver(ctx, route, point, source.Row.DecisionToken)
@@ -330,7 +389,13 @@ func (c *Coordinator) finishBeforeCommit(ctx context.Context, route *store.Sessi
 	return c.recordAndDeliver(ctx, route, point, decision.Token)
 }
 
-func (c *Coordinator) retry(ctx context.Context, route *store.SessionMoveRoute, point *checkpoint, cause error, delay time.Duration) error {
+func (c *Coordinator) retry(
+	ctx context.Context,
+	route *store.SessionMoveRoute,
+	point *checkpoint,
+	cause error,
+	delay time.Duration,
+) error {
 	route.Attempts++
 	route.LastError = Failure(cause).Code
 	route.NextAttemptAt = c.now().Add(delay)

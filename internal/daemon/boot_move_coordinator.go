@@ -54,7 +54,14 @@ func (d *Daemon) bootMoveCoordinator(ctx context.Context, state *bootState, clea
 				}})
 			}
 			if err != nil {
-				state.logger.WarnContext(ctx, "record controller move progress", "move_id", progress.MoveID, "error", err)
+				state.logger.WarnContext(
+					ctx,
+					"record controller move progress",
+					"move_id",
+					progress.MoveID,
+					"error",
+					err,
+				)
 			}
 		})
 	state.moveCoordinator = coordinator

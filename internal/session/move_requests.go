@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -38,7 +39,10 @@ func (s *MoveService) requestJournal() (moveRequestJournal, error) {
 	return requests, nil
 }
 
-func (s *MoveService) pendingMoveRequest(ctx context.Context, sessionID, requestID string) (store.SessionMoveRequest, error) {
+func (s *MoveService) pendingMoveRequest(
+	ctx context.Context,
+	sessionID, requestID string,
+) (store.SessionMoveRequest, error) {
 	requests, err := s.requestJournal()
 	if err != nil {
 		return store.SessionMoveRequest{}, err
@@ -48,7 +52,7 @@ func (s *MoveService) pendingMoveRequest(ctx context.Context, sessionID, request
 		switch {
 		case !found || (sessionID != "" && row.SessionID != sessionID):
 			err = moveError("move_request_not_found")
-		case row.Status != "pending":
+		case row.Status != ChecksPending:
 			err = &ErrMoveRequestClosed{Status: row.Status, SupersededBy: row.SupersededBy}
 		}
 	}
@@ -72,9 +76,15 @@ func (s *MoveService) insertAdmittedMove(ctx context.Context, row store.SessionM
 	return err
 }
 
-func (s *MoveService) Propose(ctx context.Context, id, computerID, prompt, reason string) (store.SessionMoveRequest, error) {
+func (s *MoveService) Propose(
+	ctx context.Context,
+	id, computerID, prompt, reason string,
+) (store.SessionMoveRequest, error) {
 	if len(prompt) > 16<<10 || len(reason) > 1<<10 {
-		return store.SessionMoveRequest{}, &MoveError{Code: "invalid_request", Cause: errors.New("move proposal text exceeds its limits")}
+		return store.SessionMoveRequest{}, &MoveError{
+			Code:  "invalid_request",
+			Cause: errors.New("move proposal text exceeds its limits"),
+		}
 	}
 	ctx, release, err := s.manager.guardMove(ctx, id, moveMetadata)
 	if err != nil {
@@ -106,9 +116,19 @@ func (s *MoveService) Propose(ctx context.Context, id, computerID, prompt, reaso
 	if err != nil {
 		return store.SessionMoveRequest{}, err
 	}
-	_ = s.manager.recordMoveRequestReceipt(ctx, old, "")
-	s.manager.PublishMoveEvent(ctx, row.SessionID, events.SessionMoveRequested, row.RequestID,
-		map[string]any{"by": "agent", "request_id": row.RequestID, "session_id": row.SessionID, "computer_id": row.ComputerID})
+	s.manager.recordMoveRequestReceiptBestEffort(ctx, old)
+	s.manager.PublishMoveEvent(
+		ctx,
+		row.SessionID,
+		events.SessionMoveRequested,
+		row.RequestID,
+		map[string]any{
+			"by":          LinkProvenanceAgent,
+			"request_id":  row.RequestID,
+			"session_id":  row.SessionID,
+			"computer_id": row.ComputerID,
+		},
+	)
 	if updated, err := s.manager.Status(ctx, info.ID); err == nil {
 		s.manager.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, updated))
 	}
@@ -139,7 +159,7 @@ func (s *MoveService) Dismiss(ctx context.Context, sessionID, requestID string) 
 		}
 	}
 	if err == nil {
-		_ = s.manager.recordMoveRequestReceipt(ctx, closed, "")
+		s.manager.recordMoveRequestReceiptBestEffort(ctx, closed)
 	}
 	return err
 }
@@ -159,7 +179,17 @@ func (s *MoveService) recordConfirmedMoveRequest(ctx context.Context, move *stor
 	return s.manager.recordMoveRequestReceipt(ctx, request, cmp.Or(move.TargetComputerName, move.TargetComputerID))
 }
 
-func (m *Manager) recordMoveRequestReceipt(ctx context.Context, request store.SessionMoveRequest, computer string) error {
+func (m *Manager) recordMoveRequestReceiptBestEffort(ctx context.Context, request store.SessionMoveRequest) {
+	if err := m.recordMoveRequestReceipt(ctx, request, ""); err != nil {
+		m.logger.WarnContext(ctx, "could not record session move receipt", "request_id", request.RequestID, "error", err)
+	}
+}
+
+func (m *Manager) recordMoveRequestReceipt(
+	ctx context.Context,
+	request store.SessionMoveRequest,
+	computer string,
+) error {
 	var summary string
 	switch request.Status {
 	case "moved":
@@ -170,7 +200,7 @@ func (m *Manager) recordMoveRequestReceipt(ctx context.Context, request store.Se
 		summary = "Dismissed: you sent a message"
 	case "failed":
 		summary = fmt.Sprintf("Move to %s failed: %s", computer, request.ErrorCode)
-	case "expired":
+	case sessionStateExpired:
 		summary = "Expired"
 	case "superseded":
 		summary = "Superseded"
@@ -194,7 +224,7 @@ func (m *Manager) recordExpiredMoveRequest(ctx context.Context, info *Info) {
 	}
 	if journal, ok := m.moveReader().(moveRequestJournal); ok {
 		if row, found, err := journal.ExpiredSessionMoveRequest(ctx, info.ID, *info.ArchivedAt); err == nil && found {
-			_ = m.recordMoveRequestReceipt(ctx, row, "")
+			m.recordMoveRequestReceiptBestEffort(ctx, row)
 		}
 	}
 }
@@ -237,7 +267,12 @@ func (s *MoveService) cancelMoveByInput(ctx context.Context, id string) error {
 		return err
 	}
 	if row.Role == store.MoveRoleSource && row.Phase == store.MovePending {
-		if _, err := s.decideSource(ctx, &row, MoveDecisionInput{Decision: "abort", ErrorCode: "move_cancelled_by_input"}, true); err != nil {
+		if _, err := s.decideSource(
+			ctx,
+			&row,
+			MoveDecisionInput{Decision: moveDecisionAbort, ErrorCode: remoteproto.MoveCanceledByInputCode},
+			true,
+		); err != nil {
 			return err
 		}
 	}
@@ -251,7 +286,7 @@ func (s *MoveService) cancelMoveByInput(ctx context.Context, id string) error {
 	}
 	closed, err := requests.ResolveSessionMoveRequest(ctx, request.RequestID, "dismissed_by_input", s.manager.now())
 	if err == nil {
-		_ = s.manager.recordMoveRequestReceipt(ctx, closed, "")
+		s.manager.recordMoveRequestReceiptBestEffort(ctx, closed)
 	}
 	return err
 }

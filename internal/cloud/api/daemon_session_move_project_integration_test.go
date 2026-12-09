@@ -38,10 +38,12 @@ func TestDaemonSessionMoveAddProject(t *testing.T) {
 		}
 		target := preview.Targets[0]
 		origin := strings.TrimSpace(runMoveGit(t, lab.sourceProject, "remote", "get-url", "origin"))
-		if target.Refusal == nil || !target.Refusal.CanAddProject || target.Refusal.OriginURL != origin || target.Profile == nil {
+		if target.Refusal == nil || !target.Refusal.CanAddProject || target.Refusal.OriginURL != origin ||
+			target.Profile == nil {
 			t.Fatalf("expected clone offer for %s and a target profile: %+v", origin, target)
 		}
-		lab.source.uds(t, http.MethodPost, fixtureMovePath, request).expect(t, http.StatusConflict, "move_project_not_found")
+		lab.source.uds(t, http.MethodPost, fixtureMovePath, request).
+			expect(t, http.StatusConflict, "move_project_not_found")
 		if _, err := os.Stat(cloneRoot); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("clone root exists before consent: %v", err)
 		}

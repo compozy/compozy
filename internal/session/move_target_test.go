@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"crypto/rand"
+
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/attachments"
 	"github.com/compozy/compozy/internal/config"
@@ -520,12 +521,17 @@ func TestSessionMovePrepareReplay(t *testing.T) {
 		_, err = f.s.Prepare(t.Context(), changed, "controller", f.open)
 		requireMoveError(t, err, ErrMoveConflict)
 
-		_, err = f.s.Prepare(t.Context(), f.manifest, "controller", func(ctx context.Context, part MovePart) (io.ReadCloser, error) {
-			if part.Name != "transcript" {
-				return f.open(ctx, part)
-			}
-			return io.NopCloser(bytes.NewReader(bytes.Repeat([]byte{'x'}, int(part.Bytes)))), nil
-		})
+		_, err = f.s.Prepare(
+			t.Context(),
+			f.manifest,
+			"controller",
+			func(ctx context.Context, part MovePart) (io.ReadCloser, error) {
+				if part.Name != "transcript" {
+					return f.open(ctx, part)
+				}
+				return io.NopCloser(bytes.NewReader(bytes.Repeat([]byte{'x'}, int(part.Bytes)))), nil
+			},
+		)
 		requireMoveError(t, err, ErrMoveConflict)
 
 		replay, err := f.s.Prepare(t.Context(), f.manifest, "replacement", f.open)
@@ -610,7 +616,11 @@ func TestSessionMoveDecisionsBindPreparedReceipt(t *testing.T) {
 			_, err = f.s.Activate(t.Context(), moveTestID, token, "controller")
 			requireMoveError(t, err, remoteproto.ErrMoveDecisionInvalid)
 		}
-		requireMoveError(t, f.s.Abort(t.Context(), moveTestID, tok, "controller", "target", "account"), remoteproto.ErrMoveDecisionInvalid)
+		requireMoveError(
+			t,
+			f.s.Abort(t.Context(), moveTestID, tok, "controller", "target", "account"),
+			remoteproto.ErrMoveDecisionInvalid,
+		)
 		row, err := f.s.Journal(t.Context(), moveTestID)
 		requireMoveOK(t, err)
 		requireMoveEqual(t, store.MovePrepared, row.Phase)
@@ -639,10 +649,17 @@ func TestSessionMoveEarlyAbortVerification(t *testing.T) {
 				key = other
 			}
 			token, err := remoteproto.SignMoveDecision(key, remoteproto.SignedDecision{
-				Protocol: m.Protocol, AccountID: m.AccountID, MoveID: m.MoveID, Generation: m.Generation,
-				Source:   remoteproto.MoveDecisionSource{ComputerID: remoteproto.ComputerID(m.Source.ComputerID), SessionID: m.Source.SessionID},
+				Protocol:   m.Protocol,
+				AccountID:  m.AccountID,
+				MoveID:     m.MoveID,
+				Generation: m.Generation,
+				Source: remoteproto.MoveDecisionSource{
+					ComputerID: remoteproto.ComputerID(m.Source.ComputerID),
+					SessionID:  m.Source.SessionID,
+				},
 				Target:   remoteproto.MoveDecisionTarget{ComputerID: remoteproto.ComputerID(m.Target.ComputerID)},
-				Decision: "abort", IssuedAt: time.Now().Unix(),
+				Decision: "abort",
+				IssuedAt: time.Now().Unix(),
 			})
 			requireMoveOK(t, err)
 			directory := f.s.env.AccountComputer

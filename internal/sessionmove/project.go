@@ -27,7 +27,12 @@ func (p *Peer) addProject(ctx context.Context, body io.Reader) (contract.Compute
 	return contract.ComputerMoveProject{WorkspaceID: project.WorkspaceID, Path: project.WorkspacePath}, err
 }
 
-func (c *Coordinator) missingProject(ctx context.Context, view *contract.ComputerMovePreflightTarget, target session.MoveComputer, origin string) {
+func (c *Coordinator) missingProject(
+	ctx context.Context,
+	view *contract.ComputerMovePreflightTarget,
+	target session.MoveComputer,
+	origin string,
+) {
 	if err := c.checkComputer(ctx, target, addProjectScopes); err != nil {
 		failure := Failure(err)
 		view.Refusal = &failure.ComputerMoveRefusal
@@ -38,7 +43,12 @@ func (c *Coordinator) missingProject(ctx context.Context, view *contract.Compute
 	view.Refusal = &failure.ComputerMoveRefusal
 }
 
-func (c *Coordinator) addProject(ctx context.Context, id string, flight *preflight, request contract.StartComputerMoveRequest) error {
+func (c *Coordinator) addProject(
+	ctx context.Context,
+	id string,
+	flight *preflight,
+	request contract.StartComputerMoveRequest,
+) error {
 	if !request.AddProject || len(flight.response.Targets) != 1 {
 		return nil
 	}
@@ -51,9 +61,19 @@ func (c *Coordinator) addProject(ctx context.Context, id string, flight *preflig
 	}
 	target := flight.target.Target.MoveComputer
 	profile := flight.target.Target.ProfileID
-	_, err := callPeer[contract.ComputerMoveProject](ctx, c.client, target.ComputerID, "add-project", "", AddProjectRequest{
-		PeerRequest: c.envelope(), RepositoryKey: flight.inspection.RepositoryKey, OriginURL: view.Refusal.OriginURL, ProfileID: profile,
-	})
+	_, err := callPeer[contract.ComputerMoveProject](
+		ctx,
+		c.client,
+		target.ComputerID,
+		"add-project",
+		"",
+		AddProjectRequest{
+			PeerRequest:   c.envelope(),
+			RepositoryKey: flight.inspection.RepositoryKey,
+			OriginURL:     view.Refusal.OriginURL,
+			ProfileID:     profile,
+		},
+	)
 	if err != nil {
 		return err
 	}

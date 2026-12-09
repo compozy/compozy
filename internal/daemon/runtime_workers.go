@@ -41,7 +41,11 @@ type daemonRuntimeWorkers struct {
 }
 
 func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
-	appendWrappedError(errs, "daemon: stop session move recovery", stopOwnedWorker(ctx, "session moves", w.sessionMoves))
+	appendWrappedError(
+		errs,
+		"daemon: stop session move recovery",
+		stopOwnedWorker(ctx, "session moves", w.sessionMoves),
+	)
 	appendWrappedError(errs, "daemon: stop sign-in recovery",
 		stopOwnedWorker(ctx, "sign-in recovery", w.signInRecovery))
 	if w.computers != nil {

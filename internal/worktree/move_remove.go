@@ -19,35 +19,40 @@ func (s *Service) RemoveIfMatchesSnapshot(
 		return RemoveOutcome{Retained: true, Reason: "workspace_root"}, nil
 	}
 	var outcome RemoveOutcome
-	err := s.withRetainedCheckout(ctx, wt, true, func(git moveGit, ws Workspace, item Worktree, commonDir string) error {
-		if item.State == StateRemoved {
+	err := s.withRetainedCheckout(
+		ctx,
+		wt,
+		true,
+		func(git moveGit, ws Workspace, item Worktree, commonDir string) error {
+			if item.State == StateRemoved {
+				outcome.Removed = true
+				return nil
+			}
+			if err := s.checkMoveCheckoutInUse(ctx, item, expect); err != nil {
+				return err
+			}
+			if err := s.preRemoveMoveCheckout(ctx, ws, item); err != nil {
+				return err
+			}
+			var same bool
+			err := git.withTemporarySnapshot(ctx, true, func(_ moveGit, snapshot moveSnapshot) error {
+				same = snapshot.agreesWith(expect)
+				return nil
+			})
+			if errors.Is(err, ErrMoveCaptureUnstable) || isDirtyMoveNestedRepo(err) || (err == nil && !same) {
+				outcome = RemoveOutcome{Retained: true, Reason: "changed_after_move"}
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if err := s.removeMoveCheckout(ctx, ws, item, commonDir); err != nil {
+				return err
+			}
 			outcome.Removed = true
 			return nil
-		}
-		if err := s.checkMoveCheckoutInUse(ctx, item, expect); err != nil {
-			return err
-		}
-		if err := s.preRemoveMoveCheckout(ctx, ws, item); err != nil {
-			return err
-		}
-		var same bool
-		err := git.withTemporarySnapshot(ctx, true, func(_ moveGit, snapshot moveSnapshot) error {
-			same = snapshot.agreesWith(expect)
-			return nil
-		})
-		if errors.Is(err, ErrMoveCaptureUnstable) || isDirtyMoveNestedRepo(err) || (err == nil && !same) {
-			outcome = RemoveOutcome{Retained: true, Reason: "changed_after_move"}
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if err := s.removeMoveCheckout(ctx, ws, item, commonDir); err != nil {
-			return err
-		}
-		outcome.Removed = true
-		return nil
-	})
+		},
+	)
 	if errors.Is(err, ErrMoveCheckoutInUse) {
 		return RemoveOutcome{Retained: true, Reason: "checkout_in_use"}, nil
 	}
@@ -58,29 +63,34 @@ func (s *Service) ReleaseMoveCheckout(
 	ctx context.Context, wt Worktree, expect SnapshotExpectation, digest string,
 ) (ReleasePreview, error) {
 	var preview ReleasePreview
-	err := s.withRetainedCheckout(ctx, wt, true, func(git moveGit, ws Workspace, item Worktree, commonDir string) error {
-		if item.State == StateRemoved {
-			return nil
-		}
-		if err := s.checkMoveCheckoutInUse(ctx, item, expect); err != nil {
-			return err
-		}
-		var err error
-		preview, err = git.checkReleasePreview(ctx, item, expect, digest)
-		if err != nil {
-			return err
-		}
-		if s.hooks != nil {
-			if err := s.preRemoveMoveCheckout(ctx, ws, item); err != nil {
+	err := s.withRetainedCheckout(
+		ctx,
+		wt,
+		true,
+		func(git moveGit, ws Workspace, item Worktree, commonDir string) error {
+			if item.State == StateRemoved {
+				return nil
+			}
+			if err := s.checkMoveCheckoutInUse(ctx, item, expect); err != nil {
 				return err
 			}
+			var err error
 			preview, err = git.checkReleasePreview(ctx, item, expect, digest)
 			if err != nil {
 				return err
 			}
-		}
-		return s.removeMoveCheckout(ctx, ws, item, commonDir)
-	})
+			if s.hooks != nil {
+				if err := s.preRemoveMoveCheckout(ctx, ws, item); err != nil {
+					return err
+				}
+				preview, err = git.checkReleasePreview(ctx, item, expect, digest)
+				if err != nil {
+					return err
+				}
+			}
+			return s.removeMoveCheckout(ctx, ws, item, commonDir)
+		},
+	)
 	return preview, err
 }
 
@@ -249,34 +259,39 @@ func (s *Service) detachRetained(ctx context.Context, wt Worktree, expect Snapsh
 }
 
 func (s *Service) ReattachRetained(ctx context.Context, wt Worktree, branch string) error {
-	return s.withRetainedCheckout(ctx, wt, true, func(git moveGit, ws Workspace, item Worktree, commonDir string) error {
-		if item.State != StateReady || item.Branch != branch {
-			return ErrNotReady
-		}
-		ref := moveHeadsPrefix + branch
-		current, err := git.moveHeadBranch(ctx)
-		if err == nil && current == ref {
-			return nil
-		}
-		if !gitExitedWithCode(err, 1) {
-			return errors.Join(ErrMoveBranchRace, err)
-		}
-		target, err := s.planMoveBranch(ctx, git, ws, commonDir, branch, item.ID)
-		if err != nil {
-			return err
-		}
-		if target != branch {
-			return ErrBranchCheckedOutAtRoot
-		}
-		head, err := git.resolveMoveRef(ctx, "HEAD")
-		if err != nil {
-			return err
-		}
-		branchHead, err := git.value(ctx, "show-ref", "--verify", "--hash", ref)
-		if err != nil || head != branchHead {
-			return errors.Join(ErrMoveBranchRace, err)
-		}
-		// HEAD and the branch resolve to the same tree, so switch without touching the index or files.
-		return git.command(ctx, "symbolic-ref", "HEAD", ref)
-	})
+	return s.withRetainedCheckout(
+		ctx,
+		wt,
+		true,
+		func(git moveGit, ws Workspace, item Worktree, commonDir string) error {
+			if item.State != StateReady || item.Branch != branch {
+				return ErrNotReady
+			}
+			ref := moveHeadsPrefix + branch
+			current, err := git.moveHeadBranch(ctx)
+			if err == nil && current == ref {
+				return nil
+			}
+			if !gitExitedWithCode(err, 1) {
+				return errors.Join(ErrMoveBranchRace, err)
+			}
+			target, err := s.planMoveBranch(ctx, git, ws, commonDir, branch, item.ID)
+			if err != nil {
+				return err
+			}
+			if target != branch {
+				return ErrBranchCheckedOutAtRoot
+			}
+			head, err := git.resolveMoveRef(ctx, "HEAD")
+			if err != nil {
+				return err
+			}
+			branchHead, err := git.value(ctx, "show-ref", "--verify", "--hash", ref)
+			if err != nil || head != branchHead {
+				return errors.Join(ErrMoveBranchRace, err)
+			}
+			// HEAD and the branch resolve to the same tree, so switch without touching the index or files.
+			return git.command(ctx, "symbolic-ref", "HEAD", ref)
+		},
+	)
 }

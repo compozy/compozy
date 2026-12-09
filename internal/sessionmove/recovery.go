@@ -26,7 +26,11 @@ func (c *Coordinator) Run(ctx context.Context) {
 		Subscribe(context.Context, string) (computers.Subscription, error)
 	})
 	if canSubscribe {
-		subscription, _ = source.Subscribe(ctx, "")
+		if next, err := source.Subscribe(ctx, ""); err == nil {
+			subscription = next
+		} else {
+			c.logger.DebugContext(ctx, "session move could not subscribe to computer updates", "error", err)
+		}
 	}
 	c.recover(ctx)
 	for {
@@ -37,7 +41,11 @@ func (c *Coordinator) Run(ctx context.Context) {
 			c.recover(ctx)
 		case <-retry.C:
 			if canSubscribe && subscription.Events == nil {
-				subscription, _ = source.Subscribe(ctx, "")
+				if next, err := source.Subscribe(ctx, ""); err == nil {
+					subscription = next
+				} else {
+					c.logger.DebugContext(ctx, "session move could not subscribe to computer updates", "error", err)
+				}
 				if subscription.Events != nil {
 					c.recover(ctx)
 				}
@@ -68,7 +76,7 @@ func (c *Coordinator) recover(ctx context.Context) {
 			c.logger.WarnContext(ctx, "recover session move route", "move_id", route.MoveID, "error", err)
 			continue
 		}
-		if !terminalPhase(route.Phase) && route.Phase != "refused" {
+		if !terminalPhase(route.Phase) && route.Phase != moveRefused {
 			c.resumeDecision(ctx, route, "")
 		}
 	}
@@ -85,7 +93,12 @@ func (c *Coordinator) recover(ctx context.Context) {
 		if entry.source.Row.DecisionToken == "" {
 			continue
 		}
-		if entry.status(store.SessionMoveRoute{}, checkpoint{}, c.peer.Identity().ComputerID, c.now()).Controller != "none" {
+		if entry.status(
+			store.SessionMoveRoute{},
+			checkpoint{},
+			c.peer.Identity().ComputerID,
+			c.now(),
+		).Controller != "none" {
 			continue
 		}
 		route, err := c.adopt(ctx, entry.source, false)
@@ -107,15 +120,24 @@ func (c *Coordinator) adopt(ctx context.Context, source Journal, confirmed bool)
 		return route, err
 	}
 	route = store.SessionMoveRoute{
-		MoveID: id, Protocol: source.Row.Protocol, SourceComputerID: source.Row.SourceComputerID,
-		SourceSessionID: source.Row.SourceSessionID, TargetComputerID: source.Row.TargetComputerID,
-		RequestFingerprint: source.Row.RequestFingerprint, Phase: source.Row.Phase, Attempt: source.Row.Attempt, Adopted: 1,
+		MoveID:             id,
+		Protocol:           source.Row.Protocol,
+		SourceComputerID:   source.Row.SourceComputerID,
+		SourceSessionID:    source.Row.SourceSessionID,
+		TargetComputerID:   source.Row.TargetComputerID,
+		RequestFingerprint: source.Row.RequestFingerprint,
+		Phase:              source.Row.Phase,
+		Attempt:            source.Row.Attempt,
+		Adopted:            1,
 	}
 	// An aborted source is open on the controller until its signed abort reaches the target.
 	if route.Phase == store.MoveAborted {
 		route.Phase = "aborting"
 	}
-	if err := encodeCheckpoint(&route, checkpoint{AdoptedForConfirmation: confirmed, DecisionToken: source.Row.DecisionToken, Facts: source.Facts}); err != nil {
+	if err := encodeCheckpoint(
+		&route,
+		checkpoint{AdoptedForConfirmation: confirmed, DecisionToken: source.Row.DecisionToken, Facts: source.Facts},
+	); err != nil {
 		return route, err
 	}
 	return route, c.routes.InsertSessionMoveRoute(ctx, route)
@@ -151,7 +173,14 @@ func (c *Coordinator) resumeDecision(probe context.Context, route store.SessionM
 	}
 	c.launch(route.MoveID, func(ctx context.Context) {
 		if err := c.recordAndDeliver(ctx, &route, &point, token); err != nil && ctx.Err() == nil {
-			c.logger.WarnContext(ctx, "deliver session move decision", "move_id", route.MoveID, "error", Failure(err).Code)
+			c.logger.WarnContext(
+				ctx,
+				"deliver session move decision",
+				"move_id",
+				route.MoveID,
+				"error",
+				Failure(err).Code,
+			)
 		}
 	})
 }
@@ -184,7 +213,7 @@ func (c *Coordinator) Cancel(ctx context.Context, id string) (contract.ComputerM
 	if route.Phase == store.MoveAborted {
 		return c.Status(ctx, id, false)
 	}
-	decision, err := c.decide(ctx, route, DecideRequest{Decision: "abort"})
+	decision, err := c.decide(ctx, route, DecideRequest{Decision: decisionAbort})
 	if err != nil {
 		if Failure(err).Code == "move_committed" {
 			c.resumeDecision(ctx, route, "")
@@ -193,7 +222,9 @@ func (c *Coordinator) Cancel(ctx context.Context, id string) (contract.ComputerM
 	}
 	c.resumeDecision(ctx, route, decision.Token)
 	// Give a reachable target the abort in this turn. A disconnected target is retried by recovery.
-	_, _ = c.deliver(ctx, route, decision.Token, false)
+	if _, err := c.deliver(ctx, route, decision.Token, false); err != nil {
+		c.logger.DebugContext(ctx, "session move abort delivery deferred", "move_id", route.MoveID, "error", err)
+	}
 	source, err := c.readSource(ctx, route)
 	if err != nil {
 		point.Facts.MoveID, point.Facts.Phase = id, store.MoveAborted
@@ -202,7 +233,12 @@ func (c *Coordinator) Cancel(ctx context.Context, id string) (contract.ComputerM
 	return (journals{source: source}).status(route, point, c.peer.Identity().ComputerID, c.now()), nil
 }
 
-func (c *Coordinator) recordAndDeliver(ctx context.Context, route *store.SessionMoveRoute, point *checkpoint, token string) error {
+func (c *Coordinator) recordAndDeliver(
+	ctx context.Context,
+	route *store.SessionMoveRoute,
+	point *checkpoint,
+	token string,
+) error {
 	if _, err := remoteproto.MoveProtocol(route.Protocol); err != nil {
 		return err
 	}
@@ -211,10 +247,12 @@ func (c *Coordinator) recordAndDeliver(ctx context.Context, route *store.Session
 		return err
 	}
 	if decision.MoveID != route.MoveID || string(decision.Source.ComputerID) != route.SourceComputerID ||
-		string(decision.Target.ComputerID) != route.TargetComputerID || decision.AccountID != c.peer.Identity().AccountID {
+		string(
+			decision.Target.ComputerID,
+		) != route.TargetComputerID || decision.AccountID != c.peer.Identity().AccountID {
 		return remoteproto.ErrMoveDecisionInvalid
 	}
-	commit := decision.Decision == "commit"
+	commit := decision.Decision == decisionCommit
 	point.DecisionToken = token
 	route.Phase, route.Attempt = "aborting", decision.Attempt
 	if commit {
@@ -260,7 +298,12 @@ func (c *Coordinator) recordAndDeliver(ctx context.Context, route *store.Session
 	}
 }
 
-func (c *Coordinator) deliver(ctx context.Context, route store.SessionMoveRoute, token string, commit bool) (session.MoveActivationReceipt, error) {
+func (c *Coordinator) deliver(
+	ctx context.Context,
+	route store.SessionMoveRoute,
+	token string,
+	commit bool,
+) (session.MoveActivationReceipt, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	envelope := c.envelope()
@@ -278,7 +321,14 @@ func (c *Coordinator) deliver(ctx context.Context, route store.SessionMoveRoute,
 		_, err = callPeer[struct{}](ctx, c.client, route.TargetComputerID, "abort", route.MoveID, in)
 		return session.MoveActivationReceipt{}, err
 	}
-	receipt, err := callPeer[session.MoveActivationReceipt](ctx, c.client, route.TargetComputerID, "activate", route.MoveID, in)
+	receipt, err := callPeer[session.MoveActivationReceipt](
+		ctx,
+		c.client,
+		route.TargetComputerID,
+		"activate",
+		route.MoveID,
+		in,
+	)
 	if err != nil {
 		return receipt, err
 	}

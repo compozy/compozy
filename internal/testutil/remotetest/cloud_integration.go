@@ -16,13 +16,14 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"net/http"
+
 	"github.com/compozy/compozy/internal/cloud"
 	"github.com/compozy/compozy/internal/cloud/api"
 	"github.com/compozy/compozy/internal/cloud/auth"
 	"github.com/compozy/compozy/internal/cloud/store"
 	"github.com/compozy/compozy/internal/cloud/turnstile"
 	"github.com/compozy/compozy/internal/remoteproto"
-	"net/http"
 )
 
 const postgresEnv = "COMPOZY_CLOUD_TEST_POSTGRES"
@@ -181,7 +182,12 @@ func StartLocalReplicaOn(t Fixture, host string, cfg cloud.Config, register func
 }
 
 // StartLocalReplicaWithHandler wraps selected endpoint responses while preserving the real issuer and DPoP checks.
-func StartLocalReplicaWithHandler(t *testing.T, cfg cloud.Config, register func(*cloud.App), wrap func(*cloud.App) http.Handler) *Replica {
+func StartLocalReplicaWithHandler(
+	t *testing.T,
+	cfg cloud.Config,
+	register func(*cloud.App),
+	wrap func(*cloud.App) http.Handler,
+) *Replica {
 	t.Helper()
 	return startReplica(t, cfg, register, true, "", wrap)
 }
@@ -194,7 +200,14 @@ func StartLocalReplicaOnWithHandler(
 	return startReplica(t, cfg, register, true, host, wrap)
 }
 
-func startReplica(t Fixture, cfg cloud.Config, register func(*cloud.App), localOrigin bool, host string, wrap func(*cloud.App) http.Handler) *Replica {
+func startReplica(
+	t Fixture,
+	cfg cloud.Config,
+	register func(*cloud.App),
+	localOrigin bool,
+	host string,
+	wrap func(*cloud.App) http.Handler,
+) *Replica {
 	t.Helper()
 	if cfg.Keys == nil {
 		var err error

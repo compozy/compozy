@@ -165,7 +165,10 @@ func (s *Server) authenticateAppToken(
 		(c.FullPath() == "/api/session-moves" || c.FullPath() == "/api/session-moves/preflight" ||
 			c.FullPath() == "/api/session-moves/:move_id/cancel" || c.FullPath() == "/api/session-moves/:move_id/confirm" ||
 			c.FullPath() == "/api/session-moves/requests/:request_id/dismiss") {
-		c.AbortWithStatusJSON(http.StatusForbidden, contract.ErrorPayload{Code: "move_operator_only", Error: "Only the operator can move a session."})
+		c.AbortWithStatusJSON(
+			http.StatusForbidden,
+			contract.ErrorPayload{Code: "move_operator_only", Error: "Only the operator can move a session."},
+		)
 		return apptoken.Token{}, false
 	}
 	if foreign && (s.appAccess == nil || !s.appAccess(c.Request.Method, c.FullPath())) {

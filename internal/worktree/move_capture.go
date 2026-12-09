@@ -247,7 +247,11 @@ func isMoveLFSPointer(blob string) bool {
 		return false
 	}
 	for line := range strings.SplitSeq(lines, "\n") {
-		if oid, ok := strings.CutPrefix(strings.TrimSuffix(line, "\r"), "oid sha256:"); ok && len(oid) == 64 && moveOID(oid) {
+		if oid, ok := strings.CutPrefix(
+			strings.TrimSuffix(line, "\r"),
+			"oid sha256:",
+		); ok && len(oid) == 64 &&
+			moveOID(oid) {
 			return true
 		}
 	}

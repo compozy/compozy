@@ -45,7 +45,7 @@ func (s *subagentService) finalize(ctx context.Context, row store.SessionSubagen
 	if err != nil {
 		return err
 	}
-	if current.WorktreeState().Cleanup == "pending" {
+	if current.WorktreeState().Cleanup == ChecksPending {
 		return nil
 	}
 	if store.IsSubagentStatusTerminal(current.Status) {

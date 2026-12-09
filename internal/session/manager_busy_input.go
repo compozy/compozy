@@ -31,7 +31,7 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 		operation = moveHumanPrompt
 	}
 	if opts.AllowCommands {
-		if _, matched, _ := ParseGoalCommand(opts.Message); matched {
+		if _, matched, parseErr := ParseGoalCommand(opts.Message); matched || parseErr != nil {
 			operation = moveWrite
 		}
 	}
@@ -52,25 +52,8 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 	if commandResult != nil {
 		return *commandResult, nil
 	}
-	if opts.InstanceTarget != nil {
-		return m.enqueueNamedInstancePrompt(ctx, preparation, *opts.InstanceTarget)
-	}
-	if preparation.mode == BusyInputModeInterrupt && preparation.request.message == "" &&
-		len(preparation.request.attachments) == 0 {
-		return m.sendEmptyInterrupt(ctx, preparation.request)
-	}
-	if preparation.request.hasPromptAdmissionIdentity() && opts.AllowCommands {
-		_, matched, parseErr := ParseGoalCommand(preparation.request.authoredMessage)
-		if parseErr != nil && !matched {
-			return SendPromptResult{}, fmt.Errorf("session: parse Goal command: %w", parseErr)
-		}
-		if matched {
-			// submitAdmittedGoalByTarget parses again to persist the deterministic Goal result.
-			return m.submitAdmittedGoalByTarget(ctx, preparation, opts)
-		}
-	}
-	if preparation.request.hasPromptAdmissionIdentity() {
-		return m.submitAdmittedPromptByTarget(ctx, preparation)
+	if result, handled, err := m.submitTargetedPrompt(ctx, preparation, opts); handled {
+		return result, err
 	}
 	session, err := m.lookupPromptRequestSession(ctx, preparation.request)
 	if err != nil {
@@ -98,6 +81,38 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 		m.onMovePromptResult(ctx, session.ID, result)
 	}
 	return result, err
+}
+
+func (m *Manager) submitTargetedPrompt(
+	ctx context.Context,
+	preparation sendPromptPreparation,
+	opts SendPromptOpts,
+) (SendPromptResult, bool, error) {
+	if opts.InstanceTarget != nil {
+		result, err := m.enqueueNamedInstancePrompt(ctx, preparation, *opts.InstanceTarget)
+		return result, true, err
+	}
+	if preparation.mode == BusyInputModeInterrupt && preparation.request.message == "" &&
+		len(preparation.request.attachments) == 0 {
+		result, err := m.sendEmptyInterrupt(ctx, preparation.request)
+		return result, true, err
+	}
+	if preparation.request.hasPromptAdmissionIdentity() && opts.AllowCommands {
+		_, matched, parseErr := ParseGoalCommand(preparation.request.authoredMessage)
+		if parseErr != nil && !matched {
+			return SendPromptResult{}, true, fmt.Errorf("session: parse Goal command: %w", parseErr)
+		}
+		if matched {
+			// submitAdmittedGoalByTarget parses again to persist the deterministic Goal result.
+			result, err := m.submitAdmittedGoalByTarget(ctx, preparation, opts)
+			return result, true, err
+		}
+	}
+	if preparation.request.hasPromptAdmissionIdentity() {
+		result, err := m.submitAdmittedPromptByTarget(ctx, preparation)
+		return result, true, err
+	}
+	return SendPromptResult{}, false, nil
 }
 
 func normalizePromptRuntimeSelectionFromMeta(

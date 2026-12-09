@@ -135,7 +135,12 @@ func (s *MoveService) runMoveArrival(
 		if ctx.Err() != nil || s.manager.deriveFirstMessageDispatched(ctx, row.SessionID, moveArrivalKey(row.MoveID)) {
 			return err
 		}
-		if stopErr := s.manager.StopWithCause(ctx, row.SessionID, CauseFailed, diagnostics.RedactAndBound(err.Error(), 2048)); stopErr != nil {
+		if stopErr := s.manager.StopWithCause(
+			ctx,
+			row.SessionID,
+			CauseFailed,
+			diagnostics.RedactAndBound(err.Error(), 2048),
+		); stopErr != nil {
 			return errors.Join(err, stopErr)
 		}
 	}
@@ -145,22 +150,33 @@ func (s *MoveService) runMoveArrival(
 
 func moveArrivalKey(id string) string { return id + ":arrival" }
 
-func (s *MoveService) recreateMoveMonitors(ctx context.Context, row *store.SessionMove, manifest MoveManifest, resources *moveTargetResources) []string {
+func (s *MoveService) recreateMoveMonitors(
+	ctx context.Context,
+	row *store.SessionMove,
+	manifest MoveManifest,
+	resources *moveTargetResources,
+) []string {
 	lines := make([]string, 0, len(manifest.Monitors))
 	name := cmp.Or(manifest.Target.Name, manifest.Target.ComputerID)
 	for _, watch := range manifest.Monitors {
 		if watch.Kind != "pull_request" || watch.Undelivered {
 			label := cmp.Or(watch.Summary, watch.Kind+" "+watch.ID)
-			lines = append(lines, "Cancelled monitor: "+label)
-			resources.MonitorsCancelled = append(resources.MonitorsCancelled, label)
+			lines = append(lines, "Canceled monitor: "+label)
+			resources.MonitorsCanceled = append(resources.MonitorsCancelled, label)
 			continue
 		}
 		if err := s.env.RecreatePRMonitor(ctx, row.SessionID, row.MoveID, watch); err != nil {
 			lines = append(lines, fmt.Sprintf("Couldn't watch PR #%d on %s.", watch.Number, name))
-			resources.MonitorsCancelled = append(resources.MonitorsCancelled, fmt.Sprintf("pull_request#%d", watch.Number))
+			resources.MonitorsCanceled = append(
+				resources.MonitorsCancelled,
+				fmt.Sprintf("pull_request#%d", watch.Number),
+			)
 		} else {
 			lines = append(lines, fmt.Sprintf("Watching PR #%d (%s) again.", watch.Number, watch.Repository))
-			resources.MonitorsRecreated = append(resources.MonitorsRecreated, fmt.Sprintf("pull_request#%d", watch.Number))
+			resources.MonitorsRecreated = append(
+				resources.MonitorsRecreated,
+				fmt.Sprintf("pull_request#%d", watch.Number),
+			)
 		}
 	}
 	return lines
@@ -174,17 +190,37 @@ func formatMoveArrival(manifest MoveManifest, resources *moveTargetResources, mo
 		"<compozy-environment-change>",
 		fmt.Sprintf("This session moved from %s to %s.", source, target),
 		"Working directory: " + resources.CheckoutPath,
-		fmt.Sprintf("Branch: %s. %d unpushed commits, %d staged, %d unstaged.", git.TargetBranch, git.UnpushedCommits, git.Staged, git.Unstaged),
+		fmt.Sprintf(
+			"Branch: %s. %d unpushed commits, %d staged, %d unstaged.",
+			git.TargetBranch,
+			git.UnpushedCommits,
+			git.Staged,
+			git.Unstaged,
+		),
 		"Ignored files such as .env were not copied.",
 	}
 	if git.Branch != git.TargetBranch {
-		lines = append(lines, fmt.Sprintf("The branch is %s on %s, because %s is checked out in the project root there.", git.TargetBranch, target, git.Branch))
+		lines = append(
+			lines,
+			fmt.Sprintf(
+				"The branch is %s on %s, because %s is checked out in the project root there.",
+				git.TargetBranch,
+				target,
+				git.Branch,
+			),
+		)
 	}
 	if resources.SetupError != "" {
-		lines = append(lines, fmt.Sprintf("Setup failed on %s: %s.", target, diagnostics.RedactAndBound(resources.SetupError, 2048)))
+		lines = append(
+			lines,
+			fmt.Sprintf("Setup failed on %s: %s.", target, diagnostics.RedactAndBound(resources.SetupError, 2048)),
+		)
 	}
 	if runtime := manifest.Session.Runtime; runtime.Fallback {
-		lines = append(lines, fmt.Sprintf("Model %s is not available on %s. Using %s.", runtime.RequestedModel, target, runtime.Model))
+		lines = append(
+			lines,
+			fmt.Sprintf("Model %s is not available on %s. Using %s.", runtime.RequestedModel, target, runtime.Model),
+		)
 	}
 	lines = append(lines, monitorLines...)
 	lines = append(lines, "</compozy-environment-change>", "", manifest.ContinuationPrompt)
@@ -193,7 +229,7 @@ func formatMoveArrival(manifest MoveManifest, resources *moveTargetResources, mo
 
 func (s *MoveService) Abort(ctx context.Context, id, token, controller, localComputer, account string) error {
 	hint, err := remoteproto.ReadMoveDecisionHint(token)
-	if err != nil || !validMoveID(id) || hint.MoveID != id || hint.Decision != "abort" ||
+	if err != nil || !validMoveID(id) || hint.MoveID != id || hint.Decision != moveDecisionAbort ||
 		string(hint.Target.ComputerID) != localComputer || hint.AccountID != account {
 		return remoteproto.ErrMoveDecisionInvalid
 	}
@@ -211,10 +247,20 @@ func (s *MoveService) Abort(ctx context.Context, id, token, controller, localCom
 	}
 	now := s.manager.now()
 	row = store.SessionMove{
-		MoveID: id, Role: store.MoveRoleTarget, Protocol: hint.Protocol, Phase: store.MoveAborted,
-		Generation: hint.Generation, SourceComputerID: string(hint.Source.ComputerID), SourceSessionID: hint.Source.SessionID,
-		TargetComputerID: localComputer, DecisionToken: token, Attempt: hint.Attempt, PayloadDigest: hint.ManifestDigest,
-		CreatedAt: now, UpdatedAt: now, PhaseEnteredAt: now,
+		MoveID:           id,
+		Role:             store.MoveRoleTarget,
+		Protocol:         hint.Protocol,
+		Phase:            store.MoveAborted,
+		Generation:       hint.Generation,
+		SourceComputerID: string(hint.Source.ComputerID),
+		SourceSessionID:  hint.Source.SessionID,
+		TargetComputerID: localComputer,
+		DecisionToken:    token,
+		Attempt:          hint.Attempt,
+		PayloadDigest:    hint.ManifestDigest,
+		CreatedAt:        now,
+		UpdatedAt:        now,
+		PhaseEnteredAt:   now,
 	}
 	setMoveController(&row, controller, now)
 	switch err := s.verifyUnpreparedAbort(ctx, token, hint); {
@@ -286,7 +332,10 @@ func (s *MoveService) abortKnownTarget(
 	return s.update(ctx, row, false)
 }
 
-func (s *MoveService) verifyPersistedDecision(row *store.SessionMove, token string) (remoteproto.SignedDecision, error) {
+func (s *MoveService) verifyPersistedDecision(
+	row *store.SessionMove,
+	token string,
+) (remoteproto.SignedDecision, error) {
 	var key remoteproto.JWK
 	if err := json.Unmarshal([]byte(row.SourceSigningJWK), &key); err != nil {
 		return remoteproto.SignedDecision{}, err

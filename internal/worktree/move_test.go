@@ -534,7 +534,7 @@ func TestMoveBundlePrerequisites(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			checkMoveEqual(t, result.Fetch, "failed")
-			if len(result.FetchError) == 0 {
+			if result.FetchError == "" {
 				t.Fatalf("unexpected value %v", result.FetchError)
 			}
 			checkMoveEqual(t, result.KnownCommits, []string{known, base})
@@ -657,7 +657,7 @@ func TestMoveDeferredSetup(t *testing.T) {
 			)
 			if tc.fails {
 				checkMoveEqual(t, item.SetupState, SetupFailed)
-				if len(item.SetupError) == 0 {
+				if item.SetupError == "" {
 					t.Fatalf("unexpected value %v", item.SetupError)
 				}
 			} else {

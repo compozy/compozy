@@ -26,16 +26,21 @@ func ReadMoveJournalFacts(row store.SessionMove) MoveJournalFacts {
 	var facts MoveJournalFacts
 	var manifest MoveManifest
 	if row.Role == store.MoveRoleTarget {
-		manifest, _ = moveTargetManifest(&row)
+		if saved, err := moveTargetManifest(&row); err == nil {
+			manifest = saved
+		}
 	} else {
 		var snapshot moveSourceSnapshot
-		_ = json.Unmarshal([]byte(row.SnapshotJSON), &snapshot)
-		if row.Attempt > 0 && row.Attempt <= int64(len(snapshot.Attempts)) {
+		if err := json.Unmarshal([]byte(row.SnapshotJSON), &snapshot); err == nil &&
+			row.Attempt > 0 && row.Attempt <= int64(len(snapshot.Attempts)) {
 			manifest = snapshot.Attempts[row.Attempt-1].Manifest
 		}
 		var writers moveWriters
-		_ = json.Unmarshal([]byte(row.WritersJSON), &writers)
-		facts.StoppedWriters, facts.CurrentWriters, facts.ConfirmedWriters = writers.Stopped, writers.Current, writers.Confirmed
+		if err := json.Unmarshal([]byte(row.WritersJSON), &writers); err == nil {
+			facts.StoppedWriters = writers.Stopped
+			facts.CurrentWriters = writers.Current
+			facts.ConfirmedWriters = writers.Confirmed
+		}
 	}
 	facts.Git, facts.Runtime = manifest.Git, manifest.Session.Runtime
 	if row.Role == store.MoveRoleTarget {

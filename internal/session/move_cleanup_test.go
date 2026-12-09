@@ -72,12 +72,15 @@ func TestRecoverMovedCheckout(t *testing.T) {
 			if tc.id == "" {
 				service.worktrees = nil
 			} else {
-				service.worktrees = moveCleanupWorktrees{remove: func(wt worktree.Worktree, expect worktree.SnapshotExpectation) (worktree.RemoveOutcome, error) {
-					if wt.ID != tc.id || expect.Head != "head" || expect.IndexTree != "index" || expect.WorktreeTree != "files" {
-						t.Fatalf("incorrect replayed checkout or snapshot: %+v, %+v", wt, expect)
-					}
-					return worktree.RemoveOutcome{Retained: true, Reason: "changed_after_move"}, tc.err
-				}}
+				service.worktrees = moveCleanupWorktrees{
+					remove: func(wt worktree.Worktree, expect worktree.SnapshotExpectation) (worktree.RemoveOutcome, error) {
+						if wt.ID != tc.id || expect.Head != "head" || expect.IndexTree != "index" ||
+							expect.WorktreeTree != "files" {
+							t.Fatalf("incorrect replayed checkout or snapshot: %+v, %+v", wt, expect)
+						}
+						return worktree.RemoveOutcome{Retained: true, Reason: "changed_after_move"}, tc.err
+					},
+				}
 			}
 			requireMoveOK(t, service.Recover(t.Context()))
 			got, err := service.Journal(t.Context(), row.MoveID)
@@ -133,7 +136,11 @@ func TestMovedBundleRetention(t *testing.T) {
 			now := time.Date(2026, time.December, 9, 16, 30, 0, 0, time.UTC)
 			_, source, service, _ := newMoveTestSource(t, WithNow(func() time.Time { return now }))
 			row := journalCleanupMove(t, service, source.Info().ID, "")
-			row.BundlePath, row.RetainedUntil = service.bundlePath(&row, row.Attempt), service.manager.now().Add(tc.offset)
+			row.BundlePath, row.RetainedUntil = service.bundlePath(
+				&row,
+				row.Attempt,
+			), service.manager.now().
+				Add(tc.offset)
 			requireMoveOK(t, os.MkdirAll(filepath.Dir(row.BundlePath), 0o700))
 			requireMoveOK(t, os.WriteFile(row.BundlePath, []byte("selected"), 0o600))
 			if tc.expireNow {
@@ -196,13 +203,15 @@ func TestReleaseMovedCheckout(t *testing.T) {
 		row := journalCleanupMove(t, service, source.Info().ID, "wt_fixture")
 		row.WorktreeDisposition = "retained"
 		requireMoveOK(t, service.update(t.Context(), &row, false))
-		service.worktrees = moveCleanupWorktrees{release: func(ctx context.Context, wt worktree.Worktree, expect worktree.SnapshotExpectation, digest string) (worktree.ReleasePreview, error) {
-			requireMoveEqual(t, "reviewed", digest)
-			bound, err := expect.OtherSessionsBound(ctx, wt)
-			requireMoveOK(t, err)
-			requireMoveEqual(t, false, bound)
-			return worktree.ReleasePreview{Path: wt.Path}, nil
-		}}
+		service.worktrees = moveCleanupWorktrees{
+			release: func(ctx context.Context, wt worktree.Worktree, expect worktree.SnapshotExpectation, digest string) (worktree.ReleasePreview, error) {
+				requireMoveEqual(t, "reviewed", digest)
+				bound, err := expect.OtherSessionsBound(ctx, wt)
+				requireMoveOK(t, err)
+				requireMoveEqual(t, false, bound)
+				return worktree.ReleasePreview{Path: wt.Path}, nil
+			},
+		}
 		_, err := service.ReleaseCheckout(t.Context(), row.SessionID, "reviewed")
 		requireMoveOK(t, err)
 		got, err := service.Journal(t.Context(), row.MoveID)
@@ -219,22 +228,39 @@ func TestReleaseMovedCheckout(t *testing.T) {
 		requireMoveOK(t, err)
 		db := service.journal.(*globaldb.GlobalDB)
 		requireMoveOK(t, db.Worktrees.Insert(t.Context(), worktree.Worktree{
-			ID: snapshot.Checkout.ID, WorkspaceID: other.WorkspaceID, ProfileID: other.ProfileID,
-			Path: snapshot.Checkout.Path, Branch: "topic", Name: "Topic", State: worktree.StateReady,
-			Origin: worktree.OriginManual, SetupState: worktree.SetupNone, CreatedAt: h.manager.now(), UpdatedAt: h.manager.now(),
+			ID:          snapshot.Checkout.ID,
+			WorkspaceID: other.WorkspaceID,
+			ProfileID:   other.ProfileID,
+			Path:        snapshot.Checkout.Path,
+			Branch:      "topic",
+			Name:        "Topic",
+			State:       worktree.StateReady,
+			Origin:      worktree.OriginManual,
+			SetupState:  worktree.SetupNone,
+			CreatedAt:   h.manager.now(),
+			UpdatedAt:   h.manager.now(),
 		}))
 		bindings := h.manager.sessionCatalog.(store.SessionWorktreeBindingStore)
 		requireMoveOK(t, bindings.UpdateSessionWorktreeBinding(t.Context(), store.SessionWorktreeBindingUpdate{
 			SessionID: other.ID, WorkspaceID: other.WorkspaceID, ProfileID: other.ProfileID,
 			WorktreeID: "wt_fixture", UpdatedAt: h.manager.now(),
 		}))
-		service.worktrees = moveCleanupWorktrees{release: func(ctx context.Context, wt worktree.Worktree, expect worktree.SnapshotExpectation, _ string) (worktree.ReleasePreview, error) {
-			bound, err := expect.OtherSessionsBound(ctx, wt)
-			requireMoveOK(t, err)
-			requireMoveEqual(t, true, bound)
-			return worktree.ReleasePreview{}, worktree.ErrMoveCheckoutInUse
-		}}
-		if _, err := service.ReleaseCheckout(t.Context(), row.SessionID, "reviewed"); !errors.Is(err, worktree.ErrMoveCheckoutInUse) {
+		service.worktrees = moveCleanupWorktrees{
+			release: func(ctx context.Context, wt worktree.Worktree, expect worktree.SnapshotExpectation, _ string) (worktree.ReleasePreview, error) {
+				bound, err := expect.OtherSessionsBound(ctx, wt)
+				requireMoveOK(t, err)
+				requireMoveEqual(t, true, bound)
+				return worktree.ReleasePreview{}, worktree.ErrMoveCheckoutInUse
+			},
+		}
+		if _, err := service.ReleaseCheckout(
+			t.Context(),
+			row.SessionID,
+			"reviewed",
+		); !errors.Is(
+			err,
+			worktree.ErrMoveCheckoutInUse,
+		) {
 			t.Fatalf("release error = %v, want checkout in use", err)
 		}
 		got, err := service.Journal(t.Context(), row.MoveID)

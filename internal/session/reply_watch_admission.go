@@ -104,7 +104,7 @@ func (m *Manager) reportPromptDispatchIndeterminate(
 	attrs := []any{promptEvidenceMessageIDKey, admission.MessageID, "turn_id", admission.TurnID, "error", cause}
 	if session == nil {
 		// sessionLogger names the session itself only when it is live.
-		attrs = append([]any{"session_id", admission.SessionID}, attrs...)
+		attrs = append([]any{sessionIDFieldKey, admission.SessionID}, attrs...)
 	}
 	m.sessionLogger(session).WarnContext(ctx, "session: prompt dispatch indeterminate", attrs...)
 	if session == nil {
@@ -117,7 +117,7 @@ func (m *Manager) reportPromptDispatchIndeterminate(
 		transcript.MarkerPromptDropped,
 		"Prompt delivery could not be confirmed: "+cause.Error(),
 		map[string]any{
-			"code":                     promptDispatchIndeterminateCode,
+			reportEvidenceCodeKey:      promptDispatchIndeterminateCode,
 			promptEvidenceMessageIDKey: admission.MessageID,
 			"operation":                admission.Operation,
 		},

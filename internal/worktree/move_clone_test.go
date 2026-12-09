@@ -59,7 +59,10 @@ exit 1
 		}
 		s := f.service(f.runner, config.DefaultWorktreesConfig())
 		_, err := s.CloneOrigin(t.Context(), root, "https://example.test/org/mugshot.git")
-		if _, ok := errors.AsType[*ErrMoveCloneFailed](err); !ok || !strings.Contains(err.Error(), "Authentication failed") || strings.Contains(err.Error(), "clone-secret") {
+		if _, ok := errors.AsType[*ErrMoveCloneFailed](
+			err,
+		); !ok || !strings.Contains(err.Error(), "Authentication failed") ||
+			strings.Contains(err.Error(), "clone-secret") {
 			t.Fatalf("expected redacted authentication failure, got %v", err)
 		}
 		f.expectFile(root, "git-environment", "0\nhttps:ssh\n")
@@ -118,8 +121,10 @@ func serveMoveCloneFixture(t *testing.T, f moveFixture) string {
 		t.Fatal(err)
 	}
 	f.git(f.root, "clone", "--bare", f.source, filepath.Join(f.root, "fixtures", "mugshot.git"))
-	server := httptest.NewServer(&cgi.Handler{Path: f.runner.executable, Root: "/", Dir: f.root, Args: []string{"http-backend"},
-		Env: []string{"GIT_PROJECT_ROOT=" + f.root, "GIT_HTTP_EXPORT_ALL=1"}})
+	server := httptest.NewServer(
+		&cgi.Handler{Path: f.runner.executable, Root: "/", Dir: f.root, Args: []string{"http-backend"},
+			Env: []string{"GIT_PROJECT_ROOT=" + f.root, "GIT_HTTP_EXPORT_ALL=1"}},
+	)
 	t.Cleanup(server.Close)
 	return server.URL + "/fixtures/mugshot.git"
 }

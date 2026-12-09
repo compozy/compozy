@@ -50,7 +50,11 @@ func TestForkMovedSession(t *testing.T) {
 		row := f.expire(t)
 		snapshot, _, err := decodeMoveSource(&row)
 		requireMoveOK(t, err)
-		outcome, err := f.git.RemoveIfMatchesSnapshot(t.Context(), f.checkout, snapshot.Capture.SnapshotExpectation(nil))
+		outcome, err := f.git.RemoveIfMatchesSnapshot(
+			t.Context(),
+			f.checkout,
+			snapshot.Capture.SnapshotExpectation(nil),
+		)
 		requireMoveOK(t, err)
 		requireMoveEqual(t, true, outcome.Removed)
 		row.WorktreeDisposition = "removed"
@@ -239,14 +243,19 @@ func (f *movedForkFixture) commitSource(t *testing.T, target *moveTargetFixture)
 		ManifestDigest: row.PayloadDigest, SourceSigningKID: kid, ProfileID: targetSpec.ProfileID, PolicyDigest: policy,
 	}
 	if target != nil {
-		f.receipt, err = target.s.Prepare(ctx, manifest, "controller", func(_ context.Context, part MovePart) (io.ReadCloser, error) {
-			for i, candidate := range manifest.Parts {
-				if candidate.Name == part.Name {
-					return os.Open(paths[i])
+		f.receipt, err = target.s.Prepare(
+			ctx,
+			manifest,
+			"controller",
+			func(_ context.Context, part MovePart) (io.ReadCloser, error) {
+				for i, candidate := range manifest.Parts {
+					if candidate.Name == part.Name {
+						return os.Open(paths[i])
+					}
 				}
-			}
-			return nil, os.ErrNotExist
-		})
+				return nil, os.ErrNotExist
+			},
+		)
 		requireMoveOK(t, err)
 	}
 	_, err = f.s.Decide(ctx, row.MoveID, MoveDecisionInput{Decision: "commit", PreparedReceipt: f.receipt})

@@ -308,7 +308,10 @@ func (r *Registry) Get(ctx context.Context, id remoteproto.ComputerID) (View, er
 }
 
 // AccountComputer reads the current, unfiltered directory for the signed-in account.
-func (r *Registry) AccountComputer(ctx context.Context, id remoteproto.ComputerID) (remoteproto.AccountComputer, error) {
+func (r *Registry) AccountComputer(
+	ctx context.Context,
+	id remoteproto.ComputerID,
+) (remoteproto.AccountComputer, error) {
 	s, err := r.current()
 	if err != nil {
 		return remoteproto.AccountComputer{}, err

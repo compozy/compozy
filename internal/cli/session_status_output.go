@@ -43,7 +43,8 @@ func renderSessionHuman(info *SessionRecord, now func() time.Time) (string, erro
 		{Label: "Age", Value: stringOrDash(formatAge(now, info.CreatedAt))},
 	}...))
 	blocks := []string{base}
-	if move := info.ComputerMove; move != nil && move.Role == "source" && (move.Phase == "moved" || move.Phase == "committed") {
+	if move := info.ComputerMove; move != nil && move.Role == "source" &&
+		(move.Phase == movePhaseMoved || move.Phase == "committed") {
 		blocks = append(blocks, fmt.Sprintf("Moved to %s (%s) on %s",
 			cmp.Or(move.Target.ComputerName, move.Target.ComputerID), move.Target.SessionID,
 			move.UpdatedAt.Local().Format("2006-01-02 15:04")))

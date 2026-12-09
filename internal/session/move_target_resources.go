@@ -56,10 +56,17 @@ func (s *MoveService) materializeMoveTarget(
 	}
 	item, err := s.worktrees.ImportMove(ctx, ws, worktree.ImportInput{
 		Capture: worktree.MoveCapture{
-			MoveID: row.MoveID, Branch: manifest.Git.Branch, Head: manifest.Git.Head, IndexCommit: manifest.Git.Index,
-			WorktreeCommit: manifest.Git.Worktree, BundlePath: filepath.Join(stage, "bundle"),
-			BundleBytes: manifest.Parts[0].Bytes, BundleSHA256: manifest.Parts[0].SHA256, MaxBundleBytes: s.options.MaxBundleBytes,
-			SelfContained: manifest.Git.SelfContained, Prerequisites: manifest.Git.Prerequisites,
+			MoveID:         row.MoveID,
+			Branch:         manifest.Git.Branch,
+			Head:           manifest.Git.Head,
+			IndexCommit:    manifest.Git.Index,
+			WorktreeCommit: manifest.Git.Worktree,
+			BundlePath:     filepath.Join(stage, "bundle"),
+			BundleBytes:    manifest.Parts[0].Bytes,
+			BundleSHA256:   manifest.Parts[0].SHA256,
+			MaxBundleBytes: s.options.MaxBundleBytes,
+			SelfContained:  manifest.Git.SelfContained,
+			Prerequisites:  manifest.Git.Prerequisites,
 		},
 		TargetBranch: manifest.Git.TargetBranch,
 		BranchKey:    moveBranchKey(manifest.Source),
@@ -114,19 +121,42 @@ func (s *MoveService) materializeMoveTarget(
 }
 
 func (s *MoveService) registerPreparedSession(
-	ctx context.Context, row *store.SessionMove, manifest MoveManifest, copied movedTranscript, checkout worktree.Worktree,
+	ctx context.Context,
+	row *store.SessionMove,
+	manifest MoveManifest,
+	copied movedTranscript,
+	checkout worktree.Worktree,
 ) error {
 	runtime := manifest.Session.Runtime
 	meta := store.SessionMeta{
-		ID: row.SessionID, ProfileID: row.ProfileID, WorkspaceID: row.WorkspaceID, Name: manifest.Session.Title,
-		AgentName: manifest.Session.AgentName, Provider: runtime.Provider, Model: runtime.Model,
-		ReasoningEffort: runtime.ReasoningEffort, Speed: runtime.Speed, RuntimeStatus: store.SessionRuntimeUnbound,
-		SessionType: string(SessionTypeUser), State: string(StateStopped), CreatedAt: row.CreatedAt, UpdatedAt: s.manager.now(),
-		SessionProviderExecutionState: &store.SessionProviderExecutionState{EffectivePermissions: string(manifest.Session.PermissionMode)},
+		ID:              row.SessionID,
+		ProfileID:       row.ProfileID,
+		WorkspaceID:     row.WorkspaceID,
+		Name:            manifest.Session.Title,
+		AgentName:       manifest.Session.AgentName,
+		Provider:        runtime.Provider,
+		Model:           runtime.Model,
+		ReasoningEffort: runtime.ReasoningEffort,
+		Speed:           runtime.Speed,
+		RuntimeStatus:   store.SessionRuntimeUnbound,
+		SessionType: string(
+			SessionTypeUser,
+		),
+		State:     string(StateStopped),
+		CreatedAt: row.CreatedAt,
+		UpdatedAt: s.manager.now(),
+		SessionProviderExecutionState: &store.SessionProviderExecutionState{
+			EffectivePermissions: string(manifest.Session.PermissionMode),
+		},
 		Lineage: store.NormalizeSessionLineage(row.SessionID, &store.SessionLineage{
-			Kind: store.LineageKindMove, OriginAgentName: manifest.Session.AgentName, PermissionPolicy: manifest.Session.PermissionPolicy,
+			Kind:             store.LineageKindMove,
+			OriginAgentName:  manifest.Session.AgentName,
+			PermissionPolicy: manifest.Session.PermissionPolicy,
 		}),
-		SessionExecutionLocationState: &store.SessionExecutionLocationState{WorktreeID: checkout.ID, CWD: checkout.Path},
+		SessionExecutionLocationState: &store.SessionExecutionLocationState{
+			WorktreeID: checkout.ID,
+			CWD:        checkout.Path,
+		},
 	}
 	resolved, err := resolveStoredSessionWorkspace(ctx, &meta, s.manager.workspace, s.manager.profileNames)
 	if err != nil {
@@ -145,7 +175,10 @@ func (s *MoveService) registerPreparedSession(
 		},
 	}
 	meta.SetPendingResumeReplay(composeImportedContextBlock(*meta.ImportedContext))
-	if err := store.WriteSessionMeta(store.SessionMetaFile(filepath.Join(s.manager.homePaths.SessionsDir, row.SessionID)), &meta); err != nil {
+	if err := store.WriteSessionMeta(
+		store.SessionMetaFile(filepath.Join(s.manager.homePaths.SessionsDir, row.SessionID)),
+		&meta,
+	); err != nil {
 		return err
 	}
 	recorder, err := s.manager.openStore(ctx, store.SessionDBOwner{
@@ -164,7 +197,11 @@ func (s *MoveService) registerPreparedSession(
 	return s.manager.placeMovedSession(ctx, &meta, manifest.Session.Folder)
 }
 
-func (s *MoveService) writeMoveTargetResources(ctx context.Context, row *store.SessionMove, resources *moveTargetResources) error {
+func (s *MoveService) writeMoveTargetResources(
+	ctx context.Context,
+	row *store.SessionMove,
+	resources *moveTargetResources,
+) error {
 	data, err := moveJSONText(resources)
 	if err != nil {
 		return err
@@ -183,7 +220,12 @@ func readMoveTargetResources(row *store.SessionMove) (moveTargetResources, error
 }
 
 func (s *MoveService) installMovedAttachments(
-	ctx context.Context, row *store.SessionMove, resources *moveTargetResources, copied *movedTranscript, parts []MovePart, stage string,
+	ctx context.Context,
+	row *store.SessionMove,
+	resources *moveTargetResources,
+	copied *movedTranscript,
+	parts []MovePart,
+	stage string,
 ) error {
 	if len(parts) == 0 {
 		return nil
@@ -233,7 +275,11 @@ func (s *MoveService) rollbackMoveTarget(ctx context.Context, row *store.Session
 		return err
 	}
 	if row.SessionID != "" {
-		if err := s.manager.sessionCatalog.DeleteSession(ctx, row.SessionID); err != nil && !errors.Is(err, store.ErrSessionNotFound) {
+		if err := s.manager.sessionCatalog.DeleteSession(
+			ctx,
+			row.SessionID,
+		); err != nil &&
+			!errors.Is(err, store.ErrSessionNotFound) {
 			return err
 		}
 	}
@@ -257,7 +303,12 @@ func (s *MoveService) rollbackMoveTarget(ctx context.Context, row *store.Session
 	return err
 }
 
-func (s *MoveService) failMovePrepare(ctx context.Context, row *store.SessionMove, ws worktree.Workspace, code string) error {
+func (s *MoveService) failMovePrepare(
+	ctx context.Context,
+	row *store.SessionMove,
+	ws worktree.Workspace,
+	code string,
+) error {
 	if err := s.rollbackMoveTarget(ctx, row, ws); err != nil {
 		return err
 	}

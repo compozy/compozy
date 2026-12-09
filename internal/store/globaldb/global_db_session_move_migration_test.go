@@ -32,6 +32,9 @@ func assertSessionMoveUpgrade(t *testing.T, size int) {
 				t.Errorf("close migration prefix: %v", err)
 			}
 		}()
+		if err := bindGlobalMigrationFixtureTelemetry(ctx, prefix, path); err != nil {
+			t.Fatal(err)
+		}
 		execMoveFixture(t, prefix, `WITH RECURSIVE fixture(n) AS (
 			SELECT 1 UNION ALL SELECT n + 1 FROM fixture WHERE n < ?
 		) INSERT INTO sessions (id, profile_id, name, agent_name, provider, state, stop_reason,
@@ -46,7 +49,11 @@ func assertSessionMoveUpgrade(t *testing.T, size int) {
 		    SELECT 'interaction-' || id, id, 'clarify', 'request-' || id, 'orphaned', created_at FROM sessions
 		    WHERE id LIKE 'sess-move-%'`)
 		execMoveFixture(t, prefix, `CREATE TABLE move_fixture_sessions AS SELECT * FROM sessions`)
-		execMoveFixture(t, prefix, `CREATE TABLE move_fixture_interactions AS SELECT * FROM session_pending_interactions`)
+		execMoveFixture(
+			t,
+			prefix,
+			`CREATE TABLE move_fixture_interactions AS SELECT * FROM session_pending_interactions`,
+		)
 		execMoveFixture(t, prefix, `CREATE TABLE move_fixture_indexes AS
 		    SELECT i.name, i."unique", i.partial, x.* FROM pragma_index_list('sessions') i, pragma_index_xinfo(i.name) x`)
 	}()
@@ -76,7 +83,12 @@ func assertSessionMoveUpgrade(t *testing.T, size int) {
 			t.Fatalf("migration altered %d records for %s", count, query)
 		}
 	}
-	if count := countRows(ctx, t, upgraded.db, `SELECT COUNT(*) FROM sessions WHERE id LIKE 'sess-move-%'`); count != size {
+	if count := countRows(
+		ctx,
+		t,
+		upgraded.db,
+		`SELECT COUNT(*) FROM sessions WHERE id LIKE 'sess-move-%'`,
+	); count != size {
 		t.Fatalf("upgraded fixture has %d sessions, want %d", count, size)
 	}
 	if count := countRows(ctx, t, upgraded.db, `SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table'
@@ -95,65 +107,71 @@ func execMoveFixture(t *testing.T, db *sql.DB, query string, args ...any) {
 
 func TestSessionMoveJournalProtocol(t *testing.T) {
 	t.Parallel()
-	t.Run("Should select the persisted protocol before a manifest exists and retain unsupported rows", func(t *testing.T) {
-		t.Parallel()
-		ctx := globalMigrationTestContext(t)
-		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		db, err := openGlobalMigrationUpgrade(t, path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, fixture := range []struct{ id, protocol string }{
-			{"mv_supported", remoteproto.SessionMoveProtocol}, {"mv_future", "session_move/2"},
-		} {
-			if err := db.InsertSessionMove(ctx, store.SessionMove{
-				MoveID: fixture.id, Protocol: fixture.protocol, Role: store.MoveRoleSource, Phase: store.MovePending,
-				SessionID:    "sess-" + fixture.id,
-				AdmittedJSON: `{"message":"continue here"}`,
-			}); err != nil {
+	t.Run(
+		"Should select the persisted protocol before a manifest exists and retain unsupported rows",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := globalMigrationTestContext(t)
+			path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+			db, err := openGlobalMigrationUpgrade(t, path)
+			if err != nil {
 				t.Fatal(err)
 			}
-			if err := db.InsertSessionMoveRoute(ctx, store.SessionMoveRoute{
-				MoveID: fixture.id, Protocol: fixture.protocol, Phase: store.MovePending,
-			}); err != nil {
+			for _, fixture := range []struct{ id, protocol string }{
+				{"mv_supported", remoteproto.SessionMoveProtocol}, {"mv_future", "session_move/2"},
+			} {
+				if err := db.InsertSessionMove(ctx, store.SessionMove{
+					MoveID:       fixture.id,
+					Protocol:     fixture.protocol,
+					Role:         store.MoveRoleSource,
+					Phase:        store.MovePending,
+					SessionID:    "sess-" + fixture.id,
+					AdmittedJSON: `{"message":"continue here"}`,
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if err := db.InsertSessionMoveRoute(ctx, store.SessionMoveRoute{
+					MoveID: fixture.id, Protocol: fixture.protocol, Phase: store.MovePending,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := db.Close(ctx); err != nil {
 				t.Fatal(err)
 			}
-		}
-		if err := db.Close(ctx); err != nil {
-			t.Fatal(err)
-		}
-		db, err = openGlobalMigrationUpgrade(t, path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := db.Close(globalMigrationTestContext(t)); err != nil {
-				t.Error(err)
+			db, err = openGlobalMigrationUpgrade(t, path)
+			if err != nil {
+				t.Fatal(err)
 			}
-		})
-		for _, id := range []string{"mv_supported", "mv_future"} {
-			source, exists, err := db.SessionMove(ctx, id)
-			if err != nil || !exists || source.Phase != store.MovePending || source.PayloadDigest != "" ||
-				source.AdmittedJSON != `{"message":"continue here"}` {
-				t.Fatalf("reopened source row = %#v, %t, %v", source, exists, err)
-			}
-			route, exists, err := db.SessionMoveRoute(ctx, id)
-			if err != nil || !exists || route.Protocol != source.Protocol {
-				t.Fatalf("reopened route row = %#v, %t, %v", route, exists, err)
-			}
-			for _, protocol := range []string{source.Protocol, route.Protocol} {
-				codec, err := remoteproto.MoveProtocol(protocol)
-				if id == "mv_supported" && (codec != remoteproto.SessionMoveProtocol || err != nil) {
-					t.Fatalf("codec = %q, %v", codec, err)
+			t.Cleanup(func() {
+				if err := db.Close(globalMigrationTestContext(t)); err != nil {
+					t.Error(err)
 				}
-				if id == "mv_future" && !errors.Is(err, remoteproto.ErrMoveProtocolUnsupported) {
-					t.Fatalf("future codec error = %v", err)
+			})
+			for _, id := range []string{"mv_supported", "mv_future"} {
+				source, exists, err := db.SessionMove(ctx, id)
+				if err != nil || !exists || source.Phase != store.MovePending || source.PayloadDigest != "" ||
+					source.AdmittedJSON != `{"message":"continue here"}` {
+					t.Fatalf("reopened source row = %#v, %t, %v", source, exists, err)
+				}
+				route, exists, err := db.SessionMoveRoute(ctx, id)
+				if err != nil || !exists || route.Protocol != source.Protocol {
+					t.Fatalf("reopened route row = %#v, %t, %v", route, exists, err)
+				}
+				for _, protocol := range []string{source.Protocol, route.Protocol} {
+					codec, err := remoteproto.MoveProtocol(protocol)
+					if id == "mv_supported" && (codec != remoteproto.SessionMoveProtocol || err != nil) {
+						t.Fatalf("codec = %q, %v", codec, err)
+					}
+					if id == "mv_future" && !errors.Is(err, remoteproto.ErrMoveProtocolUnsupported) {
+						t.Fatalf("future codec error = %v", err)
+					}
+				}
+				unchanged, exists, err := db.SessionMove(ctx, id)
+				if err != nil || !exists || unchanged != source {
+					t.Fatalf("codec selection changed the journal: %#v, %t, %v", unchanged, exists, err)
 				}
 			}
-			unchanged, exists, err := db.SessionMove(ctx, id)
-			if err != nil || !exists || unchanged != source {
-				t.Fatalf("codec selection changed the journal: %#v, %t, %v", unchanged, exists, err)
-			}
-		}
-	})
+		},
+	)
 }

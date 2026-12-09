@@ -12,7 +12,6 @@ import (
 	"path"
 	"strconv"
 
-	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 )
 
@@ -68,10 +67,18 @@ func copyPayloadFile(dst io.Writer, name string, size int64) error {
 	return err
 }
 
-func (p *Peer) Prepare(ctx context.Context, id, controller, mediaType string, body io.Reader, grant session.MoveGrant) (session.MovePreparedReceipt, error) {
+func (p *Peer) Prepare(
+	ctx context.Context,
+	id, controller, mediaType string,
+	body io.Reader,
+	grant session.MoveGrant,
+) (session.MovePreparedReceipt, error) {
 	local := p.Identity()
 	if !grant.Local && grant.AccountID != local.AccountID {
-		return session.MovePreparedReceipt{}, refusal("move_scope_missing", "The controller belongs to another account.")
+		return session.MovePreparedReceipt{}, refusal(
+			"move_scope_missing",
+			"The controller belongs to another account.",
+		)
 	}
 	kind, params, err := mime.ParseMediaType(mediaType)
 	if err != nil || kind != "multipart/mixed" || params["boundary"] == "" || controller == "" {
@@ -90,27 +97,36 @@ func (p *Peer) Prepare(ctx context.Context, id, controller, mediaType string, bo
 	if err := json.Unmarshal(raw, &manifest); err != nil {
 		return session.MovePreparedReceipt{}, session.ErrMoveConflict
 	}
-	if manifest.MoveID != id || manifest.Target.ComputerID != local.ComputerID || manifest.AccountID != local.AccountID {
+	if manifest.MoveID != id || manifest.Target.ComputerID != local.ComputerID ||
+		manifest.AccountID != local.AccountID {
 		return session.MovePreparedReceipt{}, session.ErrMoveConflict
 	}
-	return p.Service.Prepare(ctx, manifest, controller, func(_ context.Context, expected session.MovePart) (io.ReadCloser, error) {
-		part, err := input.NextRawPart()
-		if err != nil {
-			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+	return p.Service.Prepare(
+		ctx,
+		manifest,
+		controller,
+		func(_ context.Context, expected session.MovePart) (io.ReadCloser, error) {
+			part, err := input.NextRawPart()
+			if err != nil {
+				if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+					return nil, session.ErrMoveConflict
+				}
+				return nil, err
+			}
+			if partName(part) != expected.Name {
 				return nil, session.ErrMoveConflict
 			}
-			return nil, err
-		}
-		if partName(part) != expected.Name {
-			return nil, session.ErrMoveConflict
-		}
-		return part, nil
-	})
+			return part, nil
+		},
+	)
 }
 
 func partName(part *multipart.Part) string {
 	// Part.FileName drops path segments, which are part of an attachment's identity.
-	_, params, _ := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
+	_, params, err := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
+	if err != nil {
+		return ""
+	}
 	return params["filename"]
 }
 
@@ -126,10 +142,10 @@ func peerMovePath(id, operation string) string {
 	if id == "" {
 		return PeerPath + "/" + operation
 	}
-	if operation == "dismiss" {
+	if operation == peerDismiss {
 		return PeerPath + "/requests/" + path.Base(id) + "/dismiss"
 	}
-	if operation == "journal" {
+	if operation == peerJournal {
 		return PeerPath + "/" + path.Base(id)
 	}
 	return PeerPath + "/" + path.Base(id) + "/" + operation
@@ -139,8 +155,3 @@ const (
 	ControllerHeader = "X-Compozy-Move-Controller"
 	ProtocolHeader   = "X-Compozy-Move-Protocol"
 )
-
-func checkPeerProtocol(protocol string) error {
-	_, err := remoteproto.MoveProtocol(protocol)
-	return err
-}

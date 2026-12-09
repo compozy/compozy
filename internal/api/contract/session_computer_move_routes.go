@@ -143,7 +143,7 @@ type ComputerMoveSetup struct {
 
 type ComputerMoveMonitorResult struct {
 	Recreated []string `json:"recreated"`
-	Cancelled []string `json:"cancelled"`
+	Canceled  []string `json:"cancelled"`
 }
 
 type ComputerMoveStatusResponse struct {

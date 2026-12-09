@@ -16,7 +16,11 @@ func sealedMoveSource(move *store.SessionMove) bool {
 	return move.Role == store.MoveRoleSource && (move.Phase == store.MoveCommitted || move.Phase == store.MoveMoved)
 }
 
-func (m *Manager) movedForkSource(ctx context.Context, spec deriveSpec, meta *store.SessionMeta) (*store.SessionMove, error) {
+func (m *Manager) movedForkSource(
+	ctx context.Context,
+	spec deriveSpec,
+	meta *store.SessionMeta,
+) (*store.SessionMove, error) {
 	if spec.relocation != nil || (spec.kind != store.LineageKindFork && !spec.preview) {
 		return nil, nil
 	}
@@ -38,7 +42,11 @@ func (m *Manager) movedForkSource(ctx context.Context, spec deriveSpec, meta *st
 
 type moveForkWorktrees interface {
 	PreviewMoveFork(context.Context, string, worktree.MoveForkInput) (worktree.MoveForkPlan, error)
-	ForkMove(context.Context, string, worktree.MoveForkInput) (worktree.Worktree, worktree.MoveForkPlan, func(context.Context) error, error)
+	ForkMove(
+		context.Context,
+		string,
+		worktree.MoveForkInput,
+	) (worktree.Worktree, worktree.MoveForkPlan, func(context.Context) error, error)
 }
 
 func (m *Manager) movedForkWorktrees() (moveForkWorktrees, error) {
@@ -62,7 +70,7 @@ func (m *Manager) movedForkWorktreeInput(row *store.SessionMove) (worktree.MoveF
 		Departure: snapshot.Capture,
 		Create:    worktree.CreateOptions{ProfileID: normalizeCreateProfileID(row.ProfileID)},
 	}
-	if row.WorktreeDisposition == "retained" || row.WorktreeDisposition == "pending" {
+	if row.WorktreeDisposition == "retained" || row.WorktreeDisposition == ChecksPending {
 		input.Retained = snapshot.Checkout
 	}
 	input.Departure.BundlePath = ""
@@ -71,7 +79,7 @@ func (m *Manager) movedForkWorktreeInput(row *store.SessionMove) (worktree.MoveF
 			return worktree.MoveForkInput{}, ErrMoveConflict
 		}
 		manifest := snapshot.Attempts[row.Attempt-1].Manifest
-		if len(manifest.Parts) == 0 || manifest.Parts[0].Name != "bundle" {
+		if len(manifest.Parts) == 0 || manifest.Parts[0].Name != moveBundlePart {
 			return worktree.MoveForkInput{}, ErrMoveConflict
 		}
 		part := manifest.Parts[0]
@@ -125,7 +133,10 @@ func (m *Manager) previewMovedFork(ctx context.Context, row *store.SessionMove, 
 	preview.UncommittedUnavailable = plan.CodeSource == worktree.ForkCodeBranchTip
 	preview.NativeForkRefusalReason = nativeForkReasonMoved
 	if row.Phase == store.MoveCommitted {
-		preview.MoveNote = fmt.Sprintf("The move to %s has not finished.", cmp.Or(row.TargetComputerName, row.TargetComputerID))
+		preview.MoveNote = fmt.Sprintf(
+			"The move to %s has not finished.",
+			cmp.Or(row.TargetComputerName, row.TargetComputerID),
+		)
 	}
 	return nil
 }

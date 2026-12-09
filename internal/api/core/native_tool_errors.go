@@ -63,6 +63,11 @@ func NativeToolError(id toolspkg.ToolID, err error) error {
 	if mapped.ToolID == "" {
 		mapped.ToolID = id
 	}
+	finalizeNativeToolErrorMessage(mapped, &payload)
+	return mapped
+}
+
+func finalizeNativeToolErrorMessage(mapped *toolspkg.ToolError, payload *contract.ErrorPayload) {
 	message := mapped.Message
 	if message == "" || payload.Code != "" {
 		message = payload.Error
@@ -74,7 +79,6 @@ func NativeToolError(id toolspkg.ToolID, err error) error {
 	}
 	mapped.PublicMessage = sanitizeNativeToolMessage(message)
 	mapped.Message = mapped.PublicMessage
-	return mapped
 }
 
 func preserveUnclassifiedNativeError(existing *toolspkg.ToolError, cause error) bool {

@@ -19,6 +19,19 @@ import (
 	"github.com/compozy/compozy/internal/worktree"
 )
 
+const (
+	moveBundlePart             = "bundle"
+	moveCheckoutRetained       = "retained"
+	moveProfileUnavailableCode = "move_profile_unavailable"
+	moveTimeoutCode            = "move_timeout"
+	moveDecisionAbort          = "abort"
+	moveWriterStopFailedCode   = "move_writer_stop_failed"
+	moveWritersChangedCode     = "move_writers_changed"
+	moveLocalComputerJSON      = "\"local\""
+	sessionStateExpired        = "expired"
+	moveBranchHeldCode         = "move_branch_held"
+)
+
 const maxMoveAttempts = 3
 
 var (
@@ -62,9 +75,18 @@ type MoveJournal interface {
 }
 
 type MoveWorktrees interface {
-	RemoveIfMatchesSnapshot(context.Context, worktree.Worktree, worktree.SnapshotExpectation) (worktree.RemoveOutcome, error)
+	RemoveIfMatchesSnapshot(
+		context.Context,
+		worktree.Worktree,
+		worktree.SnapshotExpectation,
+	) (worktree.RemoveOutcome, error)
 	PreviewRelease(context.Context, worktree.Worktree, worktree.SnapshotExpectation) (worktree.ReleasePreview, error)
-	ReleaseMoveCheckout(context.Context, worktree.Worktree, worktree.SnapshotExpectation, string) (worktree.ReleasePreview, error)
+	ReleaseMoveCheckout(
+		context.Context,
+		worktree.Worktree,
+		worktree.SnapshotExpectation,
+		string,
+	) (worktree.ReleasePreview, error)
 	DetachRetainedIfPreviewMatches(context.Context, worktree.Worktree, worktree.SnapshotExpectation, string) error
 	ReattachRetained(context.Context, worktree.Worktree, string) error
 	DropManagedMoveSnapshot(context.Context, worktree.Worktree, worktree.MoveCapture) error
@@ -206,13 +228,19 @@ type MoveService struct {
 	keyRetirement sync.RWMutex
 }
 
-func NewMoveService(manager *Manager, journal MoveJournal, worktrees MoveWorktrees, options config.SessionMoveConfig, env MoveEnvironment) *MoveService {
+func NewMoveService(
+	manager *Manager,
+	journal MoveJournal,
+	worktrees MoveWorktrees,
+	options config.SessionMoveConfig,
+	env MoveEnvironment,
+) *MoveService {
 	service := &MoveService{manager: manager, journal: journal, worktrees: worktrees, options: options, env: env}
 	manager.mu.Lock()
 	defer manager.mu.Unlock()
 	manager.moveService = service
 	manager.pendingMoveStop = func(ctx context.Context, row store.SessionMove) error {
-		_, err := service.decideSource(ctx, &row, MoveDecisionInput{Decision: "abort"}, true)
+		_, err := service.decideSource(ctx, &row, MoveDecisionInput{Decision: moveDecisionAbort}, true)
 		return err
 	}
 	return service
@@ -309,7 +337,10 @@ func validMoveID(id string) bool {
 		return false
 	}
 	for _, ch := range id[3:] {
-		if !(ch >= '0' && ch <= '9' || ch >= 'A' && ch <= 'Z' || ch >= 'a' && ch <= 'z') {
+		switch {
+		case ch >= '0' && ch <= '9', ch >= 'A' && ch <= 'Z', ch >= 'a' && ch <= 'z':
+			continue
+		default:
 			return false
 		}
 	}

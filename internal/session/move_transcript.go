@@ -149,7 +149,10 @@ func fitMovedTranscript(copied *movedTranscript, capBytes int64) ([]byte, error)
 	}
 	if int64(len(data)) > capBytes {
 		items := copied.Items
-		first := slices.IndexFunc(items, func(e transcript.Entry) bool { return e.Message.Role == string(transcript.RoleUser) })
+		first := slices.IndexFunc(
+			items,
+			func(e transcript.Entry) bool { return e.Message.Role == string(transcript.RoleUser) },
+		)
 		start := len(items)
 		for available := capBytes; start > 0 && available > 0; {
 			item, err := json.Marshal(items[start-1])
@@ -209,7 +212,12 @@ func listMovedAttachments(items []transcript.Entry) []movedAttachment {
 	return found
 }
 
-func (s *MoveService) copyMoveAttachments(ctx context.Context, row *store.SessionMove, copied *movedTranscript, remaining int64) ([]MovePart, error) {
+func (s *MoveService) copyMoveAttachments(
+	ctx context.Context,
+	row *store.SessionMove,
+	copied *movedTranscript,
+	remaining int64,
+) ([]MovePart, error) {
 	var parts []MovePart
 	if s.env.Attachments == nil || len(copied.Attachments) == 0 {
 		return parts, nil
@@ -261,7 +269,11 @@ func describeMovePart(name string, data []byte) MovePart {
 	return MovePart{Name: name, Bytes: int64(len(data)), SHA256: hex.EncodeToString(sum[:])}
 }
 
-func (m *Manager) importMoveReplay(copied movedTranscript, manifest MoveManifest, budget replayBudget) (*store.SessionImportedContext, error) {
+func (m *Manager) importMoveReplay(
+	copied movedTranscript,
+	manifest MoveManifest,
+	budget replayBudget,
+) (*store.SessionImportedContext, error) {
 	messages := make([]transcript.Message, 0, len(copied.Items))
 	for _, entry := range copied.Items {
 		var content strings.Builder

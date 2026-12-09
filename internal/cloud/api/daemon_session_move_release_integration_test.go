@@ -67,7 +67,11 @@ func TestDaemonSessionMoveReleaseCheckout(t *testing.T) {
 	t.Run("Should recheck reviewed files and honor the remote device scopes", func(t *testing.T) {
 		var edit atomic.Pointer[moveCheckoutEdit]
 		lab := newMoveDaemonLab(t, t.TempDir(), editSourceAtPrepare(&edit))
-		item := lab.createSession(t, "Retain checkout after capture", &contract.NewSessionWorktreeRequest{Name: "retained-release"})
+		item := lab.createSession(
+			t,
+			"Retain checkout after capture",
+			&contract.NewSessionWorktreeRequest{Name: "retained-release"},
+		)
 		checkout := fixtureMoveCheckoutPath(t, lab, item)
 		writeMoveFixtureFile(t, filepath.Join(checkout, ".gitignore"), ".env.local\n")
 		branch := strings.TrimSpace(runMoveGit(t, checkout, "branch", "--show-current"))
@@ -80,7 +84,14 @@ func TestDaemonSessionMoveReleaseCheckout(t *testing.T) {
 		if initial.DifferingCount != 1 || initial.DifferingFiles[0].Path != "notes.txt" {
 			t.Fatalf("initial preview = %+v", initial)
 		}
-		raw := invokeMoveTool(t, lab.source, "session_computer_move_release_checkout", "", "", map[string]string{"session_id": item.ID})
+		raw := invokeMoveTool(
+			t,
+			lab.source,
+			"session_computer_move_release_checkout",
+			"",
+			"",
+			map[string]string{"session_id": item.ID},
+		)
 		var native contract.ReleaseCheckoutPreview
 		if err := json.Unmarshal(raw, &native); err != nil || !reflect.DeepEqual(initial, native) {
 			t.Fatalf("HTTP and native preview differ: %+v, %v", native, err)
@@ -97,7 +108,15 @@ func TestDaemonSessionMoveReleaseCheckout(t *testing.T) {
 		remote := bridgeAPI(lab.sourceID, path)
 		remotePreview := fixtureReleasePreview(t, controller, remote)
 		var stdout, stderr bytes.Buffer
-		args := []string{"session", "release-checkout", item.ID, "--computer", string(lab.sourceID), "--preview", "--json"}
+		args := []string{
+			"session",
+			"release-checkout",
+			item.ID,
+			"--computer",
+			string(lab.sourceID),
+			"--preview",
+			"--json",
+		}
 		if code := cli.ExecuteContext(t.Context(), args, &stdout, &stderr); code != 0 {
 			t.Fatalf("release preview exit %d: %s", code, &stderr)
 		}
@@ -105,12 +124,20 @@ func TestDaemonSessionMoveReleaseCheckout(t *testing.T) {
 		if err := json.Unmarshal(stdout.Bytes(), &fromCLI); err != nil || !reflect.DeepEqual(remotePreview, fromCLI) {
 			t.Fatalf("CLI and HTTP preview differ: %+v, %v", fromCLI, err)
 		}
-		status := authJSON[contract.AccountStatusResponse](t, controller.uds(t, http.MethodGet, contract.AccountPath, nil))
+		status := authJSON[contract.AccountStatusResponse](
+			t,
+			controller.uds(t, http.MethodGet, contract.AccountPath, nil),
+		)
 		devicePath := contract.RemoteDevicesPath + "/" + status.Device.ID
 		lab.source.uds(t, http.MethodPatch, devicePath, map[string]any{"scopes": []string{"sessions:operate", "files:read"}}).
 			expect(t, http.StatusOK, "files:read")
 		testutil.Eventually(t, "device can preview but cannot release with read scope", 8*time.Second, func() bool {
-			reply := controller.uds(t, http.MethodPost, remote, contract.ReleaseCheckoutRequest{PreviewDigest: "different"})
+			reply := controller.uds(
+				t,
+				http.MethodPost,
+				remote,
+				contract.ReleaseCheckoutRequest{PreviewDigest: "different"},
+			)
 			return reply.StatusCode == http.StatusForbidden && bytes.Contains(reply.body, []byte("remote_scope_denied"))
 		})
 		remotePreview = fixtureReleasePreview(t, controller, remote)
@@ -126,13 +153,25 @@ func TestDaemonSessionMoveReleaseCheckout(t *testing.T) {
 			"scopes": []remoteproto.Scope{remoteproto.ScopeSessions, remoteproto.ScopeFilesR, remoteproto.ScopeFilesW},
 		}).expect(t, http.StatusOK, "files:write")
 		testutil.Eventually(t, "device can release after its scope changes", 8*time.Second, func() bool {
-			reply := controller.uds(t, http.MethodPost, remote, contract.ReleaseCheckoutRequest{PreviewDigest: "different"})
-			return reply.StatusCode == http.StatusConflict && bytes.Contains(reply.body, []byte("release_preview_stale"))
+			reply := controller.uds(
+				t,
+				http.MethodPost,
+				remote,
+				contract.ReleaseCheckoutRequest{PreviewDigest: "different"},
+			)
+			return reply.StatusCode == http.StatusConflict &&
+				bytes.Contains(reply.body, []byte("release_preview_stale"))
 		})
-		reply := controller.uds(t, http.MethodPost, remote, contract.ReleaseCheckoutRequest{PreviewDigest: remotePreview.PreviewDigest})
+		reply := controller.uds(
+			t,
+			http.MethodPost,
+			remote,
+			contract.ReleaseCheckoutRequest{PreviewDigest: remotePreview.PreviewDigest},
+		)
 		reply.expect(t, http.StatusOK, "notes.txt")
 		result := authJSON[contract.ReleaseCheckoutResponse](t, reply)
-		if !result.Removed || result.Path != checkout || !reflect.DeepEqual(result.DifferingFiles, []string{"notes.txt"}) {
+		if !result.Removed || result.Path != checkout ||
+			!reflect.DeepEqual(result.DifferingFiles, []string{"notes.txt"}) {
 			t.Fatalf("release result = %+v", result)
 		}
 		if _, err := os.Stat(checkout); !os.IsNotExist(err) {
@@ -141,7 +180,11 @@ func TestDaemonSessionMoveReleaseCheckout(t *testing.T) {
 		runMoveGit(t, lab.sourceProject, "show-ref", "--verify", "refs/heads/"+branch)
 
 		for _, surface := range []string{"CLI", "native"} {
-			item := lab.createSession(t, "Release through "+surface, &contract.NewSessionWorktreeRequest{Name: "release-" + strings.ToLower(surface)})
+			item := lab.createSession(
+				t,
+				"Release through "+surface,
+				&contract.NewSessionWorktreeRequest{Name: "release-" + strings.ToLower(surface)},
+			)
 			kept := fixtureMoveCheckoutPath(t, lab, item)
 			edit.Store(&moveCheckoutEdit{path: filepath.Join(kept, "notes.txt")})
 			start := startFixtureMove(t, lab.source, lab.request(item.ID, "release-parity-"+surface))
@@ -153,7 +196,15 @@ func TestDaemonSessionMoveReleaseCheckout(t *testing.T) {
 			case "CLI":
 				stdout.Reset()
 				stderr.Reset()
-				args := []string{"session", "release-checkout", item.ID, "--computer", string(lab.sourceID), "--yes", "--json"}
+				args := []string{
+					"session",
+					"release-checkout",
+					item.ID,
+					"--computer",
+					string(lab.sourceID),
+					"--yes",
+					"--json",
+				}
 				if code := cli.ExecuteContext(t.Context(), args, &stdout, &stderr); code != 0 {
 					t.Fatalf("release exit %d: %s", code, &stderr)
 				}
@@ -163,7 +214,11 @@ func TestDaemonSessionMoveReleaseCheckout(t *testing.T) {
 					"session_id": item.ID, "computer": string(lab.sourceID), "preview_digest": preview.PreviewDigest,
 				})
 			}
-			want := contract.ReleaseCheckoutResponse{Removed: result.Removed, Path: kept, DifferingFiles: result.DifferingFiles}
+			want := contract.ReleaseCheckoutResponse{
+				Removed:        result.Removed,
+				Path:           kept,
+				DifferingFiles: result.DifferingFiles,
+			}
 			var got contract.ReleaseCheckoutResponse
 			if err := json.Unmarshal(raw, &got); err != nil || !reflect.DeepEqual(want, got) {
 				t.Fatalf("%s result = %+v, want %+v: %v", surface, got, want, err)

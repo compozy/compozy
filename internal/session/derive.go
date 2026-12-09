@@ -121,11 +121,7 @@ func (m *Manager) deriveSession(ctx context.Context, spec deriveSpec) (_ DeriveR
 	if err := validateDeriveSpec(spec); err != nil {
 		return DeriveResult{}, err
 	}
-	operation := moveWrite
-	if spec.kind == store.LineageKindFork {
-		operation = moveFork
-	}
-	ctx, releaseMove, err := m.guardMove(ctx, spec.sourceID, operation)
+	ctx, releaseMove, err := m.guardDeriveMove(ctx, spec)
 	if err != nil {
 		return DeriveResult{}, err
 	}
@@ -188,12 +184,7 @@ func (m *Manager) deriveSession(ctx context.Context, spec deriveSpec) (_ DeriveR
 		return result, replayErr
 	}
 	if err != nil {
-		if errors.Is(err, store.ErrSessionArchived) {
-			err = ErrSessionArchived
-		}
-		if errors.Is(err, store.ErrSessionNotFound) {
-			err = ErrSessionNotFound
-		}
+		err = deriveCreateError(err)
 		result := m.committedDeriveFailure(ctx, derivations, spec)
 		childCommitted = result.ChildSessionID == prepared.receipt.ChildSessionID
 		return result, err
@@ -338,12 +329,7 @@ func (m *Manager) validateDeriveSource(ctx context.Context, spec deriveSpec, sna
 		return fmt.Errorf("%w: %s", ErrSessionNotFound, spec.sourceID)
 	}
 	meta := &snapshot.meta
-	if spec.relocation != nil && meta.ProfileID != spec.profileID {
-		return fmt.Errorf("%w: %s", ErrSessionNotFound, spec.sourceID)
-	}
-	if strings.TrimSpace(meta.WorkspaceID) != spec.workspaceID ||
-		(spec.sourceProfileID != "" && meta.ProfileID != spec.sourceProfileID) ||
-		(spec.workspaceID == "" && meta.ProfileID != spec.profileID) {
+	if !matchesDeriveSourceScope(spec, meta) {
 		return fmt.Errorf("%w: %s", ErrSessionNotFound, spec.sourceID)
 	}
 	lineage := store.NormalizeSessionLineage(meta.ID, meta.Lineage)
@@ -374,6 +360,35 @@ func (m *Manager) validateDeriveSource(ctx context.Context, spec deriveSpec, sna
 	}
 
 	return nil
+}
+
+func matchesDeriveSourceScope(spec deriveSpec, meta *store.SessionMeta) bool {
+	if strings.TrimSpace(meta.WorkspaceID) != spec.workspaceID {
+		return false
+	}
+	if spec.sourceProfileID != "" && meta.ProfileID != spec.sourceProfileID {
+		return false
+	}
+	return (spec.relocation == nil && spec.workspaceID != "") || meta.ProfileID == spec.profileID
+}
+
+func (m *Manager) guardDeriveMove(ctx context.Context, spec deriveSpec) (context.Context, func(), error) {
+	operation := moveWrite
+	if spec.kind == store.LineageKindFork {
+		operation = moveFork
+	}
+	return m.guardMove(ctx, spec.sourceID, operation)
+}
+
+func deriveCreateError(err error) error {
+	switch {
+	case errors.Is(err, store.ErrSessionArchived):
+		return ErrSessionArchived
+	case errors.Is(err, store.ErrSessionNotFound):
+		return ErrSessionNotFound
+	default:
+		return err
+	}
 }
 
 func validateDeriveTranscript(fences DeriveFences, snapshot *deriveSnapshot) error {

@@ -32,7 +32,10 @@ func (c *Coordinator) PreviewLocalCheckout(ctx context.Context, id string) (cont
 	return releasePreview(result), err
 }
 
-func (c *Coordinator) ReleaseLocalCheckout(ctx context.Context, id, digest string) (contract.ReleaseCheckoutResponse, error) {
+func (c *Coordinator) ReleaseLocalCheckout(
+	ctx context.Context,
+	id, digest string,
+) (contract.ReleaseCheckoutResponse, error) {
 	result, err := c.peer.Service.ReleaseCheckout(ctx, id, digest)
 	if err != nil {
 		return contract.ReleaseCheckoutResponse{}, err

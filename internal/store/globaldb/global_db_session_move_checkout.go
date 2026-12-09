@@ -16,13 +16,19 @@ func (g *SessionRepo) ListMovedCheckoutMaintenance(ctx context.Context, now time
 	}))
 }
 
-func (g *SessionRepo) ListRetainedMoveCheckouts(ctx context.Context, workspace, computer, session string) ([]store.SessionMove, error) {
+func (g *SessionRepo) ListRetainedMoveCheckouts(
+	ctx context.Context,
+	workspace, computer, session string,
+) ([]store.SessionMove, error) {
 	return decodeMoveRows(g.readQueries.ListRetainedMoveCheckouts(ctx, sqlcgen.ListRetainedMoveCheckoutsParams{
 		WorkspaceID: workspace, ChainRootComputerID: computer, ChainRootSessionID: session,
 	}))
 }
 
-func (g *SessionRepo) HasOtherMoveCheckoutBinding(ctx context.Context, workspace, worktree, owner string) (bool, error) {
+func (g *SessionRepo) HasOtherMoveCheckoutBinding(
+	ctx context.Context,
+	workspace, worktree, owner string,
+) (bool, error) {
 	bound, err := g.readQueries.HasOtherMoveCheckoutBinding(ctx, sqlcgen.HasOtherMoveCheckoutBindingParams{
 		WorkspaceID: workspace, WorktreeID: sql.NullString{String: worktree, Valid: true}, OwnerSessionID: owner,
 	})

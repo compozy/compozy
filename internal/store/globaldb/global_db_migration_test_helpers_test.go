@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/telemetrydb"
 )
 
 const globalMigrationTestTimeout = 5 * time.Minute
@@ -89,4 +90,12 @@ func assertGlobalMigrationIntegrity(ctx context.Context, t *testing.T, db *sql.D
 		t.Fatalf("integrity_check = %q, want ok", integrity)
 	}
 	assertNoForeignKeyViolations(ctx, t, db)
+}
+
+func bindGlobalMigrationFixtureTelemetry(ctx context.Context, db *sql.DB, path string) error {
+	telemetry, err := telemetrydb.Open(ctx, telemetrydb.Path(path))
+	if err != nil {
+		return err
+	}
+	return errors.Join(bindTelemetryDestination(ctx, db, telemetry.DB()), telemetry.Close(ctx))
 }

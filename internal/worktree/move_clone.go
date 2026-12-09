@@ -29,7 +29,7 @@ func PublicMoveOrigin(origin string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if parsed.User != nil && parsed.Scheme == "ssh" {
+	if parsed.User != nil && parsed.Scheme == sshTransport {
 		parsed.User = url.User(parsed.User.Username())
 	} else {
 		parsed.User = nil
@@ -54,7 +54,8 @@ func (s *Service) CloneOrigin(ctx context.Context, root, origin string) (_ strin
 	// Preserve the repository's case even though its identity key is case-insensitive.
 	_, name, _ := strings.CutLast(strings.TrimRight(origin, "/"), "/")
 	name = strings.TrimSuffix(name, ".git")
-	if !filepath.IsAbs(root) || !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." || strings.EqualFold(name, ".git") {
+	if !filepath.IsAbs(root) || !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." ||
+		strings.EqualFold(name, ".git") {
 		return "", moveCloneFailure(errors.New("invalid clone directory"))
 	}
 	git, err := s.moveGit(root)
@@ -69,7 +70,10 @@ func (s *Service) CloneOrigin(ctx context.Context, root, origin string) (_ strin
 	if err != nil {
 		return "", moveCloneFailure(err)
 	}
-	git.options.protocols, err = moveOriginProtocols(effective, s.allowMoveLoopbackHTTP && protocols == "https:ssh:http")
+	git.options.protocols, err = moveOriginProtocols(
+		effective,
+		s.allowMoveLoopbackHTTP && protocols == "https:ssh:http",
+	)
 	if err != nil {
 		return "", err
 	}

@@ -10,7 +10,11 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
-func (n *daemonNativeTools) proposeComputerMove(ctx context.Context, scope toolspkg.Scope, req toolspkg.CallRequest) (toolspkg.ToolResult, error) {
+func (n *daemonNativeTools) proposeComputerMove(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	req toolspkg.CallRequest,
+) (toolspkg.ToolResult, error) {
 	_, remote := remotehost.PrincipalFromContext(ctx)
 	_, app := core.AppTokenFromContext(ctx)
 	if remote || app || scope.Operator || scope.SessionID == "" {
@@ -29,7 +33,13 @@ func (n *daemonNativeTools) proposeComputerMove(ctx context.Context, scope tools
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	id, computer, err := coordinator.Propose(ctx, scope.SessionID, input.Computer, input.ContinuationPrompt, input.Reason)
+	id, computer, err := coordinator.Propose(
+		ctx,
+		scope.SessionID,
+		input.Computer,
+		input.ContinuationPrompt,
+		input.Reason,
+	)
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeComputerMoveError(req.ToolID, err)
 	}
@@ -44,7 +54,11 @@ func (n *daemonNativeTools) proposeComputerMove(ctx context.Context, scope tools
 	}, instruction)
 }
 
-func (n *daemonNativeTools) confirmComputerMove(ctx context.Context, scope toolspkg.Scope, req toolspkg.CallRequest) (toolspkg.ToolResult, error) {
+func (n *daemonNativeTools) confirmComputerMove(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	req toolspkg.CallRequest,
+) (toolspkg.ToolResult, error) {
 	coordinator, err := n.moveToolCoordinator(ctx, scope, req, true)
 	if err != nil {
 		return toolspkg.ToolResult{}, err

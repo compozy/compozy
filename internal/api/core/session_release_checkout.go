@@ -27,7 +27,11 @@ func (h *BaseHandlers) ReleaseCheckout(c *gin.Context) {
 		respondMoveError(c, invalidMoveBody())
 		return
 	}
-	result, err := h.MoveCoordinator.ReleaseLocalCheckout(c.Request.Context(), c.Param("session_id"), request.PreviewDigest)
+	result, err := h.MoveCoordinator.ReleaseLocalCheckout(
+		c.Request.Context(),
+		c.Param("session_id"),
+		request.PreviewDigest,
+	)
 	respondMove(c, http.StatusOK, result, err)
 }
 

@@ -18,7 +18,10 @@ func TestSessionMoveConfig(t *testing.T) {
 			}) {
 			t.Fatalf("move defaults = %#v", cfg.Session.Move)
 		}
-		user, err := loadConfigOverlayBytes([]byte("[session.move]\nphase_timeout = '15m'\nretention = '0s'\nignored_regenerable = []\n"), "user")
+		user, err := loadConfigOverlayBytes(
+			[]byte("[session.move]\nphase_timeout = '15m'\nretention = '0s'\nignored_regenerable = []\n"),
+			"user",
+		)
 		if err != nil {
 			t.Fatal(err)
 		}

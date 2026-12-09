@@ -46,11 +46,22 @@ func releaseCheckoutPath(id string) string {
 
 func (c *daemonClient) PreviewReleaseCheckout(ctx context.Context, id string) (contract.ReleaseCheckoutPreview, error) {
 	var view contract.ReleaseCheckoutPreview
-	err := c.doJSONWithClient(ctx, http.MethodGet, releaseCheckoutPath(id)+"/preview", nil, nil, &view, c.streamHTTPClient())
+	err := c.doJSONWithClient(
+		ctx,
+		http.MethodGet,
+		releaseCheckoutPath(id)+"/preview",
+		nil,
+		nil,
+		&view,
+		c.streamHTTPClient(),
+	)
 	return view, err
 }
 
-func (c *daemonClient) ReleaseCheckout(ctx context.Context, id, digest string) (contract.ReleaseCheckoutResponse, error) {
+func (c *daemonClient) ReleaseCheckout(
+	ctx context.Context,
+	id, digest string,
+) (contract.ReleaseCheckoutResponse, error) {
 	var result contract.ReleaseCheckoutResponse
 	err := c.doJSONWithClient(ctx, http.MethodPost, releaseCheckoutPath(id), nil,
 		contract.ReleaseCheckoutRequest{PreviewDigest: digest}, &result, c.streamHTTPClient())
@@ -80,7 +91,12 @@ func newSessionReleaseCheckoutCommand(deps commandDeps) *cobra.Command {
 	return cmd
 }
 
-func runSessionReleaseCheckout(cmd *cobra.Command, client releaseCheckoutClient, id string, previewOnly, yes bool) error {
+func runSessionReleaseCheckout(
+	cmd *cobra.Command,
+	client releaseCheckoutClient,
+	id string,
+	previewOnly, yes bool,
+) error {
 	ctx := cmd.Context()
 	preview, err := client.PreviewReleaseCheckout(ctx, id)
 	if err != nil {
@@ -100,11 +116,8 @@ func runSessionReleaseCheckout(cmd *cobra.Command, client releaseCheckoutClient,
 		printReleaseCheckoutPreview(out, preview)
 		if !yes {
 			fmt.Fprint(out, "Remove it? [y/N] ")
-			answer, _ := input.ReadString('\n')
-			switch strings.ToLower(strings.TrimSpace(answer)) {
-			case "y", "yes":
-			default:
-				return withCommandExitCode(3, errors.New("Release cancelled."))
+			if err := readMoveConfirmation(input, "release canceled"); err != nil {
+				return err
 			}
 		}
 		result, err := client.ReleaseCheckout(ctx, id, preview.PreviewDigest)
@@ -117,7 +130,10 @@ func runSessionReleaseCheckout(cmd *cobra.Command, client releaseCheckoutClient,
 		if !ok {
 			return err
 		}
-		format, _ := resolveOutputFormat(cmd)
+		format, err := resolveOutputFormat(cmd)
+		if err != nil {
+			return err
+		}
 		if format == OutputJSON || format == OutputJSONL {
 			return stale
 		}
@@ -127,7 +143,13 @@ func runSessionReleaseCheckout(cmd *cobra.Command, client releaseCheckoutClient,
 }
 
 func printReleaseCheckoutPreview(out io.Writer, preview contract.ReleaseCheckoutPreview) {
-	fmt.Fprintf(out, "Worktree %s (%d bytes) has %d changed files.\n", preview.Path, preview.Bytes, preview.DifferingCount)
+	fmt.Fprintf(
+		out,
+		"Worktree %s (%d bytes) has %d changed files.\n",
+		preview.Path,
+		preview.Bytes,
+		preview.DifferingCount,
+	)
 	for _, file := range preview.DifferingFiles {
 		fmt.Fprintf(out, "  %s (%s)\n", file.Path, strings.ReplaceAll(file.Change, "_", " "))
 	}

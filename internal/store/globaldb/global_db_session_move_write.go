@@ -10,7 +10,12 @@ import (
 )
 
 // UpdateSessionMove compares the journal version and seals a committed source in the same transaction.
-func (g *SessionRepo) UpdateSessionMove(ctx context.Context, row store.SessionMove, previous time.Time, seal bool) error {
+func (g *SessionRepo) UpdateSessionMove(
+	ctx context.Context,
+	row store.SessionMove,
+	previous time.Time,
+	seal bool,
+) error {
 	if err := g.checkReady(ctx, "update session move"); err != nil {
 		return err
 	}
@@ -24,7 +29,8 @@ func (g *SessionRepo) UpdateSessionMove(ctx context.Context, row store.SessionMo
 			return store.ErrSessionMoveConflict
 		}
 		params := sessionMoveParams(&row)
-		if current.ControllerSeenAt.Valid && (!params.ControllerSeenAt.Valid || current.ControllerSeenAt.String > params.ControllerSeenAt.String) {
+		if current.ControllerSeenAt.Valid &&
+			(!params.ControllerSeenAt.Valid || current.ControllerSeenAt.String > params.ControllerSeenAt.String) {
 			params.ControllerSeenAt, params.ControllerComputerID = current.ControllerSeenAt, current.ControllerComputerID
 		}
 		count, err := q.InsertSessionMove(ctx, params)
@@ -38,7 +44,7 @@ func (g *SessionRepo) UpdateSessionMove(ctx context.Context, row store.SessionMo
 			status, errorCode := "moved", ""
 			if !seal {
 				switch row.ErrorCode {
-				case "move_cancelled_by_input":
+				case remoteproto.MoveCanceledByInputCode:
 					status = "dismissed_by_input"
 				case "move_aborted":
 					status = "dismissed"
@@ -69,9 +75,13 @@ func (g *SessionRepo) UpdateSessionMove(ctx context.Context, row store.SessionMo
 }
 
 func (g *SessionRepo) DeleteUnverifiedMoveAbort(ctx context.Context, id string) error {
-	return g.executeWriteQuery(ctx, "globaldb.DeleteUnverifiedMoveAbort", func(ctx context.Context, q *sqlcgen.Queries) error {
-		return q.DeleteUnverifiedMoveAbort(ctx, id)
-	})
+	return g.executeWriteQuery(
+		ctx,
+		"globaldb.DeleteUnverifiedMoveAbort",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			return q.DeleteUnverifiedMoveAbort(ctx, id)
+		},
+	)
 }
 
 func (g *SessionRepo) ListUnsettledMoveEffects(ctx context.Context) ([]store.SessionMove, error) {
@@ -95,10 +105,14 @@ func (g *SessionRepo) TouchSessionMoveController(ctx context.Context, id, contro
 	if err := g.checkReady(ctx, "touch session move controller"); err != nil {
 		return err
 	}
-	return g.executeWriteQuery(ctx, "globaldb.TouchSessionMoveController", func(ctx context.Context, q *sqlcgen.Queries) error {
-		_, err := q.TouchSessionMoveController(ctx, sqlcgen.TouchSessionMoveControllerParams{
-			MoveID: id, ControllerComputerID: controller, ControllerSeenAt: moveTimestamp(seen),
-		})
-		return err
-	})
+	return g.executeWriteQuery(
+		ctx,
+		"globaldb.TouchSessionMoveController",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			_, err := q.TouchSessionMoveController(ctx, sqlcgen.TouchSessionMoveControllerParams{
+				MoveID: id, ControllerComputerID: controller, ControllerSeenAt: moveTimestamp(seen),
+			})
+			return err
+		},
+	)
 }

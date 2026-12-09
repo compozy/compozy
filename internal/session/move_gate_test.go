@@ -15,7 +15,12 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
-func newMoveGateFixture(t *testing.T, role, phase string, live bool, options ...Option) (*harness, *Session, *globaldb.GlobalDB) {
+func newMoveGateFixture(
+	t *testing.T,
+	role, phase string,
+	live bool,
+	options ...Option,
+) (*harness, *Session, *globaldb.GlobalDB) {
 	t.Helper()
 	db := openManagerInputQueueStore(t)
 	h := newHarness(t, append([]Option{WithSessionCatalog(db), WithSessionInputQueueStore(db)}, options...)...)
@@ -152,7 +157,10 @@ func TestManagerMoveQueueDispatch(t *testing.T) {
 			t.Parallel()
 			h, target, _ := newMoveGateFixture(t, store.MoveRoleSource, phase, true)
 			ctx := t.Context()
-			_, _, err := h.manager.inputQueue.Enqueue(ctx, inputqueue.InputRequest{SessionID: target.ID, Text: "kept in queue"})
+			_, _, err := h.manager.inputQueue.Enqueue(
+				ctx,
+				inputqueue.InputRequest{SessionID: target.ID, Text: "kept in queue"},
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -232,7 +240,8 @@ func TestManagerMoveCatalogVisibility(t *testing.T) {
 			query.ReadScope = store.ReadScope{ProfileID: store.DefaultProfileID}
 			query.Limit = 1
 			page, err := h.manager.ListPage(ctx, query)
-			if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != show.ID || page.Total != 1 || page.HasMore {
+			if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != show.ID || page.Total != 1 ||
+				page.HasMore {
 				t.Fatalf("prepared list page = %#v, %v", page, err)
 			}
 		}
@@ -270,7 +279,12 @@ func TestManagerMoveBootResume(t *testing.T) {
 		t.Run("Should preserve the restart checkpoint without resuming a source in "+phase, func(t *testing.T) {
 			t.Parallel()
 			db := openManagerInputQueueStore(t)
-			h := newHarness(t, WithSessionCatalog(db), WithSessionInputQueueStore(db), WithSessionPromptAdmissionStore(db))
+			h := newHarness(
+				t,
+				WithSessionCatalog(db),
+				WithSessionInputQueueStore(db),
+				WithSessionPromptAdmissionStore(db),
+			)
 			registerManagerInputQueueWorkspace(t, db, h)
 			target := createSession(t, h)
 			ctx := t.Context()

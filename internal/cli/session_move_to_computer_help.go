@@ -10,7 +10,7 @@ const moveToComputerLong = "Move a session, with its conversation and its code, 
 	"When this session's kept worktree holds the branch on the target, the CLI shows that worktree's " +
 	"release preview and asks to release it. " +
 	"After the move, the copy on the source computer is archived and read-only. " +
-	"Exit codes: 0 moved or accepted, 1 failed after start, 2 refused at preflight, 3 cancelled. " +
+	"Exit codes: 0 moved or accepted, 1 failed after start, 2 refused at preflight, 3 canceled. " +
 	"Use --computer to move a session that runs on another computer. " +
 	"This is not session move, which only places a session in a folder."
 

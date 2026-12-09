@@ -77,7 +77,7 @@ var selfEscalationToolPrefixes = []string{
 func asksAtEditLevel(id ToolID) bool {
 	switch id {
 	case ToolIDTerminalExec, ToolIDTerminalWrite, ToolIDTerminalOpen, ToolIDTerminalSignal, ToolIDTerminalClose,
-		ToolIDSessionApprove, ToolIDSessionClarifyAnswer,
+		ToolIDSessionApprove, ToolIDSessionClarifyAnswer, ToolIDSessionComputerMoveCancel,
 		ToolIDSessionReparent, ToolIDAgentCreate, ToolIDAgentInstanceCreate, ToolIDAgentInstanceEnsureMain,
 		ToolIDAgentInstancePause, ToolIDAgentInstanceResume, ToolIDCmdPaletteInvoke,
 		ToolIDSessionArchive, ToolIDSubagentArchive, ToolIDSessionArchiveStopped, ToolIDWorkspaceArchive,

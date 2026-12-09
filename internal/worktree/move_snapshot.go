@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
 	"os"
 	"path/filepath"
@@ -220,7 +219,13 @@ func (p moveProjector) directory(ctx context.Context, path, name string, old mov
 		if err != nil || head != old.oid {
 			return &ErrMoveNestedRepoDirty{Path: path}
 		}
-		status, err := submodule.run(ctx, "status", "--porcelain=v2", "--untracked-files=all", "--ignore-submodules=none")
+		status, err := submodule.run(
+			ctx,
+			"status",
+			"--porcelain=v2",
+			"--untracked-files=all",
+			"--ignore-submodules=none",
+		)
 		if err != nil {
 			return err
 		}
@@ -267,7 +272,7 @@ func (g moveGit) writeMoveBlob(
 	ctx context.Context, reader io.ReadSeeker, size int64, mode string, old moveTreeEntry, oidLength int,
 ) (moveTreeEntry, error) {
 	if old.oid != "" {
-		var digest hash.Hash = sha256.New()
+		digest := sha256.New()
 		if oidLength == 40 {
 			digest = sha1.New() // #nosec G401 -- Mirrors the repository's Git object format.
 		}

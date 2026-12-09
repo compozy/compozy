@@ -83,10 +83,10 @@ func (s *MoveService) freeze(ctx context.Context, id string) error {
 		defer done()
 		code := moveFailureCode(err)
 		if freezeCtx.Err() == context.DeadlineExceeded || !s.manager.now().Before(row.DeadlineAt) {
-			code = "move_timeout"
+			code = moveTimeoutCode
 		}
 		row.ErrorMessage = diagnostics.RedactAndBound(err.Error(), 2048)
-		_, abortErr := s.decideSource(cleanup, &row, MoveDecisionInput{Decision: "abort", ErrorCode: code}, true)
+		_, abortErr := s.decideSource(cleanup, &row, MoveDecisionInput{Decision: moveDecisionAbort, ErrorCode: code}, true)
 		return errors.Join(err, abortErr)
 	}
 	return nil
@@ -108,7 +108,7 @@ func (s *MoveService) freezeSource(ctx context.Context, row *store.SessionMove) 
 	defer releaseWriters()
 	current, err := s.env.ListWriters(ctx, info)
 	if err != nil {
-		return &MoveError{Code: "move_writer_stop_failed", Cause: err}
+		return &MoveError{Code: moveWriterStopFailedCode, Cause: err}
 	}
 	if err := s.checkSourceEligibility(ctx, info); err != nil {
 		return err
@@ -199,7 +199,7 @@ type ErrMoveWritersChanged struct {
 	Revision int64
 }
 
-func (*ErrMoveWritersChanged) Error() string { return "move_writers_changed" }
+func (*ErrMoveWritersChanged) Error() string { return moveWritersChangedCode }
 
 type ErrMoveWriterStopFailed struct {
 	Writer MoveWriter
@@ -276,7 +276,7 @@ func moveManifest(
 }
 
 func moveBundlePart(c worktree.MoveCapture) MovePart {
-	return MovePart{Name: "bundle", Bytes: c.BundleBytes, SHA256: c.BundleSHA256}
+	return MovePart{Name: moveBundlePart, Bytes: c.BundleBytes, SHA256: c.BundleSHA256}
 }
 
 func (s *MoveService) bundlePath(row *store.SessionMove, attempt int64) string {

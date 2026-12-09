@@ -266,12 +266,8 @@ func (m *Manager) readDeriveSnapshotEvents(
 	if err := snapshot.assembleReplay(ctx, recorder, events, baseline, coveredThrough); err != nil {
 		return fmt.Errorf("session: assemble derive source transcript of %q: %w", snapshot.meta.ID, err)
 	}
-	if snapshot.sealedMove != nil && snapshot.meta.Lineage != nil && snapshot.meta.Lineage.Kind == store.LineageKindMove {
-		copied, err := m.readMovedTranscript(snapshot.meta.ID)
-		if err != nil {
-			return err
-		}
-		snapshot.visibleMessageCount = len(copied.Items)
+	if err := m.countMovedDeriveMessages(snapshot); err != nil {
+		return err
 	}
 	snapshot.wholeMessageCount = len(snapshot.messages)
 	if messageID != "" {
@@ -285,6 +281,18 @@ func (m *Manager) readDeriveSnapshotEvents(
 		}
 	}
 	return snapshot.countVisibleMessages(ctx, recorder)
+}
+
+func (m *Manager) countMovedDeriveMessages(snapshot *deriveSnapshot) error {
+	if snapshot.sealedMove != nil && snapshot.meta.Lineage != nil &&
+		snapshot.meta.Lineage.Kind == store.LineageKindMove {
+		copied, err := m.readMovedTranscript(snapshot.meta.ID)
+		if err != nil {
+			return err
+		}
+		snapshot.visibleMessageCount = len(copied.Items)
+	}
+	return nil
 }
 
 func (snapshot *deriveSnapshot) assembleReplay(

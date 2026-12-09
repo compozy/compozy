@@ -8,7 +8,10 @@ import (
 	"github.com/compozy/compozy/internal/worktree"
 )
 
-func (s *MoveService) checkoutExpectation(row *store.SessionMove, snapshot *moveSourceSnapshot) worktree.SnapshotExpectation {
+func (s *MoveService) checkoutExpectation(
+	row *store.SessionMove,
+	snapshot *moveSourceSnapshot,
+) worktree.SnapshotExpectation {
 	return worktree.SnapshotExpectation{
 		Head: snapshot.Capture.Head, IndexTree: snapshot.Capture.IndexTree, WorktreeTree: snapshot.Capture.WorktreeTree,
 		IgnoredRegenerable: s.options.IgnoredRegenerable,
@@ -23,7 +26,7 @@ func (s *MoveService) settleMovedCheckout(ctx context.Context, row *store.Sessio
 		return nil
 	}
 	var result error
-	if row.WorktreeDisposition == "pending" {
+	if row.WorktreeDisposition == ChecksPending {
 		result = s.cleanupMovedCheckout(ctx, row)
 	}
 	if row.BundlePath != "" && (expireNow || row.RetainedUntil.Before(s.manager.now())) {
@@ -45,7 +48,7 @@ func (s *MoveService) cleanupMovedCheckout(ctx context.Context, row *store.Sessi
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	disposition, reason := "retained", outcome.Reason
+	disposition, reason := moveCheckoutRetained, outcome.Reason
 	switch {
 	case err != nil:
 		reason = "cleanup_failed"

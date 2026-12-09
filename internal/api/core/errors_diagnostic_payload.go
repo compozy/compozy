@@ -92,17 +92,7 @@ func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 	if code := IngressErrorCode(err); code != "" {
 		payload.Code = code
 	}
-	if code := WorktreeErrorCode(err); code != "" {
-		payload.Code = code
-	}
-	enrichWorktreeError(&payload, err)
-	if code := SessionProfileMoveErrorCode(err); code != "" {
-		payload.Code = code
-	}
-	if reason, ok := errors.AsType[*looppkg.ReasonError](err); ok {
-		payload.Code = string(reason.Code)
-		payload.Details = lifecycleReasonDetails(reason.Meta)
-	}
+	enrichRelatedOperationErrors(&payload, err)
 	enrichProviderEnabledError(&payload, err)
 	payload.Diagnostic = errorDiagnosticItem(message, err)
 	enrichSessionInputError(&payload, err)
@@ -110,6 +100,20 @@ func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 }
 
 // enrichDerivedError names derive refusals; side refusals also carry their fixed message.
+func enrichRelatedOperationErrors(payload *contract.ErrorPayload, err error) {
+	if code := WorktreeErrorCode(err); code != "" {
+		payload.Code = code
+	}
+	enrichWorktreeError(payload, err)
+	if code := SessionProfileMoveErrorCode(err); code != "" {
+		payload.Code = code
+	}
+	if reason, ok := errors.AsType[*looppkg.ReasonError](err); ok {
+		payload.Code = string(reason.Code)
+		payload.Details = lifecycleReasonDetails(reason.Meta)
+	}
+}
+
 func enrichDerivedError(payload *contract.ErrorPayload, err error) {
 	if code := DeriveErrorCode(err); code != "" {
 		payload.Code = code

@@ -32,14 +32,19 @@ func (s *MoveService) findRetainedCheckout(
 		}
 		if snapshot.Checkout.ID != "" && snapshot.Capture.Branch == branch &&
 			filepath.Clean(snapshot.Checkout.Path) == filepath.Clean(refusal.Path) {
-			return row, snapshot, validateReleaseSnapshot(&snapshot)
+			err = validateReleaseSnapshot(&snapshot)
+			return row, snapshot, err
 		}
 	}
 	return store.SessionMove{}, moveSourceSnapshot{}, held
 }
 
 func (s *MoveService) prepareRetainedCheckout(
-	ctx context.Context, row *store.SessionMove, resources *moveTargetResources, ws worktree.Workspace, manifest MoveManifest,
+	ctx context.Context,
+	row *store.SessionMove,
+	resources *moveTargetResources,
+	ws worktree.Workspace,
+	manifest MoveManifest,
 ) error {
 	if manifest.ReleaseRetained == nil {
 		return nil
@@ -64,7 +69,7 @@ func (s *MoveService) prepareRetainedCheckout(
 		return err
 	}
 	defer unlock()
-	if prior.WorktreeDisposition != "retained" {
+	if prior.WorktreeDisposition != moveCheckoutRetained {
 		return worktree.ErrMoveReleasePreviewStale
 	}
 	if err := s.requireUnreservedCheckout(ctx, &prior); err != nil {
@@ -74,7 +79,12 @@ func (s *MoveService) prepareRetainedCheckout(
 	if err := s.writeMoveTargetResources(ctx, row, resources); err != nil {
 		return err
 	}
-	return s.worktrees.DetachRetainedIfPreviewMatches(ctx, snapshot.Checkout, s.checkoutExpectation(&prior, &snapshot), approval.PreviewDigest)
+	return s.worktrees.DetachRetainedIfPreviewMatches(
+		ctx,
+		snapshot.Checkout,
+		s.checkoutExpectation(&prior, &snapshot),
+		approval.PreviewDigest,
+	)
 }
 
 func (s *MoveService) restoreRetainedCheckout(ctx context.Context, retained *moveRetainedCheckout) error {
@@ -107,7 +117,12 @@ func (s *MoveService) finishRetainedCheckout(
 		return err
 	}
 	if prior.WorktreeDisposition == "retained" {
-		_, releaseErr := s.worktrees.ReleaseMoveCheckout(ctx, snapshot.Checkout, s.checkoutExpectation(&prior, &snapshot), retained.Digest)
+		_, releaseErr := s.worktrees.ReleaseMoveCheckout(
+			ctx,
+			snapshot.Checkout,
+			s.checkoutExpectation(&prior, &snapshot),
+			retained.Digest,
+		)
 		if releaseErr == nil {
 			err = s.completeReleasedCheckout(ctx, &prior)
 		} else {

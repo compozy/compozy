@@ -75,7 +75,11 @@ func decodeResponse(resp *http.Response, output any) error {
 	return json.UnmarshalRead(io.LimitReader(resp.Body, 16<<20), output)
 }
 
-func (c client) request(ctx context.Context, computer, method, path, contentType string, body io.Reader) (*http.Response, error) {
+func (c client) request(
+	ctx context.Context,
+	computer, method, path, contentType string,
+	body io.Reader,
+) (*http.Response, error) {
 	if c.bridge == nil {
 		return nil, refusal("move_target_unavailable", "The computer is disconnected.")
 	}
@@ -92,7 +96,7 @@ func (c client) request(ctx context.Context, computer, method, path, contentType
 			return nil, ctx.Err()
 		}
 		return nil, &Error{Status: http.StatusBadGateway, ComputerMoveRefusal: contract.ComputerMoveRefusal{
-			Code: "move_target_unavailable", Message: "The computer is disconnected.", Computer: computer,
+			Code: moveTargetUnavailableCode, Message: "The computer is disconnected.", Computer: computer,
 		}}
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
@@ -100,11 +104,23 @@ func (c client) request(ctx context.Context, computer, method, path, contentType
 	}
 	defer resp.Body.Close()
 	var reply ErrorResponse
-	_ = json.UnmarshalRead(io.LimitReader(resp.Body, manifestLimit), &reply)
-	failure := &Error{Status: resp.StatusCode, Preview: reply.Preview, ComputerMoveRefusal: contract.ComputerMoveRefusal{
-		WritersRevision: reply.WritersRevision, Status: reply.Status, SupersededBy: reply.SupersededBy,
-		Code: reply.Code, Message: reply.Error, Writers: reply.Writers, Computer: reply.Computer, Scope: reply.Scope,
-	}}
+	if err := json.UnmarshalRead(io.LimitReader(resp.Body, manifestLimit), &reply); err != nil {
+		reply = ErrorResponse{}
+	}
+	failure := &Error{
+		Status:  resp.StatusCode,
+		Preview: reply.Preview,
+		ComputerMoveRefusal: contract.ComputerMoveRefusal{
+			WritersRevision: reply.WritersRevision,
+			Status:          reply.Status,
+			SupersededBy:    reply.SupersededBy,
+			Code:            reply.Code,
+			Message:         reply.Error,
+			Writers:         reply.Writers,
+			Computer:        reply.Computer,
+			Scope:           reply.Scope,
+		},
+	}
 	if failure.Code == "remote_scope_denied" {
 		failure.Code, failure.Computer, failure.Scope = "move_scope_missing", computer, reply.Details["scope"]
 	}
@@ -127,7 +143,12 @@ type ErrorResponse struct {
 	Details         map[string]string                    `json:"details,omitempty"`
 }
 
-func (c client) prepare(ctx context.Context, source, target, id string, attempt int64, progress *transferProgress) (session.MovePreparedReceipt, error) {
+func (c client) prepare(
+	ctx context.Context,
+	source, target, id string,
+	attempt int64,
+	progress *transferProgress,
+) (session.MovePreparedReceipt, error) {
 	var receipt session.MovePreparedReceipt
 	body, contentType, err := c.payload(ctx, source, id, attempt)
 	if err != nil {
@@ -149,7 +170,14 @@ func (c client) prepare(ctx context.Context, source, target, id string, attempt 
 
 func (c client) payload(ctx context.Context, computer, id string, attempt int64) (io.ReadCloser, string, error) {
 	if !c.local(computer) {
-		resp, err := c.request(ctx, computer, http.MethodGet, peerMovePath(id, "payload")+"?attempt="+strconv.FormatInt(attempt, 10), "", nil)
+		resp, err := c.request(
+			ctx,
+			computer,
+			http.MethodGet,
+			peerMovePath(id, "payload")+"?attempt="+strconv.FormatInt(attempt, 10),
+			"",
+			nil,
+		)
 		if err != nil {
 			return nil, "", err
 		}

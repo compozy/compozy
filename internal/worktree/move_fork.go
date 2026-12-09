@@ -139,21 +139,26 @@ func (s *Service) snapshotRetainedMoveFork(
 		capture.Head, capture.IndexCommit, capture.WorktreeCommit = snapshot.head, snapshot.indexTree, snapshot.worktreeTree
 		return nil
 	}
-	err := s.withRetainedCheckout(ctx, in.Retained, false, func(git moveGit, _ Workspace, _ Worktree, _ string) (err error) {
-		if preview {
-			return git.withTemporarySnapshot(ctx, true, use)
-		}
-		dir, err := os.MkdirTemp("", "compozy-fork-index-")
-		if err != nil {
-			return err
-		}
-		defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
-		snapshot, err := git.stableSnapshot(ctx, dir)
-		if err != nil {
-			return err
-		}
-		return use(git, snapshot)
-	})
+	err := s.withRetainedCheckout(
+		ctx,
+		in.Retained,
+		false,
+		func(git moveGit, _ Workspace, _ Worktree, _ string) (err error) {
+			if preview {
+				return git.withTemporarySnapshot(ctx, true, use)
+			}
+			dir, err := os.MkdirTemp("", "compozy-fork-index-")
+			if err != nil {
+				return err
+			}
+			defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
+			snapshot, err := git.stableSnapshot(ctx, dir)
+			if err != nil {
+				return err
+			}
+			return use(git, snapshot)
+		},
+	)
 	return capture, code, err
 }
 

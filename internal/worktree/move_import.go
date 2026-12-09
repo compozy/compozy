@@ -429,7 +429,8 @@ func (s *Service) MoveBranchState(ctx context.Context, ws Workspace, branch, inc
 	// The incoming commit can still be private to the source. Import validates ancestry
 	// after unbundling, before updating any branch.
 	id, decodeErr := hex.DecodeString(incoming)
-	if decodeErr != nil || len(id) != 20 && len(id) != sha256.Size || git.command(ctx, "cat-file", "-e", incoming+"^{commit}") != nil {
+	if decodeErr != nil || len(id) != 20 && len(id) != sha256.Size ||
+		git.command(ctx, "cat-file", "-e", incoming+"^{commit}") != nil {
 		return "unknown", nil
 	}
 	if _, err := git.planMoveBranchUpdate(ctx, Worktree{Branch: branch}, incoming); err != nil {

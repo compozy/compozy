@@ -38,12 +38,24 @@ type testBridge struct {
 
 func (b *testBridge) List(context.Context) ([]computers.View, error) {
 	return []computers.View{
-		{Computer: store.Computer{ID: "cmp_A", Name: "Source"}, Status: computers.Connected, Scopes: remoteproto.DefaultScopes(false)},
-		{Computer: store.Computer{ID: "cmp_B", Name: "Target"}, Status: computers.Connected, Scopes: remoteproto.DefaultScopes(false)},
+		{
+			Computer: store.Computer{ID: "cmp_A", Name: "Source"},
+			Status:   computers.Connected,
+			Scopes:   remoteproto.DefaultScopes(false),
+		},
+		{
+			Computer: store.Computer{ID: "cmp_B", Name: "Target"},
+			Status:   computers.Connected,
+			Scopes:   remoteproto.DefaultScopes(false),
+		},
 	}, nil
 }
 
-func (b *testBridge) RoundTrip(_ context.Context, computer remoteproto.ComputerID, req *http.Request) (*http.Response, error) {
+func (b *testBridge) RoundTrip(
+	_ context.Context,
+	computer remoteproto.ComputerID,
+	req *http.Request,
+) (*http.Response, error) {
 	b.mu.Lock()
 	b.operations = append(b.operations, req.Method+" "+req.URL.Path)
 	b.mu.Unlock()
@@ -80,21 +92,42 @@ func moveCoordinatorFixture(t *testing.T, identity Identity, bridge Bridge) (*Co
 			t.Error(err)
 		}
 	})
-	peer := &Peer{Service: session.NewMoveService(manager, db, nil, config.DefaultSessionMoveConfig(), session.MoveEnvironment{}),
-		Identity: func() Identity { return identity }}
+	peer := &Peer{
+		Service: session.NewMoveService(
+			manager,
+			db,
+			nil,
+			config.DefaultSessionMoveConfig(),
+			session.MoveEnvironment{},
+		),
+		Identity: func() Identity { return identity },
+	}
 	c := New(t.Context(), peer, bridge, db, time.Second, time.Now, slog.Default(), nil)
 	t.Cleanup(c.Close)
 	return c, db
 }
 
 func linkedFixtureIdentity() Identity {
-	return Identity{MoveComputer: session.MoveComputer{ComputerID: "cmp_C", Name: "Controller"}, AccountID: "acc_fixture", Plan: "pro"}
+	return Identity{
+		MoveComputer: session.MoveComputer{ComputerID: "cmp_C", Name: "Controller"},
+		AccountID:    "acc_fixture",
+		Plan:         "pro",
+	}
 }
 
 func remoteTestRow(phase string) store.SessionMove {
-	return store.SessionMove{MoveID: testMoveID, Role: store.MoveRoleSource, Phase: phase, Attempt: 1, Generation: 1,
-		Protocol: remoteproto.SessionMoveProtocol, SourceComputerID: "cmp_A", TargetComputerID: "cmp_B", SourceSessionID: "sess_source",
-		PhaseEnteredAt: time.Now().UTC().Add(-time.Minute)}
+	return store.SessionMove{
+		MoveID:           testMoveID,
+		Role:             store.MoveRoleSource,
+		Phase:            phase,
+		Attempt:          1,
+		Generation:       1,
+		Protocol:         remoteproto.SessionMoveProtocol,
+		SourceComputerID: "cmp_A",
+		TargetComputerID: "cmp_B",
+		SourceSessionID:  "sess_source",
+		PhaseEnteredAt:   time.Now().UTC().Add(-time.Minute),
+	}
 }
 
 func TestMoveCoordinatorPreflight(t *testing.T) {
@@ -112,7 +145,10 @@ func TestMoveCoordinatorPreflight(t *testing.T) {
 			tc.edit(&identity)
 			c, _ := moveCoordinatorFixture(t, identity, nil)
 			result, err := c.Preflight(t.Context(), contract.StartComputerMoveRequest{
-				Source: contract.ComputerMoveSourceInput{SessionID: "sess_source"}, Target: contract.ComputerMoveTargetInput{Computer: "local"},
+				Source: contract.ComputerMoveSourceInput{
+					SessionID: "sess_source",
+				},
+				Target: contract.ComputerMoveTargetInput{Computer: "local"},
 			})
 			if err != nil || result.Eligible || result.Refusal == nil || result.Refusal.Code != tc.code {
 				t.Fatalf("preflight = %+v, %v, want %s", result, err, tc.code)
@@ -126,13 +162,22 @@ func TestMoveCoordinatorStartReplay(t *testing.T) {
 	t.Run("Should replay the same request and refuse a changed request for its key", func(t *testing.T) {
 		t.Parallel()
 		c, db := moveCoordinatorFixture(t, linkedFixtureIdentity(), nil)
-		request := contract.StartComputerMoveRequest{Target: contract.ComputerMoveTargetInput{Computer: "cmp_B"}, IdempotencyKey: "fixture"}
+		request := contract.StartComputerMoveRequest{
+			Target:         contract.ComputerMoveTargetInput{Computer: "cmp_B"},
+			IdempotencyKey: "fixture",
+		}
 		digest, err := session.MoveContentDigest(request)
 		if err != nil {
 			t.Fatal(err)
 		}
-		route := store.SessionMoveRoute{MoveID: testMoveID, Protocol: remoteproto.SessionMoveProtocol,
-			SourceComputerID: "cmp_A", TargetComputerID: "cmp_B", Phase: store.MoveMoved, IdempotencyKey: &request.IdempotencyKey}
+		route := store.SessionMoveRoute{
+			MoveID:           testMoveID,
+			Protocol:         remoteproto.SessionMoveProtocol,
+			SourceComputerID: "cmp_A",
+			TargetComputerID: "cmp_B",
+			Phase:            store.MoveMoved,
+			IdempotencyKey:   &request.IdempotencyKey,
+		}
 		if err := encodeCheckpoint(&route, checkpoint{RequestDigest: digest}); err != nil {
 			t.Fatal(err)
 		}
@@ -178,8 +223,16 @@ func TestMoveCoordinatorReads(t *testing.T) {
 			}}
 			c, db := moveCoordinatorFixture(t, linkedFixtureIdentity(), bridge)
 			if tc.route {
-				if err := db.InsertSessionMoveRoute(t.Context(), store.SessionMoveRoute{MoveID: testMoveID, Protocol: row.Protocol,
-					Phase: row.Phase, SourceComputerID: row.SourceComputerID, TargetComputerID: row.TargetComputerID}); err != nil {
+				if err := db.InsertSessionMoveRoute(
+					t.Context(),
+					store.SessionMoveRoute{
+						MoveID:           testMoveID,
+						Protocol:         row.Protocol,
+						Phase:            row.Phase,
+						SourceComputerID: row.SourceComputerID,
+						TargetComputerID: row.TargetComputerID,
+					},
+				); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -194,7 +247,10 @@ func TestMoveCoordinatorReads(t *testing.T) {
 			if _, found, err := db.SessionMoveRoute(t.Context(), testMoveID); err != nil || found != tc.route {
 				t.Fatalf("route found after reads = %t, %v", found, err)
 			}
-			if slices.ContainsFunc(bridge.operations, func(call string) bool { return !strings.HasPrefix(call, "GET ") }) {
+			if slices.ContainsFunc(
+				bridge.operations,
+				func(call string) bool { return !strings.HasPrefix(call, "GET ") },
+			) {
 				t.Fatalf("read sent driving calls: %v", bridge.operations)
 			}
 		})
@@ -212,12 +268,22 @@ func testMoveTokenForID(t *testing.T, id, decision string, attempt int64) string
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := remoteproto.SignMoveDecision(key, remoteproto.SignedDecision{Protocol: remoteproto.SessionMoveProtocol,
-		AccountID: "acc_fixture", MoveID: id, Generation: 1, Decision: decision, Attempt: attempt, ManifestDigest: strings.Repeat("a", 64),
-		PreparedReceiptDigest: strings.Repeat("b", 64), IssuedAt: time.Now().Unix(),
-		Source: remoteproto.MoveDecisionSource{ComputerID: "cmp_A", SessionID: "sess_source"},
-		Target: remoteproto.MoveDecisionTarget{ComputerID: "cmp_B"},
-	})
+	token, err := remoteproto.SignMoveDecision(
+		key,
+		remoteproto.SignedDecision{
+			Protocol:              remoteproto.SessionMoveProtocol,
+			AccountID:             "acc_fixture",
+			MoveID:                id,
+			Generation:            1,
+			Decision:              decision,
+			Attempt:               attempt,
+			ManifestDigest:        strings.Repeat("a", 64),
+			PreparedReceiptDigest: strings.Repeat("b", 64),
+			IssuedAt:              time.Now().Unix(),
+			Source:                remoteproto.MoveDecisionSource{ComputerID: "cmp_A", SessionID: "sess_source"},
+			Target:                remoteproto.MoveDecisionTarget{ComputerID: "cmp_B"},
+		},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +323,8 @@ func TestMoveCoordinatorRecoversRecordedCommit(t *testing.T) {
 		bridge.mu.Lock()
 		defer bridge.mu.Unlock()
 		if slices.ContainsFunc(bridge.operations, func(call string) bool {
-			return strings.HasPrefix(call, "POST ") && !strings.HasSuffix(call, "activate") && !strings.HasSuffix(call, "complete")
+			return strings.HasPrefix(call, "POST ") && !strings.HasSuffix(call, "activate") &&
+				!strings.HasSuffix(call, "complete")
 		}) {
 			t.Fatalf("recovery issued an unexpected mutation: %v", bridge.operations)
 		}
@@ -331,10 +398,18 @@ func TestMoveCoordinatorRetriesMissingPrerequisite(t *testing.T) {
 				if payloadAttempt != "2" || !export.SelfContained {
 					return ErrorResponse{Code: "move_conflict"}, http.StatusConflict
 				}
-				return session.MovePreparedReceipt{MoveID: row.MoveID, Attempt: 2, ManifestDigest: strings.Repeat("a", 64)}, http.StatusOK
+				return session.MovePreparedReceipt{
+					MoveID:         row.MoveID,
+					Attempt:        2,
+					ManifestDigest: strings.Repeat("a", 64),
+				}, http.StatusOK
 			case strings.HasSuffix(req.URL.Path, "/decide"):
 				var input DecideRequest
-				if err := json.UnmarshalRead(req.Body, &input); err != nil || input.Decision != "commit" || input.PreparedReceipt.Attempt != 2 {
+				if err := json.UnmarshalRead(
+					req.Body,
+					&input,
+				); err != nil || input.Decision != "commit" ||
+					input.PreparedReceipt.Attempt != 2 {
 					return ErrorResponse{Code: "move_decision_invalid"}, http.StatusConflict
 				}
 				return DecisionResponse{Decision: "commit", Token: token}, http.StatusOK
@@ -348,8 +423,15 @@ func TestMoveCoordinatorRetriesMissingPrerequisite(t *testing.T) {
 			}
 		}}
 		c, db := moveCoordinatorFixture(t, linkedFixtureIdentity(), bridge)
-		route := store.SessionMoveRoute{MoveID: row.MoveID, Protocol: row.Protocol, Phase: row.Phase, Attempt: 1,
-			SourceComputerID: row.SourceComputerID, TargetComputerID: row.TargetComputerID, SourceSessionID: row.SourceSessionID}
+		route := store.SessionMoveRoute{
+			MoveID:           row.MoveID,
+			Protocol:         row.Protocol,
+			Phase:            row.Phase,
+			Attempt:          1,
+			SourceComputerID: row.SourceComputerID,
+			TargetComputerID: row.TargetComputerID,
+			SourceSessionID:  row.SourceSessionID,
+		}
 		if err := db.InsertSessionMoveRoute(t.Context(), route); err != nil {
 			t.Fatal(err)
 		}
@@ -369,7 +451,9 @@ func TestMoveCoordinatorTargetRefusals(t *testing.T) {
 			bridge := &testBridge{dispatch: func(_ remoteproto.ComputerID, req *http.Request) (any, int) {
 				switch {
 				case strings.HasSuffix(req.URL.Path, "/identity"):
-					return contract.RuntimeIdentityPayload{Capabilities: []string{remoteproto.SessionMoveProtocol}}, http.StatusOK
+					return contract.RuntimeIdentityPayload{
+						Capabilities: []string{remoteproto.SessionMoveProtocol},
+					}, http.StatusOK
 				case strings.HasSuffix(req.URL.Path, "/inspect"):
 					return Inspection{}, http.StatusOK
 				default:
@@ -443,7 +527,7 @@ func TestMoveCoordinatorRelaysSetupAllowance(t *testing.T) {
 
 // UT-122. A cancel racing an already recorded commit cannot cause a target abort.
 func TestMoveCoordinatorCancelAfterLostCommitReply(t *testing.T) {
-	t.Run("Should deliver the recorded commit after the cancelling controller loses the race", func(t *testing.T) {
+	t.Run("Should deliver the recorded commit after the canceling controller loses the race", func(t *testing.T) {
 		t.Parallel()
 		var cases sync.Map
 		bridge := &testBridge{dispatch: func(computer remoteproto.ComputerID, req *http.Request) (any, int) {
@@ -460,7 +544,11 @@ func TestMoveCoordinatorCancelAfterLostCommitReply(t *testing.T) {
 		second, _ := moveCoordinatorFixture(t, other, bridge)
 		for range 200 {
 			race := &commitRace{
-				row: remoteTestRow(store.MoveExporting), abortArrived: make(chan struct{}), commitRecorded: make(chan struct{}),
+				row: remoteTestRow(
+					store.MoveExporting,
+				),
+				abortArrived:   make(chan struct{}),
+				commitRecorded: make(chan struct{}),
 			}
 			race.row.MoveID = newMoveID()
 			race.token = testMoveTokenForID(t, race.row.MoveID, "commit", 1)
@@ -524,8 +612,15 @@ func (r *commitRace) dispatch(computer remoteproto.ComputerID, operation string,
 func assertCommitWinsRace(t *testing.T, first, second *Coordinator, db *globaldb.GlobalDB, race *commitRace) {
 	t.Helper()
 	row := race.row
-	route := store.SessionMoveRoute{MoveID: row.MoveID, Protocol: row.Protocol, Phase: row.Phase, Attempt: 1,
-		SourceComputerID: row.SourceComputerID, TargetComputerID: row.TargetComputerID, SourceSessionID: row.SourceSessionID}
+	route := store.SessionMoveRoute{
+		MoveID:           row.MoveID,
+		Protocol:         row.Protocol,
+		Phase:            row.Phase,
+		Attempt:          1,
+		SourceComputerID: row.SourceComputerID,
+		TargetComputerID: row.TargetComputerID,
+		SourceSessionID:  row.SourceSessionID,
+	}
 	if err := db.InsertSessionMoveRoute(t.Context(), route); err != nil {
 		t.Fatal(err)
 	}
@@ -534,12 +629,24 @@ func assertCommitWinsRace(t *testing.T, first, second *Coordinator, db *globaldb
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	workers.Go(func() {
-		commitErr = first.commit(ctx, &route, new(checkpoint), session.MovePreparedReceipt{Attempt: 1, ManifestDigest: strings.Repeat("a", 64)})
+		commitErr = first.commit(
+			ctx,
+			&route,
+			new(checkpoint),
+			session.MovePreparedReceipt{Attempt: 1, ManifestDigest: strings.Repeat("a", 64)},
+		)
 	})
 	_, err := second.Cancel(ctx, row.MoveID)
 	workers.Wait()
-	if err == nil || Failure(err).Code != "move_committed" || commitErr != nil || !race.activated.Load() || race.aborted.Load() {
-		t.Fatalf("cancel %v, commit %v, activated %t, aborted %t", err, commitErr, race.activated.Load(), race.aborted.Load())
+	if err == nil || Failure(err).Code != "move_committed" || commitErr != nil || !race.activated.Load() ||
+		race.aborted.Load() {
+		t.Fatalf(
+			"cancel %v, commit %v, activated %t, aborted %t",
+			err,
+			commitErr,
+			race.activated.Load(),
+			race.aborted.Load(),
+		)
 	}
 }
 
@@ -752,9 +859,9 @@ func TestMoveAdoptionHonorsCancellation(t *testing.T) {
 		err,
 		context.Canceled,
 	) {
-		t.Fatalf("cancelled adoption = %v", err)
+		t.Fatalf("canceled adoption = %v", err)
 	}
 	if _, found, err := db.SessionMoveRoute(t.Context(), testMoveID); err != nil || found {
-		t.Fatalf("route after cancelled adoption = %t, %v", found, err)
+		t.Fatalf("route after canceled adoption = %t, %v", found, err)
 	}
 }

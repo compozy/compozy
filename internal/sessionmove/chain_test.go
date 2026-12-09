@@ -27,20 +27,33 @@ func TestFollowMoveChain(t *testing.T) {
 			location := func(i int) contract.ComputerMoveParty {
 				return contract.ComputerMoveParty{ComputerID: strconv.Itoa(i % 3), SessionID: strconv.Itoa(i)}
 			}
-			result, err := followMoveChain(t.Context(), location(0), func(_ context.Context, at contract.ComputerMoveParty) (ChainLocation, error) {
-				index, err := strconv.Atoi(at.SessionID)
-				if err != nil {
-					return ChainLocation{}, err
-				}
-				calls++
-				if next := tc.next[index]; next >= 0 {
-					pointer := location(next)
-					return ChainLocation{Next: &pointer}, nil
-				}
-				return ChainLocation{}, nil
-			})
-			if err != nil || result.Hops != tc.hops || result.LastSeen != tc.last || result.Location != location(tc.hops) || calls != tc.hops+1 {
-				t.Fatalf("resolved %+v in %d reads (%v), want hop %d and last seen %t", result, calls, err, tc.hops, tc.last)
+			result, err := followMoveChain(
+				t.Context(),
+				location(0),
+				func(_ context.Context, at contract.ComputerMoveParty) (ChainLocation, error) {
+					index, err := strconv.Atoi(at.SessionID)
+					if err != nil {
+						return ChainLocation{}, err
+					}
+					calls++
+					if next := tc.next[index]; next >= 0 {
+						pointer := location(next)
+						return ChainLocation{Next: &pointer}, nil
+					}
+					return ChainLocation{}, nil
+				},
+			)
+			if err != nil || result.Hops != tc.hops || result.LastSeen != tc.last ||
+				result.Location != location(tc.hops) ||
+				calls != tc.hops+1 {
+				t.Fatalf(
+					"resolved %+v in %d reads (%v), want hop %d and last seen %t",
+					result,
+					calls,
+					err,
+					tc.hops,
+					tc.last,
+				)
 			}
 		})
 	}

@@ -134,23 +134,31 @@ func movePath(path string) (string, error) {
 	for part := range strings.SplitSeq(path, "/") {
 		// Git admin aliases are forbidden even on a case-insensitive checkout.
 		part = strings.ToLower(strings.TrimRight(part, ". "))
-		if part == ".git" || strings.HasPrefix(part, "git~") || strings.HasPrefix(part, ".git:") {
+		if part == gitMetadataDir || strings.HasPrefix(part, "git~") || strings.HasPrefix(part, ".git:") {
 			return "", errors.New("worktree: move path addresses Git metadata")
 		}
 	}
 	return local, nil
 }
 
+const (
+	gitMetadataDir = ".git"
+	sshTransport   = "ssh"
+)
+
 func moveOriginProtocols(origin string, allowLoopbackHTTP bool) (string, error) {
 	scheme := "file"
 	if strings.Contains(origin, "://") {
 		parsed, err := url.Parse(origin)
-		if err != nil || parsed.Hostname() == "" {
+		if err != nil {
 			return "", &ErrMoveOriginTransportUnsupported{Scheme: "invalid"}
 		}
 		scheme = parsed.Scheme
+		if parsed.Hostname() == "" && (scheme == httpsScheme || scheme == sshTransport || scheme == "http") {
+			return "", &ErrMoveOriginTransportUnsupported{Scheme: "invalid"}
+		}
 		switch scheme {
-		case "https", "ssh":
+		case httpsScheme, sshTransport:
 			return "https:ssh", nil
 		case "http":
 			if allowLoopbackHTTP && parsed.Hostname() == "127.0.0.1" {
@@ -219,7 +227,7 @@ func (s *Service) CheckMovePrerequisites(
 		return MovePrerequisites{}, err
 	}
 	for _, oid := range candidates {
-		if kinds[oid].kind == "commit" {
+		if kinds[oid].kind == ExitPhaseCommit {
 			result.KnownCommits = append(result.KnownCommits, oid)
 			delete(kinds, oid)
 		}

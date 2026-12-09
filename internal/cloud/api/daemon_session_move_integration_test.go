@@ -72,16 +72,24 @@ type moveLabOptions struct {
 	targetUnregistered bool
 }
 
-func newMoveDaemonLab(t *testing.T, root string, wrap func(http.Handler) http.Handler, options ...moveLabOptions) moveDaemonLab {
+func newMoveDaemonLab(
+	t *testing.T,
+	root string,
+	wrap func(http.Handler) http.Handler,
+	options ...moveLabOptions,
+) moveDaemonLab {
 	t.Helper()
 	var settings moveLabOptions
 	if len(options) != 0 {
 		settings = options[0]
 	}
 	directory := &moveTestDirectory{keys: make(map[remoteproto.ComputerID]*remoteproto.JWK)}
-	fixture := newAuthFixtureWithReplica(t, func(t *testing.T, cfg cloud.Config, register func(*cloud.App)) *remotetest.Replica {
-		return remotetest.StartLocalReplicaWithHandler(t, cfg, register, directory.handler)
-	})
+	fixture := newAuthFixtureWithReplica(
+		t,
+		func(t *testing.T, cfg cloud.Config, register func(*cloud.App)) *remotetest.Replica {
+			return remotetest.StartLocalReplicaWithHandler(t, cfg, register, directory.handler)
+		},
+	)
 	targetOptions := append([]daemon.Option{daemon.WithMoveLoopbackHTTP()}, settings.daemonOptions...)
 	if wrap != nil {
 		targetOptions = append(targetOptions, daemon.WithRemoteTunnelMiddleware(wrap))
@@ -107,7 +115,13 @@ func newMoveDaemonLab(t *testing.T, root string, wrap func(http.Handler) http.Ha
 	if settings.sourceACP != nil {
 		settings.sourceACP(sourceHome)
 	}
-	source, sourceKeys := startMoveComputer(t, fixture, sourceHome, settings.sourceACP == nil, daemonAccountBoot{options: sourceOptions, edit: phaseEdit})
+	source, sourceKeys := startMoveComputer(
+		t,
+		fixture,
+		sourceHome,
+		settings.sourceACP == nil,
+		daemonAccountBoot{options: sourceOptions, edit: phaseEdit},
+	)
 	sourceDevice := sourceAccount.Status().Profile.Device.ID
 	sourceID := linkSessionComputer(t, source)
 	targetID := linkSessionComputer(t, target)
@@ -136,7 +150,13 @@ func movePhaseEdit(timeout string) func(*config.OverlayEditor) error {
 	}
 }
 
-func startMoveComputer(t *testing.T, fixture authFixture, home string, acp bool, boot daemonAccountBoot) (daemonAccountFixture, *daemonAccountKeyring) {
+func startMoveComputer(
+	t *testing.T,
+	fixture authFixture,
+	home string,
+	acp bool,
+	boot daemonAccountBoot,
+) (daemonAccountFixture, *daemonAccountKeyring) {
 	t.Helper()
 	if acp {
 		configureComputerACP(t, home)
@@ -149,7 +169,10 @@ func startMoveComputer(t *testing.T, fixture authFixture, home string, acp bool,
 	return host, keys
 }
 
-func (lab moveDaemonLab) controller(t *testing.T, home, phaseTimeout string) (daemonAccountFixture, *daemonAccountKeyring) {
+func (lab moveDaemonLab) controller(
+	t *testing.T,
+	home, phaseTimeout string,
+) (daemonAccountFixture, *daemonAccountKeyring) {
 	t.Helper()
 	host, keys := startMoveComputer(t, lab.cloud, home, false, daemonAccountBoot{edit: movePhaseEdit(phaseTimeout)})
 	linkSessionComputer(t, host)
@@ -274,7 +297,11 @@ func (lab moveDaemonLab) session(t *testing.T, name string) string {
 	return lab.createSession(t, name, nil).ID
 }
 
-func (lab moveDaemonLab) createSession(t *testing.T, name string, checkout *contract.NewSessionWorktreeRequest) contract.SessionPayload {
+func (lab moveDaemonLab) createSession(
+	t *testing.T,
+	name string,
+	checkout *contract.NewSessionWorktreeRequest,
+) contract.SessionPayload {
 	t.Helper()
 	reply := lab.source.uds(t, http.MethodPost, controllerSessions, contract.CreateSessionRequest{
 		Scope: "workspace", Workspace: lab.sourceWorkspace, AgentName: computerFixtureAgent, Name: name,
@@ -312,13 +339,18 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 		terminalServices := make(chan terminal.Manager, 2)
 		monitorServices := make(chan *monitor.Service, 2)
 		lab := newMoveDaemonLab(t, filepath.Join(root, "happy"), nil, moveLabOptions{
-			daemonOptions: []daemon.Option{daemon.WithMoveFixtureRuntime(moveFixtureForge{}, func(manager terminal.Manager) {
-				terminalServices <- manager
-			}, func(service *monitor.Service) {
-				monitorServices <- service
-			})},
+			daemonOptions: []daemon.Option{
+				daemon.WithMoveFixtureRuntime(moveFixtureForge{}, func(manager terminal.Manager) {
+					terminalServices <- manager
+				}, func(service *monitor.Service) {
+					monitorServices <- service
+				}),
+			},
 			targetEdit: func(editor *config.OverlayEditor) error {
-				return editor.SetValue([]string{"worktrees", "setup_command"}, "cat notes.txt >> "+strconv.Quote(setupLog))
+				return editor.SetValue(
+					[]string{"worktrees", "setup_command"},
+					"cat notes.txt >> "+strconv.Quote(setupLog),
+				)
 			},
 		})
 		identity := lab.target.uds(t, http.MethodGet, "/api/status/identity", nil)
@@ -333,9 +365,18 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 		origin := strings.TrimSpace(runMoveGit(t, lab.targetProject, "remote", "get-url", "origin"))
 		runMoveGit(t, filepath.Dir(other), "clone", origin, other)
 		otherWorkspace := registerOperatorWorkspace(t, lab.target, other)
-		sourceInfo := lab.createSession(t, "Move with indexed changes", &contract.NewSessionWorktreeRequest{Name: "move-topic"})
+		sourceInfo := lab.createSession(
+			t,
+			"Move with indexed changes",
+			&contract.NewSessionWorktreeRequest{Name: "move-topic"},
+		)
 		id := sourceInfo.ID
-		sourceCheckout := lab.source.uds(t, http.MethodGet, "/api/workspaces/"+lab.sourceWorkspace+"/worktrees/"+sourceInfo.WorktreeID, nil)
+		sourceCheckout := lab.source.uds(
+			t,
+			http.MethodGet,
+			"/api/workspaces/"+lab.sourceWorkspace+"/worktrees/"+sourceInfo.WorktreeID,
+			nil,
+		)
 		sourceCheckout.expect(t, http.StatusOK, sourceInfo.WorktreeID)
 		sourcePath := authJSON[contract.WorktreeResponse](t, sourceCheckout).Worktree.Path
 		branch := strings.TrimSpace(runMoveGit(t, sourcePath, "branch", "--show-current"))
@@ -343,7 +384,11 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 			t.Fatal(err)
 		}
 		runMoveGit(t, sourcePath, "add", "notes.txt")
-		if err := os.WriteFile(filepath.Join(sourcePath, "notes.txt"), []byte("staged and unstaged\n"), 0o600); err != nil {
+		if err := os.WriteFile(
+			filepath.Join(sourcePath, "notes.txt"),
+			[]byte("staged and unstaged\n"),
+			0o600,
+		); err != nil {
 			t.Fatal(err)
 		}
 		wantIndex := runMoveGit(t, sourcePath, "show", ":notes.txt")
@@ -366,14 +411,24 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 		if otherWorkspace < wantWorkspace {
 			wantWorkspace, wantPath = otherWorkspace, other
 		}
-		if project := preview.Targets[0].Project; project == nil || project.WorkspaceID != wantWorkspace || project.Path != wantPath {
+		if project := preview.Targets[0].Project; project == nil || project.WorkspaceID != wantWorkspace ||
+			project.Path != wantPath {
 			t.Fatalf("matched target = %+v, want %s at %s", project, wantWorkspace, wantPath)
 		}
 		lab.targetWorkspace = wantWorkspace
 		var stdout, stderr bytes.Buffer
-		code := cli.ExecuteContext(t.Context(), []string{"session", "move-to-computer", id, "--to", string(lab.targetID), "--yes", "--json"}, &stdout, &stderr)
+		code := cli.ExecuteContext(
+			t.Context(),
+			[]string{"session", "move-to-computer", id, "--to", string(lab.targetID), "--yes", "--json"},
+			&stdout,
+			&stderr,
+		)
 		var move contract.ComputerMoveStatusResponse
-		if err := json.Unmarshal(stdout.Bytes(), &move); err != nil || code != 0 || move.Phase != "moved" || move.Attempt != 1 {
+		if err := json.Unmarshal(
+			stdout.Bytes(),
+			&move,
+		); err != nil || code != 0 || move.Phase != "moved" ||
+			move.Attempt != 1 {
 			t.Fatalf("move exit %d, stdout %s, stderr %s, decode %v", code, &stdout, &stderr, err)
 		}
 		status := lab.source.request(t, http.MethodGet, fixtureMovePath+"/"+move.MoveID, nil)
@@ -388,7 +443,11 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 		tool.expect(t, http.StatusOK, move.MoveID)
 		toolResponse := authJSON[contract.ToolInvokeResponse](t, tool)
 		var fromTool contract.ComputerMoveStatusResponse
-		if err := json.Unmarshal(toolResponse.Result.Structured, &fromTool); err != nil || fromTool.Target.SessionID != move.Target.SessionID {
+		if err := json.Unmarshal(
+			toolResponse.Result.Structured,
+			&fromTool,
+		); err != nil ||
+			fromTool.Target.SessionID != move.Target.SessionID {
 			t.Fatalf("native status = %+v, %v", fromTool, err)
 		}
 		if fromHTTP.Target.SessionID != move.Target.SessionID || move.StagedFiles != 1 || move.UnstagedFiles != 1 {
@@ -446,7 +505,11 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 		}
 		if move.SourceWorktree == nil || move.SourceWorktree.Disposition != "removed" ||
 			!move.RetainedUntil.Equal(lab.cloud.clock.Now().Add(config.DefaultSessionMoveConfig().Retention)) {
-			t.Fatalf("source worktree disposition or bundle retention = %+v, %v", move.SourceWorktree, move.RetainedUntil)
+			t.Fatalf(
+				"source worktree disposition or bundle retention = %+v, %v",
+				move.SourceWorktree,
+				move.RetainedUntil,
+			)
 		}
 		if _, err := os.Stat(sourcePath); !os.IsNotExist(err) {
 			t.Fatalf("snapshot-matching source still exists: %v", err)
@@ -455,12 +518,14 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 		if data := readMoveBundle(t, lab, id, move.MoveID, 1); len(data) == 0 {
 			t.Fatal("retained bundle is empty")
 		}
-		lab.source.uds(t, http.MethodPost, fixtureMovePath+"/"+move.MoveID+"/cancel", nil).expect(t, http.StatusConflict, "move_committed")
+		lab.source.uds(t, http.MethodPost, fixtureMovePath+"/"+move.MoveID+"/cancel", nil).
+			expect(t, http.StatusConflict, "move_committed")
 		lab.source.uds(t, http.MethodGet, controllerSessions+"/"+id+"/transcript", nil).
 			expect(t, http.StatusOK, "transcript_marker.session_moved")
 		testutil.Eventually(t, "target receives the divider and continuation prompt", 12*time.Second, func() bool {
 			reply := lab.target.uds(t, http.MethodGet, controllerSessions+"/"+move.Target.SessionID+"/transcript", nil)
-			return reply.StatusCode == http.StatusOK && bytes.Contains(reply.body, []byte("transcript_marker.session_moved")) &&
+			return reply.StatusCode == http.StatusOK &&
+				bytes.Contains(reply.body, []byte("transcript_marker.session_moved")) &&
 				bytes.Contains(reply.body, []byte("Check the moved changes first."))
 		})
 		assertCommittedMoveReplay(t, lab, move.MoveID, id)
@@ -498,7 +563,10 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 			t.Fatal("the wake trigger did not get a terminal")
 		}
 		createMoveMonitor(t, lab.source, lab.sourceWorkspace, id, map[string]any{
-			"kind": "terminal", "description": "Wake deferred by the move", "terminal_id": *wake.TerminalID, "until": "exit",
+			"kind":        "terminal",
+			"description": "Wake deferred by the move",
+			"terminal_id": *wake.TerminalID,
+			"until":       "exit",
 		})
 		start := lab.source.uds(t, http.MethodPost, fixtureMovePath, lab.request(id, "cancel"))
 		start.expect(t, http.StatusAccepted, "move_id")
@@ -527,10 +595,12 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 		testutil.Eventually(t, "source receives the deferred monitor wake after resume", 15*time.Second, func() bool {
 			items := readMoveMonitors(t, lab.source, lab.sourceWorkspace, id)
 			log := lab.source.uds(t, http.MethodGet, controllerSessions+"/"+id+"/transcript", nil)
-			return len(items) == 1 && items[0].Status == "fired" && bytes.Contains(log.body, []byte("Wake deferred by the move"))
+			return len(items) == 1 && items[0].Status == "fired" &&
+				bytes.Contains(log.body, []byte("Wake deferred by the move"))
 		})
 		assertMoveSourceWritable(t, lab, id)
-		lab.target.uds(t, http.MethodGet, controllerSessions+"/"+target.Row.TargetSessionID, nil).expect(t, http.StatusNotFound, "")
+		lab.target.uds(t, http.MethodGet, controllerSessions+"/"+target.Row.TargetSessionID, nil).
+			expect(t, http.StatusNotFound, "")
 		if got := runMoveGit(t, lab.targetProject, "for-each-ref", "refs/heads"); got != branches {
 			t.Fatalf("target branch changed after abort: %s", got)
 		}
@@ -565,7 +635,11 @@ func TestDaemonSessionMoveAbortBeforePrepare(t *testing.T) {
 				if pending.Phase != "abort_unverified" || pending.TargetSessionID != "" || pending.DecisionToken == "" {
 					t.Fatalf("unverified tombstone = %+v", pending)
 				}
-				replayMovePayload(t, lab, payload).expect(t, http.StatusServiceUnavailable, "move_source_key_unavailable")
+				replayMovePayload(
+					t,
+					lab,
+					payload,
+				).expect(t, http.StatusServiceUnavailable, "move_source_key_unavailable")
 				lab.directory.unavailable.Store(false)
 			}
 			replayMovePayload(t, lab, payload).expect(t, http.StatusConflict, "move_aborted")
@@ -619,7 +693,10 @@ func (moveFixtureForge) ResolvePullRequest(_ context.Context, spec monitor.Spec)
 	return monitor.PullRequestTarget{WorkspaceID: spec.WorkspaceID, RepoKey: "fixture/repo", Branch: spec.Branch}, nil
 }
 
-func (moveFixtureForge) ReadPullRequest(context.Context, monitor.PullRequestTarget) (monitor.PullRequestObservation, error) {
+func (moveFixtureForge) ReadPullRequest(
+	context.Context,
+	monitor.PullRequestTarget,
+) (monitor.PullRequestObservation, error) {
 	return monitor.PullRequestObservation{
 		Lookup: monitor.PullRequestFound, Number: 42, State: "open", Head: "fixture-head",
 		URL: "https://forge.test/fixture/repo/pull/42", Checks: &monitor.PullRequestChecks{Pending: 1},
@@ -629,9 +706,18 @@ func (moveFixtureForge) ReadPullRequest(context.Context, monitor.PullRequestTarg
 func startMoveFixtureWriter(t *testing.T, manager terminal.Manager, owner contract.SessionPayload) terminal.Handle {
 	t.Helper()
 	cmd, err := manager.Exec(t.Context(), terminal.ExecRequest{
-		WS: owner.WorkspaceID, Worktree: owner.WorktreeID, YieldMs: 250, Visible: true,
-		Command: "sh", Args: []string{"-c", "printf 'dev server ready\\n'; exec sleep 300"},
-		Actor: terminal.Actor{Kind: terminal.ActorKindSystem, ID: "move-fixture", ProfileID: owner.ProfileID, SessionID: owner.ID},
+		WS:       owner.WorkspaceID,
+		Worktree: owner.WorktreeID,
+		YieldMs:  250,
+		Visible:  true,
+		Command:  "sh",
+		Args:     []string{"-c", "printf 'dev server ready\\n'; exec sleep 300"},
+		Actor: terminal.Actor{
+			Kind:      terminal.ActorKindSystem,
+			ID:        "move-fixture",
+			ProfileID: owner.ProfileID,
+			SessionID: owner.ID,
+		},
 	})
 	if err != nil || cmd == nil || !cmd.StillRunning || cmd.TerminalID == nil {
 		t.Fatalf("start dev server: %+v, %v", cmd, err)
@@ -661,7 +747,11 @@ func createMoveMonitor(t *testing.T, host daemonAccountFixture, workspace, owner
 	invokeMoveTool(t, host, "monitor_create", workspace, owner, spec)
 }
 
-func readMoveMonitors(t *testing.T, host daemonAccountFixture, workspace, owner string) []contract.SessionMonitorPayload {
+func readMoveMonitors(
+	t *testing.T,
+	host daemonAccountFixture,
+	workspace, owner string,
+) []contract.SessionMonitorPayload {
 	t.Helper()
 	reply := host.uds(t, http.MethodGet, "/api/workspaces/"+workspace+"/sessions/"+owner+"/monitors", nil)
 	reply.expect(t, http.StatusOK, "")
@@ -692,7 +782,10 @@ type moveWirePayload struct {
 const moveReplayHeader = "X-Move-Fixture-Replay"
 
 func captureMovePayload(r *http.Request) (moveWirePayload, error) {
-	payload := moveWirePayload{contentType: r.Header.Get("Content-Type"), controller: r.Header.Get(sessionmove.ControllerHeader)}
+	payload := moveWirePayload{
+		contentType: r.Header.Get("Content-Type"),
+		controller:  r.Header.Get(sessionmove.ControllerHeader),
+	}
 	var err error
 	payload.raw, err = io.ReadAll(r.Body)
 	if err != nil {
@@ -740,7 +833,12 @@ func waitMoveFixture[T any](t *testing.T, input <-chan T, description string) T 
 	return testutil.Receive(t, description, 30*time.Second, input)
 }
 
-func readMovePeer(t *testing.T, host daemonAccountFixture, computer remoteproto.ComputerID, id string) sessionmove.Journal {
+func readMovePeer(
+	t *testing.T,
+	host daemonAccountFixture,
+	computer remoteproto.ComputerID,
+	id string,
+) sessionmove.Journal {
 	t.Helper()
 	reply := host.uds(t, http.MethodGet, bridgeAPI(computer, fixtureMovePath+"/peer/"+id), nil)
 	reply.expect(t, http.StatusOK, id)
@@ -845,7 +943,8 @@ func TestDaemonSessionMoveBundlePrerequisites(t *testing.T) {
 			if scenario.fetch == "failed" {
 				wantPrerequisite = base
 			}
-			if first.manifest.Attempt != 1 || first.manifest.MoveID != started.MoveID || first.manifest.Git.SelfContained ||
+			if first.manifest.Attempt != 1 || first.manifest.MoveID != started.MoveID ||
+				first.manifest.Git.SelfContained ||
 				!slices.Equal(first.manifest.Git.Prerequisites, []string{wantPrerequisite}) {
 				t.Fatalf("first bundle = %+v", first.manifest.Git)
 			}
@@ -856,7 +955,14 @@ func TestDaemonSessionMoveBundlePrerequisites(t *testing.T) {
 				return
 			}
 			firstBundle := readMoveBundle(t, lab, id, started.MoveID, 1)
-			if body := waitMoveFixture(t, missing, "missing prerequisite"); !strings.Contains(body, "move_bundle_prerequisite_missing") {
+			if body := waitMoveFixture(
+				t,
+				missing,
+				"missing prerequisite",
+			); !strings.Contains(
+				body,
+				"move_bundle_prerequisite_missing",
+			) {
 				t.Fatalf("attempt 1 refusal = %s", body)
 			}
 			second := waitMoveFixture(t, prepares, "second transfer")
@@ -873,12 +979,14 @@ func TestDaemonSessionMoveBundlePrerequisites(t *testing.T) {
 			}
 			close(release)
 			moved := lab.wait(t, started.MoveID, "moved")
-			lab.target.uds(t, http.MethodGet, controllerSessions+"/"+moved.Target.SessionID, nil).expect(t, http.StatusOK, `"state":"active"`)
+			lab.target.uds(t, http.MethodGet, controllerSessions+"/"+moved.Target.SessionID, nil).
+				expect(t, http.StatusOK, `"state":"active"`)
 			addAccountComputer(t, lab.target, lab.sourceID)
 			waitComputerRoute(t, lab.target, lab.sourceID, remoteproto.RouteDirect)
 			journal := readMovePeer(t, lab.target, lab.sourceID, started.MoveID)
 			decision, err := remoteproto.ReadMoveDecisionHint(journal.Row.DecisionToken)
-			if err != nil || decision.Decision != "commit" || decision.Attempt != 2 || decision.ManifestDigest != digest2 {
+			if err != nil || decision.Decision != "commit" || decision.Attempt != 2 ||
+				decision.ManifestDigest != digest2 {
 				t.Fatalf("signed decision = %+v, %v", decision, err)
 			}
 			replayMovePayload(t, lab, first).expect(t, http.StatusConflict, "move_conflict")
@@ -886,7 +994,11 @@ func TestDaemonSessionMoveBundlePrerequisites(t *testing.T) {
 	}
 }
 
-func startFixtureMove(t *testing.T, controller daemonAccountFixture, input contract.StartComputerMoveRequest) contract.StartComputerMoveResponse {
+func startFixtureMove(
+	t *testing.T,
+	controller daemonAccountFixture,
+	input contract.StartComputerMoveRequest,
+) contract.StartComputerMoveResponse {
 	t.Helper()
 	reply := controller.uds(t, http.MethodPost, fixtureMovePath, input)
 	reply.expect(t, http.StatusAccepted, "move_id")
@@ -940,7 +1052,14 @@ func TestDaemonSessionMoveSurfaceParity(t *testing.T) {
 		Attempt                   int64
 	}
 	facts := func(status contract.ComputerMoveStatusResponse) journalFacts {
-		return journalFacts{status.Source, status.Target, status.Phase, status.Branch, status.Controller, status.Attempt}
+		return journalFacts{
+			status.Source,
+			status.Target,
+			status.Phase,
+			status.Branch,
+			status.Controller,
+			status.Attempt,
+		}
 	}
 	var firstStart, firstCancel journalFacts
 	for _, surface := range []string{"HTTP", "CLI", "native tool"} {
@@ -987,7 +1106,8 @@ func TestDaemonSessionMoveSurfaceParity(t *testing.T) {
 			} else if facts(started) != firstStart {
 				t.Fatalf("start record = %+v, HTTP = %+v", facts(started), firstStart)
 			}
-			if surface == "native tool" && (native.Source != started.Source || native.Target.ComputerID != started.Target.ComputerID) {
+			if surface == "native tool" &&
+				(native.Source != started.Source || native.Target.ComputerID != started.Target.ComputerID) {
 				t.Fatalf("native start record = %+v, status = %+v", native, started)
 			}
 			var cancelled contract.CancelComputerMoveResponse
@@ -999,7 +1119,14 @@ func TestDaemonSessionMoveSurfaceParity(t *testing.T) {
 			case "CLI":
 				readMoveCLI(t, &cancelled, "cancel", accepted.MoveID)
 			case "native tool":
-				raw := invokeMoveTool(t, lab.source, "session_computer_move_cancel", "", "", map[string]string{"move_id": accepted.MoveID})
+				raw := invokeMoveTool(
+					t,
+					lab.source,
+					"session_computer_move_cancel",
+					"",
+					"",
+					map[string]string{"move_id": accepted.MoveID},
+				)
 				if err := json.Unmarshal(raw, &native); err != nil {
 					t.Fatal(err)
 				}
@@ -1057,7 +1184,8 @@ func TestDaemonSessionMoveCommitRecovery(t *testing.T) {
 		if before.Target.SessionID == "" {
 			t.Fatal("committed move has no prepared session")
 		}
-		lab.source.uds(t, http.MethodPost, accepted.StatusURL+"/cancel", nil).expect(t, http.StatusConflict, "move_committed")
+		lab.source.uds(t, http.MethodPost, accepted.StatusURL+"/cancel", nil).
+			expect(t, http.StatusConflict, "move_committed")
 		lab.source.stop()
 		allowActivation.Store(true)
 		lab.source, _ = startConfiguredDaemonAccount(t, lab.cloud, lab.sourceHome, daemonAccountBoot{
@@ -1100,7 +1228,13 @@ func TestDaemonSessionMovePeerScopes(t *testing.T) {
 			reply.expect(t, http.StatusForbidden, "remote_scope_denied")
 			failure := authJSON[contract.ErrorPayload](t, reply)
 			if failure.Details["scope"] != probe.scope {
-				t.Fatalf("scope for %s %s = %q, want %q", probe.method, probe.path, failure.Details["scope"], probe.scope)
+				t.Fatalf(
+					"scope for %s %s = %q, want %q",
+					probe.method,
+					probe.path,
+					failure.Details["scope"],
+					probe.scope,
+				)
 			}
 		}
 		lab.source.uds(t, http.MethodGet, peer+moveID, nil).expect(t, http.StatusNotFound, "move_not_found")
@@ -1180,7 +1314,8 @@ func TestDaemonSessionMoveActivatesWithSourceOffline(t *testing.T) {
 			}
 			active := readMovePeer(t, controller, lab.targetID, move.MoveID).Row
 			if active.TargetSessionID != prepared.TargetSessionID || active.PreparedReceiptJSON != prepared.PreparedReceiptJSON ||
-				active.DecisionToken != source.DecisionToken || active.Phase != "active" {
+				active.DecisionToken != source.DecisionToken ||
+				active.Phase != "active" {
 				t.Fatalf("active journal = %+v", active)
 			}
 			assertMoveContinuationOnce(t, lab, active.TargetSessionID)
@@ -1222,8 +1357,17 @@ func TestDaemonSessionMoveRefusesInvalidSigningKey(t *testing.T) {
 			changeKey <- func() { lab.directory.override(lab.sourceID, key) }
 			id := lab.session(t, "Refuse a stale signing key")
 			started := startFixtureMove(t, lab.source, lab.request(id, "invalid-key"))
-			waitMoveFixture(t, prepared, "prepare with the invalid key").expect(t, http.StatusConflict, "move_source_key_invalid")
-			if stopped := lab.wait(t, started.MoveID, "aborted"); stopped.Error == nil || stopped.Error.Code != "move_source_key_invalid" {
+			waitMoveFixture(
+				t,
+				prepared,
+				"prepare with the invalid key",
+			).expect(t, http.StatusConflict, "move_source_key_invalid")
+			if stopped := lab.wait(
+				t,
+				started.MoveID,
+				"aborted",
+			); stopped.Error == nil ||
+				stopped.Error.Code != "move_source_key_invalid" {
 				t.Fatalf("move refusal = %+v", stopped.Error)
 			}
 			assertMoveSourceWritable(t, lab, id)
@@ -1339,7 +1483,8 @@ func TestDaemonSessionMoveSourceDeadline(t *testing.T) {
 			}
 			assertMoveTargetHidden(t, lab, prepared.TargetSessionID)
 			assertMoveSourceWritable(t, lab, id)
-			observer.uds(t, http.MethodPost, move.StatusURL+"/cancel", nil).expect(t, http.StatusOK, `"phase":"aborted"`)
+			observer.uds(t, http.MethodPost, move.StatusURL+"/cancel", nil).
+				expect(t, http.StatusOK, `"phase":"aborted"`)
 			target := waitMovePeerPhase(t, observer, lab.targetID, move.MoveID, "aborted").Row
 			if target.DecisionToken != aborted.DecisionToken {
 				t.Fatal("replacement controller did not deliver the recorded abort")
@@ -1420,7 +1565,11 @@ func TestDaemonSessionMoveSourceDeadline(t *testing.T) {
 
 type moveFixtureSetup struct{ started, release string }
 
-func newMoveDeadlineLab(t *testing.T, root string, wrap func(http.Handler) http.Handler) (moveDaemonLab, moveFixtureSetup) {
+func newMoveDeadlineLab(
+	t *testing.T,
+	root string,
+	wrap func(http.Handler) http.Handler,
+) (moveDaemonLab, moveFixtureSetup) {
 	t.Helper()
 	dir := t.TempDir()
 	setup := moveFixtureSetup{started: filepath.Join(dir, "started"), release: filepath.Join(dir, "release")}
@@ -1444,7 +1593,12 @@ func (s moveFixtureSetup) finish(t *testing.T) {
 	}
 }
 
-func startRemoteFixtureMove(t *testing.T, lab moveDaemonLab, controller daemonAccountFixture, name string) (string, contract.StartComputerMoveResponse) {
+func startRemoteFixtureMove(
+	t *testing.T,
+	lab moveDaemonLab,
+	controller daemonAccountFixture,
+	name string,
+) (string, contract.StartComputerMoveResponse) {
 	t.Helper()
 	id := lab.session(t, name)
 	input := lab.request(id, "remote-controller")
@@ -1452,7 +1606,12 @@ func startRemoteFixtureMove(t *testing.T, lab moveDaemonLab, controller daemonAc
 	return id, startFixtureMove(t, controller, input)
 }
 
-func waitMovePeerPhase(t *testing.T, host daemonAccountFixture, computer remoteproto.ComputerID, id, phase string) sessionmove.Journal {
+func waitMovePeerPhase(
+	t *testing.T,
+	host daemonAccountFixture,
+	computer remoteproto.ComputerID,
+	id, phase string,
+) sessionmove.Journal {
 	t.Helper()
 	var result sessionmove.Journal
 	testutil.Eventually(t, "peer move phase "+phase, 30*time.Second, func() bool {
@@ -1466,7 +1625,11 @@ func waitMovePeerPhase(t *testing.T, host daemonAccountFixture, computer remotep
 	return result
 }
 
-func waitMoveControllerPhase(t *testing.T, host daemonAccountFixture, id, phase string) contract.ComputerMoveStatusResponse {
+func waitMoveControllerPhase(
+	t *testing.T,
+	host daemonAccountFixture,
+	id, phase string,
+) contract.ComputerMoveStatusResponse {
 	t.Helper()
 	return (moveDaemonLab{source: host}).wait(t, id, phase)
 }
@@ -1487,9 +1650,10 @@ func assertMoveContinuationOnce(t *testing.T, lab moveDaemonLab, id string) {
 		reply.expect(t, http.StatusOK, "")
 		count := 0
 		for _, entry := range authJSON[contract.SessionTranscriptResponse](t, reply).Entries {
-			if entry.Message.Role == "user" && slices.ContainsFunc(entry.Message.Parts, func(part transcript.UIMessagePart) bool {
-				return part.Type == "text" && strings.Contains(part.Text, "Check the moved changes first.")
-			}) {
+			if entry.Message.Role == "user" &&
+				slices.ContainsFunc(entry.Message.Parts, func(part transcript.UIMessagePart) bool {
+					return part.Type == "text" && strings.Contains(part.Text, "Check the moved changes first.")
+				}) {
 				count++
 			}
 		}
@@ -1517,8 +1681,12 @@ func assertCommittedMoveReplay(t *testing.T, lab moveDaemonLab, moveID, sessionI
 	sessionPath := "/api/workspaces/" + lab.sourceWorkspace + "/sessions/" + sessionID
 	lab.source.uds(t, http.MethodDelete, sessionPath, nil).expect(t, http.StatusNoContent, "")
 	replayed := lab.target.uds(t, http.MethodPost, fromTarget+"/decide", sessionmove.DecideRequest{
-		PeerRequest: sessionmove.PeerRequest{Protocol: remoteproto.SessionMoveProtocol, ControllerID: string(lab.targetID)},
-		Decision:    "commit", PreparedReceipt: receipt,
+		PeerRequest: sessionmove.PeerRequest{
+			Protocol:     remoteproto.SessionMoveProtocol,
+			ControllerID: string(lab.targetID),
+		},
+		Decision:        "commit",
+		PreparedReceipt: receipt,
 	})
 	replayed.expect(t, http.StatusOK, "commit")
 	if result := authJSON[sessionmove.DecisionResponse](t, replayed); result.Token != source.DecisionToken {
@@ -1528,8 +1696,11 @@ func assertCommittedMoveReplay(t *testing.T, lab moveDaemonLab, moveID, sessionI
 
 	fromSource := bridgeAPI(lab.targetID, fixtureMovePath+"/peer/"+moveID+"/activate")
 	delivery := sessionmove.DecisionDelivery{
-		PeerRequest: sessionmove.PeerRequest{Protocol: remoteproto.SessionMoveProtocol, ControllerID: string(lab.sourceID)},
-		Token:       source.DecisionToken,
+		PeerRequest: sessionmove.PeerRequest{
+			Protocol:     remoteproto.SessionMoveProtocol,
+			ControllerID: string(lab.sourceID),
+		},
+		Token: source.DecisionToken,
 	}
 	first := lab.source.uds(t, http.MethodPost, fromSource, delivery)
 	first.expect(t, http.StatusOK, receipt.SessionID)

@@ -2,6 +2,7 @@ package session
 
 import (
 	"errors"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"strings"
 	"testing"
 
@@ -94,7 +95,7 @@ func TestConfirmedSessionMoveRequest(t *testing.T) {
 		{"Should mark the card moved when commit archives the source", "commit", "", "moved", ""},
 		{"Should mark an ordinary abort failed with its error code", "abort", "move_bundle_too_large", "failed", "move_bundle_too_large"},
 		{"Should dismiss the card after an operator cancels", "abort", "", "dismissed", ""},
-		{"Should dismiss by input when human ingress cancels the move", "abort", "move_cancelled_by_input", "dismissed_by_input", ""},
+		{"Should dismiss by input when human ingress cancels the move", "abort", remoteproto.MoveCanceledByInputCode, "dismissed_by_input", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -124,9 +125,14 @@ func TestConfirmedSessionMoveRequest(t *testing.T) {
 				requireMoveOK(t, err)
 				requireMoveEqual(t, request.ContinuationPrompt, manifest.ContinuationPrompt)
 				decision.PreparedReceipt = MovePreparedReceipt{
-					MoveID: export.MoveID, ComputerID: export.TargetComputerID, SessionID: "sess-target",
-					Attempt: export.Attempt, ManifestDigest: export.PayloadDigest, SourceSigningKID: export.SourceSigningKID,
-					ProfileID: manifest.Target.ProfileID, PolicyDigest: manifest.PolicyDigest,
+					MoveID:           export.MoveID,
+					ComputerID:       export.TargetComputerID,
+					SessionID:        "sess-target",
+					Attempt:          export.Attempt,
+					ManifestDigest:   export.PayloadDigest,
+					SourceSigningKID: export.SourceSigningKID,
+					ProfileID:        manifest.Target.ProfileID,
+					PolicyDigest:     manifest.PolicyDigest,
 				}
 			}
 			_, err = moves.Decide(ctx, input.MoveID, decision)

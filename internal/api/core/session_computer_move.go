@@ -73,7 +73,11 @@ func computerMoveRequestPayload(req *store.SessionMoveRequest) *contract.Compute
 		Status: req.Status, MoveID: req.MoveID, CreatedAt: req.CreatedAt,
 	}
 	if req.ComputerID != "" {
-		payload.Computer = &contract.ComputerMoveRequestComputerPayload{ID: req.ComputerID, Name: req.ComputerName, Status: req.ComputerStatus}
+		payload.Computer = &contract.ComputerMoveRequestComputerPayload{
+			ID:     req.ComputerID,
+			Name:   req.ComputerName,
+			Status: req.ComputerStatus,
+		}
 	}
 	return payload
 }

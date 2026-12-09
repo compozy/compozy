@@ -8,6 +8,11 @@ import (
 	"time"
 )
 
+const (
+	sessionMoveConfigKey = "move"
+	sessionConfigKey     = "session"
+)
+
 // SessionMoveConfig controls computer move limits on this daemon.
 type SessionMoveConfig struct {
 	MaxBundleBytes     int64         `toml:"max_bundle_bytes"`
@@ -27,7 +32,17 @@ func DefaultSessionMoveConfig() SessionMoveConfig {
 		PhaseTimeout:       10 * time.Minute,
 		WriterStopTimeout:  10 * time.Second,
 		CloneRoot:          "~/Code",
-		IgnoredRegenerable: []string{"node_modules", ".venv", "venv", "target", "dist", "build", ".next", ".turbo", ".cache"},
+		IgnoredRegenerable: []string{
+			"node_modules",
+			".venv",
+			"venv",
+			"target",
+			"dist",
+			"build",
+			".next",
+			".turbo",
+			".cache",
+		},
 	}
 }
 
@@ -58,7 +73,8 @@ func (c SessionMoveConfig) Validate() error {
 		return fmt.Errorf("session.move.clone_root must be absolute after home expansion")
 	}
 	for _, folder := range c.IgnoredRegenerable {
-		if strings.TrimSpace(folder) == "" || folder == "." || folder == ".." || strings.ContainsAny(folder, "/\\\x00") {
+		if strings.TrimSpace(folder) == "" || folder == "." || folder == ".." ||
+			strings.ContainsAny(folder, "/\\\x00") {
 			return fmt.Errorf("session.move.ignored_regenerable contains an invalid folder name %q", folder)
 		}
 	}

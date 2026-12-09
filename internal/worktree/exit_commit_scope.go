@@ -173,7 +173,7 @@ func validateCommitPath(root, path string) error {
 	}
 	current := root
 	for component := range strings.SplitSeq(filepath.ToSlash(path), "/") {
-		if component == ".git" {
+		if component == gitMetadataDir {
 			return refusal(ErrExitActionInvalid, "Git metadata cannot be committed.")
 		}
 		current = filepath.Join(current, component)
@@ -233,7 +233,7 @@ func (s *Service) runSelectedExitCommit(
 	if strings.TrimSpace(message) == "" {
 		message = fmt.Sprintf("Update %d files", len(scope.IncludePaths))
 	}
-	args := append([]string{gitLiteralPathspecs, "commit", "--only", "-m", message, "--"}, scope.IncludePaths...)
+	args := append([]string{gitLiteralPathspecs, ExitPhaseCommit, "--only", "-m", message, "--"}, scope.IncludePaths...)
 	stdout, stderr, err := s.runExitCommitArgs(ctx, operation, action, item.Path, args...)
 	if err != nil {
 		step.Output = exitCommandOutput(stdout, stderr, err)

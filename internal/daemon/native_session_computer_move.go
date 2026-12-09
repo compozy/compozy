@@ -13,21 +13,42 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
-func (n *daemonNativeTools) moveToolCoordinator(ctx context.Context, scope toolspkg.Scope, req toolspkg.CallRequest, mutation bool) (*sessionmove.Coordinator, error) {
+func (n *daemonNativeTools) moveToolCoordinator(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	req toolspkg.CallRequest,
+	mutation bool,
+) (*sessionmove.Coordinator, error) {
 	if mutation {
 		_, remote := remotehost.PrincipalFromContext(ctx)
 		_, app := core.AppTokenFromContext(ctx)
 		if remote || app || !scope.Operator || scope.SessionID != "" {
-			return nil, nativeComputerToolError(req.ToolID, "move_operator_only", "Only the local operator can move a session.", http.StatusForbidden, nil)
+			return nil, nativeComputerToolError(
+				req.ToolID,
+				"move_operator_only",
+				"Only the local operator can move a session.",
+				http.StatusForbidden,
+				nil,
+			)
 		}
 	}
 	if n.deps.MoveCoordinator == nil {
-		return nil, nativeComputerToolError(req.ToolID, "move_target_not_admitting", "Session moves are unavailable.", http.StatusServiceUnavailable, nil)
+		return nil, nativeComputerToolError(
+			req.ToolID,
+			"move_target_not_admitting",
+			"Session moves are unavailable.",
+			http.StatusServiceUnavailable,
+			nil,
+		)
 	}
 	return n.deps.MoveCoordinator, nil
 }
 
-func (n *daemonNativeTools) startComputerMove(ctx context.Context, scope toolspkg.Scope, req toolspkg.CallRequest) (toolspkg.ToolResult, error) {
+func (n *daemonNativeTools) startComputerMove(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	req toolspkg.CallRequest,
+) (toolspkg.ToolResult, error) {
 	coordinator, err := n.moveToolCoordinator(ctx, scope, req, true)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
@@ -55,7 +76,11 @@ func (n *daemonNativeTools) startComputerMove(ctx context.Context, scope toolspk
 	return structuredResult(result, "Started session move")
 }
 
-func (n *daemonNativeTools) statusComputerMove(ctx context.Context, scope toolspkg.Scope, req toolspkg.CallRequest) (toolspkg.ToolResult, error) {
+func (n *daemonNativeTools) statusComputerMove(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	req toolspkg.CallRequest,
+) (toolspkg.ToolResult, error) {
 	coordinator, err := n.moveToolCoordinator(ctx, scope, req, false)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
@@ -87,7 +112,11 @@ func (n *daemonNativeTools) statusComputerMove(ctx context.Context, scope toolsp
 	return structuredResult(result, "Read session move")
 }
 
-func (n *daemonNativeTools) cancelComputerMove(ctx context.Context, scope toolspkg.Scope, req toolspkg.CallRequest) (toolspkg.ToolResult, error) {
+func (n *daemonNativeTools) cancelComputerMove(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	req toolspkg.CallRequest,
+) (toolspkg.ToolResult, error) {
 	coordinator, err := n.moveToolCoordinator(ctx, scope, req, true)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
@@ -113,26 +142,30 @@ func (n *daemonNativeTools) cancelComputerMove(ctx context.Context, scope toolsp
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeComputerMoveError(req.ToolID, err)
 	}
-	return structuredResult(result, "Cancelled session move")
+	return structuredResult(result, "Canceled session move")
 }
 
 func nativeComputerMoveError(id toolspkg.ToolID, err error) error {
 	failure := sessionmove.Failure(err)
 	result := nativeComputerToolError(id, toolspkg.ErrorCode(failure.Code), failure.Message, failure.Status, err)
+	var details map[string]any
 	switch failure.Code {
 	case "computer_not_found":
 		if failure.Computers != nil {
-			computers, _ := json.Marshal(failure.Computers)
-			result.RemoteDetails = map[string]stdjson.RawMessage{"computers": computers}
+			details = map[string]any{computersField: failure.Computers}
 		}
 	case "move_writers_changed":
-		writers, _ := json.Marshal(failure.Writers)
-		revision, _ := json.Marshal(failure.WritersRevision)
-		result.RemoteDetails = map[string]stdjson.RawMessage{"writers": writers, "writers_revision": revision}
+		details = map[string]any{"writers": failure.Writers, "writers_revision": failure.WritersRevision}
 	case "move_request_closed":
-		status, _ := json.Marshal(failure.ComputerMoveRefusal.Status)
-		superseded, _ := json.Marshal(failure.SupersededBy)
-		result.RemoteDetails = map[string]stdjson.RawMessage{"status": status, "superseded_by": superseded}
+		details = map[string]any{daemonStatusField: failure.ComputerMoveRefusal.Status, "superseded_by": failure.SupersededBy}
+	}
+	if len(details) > 0 {
+		result.RemoteDetails = make(map[string]stdjson.RawMessage, len(details))
+		for key, value := range details {
+			if encoded, encodeErr := json.Marshal(value); encodeErr == nil {
+				result.RemoteDetails[key] = encoded
+			}
+		}
 	}
 	return result
 }

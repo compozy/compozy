@@ -21,6 +21,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/daemon"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/sessionmove"
 	"github.com/compozy/compozy/internal/testutil"
 )
@@ -30,7 +31,10 @@ type returnMoveHook struct {
 	action   string
 }
 
-func observeReturnDecision(hook *atomic.Pointer[returnMoveHook], requests *atomic.Int64) func(http.Handler) http.Handler {
+func observeReturnDecision(
+	hook *atomic.Pointer[returnMoveHook],
+	requests *atomic.Int64,
+) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !strings.HasPrefix(r.URL.Path, sessionmove.PeerPath+"/") {
@@ -70,7 +74,11 @@ func observeReturnDecision(hook *atomic.Pointer[returnMoveHook], requests *atomi
 				_, _ = w.Write([]byte(`{"code":"move_conflict","error":"fixture refused the commit"}`))
 				return
 			case "edit":
-				if err := os.WriteFile(filepath.Join(pending.checkout, "notes.txt"), []byte("changed after detach\n"), 0o600); err != nil {
+				if err := os.WriteFile(
+					filepath.Join(pending.checkout, "notes.txt"),
+					[]byte("changed after detach\n"),
+					0o600,
+				); err != nil {
 					http.Error(w, err.Error(), http.StatusInternalServerError)
 					return
 				}
@@ -105,7 +113,10 @@ func TestDaemonSessionMoveReturnChain(t *testing.T) {
 			lab := newMoveDaemonLab(t, t.TempDir(), trackTarget)
 			var hook atomic.Pointer[returnMoveHook]
 			third, _ := startMoveComputer(t, lab.cloud, filepath.Join(t.TempDir(), "third"), true, daemonAccountBoot{
-				options: []daemon.Option{daemon.WithMoveLoopbackHTTP(), daemon.WithRemoteTunnelMiddleware(observeReturnDecision(&hook, &thirdRequests))},
+				options: []daemon.Option{
+					daemon.WithMoveLoopbackHTTP(),
+					daemon.WithRemoteTunnelMiddleware(observeReturnDecision(&hook, &thirdRequests)),
+				},
 			})
 			thirdID := linkSessionComputer(t, third)
 			addAccountComputer(t, lab.source, thirdID)
@@ -134,7 +145,12 @@ func TestDaemonSessionMoveReturnChain(t *testing.T) {
 			if targetRequests.Load() <= bRequests || thirdRequests.Load() == 0 {
 				t.Fatal("controller did not use the direct bridge to both peers for B to C")
 			}
-			resolve := lab.source.uds(t, http.MethodGet, fixtureMovePath+"/resolve?session_id="+url.QueryEscape(item.ID), nil)
+			resolve := lab.source.uds(
+				t,
+				http.MethodGet,
+				fixtureMovePath+"/resolve?session_id="+url.QueryEscape(item.ID),
+				nil,
+			)
 			resolve.expect(t, http.StatusOK, hopC)
 			location := authJSON[contract.ComputerMoveLocation](t, resolve)
 			if location.Hops != 2 || location.LastSeen || location.Location.ComputerID != string(thirdID) {
@@ -144,8 +160,15 @@ func TestDaemonSessionMoveReturnChain(t *testing.T) {
 			back := chainMoveRequest(string(thirdID), hopC, "local")
 			if tc.action == "diverge" {
 				addMoveFixtureCommit(t, retained, "source diverged")
-				thirdItem := authJSON[contract.SessionResponse](t, third.uds(t, http.MethodGet, controllerSessions+"/"+hopC, nil)).Session
-				thirdCheckout := fixtureMoveCheckoutPath(t, moveDaemonLab{source: third, sourceWorkspace: thirdWorkspace}, thirdItem)
+				thirdItem := authJSON[contract.SessionResponse](
+					t,
+					third.uds(t, http.MethodGet, controllerSessions+"/"+hopC, nil),
+				).Session
+				thirdCheckout := fixtureMoveCheckoutPath(
+					t,
+					moveDaemonLab{source: third, sourceWorkspace: thirdWorkspace},
+					thirdItem,
+				)
 				addMoveFixtureCommit(t, thirdCheckout, "incoming diverged")
 			}
 			reply := lab.source.uds(t, http.MethodPost, fixtureMovePath+"/preflight", back)
@@ -211,6 +234,7 @@ func assertRetainedCheckoutAfterReturn(t *testing.T, checkout, branch, action st
 		cmd.Dir = checkout
 		current, err := cmd.Output()
 		raw, readErr := os.ReadFile(filepath.Join(checkout, "notes.txt"))
-		return err == nil && readErr == nil && strings.TrimSpace(string(current)) == wantBranch && string(raw) == wantContents
+		return err == nil && readErr == nil && strings.TrimSpace(string(current)) == wantBranch &&
+			string(raw) == wantContents
 	})
 }

@@ -29,7 +29,10 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 		},
 		{name: "bootHooks", run: func() error { return d.bootHooks(ctx, state, cleanup) }},
 		{name: "bootWorktrees", run: func() error { return d.bootWorktrees(ctx, state, cleanup) }},
-		{name: "bootSessionMoves", run: func() error { d.bootSessionMoves(state); d.bootMoveCoordinator(ctx, state, cleanup); return nil }},
+		{
+			name: "bootSessionMoves",
+			run:  func() error { d.bootSessionMoves(state); d.bootMoveCoordinator(ctx, state, cleanup); return nil },
+		},
 		{name: "bootTasks", run: func() error { return d.bootTasks(ctx, state, cleanup) }},
 		{name: "bootSpawnReaper", run: func() error { return d.bootSpawnReaper(ctx, state, cleanup) }},
 		{name: "recoverBootProfileMoves", run: func() error { return recoverBootProfileMoves(ctx, state) }},

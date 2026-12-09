@@ -66,7 +66,13 @@ func (s *MoveService) CheckTarget(ctx context.Context, in MoveTargetCheck) (Move
 		return MoveTargetInspection{}, err
 	}
 	target := MoveTarget{MoveComputer: in.Target, WorkspaceID: ws.ID, WorkspacePath: ws.Root, ProfileID: profile}
-	runtime, err := s.resolveMoveRuntime(ctx, target, in.Session.AgentName, in.Session.PermissionPolicy, in.Session.Runtime)
+	runtime, err := s.resolveMoveRuntime(
+		ctx,
+		target,
+		in.Session.AgentName,
+		in.Session.PermissionPolicy,
+		in.Session.Runtime,
+	)
 	if err != nil {
 		return MoveTargetInspection{}, err
 	}
@@ -76,7 +82,7 @@ func (s *MoveService) CheckTarget(ctx context.Context, in MoveTargetCheck) (Move
 		prior, snapshot, err := s.findRetainedCheckout(ctx, ws, in.ChainRoot, in.Branch, err)
 		if err != nil {
 			if held, ok := errors.AsType[*worktree.ErrMoveBranchHeld](err); ok {
-				return MoveTargetInspection{}, &MoveError{Code: "move_branch_held",
+				return MoveTargetInspection{}, &MoveError{Code: moveBranchHeldCode,
 					Cause: fmt.Errorf("local %s, incoming %s", held.Local, in.Head)}
 			}
 			return MoveTargetInspection{}, err
@@ -111,8 +117,15 @@ func (s *MoveService) CheckTarget(ctx context.Context, in MoveTargetCheck) (Move
 	}
 	policyDigest, err := MovePolicyDigest(in.Session)
 	return MoveTargetInspection{
-		Target: target, TargetBranch: branch, ReleasePreview: preview, Prerequisites: prerequisites, SetupAllowanceMS: ws.Worktrees.SetupTimeout.Milliseconds(),
-		Runtime: runtime, PolicyDigest: policyDigest, BranchState: state, ProfileName: profileName,
+		Target:           target,
+		TargetBranch:     branch,
+		ReleasePreview:   preview,
+		Prerequisites:    prerequisites,
+		SetupAllowanceMS: ws.Worktrees.SetupTimeout.Milliseconds(),
+		Runtime:          runtime,
+		PolicyDigest:     policyDigest,
+		BranchState:      state,
+		ProfileName:      profileName,
 	}, err
 }
 
@@ -133,7 +146,8 @@ func (s *MoveService) readMoveKey(ctx context.Context, source, account, expected
 	}
 	jwk := *item.SigningJWK
 	kid, err := jwk.Thumbprint()
-	if err != nil || jwk.D != "" || jwk.Kty != "OKP" || jwk.Crv != "Ed25519" || kid != item.SigningKID || (jwk.Kid != "" && jwk.Kid != kid) {
+	if err != nil || jwk.D != "" || jwk.Kty != "OKP" || jwk.Crv != "Ed25519" || kid != item.SigningKID ||
+		(jwk.Kid != "" && jwk.Kid != kid) {
 		return remoteproto.JWK{}, ErrMoveSourceKeyInvalid
 	}
 	if _, err := jwk.PublicKey(); err != nil {
@@ -238,14 +252,31 @@ func (s *MoveService) Prepare(
 	}
 	now := s.manager.now()
 	row := store.SessionMove{
-		MoveID: manifest.MoveID, Role: store.MoveRoleTarget, SessionID: id, WorkspaceID: ws.ID,
-		ProfileID: manifest.Target.ProfileID, Protocol: manifest.Protocol, Phase: store.MovePreparing,
-		Attempt: manifest.Attempt, PrepareStep: "verifying", PayloadDigest: digest, Generation: manifest.Generation,
-		ChainRootComputerID: manifest.ChainRoot.ComputerID, ChainRootSessionID: manifest.ChainRoot.SessionID,
-		SourceComputerID: manifest.Source.ComputerID, SourceComputerName: manifest.Source.Name, SourceSessionID: manifest.Source.SessionID,
-		TargetComputerID: manifest.Target.ComputerID, TargetComputerName: manifest.Target.Name, TargetSessionID: id,
-		SourceSigningKID: manifest.SourceSigningKID, SourceSigningJWK: key, SnapshotJSON: string(data),
-		CreatedAt: now, UpdatedAt: now, PhaseEnteredAt: now,
+		MoveID:              manifest.MoveID,
+		Role:                store.MoveRoleTarget,
+		SessionID:           id,
+		WorkspaceID:         ws.ID,
+		ProfileID:           manifest.Target.ProfileID,
+		Protocol:            manifest.Protocol,
+		Phase:               store.MovePreparing,
+		Attempt:             manifest.Attempt,
+		PrepareStep:         "verifying",
+		PayloadDigest:       digest,
+		Generation:          manifest.Generation,
+		ChainRootComputerID: manifest.ChainRoot.ComputerID,
+		ChainRootSessionID:  manifest.ChainRoot.SessionID,
+		SourceComputerID:    manifest.Source.ComputerID,
+		SourceComputerName:  manifest.Source.Name,
+		SourceSessionID:     manifest.Source.SessionID,
+		TargetComputerID:    manifest.Target.ComputerID,
+		TargetComputerName:  manifest.Target.Name,
+		TargetSessionID:     id,
+		SourceSigningKID:    manifest.SourceSigningKID,
+		SourceSigningJWK:    key,
+		SnapshotJSON:        string(data),
+		CreatedAt:           now,
+		UpdatedAt:           now,
+		PhaseEnteredAt:      now,
 	}
 	setMoveController(&row, controller, now)
 	if found {
@@ -288,7 +319,13 @@ func (s *MoveService) checkMovePrepare(ctx context.Context, manifest MoveManifes
 		ws.Worktrees.SetupTimeout.Milliseconds() != manifest.SetupAllowanceMS {
 		return worktree.Workspace{}, "", ErrMoveConflict
 	}
-	runtime, err := s.resolveMoveRuntime(ctx, manifest.Target, manifest.Session.AgentName, manifest.Session.PermissionPolicy, manifest.Session.Runtime)
+	runtime, err := s.resolveMoveRuntime(
+		ctx,
+		manifest.Target,
+		manifest.Session.AgentName,
+		manifest.Session.PermissionPolicy,
+		manifest.Session.Runtime,
+	)
 	if err != nil {
 		return worktree.Workspace{}, "", err
 	}
@@ -311,7 +348,7 @@ func (s *MoveService) validateMoveManifest(m MoveManifest) error {
 		m.AccountID == "" || m.Source.ComputerID == "" || m.Target.ComputerID == "" || m.Source.ComputerID == m.Target.ComputerID ||
 		m.Source.SessionID == "" || m.Target.ProfileID == "" || m.SourceSigningKID == "" || m.Session.AgentName == "" ||
 		m.ChainRoot.ComputerID == "" || m.ChainRoot.SessionID == "" || len(m.Parts) < 2 ||
-		m.Parts[0].Name != "bundle" || m.Parts[1].Name != "transcript" {
+		m.Parts[0].Name != moveBundlePart || m.Parts[1].Name != "transcript" {
 		return ErrMoveConflict
 	}
 	policy, err := MovePolicyDigest(m.Session)

@@ -34,7 +34,12 @@ func (m *Manager) PublishMoveEvent(ctx context.Context, id, kind, key string, da
 		var persisted store.SessionEvent
 		var inserted bool
 		persisted, inserted, err = m.appendDurableSessionEvent(ctx, id, store.SessionEvent{
-			ID: kind + ":" + key, SessionID: id, Type: kind, AgentName: info.AgentName, Content: content, Timestamp: now,
+			ID:        kind + ":" + key,
+			SessionID: id,
+			Type:      kind,
+			AgentName: info.AgentName,
+			Content:   content,
+			Timestamp: now,
 		})
 		if err == nil && inserted {
 			m.publishSessionEventByID(ctx, id, persisted)
@@ -49,17 +54,27 @@ func (m *Manager) PublishMoveEvent(ctx context.Context, id, kind, key string, da
 
 func (m *Manager) publishMoveTransition(ctx context.Context, row store.SessionMove, kind string) {
 	data := map[string]any{
-		"move_id": row.MoveID, "session_id": row.SessionID, "role": row.Role,
-		"phase": row.Phase, "generation": row.Generation, "worktree_disposition": row.WorktreeDisposition,
-		"source": MoveIdentity{MoveComputer: MoveComputer{ComputerID: row.SourceComputerID, Name: row.SourceComputerName}, SessionID: row.SourceSessionID},
-		"target": MoveIdentity{MoveComputer: MoveComputer{ComputerID: row.TargetComputerID, Name: row.TargetComputerName}, SessionID: row.TargetSessionID},
-		"kid":    row.SourceSigningKID,
+		"move_id":              row.MoveID,
+		sessionIDFieldKey:      row.SessionID,
+		"role":                 row.Role,
+		"phase":                row.Phase,
+		"generation":           row.Generation,
+		"worktree_disposition": row.WorktreeDisposition,
+		"source": MoveIdentity{
+			MoveComputer: MoveComputer{ComputerID: row.SourceComputerID, Name: row.SourceComputerName},
+			SessionID:    row.SourceSessionID,
+		},
+		"target": MoveIdentity{
+			MoveComputer: MoveComputer{ComputerID: row.TargetComputerID, Name: row.TargetComputerName},
+			SessionID:    row.TargetSessionID,
+		},
+		"kid": row.SourceSigningKID,
 	}
 	if kind == events.SessionMoveRequested {
 		data["by"] = "operator"
 	}
 	if row.ErrorCode != "" {
-		data["error"] = map[string]string{"code": row.ErrorCode, "message": row.ErrorMessage}
+		data["error"] = map[string]string{reportEvidenceCodeKey: row.ErrorCode, "message": row.ErrorMessage}
 		data["stopped_writers"] = moveEventWriters(ReadMoveJournalFacts(row).StoppedWriters)
 	}
 	m.PublishMoveEvent(ctx, row.SessionID, kind, row.MoveID, data)

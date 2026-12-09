@@ -12,7 +12,8 @@ func (s *MoveService) retainedMove(ctx context.Context, id string) (store.Sessio
 	if err != nil {
 		return row, err
 	}
-	if !found || row.Role != store.MoveRoleSource || row.Phase != store.MoveMoved || row.WorktreeDisposition != "retained" {
+	if !found || row.Role != store.MoveRoleSource || row.Phase != store.MoveMoved ||
+		row.WorktreeDisposition != moveCheckoutRetained {
 		return row, ErrMoveNotFound
 	}
 	return row, nil
@@ -53,7 +54,12 @@ func (s *MoveService) ReleaseCheckout(ctx context.Context, id, digest string) (w
 	if err != nil {
 		return worktree.ReleasePreview{}, err
 	}
-	preview, err := s.worktrees.ReleaseMoveCheckout(ctx, snapshot.Checkout, s.checkoutExpectation(&row, &snapshot), digest)
+	preview, err := s.worktrees.ReleaseMoveCheckout(
+		ctx,
+		snapshot.Checkout,
+		s.checkoutExpectation(&row, &snapshot),
+		digest,
+	)
 	if err != nil {
 		return preview, err
 	}
@@ -88,7 +94,8 @@ func decodeReleaseSnapshot(row *store.SessionMove) (moveSourceSnapshot, error) {
 	if err != nil {
 		return snapshot, err
 	}
-	return snapshot, validateReleaseSnapshot(&snapshot)
+	err = validateReleaseSnapshot(&snapshot)
+	return snapshot, err
 }
 
 func validateReleaseSnapshot(snapshot *moveSourceSnapshot) error {

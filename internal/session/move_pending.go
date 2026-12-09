@@ -69,7 +69,12 @@ func (s *MoveService) claimPendingMove(ctx context.Context, observed *store.Sess
 		if s.manager.now().Before(row.DeadlineAt) {
 			return false, nil
 		}
-		_, err := s.decideSource(ctx, &row, MoveDecisionInput{Decision: "abort", ErrorCode: "move_writers_changed"}, true)
+		_, err := s.decideSource(
+			ctx,
+			&row,
+			MoveDecisionInput{Decision: moveDecisionAbort, ErrorCode: "move_writers_changed"},
+			true,
+		)
 		return false, err
 	}
 	info, err := s.manager.Status(ctx, row.SessionID)
@@ -98,7 +103,7 @@ func (s *MoveService) setFreezing(row *store.SessionMove) {
 }
 
 func (s *MoveService) moveGrantStillValid(ctx context.Context, encoded string) bool {
-	if encoded == `"local"` {
+	if encoded == moveLocalComputerJSON {
 		return true
 	}
 	var grant MoveGrant
@@ -125,7 +130,12 @@ func readMoveWriters(row *store.SessionMove) (moveWriters, error) {
 	return writers, err
 }
 
-func (s *MoveService) askMoveWriters(ctx context.Context, row *store.SessionMove, writers moveWriters, current []MoveWriter) error {
+func (s *MoveService) askMoveWriters(
+	ctx context.Context,
+	row *store.SessionMove,
+	writers moveWriters,
+	current []MoveWriter,
+) error {
 	now := s.manager.now()
 	row.Phase, row.PendingReason = store.MovePending, movePendingWriters
 	row.PhaseEnteredAt, row.DeadlineAt = now, now.Add(s.options.PhaseTimeout)
@@ -147,7 +157,12 @@ func (s *MoveService) askMoveWriters(ctx context.Context, row *store.SessionMove
 	return nil
 }
 
-func (s *MoveService) Reconfirm(ctx context.Context, id, controller string, confirmation MoveWriterConfirmation, grant MoveGrant) (store.SessionMove, error) {
+func (s *MoveService) Reconfirm(
+	ctx context.Context,
+	id, controller string,
+	confirmation MoveWriterConfirmation,
+	grant MoveGrant,
+) (store.SessionMove, error) {
 	ctx, row, release, err := s.sourceLock(ctx, id)
 	if err != nil {
 		return row, err
@@ -172,7 +187,12 @@ func (s *MoveService) Reconfirm(ctx context.Context, id, controller string, conf
 		return row, ErrMoveConflict
 	}
 	if !s.manager.now().Before(row.DeadlineAt) {
-		_, err := s.decideSource(ctx, &row, MoveDecisionInput{Decision: "abort", ErrorCode: "move_writers_changed"}, true)
+		_, err := s.decideSource(
+			ctx,
+			&row,
+			MoveDecisionInput{Decision: "abort", ErrorCode: "move_writers_changed"},
+			true,
+		)
 		if err != nil {
 			return row, err
 		}
@@ -189,7 +209,7 @@ func (s *MoveService) Reconfirm(ctx context.Context, id, controller string, conf
 	defer releaseWriters()
 	current, err := s.env.ListWriters(ctx, info)
 	if err != nil {
-		return row, &MoveError{Code: "move_writer_stop_failed", Cause: err}
+		return row, &MoveError{Code: moveWriterStopFailedCode, Cause: err}
 	}
 	if !equalMoveWriters(current, writers.Current) {
 		if err := s.askMoveWriters(ctx, &row, writers, current); err != nil {
@@ -197,7 +217,8 @@ func (s *MoveService) Reconfirm(ctx context.Context, id, controller string, conf
 		}
 		return row, &ErrMoveWritersChanged{Current: current, Revision: row.WritersRevision}
 	}
-	if confirmation.WritersRevision != row.WritersRevision || !MoveWriterIDsMatch(current, confirmation.ConfirmedWriters) {
+	if confirmation.WritersRevision != row.WritersRevision ||
+		!MoveWriterIDsMatch(current, confirmation.ConfirmedWriters) {
 		return row, &ErrMoveWritersChanged{Current: current, Revision: row.WritersRevision}
 	}
 	busy, err := s.moveInputBusy(ctx, info)

@@ -159,7 +159,13 @@ func (s *Service) createUnderLock(
 	return &item, nil
 }
 
-func (s *Service) failPendingCreate(ctx context.Context, workspace Workspace, commonDir string, item Worktree, cause error) error {
+func (s *Service) failPendingCreate(
+	ctx context.Context,
+	workspace Workspace,
+	commonDir string,
+	item Worktree,
+	cause error,
+) error {
 	cleanupCtx := context.WithoutCancel(ctx)
 	rollbackErr := s.rollbackCreate(cleanupCtx, workspace, commonDir, item)
 	if rollbackErr != nil {

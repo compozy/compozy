@@ -43,12 +43,28 @@ type Coordinator struct {
 	wg       sync.WaitGroup
 }
 
-func New(ctx context.Context, peer *Peer, bridge Bridge, routes RouteStore, timeout time.Duration, now func() time.Time, logger *slog.Logger,
+func New(
+	ctx context.Context,
+	peer *Peer,
+	bridge Bridge,
+	routes RouteStore,
+	timeout time.Duration,
+	now func() time.Time,
+	logger *slog.Logger,
 	publish func(context.Context, string, contract.ComputerMoveProgress),
 ) *Coordinator {
 	ctx, cancel := context.WithCancel(ctx)
-	return &Coordinator{client: client{peer: peer, bridge: bridge}, routes: routes, timeout: timeout, now: now, logger: logger,
-		publish: publish, ctx: ctx, cancel: cancel, running: make(map[string]chan struct{})}
+	return &Coordinator{
+		client:  client{peer: peer, bridge: bridge},
+		routes:  routes,
+		timeout: timeout,
+		now:     now,
+		logger:  logger,
+		publish: publish,
+		ctx:     ctx,
+		cancel:  cancel,
+		running: make(map[string]chan struct{}),
+	}
 }
 
 func (c *Coordinator) Close() {
@@ -114,7 +130,10 @@ func (c *Coordinator) save(ctx context.Context, row *store.SessionMoveRoute, poi
 	return c.routes.UpdateSessionMoveRoute(ctx, *row)
 }
 
-func (c *Coordinator) Start(parent context.Context, request contract.StartComputerMoveRequest) (contract.StartComputerMoveResponse, error) {
+func (c *Coordinator) Start(
+	parent context.Context,
+	request contract.StartComputerMoveRequest,
+) (contract.StartComputerMoveResponse, error) {
 	timeout := c.timeout
 	if request.AddProject {
 		timeout += worktree.MoveProjectTimeout
@@ -147,14 +166,17 @@ func (c *Coordinator) Start(parent context.Context, request contract.StartComput
 		if _, err := remoteproto.MoveProtocol(row.Protocol); err != nil {
 			return contract.StartComputerMoveResponse{}, err
 		}
-		if row.Phase == "refused" {
+		if row.Phase == moveRefused {
 			point, err := readCheckpoint(row)
 			if err != nil {
 				return contract.StartComputerMoveResponse{}, err
 			}
 			failure := point.Facts.Error
 			if failure != nil {
-				return contract.StartComputerMoveResponse{}, &Error{Status: errorStatus(failure.Code), ComputerMoveRefusal: *failure}
+				return contract.StartComputerMoveResponse{}, &Error{
+					Status:              errorStatus(failure.Code),
+					ComputerMoveRefusal: *failure,
+				}
 			}
 		}
 		if row.Phase != "admitting" {
@@ -169,7 +191,7 @@ func (c *Coordinator) Start(parent context.Context, request contract.StartComput
 			c.startDriver(row)
 			return accepted(row.MoveID, source.Row.Phase), nil
 		}
-		if Failure(err).Code != "move_not_found" {
+		if Failure(err).Code != moveNotFoundCode {
 			return contract.StartComputerMoveResponse{}, err
 		}
 	}
@@ -273,10 +295,19 @@ func makeAdmission(flight preflight, request contract.StartComputerMoveRequest) 
 		}
 	}
 	return session.MoveAdmission{
-		Protocol: remoteproto.SessionMoveProtocol, ContinuationPrompt: prompt, PromptOrigin: origin, RequestID: request.RequestID,
-		Target: target.Target, AddProject: request.AddProject, ConfirmedWriters: writers, KnownCommits: target.Prerequisites.KnownCommits,
-		TargetBranch: target.TargetBranch, Runtime: target.Runtime, PolicyDigest: target.PolicyDigest,
-		SetupAllowanceMS: target.SetupAllowanceMS, ReleaseRetained: release,
+		Protocol:           remoteproto.SessionMoveProtocol,
+		ContinuationPrompt: prompt,
+		PromptOrigin:       origin,
+		RequestID:          request.RequestID,
+		Target:             target.Target,
+		AddProject:         request.AddProject,
+		ConfirmedWriters:   writers,
+		KnownCommits:       target.Prerequisites.KnownCommits,
+		TargetBranch:       target.TargetBranch,
+		Runtime:            target.Runtime,
+		PolicyDigest:       target.PolicyDigest,
+		SetupAllowanceMS:   target.SetupAllowanceMS,
+		ReleaseRetained:    release,
 	}, nil
 }
 

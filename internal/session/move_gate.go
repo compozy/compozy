@@ -49,8 +49,10 @@ func (m *Manager) moveReader() store.SessionMoveReader {
 	if reader, ok := m.sessionCatalog.(store.SessionMoveReader); ok {
 		return reader
 	}
-	reader, _ := m.creationStore.(store.SessionMoveReader)
-	return reader
+	if reader, ok := m.creationStore.(store.SessionMoveReader); ok {
+		return reader
+	}
+	return nil
 }
 
 func (m *Manager) sessionMove(ctx context.Context, id string) (store.SessionMove, error) {
@@ -72,7 +74,10 @@ type moveAdmissionLease struct {
 
 func (m *Manager) lockMoveAdmission(ctx context.Context, id string, immediate bool) (context.Context, func(), error) {
 	id = strings.TrimSpace(id)
-	parent, _ := ctx.Value(moveAdmissionContextKey{}).(*moveAdmissionLease)
+	parent, ok := ctx.Value(moveAdmissionContextKey{}).(*moveAdmissionLease)
+	if !ok {
+		parent = nil
+	}
 	for lease := parent; lease != nil; lease = lease.parent {
 		if lease.sessionID == id && lease.active.Load() {
 			return ctx, func() {}, nil
@@ -147,7 +152,10 @@ func checkMoveOperation(move *store.SessionMove, operation moveOperation) error 
 		case moveFork, moveDelete:
 			return nil
 		default:
-			return &ErrSessionMoved{MoveID: move.MoveID, Computer: cmp.Or(move.TargetComputerName, move.TargetComputerID)}
+			return &ErrSessionMoved{
+				MoveID:   move.MoveID,
+				Computer: cmp.Or(move.TargetComputerName, move.TargetComputerID),
+			}
 		}
 	case store.MovePending:
 		switch operation {
@@ -159,7 +167,7 @@ func checkMoveOperation(move *store.SessionMove, operation moveOperation) error 
 	case store.MoveFreezing, store.MoveExporting:
 		return moveInProgress(move)
 	case store.MoveAborted:
-		if operation == moveMonitorWake && move.RuntimeResume == "pending" {
+		if operation == moveMonitorWake && move.RuntimeResume == ChecksPending {
 			return moveInProgress(move)
 		}
 	}
@@ -232,10 +240,10 @@ func MoveErrorCode(err error) string {
 		}
 	}
 	if _, ok := errors.AsType[*ErrMoveWritersChanged](err); ok {
-		return "move_writers_changed"
+		return moveWritersChangedCode
 	}
 	if _, ok := errors.AsType[*ErrMoveWriterStopFailed](err); ok {
-		return "move_writer_stop_failed"
+		return moveWriterStopFailedCode
 	}
 	if _, ok := errors.AsType[*worktree.ErrMoveBundleTooLarge](err); ok {
 		return "move_bundle_too_large"

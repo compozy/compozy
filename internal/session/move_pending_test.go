@@ -49,10 +49,12 @@ func TestPendingSessionMove(t *testing.T) {
 		_, source, moves, input := newMoveTestSource(t)
 		release := holdMoveTurn(t, source)
 		var captures atomic.Int32
-		moves.worktrees = moveTestWorktrees{capture: func(ctx context.Context, opts worktree.CaptureOptions) (worktree.MoveCapture, error) {
-			captures.Add(1)
-			return fixtureMoveCapture(ctx, opts)
-		}}
+		moves.worktrees = moveTestWorktrees{
+			capture: func(ctx context.Context, opts worktree.CaptureOptions) (worktree.MoveCapture, error) {
+				captures.Add(1)
+				return fixtureMoveCapture(ctx, opts)
+			},
+		}
 		row, err := moves.Admit(t.Context(), input)
 		requireMoveOK(t, err)
 		requireMoveEqual(t, store.MovePending, row.Phase)
@@ -89,7 +91,7 @@ func TestPendingSessionMove(t *testing.T) {
 		requireMoveOK(t, err)
 		requireMoveEqual(t, store.SessionPromptResultStatusQueued, sent.Status)
 		row := completedMoveSource(t, moves, store.MoveAborted)
-		requireMoveEqual(t, "move_cancelled_by_input", row.ErrorCode)
+		requireMoveEqual(t, remoteproto.MoveCanceledByInputCode, row.ErrorCode)
 		requireMoveEqual(t, "not_needed", row.RuntimeResume)
 		release()
 		h.manager.startNextQueuedInputPromptWithContext(t.Context(), source.ID)
@@ -194,7 +196,7 @@ func TestPendingSessionMoveInputRace(t *testing.T) {
 				requireMoveOK(t, err)
 			} else {
 				requireMoveOK(t, promptErr)
-				requireMoveEqual(t, "move_cancelled_by_input", row.ErrorCode)
+				requireMoveEqual(t, remoteproto.MoveCanceledByInputCode, row.ErrorCode)
 			}
 		}
 	})
@@ -225,12 +227,14 @@ func TestPendingSessionMoveReplaysAdmittedJSONAfterRestart(t *testing.T) {
 			moves.env.MoveGrantChecker = func(_ context.Context, grant MoveGrant) bool {
 				return tc.allowed && grant.DeviceID == tc.grant.DeviceID
 			}
-			moves.worktrees = moveTestWorktrees{capture: func(ctx context.Context, opts worktree.CaptureOptions) (worktree.MoveCapture, error) {
-				if len(opts.KnownCommits) != 1 || opts.KnownCommits[0] != "known-from-target" {
-					return worktree.MoveCapture{}, errors.New("known commits were reread")
-				}
-				return fixtureMoveCapture(ctx, opts)
-			}}
+			moves.worktrees = moveTestWorktrees{
+				capture: func(ctx context.Context, opts worktree.CaptureOptions) (worktree.MoveCapture, error) {
+					if len(opts.KnownCommits) != 1 || opts.KnownCommits[0] != "known-from-target" {
+						return worktree.MoveCapture{}, errors.New("known commits were reread")
+					}
+					return fixtureMoveCapture(ctx, opts)
+				},
+			}
 			admitted, err := moves.Admit(t.Context(), input)
 			requireMoveOK(t, err)
 			requireMoveEqual(t, store.MovePending, admitted.Phase)
@@ -240,7 +244,12 @@ func TestPendingSessionMoveReplaysAdmittedJSONAfterRestart(t *testing.T) {
 				restarted := *h
 				restarted.driver = newFakeDriver()
 				db := moves.journal.(*globaldb.GlobalDB)
-				restarted.manager = newManagerWithHarness(t, &restarted, WithSessionCatalog(db), WithSessionInputQueueStore(db))
+				restarted.manager = newManagerWithHarness(
+					t,
+					&restarted,
+					WithSessionCatalog(db),
+					WithSessionInputQueueStore(db),
+				)
 				cleanupTestManager(t, restarted.manager)
 				moveTestCrypto(t, restarted.manager)
 				moves = NewMoveService(restarted.manager, db, moves.worktrees, moves.options, moves.env)

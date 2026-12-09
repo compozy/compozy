@@ -25,7 +25,7 @@ func (c *Coordinator) ResolveChain(
 	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, "/\\") {
 		return contract.ComputerMoveLocation{}, refusal("invalid_request", "A session id is required.")
 	}
-	if localStart && computer != "" && computer != "local" && !c.local(computer) {
+	if localStart && computer != "" && computer != localComputer && !c.local(computer) {
 		return contract.ComputerMoveLocation{}, session.ErrMoveNotFound
 	}
 	start, err := c.resolve(ctx, computer)

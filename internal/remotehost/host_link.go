@@ -251,7 +251,10 @@ func (h *Host) clearLinkedComputer(ctx context.Context, identity Identity, reaso
 		if err := h.account.ObserveHostLink(save, identity.AccountID, reason); err != nil {
 			return err
 		}
-		if err := h.store.WriteRemote(save, func(ctx context.Context, tx Tx) error { return tx.ClearLink(ctx) }); err != nil {
+		if err := h.store.WriteRemote(
+			save,
+			func(ctx context.Context, tx Tx) error { return tx.ClearLink(ctx) },
+		); err != nil {
 			return err
 		}
 		h.deleteKeys(save, identity)

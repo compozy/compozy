@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/compozy/compozy/internal/remoteproto"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -17,25 +19,54 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 )
 
+const (
+	movePhaseMoved = "moved"
+)
+
 const computerMovesAPI = "/api/session-moves"
 
 type computerMoveClient interface {
-	PreflightComputerMove(context.Context, contract.StartComputerMoveRequest) (contract.ComputerMovePreflightResponse, error)
+	PreflightComputerMove(
+		context.Context,
+		contract.StartComputerMoveRequest,
+	) (contract.ComputerMovePreflightResponse, error)
 	StartComputerMove(context.Context, contract.StartComputerMoveRequest) (contract.StartComputerMoveResponse, error)
 	GetComputerMove(context.Context, string) (contract.ComputerMoveStatusResponse, error)
 	ListComputerMoves(context.Context, bool) (contract.ComputerMoveListResponse, error)
 	CancelComputerMove(context.Context, string) (contract.CancelComputerMoveResponse, error)
-	ConfirmComputerMove(context.Context, string, contract.ConfirmComputerMoveRequest) (contract.ComputerMoveStatusResponse, error)
-	DismissComputerMove(context.Context, string, contract.DismissComputerMoveRequest) (contract.DismissComputerMoveResponse, error)
+	ConfirmComputerMove(
+		context.Context,
+		string,
+		contract.ConfirmComputerMoveRequest,
+	) (contract.ComputerMoveStatusResponse, error)
+	DismissComputerMove(
+		context.Context,
+		string,
+		contract.DismissComputerMoveRequest,
+	) (contract.DismissComputerMoveResponse, error)
 }
 
-func (c *daemonClient) PreflightComputerMove(ctx context.Context, body contract.StartComputerMoveRequest) (contract.ComputerMovePreflightResponse, error) {
+func (c *daemonClient) PreflightComputerMove(
+	ctx context.Context,
+	body contract.StartComputerMoveRequest,
+) (contract.ComputerMovePreflightResponse, error) {
 	var response contract.ComputerMovePreflightResponse
-	err := c.doJSONWithClient(ctx, http.MethodPost, computerMovesAPI+"/preflight", nil, body, &response, c.streamHTTPClient())
+	err := c.doJSONWithClient(
+		ctx,
+		http.MethodPost,
+		computerMovesAPI+"/preflight",
+		nil,
+		body,
+		&response,
+		c.streamHTTPClient(),
+	)
 	return response, err
 }
 
-func (c *daemonClient) StartComputerMove(ctx context.Context, body contract.StartComputerMoveRequest) (contract.StartComputerMoveResponse, error) {
+func (c *daemonClient) StartComputerMove(
+	ctx context.Context,
+	body contract.StartComputerMoveRequest,
+) (contract.StartComputerMoveResponse, error) {
 	var response contract.StartComputerMoveResponse
 	err := c.doJSONWithClient(ctx, http.MethodPost, computerMovesAPI, nil, body, &response, c.streamHTTPClient())
 	return response, err
@@ -97,8 +128,13 @@ func newSessionMoveToComputerCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().BoolVar(&flags.addProject, "add-project", false, "Clone the project on the target when it is missing")
 	cmd.Flags().BoolVar(&flags.yes, "yes", false, "Confirm the move")
 	cmd.Flags().BoolVar(&flags.noWait, "no-wait", false, "Return when the move is accepted")
-	cmd.AddCommand(newComputerMoveStatusCommand(deps), newComputerMoveListCommand(deps), newComputerMoveCancelCommand(deps),
-		newComputerMoveConfirmCommand(deps), newComputerMoveDismissCommand(deps))
+	cmd.AddCommand(
+		newComputerMoveStatusCommand(deps),
+		newComputerMoveListCommand(deps),
+		newComputerMoveCancelCommand(deps),
+		newComputerMoveConfirmCommand(deps),
+		newComputerMoveDismissCommand(deps),
+	)
 	return cmd
 }
 
@@ -120,33 +156,19 @@ func runMoveToComputer(cmd *cobra.Command, deps commandDeps, sessionID string, f
 	ctx := cmd.Context()
 	request := contract.StartComputerMoveRequest{
 		Source: contract.ComputerMoveSourceInput{Computer: source, SessionID: sessionID},
-		Target: contract.ComputerMoveTargetInput{Computer: flags.target, Profile: flags.profile}, Message: flags.message,
+		Target: contract.ComputerMoveTargetInput{
+			Computer: flags.target,
+			Profile:  flags.profile,
+		},
+		Message:    flags.message,
 		AddProject: flags.addProject,
 	}
 	preflight, err := client.PreflightComputerMove(ctx, request)
 	if err != nil {
 		return withCommandExitCode(2, err)
 	}
-	if len(preflight.Targets) > 0 {
-		target := preflight.Targets[0]
-		if target.Profile != nil {
-			request.Target.Profile = target.Profile.ID
-		}
-		if target.Refusal != nil && target.Refusal.Code == "move_branch_held_by_retained_worktree" &&
-			target.ReleasePreview != nil {
-			preview := target.ReleasePreview
-			request.ReleaseRetained = &contract.ComputerMoveReleaseInput{WorktreeID: preview.WorktreeID, PreviewDigest: preview.PreviewDigest}
-			preflight.Eligible = true
-		}
-	}
-	if !preflight.Eligible {
-		refusal := preflight.Refusal
-		if refusal == nil && len(preflight.Targets) > 0 {
-			refusal = preflight.Targets[0].Refusal
-		}
-		if !flags.addProject || refusal == nil || !refusal.CanAddProject {
-			return withCommandExitCode(2, cliMoveError(refusal))
-		}
+	if err := bindComputerMovePreflight(&request, &preflight, flags.addProject); err != nil {
+		return withCommandExitCode(2, err)
 	}
 	if err := confirmComputerMove(cmd, preflight, flags.yes); err != nil {
 		return err
@@ -167,6 +189,38 @@ func runMoveToComputer(cmd *cobra.Command, deps commandDeps, sessionID string, f
 	return waitForComputerMove(cmd, client, move.MoveID)
 }
 
+func bindComputerMovePreflight(
+	request *contract.StartComputerMoveRequest,
+	preflight *contract.ComputerMovePreflightResponse,
+	allowAddProject bool,
+) error {
+	if len(preflight.Targets) > 0 {
+		target := preflight.Targets[0]
+		if target.Profile != nil {
+			request.Target.Profile = target.Profile.ID
+		}
+		if target.Refusal != nil && target.Refusal.Code == "move_branch_held_by_retained_worktree" &&
+			target.ReleasePreview != nil {
+			preview := target.ReleasePreview
+			request.ReleaseRetained = &contract.ComputerMoveReleaseInput{
+				WorktreeID:    preview.WorktreeID,
+				PreviewDigest: preview.PreviewDigest,
+			}
+			preflight.Eligible = true
+		}
+	}
+	if !preflight.Eligible {
+		refusal := preflight.Refusal
+		if refusal == nil && len(preflight.Targets) > 0 {
+			refusal = preflight.Targets[0].Refusal
+		}
+		if !allowAddProject || refusal == nil || !refusal.CanAddProject {
+			return cliMoveError(refusal)
+		}
+	}
+	return nil
+}
+
 func confirmComputerMove(cmd *cobra.Command, result contract.ComputerMovePreflightResponse, yes bool) error {
 	if len(result.Targets) == 0 {
 		return withCommandExitCode(2, errors.New("preflight did not return the target computer"))
@@ -174,7 +228,13 @@ func confirmComputerMove(cmd *cobra.Command, result contract.ComputerMovePreflig
 	target := result.Targets[0]
 	out := cmd.ErrOrStderr()
 	if target.Project != nil && target.Profile != nil {
-		fmt.Fprintf(out, "Target    %s · profile %s · %s\n", target.ComputerName, target.Profile.Name, target.Project.Path)
+		fmt.Fprintf(
+			out,
+			"Target    %s · profile %s · %s\n",
+			target.ComputerName,
+			target.Profile.Name,
+			target.Project.Path,
+		)
 	}
 	if target.Refusal != nil && target.Refusal.CanAddProject {
 		fmt.Fprintf(out, "Clone     %s on %s\n", target.Refusal.OriginURL, target.ComputerName)
@@ -210,12 +270,19 @@ func confirmComputerMove(cmd *cobra.Command, result contract.ComputerMovePreflig
 		action = "Add project and move"
 	}
 	fmt.Fprintf(out, "%s %q to %s? [y/N] ", action, result.Title, target.ComputerName)
-	answer, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+	return readMoveConfirmation(bufio.NewReader(cmd.InOrStdin()), "move canceled")
+}
+
+func readMoveConfirmation(input *bufio.Reader, canceled string) error {
+	answer, err := input.ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("read move confirmation: %w", err)
+	}
 	switch strings.ToLower(strings.TrimSpace(answer)) {
-	case "y", "yes":
+	case "y", yesFlagName:
 		return nil
 	default:
-		return withCommandExitCode(3, errors.New("Move cancelled."))
+		return withCommandExitCode(3, errors.New(canceled))
 	}
 }
 
@@ -233,7 +300,11 @@ func waitForComputerMove(cmd *cobra.Command, client computerMoveClient, id strin
 	ctx := cmd.Context()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
-	fmt.Fprintf(cmd.ErrOrStderr(), "Waiting… (Ctrl-C leaves the move running. Cancel it with: compozy session move-to-computer cancel %s)\n", id)
+	fmt.Fprintf(
+		cmd.ErrOrStderr(),
+		"Waiting… (Ctrl-C leaves the move running. Cancel it with: compozy session move-to-computer cancel %s)\n",
+		id,
+	)
 	var writersRevision int64
 	for {
 		result, err := client.GetComputerMove(ctx, id)
@@ -241,20 +312,25 @@ func waitForComputerMove(cmd *cobra.Command, client computerMoveClient, id strin
 			return withCommandExitCode(1, err)
 		}
 		switch result.Phase {
-		case "pending":
+		case statusOTelPending:
 			if result.Writers != nil && result.Writers.Revision != writersRevision {
 				writersRevision = result.Writers.Revision
-				fmt.Fprintf(cmd.ErrOrStderr(), "Review the updated writers: compozy session move-to-computer confirm %s\n", id)
+				fmt.Fprintf(
+					cmd.ErrOrStderr(),
+					"Review the updated writers: compozy session move-to-computer confirm %s\n",
+					id,
+				)
 			}
-		case "moved":
+		case movePhaseMoved:
 			if result.SourceWorktree == nil || result.SourceWorktree.Disposition != "pending" {
-				return writeCommandOutput(cmd, computerMoveStatusBundle(result))
+				return writeCommandOutput(cmd, computerMoveStatusBundle(&result))
 			}
 		case "aborted":
-			if err := writeCommandOutput(cmd, computerMoveStatusBundle(result)); err != nil {
+			if err := writeCommandOutput(cmd, computerMoveStatusBundle(&result)); err != nil {
 				return err
 			}
-			if result.Error != nil && (result.Error.Code == "move_aborted" || result.Error.Code == "move_cancelled_by_input") {
+			if result.Error != nil &&
+				(result.Error.Code == "move_aborted" || result.Error.Code == remoteproto.MoveCanceledByInputCode) {
 				return withCommandExitCode(3, cliMoveError(result.Error))
 			}
 			return withCommandExitCode(1, cliMoveError(result.Error))
@@ -269,19 +345,23 @@ func waitForComputerMove(cmd *cobra.Command, client computerMoveClient, id strin
 
 func cliMoveError(refusal *contract.ComputerMoveRefusal) error {
 	if refusal == nil {
-		return errors.New("The session move did not succeed.")
+		return errors.New("the session move did not succeed")
 	}
 	return &daemonAPIError{statusCode: http.StatusConflict,
 		payload: contract.ErrorPayload{Code: refusal.Code, Error: refusal.Message}}
 }
 
-func computerMoveStatusBundle(move contract.ComputerMoveStatusResponse) outputBundle {
+func computerMoveStatusBundle(move *contract.ComputerMoveStatusResponse) outputBundle {
 	return outputBundle{jsonValue: move, human: func() (string, error) {
 		line := fmt.Sprintf("%s  %s → %s  %s", move.MoveID, cmp.Or(move.Source.ComputerName, move.Source.ComputerID),
 			cmp.Or(move.Target.ComputerName, move.Target.ComputerID), move.Phase)
 		switch move.Phase {
 		case "moved":
-			line += fmt.Sprintf("\nOpen it: compozy session attach %s --computer %s", move.Target.SessionID, move.Target.ComputerID)
+			line += fmt.Sprintf(
+				"\nOpen it: compozy session attach %s --computer %s",
+				move.Target.SessionID,
+				move.Target.ComputerID,
+			)
 		case "pending":
 			if move.PendingReason == "writers_changed" {
 				line += "\nReview the updated writers: compozy session move-to-computer confirm " + move.MoveID
@@ -290,8 +370,12 @@ func computerMoveStatusBundle(move contract.ComputerMoveStatusResponse) outputBu
 			}
 		case "committed":
 			if !move.NextAttemptAt.IsZero() {
-				line += fmt.Sprintf("\nWaiting for %s to start the session (last attempt %s, next %s)",
-					move.Target.ComputerName, move.LastAttemptAt.Local().Format("15:04:05"), move.NextAttemptAt.Local().Format("15:04:05"))
+				line += fmt.Sprintf(
+					"\nWaiting for %s to start the session (last attempt %s, next %s)",
+					move.Target.ComputerName,
+					move.LastAttemptAt.Local().Format("15:04:05"),
+					move.NextAttemptAt.Local().Format("15:04:05"),
+				)
 			}
 		}
 		return line, nil
@@ -310,13 +394,13 @@ func newComputerMoveStatusCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, computerMoveStatusBundle(move))
+			return writeCommandOutput(cmd, computerMoveStatusBundle(&move))
 		}}
 }
 
 func newComputerMoveListCommand(deps commandDeps) *cobra.Command {
 	var open bool
-	cmd := &cobra.Command{Use: "list", Short: "List computer moves", Args: cobra.NoArgs,
+	cmd := &cobra.Command{Use: agentListKey, Short: "List computer moves", Args: cobra.NoArgs,
 		Long: moveListLong, Example: moveListExample,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := moveClient(deps)
@@ -329,7 +413,8 @@ func newComputerMoveListCommand(deps commandDeps) *cobra.Command {
 			}
 			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
 				var lines []string
-				for _, move := range result.Moves {
+				for i := range result.Moves {
+					move := &result.Moves[i]
 					lines = append(lines, fmt.Sprintf("%s  %s → %s  %s  controller: %s",
 						move.MoveID, move.Source.ComputerName, move.Target.ComputerName, move.Phase, move.Controller))
 				}
@@ -341,8 +426,12 @@ func newComputerMoveListCommand(deps commandDeps) *cobra.Command {
 }
 
 func newComputerMoveCancelCommand(deps commandDeps) *cobra.Command {
-	return &cobra.Command{Use: "cancel <move-id>", Short: "Cancel a move before it is committed", Args: cobra.ExactArgs(1),
-		Long: moveCancelLong, Example: moveCancelExample,
+	return &cobra.Command{
+		Use:     "cancel <move-id>",
+		Short:   "Cancel a move before it is committed",
+		Args:    cobra.ExactArgs(1),
+		Long:    moveCancelLong,
+		Example: moveCancelExample,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := moveClient(deps)
 			if err != nil {
@@ -352,6 +441,13 @@ func newComputerMoveCancelCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) { return "Move cancelled. The session stays on its source computer.", nil }})
-		}}
+			return writeCommandOutput(
+				cmd,
+				outputBundle{
+					jsonValue: result,
+					human:     func() (string, error) { return "Move cancelled. The session stays on its source computer.", nil },
+				},
+			)
+		},
+	}
 }

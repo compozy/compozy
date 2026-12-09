@@ -24,7 +24,11 @@ type DismissRequest struct {
 	SessionID string `json:"session_id,omitempty"`
 }
 
-func (c *Coordinator) Confirm(ctx context.Context, id string, input contract.ConfirmComputerMoveRequest) (contract.ComputerMoveStatusResponse, error) {
+func (c *Coordinator) Confirm(
+	ctx context.Context,
+	id string,
+	input contract.ConfirmComputerMoveRequest,
+) (contract.ComputerMoveStatusResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	var empty contract.ComputerMoveStatusResponse
@@ -63,7 +67,11 @@ func (c *Coordinator) Confirm(ctx context.Context, id string, input contract.Con
 	return (journals{source: journal}).status(route, point, c.peer.Identity().ComputerID, c.now()), nil
 }
 
-func (c *Coordinator) Dismiss(ctx context.Context, id string, input contract.DismissComputerMoveRequest) (contract.DismissComputerMoveResponse, error) {
+func (c *Coordinator) Dismiss(
+	ctx context.Context,
+	id string,
+	input contract.DismissComputerMoveRequest,
+) (contract.DismissComputerMoveResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	var empty contract.DismissComputerMoveResponse
@@ -82,11 +90,18 @@ func (c *Coordinator) Dismiss(ctx context.Context, id string, input contract.Dis
 	sources := append([]session.MoveComputer{{ComputerID: local}}, c.computerIDs(ctx, local)...)
 	var unavailable error
 	for _, source := range sources {
-		result, err := callPeer[contract.DismissComputerMoveResponse](ctx, c.client, source.ComputerID, "dismiss", id, request)
+		result, err := callPeer[contract.DismissComputerMoveResponse](
+			ctx,
+			c.client,
+			source.ComputerID,
+			"dismiss",
+			id,
+			request,
+		)
 		if err == nil || Failure(err).Code == "move_request_closed" {
 			return result, err
 		}
-		if Failure(err).Code != "move_request_not_found" {
+		if Failure(err).Code != moveRequestNotFoundCode {
 			unavailable = err
 		}
 	}
@@ -96,7 +111,10 @@ func (c *Coordinator) Dismiss(ctx context.Context, id string, input contract.Dis
 	return empty, refusal("move_request_not_found", "This move request doesn't exist.")
 }
 
-func (c *Coordinator) Propose(ctx context.Context, sessionID, computer, prompt, reason string) (string, *contract.ComputerMoveRequestComputerPayload, error) {
+func (c *Coordinator) Propose(
+	ctx context.Context,
+	sessionID, computer, prompt, reason string,
+) (string, *contract.ComputerMoveRequestComputerPayload, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	if c.peer.Identity().Plan != "pro" {
@@ -104,7 +122,7 @@ func (c *Coordinator) Propose(ctx context.Context, sessionID, computer, prompt, 
 	}
 	var target *contract.ComputerMoveRequestComputerPayload
 	if computer != "" {
-		if computer == "local" || c.local(computer) {
+		if computer == localComputer || c.local(computer) {
 			return "", nil, refusal("move_same_computer", "The session already runs on this computer.")
 		}
 		view, err := c.proposalComputer(ctx, computer)
@@ -115,7 +133,11 @@ func (c *Coordinator) Propose(ctx context.Context, sessionID, computer, prompt, 
 			return "", nil, refusal("move_same_computer", "The session already runs on this computer.")
 		}
 		computer = string(view.ID)
-		target = &contract.ComputerMoveRequestComputerPayload{ID: computer, Name: view.Name, Status: string(view.Status)}
+		target = &contract.ComputerMoveRequestComputerPayload{
+			ID:     computer,
+			Name:   view.Name,
+			Status: string(view.Status),
+		}
 	}
 	request, err := c.peer.Service.Propose(ctx, sessionID, computer, prompt, reason)
 	return request.RequestID, target, err

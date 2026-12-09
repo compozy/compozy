@@ -61,7 +61,7 @@ func (s *session) deliverInputMode(
 	if err := s.authorizeProfile(actor); err != nil {
 		return inputDeliveryState{}, err
 	}
-	ctx, releaseMove, err := s.manager.guardSessionWrite(ctx, s.origin.SessionID)
+	_, releaseMove, err := s.manager.guardSessionWrite(ctx, s.origin.SessionID)
 	if err != nil {
 		return inputDeliveryState{}, err
 	}

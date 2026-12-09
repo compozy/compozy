@@ -164,7 +164,10 @@ func (h *BaseHandlers) moveOperatorIdentity(c *gin.Context) bool {
 	auth := strings.Fields(c.Request.Header.Get("Authorization"))
 	appBearer := len(auth) == 2 && strings.EqualFold(auth[0], "Bearer") && apptoken.HasPrefix(auth[1])
 	if app || appBearer || hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
-		c.AbortWithStatusJSON(http.StatusForbidden, sessionmove.ErrorResponse{Code: "move_operator_only", Error: "Only the operator can move a session."})
+		c.AbortWithStatusJSON(
+			http.StatusForbidden,
+			sessionmove.ErrorResponse{Code: "move_operator_only", Error: "Only the operator can move a session."},
+		)
 		return false
 	}
 	return true
@@ -174,12 +177,15 @@ func (h *BaseHandlers) moveReady(c *gin.Context) bool {
 	if h.MoveCoordinator != nil {
 		return true
 	}
-	c.AbortWithStatusJSON(http.StatusServiceUnavailable, sessionmove.ErrorResponse{Code: "move_target_not_admitting", Error: "Session moves are unavailable."})
+	c.AbortWithStatusJSON(
+		http.StatusServiceUnavailable,
+		sessionmove.ErrorResponse{Code: "move_target_not_admitting", Error: "Session moves are unavailable."},
+	)
 	return false
 }
 
 func invalidMoveBody() error {
-	return &session.MoveError{Code: "invalid_request"}
+	return &session.MoveError{Code: cmdPaletteInvalidRequestError}
 }
 
 func respondMove(c *gin.Context, status int, value any, err error) {
@@ -194,7 +200,14 @@ func respondMove(c *gin.Context, status int, value any, err error) {
 func respondMoveError(c *gin.Context, err error) {
 	failure := sessionmove.Failure(err)
 	c.AbortWithStatusJSON(failure.Status, sessionmove.ErrorResponse{
-		Code: failure.Code, Error: failure.Message, Computer: failure.Computer, Scope: failure.Scope, Writers: failure.Writers, Preview: failure.Preview,
-		WritersRevision: failure.WritersRevision, Status: failure.ComputerMoveRefusal.Status, SupersededBy: failure.SupersededBy,
+		Code:            failure.Code,
+		Error:           failure.Message,
+		Computer:        failure.Computer,
+		Scope:           failure.Scope,
+		Writers:         failure.Writers,
+		Preview:         failure.Preview,
+		WritersRevision: failure.WritersRevision,
+		Status:          failure.ComputerMoveRefusal.Status,
+		SupersededBy:    failure.SupersededBy,
 	})
 }

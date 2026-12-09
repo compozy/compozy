@@ -238,26 +238,30 @@ func (g *SessionRepo) InsertSessionMoveRoute(ctx context.Context, row store.Sess
 	if row.UpdatedAt.IsZero() {
 		row.UpdatedAt = row.CreatedAt
 	}
-	return g.executeWriteQuery(ctx, "globaldb.InsertSessionMoveRoute", func(ctx context.Context, queries *sqlcgen.Queries) error {
-		return queries.InsertSessionMoveRoute(ctx, sqlcgen.InsertSessionMoveRouteParams{
-			MoveID:             row.MoveID,
-			Protocol:           row.Protocol,
-			SourceComputerID:   row.SourceComputerID,
-			TargetComputerID:   row.TargetComputerID,
-			SourceSessionID:    row.SourceSessionID,
-			RequestFingerprint: row.RequestFingerprint,
-			IdempotencyKey:     nullableMoveString(row.IdempotencyKey),
-			Adopted:            row.Adopted,
-			Phase:              row.Phase,
-			Attempt:            row.Attempt,
-			NextAttemptAt:      moveTimestamp(row.NextAttemptAt),
-			Attempts:           row.Attempts,
-			LastError:          row.LastError,
-			CheckpointJson:     row.CheckpointJSON,
-			CreatedAt:          store.FormatTimestamp(row.CreatedAt),
-			UpdatedAt:          store.FormatTimestamp(row.UpdatedAt),
-		})
-	})
+	return g.executeWriteQuery(
+		ctx,
+		"globaldb.InsertSessionMoveRoute",
+		func(ctx context.Context, queries *sqlcgen.Queries) error {
+			return queries.InsertSessionMoveRoute(ctx, sqlcgen.InsertSessionMoveRouteParams{
+				MoveID:             row.MoveID,
+				Protocol:           row.Protocol,
+				SourceComputerID:   row.SourceComputerID,
+				TargetComputerID:   row.TargetComputerID,
+				SourceSessionID:    row.SourceSessionID,
+				RequestFingerprint: row.RequestFingerprint,
+				IdempotencyKey:     nullableMoveString(row.IdempotencyKey),
+				Adopted:            row.Adopted,
+				Phase:              row.Phase,
+				Attempt:            row.Attempt,
+				NextAttemptAt:      moveTimestamp(row.NextAttemptAt),
+				Attempts:           row.Attempts,
+				LastError:          row.LastError,
+				CheckpointJson:     row.CheckpointJSON,
+				CreatedAt:          store.FormatTimestamp(row.CreatedAt),
+				UpdatedAt:          store.FormatTimestamp(row.UpdatedAt),
+			})
+		},
+	)
 }
 
 func (g *SessionRepo) SessionMoveRoute(ctx context.Context, id string) (store.SessionMoveRoute, bool, error) {
@@ -314,9 +318,13 @@ func (g *SessionRepo) InsertSessionMoveRequest(ctx context.Context, row store.Se
 	if row.CreatedAt.IsZero() {
 		row.CreatedAt = g.now()
 	}
-	return g.executeWriteQuery(ctx, "globaldb.InsertSessionMoveRequest", func(ctx context.Context, queries *sqlcgen.Queries) error {
-		return queries.InsertSessionMoveRequest(ctx, moveRequestParams(row))
-	})
+	return g.executeWriteQuery(
+		ctx,
+		"globaldb.InsertSessionMoveRequest",
+		func(ctx context.Context, queries *sqlcgen.Queries) error {
+			return queries.InsertSessionMoveRequest(ctx, moveRequestParams(row))
+		},
+	)
 }
 
 func moveRequestParams(row store.SessionMoveRequest) sqlcgen.InsertSessionMoveRequestParams {

@@ -48,13 +48,17 @@ func (g *SessionRepo) UpdateSessionMoveRoute(ctx context.Context, row store.Sess
 	if err := g.checkReady(ctx, "update move route"); err != nil {
 		return err
 	}
-	return g.executeWriteQuery(ctx, "globaldb.UpdateSessionMoveRoute", func(ctx context.Context, q *sqlcgen.Queries) error {
-		return q.UpdateSessionMoveRoute(ctx, sqlcgen.UpdateSessionMoveRouteParams{
-			MoveID: row.MoveID, Phase: row.Phase, Attempt: row.Attempt,
-			NextAttemptAt: moveTimestamp(row.NextAttemptAt), Attempts: row.Attempts,
-			LastError: row.LastError, CheckpointJson: row.CheckpointJSON, UpdatedAt: store.FormatTimestamp(g.now()),
-		})
-	})
+	return g.executeWriteQuery(
+		ctx,
+		"globaldb.UpdateSessionMoveRoute",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			return q.UpdateSessionMoveRoute(ctx, sqlcgen.UpdateSessionMoveRouteParams{
+				MoveID: row.MoveID, Phase: row.Phase, Attempt: row.Attempt,
+				NextAttemptAt: moveTimestamp(row.NextAttemptAt), Attempts: row.Attempts,
+				LastError: row.LastError, CheckpointJson: row.CheckpointJSON, UpdatedAt: store.FormatTimestamp(g.now()),
+			})
+		},
+	)
 }
 
 func (g *SessionRepo) ListPeerSessionMoves(ctx context.Context, since time.Time) ([]store.SessionMove, error) {

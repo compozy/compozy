@@ -48,7 +48,7 @@ func (m *Manager) prepareCompactionSnapshot(
 		lifecycle.post = state.terminal
 	}
 	if lifecycle.first {
-		lifecycle.payload = CompactionFiredPayload{CompactionID: current.CompactionID, Trigger: "agent"}
+		lifecycle.payload = CompactionFiredPayload{CompactionID: current.CompactionID, Trigger: LinkProvenanceAgent}
 		if state.requested ||
 			(state.firstSequence == 0 && session.CurrentPromptDelivery() == PromptDeliveryMaintenance) {
 			lifecycle.payload.Trigger = "requested"

@@ -17,7 +17,11 @@ func (g *SessionRepo) SessionMoveRequest(ctx context.Context, id string) (store.
 	return moveRequestResult(g.readQueries.GetSessionMoveRequest(ctx, id))
 }
 
-func (g *SessionRepo) ExpiredSessionMoveRequest(ctx context.Context, id string, archivedAt time.Time) (store.SessionMoveRequest, bool, error) {
+func (g *SessionRepo) ExpiredSessionMoveRequest(
+	ctx context.Context,
+	id string,
+	archivedAt time.Time,
+) (store.SessionMoveRequest, bool, error) {
 	if err := g.checkReady(ctx, "read expired session move request"); err != nil {
 		return store.SessionMoveRequest{}, false, err
 	}
@@ -37,7 +41,10 @@ func moveRequestResult(row sqlcgen.SessionMoveRequest, err error) (store.Session
 	return value, err == nil, err
 }
 
-func (g *SessionRepo) ProposeSessionMoveRequest(ctx context.Context, proposal store.SessionMoveRequest) (store.SessionMoveRequest, error) {
+func (g *SessionRepo) ProposeSessionMoveRequest(
+	ctx context.Context,
+	proposal store.SessionMoveRequest,
+) (store.SessionMoveRequest, error) {
 	if err := g.checkReady(ctx, "propose session move request"); err != nil {
 		return store.SessionMoveRequest{}, err
 	}
@@ -75,24 +82,32 @@ func (g *SessionRepo) ProposeSessionMoveRequest(ctx context.Context, proposal st
 	return superseded, err
 }
 
-func (g *SessionRepo) ResolveSessionMoveRequest(ctx context.Context, id, status string, now time.Time) (store.SessionMoveRequest, error) {
+func (g *SessionRepo) ResolveSessionMoveRequest(
+	ctx context.Context,
+	id, status string,
+	now time.Time,
+) (store.SessionMoveRequest, error) {
 	if err := g.checkReady(ctx, "resolve session move request"); err != nil {
 		return store.SessionMoveRequest{}, err
 	}
 	var result store.SessionMoveRequest
-	err := g.executeWriteQuery(ctx, "globaldb.ResolveSessionMoveRequest", func(ctx context.Context, q *sqlcgen.Queries) error {
-		row, err := q.ResolveSessionMoveRequest(ctx, sqlcgen.ResolveSessionMoveRequestParams{
-			RequestID: id, Status: status, ResolvedAt: moveTimestamp(now),
-		})
-		if errors.Is(err, sql.ErrNoRows) {
-			return store.ErrSessionMoveConflict
-		}
-		if err != nil {
+	err := g.executeWriteQuery(
+		ctx,
+		"globaldb.ResolveSessionMoveRequest",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			row, err := q.ResolveSessionMoveRequest(ctx, sqlcgen.ResolveSessionMoveRequestParams{
+				RequestID: id, Status: status, ResolvedAt: moveTimestamp(now),
+			})
+			if errors.Is(err, sql.ErrNoRows) {
+				return store.ErrSessionMoveConflict
+			}
+			if err != nil {
+				return err
+			}
+			result, err = decodeSessionMoveRequest(row)
 			return err
-		}
-		result, err = decodeSessionMoveRequest(row)
-		return err
-	})
+		},
+	)
 	return result, err
 }
 

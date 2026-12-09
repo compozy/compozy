@@ -80,7 +80,7 @@ func (s *MoveService) reconcile(ctx context.Context, boot, verifyKeys bool) erro
 		}
 		switch move.Phase {
 		case store.MoveAborted:
-			_, err := s.Decide(ctx, move.MoveID, MoveDecisionInput{Decision: "abort"})
+			_, err := s.Decide(ctx, move.MoveID, MoveDecisionInput{Decision: moveDecisionAbort})
 			result = errors.Join(result, err)
 		case store.MoveActive:
 			resources, err := readMoveTargetResources(move)
@@ -132,7 +132,7 @@ func (s *MoveService) recoverMoveSource(ctx context.Context, row *store.SessionM
 			(!boot && s.manager.now().Before(current.DeadlineAt)) {
 			return nil
 		}
-		_, err = s.decideSource(ctx, &current, MoveDecisionInput{Decision: "abort", ErrorCode: "move_timeout"}, true)
+		_, err = s.decideSource(ctx, &current, MoveDecisionInput{Decision: "abort", ErrorCode: moveTimeoutCode}, true)
 		return err
 	}
 	return nil
@@ -191,7 +191,12 @@ func (s *MoveService) RetireSourceKey(ctx context.Context, computer remoteproto.
 			return err
 		}
 		if row.DecisionToken == "" {
-			if _, err = s.decideSource(ctx, &row, MoveDecisionInput{Decision: "abort", ErrorCode: "move_source_unlinked"}, false); err == nil {
+			if _, err = s.decideSource(
+				ctx,
+				&row,
+				MoveDecisionInput{Decision: "abort", ErrorCode: "move_source_unlinked"},
+				false,
+			); err == nil {
 				aborted = append(aborted, row.MoveID)
 			}
 		}
@@ -216,7 +221,11 @@ func (s *MoveService) RetireSourceKey(ctx context.Context, computer remoteproto.
 	return nil
 }
 
-func (m *Manager) RetireSessionMoveKey(ctx context.Context, computer remoteproto.ComputerID, retire func() error) error {
+func (m *Manager) RetireSessionMoveKey(
+	ctx context.Context,
+	computer remoteproto.ComputerID,
+	retire func() error,
+) error {
 	m.mu.RLock()
 	service := m.moveService
 	m.mu.RUnlock()
