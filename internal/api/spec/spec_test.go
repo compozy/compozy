@@ -1258,6 +1258,16 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 			check: func(t *testing.T, doc *openapi3.T) {
 				t.Helper()
 
+				for _, route := range []struct{ path, method string }{
+					{"/api/providers", http.MethodGet},
+					{"/api/model-catalog/models", http.MethodGet},
+					{"/api/model-catalog/models/refresh", http.MethodPost},
+					{"/api/model-catalog/sources/status", http.MethodGet},
+				} {
+					operation := operationFor(t, doc, route.path, route.method)
+					assertParameter(t, operation, specProfileKey, openapi3.ParameterInQuery, false)
+				}
+
 				listModels := operationFor(t, doc, "/api/model-catalog/providers/{provider_id}/models", "GET")
 				assertTagsContain(t, listModels, "providers")
 				assertParameter(t, listModels, "provider_id", openapi3.ParameterInPath, true)
@@ -4002,8 +4012,6 @@ func streamVariantSchema(t *testing.T, schema *openapi3.Schema, name string) *op
 	return nil
 }
 
-// #1193: every route that names one session documents its optional profile selector; reads also
-// offer the all-profiles lens. Existing parameters keep their order and meaning.
 func addModelCatalogProfileSelector(t *testing.T, baseline map[string]any) {
 	t.Helper()
 	paths := baseline["paths"].(map[string]any)
@@ -4015,6 +4023,8 @@ func addModelCatalogProfileSelector(t *testing.T, baseline map[string]any) {
 	})
 }
 
+// #1193: every route that names one session documents its optional profile selector; reads also
+// offer the all-profiles lens. Existing parameters keep their order and meaning.
 func addSessionRouteProfileSelectors(t *testing.T, baseline map[string]any) {
 	t.Helper()
 	const prefix = "/api/workspaces/{workspace_id}/sessions/{session_id}"
@@ -5790,7 +5800,7 @@ func addProviderRuntimeLiveApplySchemas(value any) int {
 			return count
 		}
 		workspaceOption := properties["runtime_provider"] != nil && properties["home_policy"] != nil
-		providerSummary := properties["reviewer_mode"] != nil && properties["auth_status"] != nil
+		providerSummary := properties["display_name"] != nil && properties["auth_status"] != nil
 		if workspaceOption || providerSummary {
 			properties["runtime_live_apply"] = map[string]any{
 				"enum": []any{"next_step", "next_turn"},

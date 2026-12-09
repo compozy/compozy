@@ -68,7 +68,9 @@ export function initialModelCatalogReadinessOptions(
         if (isRemoteComputerId(computerId)) await refreshAllModels(request, signal, computerId);
         else await refreshAllModels(request, signal);
       } finally {
-        await queryClient.invalidateQueries({ queryKey: keys.all });
+        await queryClient.invalidateQueries({
+          queryKey: modelCatalogKeys.forComputer(computerId).all,
+        });
       }
       return true;
     },

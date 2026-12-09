@@ -23,6 +23,7 @@ export function useRefreshAllModels(computerId?: ComputerId, profile?: string) {
         ? refreshAllModels(request, undefined, computerId)
         : refreshAllModels(request);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.all }),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: modelCatalogKeys.forComputer(computerId).all }),
   });
 }
