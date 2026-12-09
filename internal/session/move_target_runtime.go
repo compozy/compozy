@@ -43,10 +43,10 @@ func (s *MoveService) resolveMoveRuntime(
 		PermissionPolicy: policy,
 	}
 	if err := store.ValidateSessionLineage("move-preflight", lineage); err != nil {
-		return MoveRuntime{}, &MoveError{Code: "move_policy_unsupported", Cause: err}
+		return MoveRuntime{}, &MoveError{Code: movePolicyUnsupportedCode, Cause: err}
 	}
 	if slices.ContainsFunc(policy.WorkspacePaths, filepath.IsAbs) {
-		return MoveRuntime{}, moveError("move_policy_unsupported")
+		return MoveRuntime{}, moveError(movePolicyUnsupportedCode)
 	}
 	if s.env.ResolveRuntime != nil {
 		return s.env.ResolveRuntime(ctx, target, agent, policy, requested)

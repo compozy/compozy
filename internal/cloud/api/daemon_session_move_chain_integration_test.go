@@ -122,7 +122,7 @@ func TestDaemonSessionMoveReturnChain(t *testing.T) {
 			addAccountComputer(t, lab.source, thirdID)
 			waitComputerRoute(t, lab.source, thirdID, remoteproto.RouteDirect)
 			thirdProject := filepath.Join(t.TempDir(), "third-project")
-			runMoveGit(t, filepath.Dir(thirdProject), "clone", lab.origin.URL+"/origin.git", thirdProject)
+			runMoveGit(t, filepath.Dir(thirdProject), "clone", lab.origin.URL+fixtureMoveOriginPath, thirdProject)
 			thirdWorkspace := registerOperatorWorkspace(t, third, thirdProject)
 
 			item := lab.createSession(t, "Return chain", &contract.NewSessionWorktreeRequest{Name: "return-topic"})

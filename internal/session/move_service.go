@@ -8,6 +8,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -22,6 +24,7 @@ import (
 const (
 	moveBundlePartName         = "bundle"
 	moveCheckoutRetained       = "retained"
+	movePolicyUnsupportedCode  = "move_policy_unsupported"
 	moveProfileUnavailableCode = "move_profile_unavailable"
 	moveTimeoutCode            = "move_timeout"
 	moveDecisionCommit         = "commit"
@@ -383,10 +386,41 @@ func MovePolicyDigest(session MoveSessionSummary) (string, error) {
 		return MoveContentDigest(session.PermissionPolicy)
 	}
 	if err := session.PermissionMode.Validate("session permission mode"); err != nil {
-		return "", &MoveError{Code: "move_policy_unsupported", Cause: err}
+		return "", &MoveError{Code: movePolicyUnsupportedCode, Cause: err}
 	}
 	return MoveContentDigest(struct {
 		Mode   config.PermissionMode         `json:"mode"`
 		Policy store.SessionPermissionPolicy `json:"policy"`
 	}{Mode: session.PermissionMode, Policy: session.PermissionPolicy})
+}
+
+const moveWorkspaceRoot = "."
+
+func sourceMovePermissionPolicy(info *Info, workspaceRoot string) (store.SessionPermissionPolicy, error) {
+	policy := store.NormalizeSessionLineage(info.ID, info.Lineage).PermissionPolicy
+	// The workspace root is generated when a normal session starts. Its equivalent on the
+	// destination is the matched workspace root. Other absolute grants refer to source files.
+	for i, path := range policy.WorkspacePaths {
+		if !filepath.IsAbs(path) {
+			continue
+		}
+		if filepath.Clean(path) != filepath.Clean(workspaceRoot) {
+			return store.SessionPermissionPolicy{}, moveError(movePolicyUnsupportedCode)
+		}
+		policy.WorkspacePaths[i] = moveWorkspaceRoot
+	}
+	return store.NormalizeSessionPermissionPolicy(policy), nil
+}
+
+func targetMovePermissionPolicy(
+	policy store.SessionPermissionPolicy,
+	workspaceRoot string,
+) store.SessionPermissionPolicy {
+	policy.WorkspacePaths = slices.Clone(policy.WorkspacePaths)
+	for i, path := range policy.WorkspacePaths {
+		if path == moveWorkspaceRoot {
+			policy.WorkspacePaths[i] = workspaceRoot
+		}
+	}
+	return policy
 }

@@ -137,7 +137,7 @@ func (s *MoveService) inspect(ctx context.Context, id string) (MoveSourceInspect
 			return MoveSourceInspection{}, nil, err
 		}
 	}
-	session, err := s.manager.moveSessionSummary(ctx, info)
+	session, err := s.manager.moveSessionSummary(ctx, info, path)
 	if err != nil {
 		return MoveSourceInspection{}, nil, err
 	}
@@ -169,12 +169,19 @@ func (s *MoveService) checkMoveSourceQueue(ctx context.Context, id string) error
 	return nil
 }
 
-func (m *Manager) moveSessionSummary(ctx context.Context, info *Info) (MoveSessionSummary, error) {
+func (m *Manager) moveSessionSummary(
+	ctx context.Context,
+	info *Info,
+	workspaceRoot string,
+) (MoveSessionSummary, error) {
 	folder, err := m.moveFolderName(ctx, info)
 	if err != nil {
 		return MoveSessionSummary{}, err
 	}
-	policy := store.NormalizeSessionLineage(info.ID, info.Lineage).PermissionPolicy
+	policy, err := sourceMovePermissionPolicy(info, workspaceRoot)
+	if err != nil {
+		return MoveSessionSummary{}, err
+	}
 	return MoveSessionSummary{
 		Title:            info.Name,
 		AgentName:        info.AgentName,
@@ -326,7 +333,7 @@ func (s *MoveService) newSourceMove(
 		return store.SessionMove{}, err
 	}
 	if policyDigest != in.Admission.PolicyDigest {
-		return store.SessionMove{}, moveError("move_policy_unsupported")
+		return store.SessionMove{}, moveError(movePolicyUnsupportedCode)
 	}
 	kid, err := s.env.SourceKeyID(ctx, in.Source, in.AccountID)
 	if err != nil {

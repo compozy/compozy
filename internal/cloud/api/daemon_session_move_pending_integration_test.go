@@ -261,7 +261,7 @@ func TestDaemonSessionMovePending(t *testing.T) {
 		}
 		release()
 		waitMoveFixtureTranscript(t, lab.source, id, "Continuing on the source.")
-		reconnected, _ := startConfiguredDaemonAccount(
+		reconnected, _ := bootMoveComputer(
 			t,
 			lab.cloud,
 			home,

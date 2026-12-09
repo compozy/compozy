@@ -42,11 +42,15 @@ import (
 	"github.com/compozy/compozy/internal/sessionmove"
 	"github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/testutil"
+	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	"github.com/compozy/compozy/internal/testutil/remotetest"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
-const fixtureMovePath = "/api/session-moves"
+const (
+	fixtureMovePath       = "/api/session-moves"
+	fixtureMoveOriginPath = "/fixtures/origin.git"
+)
 
 type moveDaemonLab struct {
 	cloud                            authFixture
@@ -162,12 +166,23 @@ func startMoveComputer(
 	if acp {
 		configureComputerACP(t, home)
 	}
-	boot.direct = true
-	host, keys := startConfiguredDaemonAccount(t, fixture, home, boot)
+	host, keys := bootMoveComputer(t, fixture, home, boot)
 	progress := host.stream(t, contract.AccountSignInEventsPath, "")
 	signInAccountDevice(t, fixture, host, progress, registryTestEmail)
 	progress.cancel()
 	return host, keys
+}
+
+func bootMoveComputer(
+	t *testing.T, fixture authFixture, home string, boot daemonAccountBoot,
+) (daemonAccountFixture, *daemonAccountKeyring) {
+	t.Helper()
+	boot.direct = true
+	binary := e2etest.BuildCompozyBinary(t)
+	boot.options = append(boot.options, daemon.WithCompozyExecutableResolver(func() (string, error) {
+		return binary, nil
+	}))
+	return startConfiguredDaemonAccount(t, fixture, home, boot)
 }
 
 func (lab moveDaemonLab) controller(
@@ -263,7 +278,6 @@ func newMoveGitProjects(t *testing.T) (string, string, *httptest.Server, string)
 	t.Helper()
 	root := t.TempDir()
 	seed := prepareOperatorProject(t, root)
-	const originPath = "/fixtures/origin.git"
 	origin := filepath.Join(root, "fixtures", "origin.git")
 	if err := os.Mkdir(filepath.Dir(origin), 0o700); err != nil {
 		t.Fatal(err)
@@ -277,8 +291,8 @@ func newMoveGitProjects(t *testing.T) (string, string, *httptest.Server, string)
 		Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}})
 	t.Cleanup(server.Close)
 	src, dst := filepath.Join(root, "source"), filepath.Join(root, "target")
-	runMoveGit(t, root, "clone", server.URL+originPath, src)
-	runMoveGit(t, root, "clone", server.URL+originPath, dst)
+	runMoveGit(t, root, "clone", server.URL+fixtureMoveOriginPath, src)
+	runMoveGit(t, root, "clone", server.URL+fixtureMoveOriginPath, dst)
 	return src, dst, server, origin
 }
 
@@ -365,7 +379,11 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 		other := filepath.Join(t.TempDir(), "also-matched")
 		origin := strings.TrimSpace(runMoveGit(t, lab.targetProject, "remote", "get-url", "origin"))
 		runMoveGit(t, filepath.Dir(other), "clone", origin, other)
-		otherWorkspace := registerOperatorWorkspace(t, lab.target, other)
+		otherRegistration := lab.target.uds(t, http.MethodPost, "/api/workspaces", contract.CreateWorkspaceRequest{
+			Name: "Another checkout of the same project", RootDir: other,
+		})
+		otherRegistration.expect(t, http.StatusCreated, "workspace")
+		otherWorkspace := authJSON[contract.WorkspaceResponse](t, otherRegistration).Workspace.ID
 		sourceInfo := lab.createSession(
 			t,
 			"Move with indexed changes",
@@ -466,6 +484,10 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 		targetSession := authJSON[contract.SessionResponse](t, target).Session
 		if targetSession.State != session.StateActive {
 			t.Fatalf("target session state = %s", targetSession.State)
+		}
+		if lineage := targetSession.Lineage; lineage == nil ||
+			!slices.Equal(lineage.PermissionPolicy.WorkspacePaths, []string{wantPath}) {
+			t.Fatalf("expected the target workspace permission for %s, got %+v", wantPath, lineage)
 		}
 		derivation := targetSession.Derivation
 		if derivation == nil || derivation.Kind != "move" || derivation.SourceSessionID != id ||
@@ -1187,7 +1209,7 @@ func TestDaemonSessionMoveCommitRecovery(t *testing.T) {
 			expect(t, http.StatusConflict, "move_committed")
 		lab.source.stop()
 		allowActivation.Store(true)
-		lab.source, _ = startConfiguredDaemonAccount(t, lab.cloud, lab.sourceHome, daemonAccountBoot{
+		lab.source, _ = bootMoveComputer(t, lab.cloud, lab.sourceHome, daemonAccountBoot{
 			direct: true, keyring: lab.sourceKeys, options: []daemon.Option{daemon.WithMoveLoopbackHTTP()},
 		})
 		after := lab.wait(t, accepted.MoveID, "moved")
@@ -1206,11 +1228,8 @@ func TestDaemonSessionMovePeerScopes(t *testing.T) {
 		lab := newMoveDaemonLab(t, root, nil)
 		lab.target.uds(t, http.MethodPatch, contract.RemotePath+"/devices/"+string(lab.sourceDevice),
 			map[string]any{"scopes": []string{"sessions:operate"}}).expect(t, http.StatusOK, "sessions:operate")
+		waitMoveFixtureScopes(t, lab, remoteproto.ScopeSessions)
 		peer := bridgeAPI(lab.targetID, fixtureMovePath+"/peer")
-		testutil.Eventually(t, "scope update reached the active computer tunnel", 8*time.Second, func() bool {
-			reply := lab.source.uds(t, http.MethodPost, peer+"/check-target", nil)
-			return reply.StatusCode == http.StatusForbidden && bytes.Contains(reply.body, []byte("remote_scope_denied"))
-		})
 		const moveID = "/mv_01JF8Q2Z7K4T00000000000001"
 		for _, probe := range []struct{ method, path, scope string }{
 			{http.MethodPost, "/check-target", "files:write"},
@@ -1245,11 +1264,18 @@ func TestDaemonSessionMovePeerScopes(t *testing.T) {
 		}
 		lab.target.uds(t, http.MethodPatch, contract.RemotePath+"/devices/"+string(lab.sourceDevice),
 			map[string]any{"scopes": []string{"files:read"}}).expect(t, http.StatusOK, "files:read")
-		testutil.Eventually(t, "dismiss requires the sessions scope", 8*time.Second, func() bool {
-			reply := lab.source.uds(t, http.MethodPost, peer+"/requests/mvr_fixture/dismiss", nil)
-			return reply.StatusCode == http.StatusForbidden && bytes.Contains(reply.body, []byte("sessions:operate"))
-		})
+		waitMoveFixtureScopes(t, lab, remoteproto.ScopeFilesR)
+		lab.source.uds(t, http.MethodPost, peer+"/requests/mvr_fixture/dismiss", nil).
+			expect(t, http.StatusForbidden, "sessions:operate")
+	})
+}
 
+func waitMoveFixtureScopes(t *testing.T, lab moveDaemonLab, scope remoteproto.Scope) {
+	t.Helper()
+	lab.cloud.clock.Advance(3 * time.Second)
+	testutil.Eventually(t, "scope update reached the active computer tunnel", 10*time.Second, func() bool {
+		view := readControllerComputer(t, lab.source, lab.targetID)
+		return slices.Equal(view.Scopes, []remoteproto.Scope{scope})
 	})
 }
 
@@ -1548,7 +1574,7 @@ func TestDaemonSessionMoveSourceDeadline(t *testing.T) {
 		}
 		replacement.stop()
 		allow.Store(true)
-		replacement, _ = startConfiguredDaemonAccount(t, lab.cloud, c2Home, daemonAccountBoot{
+		replacement, _ = bootMoveComputer(t, lab.cloud, c2Home, daemonAccountBoot{
 			keyring: keys, direct: true, edit: movePhaseEdit("1m"),
 		})
 		for _, peer := range []remoteproto.ComputerID{lab.sourceID, lab.targetID} {

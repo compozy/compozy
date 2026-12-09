@@ -389,7 +389,7 @@ func (s *MoveService) validateMoveManifest(m *MoveManifest) error {
 	}
 	policy, err := MovePolicyDigest(m.Session)
 	if err != nil || policy != m.PolicyDigest {
-		return errors.Join(moveError("move_policy_unsupported"), err)
+		return errors.Join(moveError(movePolicyUnsupportedCode), err)
 	}
 	return s.validateMoveParts(m.Parts)
 }

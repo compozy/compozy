@@ -145,6 +145,7 @@ func (s *MoveService) registerPreparedSession(
 	checkout worktree.Worktree,
 ) error {
 	runtime := manifest.Session.Runtime
+	policy := targetMovePermissionPolicy(manifest.Session.PermissionPolicy, manifest.Target.WorkspacePath)
 	meta := store.SessionMeta{
 		ID:              row.SessionID,
 		ProfileID:       row.ProfileID,
@@ -167,7 +168,7 @@ func (s *MoveService) registerPreparedSession(
 		},
 		Lineage: store.NormalizeSessionLineage(row.SessionID, &store.SessionLineage{
 			Kind:             store.LineageKindMove,
-			PermissionPolicy: manifest.Session.PermissionPolicy,
+			PermissionPolicy: policy,
 		}),
 		SessionExecutionLocationState: &store.SessionExecutionLocationState{
 			WorktreeID: checkout.ID,
@@ -247,7 +248,7 @@ func (s *MoveService) installMovedAttachments(
 		return nil
 	}
 	if s.env.Attachments == nil {
-		return moveError("move_policy_unsupported")
+		return moveError(movePolicyUnsupportedCode)
 	}
 	names := make(map[string]string, len(copied.Attachments))
 	for _, item := range copied.Attachments {
