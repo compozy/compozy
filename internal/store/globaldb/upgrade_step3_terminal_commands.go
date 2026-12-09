@@ -258,10 +258,14 @@ func canonicalizeMigratedExecutionTimestamps(ctx context.Context, db *sql.DB) (e
 			}
 		}
 	}()
+	stashed, err := stashTerminalCommandsForCanonicalization(ctx, tx)
+	if err != nil {
+		return err
+	}
 	if err := canonicalizeLoopExecutionTimestamps(ctx, tx); err != nil {
 		return err
 	}
-	if err := canonicalizeTerminalCommandTimestamps(ctx, tx); err != nil {
+	if err := restoreCanonicalizedTerminalCommands(ctx, tx, stashed); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -334,64 +338,81 @@ func canonicalizeLoopExecutionTimestamps(ctx context.Context, tx *sql.Tx) error 
 	return nil
 }
 
-func canonicalizeTerminalCommandTimestamps(ctx context.Context, tx *sql.Tx) error {
-	type cmdTimestamps struct {
-		commandID                    string
-		sourceLeaseUntil             sql.NullString
-		commandAt, admittedAt, updAt string
-	}
+func stashTerminalCommandsForCanonicalization(
+	ctx context.Context,
+	tx *sql.Tx,
+) ([]stagedTerminalCommandRow, error) {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT command_id, source_lease_until, command_at, admitted_at, updated_at
+		SELECT command_id, execution_id, loop_run_id, workspace_id, kind, phase,
+		       source_status, source_session_id, source_claim_token_hash, source_lease_until,
+		       intent_json, actor_json, command_at, admitted_at, updated_at
 		FROM loop_execution_terminal_commands`,
 	)
 	if err != nil {
-		return fmt.Errorf("query migrated terminal command timestamps: %w", err)
+		return nil, fmt.Errorf("query migrated terminal commands for canonicalization: %w", err)
 	}
-	var updates []cmdTimestamps
+	var stashed []stagedTerminalCommandRow
 	for rows.Next() {
-		var row cmdTimestamps
+		var row stagedTerminalCommandRow
 		if err := rows.Scan(
-			&row.commandID, &row.sourceLeaseUntil, &row.commandAt, &row.admittedAt, &row.updAt,
+			&row.CommandID, &row.RunID, &row.LoopRunID, &row.WorkspaceID, &row.Kind, &row.Phase,
+			&row.SourceStatus, &row.SourceSessionID, &row.SourceClaimTokenHash,
+			&row.SourceLeaseUntil, &row.IntentJSON, &row.ActorJSON,
+			&row.CommandAt, &row.AdmittedAt, &row.UpdatedAt,
 		); err != nil {
-			return errors.Join(
+			return nil, errors.Join(
 				fmt.Errorf("scan migrated terminal command timestamps: %w", err),
 				rows.Close(),
 			)
 		}
-		changed := false
 		for _, fieldErr := range []error{
-			canonicalizeNullTimestampField(&row.sourceLeaseUntil, &changed),
-			canonicalizeTimestampField(&row.commandAt, &changed),
-			canonicalizeTimestampField(&row.admittedAt, &changed),
-			canonicalizeTimestampField(&row.updAt, &changed),
+			canonicalizeNullTimestampField(&row.SourceLeaseUntil, nil),
+			canonicalizeTimestampField(&row.CommandAt, nil),
+			canonicalizeTimestampField(&row.AdmittedAt, nil),
+			canonicalizeTimestampField(&row.UpdatedAt, nil),
 		} {
 			if fieldErr != nil {
-				return errors.Join(
+				return nil, errors.Join(
 					fmt.Errorf(
 						"canonicalize terminal command %q timestamps: %w",
-						row.commandID,
+						row.CommandID,
 						fieldErr,
 					),
 					rows.Close(),
 				)
 			}
 		}
-		if changed {
-			updates = append(updates, row)
-		}
+		stashed = append(stashed, row)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return fmt.Errorf("iterate migrated terminal command timestamps: %w", err)
+		return nil, fmt.Errorf("iterate migrated terminal command timestamps: %w", err)
 	}
-	for i := range updates {
-		u := &updates[i]
+	if len(stashed) > 0 {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM loop_execution_terminal_commands`); err != nil {
+			return nil, fmt.Errorf("temporarily clear terminal commands for canonicalization: %w", err)
+		}
+	}
+	return stashed, nil
+}
+
+func restoreCanonicalizedTerminalCommands(
+	ctx context.Context,
+	tx *sql.Tx,
+	stashed []stagedTerminalCommandRow,
+) error {
+	for i := range stashed {
+		row := &stashed[i]
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE loop_execution_terminal_commands
-			SET source_lease_until = ?, command_at = ?, admitted_at = ?, updated_at = ?
-			WHERE command_id = ?`,
-			u.sourceLeaseUntil, u.commandAt, u.admittedAt, u.updAt, u.commandID,
+			INSERT INTO loop_execution_terminal_commands (
+				command_id, execution_id, loop_run_id, workspace_id, kind, phase,
+				source_status, source_session_id, source_claim_token_hash, source_lease_until,
+				intent_json, actor_json, command_at, admitted_at, updated_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			row.CommandID, row.RunID, row.LoopRunID, row.WorkspaceID, row.Kind, row.Phase,
+			row.SourceStatus, row.SourceSessionID, row.SourceClaimTokenHash, row.SourceLeaseUntil,
+			row.IntentJSON, row.ActorJSON, row.CommandAt, row.AdmittedAt, row.UpdatedAt,
 		); err != nil {
-			return fmt.Errorf("update canonical timestamps for terminal command %q: %w", u.commandID, err)
+			return fmt.Errorf("restore canonicalized terminal command %q: %w", row.CommandID, err)
 		}
 	}
 	return nil
@@ -408,7 +429,9 @@ func canonicalizeNullTimestampField(value *sql.NullString, changed *bool) error 
 	formatted := store.FormatTimestamp(parsed)
 	if formatted != value.String {
 		value.String = formatted
-		*changed = true
+		if changed != nil {
+			*changed = true
+		}
 	}
 	return nil
 }
@@ -424,7 +447,9 @@ func canonicalizeTimestampField(value *string, changed *bool) error {
 	formatted := store.FormatTimestamp(parsed)
 	if formatted != *value {
 		*value = formatted
-		*changed = true
+		if changed != nil {
+			*changed = true
+		}
 	}
 	return nil
 }

@@ -13,6 +13,7 @@ import (
 	"math"
 
 	"github.com/compozy/compozy/internal/actor"
+	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
@@ -29,8 +30,9 @@ type executionResultDescriptor struct {
 }
 
 type blobResultDescriptor struct {
-	outputRef string
-	blobBytes int64
+	outputRef      string
+	blobBytes      int64
+	storedByteSize int64
 }
 
 // ReadLoopExecutionResult returns one bounded exact-byte base64 page from an execution result.
@@ -99,7 +101,7 @@ func (g *LoopExecutionRepo) ReadLoopExecutionResult(
 		limit,
 		effectiveLimit,
 		func() ([]byte, error) {
-			return g.loadBlobExecutionResultRaw(ctx, normalized.RunID, normalized.ExecutionID)
+			return g.loadVerifiedBlobResultRaw(ctx, normalized.RunID, normalized.ExecutionID, blobDesc)
 		},
 		func() ([]byte, error) {
 			return g.sliceBlobExecutionResultBytes(ctx, blobDesc.outputRef, offset, effectiveLimit)
@@ -303,7 +305,7 @@ func (g *LoopExecutionRepo) queryBlobResultDescriptor(
 	var desc blobResultDescriptor
 	err := g.readDB.QueryRowContext(
 		ctx,
-		`SELECT o.output_ref, COALESCE(OCTET_LENGTH(b.payload_json), 0)
+		`SELECT o.output_ref, COALESCE(OCTET_LENGTH(b.payload_json), 0), b.byte_size
 		FROM loop_generation_outputs AS o
 		JOIN loop_output_blobs AS b ON b.output_ref = o.output_ref
 		WHERE o.loop_run_id = ?
@@ -311,7 +313,7 @@ func (g *LoopExecutionRepo) queryBlobResultDescriptor(
 		LIMIT 1`,
 		loopRunID,
 		executionID,
-	).Scan(&desc.outputRef, &desc.blobBytes)
+	).Scan(&desc.outputRef, &desc.blobBytes, &desc.storedByteSize)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && desc.blobBytes == 0) {
 		return blobResultDescriptor{}, execution.ErrResultNotFound
 	}
@@ -414,6 +416,36 @@ func (g *LoopExecutionRepo) loadInlineExecutionResultRaw(
 		return nil, nil
 	}
 	return []byte(raw.String), nil
+}
+
+func (g *LoopExecutionRepo) loadVerifiedBlobResultRaw(
+	ctx context.Context,
+	loopRunID string,
+	executionID string,
+	desc blobResultDescriptor,
+) ([]byte, error) {
+	if desc.storedByteSize != desc.blobBytes {
+		return nil, execution.ErrResultCorrupt
+	}
+	raw, err := g.loadBlobExecutionResultRaw(ctx, loopRunID, executionID)
+	if err != nil {
+		return nil, err
+	}
+	if err := verifyBlobResultIntegrity(desc, raw); err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
+func verifyBlobResultIntegrity(desc blobResultDescriptor, raw []byte) error {
+	if desc.storedByteSize != int64(len(raw)) {
+		return execution.ErrResultCorrupt
+	}
+	if looppkg.OutputRefLooksContentAddressed(desc.outputRef) &&
+		looppkg.OutputRefForPayload(raw) != desc.outputRef {
+		return execution.ErrResultCorrupt
+	}
+	return nil
 }
 
 func (g *LoopExecutionRepo) loadBlobExecutionResultRaw(

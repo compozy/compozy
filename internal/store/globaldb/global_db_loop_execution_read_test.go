@@ -900,4 +900,111 @@ func TestGlobalDBLoopExecutionReadSummaryAndRedaction(t *testing.T) {
 				t.Fatalf("spill file descriptor %q remained open after GlobalDB.Close()", secondSpill.path)
 			}
 		})
+
+	t.Run(
+		"Should verify blob hash and byte_size integrity while allowing shared blob references",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			db := openLoopTestGlobalDB(t, "ws-blob-int")
+			now := time.Date(2026, 6, 15, 16, 0, 0, 0, time.UTC)
+			stamp := store.FormatTimestamp(now)
+
+			run := testLoopRun("run-blob-int", now, looppkg.StatusRunning)
+			run.WorkspaceID = "ws-blob-int"
+			if _, err := db.CreateLoopRunForStart(ctx, run, dsl.ConcurrencyAllow); err != nil {
+				t.Fatalf("CreateLoopRunForStart() error = %v", err)
+			}
+			if _, err := db.DB().ExecContext(
+				ctx, `UPDATE loop_runs SET generation = 1 WHERE id = ?`, string(run.ID),
+			); err != nil {
+				t.Fatalf("set loop run generation = 1: %v", err)
+			}
+
+			gen := int64(1)
+			seedBlobExec := func(execID, nodeID string, itemIdx int64, ref string) execution.Key {
+				t.Helper()
+				seedLoopExecutionForTest(ctx, t, db, &execution.Execution{
+					ID: execID, ProfileID: store.DefaultProfileID, WorkspaceID: "ws-blob-int",
+					LoopRunID: "run-blob-int", Kind: execution.KindWorker,
+					Generation: &gen, NodeID: &nodeID, ItemIndex: &itemIdx,
+					Attempt: 1, CellEpoch: 1,
+					Status: execution.StatusCompleted, QueuedAt: now, EndedAt: now.Add(time.Second),
+				})
+				if _, err := db.DB().ExecContext(ctx, `
+				INSERT INTO loop_generation_outputs (
+					loop_run_id, generation, node_id, item_index,
+					status, output_ref, execution_id, attempt, epoch
+				) VALUES ('run-blob-int', 1, ?, ?, 'succeeded', ?, ?, 1, 1)`,
+					nodeID, itemIdx, ref, execID,
+				); err != nil {
+					t.Fatalf("insert output for %s: %v", execID, err)
+				}
+				return execution.Key{
+					ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
+					WorkspaceID: "ws-blob-int",
+					RunID:       "run-blob-int",
+					ExecutionID: execID,
+				}
+			}
+
+			// 1. Two executions sharing the same content-addressed blob both read cleanly.
+			sharedPayload := `{"result":"shared-valid-payload"}`
+			sharedRef := looppkg.OutputRefForPayload(json.RawMessage(sharedPayload))
+			if _, err := db.DB().ExecContext(ctx, `
+			INSERT INTO loop_output_blobs (output_ref, payload_json, byte_size, created_at, last_used_at)
+			VALUES (?, ?, ?, ?, ?)`,
+				sharedRef, sharedPayload, len(sharedPayload), stamp, stamp,
+			); err != nil {
+				t.Fatalf("insert shared blob: %v", err)
+			}
+			keyA := seedBlobExec("exec-shared-a", "node_shared", 0, sharedRef)
+			keyB := seedBlobExec("exec-shared-b", "node_shared", 1, sharedRef)
+			for _, k := range []execution.Key{keyA, keyB} {
+				page, err := db.ReadLoopExecutionResult(ctx, k, 0, execution.MaxResultPageBytes)
+				if err != nil {
+					t.Fatalf("ReadLoopExecutionResult(%s) error = %v", k.ExecutionID, err)
+				}
+				got, decErr := base64.StdEncoding.DecodeString(page.DataBase64)
+				if decErr != nil || string(got) != sharedPayload {
+					t.Fatalf("ReadLoopExecutionResult(%s) = (%q, %v), want %q",
+						k.ExecutionID, string(got), decErr, sharedPayload)
+				}
+			}
+
+			// 2. Content-addressed blob replaced with same-length valid JSON fails with ErrResultCorrupt.
+			origPayload := `{"value":"aaaa"}`
+			tamperedPayload := `{"value":"zzzz"}`
+			hashRef := looppkg.OutputRefForPayload(json.RawMessage(origPayload))
+			if _, err := db.DB().ExecContext(ctx, `
+			INSERT INTO loop_output_blobs (output_ref, payload_json, byte_size, created_at, last_used_at)
+			VALUES (?, ?, ?, ?, ?)`,
+				hashRef, tamperedPayload, len(tamperedPayload), stamp, stamp,
+			); err != nil {
+				t.Fatalf("insert tampered-hash blob: %v", err)
+			}
+			hashKey := seedBlobExec("exec-bad-hash", "node_bad_hash", 0, hashRef)
+			_, err := db.ReadLoopExecutionResult(ctx, hashKey, 0, execution.MaxResultPageBytes)
+			if !errors.Is(err, execution.ErrResultCorrupt) {
+				t.Fatalf("ReadLoopExecutionResult(bad hash) error = %v, want ErrResultCorrupt", err)
+			}
+
+			// 3. Valid JSON blob with mismatched byte_size fails with ErrResultCorrupt.
+			sizePayload := `{"value":"valid-json"}`
+			if _, err := db.DB().ExecContext(ctx, `
+			INSERT INTO loop_output_blobs (output_ref, payload_json, byte_size, created_at, last_used_at)
+			VALUES ('blob://bad-size', ?, ?, ?, ?)`,
+				sizePayload, len(sizePayload)+5, stamp, stamp,
+			); err != nil {
+				t.Fatalf("insert bad-size blob: %v", err)
+			}
+			sizeKey := seedBlobExec("exec-bad-size", "node_bad_size", 0, "blob://bad-size")
+			_, err = db.ReadLoopExecutionResult(ctx, sizeKey, 0, execution.MaxResultPageBytes)
+			if !errors.Is(err, execution.ErrResultCorrupt) {
+				t.Fatalf(
+					"ReadLoopExecutionResult(bad byte_size) error = %v, want ErrResultCorrupt",
+					err,
+				)
+			}
+		})
 }
