@@ -238,7 +238,7 @@ func (s *MoveService) Abort(ctx context.Context, id, token, controller, localCom
 		return err
 	}
 	defer release()
-	row, found, err := s.journal.SessionMove(ctx, id)
+	row, found, err := s.lookupMoveJournal(ctx, id)
 	if err != nil {
 		return err
 	}

@@ -247,17 +247,25 @@ func NewMoveService(
 }
 
 func (s *MoveService) Journal(ctx context.Context, id string) (store.SessionMove, error) {
-	row, found, err := s.journal.SessionMove(ctx, id)
+	row, found, err := s.lookupMoveJournal(ctx, id)
 	if err != nil {
 		return row, err
 	}
 	if !found {
 		return row, ErrMoveNotFound
 	}
-	if _, err := remoteproto.MoveProtocol(row.Protocol); err != nil {
-		return row, fmt.Errorf("session move %s: %w", id, err)
-	}
 	return row, nil
+}
+
+func (s *MoveService) lookupMoveJournal(ctx context.Context, id string) (store.SessionMove, bool, error) {
+	row, found, err := s.journal.SessionMove(ctx, id)
+	if err != nil || !found {
+		return row, found, err
+	}
+	if _, err := remoteproto.MoveProtocol(row.Protocol); err != nil {
+		return row, found, fmt.Errorf("session move %s: %w", id, err)
+	}
+	return row, found, nil
 }
 
 func (s *MoveService) ListOpen(ctx context.Context) ([]store.SessionMove, error) {

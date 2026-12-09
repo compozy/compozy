@@ -192,7 +192,7 @@ func (s *MoveService) Prepare(
 		return MovePreparedReceipt{}, err
 	}
 	defer release()
-	prior, found, err := s.journal.SessionMove(ctx, manifest.MoveID)
+	prior, found, err := s.lookupMoveJournal(ctx, manifest.MoveID)
 	if err != nil {
 		return MovePreparedReceipt{}, err
 	}

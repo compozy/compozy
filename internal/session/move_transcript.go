@@ -142,59 +142,69 @@ func (s *MoveService) collectMoveTranscript(ctx context.Context, row *store.Sess
 }
 
 func fitMovedTranscript(copied *movedTranscript, capBytes int64) ([]byte, error) {
-	copied.Attachments = listMovedAttachments(copied.Items)
-	data, err := json.Marshal(copied)
-	if err != nil {
-		return nil, err
+	data, err := copied.encode()
+	if err != nil || int64(len(data)) <= capBytes {
+		return data, err
 	}
-	if int64(len(data)) > capBytes {
-		items := copied.Items
-		first := slices.IndexFunc(
-			items,
-			func(e transcript.Entry) bool { return e.Message.Role == string(transcript.RoleUser) },
-		)
-		start := len(items)
-		for available := capBytes; start > 0 && available > 0; {
-			item, err := json.Marshal(items[start-1])
-			if err != nil {
-				return nil, err
-			}
-			available -= int64(len(item) + 1)
-			if available >= 0 {
-				start--
-			}
+	items := copied.Items
+	first := slices.IndexFunc(
+		items,
+		func(e transcript.Entry) bool { return e.Message.Role == string(transcript.RoleUser) },
+	)
+	if first >= 0 {
+		_, pinned, err := copied.encodeSuffix(len(items), first)
+		if err != nil {
+			return nil, err
 		}
-		for ; start <= len(items); start++ {
-			suffix := slices.Clone(items[start:])
-			if first >= 0 && first < start {
-				suffix = append([]transcript.Entry{items[first]}, suffix...)
-			}
-			candidate := *copied
-			candidate.Items, candidate.OmittedCount = suffix, copied.OmittedCount+len(items)-len(suffix)
-			candidate.Attachments = listMovedAttachments(suffix)
-			data, err = json.Marshal(candidate)
-			if err != nil {
-				return nil, err
-			}
-			if int64(len(data)) <= capBytes {
-				*copied = candidate
-				break
-			}
-			if start == len(items) && first >= 0 {
-				// A single user item can exceed the transfer budget.
-				copied.Items, copied.Attachments, copied.OmittedCount = nil, nil, copied.OmittedCount+len(items)
-				break
-			}
+		if int64(len(pinned)) > capBytes {
+			first = -1
 		}
 	}
+	start := len(items)
+	for available := capBytes; start > 0 && available > 0; {
+		entry := items[start-1]
+		// Use the shortest possible sequence numbers for a lower bound on encoded size.
+		entry.Sequence, entry.StartSequence = 1, 1
+		item, err := json.Marshal(entry)
+		if err != nil {
+			return nil, err
+		}
+		available -= int64(len(item) + 1)
+		if available >= 0 {
+			start--
+		}
+	}
+	for ; start <= len(items); start++ {
+		candidate, data, err := copied.encodeSuffix(start, first)
+		if err != nil {
+			return nil, err
+		}
+		if int64(len(data)) <= capBytes {
+			*copied = candidate
+			return data, nil
+		}
+	}
+	return nil, moveError("move_bundle_too_large")
+}
+
+func (copied movedTranscript) encodeSuffix(start, first int) (movedTranscript, []byte, error) {
+	count := len(copied.Items)
+	if first >= 0 && first < start {
+		copied.Items = append([]transcript.Entry{copied.Items[first]}, copied.Items[start:]...)
+	} else {
+		copied.Items = slices.Clone(copied.Items[start:])
+	}
+	copied.OmittedCount += count - len(copied.Items)
+	data, err := copied.encode()
+	return copied, data, err
+}
+
+func (copied *movedTranscript) encode() ([]byte, error) {
 	for i := range copied.Items {
 		copied.Items[i].Sequence, copied.Items[i].StartSequence = int64(i+1), int64(i+1)
 	}
-	data, err = json.Marshal(copied)
-	if err == nil && int64(len(data)) > capBytes {
-		err = moveError("move_bundle_too_large")
-	}
-	return data, err
+	copied.Attachments = listMovedAttachments(copied.Items)
+	return json.Marshal(copied)
 }
 
 func listMovedAttachments(items []transcript.Entry) []movedAttachment {

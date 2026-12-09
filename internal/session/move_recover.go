@@ -46,24 +46,12 @@ func (s *MoveService) reconcile(ctx context.Context, boot, verifyKeys bool) erro
 	for i := range moves {
 		move := &moves[i]
 		if _, err := remoteproto.MoveProtocol(move.Protocol); err != nil {
-			result = errors.Join(result, fmt.Errorf("recover session move %s: %w", move.MoveID, err))
+			if boot {
+				result = errors.Join(result, fmt.Errorf("recover session move %s: %w", move.MoveID, err))
+			}
 			continue
 		}
-		switch {
-		case move.Role == store.MoveRoleSource:
-			result = errors.Join(result, s.recoverMoveSource(ctx, move, boot))
-		case (boot || verifyKeys) && move.Role == store.MoveRoleTarget && move.DecisionToken != "" &&
-			(move.Phase == store.MovePreparing || move.Phase == store.MovePrepared):
-			hint, err := remoteproto.ReadMoveDecisionHint(move.DecisionToken)
-			if err == nil {
-				err = s.Abort(ctx, move.MoveID, move.DecisionToken, "", move.TargetComputerID, hint.AccountID)
-			}
-			result = errors.Join(result, err)
-		case boot && move.Phase == store.MovePreparing && move.ErrorCode == "":
-			result = errors.Join(result, s.recoverPreparingTarget(ctx, move.MoveID))
-		case verifyKeys && move.Phase == store.MoveAbortUnverified:
-			result = errors.Join(result, s.recoverPendingAbort(ctx, move.MoveID))
-		}
+		result = errors.Join(result, s.recoverOpenMove(ctx, move, boot, verifyKeys))
 	}
 	if !boot && !verifyKeys {
 		return result
@@ -75,7 +63,9 @@ func (s *MoveService) reconcile(ctx context.Context, boot, verifyKeys bool) erro
 	for i := range effects {
 		move := &effects[i]
 		if _, err := remoteproto.MoveProtocol(move.Protocol); err != nil {
-			result = errors.Join(result, fmt.Errorf("recover session move %s: %w", move.MoveID, err))
+			if boot {
+				result = errors.Join(result, fmt.Errorf("recover session move %s: %w", move.MoveID, err))
+			}
 			continue
 		}
 		switch move.Phase {
@@ -91,6 +81,26 @@ func (s *MoveService) reconcile(ctx context.Context, boot, verifyKeys bool) erro
 		}
 	}
 	return errors.Join(result, s.sweepMovedCheckouts(ctx))
+}
+
+func (s *MoveService) recoverOpenMove(ctx context.Context, move *store.SessionMove, boot, verifyKeys bool) error {
+	switch {
+	case move.Role == store.MoveRoleSource:
+		return s.recoverMoveSource(ctx, move, boot)
+	case (boot || verifyKeys) && move.Role == store.MoveRoleTarget && move.DecisionToken != "" &&
+		(move.Phase == store.MovePreparing || move.Phase == store.MovePrepared):
+		hint, err := remoteproto.ReadMoveDecisionHint(move.DecisionToken)
+		if err != nil {
+			return err
+		}
+		return s.Abort(ctx, move.MoveID, move.DecisionToken, "", move.TargetComputerID, hint.AccountID)
+	case boot && move.Phase == store.MovePreparing && move.ErrorCode == "":
+		return s.recoverPreparingTarget(ctx, move.MoveID)
+	case verifyKeys && move.Phase == store.MoveAbortUnverified:
+		return s.recoverPendingAbort(ctx, move.MoveID)
+	default:
+		return nil
+	}
 }
 
 func (s *MoveService) recoverMoveSource(ctx context.Context, row *store.SessionMove, boot bool) error {
@@ -161,7 +171,7 @@ func (s *MoveService) recoverPendingAbort(ctx context.Context, id string) error 
 		return err
 	}
 	defer release()
-	row, found, err := s.journal.SessionMove(ctx, id)
+	row, found, err := s.lookupMoveJournal(ctx, id)
 	if err != nil || !found || row.Phase != store.MoveAbortUnverified {
 		return err
 	}

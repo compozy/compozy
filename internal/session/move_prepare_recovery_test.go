@@ -296,7 +296,11 @@ func TestRecoverLeavesUnsupportedPreparingMoveUntouched(t *testing.T) {
 	requireMoveOK(t, git.RecoverCreations(ctx))
 	err = f.s.Recover(ctx)
 	requireMoveError(t, err, remoteproto.ErrMoveProtocolUnsupported)
+	requireMoveContains(t, err.Error(), unsupported.MoveID)
 	requireMoveContains(t, err.Error(), futureActive.MoveID)
+	for _, verifyKeys := range []bool{false, true} {
+		requireMoveOK(t, f.s.reconcile(ctx, false, verifyKeys))
+	}
 	after, found, err := f.db.SessionMove(ctx, unsupported.MoveID)
 	requireMoveOK(t, err)
 	requireMoveEqual(t, true, found)

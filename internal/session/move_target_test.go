@@ -443,6 +443,35 @@ func TestSessionMoveAbortBeforePrepare(t *testing.T) {
 		requireMoveEqual(t, store.MoveAborted, row.Phase)
 		requireMoveEqual(t, "", row.SessionID)
 	})
+
+	t.Run("Should reject delayed prepare without changing an unsupported pending abort", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveTargetFixture(t)
+		ctx := t.Context()
+		manifest := f.manifest
+		requireMoveOK(t, f.db.InsertSessionMove(ctx, store.SessionMove{
+			MoveID:           manifest.MoveID,
+			Role:             store.MoveRoleTarget,
+			Protocol:         "session_move/999",
+			Phase:            store.MoveAbortUnverified,
+			Generation:       manifest.Generation,
+			SourceComputerID: manifest.Source.ComputerID,
+			SourceSessionID:  manifest.Source.SessionID,
+			TargetComputerID: manifest.Target.ComputerID,
+			DecisionToken:    "decision encoded by a future protocol",
+		}))
+		before, found, err := f.db.SessionMove(ctx, manifest.MoveID)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, true, found)
+
+		_, err = f.s.Prepare(ctx, manifest, "replacement", f.open)
+		requireMoveError(t, err, remoteproto.ErrMoveProtocolUnsupported)
+
+		after, found, err := f.db.SessionMove(ctx, manifest.MoveID)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, true, found)
+		requireMoveEqual(t, before, after)
+	})
 }
 
 func TestSessionMoveBoundProfile(t *testing.T) {

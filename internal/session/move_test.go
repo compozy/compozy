@@ -334,6 +334,33 @@ func TestSessionMoveConversation(t *testing.T) {
 		requireMoveEqual(t, "last", copied.Items[1].Message.ID)
 	})
 
+	t.Run(
+		"Should keep the largest recent suffix when the first user entry exceeds the copy budget",
+		func(t *testing.T) {
+			t.Parallel()
+			const budget = 64 << 10
+			followup := moveTestText("followup", "user", "Follow-up request")
+			answer := moveTestText("answer", "assistant", "Recent answer")
+			copied := movedTranscript{OmittedCount: 2, Items: []transcript.Entry{
+				moveTestText("first", "user", strings.Repeat("x", budget)),
+				moveTestText("older", "assistant", strings.Repeat("y", budget)),
+				followup,
+				answer,
+			}}
+			data, err := fitMovedTranscript(&copied, budget)
+			requireMoveOK(t, err)
+			if len(data) > budget {
+				t.Fatalf("transcript is %d bytes, want at most %d", len(data), budget)
+			}
+			var payload movedTranscript
+			requireMoveOK(t, json.Unmarshal(data, &payload))
+			followup.Sequence, followup.StartSequence = 1, 1
+			answer.Sequence, answer.StartSequence = 2, 2
+			requireMoveEqual(t, []transcript.Entry{followup, answer}, payload.Items)
+			requireMoveEqual(t, 4, payload.OmittedCount)
+		},
+	)
+
 	t.Run("Should render bounded replay without referencing the foreign session ID", func(t *testing.T) {
 		t.Parallel()
 		manager := &Manager{now: time.Now}
