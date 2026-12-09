@@ -431,7 +431,9 @@ descendants. Extension and MCP tools ask unless read-only. The built-in always-o
 
 ## Check-in sources
 
-Declare external facts under `context.sources`. Each entry has a unique local `id`, exactly one of `script` or `kind`, and optional `with` data (up to 4 KiB). Scripts live in the agent definition's `sources/` folder. Kind names use `<extension>/<kind>`; kinds unavailable in the current workspace remain visible as unavailable. The bundled `forge-github` extension provides `forge-github/issues` (New GitHub issues; optional `with` keys `repo`, `labels`, `exclude_labels`, `backfill`); its first poll baselines at the newest open issue.
+Declare external facts under `context.sources`. Each entry has a unique local `id`, exactly one of `script` or `kind`, and optional `with` data (up to 4 KiB). Scripts live in the agent definition's `sources/` folder. Kind names use `<extension>/<kind>`; kinds unavailable in the current workspace remain visible as unavailable. The bundled `forge-github` extension provides `forge-github/issues` (New GitHub issues; optional `with` keys `repo`, `labels`, `exclude_labels`, `assignee`, `exclude_assignee`, `backfill`); its first poll baselines at the newest open issue.
+
+Set `assignee` to a GitHub login or to the literal `none` for unassigned issues. Set `exclude_assignee` to skip issues with that GitHub login, even if they match `assignee` through another assignee. GitHub logins match without regard to case. These filters also apply during backfill.
 
 ```yaml
 context:

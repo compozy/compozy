@@ -223,6 +223,14 @@ export function heartbeatSourceCatalogFixture(
             repo: { type: "string", pattern: "^[\\w.-]+/[\\w.-]+$" },
             labels: { type: "array", items: { type: "string" } },
             exclude_labels: { type: "array", items: { type: "string" } },
+            assignee: {
+              type: "string",
+              description: "GitHub login to match, or none for unassigned issues.",
+            },
+            exclude_assignee: {
+              type: "string",
+              description: "Skip issues assigned to this GitHub login.",
+            },
             backfill: { type: "string", format: "duration" },
           },
           additionalProperties: false,

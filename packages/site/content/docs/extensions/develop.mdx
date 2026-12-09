@@ -751,13 +751,19 @@ context:
         repo: compozy/compozy
         labels: [bug]
         exclude_labels: [wontfix]
+        assignee: none
         backfill: "0s"
 ```
 
-All four parameters are optional. `repo` is `owner/repo`; when omitted, the source uses the
+All parameters are optional. `repo` is `owner/repo`; when omitted, the source uses the
 instance workspace's GitHub `origin` remote. Without a GitHub origin, set `with.repo` explicitly.
 `labels` requires every listed label, and `exclude_labels` rejects an issue with any listed label;
 both filters run client-side and ignore case.
+
+`assignee` requires a GitHub login among the issue's assignees. Use the literal `none` to select
+unassigned issues. `exclude_assignee` skips issues with the given GitHub login, including issues
+that also match `assignee`. Login comparisons ignore case. Issues must satisfy all configured
+filters on regular polls and during backfill.
 
 The first successful poll records the highest open issue number without reporting existing issues.
 Set `backfill` to a non-negative duration such as `"24h"` to include open issues created within that
