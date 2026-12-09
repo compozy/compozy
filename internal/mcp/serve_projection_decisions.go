@@ -7,10 +7,13 @@ const (
 	projectionReasonAutomationExcluded = "automation is outside the approved MCP families"
 	projectionReasonModelsExcluded     = "models are outside the approved MCP families"
 	projectionReasonTargetOnly         = "target-only request has no workspace binding"
+	projectionReasonVerdictExcluded    = "verdict sessions require operator-granted session.verdict consent"
 )
 
 // Every Host API method must appear here. This table is deliberately explicit so registry drift fails closed.
 var hostAPIProjectionDecisions = map[extensionprotocol.HostAPIMethod]projectionDecision{
+	extensionprotocol.HostAPIMethodSessionsVerdict:       {Reason: projectionReasonVerdictExcluded},
+	extensionprotocol.HostAPIMethodSessionsUsage:         {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsList:          {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsCreate:        {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsArchive:       {Publish: true},

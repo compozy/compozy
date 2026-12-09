@@ -201,7 +201,8 @@ func Tool[TInput any](
 			ToolID:           req.toolID,
 			Handler:          req.handler,
 			TrustedWorkspace: req.trustedWorkspace,
-			invocationID:     req.invocationID,
+			SessionID:        req.sessionID,
+			InvocationID:     req.invocationID,
 		})
 	})
 }

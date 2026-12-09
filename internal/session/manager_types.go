@@ -53,7 +53,10 @@ type CreateOpts struct {
 	// ProvenanceParentSessionID links an internal system session to its informational origin.
 	// It does not grant spawn governance and is unavailable on public create surfaces.
 	ProvenanceParentSessionID string
-	ParentSoulDigest          string
+	// ProvenanceInvocationID records the active tool invocation that requested an
+	// internal system session, for audit only.
+	ProvenanceInvocationID string
+	ParentSoulDigest       string
 	// AllowedToolsOverride is a concrete subset narrowing of the resolved agent tool policy.
 	AllowedToolsOverride []string
 	// DeniedToolsOverride adds internal deny patterns without widening the resolved agent policy.
