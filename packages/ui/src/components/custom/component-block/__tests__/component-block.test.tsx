@@ -402,6 +402,40 @@ describe("ComponentBlock", () => {
     expect(marker?.getAttribute("aria-label")).toContain("Source 2");
   });
 
+  // Business Rule 14
+  it("Should load every block image without credentials and without a referrer", () => {
+    const { container } = render(
+      <ComponentBlock
+        block={cardBlock([
+          { type: "image", props: { url: "https://cdn.example/chart.png", alt: "Chart" } },
+          {
+            type: "gallery",
+            props: { items: [{ image: "https://cdn.example/room.png", title: "Room" }] },
+          },
+          {
+            type: "list",
+            props: {
+              items: [
+                { title: "Lead", lead: { kind: "image", value: "https://cdn.example/a.png" } },
+              ],
+            },
+          },
+        ])}
+      />
+    );
+
+    const images = [...container.querySelectorAll("img")];
+    expect(images.map(image => image.getAttribute("src"))).toEqual([
+      "https://cdn.example/chart.png",
+      "https://cdn.example/room.png",
+      "https://cdn.example/a.png",
+    ]);
+    for (const image of images) {
+      expect(image).toHaveAttribute("crossorigin", "anonymous");
+      expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
+    }
+  });
+
   // UT-042
   it("Should show the snapshot with the paused notice when live updates break", () => {
     const { container } = render(

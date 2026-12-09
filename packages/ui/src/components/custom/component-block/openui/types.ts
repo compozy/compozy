@@ -8,6 +8,7 @@ import type { ComponentType, ReactNode } from "react";
 import type {
   ComponentBlockActionProps,
   ComponentBlockErrorCode,
+  ComponentLiveState,
   ComponentProvenance,
   TranscriptBlock,
 } from "../types";
@@ -29,6 +30,8 @@ export interface OpenUIComponentDescriptor {
   title: string;
   /** `extension_inactive` components are absent from the schema and show a notice. */
   status: OpenUIComponentStatus;
+  /** The component streams live frames while its render is visible. */
+  live?: boolean;
 }
 
 export interface OpenUILibrary {
@@ -52,6 +55,8 @@ export interface OpenUISnapshot {
   block: TranscriptBlock | null;
   /** The persisted block id that action routes address. */
   blockId?: string;
+  /** The persisted render streams live frames while it is visible. */
+  live?: boolean;
 }
 
 /** The body of `POST …/components/resolve`, without the host-owned entry key. */
@@ -72,7 +77,7 @@ export interface OpenUIResolveRequest {
  * invalid.
  */
 export type OpenUIResolveResult =
-  | { kind: "block"; block: TranscriptBlock; blockId?: string }
+  | { kind: "block"; block: TranscriptBlock; blockId?: string; live?: boolean }
   | { kind: "notice"; code: ComponentBlockErrorCode }
   | { kind: "limit" }
   | { kind: "dropped" };
@@ -94,6 +99,11 @@ export interface OpenUIFenceHost {
   snapshots?: readonly OpenUISnapshot[];
   /** Number of `openui` fences in earlier text parts of the same message. */
   fenceIndexOffset?: number;
+  /**
+   * The code of every `openui` fence in the message, by message fence index. Extension nodes of
+   * earlier fences then take their share of the message resolve limit first.
+   */
+  messageFences?: readonly string[];
   resolveExtensionNode?: OpenUIResolveExtensionNode;
   provenance?: OpenUIProvenanceResolver;
   /**
@@ -103,15 +113,23 @@ export interface OpenUIFenceHost {
   ActionScope?: ComponentType<OpenUIActionScopeProps>;
 }
 
+/** What a scope shows: the current live frame of a live render, else the persisted block. */
+export interface OpenUIBlockView {
+  block: TranscriptBlock;
+  live: ComponentLiveState;
+}
+
 /**
  * One block's action scope. `blockId` is the persisted extension render the action routes
  * address, or `null` for the fence's own built-in nodes, which have only `url`, `copy`, and
- * `choice`.
+ * `choice`. A `live` render gets its live session from the host, which passes the frame to show.
  */
 export interface OpenUIActionScopeProps {
   blockId: string | null;
   block: TranscriptBlock;
   /** Full component id of an extension render, for example `ext.linear.issue_card`. */
   componentId?: string;
-  children: (actions: ComponentBlockActionProps) => ReactNode;
+  /** The persisted extension render streams live frames while it is visible. */
+  live?: boolean;
+  children: (actions: ComponentBlockActionProps, view: OpenUIBlockView) => ReactNode;
 }

@@ -25,10 +25,23 @@ export const COMPONENT_LIVE_CIRCUIT_BROKEN = "circuit_broken";
 
 /**
  * How a live session ended without a client close. `paused`: the circuit broke, so the card
- * shows "Live updates paused". `lost`: the stream ended or the link dropped, so the card shows
- * its snapshot and reopens while it stays visible. `unavailable`: the daemon refused the open.
+ * shows "Live updates paused". `lost`: the stream ended, the link dropped, or an open failed in
+ * transport, so the card shows its snapshot and reopens while it holds a slot. `unavailable`:
+ * the daemon refused the open.
  */
 export type ComponentLiveEnd = "paused" | "lost" | "unavailable";
+
+/** HTTP statuses that report a passing condition, not a refusal of this block. */
+const TRANSIENT_STATUSES: ReadonlySet<number> = new Set([408, 429, 502, 503, 504]);
+
+/**
+ * True when an open failed in transport: the request did not reach the daemon, or a proxy or
+ * the daemon reported a passing condition. A refusal of the block itself is terminal.
+ */
+export function isComponentLiveTransportFailure(error: unknown): boolean {
+  if (!(error instanceof SessionApiError)) return true;
+  return error.status === 0 || TRANSIENT_STATUSES.has(error.status);
+}
 
 export interface ComponentLiveCallbacks {
   onFrame: (frame: ComponentLiveFrame) => void;
@@ -72,31 +85,39 @@ export class ComponentLiveConnection {
         this.receive(opened.first_frame);
         if (!this.ended) this.listen(opened.view_session, opened.stream_token);
       },
-      () => this.end("unavailable")
+      (error: unknown) => {
+        this.end(isComponentLiveTransportFailure(error) ? "lost" : "unavailable");
+      }
     );
   }
 
-  /** Sends one handler event at the current revision. `seq` grows for each event. */
-  send(handler: string, args: readonly unknown[]): void {
+  /**
+   * Sends one handler event at the current revision. `seq` grows for each event. The promise
+   * settles when the daemon admits or refuses the event. A closed live session (410) ends this
+   * connection and reads as admitted, because the card falls back to its snapshot.
+   */
+  async send(handler: string, args: readonly unknown[]): Promise<void> {
     const session = this.session;
     const frame = this.frame;
     if (this.ended || !session || !frame) return;
     this.seq += 1;
     const ackEffects = this.acknowledgedEffects;
     this.acknowledgedEffects = [];
-    void admitSessionComponentLiveEvent(this.target, session.viewSession, session.liveToken, {
-      handler,
-      args: [...args],
-      revision: frame.revision,
-      seq: this.seq,
-      ...(ackEffects.length > 0 ? { ack_effects: ackEffects } : {}),
-    }).catch((error: unknown) => {
+    try {
+      await admitSessionComponentLiveEvent(this.target, session.viewSession, session.liveToken, {
+        handler,
+        args: [...args],
+        revision: frame.revision,
+        seq: this.seq,
+        ...(ackEffects.length > 0 ? { ack_effects: ackEffects } : {}),
+      });
+    } catch (error: unknown) {
       if (error instanceof SessionApiError && error.status === 410) {
         this.end("lost");
         return;
       }
-      console.warn("Live component event was rejected", error);
-    });
+      throw error;
+    }
   }
 
   /** The client close: the block left the viewport, lost its slot, or unmounted. */

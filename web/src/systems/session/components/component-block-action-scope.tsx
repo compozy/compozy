@@ -1,10 +1,8 @@
 import type { ComponentBlockActionProps, TranscriptBlock } from "@compozy/ui";
 import type { ReactNode } from "react";
 
-import {
-  useComponentBlockActions,
-  type ComponentLiveActions,
-} from "../hooks/use-component-block-actions";
+import { useComponentBlockActions } from "../hooks/use-component-block-actions";
+import type { ComponentLiveActions } from "../lib/component-live-frame";
 import { ComponentActionApprovalDialog } from "./component-action-approval-dialog";
 import { SendToSessionDialog } from "./send-to-session-dialog";
 

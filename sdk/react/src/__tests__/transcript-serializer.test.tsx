@@ -65,7 +65,7 @@ describe("transcript serializer", () => {
             props: {
               items: [
                 {
-                  id: "action_1",
+                  id: "action_2",
                   title: "Open run",
                   kind: "url",
                   url: "https://ci.example/runs/42",
@@ -77,7 +77,39 @@ describe("transcript serializer", () => {
       },
     });
   });
+
+  it("gives a declarative action the same default id in the snapshot and in a live frame", () => {
+    const tree = (
+      <Card title="Run 7">
+        <Actions>
+          <Action onAction={noop} title="Re-run" />
+          <Action.Open title="Open run" url="https://ci.example/runs/7" />
+        </Actions>
+      </Card>
+    );
+    const renderer = createRenderer();
+
+    const frame = renderer.open(tree);
+    const snapshot = renderTranscriptSnapshot(tree);
+
+    expect(actionIds(frame.block)).toEqual({ "Re-run": "action_1", "Open run": "action_2" });
+    expect(actionIds(snapshot)).toEqual({ "Open run": "action_2" });
+    renderer.close();
+  });
 });
+
+/** The action ids of a single-card block, keyed by action title. */
+function actionIds(block: unknown): Record<string, string> {
+  const root = block as { root: { children?: { type: string; props: { items?: unknown[] } }[] } };
+  const ids: Record<string, string> = {};
+  for (const child of root.root.children ?? []) {
+    if (child.type !== "actions") continue;
+    for (const item of (child.props.items ?? []) as { id: string; title: string }[]) {
+      ids[item.title] = item.id;
+    }
+  }
+  return ids;
+}
 
 function RunCard() {
   const { run_id } = useComponentProps<{ run_id: string }>();

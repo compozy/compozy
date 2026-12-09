@@ -1,12 +1,12 @@
 import type { ComponentLiveState, TranscriptBlock } from "@compozy/ui";
 import { useSelector, useStore } from "@xstate/store-react";
-import { use, useEffect, useEffectEvent, useRef, type RefObject } from "react";
+import { use, useEffect, useEffectEvent, useId, useRef, type RefObject } from "react";
 
 import { normalizeComputerId } from "@/lib/computer-scope";
 
 import type { SessionComponentLiveTarget } from "../adapters/session-component-live-api";
 import { ComponentLiveConnection } from "../lib/component-live-connection";
-import type { ComponentLiveFrameRef } from "../lib/component-live-frame";
+import type { ComponentLiveActions, ComponentLiveFrame } from "../lib/component-live-frame";
 import { ComponentLivePoolContext } from "../lib/component-live-pool-context";
 import { componentLiveSessionLogic } from "./component-live-session-store";
 
@@ -16,18 +16,35 @@ export interface ComponentLiveSessionView {
   /** The current frame while live; otherwise the persisted snapshot. */
   block: TranscriptBlock | null;
   live: ComponentLiveState;
-  /** The live frame, or `null` when the card shows its snapshot. */
-  frame: ComponentLiveFrameRef | null;
-  /** Sends a `handler` action of the current frame as a live event. */
-  sendHandler: (handler: string, args?: readonly unknown[]) => void;
+  /**
+   * The live frame, or `null` when the card shows its snapshot. Each frame is a new object, so
+   * a changed reference marks the next frame.
+   */
+  frame: ComponentLiveFrame | null;
+  /**
+   * Sends a `handler` action of the current frame as a live event. The promise rejects when the
+   * daemon refuses the event.
+   */
+  sendHandler: (handler: string, args?: readonly unknown[]) => Promise<void>;
+  /** The frame the card's actions address; `null` while the card shows its snapshot. */
+  actions: ComponentLiveActions | null;
 }
 
 const LIVE_NONE: ComponentLiveState = { status: "none" };
 const LIVE_CONNECTED: ComponentLiveState = { status: "connected" };
 const LIVE_PAUSED: ComponentLiveState = { status: "paused" };
 
-function liveKey(target: SessionComponentLiveTarget): string {
-  return JSON.stringify([normalizeComputerId(target.computerId), target.sessionId, target.blockId]);
+/**
+ * The pool key of one mounted card. Two mounts of one block hold separate slots and separate
+ * live sessions, so one unmount never closes the other, and the slot cap counts each session.
+ */
+function liveKey(target: SessionComponentLiveTarget, mountId: string): string {
+  return JSON.stringify([
+    normalizeComputerId(target.computerId),
+    target.sessionId,
+    target.blockId,
+    mountId,
+  ]);
 }
 
 /**
@@ -44,7 +61,8 @@ export function useComponentLiveSession(
   const pool = use(ComponentLivePoolContext);
   const ref = useRef<HTMLDivElement>(null);
   const connectionRef = useRef<ComponentLiveConnection | null>(null);
-  const key = target && snapshot ? liveKey(target) : "";
+  const mountId = useId();
+  const key = target && snapshot ? liveKey(target, mountId) : "";
   const granted = useSelector(pool, state => key !== "" && state.context.granted.includes(key));
   const store = useStore(componentLiveSessionLogic);
   const state = useSelector(store, snapshotState => snapshotState.context);
@@ -87,11 +105,14 @@ export function useComponentLiveSession(
   }, [granted, key, state.epoch, store]);
 
   const frame = state.phase === "connected" ? state.frame : null;
+  const sendHandler = (handler: string, args: readonly unknown[] = []): Promise<void> =>
+    connectionRef.current?.send(handler, args) ?? Promise.resolve();
   return {
     ref,
     block: frame?.block ?? snapshot,
     live: frame ? LIVE_CONNECTED : state.phase === "paused" ? LIVE_PAUSED : LIVE_NONE,
-    frame: frame ? { viewSession: frame.viewSession, revision: frame.revision } : null,
-    sendHandler: (handler, args = []) => connectionRef.current?.send(handler, args),
+    frame,
+    sendHandler,
+    actions: frame ? { frame, sendHandler } : null,
   };
 }

@@ -8,8 +8,8 @@ import {
 } from "../adapters/session-component-api";
 import {
   componentApprovalOutcome,
-  componentActionFailure,
   settleComponentApproval,
+  toastComponentActionFailure,
 } from "../lib/component-actions";
 import { sessionComponentApprovalOptions } from "../lib/session-component-query-options";
 import type { SessionComponentScope } from "./use-session-component-scope";
@@ -61,10 +61,7 @@ export function useComponentActionApproval(
       );
     },
     onSuccess: status => reportApproval(componentApprovalOutcome(status), request.title),
-    onError: error =>
-      toast.error(`Couldn't run "${request.title}"`, {
-        description: componentActionFailure(error),
-      }),
+    onError: error => toastComponentActionFailure(request.title, error),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: approvalOptions.queryKey });
       onClose();

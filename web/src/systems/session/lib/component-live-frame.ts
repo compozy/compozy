@@ -15,10 +15,19 @@ export interface ComponentLiveFrame {
   viewSession: string;
   revision: string;
   block: TranscriptBlock;
+  /** The declarative action ids the daemon allows at this revision. */
+  actionIds: readonly string[];
 }
 
 /** The frame a frame-authority action addresses: `POST …/actions/{id}` with these two values. */
 export type ComponentLiveFrameRef = Pick<ComponentLiveFrame, "viewSession" | "revision">;
+
+/** The current frame of a live card and its event route: what the card's actions address. */
+export interface ComponentLiveActions {
+  frame: ComponentLiveFrame;
+  /** Sends a `handler` action as a live event. Rejects when the daemon refuses the event. */
+  sendHandler: (handler: string) => Promise<void>;
+}
 
 /**
  * The block after a frame. A patch needs the frame it follows: a gap or an unreadable result
@@ -42,5 +51,10 @@ export function applyComponentLiveFrame(
   }
   const block = { ...document, footer } as unknown as TranscriptBlock;
   if (footer === undefined) delete block.footer;
-  return { viewSession: frame.view_session, revision: frame.revision, block };
+  return {
+    viewSession: frame.view_session,
+    revision: frame.revision,
+    block,
+    actionIds: frame.available_action_ids,
+  };
 }

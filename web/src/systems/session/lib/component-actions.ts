@@ -2,7 +2,12 @@
 // whether a block has any action the daemon must authorize, and the operator-facing sentence
 // for a refused action. `url` and `copy` run in the renderer and never reach the daemon.
 
-import type { ComponentBlockActionKind, ComponentBlockNode, TranscriptBlock } from "@compozy/ui";
+import {
+  toast,
+  type ComponentBlockActionKind,
+  type ComponentBlockNode,
+  type TranscriptBlock,
+} from "@compozy/ui";
 
 import { SessionApiError } from "../adapters/session-api-errors";
 import type { ComponentToolApprovalStatus } from "../adapters/session-component-api";
@@ -37,10 +42,12 @@ export function blockHasHostActions(block: TranscriptBlock): boolean {
   return nodeHasHostActions(block.root);
 }
 
+const INVALID_INPUT = "component_action_invalid_input";
+
 const ACTION_FAILURES: Record<string, string> = {
   component_action_forbidden: "The extension isn't allowed to run this action.",
   component_extension_inactive: "The extension is disabled.",
-  component_action_invalid_input: "The extension rejected the action's input.",
+  [INVALID_INPUT]: "The extension rejected the action's input.",
   component_action_stale: "The card changed. Check it and try again.",
   component_action_not_found: "This action is no longer on the card.",
   component_block_not_found: "This card is no longer in the session.",
@@ -51,6 +58,18 @@ export function componentActionFailure(error: unknown): string {
   const code = error instanceof SessionApiError ? error.code : null;
   if (code && Object.hasOwn(ACTION_FAILURES, code)) return ACTION_FAILURES[code] ?? "";
   return error instanceof Error ? error.message : "Something went wrong.";
+}
+
+/**
+ * The toast of a refused action. Invalid input reads "Action failed: invalid input" with the
+ * action title (US-006.EC-4). Other refusals name the action and give the reason.
+ */
+export function toastComponentActionFailure(title: string, error: unknown): void {
+  if (error instanceof SessionApiError && error.code === INVALID_INPUT) {
+    toast.error("Action failed: invalid input", { description: title });
+    return;
+  }
+  toast.error(`Couldn't run "${title}"`, { description: componentActionFailure(error) });
 }
 
 /** True while an approval still waits for a decision or its tool still runs. */

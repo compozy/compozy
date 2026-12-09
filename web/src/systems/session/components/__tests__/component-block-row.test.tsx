@@ -3,7 +3,9 @@
 // runs (UT-040), and a prompt_session action sends nothing until the operator confirms the exact
 // text (UT-039). On a live card, actions address the current frame: the action route gets the
 // frame's view_session and revision, a stale refusal re-asks with the current text, and a
-// handler action goes to the live event route (S7 frame authority).
+// handler action goes to the live event route and stays pending until the next frame or its
+// refusal. A live card shows the host-run actions its current frame lists, also ones its
+// snapshot lacks (S7 frame authority).
 // Owning layer: ComponentBlockRow with its action scope over MSW at the fetch boundary.
 // Canonical suite: this file.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -22,7 +24,10 @@ import type { SessionComponentPart } from "../../lib/component-part";
 import { sessionDetailOptions } from "../../lib/query-options";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import { primarySessionFixture } from "../../mocks/fixtures";
-import type { OpenSessionComponentLiveResponse } from "../../adapters/session-component-live-api";
+import type {
+  OpenSessionComponentLiveResponse,
+  SessionComponentLiveFrame,
+} from "../../adapters/session-component-live-api";
 import { ComponentBlockRow } from "../component-block-row";
 
 vi.mock("@/lib/ticketed-event-source", async importOriginal => ({
@@ -153,21 +158,38 @@ function liveBlock(revision: number): TranscriptBlock {
   };
 }
 
-const liveOpened: OpenSessionComponentLiveResponse = {
-  view_session: "vs_1",
-  stream_token: "vst_1",
-  live_token: "vlt_1",
-  first_frame: {
+/** A live frame of `liveBlock(revision)` that allows the `fix` action. */
+function liveFrame(revision: number, block: TranscriptBlock = liveBlock(revision)) {
+  const frame: SessionComponentLiveFrame = {
     view_session: "vs_1",
-    revision: "vr_1",
+    revision: `vr_${revision}`,
     generation: 0,
-    block: liveBlock(1),
+    block,
     handlers: ["handler_1"],
-  },
-};
+    available_action_ids: ["fix"],
+  };
+  return frame;
+}
 
-/** The action route refuses the first live action as stale; the live routes record events. */
-function liveHandlers(calls: ActionCall[], events: unknown[]) {
+function liveOpened(firstFrame: SessionComponentLiveFrame): OpenSessionComponentLiveResponse {
+  return {
+    view_session: "vs_1",
+    stream_token: "vst_1",
+    live_token: "vlt_1",
+    first_frame: firstFrame,
+  };
+}
+
+/**
+ * The action route refuses the first live action as stale; the live routes record events. The
+ * event route refuses events while `refuse.next` is set.
+ */
+function liveHandlers(
+  calls: ActionCall[],
+  events: unknown[],
+  firstFrame: SessionComponentLiveFrame = liveFrame(1),
+  refuse: { next: boolean } = { next: false }
+) {
   return [
     ...actionHandlers(calls).slice(0, 3),
     compozyApiMock.post(
@@ -184,12 +206,18 @@ function liveHandlers(calls: ActionCall[], events: unknown[]) {
       }
     ),
     compozyApiMock.post("/api/sessions/{session_id}/components/{block_id}/live", () =>
-      HttpResponse.json(liveOpened)
+      HttpResponse.json(liveOpened(firstFrame))
     ),
     compozyApiMock.post(
       "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/events",
       async ({ request }) => {
         events.push(await request.json());
+        if (refuse.next) {
+          return HttpResponse.json(
+            { code: "component_live_busy", error: "A live event is already in flight." },
+            { status: 409 }
+          );
+        }
         return HttpResponse.json({ accepted: true }, { status: 202 });
       }
     ),
@@ -198,6 +226,16 @@ function liveHandlers(calls: ActionCall[], events: unknown[]) {
       () => HttpResponse.json({ closed: true })
     ),
   ];
+}
+
+function showRow() {
+  const row = screen.getByTestId("component-block-row");
+  act(() => {
+    observed.callback?.(
+      [{ isIntersecting: true, target: row } as unknown as IntersectionObserverEntry],
+      {} as IntersectionObserver
+    );
+  });
 }
 
 function renderRow(row: SessionComponentPart = part) {
@@ -284,37 +322,28 @@ describe("ComponentBlockRow actions", () => {
     vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
     vi.mocked(createStreamEventSource).mockReturnValue(stream as unknown as StreamEventSource);
     renderRow({ ...part, live: true });
-
-    const row = screen.getByTestId("component-block-row");
     await waitFor(() => expect(observed.callback).not.toBeNull());
-    act(() => {
-      observed.callback?.(
-        [{ isIntersecting: true, target: row } as unknown as IntersectionObserverEntry],
-        {} as IntersectionObserver
-      );
-    });
+    showRow();
 
-    await user.click(await screen.findByRole("button", { name: /Refresh/ }));
+    const refresh = await screen.findByRole("button", { name: /Refresh/ });
+    await user.click(refresh);
     await waitFor(() => expect(events).toHaveLength(1));
     expect(events[0]).toMatchObject({ handler: "handler_1", revision: "vr_1", seq: 1 });
+    expect(refresh).toHaveAttribute("aria-busy", "true");
+    act(() => stream.emit("component.live.frame", liveFrame(2)));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Refresh/ })).not.toHaveAttribute("aria-busy")
+    );
 
     await user.click(screen.getByRole("button", { name: /Ask agent to fix/ }));
     const message = await screen.findByTestId("send-to-session-message");
-    expect(message).toHaveTextContent("Live revision 1");
-    act(() => {
-      stream.emit("component.live.frame", {
-        view_session: "vs_1",
-        revision: "vr_2",
-        generation: 0,
-        block: liveBlock(2),
-        handlers: ["handler_1"],
-      });
-    });
-    expect(screen.getByTestId("send-to-session-message")).toHaveTextContent("Live revision 1");
+    expect(message).toHaveTextContent("Live revision 2");
+    act(() => stream.emit("component.live.frame", liveFrame(3)));
+    expect(screen.getByTestId("send-to-session-message")).toHaveTextContent("Live revision 2");
 
     await user.click(screen.getByTestId("send-to-session-confirm"));
     await waitFor(() =>
-      expect(screen.getByTestId("send-to-session-message")).toHaveTextContent("Live revision 2")
+      expect(screen.getByTestId("send-to-session-message")).toHaveTextContent("Live revision 3")
     );
     expect(
       screen.getByText("The card changed. Check the message and send it again.", { exact: false })
@@ -323,8 +352,80 @@ describe("ComponentBlockRow actions", () => {
     await user.click(screen.getByTestId("send-to-session-confirm"));
     await waitFor(() => expect(screen.queryByTestId("send-to-session-message")).toBeNull());
     expect(calls).toEqual([
-      { actionId: "fix", body: { view_session: "vs_1", revision: "vr_1" } },
       { actionId: "fix", body: { view_session: "vs_1", revision: "vr_2" } },
+      { actionId: "fix", body: { view_session: "vs_1", revision: "vr_3" } },
     ]);
+  });
+
+  // S7 frame authority (TC-A02, OPUS-01): a frame can add an action its snapshot lacks.
+  it("Should show and run a tool action that a live frame adds to a snapshot without actions", async () => {
+    const user = userEvent.setup();
+    const calls: ActionCall[] = [];
+    const stream = new FakeStream();
+    const snapshot: TranscriptBlock = {
+      block: "v1",
+      footer: "From Fixture",
+      root: { type: "card", props: { title: "CI run 42" } },
+    };
+    const withRerun: TranscriptBlock = {
+      ...snapshot,
+      root: {
+        type: "card",
+        props: { title: "CI run 42" },
+        children: [
+          {
+            type: "actions",
+            props: {
+              items: [
+                { id: "rerun", title: "Re-run failed", kind: "tool", tool: "rerun_failed" },
+                { id: "hidden", title: "Cancel run", kind: "tool", tool: "cancel_run" },
+              ],
+            },
+          },
+        ],
+      },
+    };
+    handlers = liveHandlers(calls, [], {
+      ...liveFrame(1, withRerun),
+      available_action_ids: ["rerun"],
+    });
+    vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
+    vi.mocked(createStreamEventSource).mockReturnValue(stream as unknown as StreamEventSource);
+    renderRow({ ...part, live: true, block: snapshot });
+    await waitFor(() => expect(observed.callback).not.toBeNull());
+    showRow();
+
+    await user.click(await screen.findByRole("button", { name: /Re-run failed/ }));
+    expect(screen.queryByRole("button", { name: /Cancel run/ })).toBeNull();
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toEqual({
+      actionId: "rerun",
+      body: { view_session: "vs_1", revision: "vr_1" },
+    });
+  });
+
+  // OPUS-05: a refused handler event ends the pending state, and the operator can press again.
+  it("Should end a handler action's pending state when the daemon refuses the event", async () => {
+    const user = userEvent.setup();
+    const events: unknown[] = [];
+    const refuse = { next: true };
+    const stream = new FakeStream();
+    handlers = liveHandlers([], events, liveFrame(1), refuse);
+    vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
+    vi.mocked(createStreamEventSource).mockReturnValue(stream as unknown as StreamEventSource);
+    renderRow({ ...part, live: true });
+    await waitFor(() => expect(observed.callback).not.toBeNull());
+    showRow();
+
+    await user.click(await screen.findByRole("button", { name: /Refresh/ }));
+    await waitFor(() => expect(events).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Refresh/ })).not.toHaveAttribute("aria-busy")
+    );
+
+    refuse.next = false;
+    await user.click(screen.getByRole("button", { name: /Refresh/ }));
+    await waitFor(() => expect(events).toHaveLength(2));
+    expect(events[1]).toMatchObject({ handler: "handler_1", revision: "vr_1", seq: 2 });
   });
 });

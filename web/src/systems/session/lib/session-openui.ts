@@ -34,6 +34,7 @@ export function toOpenUILibrary(response: SessionComponentLibraryResponse): Open
       id: component.id,
       title: component.title,
       status: component.status as OpenUIComponentStatus,
+      ...(component.live ? { live: true } : {}),
     })),
   };
 }
@@ -45,6 +46,8 @@ export interface SessionOpenUIMessage {
   snapshots: readonly OpenUISnapshot[];
   /** `openui` fences in the message text before each text part, by timeline part id. */
   fenceOffsets: ReadonlyMap<string, number>;
+  /** The code of every `openui` fence in the message, by message fence index. */
+  fenceCodes: readonly string[];
 }
 
 /**
@@ -79,9 +82,13 @@ export function sessionOpenUIMessage(message: {
       ...(component.status === "error" ? { errorCode: componentNoticeCode(component) } : {}),
       block: component.block,
       blockId: component.blockId,
+      ...(component.live ? { live: true } : {}),
     });
   }
-  return { entryKey: message.id, snapshots, fenceOffsets };
+  const fenceCodes = hasOpenUIFence(before)
+    ? scanOpenUIFences(before).map(fence => fence.code)
+    : [];
+  return { entryKey: message.id, snapshots, fenceOffsets, fenceCodes };
 }
 
 /** The outcome of a resolve that returned a record. */
@@ -90,7 +97,14 @@ export function resolvedRecordOutcome(record: SessionComponentRecord): OpenUIRes
     ...record,
     origin: record.origin || "agent",
   });
-  if (part?.block) return { kind: "block", block: part.block, blockId: part.blockId };
+  if (part?.block) {
+    return {
+      kind: "block",
+      block: part.block,
+      blockId: part.blockId,
+      ...(part.live ? { live: true } : {}),
+    };
+  }
   return {
     kind: "notice",
     code: part ? componentNoticeCode(part) : "component_block_invalid",

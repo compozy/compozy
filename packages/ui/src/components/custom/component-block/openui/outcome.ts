@@ -8,7 +8,13 @@ import type { ResolveEntry } from "./resolve-store";
 
 export type OpenUISlotOutcome =
   | { kind: "loading"; componentId: string; title: string }
-  | { kind: "block"; componentId: string; block: TranscriptBlock; blockId?: string }
+  | {
+      kind: "block";
+      componentId: string;
+      block: TranscriptBlock;
+      blockId?: string;
+      live?: boolean;
+    }
   | { kind: "notice"; title: string; code: ComponentBlockErrorCode }
   | { kind: "limit" }
   | { kind: "none" };
@@ -24,6 +30,7 @@ function snapshotOutcome(state: Extract<OpenUISlotState, { kind: "snapshot" }>):
       componentId: snapshot.componentId,
       block: snapshot.block,
       ...(snapshot.blockId ? { blockId: snapshot.blockId } : {}),
+      ...(snapshot.live ? { live: true } : {}),
     };
   }
   return {
@@ -46,6 +53,7 @@ function resolvedOutcome(
         componentId,
         block: entry.block,
         ...(entry.blockId ? { blockId: entry.blockId } : {}),
+        ...(entry.live ? { live: true } : {}),
       };
     case "notice":
       return { kind: "notice", title, code: entry.code };

@@ -14,6 +14,7 @@ import { PillDot } from "../../pill";
 import { BlockIcon } from "../block-icon";
 import {
   BADGE_PILL_TONE,
+  BLOCK_IMAGE_REQUEST,
   TONE_TEXT_CLASS,
   blockTone,
   formatBlockValue,
@@ -79,7 +80,7 @@ function LeadSlot({ lead, check }: { lead?: ListLead; check: boolean }) {
           className="size-10 shrink-0 rounded-sm bg-surface-2 object-cover shadow-hairline"
           decoding="async"
           loading="lazy"
-          referrerPolicy="no-referrer"
+          {...BLOCK_IMAGE_REQUEST}
           src={text}
         />
       ) : (

@@ -350,15 +350,18 @@ actions. The component unmounts after that render, so effects cannot change the 
 | `Action.OpenApp` with `app`           | `navigate`       |
 | `Action.PromptSession` with `content` | `prompt_session` |
 
-An action without an `id` gets `action_1`, `action_2`, and so on, in render order. Set a stable
-`id` when the set of actions changes between frames.
+An action without an `id` gets `action_1`, `action_2`, and so on, in render order. The count
+includes `onAction` actions, so the snapshot and the live frames give an action the same ID. Set a
+stable `id` when the set of actions changes between frames.
 
 In the web app, a live card opens its live session while it is visible. The session closes 10
 seconds after the card leaves the viewport, or when the card unmounts. One browser client keeps
 at most 8 live sessions, and the card that was visible least recently closes first. A live card
 shows the "Live" badge. When the session closes, the card shows its stored snapshot again. When
 the circuit breaks, the card shows the snapshot with "Live updates paused" and does not reconnect.
-After another close reason, a visible card opens a new session after 3 seconds.
+After another close reason, a visible card opens a new session after 3 seconds. If that open fails
+because of the network or a temporary daemon error, the card tries again and doubles the wait each
+time, up to 30 seconds. A refused open does not retry.
 
 Live frames carry a complete `block` or a revision-fenced `patch` to the previous block. A new
 stream starts with a complete block at the latest accepted revision. The daemon also sends a
@@ -371,6 +374,9 @@ The open response's `first_frame` and every `component.live.frame` event include
 `available_action_ids: string[]`. The list contains the declarative action IDs available for
 that revision under the same checks as the snapshot action route. The separate `handlers`
 array lists live event handlers. The daemon checks permissions again when it executes an action.
+While a card is live, the web app shows the actions in the current frame's
+`available_action_ids` and its `handlers`. A handler button stays pending until the next frame. A
+refused handler event shows an error toast.
 
 Use the following routes over HTTP or UDS. In each path, `L` stands for
 `/api/sessions/{session_id}/components/{block_id}/live`. For a linked computer, prefix the path with

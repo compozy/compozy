@@ -153,9 +153,16 @@ const ALL_ACTION_KINDS: readonly ActionKind[] = [
 
 /** A host action scope that runs every kind and records the block ids it wraps. */
 function actionScope(onAction: BlockActionHandler, scopedIds: (string | null)[] = []) {
-  const ActionScope: NonNullable<OpenUIFenceHost["ActionScope"]> = ({ blockId, children }) => {
+  const ActionScope: NonNullable<OpenUIFenceHost["ActionScope"]> = ({
+    blockId,
+    block,
+    children,
+  }) => {
     scopedIds.push(blockId);
-    return children({ onAction, availableActionKinds: ALL_ACTION_KINDS });
+    return children(
+      { onAction, availableActionKinds: ALL_ACTION_KINDS },
+      { block, live: { status: "none" } }
+    );
   };
   return ActionScope;
 }
@@ -175,6 +182,15 @@ function snapshot(nodePath: string, title: string): OpenUISnapshot {
     status: "ok",
     block: issueBlock(title),
   };
+}
+
+/** A fence with `count` Linear issue nodes named `{prefix}-1` … `{prefix}-{count}`. */
+function issueFence(title: string, prefix: string, count: number): string {
+  const ids = Array.from({ length: count }, (_, index) => `${prefix}-${index + 1}`);
+  return [
+    `root = Card("${title}", [${ids.map((_, index) => `i${index}`).join(", ")}])`,
+    ...ids.map((id, index) => `i${index} = Ext_Linear_IssueCard("${id}")`),
+  ].join("\n");
 }
 
 /** Slot structure and text of a render; generated ids differ between two mounts. */
@@ -281,6 +297,65 @@ describe("OpenUIFence", () => {
     expect(resolveExtensionNode).toHaveBeenCalledTimes(20);
     expect(screen.queryByRole("heading", { name: "ENG-21" })).toBeNull();
     expect(screen.getAllByText("Component not shown (limit reached)")).toHaveLength(1);
+  });
+
+  it("keeps the 20-node limit for the first nodes of the message across fences", async () => {
+    const first = issueFence("Cycle 42", "A", 15);
+    const second = issueFence("Cycle 43", "B", 15);
+    const resolveExtensionNode = resolver(issue => ({
+      kind: "block",
+      block: issueBlock(String(issue)),
+    }));
+    const fenceHost = host({ resolveExtensionNode, messageFences: [first, second] });
+    render(
+      <>
+        <OpenUIFence code={first} fenceIndex={0} host={fenceHost} />
+        <OpenUIFence code={second} fenceIndex={1} host={fenceHost} />
+      </>
+    );
+
+    await waitFor(() => expect(screen.getByRole("heading", { name: "B-5" })).toBeVisible());
+    expect(screen.getByRole("heading", { name: "A-15" })).toBeVisible();
+    expect(resolveExtensionNode).toHaveBeenCalledTimes(20);
+    const secondFence = resolveExtensionNode.mock.calls.filter(
+      ([request]) => request.fenceIndex === 1
+    );
+    expect(secondFence).toHaveLength(5);
+    expect(screen.queryByRole("heading", { name: "B-6" })).toBeNull();
+    expect(screen.getAllByText("Component not shown (limit reached)")).toHaveLength(10);
+  });
+
+  it("prefers the active descriptor when an inactive extension declares the same name", async () => {
+    const shadowed = library(
+      { Ext_Linear_IssueCard: definition([["issue_id", "string"]], ["issue_id"]) },
+      [
+        ISSUE_CARD,
+        {
+          ...ISSUE_CARD,
+          id: "ext.linear1x.issue_card",
+          title: "Old Linear issue",
+          status: "extension_inactive",
+        },
+      ]
+    );
+    const resolveExtensionNode = resolver({
+      kind: "block",
+      block: issueBlock("ENG-142 Fix login"),
+    });
+    render(
+      <OpenUIFence code={ISSUE_FENCE} host={host({ library: shadowed, resolveExtensionNode })} />
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "ENG-142 Fix login" })).toBeVisible()
+    );
+    expect(resolveExtensionNode).toHaveBeenCalledWith(
+      expect.objectContaining({
+        component: "ext.linear.issue_card",
+        props: { issue_id: "ENG-142" },
+      })
+    );
+    expect(screen.queryByText(/the extension is disabled/)).toBeNull();
   });
 
   it("UT-033: renders an agent Link as a link and drops a Tool action", () => {

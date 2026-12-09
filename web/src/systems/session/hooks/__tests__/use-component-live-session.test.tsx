@@ -2,7 +2,9 @@
 // Invariants: a live transcript card holds a live session only while it is visible or for 10 s
 // after it leaves the viewport; at most 8 cards hold sessions (least-recently-visible closed
 // first); a stream that ends without a client close shows the snapshot and reopens after the
-// reconnect delay; a broken circuit shows the snapshot with "Live updates paused".
+// reconnect delay; an open that fails in transport keeps retrying with a growing delay while the
+// card holds a slot, and a refused open does not retry; a broken circuit shows the snapshot with
+// "Live updates paused"; two mounts of one block hold separate slots and sessions.
 // Owning layer: session live-component hook. Canonical suite: this file.
 // Boundary IN: viewport intersections, live open responses, and live stream events.
 // Boundary OUT: the live HTTP adapter (mocked) and the card visuals (`@compozy/ui`).
@@ -12,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
+import { SessionApiError } from "../../adapters/session-api-errors";
 import {
   closeSessionComponentLive,
   openSessionComponentLive,
@@ -20,7 +23,10 @@ import {
 } from "../../adapters/session-component-live-api";
 import { createComponentLivePool } from "../../lib/component-live-pool";
 import { ComponentLivePoolContext } from "../../lib/component-live-pool-context";
-import { COMPONENT_LIVE_RECONNECT_MS } from "../component-live-session-store";
+import {
+  COMPONENT_LIVE_RECONNECT_MS,
+  componentLiveReconnectDelay,
+} from "../component-live-session-store";
 import { useComponentLiveSession } from "../use-component-live-session";
 
 vi.mock("../../adapters/session-component-live-api", async importOriginal => ({
@@ -81,15 +87,16 @@ function opened(blockId: string): OpenSessionComponentLiveResponse {
       generation: 0,
       block: cardBlock("Run 42 live"),
       handlers: [],
+      available_action_ids: [],
     },
   };
 }
 
-function LiveProbe({ blockId }: { blockId: string }) {
+function LiveProbe({ blockId, testId = blockId }: { blockId: string; testId?: string }) {
   const view = useComponentLiveSession({ sessionId: "sess-1", blockId }, SNAPSHOT);
   const title = (view.block?.root.props as { title?: string } | undefined)?.title ?? "";
   return (
-    <div data-live={view.live.status} data-testid={blockId} data-title={title} ref={view.ref} />
+    <div data-live={view.live.status} data-testid={testId} data-title={title} ref={view.ref} />
   );
 }
 
@@ -196,6 +203,67 @@ describe("useComponentLiveSession", () => {
     await advance(COMPONENT_LIVE_RECONNECT_MS);
     expect(openSessionComponentLive).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId("cb_1")).toHaveAttribute("data-live", "connected");
+  });
+
+  // US-008.EC-4 (TC-A03)
+  it("keeps reopening after a failed reopen while the link is down", async () => {
+    renderProbes(["cb_1"]);
+    await setVisible("cb_1", true);
+    vi.mocked(openSessionComponentLive).mockRejectedValue(new TypeError("Failed to fetch"));
+
+    await act(async () => {
+      streams[0]?.onerror?.(new Event("error"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await advance(COMPONENT_LIVE_RECONNECT_MS);
+    expect(openSessionComponentLive).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("cb_1")).toHaveAttribute("data-live", "none");
+
+    await advance(componentLiveReconnectDelay(1));
+    expect(openSessionComponentLive).toHaveBeenCalledTimes(3);
+
+    vi.mocked(openSessionComponentLive).mockImplementation(async target => opened(target.blockId));
+    await advance(componentLiveReconnectDelay(2));
+    expect(openSessionComponentLive).toHaveBeenCalledTimes(4);
+    expect(screen.getByTestId("cb_1")).toHaveAttribute("data-live", "connected");
+  });
+
+  it("does not reopen after the daemon refuses the open", async () => {
+    vi.mocked(openSessionComponentLive).mockRejectedValue(
+      new SessionApiError("The component is unavailable for live updates.", 409)
+    );
+    renderProbes(["cb_1"]);
+    await setVisible("cb_1", true);
+
+    await advance(COMPONENT_LIVE_RECONNECT_MS * 4);
+    expect(openSessionComponentLive).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("cb_1")).toHaveAttribute("data-live", "none");
+  });
+
+  // Business Rule 13 (OPUS-06)
+  it("keeps one mount live when another mount of the same block unmounts", async () => {
+    const pool = createComponentLivePool();
+    const view = render(
+      <ComponentLivePoolContext value={pool}>
+        <LiveProbe blockId="cb_1" testId="left" />
+        <LiveProbe blockId="cb_1" testId="right" />
+      </ComponentLivePoolContext>
+    );
+    await setVisible("left", true);
+    await setVisible("right", true);
+    expect(openSessionComponentLive).toHaveBeenCalledTimes(2);
+    expect(pool.getSnapshot().context.granted).toHaveLength(2);
+
+    view.rerender(
+      <ComponentLivePoolContext value={pool}>
+        <LiveProbe blockId="cb_1" testId="right" />
+      </ComponentLivePoolContext>
+    );
+    await advance(0);
+
+    expect(closedBlocks()).toEqual(["cb_1"]);
+    expect(pool.getSnapshot().context.granted).toHaveLength(1);
+    expect(screen.getByTestId("right")).toHaveAttribute("data-live", "connected");
   });
 
   // US-008.EC-1: the hook side of UT-042.

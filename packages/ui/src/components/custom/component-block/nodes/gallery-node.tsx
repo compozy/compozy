@@ -8,7 +8,13 @@ import { useState, type ReactNode } from "react";
 import { ArrowUpRight, ChevronDown } from "../../../../icons";
 import { cn } from "../../../../lib/utils";
 import { Pill } from "../../pill";
-import { BADGE_PILL_TONE, blockTone, isHttpsUrl, moreLabel } from "../block-utils";
+import {
+  BADGE_PILL_TONE,
+  BLOCK_IMAGE_REQUEST,
+  blockTone,
+  isHttpsUrl,
+  moreLabel,
+} from "../block-utils";
 import type { GalleryItem, GalleryNode } from "../types";
 
 const TILE_CLASS =
@@ -45,7 +51,7 @@ function GalleryTile({ item }: { item: GalleryItem }) {
             className="size-full object-cover"
             decoding="async"
             loading="lazy"
-            referrerPolicy="no-referrer"
+            {...BLOCK_IMAGE_REQUEST}
             src={item.image}
           />
         ) : null}

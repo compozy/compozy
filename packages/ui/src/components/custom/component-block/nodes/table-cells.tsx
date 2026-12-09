@@ -9,7 +9,13 @@ import { Avatar, AvatarFallback, AvatarImage } from "../../../avatar";
 import { Chart } from "../../chart/chart";
 import { formatNumber, isFiniteNumber, withRealMinus } from "../../chart/chart-format";
 import { Pill } from "../../pill";
-import { BADGE_PILL_TONE, blockTone, initials, isHttpsUrl } from "../block-utils";
+import {
+  BADGE_PILL_TONE,
+  BLOCK_IMAGE_REQUEST,
+  blockTone,
+  initials,
+  isHttpsUrl,
+} from "../block-utils";
 import type { BlockTone, TableCell, TableColumn } from "../types";
 
 function DeltaChip({ value, format }: { value: number; format?: string }) {
@@ -67,7 +73,7 @@ function PersonCell({ text, image }: { text: string; image?: string }) {
   return (
     <span className="inline-flex min-w-0 items-center gap-2">
       <Avatar className="size-5 shrink-0 data-[size=sm]:size-5" size="sm">
-        {isHttpsUrl(image) ? <AvatarImage alt="" referrerPolicy="no-referrer" src={image} /> : null}
+        {isHttpsUrl(image) ? <AvatarImage alt="" {...BLOCK_IMAGE_REQUEST} src={image} /> : null}
         <AvatarFallback className="text-count">{initials(text)}</AvatarFallback>
       </Avatar>
       <span className="truncate">{text}</span>

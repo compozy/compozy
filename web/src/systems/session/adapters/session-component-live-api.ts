@@ -12,7 +12,7 @@ import { throwSessionRequestError } from "./session-api-errors";
 
 export type OpenSessionComponentLiveResponse =
   components["schemas"]["OpenSessionComponentLiveResponse"];
-export type SessionComponentLiveFrame = components["schemas"]["ViewFrame"];
+export type SessionComponentLiveFrame = components["schemas"]["SessionComponentLiveFrame"];
 export type SessionComponentLiveEventRequest =
   components["schemas"]["SessionComponentLiveEventRequest"];
 export type SessionComponentLiveClosedEvent =

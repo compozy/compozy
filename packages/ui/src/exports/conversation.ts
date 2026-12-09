@@ -131,6 +131,7 @@ export {
 export { scanOpenUIFences } from "../components/custom/component-block/openui/fences";
 export type {
   OpenUIActionScopeProps,
+  OpenUIBlockView,
   OpenUIComponentDescriptor,
   OpenUIComponentStatus,
   OpenUIFenceHost,

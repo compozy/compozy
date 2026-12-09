@@ -55,6 +55,15 @@ export function blockTone(tone: string | undefined): BlockTone {
 }
 
 /** `true` only for absolute `https:` URLs. Every other scheme renders as plain text or nothing. */
+/**
+ * Request attributes of every block image (Business Rule 14): the browser sends no cookies and
+ * no referrer. An origin without CORS fails closed, and the node shows its fallback.
+ */
+export const BLOCK_IMAGE_REQUEST = {
+  crossOrigin: "anonymous",
+  referrerPolicy: "no-referrer",
+} as const;
+
 export function isHttpsUrl(value: unknown): value is string {
   if (typeof value !== "string" || value.length === 0) return false;
   try {

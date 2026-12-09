@@ -7,7 +7,6 @@ import {
 } from "@compozy/ui";
 import type { ReactNode } from "react";
 
-import type { ComponentLiveActions } from "../hooks/use-component-block-actions";
 import { useComponentLiveBlock } from "../hooks/use-component-live-block";
 import type { ComponentLiveSessionView } from "../hooks/use-component-live-session";
 import { componentNoticeCode, type SessionComponentPart } from "../lib/component-part";
@@ -21,12 +20,6 @@ export interface ComponentBlockRowProps {
    * header then reads "from `linear.get_issue`". Omit it under the tool row itself.
    */
   toolName?: string;
-}
-
-/** The live frame the card's actions address; `null` while the card shows its snapshot. */
-function liveActions(live: ComponentLiveSessionView): ComponentLiveActions | null {
-  if (!live.frame || !live.block) return null;
-  return { frame: live.frame, block: live.block, sendHandler: live.sendHandler };
 }
 
 interface ComponentCardProps {
@@ -44,7 +37,7 @@ function ComponentCard({ blockId, snapshot, title, live, provenance }: Component
     <ComponentBlockActionScope
       block={snapshot}
       blockId={blockId}
-      live={liveActions(live)}
+      live={live.actions}
       {...(title ? { title } : {})}
     >
       {actions => (

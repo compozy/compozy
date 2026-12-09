@@ -110,6 +110,10 @@ function serializeAction(
   state: SerializeState
 ): Record<string, unknown> | undefined {
   const { onAction, action, id } = node.props;
+  // Count every action before the snapshot skip: a default id is the same in the snapshot and
+  // in each live frame.
+  state.actionCount++;
+  const actionID = optionalString(id) ?? `action_${state.actionCount}`;
   let target: Record<string, unknown>;
   if (isRecord(action)) {
     target = action;
@@ -121,10 +125,9 @@ function serializeAction(
   } else {
     throw new Error("transcript actions require onAction or a declarative target");
   }
-  state.actionCount++;
   return {
     ...definedProps(node.props, ACTION_KEYS),
-    id: optionalString(id) ?? `action_${state.actionCount}`,
+    id: actionID,
     title: requiredString(node.props.title, "action title"),
     ...target,
   };

@@ -18,9 +18,9 @@ import {
 } from "../adapters/session-component-api";
 import {
   blockHasHostActions,
-  componentActionFailure,
   NO_COMPONENT_ACTION_IDS,
   SESSION_COMPONENT_ACTION_KINDS,
+  toastComponentActionFailure,
 } from "../lib/component-actions";
 import {
   componentActionBody,
@@ -30,18 +30,15 @@ import {
   liveHandlerActionIds,
   promptActionMessage,
 } from "../lib/component-live-actions";
-import type { ComponentLiveFrameRef } from "../lib/component-live-frame";
+import type {
+  ComponentLiveActions,
+  ComponentLiveFrame,
+  ComponentLiveFrameRef,
+} from "../lib/component-live-frame";
 import { sessionComponentActionsOptions } from "../lib/session-component-query-options";
 import type { ComponentActionApprovalRequest } from "./use-component-action-approval";
 import { useSendSessionPrompt } from "./use-session-prompt-actions";
 import { useSessionComponentScope } from "./use-session-component-scope";
-
-/** The current frame of a live card: its block, the frame its actions address, and its events. */
-export interface ComponentLiveActions {
-  frame: ComponentLiveFrameRef;
-  block: TranscriptBlock;
-  sendHandler: (handler: string) => void;
-}
 
 interface ActionRun {
   action: ComponentBlockAction;
@@ -82,12 +79,23 @@ function markChanged(request: ComponentSendRequest | null): ComponentSendRequest
   return request?.kind === "action" ? { ...request, changed: true } : request;
 }
 
+/**
+ * The host-run action ids the card shows. A live card uses its current frame: the declarative
+ * ids the daemon allows at that revision plus the frame's `handler` ids. A snapshot card uses
+ * the daemon's list for the persisted block.
+ */
 function actionIds(
   daemonIds: readonly string[] | undefined,
   live: ComponentLiveActions | null
 ): readonly string[] {
-  const ids = daemonIds ?? NO_COMPONENT_ACTION_IDS;
-  return live ? [...ids, ...liveHandlerActionIds(live.block)] : ids;
+  if (!live) return daemonIds ?? NO_COMPONENT_ACTION_IDS;
+  return [...live.frame.actionIds, ...liveHandlerActionIds(live.frame.block)];
+}
+
+/** A pressed `handler` action. It shows pending until the next frame or the refusal. */
+interface HandlerPress {
+  actionId: string;
+  frame: ComponentLiveFrame;
 }
 
 /**
@@ -97,7 +105,7 @@ function actionIds(
  * it runs sends nothing. A `prompt_session` action and a `choice` option wait for the
  * send-to-session confirmation; a `tool` action that needs approval opens the approval dialog.
  * On a live card (`live`), `handler` actions run as live events and every other host-run action
- * addresses the current frame. `block` stays the persisted snapshot the daemon lists ids for.
+ * addresses the current frame. `block` stays the persisted snapshot.
  */
 export function useComponentBlockActions(
   blockId: string | null,
@@ -120,7 +128,11 @@ export function useComponentBlockActions(
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [sendRequest, setSendRequest] = useState<ComponentSendRequest | null>(null);
   const [approval, setApproval] = useState<ComponentActionApprovalRequest | null>(null);
+  const [handlerPress, setHandlerPress] = useState<HandlerPress | null>(null);
   const inFlight = useRef<string | null>(null);
+  // A handler press is pending while its frame is still the current one.
+  const handlerPending =
+    handlerPress !== null && live?.frame === handlerPress.frame ? handlerPress.actionId : null;
 
   const settle = (run: ActionRun, result: SessionComponentActionResult) => {
     if (run.action.kind === "prompt_session") setSendRequest(null);
@@ -155,9 +167,7 @@ export function useComponentBlockActions(
           return;
         }
         setSendRequest(null);
-        toast.error(`Couldn't run "${run.action.title}"`, {
-          description: componentActionFailure(error),
-        });
+        toastComponentActionFailure(run.action.title, error);
       })
       .finally(() => {
         inFlight.current = null;
@@ -165,9 +175,19 @@ export function useComponentBlockActions(
       });
   };
 
+  const sendHandler = (action: ComponentBlockAction) => {
+    if (!live || !action.handler || handlerPending !== null || inFlight.current !== null) return;
+    const press: HandlerPress = { actionId: action.id, frame: live.frame };
+    setHandlerPress(press);
+    live.sendHandler(action.handler).catch((error: unknown) => {
+      setHandlerPress(current => (current === press ? null : current));
+      toastComponentActionFailure(action.title, error);
+    });
+  };
+
   const onAction = (action: ComponentBlockAction, context: ComponentBlockActionContext) => {
     if (action.kind === "handler") {
-      if (live && action.handler) live.sendHandler(action.handler);
+      sendHandler(action);
       return;
     }
     const run: ActionRun = { action, ...context, frame: live?.frame ?? null };
@@ -196,13 +216,14 @@ export function useComponentBlockActions(
     );
   };
 
+  const shownPending = pendingId ?? handlerPending;
   const actions: ComponentBlockActionProps = {
     onAction,
     availableActionKinds: live ? LIVE_COMPONENT_ACTION_KINDS : SESSION_COMPONENT_ACTION_KINDS,
     availableActionIds: actionIds(available.data, live),
     actionFeedback:
-      pendingId === null ? { status: "idle" } : { status: "pending", actionId: pendingId },
-    ...(scope.ready
+      shownPending === null ? { status: "idle" } : { status: "pending", actionId: shownPending },
+    ...(scope.acceptsMessages
       ? {
           onChoose: (option: ComponentBlockChoiceOption) =>
             setSendRequest({ kind: "choice", message: option.title }),
@@ -210,7 +231,7 @@ export function useComponentBlockActions(
       : {}),
   };
 
-  const shown = currentSendRequest(sendRequest, live?.block ?? block, live?.frame ?? null);
+  const shown = currentSendRequest(sendRequest, live?.frame.block ?? block, live?.frame ?? null);
   const sendingAction = shown?.kind === "action" ? shown : null;
 
   return {

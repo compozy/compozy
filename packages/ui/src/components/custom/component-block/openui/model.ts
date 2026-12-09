@@ -25,7 +25,10 @@ import type {
   OpenUISnapshot,
 } from "./types";
 
-/** At most this many extension nodes per fence; the daemon also caps each message. */
+/**
+ * At most this many extension nodes per message, in source order. Earlier fences of the message
+ * take their share first. The daemon also enforces the limit.
+ */
 export const OPENUI_RESOLVE_LIMIT = 20;
 
 export type OpenUISlotState =
@@ -62,6 +65,8 @@ export interface FenceModelInput {
   snapshots: readonly OpenUISnapshot[];
   /** Node paths already requested by this fence, by placement key. */
   rememberedPaths: ReadonlyMap<string, string>;
+  /** Extension nodes of earlier fences in the message that count toward the limit. */
+  rankOffset?: number;
 }
 
 export function resolveRequestKey(fenceIndex: number, nodePath: string): string {
@@ -150,7 +155,7 @@ function isDroppedPlacement(placement: ExtensionPlacement, context: PlacementCon
 function placementStates(placements: readonly ExtensionPlacement[], context: PlacementContext) {
   const slots = new Map<string, OpenUISlotState>();
   const requests: PlacementRequest[] = [];
-  let rank = 0;
+  let rank = context.input.rankOffset ?? 0;
   for (const placement of placements) {
     if (isDroppedPlacement(placement, context)) {
       slots.set(placement.key, { kind: "dropped" });
@@ -164,13 +169,29 @@ function placementStates(placements: readonly ExtensionPlacement[], context: Pla
   return { slots, requests };
 }
 
+/**
+ * One descriptor per OpenUI name. An active descriptor wins over an inactive one with the same
+ * name, so a disabled extension never shadows the component the daemon advertises.
+ */
+function descriptorsByName(library: OpenUILibrary): ReadonlyMap<string, OpenUIComponentDescriptor> {
+  const descriptors = new Map<string, OpenUIComponentDescriptor>();
+  for (const component of library.components) {
+    const existing = descriptors.get(component.openuiName);
+    if (!existing || existing.status === "extension_inactive") {
+      descriptors.set(component.openuiName, component);
+    }
+  }
+  return descriptors;
+}
+
+/** Names that parse without a schema: historical snapshots and inactive-only components. */
 function permissiveNames(
-  library: OpenUILibrary,
+  descriptors: ReadonlyMap<string, OpenUIComponentDescriptor>,
   historical: ReadonlySet<string>
 ): readonly string[] {
   const names = new Set(historical);
-  for (const component of library.components) {
-    if (component.status === "extension_inactive") names.add(component.openuiName);
+  for (const [name, descriptor] of descriptors) {
+    if (descriptor.status === "extension_inactive") names.add(name);
   }
   return [...names].sort();
 }
@@ -180,29 +201,42 @@ function definitionOf(library: OpenUILibrary, name: string) {
   return typeof definition === "object" && definition !== null ? definition : undefined;
 }
 
-/** Builds the fence model. Pure: the same input always gives the same model. */
-export function buildFenceModel(input: FenceModelInput): OpenUIFenceModel {
-  const { library } = input;
-  if (library === null) return { kind: "code" };
-  // The library is loading: a skeleton, so a settled fence does not flash its source first.
-  if (library === undefined) return { kind: "loading" };
+type FencePlacements =
+  | { kind: "model"; model: OpenUIFenceModel }
+  | {
+      kind: "placements";
+      root: BlockNode;
+      parsedRoot: ElementNode | null;
+      placements: readonly ExtensionPlacement[];
+      context: PlacementContext;
+    };
 
+/** Parses a fence and classifies its extension placements against the library. */
+function fencePlacements(input: FenceModelInput): FencePlacements {
+  const { library } = input;
+  if (library === null) return { kind: "model", model: { kind: "code" } };
+  // The library is loading: a skeleton, so a settled fence does not flash its source first.
+  if (library === undefined) return { kind: "model", model: { kind: "loading" } };
+
+  const unresolved: OpenUIFenceModel = { kind: input.complete ? "code" : "loading" };
   const snapshots = input.snapshots.filter(snapshot => snapshot.fenceIndex === input.fenceIndex);
   const historical = new Set(snapshots.map(snapshot => snapshot.openuiName));
-  const descriptors = new Map(
-    library.components.map(component => [component.openuiName, component])
-  );
-  const parsed = parseOpenUIFence(input.code, library, permissiveNames(library, historical));
-  const failed = !parsed.root || (input.complete && parsed.meta.incomplete);
-  if (failed) return { kind: input.complete ? "code" : "loading" };
+  const descriptors = descriptorsByName(library);
+  const parsed = parseOpenUIFence(input.code, library, permissiveNames(descriptors, historical));
+  if (!parsed.root || (input.complete && parsed.meta.incomplete)) {
+    return { kind: "model", model: unresolved };
+  }
 
   const tree = convertOpenUITree(parsed.root as ElementNode, {
     isExtension: name => descriptors.has(name) || historical.has(name),
     definition: name => definitionOf(library, name),
   });
-  if (!tree.root) return { kind: input.complete ? "code" : "loading" };
+  if (!tree.root) return { kind: "model", model: unresolved };
   if (tree.placements.length === 0) {
-    return { kind: "block", root: tree.root, rootSlot: null, slots: new Map(), requests: [] };
+    return {
+      kind: "model",
+      model: { kind: "block", root: tree.root, rootSlot: null, slots: new Map(), requests: [] },
+    };
   }
 
   const structure = parseOpenUIStructure(input.code, library.root);
@@ -219,10 +253,80 @@ export function buildFenceModel(input: FenceModelInput): OpenUIFenceModel {
       return current;
     },
   };
-  const { slots, requests } = placementStates(tree.placements, context);
-  const rootKey = parsed.root?.componentId;
-  const rootSlot = tree.placements.some(placement => placement.element === parsed.root)
-    ? (rootKey ?? tree.placements[0]?.key ?? null)
+  return {
+    kind: "placements",
+    root: tree.root,
+    parsedRoot: parsed.root as ElementNode,
+    placements: tree.placements,
+    context,
+  };
+}
+
+/** Builds the fence model. Pure: the same input always gives the same model. */
+export function buildFenceModel(input: FenceModelInput): OpenUIFenceModel {
+  const fence = fencePlacements(input);
+  if (fence.kind === "model") return fence.model;
+  const { slots, requests } = placementStates(fence.placements, fence.context);
+  const rootKey = fence.parsedRoot?.componentId;
+  const rootSlot = fence.placements.some(placement => placement.element === fence.parsedRoot)
+    ? (rootKey ?? fence.placements[0]?.key ?? null)
     : null;
-  return { kind: "block", root: tree.root, rootSlot, slots, requests };
+  return { kind: "block", root: fence.root, rootSlot, slots, requests };
+}
+
+const rankedCounts = new WeakMap<OpenUILibrary, Map<string, number>>();
+
+/** Extension nodes of one complete fence that count toward the message limit. */
+function rankedPlacementCount(
+  code: string,
+  fenceIndex: number,
+  library: OpenUILibrary,
+  snapshots: readonly OpenUISnapshot[]
+): number {
+  const own = snapshots.filter(snapshot => snapshot.fenceIndex === fenceIndex);
+  const key = JSON.stringify([
+    fenceIndex,
+    code,
+    own.map(snapshot => [snapshot.nodePath, snapshot.openuiName]),
+  ]);
+  let counts = rankedCounts.get(library);
+  if (!counts) {
+    counts = new Map();
+    rankedCounts.set(library, counts);
+  }
+  const cached = counts.get(key);
+  if (cached !== undefined) return cached;
+  const fence = fencePlacements({
+    code,
+    fenceIndex,
+    complete: true,
+    library,
+    snapshots: own,
+    rememberedPaths: new Map(),
+  });
+  const count =
+    fence.kind === "placements"
+      ? fence.placements.filter(placement => !isDroppedPlacement(placement, fence.context)).length
+      : 0;
+  counts.set(key, count);
+  return count;
+}
+
+/**
+ * The extension nodes of the fences before `fenceIndex` that count toward the message limit, so
+ * the limit keeps the first 20 nodes of the message in source order. A fence before this one is
+ * closed, so its count is final.
+ */
+export function messageRankOffset(
+  fenceCodes: readonly string[] | undefined,
+  fenceIndex: number,
+  library: OpenUILibrary | null | undefined,
+  snapshots: readonly OpenUISnapshot[]
+): number {
+  if (!fenceCodes || !library) return 0;
+  let offset = 0;
+  for (let index = 0; index < fenceIndex && index < fenceCodes.length; index += 1) {
+    offset += rankedPlacementCount(fenceCodes[index] ?? "", index, library, snapshots);
+  }
+  return offset;
 }

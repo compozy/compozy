@@ -67,6 +67,7 @@ export function useSessionOpenUIHost(partId: string, text: string): OpenUIFenceH
     library: profile.isError || library.isError ? null : library.data,
     snapshots: message.snapshots,
     fenceIndexOffset: message.fenceOffsets.get(partId) ?? 0,
+    messageFences: message.fenceCodes,
     ...(durable ? { resolveExtensionNode } : {}),
     provenance: fenceComponentProvenance,
   };

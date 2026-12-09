@@ -26,8 +26,13 @@ import { useOpenUIFence } from "./hooks/use-openui-fence";
 import type { OpenUISlotState } from "./openui/model";
 import { slotOutcome } from "./openui/outcome";
 import type { ResolveEntry } from "./openui/resolve-store";
-import type { OpenUIFenceHost } from "./openui/types";
-import type { ComponentBlockActionProps, ComponentProvenance, TranscriptBlock } from "./types";
+import type { OpenUIBlockView, OpenUIFenceHost } from "./openui/types";
+import type {
+  ComponentBlockActionProps,
+  ComponentLiveState,
+  ComponentProvenance,
+  TranscriptBlock,
+} from "./types";
 
 export interface OpenUIFenceProps {
   /** The fence body, without the backtick lines. */
@@ -41,24 +46,35 @@ export interface OpenUIFenceProps {
 }
 
 const NO_ACTIONS: ComponentBlockActionProps = {};
+const LIVE_NONE: ComponentLiveState = { status: "none" };
 
-/** Renders one block with the host's action wiring, or with renderer-only actions. */
+/**
+ * Renders one block with the host's action wiring, or with renderer-only actions. A `live`
+ * extension render shows the current frame the host passes in `view`.
+ */
 function WithBlockActions({
   host,
   blockId,
   block,
   componentId,
+  live = false,
   children,
 }: {
   host: OpenUIFenceHost;
   blockId: string | null;
   block: TranscriptBlock;
   componentId?: string;
-  children: (actions: ComponentBlockActionProps) => ReactNode;
+  live?: boolean;
+  children: (actions: ComponentBlockActionProps, view: OpenUIBlockView) => ReactNode;
 }) {
-  if (!host.ActionScope) return children(NO_ACTIONS);
+  if (!host.ActionScope) return children(NO_ACTIONS, { block, live: LIVE_NONE });
   return (
-    <host.ActionScope block={block} blockId={blockId} {...(componentId ? { componentId } : {})}>
+    <host.ActionScope
+      block={block}
+      blockId={blockId}
+      {...(componentId ? { componentId } : {})}
+      {...(live ? { live } : {})}
+    >
       {children}
     </host.ActionScope>
   );
@@ -117,22 +133,23 @@ function OpenUISlot({ state, results, host, nested, className }: SlotProps) {
       );
     case "block": {
       const provenance = host.provenance?.(outcome.componentId, outcome.block);
-      const block = outcome.block;
       return (
         <WithBlockActions
-          block={block}
+          block={outcome.block}
           blockId={outcome.blockId ?? null}
           componentId={outcome.componentId}
           host={host}
+          live={outcome.live === true && outcome.blockId !== undefined}
         >
-          {actions =>
+          {(actions, view) =>
             nested ? (
-              <NestedExtensionBlock actions={actions} block={block} provenance={provenance} />
+              <NestedExtensionBlock actions={actions} block={view.block} provenance={provenance} />
             ) : (
               <ComponentBlock
                 {...actions}
-                block={block}
+                block={view.block}
                 className={className}
+                live={view.live}
                 provenance={provenance}
               />
             )
