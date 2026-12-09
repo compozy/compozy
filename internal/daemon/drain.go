@@ -91,6 +91,7 @@ func (d *Daemon) DrainStatus(ctx context.Context) (contract.DrainStatusResponse,
 	state := d.DrainState()
 
 	d.mu.Lock()
+	booting := d.booting
 	sessions := d.sessions
 	var claimCounter activeClaimCounter
 	claimsKnown := d.tasks == nil
@@ -124,13 +125,14 @@ func (d *Daemon) DrainStatus(ctx context.Context) (contract.DrainStatusResponse,
 		state = DrainStateActive
 	}
 
-	return composeDrainStatus(
+	status := composeDrainStatus(
 		state,
 		activeExecutions,
 		activeClaims,
-		executionsKnown,
-		claimsKnown,
-	), nil
+		executionsKnown && !booting,
+		claimsKnown && !booting,
+	)
+	return status, nil
 }
 
 func composeDrainStatus(

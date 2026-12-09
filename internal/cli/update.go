@@ -136,28 +136,24 @@ func runUpdateCommand(cmd *cobra.Command, deps commandDeps, options updateComman
 	if err != nil {
 		return writeUpdateFailure(cmd, failedUpdateRecord(record, err, targets...), err)
 	}
-	if options.drain {
-		// Keep the operation exclusive while the CLI waits before the coordinator starts renewing its lease.
-		request.Holder.LeaseExpiresAt = deps.now().Add(compozyupdate.DefaultLeaseDuration).Add(options.drainTimeout)
-		request.Deadline = request.Deadline.Add(options.drainTimeout)
-	}
 	runtime := newCLIUpdateRuntime(deps, homePaths)
 	runtime.captureDaemonBeforeAppUpdate(request, record.Runtime)
-	operation, err := manager.AcquireOperation(cmd.Context(), request)
-	if err != nil {
-		if blocked, ok := errors.AsType[*compozyupdate.BlockedError](err); ok {
-			record = blockedUpdateRecord(record, &blocked.Operation, targets...)
-		}
-		return writeUpdateFailure(cmd, record, err)
-	}
-	restore, err := runtime.prepareUpdateAdmission(cmd.Context(), drainControl, options)
-	if err != nil {
-		return failAcquiredUpdate(cmd, manager, operation, record, err)
-	}
+	operation, restore, err := runtime.acquireUpdateOperation(cmd.Context(), manager, drainControl, options, &request)
 	if restore != nil {
 		defer func() {
 			returnErr = errors.Join(returnErr, restore())
 		}()
+	}
+	if err != nil {
+		if operation != nil {
+			return failAcquiredUpdate(cmd, manager, operation, record, err)
+		}
+		if blocked, ok := errors.AsType[*compozyupdate.BlockedError](err); ok {
+			record = blockedUpdateRecord(record, &blocked.Operation, targets...)
+		} else if options.ifIdle || options.drain {
+			record = failedUpdateRecord(record, err, targets...)
+		}
+		return writeUpdateFailure(cmd, record, err)
 	}
 	return runtime.runAcquiredUpdate(cmd, manager, operation, request, record)
 }

@@ -1,9 +1,45 @@
 package daemon
 
-import "testing"
+import (
+	"errors"
+	"testing"
+
+	"github.com/compozy/compozy/internal/admission"
+)
 
 func TestDaemonDrainStatusRequiresClosedAdmissionAndSettledWork(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should keep boot unsafe and retain an update drain through readiness", func(t *testing.T) {
+		t.Parallel()
+
+		d := &Daemon{booting: true}
+		ctx := d.admission.BeginBoot(t.Context())
+		if err := d.DrainFor(ctx, "update"); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.admission.CheckRuntime(ctx); err != nil {
+			t.Fatalf("boot recovery blocked by drain: %v", err)
+		}
+		if err := d.admission.CheckRuntime(t.Context()); !errors.Is(err, admission.ErrDraining) {
+			t.Fatalf("unprivileged admission during boot drain = %v, want ErrDraining", err)
+		}
+		status, err := d.DrainStatus(ctx)
+		if err != nil || !status.AdmissionClosed || status.SafeToStop ||
+			status.AuthoritativeClaimsSettled || status.SessionExecutionSettled {
+			t.Fatalf("booting daemon drain status = %#v, %v, want closed and unsettled", status, err)
+		}
+
+		d.booting = false
+		d.admission.FinishBoot()
+		if err := d.admission.CheckRuntime(ctx); !errors.Is(err, admission.ErrDraining) {
+			t.Fatalf("admission after boot with a retained drain = %v, want ErrDraining", err)
+		}
+		status, err = d.DrainStatus(ctx)
+		if err != nil || !status.AdmissionClosed || !status.SafeToStop {
+			t.Fatalf("ready daemon drain status = %#v, %v, want closed and safe to stop", status, err)
+		}
+	})
 
 	tests := []struct {
 		name             string

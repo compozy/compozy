@@ -8,6 +8,7 @@ import (
 	"uuid"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	compozyupdate "github.com/compozy/compozy/internal/update"
 	"github.com/spf13/cobra"
 )
 
@@ -66,17 +67,40 @@ func requireUpdateDrainSafe(ctx context.Context, client drainClient) error {
 	)
 }
 
-func (r *cliUpdateRuntime) prepareUpdateAdmission(
-	ctx context.Context, client drainClient, options updateCommandOptions,
-) (func() error, error) {
-	switch {
-	case options.ifIdle:
-		return nil, requireUpdateDrainSafe(ctx, client)
-	case options.drain:
-		return r.drainForUpdate(ctx, client, options.drainTimeout)
-	default:
-		return nil, nil
+func (r *cliUpdateRuntime) acquireUpdateOperation(
+	ctx context.Context,
+	manager updateManager,
+	client drainClient,
+	options updateCommandOptions,
+	request *compozyupdate.OperationRequest,
+) (operation *compozyupdate.Operation, restore func() error, err error) {
+	if !options.ifIdle && !options.drain {
+		operation, err = manager.AcquireOperation(ctx, *request)
+		return operation, nil, err
 	}
+	// The lock serializes guarded updates before there is an operation for recovery to resume.
+	lock, err := r.AcquireMutationLock(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() {
+		err = errors.Join(err, lock.Release())
+	}()
+
+	beforeGuard := r.deps.now()
+	if options.drain {
+		restore, err = r.drainForUpdate(ctx, client, options.drainTimeout)
+	} else {
+		err = requireUpdateDrainSafe(ctx, client)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	now := r.deps.now()
+	request.Holder.LeaseExpiresAt = now.Add(compozyupdate.DefaultLeaseDuration)
+	request.Deadline = request.Deadline.Add(now.Sub(beforeGuard))
+	operation, err = manager.AcquireOperation(ctx, *request)
+	return operation, restore, err
 }
 
 func (r *cliUpdateRuntime) drainForUpdate(
@@ -88,39 +112,30 @@ func (r *cliUpdateRuntime) drainForUpdate(
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	status, err := client.GetDrainStatus(waitCtx)
-	if err != nil {
-		return nil, fmt.Errorf("cli: read daemon drain status before update: %w", err)
-	}
 
-	var restore func() error
-	if !status.AdmissionClosed {
-		owner := uuid.NewV4().String()
-		restore = func() error {
-			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultUnixSocketClientTimeout)
-			defer cancel()
-			current, err := r.DaemonIdentity(cleanupCtx)
-			if err != nil {
-				return fmt.Errorf("cli: identify daemon before restoring admission: %w", err)
-			}
-			if current != original {
-				return nil
-			}
-			if _, err := client.Undrain(cleanupCtx, owner); err != nil {
-				return fmt.Errorf("cli: restore daemon admission; retry with compozy undrain: %w", err)
-			}
+	owner := uuid.NewV4().String()
+	restore := func() error {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultUnixSocketClientTimeout)
+		defer cancel()
+		current, err := r.DaemonIdentity(cleanupCtx)
+		if err != nil {
+			return fmt.Errorf("cli: identify daemon before restoring admission: %w", err)
+		}
+		if current != original {
 			return nil
 		}
-		status, err = client.Drain(waitCtx, owner)
+		if _, err := client.Undrain(cleanupCtx, owner); err != nil {
+			return fmt.Errorf("cli: restore daemon admission; retry with compozy undrain: %w", err)
+		}
+		return nil
 	}
+	// An owned POST claims an explicit drain even while boot itself holds admission closed.
+	status, err := client.Drain(waitCtx, owner)
 	if err == nil {
 		err = waitForUpdateDrain(waitCtx, client, status, timeout, r.deps.pollInterval)
 	}
 	if err != nil {
-		if restore != nil {
-			err = errors.Join(err, restore())
-		}
-		return nil, fmt.Errorf("cli: wait for daemon drain before update: %w", err)
+		return nil, fmt.Errorf("cli: wait for daemon drain before update: %w", errors.Join(err, restore()))
 	}
 	return restore, nil
 }

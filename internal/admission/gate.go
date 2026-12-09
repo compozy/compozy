@@ -158,10 +158,17 @@ func (g *Gate) CheckRuntime(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if g != nil && g.draining.Load() != nil {
+	if g == nil {
+		return nil
+	}
+	booting := g.booting.Load()
+	if booting && ctx.Value(bootOwnerKey{}) == g {
+		return nil
+	}
+	if g.draining.Load() != nil {
 		return ErrDraining
 	}
-	if g != nil && g.booting.Load() && ctx.Value(bootOwnerKey{}) != g {
+	if booting {
 		return ErrStarting
 	}
 	return nil

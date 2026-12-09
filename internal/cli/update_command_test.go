@@ -165,6 +165,7 @@ func TestUpdateCommandContract(t *testing.T) {
 		flag       string
 		start      DrainStatusRecord
 		settle     bool
+		booting    bool
 		manualRace bool
 		openOnPlan bool
 		wantErr    string
@@ -191,6 +192,11 @@ func TestUpdateCommandContract(t *testing.T) {
 			settle: true, wantDrain: true, wantResume: true,
 		},
 		{
+			name: "Should explicitly drain during boot and wait for readiness",
+			flag: "--drain", start: DrainStatusRecord{AdmissionClosed: true},
+			booting: true, settle: true, wantDrain: true, wantResume: true,
+		},
+		{
 			name: "Should restore admission when drain times out",
 			flag: "--drain", start: DrainStatusRecord{ActiveTaskClaims: 1},
 			wantErr: "context deadline exceeded", wantDrain: true, wantResume: true,
@@ -198,7 +204,7 @@ func TestUpdateCommandContract(t *testing.T) {
 		{
 			name: "Should preserve an existing drain when the wait times out",
 			flag: "--drain", start: DrainStatusRecord{AdmissionClosed: true, ActiveTaskClaims: 1},
-			wantErr: "context deadline exceeded",
+			wantErr: "context deadline exceeded", wantDrain: true,
 		},
 		{
 			name: "Should preserve a manual drain that wins the race to close admission",
@@ -212,9 +218,18 @@ func TestUpdateCommandContract(t *testing.T) {
 			admission := tc.start
 			var drained, resumed, polled bool
 			var drainOwner string
+			store := newCLIUpdateOperationStore(t)
 			client := &stubClient{
 				getDrainStatusFn: func(context.Context) (DrainStatusRecord, error) {
 					if drained {
+						operation, err := store.Read(t.Context())
+						if err != nil || operation != nil {
+							t.Fatalf(
+								"update is recoverable before drain has settled: operation=%#v err=%v",
+								operation,
+								err,
+							)
+						}
 						polled = true
 						if tc.settle {
 							admission.ActiveTaskClaims = 0
@@ -228,7 +243,7 @@ func TestUpdateCommandContract(t *testing.T) {
 						t.Fatal("guarded drain has no owner")
 					}
 					drained = true
-					if !tc.manualRace {
+					if !tc.manualRace && (!admission.AdmissionClosed || tc.booting) {
 						drainOwner = owner
 					}
 					admission.AdmissionClosed = true
@@ -253,7 +268,6 @@ func TestUpdateCommandContract(t *testing.T) {
 			deps := newTestDeps(t, client)
 			deps.now = time.Now
 			deps.pollInterval = time.Millisecond
-			store := newCLIUpdateOperationStore(t)
 			deps.newUpdateManager = func(compozyconfig.HomePaths) (updateManager, error) {
 				return stubUpdateManager{
 					operationStore: store,
