@@ -7,6 +7,8 @@
 export { SessionDeriveHost } from "./components/session-derive-host";
 export { SessionContinueDialog } from "./components/session-continue-dialog";
 export { SessionForkDialog } from "./components/session-fork-dialog";
+export { SessionForkMessageAction } from "./components/session-fork-message-action";
+export { SessionRewindMessageAction } from "./components/session-rewind-message-action";
 export {
   SessionContinueDivider,
   SessionContinueEmptyChild,
