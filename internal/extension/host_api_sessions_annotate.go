@@ -9,6 +9,7 @@ import (
 	apicontract "github.com/compozy/compozy/internal/api/contract"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/subprocess"
 )
 
 func (h *HostAPIHandler) handleSessionsAnnotate(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -27,6 +28,15 @@ func (h *HostAPIHandler) handleSessionsAnnotate(ctx context.Context, raw json.Ra
 	if err != nil {
 		return nil, err
 	}
+
+	if params.RequireChildEligible {
+		if h.children.manager == nil {
+			return nil, unavailableRPCError(errors.New("child session manager is not configured"))
+		}
+		if err := h.checkChildParent(ctx, target); err != nil {
+			return nil, err
+		}
+	}
 	annotation, err := ownedSessionAnnotation(ctx, params.Annotation)
 	if err != nil {
 		return nil, err
@@ -39,6 +49,14 @@ func (h *HostAPIHandler) handleSessionsAnnotate(ctx context.Context, raw json.Ra
 		Namespace: hostAPIExtensionNameFromContext(ctx), ExpectedKey: expectedKey, Annotation: annotation,
 	})
 	if errors.Is(err, store.ErrSessionAnnotationConflict) {
+
+		if target.Annotation != nil && target.Annotation.Namespace != hostAPIExtensionNameFromContext(ctx) {
+			return nil, subprocess.NewRPCError(
+				HostAPIInvalidParamsCode,
+				"The session belongs to another annotation namespace",
+				map[string]string{hostAPIErrorCodeKey: "annotation_conflict", "namespace": target.Annotation.Namespace},
+			)
+		}
 		return nil, annotationConflictRPCError()
 	}
 	if err != nil {

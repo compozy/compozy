@@ -471,6 +471,8 @@ Declare `sessions/annotate` to update the invocation's own session. Supply `expe
 an unannotated session, or pass the current key from your namespace. Send `annotation` to set the
 value, or `clear: true` to remove it. A key or ownership mismatch returns `annotation_conflict`.
 
+Set `require_child_eligible: true` to apply the child-session eligibility checks before changing the annotation.
+
 Call `sessions/list` with `annotation: { namespace, key? }` to page through your extension's
 annotations within a workspace and profile. Pass `workspace` unless the host binds your
 extension instance to one. Use `archive: "include"` to include archived sessions. Continue with

@@ -1,0 +1,371 @@
+package swarm
+
+import (
+	"context"
+	"errors"
+	"hash/maphash"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	sdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/contracts"
+)
+
+var errInterrupted = errors.New("provider interrupted")
+
+type testHost struct {
+	mu                                 sync.Mutex
+	annotations                        map[string]contracts.SessionAnnotationPayload
+	children                           map[string]contracts.SessionsChildCreateResult
+	creates                            []contracts.SessionsChildCreateParams
+	prompts                            []contracts.SessionsPromptParams
+	admitted                           map[string]bool
+	retired                            []sdk.HostAPIMethod
+	annotateErr                        error
+	onCreate                           func()
+	failStatus, failCreate, failPrompt bool
+	childErr                           error
+	lastResult                         contracts.SessionChildWorktreeInfo
+}
+
+var _ sessionHost = (*testHost)(nil)
+
+func (h *testHost) AnnotateSession(
+	_ context.Context, p contracts.SessionsAnnotateParams,
+) (contracts.SessionsAnnotateResult, error) {
+	if h.annotateErr != nil {
+		return contracts.SessionsAnnotateResult{}, h.annotateErr
+	}
+	current, exists := h.annotations[p.InvocationID]
+	if (!exists && p.ExpectKey != nil) || (exists && (p.ExpectKey == nil || current.Key != *p.ExpectKey)) {
+		return contracts.SessionsAnnotateResult{}, hostFailure("annotation_conflict", "")
+	}
+	h.annotations[p.InvocationID] = *p.Annotation
+	return contracts.SessionsAnnotateResult{SessionID: p.InvocationID, Annotation: p.Annotation}, nil
+}
+
+func (h *testHost) CreateChildSession(
+	_ context.Context, p contracts.SessionsChildCreateParams,
+) (contracts.SessionsChildCreateResult, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.creates = append(h.creates, p)
+	if h.childErr != nil {
+		return contracts.SessionsChildCreateResult{}, h.childErr
+	}
+	key := p.Annotation.Key + "/" + p.Annotation.Name
+	child, exists := h.children[key]
+	if !exists {
+		child = contracts.SessionsChildCreateResult{SessionID: "sess-" + p.Annotation.Name, Grant: "applied"}
+		if p.Worktree != nil {
+			h.lastResult = contracts.SessionChildWorktreeInfo{
+				ID:         p.Worktree.ID,
+				Path:       filepath.Join("test", p.Worktree.Name),
+				Branch:     p.Worktree.Branch,
+				BaseCommit: "abc",
+			}
+			child.Worktree, child.UncommittedInCaller = &h.lastResult, 2
+		}
+		h.children[key] = child
+	}
+	if h.onCreate != nil {
+		h.onCreate()
+	}
+	if h.failCreate {
+		h.failCreate = false
+		return contracts.SessionsChildCreateResult{}, errInterrupted
+	}
+	return child, nil
+}
+
+func (h *testHost) PromptSession(
+	_ context.Context,
+	p contracts.SessionsPromptParams,
+) (contracts.SessionPromptResult, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.failPrompt {
+		h.failPrompt = false
+		return contracts.SessionPromptResult{}, errInterrupted
+	}
+	h.prompts = append(h.prompts, p)
+	h.admitted[p.IdempotencyKey] = true
+	return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn-1"}, nil
+}
+
+func (h *testHost) SessionPromptStatus(
+	_ context.Context, p contracts.SessionPromptStatusParams,
+) (contracts.SessionPromptStatusResult, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.admitted[p.IdempotencyKey] {
+		return contracts.SessionPromptStatusResult{State: "completed", TurnID: "turn-1"}, nil
+	}
+	return contracts.SessionPromptStatusResult{State: "unknown"}, nil
+}
+
+func (h *testHost) ListAnnotatedSessions(
+	_ context.Context, p contracts.SessionsListParams,
+) (contracts.SessionsAnnotatedListResult, error) {
+	var rows []contracts.AnnotatedSessionSummary
+	for id, annotation := range h.annotations {
+		if p.Annotation.Key == "" || annotation.Key == p.Annotation.Key {
+			rows = append(rows, contracts.AnnotatedSessionSummary{ID: id, Annotation: annotation, Activity: "working"})
+		}
+	}
+	return contracts.SessionsAnnotatedListResult{Sessions: rows, Complete: true}, nil
+}
+
+func (h *testHost) Request(_ context.Context, method sdk.HostAPIMethod, _ any, result any) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if method == sdk.HostAPIMethodSessionsStatus {
+		if h.failStatus {
+			h.failStatus = false
+			return errInterrupted
+		}
+		status := result.(*contracts.SessionStatus)
+		status.Runtime.Effective = &contracts.RuntimeSelectionPayload{
+			Provider:        "codex",
+			Model:           "test",
+			ReasoningEffort: "high",
+		}
+		return nil
+	}
+	h.retired = append(h.retired, method)
+	return nil
+}
+
+func hostFailure(code, namespace string) error {
+	return sdk.NewRPCError(-32602, "host refused request", details{"code": code, "namespace": namespace})
+}
+
+func newTestSwarm(t *testing.T) (*provider, call, *testHost) {
+	t.Helper()
+	db, err := openStore(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	h := &testHost{
+		annotations: make(map[string]contracts.SessionAnnotationPayload),
+		children:    make(map[string]contracts.SessionsChildCreateResult),
+		admitted:    make(map[string]bool),
+	}
+	return freshProvider(), call{
+		db: db, host: h, workspace: "workspace", invocation: "sess-lead",
+		caller: sdk.ToolCaller{Kind: callerSession, SessionID: "sess-lead"},
+	}, h
+}
+
+func freshProvider() *provider {
+	return &provider{seed: maphash.MakeSeed()}
+}
+
+func startTestSwarm(t *testing.T, p *provider, c call) startResult {
+	t.Helper()
+	result, err := p.start(t.Context(), c, startInput{RequestID: "start", Objective: "Migrate billing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func addTestInput(name string) addInput {
+	return addInput{
+		Name:       name,
+		Assignment: "Update billing",
+		Brief:      "Use v2 for invoices.",
+		Workspace:  "own",
+		RequestID:  name,
+	}
+}
+
+func wantCode(t *testing.T, err error, code string) {
+	t.Helper()
+	if got := domainError(err); got != code {
+		t.Fatalf("error code = %q, want %q (error: %v)", got, code, err)
+	}
+}
+
+func applySQL(t *testing.T, db *swarmStore, command string, args ...any) {
+	t.Helper()
+	if _, err := db.ExecContext(t.Context(), command, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func number(t *testing.T, q rowQuery, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := q.QueryRowContext(t.Context(), query, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestStart(t *testing.T) {
+	t.Parallel()
+	t.Run("Should replay a start and keep previous finished swarms", func(t *testing.T) {
+		t.Parallel()
+		p, c, _ := newTestSwarm(t)
+		started := startTestSwarm(t, p, c)
+		replay := startTestSwarm(t, p, c)
+		if started.SwarmID != replay.SwarmID || number(t, c.db, "SELECT COUNT(*) FROM members") != 1 {
+			t.Fatalf("start = %#v, replay = %#v", started, replay)
+		}
+		next := startInput{RequestID: "second", Objective: "New objective"}
+		existing, err := p.start(t.Context(), c, next)
+		if err != nil || !existing.Existing || existing.SwarmID != started.SwarmID {
+			t.Fatalf("existing = %#v, %v", existing, err)
+		}
+		applySQL(t, c.db, "UPDATE swarms SET state = 'finished' WHERE id = ?", started.SwarmID)
+		current, err := p.start(t.Context(), c, next)
+		if err != nil || current.SwarmID == started.SwarmID || current.State != stateOpen {
+			t.Fatalf("new swarm = %#v, %v", current, err)
+		}
+		rows, err := list(t.Context(), c, listInput{})
+		if err != nil || len(rows.Swarms) != 2 || rows.Swarms[0].SwarmID != current.SwarmID {
+			t.Fatalf("list = %#v, %v", rows, err)
+		}
+	})
+	t.Run("Should refuse a member starting their own swarm", func(t *testing.T) {
+		t.Parallel()
+		p, c, _ := newTestSwarm(t)
+		startTestSwarm(t, p, c)
+		member, err := p.add(t.Context(), c, addTestInput("api"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.caller.SessionID = member.SessionID
+		_, err = p.start(t.Context(), c, startInput{RequestID: "member-start", Objective: "Other objective"})
+		wantCode(t, err, "already_in_swarm")
+		rpc, ok := errors.AsType[*sdk.RPCError](err)
+		if !ok || !strings.Contains(string(rpc.Data), "sess-lead") {
+			t.Fatalf("want lead session in error details, got %v", err)
+		}
+	})
+	t.Run("Should clear a start journal when the session belongs to another extension", func(t *testing.T) {
+		t.Parallel()
+		p, c, h := newTestSwarm(t)
+		h.annotateErr = hostFailure("annotation_conflict", "another-extension")
+		_, err := p.start(t.Context(), c, startInput{RequestID: "start", Objective: "Migrate billing"})
+		wantCode(t, err, "session_annotated_by_other")
+		rpc, ok := errors.AsType[*sdk.RPCError](err)
+		if !ok || !strings.Contains(string(rpc.Data), "another-extension") ||
+			number(t, c.db, "SELECT COUNT(*) FROM swarms") != 0 {
+			t.Fatalf("conflict data or journal cleanup invalid: %v", err)
+		}
+	})
+	t.Run("Should repair a restart before and after lead annotation", testStartRepair)
+}
+
+func testStartRepair(t *testing.T) {
+	t.Parallel()
+	for _, afterAnnotation := range []bool{false, true} {
+		name := "Should retry without a prior annotation"
+		if afterAnnotation {
+			name = "Should adopt the prior annotation"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p, c, h := newTestSwarm(t)
+			if afterAnnotation {
+				applySQL(t, c.db, `CREATE TRIGGER fail_open BEFORE UPDATE OF state ON swarms
+					BEGIN SELECT RAISE(ABORT,'interrupt open'); END`)
+			} else {
+				h.annotateErr = errInterrupted
+			}
+			input := startInput{RequestID: "start", Objective: "Migrate billing"}
+			_, err := p.start(t.Context(), c, input)
+			if err == nil || number(t, c.db, "SELECT COUNT(*) FROM swarms WHERE state='starting'") != 1 {
+				t.Fatalf("expected a journaled interruption, got %v", err)
+			}
+			h.annotateErr = nil
+			applySQL(t, c.db, "DROP TRIGGER IF EXISTS fail_open")
+			result := startTestSwarm(t, freshProvider(), c)
+			if result.State != stateOpen || number(t, c.db, "SELECT COUNT(*) FROM members") != 1 ||
+				len(h.annotations) != 1 {
+				t.Fatalf("repaired start = %#v", result)
+			}
+		})
+	}
+}
+
+func TestPlanAndCallerRoles(t *testing.T) {
+	t.Parallel()
+	t.Run("Should validate group names and keep the last valid plan", func(t *testing.T) {
+		t.Parallel()
+		p, c, _ := newTestSwarm(t)
+		started := startTestSwarm(t, p, c)
+		member, err := p.add(t.Context(), c, addTestInput("api"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		groups := []group{{Name: "billing", Title: "Billing"}}
+		if _, err := plan(t.Context(), c, planInput{Groups: &groups}); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"all", "lead", "operator", "api"} {
+			groups = []group{{Name: name, Title: "Reserved"}}
+			_, err := plan(t.Context(), c, planInput{Groups: &groups})
+			wantCode(t, err, "name_invalid")
+		}
+		groups = make([]group, maxGroups+1)
+		_, err = plan(t.Context(), c, planInput{Groups: &groups})
+		wantCode(t, err, "too_large")
+		c.caller.SessionID = member.SessionID
+		_, err = plan(t.Context(), c, planInput{})
+		wantCode(t, err, "forbidden")
+		if number(t, c.db, "SELECT COUNT(*) FROM groups WHERE swarm_id=? AND name='billing'", started.SwarmID) != 1 {
+			t.Fatal("rejected plan changed the valid groups")
+		}
+	})
+	t.Run("Should scope reads and operator identity to daemon-stamped callers", func(t *testing.T) {
+		t.Parallel()
+		p, c, _ := newTestSwarm(t)
+		started := startTestSwarm(t, p, c)
+		c.subject = "sess-lead"
+		for _, kind := range []string{"human", "automation", "daemon", "extension", callerSession} {
+			c.caller = sdk.ToolCaller{Kind: kind}
+			if kind == callerSession {
+				c.caller.SessionID = "outsider"
+			}
+			a, err := c.actor(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := started.SwarmID
+			if kind == "human" {
+				if a.role != roleOperator {
+					t.Fatalf("human actor = %#v", a)
+				}
+				id = ""
+			} else if a.role == roleOperator {
+				t.Fatalf("%s became the operator", kind)
+			}
+			got, err := status(t.Context(), c, statusInput{SwarmID: id})
+			if err != nil || got.SwarmID != started.SwarmID {
+				t.Fatalf("%s status = %#v, %v", kind, got, err)
+			}
+			if _, err := list(t.Context(), c, listInput{}); err != nil {
+				t.Fatal(err)
+			}
+			if kind != "human" {
+				_, err = configure(t.Context(), c, settingsInput{Set: &settingsUpdate{LiveMembers: new(3)}})
+				wantCode(t, err, "forbidden")
+			}
+		}
+		if number(t, c.db, "SELECT SUM(read_seq) FROM members") != 0 {
+			t.Fatal("status or list advanced a cursor")
+		}
+		_, err := status(t.Context(), c, statusInput{SwarmID: "sw_missing"})
+		wantCode(t, err, "swarm_not_found")
+	})
+}

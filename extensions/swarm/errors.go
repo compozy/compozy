@@ -1,0 +1,82 @@
+package swarm
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+
+	sdk "github.com/compozy/compozy/sdk/go"
+)
+
+const (
+	codeSwarmState             = "swarm_state"
+	codeRuntimeUnavailable     = "runtime_unavailable"
+	codeParentPolicyRestricted = "parent_policy_restricted"
+)
+
+type details = map[string]any
+
+func failure(code, message string, data details) *sdk.RPCError {
+	category := "tool_invalid_input"
+	switch code {
+	case "swarm_not_found":
+		category = "tool_not_found"
+	case "forbidden", "not_a_participant", codeParentPolicyRestricted:
+		category = "tool_denied"
+	case codeRuntimeUnavailable:
+		category = "tool_unavailable"
+	case codeSwarmState, "already_in_swarm", "session_annotated_by_other", "name_taken", "limit_live_members":
+		category = "tool_conflict"
+	}
+	return sdk.NewRPCError(-32010, message, details{
+		"code": category, "domain_code": code, "message": message, "details": data,
+	})
+}
+
+func invalid(field, reason string) error {
+	return failure("invalid_input", "Invalid "+field+": "+reason+".", details{"field": field, "reason": reason})
+}
+
+func tooLarge(field, unit string, limit, actual int) error {
+	return failure("too_large", field+" exceeds the limit.", details{"limit": limit, "actual": actual, "unit": unit})
+}
+
+func forbidden(required string) error {
+	return failure("forbidden", "This action requires "+required+".", details{"required": required})
+}
+
+func invalidState(state string) error {
+	return failure(codeSwarmState, "Swarm action unavailable in state "+state+".", details{"state": state})
+}
+
+func hostError(err error) (code, namespace string) {
+	if rpc, ok := errors.AsType[*sdk.RPCError](err); ok {
+		var payload struct {
+			Code      string `json:"code"`
+			Namespace string `json:"namespace"`
+		}
+		if json.Unmarshal(rpc.Data, &payload) == nil {
+			return payload.Code, payload.Namespace
+		}
+	}
+	return "", ""
+}
+
+func domainError(err error) string {
+	if rpc, ok := errors.AsType[*sdk.RPCError](err); ok {
+		var payload struct {
+			Code string `json:"domain_code"`
+		}
+		if json.Unmarshal(rpc.Data, &payload) == nil {
+			return payload.Code
+		}
+	}
+	return ""
+}
+
+func requireRequestID(id string) error {
+	if strings.TrimSpace(id) == "" || len(id) > 256 {
+		return invalid("request_id", "provide an identifier of up to 256 bytes")
+	}
+	return nil
+}

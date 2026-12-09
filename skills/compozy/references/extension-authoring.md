@@ -187,6 +187,7 @@ enforced session policy, spawn budget, or instance ceiling cannot use this metho
 checkout, reuse the same worktree ID and pass `base: "caller_head"` to pin the caller's commit.
 
 Use `sessions/annotate` with the invocation ID and `expect_key` to update the caller's annotation.
+Set `require_child_eligible: true` to apply the child-session eligibility checks before changing the annotation.
 Read your extension's annotations through `sessions/list` with `annotation: { namespace, key? }`
 in the matching workspace. Follow `next_cursor` until `complete` is true. Pass `archive: "include"`
 if the reader needs archived sessions.

@@ -242,6 +242,15 @@ func TestHostAPIIntegrationChildSessionParentCeilings(t *testing.T) {
 			params := childHostTestParams(t, env, parent)
 			_, err := callChildHost(t, env, t.Context(), childTestExtension, "sessions/children/create", params)
 			assertChildHostCode(t, err, "parent_policy_restricted")
+			_, err = callChildHost(t, env, t.Context(), childTestExtension, "sessions/annotate",
+				extensioncontract.SessionsAnnotateParams{
+					InvocationID: params.InvocationID, Annotation: &params.Annotation, RequireChildEligible: true,
+				})
+			assertChildHostCode(t, err, "parent_policy_restricted")
+			info, err := env.sessions.Status(t.Context(), parent)
+			if err != nil || info.Annotation != nil {
+				t.Fatalf("restricted parent annotation = %#v, error = %v", info, err)
+			}
 			if rows := childHostTestRows(t, env); len(rows) != 0 {
 				t.Fatalf("restricted parent created children: %#v", rows)
 			}

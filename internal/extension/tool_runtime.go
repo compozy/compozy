@@ -130,6 +130,7 @@ func extensionToolCallError(id toolspkg.ToolID, err error) error {
 	}
 	toolErr.ToolID = id
 	toolErr.Err = err
+	restoreExtensionDomainError(&toolErr, rpcErr.Data)
 	if toolErr.Operator != nil {
 		toolErr.Operator.Cause = strings.TrimSpace(toolErr.Operator.Cause)
 		toolErr.Operator.Recovery = strings.TrimSpace(toolErr.Operator.Recovery)

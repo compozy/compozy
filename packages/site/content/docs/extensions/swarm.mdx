@@ -1,0 +1,33 @@
+---
+title: Swarm
+description: Start a swarm, assign work to member sessions, and inspect it from the CLI.
+---
+
+In a session you started, send `/swarm` followed by the objective. You can also use `/swarm:swarm`. The lead session records a plan and gives each member an assignment. Members run in child sessions that you can open independently.
+
+A member can use a separate working copy from the caller's current commit. The add result tells you how many uncommitted files were left in the caller's checkout. Use a shared checkout for read-only assignments or for workspaces without Git.
+
+## Inspect a swarm
+
+```bash
+compozy tool invoke ext__swarm__list -o json
+compozy tool invoke ext__swarm__status --input '{"swarm_id":"<swarm-id>"}' -o json
+```
+
+Use the workspace and profile where the swarm started. Select a lead or member with `--session` to read its swarm without entering the swarm ID.
+
+## Set defaults
+
+```bash
+compozy tool invoke ext__swarm__settings --input '{"get":true}' -o json
+compozy tool invoke ext__swarm__settings --input '{"set":{"default_live_members":4,"helpers":false}}' -o json
+```
+
+| Setting                | Default | Accepted values                     |
+| ---------------------- | ------- | ----------------------------------- |
+| `default_live_members` | 8       | 1–64, including members being added |
+| `default_spend_tokens` | None    | Positive integer or `null` to clear |
+| `helpers`              | On      | `true` or `false`                   |
+| `stall_minutes`        | 5       | 1–60 minutes                        |
+
+Settings apply to new swarms in this workspace and profile. Swarm state lives in CompozyOS user data. Restoring the built-in extension preserves that data.

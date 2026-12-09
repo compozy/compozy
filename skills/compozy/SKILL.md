@@ -33,6 +33,7 @@ Also read the applicable references below before the operation. Paths are relati
 - Daemon Tasks: claims, leases, coordination, review and recovery; subagent delegation/status/cancel: references/tasks-and-orchestration.md.
 - Loops and Goals: author, run, approve, observe, stop and `/goal`: references/loops.md.
 - Extension install, build, dev, publish, remove, kits, secrets and hooks: references/extensions.md.
+- Start and inspect a Swarm, add member sessions, and configure defaults: references/swarm.md.
 - Extension code, manifests, permissions, SDK declarations and palette contributions: references/extension-authoring.md; references/extensions.md.
 - Discover, read and develop session panels: references/session-panels.md.
 - Config keys/defaults/scopes/apply lifecycle, including `runtime_mcp` and `external_default`; Automations and suggestions: references/configuration.md.

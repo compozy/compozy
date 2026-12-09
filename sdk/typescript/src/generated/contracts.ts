@@ -4693,6 +4693,7 @@ export interface SessionAnnotationPayload {
 }
 
 export interface SessionsAnnotateParams {
+  require_child_eligible?: boolean;
   invocation_id: string;
   annotation?: SessionAnnotationPayload;
   clear?: boolean;

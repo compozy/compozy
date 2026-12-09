@@ -30,6 +30,7 @@ import (
 
 	opendesign "github.com/compozy/compozy/extensions/open-design"
 	speccycle "github.com/compozy/compozy/extensions/spec-cycle"
+	"github.com/compozy/compozy/extensions/swarm"
 
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/acp"
@@ -2672,7 +2673,7 @@ func TestBootExtensionsBuildsManagerWhenNoExtensionsInstalled(t *testing.T) {
 			t.Fatalf("cleanup fns = %d, want 1", len(cleanup.fns))
 		}
 		extRegistry := extensionpkg.NewRegistry(db.DB())
-		for _, extensionName := range []string{speccycle.Name, opendesign.Name} {
+		for _, extensionName := range []string{speccycle.Name, opendesign.Name, swarm.Name} {
 			info, err := extRegistry.Get(extensionName)
 			if err != nil {
 				t.Fatalf("registry.Get(%s) error = %v", extensionName, err)
@@ -2768,7 +2769,7 @@ func TestBootExtensionsReconcilesManagedArtifactsBeforeRuntimeStart(t *testing.T
 func TestBootExtensionsPreservesBundledDisableEnableState(t *testing.T) {
 	t.Parallel()
 
-	for _, extensionName := range []string{speccycle.Name, opendesign.Name} {
+	for _, extensionName := range []string{speccycle.Name, opendesign.Name, swarm.Name} {
 		t.Run("Should preserve "+extensionName+" disable and enable state across boots", func(t *testing.T) {
 			t.Parallel()
 

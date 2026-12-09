@@ -217,7 +217,12 @@ func (h *HostAPIHandler) prepareChildCheckout(
 		path = checkout.Path
 	}
 	if request != nil {
-		checkout, created, result.UncommittedInCaller, err = h.provisionChildCheckout(ctx, parent.WorkspaceID, path, request)
+		checkout, created, result.UncommittedInCaller, err = h.provisionChildCheckout(
+			ctx,
+			parent.WorkspaceID,
+			path,
+			request,
+		)
 		if err != nil {
 			return result, nil, false, err
 		}
@@ -237,12 +242,24 @@ func (h *HostAPIHandler) provisionChildCheckout(
 			"Use a shared checkout in a workspace without Git")
 	}
 	if err != nil {
-		return nil, false, 0, err
+		return nil, false, 0, childCheckoutRefusal(err)
 	}
 	checkout, created, err := h.children.worktrees.CreateOrAdoptChild(ctx, workspaceID, worktree.CreateOptions{
 		ID: request.ID, Name: request.Name, Branch: request.Branch, BaseRef: base, ProfileID: hostAPIProfileID(ctx),
 	})
-	return checkout, created, changed, err
+	return checkout, created, changed, childCheckoutRefusal(err)
+}
+
+func childCheckoutRefusal(err error) error {
+	for _, refusal := range []error{
+		worktree.ErrNameTaken, worktree.ErrPathExists, worktree.ErrRefInvalid,
+		worktree.ErrBaseRefNotFound, worktree.ErrRepoHasNoCommits, worktree.ErrDeniedByHook,
+	} {
+		if errors.Is(err, refusal) {
+			return childSessionRPCError(HostAPIInvalidParamsCode, refusal.Error(), "The requested checkout was refused")
+		}
+	}
+	return err
 }
 
 func (h *HostAPIHandler) undoFailedChildCheckout(ctx context.Context, checkout *worktree.Worktree, cause error) error {

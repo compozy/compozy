@@ -107,9 +107,9 @@ func validateNativeToolCallStep(path string, step Step) error {
 	if strings.TrimSpace(step.ToolCallID) == "" {
 		return fmt.Errorf("acpmock: %s.tool_call_id is required", path)
 	}
-	if !strings.HasPrefix(step.ToolID, "compozy__") ||
-		strings.TrimSpace(strings.TrimPrefix(step.ToolID, "compozy__")) == "" {
-		return fmt.Errorf("acpmock: %s.tool_id must name a compozy__ native tool", path)
+	prefix, name, found := strings.Cut(step.ToolID, "__")
+	if !found || strings.TrimSpace(name) == "" || (prefix != "compozy" && prefix != "ext") {
+		return fmt.Errorf("acpmock: %s.tool_id must name a hosted tool", path)
 	}
 	var arguments map[string]any
 	if err := json.Unmarshal(step.RawInput, &arguments); err != nil || arguments == nil {

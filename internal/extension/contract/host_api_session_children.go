@@ -36,10 +36,11 @@ type SessionChildWorktreeInfo struct {
 }
 
 type SessionsAnnotateParams struct {
-	InvocationID string                                `json:"invocation_id"`
-	Annotation   *apicontract.SessionAnnotationPayload `json:"annotation,omitempty"`
-	Clear        bool                                  `json:"clear,omitempty"`
-	ExpectKey    *string                               `json:"expect_key" typescript:"nullable"`
+	RequireChildEligible bool                                  `json:"require_child_eligible,omitempty"`
+	InvocationID         string                                `json:"invocation_id"`
+	Annotation           *apicontract.SessionAnnotationPayload `json:"annotation,omitempty"`
+	Clear                bool                                  `json:"clear,omitempty"`
+	ExpectKey            *string                               `json:"expect_key"                       typescript:"nullable"`
 }
 
 type SessionsAnnotateResult struct {

@@ -10,6 +10,7 @@
         "publish",
         "install",
         "open-design",
+        "swarm",
         "agent-plugins",
         "secrets"
     ]
