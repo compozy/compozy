@@ -470,6 +470,7 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 		}
 		if err := globalDB.RegisterSession(ctx, new(SessionInfo{
 			ProfileID: store.DefaultProfileID, ID: "sess-source", AgentName: "codex", Provider: "codex",
+			Name:          "Original source",
 			RuntimeStatus: store.SessionRuntimeUnbound, WorkspaceID: workspaceID, SessionType: "user",
 			State: "active", CreatedAt: now, UpdatedAt: now,
 		})); err != nil {
@@ -674,6 +675,21 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 				t.Fatalf("new work after replacement error = %v, want successor %s", err, replacement.ChildSessionID)
 			}
 		}
+		// Invariant: a replaced source accepts state refreshes and refuses name and binding changes.
+		// Owner: catalog write transactions. Suite: TestGlobalDBSessionDerivationReceipts.
+		source, err := sessionInWorkspace(ctx, globalDB.db, workspaceID, replacement.SourceSessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		source.State = "stopped"
+		if err := globalDB.RegisterSession(ctx, &source); err != nil {
+			t.Fatalf("RegisterSession(stopped source) error = %v", err)
+		}
+		source.Name = "Changed source"
+		expectReplaced(globalDB.RegisterSession(ctx, &source))
+		expectReplaced(globalDB.UpdateSessionWorktreeBinding(ctx, store.SessionWorktreeBindingUpdate{
+			SessionID: source.ID, WorkspaceID: workspaceID, ProfileID: source.ProfileID, UpdatedAt: now,
+		}))
 		record.Monitor.ID, record.Monitor.Status = "mon-after-replacement", monitor.StatusActive
 		expectReplaced(globalDB.SaveMonitor(ctx, record))
 		expectReplaced(globalDB.RegisterSession(ctx, &spawn))
@@ -779,8 +795,9 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 			ctx,
 			SessionListQuery{ReadScope: scope, WorkspaceID: workspaceID, ExcludeReplaced: true},
 		)
-		if err != nil || len(list) != 1 || list[0].ID != replacement.SourceSessionID || list[0].PinnedAt == nil {
-			t.Fatalf("ListSessions(after delete) = %+v, %v, want the source at its pin", list, err)
+		if err != nil || len(list) != 1 || list[0].ID != replacement.SourceSessionID || list[0].PinnedAt == nil ||
+			list[0].Name != "Original source" {
+			t.Fatalf("ListSessions(after delete) = %+v, %v, want the source with its original name and pin", list, err)
 		}
 	})
 }

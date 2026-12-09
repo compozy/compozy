@@ -83,6 +83,9 @@ func (s *Session) applyHookSessionContext(payload hookspkg.SessionContext, now t
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if s.replacementReserved || s.replacedBySessionID != "" {
+		return
+	}
 	s.Name = strings.TrimSpace(payload.SessionName)
 	s.AgentName = strings.TrimSpace(payload.AgentName)
 	s.Type = normalizeSessionType(Type(strings.TrimSpace(payload.SessionType)))

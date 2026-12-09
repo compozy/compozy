@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
@@ -105,6 +106,27 @@ func guardSessionReplacement(ctx context.Context, queries *sqlcgen.Queries, id s
 		return fmt.Errorf("store: check session replacement: %w", err)
 	}
 	return &store.SessionReplacedError{SuccessorID: successor, Delete: deleting}
+}
+
+// A catalog refresh can mirror a stopped predecessor without changing its name.
+func guardReplacedSessionRegistration(ctx context.Context, exec globalSQLExecutor, session *store.SessionInfo) error {
+	refusal := guardSessionReplacement(ctx, sqlcgen.New(exec), session.ID, false)
+	if _, replaced := errors.AsType[*store.SessionReplacedError](refusal); !replaced ||
+		session.State == globalDBSessionStateStarting {
+		return refusal
+	}
+	current, err := sessionInWorkspace(ctx, exec, session.WorkspaceID, session.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		// Registration reports the workspace mismatch.
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("store: read current name for session %q: %w", session.ID, err)
+	}
+	if current.Name != strings.TrimSpace(session.Name) {
+		return refusal
+	}
+	return nil
 }
 
 func (g *SessionRepo) CurrentSessionReplacement(ctx context.Context, sessionID string) (string, error) {

@@ -291,10 +291,8 @@ func (g *SessionRepo) admitSessionRegistration(
 	session := *sessionInput
 
 	queries := sqlcgen.New(exec)
-	if session.State == globalDBSessionStateStarting {
-		if err := guardSessionReplacement(ctx, queries, session.ID, false); err != nil {
-			return err
-		}
+	if err := guardReplacedSessionRegistration(ctx, exec, &session); err != nil {
+		return err
 	}
 	if (session.State == globalDBSessionStateStarting || session.State == globalDBSessionStateActive) &&
 		session.Lineage != nil &&

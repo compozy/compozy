@@ -424,6 +424,54 @@ func TestContinueSession(t *testing.T) {
 		}
 	})
 
+	// Invariant: replacement freezes the source's name, and deletion restores the same name.
+	// Owner: daemon replacement lifecycle. Suite: TestContinueSession.
+	t.Run("Should preserve the source name through replacement and restore", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		var sourceID string
+		hooks := &spyHookDispatcher{
+			dispatchSessionPreStopFn: func(_ context.Context, payload hookspkg.SessionPreStopPayload) (hookspkg.SessionPreStopPayload, error) {
+				if payload.SessionID == sourceID {
+					payload.SessionName = "Hook title"
+				}
+				return payload, nil
+			},
+		}
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithHookSet(fullHookSet(hooks)) })
+		source := h.newDeriveSource(t)
+		sourceID = source.ID
+		originalName := source.Info().Name
+		opts := h.continueOpts(source, "freeze-source-name")
+		opts.ReplaceSource = true
+		replacement, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || replacement.Child == nil {
+			t.Fatalf("ContinueSession() = %+v, %v, want a replacement", replacement, err)
+		}
+		_, renameErr := h.manager.Rename(ctx, h.workspaceID, sourceID, "Manual title")
+		_, titleErr := h.manager.ApplyAutomaticSessionTitle(ctx, sourceID, "Automatic title")
+		for operation, err := range map[string]error{"rename": renameErr, "automatic title": titleErr} {
+			if replaced, ok := errors.AsType[*store.SessionReplacedError](err); !ok ||
+				replaced.SuccessorID != replacement.Child.ID {
+				t.Fatalf("%s = %v, want successor %s", operation, err, replacement.Child.ID)
+			}
+		}
+		if name := readMeta(t, source.MetaPath()).Name; name != originalName {
+			t.Fatalf("replaced source name = %q, want %q", name, originalName)
+		}
+		if err := h.manager.Delete(ctx, replacement.Child.ID); err != nil {
+			t.Fatal(err)
+		}
+		restored, err := h.manager.Status(ctx, sourceID)
+		if err != nil || restored.ReplacedBySessionID != "" || restored.Name != originalName {
+			t.Fatalf("restored source = %+v, %v, want name %q", restored, err, originalName)
+		}
+		renamed, err := h.manager.Rename(ctx, h.workspaceID, sourceID, "Restored title")
+		if err != nil || renamed.Name != "Restored title" {
+			t.Fatalf("Rename(restored) = %+v, %v, want the new name", renamed, err)
+		}
+	})
+
 	// Invariant: list and detail reflect the same successor after a cleared child is deleted.
 	// Owner: daemon replacement read model and delete publication. Suite: TestContinueSession.
 	t.Run("Should restore the chain and publish its changes after deleting a cleared successor", func(t *testing.T) {

@@ -7384,8 +7384,9 @@ Owner: [#2192](https://github.com/compozy/compozy/issues/2192). Follow-up: [#220
   successor removes its edge and restores the predecessor. Existing rows are unchanged (SD-013).
 - **Lifecycle.** A replaced source is frozen, read-only history. Prompts, Clear, Rewind, Goal
   start and replace, Task Run binding, monitors, reply watches, new children, Later, recursive
-  delete, attachment writes, lineage edits, pin changes and placement moves refuse it before any
-  side effect, with the current successor id.
+  delete, attachment writes, lineage edits, pin changes, placement moves, renames, runtime selection,
+  and worktree binding refuse it with the current successor id. Automatic titles and pre-stop hook
+  patches preserve its name. Mark-seen continues to update the operator's read state.
   Completed prompt receipts preserve their resolved runtime defaults. Exact retries recover the
   original result after a model change or replacement. A Goal response completes its transcript turn.
   Its existing children keep their lineage, can resume, and follow the successor as their
