@@ -448,13 +448,6 @@ func seedUpgradeFixtureHistoricalHookRun(
 	}
 }
 
-func assertUpgradeFixtureSchemaCurrent(t *testing.T, db *sql.DB) {
-	t.Helper()
-	if err := store.RequireCurrent(globalMigrationTestContext(t), db, MigrationStream()); err != nil {
-		t.Fatalf("upgraded fixture is not at the embedded schema head: %v", err)
-	}
-}
-
 func queryUpgradeFixtureSchemaVersion(t *testing.T, db *sql.DB) int64 {
 	t.Helper()
 	var version int64

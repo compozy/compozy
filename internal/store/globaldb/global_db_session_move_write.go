@@ -9,6 +9,8 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
+const moveRequestStatusFailed = "failed"
+
 // UpdateSessionMove compares the journal version and seals a committed source in the same transaction.
 func (g *SessionRepo) UpdateSessionMove(
 	ctx context.Context,
@@ -71,7 +73,7 @@ func resolveMoveAdmissionRequest(
 		case "move_aborted":
 			status = "dismissed"
 		default:
-			status, errorCode = "failed", row.ErrorCode
+			status, errorCode = moveRequestStatusFailed, row.ErrorCode
 		}
 	}
 	return q.ResolveConfirmedSessionMoveRequest(ctx, sqlcgen.ResolveConfirmedSessionMoveRequestParams{
