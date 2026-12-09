@@ -1357,7 +1357,9 @@ describe("SessionThread transcript states", () => {
 
     // A copy that target registration created: lineage `move` with no local parent and a `move`
     // derivation (C1). The replay budget and the copy budget are counted apart.
-    function movedCopy(derivation: Record<string, unknown> = {}): SessionPayload {
+    function movedCopy(
+      derivation: Partial<NonNullable<SessionPayload["derivation"]>> = {}
+    ): SessionPayload {
       const base = continuedSessionFixture();
       return {
         ...base,
@@ -1378,7 +1380,7 @@ describe("SessionThread transcript states", () => {
           replay_message_count: 2,
           replay_omitted_count: 1,
           ...derivation,
-        } as SessionPayload["derivation"],
+        },
       };
     }
 

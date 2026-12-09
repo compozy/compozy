@@ -525,16 +525,16 @@ signed in to the same account.
 2. Pick the computer. Each row shows the computer's status and the project path on it, or **No
    project yet**. You cannot select an offline computer. A computer that cannot take the session
    shows the reason in its row.
-3. Check **Profile on {computer}**. The default is the profile that owns the project on that
+3. Check **Profile on \{computer\}**. The default is the profile that owns the project on that
    computer, else its active profile. Pick another profile if necessary.
 4. Read **What moves** and **Stops before copy**, and the notes below them.
 5. Optionally, add a message under **Add a message for the agent**. It becomes the first prompt on
    the other computer.
-6. Select **Move to {computer}**.
+6. Select **Move to \{computer\}**.
 
 The dialog shows each step: stopping processes, copying, preparing, running the project setup, and
 starting on the other computer. You can close the dialog, and the move keeps going. When the
-session is active there, the window switches to it. A **Session moved · {source} → {target}**
+session is active there, the window switches to it. A **Session moved · \{source\} → \{target\}**
 divider separates the earlier conversation from the agent's first turn there. That turn starts with
 a notice that tells the agent what moved and what did not.
 
@@ -573,7 +573,7 @@ The dialog shows these notes only when they apply:
   dialog lists that worktree's files that were not part of the move. They are deleted after the
   move succeeds. If the move fails, the worktree stays.
 - **Running turn.** A session with a running turn moves after that turn. The status line reads
-  **Moves to {computer} after this turn**. If you send a message before the turn ends, the move is
+  **Moves to \{computer\} after this turn**. If you send a message before the turn ends, the move is
   cancelled and the session stays.
 
 ### Processes that stop
@@ -582,14 +582,14 @@ The dialog lists the processes and terminals of the session that stop before the
 stops until you confirm. The processes do not start again by themselves, on either computer.
 
 If the list changes before the copy starts, for example because the agent started a test watcher,
-nothing stops. The status line reads **Move to {computer} needs your review**. Choose **Review**,
+nothing stops. The status line reads **Move to \{computer\} needs your review**. Choose **Review**,
 check the new list (new items are marked), and select **Stop and move**, or **Cancel move**. If you
 do not answer within `session.move.phase_timeout`, the move is cancelled.
 
 ### After the move
 
 On the source computer, the session is archived and read-only. Its composer is replaced by **This
-session moved to {computer}.** with **Open on {computer}** and **Fork**. If the session moved again
+session moved to \{computer\}.** with **Open on \{computer\}** and **Fork**. If the session moved again
 later, **Open on** follows it to its current computer.
 
 The old worktree is removed when its files match what was sent and no other session uses it. The
@@ -611,11 +611,11 @@ when neither is available.
 
 Before the source commits the move, you can cancel it, and any failure ends it. The session stays
 on the source with all its changes and is writable again. A failure is shown as **Move to
-{computer} failed: {reason}** in the transcript. Processes that the move stopped are listed and do
+\{computer\} failed: \{reason\}** in the transcript. Processes that the move stopped are listed and do
 not restart.
 
 After the commit, the move always completes on the target, and cancel is refused. If the target
-is offline, the source shows **Waiting for {computer} to start the session** until it is back.
+is offline, the source shows **Waiting for \{computer\} to start the session** until it is back.
 
 The computer that runs the move is the one your app talks to. If it goes away before the commit,
 the source cancels the move at its own deadline. After the commit, any of your computers can finish
@@ -643,8 +643,8 @@ Common refusals:
 
 An agent can suggest a move, but only you can start it. The agent calls
 `compozy__session_computer_move_propose` with the computer, a reason, and the prompt to continue
-with. A card appears above the composer: **{agent} suggests moving to {computer}**. Select **Move
-to {computer}** to review the same checks as in the dialog, or **Dismiss**. A newer suggestion
+with. A card appears above the composer: **\{agent\} suggests moving to \{computer\}**. Select **Move
+to \{computer\}** to review the same checks as in the dialog, or **Dismiss**. A newer suggestion
 replaces the older card. When you send a message while the card is open, the card is dismissed.
 
 ### From the CLI, the API, and native tools

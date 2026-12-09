@@ -73,12 +73,6 @@ function items(count: number): string {
 }
 
 /**
- * The move derivation of a copy that target registration created (C1).
- * C1: replace with generated type after backend lands.
- */
-type SessionMoveDerivation = SessionDerivation & { copy_omitted_count?: number | null };
-
-/**
  * The earlier conversation of a moved copy: target registration writes `derivation.kind = "move"`
  * and the transcript the move copied into this session. Only `copy_omitted_count` counts what the
  * copy left out to stay within the transcript budget. The replay counts describe what the agent
@@ -86,7 +80,7 @@ type SessionMoveDerivation = SessionDerivation & { copy_omitted_count?: number |
  */
 function movedInheritedView(
   session: SessionPayload,
-  derivation: SessionMoveDerivation,
+  derivation: SessionDerivation,
   workspaceId: string
 ): SessionInheritedView | null {
   const count = nonNegative(derivation.inherited_message_count);
