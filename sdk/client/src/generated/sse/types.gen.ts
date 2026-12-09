@@ -761,6 +761,18 @@ export type SessionComponentLiveClosedEvent = {
   reason: string;
 };
 
+export type SessionComponentLiveFrame = {
+  available_action_ids: Array<string>;
+  block?: Block | null;
+  effects?: Array<Effect>;
+  generation: number;
+  handlers: Array<string>;
+  in_reply_to?: number;
+  patch?: ViewPatch | null;
+  revision: string;
+  view_session: string;
+};
+
 export type SessionConsumerDegradedPayload = {
   after_sequence: number;
   refresh: boolean;
@@ -1772,7 +1784,7 @@ export type StreamSessionComponentLiveResponses = {
   /**
    * component.live.frame and component.live.closed events
    */
-  200: ViewFrame | SessionComponentLiveClosedEvent;
+  200: SessionComponentLiveFrame | SessionComponentLiveClosedEvent;
 };
 
 export type StreamSessionComponentLiveResponse =

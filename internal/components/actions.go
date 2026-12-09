@@ -97,14 +97,20 @@ func (s *Service) AvailableActions(ctx context.Context, info *session.Info, bloc
 	if err != nil {
 		return nil, err
 	}
-	actions := transcriptblock.Actions(snapshot.block)
+	return s.availableActions(ctx, info, snapshot.record.Extension, transcriptblock.Actions(snapshot.block))
+}
+
+func (s *Service) availableActions(
+	ctx context.Context, info *session.Info, owner string, actions map[string]transcriptblock.Action,
+) ([]string, error) {
 	ids := make([]string, 0, len(actions))
 	if len(actions) == 0 {
 		return ids, nil
 	}
 	var active, canPrompt bool
-	if info.ArchivedAt == nil && snapshot.record.Extension != "" {
-		active, canPrompt, err = s.actionPermissions(ctx, info, snapshot.record.Extension)
+	if info.ArchivedAt == nil && owner != "" {
+		var err error
+		active, canPrompt, err = s.actionPermissions(ctx, info, owner)
 		if err != nil {
 			return nil, err
 		}
@@ -116,12 +122,12 @@ func (s *Service) AvailableActions(ctx context.Context, info *session.Info, bloc
 			ids = append(ids, id)
 			continue
 		}
-		if !active || authorizeAction(snapshot.record.Extension, action, canPrompt) != nil {
+		if !active || authorizeAction(owner, action, canPrompt) != nil {
 			continue
 		}
 		switch action.Kind {
 		case transcriptblock.ActionTool:
-			if err := checkComponentTool(ctx, deps.Tools, scope, snapshot.record.Extension, action); err != nil {
+			if err := checkComponentTool(ctx, deps.Tools, scope, owner, action); err != nil {
 				if errors.Is(err, ErrActionForbidden) {
 					continue
 				}

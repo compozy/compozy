@@ -427,18 +427,15 @@ type SessionComponentLiveEventResponse struct {
 	Accepted bool `json:"accepted"`
 }
 
-// SessionComponentRecord is a daemon API value.
-type SessionComponentRecord struct {
-	BlockID     string `json:"block_id"`
-	Origin      Origin `json:"origin"`
-	ComponentID string `json:"component_id"`
-	Title       string `json:"title"`
-	Extension   string `json:"extension"`
-	OpenUIName  string `json:"openui_name"`
-	FenceIndex  int64  `json:"fence_index"`
-	NodePath    string `json:"node_path"`
-	Status      string `json:"status"`
-	ErrorCode   string `json:"error_code,omitempty"`
-	Live        bool   `json:"live"`
-	Block       *Block `json:"block,omitempty"`
+// SessionComponentLiveFrame is a daemon API value.
+type SessionComponentLiveFrame struct {
+	ViewSession        string     `json:"view_session"`
+	Revision           string     `json:"revision"`
+	InReplyTo          int64      `json:"in_reply_to,omitempty"`
+	Generation         uint64     `json:"generation"`
+	Block              *Block     `json:"block,omitempty"`
+	Patch              *ViewPatch `json:"patch,omitempty"`
+	Effects            []Effect   `json:"effects,omitempty"`
+	Handlers           []string   `json:"handlers"`
+	AvailableActionIDs []string   `json:"available_action_ids"`
 }

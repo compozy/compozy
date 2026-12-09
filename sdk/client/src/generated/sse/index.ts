@@ -100,6 +100,7 @@ export type {
   SessionCatalogEventPayload,
   SessionCommandsChangedPayload,
   SessionComponentLiveClosedEvent,
+  SessionComponentLiveFrame,
   SessionConsumerDegradedPayload,
   SessionEventPayload,
   SessionFailurePayload,

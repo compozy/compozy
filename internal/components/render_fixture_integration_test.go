@@ -49,7 +49,7 @@ type renderFixture struct {
 	turn      atomic.Value
 }
 
-func newRenderFixture(t *testing.T) *renderFixture {
+func newRenderFixture(t *testing.T, opts ...extensionpkg.Option) *renderFixture {
 	t.Helper()
 	ctx := t.Context()
 	paths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
@@ -79,8 +79,7 @@ func newRenderFixture(t *testing.T) *renderFixture {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	f.extension = extensionpkg.NewManager(
 		f.registry,
-		extensionpkg.WithHomePaths(paths),
-		extensionpkg.WithLogger(logger),
+		append([]extensionpkg.Option{extensionpkg.WithHomePaths(paths), extensionpkg.WithLogger(logger)}, opts...)...,
 	)
 	if err := f.extension.Start(ctx); err != nil {
 		t.Fatal(err)

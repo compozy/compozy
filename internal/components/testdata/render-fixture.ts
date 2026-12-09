@@ -195,6 +195,31 @@ if (liveFixture) {
                 path: "/root/children/0/props/items/0/content",
                 value: `Live revision ${view.revision}`,
               },
+              ...(view.revision === 4
+                ? [
+                    {
+                      op: "add",
+                      path: "/root/children/0/props/items/-",
+                      value: {
+                        id: "live-task",
+                        title: "Open tasks",
+                        kind: "navigate",
+                        app: "tasks",
+                      },
+                    },
+                    {
+                      op: "add",
+                      path: "/root/children/0/props/items/-",
+                      value: {
+                        id: "unavailable-tool",
+                        title: "Run unavailable tool",
+                        kind: "tool",
+                        tool: "missing_tool",
+                        input: {},
+                      },
+                    },
+                  ]
+                : []),
             ],
           },
           handlers: ["handler_1"],

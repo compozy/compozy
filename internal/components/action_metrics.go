@@ -12,19 +12,20 @@ import (
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
-type actionMetrics struct {
-	mu     sync.Mutex
-	counts map[actionMetricScope]map[string]map[string]uint64
+type componentMetrics struct {
+	mu      sync.Mutex
+	counts  map[componentMetricScope]map[string]map[string]uint64
+	renders map[componentMetricScope]*renderMetrics
 }
 
-type actionMetricScope struct{ profile, workspace string }
+type componentMetricScope struct{ profile, workspace string }
 
-func metricScope(profileID, workspaceID string) actionMetricScope {
+func metricScope(profileID, workspaceID string) componentMetricScope {
 	profileID = cmp.Or(profileID, store.DefaultProfileID)
 	if workspaceID == workspaceaccess.UserSelector {
 		workspaceID = ""
 	}
-	return actionMetricScope{profileID, workspaceID}
+	return componentMetricScope{profileID, workspaceID}
 }
 
 func (s *Service) countAction(info *session.Info, kind transcriptblock.ActionKind, outcome string) {
@@ -32,7 +33,7 @@ func (s *Service) countAction(info *session.Info, kind transcriptblock.ActionKin
 	s.metrics.mu.Lock()
 	defer s.metrics.mu.Unlock()
 	if s.metrics.counts == nil {
-		s.metrics.counts = make(map[actionMetricScope]map[string]map[string]uint64)
+		s.metrics.counts = make(map[componentMetricScope]map[string]map[string]uint64)
 	}
 	kinds := s.metrics.counts[scope]
 	if kinds == nil {

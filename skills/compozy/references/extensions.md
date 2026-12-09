@@ -37,14 +37,18 @@ In a transcript, operator clients use `GET /api/sessions/{session_id}/components
 to read current action IDs and `POST …/actions/{action_id}` to execute a stored action. Local
 and linked-computer operations use the session's profile and `sessions:operate` scope. Tool actions
 can return a pending tool approval. A confirmed `prompt_session` action needs the rendering
-extension's current grant and enters the ordinary operator input queue. For action counts, read
-`components_action_total` in `compozy__observe_metrics` for the calling profile and workspace.
+extension's current grant and enters the ordinary operator input queue. For the calling profile
+and workspace, `compozy__observe_metrics` includes `components_action_total`,
+`components_render_total` by snapshot render status, and the `components_render_duration_ms`
+histogram. Histogram bounds are in milliseconds and the final bucket counts observations above
+the highest bound.
 
 For a live component, open `POST …/components/{block_id}/live` and use its returned
 `view_session` for the stream, handler events, and close. Pass `stream_token` in the
 stream query as `token`, and pass `live_token` as `X-Compozy-Live-Token` on event and
-close requests. These operations use `sessions:operate` on linked computers. For a
-declarative action displayed in a live frame, send `view_session` and `revision` together.
+close requests. These operations use `sessions:operate` on linked computers. Read the frame's
+`available_action_ids` for the declarative actions available at that revision. To execute one,
+send `view_session` and `revision` together.
 A stale revision requires reading the current frame and confirming any changed prompt text.
 
 ## Extension Kits

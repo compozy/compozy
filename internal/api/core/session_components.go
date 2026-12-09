@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcriptblock"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 type SessionComponentService interface {
@@ -30,7 +32,7 @@ type SessionComponentService interface {
 }
 
 func (h *BaseHandlers) SessionComponentLibrary(c *gin.Context) {
-	info, ok := h.componentSession(c)
+	info, ok := h.componentSession(c, false)
 	if !ok {
 		return
 	}
@@ -50,7 +52,7 @@ func (h *BaseHandlers) SessionComponentLibrary(c *gin.Context) {
 }
 
 func (h *BaseHandlers) ResolveSessionComponent(c *gin.Context) {
-	info, ok := h.componentSession(c)
+	info, ok := h.componentSession(c, true)
 	if !ok {
 		return
 	}
@@ -88,7 +90,7 @@ func (h *BaseHandlers) ResolveSessionComponent(c *gin.Context) {
 	c.JSON(http.StatusOK, contract.ResolveSessionComponentResponse{Record: payload})
 }
 
-func (h *BaseHandlers) componentSession(c *gin.Context) (*session.Info, bool) {
+func (h *BaseHandlers) componentSession(c *gin.Context, mutation bool) (*session.Info, bool) {
 	// The global route addresses sessions by id, including workspace-owned sessions.
 	id := strings.TrimSpace(c.Param(sessionIDKey))
 	if h.Sessions == nil || h.SessionComponents == nil {
@@ -105,7 +107,12 @@ func (h *BaseHandlers) componentSession(c *gin.Context) (*session.Info, bool) {
 		h.respondError(c, http.StatusNotFound, session.ErrSessionNotFound)
 		return nil, false
 	}
-	scope, err := h.resolveProfileReadSelectionForWorkspace(c, info.WorkspaceID)
+	workspace := cmp.Or(info.WorkspaceID, workspaceaccess.UserSelector)
+	selectProfile := h.resolveProfileReadSelectionForWorkspace
+	if mutation {
+		selectProfile = h.resolveProfileMutationSelectionForWorkspace
+	}
+	scope, err := selectProfile(c, workspace)
 	if err != nil {
 		h.respondProfileReadScopeError(c, err)
 		return nil, false

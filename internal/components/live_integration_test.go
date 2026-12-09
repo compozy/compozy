@@ -7,10 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -18,7 +20,9 @@ import (
 	"github.com/compozy/compozy/internal/cmdpalette"
 	"github.com/compozy/compozy/internal/components"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/sse"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil/e2e"
 	"github.com/compozy/compozy/internal/transcriptblock"
 )
@@ -34,17 +38,65 @@ const (
 	liveNotFoundCode   = "component_live_not_found"
 	liveClosedCode     = "component_live_closed"
 	liveForbiddenCode  = "component_live_forbidden"
+	liveNewAction      = "live-task"
 )
 
 func TestTranscriptComponentLive(t *testing.T) {
 	t.Parallel()
+	t.Run(
+		"Should open the global installation from default and non-default workspace sessions [TC-A06 TC-A07]",
+		func(t *testing.T) {
+			t.Parallel()
+			const profileID = "profile-transcript-live"
+			const profileName = "transcript-live"
+			resolver := componentLiveProfileResolver{
+				store.DefaultProfileID: compozyconfig.DefaultProfileDirName, profileID: profileName,
+			}
+			f := newRenderFixture(t, extensionpkg.WithProfileNameResolver(resolver))
+			fixture := e2e.BuildTranscriptComponentLiveFixture(t, t.TempDir(), "0.1.1", f.counter)
+			if err := f.registry.Install(fixture.Manifest, fixture.GenerationDir, fixture.GenerationHash,
+				extensionpkg.WithInstallReplaceExisting()); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.extension.ReloadForExtensions(t.Context(), []string{e2e.TranscriptFixtureName}); err != nil {
+				t.Fatal(err)
+			}
+			for id, name := range resolver {
+				const viewSession = "vs_fixture"
+				lens := cmdpalette.ScopedProfileLens(cmdpalette.ProfileLensID(id), name)
+				frame, _, err := f.extension.OpenProgram(
+					t.Context(),
+					e2e.TranscriptFixtureName,
+					cmdpalette.ViewOpenRequest{
+						ViewSession: viewSession,
+						Surface:     cmdpalette.ViewSurfaceTranscript,
+						ProfileLens: lens,
+						Workspace:   cmdpalette.WorkspaceID(f.owner.WorkspaceID),
+						Component:   "issue_card",
+						BlockID:     "cb_fixture",
+						SessionID:   f.owner.SessionID,
+						Props:       json.RawMessage(`{"status":"actions"}`),
+					},
+				)
+				if err != nil || frame.Block == nil || frame.Revision != liveFirstRevision {
+					t.Fatalf("open live provider for profile %s = %+v, %v", name, frame, err)
+				}
+				if err := f.extension.CloseProgram(
+					t.Context(), lens, cmdpalette.WorkspaceID(f.owner.WorkspaceID), e2e.TranscriptFixtureName,
+					cmdpalette.ViewCloseRequest{ViewSession: viewSession, ProfileLens: lens, Reason: "closed"},
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+		},
+	)
 	t.Run("Should stream handler frames, fence prompt content and close on extension reload [IT-013 IT-027 IT-031]",
 		func(t *testing.T) {
 			t.Parallel()
 			f := newLiveActionHarness(t)
 			path, opened := openLiveFixture(t, f)
-			if opened.FirstFrame.Payload != nil || opened.FirstFrame.Block == nil ||
-				opened.FirstFrame.Revision != liveFirstRevision {
+			if opened.FirstFrame.Block == nil || opened.FirstFrame.Revision != liveFirstRevision ||
+				!slices.Equal(opened.FirstFrame.AvailableActionIDs, []string{extensionFixAction}) {
 				t.Fatalf("invalid live first frame for %q", opened.ViewSession)
 			}
 			if _, err := transcriptblock.Validate(
@@ -62,6 +114,15 @@ func TestTranscriptComponentLive(t *testing.T) {
 			liveComponentRequest(t, f.h, http.MethodDelete, path, opened.LiveToken, nil, http.StatusOK, `"closed":true`)
 			assertLiveLimit(t, f)
 		})
+}
+
+type componentLiveProfileResolver map[string]string
+
+func (r componentLiveProfileResolver) ProfileName(_ context.Context, id string) (string, error) {
+	if name, ok := r[id]; ok {
+		return name, nil
+	}
+	return "", fmt.Errorf("unknown profile %q", id)
 }
 
 func newLiveActionHarness(t *testing.T) *actionHarness {
@@ -122,7 +183,7 @@ func assertLiveReload(t *testing.T, f *actionHarness, path, token string) {
 		t.Fatalf("reconnect live SSE status = %d", res.StatusCode)
 	}
 	reloadLiveActionFixture(t, f)
-	var replay cmdpalette.ViewFrame
+	var replay contract.SessionComponentLiveFrame
 	var closure contract.SessionComponentLiveClosedEvent
 	err = sse.Decode(ctx, res.Body, func(event sse.Event) error {
 		switch event.Event {
@@ -141,6 +202,7 @@ func assertLiveReload(t *testing.T, f *actionHarness, path, token string) {
 		t.Fatalf("live reload terminal event = %q, %v", closure.Reason, err)
 	}
 	if replay.Revision != liveNextRevision || replay.Block == nil || replay.Patch != nil ||
+		!slices.Equal(replay.AvailableActionIDs, []string{extensionFixAction, liveNewAction}) ||
 		transcriptblock.Actions(*replay.Block)[extensionFixAction].Content != "Live revision 4" {
 		t.Fatalf("live reconnect did not replay a complete block at %s", liveNextRevision)
 	}
@@ -246,11 +308,21 @@ func assertLiveFrameAuthority(
 	actionURL := actionPath(f.sessionID, f.blockID) + "/" + extensionFixAction
 	var action contract.RunSessionComponentActionResponse
 	componentJSON(t, f.h, http.MethodPost, actionURL, authority, http.StatusOK, &action)
+	if ids := f.available(t); slices.Contains(ids, liveNewAction) {
+		t.Fatalf("snapshot availability contains live action: %v", ids)
+	}
 	assertLiveReply(t, f, stream, path, opened.LiveToken)
 	var stale contract.ErrorPayload
 	componentJSON(t, f.h, http.MethodPost, actionURL, authority, http.StatusConflict, &stale)
 	if stale.Code != components.ErrActionStale.Error() {
 		t.Fatalf("stale component POST = %+v", stale)
+	}
+	authority.Revision = liveNextRevision
+	var navigation contract.RunSessionComponentActionResponse
+	componentJSON(t, f.h, http.MethodPost, actionPath(f.sessionID, f.blockID)+"/"+liveNewAction,
+		authority, http.StatusOK, &navigation)
+	if navigation.Result.Kind != transcriptblock.ActionNavigate || navigation.Result.App != "tasks" {
+		t.Fatalf("live navigation = %+v", navigation)
 	}
 	snapshot := f.run(t, extensionFixAction, http.StatusOK)
 	assertLiveInputQueue(t, f, action.Result.InputID, snapshot.InputID)
@@ -281,7 +353,7 @@ func assertLiveReply(t *testing.T, f *actionHarness, stream, path, token string)
 		[]byte(`{"handler":"handler_1","args":{},"revision":"vr_3","seq":4}`), http.StatusBadRequest, "invalid_request")
 	liveComponentRequest(t, f.h, http.MethodPost, path+"/events", token,
 		[]byte(event), http.StatusAccepted, `"accepted":true`)
-	var first, next cmdpalette.ViewFrame
+	var first, next contract.SessionComponentLiveFrame
 	err = sse.Decode(ctx, res.Body, func(event sse.Event) error {
 		if event.Event != liveFrameEvent {
 			return nil
@@ -295,7 +367,9 @@ func assertLiveReply(t *testing.T, f *actionHarness, stream, path, token string)
 		return sse.ErrStop
 	})
 	if err != nil || first.Block == nil || first.Revision != liveFirstRevision ||
-		next.Revision != liveNextRevision || next.InReplyTo != 4 || next.Patch == nil {
+		next.Revision != liveNextRevision || next.InReplyTo != 4 || next.Patch == nil ||
+		!slices.Equal(first.AvailableActionIDs, []string{extensionFixAction}) ||
+		!slices.Equal(next.AvailableActionIDs, []string{extensionFixAction, liveNewAction}) {
 		t.Fatalf("live SSE replay/reply = %s/%s, %v", first.Revision, next.Revision, err)
 	}
 }

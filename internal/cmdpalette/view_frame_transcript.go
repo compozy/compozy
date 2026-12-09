@@ -1,7 +1,9 @@
 package cmdpalette
 
 import (
+	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"slices"
@@ -33,6 +35,7 @@ func validateFrameForSession(v *viewSession, frame *ViewFrame) (ViewFrame, error
 	if frame.Handlers == nil {
 		frame.Handlers = []string{}
 	}
+	frame.transcriptExtension = v.extension
 	return validateFrameEnvelope(frame)
 }
 
@@ -45,29 +48,61 @@ func applyTranscriptFrameLocked(v *viewSession, frame *ViewFrame) error {
 		if frame.Patch.To != frame.Revision {
 			return fmt.Errorf("transcript view: patch target %q differs from frame revision", frame.Patch.To)
 		}
-		decoded, err := applyViewBlockPatch(v.block, frame.Patch, v.footer)
+		decoded, normalized, err := applyViewBlockPatch(v.block, frame.Patch, v.footer)
 		if err != nil {
 			return err
 		}
 		block = decoded
+		if normalized {
+			frame.Block, frame.Patch = block, nil
+		} else {
+			frame.patchedBlock = block
+		}
 	}
 	v.block = block
 	v.liveRevisions[frame.Revision] = struct{}{}
 	return nil
 }
 
-func applyViewBlockPatch(base *transcriptblock.Block, patch *ViewPatch, footer string) (*transcriptblock.Block, error) {
+func applyViewBlockPatch(
+	base *transcriptblock.Block, patch *ViewPatch, footer string,
+) (*transcriptblock.Block, bool, error) {
 	var block transcriptblock.Block
+	var patched jsontext.Value
 	err := applyViewPatchDocument(base, patch.Ops, func(wire []byte) error {
+		patched = jsontext.Value(wire)
 		var err error
 		block, err = transcriptblock.Decode(json.RawMessage(wire), transcriptblock.Options{AllowHandlers: true})
 		return err
 	})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	block.Footer = footer
-	return &block, nil
+	wire, err := json.Marshal(block)
+	if err != nil {
+		return nil, false, err
+	}
+	canonical := jsontext.Value(wire)
+	if err := patched.Format(jsontext.ReorderRawObjects(true)); err != nil {
+		return nil, false, err
+	}
+	if err := canonical.Format(jsontext.ReorderRawObjects(true)); err != nil {
+		return nil, false, err
+	}
+	return &block, !bytes.Equal(patched, canonical), nil
+}
+
+// TranscriptActionSource keeps each queued patch paired with the document at its own revision.
+func (f *ViewFrame) TranscriptActionSource() (string, map[string]transcriptblock.Action) {
+	block := f.Block
+	if block == nil {
+		block = f.patchedBlock
+	}
+	if block == nil {
+		return f.transcriptExtension, nil
+	}
+	return f.transcriptExtension, transcriptblock.Actions(*block)
 }
 
 func cloneTranscriptBlock(block *transcriptblock.Block) *transcriptblock.Block {

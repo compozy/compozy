@@ -71,6 +71,9 @@ type ViewFrame struct {
 	Patch       *ViewPatch             `json:"patch,omitempty"`
 	Effects     []Effect               `json:"effects,omitempty"`
 	Handlers    []string               `json:"handlers"`
+
+	transcriptExtension string
+	patchedBlock        *transcriptblock.Block
 }
 
 // ViewCloseRequest is the extension-facing view/close request.

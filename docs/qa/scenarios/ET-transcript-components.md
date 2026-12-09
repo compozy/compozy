@@ -117,5 +117,10 @@ and attribution. The integrated QA walk verifies this scenario with a live provi
    appears quietly during the interruption and the live updates resume after reconnection.
 
 IT-013, IT-014, IT-027, IT-028, IT-031, and IT-032 cover the daemon and linked computer contracts.
+During the integrated walk, open a globally installed live fixture from a workspace in both the
+default and an additional profile. Check that a declarative action introduced in a new frame
+appears and can run at that revision. Append a 101st table row, then reconnect and confirm both
+views show 100 rows and one overflow row at the same revision.
+
 E2E-004 covers the visible card and circuit-breaker notice with
 `internal/components/testdata/live-run-fixture.ts`.

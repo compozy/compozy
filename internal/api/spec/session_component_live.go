@@ -72,7 +72,7 @@ func streamSessionComponentLiveOperation(viewPath string, view []ParameterSpec) 
 				Status: http.StatusOK, Description: "component.live.frame and component.live.closed events",
 				ContentType: specContentTypeEventStream,
 				Bodies: responseBodiesOf(
-					responseBodyOf[contract.ViewFrame](),
+					responseBodyOf[contract.SessionComponentLiveFrame](),
 					responseBodyOf[contract.SessionComponentLiveClosedEvent](),
 				),
 			},

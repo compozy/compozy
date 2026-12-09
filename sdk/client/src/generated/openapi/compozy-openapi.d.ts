@@ -15579,7 +15579,7 @@ export interface components {
       app: string;
     };
     OpenSessionComponentLiveResponse: {
-      first_frame: components["schemas"]["ViewFrame"];
+      first_frame: components["schemas"]["SessionComponentLiveFrame"];
       live_token: string;
       stream_token: string;
       view_session: string;
@@ -17674,6 +17674,19 @@ export interface components {
     };
     SessionComponentLiveEventResponse: {
       accepted: boolean;
+    };
+    SessionComponentLiveFrame: {
+      available_action_ids: string[];
+      block?: components["schemas"]["Block"] | null;
+      effects?: components["schemas"]["Effect"][];
+      /** Format: uint64 */
+      generation: number;
+      handlers: string[];
+      /** Format: int64 */
+      in_reply_to?: number;
+      patch?: components["schemas"]["ViewPatch"] | null;
+      revision: string;
+      view_session: string;
     };
     SessionComponentRecord: {
       block?: components["schemas"]["Block"] | null;
@@ -46369,6 +46382,15 @@ export interface operations {
           "application/json": components["schemas"]["SessionComponentLibraryResponse"];
         };
       };
+      /** @description Workspace access denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Session not found */
       404: {
         headers: {
@@ -46407,6 +46429,24 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ResolveSessionComponentResponse"];
+        };
+      };
+      /** @description Aggregate or invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Workspace access denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
         };
       };
       /** @description Session not found */
@@ -46781,7 +46821,7 @@ export interface operations {
         };
         content: {
           "text/event-stream":
-            | components["schemas"]["ViewFrame"]
+            | components["schemas"]["SessionComponentLiveFrame"]
             | components["schemas"]["SessionComponentLiveClosedEvent"];
         };
       };

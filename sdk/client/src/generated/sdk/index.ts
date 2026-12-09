@@ -3742,6 +3742,7 @@ export type {
   SessionComponentLibraryResponse,
   SessionComponentLiveEventRequest,
   SessionComponentLiveEventResponse,
+  SessionComponentLiveFrame,
   SessionComponentRecord,
   SessionConfigOptionPayload,
   SessionConfigOptionValuePayload,

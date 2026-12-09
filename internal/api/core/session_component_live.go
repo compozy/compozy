@@ -24,6 +24,7 @@ const (
 
 type componentLiveService interface {
 	OpenLive(context.Context, *session.Info, string, string) (cmdpalette.ViewSessionOpenResult, error)
+	LiveFrame(context.Context, *session.Info, cmdpalette.ViewFrame) contract.SessionComponentLiveFrame
 	SubscribeLive(
 		context.Context, components.LiveReference,
 	) (cmdpalette.ViewFrame, <-chan cmdpalette.ViewFrame, func(), func() string, error)
@@ -58,12 +59,12 @@ func (h *BaseHandlers) OpenSessionComponentLive(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, contract.OpenSessionComponentLiveResponse{
 		ViewSession: result.Token.ViewSession, StreamToken: result.Token.StreamToken,
-		LiveToken: result.Token.LiveToken, FirstFrame: result.FirstFrame,
+		LiveToken: result.Token.LiveToken, FirstFrame: service.LiveFrame(c.Request.Context(), info, result.FirstFrame),
 	})
 }
 
 func (h *BaseHandlers) StreamSessionComponentLive(c *gin.Context) {
-	info, ok := h.componentSession(c)
+	info, ok := h.componentSession(c, false)
 	if !ok {
 		return
 	}
@@ -84,15 +85,20 @@ func (h *BaseHandlers) StreamSessionComponentLive(c *gin.Context) {
 		h.respondComponentLiveError(c, err)
 		return
 	}
-	if err := WriteSSE(writer, SSEMessage{Name: componentLiveFrameEvent, Data: replay}); err != nil {
+	ctx := c.Request.Context()
+	writeFrame := func(frame cmdpalette.ViewFrame) error {
+		return WriteSSE(writer, SSEMessage{Name: componentLiveFrameEvent, Data: service.LiveFrame(ctx, info, frame)})
+	}
+	if err := writeFrame(replay); err != nil {
 		h.logSSEWriteFailure(componentLiveFrameEvent, err)
 		return
 	}
-	h.runComponentLiveStream(c.Request.Context(), writer, frames, closeReason)
+	h.runComponentLiveStream(ctx, writer, frames, closeReason, writeFrame)
 }
 
 func (h *BaseHandlers) runComponentLiveStream(
 	ctx context.Context, writer FlushWriter, frames <-chan cmdpalette.ViewFrame, closeReason func() string,
+	writeFrame func(cmdpalette.ViewFrame) error,
 ) {
 	heartbeat := time.NewTicker(eventStreamPingInterval)
 	defer heartbeat.Stop()
@@ -114,7 +120,7 @@ func (h *BaseHandlers) runComponentLiveStream(
 				}
 				return
 			}
-			if err := WriteSSE(writer, SSEMessage{Name: componentLiveFrameEvent, Data: frame}); err != nil {
+			if err := writeFrame(frame); err != nil {
 				h.logSSEWriteFailure(componentLiveFrameEvent, err)
 				return
 			}

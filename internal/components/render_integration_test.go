@@ -26,7 +26,7 @@ const (
 
 func TestHostedComponentRender(t *testing.T) {
 	t.Parallel()
-	t.Run("Should project a pending tool component and replace it with the persisted snapshot [IT-001]", func(t *testing.T) {
+	t.Run("Should replace the pending tool component with its persisted snapshot [IT-001]", func(t *testing.T) {
 		t.Parallel()
 		f := newRenderFixture(t)
 		const turnID, toolID = "turn-one", "toolu_1"
@@ -56,7 +56,11 @@ func TestHostedComponentRender(t *testing.T) {
 			t.Fatalf("claim row = %+v, %v, want pending", pendingRow, err)
 		}
 		pendingPart, pendingEntry := transcriptPart(t, f.transcript(t, f.db), claim.BlockID)
-		if data := decodeProjectedComponent(t, pendingPart); data.Status != store.ComponentPending || len(data.Block) != 0 {
+		if data := decodeProjectedComponent(
+			t,
+			pendingPart,
+		); data.Status != store.ComponentPending ||
+			len(data.Block) != 0 {
 			t.Fatalf("pending part = %+v", data)
 		}
 		if !hasCompletedToolPart(pendingEntry.Message.Parts, claim.ToolCallID) {
@@ -77,10 +81,20 @@ func TestHostedComponentRender(t *testing.T) {
 		part, entry := transcriptPart(t, f.transcript(t, f.db), first.BlockID)
 		matchesBlock := func(p transcript.UIMessagePart) bool { return p.ID == claim.BlockID }
 		if part.ID != pendingPart.ID || entry.StartSequence != pendingEntry.StartSequence ||
-			slices.IndexFunc(entry.Message.Parts, matchesBlock) != slices.IndexFunc(pendingEntry.Message.Parts, matchesBlock) {
+			slices.IndexFunc(
+				entry.Message.Parts,
+				matchesBlock,
+			) != slices.IndexFunc(
+				pendingEntry.Message.Parts,
+				matchesBlock,
+			) {
 			t.Fatalf("final component changed its entry or part position: pending %+v, final %+v", pendingEntry, entry)
 		}
-		if data := decodeProjectedComponent(t, part); data.Status != store.ComponentOK || data.BlockID != claim.BlockID {
+		if data := decodeProjectedComponent(
+			t,
+			part,
+		); data.Status != store.ComponentOK ||
+			data.BlockID != claim.BlockID {
 			t.Fatalf("final part = %+v", data)
 		}
 		assertComponentDelta(t, f.db, claimEvent.Sequence, part, entry)
@@ -138,6 +152,7 @@ func TestHostedComponentRender(t *testing.T) {
 		if failed.Status != store.ComponentError || failed.ErrorCode != "component_extension_inactive" {
 			t.Fatalf("component after disabling its extension = %+v", failed)
 		}
+		assertRenderMetrics(t, f, 2, 1)
 	})
 
 	t.Run("Should detach render time and attribute calls with no ID to their starting turns", func(t *testing.T) {
@@ -268,7 +283,25 @@ func TestHostedComponentRender(t *testing.T) {
 			if got, want := f.renderCount(t), 1; got != want {
 				t.Fatalf("f.renderCount(t) = %+v, want %+v", got, want)
 			}
+			assertRenderMetrics(t, f, 0, 1)
 		})
+	}
+}
+
+func assertRenderMetrics(t *testing.T, f *renderFixture, ok, failed uint64) {
+	t.Helper()
+	counts, duration := f.service.RenderMetrics(store.DefaultProfileID, f.owner.WorkspaceID)
+	var bucketTotal uint64
+	for _, count := range duration.BucketCounts {
+		bucketTotal += count
+	}
+	if counts[store.ComponentOK] != ok || counts[store.ComponentError] != failed ||
+		duration.Count != ok+failed || bucketTotal != duration.Count || duration.Sum <= 0 {
+		t.Fatalf("component render metrics = %v, %+v", counts, duration)
+	}
+	other, histogram := f.service.RenderMetrics(store.DefaultProfileID, "")
+	if len(other) != 0 || histogram.Count != 0 {
+		t.Fatalf("User-scope render metrics include workspace renders: %v, %+v", other, histogram)
 	}
 }
 

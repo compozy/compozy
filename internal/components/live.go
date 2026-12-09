@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cmdpalette"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/session"
@@ -100,6 +101,44 @@ func (s *Service) SubscribeLive(
 		return cmdpalette.ViewFrame{}, nil, nil, nil, err
 	}
 	return views.SubscribeTranscriptFrames(ctx, ref.token())
+}
+
+func (s *Service) LiveFrame(
+	ctx context.Context, info *session.Info, frame cmdpalette.ViewFrame,
+) contract.SessionComponentLiveFrame {
+	result := contract.SessionComponentLiveFrame{
+		ViewSession: frame.ViewSession, Revision: frame.Revision, InReplyTo: frame.InReplyTo,
+		Generation: frame.Generation, Block: frame.Block, Patch: frame.Patch, Effects: frame.Effects,
+		Handlers: frame.Handlers, AvailableActionIDs: []string{},
+	}
+	owner, actions := frame.TranscriptActionSource()
+	if len(actions) == 0 {
+		return result
+	}
+	ids, err := s.liveFrameActions(ctx, info, owner, actions)
+	if err != nil {
+		s.logger.WarnContext(ctx, "component live action availability unavailable",
+			"session_id", info.ID, "view_session", frame.ViewSession, "revision", frame.Revision, "error", err)
+		return result
+	}
+	result.AvailableActionIDs = ids
+	return result
+}
+
+func (s *Service) liveFrameActions(
+	ctx context.Context, info *session.Info, owner string, actions map[string]transcriptblock.Action,
+) ([]string, error) {
+	if sessions := s.actionDependencies().Sessions; sessions != nil {
+		current, err := sessions.Status(ctx, info.ID)
+		if err != nil {
+			return nil, err
+		}
+		if current == nil {
+			return nil, session.ErrSessionNotFound
+		}
+		info = current
+	}
+	return s.availableActions(ctx, info, owner, actions)
 }
 
 func (s *Service) AdmitLiveEvent(ctx context.Context, ref LiveReference, event cmdpalette.ViewEvent) error {

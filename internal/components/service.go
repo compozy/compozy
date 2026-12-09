@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -44,7 +45,7 @@ type Service struct {
 	logger     *slog.Logger
 	actions    func() ActionDependencies
 	liveViews  func() LiveViews
-	metrics    actionMetrics
+	metrics    componentMetrics
 
 	mu       sync.Mutex
 	inFlight map[renderKey]*resolveFlight
@@ -194,7 +195,10 @@ func (s *Service) renderForTool(req mcp.ToolComponentRequest, dedupeKey string) 
 
 func (s *Service) renderSnapshot(
 	key extensionpkg.InstanceKey, req extensionpkg.ComponentRenderRequest, record *store.ComponentRecord,
-) string {
+) (errorCode string) {
+	start := time.Now()
+	defer func() { s.recordRender(key, req.Context, record, errorCode, time.Since(start)) }()
+
 	unavailable := extensionpkg.ErrComponentExtensionUnavailable.Error()
 	renderer := s.renderer()
 	if renderer == nil {

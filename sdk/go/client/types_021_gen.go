@@ -7,6 +7,22 @@ import (
 	"time"
 )
 
+// SessionComponentRecord is a daemon API value.
+type SessionComponentRecord struct {
+	BlockID     string `json:"block_id"`
+	Origin      Origin `json:"origin"`
+	ComponentID string `json:"component_id"`
+	Title       string `json:"title"`
+	Extension   string `json:"extension"`
+	OpenUIName  string `json:"openui_name"`
+	FenceIndex  int64  `json:"fence_index"`
+	NodePath    string `json:"node_path"`
+	Status      string `json:"status"`
+	ErrorCode   string `json:"error_code,omitempty"`
+	Live        bool   `json:"live"`
+	Block       *Block `json:"block,omitempty"`
+}
+
 // SessionConfigOptionPayload is a daemon API value.
 type SessionConfigOptionPayload struct {
 	ID             string                            `json:"id"`
@@ -430,21 +446,4 @@ type SessionHistoryCleanupSelection struct {
 	Everything bool `json:"everything"`
 	Children   bool `json:"children"`
 	Subagents  bool `json:"subagents"`
-}
-
-// SessionHistoryCleanupStartResponse is a daemon API value.
-type SessionHistoryCleanupStartResponse struct {
-	Plan SessionHistoryCleanupPlan `json:"plan"`
-	Run  SessionHistoryCleanupRun  `json:"run"`
-}
-
-// SessionHistoryCleanupWorkspace is a daemon API value.
-type SessionHistoryCleanupWorkspace struct {
-	WorkspaceID string `json:"workspace_id"`
-	Total       int    `json:"total"`
-}
-
-// SessionHistoryResponse is a daemon API value.
-type SessionHistoryResponse struct {
-	History []TurnHistoryPayload `json:"history"`
 }

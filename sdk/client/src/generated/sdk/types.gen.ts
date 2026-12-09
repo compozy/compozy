@@ -6324,7 +6324,7 @@ export type OpenAppEffect = {
 };
 
 export type OpenSessionComponentLiveResponse = {
-  first_frame: ViewFrame;
+  first_frame: SessionComponentLiveFrame;
   live_token: string;
   stream_token: string;
   view_session: string;
@@ -8375,6 +8375,18 @@ export type SessionComponentLiveEventRequest = {
 
 export type SessionComponentLiveEventResponse = {
   accepted: boolean;
+};
+
+export type SessionComponentLiveFrame = {
+  available_action_ids: Array<string>;
+  block?: Block | null;
+  effects?: Array<Effect>;
+  generation: number;
+  handlers: Array<string>;
+  in_reply_to?: number;
+  patch?: ViewPatch | null;
+  revision: string;
+  view_session: string;
 };
 
 export type SessionComponentRecord = {
@@ -30432,6 +30444,10 @@ export type GetSessionComponentLibraryData = {
 
 export type GetSessionComponentLibraryErrors = {
   /**
+   * Workspace access denied
+   */
+  403: ErrorPayload;
+  /**
    * Session not found
    */
   404: ErrorPayload;
@@ -30471,6 +30487,14 @@ export type ResolveSessionComponentData = {
 };
 
 export type ResolveSessionComponentErrors = {
+  /**
+   * Aggregate or invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Workspace access denied
+   */
+  403: ErrorPayload;
   /**
    * Session not found
    */

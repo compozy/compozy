@@ -1,10 +1,12 @@
 package cmdpalette
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +21,9 @@ const (
 	liveTestExtension    = "notes"
 	liveTestView         = "issue"
 	liveTestWorkspace    = "workspace-a"
+	liveTestSession      = "sess_a"
+	liveTestBlock        = "cb_1"
+	liveTestCloseReason  = "test"
 )
 
 type transcriptProgramStub struct {
@@ -63,7 +68,7 @@ func TestTranscriptViewSession(t *testing.T) {
 		program := transcriptProgramStub{newViewProgramProviderStub()}
 		clients := testProgramViewClients("client-a")
 		service := testProgramViewService(t, clients, program, WithClock(clock.Now))
-		owner := ViewSessionOwner{Kind: ViewOwnerTranscriptBlock, SessionID: "sess_a", BlockID: "cb_1"}
+		owner := ViewSessionOwner{Kind: ViewOwnerTranscriptBlock, SessionID: liveTestSession, BlockID: liveTestBlock}
 		opened := openTranscriptProgram(t, service, owner)
 		id := opened.Token.ViewSession
 		service.viewSessionMu.Lock()
@@ -101,7 +106,7 @@ func TestTranscriptViewSession(t *testing.T) {
 				t.Error(err)
 			}
 		})
-		owner := ViewSessionOwner{Kind: ViewOwnerTranscriptBlock, SessionID: "sess_a", BlockID: "cb_1"}
+		owner := ViewSessionOwner{Kind: ViewOwnerTranscriptBlock, SessionID: liveTestSession, BlockID: liveTestBlock}
 		for range liveViewsPerSession {
 			openTranscriptProgram(t, service, owner)
 		}
@@ -121,7 +126,7 @@ func TestTranscriptViewSession(t *testing.T) {
 		program := transcriptProgramStub{newViewProgramProviderStub()}
 		service := testProgramViewService(t, nil, program)
 		service.viewAckBudget = time.Minute
-		owner := ViewSessionOwner{Kind: ViewOwnerTranscriptBlock, SessionID: "sess_a", BlockID: "cb_1"}
+		owner := ViewSessionOwner{Kind: ViewOwnerTranscriptBlock, SessionID: liveTestSession, BlockID: liveTestBlock}
 		opened := openTranscriptProgram(t, service, owner)
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
@@ -163,10 +168,14 @@ func TestTranscriptViewSession(t *testing.T) {
 	t.Run("Should preserve the accepted block when new frames fail validation [IT-028]", func(t *testing.T) {
 		t.Parallel()
 		service := testProgramViewService(t, nil, transcriptProgramStub{newViewProgramProviderStub()})
-		owner := ViewSessionOwner{Kind: ViewOwnerTranscriptBlock, SessionID: "sess_a", BlockID: "cb_1"}
+		owner := ViewSessionOwner{Kind: ViewOwnerTranscriptBlock, SessionID: liveTestSession, BlockID: liveTestBlock}
 		opened := openTranscriptProgram(t, service, owner)
 		t.Cleanup(func() {
-			if err := service.CloseSession(context.WithoutCancel(t.Context()), opened.Token, "test"); err != nil {
+			if err := service.CloseSession(
+				context.WithoutCancel(t.Context()),
+				opened.Token,
+				liveTestCloseReason,
+			); err != nil {
 				t.Error(err)
 			}
 		})
@@ -224,8 +233,87 @@ func TestTranscriptViewSession(t *testing.T) {
 			t.Fatal("palette view accepted a transcript block")
 		}
 		token = opened.Token
-		token.Owner = ViewSessionOwner{Kind: ViewOwnerTranscriptBlock, SessionID: "sess_a", BlockID: "cb_1"}
+		token.Owner = ViewSessionOwner{
+			Kind:      ViewOwnerTranscriptBlock,
+			SessionID: liveTestSession,
+			BlockID:   liveTestBlock,
+		}
 		assertLiveRequestError(t, service, token, ErrLiveViewNotFound)
+	})
+
+	t.Run("Should publish the same normalized table to subscribers and replays [IT-028]", func(t *testing.T) {
+		t.Parallel()
+		service := testProgramViewService(t, nil, transcriptProgramStub{newViewProgramProviderStub()})
+		owner := ViewSessionOwner{Kind: ViewOwnerTranscriptBlock, SessionID: liveTestSession, BlockID: liveTestBlock}
+		opened := openTranscriptProgram(t, service, owner)
+		t.Cleanup(func() {
+			if err := service.CloseSession(
+				context.WithoutCancel(t.Context()),
+				opened.Token,
+				liveTestCloseReason,
+			); err != nil {
+				t.Error(err)
+			}
+		})
+		_, stream, unsubscribe, _, err := service.SubscribeTranscriptFrames(t.Context(), opened.Token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unsubscribe()
+
+		id := opened.Token.ViewSession
+		publisher := SessionToken{ViewSession: id, Extension: liveTestExtension}
+		const row = `{"cells":{"status":"Open"}}`
+		rows := strings.TrimSuffix(strings.Repeat(row+",", 100), ",")
+		block := transcriptblock.Block{Block: transcriptblock.Version, Root: transcriptblock.Node{
+			Type:  transcriptblock.NodeTable,
+			Props: json.RawMessage(`{"columns":[{"key":"status","label":"Status"}],"rows":[` + rows + `]}`),
+		}}
+		if err := service.PublishFrame(t.Context(), publisher, ViewFrame{
+			ViewSession: id, Revision: liveTestRevision, Block: &block,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := service.PublishFrame(t.Context(), publisher, ViewFrame{
+			ViewSession: id, Revision: liveTestNextRevision,
+			Patch: &ViewPatch{
+				ViewID: liveTestView, From: liveTestRevision, To: liveTestNextRevision,
+				Ops: []PatchOp{{Op: viewPatchOpAdd, Path: "/root/props/rows/-", Value: json.RawMessage(row)}},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		// Both publishes fan out synchronously to the buffered subscriber.
+		if len(stream) != 2 {
+			t.Fatalf("stream has %d frames, want 2", len(stream))
+		}
+		<-stream
+		broadcast := <-stream
+		replay, _, stopReplay, _, err := service.SubscribeTranscriptFrames(t.Context(), opened.Token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stopReplay()
+		stored, err := service.TranscriptFrameBlock(owner, id, liveTestNextRevision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if broadcast.Revision != liveTestNextRevision || replay.Revision != broadcast.Revision ||
+			broadcast.Patch != nil || broadcast.Block == nil || replay.Block == nil ||
+			!bytes.Equal(broadcast.Block.Root.Props, stored.Root.Props) ||
+			!bytes.Equal(broadcast.Block.Root.Props, replay.Block.Root.Props) {
+			t.Fatalf("broadcast, replay, and authority differ at %s", liveTestNextRevision)
+		}
+		var props struct {
+			Rows     []json.RawMessage `json:"rows"`
+			Overflow int               `json:"overflow"`
+		}
+		if err := json.Unmarshal(broadcast.Block.Root.Props, &props); err != nil {
+			t.Fatal(err)
+		}
+		if len(props.Rows) != 100 || props.Overflow != 1 {
+			t.Fatalf("normalized table has %d rows and overflow %d", len(props.Rows), props.Overflow)
+		}
 	})
 }
 
@@ -284,7 +372,7 @@ func assertLiveRequestError(t *testing.T, s *Service, token SessionToken, want e
 	if err := s.AdmitEvent(t.Context(), token, ViewEvent{}); !errors.Is(err, want) {
 		t.Errorf("transcript event = %v, want %v", err, want)
 	}
-	if err := s.CloseSession(t.Context(), token, "test"); !errors.Is(err, want) {
+	if err := s.CloseSession(t.Context(), token, liveTestCloseReason); !errors.Is(err, want) {
 		t.Errorf("transcript close = %v, want %v", err, want)
 	}
 }

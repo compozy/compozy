@@ -74,13 +74,14 @@ func buildTranscriptFixture(
 	return result
 }
 
-func StartTranscriptComponentHarness(t *testing.T) *RuntimeHarness {
+func StartTranscriptComponentHarness(t *testing.T, agents ...MockAgentSpec) *RuntimeHarness {
 	t.Helper()
 	fixture := BuildTranscriptComponentFixture(t, "0.1.0", filepath.Join(t.TempDir(), "renders.log"))
 	harness := StartRuntimeHarness(t, &RuntimeHarnessOptions{
 		ConfigSeed: ConfigSeedOptions{Mutate: func(cfg *compozyconfig.Config) {
 			cfg.Extensions.Trust.AllowUnverified = true
 		}},
+		MockAgents: agents,
 	})
 	installed, err := harness.InstallExtension(t.Context(), compozycontract.InstallExtensionRequest{
 		Source: compozycontract.InstallExtensionSourceLocalPath, Ref: fixture.GenerationDir,

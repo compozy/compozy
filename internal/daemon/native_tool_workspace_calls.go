@@ -199,8 +199,11 @@ func (n *daemonNativeTools) observeMetrics(
 	}
 	payload := redactObserveHealthPayload(core.ObserveHealthPayloadFromHealth(&health))
 	result := map[string]any{nativeToolsHealthKey: payload}
-	if n.deps.ComponentActions != nil {
-		result["components_action_total"] = n.deps.ComponentActions.ActionCounts(scope.ProfileID, scope.WorkspaceID)
+	if service := n.deps.ComponentActions; service != nil {
+		result["components_action_total"] = service.ActionCounts(scope.ProfileID, scope.WorkspaceID)
+		counts, duration := service.RenderMetrics(scope.ProfileID, scope.WorkspaceID)
+		result["components_render_total"] = counts
+		result["components_render_duration_ms"] = duration
 	}
 	if usage, ok := n.deps.ProviderUsage.(interface{ UsageMetrics() map[string]any }); ok {
 		maps.Copy(result, usage.UsageMetrics())

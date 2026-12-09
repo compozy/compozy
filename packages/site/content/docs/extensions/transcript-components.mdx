@@ -242,8 +242,8 @@ with `origin.kind = "component"`, `origin.provenance = "component:<component_id>
 `"$active_draft"` as the action content to copy or send the selected draft body. A `choice`
 option uses the session's normal operator composer flow after confirmation.
 
-The Web shows a `tool`, `navigate`, or `prompt_session` button only when the availability
-route lists its action id. Other buttons are absent, not disabled. One action runs at a time
+For a snapshot, the Web shows a `tool`, `navigate`, or `prompt_session` button only when the
+availability route lists its action id. Unavailable buttons are hidden. One action runs at a time
 per block, and a second press while it runs sends nothing. A `tool` action that needs approval
 opens the approval prompt, and the Web shows **Done** after the tool completes. A refused action
 shows a toast with the reason. The operator message from a `prompt_session` action shows
@@ -297,7 +297,8 @@ agent-callable extension components by `openui_name`, `id`, `title`, `args`, `li
 Disabled extensions appear with `status: "extension_inactive"` in the descriptors. Their
 components are omitted from `library_schema`.
 On the local HTTP listener, browser apps can use both session routes from an origin on the
-app token's allowlist.
+app token's allowlist. A workspace agent needs access to User scope to call either route for a
+User session. A resolve request needs a single profile selection.
 
 ## Update a visible component live
 
@@ -360,10 +361,16 @@ the circuit breaks, the card shows the snapshot with "Live updates paused" and d
 After another close reason, a visible card opens a new session after 3 seconds.
 
 Live frames carry a complete `block` or a revision-fenced `patch` to the previous block. A new
-stream starts with a complete block at the latest accepted revision. The daemon validates each
-block and permits the `toast`, `copy`, and `open_url` effects. Three consecutive missed handler
+stream starts with a complete block at the latest accepted revision. The daemon also sends a
+complete block when validation normalizes a patch result, for example when a table reaches its
+row limit. It permits the `toast`, `copy`, and `open_url` effects. Three consecutive missed handler
 acknowledgement budgets close the stream with reason `circuit_broken`. The daemon also closes a
 live session after 30 seconds without a subscriber and allows 16 live sessions per agent session.
+
+The open response's `first_frame` and every `component.live.frame` event include
+`available_action_ids: string[]`. The list contains the declarative action IDs available for
+that revision under the same checks as the snapshot action route. The separate `handlers`
+array lists live event handlers. The daemon checks permissions again when it executes an action.
 
 Use the following routes over HTTP or UDS. In each path, `L` stands for
 `/api/sessions/{session_id}/components/{block_id}/live`. For a linked computer, prefix the path with

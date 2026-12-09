@@ -64,7 +64,7 @@ func (h *BaseHandlers) RunSessionComponentAction(c *gin.Context) {
 }
 
 func (h *BaseHandlers) componentActionSession(c *gin.Context) (*session.Info, session.PromptCaller, bool) {
-	info, ok := h.componentSession(c)
+	info, ok := h.componentSession(c, false)
 	if !ok {
 		return nil, session.PromptCaller{}, false
 	}

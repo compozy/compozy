@@ -22757,7 +22757,7 @@
       "OpenSessionComponentLiveResponse": {
         "properties": {
           "first_frame": {
-            "$ref": "#/components/schemas/ViewFrame"
+            "$ref": "#/components/schemas/SessionComponentLiveFrame"
           },
           "live_token": {
             "type": "string"
@@ -30290,6 +30290,77 @@
         },
         "required": [
           "accepted"
+        ],
+        "type": "object"
+      },
+      "SessionComponentLiveFrame": {
+        "properties": {
+          "available_action_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "block": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Block"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "effects": {
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": "array"
+          },
+          "generation": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "handlers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "in_reply_to": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "patch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ViewPatch"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "revision": {
+            "type": "string"
+          },
+          "view_session": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "available_action_ids",
+          "generation",
+          "handlers",
+          "revision",
+          "view_session"
         ],
         "type": "object"
       },
@@ -85411,6 +85482,16 @@
             },
             "description": "OK"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Workspace access denied"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -85477,6 +85558,26 @@
               }
             },
             "description": "Finalized snapshot"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                }
+              }
+            },
+            "description": "Aggregate or invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Workspace access denied"
           },
           "404": {
             "content": {
@@ -86089,7 +86190,7 @@
                 "schema": {
                   "oneOf": [
                     {
-                      "$ref": "#/components/schemas/ViewFrame"
+                      "$ref": "#/components/schemas/SessionComponentLiveFrame"
                     },
                     {
                       "$ref": "#/components/schemas/SessionComponentLiveClosedEvent"

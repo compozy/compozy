@@ -4,29 +4,36 @@ package components_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/components"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 const (
-	fixtureComponentID = "ext.fixture.issue_card"
-	fixtureOpenUIName  = "Ext_Fixture_IssueCard"
+	fixtureComponentID     = "ext.fixture.issue_card"
+	fixtureOpenUIName      = "Ext_Fixture_IssueCard"
+	componentLibrarySuffix = "library"
+	componentResolveSuffix = "resolve"
 )
 
 func TestResolveComponent(t *testing.T) {
@@ -194,6 +201,124 @@ func TestResolveComponent(t *testing.T) {
 			t.Fatalf("resolve after enabling = %+v, %v", record, err)
 		}
 	})
+
+	t.Run(
+		"Should require workspace access for User component routes and reject aggregate resolve [TC-A08 TC-A09]",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newRenderFixture(t)
+			input, err := json.Marshal(f.openUIRequest(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			caller := session.Info{
+				ID: "sess_caller", AgentName: "workspace-agent", ProfileID: store.DefaultProfileID,
+				WorkspaceID: f.owner.WorkspaceID, State: session.StateActive,
+			}
+			wantTarget := workspaceaccess.TargetRef{Kind: workspaceaccess.TargetUser, ProfileID: caller.ProfileID}
+			var workspaceChecks int
+			handler := &core.BaseHandlers{
+				Sessions:          componentScopeSessions{caller: &caller},
+				SessionComponents: f.service,
+				WorkspaceAccess: componentScopePolicy(
+					func(_ context.Context, req workspaceaccess.Request) (workspaceaccess.Decision, error) {
+						workspaceChecks++
+						if req.Target != wantTarget || req.Actor.SessionID != caller.ID ||
+							req.Actor.WorkspaceID != caller.WorkspaceID {
+							t.Fatalf(
+								"workspace authorization = %+v, want caller %s and target %+v",
+								req,
+								caller.ID,
+								wantTarget,
+							)
+						}
+						if caller.EffectiveWorkspaceAccess == workspaceaccess.Unrestricted {
+							return workspaceaccess.Decision{
+								Allowed: true,
+								Source:  workspaceaccess.SourceAgentGrant,
+							}, nil
+						}
+						return workspaceaccess.Decision{Source: workspaceaccess.SourceDenied}, nil
+					},
+				),
+			}
+			router := gin.New()
+			const prefix = "/api/sessions/"
+			const routes = "/components/"
+			router.GET(prefix+":session_id"+routes+componentLibrarySuffix, handler.SessionComponentLibrary)
+			router.POST(prefix+":session_id"+routes+componentResolveSuffix, handler.ResolveSessionComponent)
+			base := prefix + fixtureSession + routes
+			request := func(method, suffix string, agent bool) *httptest.ResponseRecorder {
+				req := httptest.NewRequestWithContext(t.Context(), method, base+suffix, bytes.NewReader(input))
+				if agent {
+					req.Header.Set(agentidentity.HeaderSessionID, caller.ID)
+					req.Header.Set(agentidentity.HeaderAgent, caller.AgentName)
+				}
+				res := httptest.NewRecorder()
+				router.ServeHTTP(res, req)
+				return res
+			}
+			for _, res := range []*httptest.ResponseRecorder{
+				request(http.MethodGet, componentLibrarySuffix, true), request(http.MethodPost, componentResolveSuffix, true),
+			} {
+				if res.Code != http.StatusForbidden || !strings.Contains(res.Body.String(), "requested workspace") {
+					t.Fatalf("User component route without a grant = %d: %s", res.Code, res.Body.String())
+				}
+			}
+			aggregate := request(http.MethodPost, componentResolveSuffix+"?all_profiles=true", false)
+			if aggregate.Code != http.StatusBadRequest ||
+				!strings.Contains(aggregate.Body.String(), "profile_selection_conflict") {
+				t.Fatalf("aggregate resolve = %d: %s", aggregate.Code, aggregate.Body.String())
+			}
+			if f.renderCount(t) != 0 || len(f.events(t)) != 0 {
+				t.Fatal("refused resolve claimed or rendered a block")
+			}
+
+			caller.EffectiveWorkspaceAccess = workspaceaccess.Unrestricted
+			list := request(http.MethodGet, componentLibrarySuffix, true)
+			var library contract.SessionComponentLibraryResponse
+			if err := json.Unmarshal(list.Body.Bytes(), &library); err != nil {
+				t.Fatal(err)
+			}
+			if list.Code != http.StatusOK || len(library.Components) != 1 ||
+				library.Components[0].ID != fixtureComponentID {
+				t.Fatalf("User library with a grant = %d: %s", list.Code, list.Body.String())
+			}
+			resolve := request(http.MethodPost, componentResolveSuffix, true)
+			var resolved contract.ResolveSessionComponentResponse
+			if err := json.Unmarshal(resolve.Body.Bytes(), &resolved); err != nil {
+				t.Fatal(err)
+			}
+			if resolve.Code != http.StatusOK || resolved.Record.Status != store.ComponentOK ||
+				resolved.Record.Block == nil {
+				t.Fatalf("User resolve with a grant = %d: %s", resolve.Code, resolve.Body.String())
+			}
+			if workspaceChecks != 4 {
+				t.Fatalf("User routes made %d workspace checks, want 4", workspaceChecks)
+			}
+		},
+	)
+}
+
+type componentScopeSessions struct {
+	transcriptSessions
+	caller *session.Info
+}
+
+func (s componentScopeSessions) Status(ctx context.Context, id string) (*session.Info, error) {
+	if id == s.caller.ID {
+		return s.caller, nil
+	}
+	return s.transcriptSessions.Status(ctx, id)
+}
+
+type componentScopePolicy func(context.Context, workspaceaccess.Request) (workspaceaccess.Decision, error)
+
+func (p componentScopePolicy) Authorize(
+	ctx context.Context,
+	req workspaceaccess.Request,
+) (workspaceaccess.Decision, error) {
+	return p(ctx, req)
 }
 
 func assertDisabledComponentRoutes(
@@ -206,12 +331,15 @@ func assertDisabledComponentRoutes(
 	router := gin.New()
 	const prefix = "/api/sessions/"
 	const routes = "/components/"
-	router.GET(prefix+":session_id"+routes+"library", handler.SessionComponentLibrary)
-	router.POST(prefix+":session_id"+routes+"resolve", handler.ResolveSessionComponent)
+	router.GET(prefix+":session_id"+routes+componentLibrarySuffix, handler.SessionComponentLibrary)
+	router.POST(prefix+":session_id"+routes+componentResolveSuffix, handler.ResolveSessionComponent)
 	basePath := prefix + fixtureSession + routes
 
 	response := httptest.NewRecorder()
-	router.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, basePath+"library", nil))
+	router.ServeHTTP(
+		response,
+		httptest.NewRequestWithContext(t.Context(), http.MethodGet, basePath+componentLibrarySuffix, nil),
+	)
 	if response.Code != http.StatusOK {
 		t.Fatalf("GET library = %d, body %s", response.Code, response.Body.String())
 	}
@@ -242,7 +370,7 @@ func assertDisabledComponentRoutes(
 	}
 	response = httptest.NewRecorder()
 	router.ServeHTTP(response, httptest.NewRequestWithContext(
-		t.Context(), http.MethodPost, basePath+"resolve", bytes.NewReader(payload),
+		t.Context(), http.MethodPost, basePath+componentResolveSuffix, bytes.NewReader(payload),
 	))
 	var failure contract.ErrorPayload
 	if err := json.Unmarshal(response.Body.Bytes(), &failure); err != nil {

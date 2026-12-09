@@ -10,11 +10,10 @@ import (
 var ErrComponentNoLiveProvider = errors.New("component does not declare a live provider")
 
 func (m *Manager) validateLiveComponentOpen(
-	ctx context.Context, process processHandle, extension string, req *cmdpalette.ViewOpenRequest,
+	ctx context.Context, process processHandle, key InstanceKey, req *cmdpalette.ViewOpenRequest,
 ) error {
-	key := ProfileInstanceKey(extension, string(req.ProfileLens.ID), string(req.Workspace))
 	if m.registry != nil {
-		enabled, err := m.registry.IsEnabledForProfileContext(ctx, extension, key.ProfileID)
+		enabled, err := m.registry.IsEnabledForProfileContext(ctx, key.Name, string(req.ProfileLens.ID))
 		if err != nil {
 			return err
 		}

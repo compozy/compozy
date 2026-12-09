@@ -4,6 +4,16 @@ package client
 
 import "time"
 
+// SessionRepairActionPayload is a daemon API value.
+type SessionRepairActionPayload struct {
+	Code       string `json:"code"`
+	TurnID     string `json:"turn_id"`
+	EventID    string `json:"event_id,omitempty"`
+	ToolCallID string `json:"tool_call_id,omitempty"`
+	ToolName   string `json:"tool_name,omitempty"`
+	Persisted  bool   `json:"persisted"`
+}
+
 // SessionRepairIssuePayload is a daemon API value.
 type SessionRepairIssuePayload struct {
 	Code     string `json:"code"`

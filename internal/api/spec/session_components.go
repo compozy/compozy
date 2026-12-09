@@ -18,6 +18,7 @@ func sessionComponentOperations() []OperationSpec {
 			Parameters: parameters,
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.SessionComponentLibraryResponse{}},
+				{Status: 403, Description: "Workspace access denied", Body: contract.ErrorPayload{}},
 				{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
 			},
 		},
@@ -30,6 +31,12 @@ func sessionComponentOperations() []OperationSpec {
 			RequestBody: contract.ResolveSessionComponentRequest{},
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "Finalized snapshot", Body: contract.ResolveSessionComponentResponse{}},
+				{
+					Status:      400,
+					Description: "Aggregate or invalid profile selection",
+					Body:        contract.ProfileErrorPayload{},
+				},
+				{Status: 403, Description: "Workspace access denied", Body: contract.ErrorPayload{}},
 				{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
 				{Status: 409, Description: "component_extension_inactive", Body: contract.ErrorPayload{}},
 				{Status: 422, Description: "component_unknown, component_props_invalid or component_resolve_limit",

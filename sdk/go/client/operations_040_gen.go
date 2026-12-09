@@ -113,9 +113,9 @@ func (f StreamSessionComponentLiveFrame) MarshalJSON() ([]byte, error) {
 	return json.Marshal(f.Raw)
 }
 
-// AsViewFrame decodes this payload as ViewFrame.
-func (f StreamSessionComponentLiveFrame) AsViewFrame() (*ViewFrame, error) {
-	var out ViewFrame
+// AsSessionComponentLiveFrame decodes this payload as SessionComponentLiveFrame.
+func (f StreamSessionComponentLiveFrame) AsSessionComponentLiveFrame() (*SessionComponentLiveFrame, error) {
+	var out SessionComponentLiveFrame
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
 	}
