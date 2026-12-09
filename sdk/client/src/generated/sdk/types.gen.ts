@@ -1340,6 +1340,7 @@ export type AttentionNotificationPayload = {
   item_index: number;
   kind: string;
   loop_name?: string;
+  mcp_auth?: MCPAuthNoticePayload | null;
   node_id?: string;
   occurred_at: string;
   redacted: boolean;
@@ -6075,6 +6076,19 @@ export type LoopsResponse = {
   facets: LoopCatalogFacetsPayload;
   loops: Array<LoopCatalogEntryPayload>;
   page: CountedCursorPagePayload;
+};
+
+export type MCPAuthNoticePayload = {
+  http_status: number;
+  oauth_error: string;
+  target: MCPAuthNoticeTarget;
+};
+
+export type MCPAuthNoticeTarget = {
+  owner: string;
+  scope: string;
+  scope_id?: string;
+  server_name: string;
 };
 
 export type MCPAuthSummary = {

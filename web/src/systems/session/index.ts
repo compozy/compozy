@@ -58,6 +58,7 @@ export type {
   SessionAttentionEventPayload,
   SessionAttentionSummary,
   OperatorNotificationEventPayload,
+  MCPAuthGrantRejectedEventPayload,
   SessionCatalogEventPayload,
   SessionCommandPayload,
   SessionCommandsResponse,
@@ -290,7 +291,6 @@ export {
 } from "./lib/session-query-invalidation";
 // Busy-input surface — default mode, steer delivery, refusals, send outcome (./busy-input).
 export * from "./busy-input";
-
 export type {
   SessionGoalFeedback,
   SessionStoreContext,

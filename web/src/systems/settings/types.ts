@@ -1,3 +1,4 @@
+import type { components } from "@compozy/client";
 import type { LucideIcon } from "@compozy/ui/icons";
 
 import type { OperationQuery, OperationRequestBody, OperationResponse } from "@/lib/api-contract";
@@ -124,6 +125,10 @@ export type SettingsMCPServerRequest = OperationRequestBody<"putSettingsMCPServe
 export type SettingsMCPServerListFilter = NonNullable<OperationQuery<"listSettingsMCPServers">>;
 export type SettingsMCPServerPutFilter = NonNullable<OperationQuery<"putSettingsMCPServer">>;
 export type SettingsMCPServerDeleteFilter = NonNullable<OperationQuery<"deleteSettingsMCPServer">>;
+/** One ended MCP sign-in, as the bell item and its live notice carry it (#2141). */
+export type MCPAuthNoticePayload = components["schemas"]["MCPAuthNoticePayload"];
+/** The exact definition an ended sign-in belongs to: name, owner and credential scope. */
+export type MCPAuthNoticeTarget = components["schemas"]["MCPAuthNoticeTarget"];
 
 // Project-file consent (spec mcp-extension-hot-activation, S1): Allow binds the definition digest the
 // operator saw, so a file changed in between is refused instead of approved.

@@ -8,6 +8,8 @@ import { useAgentIdentityResolverView } from "@/systems/agent/hooks/use-agent-id
 import { SessionBadgeGlyph } from "@/systems/session/components/session-badge-mark";
 
 import { finishedDeliveryBody, type AttentionDelivery } from "../lib/attention-delivery";
+import { mcpAuthNoticeContent } from "../lib/attention-notification-content";
+import { McpAuthMark } from "./attention-bell-row";
 
 /**
  * Attention toast content. One anatomy for all three kinds: mark, what
@@ -101,6 +103,7 @@ export function AttentionToastOverflowLedge({
 
 function attentionDeliveryWorkspace(delivery: AttentionDelivery) {
   if (delivery.kind === "finished") return delivery.targets[0]?.workspaceId;
+  if (delivery.kind === "mcp-auth") return delivery.notice.workspace_id || undefined;
   return delivery.target?.workspaceId;
 }
 
@@ -210,6 +213,23 @@ function AgentNoticeToast({ delivery, identityOf, onActivate }: DeliveryToastPro
   );
 }
 
+function McpAuthToast({
+  delivery,
+  onActivate,
+}: Omit<DeliveryToastProps<"mcp-auth">, "identityOf">) {
+  const { title, body, meta } = mcpAuthNoticeContent(delivery);
+  return (
+    <ToastFrame
+      testId="os-attention-toast-mcp-auth"
+      mark={<McpAuthMark />}
+      title={title}
+      body={body}
+      meta={meta}
+      onActivate={onActivate}
+    />
+  );
+}
+
 export function AttentionToast({ delivery, onActivate }: AttentionToastProps) {
   const identityOf = useAgentIdentityResolverView({
     workspace: attentionDeliveryWorkspace(delivery),
@@ -217,5 +237,7 @@ export function AttentionToast({ delivery, onActivate }: AttentionToastProps) {
   const shared = { identityOf, onActivate };
   if (delivery.kind === "needs-you") return <NeedsYouToast delivery={delivery} {...shared} />;
   if (delivery.kind === "finished") return <FinishedToast delivery={delivery} {...shared} />;
+  if (delivery.kind === "mcp-auth")
+    return <McpAuthToast delivery={delivery} onActivate={onActivate} />;
   return <AgentNoticeToast delivery={delivery} {...shared} />;
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
 	automationpkg "github.com/compozy/compozy/internal/automation"
+	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/observe/attention"
 	profilepkg "github.com/compozy/compozy/internal/profile"
@@ -1545,4 +1546,79 @@ func TestAttentionNotificationLayoutUpgrades(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The core route owns the MCP bell's repair payload and existing acknowledgement receipts.
+func TestAttentionNotificationMCPAuthGrantRejection(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should acknowledge the exact rejected grant and keep a later rejection unread", func(t *testing.T) {
+		t.Parallel()
+		f, db := newBellNotificationFixture(t, &bellMigrationSource{})
+		f.Handlers.Observer = struct {
+			notificationRouteObserver
+			*globaldb.VaultRepo
+		}{notificationRouteObserver{Store: db, AutomationFailureReader: db}, db.VaultRepo}
+		ctx := t.Context()
+		target := mcpauth.Target{Scope: mcpauth.ScopeWorkspaceProfile, WorkspaceID: "ws-1@pf:marketing",
+			Owner: "extension:linear", ServerName: "linear"}
+		failure := mcpauth.RefreshFailure{
+			Class: "invalid_grant", GrantRejected: true, HTTPStatus: 400, OAuthError: "invalid_grant", Attempts: 1,
+			OccurredAt: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC),
+		}
+		reject := func() *mcpauth.GrantRejection {
+			t.Helper()
+			if err := db.SaveMCPAuthToken(ctx, mcpauth.TokenRecord{
+				Target: target, Issuer: "https://issuer.example", ClientID: "public-client",
+				DefinitionFingerprint: "sha256:" + strings.Repeat("a", 64),
+				AccessToken:           "fixture-access", RefreshToken: "fixture-refresh",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			notice, err := db.RejectMCPAuthGrant(ctx, target, failure)
+			if err != nil || notice == nil || notice.ProfileID != bellMarketingProfileID {
+				t.Fatalf("reject grant: %+v, %v", notice, err)
+			}
+			return notice
+		}
+		notice := reject()
+		const query = "profile=default"
+		bell := readBellMigrationNotifications(t, f, query)
+		if bell.Total != 1 || bell.NeedsYou != 1 || len(bell.Items) != 1 {
+			t.Fatalf("expected one needs-you row: %+v", bell)
+		}
+		item := bell.Items[0]
+		want := contract.MCPAuthNoticePayload{Target: contract.MCPAuthNoticeTarget{
+			Owner:      target.Owner,
+			ServerName: target.ServerName,
+			Scope:      string(target.Scope),
+			ScopeID:    target.WorkspaceID,
+		}, HTTPStatus: 400, OAuthError: "invalid_grant"}
+		if item.Kind != "mcp-auth-grant-rejected" || item.ID != notice.ID || item.WorkspaceID != "ws-1" ||
+			item.MCPAuth == nil || *item.MCPAuth != want {
+			t.Fatalf("unexpected MCP OAuth bell item: %+v, payload = %+v", item, item.MCPAuth)
+		}
+		body, err := json.Marshal(contract.AcknowledgeAttentionRequest{Snapshot: bell.Snapshot, ID: item.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := performRequest(t, f.Engine, http.MethodPost, "/notifications/attention/acknowledge?"+query, body)
+		if response.Code != http.StatusNoContent {
+			t.Fatalf("ack status=%d body=%s", response.Code, response.Body.String())
+		}
+		if after := readBellMigrationNotifications(t, f, query); after.Total != 0 {
+			t.Fatalf("acknowledgement left an unread row: %+v", after)
+		}
+		later := reject()
+		if after := readBellMigrationNotifications(t, f, query); later.ID == notice.ID || after.Total != 1 ||
+			len(after.Items) != 1 || after.Items[0].ID != later.ID {
+			t.Fatalf("second grant rejection has no new unread identity: %+v", after)
+		}
+		if err := db.DeleteMCPAuthorizationState(ctx, target); err != nil {
+			t.Fatal(err)
+		}
+		if after := readBellMigrationNotifications(t, f, query); after.Total != 0 {
+			t.Fatalf("logout left an unread grant: %+v", after)
+		}
+	})
 }

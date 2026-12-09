@@ -22,7 +22,7 @@ func assertSessionMoveUpgrade(t *testing.T, size int) {
 	t.Helper()
 	ctx := globalMigrationTestContext(t)
 	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-	prefix, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00237_schema.sql"))
+	prefix, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00238_schema.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}
