@@ -215,7 +215,10 @@ func (m *Manager) deleteMissingSession(
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return true, finishSubagent, err
 	}
-	return true, finishSubagent, m.deleteCatalogOnlySession(ctx, target, info, opts)
+	if err := m.deleteCatalogOnlySession(ctx, target, info, opts); err != nil {
+		return true, finishSubagent, err
+	}
+	return true, finishSubagent, nil
 }
 
 // deletableMissingSessionState reports a residual row that can be removed without a directory.
