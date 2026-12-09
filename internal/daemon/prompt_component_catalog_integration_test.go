@@ -111,7 +111,7 @@ func startPromptComponentFixture(t *testing.T, home compozyconfig.HomePaths) *ex
 	dir := t.TempDir()
 	sourceText := strings.NewReplacer(
 		"__SDK_ROOT__", filepath.ToSlash(sdk), "__FIXTURE_VERSION__", "0.1.0",
-		"__COUNTER_PATH__", filepath.ToSlash(filepath.Join(dir, "render.log")),
+		"__COUNTER_PATH__", filepath.ToSlash(filepath.Join(dir, "render.log")), "__LIVE_ENABLED__", "false",
 	).Replace(string(source))
 	writeDaemonFile(t, filepath.Join(dir, "index.ts"), sourceText)
 	writeDaemonFile(t, filepath.Join(dir, "package.json"), `{"scripts":{

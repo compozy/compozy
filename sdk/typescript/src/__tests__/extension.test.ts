@@ -27,8 +27,15 @@ import { card, text } from "../transcript/index.js";
 import { canonicalJSON, schemaDigest } from "../schema-digest.js";
 import { TestHarness } from "../testing/harness.js";
 import { createMockTransportPair } from "../testing/mock-transport.js";
-import type { DescribePayload, InitializeRequest, JSONValue, ViewFrame } from "../types.js";
+import type {
+  DescribePayload,
+  InitializeRequest,
+  JSONValue,
+  ViewFrame,
+  ViewOpenRequest,
+} from "../types.js";
 import {
+  TRANSCRIPT_VIEW_SURFACE,
   VIEW_CLOSE_METHOD,
   VIEW_EVENT_METHOD,
   VIEW_OPEN_METHOD,
@@ -799,6 +806,58 @@ describe("Extension", () => {
       })
     ).rejects.toThrow("open failed");
     expect(registry.size).toBe(0);
+  });
+
+  it("opens a live transcript component without a palette client or workspace", async () => {
+    const harness = new TestHarness();
+    const extension = new Extension({ name: "live-card", version: "0.1.0" });
+    const opened: ViewOpenRequest[] = [];
+    registerViewProvider(extension, {
+      open: (_context, request) => {
+        opened.push(request);
+        return {
+          view_session: request.view_session,
+          revision: "vr_1",
+          generation: 0,
+          block: { block: "v1", root: { type: "text", props: { content: "Run 1" } } },
+          handlers: [],
+        };
+      },
+      event: () => undefined,
+      close: () => undefined,
+    });
+    await harness.loadExtension(extension);
+    const transcriptOpen = {
+      view_session: "vs_live",
+      view: "ci_run",
+      profile_lens: DEFAULT_PROFILE_LENS,
+      workspace: "",
+      client: "",
+      surface: TRANSCRIPT_VIEW_SURFACE,
+      component: "ci_run",
+      props: { run_id: "42" },
+      block_id: "cb_1",
+      session_id: "sess_1",
+    };
+
+    await expect(harness.call(VIEW_OPEN_METHOD, transcriptOpen)).resolves.toMatchObject({
+      block: { block: "v1" },
+    });
+    expect(opened[0]).toMatchObject({
+      workspace: "",
+      client: "",
+      surface: "transcript",
+      component: "ci_run",
+      props: { run_id: "42" },
+      block_id: "cb_1",
+      session_id: "sess_1",
+    });
+    await expect(
+      harness.call(VIEW_OPEN_METHOD, { ...transcriptOpen, view_session: "vs_2", block_id: "" })
+    ).rejects.toBeInstanceOf(InvalidParamsError);
+    await expect(
+      harness.call(VIEW_OPEN_METHOD, { ...transcriptOpen, view_session: "vs_3", surface: "" })
+    ).rejects.toBeInstanceOf(InvalidParamsError);
   });
 
   it("keeps forge provider registration atomic across collisions", () => {

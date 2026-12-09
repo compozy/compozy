@@ -18,7 +18,9 @@ const agentFixture = path.join(
   "internal/testutil/acpmock/testdata/browser_transcript_components_fixture.json"
 );
 // The TS fixture extension of the render integration suite: `get_issue` binds `issue_card`.
-const extensionSource = path.join(repoRoot, "internal/components/testdata/render-fixture.ts");
+const renderFixtureSource = path.join(repoRoot, "internal/components/testdata/render-fixture.ts");
+// The live fixture: `get_run` binds the live `run` component, which pushes progress frames.
+const liveFixtureSource = path.join(repoRoot, "internal/components/testdata/live-run-fixture.ts");
 const agentName = "transcript-components-agent";
 const buildTimeoutMs = 300_000;
 
@@ -34,13 +36,24 @@ function requireLaunchPaths(runtime: BrowserRuntime): RuntimePaths {
   return runtime.paths;
 }
 
-/** Build and install the fixture extension; every render appends one line to `counterPath`. */
-async function installFixtureExtension(runtime: BrowserRuntime, root: string, counterPath: string) {
+/**
+ * Build and install a fixture extension named `fixture` from `extensionSource`. The source
+ * imports the TypeScript SDK from `__SDK_ROOT__`; `placeholders` fills its other markers.
+ */
+async function installFixtureExtension(
+  runtime: BrowserRuntime,
+  root: string,
+  extensionSource: string,
+  placeholders: Readonly<Record<string, string>> = {}
+) {
   const sourceDir = path.join(root, "fixture");
-  const source = (await readFile(extensionSource, "utf8"))
-    .replaceAll("__SDK_ROOT__", path.join(repoRoot, "sdk/typescript/src"))
-    .replaceAll("__FIXTURE_VERSION__", "0.1.0")
-    .replaceAll("__COUNTER_PATH__", counterPath);
+  let source = (await readFile(extensionSource, "utf8")).replaceAll(
+    "__SDK_ROOT__",
+    path.join(repoRoot, "sdk/typescript/src")
+  );
+  for (const [marker, value] of Object.entries(placeholders)) {
+    source = source.replaceAll(marker, value);
+  }
   await mkdir(sourceDir, { recursive: true });
   await writeFile(path.join(sourceDir, "index.ts"), source);
   await writeFile(
@@ -84,14 +97,17 @@ function renderCount(counterPath: string): Promise<number> {
   return counterLines(counterPath, "render");
 }
 
-/** Installs the fixture, opens a new session of the mock agent, and returns its window. */
-async function openFixtureSession(
-  appPage: Page,
-  runtime: BrowserRuntime,
-  root: string,
-  counterPath: string
-) {
-  await installFixtureExtension(runtime, root, counterPath);
+/** Installs the render fixture with live updates off; every render appends one line. */
+function installRenderFixture(runtime: BrowserRuntime, root: string, counterPath: string) {
+  return installFixtureExtension(runtime, root, renderFixtureSource, {
+    __FIXTURE_VERSION__: "0.1.0",
+    __COUNTER_PATH__: counterPath,
+    __LIVE_ENABLED__: "false",
+  });
+}
+
+/** Opens a new session of the mock agent and returns its window. */
+async function openFixtureSession(appPage: Page, runtime: BrowserRuntime) {
   await completeOnboardingIfPrompted(appPage);
   const workspace = await runtime.resolveWorkspace(requireLaunchPaths(runtime).workspaceDir);
   const created = await runtime.requestJSON<{ session: { id: string } }>("/api/sessions", {
@@ -101,9 +117,8 @@ async function openFixtureSession(
   const sessionId = created.session.id;
   await appPage.goto(runtime.url(`/agents/${agentName}/sessions/${sessionId}`));
   const window = sessionWindow(appPage, sessionId);
-  const ui = sessionWindowSelectors(window, appPage);
   await expect(window).toBeVisible({ timeout: 20_000 });
-  return { window, ui };
+  return { window, ui: sessionWindowSelectors(window, appPage) };
 }
 
 test("tool cards and agent openui fences render, survive reload, and note a failed render", async ({
@@ -115,7 +130,8 @@ test("tool cards and agent openui fences render, survive reload, and note a fail
   const root = await mkdtemp(path.join(os.tmpdir(), "compozy-transcript-components-"));
   const counterPath = path.join(root, "render.log");
   try {
-    const { window, ui } = await openFixtureSession(appPage, runtime, root, counterPath);
+    await installRenderFixture(runtime, root, counterPath);
+    const { window, ui } = await openFixtureSession(appPage, runtime);
 
     // E2E-001 (US-001, US-002). Invariant: a completed bound tool call shows the extension's
     // card with daemon provenance, and a reload draws the persisted snapshot without a render.
@@ -199,7 +215,8 @@ test.describe("card actions", () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "compozy-transcript-actions-"));
     const counterPath = path.join(root, "render.log");
     try {
-      const { window, ui } = await openFixtureSession(appPage, runtime, root, counterPath);
+      await installRenderFixture(runtime, root, counterPath);
+      const { window, ui } = await openFixtureSession(appPage, runtime);
 
       // E2E-003 (US-006, US-007). Invariant: a card's tool action runs only after the
       // approval prompt, and a prompt_session action sends the exact confirmed text as the
@@ -250,4 +267,51 @@ test.describe("card actions", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+});
+
+// E2E-004 (US-008, US-008.EC-1). Invariant: a visible live card shows the extension's frames
+// while they advance; when its handler misses three acknowledgement budgets, the card shows
+// "Live updates paused" over its persisted snapshot. Owner: session live-component browser
+// flow; canonical suite: this file. A separate test, so the live fixture gets its own runtime.
+test("a live card advances, then pauses over its snapshot when the circuit breaks", async ({
+  appPage,
+  runtime,
+}) => {
+  test.setTimeout(600_000);
+  requireLaunchPaths(runtime);
+  const root = await mkdtemp(path.join(os.tmpdir(), "compozy-transcript-live-"));
+  try {
+    await installFixtureExtension(runtime, root, liveFixtureSource);
+    const { window, ui } = await openFixtureSession(appPage, runtime);
+
+    await ui.composerTextarea.fill("watch the fixture run");
+    await ui.composerTextarea.press("Enter");
+    await expect(window.getByText("Run started.")).toBeVisible({ timeout: 30_000 });
+    const card = window
+      .getByTestId("component-block-row")
+      .filter({ has: appPage.getByRole("heading", { name: "Fixture run 42" }) });
+    await expect(card).toBeVisible({ timeout: 30_000 });
+
+    // The snapshot reads 0/10. Only pushed live frames reach 5/10.
+    await expect(card.getByText("Live", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(card.getByText("5/10 jobs")).toBeVisible({ timeout: 30_000 });
+    const pause = card.getByRole("button", { name: "Pause updates" });
+    await expect(pause).toBeVisible();
+
+    // Each click starts one handler event that misses the 3 s budget. A click during an
+    // open flight is refused as busy, so the loop clicks again until the third miss.
+    const paused = card.getByText("Live updates paused");
+    await expect(async () => {
+      if (!(await paused.isVisible())) {
+        await pause.click({ timeout: 2_000 });
+        await expect(paused).toBeVisible({ timeout: 4_000 });
+      }
+    }).toPass({ timeout: 60_000 });
+
+    await expect(card.getByText("0/10 jobs")).toBeVisible();
+    await expect(card.getByText("5/10 jobs")).toHaveCount(0);
+    await expect(pause).toHaveCount(0);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

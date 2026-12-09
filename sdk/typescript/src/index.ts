@@ -34,6 +34,7 @@ export {
 } from "./forge-provider.js";
 export type { ForgeProviderHandlers } from "./forge-provider.js";
 export {
+  TRANSCRIPT_VIEW_SURFACE,
   VIEW_CLOSE_METHOD,
   VIEW_EVENT_METHOD,
   VIEW_OPEN_METHOD,

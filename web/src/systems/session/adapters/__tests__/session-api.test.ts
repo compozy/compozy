@@ -111,6 +111,19 @@ import {
   resolveSessionComponent,
   runSessionComponentAction,
 } from "../session-component-api";
+import {
+  admitSessionComponentLiveEvent,
+  closeSessionComponentLive,
+  openSessionComponentLive,
+  openSessionComponentLiveStream,
+  type SessionComponentLiveTarget,
+} from "../session-component-live-api";
+import { createStreamEventSource, type StreamEventSource } from "@/lib/ticketed-event-source";
+
+vi.mock("@/lib/ticketed-event-source", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/ticketed-event-source")>()),
+  createStreamEventSource: vi.fn(),
+}));
 
 const mockSession = {
   id: "sess-001",
@@ -2323,6 +2336,70 @@ describe("computer-scoped folder, pin, Later and lifecycle adapters (T-F1)", () 
         path: entry.path,
         callIndex: index * 2 + 1,
       });
+    }
+  });
+});
+
+describe("session component live adapter", () => {
+  // UT-054
+  it("builds the live routes under the session for local and remote sessions", async () => {
+    const local: SessionComponentLiveTarget = {
+      sessionId: "sess-001",
+      blockId: "cb_1",
+      profile: "default",
+    };
+    const remote: SessionComponentLiveTarget = { ...local, computerId: "cmp_devbox" };
+    const source = { close: vi.fn() } as unknown as StreamEventSource;
+    vi.mocked(createStreamEventSource).mockReturnValue(source);
+    let callIndex = 0;
+
+    for (const [target, prefix] of [
+      [local, ""],
+      [remote, "/c/cmp_devbox"],
+    ] as const) {
+      const base = `${prefix}/api/sessions/sess-001/components/cb_1/live`;
+      mockJsonResponse({
+        view_session: "vs_1",
+        stream_token: "vst_1",
+        live_token: "vlt_1",
+        first_frame: { view_session: "vs_1", revision: "vr_1", generation: 0, handlers: [] },
+      });
+      await expect(openSessionComponentLive(target)).resolves.toMatchObject({
+        view_session: "vs_1",
+      });
+      await expectFetchRequest({ method: "POST", path: `${base}?profile=default`, callIndex });
+      callIndex += 1;
+
+      expect(openSessionComponentLiveStream(target, "vs_1", "vst_1")).toBe(source);
+      expect(createStreamEventSource).toHaveBeenLastCalledWith(
+        `${base}/vs_1/stream?token=vst_1&profile=default`
+      );
+
+      mockJsonResponse({ accepted: true }, { status: 202 });
+      await admitSessionComponentLiveEvent(target, "vs_1", "vlt_1", {
+        handler: "handler_1",
+        args: [],
+        revision: "vr_1",
+        seq: 1,
+      });
+      const event = await expectFetchRequest({
+        method: "POST",
+        path: `${base}/vs_1/events?profile=default`,
+        body: { handler: "handler_1", args: [], revision: "vr_1", seq: 1 },
+        callIndex,
+      });
+      expect(event.headers.get("X-Compozy-Live-Token")).toBe("vlt_1");
+      callIndex += 1;
+
+      mockJsonResponse({ closed: true });
+      await closeSessionComponentLive(target, "vs_1", "vlt_1");
+      const close = await expectFetchRequest({
+        method: "DELETE",
+        path: `${base}/vs_1?profile=default`,
+        callIndex,
+      });
+      expect(close.headers.get("X-Compozy-Live-Token")).toBe("vlt_1");
+      callIndex += 1;
     }
   });
 });

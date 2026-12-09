@@ -22,23 +22,72 @@ import {
   NO_COMPONENT_ACTION_IDS,
   SESSION_COMPONENT_ACTION_KINDS,
 } from "../lib/component-actions";
+import {
+  componentActionBody,
+  findPromptAction,
+  isStaleComponentAction,
+  LIVE_COMPONENT_ACTION_KINDS,
+  liveHandlerActionIds,
+  promptActionMessage,
+} from "../lib/component-live-actions";
+import type { ComponentLiveFrameRef } from "../lib/component-live-frame";
 import { sessionComponentActionsOptions } from "../lib/session-component-query-options";
 import type { ComponentActionApprovalRequest } from "./use-component-action-approval";
 import { useSendSessionPrompt } from "./use-session-prompt-actions";
 import { useSessionComponentScope } from "./use-session-component-scope";
 
-/** The message waiting for the operator's confirmation: a card action or a `choice` option. */
-export type ComponentSendRequest =
-  | { kind: "action"; action: ComponentBlockAction; draftVariant?: string; message: string }
-  | { kind: "choice"; message: string };
+/** The current frame of a live card: its block, the frame its actions address, and its events. */
+export interface ComponentLiveActions {
+  frame: ComponentLiveFrameRef;
+  block: TranscriptBlock;
+  sendHandler: (handler: string) => void;
+}
 
 interface ActionRun {
   action: ComponentBlockAction;
   draftVariant?: string;
+  /** The live frame the action runs in; `null` for a snapshot card. */
+  frame: ComponentLiveFrameRef | null;
 }
 
-function runBody(run: ActionRun) {
-  return run.draftVariant ? { draft_variant: run.draftVariant } : {};
+/**
+ * The message waiting for the operator's confirmation: a card action or a `choice` option.
+ * `changed` marks an action the daemon refused as stale: it then shows the current card's text.
+ */
+export type ComponentSendRequest =
+  | (ActionRun & { kind: "action"; message: string; changed: boolean })
+  | { kind: "choice"; message: string };
+
+/**
+ * After a stale refusal, the confirmation follows the current card: its text and its frame come
+ * from the same render, so Send always posts the revision whose text the operator reads.
+ */
+function currentSendRequest(
+  request: ComponentSendRequest | null,
+  block: TranscriptBlock,
+  frame: ComponentLiveFrameRef | null
+): ComponentSendRequest | null {
+  if (request?.kind !== "action" || !request.changed) return request;
+  const action = findPromptAction(block, request.action.id);
+  if (!action) return request;
+  return {
+    ...request,
+    action,
+    frame,
+    message: promptActionMessage(block, action, request.draftVariant),
+  };
+}
+
+function markChanged(request: ComponentSendRequest | null): ComponentSendRequest | null {
+  return request?.kind === "action" ? { ...request, changed: true } : request;
+}
+
+function actionIds(
+  daemonIds: readonly string[] | undefined,
+  live: ComponentLiveActions | null
+): readonly string[] {
+  const ids = daemonIds ?? NO_COMPONENT_ACTION_IDS;
+  return live ? [...ids, ...liveHandlerActionIds(live.block)] : ids;
 }
 
 /**
@@ -47,8 +96,14 @@ function runBody(run: ActionRun) {
  * missing grant leaves them absent. One action runs at a time per block: a second press while
  * it runs sends nothing. A `prompt_session` action and a `choice` option wait for the
  * send-to-session confirmation; a `tool` action that needs approval opens the approval dialog.
+ * On a live card (`live`), `handler` actions run as live events and every other host-run action
+ * addresses the current frame. `block` stays the persisted snapshot the daemon lists ids for.
  */
-export function useComponentBlockActions(blockId: string | null, block: TranscriptBlock) {
+export function useComponentBlockActions(
+  blockId: string | null,
+  block: TranscriptBlock,
+  live: ComponentLiveActions | null = null
+) {
   const scope = useSessionComponentScope();
   const openApp = useOpenOsApp();
   const sendPrompt = useSendSessionPrompt({ workspaceId: scope.workspaceId });
@@ -90,11 +145,15 @@ export function useComponentBlockActions(blockId: string | null, block: Transcri
       blockId,
       run.action.id,
       scope.profile || undefined,
-      runBody(run),
+      componentActionBody(run.draftVariant, run.frame),
       scope.computerId
     )
       .then(result => settle(run, result))
       .catch((error: unknown) => {
+        if (run.action.kind === "prompt_session" && isStaleComponentAction(error)) {
+          setSendRequest(markChanged);
+          return;
+        }
         setSendRequest(null);
         toast.error(`Couldn't run "${run.action.title}"`, {
           description: componentActionFailure(error),
@@ -107,11 +166,16 @@ export function useComponentBlockActions(blockId: string | null, block: Transcri
   };
 
   const onAction = (action: ComponentBlockAction, context: ComponentBlockActionContext) => {
-    if (action.kind !== "prompt_session") {
-      execute({ action, ...context });
+    if (action.kind === "handler") {
+      if (live && action.handler) live.sendHandler(action.handler);
       return;
     }
-    setSendRequest({ kind: "action", action, ...context, message: action.content ?? "" });
+    const run: ActionRun = { action, ...context, frame: live?.frame ?? null };
+    if (action.kind !== "prompt_session") {
+      execute(run);
+      return;
+    }
+    setSendRequest({ kind: "action", ...run, message: action.content ?? "", changed: false });
   };
 
   const sendChoice = (message: string) => {
@@ -134,8 +198,8 @@ export function useComponentBlockActions(blockId: string | null, block: Transcri
 
   const actions: ComponentBlockActionProps = {
     onAction,
-    availableActionKinds: SESSION_COMPONENT_ACTION_KINDS,
-    availableActionIds: available.data ?? NO_COMPONENT_ACTION_IDS,
+    availableActionKinds: live ? LIVE_COMPONENT_ACTION_KINDS : SESSION_COMPONENT_ACTION_KINDS,
+    availableActionIds: actionIds(available.data, live),
     actionFeedback:
       pendingId === null ? { status: "idle" } : { status: "pending", actionId: pendingId },
     ...(scope.ready
@@ -146,19 +210,21 @@ export function useComponentBlockActions(blockId: string | null, block: Transcri
       : {}),
   };
 
-  const sendingAction = sendRequest !== null && sendRequest.kind === "action" ? sendRequest : null;
+  const shown = currentSendRequest(sendRequest, live?.block ?? block, live?.frame ?? null);
+  const sendingAction = shown?.kind === "action" ? shown : null;
 
   return {
     scope,
     actions,
     send: {
-      request: sendRequest,
+      request: shown,
+      changed: sendingAction?.changed === true,
       busy: scope.running,
       pending:
         sendingAction === null ? sendPrompt.isPending : pendingId === sendingAction.action.id,
       confirm: () => {
         if (sendingAction !== null) execute(sendingAction);
-        else if (sendRequest !== null) sendChoice(sendRequest.message);
+        else if (shown !== null) sendChoice(shown.message);
       },
       cancel: () => setSendRequest(null),
     },

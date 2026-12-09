@@ -29,6 +29,25 @@
                     ]
                 },
                 {
+                    "name": "live-run",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "watch the fixture run"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__fixture__get_run",
+                            "tool_call_id": "tc-fixture-run",
+                            "raw_input": {}
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Run started."]
+                        }
+                    ]
+                },
+                {
                     "name": "slow-render",
                     "match": {
                         "turn_source": "user",

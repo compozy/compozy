@@ -1,14 +1,20 @@
 import type { ComponentBlockActionProps, TranscriptBlock } from "@compozy/ui";
 import type { ReactNode } from "react";
 
-import { useComponentBlockActions } from "../hooks/use-component-block-actions";
+import {
+  useComponentBlockActions,
+  type ComponentLiveActions,
+} from "../hooks/use-component-block-actions";
 import { ComponentActionApprovalDialog } from "./component-action-approval-dialog";
 import { SendToSessionDialog } from "./send-to-session-dialog";
 
 export interface ComponentBlockActionScopeProps {
   /** The persisted block the action routes address; `null` for an agent fence's built-ins. */
   blockId: string | null;
+  /** The persisted snapshot. The daemon lists the action ids of this block. */
   block: TranscriptBlock;
+  /** The current frame of a live card; omit it for a snapshot card or an agent fence. */
+  live?: ComponentLiveActions | null;
   /** The component title, for the confirmation's source line, for example "Linear issue". */
   title?: string;
   children: (actions: ComponentBlockActionProps) => ReactNode;
@@ -21,10 +27,11 @@ export interface ComponentBlockActionScopeProps {
 export function ComponentBlockActionScope({
   blockId,
   block,
+  live = null,
   title,
   children,
 }: ComponentBlockActionScopeProps) {
-  const model = useComponentBlockActions(blockId, block);
+  const model = useComponentBlockActions(blockId, block, live);
   const { request } = model.send;
   return (
     <>
@@ -32,6 +39,7 @@ export function ComponentBlockActionScope({
       {request ? (
         <SendToSessionDialog
           busy={model.send.busy}
+          changed={model.send.changed}
           isPending={model.send.pending}
           message={request.message}
           onCancel={model.send.cancel}

@@ -9,6 +9,8 @@ export interface SendToSessionDialogProps {
   isPending?: boolean;
   /** A turn is in flight: the message queues behind it. */
   busy?: boolean;
+  /** The card changed after the operator opened this: `message` is the current card's text. */
+  changed?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -26,10 +28,20 @@ function SendLabel({ isPending }: { isPending: boolean }) {
   );
 }
 
+const CHANGED_NOTE = "The card changed. Check the message and send it again.";
+const BUSY_NOTE = "The agent is still working on this turn. This message will queue and send next.";
+
+function dialogNote(changed: boolean, busy: boolean): string | undefined {
+  if (changed && busy) return `${CHANGED_NOTE} ${BUSY_NOTE}`;
+  if (changed) return CHANGED_NOTE;
+  return busy ? BUSY_NOTE : undefined;
+}
+
 /**
  * The send-to-session confirmation (`_uiux.md` S5) for a card's `prompt_session` action or a
  * `choice` option. It shows the exact message in a read-only quoted block that scrolls past
  * 240 px. Nothing is sent until the operator selects Send. A busy session queues the message.
+ * When a live card changed before Send, the dialog shows the current text and asks again.
  */
 export function SendToSessionDialog({
   open,
@@ -37,6 +49,7 @@ export function SendToSessionDialog({
   sourceLabel,
   isPending = false,
   busy = false,
+  changed = false,
   onConfirm,
   onCancel,
 }: SendToSessionDialogProps) {
@@ -70,11 +83,7 @@ export function SendToSessionDialog({
           : "From this card. CompozyOS sends it as you."
       }
       isPending={isPending}
-      note={
-        busy
-          ? "The agent is still working on this turn. This message will queue and send next."
-          : undefined
-      }
+      note={dialogNote(changed, busy)}
       noteTone="warning"
       onConfirm={onConfirm}
       onOpenChange={nextOpen => {

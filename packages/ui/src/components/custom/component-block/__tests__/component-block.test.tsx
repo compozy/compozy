@@ -401,6 +401,22 @@ describe("ComponentBlock", () => {
     const marker = container.querySelector<HTMLAnchorElement>('[data-slot="citation-marker"]');
     expect(marker?.getAttribute("aria-label")).toContain("Source 2");
   });
+
+  // UT-042
+  it("Should show the snapshot with the paused notice when live updates break", () => {
+    const { container } = render(
+      <ComponentBlock block={LINEAR_ISSUE} live={{ status: "paused" }} />
+    );
+
+    expect(screen.getByRole("heading", { name: "ENG-142 Fix login redirect" })).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
+    expect(screen.getByText("Live updates paused")).toBeInTheDocument();
+    expect(screen.queryByText("Live", { exact: true })).not.toBeInTheDocument();
+    expect(container.querySelector('[data-slot="component-block-root"]')).toHaveAttribute(
+      "data-live",
+      "paused"
+    );
+  });
 });
 
 describe("ComponentBlockNotice", () => {

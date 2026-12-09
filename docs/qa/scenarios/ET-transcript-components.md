@@ -109,11 +109,13 @@ and attribution. The integrated QA walk verifies this scenario with a live provi
    appears before a new live connection. With more than eight visible cards, confirm only the
    eight most recently visible have live sessions.
 4. Make the fixture miss three handler acknowledgement budgets. Confirm the card shows its
-   snapshot and **Live updates paused**. Reload the extension and confirm the card returns to its
-   snapshot without a notice and reconnects when it next enters the viewport.
+   snapshot and **Live updates paused**, and that it does not reconnect while it stays visible.
+   Reload the extension and confirm no notice appears. Scroll the card out of view for at least
+   10 seconds and back, and confirm it reconnects.
 5. Repeat on a linked computer with only `sessions:operate`. Confirm the handler updates the card.
    Disconnect the link, then restore it while the card remains visible. Confirm the snapshot
    appears quietly during the interruption and the live updates resume after reconnection.
 
 IT-013, IT-014, IT-027, IT-028, IT-031, and IT-032 cover the daemon and linked computer contracts.
-E2E-004 covers the visible card and circuit-breaker notice.
+E2E-004 covers the visible card and circuit-breaker notice with
+`internal/components/testdata/live-run-fixture.ts`.
