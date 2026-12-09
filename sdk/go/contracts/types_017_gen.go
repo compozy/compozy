@@ -46,6 +46,7 @@ type SessionCreateResult struct {
 }
 
 type SessionDerivationPayload struct {
+	ForkedFromMoved       bool        `json:"forked_from_moved,omitzero"`
 	Kind                  LineageKind `json:"kind"`
 	SourceSessionID       string      `json:"source_session_id"`
 	Seed                  string      `json:"seed"`

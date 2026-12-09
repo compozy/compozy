@@ -64,7 +64,10 @@ func (m *Manager) prepareDerive(
 	now := m.now().UTC()
 	firstPrompt, outcomePrompt := deriveFirstPrompt(spec)
 	seed := deriveSeedOutcome{seed: store.SessionDerivationSeedReplay, refusalReason: nativeForkReasonContinue}
-	if spec.kind == store.LineageKindFork || spec.kind == store.LineageKindSide {
+	switch {
+	case snapshot.sealedMove != nil:
+		seed.refusalReason = nativeForkReasonMoved
+	case spec.kind == store.LineageKindFork || spec.kind == store.LineageKindSide:
 		seed = m.deriveForkSeed(ctx, spec, snapshot, agentName, fork.resolved)
 	}
 	derivation := &store.SessionDerivation{

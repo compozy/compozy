@@ -94,6 +94,10 @@ type ForkSessionOpts struct {
 
 // DeriveResult is the outcome of one continue or fork, fresh or replayed from its receipt.
 type DeriveResult struct {
+	Branch                 string
+	CodeSource             string
+	ForkedFromMoved        bool
+	UncommittedUnavailable bool
 	// Child is the derived session's current read model; nil when the child was deleted.
 	Child                *Info
 	Kind                 store.LineageKind
@@ -118,7 +122,12 @@ type DeriveResult struct {
 
 // DerivePreview reports what a continue or fork of the source would carry right now.
 type DerivePreview struct {
-	MessageCount int
+	Branch                 string
+	CodeSource             string
+	ForkedFromMoved        bool
+	UncommittedUnavailable bool
+	MoveNote               string
+	MessageCount           int
 	// SourceMessageCount is the whole source transcript's message count (inherited
 	// context plus every settled turn), before any fork cut or budget bounding.
 	SourceMessageCount      int

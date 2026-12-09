@@ -108,21 +108,25 @@ func (s *Service) ImportMove(ctx context.Context, ws Workspace, in ImportInput) 
 	if err := in.step(ctx, "importing"); err != nil {
 		return Worktree{}, err
 	}
+	if err := git.importMoveBundle(ctx, in.Capture); err != nil {
+		return Worktree{}, err
+	}
+	return s.materializeMove(ctx, git, ws, commonDir, in)
+}
+
+func (g moveGit) importMoveBundle(ctx context.Context, capture MoveCapture) error {
 	// Unbundle imports the objects without updating remote-tracking or temporary refs.
-	if err := git.command(
+	if err := g.command(
 		ctx,
 		"-c",
 		"fetch.fsckObjects=true",
 		"bundle",
 		"unbundle",
-		in.Capture.BundlePath,
+		capture.BundlePath,
 	); err != nil {
-		return Worktree{}, err
+		return err
 	}
-	if err := git.validateMoveCommits(ctx, in.Capture); err != nil {
-		return Worktree{}, err
-	}
-	return s.materializeMove(ctx, git, ws, commonDir, in)
+	return g.validateMoveCommits(ctx, capture)
 }
 
 func (s *Service) materializeMove(
@@ -135,6 +139,12 @@ func (s *Service) materializeMove(
 	if in.TargetBranch != "" && in.TargetBranch != branch {
 		return Worktree{}, ErrMoveBranchRace
 	}
+	return s.materializeMoveCheckout(ctx, git, ws, commonDir, branch, in, false)
+}
+
+func (s *Service) materializeMoveCheckout(
+	ctx context.Context, git moveGit, ws Workspace, commonDir, branch string, in ImportInput, newBranch bool,
+) (_ Worktree, err error) {
 	if err := s.refuseRemovingBranch(ctx, ws.ID, branch); err != nil {
 		return Worktree{}, err
 	}
@@ -152,6 +162,9 @@ func (s *Service) materializeMove(
 	update, err := git.planMoveBranchUpdate(ctx, item, in.Capture.Head)
 	if err != nil {
 		return Worktree{}, err
+	}
+	if newBranch && update.Old != "" {
+		return Worktree{}, ErrMoveBranchRace
 	}
 	if in.BeforeBranchUpdate != nil {
 		if err := in.BeforeBranchUpdate(ctx, update); err != nil {
@@ -204,8 +217,10 @@ func (s *Service) restoreAndSetupMove(
 	if err != nil || head != in.Capture.Head || branch != moveHeadsPrefix+item.Branch {
 		return errors.Join(ErrMoveBranchRace, err)
 	}
-	if err := git.restoreMoveProjection(ctx, in.Capture, in.AfterRestoreFile); err != nil {
-		return err
+	if in.Capture.WorktreeCommit != "" {
+		if err := git.restoreMoveProjection(ctx, in.Capture, in.AfterRestoreFile); err != nil {
+			return err
+		}
 	}
 	if err := in.step(ctx, "restored"); err != nil {
 		return err

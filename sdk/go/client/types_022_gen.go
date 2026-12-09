@@ -24,6 +24,7 @@ type SessionConversationRewindResponse struct {
 
 // SessionDerivationPayload is a daemon API value.
 type SessionDerivationPayload struct {
+	ForkedFromMoved       bool        `json:"forked_from_moved,omitzero"`
 	Kind                  LineageKind `json:"kind"`
 	SourceSessionID       string      `json:"source_session_id"`
 	Seed                  string      `json:"seed"`
@@ -44,6 +45,11 @@ type SessionDeriveCutPayload struct {
 
 // SessionDerivePreviewResponse is a daemon API value.
 type SessionDerivePreviewResponse struct {
+	Branch                  string                   `json:"branch,omitempty"`
+	CodeSource              string                   `json:"code_source,omitempty"`
+	ForkedFromMoved         bool                     `json:"forked_from_moved,omitzero"`
+	UncommittedUnavailable  *bool                    `json:"uncommitted_unavailable,omitzero"`
+	MoveNote                string                   `json:"move_note,omitempty"`
 	MessageCount            int                      `json:"message_count"`
 	SourceMessageCount      int                      `json:"source_message_count"`
 	ReplayBytes             int                      `json:"replay_bytes"`
@@ -64,24 +70,28 @@ type SessionDeriveResponse struct {
 
 // SessionDerivedPayload is a daemon API value.
 type SessionDerivedPayload struct {
-	Kind                 string `json:"kind"`
-	SourceSessionID      string `json:"source_session_id"`
-	OriginAgentName      string `json:"origin_agent_name"`
-	OriginMessageID      string `json:"origin_message_id,omitempty"`
-	ThroughTurnID        string `json:"through_turn_id"`
-	Seed                 string `json:"seed"`
-	NativeState          string `json:"native_state,omitempty"`
-	ACPSessionID         string `json:"acp_session_id,omitempty"`
-	NativeForkError      string `json:"native_fork_error,omitempty"`
-	ReplayMessageCount   *int   `json:"replay_message_count,omitzero"`
-	ReplayBytes          *int   `json:"replay_bytes,omitzero"`
-	Truncated            bool   `json:"truncated"`
-	OmittedCount         int    `json:"omitted_count"`
-	SourceTurnInProgress bool   `json:"source_turn_in_progress"`
-	FirstPrompt          string `json:"first_prompt"`
-	Replayed             bool   `json:"replayed"`
-	ChildDeleted         bool   `json:"child_deleted,omitzero"`
-	ChildSessionID       string `json:"child_session_id"`
+	Branch                 string `json:"branch,omitempty"`
+	CodeSource             string `json:"code_source,omitempty"`
+	ForkedFromMoved        bool   `json:"forked_from_moved,omitzero"`
+	UncommittedUnavailable *bool  `json:"uncommitted_unavailable,omitzero"`
+	Kind                   string `json:"kind"`
+	SourceSessionID        string `json:"source_session_id"`
+	OriginAgentName        string `json:"origin_agent_name"`
+	OriginMessageID        string `json:"origin_message_id,omitempty"`
+	ThroughTurnID          string `json:"through_turn_id"`
+	Seed                   string `json:"seed"`
+	NativeState            string `json:"native_state,omitempty"`
+	ACPSessionID           string `json:"acp_session_id,omitempty"`
+	NativeForkError        string `json:"native_fork_error,omitempty"`
+	ReplayMessageCount     *int   `json:"replay_message_count,omitzero"`
+	ReplayBytes            *int   `json:"replay_bytes,omitzero"`
+	Truncated              bool   `json:"truncated"`
+	OmittedCount           int    `json:"omitted_count"`
+	SourceTurnInProgress   bool   `json:"source_turn_in_progress"`
+	FirstPrompt            string `json:"first_prompt"`
+	Replayed               bool   `json:"replayed"`
+	ChildDeleted           bool   `json:"child_deleted,omitzero"`
+	ChildSessionID         string `json:"child_session_id"`
 }
 
 // SessionEnvBindingPayload is a daemon API value.
@@ -423,20 +433,4 @@ type SessionLaterPayload struct {
 	Reason          string     `json:"reason,omitempty"`
 	ReturnAt        *time.Time `json:"return_at,omitempty"`
 	PendingMessages int        `json:"pending_messages"`
-}
-
-// SessionLineagePayload is a daemon API value.
-type SessionLineagePayload struct {
-	ParentSessionID  string                       `json:"parent_session_id,omitempty"`
-	RootSessionID    string                       `json:"root_session_id,omitempty"`
-	SpawnDepth       int                          `json:"spawn_depth"`
-	SpawnRole        string                       `json:"spawn_role,omitempty"`
-	Kind             LineageKind                  `json:"kind,omitempty"`
-	OriginMessageID  string                       `json:"origin_message_id,omitempty"`
-	OriginAgentName  string                       `json:"origin_agent_name,omitempty"`
-	TTLExpiresAt     *time.Time                   `json:"ttl_expires_at,omitempty"`
-	AutoStopOnParent bool                         `json:"auto_stop_on_parent"`
-	NotifyCreator    bool                         `json:"notify_creator"`
-	SpawnBudget      SpawnBudgetPayload           `json:"spawn_budget"`
-	PermissionPolicy SpawnPermissionPolicyPayload `json:"permission_policy"`
 }

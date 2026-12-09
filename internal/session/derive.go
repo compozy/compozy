@@ -34,6 +34,7 @@ type deriveSpec struct {
 	key             string
 	fingerprint     string
 	fences          DeriveFences
+	preview         bool
 	// relocation places the child in another profile and checkout; only the
 	// move-to-profile owner sets it, after archiving the source itself.
 	relocation *deriveRelocation
@@ -158,6 +159,20 @@ func (m *Manager) deriveSession(ctx context.Context, spec deriveSpec) (_ DeriveR
 	if err != nil {
 		return DeriveResult{}, err
 	}
+	var childCommitted bool
+	if snapshot.sealedMove != nil {
+		rollback, err := m.prepareMovedForkCheckout(ctx, snapshot.sealedMove, &prepared)
+		if err != nil {
+			return DeriveResult{}, err
+		}
+		defer func() {
+			if !childCommitted {
+				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
+				defer cancel()
+				retErr = errors.Join(retErr, rollback(cleanup))
+			}
+		}()
+	}
 	if err := ctx.Err(); err != nil {
 		return DeriveResult{}, err
 	}
@@ -179,8 +194,11 @@ func (m *Manager) deriveSession(ctx context.Context, spec deriveSpec) (_ DeriveR
 		if errors.Is(err, store.ErrSessionNotFound) {
 			err = ErrSessionNotFound
 		}
-		return m.committedDeriveFailure(ctx, derivations, spec), err
+		result := m.committedDeriveFailure(ctx, derivations, spec)
+		childCommitted = result.ChildSessionID == prepared.receipt.ChildSessionID
+		return result, err
 	}
+	childCommitted = true
 	release()
 	return m.finishDerivedChild(ctx, spec, child, &prepared)
 }
@@ -347,7 +365,7 @@ func (m *Manager) validateDeriveSource(ctx context.Context, spec deriveSpec, sna
 		if !errors.Is(err, ErrSessionArchived) {
 			return err
 		}
-		if spec.relocation == nil {
+		if spec.relocation == nil && snapshot.sealedMove == nil {
 			return deriveErr(ErrDeriveSourceArchived, "session %s is archived; unarchive it first", spec.sourceID)
 		}
 	}

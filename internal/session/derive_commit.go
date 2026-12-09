@@ -221,6 +221,8 @@ func deriveResultFromReceipt(receipt store.SessionDerivationReceipt) DeriveResul
 		ReplayBytes: outcome.ReplayBytes, Truncated: outcome.Truncated, OmittedCount: outcome.OmittedCount,
 		SourceTurnInProgress: outcome.SourceTurnInProgress, ThroughTurnID: outcome.ThroughTurnID,
 		FirstPrompt: outcome.FirstPrompt,
+		Branch:      outcome.Branch, CodeSource: outcome.CodeSource, ForkedFromMoved: outcome.ForkedFromMoved,
+		UncommittedUnavailable: outcome.UncommittedUnavailable,
 	}
 }
 

@@ -18,6 +18,7 @@ const (
 // the pending route (cleared by an explicit runtime choice), and the first-prompt state
 // change afterwards.
 type SessionDerivation struct {
+	ForkedFromMoved bool                    `json:"forked_from_moved,omitzero"`
 	Kind            LineageKind             `json:"kind"`
 	SourceSessionID string                  `json:"source_session_id"`
 	IdempotencyKey  string                  `json:"idempotency_key"`

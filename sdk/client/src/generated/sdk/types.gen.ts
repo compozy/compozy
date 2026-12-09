@@ -8805,6 +8805,7 @@ export type SessionConversationRewindResponse = {
 
 export type SessionDerivationPayload = {
   first_prompt: string;
+  forked_from_moved?: boolean;
   inherited_message_count?: number | null;
   kind: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side" | "move";
   native_fork_error?: string;
@@ -8840,8 +8841,12 @@ export type SessionDeriveErrorPayload = {
 };
 
 export type SessionDerivePreviewResponse = {
+  branch?: string;
+  code_source?: string;
   cut?: SessionDeriveCutPayload | null;
+  forked_from_moved?: boolean;
   message_count: number;
+  move_note?: string;
   native_fork_possible: boolean;
   native_fork_refusal_reason?: string;
   omitted_count: number;
@@ -8850,6 +8855,7 @@ export type SessionDerivePreviewResponse = {
   source_turn_in_progress: boolean;
   transcript: SessionTranscriptFences;
   truncated: boolean;
+  uncommitted_unavailable?: boolean | null;
 };
 
 export type SessionDeriveResponse = {
@@ -8859,9 +8865,12 @@ export type SessionDeriveResponse = {
 
 export type SessionDerivedPayload = {
   acp_session_id?: string;
+  branch?: string;
   child_deleted?: boolean;
   child_session_id: string;
+  code_source?: string;
   first_prompt: string;
+  forked_from_moved?: boolean;
   kind: string;
   native_fork_error?: string;
   native_state?: string;
@@ -8876,6 +8885,7 @@ export type SessionDerivedPayload = {
   source_turn_in_progress: boolean;
   through_turn_id: string;
   truncated: boolean;
+  uncommitted_unavailable?: boolean | null;
 };
 
 export type SessionEnvBindingPayload = {

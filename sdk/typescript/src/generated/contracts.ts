@@ -4313,6 +4313,7 @@ export interface SessionLineagePayload {
 }
 
 export interface SessionDerivationPayload {
+  forked_from_moved?: boolean;
   kind: LineageKind;
   source_session_id: string;
   seed: string;

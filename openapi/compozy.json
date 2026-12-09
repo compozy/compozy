@@ -31903,6 +31903,9 @@
           "first_prompt": {
             "type": "string"
           },
+          "forked_from_moved": {
+            "type": "boolean"
+          },
           "inherited_message_count": {
             "nullable": true,
             "type": "integer"
@@ -32036,6 +32039,12 @@
       },
       "SessionDerivePreviewResponse": {
         "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "code_source": {
+            "type": "string"
+          },
           "cut": {
             "oneOf": [
               {
@@ -32049,8 +32058,14 @@
               }
             ]
           },
+          "forked_from_moved": {
+            "type": "boolean"
+          },
           "message_count": {
             "type": "integer"
+          },
+          "move_note": {
+            "type": "string"
           },
           "native_fork_possible": {
             "type": "boolean"
@@ -32074,6 +32089,10 @@
             "$ref": "#/components/schemas/SessionTranscriptFences"
           },
           "truncated": {
+            "type": "boolean"
+          },
+          "uncommitted_unavailable": {
+            "nullable": true,
             "type": "boolean"
           }
         },
@@ -32118,14 +32137,23 @@
           "acp_session_id": {
             "type": "string"
           },
+          "branch": {
+            "type": "string"
+          },
           "child_deleted": {
             "type": "boolean"
           },
           "child_session_id": {
             "type": "string"
           },
+          "code_source": {
+            "type": "string"
+          },
           "first_prompt": {
             "type": "string"
+          },
+          "forked_from_moved": {
+            "type": "boolean"
           },
           "kind": {
             "type": "string"
@@ -32169,6 +32197,10 @@
             "type": "string"
           },
           "truncated": {
+            "type": "boolean"
+          },
+          "uncommitted_unavailable": {
+            "nullable": true,
             "type": "boolean"
           }
         },

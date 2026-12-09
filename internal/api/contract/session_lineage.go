@@ -9,6 +9,7 @@ import (
 // SessionDerivationPayload summarizes how a continued or forked session was seeded.
 // It is present only on sessions whose lineage kind is continue or fork.
 type SessionDerivationPayload struct {
+	ForkedFromMoved bool              `json:"forked_from_moved,omitzero"`
 	Kind            store.LineageKind `json:"kind"`
 	SourceSessionID string            `json:"source_session_id"`
 	Seed            string            `json:"seed"`
