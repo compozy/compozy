@@ -3,7 +3,11 @@ import { useState } from "react";
 import { useAgentCreateDialog, useAgents } from "@/systems/agent";
 import { useSessionCatalogStreams, useSessionCreateDialogController } from "@/systems/session";
 
-import { publishAttentionEdge, publishOperatorNotification } from "../lib/attention-edge-bus";
+import {
+  publishAttentionEdge,
+  publishMCPAuthGrantRejection,
+  publishOperatorNotification,
+} from "../lib/attention-edge-bus";
 import {
   useActiveWorkspace,
   useUserHomeDir,
@@ -63,6 +67,7 @@ export function useDesktopShellModel(
     enabled: continuityStreamsEnabled,
     onAttentionEdge: publishAttentionEdge,
     onOperatorNotification: publishOperatorNotification,
+    onMCPAuthGrantRejected: publishMCPAuthGrantRejection,
   });
 
   // One catalog subscription per shell; the query stays the snapshot authority

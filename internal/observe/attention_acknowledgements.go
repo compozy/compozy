@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/observe/attention"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -52,4 +53,15 @@ func (o *Observer) AcknowledgeAttentionSnapshot(
 		return errors.New("observe: attention receipt store is unavailable")
 	}
 	return store.AcknowledgeAttentionSnapshot(ctx, scope, snapshot, occurrence)
+}
+
+// ListMCPAuthGrantNotices reads the active MCP OAuth bell occurrences from their durable source.
+func (o *Observer) ListMCPAuthGrantNotices(ctx context.Context) ([]mcpauth.GrantRejection, error) {
+	reader, ok := o.registry.(interface {
+		ListMCPAuthGrantNotices(context.Context) ([]mcpauth.GrantRejection, error)
+	})
+	if !ok {
+		return nil, nil
+	}
+	return reader.ListMCPAuthGrantNotices(ctx)
 }

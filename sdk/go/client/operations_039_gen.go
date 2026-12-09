@@ -415,31 +415,11 @@ func (f StreamSessionCatalogFrame) AsAgentInstancePayload() (*AgentInstancePaylo
 	return &out, nil
 }
 
-// StreamSessionCatalog Stream session catalog changes across workspaces
-func (c *Client) StreamSessionCatalog(ctx context.Context, params StreamSessionCatalogParams) (*Stream[StreamSessionCatalogFrame], error) {
-	path := "/api/sessions/catalog-stream"
-	query := url.Values{}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
+// AsMCPAuthGrantRejectedEventPayload decodes this payload as MCPAuthGrantRejectedEventPayload.
+func (f StreamSessionCatalogFrame) AsMCPAuthGrantRejectedEventPayload() (*MCPAuthGrantRejectedEventPayload, error) {
+	var out MCPAuthGrantRejectedEventPayload
+	if err := json.Unmarshal(f.Raw, &out); err != nil {
+		return nil, err
 	}
-	if params.AllWorkspaces != nil {
-		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
-	}
-	headers := http.Header{}
-	if params.LastEventID != nil {
-		headers.Set("Last-Event-ID", *params.LastEventID)
-	}
-	if params.LastEventIDQuery != nil {
-		query.Set("last_event_id", *params.LastEventIDQuery)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return newStream[StreamSessionCatalogFrame](ctx, c, "GET", path, headers, nil, "streamSessionCatalog")
+	return &out, nil
 }

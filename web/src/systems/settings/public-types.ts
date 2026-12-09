@@ -37,6 +37,8 @@ export type {
   SettingsLayeredScope,
   SettingsMCPAuthBeginMode,
   SettingsMCPAuthBeginRequest,
+  MCPAuthNoticePayload,
+  MCPAuthNoticeTarget,
   SettingsMCPAuthBeginResponse,
   SettingsMCPAuthExchangeRequest,
   SettingsMCPAuthFilter,

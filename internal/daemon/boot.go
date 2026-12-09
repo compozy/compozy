@@ -204,6 +204,7 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 		mcpAuthRenewal:      newMCPAuthRenewalQueue(),
 		toolProjectionEpoch: mcppkg.NewProjectionEpoch(),
 	}
+	state.mcpAuthGeneration.SetGrantRejectionNotifier(state.publishMCPAuthGrantRejected)
 	cleanup := &bootCleanup{}
 	defer cleanup.run(ctx, &err)
 	defer func() {

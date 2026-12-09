@@ -179,7 +179,11 @@ func (s *Service) rejectRefresh(
 	ctx context.Context, cfg ServerConfig, generation uint64, failure *RefreshFailure, cause error,
 ) (Status, error) {
 	committed, err := s.generation.commitIfCurrent(cfg.Target, generation, true, failure, func() error {
-		return s.store.DeleteMCPAuthToken(ctx, cfg.Target)
+		rejection, err := s.deleteRejectedGrant(ctx, cfg.Target, *failure)
+		if err == nil && rejection != nil && rejection.Notify && s.generation.notifyGrantRejection != nil {
+			s.generation.notifyGrantRejection(*rejection)
+		}
+		return err
 	})
 	if err != nil {
 		return Status{}, errors.Join(cause, err)
@@ -214,8 +218,7 @@ func (s *Service) Status(ctx context.Context, cfg ServerConfig) (Status, error) 
 		if err != nil {
 			return status, err
 		}
-		failure, err := s.generation.lastRefreshFailure(cfg.Target)
-		return withRefreshFailure(status, failureForDefinition(cfg, failure)), err
+		return s.statusRefreshFailure(ctx, cfg, status)
 	})
 	return status, err
 }

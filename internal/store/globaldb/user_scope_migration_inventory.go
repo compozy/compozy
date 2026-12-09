@@ -44,6 +44,8 @@ var userScopeMigrationInventory = []string{
 	"extension_mcp_overrides",
 	"extension_installations",
 	"extension_dev_links",
+	// Rejections are created after the User-scope migration and reference registered workspaces.
+	"mcp_auth_grant_rejections",
 	"mcp_auth_tokens",
 	"mcp_server_approvals",
 	"mcp_oauth_registrations",

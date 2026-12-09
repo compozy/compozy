@@ -7380,7 +7380,7 @@ Owner: [#2192](https://github.com/compozy/compozy/issues/2192). Follow-up: [#220
   `providers` and adds opt-in `profile_providers` with an unavailable indicator. New refusals:
   `session_replaced` with `details.successor_session_id`, and `derive_source_busy` with
   `details.work`. OpenAPI and the Go and TypeScript SDKs co-ship through `make codegen`.
-- **Storage.** Additive migration `00237_schema.sql` adds `session_replacements`. Deleting the
+- **Storage.** Additive migration `00238_schema.sql` adds `session_replacements`. Deleting the
   successor removes its edge and restores the predecessor. Existing rows are unchanged (SD-013).
 - **Lifecycle.** A replaced source is frozen, read-only history. Prompts, Clear, Rewind, Goal
   start and replace, Task Run binding, monitors, reply watches, new children, Later, recursive

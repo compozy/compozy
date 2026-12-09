@@ -10296,6 +10296,7 @@ export interface components {
       item_index: number;
       kind: string;
       loop_name?: string;
+      mcp_auth?: components["schemas"]["MCPAuthNoticePayload"] | null;
       node_id?: string;
       /** Format: date-time */
       occurred_at: string;
@@ -14810,6 +14811,28 @@ export interface components {
       facets: components["schemas"]["LoopCatalogFacetsPayload"];
       loops: components["schemas"]["LoopCatalogEntryPayload"][];
       page: components["schemas"]["CountedCursorPagePayload"];
+    };
+    MCPAuthGrantRejectedEventPayload: {
+      /** Format: date-time */
+      at: string;
+      body: string;
+      mcp_auth: components["schemas"]["MCPAuthNoticePayload"];
+      occurrence_id: string;
+      profile_id: string;
+      profile_name: string;
+      title: string;
+      workspace_id: string;
+    };
+    MCPAuthNoticePayload: {
+      http_status: number;
+      oauth_error: string;
+      target: components["schemas"]["MCPAuthNoticeTarget"];
+    };
+    MCPAuthNoticeTarget: {
+      owner: string;
+      scope: string;
+      scope_id?: string;
+      server_name: string;
     };
     MCPAuthSummary: {
       issuer_url?: string;
@@ -45506,7 +45529,8 @@ export interface operations {
             | components["schemas"]["SessionCatalogEventPayload"]
             | components["schemas"]["SessionAttentionEventPayload"]
             | components["schemas"]["OperatorNotificationEventPayload"]
-            | components["schemas"]["AgentInstancePayload"];
+            | components["schemas"]["AgentInstancePayload"]
+            | components["schemas"]["MCPAuthGrantRejectedEventPayload"];
         };
       };
       /** @description Internal server error */

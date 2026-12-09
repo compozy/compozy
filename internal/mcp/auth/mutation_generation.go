@@ -17,9 +17,10 @@ func WithMutationGeneration(generation *MutationGeneration) ServiceOption {
 
 // MutationGeneration coordinates durable token mutations across Service instances.
 type MutationGeneration struct {
-	revision atomic.Uint64
-	mu       sync.Mutex
-	targets  map[string]*targetMutationGeneration
+	notifyGrantRejection func(GrantRejection)
+	revision             atomic.Uint64
+	mu                   sync.Mutex
+	targets              map[string]*targetMutationGeneration
 }
 
 type targetMutationGeneration struct {

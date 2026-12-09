@@ -80,6 +80,11 @@ func (h *BaseHandlers) bellNotificationItems(
 		return nil, err
 	}
 	items = append(items, failures...)
+	mcpAuthGrants, err := h.mcpAuthGrantNotificationItems(ctx, labels)
+	if err != nil {
+		return nil, err
+	}
+	items = append(items, mcpAuthGrants...)
 	applyBellWorkspaceLabels(items, labels)
 	return items, nil
 }

@@ -290,6 +290,7 @@ func sessionCatalogStreamOperation() OperationSpec {
 					responseBodyOf[contract.SessionAttentionEventPayload](),
 					responseBodyOf[contract.OperatorNotificationEventPayload](),
 					responseBodyOf[contract.AgentInstancePayload](),
+					responseBodyOf[contract.MCPAuthGrantRejectedEventPayload](),
 				),
 				ContentType: specContentTypeEventStream,
 			},
