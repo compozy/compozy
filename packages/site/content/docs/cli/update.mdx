@@ -7,6 +7,10 @@ description: "Check for and apply CompozyOS runtime and app updates"
 
 Check for and apply CompozyOS runtime and app updates
 
+### Synopsis
+
+Check for and apply CompozyOS runtime and app updates. Use --if-idle to apply only when the daemon already reports safe_to_stop, or --drain to close admission and wait for that status. These flags are mutually exclusive and apply only when an update is available. An unsafe status or a drain timeout exits non-zero. Use --drain-timeout only with --drain.
+
 ```
 compozy update [flags]
 ```
@@ -17,15 +21,20 @@ compozy update [flags]
 compozy update
   compozy update --check
   compozy update --cancel
+  compozy update --if-idle
+  compozy update --drain --drain-timeout 5m
   compozy update -o json
 ```
 
 ### Options
 
 ```
-      --cancel   Cancel a dormant update operation
-      --check    Check without applying updates
-  -h, --help     help for update
+      --cancel                   Cancel a dormant update operation
+      --check                    Check without applying updates
+      --drain                    Close admission and wait for the local daemon to be safe to stop
+      --drain-timeout duration   Maximum time to drain (requires --drain) (default 2m0s)
+  -h, --help                     help for update
+      --if-idle                  Apply only if the local daemon already reports safe to stop
 ```
 
 ### Options inherited from parent commands

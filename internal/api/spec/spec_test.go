@@ -483,14 +483,16 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				t.Helper()
 
 				for _, target := range []struct {
-					path string
+					path   string
+					method string
 				}{
-					{path: "/api/drain"},
-					{path: "/api/undrain"},
+					{path: "/api/drain", method: http.MethodGet},
+					{path: "/api/drain", method: http.MethodPost},
+					{path: "/api/undrain", method: http.MethodPost},
 				} {
-					operation := operationFor(t, doc, target.path, http.MethodPost)
+					operation := operationFor(t, doc, target.path, target.method)
 					response := jsonResponseSchema(t, operation, http.StatusOK)
-					assertRequired(t, response, "state")
+					assertRequired(t, response, "state", "safe_to_stop")
 					assertEnumValues(
 						t,
 						propertySchema(t, response, "state"),

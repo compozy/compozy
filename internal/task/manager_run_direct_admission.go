@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/compozy/compozy/internal/admission"
 )
 
 func (m *Service) admitQueuedRunForDirectExecution(
@@ -11,6 +13,10 @@ func (m *Service) admitQueuedRunForDirectExecution(
 	run Run,
 	actor ActorContext,
 ) (Run, Task, error) {
+	defer admission.Track(m.workAdmission)()
+	if err := m.checkNewWorkAdmission(ctx); err != nil {
+		return Run{}, Task{}, fmt.Errorf("task: admit queued run for direct execution: %w", err)
+	}
 	if err := requireWriteAuthority(actor); err != nil {
 		return Run{}, Task{}, err
 	}

@@ -54,6 +54,7 @@ func (d *Daemon) applyAutomationManagerFactoryDefault() {
 				automationpkg.WithDispatcherInstanceEvents(deps.InstanceEvents),
 				automationpkg.WithDispatcherLocalExecution(d.checkLocalExecution),
 				automationpkg.WithDispatcherSignInWait(deps.WaitForSignIn),
+				automationpkg.WithDispatcherWorkAdmission(&d.admission),
 			),
 			automationpkg.WithStore(deps.Store),
 			automationpkg.WithSessions(deps.Sessions),

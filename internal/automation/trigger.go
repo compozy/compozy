@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/admission"
 	modelpkg "github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/session"
 )
@@ -169,6 +170,7 @@ func (r WebhookRequest) Validate(path string) error {
 // TriggerEngine matches normalized activations against registered triggers and dispatches runs.
 type TriggerEngine struct {
 	localExecution func() error
+	workAdmission  admission.Checker
 	dispatcher     TriggerDispatcher
 	logger         *slog.Logger
 	now            func() time.Time

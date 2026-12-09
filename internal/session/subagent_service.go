@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -107,6 +108,7 @@ type subagentService struct {
 	worktrees          SubagentWorktrees
 	store              store.SubagentStore
 	runtime            subagentRuntime
+	workAdmission      admission.Checker
 	ctx                context.Context
 	now                func() time.Time
 	newID              IDGenerator
@@ -144,7 +146,8 @@ func NewSubagentService(db store.SubagentStore, manager *Manager, opts ...Subage
 	}
 	s := &subagentService{
 		store: db, runtime: managerSubagentRuntime{manager}, ctx: manager.fallbackLifecycleContext(),
-		now: manager.now, newID: newULIDGenerator("wake"), launch: manager.startTrackedPromptTask,
+		workAdmission: manager.workAdmission,
+		now:           manager.now, newID: newULIDGenerator("wake"), launch: manager.startTrackedPromptTask,
 		logger: manager.logger, resultLimit: func(context.Context, string) (int, error) { return 60000, nil },
 		recoveryRetryDelay: defaultSubagentRecoveryRetryDelay,
 		parents:            make(map[string]*subagentParentLock), flights: make(map[string]*subagentFlight),
