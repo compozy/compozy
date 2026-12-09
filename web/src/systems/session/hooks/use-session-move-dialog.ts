@@ -151,7 +151,7 @@ function useMoveArrival(
   queryClient: ReturnType<typeof useQueryClient>
 ) {
   const retarget = useSessionMoveRetarget(input.openInThisWindow);
-  const onArrival = useEffectEvent(() => {
+  const followMovedSession = useEffectEvent(() => {
     if (!move) return;
     const target = {
       computerId: scopeComputer(move.target.computer_id),
@@ -169,7 +169,7 @@ function useMoveArrival(
     void retarget(target);
   });
   useEffect(() => {
-    if (move?.move_id) onArrival();
+    if (move?.move_id) followMovedSession();
   }, [move?.move_id]);
 }
 

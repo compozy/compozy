@@ -259,59 +259,91 @@ function ChooseBody(
 }
 
 function MoveTransferDetails(
-  props: SessionMoveToComputerDialogViewProps & {
-    target: SessionMoveTargetRow | null;
-  }
+  props: SessionMoveToComputerDialogViewProps & { target: SessionMoveTargetRow | null }
 ) {
-  const { target } = props;
-  const targetName = target?.name ?? "the other computer";
-  const notes = props.notes ?? [];
-  const hasIgnoredNote = notes.some(note => note.kind === "ignored-not-copied");
-  const hasWriters = Boolean(props.writers && props.writers.length > 0);
-  const showTransferBlock = Boolean(props.capture) || hasWriters;
-  return showTransferBlock ? (
+  const { source, target, capture, writers = [], notes = [] } = props;
+  if (!capture && writers.length === 0) return null;
+  return (
     <div className="flex flex-col gap-4 border-t border-line-soft pt-4">
-      {props.capture ? (
-        <SessionMoveSection
-          data-testid="session-move-what-moves"
-          helpContent={
-            <>
-              Moves the conversation, unpushed commits, and uncommitted changes. This copy on{" "}
-              {props.source.name} becomes read-only.
-              {hasIgnoredNote ? " Ignored files such as .env are not copied." : ""}
-            </>
-          }
-          helpLabel="About what moves"
-          label="What moves"
-        >
-          <SessionMoveLedger capture={props.capture} />
-          {target ? (
-            <SessionMoveNotes
-              notes={notes}
-              sourceName={props.source.name}
-              targetName={targetName}
-            />
-          ) : null}
-        </SessionMoveSection>
+      {capture ? (
+        <MoveCaptureDetails
+          capture={capture}
+          notes={notes}
+          sourceName={source.name}
+          target={target}
+        />
       ) : null}
-
-      {hasWriters ? (
-        <SessionMoveSection
-          helpContent={`These stop on ${props.source.name} before the copy and do not start automatically on ${targetName}.`}
-          helpLabel="About stopped processes"
-          label="Stops before copy"
-        >
-          {props.writersNotice === "changed" ? (
-            <Alert data-testid="session-move-writers-changed" role="status" variant="warning">
-              <TriangleAlert aria-hidden="true" />
-              <AlertDescription>The running processes changed. Review them again.</AlertDescription>
-            </Alert>
-          ) : null}
-          <SessionMoveWriterList writers={props.writers!} />
-        </SessionMoveSection>
+      {writers.length > 0 ? (
+        <MoveWritersDetails
+          notice={props.writersNotice}
+          sourceName={source.name}
+          targetName={target?.name ?? "the other computer"}
+          writers={writers}
+        />
       ) : null}
     </div>
-  ) : null;
+  );
+}
+
+function MoveCaptureDetails({
+  capture,
+  notes,
+  sourceName,
+  target,
+}: {
+  capture: SessionMoveCapture;
+  notes: readonly SessionMoveNote[];
+  sourceName: string;
+  target: SessionMoveTargetRow | null;
+}) {
+  const hasIgnoredNote = notes.some(note => note.kind === "ignored-not-copied");
+  return (
+    <SessionMoveSection
+      data-testid="session-move-what-moves"
+      helpContent={
+        <>
+          Moves the conversation, unpushed commits, and uncommitted changes. This copy on{" "}
+          {sourceName} becomes read-only.
+          {hasIgnoredNote ? " Ignored files such as .env are not copied." : ""}
+        </>
+      }
+      helpLabel="About what moves"
+      label="What moves"
+    >
+      <SessionMoveLedger capture={capture} />
+      {target ? (
+        <SessionMoveNotes notes={notes} sourceName={sourceName} targetName={target.name} />
+      ) : null}
+    </SessionMoveSection>
+  );
+}
+
+function MoveWritersDetails({
+  notice,
+  sourceName,
+  targetName,
+  writers,
+}: {
+  notice?: SessionMoveWritersNotice | null;
+  sourceName: string;
+  targetName: string;
+  writers: readonly SessionMoveWriter[];
+}) {
+  return (
+    <SessionMoveSection
+      helpContent={`These stop on ${sourceName} before the copy and do not start automatically on ${targetName}.`}
+      helpLabel="About stopped processes"
+      label="Stops before copy"
+    >
+      {notice === "changed" ? (
+        <Alert data-testid="session-move-writers-changed" role="status" variant="warning">
+          <TriangleAlert aria-hidden="true" />
+          <AlertDescription>The running processes changed. Review them again.</AlertDescription>
+        </Alert>
+      ) : null}
+      <SessionMoveWriterList writers={writers} />
+    </SessionMoveSection>
+  );
 }
 
 /**

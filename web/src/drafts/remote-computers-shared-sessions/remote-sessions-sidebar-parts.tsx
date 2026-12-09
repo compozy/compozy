@@ -137,18 +137,9 @@ function RemoteSessionRowMeta({
   hideComputer: boolean;
   hideProject: boolean;
 }) {
-  const isOffline = Boolean(entry.computerOffline);
-  const attention =
-    entry.state === "attention" && !isOffline && !entry.movedTo ? entry.needsYouPhrase : undefined;
-  const showComputer = !entry.isLocal && !hideComputer;
-  const showModel = !attention && !entry.movedTo && (entry.isLocal || hideComputer);
-  const hasLeading = !hideProject || showComputer || (isOffline && hideComputer);
-  const separator = (
-    <span aria-hidden="true" className="text-faint">
-      ·
-    </span>
-  );
-
+  const hasLocation =
+    !hideProject || (hideComputer ? Boolean(entry.computerOffline) : !entry.isLocal);
+  const status = remoteSessionRowDetail(entry, hideComputer);
   return (
     <span className={SESSION_ROW_META_FRAME}>
       <span className={SESSION_ROW_WHO_FRAME}>
@@ -157,30 +148,37 @@ function RemoteSessionRowMeta({
           hideComputer={hideComputer}
           hideProject={hideProject}
         />
-        {attention && (
+        {status ? (
           <>
-            {hasLeading && separator}
-            <span className="min-w-0 truncate text-attn">{attention}</span>
-          </>
-        )}
-        {entry.movedTo ? (
-          <>
-            {hasLeading && separator}
-            <span className="inline-flex min-w-0 items-center gap-1 text-fg-2">
-              <ArrowRight aria-hidden="true" className="size-3 shrink-0 text-subtle" />
-              <span className="truncate">Moved to {entry.movedTo}</span>
-            </span>
+            {hasLocation && (
+              <span aria-hidden="true" className="text-faint">
+                ·
+              </span>
+            )}
+            {status}
           </>
         ) : null}
-        {showModel && (
-          <>
-            {hasLeading && separator}
-            <span className="min-w-0 truncate text-fg-2">{entry.model}</span>
-          </>
-        )}
       </span>
     </span>
   );
+}
+
+function remoteSessionRowDetail(entry: RemoteSessionRowEntry, hideComputer: boolean) {
+  if (entry.movedTo) {
+    return (
+      <span className="inline-flex min-w-0 items-center gap-1 text-fg-2">
+        <ArrowRight aria-hidden="true" className="size-3 shrink-0 text-subtle" />
+        <span className="truncate">Moved to {entry.movedTo}</span>
+      </span>
+    );
+  }
+  if (entry.state === "attention" && !entry.computerOffline && entry.needsYouPhrase) {
+    return <span className="min-w-0 truncate text-attn">{entry.needsYouPhrase}</span>;
+  }
+  if (entry.isLocal || hideComputer) {
+    return <span className="min-w-0 truncate text-fg-2">{entry.model}</span>;
+  }
+  return null;
 }
 
 function RemoteSessionLocation({
