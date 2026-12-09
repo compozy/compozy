@@ -46,6 +46,7 @@ func testPanelActivity(t *testing.T) {
 		t.Fatalf("node focus = %+v", view.input.selection)
 	}
 	assertFocusedPanelMessages(t, view.tree, 1, 2, 4)
+	assertActivitySheet(t, view.tree, "Messages involving api", 1)
 	sendPanelFixtureEvent(t, p, "focus", map[string]any{
 		"block": activityGraph, "edge": map[string]any{"from": "api", "to": roleLead},
 	})
@@ -53,16 +54,44 @@ func testPanelActivity(t *testing.T) {
 		t.Fatalf("edge focus = %+v", view.input.selection)
 	}
 	assertFocusedPanelMessages(t, view.tree, 1, 2)
+	assertActivitySheet(t, view.tree, "Messages where api mentioned lead", 1)
 	sendPanelFixtureEvent(t, p, "focus", map[string]any{"block": activityGraph})
 	if view.input.selection.node != "" || view.input.selection.edge.From != "" {
 		t.Fatalf("focus was not cleared: %+v", view.input.selection)
 	}
 	assertFocusedPanelMessages(t, view.tree, 1, 2, 3, 4)
+	assertActivitySheet(t, view.tree, "")
 
 	sendPanelFixtureEvent(t, p, "replay", map[string]any{"block": activityLanes, "at": at, "live": true})
 	if timeline := findSwarmPanelBlock(view.tree.Tabs, activityLanes); timeline.Playhead != nil ||
 		timeline.Spans[1].To != panelFixtureStart.Add(7*time.Second).UnixMilli() {
 		t.Fatalf("timeline did not return to live: %+v", timeline)
+	}
+}
+
+func assertActivitySheet(t *testing.T, tree contracts.Panel, title string, want ...int64) {
+	t.Helper()
+	graph := findSwarmPanelBlock(tree.Tabs, activityGraph)
+	if graph == nil {
+		t.Fatal("activity graph was missing")
+	}
+	if title == "" {
+		if len(graph.Blocks) != 0 {
+			t.Fatalf("cleared activity still showed a sheet: %+v", graph.Blocks)
+		}
+		return
+	}
+	if len(graph.Blocks) != 1 {
+		t.Fatalf("activity graph children = %+v, want one message sheet", graph.Blocks)
+	}
+	feed := graph.Blocks[0]
+	if feed.Type != "feed" || feed.Title != title || len(feed.Items) != len(want) {
+		t.Fatalf("activity sheet = %+v, want %q with messages %v", feed, title, want)
+	}
+	for i, seq := range want {
+		if number := feed.Items[i].Number; number == nil || *number != seq {
+			t.Fatalf("activity sheet items = %+v, want %v", feed.Items, want)
+		}
 	}
 }
 

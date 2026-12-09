@@ -37,3 +37,4 @@ export interface PanelBlockHost {
 }
 
 export const PanelBlockHostContext = createContext<PanelBlockHost | null>(null);
+export const PanelGraphViewContext = createContext<"graph" | "table" | null>(null);

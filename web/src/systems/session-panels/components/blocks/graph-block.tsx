@@ -20,21 +20,25 @@ import {
   type EdgeTypes,
   type NodeTypes,
 } from "@xyflow/react";
-import { useState, type CSSProperties } from "react";
+import { use, useState, type CSSProperties } from "react";
 
 import { useThemePreference } from "@/systems/theme";
 
+import { PanelGraphViewContext } from "../../contexts/panel-block-context";
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
+import { usePanelGraphSelection } from "../../hooks/use-panel-graph-selection";
+import { formatGraphWeight } from "../../lib/panel-format";
 import {
   layoutPanelGraph,
   panelGraphDensity,
+  panelGraphLinkKey,
   placePanelGraph,
   type PanelGraphLink,
   type PanelGraphSelection,
 } from "../../lib/panel-graph-layout";
 import type { PanelBlock, PanelNode } from "../../types";
-import { usePanelGraphSelection } from "../../hooks/use-panel-graph-selection";
 import { PanelGraphEdgeView, PanelGraphNodeView } from "./graph-elements";
-import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
+import { GraphMessageSheet } from "./graph-message-sheet";
 
 // The Loop editor's token mapping, so both read-only canvases share one look.
 const FLOW_TOKEN_STYLE = {
@@ -50,6 +54,27 @@ const NODE_TYPES: NodeTypes = { panelNode: PanelGraphNodeView };
 const EDGE_TYPES: EdgeTypes = { panelEdge: PanelGraphEdgeView };
 
 type GraphView = "graph" | "table";
+
+function sheetSelection(feed: PanelBlock | undefined): PanelGraphSelection | undefined {
+  const [from, to] = feed?.spans?.filter(span => span.type === "mention") ?? [];
+  if (!from?.name) return undefined;
+  return {
+    edgeKey: to?.name ? panelGraphLinkKey(from.name, to.name) : null,
+    nodeId: to?.name ? null : from.name,
+    hoveredNodeId: null,
+  };
+}
+
+function sheetMentionCount(feed: PanelBlock, links: readonly PanelGraphLink[]) {
+  const selection = sheetSelection(feed);
+  if (!selection) return 0;
+  const { nodeId, edgeKey } = selection;
+  if (edgeKey) return links.find(link => link.key === edgeKey)?.weight ?? 0;
+  return links.reduce(
+    (count, link) => count + (link.from === nodeId || link.to === nodeId ? link.weight : 0),
+    0
+  );
+}
 
 function nodeTitle(nodes: readonly PanelNode[], id: string): string {
   return nodes.find(node => node.id === id)?.title ?? id;
@@ -151,12 +176,16 @@ function SelectionLine({
  */
 export function GraphBlock({ block }: { block: PanelBlock }) {
   const { sendEvent, onOpenSession } = usePanelBlockHost();
+  const graphView = use(PanelGraphViewContext);
   const { resolvedTheme } = useThemePreference();
   const [measureRef, bounds] = useMeasure<HTMLElement>();
-  const [view, setView] = useState<GraphView>("graph");
+  const [localView, setView] = useState<GraphView>("graph");
+  const view = graphView ?? localView;
+  const feed = block.blocks?.find(child => child.type === "feed");
   const { selection, clear, selectLink, selectNode, hoverNode, onKeyDown } = usePanelGraphSelection(
     block.id,
-    sendEvent
+    sendEvent,
+    sheetSelection(feed)
   );
   const nodes = block.nodes ?? [];
   const edges = block.edges ?? [];
@@ -182,23 +211,25 @@ export function GraphBlock({ block }: { block: PanelBlock }) {
       data-slot="panel-graph-block"
       onKeyDown={onKeyDown}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <PillGroup
-          aria-label="Graph view"
-          items={[
-            { value: "graph" as const, label: "Graph" },
-            { value: "table" as const, label: "Table" },
-          ]}
-          onChange={setView}
-          size="sm"
-          value={view}
-        />
-        <span className="text-micro text-subtle tabular-nums">
-          {nodes.length} {nodes.length === 1 ? "node" : "nodes"} · {layout.links.length}{" "}
-          {layout.links.length === 1 ? "link" : "links"}
-          {layout.compact ? " · Compact" : ""}
-        </span>
-      </div>
+      {graphView ? null : (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <PillGroup
+            aria-label="Graph view"
+            items={[
+              { value: "graph" as const, label: "Graph" },
+              { value: "table" as const, label: "Table" },
+            ]}
+            onChange={setView}
+            size="sm"
+            value={view}
+          />
+          <span className="text-micro text-subtle tabular-nums">
+            {nodes.length} {nodes.length === 1 ? "node" : "nodes"} · {layout.links.length}{" "}
+            {layout.links.length === 1 ? "link" : "links"}
+            {layout.compact ? " · Compact" : ""}
+          </span>
+        </div>
+      )}
 
       {view === "table" ? (
         <GraphTable
@@ -246,12 +277,23 @@ export function GraphBlock({ block }: { block: PanelBlock }) {
         </figure>
       )}
 
-      <SelectionLine
-        links={layout.links}
-        nodes={nodes}
-        onOpenSession={onOpenSession}
-        selection={selection}
-      />
+      {feed ? (
+        <GraphMessageSheet
+          feed={feed}
+          mentionCount={sheetMentionCount(feed, layout.links)}
+          onClose={clear}
+          onName={name => {
+            if (selection.nodeId !== name && nodes.some(node => node.id === name)) selectNode(name);
+          }}
+        />
+      ) : graphView ? null : (
+        <SelectionLine
+          links={layout.links}
+          nodes={nodes}
+          onOpenSession={onOpenSession}
+          selection={selection}
+        />
+      )}
     </div>
   );
 }

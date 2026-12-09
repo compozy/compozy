@@ -3,14 +3,28 @@ import { AlertCircle, ChevronRight, Info } from "@compozy/ui/icons";
 import { useState } from "react";
 
 import { panelSignalTone } from "../../lib/panel-format";
-import type { PanelBlock } from "../../types";
+import type { PanelBlock, PanelTab } from "../../types";
+import { GraphTabs } from "./graph-tabs";
 import { PanelActionButton } from "./panel-action-button";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 
 /** `tabs` inside the tree: local tab state; the panel's root tabs belong to the frame. */
 export function TabsBlock({ block }: { block: PanelBlock }) {
-  const { renderBlocks } = usePanelBlockHost();
   const tabs = block.tabs ?? [];
+  const graphTab = tabs.find(
+    tab => tab.blocks.length === 1 && tab.blocks[0]?.type === "graph" && tab.blocks[0].table_label
+  );
+  if (
+    graphTab &&
+    tabs.some(tab => tab.blocks.some(child => child.type === "timeline" && child.replay))
+  ) {
+    return <GraphTabs graphTab={graphTab} label={block.label} tabs={tabs} />;
+  }
+  return <SectionTabs label={block.label} tabs={tabs} />;
+}
+
+function SectionTabs({ label, tabs }: { label?: string; tabs: readonly PanelTab[] }) {
+  const { renderBlocks } = usePanelBlockHost();
   const [activeId, setActiveId] = useState(tabs[0]?.id ?? "");
   const current = tabs.find(tab => tab.id === activeId) ?? tabs[0];
   if (!current) return null;
@@ -18,7 +32,7 @@ export function TabsBlock({ block }: { block: PanelBlock }) {
     <div className="flex min-w-0 flex-col" data-slot="panel-tabs-block">
       <div className="border-b border-line">
         <LaneTabs
-          ariaLabel={block.label ?? "Sections"}
+          ariaLabel={label ?? "Sections"}
           items={tabs.map(tab => ({
             value: tab.id,
             label: tab.title,

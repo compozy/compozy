@@ -76,7 +76,8 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     that the lead is first, both turn spans are present, and the graph and
     table count two mentions in that direction. Scrub between the mentions,
     verify the count drops to one, and select the link to inspect the matching
-    messages. Clear the selection and return to **Live**.
+    messages below the graph. Switch to **Table** and verify the same selection
+    and message sheet. Close the sheet and return to **Live**.
 13. Post two different-sized captures in one series and a single capture in a
     second series. In **Progress**, verify oldest-to-newest order, compare the
     two images with the pointer and arrow keys, and check the size notice.

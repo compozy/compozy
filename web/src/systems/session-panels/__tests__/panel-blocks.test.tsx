@@ -150,6 +150,70 @@ describe("graph block [UT-049]", () => {
     capturedCanvas = {};
   });
 
+  it("Should share the activity view switch and keep the focused sheet across Graph and Table", async () => {
+    const sendEvent = vi.fn();
+    const openMessages = vi.fn();
+    renderBlocks(
+      [
+        {
+          type: "tabs",
+          label: "Activity view",
+          tabs: [
+            { id: "lanes", title: "Lanes", blocks: [{ type: "timeline", replay: true }] },
+            {
+              id: "graph",
+              title: "Graph",
+              blocks: [
+                {
+                  type: "graph",
+                  id: "activity-graph",
+                  table_label: "Who mentioned whom",
+                  nodes: [
+                    { id: "lead", title: "lead" },
+                    { id: "api", title: "api" },
+                  ],
+                  edges: [{ from: "api", to: "lead", weight: 1 }],
+                  blocks: [
+                    {
+                      type: "feed",
+                      id: "activity-messages",
+                      title: "Messages where api mentioned lead",
+                      window: { first: 1, last: 1, total: 1, has_earlier: false },
+                      spans: [
+                        { type: "mention", name: "api" },
+                        { type: "mention", name: "lead" },
+                        { type: "tab", id: "messages", text: "Messages" },
+                      ],
+                      items: [{ number: 1, author: "api", text: "Ready for review." }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      { sendEvent, onTabLink: id => (id === "messages" ? openMessages : undefined) }
+    );
+
+    const views = within(screen.getByRole("group", { name: "Activity view" }));
+    expect(views.getAllByRole("button").map(button => button.textContent)).toEqual([
+      "Lanes",
+      "Graph",
+      "Table",
+    ]);
+    fireEvent.click(views.getByRole("button", { name: "Graph" }));
+    const sheet = await screen.findByRole("region", { name: "Messages where api mentioned lead" });
+    expect(within(sheet).getByText("Ready for review.")).toBeInTheDocument();
+    fireEvent.click(views.getByRole("button", { name: "Table" }));
+    expect(screen.getByRole("table", { name: "Who mentioned whom" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Messages where api mentioned lead" })).toBe(sheet);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Messages" }));
+    expect(openMessages).toHaveBeenCalledOnce();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close message list" }));
+    expect(sendEvent).toHaveBeenLastCalledWith("focus", [{ block: "activity-graph" }]);
+  });
+
   it("Should list every canvas edge in the table with the same counts", async () => {
     const sendEvent = vi.fn();
     renderBlocks(

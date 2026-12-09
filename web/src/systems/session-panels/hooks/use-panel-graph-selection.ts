@@ -11,9 +11,10 @@ const NO_SELECTION: PanelGraphSelection = { nodeId: null, edgeKey: null, hovered
  */
 export function usePanelGraphSelection(
   blockId: string | undefined,
-  sendEvent: ((handler: string, args?: readonly unknown[]) => void) | undefined
+  sendEvent: ((handler: string, args?: readonly unknown[]) => void) | undefined,
+  initialSelection = NO_SELECTION
 ) {
-  const [selection, setSelection] = useState<PanelGraphSelection>(NO_SELECTION);
+  const [selection, setSelection] = useState(initialSelection);
 
   const focus = (next: PanelGraphSelection, target: PanelFocusTarget) => {
     setSelection(next);

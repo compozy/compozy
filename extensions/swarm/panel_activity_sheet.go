@@ -1,0 +1,57 @@
+package swarm
+
+import (
+	"context"
+	"slices"
+
+	"github.com/compozy/compozy/sdk/go/contracts"
+	"github.com/compozy/compozy/sdk/go/panel"
+)
+
+const activityMessagesFeed = "activity-messages"
+
+func attachActivityMessages(
+	ctx context.Context, db *swarmStore, id string, graph *contracts.PanelBlock, selection swarmPanelSelection,
+) error {
+	if !selection.graphFocused() {
+		return nil
+	}
+	subject, ok := activityMessageSubject(graph, selection)
+	if !ok {
+		return nil
+	}
+	query := selection.messageQuery(panelMessageQuery{limit: 50})
+	if selection.replay != nil {
+		query.throughMS = &selection.replay.at
+	}
+	page, err := readPanelMessages(ctx, db, id, query)
+	if err != nil {
+		return err
+	}
+	feed := panel.Feed(activityMessagesFeed, page.window, page.items...)
+	feed.Spans = []contracts.PanelSpan{{Type: "mention", Name: subject.From}}
+	feed.Title = "Messages involving " + subject.From
+	if subject.To != "" {
+		feed.Spans = append(feed.Spans, contracts.PanelSpan{Type: "mention", Name: subject.To})
+		feed.Title = "Messages where " + subject.From + " mentioned " + subject.To
+	}
+	feed.Spans = append(feed.Spans, contracts.PanelSpan{Type: "tab", ID: messagesTab, Text: "Messages"})
+	feed.Text = "No messages recorded in the current replay window."
+	graph.Blocks = []contracts.PanelBlock{feed}
+	return nil
+}
+
+func activityMessageSubject(graph *contracts.PanelBlock, selection swarmPanelSelection) (panelMention, bool) {
+	if selection.node != "" {
+		found := slices.ContainsFunc(
+			graph.Nodes,
+			func(node contracts.PanelNode) bool { return node.ID == selection.node },
+		)
+		return panelMention{From: selection.node}, found
+	}
+	pair := selection.edge
+	found := slices.ContainsFunc(graph.Edges, func(edge contracts.PanelEdge) bool {
+		return edge.From == pair.From && edge.To == pair.To
+	})
+	return pair, found
+}

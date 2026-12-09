@@ -67,15 +67,13 @@ func panelActivityTab(
 		timeline.Playhead = &selection.replay.at
 	}
 	timeline.Range = &bounds
-	graphBlocks := []contracts.PanelBlock{graph}
-	if selection.graphFocused() {
-		graphBlocks = append(graphBlocks, panel.Text(contracts.PanelBlock{
-			Spans: []contracts.PanelSpan{{Type: "tab", ID: messagesTab, Text: "View matching messages"}},
-		}))
+	if err := attachActivityMessages(ctx, db, r.SwarmID, &graph, selection); err != nil {
+		return contracts.PanelTab{}, err
 	}
 	lanesTab := panel.Tab("lanes", "Lanes", activityLaneBlocks(&timeline, nodes)...)
-	tabs := panel.Tabs(lanesTab, panel.Tab("graph", "Graph", graphBlocks...))
+	tabs := panel.Tabs(lanesTab, panel.Tab("graph", "Graph", graph))
 	tabs.ID = "activity-views-" + r.SwarmID
+	tabs.Label = "Activity view"
 	return panel.Tab(activityTab, "Activity", tabs), nil
 }
 
