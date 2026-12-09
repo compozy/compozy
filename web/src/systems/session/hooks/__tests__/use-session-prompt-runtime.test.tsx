@@ -867,4 +867,58 @@ describe("SessionPromptRuntimeProvider hydration", () => {
     expect(input.workspaceId).toBe("ws_project_42");
     expect(input.canPrompt).toBe(true);
   });
+
+  it("Sources User-scope runtime providers from the global registry, not the rejected workspace detail", async () => {
+    // #2178 review HIGH: the backend WorkspaceReferenceGuard rejects
+    // GET /api/workspaces/@user with 400 user_scope_unsupported (locked by
+    // workspace_handlers_test.go), and the frontend treats workspace detail as
+    // project-only. A User-scope session must therefore build its provider
+    // options from the global provider registry while still saving through the
+    // @user session route.
+    const { queryClient } = createHarness();
+    const userSession: SessionPayload = {
+      ...primarySessionFixture,
+      scope: "user",
+      workspace_id: "",
+    };
+    queryClient.setQueryData<AgentPayload[]>(agentKeys.list(USER_SCOPE_SELECTOR), []);
+    queryClient.setQueryData(providerKeys.lists(), {
+      providers: [provider("claude", "authenticated"), provider("codex", "authenticated")],
+    } satisfies ProviderListResponse);
+    queryClient.setQueryData(modelCatalogKeys.allModels("all", undefined, undefined, true), {
+      models: [model("claude", "claude-sonnet-5-5"), model("codex", "gpt-6-astra")],
+    } satisfies AllModelsListResponse);
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <SessionPromptRuntimeProvider session={userSession} canPrompt>
+          {children}
+        </SessionPromptRuntimeProvider>
+      </QueryClientProvider>
+    );
+    const { result } = renderHook(
+      () => {
+        const store = useSessionPromptRuntimeContext();
+        return { store, runtime: useSessionPromptRuntime(store) };
+      },
+      { wrapper }
+    );
+
+    await waitFor(() => expect(result.current.runtime.canSelectRuntime).toBe(true));
+    expect(result.current.runtime.availabilityError).toBeNull();
+    expect(result.current.runtime.catalog.providers.map(option => option.id)).toEqual(
+      expect.arrayContaining(["claude", "codex"])
+    );
+
+    act(() => {
+      result.current.runtime.onRuntimeChange({
+        provider: "claude",
+        model: "claude-sonnet-5-5",
+        reasoning_effort: "",
+      });
+    });
+    expect(runtimeSelectionMutation.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ id: userSession.id }),
+      expect.objectContaining({ onSuccess: expect.any(Function) })
+    );
+  });
 });

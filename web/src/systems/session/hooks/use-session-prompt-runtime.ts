@@ -34,11 +34,7 @@ import {
   type RuntimeSelectorValue,
   type RuntimeModelOption,
 } from "@/systems/runtime";
-import {
-  type SessionProviderOption,
-  useWorkspace,
-  workspaceProviderToOption,
-} from "@/systems/workspace";
+import { USER_SCOPE_SELECTOR, useWorkspace, workspaceProviderToOption } from "@/systems/workspace";
 
 /** Convert the requested selection to picker intent without inventing optional ACP values. */
 function runtimeValueFromSelection(
@@ -78,23 +74,36 @@ function snapshotFromSelection(
   };
 }
 
+/** Map a global provider registry entry to the shared runtime-selector contract. */
+function globalProviderToOption(provider: ProviderSummary): RuntimeProviderOption {
+  return {
+    id: provider.name,
+    name: provider.display_name?.trim() || provider.name,
+    ...(provider.runtime_strategy ? { runtime_strategy: provider.runtime_strategy } : {}),
+  };
+}
+
 /**
- * Combine workspace provider availability with the profile inventory's auth and enabled state.
- * The workspace list is not profile-scoped, so the inventory marks a profile-disabled provider
- * there; a session still bound to a provider the workspace dropped gets it back, marked disabled.
- * The picker shows a disabled provider only as the current value and refuses new picks.
+ * Overlay the global provider inventory's auth and enabled state onto the
+ * selectable provider options. The source list (workspace config or the global
+ * registry for User scope) is not profile-scoped, so the inventory marks a
+ * profile-disabled provider there; a session still bound to a provider the
+ * source list dropped gets it back, marked disabled. The picker shows a disabled
+ * provider only as the current value and refuses new picks.
  */
-function runtimeProviderOptions(
-  providers: SessionProviderOption[] | undefined,
+function withProviderInventory(
+  baseOptions: RuntimeProviderOption[],
   globalProviders: ProviderSummary[] | undefined,
   selectedProvider: string
 ): RuntimeProviderOption[] {
   const inventory = new Map((globalProviders ?? []).map(provider => [provider.name, provider]));
-  const options: RuntimeProviderOption[] = (providers ?? []).map(provider => {
-    const summary = inventory.get(provider.name);
+  const options: RuntimeProviderOption[] = baseOptions.map(option => {
+    const summary = inventory.get(option.id);
     return {
-      ...workspaceProviderToOption(provider),
-      needs_auth: summary ? providerNeedsAuth(summary.auth_status?.state) : false,
+      ...option,
+      needs_auth: summary
+        ? providerNeedsAuth(summary.auth_status?.state)
+        : (option.needs_auth ?? false),
       ...(summary && !isProviderEnabled(summary) ? { disabled: true } : {}),
     };
   });
@@ -130,7 +139,15 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
   const runtimeSelectionController = useRef<AbortController | null>(null);
   const queuedSelection = useRef<{ value: RuntimeSelectorValue; speed: RuntimeSpeed } | null>(null);
   const { applyNotice, setApplyTarget } = useRuntimeApplyNotice();
-  const workspace = useWorkspace(input.workspaceId, { enabled: input.canPrompt, computerId });
+  // User-scope sessions have no registered workspace detail: the backend guard
+  // rejects GET /api/workspaces/@user (user_scope_unsupported) and workspace
+  // detail is project-only in the frontend. Their provider options come from the
+  // global registry; session-scoped routes (runtime save, agents) still use @user.
+  const isUserScope = input.workspaceId === "" || input.workspaceId === USER_SCOPE_SELECTOR;
+  const workspace = useWorkspace(input.workspaceId, {
+    enabled: input.canPrompt && !isUserScope,
+    computerId,
+  });
   const globalProviders = useProviders({ computerId });
   const agents = useAgents(input.workspaceId, {
     enabled: input.canPrompt,
@@ -159,8 +176,11 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
     },
     []
   );
-  const providers = runtimeProviderOptions(
-    workspace.data?.providers,
+  const baseProviderOptions = isUserScope
+    ? (globalProviders.data?.providers ?? []).map(globalProviderToOption)
+    : (workspace.data?.providers ?? []).map(workspaceProviderToOption);
+  const providers = withProviderInventory(
+    baseProviderOptions,
     globalProviders.data?.providers,
     value.provider
   );
