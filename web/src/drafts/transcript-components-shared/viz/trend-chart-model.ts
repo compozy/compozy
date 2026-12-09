@@ -1,13 +1,10 @@
 /**
- * Pure layout, interaction, and series math for `TrendChart`, plus its two state hooks.
+ * Pure layout, interaction, and series math for `TrendChart`. Its state hooks live in `../hooks`.
  * Split from `trend-chart.tsx` so the component stays a thin composition of plot layers.
  */
-import { useLayoutEffect, useRef, useState } from "react";
-
 import type { ChartSeries } from "../types";
 import {
   buildSeriesShapes,
-  computeTooltipNudge,
   resolveSeriesColor,
   type ChartGeometry,
   type SeriesPathShapes,
@@ -253,50 +250,4 @@ export function seriesShapesFor(
 ): SeriesPathShapes[] {
   const xOf = makeXOf(bars, count);
   return geo.ys.map(ys => buildSeriesShapes(ys, xOf, geo.zero));
-}
-
-/**
- * Hovered/focused point. `cur` keeps the last shown index after the pointer leaves, so the
- * tooltip fades out in place.
- */
-export function useActiveIndex(empty: boolean, count: number) {
-  const [hover, setHover] = useState<number | null>(null);
-  const [shownIndex, setShownIndex] = useState(0);
-  const active = empty ? null : hover;
-  if (active !== null && active !== shownIndex) setShownIndex(active);
-  const cur = Math.min(shownIndex, Math.max(0, count - 1));
-  return { active, cur, setHover };
-}
-
-/** Measures the tooltip after layout and nudges it back inside the chart root. */
-export function useTooltipNudge(options: {
-  active: number | null;
-  xPercent: number;
-  flip: boolean;
-  tagged: boolean;
-}) {
-  const { active, xPercent, flip, tagged } = options;
-  const rootRef = useRef<HTMLDivElement>(null);
-  const plotRef = useRef<HTMLDivElement>(null);
-  const tipRef = useRef<HTMLDivElement>(null);
-  const [nudge, setNudge] = useState(0);
-
-  useLayoutEffect(() => {
-    const root = rootRef.current;
-    const plot = plotRef.current;
-    const tip = tipRef.current;
-    if (!root || !plot || !tip || active === null) return;
-    const next = computeTooltipNudge({
-      rootRect: root.getBoundingClientRect(),
-      plotRect: plot.getBoundingClientRect(),
-      tipWidth: tip.offsetWidth,
-      xPercent,
-      flip,
-      gap: tagged ? 8 : 14,
-      margin: tagged ? 0 : 4,
-    });
-    if (next !== nudge) setNudge(next);
-  });
-
-  return { rootRef, plotRef, tipRef, nudge };
 }

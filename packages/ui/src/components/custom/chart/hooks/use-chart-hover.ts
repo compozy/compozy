@@ -40,6 +40,9 @@ export function useChartHover(count: number, bars: boolean, empty: boolean) {
     cur: Math.min(point.shown, Math.max(0, count - 1)),
     onKeyDown,
     onPointer,
+    onPointerLeave: (event: PointerEvent<HTMLDivElement>) => {
+      if (event.pointerType === "mouse") inspect(null);
+    },
     clear: () => inspect(null),
   };
 }

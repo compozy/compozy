@@ -102,24 +102,38 @@ function LeadSlot({ lead, check }: { lead?: ListLead; check: boolean }) {
   }
 }
 
+function deltaToneClass(tone: ListTrailing["tone"], good: boolean | null | undefined): string {
+  if (tone) return TONE_TEXT_CLASS[blockTone(tone)];
+  if (good === true) return "text-success";
+  if (good === false) return "text-destructive";
+  return "text-subtle";
+}
+
+function trailingToneClass(tone: ListTrailing["tone"], strong: boolean): string {
+  if (tone) return TONE_TEXT_CLASS[blockTone(tone)];
+  return strong ? "text-fg-strong" : "text-muted-foreground";
+}
+
+function DeltaTrailing({ trailing, value }: { trailing: ListTrailing; value: number }) {
+  const delta = signedDelta(value, 0, trailing.format ?? "number");
+  return (
+    <span
+      className={cn(
+        "text-small-body leading-5 font-medium whitespace-nowrap",
+        deltaToneClass(trailing.tone, delta?.good)
+      )}
+    >
+      {delta?.text ?? "0"}
+    </span>
+  );
+}
+
 function TrailingValue({ trailing }: { trailing: ListTrailing }) {
   if (trailing.kind === "badge") {
     return <BadgeNodeView label={String(trailing.value)} tone={blockTone(trailing.tone)} />;
   }
   if (trailing.kind === "delta" && typeof trailing.value === "number") {
-    const delta = signedDelta(trailing.value, 0, trailing.format ?? "number");
-    const toneClass = trailing.tone
-      ? TONE_TEXT_CLASS[blockTone(trailing.tone)]
-      : delta?.good === true
-        ? "text-success"
-        : delta?.good === false
-          ? "text-destructive"
-          : "text-subtle";
-    return (
-      <span className={cn("text-small-body leading-5 font-medium whitespace-nowrap", toneClass)}>
-        {delta?.text ?? "0"}
-      </span>
-    );
+    return <DeltaTrailing trailing={trailing} value={trailing.value} />;
   }
   const strong = trailing.kind === "value" || trailing.kind === "delta";
   return (
@@ -127,11 +141,7 @@ function TrailingValue({ trailing }: { trailing: ListTrailing }) {
       className={cn(
         "text-small-body leading-5 whitespace-nowrap",
         strong ? "font-medium" : "",
-        trailing.tone
-          ? TONE_TEXT_CLASS[blockTone(trailing.tone)]
-          : strong
-            ? "text-fg-strong"
-            : "text-muted-foreground"
+        trailingToneClass(trailing.tone, strong)
       )}
     >
       {formatBlockValue(trailing.value, trailing.format)}

@@ -7,31 +7,14 @@
  *   signal tone only when a series explicitly carries that state or exceeds `limit`.
  * - Zero first-view draw/grow animation; overlays live in `./trend-chart-overlays`.
  */
-import { useId, useMemo, type KeyboardEvent, type PointerEvent } from "react";
-
 import { cn } from "@compozy/ui";
 
+import { useTrendChart } from "../hooks/use-trend-chart";
 import type { ChartSeries, NumericFormat } from "../types";
-import { computeTrendGeometry, limitToneColor } from "./chart-helpers";
-import { formatMetricValue, safeFormat } from "./format";
 import {
   barSlot,
-  directLabelsFor,
-  keyboardTarget,
-  leadRow,
   leadYFor,
-  limitYFor,
-  makeXOf,
-  plotHeightFor,
-  pointerIndex,
-  resolveAxes,
-  seriesColors,
-  seriesShapesFor,
-  seriesValues,
   tooltipHead,
-  tooltipRows,
-  useActiveIndex,
-  useTooltipNudge,
   type TrendLimit,
   type TrendVariant,
 } from "./trend-chart-model";
@@ -79,53 +62,49 @@ export function TrendChart({
   emptyText = "No data yet",
   className,
 }: TrendChartProps) {
-  const uid = useId().replace(/:/gu, "");
-  const { spark, bars, showX, showY, tagged } = resolveAxes(variant, axis);
-  const count = labels.length;
-
-  const fmt = (n: number) => safeFormat(v => formatMetricValue(v, format, { unit }), n);
-  const yAxisFormat = axisFormat ?? format;
-  const axisFmt = (n: number) =>
-    safeFormat(v => formatMetricValue(v, yAxisFormat, { compactAxis: true }), n);
-
-  const vals = useMemo(() => seriesValues(series, count), [series, count]);
-  const colors = useMemo(() => seriesColors(series, variant), [series, variant]);
-  const geo = useMemo(
-    () => computeTrendGeometry({ values: vals, variant, zero, limitValue: limit?.value }),
-    [vals, variant, zero, limit?.value]
-  );
-  const xOf = makeXOf(bars, count);
-  const shapes = useMemo(() => seriesShapesFor(geo, bars, count), [geo, bars, count]);
-
-  const { active, cur, setHover } = useActiveIndex(geo.empty, count);
-  const flip = xOf(cur) > 50;
-  const { rootRef, plotRef, tipRef, nudge } = useTooltipNudge({
-    active,
-    xPercent: xOf(cur),
-    flip,
+  const {
+    uid,
+    spark,
+    bars,
+    showX,
+    showY,
     tagged,
+    count,
+    fmt,
+    axisFmt,
+    vals,
+    colors,
+    geo,
+    xOf,
+    shapes,
+    active,
+    cur,
+    setHover,
+    xPercent,
+    flip,
+    rootRef,
+    plotRef,
+    tipRef,
+    directLabels,
+    onKeyDown,
+    hoverAt,
+    limitY,
+    overColor,
+    rows,
+    lead,
+    plotHeight,
+  } = useTrendChart({
+    labels,
+    series,
+    variant,
+    format,
+    axisFormat,
+    unit,
+    height,
+    axis,
+    zero,
+    limit,
   });
-
-  const directLabels = useMemo(
-    () => directLabelsFor({ bars, spark, geo, series, colors }),
-    [bars, spark, geo, series, colors]
-  );
-
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (count === 0 || geo.empty) return;
-    const next = keyboardTarget(e.key, active, count);
-    if (next === undefined) return;
-    setHover(next);
-    e.preventDefault();
-  };
-  const hoverAt = (e: PointerEvent<HTMLDivElement>) =>
-    setHover(pointerIndex(e.clientX, e.currentTarget.getBoundingClientRect(), bars, count));
-
-  const limitY = limitYFor(spark, limit, geo);
-  const overColor = limitToneColor("warning");
-  const rows = tooltipRows(series, colors, vals, cur);
-  const lead = leadRow(rows);
-  const plotHeight = plotHeightFor(height, spark);
   const hasEndLabels = directLabels.length > 0;
 
   return (
@@ -192,7 +171,7 @@ export function TrendChart({
               series,
               shapes,
               spark,
-              xPercent: xOf(cur),
+              xPercent,
               ys: geo.ys,
             }}
           />
@@ -206,11 +185,10 @@ export function TrendChart({
               lead={lead}
               leadY={leadYFor(lead, geo, cur)}
               limit={limit}
-              nudge={nudge}
               rows={rows}
               tagged={tagged}
               tipRef={tipRef}
-              xPercent={xOf(cur)}
+              xPercent={xPercent}
             />
           ) : null}
         </TrendPlotSurface>

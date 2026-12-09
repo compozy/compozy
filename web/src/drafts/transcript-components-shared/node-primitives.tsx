@@ -31,7 +31,8 @@ import type {
   TranscriptTone,
 } from "./types";
 import { ProgressMeterView } from "./viz/progress-meter";
-import { InlineCitationMarker, useSourcesContext } from "./viz/sources-node";
+import { useSourcesContext } from "./hooks/use-sources-context";
+import { InlineCitationMarker } from "./viz/sources-node";
 
 export { StatNodeView, StatStripView } from "./stat-node";
 
@@ -135,7 +136,7 @@ export function TextNodeView({
 
 const MARKDOWN_CLAMP_CHARS = 380;
 const MARKDOWN_CLAMP_LINES = 6;
-const CITATION_RE = /\[(\d+)\]/gu;
+const CITATION_RE = /\[(\d+)\]/u;
 
 function shouldClampMarkdown(content: string, truncated?: boolean): boolean {
   if (truncated) return true;
@@ -154,26 +155,28 @@ function inlineTokens(line: string): { token: string; start: number }[] {
   return tokens;
 }
 
+/** Renders one line of cited prose: `[n]` markers, bold runs, and plain text. */
+function renderInlineTokens(line: string) {
+  return inlineTokens(line).map(({ token, start }) => {
+    const citeMatch = /^\[(\d+)\]$/u.exec(token);
+    if (citeMatch) {
+      return <InlineCitationMarker key={start} num={Number(citeMatch[1])} />;
+    }
+    const boldMatch = /^\*\*([^*]+)\*\*$/u.exec(token);
+    if (boldMatch) {
+      return (
+        <strong className="font-medium text-fg-strong" key={start}>
+          {boldMatch[1]}
+        </strong>
+      );
+    }
+    return <Fragment key={start}>{token}</Fragment>;
+  });
+}
+
 /** Renders bold `**text**` and inline `[n]` citations linked to sibling `sources` (`cited-answer-clean`). */
 function CitedProseBlock({ content }: { content: string }) {
   const paragraphs = content.split(/\n{2,}/u).filter(p => p.trim().length > 0);
-
-  const renderInline = (line: string) =>
-    inlineTokens(line).map(({ token, start }) => {
-      const citeMatch = /^\[(\d+)\]$/u.exec(token);
-      if (citeMatch) {
-        return <InlineCitationMarker key={start} num={Number(citeMatch[1])} />;
-      }
-      const boldMatch = /^\*\*([^*]+)\*\*$/u.exec(token);
-      if (boldMatch) {
-        return (
-          <strong className="font-medium text-fg-strong" key={start}>
-            {boldMatch[1]}
-          </strong>
-        );
-      }
-      return <Fragment key={start}>{token}</Fragment>;
-    });
 
   return (
     <div className="flex flex-col gap-2.5 text-small-body leading-5 text-fg-2">
@@ -185,7 +188,7 @@ function CitedProseBlock({ content }: { content: string }) {
             <ul className="m-0 flex list-disc flex-col gap-1.5 pl-4" key={pIdx}>
               {lines.map((line, lIdx) => (
                 <li className="[overflow-wrap:anywhere]" key={lIdx}>
-                  {renderInline(line.trim().slice(2))}
+                  {renderInlineTokens(line.trim().slice(2))}
                 </li>
               ))}
             </ul>
@@ -193,7 +196,7 @@ function CitedProseBlock({ content }: { content: string }) {
         }
         return (
           <p className="m-0 [overflow-wrap:anywhere]" key={pIdx}>
-            {renderInline(paragraph)}
+            {renderInlineTokens(paragraph)}
           </p>
         );
       })}
@@ -205,7 +208,6 @@ function CitedProseBlock({ content }: { content: string }) {
 export function MarkdownNodeView({ content, truncated }: MarkdownNode["props"]) {
   const sourcesCtx = useSourcesContext();
   const hasCitations = Boolean(sourcesCtx && CITATION_RE.test(content));
-  CITATION_RE.lastIndex = 0;
 
   const clampable = !hasCitations && shouldClampMarkdown(content, truncated);
   const [expanded, setExpanded] = useState(false);

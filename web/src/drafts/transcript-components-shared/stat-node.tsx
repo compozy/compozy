@@ -9,17 +9,17 @@
  * - `size="md"` (20 px weight-500 `tabular-nums`, optional 14 px icon + sparkline).
  * - Live motion: numeric values roll smoothly over 720 ms ONLY on subsequent updates, never on mount.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { Metric, cn, type MetricTone } from "@compozy/ui";
 
 import { TranscriptTokenIcon } from "./extension-mark";
+import { useRollingStatText } from "./hooks/use-rolling-stat-text";
 import type { GoodWhen, NumericFormat, StatNode, TranscriptTone } from "./types";
 import {
   computeDeltaFromPrevious,
   formatMetricValue,
   isFiniteNumber,
-  prefersReducedMotion,
   safeFormat,
 } from "./viz/format";
 import { TrendChart } from "./viz/trend-chart";
@@ -31,8 +31,6 @@ const METRIC_TONE: Record<TranscriptTone, MetricTone> = {
   warning: "warning",
   danger: "destructive",
 };
-
-const ROLL_DURATION_MS = 720;
 
 interface ParsedDelta {
   direction: "up" | "down" | "flat";
@@ -110,75 +108,6 @@ function formatStatValue(value: string | number, format?: NumericFormat, unit?: 
     return "—";
   }
   return unit ? `${trimmed}\u00a0${unit}` : trimmed;
-}
-
-const NUMBER_TOKEN_RE = /\d[\d,]*(?:\.\d+)?/gu;
-
-function interpolateStatString(from: string, to: string, t: number): string | null {
-  const fromMatches = [...from.matchAll(NUMBER_TOKEN_RE)];
-  const toMatches = [...to.matchAll(NUMBER_TOKEN_RE)];
-  if (fromMatches.length === 0 || fromMatches.length !== toMatches.length) return null;
-
-  const fromSkeleton = from.replace(NUMBER_TOKEN_RE, "#");
-  const toSkeleton = to.replace(NUMBER_TOKEN_RE, "#");
-  if (fromSkeleton !== toSkeleton) return null;
-
-  let index = 0;
-  return to.replace(NUMBER_TOKEN_RE, match => {
-    const startRaw = fromMatches[index]![0];
-    index += 1;
-    const startNum = Number(startRaw.replace(/,/gu, ""));
-    const endNum = Number(match.replace(/,/gu, ""));
-    if (!Number.isFinite(startNum) || !Number.isFinite(endNum)) return match;
-    const current = startNum + (endNum - startNum) * t;
-    const decimalPart = match.split(".")[1];
-    const hasComma = match.includes(",");
-    if (decimalPart) {
-      const fixed = current.toFixed(decimalPart.length);
-      return hasComma ? Number(fixed).toLocaleString("en-US") : fixed;
-    }
-    const rounded = Math.round(current);
-    return hasComma ? rounded.toLocaleString("en-US") : String(rounded);
-  });
-}
-
-function useRollingStatText(formatted: string): { display: string; swapKey: number } {
-  const prevRef = useRef(formatted);
-  const [display, setDisplay] = useState(formatted);
-  const [swapKey, setSwapKey] = useState(0);
-
-  useEffect(() => {
-    const previous = prevRef.current;
-    if (previous === formatted) return;
-    prevRef.current = formatted;
-
-    if (prefersReducedMotion()) {
-      setDisplay(formatted);
-      return;
-    }
-
-    if (interpolateStatString(previous, formatted, 0.5) === null) {
-      setDisplay(formatted);
-      setSwapKey(k => k + 1);
-      return;
-    }
-
-    const startTime = performance.now();
-    let frameId = 0;
-    const step = (now: number) => {
-      const progress = Math.min(1, (now - startTime) / ROLL_DURATION_MS);
-      const eased = 1 - (1 - progress) ** 3;
-      const next = interpolateStatString(previous, formatted, eased);
-      setDisplay(next ?? formatted);
-      if (progress < 1) {
-        frameId = window.requestAnimationFrame(step);
-      }
-    };
-    frameId = window.requestAnimationFrame(step);
-    return () => window.cancelAnimationFrame(frameId);
-  }, [formatted]);
-
-  return { display, swapKey };
 }
 
 function resolveDelta(props: StatNode["props"]): ParsedDelta | null {

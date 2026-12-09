@@ -5,13 +5,10 @@
  * hover dim (`opacity-35`) with clamped breakdown popover, keyboard navigation, and toggleable
  * legend chips (never hiding the last visible series). Zero first-view grow animation.
  */
-import { useMemo, useState, type KeyboardEvent } from "react";
-
 import { cn } from "@compozy/ui";
 
+import { useStackedChart } from "../hooks/use-stacked-chart";
 import type { ChartSeries, NumericFormat } from "../types";
-import { resolveStackedColor } from "./chart-helpers";
-import { formatMetricValue, isFiniteNumber, niceMax, safeFormat } from "./format";
 
 export interface StackedChartProps {
   labels: readonly string[];
@@ -36,68 +33,23 @@ export function StackedChart({
   emptyText = "No data yet",
   className,
 }: StackedChartProps) {
-  const [hidden, setHidden] = useState<ReadonlySet<number>>(() => new Set());
-  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
-
-  const colors = useMemo(() => series.map((s, i) => resolveStackedColor(s, i)), [series]);
-
-  const fmt = (n: number) => safeFormat(v => formatMetricValue(v, format, { unit }), n);
-  const axisFmt = (n: number) =>
-    safeFormat(v => formatMetricValue(v, axisFormat ?? format, { compactAxis: true }), n);
-
-  const columns = useMemo(
-    () =>
-      labels.map((label, colIndex) => {
-        const parts = series.map((s, seriesIndex) => {
-          const raw = s.values[colIndex];
-          const val = isFiniteNumber(raw) && raw > 0 ? raw : 0;
-          return {
-            index: seriesIndex,
-            label: s.label,
-            value: hidden.has(seriesIndex) ? 0 : val,
-            color: colors[seriesIndex]!,
-          };
-        });
-        const total = parts.reduce((sum, p) => sum + p.value, 0);
-        return {
-          label,
-          tipLabel: tooltipLabels?.[colIndex] ?? label,
-          parts,
-          total,
-        };
-      }),
-    [labels, tooltipLabels, series, hidden, colors]
-  );
-
-  const maxVal = Math.max(0, ...columns.map(c => c.total));
-  const empty = columns.length === 0 || maxVal <= 0;
-  const axisMax = empty ? 1 : niceMax(maxVal);
-  const ticks = [axisMax, axisMax / 2, 0];
-
-  const toggleSeries = (index: number) => {
-    setHidden(prev => {
-      const next = new Set(prev);
-      if (next.has(index)) {
-        next.delete(index);
-      } else if (next.size < series.length - 1) {
-        next.add(index);
-      }
-      return next;
-    });
-  };
-
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (empty) return;
-    const from = hoverIndex ?? -1;
-    if (e.key === "ArrowRight") setHoverIndex(Math.min(columns.length - 1, from + 1));
-    else if (e.key === "ArrowLeft") setHoverIndex(Math.max(0, from <= 0 ? 0 : from - 1));
-    else if (e.key === "Escape") setHoverIndex(null);
-    else return;
-    e.preventDefault();
-  };
-
-  const hovered = hoverIndex !== null ? (columns[hoverIndex] ?? null) : null;
-  const flipTip = hoverIndex !== null && (hoverIndex + 0.5) / Math.max(1, columns.length) > 0.5;
+  const {
+    hidden,
+    setHidden,
+    hoverIndex,
+    setHoverIndex,
+    colors,
+    columns,
+    fmt,
+    axisFmt,
+    empty,
+    axisMax,
+    ticks,
+    toggleSeries,
+    onKeyDown,
+    hovered,
+    flipTip,
+  } = useStackedChart({ labels, tooltipLabels, series, format, axisFormat, unit });
 
   return (
     <div

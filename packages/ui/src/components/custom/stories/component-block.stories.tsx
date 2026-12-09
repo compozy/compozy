@@ -11,8 +11,6 @@ import type { ComponentBlockErrorCode, ComponentProvenance } from "../component-
 import { SentryMark, StripeMark } from "./component-block-brand-marks";
 import {
   BARE_STACK,
-  BREAKDOWN_AND_LIST,
-  CHARTS,
   DRAFT,
   LINEAR_ISSUE,
   PROGRESS,
@@ -20,8 +18,8 @@ import {
   STATS,
   TABLE,
   TEXT_AND_MEDIA,
-  TIMELINE_AND_GALLERY,
 } from "./component-block-fixtures";
+import { BREAKDOWN_AND_LIST, CHARTS, TIMELINE_AND_GALLERY } from "./component-block-viz-fixtures";
 
 const ALL_KINDS = ["tool", "url", "copy", "navigate", "prompt_session", "handler"] as const;
 

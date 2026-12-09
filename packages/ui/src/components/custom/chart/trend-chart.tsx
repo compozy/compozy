@@ -13,14 +13,17 @@ import type { ChartLimit, PlotSeries } from "./chart-types";
 import { useChartHover } from "./hooks/use-chart-hover";
 import { useTooltipNudge } from "./hooks/use-tooltip-nudge";
 import { TrendXAxis, TrendYAxis } from "./trend-chart-axes";
-import { buildTrendModel, tooltipRows } from "./trend-chart-model";
-import { TrendBars, TrendLines, TrendLonePoints } from "./trend-chart-marks";
 import {
-  TrendDirectLabels,
-  TrendHoverMarker,
-  TrendLimitLine,
-  TrendTooltip,
-} from "./trend-chart-overlays";
+  buildTrendModel,
+  plotAriaLabel,
+  tooltipLead,
+  tooltipRows,
+  trendAxes,
+  trendPlotHeight,
+  trendPointer,
+} from "./trend-chart-model";
+import { TrendDirectLabels, TrendTooltip } from "./trend-chart-overlays";
+import { TrendPlotGuides, TrendPlotMarks } from "./trend-chart-plot";
 
 export interface TrendChartProps {
   labels: readonly string[];
@@ -55,19 +58,19 @@ export function TrendChart({
 }: TrendChartProps) {
   const model = buildTrendModel({ labels, series, variant, zero, limit });
   const { spark, bars, geo, count } = model;
-  const showY = axis === undefined ? !spark : axis === true;
-  const showX = axis === undefined ? !spark : axis === true || axis === "x";
-  const tagged = spark || (!showX && !showY);
+  const { showX, showY, tagged } = trendAxes(axis, spark);
   const hover = useChartHover(count, bars, geo.empty);
-  const xPercent = model.xs[hover.cur] ?? 50;
-  const flip = xPercent > 50;
-  const refs = useTooltipNudge({ active: hover.active !== null, xPercent, flip, tagged });
+  const { xPercent, flip, head } = trendPointer(model, labels, hover.cur);
+  const { rootRef, plotRef, tipRef } = useTooltipNudge({
+    active: hover.active !== null,
+    xPercent,
+    flip,
+    tagged,
+  });
 
   const rows = tooltipRows(series, model, hover.cur);
-  const lead =
-    rows.find(row => !row.previous && row.value !== null) ?? rows.find(row => row.value !== null);
-  const leadY = lead ? (geo.ys[lead.index]?.[hover.cur] ?? 50) : 50;
-  const sizing = plotSizing(height ?? (spark ? 36 : 152));
+  const { lead, leadY } = tooltipLead(rows, model, hover.cur);
+  const sizing = plotSizing(trendPlotHeight(height, spark));
   const hasEndLabels = model.directLabels.length > 0;
 
   return (
@@ -82,17 +85,13 @@ export function TrendChart({
       )}
       data-slot="chart"
       data-variant={variant}
-      ref={refs.rootRef}
+      ref={rootRef}
     >
       {showY ? <TrendYAxis axisFormat={axisFormat} geo={geo} /> : null}
 
       <div className={cn("relative min-w-0", hasEndLabels && "pr-16 @[360px]/chart:pr-20")}>
         <div
-          aria-label={
-            geo.empty
-              ? `${label}: ${emptyText}`
-              : `${label}. Use the left and right arrow keys to inspect points.`
-          }
+          aria-label={plotAriaLabel(label, emptyText, geo.empty, "points")}
           className={cn(
             "relative min-w-0 touch-pan-y rounded-xs outline-none focus-visible:shadow-focus-ring",
             geo.empty ? "cursor-default" : "cursor-crosshair",
@@ -101,84 +100,38 @@ export function TrendChart({
           onBlur={hover.clear}
           onKeyDown={hover.onKeyDown}
           onPointerDown={hover.onPointer}
-          onPointerLeave={event => {
-            if (event.pointerType === "mouse") hover.clear();
-          }}
+          onPointerLeave={hover.onPointerLeave}
           onPointerMove={hover.onPointer}
-          ref={refs.plotRef}
+          ref={plotRef}
           role="group"
           style={sizing.plotStyle}
           tabIndex={geo.empty ? undefined : 0}
         >
-          {!spark && (showX || showY) ? (
-            <>
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-0 border-t border-viz-grid"
-              />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-viz-grid"
-              />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-full border-t border-viz-grid"
-              />
-            </>
-          ) : null}
-          {!spark && geo.min < 0 && geo.max > 0 ? (
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 border-t border-line-strong"
-              style={{ top: `${geo.zero}%` }}
-            />
-          ) : null}
-          {model.limitY !== null && limit ? (
-            <TrendLimitLine label={limit.label} limitY={model.limitY} />
-          ) : null}
-
-          {geo.empty ? (
-            <p className="absolute top-1/2 left-1/2 m-0 max-w-full -translate-x-1/2 -translate-y-1/2 truncate bg-card px-2.5 text-center text-meta text-subtle">
-              {emptyText}
-            </p>
-          ) : bars ? (
-            <TrendBars active={hover.active} limit={limit} model={model} series={series} />
-          ) : (
-            <TrendLines
-              label={label}
-              model={model}
-              series={series}
-              variant={variant === "bar" ? "line" : variant}
-            />
-          )}
-
-          {!bars && !geo.empty ? (
-            <>
-              <TrendLonePoints model={model} series={series} />
-              <TrendHoverMarker
-                active={hover.active !== null}
-                colors={model.colors}
-                cur={hover.cur}
-                series={series}
-                spark={spark}
-                xPercent={xPercent}
-                ys={geo.ys}
-              />
-            </>
-          ) : null}
+          <TrendPlotGuides grid={showX || showY} limit={limit} model={model} />
+          <TrendPlotMarks
+            active={hover.active}
+            cur={hover.cur}
+            emptyText={emptyText}
+            label={label}
+            limit={limit}
+            model={model}
+            series={series}
+            variant={variant}
+            xPercent={xPercent}
+          />
           {hasEndLabels ? <TrendDirectLabels items={model.directLabels} /> : null}
           {tooltip && !geo.empty ? (
             <TrendTooltip
               active={hover.active !== null}
               flip={flip}
               fmt={format}
-              head={labels[hover.cur] ?? ""}
+              head={head}
               lead={lead}
               leadY={leadY}
               limit={limit}
               rows={rows}
               tagged={tagged}
-              tipRef={refs.tipRef}
+              tipRef={tipRef}
               xPercent={xPercent}
             />
           ) : null}

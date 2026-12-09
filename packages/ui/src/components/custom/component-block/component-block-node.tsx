@@ -117,30 +117,30 @@ function StackView({ node, path }: { node: StackNode; path: string }) {
   );
 }
 
-export function BlockNodeView({ node, path }: { node: BlockNode; path: string }) {
+type DataNode = Extract<
+  BlockNode,
+  {
+    type:
+      | "progress"
+      | "image"
+      | "chart"
+      | "breakdown"
+      | "list"
+      | "timeline"
+      | "gallery"
+      | "draft"
+      | "sources"
+      | "choice";
+  }
+>;
+
+/** Data and visualization nodes. A type outside the vocabulary renders nothing. */
+function DataNodeView({ node }: { node: DataNode }) {
   switch (node.type) {
-    case "card":
-      return <NestedCardSection node={node} path={path} />;
-    case "stack":
-      return <StackView node={node} path={path} />;
-    case "text":
-      return <TextNodeView {...node.props} />;
-    case "markdown":
-      return <MarkdownNodeView {...node.props} />;
-    case "badge":
-      return <BadgeNodeView {...node.props} />;
-    case "metadata":
-      return <MetadataNodeView {...node.props} />;
-    case "table":
-      return <TableNodeView {...node.props} />;
-    case "stat":
-      return <StatNodeView {...node.props} />;
     case "progress":
       return <ProgressNodeView {...node.props} />;
     case "image":
       return <ImageNodeView {...node.props} />;
-    case "actions":
-      return <ActionsNodeView items={node.props.items} />;
     case "chart":
       return <ChartNodeView {...node.props} />;
     case "breakdown":
@@ -159,5 +159,31 @@ export function BlockNodeView({ node, path }: { node: BlockNode; path: string })
       return <ChoiceNodeView {...node.props} />;
     default:
       return null;
+  }
+}
+
+/** Layout, text, and record nodes; every other node type goes to `DataNodeView`. */
+export function BlockNodeView({ node, path }: { node: BlockNode; path: string }) {
+  switch (node.type) {
+    case "card":
+      return <NestedCardSection node={node} path={path} />;
+    case "stack":
+      return <StackView node={node} path={path} />;
+    case "text":
+      return <TextNodeView {...node.props} />;
+    case "markdown":
+      return <MarkdownNodeView {...node.props} />;
+    case "badge":
+      return <BadgeNodeView {...node.props} />;
+    case "metadata":
+      return <MetadataNodeView {...node.props} />;
+    case "table":
+      return <TableNodeView {...node.props} />;
+    case "stat":
+      return <StatNodeView {...node.props} />;
+    case "actions":
+      return <ActionsNodeView items={node.props.items} />;
+    default:
+      return <DataNodeView node={node} />;
   }
 }

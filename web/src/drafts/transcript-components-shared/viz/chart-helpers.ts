@@ -107,19 +107,21 @@ export function buildSeriesShapes(
     )
     .join("");
 
-  const area = runs
-    .filter(run => run.length > 1)
-    .map(run => {
-      const startX = run[0]![0].toFixed(2);
-      const endX = run[run.length - 1]![0].toFixed(2);
-      const body = run
-        .map(([px, py], j) => `${j ? "L" : "M"}${px.toFixed(2)},${py.toFixed(2)}`)
-        .join("");
-      return `${body}L${endX},${zeroY.toFixed(2)}L${startX},${zeroY.toFixed(2)}Z`;
-    })
-    .join("");
-
-  const lone = runs.filter(run => run.length === 1).map(run => run[0]!);
+  let area = "";
+  const lone: [number, number][] = [];
+  for (const run of runs) {
+    if (run.length === 1) {
+      lone.push(run[0]!);
+      continue;
+    }
+    if (run.length === 0) continue;
+    const startX = run[0]![0].toFixed(2);
+    const endX = run[run.length - 1]![0].toFixed(2);
+    const body = run
+      .map(([px, py], j) => `${j ? "L" : "M"}${px.toFixed(2)},${py.toFixed(2)}`)
+      .join("");
+    area += `${body}L${endX},${zeroY.toFixed(2)}L${startX},${zeroY.toFixed(2)}Z`;
+  }
   return { line, area, lone };
 }
 

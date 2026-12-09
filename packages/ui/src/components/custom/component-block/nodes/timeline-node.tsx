@@ -87,17 +87,75 @@ function StepMarker({ state }: { state: TimelineState }) {
   );
 }
 
+const AGENDA_BAR_CLASS: Record<TimelineState, string> = {
+  current: "bg-info",
+  failed: "bg-destructive",
+  done: "bg-line-strong",
+  upcoming: "bg-fg/35",
+};
+
+function agendaTimeClass(state: TimelineState): string {
+  if (state === "current") return "text-info";
+  return state === "done" ? "text-subtle" : "text-fg";
+}
+
+function AgendaTime({ time, end, state }: { time: string; end?: string; state: TimelineState }) {
+  return (
+    <div className="flex w-[76px] shrink-0 flex-col pt-0.5 text-transcript-caption leading-4 tabular-nums">
+      <span className={cn("font-medium", agendaTimeClass(state))}>{time}</span>
+      {end ? <span className="text-faint">{end}</span> : null}
+    </div>
+  );
+}
+
+function AgendaBody({ entry, state }: { entry: TimelineEntry; state: TimelineState }) {
+  return (
+    <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span
+          className={cn(
+            "text-small-body leading-5 font-medium [overflow-wrap:anywhere]",
+            state === "done" ? "text-muted-foreground" : "text-fg-strong"
+          )}
+        >
+          {entry.title}
+        </span>
+        {state === "current" ? (
+          <Pill className="rounded-xxs px-1.5 font-medium" form="tint" size="xs" tone="info">
+            <PillDot size="sm" tone="info" />
+            Now
+          </Pill>
+        ) : null}
+        {state === "failed" ? <span className="sr-only">{STATE_LABEL.failed}</span> : null}
+      </div>
+      {entry.detail ? (
+        <p className="m-0 mt-0.5 text-meta leading-4 text-muted-foreground [overflow-wrap:anywhere]">
+          {entry.detail}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function AgendaTrailing({ people, tag }: { people: readonly TimelinePerson[]; tag?: string }) {
+  if (people.length === 0 && !tag) return null;
+  return (
+    <div className="flex shrink-0 items-center gap-2 pt-0.5">
+      {people.length > 0 ? (
+        <div className="flex -space-x-1.5">
+          {people.map(person => (
+            <PersonAvatar key={`${person.name}:${person.image ?? ""}`} person={person} />
+          ))}
+        </div>
+      ) : null}
+      {tag ? <BadgeNodeView label={tag} tone="neutral" /> : null}
+    </div>
+  );
+}
+
 function AgendaRow({ entry }: { entry: TimelineEntry }) {
-  const current = entry.state === "current";
-  const done = entry.state === "done";
-  const people = (entry.people ?? []).slice(0, 4);
-  const bar = current
-    ? "bg-info"
-    : entry.state === "failed"
-      ? "bg-destructive"
-      : done
-        ? "bg-line-strong"
-        : "bg-fg/35";
+  const state = entry.state ?? "upcoming";
+  const current = state === "current";
   return (
     <li
       className={cn(
@@ -105,56 +163,13 @@ function AgendaRow({ entry }: { entry: TimelineEntry }) {
         current && "-mx-2 rounded-sm bg-surface-2/60 px-2"
       )}
     >
-      {entry.time ? (
-        <div className="flex w-[76px] shrink-0 flex-col pt-0.5 text-transcript-caption leading-4 tabular-nums">
-          <span
-            className={cn("font-medium", current ? "text-info" : done ? "text-subtle" : "text-fg")}
-          >
-            {entry.time}
-          </span>
-          {entry.end ? <span className="text-faint">{entry.end}</span> : null}
-        </div>
-      ) : null}
+      {entry.time ? <AgendaTime end={entry.end} state={state} time={entry.time} /> : null}
       <span
         aria-hidden="true"
-        className={cn("mt-0.5 w-0.5 shrink-0 self-stretch rounded-full", bar)}
+        className={cn("mt-0.5 w-0.5 shrink-0 self-stretch rounded-full", AGENDA_BAR_CLASS[state])}
       />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span
-            className={cn(
-              "text-small-body leading-5 font-medium [overflow-wrap:anywhere]",
-              done ? "text-muted-foreground" : "text-fg-strong"
-            )}
-          >
-            {entry.title}
-          </span>
-          {current ? (
-            <Pill className="rounded-xxs px-1.5 font-medium" form="tint" size="xs" tone="info">
-              <PillDot size="sm" tone="info" />
-              Now
-            </Pill>
-          ) : null}
-          {entry.state === "failed" ? <span className="sr-only">{STATE_LABEL.failed}</span> : null}
-        </div>
-        {entry.detail ? (
-          <p className="m-0 mt-0.5 text-meta leading-4 text-muted-foreground [overflow-wrap:anywhere]">
-            {entry.detail}
-          </p>
-        ) : null}
-      </div>
-      {people.length > 0 || entry.tag ? (
-        <div className="flex shrink-0 items-center gap-2 pt-0.5">
-          {people.length > 0 ? (
-            <div className="flex -space-x-1.5">
-              {people.map(person => (
-                <PersonAvatar key={`${person.name}:${person.image ?? ""}`} person={person} />
-              ))}
-            </div>
-          ) : null}
-          {entry.tag ? <BadgeNodeView label={entry.tag} tone="neutral" /> : null}
-        </div>
-      ) : null}
+      <AgendaBody entry={entry} state={state} />
+      <AgendaTrailing people={(entry.people ?? []).slice(0, 4)} tag={entry.tag} />
     </li>
   );
 }

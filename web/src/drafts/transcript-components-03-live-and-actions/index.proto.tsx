@@ -179,15 +179,23 @@ function resolveCiState(state: string): CiStateSpec {
   }
 }
 
-function TableOverflowTurn() {
-  const handleAction = (action: TranscriptAction) => {
-    if (action.kind === "prompt_session") {
-      window.location.assign(protoHref("transcript-components-04-send-to-session", "dialog"));
-      return true;
-    }
-    return false;
-  };
+function handleTableAction(action: TranscriptAction) {
+  if (action.kind === "prompt_session") {
+    window.location.assign(protoHref("transcript-components-04-send-to-session", "dialog"));
+    return true;
+  }
+  return false;
+}
 
+function handleCiAction(action: TranscriptAction) {
+  if (action.id === "rerun-failed") {
+    setParam("state", "action-pending");
+    return true;
+  }
+  return handleTableAction(action);
+}
+
+function TableOverflowTurn() {
   return (
     <TranscriptSessionFrame
       galleryNote="Table overflow: 8 of 100 tracked releases render initially with an in-place '92 more' expansion row; all 100 rows sum to 1,284 events and 312 users."
@@ -202,7 +210,7 @@ function TableOverflowTurn() {
           attached={
             <ComponentBlockView
               block={SENTRY_ERROR_BLOCK}
-              onAction={handleAction}
+              onAction={handleTableAction}
               provenance={SENTRY_PROVENANCE}
             />
           }
@@ -252,18 +260,6 @@ export default function TranscriptComponentsLiveAndActionsPrototype({ state }: P
   }
 
   const spec = resolveCiState(state);
-
-  const handleCiAction = (action: TranscriptAction) => {
-    if (action.id === "rerun-failed") {
-      setParam("state", "action-pending");
-      return true;
-    }
-    if (action.kind === "prompt_session") {
-      window.location.assign(protoHref("transcript-components-04-send-to-session", "dialog"));
-      return true;
-    }
-    return false;
-  };
 
   return (
     <TranscriptSessionFrame galleryNote={spec.galleryNote} prFacts={spec.prFacts}>

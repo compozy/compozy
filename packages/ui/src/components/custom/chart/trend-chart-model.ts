@@ -11,6 +11,7 @@ import {
   type SeriesPathShapes,
   type TrendVariant,
 } from "./chart-geometry";
+import type { ChartPlotHeight } from "./chart-layout";
 import type { ChartLimit, PlotSeries } from "./chart-types";
 
 export interface DirectSeriesLabel {
@@ -155,4 +156,47 @@ export function indexAtRatio(ratio: number, count: number, bars: boolean): numbe
   const clamped = Math.min(1, Math.max(0, ratio));
   const raw = bars ? Math.floor(clamped * count) : clamped * (count - 1);
   return Math.min(count - 1, Math.max(0, Math.round(bars ? Math.min(count - 1, raw) : raw)));
+}
+
+/** Plot height: the caller's height, or 36 px for sparklines and 152 px for the other variants. */
+export function trendPlotHeight(
+  height: ChartPlotHeight | undefined,
+  spark: boolean
+): ChartPlotHeight {
+  return height ?? (spark ? 36 : 152);
+}
+
+/** Which axes the chart draws. Sparklines and axis-less charts use the compact tag tooltip. */
+export function trendAxes(
+  axis: boolean | "x" | undefined,
+  spark: boolean
+): { showX: boolean; showY: boolean; tagged: boolean } {
+  const showY = axis === undefined ? !spark : axis === true;
+  const showX = axis === undefined ? !spark : axis === true || axis === "x";
+  return { showX, showY, tagged: spark || (!showX && !showY) };
+}
+
+/** The row the tooltip leads with (first current row with a value) and its plot Y in percent. */
+export function tooltipLead(
+  rows: readonly TooltipSeriesRow[],
+  model: TrendChartModel,
+  index: number
+): { lead: TooltipSeriesRow | undefined; leadY: number } {
+  const lead =
+    rows.find(row => !row.previous && row.value !== null) ?? rows.find(row => row.value !== null);
+  const leadY = lead ? (model.geo.ys[lead.index]?.[index] ?? 50) : 50;
+  return { lead, leadY };
+}
+
+/** Accessible name for an inspectable plot: the empty text, or the keyboard hint. */
+export function plotAriaLabel(label: string, emptyText: string, empty: boolean, unit: string) {
+  return empty
+    ? `${label}: ${emptyText}`
+    : `${label}. Use the left and right arrow keys to inspect ${unit}.`;
+}
+
+/** Tooltip anchor at one index: plot X in percent, the flip side, and the x label. */
+export function trendPointer(model: TrendChartModel, labels: readonly string[], index: number) {
+  const xPercent = model.xs[index] ?? 50;
+  return { xPercent, flip: xPercent > 50, head: labels[index] ?? "" };
 }

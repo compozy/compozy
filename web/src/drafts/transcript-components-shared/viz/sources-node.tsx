@@ -6,22 +6,17 @@
  * preview in place — with Copy quote (drawn check feedback) and Open source link.
  */
 import { ArrowUpRight, Check, Copy, X } from "@compozy/ui/icons";
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { HoverCard, HoverCardContent, HoverCardTrigger, cn } from "@compozy/ui";
 
+import { useSourceSelection, type SourceSelection } from "../hooks/use-source-selection";
+import {
+  SourcesContext,
+  useSourcesContext,
+  type SourcesContextValue,
+} from "../hooks/use-sources-context";
 import type { SourceItem, SourcesNode } from "../types";
-
-export interface SourcesContextValue {
-  items: readonly SourceItem[];
-  hotId: string | null;
-  openId: string | null;
-  setHotId: (id: string | null) => void;
-  toggleOpenId: (id: string) => void;
-  indexOfNumber: (num: number) => SourceItem | null;
-}
-
-const SourcesContext = createContext<SourcesContextValue | null>(null);
 
 export function SourcesProvider({
   items,
@@ -51,10 +46,6 @@ export function SourcesProvider({
   );
 
   return <SourcesContext value={value}>{children}</SourcesContext>;
-}
-
-export function useSourcesContext(): SourcesContextValue | null {
-  return useContext(SourcesContext);
 }
 
 function domainOf(url?: string): string {
@@ -101,7 +92,11 @@ function HighlightedQuote({
   quote: string;
   highlights?: readonly string[];
 }) {
-  const phrases = (highlights ?? []).map(p => p.trim()).filter(Boolean);
+  const phrases: string[] = [];
+  for (const phrase of highlights ?? []) {
+    const trimmed = phrase.trim();
+    if (trimmed) phrases.push(trimmed);
+  }
   if (phrases.length === 0) return <>{quote}</>;
   const pattern = new RegExp(`(${phrases.map(escapeRegExp).join("|")})`, "giu");
   return (
@@ -183,34 +178,6 @@ function writeClipboard(text: string) {
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
     navigator.clipboard.writeText(text).catch(() => {});
   }
-}
-
-interface SourceSelection {
-  hotId: string | null;
-  openId: string | null;
-  setHot: (id: string | null) => void;
-  toggleOpen: (id: string) => void;
-}
-
-/** Uses the card-level `SourcesProvider` when present, otherwise node-local hover/open state. */
-function useSourceSelection(): SourceSelection {
-  const ctx = useSourcesContext();
-  const [localHot, setLocalHot] = useState<string | null>(null);
-  const [localOpen, setLocalOpen] = useState<string | null>(null);
-  if (ctx) {
-    return {
-      hotId: ctx.hotId,
-      openId: ctx.openId,
-      setHot: ctx.setHotId,
-      toggleOpen: ctx.toggleOpenId,
-    };
-  }
-  return {
-    hotId: localHot,
-    openId: localOpen,
-    setHot: setLocalHot,
-    toggleOpen: id => setLocalOpen(prev => (prev === id ? null : id)),
-  };
 }
 
 function SourceChip({

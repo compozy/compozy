@@ -132,11 +132,13 @@ function BusySessionTurn() {
             )
           }
           onRemove={id =>
-            setQueued(prev =>
-              prev
-                .filter(item => item.id !== id)
-                .map((item, idx) => ({ ...item, position: idx + 1 }))
-            )
+            setQueued(prev => {
+              const next: typeof prev = [];
+              for (const item of prev) {
+                if (item.id !== id) next.push({ ...item, position: next.length + 1 });
+              }
+              return next;
+            })
           }
           onSteer={() => setParam("state", "sent")}
           prompts={queued}
@@ -192,15 +194,15 @@ function BusySessionTurn() {
   );
 }
 
-function SentTurn() {
-  const handleCardAction = (action: TranscriptAction) => {
-    if (action.kind === "prompt_session") {
-      setParam("state", "dialog");
-      return true;
-    }
-    return false;
-  };
+function handleSentCardAction(action: TranscriptAction) {
+  if (action.kind === "prompt_session") {
+    setParam("state", "dialog");
+    return true;
+  }
+  return false;
+}
 
+function SentTurn() {
   return (
     <TranscriptSessionFrame prFacts={CI_RUN_TIMELINE.settledFailed.prFacts}>
       <UserTurn>
@@ -212,7 +214,7 @@ function SentTurn() {
             <ComponentBlockView
               block={CI_RUN_TIMELINE.settledFailed.block}
               live={{ status: "closed", updatedLabel: "Updated 1 min ago" }}
-              onAction={handleCardAction}
+              onAction={handleSentCardAction}
               provenance={GITHUB_PROVENANCE}
             />
           }

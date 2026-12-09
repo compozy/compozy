@@ -25,6 +25,7 @@ import { ProvenanceFooter } from "./provenance-footer";
 import type {
   ActionKind,
   BlockAction,
+  BlockIconToken,
   CardNode,
   ComponentActionFeedback,
   ComponentLiveState,
@@ -51,6 +52,80 @@ export interface ComponentBlockProps {
 const LIVE_IDLE: ComponentLiveState = { status: "none" };
 const FEEDBACK_IDLE: ComponentActionFeedback = { status: "idle" };
 
+function liveStatusBadge(live: ComponentLiveState): ReactNode {
+  if (live.status === "connected") return <LiveBadge label="Live" pulse tone="success" />;
+  if (live.status === "paused") {
+    return <LiveBadge label="Live updates paused" pulse={false} tone="neutral" />;
+  }
+  return null;
+}
+
+function headerMark(icon: BlockIconToken | undefined, provenanceMark: ReactNode): ReactNode {
+  if (icon) return <BlockIcon className="size-5" token={icon} />;
+  if (provenanceMark) {
+    return <span className="inline-flex size-5 [&>svg]:size-full">{provenanceMark}</span>;
+  }
+  return null;
+}
+
+function CardHeaderLines({
+  title,
+  subtitle,
+  toolName,
+}: {
+  title?: string;
+  subtitle?: string;
+  toolName?: string;
+}) {
+  return (
+    <div className="grid min-w-0 flex-1 gap-0.5">
+      {title ? (
+        <CardTitle className="text-item-title leading-5 font-medium tracking-normal text-fg-strong [overflow-wrap:anywhere]">
+          <h3>{title}</h3>
+        </CardTitle>
+      ) : null}
+      {subtitle || toolName ? (
+        <CardDescription className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-meta leading-4 text-muted-foreground">
+          {subtitle ? <span className="min-w-0 [overflow-wrap:anywhere]">{subtitle}</span> : null}
+          {subtitle && toolName ? (
+            <span aria-hidden="true" className="text-faint">
+              ·
+            </span>
+          ) : null}
+          {toolName ? (
+            <span className="inline-flex items-center gap-1 text-transcript-caption text-subtle">
+              from <code className="font-mono text-mono-id text-muted-foreground">{toolName}</code>
+            </span>
+          ) : null}
+        </CardDescription>
+      ) : null}
+    </div>
+  );
+}
+
+function CardHeaderActions({
+  liveBadge,
+  badge,
+  indent,
+}: {
+  liveBadge: ReactNode;
+  badge: CardNode["props"]["badge"];
+  indent: boolean;
+}) {
+  if (!badge && !liveBadge) return null;
+  return (
+    <CardAction
+      className={cn(
+        "col-start-1 row-span-1 row-start-2 flex max-w-full min-w-0 flex-wrap items-center gap-2 justify-self-start pt-1.5 @[380px]/card:col-start-2 @[380px]/card:row-span-2 @[380px]/card:row-start-1 @[380px]/card:justify-self-end @[380px]/card:pt-0.5",
+        indent && "pl-7.5 @[380px]/card:pl-0"
+      )}
+    >
+      {liveBadge}
+      {badge ? <BadgeNodeView label={badge.label} tone={badge.tone} /> : null}
+    </CardAction>
+  );
+}
+
 function CardHeaderView({
   card,
   provenance,
@@ -62,17 +137,9 @@ function CardHeaderView({
 }) {
   const { title, subtitle, icon, badge } = card.props;
   const toolName = provenance?.toolName;
-  const liveBadge =
-    live.status === "connected" ? (
-      <LiveBadge label="Live" pulse tone="success" />
-    ) : live.status === "paused" ? (
-      <LiveBadge label="Live updates paused" pulse={false} tone="neutral" />
-    ) : null;
-  let mark: ReactNode = null;
-  if (icon) mark = <BlockIcon className="size-5" token={icon} />;
-  else if (provenance?.mark)
-    mark = <span className="inline-flex size-5 [&>svg]:size-full">{provenance.mark}</span>;
-  if (!title && !subtitle && !mark && !badge && !liveBadge && !toolName) return null;
+  const liveBadge = liveStatusBadge(live);
+  const mark = headerMark(icon, provenance?.mark);
+  if (![title, subtitle, mark, badge, liveBadge, toolName].some(Boolean)) return null;
 
   return (
     <CardHeader className="grid-cols-1 gap-x-3 gap-y-0.5 px-4 has-data-[slot=card-action]:grid-cols-1 @[380px]/card:has-data-[slot=card-action]:grid-cols-[1fr_auto]">
@@ -82,43 +149,9 @@ function CardHeaderView({
             {mark}
           </span>
         ) : null}
-        <div className="grid min-w-0 flex-1 gap-0.5">
-          {title ? (
-            <CardTitle className="text-item-title leading-5 font-medium tracking-normal text-fg-strong [overflow-wrap:anywhere]">
-              <h3>{title}</h3>
-            </CardTitle>
-          ) : null}
-          {subtitle || toolName ? (
-            <CardDescription className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-meta leading-4 text-muted-foreground">
-              {subtitle ? (
-                <span className="min-w-0 [overflow-wrap:anywhere]">{subtitle}</span>
-              ) : null}
-              {subtitle && toolName ? (
-                <span aria-hidden="true" className="text-faint">
-                  ·
-                </span>
-              ) : null}
-              {toolName ? (
-                <span className="inline-flex items-center gap-1 text-transcript-caption text-subtle">
-                  from{" "}
-                  <code className="font-mono text-mono-id text-muted-foreground">{toolName}</code>
-                </span>
-              ) : null}
-            </CardDescription>
-          ) : null}
-        </div>
+        <CardHeaderLines subtitle={subtitle} title={title} toolName={toolName} />
       </div>
-      {badge || liveBadge ? (
-        <CardAction
-          className={cn(
-            "col-start-1 row-span-1 row-start-2 flex max-w-full min-w-0 flex-wrap items-center gap-2 justify-self-start pt-1.5 @[380px]/card:col-start-2 @[380px]/card:row-span-2 @[380px]/card:row-start-1 @[380px]/card:justify-self-end @[380px]/card:pt-0.5",
-            mark && "pl-7.5 @[380px]/card:pl-0"
-          )}
-        >
-          {liveBadge}
-          {badge ? <BadgeNodeView label={badge.label} tone={badge.tone} /> : null}
-        </CardAction>
-      ) : null}
+      <CardHeaderActions badge={badge} indent={Boolean(mark)} liveBadge={liveBadge} />
     </CardHeader>
   );
 }

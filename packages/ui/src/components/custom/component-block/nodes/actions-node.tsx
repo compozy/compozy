@@ -15,7 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "../../../dropdown-menu";
 import { Spinner } from "../../../spinner";
-import { resolveActionContent } from "../block-context";
+import { resolveActionContent, type BlockDraftValue } from "../block-context";
 import { BlockIcon } from "../block-icon";
 import { isHttpsUrl } from "../block-utils";
 import { useBlockActions, useBlockDraft } from "../hooks/use-block-context";
@@ -32,6 +32,8 @@ function isBlocked(action: BlockAction, status: ExtensionStatus): boolean {
   return status !== "active" && needsActiveExtension(action);
 }
 
+const DIMMED_CLASS = "pointer-events-none opacity-50";
+
 interface ActionButtonProps {
   action: BlockAction;
   primary: boolean;
@@ -42,74 +44,84 @@ interface ActionButtonProps {
   onTrigger: (action: BlockAction) => void;
 }
 
-function ActionButton({
+function UrlActionLink({
+  action,
+  url,
+  primary,
+  dimmed,
+}: {
+  action: BlockAction;
+  url: string;
+  primary: boolean;
+  dimmed: boolean;
+}) {
+  return (
+    <a
+      className={cn(
+        buttonVariants({ variant: primary ? "default" : "link", size: "sm" }),
+        !primary && "group/extlink px-2",
+        dimmed && DIMMED_CLASS
+      )}
+      data-slot="component-block-action"
+      href={url}
+      rel="noopener noreferrer"
+      target="_blank"
+    >
+      {action.icon ? <BlockIcon className="size-3.5" token={action.icon} /> : null}
+      <span>{action.title}</span>
+      <ArrowUpRight aria-hidden="true" className="size-3.5 text-subtle" />
+    </a>
+  );
+}
+
+function CopyActionButton({ action, dimmed, copied, onTrigger }: ActionButtonProps) {
+  return (
+    <Button
+      aria-live="polite"
+      className={cn(copied && "text-success hover:text-success", dimmed && DIMMED_CLASS)}
+      data-slot="component-block-action"
+      onClick={() => onTrigger(action)}
+      size="sm"
+      type="button"
+      variant="ghost"
+    >
+      {copied ? (
+        <Check aria-hidden="true" className="size-3.5 text-success" />
+      ) : (
+        <Copy aria-hidden="true" className="size-3.5 text-subtle" />
+      )}
+      <span>{copied ? "Copied" : action.title}</span>
+    </Button>
+  );
+}
+
+function runButtonVariant(
+  action: BlockAction,
+  primary: boolean
+): "destructive" | "default" | "secondary" {
+  if (action.destructive) return "destructive";
+  return primary ? "default" : "secondary";
+}
+
+function RunActionButton({
   action,
   primary,
   pending,
   dimmed,
   blocked,
-  copied,
   onTrigger,
 }: ActionButtonProps) {
-  if (action.kind === "url" && action.url) {
-    return (
-      <a
-        className={cn(
-          buttonVariants({ variant: primary ? "default" : "link", size: "sm" }),
-          !primary && "group/extlink px-2",
-          dimmed && "pointer-events-none opacity-50"
-        )}
-        data-slot="component-block-action"
-        href={action.url}
-        rel="noopener noreferrer"
-        target="_blank"
-      >
-        {action.icon ? <BlockIcon className="size-3.5" token={action.icon} /> : null}
-        <span>{action.title}</span>
-        <ArrowUpRight aria-hidden="true" className="size-3.5 text-subtle" />
-      </a>
-    );
-  }
-
-  if (action.kind === "copy") {
-    return (
-      <Button
-        aria-live="polite"
-        className={cn(
-          copied && "text-success hover:text-success",
-          dimmed && "pointer-events-none opacity-50"
-        )}
-        data-slot="component-block-action"
-        onClick={() => onTrigger(action)}
-        size="sm"
-        type="button"
-        variant="ghost"
-      >
-        {copied ? (
-          <Check aria-hidden="true" className="size-3.5 text-success" />
-        ) : (
-          <Copy aria-hidden="true" className="size-3.5 text-subtle" />
-        )}
-        <span>{copied ? "Copied" : action.title}</span>
-      </Button>
-    );
-  }
-
   return (
     <Button
       aria-busy={pending || undefined}
-      className={cn(
-        "relative",
-        pending && "pointer-events-none",
-        dimmed && "pointer-events-none opacity-50"
-      )}
+      className={cn("relative", pending && "pointer-events-none", dimmed && DIMMED_CLASS)}
       data-slot="component-block-action"
       disabled={blocked}
       onClick={() => onTrigger(action)}
       size="sm"
       title={blocked ? "Extension disabled" : undefined}
       type="button"
-      variant={action.destructive ? "destructive" : primary ? "default" : "secondary"}
+      variant={runButtonVariant(action, primary)}
     >
       <span className={cn("inline-flex items-center gap-1.5", pending && "invisible")}>
         {action.icon ? <BlockIcon className="size-3.5" token={action.icon} /> : null}
@@ -122,6 +134,22 @@ function ActionButton({
       ) : null}
     </Button>
   );
+}
+
+function ActionButton(props: ActionButtonProps) {
+  const { action } = props;
+  if (action.kind === "url" && action.url) {
+    return (
+      <UrlActionLink
+        action={action}
+        dimmed={props.dimmed}
+        primary={props.primary}
+        url={action.url}
+      />
+    );
+  }
+  if (action.kind === "copy") return <CopyActionButton {...props} />;
+  return <RunActionButton {...props} />;
 }
 
 function OverflowMenu({
@@ -141,7 +169,7 @@ function OverflowMenu({
         aria-label="More actions"
         render={
           <Button
-            className={cn(dimmed && "pointer-events-none opacity-50")}
+            className={cn(dimmed && DIMMED_CLASS)}
             size="icon-sm"
             type="button"
             variant="quiet"
@@ -173,13 +201,12 @@ function OverflowMenu({
   );
 }
 
-export function ActionsNodeView({ items }: { items: readonly BlockAction[] }) {
-  const { available, onAction, feedback, extensionStatus } = useBlockActions();
-  const draft = useBlockDraft();
-  const { copied, copy } = useCopyFeedback(1400);
-
-  const resolvedId = feedback.status === "resolved" ? feedback.actionId : undefined;
-  const pendingId = feedback.status === "pending" ? feedback.actionId : null;
+/** Actions the host can run here, minus unsafe links and the action the feedback resolved. */
+function runnableActions(
+  items: readonly BlockAction[],
+  available: ReadonlySet<BlockAction["kind"]>,
+  resolvedId: string | undefined
+): BlockAction[] {
   const runnable: BlockAction[] = [];
   for (const item of items) {
     if (!available.has(item.kind)) continue;
@@ -187,43 +214,67 @@ export function ActionsNodeView({ items }: { items: readonly BlockAction[] }) {
     if (resolvedId !== undefined && item.id === resolvedId) continue;
     runnable.push(item);
   }
-  if (runnable.length === 0 && feedback.status !== "resolved") return null;
+  return runnable;
+}
+
+interface TriggerContext {
+  draft: BlockDraftValue;
+  extensionStatus: ExtensionStatus;
+  copy: (key: string, text: string) => Promise<boolean>;
+  onAction?: (action: BlockAction) => void;
+}
+
+/** Copies and opens links in the renderer; sends every other runnable kind to the host. */
+function triggerAction(action: BlockAction, context: TriggerContext) {
+  const content = resolveActionContent(action, context.draft);
+  if (action.kind === "copy") {
+    void context.copy(action.id, content ?? "");
+    return;
+  }
+  if (action.kind === "url") {
+    if (isHttpsUrl(action.url)) window.open(action.url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  if (isBlocked(action, context.extensionStatus)) return;
+  context.onAction?.({ ...action, content });
+}
+
+function ResolvedActionStatus({ summary }: { summary: string }) {
+  return (
+    <div
+      className="flex min-h-6 items-center gap-2 text-meta text-muted-foreground"
+      data-slot="component-block-actions-resolved"
+      role="status"
+    >
+      <span className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-success-tint text-success">
+        <Check aria-hidden="true" className="size-3" />
+      </span>
+      <span className="min-w-0 truncate text-fg-2">{summary}</span>
+    </div>
+  );
+}
+
+export function ActionsNodeView({ items }: { items: readonly BlockAction[] }) {
+  const { available, onAction, feedback, extensionStatus } = useBlockActions();
+  const draft = useBlockDraft();
+  const { copied, copy } = useCopyFeedback(1400);
+
+  const resolved = feedback.status === "resolved" ? feedback : null;
+  const pendingId = feedback.status === "pending" ? feedback.actionId : null;
+  const runnable = runnableActions(items, available, resolved?.actionId);
+  if (runnable.length === 0 && !resolved) return null;
 
   const visible = runnable.slice(0, MAX_VISIBLE_ACTIONS);
   const overflow = runnable.slice(MAX_VISIBLE_ACTIONS);
-  const primaryId =
-    feedback.status === "resolved"
-      ? undefined
-      : visible.find(item => item.primary && !item.destructive)?.id;
-
-  const trigger = (action: BlockAction) => {
-    const content = resolveActionContent(action, draft);
-    if (action.kind === "copy") {
-      void copy(action.id, content ?? "");
-      return;
-    }
-    if (action.kind === "url") {
-      if (isHttpsUrl(action.url)) window.open(action.url, "_blank", "noopener,noreferrer");
-      return;
-    }
-    if (isBlocked(action, extensionStatus)) return;
-    onAction?.({ ...action, content });
-  };
+  const primaryId = resolved
+    ? undefined
+    : visible.find(item => item.primary && !item.destructive)?.id;
+  const trigger = (action: BlockAction) =>
+    triggerAction(action, { draft, extensionStatus, copy, onAction });
 
   return (
     <div className="flex flex-col gap-2 pt-0.5" data-slot="component-block-actions-group">
-      {feedback.status === "resolved" ? (
-        <div
-          className="flex min-h-6 items-center gap-2 text-meta text-muted-foreground"
-          data-slot="component-block-actions-resolved"
-          role="status"
-        >
-          <span className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-success-tint text-success">
-            <Check aria-hidden="true" className="size-3" />
-          </span>
-          <span className="min-w-0 truncate text-fg-2">{feedback.summary}</span>
-        </div>
-      ) : null}
+      {resolved ? <ResolvedActionStatus summary={resolved.summary} /> : null}
       {visible.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1.5" data-slot="component-block-actions">
           {visible.map(action => (

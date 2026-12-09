@@ -6,19 +6,12 @@
  * quiet surface. Exposes `DraftBodyContext` so sibling card `actions` (`Copy`, `Send to session`)
  * always operate on whichever variant the operator currently selected.
  */
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { Markdown, cn } from "@compozy/ui";
 
+import { DraftContext, useActiveDraft, type DraftContextValue } from "../hooks/use-active-draft";
 import type { DraftNode } from "../types";
-
-interface DraftContextValue {
-  activeBody: string | null;
-  activeLabel: string | null;
-  setActiveDraft: (body: string, label: string | null) => void;
-}
-
-const DraftContext = createContext<DraftContextValue | null>(null);
 
 export function DraftBodyProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<{ body: string | null; label: string | null }>({
@@ -38,10 +31,6 @@ export function DraftBodyProvider({ children }: { children: ReactNode }) {
   );
 
   return <DraftContext value={value}>{children}</DraftContext>;
-}
-
-export function useActiveDraft(): DraftContextValue | null {
-  return useContext(DraftContext);
 }
 
 const KIND_LABELS: Record<DraftNode["props"]["kind"], string> = {

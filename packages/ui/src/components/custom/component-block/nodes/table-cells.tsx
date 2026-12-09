@@ -137,6 +137,32 @@ function TonedText({ text, tone }: { text: string; tone: BlockTone }) {
   return <span>{text}</span>;
 }
 
+type ObjectCell = Exclude<TableCell, string | number | number[]>;
+
+function NumberCell({ value, column, max }: { value: number; column: TableColumn; max: number }) {
+  const kind = column.kind ?? "text";
+  if (kind === "delta") return <DeltaChip format={column.format} value={value} />;
+  if (kind === "bar") return <BarCell format={column.format} max={max} value={value} />;
+  if (kind === "date") return <span className="tabular-nums">{formatNumber(value, "date")}</span>;
+  return <span className="tabular-nums">{formatNumber(value, column.format ?? "number")}</span>;
+}
+
+function StringCell({ text, column }: { text: string; column: TableColumn }) {
+  if (column.kind === "badge") return <BadgeCell text={text} tone="neutral" />;
+  if (column.kind === "person") return <PersonCell text={text} />;
+  return <span>{text}</span>;
+}
+
+function ObjectCellContent({ cell, column }: { cell: ObjectCell; column: TableColumn }) {
+  if ("url" in cell) return <LinkCell text={cell.text} url={cell.url} />;
+  if ("image" in cell || column.kind === "person") {
+    return <PersonCell image={"image" in cell ? cell.image : undefined} text={cell.text} />;
+  }
+  const tone = blockTone("tone" in cell ? cell.tone : undefined);
+  if (column.kind === "badge") return <BadgeCell text={cell.text} tone={tone} />;
+  return <TonedText text={cell.text} tone={tone} />;
+}
+
 /**
  * One table cell. `max` is the largest number in the column; `bar` cells scale against it.
  */
@@ -150,31 +176,11 @@ export function TableCellContent({
   max?: number;
 }) {
   if (cell === undefined) return null;
-  const kind = column.kind ?? "text";
-
   if (Array.isArray(cell)) {
     const values = cell.filter(isFiniteNumber);
     return values.length > 0 ? <SparkCell label={column.label} values={values} /> : null;
   }
-
-  if (typeof cell === "number") {
-    if (kind === "delta") return <DeltaChip format={column.format} value={cell} />;
-    if (kind === "bar") return <BarCell format={column.format} max={max} value={cell} />;
-    if (kind === "date") return <span className="tabular-nums">{formatNumber(cell, "date")}</span>;
-    return <span className="tabular-nums">{formatNumber(cell, column.format ?? "number")}</span>;
-  }
-
-  if (typeof cell === "string") {
-    if (kind === "badge") return <BadgeCell text={cell} tone="neutral" />;
-    if (kind === "person") return <PersonCell text={cell} />;
-    return <span>{cell}</span>;
-  }
-
-  if ("url" in cell) return <LinkCell text={cell.text} url={cell.url} />;
-  if ("image" in cell || kind === "person") {
-    return <PersonCell image={"image" in cell ? cell.image : undefined} text={cell.text} />;
-  }
-  const tone = blockTone("tone" in cell ? cell.tone : undefined);
-  if (kind === "badge") return <BadgeCell text={cell.text} tone={tone} />;
-  return <TonedText text={cell.text} tone={tone} />;
+  if (typeof cell === "number") return <NumberCell column={column} max={max} value={cell} />;
+  if (typeof cell === "string") return <StringCell column={column} text={cell} />;
+  return <ObjectCellContent cell={cell} column={column} />;
 }

@@ -30,7 +30,7 @@ import {
 
 import { TranscriptTokenIcon } from "./extension-mark";
 import type { ComponentActionFeedback, ExtensionLifecycleStatus, TranscriptAction } from "./types";
-import { useActiveDraft } from "./viz/draft-node";
+import { useActiveDraft } from "./hooks/use-active-draft";
 
 const MAX_VISIBLE_ACTIONS = 3;
 const COPY_RESET_MS = 1400;
@@ -226,7 +226,10 @@ export function ActionsNodeView({
   const visible = remaining.slice(0, MAX_VISIBLE_ACTIONS);
   const overflow = remaining.slice(MAX_VISIBLE_ACTIONS);
   const pendingActionId = feedback.status === "pending" ? feedback.actionId : null;
-  let primaryClaimed = false;
+  const primaryId =
+    feedback.status === "resolved"
+      ? undefined
+      : visible.find(item => Boolean(item.primary) && !item.destructive)?.id;
 
   const handleTrigger = (rawAction: TranscriptAction) => {
     const action: TranscriptAction =
@@ -284,12 +287,7 @@ export function ActionsNodeView({
       {visible.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1.5" data-slot="component-block-actions">
           {visible.map(action => {
-            const isPrimary =
-              feedback.status !== "resolved" &&
-              Boolean(action.primary) &&
-              !primaryClaimed &&
-              !action.destructive;
-            if (isPrimary) primaryClaimed = true;
+            const isPrimary = primaryId !== undefined && primaryId === action.id;
             const isPending = pendingActionId === action.id;
             const dimmed = pendingActionId !== null && !isPending;
             return (

@@ -4,6 +4,8 @@
  * tone. Without `previous`, the `delta` string shows in the `tone` ink. `size: "hero"` is the
  * unboxed focal figure. Values swap without motion.
  */
+import type { ReactNode } from "react";
+
 import { cn } from "../../../../lib/utils";
 import { Chart } from "../../chart/chart";
 import { isFiniteNumber, signedDelta } from "../../chart/chart-format";
@@ -112,54 +114,73 @@ function StatSpark({
   );
 }
 
-export function StatNodeView(props: StatNode["props"] & { grouped?: boolean }) {
-  const { label, value, format, spark, size = "md", icon, caption, tone, grouped = false } = props;
-  const display = formatBlockValue(value, format);
-  const delta = resolveDelta(props);
-  const metricTone: MetricTone = !delta && tone ? METRIC_TONE[blockTone(tone)] : "default";
-  const deltaNode = delta ? <StatDeltaPill delta={delta} /> : undefined;
+interface StatViewProps {
+  label: string;
+  display: string;
+  deltaNode: ReactNode;
+  format?: string;
+  spark?: number[];
+  icon?: string;
+  caption?: string;
+}
 
-  if (size === "hero") {
-    return (
-      <div
-        className="flex min-w-0 flex-col gap-2 @[400px]/card:flex-row @[400px]/card:items-end @[400px]/card:justify-between"
-        data-slot="component-block-stat-hero"
-      >
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 text-meta font-normal text-muted-foreground">
-            {icon ? <BlockIcon className="size-4 text-subtle" token={icon} /> : null}
-            <span className="truncate">{label}</span>
-          </div>
-          <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
-            <span className="text-[32px] leading-9 font-medium tracking-tight text-fg-strong tabular-nums">
-              {display}
-            </span>
-            {deltaNode}
-          </div>
-          {caption ? (
-            <p className="m-0 mt-1 text-small-body leading-5 text-muted-foreground [overflow-wrap:anywhere]">
-              {caption}
-            </p>
-          ) : null}
+function hasSpark(spark: number[] | undefined): spark is number[] {
+  return spark !== undefined && spark.length > 1;
+}
+
+function StatHeroView({ label, display, deltaNode, format, spark, icon, caption }: StatViewProps) {
+  return (
+    <div
+      className="flex min-w-0 flex-col gap-2 @[400px]/card:flex-row @[400px]/card:items-end @[400px]/card:justify-between"
+      data-slot="component-block-stat-hero"
+    >
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 text-meta font-normal text-muted-foreground">
+          {icon ? <BlockIcon className="size-4 text-subtle" token={icon} /> : null}
+          <span className="truncate">{label}</span>
         </div>
-        {spark && spark.length > 1 ? (
-          <div className="w-full shrink-0 @[400px]/card:w-36">
-            <StatSpark format={format} hero label={label} spark={spark} />
-          </div>
+        <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
+          <span className="text-[32px] leading-9 font-medium tracking-tight text-fg-strong tabular-nums">
+            {display}
+          </span>
+          {deltaNode}
+        </div>
+        {caption ? (
+          <p className="m-0 mt-1 text-small-body leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+            {caption}
+          </p>
         ) : null}
       </div>
-    );
-  }
+      {hasSpark(spark) ? (
+        <div className="w-full shrink-0 @[400px]/card:w-36">
+          <StatSpark format={format} hero label={label} spark={spark} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
-  const labelNode = icon ? (
+function StatLabel({ label, icon }: { label: string; icon?: string }) {
+  if (!icon) return label;
+  return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
       <BlockIcon className="size-3.5 text-subtle" token={icon} />
       <span className="truncate">{label}</span>
     </span>
-  ) : (
-    label
   );
+}
 
+function StatCardView({
+  label,
+  display,
+  deltaNode,
+  format,
+  spark,
+  icon,
+  caption,
+  grouped,
+  metricTone,
+}: StatViewProps & { grouped: boolean; metricTone: MetricTone }) {
   return (
     <div
       className={cn(
@@ -172,7 +193,7 @@ export function StatNodeView(props: StatNode["props"] & { grouped?: boolean }) {
     >
       <Metric
         className="gap-1 bg-transparent p-0 [box-shadow:none] [&_[data-slot=metric-label]]:text-eyebrow [&_[data-slot=metric-label]]:font-normal [&_[data-slot=metric-label]]:text-subtle [&_[data-slot=metric-subtext]]:flex [&_[data-slot=metric-subtext]]:items-center [&_[data-slot=metric-subtext]]:overflow-visible [&_[data-slot=metric-value]]:font-medium"
-        label={labelNode}
+        label={<StatLabel icon={icon} label={label} />}
         labelCase="sentence"
         size="default"
         subtext={deltaNode}
@@ -182,13 +203,30 @@ export function StatNodeView(props: StatNode["props"] & { grouped?: boolean }) {
       {caption ? (
         <p className="m-0 text-transcript-caption leading-4 text-subtle">{caption}</p>
       ) : null}
-      {spark && spark.length > 1 ? (
+      {hasSpark(spark) ? (
         <div className="pt-0.5">
           <StatSpark format={format} hero={false} label={label} spark={spark} />
         </div>
       ) : null}
     </div>
   );
+}
+
+export function StatNodeView(props: StatNode["props"] & { grouped?: boolean }) {
+  const { label, value, format, spark, size = "md", icon, caption, tone, grouped = false } = props;
+  const delta = resolveDelta(props);
+  const view: StatViewProps = {
+    label,
+    display: formatBlockValue(value, format),
+    deltaNode: delta ? <StatDeltaPill delta={delta} /> : undefined,
+    format,
+    spark,
+    icon,
+    caption,
+  };
+  if (size === "hero") return <StatHeroView {...view} />;
+  const metricTone: MetricTone = !delta && tone ? METRIC_TONE[blockTone(tone)] : "default";
+  return <StatCardView {...view} grouped={grouped} metricTone={metricTone} />;
 }
 
 function stripColumnsClass(count: number): string {

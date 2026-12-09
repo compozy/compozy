@@ -21,35 +21,15 @@ import {
 
 import { openContextMenuFromKeyboard } from "@/systems/os/lib/context-menu-keyboard";
 import type { SessionLifecycleActionHandlers } from "@/systems/session/hooks/use-session-lifecycle-actions";
-import {
-  useSessionAgentLabelOf,
-  useSessionDisplayTitle,
-} from "@/systems/session/hooks/use-session-display-title";
-import { sessionMenuTree } from "@/systems/session/lib/session-menu-tree";
+import { useSessionDisplayTitle } from "@/systems/session/hooks/use-session-display-title";
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import type { SessionPayload } from "@/systems/session/types";
+
+import { useDraftMenuNodes } from "./hooks/use-draft-menu-nodes";
 
 interface DraftSessionRowMenuProps {
   session: SessionPayload;
   actions: SessionLifecycleActionHandlers;
-}
-
-function useDraftMenuNodes(
-  session: SessionPayload,
-  actions: SessionLifecycleActionHandlers,
-  testIdPrefix: string
-) {
-  const agentLabelOf = useSessionAgentLabelOf({
-    workspace: session.workspace_id,
-    profile: session.profile_name,
-  });
-  return sessionMenuTree({
-    session,
-    actions,
-    agentLabelOf,
-    testIdPrefix,
-    onCopy: () => undefined,
-  });
 }
 
 /** The `…` menu of a draft session row, built from the pure menu tree. */

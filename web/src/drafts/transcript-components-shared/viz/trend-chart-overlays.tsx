@@ -126,7 +126,6 @@ export function TrendTooltipOverlay({
   flip,
   xPercent,
   leadY,
-  nudge,
   head,
   rows,
   lead,
@@ -139,7 +138,6 @@ export function TrendTooltipOverlay({
   flip: boolean;
   xPercent: number;
   leadY: number;
-  nudge: number;
   head: string;
   rows: readonly TooltipSeriesRow[];
   lead: TooltipSeriesRow | undefined;
@@ -160,7 +158,7 @@ export function TrendTooltipOverlay({
         style={{
           left: `${xPercent}%`,
           top: `${leadY}%`,
-          transform: `translate(calc(${flip ? "-100% - 8px" : "8px"} + ${nudge}px), -50%)`,
+          transform: `translate(calc(${flip ? "-100% - 8px" : "8px"} + var(--chart-tip-nudge, 0px)), -50%)`,
         }}
       >
         {lead && lead.value !== null ? (
@@ -182,7 +180,7 @@ export function TrendTooltipOverlay({
       role="status"
       style={{
         left: `${xPercent}%`,
-        transform: `translateX(calc(${flip ? "-100% - 14px" : "14px"} + ${nudge}px))`,
+        transform: `translateX(calc(${flip ? "-100% - 14px" : "14px"} + var(--chart-tip-nudge, 0px)))`,
       }}
     >
       <p className="m-0 truncate text-meta font-medium text-fg-strong">{head}</p>

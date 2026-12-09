@@ -39,7 +39,8 @@ import {
 import { GithubLogo } from "../../../logos/github";
 import { LinearLogo } from "../../../logos/linear";
 
-type IconGlyph = ComponentType<SVGProps<SVGSVGElement> & { className?: string }>;
+/** The props `BlockIcon` passes. Brand logos narrow other SVG props, such as `mode`, so the registry asks only for these. */
+type IconGlyph = ComponentType<Pick<SVGProps<SVGSVGElement>, "aria-hidden" | "className">>;
 
 /**
  * CompozyOS icon tokens a block may name in `icon` props. Brand tokens map to the bundled

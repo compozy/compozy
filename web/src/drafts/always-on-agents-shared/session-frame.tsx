@@ -1,16 +1,10 @@
 /** The Sessions app's window: its rail of project groups beside the session pane. */
 import { protoHref } from "@protohq/cli";
-import { FolderPlus, MessageSquare, MessageSquarePlus, Plus, UserPlus } from "@compozy/ui/icons";
+import { MessageSquare } from "@compozy/ui/icons";
 import { createContext, use, useMemo, useState, type ReactNode } from "react";
 
 import {
-  Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
   Eyebrow,
-  Icon,
   SearchInput,
   TreeBranch,
   TreeBranchNode,
@@ -38,12 +32,13 @@ import {
 import type { SessionPayload } from "@/systems/session/types";
 import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
 
-import { AgentPicker, type AgentPickerProps } from "./add-pickers";
+import { type AgentPickerProps } from "./add-pickers";
 import { AgentAvatar } from "./agent-avatar";
 import { DraftShell, type DraftTab } from "./draft-shell";
 import { type DraftInstance } from "./fixtures";
 import { AlwaysOnRow, type AlwaysOnRowProps } from "./always-on-row";
 import { DraftSessionRowActions, DraftSessionRowContextMenu } from "./draft-session-row-menus";
+import { ProjectAddMenu, ProjectAddPicker } from "./project-add-controls";
 import { boardSession, railTotals, SPAWNED_BY } from "./sessions-fixtures";
 
 const actions = sessionLifecycleActionsFixture();
@@ -162,62 +157,6 @@ function RailThread({
         />
       </div>
     </div>
-  );
-}
-
-function ProjectAddMenu({ name, open = false }: { name: string; open?: boolean }) {
-  return (
-    <DropdownMenu defaultOpen={open}>
-      <DropdownMenuTrigger
-        aria-label={`Add to ${name}`}
-        render={<Button className="shrink-0" size="icon-xs" type="button" variant="quiet" />}
-      >
-        <Icon as={Plus} size="sm" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-52">
-        <DropdownMenuItem>
-          <Icon as={MessageSquarePlus} size="sm" />
-          New session
-        </DropdownMenuItem>
-        <DropdownMenuItem>
-          <Icon as={FolderPlus} size="sm" />
-          New folder
-        </DropdownMenuItem>
-        <DropdownMenuItem>
-          <Icon as={UserPlus} size="sm" />
-          <span className="flex flex-col">
-            Add always-on agent
-            <span className="text-eyebrow text-subtle">Stays here and checks in on its own</span>
-          </span>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-function ProjectAddPicker({
-  name,
-  picker,
-}: {
-  name: string;
-  picker: Omit<AgentPickerProps, "name" | "trigger">;
-}) {
-  return (
-    <AgentPicker
-      {...picker}
-      name={name}
-      trigger={
-        <Button
-          aria-label={`Add to ${name}`}
-          className="shrink-0"
-          size="icon-xs"
-          type="button"
-          variant="quiet"
-        >
-          <Icon as={Plus} size="sm" />
-        </Button>
-      }
-    />
   );
 }
 

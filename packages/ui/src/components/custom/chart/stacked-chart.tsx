@@ -18,6 +18,7 @@ import {
 } from "./stacked-chart-model";
 import type { ChartSeries } from "./chart-types";
 import { TrendYAxis } from "./trend-chart-axes";
+import { plotAriaLabel } from "./trend-chart-model";
 
 export interface StackedChartProps {
   labels: readonly string[];
@@ -252,7 +253,12 @@ export function StackedChart({
   const count = model.columns.length;
   const xPercent = ((state.cur + 0.5) / Math.max(1, count)) * 100;
   const flip = xPercent > 50;
-  const refs = useTooltipNudge({ active: active !== null, xPercent, flip, tagged: false });
+  const { rootRef, plotRef, tipRef } = useTooltipNudge({
+    active: active !== null,
+    xPercent,
+    flip,
+    tagged: false,
+  });
   const showY = axis === undefined || axis === true;
   const showX = axis !== false;
   const geo = { ys: [], zero: 100, min: 0, max: model.axisMax, empty: model.empty };
@@ -265,7 +271,7 @@ export function StackedChart({
       )}
       data-slot="chart"
       data-variant="stacked"
-      ref={refs.rootRef}
+      ref={rootRef}
     >
       <div
         className={cn(
@@ -276,11 +282,7 @@ export function StackedChart({
       >
         {showY ? <TrendYAxis axisFormat={axisFormat} geo={geo} /> : null}
         <div
-          aria-label={
-            model.empty
-              ? `${label}: ${emptyText}`
-              : `${label}. Use the left and right arrow keys to inspect columns.`
-          }
+          aria-label={plotAriaLabel(label, emptyText, model.empty, "columns")}
           className={cn(
             "relative min-w-0 touch-pan-y rounded-xs outline-none focus-visible:shadow-focus-ring",
             sizing.plotClass
@@ -292,7 +294,7 @@ export function StackedChart({
             if (event.pointerType === "mouse") state.clear();
           }}
           onPointerMove={state.onPointer}
-          ref={refs.plotRef}
+          ref={plotRef}
           role="group"
           style={sizing.plotStyle}
           tabIndex={model.empty ? undefined : 0}
@@ -322,7 +324,7 @@ export function StackedChart({
               column={model.columns[state.cur]}
               flip={flip}
               format={format}
-              tipRef={refs.tipRef}
+              tipRef={tipRef}
               xPercent={xPercent}
             />
           ) : null}
