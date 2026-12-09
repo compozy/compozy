@@ -20,6 +20,8 @@ type APIError struct {
 	Dependents []ExtensionDependent
 	// DependenciesInstalled lists the dependencies a failed consented install already installed. Experimental.
 	DependenciesInstalled []string
+	// Sources reports per-source results from a failed model catalog refresh.
+	Sources []ModelCatalogSourceStatusPayload
 }
 
 // ExtensionDependent names an installed extension that still needs a dependency. Experimental.
@@ -66,11 +68,16 @@ func responseError(response *http.Response) error {
 
 		Dependents            []ExtensionDependent `json:"dependents"`
 		DependenciesInstalled []string             `json:"dependencies_installed"`
+		Sources               json.RawMessage      `json:"sources"`
 	}
 	if err := json.Unmarshal(data, &body); err == nil {
 		result.Code, result.Details, result.CurrentTurnID = body.Code, body.Details, body.CurrentTurnID
 		result.ConfigPath, result.UnknownKeys = body.ConfigPath, body.UnknownKeys
 		result.Dependents, result.DependenciesInstalled = body.Dependents, body.DependenciesInstalled
+		var sources []ModelCatalogSourceStatusPayload
+		if len(body.Sources) > 0 && json.Unmarshal(body.Sources, &sources) == nil {
+			result.Sources = sources
+		}
 		if body.Error != "" {
 			result.Message = body.Error
 		} else if body.Message != "" {

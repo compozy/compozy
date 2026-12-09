@@ -32,3 +32,9 @@ the revision arrives; absent models remain `model_unavailable`, and provider exi
 keeps its real cause. Runtime switches and inspection reject absent models immediately. Identical
 mode notifications must not consume configuration attempts. Existing ACP startup/runtime suites
 own these cases. Local scenario execution is prohibited in release mode; main CI is pending.
+
+QA impact #2178
+
+1. In a running User-scope Claude session, select another supported model or effort.
+2. Confirm an accepted change shows "Applies at the agent's next step."
+3. Confirm a refused change shows the failure notice and keeps the turn running.

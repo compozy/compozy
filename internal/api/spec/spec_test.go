@@ -1258,6 +1258,16 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 			check: func(t *testing.T, doc *openapi3.T) {
 				t.Helper()
 
+				for _, route := range []struct{ path, method string }{
+					{"/api/providers", http.MethodGet},
+					{"/api/model-catalog/models", http.MethodGet},
+					{"/api/model-catalog/models/refresh", http.MethodPost},
+					{"/api/model-catalog/sources/status", http.MethodGet},
+				} {
+					operation := operationFor(t, doc, route.path, route.method)
+					assertParameter(t, operation, specProfileKey, openapi3.ParameterInQuery, false)
+				}
+
 				listModels := operationFor(t, doc, "/api/model-catalog/providers/{provider_id}/models", "GET")
 				assertTagsContain(t, listModels, "providers")
 				assertParameter(t, listModels, "provider_id", openapi3.ParameterInPath, true)
@@ -3370,6 +3380,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 			t.Fatal("approved instance profile_name addition: no historical instance schemas found")
 		}
 		addSessionRouteProfileSelectors(t, baseline)
+		addModelCatalogProfileSelector(t, baseline)
 		addRuntimeRecoveryReason(baseline)
 		if addApprovalAccessScope(baseline) == 0 {
 			t.Fatal("approved access_scope addition: no historical approval grant schemas found")
@@ -4001,6 +4012,17 @@ func streamVariantSchema(t *testing.T, schema *openapi3.Schema, name string) *op
 	return nil
 }
 
+func addModelCatalogProfileSelector(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	paths := baseline["paths"].(map[string]any)
+	item := paths["/api/model-catalog/models"].(map[string]any)
+	operation := item["get"].(map[string]any)
+	parameters := operation["parameters"].([]any)
+	operation["parameters"] = append(parameters, map[string]any{
+		"name": specProfileKey, "in": "query", "schema": map[string]any{"type": "string"},
+	})
+}
+
 // #1193: every route that names one session documents its optional profile selector; reads also
 // offer the all-profiles lens. Existing parameters keep their order and meaning.
 func addSessionRouteProfileSelectors(t *testing.T, baseline map[string]any) {
@@ -4150,9 +4172,9 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	if addGoalControlSchemas(baseline) == 0 {
 		t.Fatal("approved Goal control additions: no historical Goal schemas found")
 	}
-	// #1107: optional live runtime apply semantics on session provider options.
-	if addSessionProviderLiveApplySchemas(baseline) == 0 {
-		t.Fatal("approved runtime_live_apply addition: no historical session provider option schemas found")
+	// Workspace options and provider summaries expose the same optional live apply timing.
+	if addProviderRuntimeLiveApplySchemas(baseline) == 0 {
+		t.Fatal("approved runtime_live_apply addition: no historical provider schemas found")
 	}
 	// #1167: optional machine-only desktop block on general settings; omitted keeps the current value.
 	if addSettingsGeneralDesktop(baseline) == 0 {
@@ -5762,20 +5784,24 @@ func addSessionWorkingDir(value any) int {
 	return count
 }
 
-func addSessionProviderLiveApplySchemas(value any) int {
+func addProviderRuntimeLiveApplySchemas(value any) int {
 	count := 0
 	switch node := value.(type) {
 	case []any:
 		for _, child := range node {
-			count += addSessionProviderLiveApplySchemas(child)
+			count += addProviderRuntimeLiveApplySchemas(child)
 		}
 	case map[string]any:
 		for child := range maps.Values(node) {
-			count += addSessionProviderLiveApplySchemas(child)
+			count += addProviderRuntimeLiveApplySchemas(child)
 		}
 		properties, ok := node["properties"].(map[string]any)
-		if ok && properties["runtime_strategy"] != nil && properties["runtime_provider"] != nil &&
-			properties["home_policy"] != nil {
+		if !ok || properties["runtime_strategy"] == nil {
+			return count
+		}
+		workspaceOption := properties["runtime_provider"] != nil && properties["home_policy"] != nil
+		providerSummary := properties["display_name"] != nil && properties["auth_status"] != nil
+		if workspaceOption || providerSummary {
 			properties["runtime_live_apply"] = map[string]any{
 				"enum": []any{"next_step", "next_turn"},
 				"type": "string",

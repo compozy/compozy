@@ -56,14 +56,17 @@ export interface AllModelsListOptionsArgs extends Omit<AllModelsQuery, "refresh"
 export function initialModelCatalogReadinessOptions(
   queryClient: QueryClient,
   enabled: boolean,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  profile?: string
 ) {
+  const keys = modelCatalogKeys.forComputer(computerId, profile);
   return queryOptions({
-    queryKey: modelCatalogKeys.forComputer(computerId).initialReadiness,
+    queryKey: keys.initialReadiness,
     queryFn: async ({ signal }) => {
+      const request = profile ? { profile } : {};
       try {
-        if (isRemoteComputerId(computerId)) await refreshAllModels({}, signal, computerId);
-        else await refreshAllModels({}, signal);
+        if (isRemoteComputerId(computerId)) await refreshAllModels(request, signal, computerId);
+        else await refreshAllModels(request, signal);
       } finally {
         await queryClient.invalidateQueries({
           queryKey: modelCatalogKeys.forComputer(computerId).all,
@@ -85,7 +88,7 @@ export function allModelsListOptions(args: AllModelsListOptionsArgs = {}) {
   const providerId = args.providerId?.trim();
   return queryOptions({
     queryKey: modelCatalogKeys
-      .forComputer(args.computerId)
+      .forComputer(args.computerId, args.profile)
       .allModels(args.view, providerId, args.sourceId, args.includeStale),
     queryFn: ({ signal }) =>
       listAllModels(
@@ -94,6 +97,7 @@ export function allModelsListOptions(args: AllModelsListOptionsArgs = {}) {
           sourceId: args.sourceId,
           includeStale: args.includeStale,
           view: args.view,
+          ...(args.profile ? { profile: args.profile } : {}),
         },
         signal,
         args.computerId
@@ -122,10 +126,17 @@ export function providerModelStatusOptions(args: ProviderModelStatusOptionsArgs)
   });
 }
 
-export function modelSourceStatusOptions(enabled = true, computerId?: ComputerId) {
+export function modelSourceStatusOptions(
+  enabled = true,
+  computerId?: ComputerId,
+  profile?: string
+) {
   return queryOptions({
-    queryKey: modelCatalogKeys.forComputer(computerId).sourceStatus,
-    queryFn: ({ signal }) => getModelSourceStatus(signal, computerId),
+    queryKey: modelCatalogKeys.forComputer(computerId, profile).sourceStatus,
+    queryFn: ({ signal }) =>
+      profile
+        ? getModelSourceStatus(signal, computerId, profile)
+        : getModelSourceStatus(signal, computerId),
     enabled,
     staleTime: STALE_TIME,
     refetchInterval: REFETCH_INTERVAL,

@@ -29,19 +29,24 @@ describe("useRefreshAllModels", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it("Should refresh the aggregate catalog and invalidate the whole catalog cache", async () => {
-    const { invalidateSpy, wrapper } = setup();
-    const { result } = renderHook(() => useRefreshAllModels(), { wrapper });
+  it.each([undefined, "studio"])(
+    "Should refresh the aggregate for %s and invalidate shared catalog data",
+    async profile => {
+      const { invalidateSpy, wrapper } = setup();
+      const { result } = renderHook(() => useRefreshAllModels(undefined, profile), { wrapper });
 
-    await act(async () => {
-      await result.current.mutateAsync({ force: true });
-    });
+      await act(async () => {
+        await result.current.mutateAsync({ force: true });
+      });
 
-    expect(vi.mocked(refreshAllModels)).toHaveBeenCalledWith({ force: true });
-    await waitFor(() =>
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: modelCatalogKeys.all })
-    );
-  });
+      expect(vi.mocked(refreshAllModels)).toHaveBeenCalledWith(
+        profile ? { force: true, profile } : { force: true }
+      );
+      await waitFor(() =>
+        expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: modelCatalogKeys.all })
+      );
+    }
+  );
 
   it("Should refresh with an empty input when invoked without arguments", async () => {
     const { wrapper } = setup();
