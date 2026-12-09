@@ -7386,6 +7386,8 @@ Owner: [#2192](https://github.com/compozy/compozy/issues/2192). Follow-up: [#220
   start and replace, Task Run binding, monitors, reply watches, new children, Later, recursive
   delete, attachment writes, lineage edits, pin changes and placement moves refuse it before any
   side effect, with the current successor id.
+  Completed prompt receipts preserve their resolved runtime defaults. Exact retries recover the
+  original result after a model change or replacement. A Goal response completes its transcript turn.
   Its existing children keep their lineage, can resume, and follow the successor as their
   displayed parent in archive, Later, Pinned and Kanban. A running child under any predecessor
   blocks another switch. Cleanup retains the structural parent of an archived worker. A dedicated

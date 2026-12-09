@@ -1963,6 +1963,43 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 		}
 	})
 
+	// Invariant: archive must refuse a replaced source before running another pre-stop hook.
+	// Owner: daemon archive and replacement. Suite: TestDeriveCommitBoundaries.
+	t.Run("Should refuse archive stop hooks after a replacement commits", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		var sourceID string
+		var hookCalls atomic.Int64
+		hooks := &spyHookDispatcher{
+			dispatchSessionPreStopFn: func(_ context.Context, payload hookspkg.SessionPreStopPayload) (hookspkg.SessionPreStopPayload, error) {
+				if payload.SessionID == sourceID {
+					hookCalls.Add(1)
+					return payload, errDeriveInjectedCrash
+				}
+				return payload, nil
+			},
+		}
+		h := newDeriveHarness(t, func(*globaldb.GlobalDB) Option { return WithHookSet(fullHookSet(hooks)) })
+		source := h.newDeriveSource(t)
+		sourceID = source.ID
+		opts := h.continueOpts(source, "archive-stop-after-replacement")
+		opts.ReplaceSource = true
+		replacement, err := h.manager.ContinueSession(ctx, opts)
+		if err != nil || replacement.Child == nil || source.Info().State != StateActive {
+			t.Fatalf("ContinueSession() = %+v, %v, want a replacement with a live source", replacement, err)
+		}
+		calls := hookCalls.Load()
+		// Simulate the live-member refusal from an archive attempt before the replacement committed.
+		err = h.manager.archiveStoppingLiveMembers(ctx, sourceID, func() error {
+			return &archiveRequiresStoppedError{sessionID: sourceID, member: sourceID}
+		}, nil)
+		replaced, ok := errors.AsType[*store.SessionReplacedError](err)
+		if !ok || replaced.SuccessorID != replacement.Child.ID || hookCalls.Load() != calls {
+			t.Fatalf("archive stop = %v, hook calls = %d, want replacement refusal and %d calls",
+				err, hookCalls.Load(), calls)
+		}
+	})
+
 	// Invariant: a verified stop can finish its durable receipt after the stopped row commits.
 	// Owner: daemon stop settlement. Suite: TestDeriveCommitBoundaries.
 	t.Run("Should settle a stopped predecessor on the next eligible sweep", func(t *testing.T) {
@@ -1985,10 +2022,13 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 			t.Fatalf("ContinueSession() = %+v, %v", result, err)
 		}
 		status, err := h.manager.Status(ctx, source.ID)
-		if err != nil || status.State != StateStopped || !h.manager.hasPendingStopSettlement(source.ID) {
+		if err != nil || status.State != StateStopping || !h.manager.hasPendingStopSettlement(source.ID) {
 			outcome, stopErr := h.manager.AwaitStopped(ctx, source.ID)
-			t.Fatalf("source = %+v, %v, stop = %+v, %v, want stopped with pending settlement",
+			t.Fatalf("source = %+v, %v, stop = %+v, %v, want stopping with pending settlement",
 				status, err, outcome, stopErr)
+		}
+		if meta := readMeta(t, source.MetaPath()); meta.State != string(StateStopped) {
+			t.Fatalf("persisted source state = %s, want stopped", meta.State)
 		}
 		receipt := h.manager.recoveredStopReceiptPath(source.ID)
 		if _, err := os.Stat(receipt); err != nil {

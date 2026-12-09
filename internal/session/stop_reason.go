@@ -269,10 +269,20 @@ func (m *Manager) prepareStopHooks(ctx context.Context, session *Session, run *s
 	if run != nil && run.guard != nil && run.guard.idleOnly && session.IsPrompting() {
 		return store.ErrSubagentArchiveRequiresSettled
 	}
-	if dispatch && session.Info().State == StateActive {
-		if err := m.dispatchSessionPreStop(ctx, session); err != nil {
-			return fmt.Errorf("session: prepare stop pre-stop hooks for %q: %w", session.ID, err)
+	if !dispatch {
+		return nil
+	}
+	info := session.Info()
+	if info.State != StateActive {
+		return nil
+	}
+	if run != nil && run.guard != nil && run.guard.checkBeforeHooks {
+		if err := run.guard.check(ctx, info); err != nil {
+			return err
 		}
+	}
+	if err := m.dispatchSessionPreStop(ctx, session); err != nil {
+		return fmt.Errorf("session: prepare stop pre-stop hooks for %q: %w", session.ID, err)
 	}
 	return nil
 }

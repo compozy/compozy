@@ -47,8 +47,7 @@ func (q *Queries) CommitQueuedSessionPromptAdmissionDispatch(ctx context.Context
 const commitSessionPromptDispatch = `-- name: CommitSessionPromptDispatch :execrows
 UPDATE session_prompt_admissions
 SET state = ?1,
-    authored_text = '', runtime_provider = '', runtime_model = '',
-    runtime_reasoning_effort = '', runtime_speed = '', runtime_acp_options_json = '[]',
+    authored_text = '',
     dispatch_committed_at = ?2, updated_at = ?3
 WHERE workspace_id = ?4
   AND session_id = ?5
@@ -118,8 +117,7 @@ func (q *Queries) CompleteQueuedSessionPromptAdmissionDispatch(ctx context.Conte
 const completeSessionPromptAdmission = `-- name: CompleteSessionPromptAdmission :execrows
 UPDATE session_prompt_admissions
 SET state = ?1, result_json = ?2,
-    authored_text = '', runtime_provider = '', runtime_model = '',
-    runtime_reasoning_effort = '', runtime_speed = '', runtime_acp_options_json = '[]',
+    authored_text = '',
     completed_at = ?3, updated_at = ?4
 WHERE workspace_id = ?5
   AND session_id = ?6
@@ -416,8 +414,7 @@ func (q *Queries) MarkQueuedSessionPromptAdmissionIndeterminate(ctx context.Cont
 const markSessionPromptAdmissionIndeterminate = `-- name: MarkSessionPromptAdmissionIndeterminate :execrows
 UPDATE session_prompt_admissions
 SET state = ?1, indeterminate_reason = ?2,
-    authored_text = '', runtime_provider = '', runtime_model = '',
-    runtime_reasoning_effort = '', runtime_speed = '', runtime_acp_options_json = '[]', updated_at = ?3
+    authored_text = '', updated_at = ?3
 WHERE workspace_id = ?4
   AND session_id = ?5
   AND idempotency_key = ?6

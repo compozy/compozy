@@ -229,3 +229,11 @@ The session-manager regression is `TestDeriveLineageReadModel/Should_derive_*_af
 The inherited-root workspace rejection remains owned by `TestCreateUserSessionRecordsProvenanceLineage`.
 The deleted-root UI walk and restart persistence checks passed on 2026-10-21; see
 [the targeted QA report](../reports/2026-10-21-issue-883-deleted-root.md).
+
+## Continue after a Goal response
+
+1. Send a prompt with durable message and idempotency IDs and wait for the reply.
+2. Select another model. Run `/goal status` and wait for its response.
+3. Switch agents without another prompt. Confirm that the switch succeeds.
+4. Retry the original prompt by source ID. Confirm that it returns the same turn and sends no new prompt.
+5. Repeat the retry with the other model set explicitly. Confirm an idempotency conflict.

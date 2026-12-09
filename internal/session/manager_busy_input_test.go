@@ -1325,9 +1325,9 @@ func TestManagerBusyInputActivationCleanup(t *testing.T) {
 func TestManagerPromptAdmissionReplay(t *testing.T) {
 	t.Parallel()
 
-	// Invariant: an exact retry uses the original runtime defaults and canonical provider after replacement.
+	// Invariant: a retry uses admission defaults after the runtime selection changes and after replacement.
 	// Owner: daemon prompt admission. Suite: TestManagerPromptAdmissionReplay.
-	t.Run("Should replay a frozen prompt with its original model default and provider alias", func(t *testing.T) {
+	t.Run("Should replay frozen prompts with their original runtime defaults", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		var sourceID string
@@ -1351,6 +1351,22 @@ func TestManagerPromptAdmissionReplay(t *testing.T) {
 			t.Fatal(err)
 		}
 		collectEvents(t, first.Events)
+		implicit := SendPromptOpts{Message: "Another note", MessageID: "implicit", IdempotencyKey: "implicit"}
+		accepted, err := h.manager.SendPrompt(ctx, sourceID, implicit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, accepted.Events)
+		const selectedModel = "claude-haiku-4-5"
+		info := source.Info()
+		if info.Model == selectedModel {
+			t.Fatalf("source already uses %s", selectedModel)
+		}
+		selected, err := h.manager.SetRuntimeSelection(ctx, sourceID,
+			RuntimeSelection{Provider: info.Provider, Model: selectedModel}, info.RuntimeSelectionRevision)
+		if err != nil || selected.SelectedRuntime == nil || selected.SelectedRuntime.Model != selectedModel {
+			t.Fatalf("SetRuntimeSelection() = %+v, %v, want %s", selected, err, selectedModel)
+		}
 		opts := h.continueOpts(source, "replace-active-source")
 		opts.ReplaceSource = true
 		replacement, err := h.manager.ContinueSession(ctx, opts)
@@ -1361,6 +1377,10 @@ func TestManagerPromptAdmissionReplay(t *testing.T) {
 		if err != nil || active.State != StateActive || active.ReplacedBySessionID != replacement.Child.ID {
 			t.Fatalf("predecessor before replay = %+v, %v, want frozen active session", active, err)
 		}
+		retry, err := h.manager.SendPrompt(ctx, sourceID, implicit)
+		if err != nil || !retry.Replayed || retry.NewTurnID != accepted.NewTurnID {
+			t.Fatalf("SendPrompt(retry without runtime) = %+v, %v, want the original turn", retry, err)
+		}
 		for _, provider := range []string{input.Runtime.Provider, source.Info().Provider} {
 			input.Runtime.Provider = provider
 			retry, err := h.manager.SendPrompt(ctx, sourceID, input)
@@ -1368,7 +1388,7 @@ func TestManagerPromptAdmissionReplay(t *testing.T) {
 				t.Fatalf("SendPrompt(retry with %q) = %+v, %v, want the original turn", provider, retry, err)
 			}
 		}
-		input.Runtime.Model = "different-model"
+		input.Runtime.Model = selectedModel
 		if _, err := h.manager.SendPrompt(
 			ctx,
 			sourceID,
@@ -1444,6 +1464,9 @@ func TestManagerPromptAdmissionReplay(t *testing.T) {
 			replay, err := h.manager.SendPrompt(ctx, source.ID, input)
 			if err != nil || !replay.Replayed {
 				t.Fatalf("SendPrompt(replay) = %+v, %v", replay, err)
+			}
+			if input.AllowCommands && (replay.Goal == nil || replay.Goal.Outcome != GoalOutcomeStatus) {
+				t.Fatalf("SendPrompt(Goal replay) = %+v, want the original Goal status", replay.Goal)
 			}
 			input.MessageID += "-new"
 			input.IdempotencyKey += "-new"

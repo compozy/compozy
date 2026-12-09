@@ -184,7 +184,7 @@ func (s *Session) setPendingStopState(pending bool, failed bool) {
 	defer s.mu.Unlock()
 	s.stopStatePending = pending
 	if failed {
-		// The process has exited, but the terminal state has not committed.
+		// The process exited, but stop settlement still needs a retry.
 		s.State = StateStopping
 	}
 }

@@ -8,6 +8,7 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 type promptAdmissionTarget struct {
@@ -44,16 +45,12 @@ func (m *Manager) resolvePromptAdmissionTarget(
 	if err != nil {
 		return promptAdmissionTarget{}, err
 	}
-	resolved, err := normalizePromptRuntimeSelectionFromMeta(&meta, req.runtime)
+	resolved, err := m.promptReplayRuntime(ctx, meta.WorkspaceID, req)
 	if err != nil {
 		return promptAdmissionTarget{}, err
 	}
-	replacement, err := m.currentSessionReplacement(ctx, req.target)
-	if err != nil {
-		return promptAdmissionTarget{}, err
-	}
-	if replacement != "" {
-		resolved, err = m.replacementReplayRuntime(ctx, &meta, req, resolved)
+	if resolved == nil {
+		resolved, err = normalizePromptRuntimeSelectionFromMeta(&meta, req.runtime)
 		if err != nil {
 			return promptAdmissionTarget{}, err
 		}
@@ -68,18 +65,10 @@ func (m *Manager) resolveActivePromptAdmissionTarget(
 	if err != nil {
 		return promptAdmissionTarget{}, err
 	}
-	active.mu.RLock()
-	replaced := active.replacedBySessionID != ""
-	active.mu.RUnlock()
-	var resolved *RuntimeSelection
 	meta := active.Meta()
-	if replaced {
-		resolved, err = normalizePromptRuntimeSelection(active, req.runtime)
-		if err == nil {
-			resolved, err = m.replacementReplayRuntime(ctx, &meta, req, resolved)
-		}
-	} else {
-		resolved, err = m.preparePromptRuntimeSelection(ctx, active, req.runtime)
+	resolved, err := m.promptReplayRuntime(ctx, workspaceID, req)
+	if err == nil && resolved == nil {
+		resolved, err = m.prepareNewPromptAdmissionRuntime(ctx, active, req.runtime)
 	}
 	if err != nil {
 		return promptAdmissionTarget{}, err
@@ -87,43 +76,89 @@ func (m *Manager) resolveActivePromptAdmissionTarget(
 	return promptAdmissionTarget{session: active, workspaceID: workspaceID, runtime: resolved, meta: meta}, nil
 }
 
-// Completed receipts retain the fingerprint and clear the dispatch runtime.
-func (m *Manager) replacementReplayRuntime(
-	ctx context.Context, meta *store.SessionMeta, req *promptRequest, selection *RuntimeSelection,
+func (m *Manager) prepareNewPromptAdmissionRuntime(
+	ctx context.Context, active *Session, requested *RuntimeSelection,
+) (*RuntimeSelection, error) {
+	active.mu.RLock()
+	replaced := active.replacedBySessionID != ""
+	active.mu.RUnlock()
+	if replaced {
+		return normalizePromptRuntimeSelection(active, requested)
+	}
+	return m.preparePromptRuntimeSelection(ctx, active, requested)
+}
+
+func (m *Manager) promptReplayRuntime(
+	ctx context.Context, workspaceID string, req *promptRequest,
 ) (*RuntimeSelection, error) {
 	lookup, ok := m.promptAdmissionStore.(promptAdmissionLookup)
 	if !ok {
-		return selection, nil
+		return nil, nil
 	}
-	admission, found, err := lookup.LookupSessionPromptAdmission(ctx, meta.WorkspaceID, req.target, req.idempotencyKey)
+	admission, found, err := lookup.LookupSessionPromptAdmission(ctx, workspaceID, req.target, req.idempotencyKey)
 	if err != nil {
-		return nil, fmt.Errorf("session: read replacement prompt receipt: %w", err)
+		return nil, fmt.Errorf("session: read prompt receipt for runtime replay: %w", err)
 	}
-	if !found || admission.MessageID != req.messageID {
-		return selection, nil
+	if !found || admission.Operation != store.SessionPromptOperationPrompt || admission.MessageID != req.messageID {
+		return nil, nil
 	}
 	defaults := runtimeSelectionFromStore(admission.Runtime)
-	if defaults == nil {
-		defaults, err = normalizePromptRuntimeSelectionFromMeta(meta, nil)
+	if defaults == nil && admission.State == store.SessionPromptAdmissionCompleted {
+		defaults, err = m.readLegacyPromptReplayRuntime(ctx, &admission)
 		if err != nil {
 			return nil, err
 		}
 	}
-	if req.runtime == nil {
+	if defaults == nil || req.runtime == nil {
 		return defaults, nil
 	}
-	if provider := compozyconfig.CanonicalProviderName(selection.Provider); provider != "" &&
-		provider != compozyconfig.CanonicalProviderName(defaults.Provider) {
-		return selection, nil
+	return mergePromptReplayRuntime(defaults, req.runtime)
+}
+
+// Older receipts can recover the resolved runtime from their recorded input.
+func (m *Manager) readLegacyPromptReplayRuntime(
+	ctx context.Context, admission *store.SessionPromptAdmission,
+) (*RuntimeSelection, error) {
+	events, err := m.Events(ctx, admission.SessionID, store.EventQuery{ID: admission.EventID, Limit: 1})
+	if err != nil {
+		return nil, fmt.Errorf("session: read recorded input for prompt replay: %w", err)
 	}
-	resolved := *selection
+	if len(events) == 0 {
+		return nil, nil
+	}
+	event, err := transcript.UnmarshalAgentEvent(events[0].Content)
+	if err != nil {
+		return nil, fmt.Errorf("session: decode recorded input for prompt replay: %w", err)
+	}
+	runtime := event.PromptRuntimeSnapshot()
+	if runtime == nil {
+		return nil, nil
+	}
+	return &RuntimeSelection{
+		Provider: runtime.Provider, Model: runtime.Model, ReasoningEffort: runtime.ReasoningEffort,
+		Speed: runtime.Speed, ACPOptions: runtime.ACPOptions,
+	}, nil
+}
+
+func mergePromptReplayRuntime(defaults, requested *RuntimeSelection) (*RuntimeSelection, error) {
+	resolved, err := NormalizeRuntimeSelection(*requested)
+	if err != nil {
+		return nil, err
+	}
+	if compozyconfig.CanonicalProviderName(
+		resolved.Provider,
+	) != compozyconfig.CanonicalProviderName(
+		defaults.Provider,
+	) {
+		return &resolved, nil
+	}
 	resolved.Provider = defaults.Provider
 	resolved.Model = cmp.Or(resolved.Model, defaults.Model)
 	resolved.ReasoningEffort = cmp.Or(resolved.ReasoningEffort, defaults.ReasoningEffort)
-	resolved.Speed = cmp.Or(resolved.Speed, defaults.Speed)
+	resolved.Speed = cmp.Or(requested.Speed, defaults.Speed, resolved.Speed)
 	resolved.ACPOptions, err = MergeRuntimeACPOptions(defaults.ACPOptions, resolved.ACPOptions)
 	if err != nil {
-		return nil, fmt.Errorf("session: merge replacement prompt options: %w", err)
+		return nil, fmt.Errorf("session: merge prompt options for replay: %w", err)
 	}
 	return &resolved, nil
 }
