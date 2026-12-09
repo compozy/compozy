@@ -2,10 +2,12 @@ import { cn } from "@compozy/ui";
 import { Link2, MessagesSquare } from "@compozy/ui/icons";
 import { useRouter } from "@tanstack/react-router";
 
+import { panelCiteNumber } from "../../lib/panel-feed";
 import { isSameOriginPath } from "../../lib/panel-format";
 import type { PanelBlock, PanelSpan } from "../../types";
 import { usePanelBlockHost } from "./panel-block-context";
 import { PanelClockTime } from "./panel-clock-time";
+import { PanelHighlight } from "./panel-highlight";
 
 /** A same-origin link; it navigates inside the app and never leaves it. */
 function PanelPathLink({ path, label }: { path: string; label: string }) {
@@ -28,13 +30,6 @@ function spanKey(span: PanelSpan, index: number): string {
   return `${span.type ?? "text"}-${index}`;
 }
 
-/** The item number a `cite` span points at (`ref` "12" or "#12"), or null. */
-export function panelCiteNumber(span: PanelSpan): number | null {
-  const raw = (span.ref ?? span.text ?? "").trim().replace(/^#/, "");
-  if (!/^\d+$/.test(raw)) return null;
-  return Number(raw);
-}
-
 export interface PanelSpanRunProps {
   spans: readonly PanelSpan[];
   className?: string;
@@ -42,13 +37,21 @@ export interface PanelSpanRunProps {
   onCite?: (number: number) => void;
   /** A feed filters by the mentioned name; without it a mention reads as text. */
   onMention?: (name: string) => void;
+  /** A feed marks its search query inside text and code spans. */
+  highlight?: string;
 }
 
 /**
  * A run of v1 spans: `text`, `mention`, `cite`, `session`, `code` and same-origin `link`. Ids
  * read in mono; a link to any other origin never navigates.
  */
-export function PanelSpanRun({ spans, className, onCite, onMention }: PanelSpanRunProps) {
+export function PanelSpanRun({
+  spans,
+  className,
+  onCite,
+  onMention,
+  highlight,
+}: PanelSpanRunProps) {
   const { onOpenSession } = usePanelBlockHost();
   return (
     <span
@@ -120,7 +123,7 @@ export function PanelSpanRun({ spans, className, onCite, onMention }: PanelSpanR
           case "code":
             return (
               <code className={cn(CHIP, "font-mono text-mono-id text-fg")} key={key}>
-                {text}
+                <PanelHighlight query={highlight} text={text} />
               </code>
             );
           case "link":
@@ -130,7 +133,11 @@ export function PanelSpanRun({ spans, className, onCite, onMention }: PanelSpanR
               <span key={key}>{text}</span>
             );
           default:
-            return <span key={key}>{text}</span>;
+            return (
+              <span key={key}>
+                <PanelHighlight query={highlight} text={text} />
+              </span>
+            );
         }
       })}
     </span>

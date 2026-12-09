@@ -5,7 +5,7 @@ import { usePanelFeed, type PanelFeed } from "../../hooks/use-panel-feed";
 import type { FeedRow } from "../../lib/panel-feed";
 import type { PanelBlock } from "../../types";
 import { PanelFeedItemRow } from "./feed-item-row";
-import { PanelFeedToolbar } from "./feed-toolbar";
+import { PanelFeedFilterBar, PanelFeedToolbar } from "./feed-toolbar";
 import { usePanelBlockHost } from "./panel-block-context";
 
 function DayDivider({ label }: { label: string }) {
@@ -113,12 +113,12 @@ function separatedFrom(previous: FeedRow | undefined, row: FeedRow): boolean {
 }
 
 function FeedEmpty({ feed }: { feed: PanelFeed }) {
-  if (feed.filtering) {
+  if (feed.filters.filtering) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center py-8">
         <Empty
           action={
-            <Button onClick={feed.clearFilters} size="sm" type="button" variant="secondary">
+            <Button onClick={feed.filters.clearFilters} size="sm" type="button" variant="secondary">
               Clear filters
             </Button>
           }
@@ -146,17 +146,21 @@ function FeedEmpty({ feed }: { feed: PanelFeed }) {
 /**
  * `feed` (US-021, US-029 AC-3): a virtual window over the program's items, oldest to newest.
  * Earlier ranges load on demand, the unread divider marks the first unread item, long bodies
- * clamp, a citation jumps to its item and marks it, and new items never move a reader who
- * scrolled up; "Go to newest" brings them back.
+ * clamp, a citation jumps to its item, flashes it and marks it, and new items never move a
+ * reader who scrolled up; "Go to newest" brings them back. The feed runs edge to edge across the
+ * panel body, as in `swarm-07-messages`; only its own container cancels the body padding.
  */
 export function FeedBlock({ block }: { block: PanelBlock }) {
   const host = usePanelBlockHost();
   const feed = usePanelFeed(block, host.sendEvent);
   const { list, rows } = feed;
-  const showNewest = rows.length > 0 && !list.isAtEnd;
   return (
-    <div className="flex min-h-72 min-w-0 flex-1 flex-col" data-slot="panel-feed-block">
+    <div
+      className="-mx-4 flex min-h-72 min-w-0 flex-1 flex-col first:-mt-3 last:-mb-3"
+      data-slot="panel-feed-block"
+    >
       <PanelFeedToolbar feed={feed} />
+      <PanelFeedFilterBar feed={feed} />
       <MarkedBand feed={feed} />
       {rows.length === 0 ? (
         <FeedEmpty feed={feed} />
@@ -164,7 +168,7 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
         <div className="relative flex min-h-0 flex-1 flex-col">
           <VirtualList
             aria-label="Feed"
-            className="flex-1 pt-2.5 pb-1.5"
+            className="flex-1 px-3 py-2"
             data-testid="panel-feed-viewport"
             header={<EarlierControl feed={feed} />}
             list={list}
@@ -176,18 +180,22 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
                 ) : null}
                 <PanelFeedItemRow
                   assetUrl={host.assetUrl}
+                  flashing={row.number !== null && row.number === feed.flashingNumber}
+                  highlight={feed.filters.query}
                   marked={row.number !== null && row.number === feed.markedNumber}
                   onCite={feed.jumpTo}
-                  onName={feed.selectName}
+                  onFlashEnd={feed.endFlash}
+                  onName={feed.filters.selectName}
                   row={row}
                   separated={separatedFrom(rows[index - 1], row)}
                 />
               </>
             )}
           />
-          {showNewest ? (
-            <div className="pointer-events-none absolute right-0 bottom-2 left-0 z-20 flex justify-center">
+          {feed.showNewest ? (
+            <div className="pointer-events-none absolute right-6 bottom-3 left-3 z-20 flex justify-center">
               <Button
+                aria-label={`Go to newest, ${list.newBelowCount} new`}
                 className="pointer-events-auto rounded-pill shadow-pop"
                 data-testid="panel-feed-go-newest"
                 onClick={feed.goToNewest}
@@ -196,11 +204,7 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
                 variant="primary"
               >
                 <ArrowDown aria-hidden="true" className="size-3.5" />
-                <span className="tabular-nums">
-                  {list.newBelowCount > 0
-                    ? `${list.newBelowCount} new · Go to newest`
-                    : "Go to newest"}
-                </span>
+                <span className="tabular-nums">{list.newBelowCount} new</span>
               </Button>
             </div>
           ) : null}

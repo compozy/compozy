@@ -2,7 +2,7 @@
 // program owns the data: it serves a window of items, ranges on demand, and filtered or searched
 // results. The host owns only view state: scroll, the marked item and the dismissed divider.
 
-import type { PanelItem, PanelBlock } from "../types";
+import type { PanelBlock, PanelItem, PanelSpan } from "../types";
 
 type PanelWindow = NonNullable<PanelBlock["window"]>;
 
@@ -149,6 +149,34 @@ export function feedKindLabel(kind: string | undefined): string | null {
   return value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
 }
 
+export interface FeedFilterOption {
+  id: string;
+  label: string;
+}
+
+/** The lowercase author names of `items`, each once. */
+export function feedAuthors(items: readonly PanelItem[]): string[] {
+  return [...new Set(items.map(item => (item.author ?? "").toLowerCase()).filter(Boolean))];
+}
+
+/**
+ * Splits the program's filters the way the Messages prototype draws them: a filter that names a
+ * known author is a member chip; every other filter is a kind in the filter menu. The v1 schema
+ * carries no filter type, so the host reads it from the authors it has seen.
+ */
+export function feedFilterGroups(
+  filters: readonly FeedFilterOption[],
+  authors: readonly string[]
+): { members: FeedFilterOption[]; kinds: FeedFilterOption[] } {
+  const known = new Set(authors);
+  const isMember = (filter: FeedFilterOption) =>
+    known.has(filter.id.toLowerCase()) || known.has(filter.label.replace(/^@/, "").toLowerCase());
+  return {
+    members: filters.filter(isMember),
+    kinds: filters.filter(filter => !isMember(filter)),
+  };
+}
+
 /** The filter that names `name` (a member or a kind), so an author or a mention can select it. */
 export function feedFilterFor(
   filters: readonly { id: string; label: string }[],
@@ -174,4 +202,11 @@ export function feedEstimateSize(row: FeedRow): number {
   if (row.day) size += 28;
   if (row.unread) size += 28;
   return size;
+}
+
+/** The item number a `cite` span points at (`ref` "12" or "#12"), or null. */
+export function panelCiteNumber(span: PanelSpan): number | null {
+  const raw = (span.ref ?? span.text ?? "").trim().replace(/^#/, "");
+  if (!/^\d+$/.test(raw)) return null;
+  return Number(raw);
 }

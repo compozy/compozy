@@ -235,9 +235,10 @@ the current tree and the action shows "This changed. Try again."
 
 The web host draws a `feed` as a virtual list, oldest item first. It opens at the item of
 `unread_from` with an unread divider above it, or at the newest item. Long bodies clamp with **Show
-more**. New items do not move the list when the operator scrolled up; **Go to newest** shows
-instead. Each window keeps its own filter, search, scroll and marked item. The host sends these
-events with one argument object. `block` is the feed block ID:
+more**. New items do not move the list when the operator scrolled up. **Go to newest** shows when
+the list overflows and new items are below the view. Each window keeps its own filter, search,
+scroll and marked item. The host sends these events with one argument object. `block` is the feed
+block ID:
 
 | Event    | Argument                        | When                                                         |
 | -------- | ------------------------------- | ------------------------------------------------------------ |
@@ -248,9 +249,11 @@ events with one argument object. `block` is the feed block ID:
 
 Range bounds are inclusive item numbers. Answer `range` with `Prepend` or `ReplaceRange`. Answer
 `filter` and `search` with the matching items and set `window.total` to the number of matches. The
-host shows that number beside the search field. A `cite` span with a numeric `ref` jumps to that
-item and marks it. When the item is not in the window, the host clears the filter and search and
-asks for the range.
+host shows that number beside the search field and marks the query in the item bodies. The host
+shows a filter as a member chip when its ID or label names an item author. It shows other filters
+in a kind menu. The `filters` list holds the selected member and the selected kind. A `cite` span
+with a numeric `ref` jumps to that item, flashes it once and marks it. When the item is not in the
+window, the host clears the filter and search and asks for the range.
 
 ### Timeline, graph and media events
 

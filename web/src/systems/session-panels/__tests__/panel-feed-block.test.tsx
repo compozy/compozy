@@ -1,9 +1,9 @@
 // Suite: feed block (US-021, US-029 AC-3, UT-046)
 // Invariant: the feed draws the program's window oldest to newest; the unread divider sits before
 // the first item at or after `unread_from`; a `prepend` keeps the rows in view where they were; a
-// citation scrolls to its item and marks it, or asks the program for the range that holds it; new
-// items never move a reader who scrolled up, and "Go to newest" appears; filter and search are
-// program events.
+// citation scrolls to its item, flashes it once and marks it, or asks the program for the range
+// that holds it; new items never move a reader who scrolled up, and "Go to newest" appears; filter
+// and search are program events, and the item bodies mark the search query.
 // Boundary IN: FeedBlock through the registry, its view hook, the collection apply of the tree.
 // Boundary OUT: transport (panel session suite), VirtualList internals (its own suite).
 
@@ -154,7 +154,7 @@ describe("feed block [UT-046]", () => {
     expect(next.window).toMatchObject({ first: 7 });
   });
 
-  it("Should scroll to a cited item in the window and mark it", () => {
+  it("Should scroll to a cited item in the window, flash it once and keep its mark", () => {
     const feed = renderFeed(messagesFeed(feedItems(1, 41)));
     const viewport = feed.viewport();
     const before = viewport.scrollTop;
@@ -165,10 +165,16 @@ describe("feed block [UT-046]", () => {
 
     expect(viewport.scrollTop).toBeLessThan(before);
     expect(screen.getByTestId("panel-feed-marked")).toHaveTextContent("#28");
-    expect(viewport.querySelector('[data-feed-number="28"]')).toHaveAttribute(
-      "data-marked",
-      "true"
-    );
+    const cited = viewport.querySelector('[data-feed-number="28"]');
+    expect(cited).toHaveAttribute("data-marked", "true");
+    expect(cited).toHaveAttribute("data-flashing", "true");
+
+    const flash = cited?.querySelector(".panel-feed-cite-flash");
+    if (!flash) throw new Error("no cite flash");
+    fireEvent.animationEnd(flash);
+
+    expect(cited).not.toHaveAttribute("data-flashing");
+    expect(cited).toHaveAttribute("data-marked", "true");
     expect(feed.sendEvent).not.toHaveBeenCalledWith("range", expect.anything());
   });
 
@@ -194,7 +200,7 @@ describe("feed block [UT-046]", () => {
     feed.rerender(messagesFeed(feedItems(1, 24)));
 
     expect(viewport.scrollTop).toBe(0);
-    expect(screen.getByTestId("panel-feed-go-newest")).toHaveTextContent("3 new · Go to newest");
+    expect(screen.getByTestId("panel-feed-go-newest")).toHaveAccessibleName("Go to newest, 3 new");
 
     fireEvent.click(screen.getByTestId("panel-feed-go-newest"));
 
@@ -203,7 +209,7 @@ describe("feed block [UT-046]", () => {
     expect(feed.sendEvent).toHaveBeenCalledWith("focus", [{ block: "messages", read_through: 23 }]);
   });
 
-  it("Should send filter and search as program events and show the program's match count", () => {
+  it("Should send filter and search as program events, mark matches and show the program's count", () => {
     vi.useFakeTimers();
     const feed = renderFeed(messagesFeed(feedItems(1, 6)));
 
@@ -212,12 +218,18 @@ describe("feed block [UT-046]", () => {
       { block: "messages", filters: ["api"] },
     ]);
 
+    fireEvent.click(screen.getByTestId("panel-feed-search-open"));
     fireEvent.change(screen.getByRole("searchbox", { name: "Search" }), {
-      target: { value: "ledger" },
+      target: { value: "entry 3" },
     });
     expect(feed.sendEvent).not.toHaveBeenCalledWith("search", expect.anything());
+    expect(
+      within(feed.viewport()).getAllByText("Entry 3", { selector: "mark" })[0]
+    ).toHaveAttribute("data-slot", "search-highlight");
     act(() => vi.advanceTimersByTime(FEED_SEARCH_DEBOUNCE_MS));
-    expect(feed.sendEvent).toHaveBeenCalledWith("search", [{ block: "messages", query: "ledger" }]);
+    expect(feed.sendEvent).toHaveBeenCalledWith("search", [
+      { block: "messages", query: "entry 3" },
+    ]);
 
     feed.rerender(
       messagesFeed([], { window: { first: 0, last: 0, total: 0, has_earlier: false } })

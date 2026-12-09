@@ -97,11 +97,14 @@ form and a block type that the host does not draw.
     the list opens at the unread divider and only a window of rows mounts.
     Select **Load earlier** and verify the `range` event and that the rows in
     view stay in place. Select a citation to an item before the window and
-    verify the list jumps to it and marks it. Scroll up, publish new items and
-    verify the list stays in place and **Go to newest** shows the count. Select
-    a filter chip and type a search. Verify the `filter` and `search` events,
-    the match count and "Nothing matches" with no result. Verify a 32 KiB item
-    clamps and expands.
+    verify the list jumps to it, flashes it once and marks it. With reduced
+    motion on, verify the mark shows with no flash. Scroll up, publish new items
+    and verify the list stays in place and **Go to newest** shows the count.
+    Verify a feed that does not overflow never shows **Go to newest**. Select a
+    member chip and a kind, then open search and type a query. Verify the
+    `filter` and `search` events, the marked query in the item bodies, the match
+    count and "Nothing matches" with no result. Verify the feed spans the panel
+    edge to edge, and that a 32 KiB item clamps and expands.
 11. Add a `timeline` with `replay`, a `graph` with more than 16 nodes, a
     `media_strip` with two series and a `compare` block. Verify the timeline
     stays live until you press Play, and that Pause, a scrub or a preset stops

@@ -67,7 +67,9 @@ extension; the host shows a placeholder for any other reference.
 A web `feed` sends `range` `{block, first, last}`, `filter` `{block, filters}`,
 `search` `{block, query}` and `focus` `{block, read_through}` events. Answer a
 range with `Prepend` or `ReplaceRange`. Answer a filter or a search with the
-matching items and set `window.total` to the match count.
+matching items and set `window.total` to the match count. A filter whose ID or
+label names an item author shows as a member chip. Other filters show in a kind
+menu. The `filters` list holds the selected member and the selected kind.
 
 To author a panel, register its program with Go `Extension.SessionPanel` and
 the `sdk/go/panel` builders, or TypeScript `extension.sessionPanel` and
