@@ -93,7 +93,7 @@ function actionHandlers(
       HttpResponse.json({ session: primarySessionFixture })
     ),
     compozyApiMock.get("/api/sessions/{session_id}/components/{block_id}/actions", () =>
-      HttpResponse.json({ available_action_ids: availableIds })
+      HttpResponse.json({ available_action_ids: [...availableIds] })
     ),
     compozyApiMock.post(
       "/api/sessions/{session_id}/components/{block_id}/actions/{action_id}",
