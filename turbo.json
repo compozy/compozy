@@ -142,7 +142,7 @@
                 "!lib/sdk-reference-data.json",
                 "!lib/api-reference-data.json"
             ],
-            "outputs": [".source/**", ".velite/**"]
+            "outputs": [".velite/**"]
         },
         "@compozy/site#build": {
             "dependsOn": ["generate:content", "^build"],

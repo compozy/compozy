@@ -1,6 +1,6 @@
 import { createElement, type ReactElement } from "react";
 import { loader } from "fumadocs-core/source";
-import { docs } from "@/.source/server";
+import { docs } from "./docs-collection";
 import { DOCS_ICONS } from "./docs-icons";
 import { assertDocsTreeComplete } from "./docs-navigation";
 import { overviewPageTransformer } from "./docs-overview-tree";
