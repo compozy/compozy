@@ -5,13 +5,19 @@ package subprocess
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"errors"
 	"flag"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/compozy/compozy/internal/toolruntime"
 )
 
 // Environment markers used by the re-executed test binary that acts as the
@@ -386,3 +392,121 @@ func TestWindowsBatchLaunchDeliversMultipleArgumentsVerbatim(t *testing.T) {
 		}
 	})
 }
+
+func TestWindowsBatchLaunchRejectsUnsafeArguments(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should reject unsupported arguments before starting an unknown shim", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		path := filepath.Join(dir, "custom.CMD")
+		if err := os.WriteFile(path, []byte("@exit /b 0\r\n"), 0o600); err != nil {
+			t.Fatalf("write batch fixture: %v", err)
+		}
+		proc, err := Launch(t.Context(), LaunchConfig{
+			Command: path, Executable: path, Args: []string{`a"b`, `caret^`},
+			Dir: dir, DisableTransport: true,
+		})
+		if proc != nil {
+			cleanupProcessShutdownContract(t, proc)
+			t.Error("Launch(.CMD) started a process")
+		}
+		if !errors.Is(err, ErrUnsafeWindowsBatchArgs) {
+			t.Errorf("Launch(.CMD) error = %v, want %v", err, ErrUnsafeWindowsBatchArgs)
+		}
+	})
+}
+
+func TestWindowsBatchLaunchInvokesNPMNodeShimDirectly(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should preserve the child arguments and the configured process identity", func(t *testing.T) {
+		t.Parallel()
+
+		node, err := exec.LookPath("node.exe")
+		if err != nil {
+			t.Fatalf("resolve Node.js for the npm shim fixture: %v", err)
+		}
+		dir := t.TempDir()
+		moduleDir := filepath.Join(dir, "Program Files", "node_modules")
+		shimDir := filepath.Join(moduleDir, ".bin")
+		if err := os.MkdirAll(shimDir, 0o755); err != nil {
+			t.Fatalf("create npm shim directory: %v", err)
+		}
+		shimPath := filepath.Join(shimDir, "argv.CMD")
+		if err := os.WriteFile(
+			shimPath,
+			[]byte(strings.ReplaceAll(windowsNPMArgvShim, "\n", "\r\n")),
+			0o600,
+		); err != nil {
+			t.Fatalf("write npm shim fixture: %v", err)
+		}
+		script := []byte("process.stdout.write(JSON.stringify(process.argv.slice(2)))\n")
+		if err := os.WriteFile(filepath.Join(moduleDir, "argv fixture.js"), script, 0o600); err != nil {
+			t.Fatalf("write Node.js argv fixture: %v", err)
+		}
+
+		const command = "argv.CMD"
+		args := []string{`quoted"label`, `caret^`, "two words", ""}
+		env := SetEnvValue(os.Environ(), "PATH", filepath.Dir(node))
+		env = SetEnvValue(env, "PATHEXT", ".EXE")
+		store := toolruntime.NewMemoryStore()
+		ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+		defer cancel()
+		proc, err := Launch(ctx, LaunchConfig{
+			Command: command, Executable: shimPath, Args: args, Dir: dir, Env: env,
+			DisableTransport: true, ProcessRegistry: toolruntime.NewRegistry(store),
+		})
+		if err != nil {
+			t.Fatalf("Launch(npm shim) error = %v", err)
+		}
+		cleanupProcessShutdownContract(t, proc)
+		select {
+		case <-proc.Done():
+		case <-ctx.Done():
+			t.Fatalf("Node.js argv fixture did not exit: %v", ctx.Err())
+		}
+		if err := proc.Wait(); err != nil {
+			t.Fatalf("wait for Node.js argv fixture: %v", err)
+		}
+		var childArgs []string
+		if err := jsonv2.UnmarshalRead(proc.Stdout(), &childArgs); err != nil {
+			t.Fatalf("decode Node.js argv: %v", err)
+		}
+		if !slices.Equal(childArgs, args) {
+			t.Errorf("Node.js argv = %q, want %q", childArgs, args)
+		}
+		records, err := store.ListProcessRecords(ctx, toolruntime.ProcessQuery{})
+		if err != nil || len(records) != 1 {
+			t.Fatalf("expected one process record, found %d: %v", len(records), err)
+		}
+		if record := records[0]; record.Command != command || !slices.Equal(record.Args, args) {
+			t.Errorf(
+				"process record command = %q, args = %q, want %q and %q",
+				record.Command,
+				record.Args,
+				command,
+				args,
+			)
+		}
+	})
+}
+
+const windowsNPMArgvShim = `@ECHO off
+GOTO start
+:find_dp0
+SET dp0=%~dp0
+EXIT /b
+:start
+SETLOCAL
+CALL :find_dp0
+
+IF EXIST "%dp0%\node.exe" (
+  SET "_prog=%dp0%\node.exe"
+) ELSE (
+  SET "_prog=node"
+)
+
+endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & set PATHEXT=%PATHEXT:;.JS;=;% & "%_prog%"  "%dp0%\..\argv fixture.js" %*
+`

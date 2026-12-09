@@ -30,16 +30,14 @@ export interface ProviderDetailOptionsArgs {
 
 export function providerListOptions(args: ProviderListOptionsArgs = {}) {
   const computerId = args.computerId ?? LOCAL_COMPUTER_ID;
+  const profile = args.profile?.trim();
   const keys = providerKeys.forComputer(computerId);
-  const { profile } = args;
   return queryOptions({
-    queryKey: profile ? ([...keys.lists(), "profile", profile] as const) : keys.lists(),
-    queryFn: ({ signal }) => {
-      if (profile) return listProviders(signal, computerId, profile);
-      return isRemoteComputerId(computerId)
-        ? listProviders(signal, computerId)
-        : listProviders(signal);
-    },
+    queryKey: keys.lists(profile),
+    queryFn: ({ signal }) =>
+      profile || isRemoteComputerId(computerId)
+        ? listProviders(signal, computerId, profile)
+        : listProviders(signal),
     enabled: args.enabled ?? true,
     staleTime: STALE_TIME,
     refetchInterval: REFETCH_INTERVAL,

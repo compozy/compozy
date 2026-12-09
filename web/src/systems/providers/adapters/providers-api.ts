@@ -39,9 +39,8 @@ export async function listProviders(
   profile?: string
 ): Promise<ProviderListResponse> {
   const { data, error, response } = await apiClientFor(computerId).GET("/api/providers", {
+    params: { query: { profile } },
     signal,
-    // The handler accepts the existing profile selector. The generated route omits it.
-    ...(profile ? { querySerializer: () => new URLSearchParams({ profile }).toString() } : {}),
   });
   if (apiRequestFailed(response, error)) {
     throwProvidersError(response, error, "Failed to load providers");

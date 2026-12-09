@@ -85,16 +85,15 @@ export async function listAllModels(
 export async function refreshAllModels(
   input: AllModelsRefreshInput,
   signal?: AbortSignal,
-  computerId?: ComputerId,
-  scope?: ModelCatalogScope
+  computerId?: ComputerId
 ): Promise<AllModelsRefreshResponse> {
   const body = buildAllModelsRefreshBody(input);
   const { data, error, response } = await apiClientFor(computerId).POST(
     "/api/model-catalog/models/refresh",
     {
+      params: { query: modelCatalogScopeQuery(input) },
       body,
       signal,
-      ...modelCatalogScopeQuery(scope),
     }
   );
   if (apiRequestFailed(response, error)) {
@@ -115,8 +114,8 @@ export async function getModelSourceStatus(
   const { data, error, response } = await apiClientFor(computerId).GET(
     "/api/model-catalog/sources/status",
     {
+      params: { query: modelCatalogScopeQuery(scope) },
       signal,
-      ...modelCatalogScopeQuery(scope),
     }
   );
   if (apiRequestFailed(response, error)) {
@@ -200,11 +199,7 @@ function buildListQuery(input: ProviderModelsQuery): {
 }
 
 function modelCatalogScopeQuery(scope?: ModelCatalogScope) {
-  if (!scope) return {};
-  const params = new URLSearchParams();
-  if (scope.profile) params.set("profile", scope.profile);
-  if (scope.workspaceId) params.set("workspace_id", scope.workspaceId);
-  return { querySerializer: () => params.toString() };
+  return { profile: scope?.profile, workspace_id: scope?.workspaceId };
 }
 
 function buildAllModelsQuery(input: AllModelsQuery): {

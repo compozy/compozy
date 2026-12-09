@@ -15902,6 +15902,8 @@ export interface components {
       name: string;
       reviewer_mode: string;
       /** @enum {string} */
+      runtime_live_apply?: "next_step" | "next_turn";
+      /** @enum {string} */
       runtime_strategy?: "session_config" | "launch_arg" | "provider_managed";
       session_env_status?: components["schemas"]["SettingsProviderCredentialStatusPayload"][];
     };
@@ -40221,6 +40223,8 @@ export interface operations {
         refresh?: boolean;
         /** @description Include stale source rows in the merged projection */
         include_stale?: boolean;
+        /** @description Profile whose models are listed */
+        profile?: string;
       };
       header?: never;
       path?: never;
@@ -40277,7 +40281,10 @@ export interface operations {
   };
   refreshProviderModels: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Profile whose models are refreshed */
+        profile?: string;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -40601,7 +40608,10 @@ export interface operations {
   };
   getProviderModelStatus: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Profile whose model sources are listed */
+        profile?: string;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -42925,7 +42935,10 @@ export interface operations {
   };
   listProviders: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Profile whose providers are listed */
+        profile?: string;
+      };
       header?: never;
       path?: never;
       cookie?: never;

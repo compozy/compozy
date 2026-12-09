@@ -14,15 +14,16 @@ import type { AllModelsRefreshInput, AllModelsRefreshResponse, ModelCatalogScope
  */
 export function useRefreshAllModels(computerId?: ComputerId, scope?: ModelCatalogScope) {
   const queryClient = useQueryClient();
-  const keys = modelCatalogKeys.forComputer(computerId);
+  const keys = modelCatalogKeys.forComputer(computerId, scope?.profile, scope?.workspaceId);
   return useMutation<AllModelsRefreshResponse, Error, AllModelsRefreshInput | void>({
     mutationKey: keys.refreshAll,
     mutationFn: input => {
-      if (scope) return refreshAllModels(input ?? {}, undefined, computerId, scope);
+      const request = scope ? { ...input, ...scope } : (input ?? {});
       return isRemoteComputerId(computerId)
-        ? refreshAllModels(input ?? {}, undefined, computerId)
-        : refreshAllModels(input ?? {});
+        ? refreshAllModels(request, undefined, computerId)
+        : refreshAllModels(request);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.all }),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: modelCatalogKeys.forComputer(computerId).all }),
   });
 }

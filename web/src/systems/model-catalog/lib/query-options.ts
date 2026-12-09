@@ -16,15 +16,6 @@ const STALE_TIME = 30_000;
 const REFETCH_INTERVAL = 60_000;
 const RETRY_LIMIT = 2;
 
-function catalogScopeKey<const Key extends readonly unknown[]>(
-  key: Key,
-  scope?: ModelCatalogScope
-) {
-  return scope?.profile || scope?.workspaceId
-    ? ([...key, { profile: scope.profile, workspaceId: scope.workspaceId }] as const)
-    : key;
-}
-
 function shouldRetry(failureCount: number, error: Error): boolean {
   if (error instanceof ModelCatalogApiError && error.status === 403) {
     return false;
@@ -69,12 +60,13 @@ export function initialModelCatalogReadinessOptions(
   scope?: ModelCatalogScope
 ) {
   return queryOptions({
-    queryKey: catalogScopeKey(modelCatalogKeys.forComputer(computerId).initialReadiness, scope),
+    queryKey: modelCatalogKeys.forComputer(computerId, scope?.profile, scope?.workspaceId)
+      .initialReadiness,
     queryFn: async ({ signal }) => {
+      const input = scope ?? {};
       try {
-        if (scope) await refreshAllModels({}, signal, computerId, scope);
-        else if (isRemoteComputerId(computerId)) await refreshAllModels({}, signal, computerId);
-        else await refreshAllModels({}, signal);
+        if (isRemoteComputerId(computerId)) await refreshAllModels(input, signal, computerId);
+        else await refreshAllModels(input, signal);
       } finally {
         await queryClient.invalidateQueries({
           queryKey: modelCatalogKeys.forComputer(computerId).all,
@@ -95,12 +87,9 @@ export function initialModelCatalogReadinessOptions(
 export function allModelsListOptions(args: AllModelsListOptionsArgs = {}) {
   const providerId = args.providerId?.trim();
   return queryOptions({
-    queryKey: catalogScopeKey(
-      modelCatalogKeys
-        .forComputer(args.computerId)
-        .allModels(args.view, providerId, args.sourceId, args.includeStale),
-      args
-    ),
+    queryKey: modelCatalogKeys
+      .forComputer(args.computerId, args.profile, args.workspaceId)
+      .allModels(args.view, providerId, args.sourceId, args.includeStale),
     queryFn: ({ signal }) =>
       listAllModels(
         {
@@ -144,7 +133,8 @@ export function modelSourceStatusOptions(
   scope?: ModelCatalogScope
 ) {
   return queryOptions({
-    queryKey: catalogScopeKey(modelCatalogKeys.forComputer(computerId).sourceStatus, scope),
+    queryKey: modelCatalogKeys.forComputer(computerId, scope?.profile, scope?.workspaceId)
+      .sourceStatus,
     queryFn: ({ signal }) =>
       scope
         ? getModelSourceStatus(signal, computerId, scope)

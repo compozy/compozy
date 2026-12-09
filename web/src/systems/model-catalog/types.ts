@@ -73,7 +73,7 @@ export interface AllModelsQuery extends ModelCatalogScope {
 }
 
 /** Aggregate refresh across every provider (`POST /api/model-catalog/models/refresh`). */
-export interface AllModelsRefreshInput {
+export interface AllModelsRefreshInput extends ModelCatalogScope {
   sourceId?: string;
   force?: boolean;
   requestId?: string;
