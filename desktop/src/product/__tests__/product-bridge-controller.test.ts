@@ -177,9 +177,9 @@ describe("product bridge controller", () => {
         "attention.set_badge"
       )
     ).rejects.toThrow("not allowed from this frame");
-    await expect(run.invoke(run.productEvent, { count: -1 }, "attention.set_badge")).rejects.toThrow(
-      "parameters are invalid"
-    );
+    await expect(
+      run.invoke(run.productEvent, { count: -1 }, "attention.set_badge")
+    ).rejects.toThrow("parameters are invalid");
     run.detach();
     await expect(run.invoke(run.productEvent, { count: 4 }, "attention.set_badge")).rejects.toThrow(
       "not allowed from this frame"
