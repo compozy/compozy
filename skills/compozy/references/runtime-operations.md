@@ -8,6 +8,7 @@
 - User scope and All projects
 - Session event store ownership
 - Background roles and usage cost
+- Continue on another computer
 - Subagents
 - Provider usage (experimental)
 - MCP serve and onboarding
@@ -1245,6 +1246,75 @@ deliberate resume. The reaper decides this stop atomically with resume and take-
 came back or the child was resumed or taken over in the meantime, the child keeps running and no
 reap is recorded. Take it over with `compozy session reparent <id> --top-level` to make it a normal
 session.
+
+### Continue on another computer
+
+A session can move, with its conversation and its code, to another linked computer. The branch,
+unpushed commits, staged and unstaged changes (including new files that are not ignored) arrive
+byte-identical without a push. Ignored files, running processes, terminals, subagents, side chats
+and provider-native state do not move. The target is a new top-level session with lineage kind
+`move`. It starts with an arrival notice and the operator's message or the agent's continuation
+prompt. The source becomes archived and read-only (a moved session). It refuses writes with
+`session_moved`, and during an open move with `session_move_in_progress`. Reads, history, describe
+and fork still work. This is not `compozy session move` (folders) and not `move-to-profile`.
+
+**Agents propose; only the operator moves.** When the operator asks you to continue on another
+computer, call `compozy__session_computer_move_propose` with `computer`, `reason` and
+`continuation_prompt`, then end your turn as its `instruction` says. The operator confirms or
+dismisses the card. Start, confirm, cancel, card dismiss and worktree release return
+`move_operator_only` to an agent caller. Never retry them through the CLI or HTTP. Read state with
+`compozy__session_computer_move_status` (`move_id`, or `state: "open"`). It never adopts or drives
+a move.
+
+Operator CLI (the controller runs the move; `--computer` selects a remote source):
+
+- `compozy session move-to-computer <session> --to <name|id|local> [--target-profile <p>] [--message <text>] [--add-project] [--yes] [--no-wait] [--json]`.
+  Exit codes: 0 moved or accepted, 1 failed after start, 2 refused at preflight, 3 cancelled.
+- `compozy session move-to-computer status <move-id> --json` returns the move record with
+  `phase_history` and `progress`. `list --open` lists open moves on every reachable computer with
+  `controller: this|other|none`. Both only read.
+- `compozy session move-to-computer confirm <move-id>` confirms a changed writer list.
+  `dismiss <request-id>` dismisses an agent's card. `cancel <move-id>` aborts before the commit,
+  else `move_committed`.
+- `compozy session release-checkout <session> [--computer <name|id>] [--preview] [--yes]` removes a
+  worktree that a moved session kept. It always reads the preview first.
+
+HTTP/UDS: `POST /api/session-moves/preflight`, `POST /api/session-moves` (`202` with `move_id`),
+`GET /api/session-moves/{move_id}`, `GET /api/session-moves?state=open`,
+`POST /api/session-moves/{move_id}/confirm`, `POST /api/session-moves/{move_id}/cancel`,
+`POST /api/session-moves/requests/{request_id}/dismiss`, and on the holding computer
+`GET|POST /api/sessions/{id}/release-checkout[/preview]`. `/api/session-moves/peer/*` is
+`experimental`. Start, confirm, cancel and dismiss accept only the controller's local operator.
+Status and the open list also accept a remote device with `sessions:operate`.
+
+Source phases: `pending` (`pending_reason` `turn` or `writers_changed`), `freezing`, `exporting`,
+`committed`, `moved`, `aborted`. Target phases: `preparing`, `prepared`, `active`, `aborted`.
+Session results carry `computer_move` (latest hop: `move_id`, `role`, `phase`, `source`, `target`,
+`worktree.disposition` `removed|retained|none|pending` and `retained_until`). An open card appears
+as `computer_move_request` (`request_id`, `status` `pending|confirmed`). It does not count as a
+pending permission or clarification.
+
+Lifecycle facts for diagnosis:
+
+- A running turn makes the move `pending{turn}`. A human message before the freeze cancels it
+  (`move_cancelled_by_input`); agent tool calls and wakes do not.
+- At the freeze, a changed writer list returns the move to `pending{writers_changed}` with a new
+  `writers_revision`. Nothing stops until the operator confirms that revision.
+- Before the commit, the source aborts by itself at `deadline_at` (`session.move.phase_timeout`,
+  plus the target setup allowance while setup runs). After the commit, the move always completes;
+  any controller's recovery worker delivers the recorded decision.
+- The source removes its worktree only when it equals the sent snapshot. Else it keeps it with a
+  `reason` (`changed_after_move`, `shared`, `cleanup_failed`, `changed_after_release_preview`).
+  The branch ref and the project root never change. The sent copy stays for
+  `session.move.retention`.
+- Fork of a moved source returns `code_source` (`bundle`, `retained_matching`, `retained_changed`,
+  `branch_tip`), `forked_from_moved` and `uncommitted_unavailable`.
+- Events: `session.move.requested`, `session.move.progress`, `session.move.committed`,
+  `session.moved`, `session.move.failed`, `session.move.writers_changed`. Search them with
+  `compozy__observe_search`.
+- `move_source_key_unavailable` means the target could not read the source's signing key from
+  the account computer list. Retry later. `move_scope_missing` means the operator's device lacks a
+  scope on a computer; it must be linked again with full access.
 
 ### Subagents
 

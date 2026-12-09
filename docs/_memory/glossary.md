@@ -40,6 +40,7 @@ A durable managed agent run: saved history, resumable state, and the same view f
 - **fork** — a conversation fork: a second session with the same agent and the conversation up to a point. UI: "Fork session…", "Fork from here", "Forked from …". Unqualified `fork` means this; worktree and Loop forks are always qualified.
 - **recovery** — an empty restart of a session whose runtime cannot be resumed. UI: "Restart in a new session" — never "fork".
 - **side** — a side chat: a hidden user session that answers a side question about its source session while the source keeps working. Listed only under its source (never in the session list, board, search, or palette); deleting the source deletes its side chats. UI: "side chat", "Side chats", "New side chat", "Close side chat"; composer `/side <question>`; copy rules in `COPY.md` §6 "Side Chat Terms". Never call it a fork.
+- **move** — the session that arrives on another computer after "Continue on another computer". It has a new session id on the target, carries the conversation and the code, and is the only writable copy. The copy that stays behind is a [moved session](#moved-session). UI: divider "Session moved · {source} → {target}".
 - `handoff` stays the Network term; it never labels continue or fork in UI copy (the `provider_error.next_action` value `handoff` is a wire value, not a label).
 
 ---
@@ -84,6 +85,31 @@ Compozy Cloud and has a `compozy.run` address.
 
 A **CompozyOS account** is the identity used to sign in and enroll devices. **Compozy Cloud** manages
 accounts, devices, computer links, and hosted routes. **Compozy Pro** is the paid plan.
+
+
+### Moved session
+
+The read-only copy that stays on a computer after its session continued on another computer. It is
+archived, keeps its transcript, and carries a `computer_move` record (`role` `source`, `phase`
+`committed` then `moved`) that points to the session's new location. It refuses writes with
+`session_moved` and allows reads, history, describe, and fork. The session that arrived on the
+target has lineage kind `move`.
+
+- **Source** is the computer the session leaves. **Target** is the computer it continues on.
+  **Controller** is the computer your client talks to; it runs the move and can be either one or a
+  third computer.
+- A **kept worktree** is the source worktree that was not removed because it changed after the copy
+  or another session uses it. The action that deletes it is "Remove worktree"; "Release and move"
+  deletes it as part of a return move.
+- A **move card** is an agent's proposal (`compozy__session_computer_move_propose`). Only the
+  operator confirms or dismisses it.
+
+**UI label:** "Continue on another computer" for the action; banner "This session moved to
+{computer}." for the moved session. **Say:** "move the session to devbox", "the moved session".
+**Do not say:** "transfer", "migrate", "teleport", or "handoff" — `handoff` stays the Network term.
+Not to be conflated with **Move to profile** (same computer, another profile) or **Move to folder**
+(`compozy session move`, list placement only). Copy rules: `COPY.md` §6 "Session Move to Computer
+Terms".
 
 
 ### Device

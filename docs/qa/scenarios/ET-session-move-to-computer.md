@@ -1,0 +1,94 @@
+---
+id: ET-session-move-to-computer
+area: ET
+title: Continue a session on another computer and back
+persona: Iris
+journey: J-operate-remote-computers
+expected: "A live top-level user session moves from a laptop to a linked devbox from the session menu (Move ▸ Continue on another computer… → devbox → Move to devbox), the command palette, the CLI (`compozy session move-to-computer <session> --to devbox`), HTTP/UDS (`POST /api/session-moves`), or the operator tool `compozy__session_computer_move_start`. On the devbox a new top-level session with lineage `move` runs on the same branch with the same unpushed commits and byte-identical staged, unstaged, and new non-ignored files; its first turn starts with the arrival notice and the divider `Session moved · {laptop} → devbox`. The laptop copy is archived and read-only with the banner `This session moved to devbox.`, `Open on devbox`, and `Fork`, refuses writes with 409 `session_moved`, and its worktree is removed when identical or kept with a reason and `Remove worktree`. Processes stop only after confirmation and never restart. A cancel or failure before the commit leaves the session writable on the laptop; after the commit, the move completes on the devbox and cancel returns `move_committed`. An agent can only propose a move (`compozy__session_computer_move_propose`); start, confirm, cancel, dismiss, and release return `move_operator_only` to an agent."
+entry_points: web session menu Move ▸ Continue on another computer, command palette, move dialog, status line, moved banner, agent move card, Remove worktree dialog; compozy session move-to-computer (status, list, confirm, dismiss, cancel); compozy session release-checkout; HTTP/UDS /api/session-moves* and /api/sessions/{id}/release-checkout*; native compozy__session_computer_move_*
+qa_status: untested
+bug_ids:
+fix_status:
+retest_status:
+fix_commits:
+evidence:
+last_report:
+overlaps: RT-computers-operator; ET-session-move-to-profile; ET-web-session-fork-from-here; RT-sessions-by-computer-states
+---
+
+Preconditions:
+
+- **External dependency (blocks the walk):** the Compozy Cloud release that publishes
+  `signing_jwk` and `signing_kid` for every linked computer in the account computer list. Without
+  it, every preflight refuses with `move_source_key_unavailable`. Record the Cloud release in the
+  report before you start. Until it ships, this scenario stays `untested`; the multi-daemon
+  integration suite (IT-001–IT-016) and the web E2E (E2E-001–E2E-006) cover the logic with a Cloud
+  stub, and their results do not claim this walk.
+- Two real computers on one Compozy Pro account: a laptop (the controller, with the app) and a
+  Linux devbox added over SSH and linked. Both run the release under test and report
+  `session_move/1` in `GET /api/status/identity` `capabilities`. The devbox has **Run agents here**
+  on and the provider signed in.
+- A git project with an `https` or `ssh` `origin` registered on both computers, and a second
+  project registered only on the laptop. An agent that can run a long command (acpmock or a real
+  provider).
+
+Walk:
+
+1. On the laptop, start a session in a managed worktree on a new branch. Make two commits that are
+   not pushed, stage one file, change three files without staging, add one new file, add a `.env`
+   and a `node_modules/` folder (both ignored), and start a dev server through the agent.
+2. Session menu → Move ▸ **Continue on another computer…**. The dialog lists devbox with its status
+   and project path, **Profile on devbox**, **What moves**, **Stops before copy** with the dev
+   server, and the ignored-files warning that counts `.env` but not `node_modules`. An offline
+   computer in the list cannot be selected. Open the command palette on the focused session: the
+   same action is there.
+3. **Move to devbox**. The steps appear with progress (copying x of y MB, preparing, running setup,
+   starting). The window switches to the devbox session. Check: same branch and commits, `git diff
+   --cached` and `git diff` match the laptop byte for byte, the new file exists, `.env` does not,
+   the project setup ran once, the divider reads `Session moved · {laptop} → devbox`, and the agent
+   starts a turn with the arrival notice. The dev server on the laptop has exited and did not start
+   on devbox.
+4. Open the laptop copy (archived shelf, `Moved to devbox` mark). It shows the banner `This session
+   moved to devbox.` with **Open on devbox** and **Fork** and no composer. `compozy session prompt`
+   on it returns 409 `session_moved`. `compozy session describe <id> --json` shows `computer_move`
+   with `role: source`, `phase: moved`, and `worktree.disposition`.
+5. Running turn: start a long turn and confirm a move. The status line reads `Moves to devbox after
+   this turn`. Send a message before the turn ends: the move is cancelled
+   (`move_cancelled_by_input`) and the message runs on the laptop. Repeat without the message: the
+   move runs after the turn.
+6. Writers changed: confirm a move during a turn in which the agent starts a second process. The
+   status line reads `Move to devbox needs your review`; **Review** marks the new process as New and
+   nothing has stopped. **Stop and move** completes the move. Repeat and do not answer: after
+   `session.move.phase_timeout` the transcript shows `Move to devbox cancelled: the running processes
+   changed.`
+7. Kept worktree and return: during a move, write a file in the laptop worktree after the copy and
+   before the move completes. The banner shows `Worktree kept on {laptop}` with **Remove worktree**; the dialog lists
+   the file and the ignored items. Change the worktree again while the dialog is open: confirm
+   returns `The worktree changed. Review it again.` Then, from the devbox session, move it back to
+   **This computer**: the dialog offers **Release and move** with the file list. After the move, the
+   kept worktree is deleted and the session runs on the laptop.
+8. Add project: move a session of the laptop-only project to devbox. The row shows `No project yet`
+   and the clone URL; the button reads **Add project and move**. The devbox clones into
+   `session.move.clone_root` and the move completes.
+9. Fork: on a moved laptop copy, **Fork** shows the divergence warning and the code-source line
+   (`Code: changes as of the move`). The fork runs on the laptop with the earlier conversation.
+10. Failure before commit: start a move and stop the devbox daemon during the copy. The transcript
+    shows `Move to devbox failed: {reason}` with the stopped processes, and the laptop session
+    accepts a prompt. Failure after commit: quit the laptop app after `committed` is reported. From
+    the devbox, `compozy session move-to-computer list --open` shows the move with `controller:
+    none`. Start the laptop app again: the recovery worker finishes the move, and the devbox session
+    activates once.
+11. CLI parity: `compozy session move-to-computer <id> --to devbox --json` prints the preflight
+    facts, asks once, and exits 0 with the move record. A refused preflight exits 2; a cancel exits
+    3. `status`, `list --open`, `cancel` (`move_committed` after the commit), `confirm`, `dismiss`,
+    and `compozy session release-checkout <id> --preview` give the same data as the web.
+12. Agent proposal: ask the agent to "move this to the devbox and run the e2e suite". It calls
+    `compozy__session_computer_move_propose`; the card `{agent} suggests moving to devbox` appears and
+    the turn ends. **Move to devbox** runs the move with the agent's continuation prompt as the first
+    prompt. A second card dismissed with **Dismiss** leaves a `Dismissed` receipt. The agent's own
+    attempts at `_start`, `_confirm`, `_cancel`, and `_release_checkout` return `move_operator_only`.
+13. Hosted route: open the laptop's session list from a phone browser on the hosted route. The move
+    status line and moved banner show, and no start, confirm, cancel, or release action is offered.
+14. Profile isolation: move to devbox with **Profile on devbox** set to a non-default profile. The
+    arrived session belongs to that profile, the devbox's other profiles show no new session, and the
+    laptop copy stays in its own profile.

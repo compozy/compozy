@@ -61,6 +61,7 @@ func newSessionReleaseCheckoutCommand(deps commandDeps) *cobra.Command {
 	var previewOnly, yes bool
 	cmd := &cobra.Command{
 		Use: "release-checkout <session>", Short: "Release a worktree kept by a moved session",
+		Long: releaseCheckoutLong, Example: releaseCheckoutExample,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := clientFromDeps(deps)

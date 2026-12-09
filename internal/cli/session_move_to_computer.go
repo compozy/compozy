@@ -85,6 +85,7 @@ func newSessionMoveToComputerCommand(deps commandDeps) *cobra.Command {
 	var flags moveComputerFlags
 	cmd := &cobra.Command{
 		Use: "move-to-computer <session>", Short: "Continue a session on another computer",
+		Long: moveToComputerLong, Example: moveToComputerExample,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runMoveToComputer(cmd, deps, args[0], flags)
@@ -279,6 +280,7 @@ func computerMoveStatusBundle(move contract.ComputerMoveStatusResponse) outputBu
 
 func newComputerMoveStatusCommand(deps commandDeps) *cobra.Command {
 	return &cobra.Command{Use: "status <move-id>", Short: "Read a computer move's status", Args: cobra.ExactArgs(1),
+		Long: moveStatusLong, Example: moveStatusExample,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := moveClient(deps)
 			if err != nil {
@@ -295,6 +297,7 @@ func newComputerMoveStatusCommand(deps commandDeps) *cobra.Command {
 func newComputerMoveListCommand(deps commandDeps) *cobra.Command {
 	var open bool
 	cmd := &cobra.Command{Use: "list", Short: "List computer moves", Args: cobra.NoArgs,
+		Long: moveListLong, Example: moveListExample,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := moveClient(deps)
 			if err != nil {
@@ -319,6 +322,7 @@ func newComputerMoveListCommand(deps commandDeps) *cobra.Command {
 
 func newComputerMoveCancelCommand(deps commandDeps) *cobra.Command {
 	return &cobra.Command{Use: "cancel <move-id>", Short: "Cancel a move before it is committed", Args: cobra.ExactArgs(1),
+		Long: moveCancelLong, Example: moveCancelExample,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := moveClient(deps)
 			if err != nil {

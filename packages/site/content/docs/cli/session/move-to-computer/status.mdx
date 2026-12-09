@@ -7,8 +7,18 @@ description: "Read a computer move's status"
 
 Read a computer move's status
 
+### Synopsis
+
+Read one computer move by its move id. When this computer does not know the move, the controller reads the linked computers. The read never adopts or drives the move.
+
 ```
 compozy session move-to-computer status <move-id> [flags]
+```
+
+### Examples
+
+```
+  compozy session move-to-computer status mv_01JF8Q2Z7K4T --json
 ```
 
 ### Options

@@ -7,8 +7,25 @@ description: "Continue a session on another computer"
 
 Continue a session on another computer
 
+### Synopsis
+
+Move a session, with its conversation and its code, to another linked computer. The branch, unpushed commits, staged changes and unstaged changes arrive without a push. The CLI reads the preflight first, prints the target, the processes that stop and the warnings, and asks once. When the project is missing on the target, add --add-project to clone origin there. When this session's kept worktree holds the branch on the target, the CLI shows that worktree's release preview and asks to release it. After the move, the copy on the source computer is archived and read-only. Exit codes: 0 moved or accepted, 1 failed after start, 2 refused at preflight, 3 cancelled. Use --computer to move a session that runs on another computer. This is not session move, which only places a session in a folder.
+
 ```
 compozy session move-to-computer <session> [flags]
+```
+
+### Examples
+
+```
+  # Move a session to devbox and wait until it runs there
+  compozy session move-to-computer sess_abc --to devbox
+
+  # Move a session from devbox back to this computer, with a first prompt
+  compozy session move-to-computer sess_def --computer devbox --to local --message "Run the e2e suite"
+
+  # Clone the project on the target when it is missing, and return at once
+  compozy session move-to-computer sess_abc --to buildbox --add-project --yes --no-wait
 ```
 
 ### Options

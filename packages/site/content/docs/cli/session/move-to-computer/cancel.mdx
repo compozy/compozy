@@ -7,8 +7,18 @@ description: "Cancel a move before it is committed"
 
 Cancel a move before it is committed
 
+### Synopsis
+
+Cancel a move before the source commits it. The session stays on its source computer and becomes writable again. Processes that the move stopped do not restart. After the commit, cancel returns move_committed and the move completes on the target.
+
 ```
 compozy session move-to-computer cancel <move-id> [flags]
+```
+
+### Examples
+
+```
+  compozy session move-to-computer cancel mv_01JF8Q2Z7K4T
 ```
 
 ### Options
