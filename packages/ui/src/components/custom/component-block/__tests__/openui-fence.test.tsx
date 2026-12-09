@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { StreamMarkdown } from "../../stream-markdown";
 import { OpenUIFence } from "../openui-fence";
+import { convertOpenUITree, type ConvertContext } from "../openui/convert";
+import { parseOpenUIFence, type ElementNode } from "../openui/parse";
 import type {
   OpenUIComponentDescriptor,
   OpenUIFenceHost,
@@ -70,6 +72,14 @@ const BUILTINS: Record<string, { args: Signature; required: string[] }> = {
       ["alt", "string"],
     ],
     required: ["url", "alt"],
+  },
+  Chart: {
+    args: [
+      ["kind", "string"],
+      ["labels", "array"],
+      ["series", "array"],
+    ],
+    required: ["kind", "labels", "series"],
   },
   Actions: { args: [["items", "array"]], required: ["items"] },
   Link: {
@@ -501,5 +511,44 @@ describe("OpenUIFence", () => {
     expect(screen.getByText(/unavailable: the extension is disabled\./)).toBeInTheDocument();
     expect(screen.getByText("Sentry error")).toBeInTheDocument();
     expect(resolveExtensionNode).not.toHaveBeenCalled();
+  });
+});
+
+describe("convertOpenUITree", () => {
+  // Greptile P1 on PR #2219: chart values mark missing data with `null`, so a removed or `null`
+  // entry must not move later values under the wrong label.
+  it("keeps every position of a numeric array and drops null object keys and list entries", () => {
+    const lib = library();
+    const code = [
+      'root = Card("Runs", [Chart("bar", ["Mon", "Tue", "Wed", "Thu"], series)])',
+      "series = [runs, builds, null]",
+      'runs = {label: "Runs", values: [10, null, 30, $day], tone: null}',
+      'builds = {label: "Builds", values: [1, Text("x"), 3, 4]}',
+      "$day = 20",
+    ].join("\n");
+    const context: ConvertContext = {
+      isExtension: () => false,
+      definition: name => lib.schema.$defs?.[name] as ReturnType<ConvertContext["definition"]>,
+    };
+    const parsed = parseOpenUIFence(code, lib, []);
+    const tree = convertOpenUITree(parsed.root as ElementNode, context);
+
+    expect(tree.root).toEqual({
+      type: "card",
+      props: { title: "Runs" },
+      children: [
+        {
+          type: "chart",
+          props: {
+            kind: "bar",
+            labels: ["Mon", "Tue", "Wed", "Thu"],
+            series: [
+              { label: "Runs", values: [10, null, 30, null] },
+              { label: "Builds", values: [1, null, 3, 4] },
+            ],
+          },
+        },
+      ],
+    });
   });
 });

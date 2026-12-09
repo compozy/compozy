@@ -83,19 +83,28 @@ function isAstNode(value: object): boolean {
   return typeof kind === "string" && AST_KINDS.has(kind);
 }
 
-/** Plain JSON only: runtime expressions, nested elements, and `null` are removed. */
+/**
+ * A sanitized array. A numeric array keeps every position, because chart series mark missing
+ * data with `null`: a literal `null` stays and a removed entry becomes `null`. Other arrays drop
+ * removed and `null` entries, because the block schema allows `null` only in numeric series.
+ */
+function sanitizeArray(value: readonly unknown[]): unknown[] {
+  const items = value.map(item => sanitize(item) ?? null);
+  const present = items.filter(item => item !== null);
+  const numeric = present.length > 0 && present.every(item => typeof item === "number");
+  return numeric ? items : present;
+}
+
+/**
+ * Plain JSON only: runtime expressions and nested elements are removed. A `null` prop is removed,
+ * because the parser reads an explicit `null` argument as an omitted one. A `null` object key is
+ * removed, because the block schema has no nullable object key. Arrays follow `sanitizeArray`.
+ */
 function sanitize(value: unknown): unknown {
   if (value === null || value === undefined) return undefined;
   if (typeof value !== "object") return value;
   if (isElementNode(value) || isAstNode(value)) return undefined;
-  if (Array.isArray(value)) {
-    const items: unknown[] = [];
-    for (const item of value) {
-      const clean = sanitize(item);
-      if (clean !== undefined) items.push(clean);
-    }
-    return items;
-  }
+  if (Array.isArray(value)) return sanitizeArray(value);
   const record: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value)) {
     const clean = sanitize(item);
