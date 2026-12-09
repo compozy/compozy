@@ -48,6 +48,45 @@ function ProfileRow({ target, profile }: { target: string; profile: SessionMoveP
   );
 }
 
+function DestinationDetails({
+  target,
+  loading,
+  unavailableCount,
+}: {
+  target: SessionMoveTargetRow | null;
+  loading?: boolean;
+  unavailableCount: number;
+}) {
+  if (!target) return null;
+  if (loading) {
+    return (
+      <Skeleton
+        aria-busy="true"
+        className="h-4 w-48 rounded-sm"
+        data-testid="session-move-target-loading"
+      />
+    );
+  }
+  return (
+    <div className="flex items-center justify-between gap-3 px-0.5 text-meta">
+      {target.refusal ? (
+        <span className="min-w-0 text-destructive" role="alert">
+          {target.refusal}
+        </span>
+      ) : (
+        <span className="min-w-0 truncate font-mono text-mono-id text-subtle">
+          {target.projectPath ?? "No project yet · clones from origin"}
+        </span>
+      )}
+      {unavailableCount > 0 ? (
+        <span className="shrink-0 text-micro text-faint tabular-nums">
+          {unavailableCount} unavailable
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 export interface SessionMoveDestinationHeroProps {
   source: SessionMoveComputer;
   /** The chosen row, or null when none is chosen. */
@@ -102,30 +141,11 @@ export function SessionMoveDestinationHero(props: SessionMoveDestinationHeroProp
               targets={targets}
             />
           </div>
-          {target && props.targetLoading ? (
-            <Skeleton
-              aria-busy="true"
-              className="h-4 w-48 rounded-sm"
-              data-testid="session-move-target-loading"
-            />
-          ) : target ? (
-            <div className="flex items-center justify-between gap-3 px-0.5 text-meta">
-              {target.refusal ? (
-                <span className="min-w-0 text-destructive" role="alert">
-                  {target.refusal}
-                </span>
-              ) : (
-                <span className="min-w-0 truncate font-mono text-mono-id text-subtle">
-                  {target.projectPath ?? "No project yet · clones from origin"}
-                </span>
-              )}
-              {unavailableCount > 0 ? (
-                <span className="shrink-0 text-micro text-faint tabular-nums">
-                  {unavailableCount} unavailable
-                </span>
-              ) : null}
-            </div>
-          ) : null}
+          <DestinationDetails
+            loading={props.targetLoading}
+            target={target}
+            unavailableCount={unavailableCount}
+          />
         </div>
       )}
       {target && props.profile ? <ProfileRow profile={props.profile} target={target.name} /> : null}
