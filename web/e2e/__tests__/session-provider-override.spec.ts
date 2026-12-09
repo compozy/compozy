@@ -6,6 +6,8 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import type { OperationResponse } from "@/lib/api-contract";
+
 import {
   closeAppWindow,
   focusUserScope,
@@ -635,15 +637,15 @@ test("operator reopens a User session with the model saved in its owner profile"
   await expect(profiles.switcher).toHaveAccessibleName(`Profile: ${profile}`);
   await focusUserScope(appPage);
 
-  const { session } = await runtime.requestJSON<SessionEnvelope>(
+  const { session } = await runtime.requestJSON<OperationResponse<"createSession", 201>>(
     `/api/sessions?profile=${profile}`,
     {
       method: "POST",
       body: JSON.stringify({ agent_name: browserLifecycleAgent, workspace: "@user" }),
     }
   );
-  expect(session.profile_name).toBe(profile);
-  expect(session.workspace_id).toBe("");
+  expect(session).toMatchObject({ profile_name: profile, scope: "user" });
+  expect(session).not.toHaveProperty("workspace_id");
 
   const sessionPath = browserLifecycleSessionPath(session.id);
   const scopedCatalogs = Promise.all(
@@ -666,7 +668,7 @@ test("operator reopens a User session with the model saved in its owner profile"
   await appPage.keyboard.press("Escape");
   await expect
     .poll(async () => {
-      const saved = await runtime.requestJSON<SessionEnvelope>(
+      const saved = await runtime.requestJSON<OperationResponse<"getSession", 200>>(
         `${sessionAPIPath("@user", session.id)}?profile=${profile}`
       );
       return saved.session.runtime.selected;
