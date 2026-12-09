@@ -181,10 +181,6 @@ func assertFocusedPanelMessages(t *testing.T, tree contracts.Panel, want ...int6
 	}
 }
 
-type panelTestUpdates struct{ sdk.PanelSession }
-
-func (panelTestUpdates) Patch(...contracts.PatchOp) error { return nil }
-
 func openActivityView(t *testing.T, p *provider, c call) *swarmPanelView {
 	t.Helper()
 	_, err := p.openScopedPanel(t.Context(), c, sdk.PanelOpenRequest{
@@ -203,7 +199,7 @@ func openActivityView(t *testing.T, p *provider, c call) *swarmPanelView {
 func sendPanelFixtureEvent(t *testing.T, p *provider, name string, payload map[string]any) {
 	t.Helper()
 	event := sdk.PanelEvent{
-		Name: name, Updates: panelTestUpdates{},
+		Name: name, Updates: &panelTestUpdates{},
 		ViewEvent: contracts.ViewEvent{ViewSession: "view", Args: []any{payload}},
 	}
 	if err := p.panelEvent(t.Context(), event); err != nil {
