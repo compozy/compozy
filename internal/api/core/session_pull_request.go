@@ -90,6 +90,13 @@ func DecorateSessionPullRequests(
 	return DecorateSessionLinkedWork(ctx, reader, infos, payloads)
 }
 
+// SessionPullRequestPayloadFor projects a resolved pull request view onto the
+// stable wire payload shared with `session pr` readers.
+func SessionPullRequestPayloadFor(view session.PullRequestView) *contract.SessionPullRequestPayload {
+	payload, _ := pullRequestPayload(view)
+	return payload
+}
+
 func pullRequestPayload(
 	view session.PullRequestView,
 ) (*contract.SessionPullRequestPayload, *contract.SessionPullRequestLookupPayload) {

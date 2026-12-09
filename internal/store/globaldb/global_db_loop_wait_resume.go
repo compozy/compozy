@@ -101,18 +101,19 @@ func loadWaitForResume(
 ) (looppkg.NodeWait, error) {
 	var wait looppkg.NodeWait
 	var resumeAt, nextEscalationAt, claimedAt sql.NullTime
-	var claimedByKind, claimedByID, expect, ahead sql.NullString
+	var claimedByKind, claimedByID, expect, ahead, monitorSpec sql.NullString
 	var generation int64
 	var itemIndex, cursor, failures int64
 	var state string
 	err := exec.QueryRowContext(ctx, `SELECT loop_run_id, generation, node_id, item_index, kind,
 		resume_at, next_escalation_at, escalation_cursor, claim_state, claimed_by_kind,
 		claimed_by_id, claimed_at, admission_failures, expect_json, ahead_payload_json,
-		issued_epoch, created_at FROM loop_node_waits WHERE loop_run_id = ? AND generation = ?
+		monitor_spec_json, issued_epoch, created_at FROM loop_node_waits
+		WHERE loop_run_id = ? AND generation = ?
 		AND node_id = ? AND item_index = ?`, mutation.RunID, mutation.Generation, mutation.NodeID,
 		mutation.ItemIndex).Scan(&wait.LoopRunID, &generation, &wait.NodeID, &itemIndex, &wait.Kind,
 		&resumeAt, &nextEscalationAt, &cursor, &state, &claimedByKind, &claimedByID, &claimedAt,
-		&failures, &expect, &ahead, &wait.IssuedEpoch, &wait.CreatedAt)
+		&failures, &expect, &ahead, &monitorSpec, &wait.IssuedEpoch, &wait.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return looppkg.NodeWait{}, fmt.Errorf("%w: wait is not active", looppkg.ErrInvalidTransition)
 	}
@@ -137,6 +138,9 @@ func loadWaitForResume(
 	}
 	if ahead.Valid {
 		wait.AheadPayload = []byte(ahead.String)
+	}
+	if monitorSpec.Valid {
+		wait.MonitorSpec = []byte(monitorSpec.String)
 	}
 	wait.CreatedAt = wait.CreatedAt.UTC()
 	return wait, nil

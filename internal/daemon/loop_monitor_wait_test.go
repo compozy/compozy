@@ -1,0 +1,595 @@
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/api/contract"
+	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/dsl"
+	monitorpkg "github.com/compozy/compozy/internal/monitor"
+	"github.com/compozy/compozy/internal/session"
+	terminalpkg "github.com/compozy/compozy/internal/terminal"
+	"github.com/compozy/compozy/internal/worktree"
+)
+
+// Invariant: a parked monitor wait is observed once by the daemon and resumed with
+// one envelope and monitor provenance; losing the claim never duplicates it.
+func TestMonitorWaitRunnerShouldResumeWithEnvelope(t *testing.T) {
+	t.Parallel()
+
+	spec, err := json.Marshal(dsl.MonitorWait{Kind: dsl.MonitorKindTimer, Delay: "1s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parked := looppkg.ParkedMonitorWait{
+		WorkspaceID: "ws-1", ProfileID: "profile-1", LoopRunID: "run-1", LoopName: "delivery",
+		Generation: 1, NodeID: "soak_wait", ItemIndex: 0, IssuedEpoch: 2, Spec: spec,
+	}
+	store := newFakeMonitorWaitStore(parked)
+	runner := newFakeMonitorWaitRunner(t, store, map[string]MonitorWaiter{
+		dsl.MonitorKindTimer: fakeMonitorWaiter{outcome: monitorWaitOutcome{
+			Kind: dsl.MonitorKindTimer, Status: monitorWaitStatusSettled,
+			Reason: monitorWaitReasonTimerElapsed, Timer: &monitorTimerOutcome{DelayMS: 1000},
+		}},
+	})
+	if err := runner.Reconcile(t.Context()); err != nil {
+		t.Fatalf("Reconcile() error = %v", err)
+	}
+	mutation := store.awaitResume(t)
+	if mutation.WorkspaceID != looppkg.WorkspaceID("ws-1") ||
+		mutation.RunID != looppkg.RunID("run-1") || mutation.NodeID != looppkg.NodeID("soak_wait") ||
+		mutation.Generation != 1 || mutation.ItemIndex != 0 {
+		t.Fatalf("resume identity = %#v, want the parked wait", mutation)
+	}
+	if mutation.ClaimedByKind != monitorWaitClaimedByKind ||
+		mutation.ClaimedByID != parked.MonitorWaitIdentity() || mutation.AdmissionAttempts != 1 {
+		t.Fatalf("resume provenance = %#v, want monitor identity", mutation)
+	}
+	var outcome monitorWaitOutcome
+	if err := json.Unmarshal(mutation.Payload, &outcome); err != nil {
+		t.Fatalf("decode resume payload error = %v", err)
+	}
+	if outcome.Kind != dsl.MonitorKindTimer || outcome.Status != monitorWaitStatusSettled ||
+		outcome.Reason != monitorWaitReasonTimerElapsed || outcome.Timer == nil ||
+		outcome.Timer.DelayMS != 1000 || outcome.ObservedAt.IsZero() {
+		t.Fatalf("resume envelope = %#v, want settled timer envelope", outcome)
+	}
+	store.setParked()
+	_ = runner.Reconcile(t.Context())
+}
+
+func TestMonitorWaitRunnerShouldReconcileCapsCancelAndBoot(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should fail a wait over the per-run cap with a named cause", func(t *testing.T) {
+		t.Parallel()
+		spec, err := json.Marshal(dsl.MonitorWait{Kind: dsl.MonitorKindTimer, Delay: "1h"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		release := make(chan struct{})
+		started := make(chan struct{}, 1)
+		blocking := fakeMonitorWaiter{wait: func(ctx context.Context) (monitorWaitOutcome, error) {
+			select {
+			case started <- struct{}{}:
+			default:
+			}
+			select {
+			case <-ctx.Done():
+				return monitorWaitOutcome{}, ctx.Err()
+			case <-release:
+				return monitorWaitOutcome{Kind: dsl.MonitorKindTimer, Status: monitorWaitStatusSettled}, nil
+			}
+		}}
+		store := newFakeMonitorWaitStore(
+			looppkg.ParkedMonitorWait{WorkspaceID: "ws-1", LoopRunID: "run-1", Generation: 1,
+				NodeID: "first", IssuedEpoch: 1, Spec: spec},
+			looppkg.ParkedMonitorWait{WorkspaceID: "ws-1", LoopRunID: "run-1", Generation: 1,
+				NodeID: "second", IssuedEpoch: 1, Spec: spec},
+		)
+		runner := newFakeMonitorWaitRunner(t, store, map[string]MonitorWaiter{
+			dsl.MonitorKindTimer: blocking,
+		}, MonitorWaitCaps{MaxPerRun: 1, MaxPerWorkspace: 64, MaxPerDaemon: 256})
+		if err := runner.Reconcile(t.Context()); err != nil {
+			t.Fatalf("Reconcile() error = %v", err)
+		}
+		select {
+		case <-started:
+		case <-time.After(2 * time.Second):
+			t.Fatal("first watcher never started")
+		}
+		mutation := store.awaitResume(t)
+		var outcome monitorWaitOutcome
+		if err := json.Unmarshal(mutation.Payload, &outcome); err != nil {
+			t.Fatalf("decode limit payload error = %v", err)
+		}
+		if mutation.NodeID != looppkg.NodeID("second") || outcome.Status != monitorWaitStatusFailed ||
+			outcome.Reason != monitorWaitReasonLimit {
+			t.Fatalf("limit resume = %s/%#v, want second failed with monitor_wait_limit",
+				mutation.NodeID, outcome)
+		}
+		close(release)
+		store.setParked()
+		_ = runner.Reconcile(t.Context())
+	})
+
+	t.Run("Should cancel a watcher whose wait is no longer parked", func(t *testing.T) {
+		t.Parallel()
+		spec, err := json.Marshal(dsl.MonitorWait{Kind: dsl.MonitorKindTerminal, TerminalID: "term-1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		canceled := make(chan struct{})
+		started := make(chan struct{}, 1)
+		store := newFakeMonitorWaitStore(looppkg.ParkedMonitorWait{
+			WorkspaceID: "ws-1", LoopRunID: "run-1", Generation: 1, NodeID: "tests_wait",
+			IssuedEpoch: 1, Spec: spec,
+		})
+		runner := newFakeMonitorWaitRunner(t, store, map[string]MonitorWaiter{
+			dsl.MonitorKindTerminal: fakeMonitorWaiter{wait: func(ctx context.Context) (monitorWaitOutcome, error) {
+				select {
+				case started <- struct{}{}:
+				default:
+				}
+				<-ctx.Done()
+				close(canceled)
+				return monitorWaitOutcome{}, ctx.Err()
+			}},
+		})
+		if err := runner.Reconcile(t.Context()); err != nil {
+			t.Fatalf("Reconcile() error = %v", err)
+		}
+		select {
+		case <-started:
+		case <-time.After(2 * time.Second):
+			t.Fatal("watcher never started")
+		}
+		store.setParked()
+		if err := runner.Reconcile(t.Context()); err != nil {
+			t.Fatalf("Reconcile(after unpark) error = %v", err)
+		}
+		select {
+		case <-canceled:
+		case <-time.After(2 * time.Second):
+			t.Fatal("watcher was not canceled after its wait left the parked set")
+		}
+	})
+
+	t.Run("Should ignore a lost claim without resuming twice", func(t *testing.T) {
+		t.Parallel()
+		spec, err := json.Marshal(dsl.MonitorWait{Kind: dsl.MonitorKindTimer, Delay: "1s"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		store := newFakeMonitorWaitStore(looppkg.ParkedMonitorWait{
+			WorkspaceID: "ws-1", LoopRunID: "run-1", Generation: 1, NodeID: "soak",
+			IssuedEpoch: 1, Spec: spec,
+		})
+		store.conflict = true
+		runner := newFakeMonitorWaitRunner(t, store, map[string]MonitorWaiter{
+			dsl.MonitorKindTimer: fakeMonitorWaiter{outcome: monitorWaitOutcome{
+				Kind: dsl.MonitorKindTimer, Status: monitorWaitStatusSettled,
+				Reason: monitorWaitReasonTimerElapsed,
+			}},
+		})
+		if err := runner.Reconcile(t.Context()); err != nil {
+			t.Fatalf("Reconcile() error = %v", err)
+		}
+		store.awaitAttempt(t)
+		store.setParked()
+		if err := runner.Reconcile(t.Context()); err != nil {
+			t.Fatalf("Reconcile(after conflict) error = %v", err)
+		}
+		store.assertNoExtraResume(t)
+	})
+
+	t.Run("Should re-arm parked waits at boot", func(t *testing.T) {
+		t.Parallel()
+		spec, err := json.Marshal(dsl.MonitorWait{Kind: dsl.MonitorKindTimer, Delay: "1s"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		store := newFakeMonitorWaitStore(looppkg.ParkedMonitorWait{
+			WorkspaceID: "ws-1", LoopRunID: "run-1", Generation: 1, NodeID: "boot",
+			IssuedEpoch: 1, Spec: spec,
+		})
+		runner := newFakeMonitorWaitRunner(t, store, map[string]MonitorWaiter{
+			dsl.MonitorKindTimer: fakeMonitorWaiter{outcome: monitorWaitOutcome{
+				Kind: dsl.MonitorKindTimer, Status: monitorWaitStatusSettled,
+				Reason: monitorWaitReasonTimerElapsed,
+			}},
+		})
+		ready := make(chan struct{})
+		close(ready)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		if err := runner.Start(ctx, ready); err != nil {
+			t.Fatalf("Start() error = %v", err)
+		}
+		mutation := store.awaitResume(t)
+		if mutation.NodeID != looppkg.NodeID("boot") {
+			t.Fatalf("boot resume = %#v, want the parked wait", mutation)
+		}
+		if err := runner.Shutdown(context.Background()); err != nil {
+			t.Fatalf("Shutdown() error = %v", err)
+		}
+	})
+}
+
+func TestMonitorWaitWatchersShouldSettleAndFailClosed(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should settle a timer and report its delay", func(t *testing.T) {
+		t.Parallel()
+		outcome, err := (timerMonitorWaiter{}).Wait(t.Context(), monitorWaitTarget{
+			Spec: dsl.MonitorWait{Kind: dsl.MonitorKindTimer, Delay: "5ms"},
+		})
+		if err != nil || outcome.Status != monitorWaitStatusSettled ||
+			outcome.Reason != monitorWaitReasonTimerElapsed || outcome.Timer == nil ||
+			outcome.Timer.DelayMS != 5 {
+			t.Fatalf("timer outcome = %#v, %v", outcome, err)
+		}
+	})
+
+	t.Run("Should settle terminal exit and match and fail absent terminals", func(t *testing.T) {
+		t.Parallel()
+		exitCode := 7
+		handle := &fakeTerminalHandle{result: &terminalpkg.WaitResult{
+			Reason: monitorWaitReasonExit, ExitCode: &exitCode, Screen: "done", Untrusted: true,
+		}}
+		outcome, err := (terminalMonitorWaiter{manager: func() terminalpkg.Manager {
+			return &fakeTerminalManager{handle: handle}
+		}}).Wait(t.Context(), monitorWaitTarget{
+			WorkspaceID: "ws-1", ProfileID: "p", Spec: dsl.MonitorWait{
+				Kind: dsl.MonitorKindTerminal, TerminalID: "term-1", Until: dsl.MonitorUntilExit,
+			},
+		})
+		if err != nil || outcome.Status != monitorWaitStatusSettled ||
+			outcome.Reason != monitorWaitReasonExit || outcome.Terminal == nil ||
+			outcome.Terminal.ExitCode == nil || *outcome.Terminal.ExitCode != 7 ||
+			outcome.Terminal.Screen != "done" || !outcome.Terminal.Untrusted {
+			t.Fatalf("terminal exit outcome = %#v, %v", outcome, err)
+		}
+		if handle.condition.Until != dsl.MonitorUntilExit {
+			t.Fatalf("terminal condition = %#v, want exit", handle.condition)
+		}
+
+		handle.result = &terminalpkg.WaitResult{Reason: monitorWaitReasonMatch, Screen: "ready"}
+		handle.condition = terminalpkg.WaitCondition{}
+		outcome, err = (terminalMonitorWaiter{manager: func() terminalpkg.Manager {
+			return &fakeTerminalManager{handle: handle}
+		}}).Wait(t.Context(), monitorWaitTarget{Spec: dsl.MonitorWait{
+			Kind: dsl.MonitorKindTerminal, TerminalID: "term-1", Until: dsl.MonitorUntilMatch,
+			Pattern: "ready",
+		}})
+		if err != nil || outcome.Status != monitorWaitStatusSettled ||
+			outcome.Reason != monitorWaitReasonMatch {
+			t.Fatalf("terminal match outcome = %#v, %v", outcome, err)
+		}
+		if handle.condition.Until != dsl.MonitorUntilMatch || handle.condition.Pattern != "ready" {
+			t.Fatalf("terminal condition = %#v, want match/ready", handle.condition)
+		}
+
+		outcome, err = (terminalMonitorWaiter{manager: func() terminalpkg.Manager {
+			return &fakeTerminalManager{err: errors.New("not found")}
+		}}).Wait(t.Context(), monitorWaitTarget{Spec: dsl.MonitorWait{
+			Kind: dsl.MonitorKindTerminal, TerminalID: "missing",
+		}})
+		if err != nil || outcome.Status != monitorWaitStatusFailed ||
+			outcome.Reason != monitorWaitReasonTerminalUnavailable {
+			t.Fatalf("absent terminal outcome = %#v, %v", outcome, err)
+		}
+	})
+
+	t.Run("Should settle any and all session conditions and never count unknown", func(t *testing.T) {
+		t.Parallel()
+		statuses := []monitorpkg.TargetStatus{
+			{SessionID: "sess-a", State: monitorpkg.TargetStateIdle},
+			{SessionID: "sess-b", State: monitorpkg.TargetStateUnknown},
+		}
+		targets := &fakeSessionTargets{statuses: statuses}
+		outcome, err := (sessionMonitorWaiter{targets: func() monitorpkg.SessionTargets {
+			return targets
+		}}).Wait(t.Context(), monitorWaitTarget{Spec: dsl.MonitorWait{
+			Kind: dsl.MonitorKindSession, Targets: []string{"sess-a", "sess-b"},
+			Until: dsl.MonitorUntilAny, States: []string{monitorpkg.TargetStateIdle},
+		}})
+		if err != nil || outcome.Status != monitorWaitStatusSettled ||
+			outcome.Reason != monitorWaitReasonConditionMet || outcome.Session == nil ||
+			len(outcome.Session.Targets) != 2 {
+			t.Fatalf("session any outcome = %#v, %v", outcome, err)
+		}
+		if outcome.Session.Targets[0].SessionID != "sess-a" || !outcome.Session.Targets[0].Matched ||
+			outcome.Session.Targets[1].Matched {
+			t.Fatalf("session targets = %#v, want only idle matched", outcome.Session.Targets)
+		}
+
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		defer cancel()
+		_, err = (sessionMonitorWaiter{targets: func() monitorpkg.SessionTargets {
+			return &fakeSessionTargets{statuses: statuses}
+		}}).Wait(ctx, monitorWaitTarget{Spec: dsl.MonitorWait{
+			Kind: dsl.MonitorKindSession, Targets: []string{"sess-a", "sess-b"},
+			Until: dsl.MonitorUntilAll, States: []string{monitorpkg.TargetStateIdle},
+		}})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("session all with unknown error = %v, want deadline", err)
+		}
+	})
+
+	t.Run("Should classify pull request settle predicates", func(t *testing.T) {
+		t.Parallel()
+		payload := &contract.SessionPullRequestPayload{
+			Checks: contract.SessionPullRequestChecksPayload{
+				State: session.ChecksPassing, Passed: 1, Pending: 0,
+			},
+			ReviewDecision: session.ReviewApproved,
+			Mergeable:      session.MergeableYes,
+			ReadyToMerge:   true,
+			State:          session.PullRequestOpen,
+		}
+		if !monitorPullRequestSettled(dsl.MonitorPRChecksSettled, payload) ||
+			!monitorPullRequestSettled(dsl.MonitorPRReviewSettled, payload) ||
+			!monitorPullRequestSettled(dsl.MonitorPRReadyToMerge, payload) {
+			t.Fatalf("green payload did not settle checks/review/ready")
+		}
+		pending := *payload
+		pending.Checks.Pending = 1
+		if monitorPullRequestSettled(dsl.MonitorPRChecksSettled, &pending) {
+			t.Fatal("pending checks settled checks_settled")
+		}
+		unknown := *payload
+		unknown.Checks.State = session.ChecksUnknown
+		if monitorPullRequestSettled(dsl.MonitorPRChecksSettled, &unknown) {
+			t.Fatal("unknown checks settled checks_settled")
+		}
+		required := *payload
+		required.ReviewDecision = session.ReviewRequired
+		if monitorPullRequestSettled(dsl.MonitorPRReviewSettled, &required) {
+			t.Fatal("review_required settled review_settled")
+		}
+		merged := *payload
+		merged.State = session.PullRequestMerged
+		if !monitorPullRequestSettled(dsl.MonitorPRMerged, &merged) ||
+			!monitorPullRequestSettled(dsl.MonitorPRClosed, &merged) {
+			t.Fatal("merged state did not settle merged/closed")
+		}
+		closed := *payload
+		closed.State = session.PullRequestClosed
+		closed.ReadyToMerge = false
+		if !monitorPullRequestSettled(dsl.MonitorPRClosed, &closed) ||
+			monitorPullRequestSettled(dsl.MonitorPRMerged, &closed) {
+			t.Fatal("closed state settled the wrong predicates")
+		}
+		if monitorPullRequestSettled(dsl.MonitorPRReadyToMerge, &closed) {
+			t.Fatal("closed payload settled ready_to_merge")
+		}
+	})
+
+	t.Run("Should settle a pull request and fail closed on a persistent outage", func(t *testing.T) {
+		t.Parallel()
+		number := 42
+		state := "open"
+		draft := false
+		entry := worktree.PullRequestEntry{
+			LookupState: "ok",
+			Facts: &worktree.ForgeStatus{
+				Provider: "github", PRNumber: &number, PRState: &state,
+				PRURL: "https://example.test/pull/42", Draft: &draft,
+				Checks:         &worktree.ForgeChecks{State: "passing", Passed: 1},
+				ReviewDecision: "approved", Mergeable: "mergeable", HeadSHA: "abc123",
+			},
+		}
+		outcome, err := (pullRequestMonitorWaiter{
+			reader: func() monitorPullRequestReader {
+				return &fakeMonitorPullRequestReader{entry: entry}
+			},
+		}).Wait(t.Context(), monitorWaitTarget{Spec: dsl.MonitorWait{
+			Kind: dsl.MonitorKindPullRequest, Branch: "feature/ci", Until: dsl.MonitorPRChecksSettled,
+		}})
+		if err != nil || outcome.Status != monitorWaitStatusSettled ||
+			outcome.Reason != dsl.MonitorPRChecksSettled || outcome.PullRequest == nil ||
+			outcome.PullRequest.Number != 42 || outcome.PullRequest.Checks.State != session.ChecksPassing ||
+			!outcome.PullRequest.ReadyToMerge {
+			t.Fatalf("pull request outcome = %#v, %v", outcome, err)
+		}
+
+		base := time.Date(2026, time.December, 9, 12, 0, 0, 0, time.UTC)
+		calls := 0
+		outcome, err = (pullRequestMonitorWaiter{
+			reader: func() monitorPullRequestReader {
+				return &fakeMonitorPullRequestReader{err: errors.New("forge down")}
+			},
+			poll: time.Millisecond,
+			now: func() time.Time {
+				calls++
+				return base.Add(time.Duration(calls) * 20 * time.Minute)
+			},
+		}).Wait(t.Context(), monitorWaitTarget{Spec: dsl.MonitorWait{
+			Kind: dsl.MonitorKindPullRequest, Branch: "feature/ci", Until: dsl.MonitorPRChecksSettled,
+		}})
+		if err != nil || outcome.Status != monitorWaitStatusFailed ||
+			outcome.Reason != monitorWaitReasonForgeUnavailable {
+			t.Fatalf("outage outcome = %#v, %v", outcome, err)
+		}
+	})
+}
+
+type fakeMonitorWaitStore struct {
+	mu       sync.Mutex
+	parked   []looppkg.ParkedMonitorWait
+	resumes  chan looppkg.WaitResumeMutation
+	attempts chan struct{}
+	conflict bool
+}
+
+func newFakeMonitorWaitStore(parked ...looppkg.ParkedMonitorWait) *fakeMonitorWaitStore {
+	return &fakeMonitorWaitStore{
+		parked: parked, resumes: make(chan looppkg.WaitResumeMutation, 16),
+		attempts: make(chan struct{}, 16),
+	}
+}
+
+func (s *fakeMonitorWaitStore) ListParkedMonitorWaits(
+	context.Context,
+) ([]looppkg.ParkedMonitorWait, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]looppkg.ParkedMonitorWait(nil), s.parked...), nil
+}
+
+func (s *fakeMonitorWaitStore) ResumeWait(
+	_ context.Context,
+	mutation looppkg.WaitResumeMutation,
+) (looppkg.WaitResumeResult, error) {
+	select {
+	case s.attempts <- struct{}{}:
+	default:
+	}
+	if s.conflict {
+		return looppkg.WaitResumeResult{}, fmt.Errorf("%w: already resolved", looppkg.ErrTransitionConflict)
+	}
+	s.resumes <- mutation
+	return looppkg.WaitResumeResult{Won: true}, nil
+}
+
+func (s *fakeMonitorWaitStore) setParked(parked ...looppkg.ParkedMonitorWait) {
+	s.mu.Lock()
+	s.parked = parked
+	s.mu.Unlock()
+}
+
+func (s *fakeMonitorWaitStore) awaitResume(t *testing.T) looppkg.WaitResumeMutation {
+	t.Helper()
+	select {
+	case mutation := <-s.resumes:
+		return mutation
+	case <-time.After(2 * time.Second):
+		t.Fatal("monitor wait was never resumed")
+		return looppkg.WaitResumeMutation{}
+	}
+}
+
+func (s *fakeMonitorWaitStore) awaitAttempt(t *testing.T) {
+	t.Helper()
+	select {
+	case <-s.attempts:
+	case <-time.After(2 * time.Second):
+		t.Fatal("monitor wait resume was never attempted")
+	}
+}
+
+func (s *fakeMonitorWaitStore) assertNoExtraResume(t *testing.T) {
+	t.Helper()
+	select {
+	case mutation := <-s.resumes:
+		t.Fatalf("unexpected duplicate resume = %#v", mutation)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+type fakeMonitorWaiter struct {
+	outcome monitorWaitOutcome
+	err     error
+	wait    func(context.Context) (monitorWaitOutcome, error)
+}
+
+func (w fakeMonitorWaiter) Wait(ctx context.Context, _ monitorWaitTarget) (monitorWaitOutcome, error) {
+	if w.wait != nil {
+		return w.wait(ctx)
+	}
+	return w.outcome, w.err
+}
+
+func newFakeMonitorWaitRunner(
+	t *testing.T,
+	store monitorWaitStore,
+	waiters map[string]MonitorWaiter,
+	caps ...MonitorWaitCaps,
+) *monitorWaitRunner {
+	t.Helper()
+	selected := defaultMonitorWaitCaps()
+	if len(caps) > 0 {
+		selected = caps[0]
+	}
+	runner, err := newMonitorWaitRunner(store, waiters, selected, time.Now, nil)
+	if err != nil {
+		t.Fatalf("newMonitorWaitRunner() error = %v", err)
+	}
+	return runner
+}
+
+type fakeTerminalManager struct {
+	terminalpkg.Manager
+	handle terminalpkg.Handle
+	err    error
+}
+
+func (m *fakeTerminalManager) Handle(
+	context.Context,
+	string,
+	string,
+	terminalpkg.ID,
+) (terminalpkg.Handle, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	return m.handle, nil
+}
+
+type fakeTerminalHandle struct {
+	terminalpkg.Handle
+	result    *terminalpkg.WaitResult
+	err       error
+	condition terminalpkg.WaitCondition
+}
+
+func (h *fakeTerminalHandle) Wait(
+	_ context.Context,
+	condition terminalpkg.WaitCondition,
+) (*terminalpkg.WaitResult, error) {
+	h.condition = condition
+	return h.result, h.err
+}
+
+type fakeSessionTargets struct {
+	statuses []monitorpkg.TargetStatus
+}
+
+func (s *fakeSessionTargets) ReadTargets(
+	context.Context,
+	monitorpkg.Spec,
+) []monitorpkg.TargetStatus {
+	return s.statuses
+}
+
+func (s *fakeSessionTargets) TargetChanges(
+	context.Context,
+	monitorpkg.Spec,
+) (<-chan struct{}, func(), error) {
+	return nil, func() {}, nil
+}
+
+type fakeMonitorPullRequestReader struct {
+	entry worktree.PullRequestEntry
+	err   error
+}
+
+func (r *fakeMonitorPullRequestReader) Branch(context.Context, string, string) (string, error) {
+	return "feature/ci", nil
+}
+
+func (r *fakeMonitorPullRequestReader) Read(
+	context.Context,
+	string,
+	string,
+	string,
+) (worktree.PullRequestEntry, error) {
+	return r.entry, r.err
+}
