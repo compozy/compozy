@@ -17,6 +17,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cmdpalette"
+	"github.com/compozy/compozy/internal/daemon"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
@@ -91,7 +92,10 @@ func startLiveComponentComputer(t *testing.T, f authFixture) daemonAccountFixtur
 		AgentName:    computerFixtureAgent,
 		ProviderName: acpmock.ProviderName,
 	})
-	host, _ := startSessionComputer(t, f, hostHome, false)
+	// acpmock connects to hosted MCP at session creation when any fixture turn uses native tools.
+	binary := e2e.BuildCompozyBinary(t)
+	host, _ := startSessionComputer(t, f, hostHome, false,
+		daemon.WithCompozyExecutableResolver(func() (string, error) { return binary, nil }))
 	fixture := e2e.BuildTranscriptComponentLiveFixture(
 		t,
 		t.TempDir(),
