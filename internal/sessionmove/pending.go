@@ -46,7 +46,7 @@ func (c *Coordinator) Confirm(
 			return empty, session.ErrMoveNotFound
 		}
 	}
-	journal, err := callPeer[Journal](ctx, c.client, source, "reconfirm", id, ReconfirmRequest{
+	journal, err := callPeer[Journal](ctx, c.client, source, peerReconfirm, id, ReconfirmRequest{
 		PeerRequest: c.envelope(), MoveWriterConfirmation: session.MoveWriterConfirmation(input),
 	})
 	if err != nil {
@@ -83,7 +83,14 @@ func (c *Coordinator) Dismiss(
 		if err != nil {
 			return empty, err
 		}
-		return callPeer[contract.DismissComputerMoveResponse](ctx, c.client, source.ComputerID, "dismiss", id, request)
+		return callPeer[contract.DismissComputerMoveResponse](
+			ctx,
+			c.client,
+			source.ComputerID,
+			peerDismiss,
+			id,
+			request,
+		)
 	}
 	local := c.peer.Identity().ComputerID
 	sources := append([]session.MoveComputer{{ComputerID: local}}, c.computerIDs(ctx, local)...)
@@ -93,7 +100,7 @@ func (c *Coordinator) Dismiss(
 			ctx,
 			c.client,
 			source.ComputerID,
-			"dismiss",
+			peerDismiss,
 			id,
 			request,
 		)

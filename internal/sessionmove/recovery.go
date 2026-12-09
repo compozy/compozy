@@ -85,7 +85,7 @@ func (c *Coordinator) recover(ctx context.Context) {
 			continue
 		}
 		if entry.source.Row.MoveID == "" && entry.target.Row.SourceComputerID != "" {
-			source, err := callPeer[Journal](ctx, c.client, entry.target.Row.SourceComputerID, "journal", id, nil)
+			source, err := callPeer[Journal](ctx, c.client, entry.target.Row.SourceComputerID, peerJournal, id, nil)
 			if err == nil {
 				entry.add(&source)
 			}
@@ -318,7 +318,7 @@ func (c *Coordinator) deliver(
 		if err != nil || decision.Attempt == 0 {
 			return session.MoveActivationReceipt{}, err
 		}
-		_, err = callPeer[struct{}](ctx, c.client, route.TargetComputerID, "abort", route.MoveID, in)
+		_, err = callPeer[struct{}](ctx, c.client, route.TargetComputerID, decisionAbort, route.MoveID, in)
 		return session.MoveActivationReceipt{}, err
 	}
 	receipt, err := callPeer[session.MoveActivationReceipt](

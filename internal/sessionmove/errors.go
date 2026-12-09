@@ -22,8 +22,6 @@ const (
 	movePrepareInterruptedCode = "move_prepare_interrupted"
 	decisionCommit             = "commit"
 	decisionAbort              = "abort"
-	peerDismiss                = "dismiss"
-	peerJournal                = "journal"
 	moveRequestNotFoundCode    = "move_request_not_found"
 )
 

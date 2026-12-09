@@ -66,7 +66,7 @@ func (c *Coordinator) inspect(ctx context.Context, id string, request contract.S
 	if err := c.checkComputer(ctx, source, sourceScopes); err != nil {
 		return result.refuse(err)
 	}
-	inspection, err := callPeer[Inspection](ctx, c.client, source.ComputerID, "inspect", "",
+	inspection, err := callPeer[Inspection](ctx, c.client, source.ComputerID, peerInspect, "",
 		InspectRequest{PeerRequest: c.envelope(), SessionID: result.source.SessionID, RequestID: request.RequestID})
 	if err != nil {
 		return result.refuse(err)
@@ -222,7 +222,7 @@ func (c *Coordinator) checkPeerMoveTarget(
 		ctx,
 		c.client,
 		target.ComputerID,
-		"check-target",
+		peerCheckTarget,
 		"",
 		CheckTargetRequest{
 			PeerRequest:      c.envelope(),

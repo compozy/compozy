@@ -244,7 +244,7 @@ func (c *Coordinator) resumeKnownMove(
 		return accepted(row.MoveID, row.Phase), true, nil
 	}
 	// An uncertain reply may have recorded admission. Never rerun preflight against a frozen source.
-	source, err := callPeer[Journal](ctx, c.client, row.SourceComputerID, "journal", row.MoveID, nil)
+	source, err := callPeer[Journal](ctx, c.client, row.SourceComputerID, peerJournal, row.MoveID, nil)
 	if err == nil {
 		if source.Row.RequestFingerprint != row.RequestFingerprint {
 			return contract.StartComputerMoveResponse{}, true, session.ErrMoveConflict

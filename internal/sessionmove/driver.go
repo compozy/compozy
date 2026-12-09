@@ -115,7 +115,7 @@ func (c *Coordinator) readSource(ctx context.Context, route store.SessionMoveRou
 	if err == nil && local.Role == store.MoveRoleSource && local.SourceComputerID == route.SourceComputerID {
 		return journalView(&local), nil
 	}
-	return callPeer[Journal](readCtx, c.client, route.SourceComputerID, "journal", route.MoveID, nil)
+	return callPeer[Journal](readCtx, c.client, route.SourceComputerID, peerJournal, route.MoveID, nil)
 }
 
 func (c *Coordinator) saveSource(
@@ -166,7 +166,7 @@ func (c *Coordinator) transfer(
 				exportCtx,
 				c.client,
 				route.SourceComputerID,
-				"export",
+				peerExport,
 				route.MoveID,
 				ExportRequest{PeerRequest: c.envelope(), Attempt: attempt, SelfContained: forced},
 			)
@@ -298,7 +298,7 @@ func (c *Coordinator) prepare(
 func (c *Coordinator) readPrepareStep(ctx context.Context, route store.SessionMoveRoute) string {
 	readCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	target, err := callPeer[Journal](readCtx, c.client, route.TargetComputerID, "journal", route.MoveID, nil)
+	target, err := callPeer[Journal](readCtx, c.client, route.TargetComputerID, peerJournal, route.MoveID, nil)
 	if err != nil || target.Row.Attempt != route.Attempt {
 		return ""
 	}
@@ -308,7 +308,7 @@ func (c *Coordinator) readPrepareStep(ctx context.Context, route store.SessionMo
 func (c *Coordinator) pingSource(ctx context.Context, route store.SessionMoveRoute, step string) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	_, err := callPeer[struct{}](ctx, c.client, route.SourceComputerID, "progress", route.MoveID,
+	_, err := callPeer[struct{}](ctx, c.client, route.SourceComputerID, peerProgress, route.MoveID,
 		ProgressRequest{PeerRequest: c.envelope(), Attempt: route.Attempt, Step: step})
 	return err
 }
@@ -321,7 +321,7 @@ func (c *Coordinator) decide(
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	request.PeerRequest = c.envelope()
-	return callPeer[DecisionResponse](ctx, c.client, route.SourceComputerID, "decide", route.MoveID, request)
+	return callPeer[DecisionResponse](ctx, c.client, route.SourceComputerID, peerDecide, route.MoveID, request)
 }
 
 func (c *Coordinator) commit(

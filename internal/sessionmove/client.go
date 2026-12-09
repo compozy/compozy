@@ -159,7 +159,7 @@ func (c client) prepare(
 	if c.local(target) {
 		return c.peer.Prepare(ctx, id, c.peer.Identity().ComputerID, contentType, input, session.MoveGrant{Local: true})
 	}
-	resp, err := c.request(ctx, target, http.MethodPost, peerMovePath(id, "prepare"), contentType, input)
+	resp, err := c.request(ctx, target, http.MethodPost, peerMovePath(id, peerPrepare), contentType, input)
 	if err != nil {
 		return receipt, err
 	}
@@ -174,7 +174,7 @@ func (c client) payload(ctx context.Context, computer, id string, attempt int64)
 			ctx,
 			computer,
 			http.MethodGet,
-			peerMovePath(id, "payload")+"?attempt="+strconv.FormatInt(attempt, 10),
+			peerMovePath(id, peerPayload)+"?attempt="+strconv.FormatInt(attempt, 10),
 			"",
 			nil,
 		)

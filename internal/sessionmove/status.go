@@ -252,7 +252,7 @@ func (c *Coordinator) readJournals(
 			continue
 		}
 		requests.Go(func() {
-			value, err := callPeer[Journal](ctx, c.client, endpoint.ComputerID, "journal", id, nil)
+			value, err := callPeer[Journal](ctx, c.client, endpoint.ComputerID, peerJournal, id, nil)
 			if err == nil {
 				read[i] = value
 			}

@@ -15,11 +15,22 @@ import (
 const PeerPath = "/api/session-moves/peer"
 
 const (
-	peerChainLocation = "chain-location"
-	peerAdmit         = "admit"
 	peerActivate      = "activate"
-	peerListOpen      = "list-open"
+	peerAddProject    = "add-project"
+	peerAdmit         = "admit"
+	peerChainLocation = "chain-location"
+	peerCheckTarget   = "check-target"
 	peerComplete      = "complete"
+	peerDecide        = "decide"
+	peerDismiss       = "dismiss"
+	peerExport        = "export"
+	peerInspect       = "inspect"
+	peerJournal       = "journal"
+	peerListOpen      = "list-open"
+	peerPayload       = "payload"
+	peerPrepare       = "prepare"
+	peerProgress      = "progress"
+	peerReconfirm     = "reconfirm"
 )
 
 type Identity struct {
@@ -119,7 +130,7 @@ func (p *Peer) Dispatch(
 		return nil, refusal("move_scope_missing", "The controller belongs to another account.")
 	}
 	switch operation {
-	case "inspect", peerAdmit, "reconfirm", peerDismiss, "export", "progress", "decide", peerComplete:
+	case peerInspect, peerAdmit, peerReconfirm, peerDismiss, peerExport, peerProgress, peerDecide, peerComplete:
 		return p.dispatchMoveSource(ctx, operation, id, local, grant, body)
 	default:
 		return p.dispatchMoveTarget(ctx, operation, id, local, body)
@@ -154,7 +165,7 @@ func (p *Peer) dispatchMoveSource(
 	ctx context.Context, operation, id string, local Identity, grant session.MoveGrant, body io.Reader,
 ) (any, error) {
 	switch operation {
-	case "inspect":
+	case peerInspect:
 		return p.inspectMoveSource(ctx, local, body)
 	case peerAdmit:
 		in, err := decodePeer[AdmitRequest](body)
@@ -167,7 +178,7 @@ func (p *Peer) dispatchMoveSource(
 		row, err := p.Service.Admit(ctx, session.MoveAdmitInput{MoveID: id, AccountID: local.AccountID,
 			ControllerID: in.ControllerID, Source: in.Source, Admission: in.Admission, Grant: grant})
 		return journalView(&row), err
-	case "reconfirm":
+	case peerReconfirm:
 		in, err := decodePeer[ReconfirmRequest](body)
 		if err != nil {
 			return nil, err
@@ -184,19 +195,19 @@ func (p *Peer) dispatchMoveSource(
 		}
 		err = p.Service.Dismiss(ctx, in.SessionID, id)
 		return contract.DismissComputerMoveResponse{Status: "dismissed"}, err
-	case "export":
+	case peerExport:
 		in, err := decodePeer[ExportRequest](body)
 		if err != nil {
 			return nil, err
 		}
 		return p.Service.Export(ctx, id, in.ControllerID, in.Attempt, in.SelfContained)
-	case "progress":
+	case peerProgress:
 		in, err := decodePeer[ProgressRequest](body)
 		if err != nil {
 			return nil, err
 		}
 		return struct{}{}, p.Service.Progress(ctx, id, in.ControllerID, in.Step, in.Attempt)
-	case "decide":
+	case peerDecide:
 		return p.decideMoveSource(ctx, id, body)
 	case peerComplete:
 		in, err := decodePeer[CompleteRequest](body)
@@ -252,7 +263,7 @@ func (p *Peer) dispatchMoveTarget(
 	ctx context.Context, operation, id string, local Identity, body io.Reader,
 ) (any, error) {
 	switch operation {
-	case "check-target":
+	case peerCheckTarget:
 		in, err := decodePeer[CheckTargetRequest](body)
 		if err != nil {
 			return nil, err
@@ -261,7 +272,7 @@ func (p *Peer) dispatchMoveTarget(
 			return nil, session.ErrMoveConflict
 		}
 		return p.Service.CheckTarget(ctx, &in.MoveTargetCheck)
-	case "add-project":
+	case peerAddProject:
 		return p.addProject(ctx, body)
 	case peerActivate, decisionAbort:
 		in, err := decodePeer[DecisionDelivery](body)
@@ -301,11 +312,11 @@ type PeerRoute struct {
 
 func PeerRoutes() []PeerRoute {
 	return []PeerRoute{
-		{http.MethodPost, "/inspect", "inspect", nil},
-		{http.MethodPost, "/check-target", "check-target", []remoteproto.Scope{remoteproto.ScopeFilesW}},
-		{http.MethodPost, "/add-project", "add-project", addProjectScopes},
+		{http.MethodPost, "/inspect", peerInspect, nil},
+		{http.MethodPost, "/check-target", peerCheckTarget, []remoteproto.Scope{remoteproto.ScopeFilesW}},
+		{http.MethodPost, "/add-project", peerAddProject, addProjectScopes},
 		{http.MethodGet, "/list-open", peerListOpen, nil},
-		{http.MethodGet, "/:move_id", "journal", nil},
+		{http.MethodGet, "/:move_id", peerJournal, nil},
 		{http.MethodGet, "/:move_id/chain-location", peerChainLocation, nil},
 		{
 			http.MethodPost,
@@ -316,17 +327,17 @@ func PeerRoutes() []PeerRoute {
 		{
 			http.MethodPost,
 			"/:move_id/reconfirm",
-			"reconfirm",
+			peerReconfirm,
 			[]remoteproto.Scope{remoteproto.ScopeTerminal, remoteproto.ScopeFilesW},
 		},
-		{http.MethodPost, "/requests/:request_id/dismiss", "dismiss", nil},
-		{http.MethodPost, "/:move_id/progress", "progress", nil},
-		{http.MethodPost, "/:move_id/export", "export", []remoteproto.Scope{remoteproto.ScopeFilesW}},
-		{http.MethodGet, "/:move_id/payload", "payload", []remoteproto.Scope{remoteproto.ScopeFilesR}},
-		{http.MethodPost, "/:move_id/prepare", "prepare", []remoteproto.Scope{remoteproto.ScopeFilesW}},
-		{http.MethodPost, "/:move_id/decide", "decide", nil},
+		{http.MethodPost, "/requests/:request_id/dismiss", peerDismiss, nil},
+		{http.MethodPost, "/:move_id/progress", peerProgress, nil},
+		{http.MethodPost, "/:move_id/export", peerExport, []remoteproto.Scope{remoteproto.ScopeFilesW}},
+		{http.MethodGet, "/:move_id/payload", peerPayload, []remoteproto.Scope{remoteproto.ScopeFilesR}},
+		{http.MethodPost, "/:move_id/prepare", peerPrepare, []remoteproto.Scope{remoteproto.ScopeFilesW}},
+		{http.MethodPost, "/:move_id/decide", peerDecide, nil},
 		{http.MethodPost, "/:move_id/activate", peerActivate, []remoteproto.Scope{remoteproto.ScopeFilesW}},
-		{http.MethodPost, "/:move_id/abort", "abort", []remoteproto.Scope{remoteproto.ScopeFilesW}},
+		{http.MethodPost, "/:move_id/abort", decisionAbort, []remoteproto.Scope{remoteproto.ScopeFilesW}},
 		{http.MethodPost, "/:move_id/complete", peerComplete, []remoteproto.Scope{remoteproto.ScopeFilesW}},
 	}
 }

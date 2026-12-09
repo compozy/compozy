@@ -65,7 +65,7 @@ func (c *Coordinator) addProject(
 		ctx,
 		c.client,
 		target.ComputerID,
-		"add-project",
+		peerAddProject,
 		"",
 		AddProjectRequest{
 			PeerRequest:   c.envelope(),
