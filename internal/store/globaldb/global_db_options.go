@@ -21,7 +21,6 @@ type openConfig struct {
 	allowCopyUpgrade         bool
 	upgradeHomePaths         compozyconfig.HomePaths
 	upgradeTargetVersion     int64
-	upgradeBusyTimeout       time.Duration
 	upgradeHooks             *UpgradeGateHooks
 }
 
@@ -81,53 +80,34 @@ func WithDaemonUpgradeAuthority(homePaths compozyconfig.HomePaths) OpenOption {
 	}
 }
 
-func withUpgradeTargetVersion(version int64) OpenOption {
-	return func(config *openConfig) {
-		config.upgradeTargetVersion = version
-	}
-}
-
 func withUpgradeHooks(hooks UpgradeGateHooks) OpenOption {
 	return func(config *openConfig) {
 		config.upgradeHooks = &hooks
 	}
 }
 
-func withUpgradeBusyTimeout(timeout time.Duration) OpenOption {
-	return func(config *openConfig) {
-		config.upgradeBusyTimeout = timeout
-	}
-}
-
-func (c openConfig) effectiveUpgradeTargetVersion() int64 {
-	if c.upgradeTargetVersion > 0 {
+func (c *openConfig) effectiveUpgradeTargetVersion() int64 {
+	if c != nil && c.upgradeTargetVersion > 0 {
 		return c.upgradeTargetVersion
 	}
 	return loopSubstrateMigrationVersion
 }
 
-func (c openConfig) effectiveUpgradeBusyTimeout() time.Duration {
-	if c.upgradeBusyTimeout > 0 {
-		return c.upgradeBusyTimeout
-	}
-	return defaultUpgradeSourceBusyTimeout
-}
-
-func (c openConfig) effectiveUpgradeHooks() UpgradeGateHooks {
-	if c.upgradeHooks != nil {
+func (c *openConfig) effectiveUpgradeHooks() UpgradeGateHooks {
+	if c != nil && c.upgradeHooks != nil {
 		return *c.upgradeHooks
 	}
 	return defaultUpgradeGateHooks()
 }
 
-func newOpenConfig(options []OpenOption) openConfig {
-	config := openConfig{
+func newOpenConfig(options []OpenOption) *openConfig {
+	config := &openConfig{
 		healthFlushInterval:     500 * time.Millisecond,
 		readStatementCacheLimit: defaultReadStatementCacheLimit,
 	}
 	for _, option := range options {
 		if option != nil {
-			option(&config)
+			option(config)
 		}
 	}
 	return config

@@ -76,7 +76,6 @@ var userScopeMigrationInventory = []string{
 	"loop_ui_annotations",
 	"ingress_bindings",
 	"loop_executions",
-	"loop_execution_idempotency",
 	"loop_execution_terminal_commands",
 	"task_retirement_log",
 	"archived_task_blocks",

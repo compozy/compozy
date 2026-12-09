@@ -182,10 +182,10 @@ func dropRetiredPolicyInputs(
 
 func isRetiredPolicyTool(id ToolID) bool {
 	_, removed := retired.Lookup(retired.Tool, string(id))
-	return removed || slices.Contains(RetiredMemoryToolIDs, id)
+	return removed
 }
 
 func isRetiredPolicyToolset(id ToolsetID) bool {
 	_, removed := retired.Lookup(retired.Toolset, string(id))
-	return removed || slices.Contains(RetiredMemoryToolsetIDs, id)
+	return removed
 }

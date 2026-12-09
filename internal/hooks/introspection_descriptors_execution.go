@@ -73,6 +73,13 @@ func taskRunFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
 		}}
 }
 func loopFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
+	return mergeHookEventDescriptors(
+		loopExecutionFamilyHookEventDescriptors(),
+		loopRuntimeFamilyHookEventDescriptors(),
+	)
+}
+
+func loopExecutionFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
 	return map[HookEvent]EventDescriptor{
 		HookLoopExecutionEnqueued: {
 			Event:         HookLoopExecutionEnqueued,
@@ -137,6 +144,11 @@ func loopFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
 			PayloadSchema: "LoopExecutionTerminalPayload",
 			PatchSchema:   introspectionLoopObservationPatchValue,
 		},
+	}
+}
+
+func loopRuntimeFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
+	return map[HookEvent]EventDescriptor{
 		HookLoopStarted: {
 			Event:         HookLoopStarted,
 			Family:        HookEventFamilyLoop,
@@ -185,7 +197,8 @@ func loopFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
 			SyncEligible:  false,
 			PayloadSchema: "LoopTerminalPayload",
 			PatchSchema:   introspectionLoopObservationPatchValue,
-		}}
+		},
+	}
 }
 func spawnFamilyHookEventDescriptors() map[HookEvent]EventDescriptor {
 	return map[HookEvent]EventDescriptor{HookSpawnPreCreate: {

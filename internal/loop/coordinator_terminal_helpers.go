@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 const (
@@ -25,7 +25,7 @@ func (r *CoordinatorRunner) terminalForFailedGeneration(
 	graph dsl.Graph,
 	outputs []GenerationOutput,
 	failed GenerationOutput,
-) (*task.CoordinatorTerminal, error) {
+) (*CoordinatorTerminal, error) {
 	stalled, err := r.stalledBlockingIssueTerminal(
 		ctx,
 		run.WorkspaceID,
@@ -61,18 +61,18 @@ func (r *CoordinatorRunner) terminalForFailedGeneration(
 	return &terminal, nil
 }
 
-func failedOutputTerminal(output GenerationOutput) task.CoordinatorTerminal {
+func failedOutputTerminal(output GenerationOutput) CoordinatorTerminal {
 	status := StatusFailed
 	cause := TransitionCauseContract
 	reasonCode := "node_failed"
-	failure := classifyGenerationOutputFailure(output, task.Run{})
+	failure := classifyGenerationOutputFailure(output, execution.Execution{})
 	if failure.Class == FailureTargetUnavailable {
 		reasonCode = failure.Code
 		if failure.Code != targetUnavailableReasonCode {
 			status = StatusBlocked
 		}
 	}
-	return task.CoordinatorTerminal{
+	return CoordinatorTerminal{
 		Status:     string(status),
 		Cause:      string(cause),
 		ReasonCode: reasonCode,
@@ -151,8 +151,8 @@ func graphHasWatchSource(graph dsl.Graph) bool {
 	return false
 }
 
-func circuitBreakerTerminal() task.CoordinatorTerminal {
-	return task.CoordinatorTerminal{
+func circuitBreakerTerminal() CoordinatorTerminal {
+	return CoordinatorTerminal{
 		Status:     string(StatusStalled),
 		Cause:      string(TransitionCauseNoProgress),
 		ReasonCode: circuitBreakerReasonCode,
@@ -166,7 +166,7 @@ func (r *CoordinatorRunner) stalledBlockingIssueTerminal(
 	generation int,
 	window int,
 	outputs []GenerationOutput,
-) (*task.CoordinatorTerminal, error) {
+) (*CoordinatorTerminal, error) {
 	current := blockingIssueSignature(outputs)
 	if len(current) == 0 {
 		return nil, nil
@@ -201,8 +201,8 @@ func (r *CoordinatorRunner) stalledBlockingIssueTerminal(
 	return stalledBlockingIssuesTerminal(), nil
 }
 
-func stalledBlockingIssuesTerminal() *task.CoordinatorTerminal {
-	return &task.CoordinatorTerminal{
+func stalledBlockingIssuesTerminal() *CoordinatorTerminal {
+	return &CoordinatorTerminal{
 		Status:     string(StatusStalled),
 		Cause:      string(TransitionCauseNoProgress),
 		ReasonCode: blockingIssuesRepeatedCode,
@@ -311,7 +311,7 @@ func coordinatorIdempotencyKey(loopRunID RunID, generation int) string {
 	return fmt.Sprintf("loop.coordinator.%s.%d", loopRunID, generation)
 }
 
-func coordinatorNodeTaskID(
+func coordinatorNodeCellID(
 	loopRunID RunID,
 	generation int,
 	nodeID dsl.NodeID,
@@ -320,9 +320,9 @@ func coordinatorNodeTaskID(
 	return fmt.Sprintf("loop.%s.g%d.node.%s.%d", loopRunID, generation, nodeID, itemIndex)
 }
 
-// NodeCellTaskID is the canonical workspace-task id for one loop node cell.
-func NodeCellTaskID(loopRunID RunID, generation int, nodeID string, itemIndex int) string {
-	return coordinatorNodeTaskID(loopRunID, generation, dsl.NodeID(nodeID), itemIndex)
+// NodeCellID is the canonical cell id for one loop node cell.
+func NodeCellID(loopRunID RunID, generation int, nodeID string, itemIndex int) string {
+	return coordinatorNodeCellID(loopRunID, generation, dsl.NodeID(nodeID), itemIndex)
 }
 
 func coordinatorNodeRunID(

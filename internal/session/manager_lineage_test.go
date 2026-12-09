@@ -178,8 +178,8 @@ func TestCreateAllowedToolsOverrideNarrowsAgentProfile(t *testing.T) {
 			Provider: "claude",
 			Prompt:   "Use the available tools.",
 			Tools: []string{
-				toolspkg.ToolIDTaskRead.String(),
-				toolspkg.ToolIDTaskUpdate.String(),
+				toolspkg.ToolIDSessionList.String(),
+				toolspkg.ToolIDSessionCreate.String(),
 			},
 		})
 
@@ -187,7 +187,7 @@ func TestCreateAllowedToolsOverrideNarrowsAgentProfile(t *testing.T) {
 			AgentName: "tool-coder",
 			Workspace: h.workspaceID,
 			AllowedToolsOverride: []string{
-				toolspkg.ToolIDTaskRead.String(),
+				toolspkg.ToolIDSessionList.String(),
 			},
 		}))
 		if err != nil {
@@ -203,7 +203,7 @@ func TestCreateAllowedToolsOverrideNarrowsAgentProfile(t *testing.T) {
 		if info.Lineage == nil {
 			t.Fatal("session lineage = nil, want narrowed policy")
 		}
-		wantTools := []string{toolspkg.ToolIDTaskRead.String()}
+		wantTools := []string{toolspkg.ToolIDSessionList.String()}
 		if got := info.Lineage.PermissionPolicy.Tools; !testutil.EqualStringSlices(got, wantTools) {
 			t.Fatalf("lineage tools = %#v, want %#v", got, wantTools)
 		}
@@ -224,21 +224,21 @@ func TestCreateAllowedToolsOverrideNarrowsAgentProfile(t *testing.T) {
 			Name:     "read-only-coder",
 			Provider: "claude",
 			Prompt:   "Use read-only tools.",
-			Tools:    []string{toolspkg.ToolIDTaskRead.String()},
+			Tools:    []string{toolspkg.ToolIDSessionList.String()},
 		})
 
 		_, err := h.manager.Create(testutil.Context(t), new(CreateOpts{
 			AgentName: "read-only-coder",
 			Workspace: h.workspaceID,
 			AllowedToolsOverride: []string{
-				toolspkg.ToolIDTaskRead.String(),
-				toolspkg.ToolIDTaskUpdate.String(),
+				toolspkg.ToolIDSessionList.String(),
+				toolspkg.ToolIDSessionCreate.String(),
 			},
 		}))
 		if !errors.Is(err, ErrValidation) {
 			t.Fatalf("Create(widening tools) error = %v, want %v", err, ErrValidation)
 		}
-		if !strings.Contains(err.Error(), toolspkg.ToolIDTaskUpdate.String()) ||
+		if !strings.Contains(err.Error(), toolspkg.ToolIDSessionCreate.String()) ||
 			!strings.Contains(err.Error(), "widens agent profile") {
 			t.Fatalf("Create(widening tools) error = %v, want deterministic widening message", err)
 		}
@@ -266,13 +266,13 @@ func TestCreateAllowedToolsOverrideNarrowsAgentProfile(t *testing.T) {
 				name:         "Should honor denies with default native tools",
 				sessionType:  SessionTypeSystem,
 				unrestricted: true,
-				denyTools:    []string{toolspkg.ToolIDTaskUpdate.String()},
+				denyTools:    []string{toolspkg.ToolIDSessionCreate.String()},
 			},
 			{
 				name:         "Should preserve a narrower explicit root system override",
 				sessionType:  SessionTypeSystem,
 				unrestricted: true,
-				override:     []string{toolspkg.ToolIDTaskRead.String()},
+				override:     []string{toolspkg.ToolIDSessionList.String()},
 			},
 			{name: "Should materialize a root system session budget", sessionType: SessionTypeSystem},
 			{
@@ -283,7 +283,7 @@ func TestCreateAllowedToolsOverrideNarrowsAgentProfile(t *testing.T) {
 			{
 				name:        "Should exclude denied tools from a root system session budget",
 				sessionType: SessionTypeSystem,
-				denyTools:   []string{toolspkg.ToolIDTaskUpdate.String()},
+				denyTools:   []string{toolspkg.ToolIDSessionCreate.String()},
 			},
 		}
 		for _, tt := range tests {
@@ -291,9 +291,9 @@ func TestCreateAllowedToolsOverrideNarrowsAgentProfile(t *testing.T) {
 				t.Parallel()
 
 				h := newHostedMCPHarness(t, WithToolUniverse([]toolspkg.ToolID{
-					toolspkg.ToolIDTaskRead, toolspkg.ToolIDTaskUpdate,
+					toolspkg.ToolIDSessionList, toolspkg.ToolIDSessionCreate,
 				}))
-				agentTools := []string{toolspkg.ToolIDTaskRead.String(), toolspkg.ToolIDTaskUpdate.String()}
+				agentTools := []string{toolspkg.ToolIDSessionList.String(), toolspkg.ToolIDSessionCreate.String()}
 				if tt.unrestricted {
 					agentTools = nil
 				}
@@ -325,11 +325,11 @@ func TestCreateAllowedToolsOverrideNarrowsAgentProfile(t *testing.T) {
 					t.Fatal("session lineage = nil, want root lineage")
 				}
 				wantTools := []string{
-					toolspkg.ToolIDTaskRead.String(),
-					toolspkg.ToolIDTaskUpdate.String(),
+					toolspkg.ToolIDSessionList.String(),
+					toolspkg.ToolIDSessionCreate.String(),
 				}
 				if len(tt.denyTools) > 0 || len(tt.override) > 0 {
-					wantTools = []string{toolspkg.ToolIDTaskRead.String()}
+					wantTools = []string{toolspkg.ToolIDSessionList.String()}
 				}
 				if got := info.Lineage.PermissionPolicy.Tools; !testutil.EqualStringSlices(got, wantTools) {
 					t.Fatalf("lineage tools = %#v, want concrete delegation policy %#v", got, wantTools)

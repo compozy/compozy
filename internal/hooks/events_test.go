@@ -1,8 +1,11 @@
 package hooks
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
-const expectedHookEventCount = 118
+const expectedHookEventCount = 99
 
 func TestAllHookEvents(t *testing.T) {
 	t.Run("Should expose a complete unique event taxonomy", func(t *testing.T) {
@@ -62,7 +65,6 @@ func TestSyncEligibleClassification(t *testing.T) {
 			HookSessionRuntimeRecoverySucceeded: {},
 			HookSessionRuntimeRecoveryExhausted: {},
 			HookSessionMessagePersisted:         {},
-			HookTaskStatusChanged:               {},
 			HookLoopStarted:                     {},
 			HookLoopGenerationPost:              {},
 			HookLoopGatePost:                    {},
@@ -279,39 +281,52 @@ func TestWindowManagerHookEventsHaveExpectedFamilyAndSyncEligibility(t *testing.
 func TestAutonomyHookEventsHaveExpectedFamiliesAndSyncEligibility(t *testing.T) {
 	t.Parallel()
 
+	retiredEvents := []HookEvent{
+		HookCoordinatorPreSpawn,
+		HookCoordinatorSpawned,
+		HookCoordinatorDecision,
+		HookCoordinatorStopped,
+		HookCoordinatorFailed,
+		HookTaskBlocked,
+		HookTaskUnblocked,
+		HookTaskNeedsAttention,
+		HookTaskRecovered,
+		HookTaskStatusChanged,
+		HookTaskRunEnqueued,
+		HookTaskRunPreClaim,
+		HookTaskRunPostClaim,
+		HookTaskRunLeaseExtended,
+		HookTaskRunLeaseExpired,
+		HookTaskRunLeaseRecovered,
+		HookTaskRunReleased,
+		HookTaskRunCompleted,
+		HookTaskRunFailed,
+	}
 	expected := map[HookEvent]struct {
 		family       HookEventFamily
 		syncEligible bool
 	}{
-		HookCoordinatorPreSpawn:   {HookEventFamilyCoordinator, true},
-		HookCoordinatorSpawned:    {HookEventFamilyCoordinator, true},
-		HookCoordinatorDecision:   {HookEventFamilyCoordinator, true},
-		HookCoordinatorStopped:    {HookEventFamilyCoordinator, true},
-		HookCoordinatorFailed:     {HookEventFamilyCoordinator, true},
-		HookTaskBlocked:           {HookEventFamilyTask, true},
-		HookTaskUnblocked:         {HookEventFamilyTask, true},
-		HookTaskNeedsAttention:    {HookEventFamilyTask, true},
-		HookTaskRecovered:         {HookEventFamilyTask, true},
-		HookTaskStatusChanged:     {HookEventFamilyTask, false},
-		HookTaskRunEnqueued:       {HookEventFamilyTaskRun, true},
-		HookTaskRunPreClaim:       {HookEventFamilyTaskRun, true},
-		HookTaskRunPostClaim:      {HookEventFamilyTaskRun, true},
-		HookTaskRunLeaseExtended:  {HookEventFamilyTaskRun, true},
-		HookTaskRunLeaseExpired:   {HookEventFamilyTaskRun, true},
-		HookTaskRunLeaseRecovered: {HookEventFamilyTaskRun, true},
-		HookTaskRunReleased:       {HookEventFamilyTaskRun, true},
-		HookTaskRunCompleted:      {HookEventFamilyTaskRun, true},
-		HookTaskRunFailed:         {HookEventFamilyTaskRun, true},
-		HookSubagentSettled:       {HookEventFamilySubagent, false},
-		HookSpawnPreCreate:        {HookEventFamilySpawn, true},
-		HookSpawnCreated:          {HookEventFamilySpawn, true},
-		HookSpawnParentStopped:    {HookEventFamilySpawn, true},
-		HookSpawnTTLExpired:       {HookEventFamilySpawn, true},
-		HookSpawnReaped:           {HookEventFamilySpawn, true},
+		HookSubagentSettled:    {HookEventFamilySubagent, false},
+		HookSpawnPreCreate:     {HookEventFamilySpawn, true},
+		HookSpawnCreated:       {HookEventFamilySpawn, true},
+		HookSpawnParentStopped: {HookEventFamilySpawn, true},
+		HookSpawnTTLExpired:    {HookEventFamilySpawn, true},
+		HookSpawnReaped:        {HookEventFamilySpawn, true},
 	}
 	seen := make(map[HookEvent]struct{}, len(AllHookEvents()))
 	for _, event := range AllHookEvents() {
 		seen[event] = struct{}{}
+	}
+	for _, event := range retiredEvents {
+		if _, ok := seen[event]; ok {
+			t.Fatalf("AllHookEvents() still includes retired event %q", event)
+		}
+		if err := event.Validate(); !errors.Is(err, ErrHookEventRetired) {
+			t.Fatalf("%s.Validate() = %v, want ErrHookEventRetired", event, err)
+		}
+		if err := event.ValidateStored(); err != nil {
+			t.Fatalf("%s.ValidateStored() = %v, want nil", event, err)
+		}
 	}
 	for event, want := range expected {
 		if _, ok := seen[event]; !ok {

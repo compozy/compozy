@@ -69,7 +69,7 @@ func goalCheckpointFromGenerated(
 	fields := goalCheckpointScanFields{
 		workspaceID: workspaceID, controlActorKind: row.ControlActorKind, controlActorID: row.ControlActorID,
 		controlRequestedAt: goalOptionalTimeValue(row.ControlRequestedAt), controlCause: row.ControlCause,
-		taskRunID:    row.TaskRunID,
+		executionID:  row.ExecutionID,
 		queueEntryID: row.QueueEntryID, promptID: row.PromptID, promptKind: row.PromptKind,
 		usageSequence: row.UsageSequence, usagePendingAfterSequence: row.UsagePendingAfterSequence,
 		compactionBaselineUsed:     row.CompactionBaselineUsed,

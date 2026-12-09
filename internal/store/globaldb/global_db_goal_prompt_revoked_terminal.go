@@ -14,14 +14,14 @@ import (
 // receipt. The control outcome, turn, checkpoint, binding and run remain terminal.
 func retainRevokedGoalTerminal(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.FinalizePromptRequest,
 	row *goalPromptRow,
 ) error {
 	if err := requireGoalPromptOwner(
 		row,
 		req.Key,
-		req.TaskRunID,
+		req.ExecutionID,
 		req.QueueEntryID,
 		req.ExpectedBindingEpoch,
 	); err != nil {

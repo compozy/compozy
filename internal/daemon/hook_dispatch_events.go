@@ -52,20 +52,58 @@ func (notifier *hooksNotifier) withGlobalHookDispatchEventEmitter[P any](
 
 func supportsGlobalHookDispatchEvents(payload any) bool {
 	switch payload.(type) {
-	case hookspkg.CoordinatorPreSpawnPayload:
-		return true
-	case hookspkg.CoordinatorLifecyclePayload:
-		return true
-	case hookspkg.TaskRunEnqueuedPayload:
-		return true
-	case hookspkg.TaskRunPreClaimPayload:
-		return true
-	case hookspkg.TaskRunPostClaimPayload:
-		return true
-	case hookspkg.TaskRunLeasePayload:
+	case hookspkg.LoopExecutionEnqueuedPayload,
+		hookspkg.LoopExecutionPreClaimPayload,
+		hookspkg.LoopExecutionClaimedPayload,
+		hookspkg.LoopExecutionLeaseExtendedPayload,
+		hookspkg.LoopExecutionLeaseExpiredPayload,
+		hookspkg.LoopExecutionLeaseRecoveredPayload,
+		hookspkg.LoopExecutionReleasedPayload,
+		hookspkg.LoopExecutionTerminalPayload:
 		return true
 	default:
 		return false
+	}
+}
+
+func globalHookDispatchCorrelation(payload any) hookspkg.DispatchCorrelation {
+	switch typed := payload.(type) {
+	case hookspkg.LoopExecutionEnqueuedPayload:
+		return correlationFromLoopExecutionClaimContext(typed.LoopExecutionClaimContext, "")
+	case hookspkg.LoopExecutionPreClaimPayload:
+		return correlationFromLoopExecutionClaimContext(typed.LoopExecutionClaimContext, "")
+	case hookspkg.LoopExecutionClaimedPayload:
+		return correlationFromLoopExecutionClaimContext(typed.LoopExecutionClaimContext, "")
+	case hookspkg.LoopExecutionLeaseExtendedPayload:
+		return hookspkg.DispatchCorrelation{
+			RunID: strings.TrimSpace(typed.ExecutionID),
+		}
+	case hookspkg.LoopExecutionLeaseExpiredPayload:
+		return correlationFromLoopExecutionClaimContext(typed.LoopExecutionClaimContext, typed.Reason)
+	case hookspkg.LoopExecutionLeaseRecoveredPayload:
+		return correlationFromLoopExecutionClaimContext(typed.LoopExecutionClaimContext, typed.RecoveryReason)
+	case hookspkg.LoopExecutionReleasedPayload:
+		return correlationFromLoopExecutionClaimContext(typed.LoopExecutionClaimContext, typed.Reason)
+	case hookspkg.LoopExecutionTerminalPayload:
+		return hookspkg.DispatchCorrelation{
+			RunID:     strings.TrimSpace(typed.ExecutionID),
+			ActorKind: strings.TrimSpace(typed.ActorKind),
+			ActorID:   strings.TrimSpace(typed.ActorID),
+		}
+	default:
+		return hookspkg.CorrelationFromPayload(payload)
+	}
+}
+
+func correlationFromLoopExecutionClaimContext(
+	ctx hookspkg.LoopExecutionClaimContext,
+	releaseReason string,
+) hookspkg.DispatchCorrelation {
+	return hookspkg.DispatchCorrelation{
+		RunID:         strings.TrimSpace(ctx.ExecutionID),
+		ActorKind:     strings.TrimSpace(ctx.ActorKind),
+		ActorID:       strings.TrimSpace(ctx.ActorID),
+		ReleaseReason: strings.TrimSpace(releaseReason),
 	}
 }
 
@@ -84,7 +122,7 @@ func (e globalHookDispatchEventEmitter) EmitHookDispatchEvent(
 	}
 
 	sessionCtx := hookspkg.SessionContextFromPayload(payload)
-	correlation := hookspkg.CorrelationFromPayload(payload)
+	correlation := globalHookDispatchCorrelation(payload)
 	eventCorrelation := store.EventCorrelation{
 		TaskID:               correlation.TaskID,
 		RunID:                correlation.RunID,

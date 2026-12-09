@@ -25,7 +25,7 @@ func (g *GoalRepo) RecordReportIntent(
 	}
 	now := g.now()
 	var intent goal.ReportIntent
-	err := g.withTaskImmediateTransaction(ctx, "record goal report intent", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "record goal report intent", func(exec globalSQLExecutor) error {
 		var err error
 		intent, err = recordReportIntentWithExecutor(ctx, exec, req, now)
 		return err
@@ -38,7 +38,7 @@ func (g *GoalRepo) RecordReportIntent(
 
 func recordReportIntentWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req goal.RecordReportIntentRequest,
 	now time.Time,
 ) (goal.ReportIntent, error) {
@@ -111,7 +111,7 @@ func (g *GoalRepo) BeginCompactionCancel(ctx context.Context, req goal.BeginComp
 		return err
 	}
 	now := g.now()
-	return g.withTaskImmediateTransaction(ctx, "begin goal compaction cancel", func(exec taskSQLExecutor) error {
+	return g.withImmediateTransaction(ctx, "begin goal compaction cancel", func(exec globalSQLExecutor) error {
 		if err := validateGoalRunWorkspace(ctx, exec, req.Key); err != nil {
 			return err
 		}
@@ -122,7 +122,7 @@ func (g *GoalRepo) BeginCompactionCancel(ctx context.Context, req goal.BeginComp
 		if checkpoint.ControlEpoch != req.ExpectedControlEpoch ||
 			checkpoint.BindingEpoch != req.ExpectedBindingEpoch ||
 			checkpoint.Phase != goalCheckpointPhaseCompacting ||
-			checkpoint.TaskRunID != strings.TrimSpace(req.TaskRunID) ||
+			checkpoint.ExecutionID != strings.TrimSpace(req.ExecutionID) ||
 			checkpoint.QueueEntryID != strings.TrimSpace(req.QueueEntryID) ||
 			checkpoint.PromptID != strings.TrimSpace(req.PromptID) {
 			return goalControlStaleError("compaction cancel owner changed")
@@ -151,7 +151,7 @@ func (g *GoalRepo) BeginCompactionCancel(ctx context.Context, req goal.BeginComp
 			LoopRunID: string(req.Key.LoopRunID), Generation: int64(req.Key.Generation),
 			NodeID: string(req.Key.NodeID), ItemIndex: int64(req.Key.ItemIndex),
 			ControlEpoch: req.ExpectedControlEpoch, BindingEpoch: goalNullableInt64(&req.ExpectedBindingEpoch),
-			TaskRunID: goalNullableString(req.TaskRunID), QueueEntryID: goalNullableString(req.QueueEntryID),
+			ExecutionID: goalNullableString(req.ExecutionID), QueueEntryID: goalNullableString(req.QueueEntryID),
 			PromptID: goalNullableString(req.PromptID),
 		})
 		if err != nil {
@@ -192,7 +192,7 @@ func validateCompactionCancelRequest(req goal.BeginCompactionCancelRequest) erro
 		return err
 	}
 	if req.ExpectedControlEpoch < 1 || req.ExpectedBindingEpoch < 1 ||
-		strings.TrimSpace(req.TaskRunID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
+		strings.TrimSpace(req.ExecutionID) == "" || strings.TrimSpace(req.QueueEntryID) == "" ||
 		strings.TrimSpace(req.PromptID) == "" || strings.TrimSpace(req.Cause) != "timeout" {
 		return fmt.Errorf("%w: goal compaction cancel intent is invalid", looppkg.ErrValidation)
 	}

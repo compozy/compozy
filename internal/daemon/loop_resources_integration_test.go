@@ -15,6 +15,7 @@ import (
 	"time"
 
 	speccycle "github.com/compozy/compozy/extensions/spec-cycle"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -22,10 +23,10 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	loopdsl "github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/tools/builtin"
@@ -208,13 +209,13 @@ func TestDaemonE2ESpecCycleEnrollmentShouldKeepLoopCatalogEmpty(t *testing.T) {
 		enableSpecCycle := func() {
 			t.Helper()
 
-			actor, err := taskpkg.DeriveHumanActorContext(
+			actor, err := actorpkg.DeriveHumanContext(
 				"operator",
-				taskpkg.OriginKindCLI,
+				actorpkg.OriginCLI,
 				"compozy extension enable",
 			)
 			if err != nil {
-				t.Fatalf("DeriveHumanActorContext(enable) error = %v", err)
+				t.Fatalf("DeriveHumanContext(enable) error = %v", err)
 			}
 			if _, err := state.deps.Extensions.Enable(
 				ctx,
@@ -231,9 +232,9 @@ func TestDaemonE2ESpecCycleEnrollmentShouldKeepLoopCatalogEmpty(t *testing.T) {
 		}
 		assertSpecCycleLoopCatalog(t, state.loopCatalog, true)
 
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "compozy extension disable")
+		actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginCLI, "compozy extension disable")
 		if err != nil {
-			t.Fatalf("DeriveHumanActorContext(disable) error = %v", err)
+			t.Fatalf("DeriveHumanContext(disable) error = %v", err)
 		}
 		if _, err := state.deps.Extensions.Disable(ctx, speccycle.Name, actor); err != nil {
 			t.Fatalf("Extensions.Disable(%s) error = %v", speccycle.Name, err)
@@ -648,7 +649,7 @@ func TestLoopResultViewsIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			human, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "result-views")
+			human, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginCLI, "result-views")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -679,39 +680,37 @@ func TestLoopResultViewsIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			manager, err := taskpkg.NewManager(
-				taskpkg.WithStore(db),
-				taskpkg.WithCoordinatorRunner(coordinator),
-				taskpkg.WithGenerationStateFinalizer(looppkg.NewStoreFinalizer()),
-				taskpkg.WithCoordinatorTerminalStatusValidator(
-					func(status string) bool { return looppkg.Status(status).Valid() },
-				),
-				taskpkg.WithCoordinatorTerminalHookStatusValidator(
-					func(status string) bool { return looppkg.Status(status).Terminal() },
-				),
+			executions, err := execution.NewService(execution.WithStore(db))
+			if err != nil {
+				t.Fatal(err)
+			}
+			coordExecutor, err := looppkg.NewCoordinatorExecutor(
+				executions,
+				db,
+				coordinator,
+				looppkg.NewStoreFinalizer(),
 			)
 			if err != nil {
 				t.Fatal(err)
 			}
-			actor, err := taskpkg.DeriveDaemonActorContext("loop-action", "daemon.loop-action")
+			actor, err := actorpkg.DeriveDaemonContext("loop-action", "daemon.loop-action")
 			if err != nil {
 				t.Fatal(err)
 			}
-			claim := claimLoopRunForIntegration(t, manager, db, *run, taskpkg.RunKindCoordinator, "", actor)
-			if _, err := manager.StartRun(
+			claim := claimLoopRunForIntegration(t, executions, db, *run, execution.KindCoordinator, "", actor)
+			if _, err := coordExecutor.Start(
 				ctx,
-				claim.Run.ID,
-				taskpkg.StartRun{IdempotencyKey: "start-" + claim.Run.ID, ClaimToken: claim.ClaimToken},
+				execution.Fence{
+					Key:        claim.Lease.Key,
+					ClaimToken: claim.ClaimToken,
+					CellEpoch:  claim.Lease.CellEpoch,
+				},
 				actor,
 			); err != nil {
 				t.Fatal(err)
 			}
 			worker := queuedLoopWorkerForIntegration(t, db, run.ID, 1)
-			taskRecord, err := db.GetTask(ctx, worker.TaskID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			runtime, err := newLoopActionRuntime(manager, db, coordinator, nil, discardLogger(), nil)
+			runtime, err := newLoopActionRuntime(db, coordinator, nil, discardLogger(), nil, executions)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -722,7 +721,7 @@ func TestLoopResultViewsIntegration(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			err = runtime.executeQueuedRun(runtime.root, taskRecord, worker, loopActionRuntimeReasonEnqueued)
+			err = runtime.executeQueuedRun(runtime.root, &worker, loopActionRuntimeReasonEnqueued)
 			if tc.patch {
 				toolErr, ok := errors.AsType[*toolspkg.ToolError](err)
 				if !ok || !slices.Contains(toolErr.ReasonCodes, toolspkg.ReasonResultViewPinned) || calls.Load() != 0 {
@@ -744,11 +743,11 @@ func TestLoopResultViewsIntegration(t *testing.T) {
 				}
 				return
 			}
-			settled, err := db.GetTaskRun(ctx, worker.ID)
+			settled, err := db.GetExecution(ctx, worker.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if outputs[0].Status != "succeeded" || settled.Status != taskpkg.TaskRunStatusCompleted ||
+			if outputs[0].Status != "succeeded" || settled.Status != execution.StatusCompleted ||
 				calls.Load() != 1 {
 				t.Fatalf("output=%#v worker=%#v calls=%d", outputs[0], settled, calls.Load())
 			}
@@ -766,11 +765,14 @@ func TestLoopResultViewsIntegration(t *testing.T) {
 			if err != nil || !added {
 				t.Fatalf("enqueue completion wake: added=%v error=%v", added, err)
 			}
-			next := claimLoopRunForIntegration(t, manager, db, *run, taskpkg.RunKindCoordinator, wake.ID, actor)
-			if _, err := manager.StartRun(
+			next := claimLoopRunForIntegration(t, executions, db, *run, execution.KindCoordinator, wake.ID, actor)
+			if _, err := coordExecutor.Start(
 				ctx,
-				next.Run.ID,
-				taskpkg.StartRun{IdempotencyKey: "start-" + next.Run.ID, ClaimToken: next.ClaimToken},
+				execution.Fence{
+					Key:        next.Lease.Key,
+					ClaimToken: next.ClaimToken,
+					CellEpoch:  next.Lease.CellEpoch,
+				},
 				actor,
 			); err != nil {
 				t.Fatal(err)

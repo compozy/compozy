@@ -14,7 +14,6 @@ import (
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/vault"
 )
@@ -1281,7 +1280,7 @@ func TestAutomationResourceSyncManagedDefinitionsPublishesAndPrunesSourceRecords
 	}
 }
 
-func TestAutomationResourceSyncManagedDefinitionsSkipsUnchangedTaskBackedJob(t *testing.T) {
+func TestAutomationResourceSyncManagedDefinitionsPreservesRetiredTaskJobInert(t *testing.T) {
 	t.Parallel()
 
 	h := newManagerResourceHarness(t)
@@ -1293,8 +1292,7 @@ func TestAutomationResourceSyncManagedDefinitionsSkipsUnchangedTaskBackedJob(t *
 	job.Retry = RetryConfig{Strategy: RetryStrategyNone}
 	job.Task = &JobTaskConfig{
 		Title:       "Run task-backed automation",
-		Description: "Exercise task equality in managed resource sync",
-		Owner:       &taskpkg.Ownership{Kind: taskpkg.OwnerKindPool, Ref: "ops"},
+		Description: "Exercise retired task target preservation in managed resource sync",
 	}
 
 	if _, err := manager.SyncManagedDefinitions(h.ctx, JobSourceConfig, []Job{job}, nil); err != nil {
@@ -1304,6 +1302,9 @@ func TestAutomationResourceSyncManagedDefinitionsSkipsUnchangedTaskBackedJob(t *
 	firstRecord, err := h.jobStore.Get(h.ctx, configActor, job.ID)
 	if err != nil {
 		t.Fatalf("jobStore.Get(first) error = %v", err)
+	}
+	if !firstRecord.Spec.RetiredTarget || firstRecord.Spec.TargetKind != TargetKindRetired || firstRecord.Spec.Enabled {
+		t.Fatalf("retired job resource = %#v, want RetiredTarget=true TargetKind=retired_target Enabled=false", firstRecord.Spec)
 	}
 
 	stats, err := manager.SyncManagedDefinitions(h.ctx, JobSourceConfig, []Job{job}, nil)
@@ -1318,10 +1319,7 @@ func TestAutomationResourceSyncManagedDefinitionsSkipsUnchangedTaskBackedJob(t *
 		t.Fatalf("jobStore.Get(second) error = %v", err)
 	}
 	if secondRecord.Version != firstRecord.Version {
-		t.Fatalf("unchanged task-backed job version = %d, want %d", secondRecord.Version, firstRecord.Version)
-	}
-	if secondRecord.Spec.Task == nil || secondRecord.Spec.Task.Owner == nil {
-		t.Fatalf("task-backed job resource lost task owner: %#v", secondRecord.Spec.Task)
+		t.Fatalf("unchanged retired task job version = %d, want %d", secondRecord.Version, firstRecord.Version)
 	}
 }
 

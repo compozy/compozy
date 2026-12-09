@@ -9,20 +9,20 @@ import (
 
 func validateGoalLivePromptOwner(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	checkpoint goal.Checkpoint,
 	row *goalPromptRow,
 	key goal.TurnKey,
 	controlEpoch int64,
 	bindingEpoch int64,
-	taskRunID string,
+	executionID string,
 	queueEntryID string,
 	promptID string,
 	sessionID string,
 	bindingHandle string,
 	allowTerminalPhase bool,
 ) error {
-	normalizedTaskRunID := strings.TrimSpace(taskRunID)
+	normalizedExecutionID := strings.TrimSpace(executionID)
 	normalizedQueueEntryID := strings.TrimSpace(queueEntryID)
 	normalizedPromptID := strings.TrimSpace(promptID)
 	normalizedSessionID := strings.TrimSpace(sessionID)
@@ -35,12 +35,12 @@ func validateGoalLivePromptOwner(
 	}
 	if !phaseValid || checkpoint.Status != goalStatusActive ||
 		checkpoint.ControlEpoch != controlEpoch || checkpoint.BindingEpoch != bindingEpoch ||
-		checkpoint.TaskRunID != normalizedTaskRunID || checkpoint.QueueEntryID != normalizedQueueEntryID ||
+		checkpoint.ExecutionID != normalizedExecutionID || checkpoint.QueueEntryID != normalizedQueueEntryID ||
 		checkpoint.PromptID != normalizedPromptID || checkpoint.SessionID != normalizedSessionID ||
 		checkpoint.BindingHandle != normalizedBindingHandle {
 		return goalControlStaleError("Goal live prompt checkpoint owner changed")
 	}
-	if err := requireGoalPromptOwner(row, key, normalizedTaskRunID, normalizedQueueEntryID, bindingEpoch); err != nil {
+	if err := requireGoalPromptOwner(row, key, normalizedExecutionID, normalizedQueueEntryID, bindingEpoch); err != nil {
 		return err
 	}
 	if !row.ownerEpoch.Valid || row.ownerEpoch.Int64 != controlEpoch ||

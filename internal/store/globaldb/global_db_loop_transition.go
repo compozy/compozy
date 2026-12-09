@@ -12,7 +12,7 @@ import (
 
 func compareAndSwapLoopRunStatusWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	from looppkg.Status,
 	to looppkg.Status,
@@ -26,7 +26,7 @@ func compareAndSwapLoopRunStatusWithExecutor(
 
 func compareAndSwapLoopRunStatusWithEffects(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	from looppkg.Status,
 	to looppkg.Status,

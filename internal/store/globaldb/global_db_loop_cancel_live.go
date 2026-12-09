@@ -9,7 +9,7 @@ import (
 
 func nodeHasLiveCancellationOutputs(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	nodeID looppkg.NodeID,
 ) (bool, error) {

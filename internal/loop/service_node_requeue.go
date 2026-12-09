@@ -6,7 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 // RequeueNode clears one quarantine episode and reserves the next coordinator generation.
@@ -16,27 +17,61 @@ func (s *service) RequeueNode(
 	runID RunID,
 	nodeID NodeID,
 	reason string,
-	actor task.ActorContext,
+	principal actor.Context,
 ) (NodeRequeueResult, error) {
-	if err := s.requireMutableRun(ctx, ws, runID); err != nil {
+	return s.requeueNodeWithRevision(ctx, ws, runID, nodeID, reason, nil, principal)
+}
+
+func (s *service) requeueNodeWithRevision(
+	ctx context.Context,
+	ws WorkspaceID,
+	runID RunID,
+	nodeID NodeID,
+	reason string,
+	expectedRevision *int64,
+	principal actor.Context,
+) (NodeRequeueResult, error) {
+	run, err := s.requireMutableRun(ctx, ws, runID, principal)
+	if err != nil {
 		return NodeRequeueResult{}, err
 	}
 	store, ok := s.store.(NodeRequeueStore)
 	if !ok {
 		return NodeRequeueResult{}, fmt.Errorf("%w: node requeue store is unavailable", ErrActionDependencyMissing)
 	}
+	if controls, ok := s.store.(NodeControlReader); ok {
+		nodeControls, listErr := controls.ListNodeControls(ctx, run.WorkspaceID, run.ID)
+		if listErr != nil {
+			return NodeRequeueResult{}, listErr
+		}
+		if control, found := nodeControlsByID(nodeControls)[NodeID(strings.TrimSpace(string(nodeID)))]; found &&
+			control.Quarantined {
+			entry, decodeErr := DecodeQuarantineEntry(control.QuarantineEntry)
+			if decodeErr == nil && QuarantineEntryNeedsWatchAmend(entry) {
+				return NodeRequeueResult{}, reasonError(
+					ReasonCodeNodeAmendRequired,
+					ErrNodeAmendRequired,
+					map[string]string{
+						metadataNodeIDKey:        string(nodeID),
+						watchEventsPayloadReason: entry.Reason,
+					},
+				)
+			}
+		}
+	}
 	result, err := store.RequeueNode(ctx, NodeRequeueMutation{
-		WorkspaceID: ws,
-		RunID:       runID,
-		NodeID:      nodeID,
-		Reason:      strings.TrimSpace(reason),
-		Actor:       actor,
-		RequestedAt: s.now().UTC(),
+		WorkspaceID:      ws,
+		RunID:            runID,
+		NodeID:           nodeID,
+		Reason:           strings.TrimSpace(reason),
+		ExpectedRevision: expectedRevision,
+		Actor:            principal,
+		RequestedAt:      s.now().UTC(),
 	})
 	if err != nil {
 		return NodeRequeueResult{}, err
 	}
-	activationCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), task.DefaultRunLeaseDuration)
+	activationCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), execution.DefaultLeaseDuration)
 	defer cancel()
 	if s.coordinatorActivator != nil {
 		s.coordinatorActivator.ActivateCoordinatorRun(activationCtx, result.Coordinator)
@@ -57,14 +92,23 @@ func (s *service) ResumeNodeWait(
 	nodeID NodeID,
 	itemIndex int,
 	payload json.RawMessage,
-	actor task.ActorContext,
+	principal actor.Context,
 ) (WaitResumeResult, error) {
+	if err := principal.Validate(); err != nil {
+		return WaitResumeResult{}, fmt.Errorf("%w: actor context: %w", ErrValidation, err)
+	}
+	if err := authorizeActorMutationScope(principal); err != nil {
+		return WaitResumeResult{}, err
+	}
 	store, ok := s.store.(WaitAdmission)
 	if !ok {
 		return WaitResumeResult{}, fmt.Errorf("%w: wait admission store is unavailable", ErrActionDependencyMissing)
 	}
 	run, err := s.Get(ctx, ws, runID)
 	if err != nil {
+		return WaitResumeResult{}, err
+	}
+	if err := authorizeRunMutationProfile(*run, principal); err != nil {
 		return WaitResumeResult{}, err
 	}
 	if err := rejectHistoricalRunMutation(*run); err != nil {
@@ -74,8 +118,8 @@ func (s *service) ResumeNodeWait(
 	if err != nil {
 		return WaitResumeResult{}, err
 	}
-	claimedByKind := string(actor.Actor.Kind.Normalize())
-	claimedByID := strings.TrimSpace(actor.Actor.Ref)
+	claimedByKind := string(principal.Actor.Kind.Normalize())
+	claimedByID := strings.TrimSpace(principal.Actor.Ref)
 	if claimedByID == "" {
 		claimedByID = claimedByKind
 	}
@@ -99,7 +143,7 @@ func (s *service) ResumeNodeWait(
 	if err != nil {
 		return WaitResumeResult{}, err
 	}
-	activationCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), task.DefaultRunLeaseDuration)
+	activationCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), execution.DefaultLeaseDuration)
 	defer cancel()
 	if result.Coordinator != nil && s.coordinatorActivator != nil {
 		s.coordinatorActivator.ActivateCoordinatorRun(activationCtx, *result.Coordinator)
@@ -117,7 +161,7 @@ type NodeLifecycleService interface {
 		*int,
 		NodePauseMode,
 		string,
-		task.ActorContext,
+		actor.Context,
 	) (NodePauseResult, error)
 	ResumeNode(
 		context.Context,
@@ -126,7 +170,7 @@ type NodeLifecycleService interface {
 		NodeID,
 		*int,
 		NodeResumeMode,
-		task.ActorContext,
+		actor.Context,
 	) (NodeResumeResult, error)
 	ResumeNodeWait(
 		context.Context,
@@ -135,7 +179,7 @@ type NodeLifecycleService interface {
 		NodeID,
 		int,
 		json.RawMessage,
-		task.ActorContext,
+		actor.Context,
 	) (WaitResumeResult, error)
 	RequeueNode(
 		context.Context,
@@ -143,8 +187,12 @@ type NodeLifecycleService interface {
 		RunID,
 		NodeID,
 		string,
-		task.ActorContext,
+		actor.Context,
 	) (NodeRequeueResult, error)
+	AmendQuarantinedWatch(context.Context, WatchAmendInput) (WatchAmendResult, error)
+	RequeueQuarantinedByReason(context.Context, BulkNodeReasonInput) (BulkNodeResult, error)
+	CancelQuarantinedByReason(context.Context, BulkNodeReasonInput) (BulkNodeResult, error)
+	AmendQuarantinedByReason(context.Context, BulkWatchAmendInput) (BulkNodeResult, error)
 }
 
 var _ NodeLifecycleService = (*service)(nil)

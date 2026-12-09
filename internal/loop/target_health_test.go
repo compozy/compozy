@@ -9,8 +9,8 @@ import (
 
 	"github.com/compozy/compozy/internal/deadentity"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/tools"
 )
@@ -49,7 +49,7 @@ func TestTargetHealthShouldFailFastThroughTheNormalFailureChain(t *testing.T) {
 	}
 	classified := classifyGenerationOutputFailure(
 		GenerationOutput{Status: generationOutputFailed, OutputRef: ref},
-		task.Run{},
+		execution.Execution{},
 	)
 	if classified.Class != FailureTargetUnavailable || classified.RetryEligible {
 		t.Fatalf("classified failure = %#v, want non-retryable target_unavailable", classified)
@@ -86,7 +86,7 @@ func TestTargetHealthShouldCountOnlyUnhandledTransportFailures(t *testing.T) {
 			ctx, run, node, ActionExecutionInput{
 				WorkspaceID: run.WorkspaceID, ToolScope: tools.Scope{ProfileID: run.ProfileID},
 			},
-			task.Run{ID: "taskrun-transport"}, failure, AttemptEscalated,
+			execution.Execution{ID: "taskrun-transport"}, failure, AttemptEscalated,
 		)
 		if err != nil {
 			t.Fatalf("accountActionTarget() error = %v", err)
@@ -132,7 +132,7 @@ func TestTargetHealthShouldCountOnlyUnhandledTransportFailures(t *testing.T) {
 				ctx, run, node, ActionExecutionInput{
 					WorkspaceID: run.WorkspaceID, ToolScope: tools.Scope{ProfileID: run.ProfileID},
 				},
-				task.Run{ID: tc.name}, tc.failure, tc.disposition,
+				execution.Execution{ID: tc.name}, tc.failure, tc.disposition,
 			); err != nil {
 				t.Fatalf("accountActionTarget() error = %v", err)
 			}
@@ -217,7 +217,7 @@ func TestTargetHealthShouldReuseRenderedIdentityWithoutProbeMemory(t *testing.T)
 		}
 		failure := &ClassifiedFailure{Class: FailureTransport, Cause: "transport unavailable"}
 		if _, err := runner.accountActionTarget(
-			t.Context(), run, node, input, task.Run{ID: taskRunID}, failure, AttemptEscalated,
+			t.Context(), run, node, input, execution.Execution{ID: taskRunID}, failure, AttemptEscalated,
 		); err != nil {
 			t.Fatalf("accountActionTarget() error = %v", err)
 		}
@@ -274,7 +274,7 @@ func TestTargetHealthShouldEmitHalfOpenOutcomeTransitions(t *testing.T) {
 				ctx, run, node, ActionExecutionInput{
 					WorkspaceID: run.WorkspaceID, ToolScope: tools.Scope{ProfileID: run.ProfileID},
 				},
-				task.Run{ID: taskRunID}, tc.failure, tc.disposition,
+				execution.Execution{ID: taskRunID}, tc.failure, tc.disposition,
 			)
 			if err != nil {
 				t.Fatalf("accountActionTarget() error = %v", err)

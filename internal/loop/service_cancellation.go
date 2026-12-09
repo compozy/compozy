@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -15,9 +16,9 @@ func (s *service) CancelRun(
 	ws WorkspaceID,
 	runID RunID,
 	reason string,
-	actor task.ActorContext,
+	principal actor.Context,
 ) error {
-	return s.cancelRun(ctx, ws, runID, reason, actor)
+	return s.cancelRun(ctx, ws, runID, reason, principal)
 }
 
 // CancelNode fences and terminalizes one authored node across its live cells.
@@ -28,9 +29,9 @@ func (s *service) CancelNode(
 	nodeID NodeID,
 	itemIndex *int,
 	reason string,
-	actor task.ActorContext,
+	principal actor.Context,
 ) error {
-	return s.cancelNode(ctx, ws, runID, nodeID, itemIndex, reason, actor)
+	return s.cancelNode(ctx, ws, runID, nodeID, itemIndex, reason, principal)
 }
 
 func (s *service) cancelRun(
@@ -38,13 +39,13 @@ func (s *service) cancelRun(
 	ws WorkspaceID,
 	runID RunID,
 	reason string,
-	actor task.ActorContext,
+	principal actor.Context,
 ) error {
-	parentCloseActions, err := s.parentCloseActions(ctx, ws, runID)
+	store, mutation, err := s.prepareCancellation(ctx, ws, runID, "", reason, principal)
 	if err != nil {
 		return err
 	}
-	store, mutation, err := s.prepareCancellation(ctx, ws, runID, "", reason, actor)
+	parentCloseActions, err := s.parentCloseActions(ctx, ws, runID)
 	if err != nil {
 		return err
 	}
@@ -77,17 +78,17 @@ func (s *service) cancelNode(
 	nodeID NodeID,
 	itemIndex *int,
 	reason string,
-	actor task.ActorContext,
+	principal actor.Context,
 ) error {
+	store, mutation, err := s.prepareCancellation(ctx, ws, runID, nodeID, reason, principal)
+	if err != nil {
+		return err
+	}
 	parentCloseActions, err := s.parentCloseActions(ctx, ws, runID)
 	if err != nil {
 		return err
 	}
 	parentCloseActions = parentCloseActionsForNode(parentCloseActions, nodeID, itemIndex)
-	store, mutation, err := s.prepareCancellation(ctx, ws, runID, nodeID, reason, actor)
-	if err != nil {
-		return err
-	}
 	mutation.ItemIndex = cloneIntPointer(itemIndex)
 	mutation.Effects, err = s.renderNodeCanceledEffects(ctx, ws, runID, nodeID, itemIndex)
 	if err != nil {
@@ -145,9 +146,9 @@ func (s *service) prepareCancellation(
 	runID RunID,
 	nodeID NodeID,
 	reason string,
-	actor task.ActorContext,
+	principal actor.Context,
 ) (CancellationStore, CancellationMutation, error) {
-	if err := s.requireMutableRun(ctx, ws, runID); err != nil {
+	if _, err := s.requireMutableRun(ctx, ws, runID, principal); err != nil {
 		return nil, CancellationMutation{}, err
 	}
 	store, ok := s.store.(CancellationStore)
@@ -159,7 +160,7 @@ func (s *service) prepareCancellation(
 	}
 	mutation := CancellationMutation{
 		WorkspaceID: ws, RunID: runID, NodeID: nodeID,
-		Reason: strings.TrimSpace(reason), Actor: actor, RequestedAt: s.now().UTC(),
+		Reason: strings.TrimSpace(reason), Actor: principal, RequestedAt: s.now().UTC(),
 	}
 	if err := mutation.Validate(nodeID != ""); err != nil {
 		return nil, CancellationMutation{}, err
@@ -276,7 +277,7 @@ func (s *service) activateCancellationResult(ctx context.Context, result *Cancel
 	if result == nil || s.coordinatorActivator == nil || result.Coordinator == nil {
 		return
 	}
-	activationCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), task.DefaultRunLeaseDuration)
+	activationCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), execution.DefaultLeaseDuration)
 	defer cancel()
 	s.coordinatorActivator.ActivateCoordinatorRun(activationCtx, *result.Coordinator)
 }

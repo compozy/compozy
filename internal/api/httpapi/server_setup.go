@@ -78,8 +78,6 @@ func (s *Server) validateRequired() error {
 		return errors.New("httpapi: resource service is required when resource operator auth is configured")
 	case s.sessions == nil:
 		return errors.New("httpapi: session manager is required")
-	case s.tasks == nil:
-		return errors.New("httpapi: task service is required")
 	case s.observer == nil:
 		return errors.New("httpapi: observer is required")
 	case s.workspaces == nil:

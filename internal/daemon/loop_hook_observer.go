@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
-
-	taskpkg "github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 type loopHookCoordinatorStore interface {
@@ -20,22 +20,22 @@ type loopHookCoordinatorStore interface {
 		ctx context.Context,
 		loopRunID string,
 		idempotencyKey string,
-		origin taskpkg.Origin,
+		origin actorpkg.Origin,
 		now time.Time,
-	) (taskpkg.Run, bool, error)
+	) (execution.Execution, bool, error)
 	PromoteOldestQueuedLoopRun(
 		ctx context.Context,
 		workspaceID string,
 		profileID string,
 		loopName string,
-		origin taskpkg.Origin,
+		origin actorpkg.Origin,
 		now time.Time,
-	) (taskpkg.Run, bool, error)
+	) (execution.Execution, bool, error)
 	LookupLoopGenerationOutputStatus(
 		ctx context.Context,
 		workspaceID string,
 		loopRunID string,
-		taskRunID string,
+		executionID string,
 	) (string, bool, error)
 	ListGenerationOutputs(
 		ctx context.Context,
@@ -43,8 +43,7 @@ type loopHookCoordinatorStore interface {
 		runID looppkg.RunID,
 		generation int,
 	) ([]looppkg.GenerationOutput, error)
-	GetTaskRun(ctx context.Context, id string) (taskpkg.Run, error)
-	GetTask(ctx context.Context, id string) (taskpkg.Task, error)
+	GetExecution(ctx context.Context, id string) (execution.Execution, error)
 }
 
 type loopNodeTerminalDispatcher interface {
@@ -55,19 +54,18 @@ type loopNodeTerminalDispatcher interface {
 }
 
 type loopCoordinatorBackstopRunner interface {
-	RunLoopCoordinatorBackstop(context.Context, time.Time, taskpkg.ActorContext) (int, error)
+	RunLoopCoordinatorBackstop(context.Context, time.Time, actorpkg.Context) (int, error)
 }
 
 type loopNativeHookObserver struct {
 	store      loopHookCoordinatorStore
 	dispatcher loopNodeTerminalDispatcher
 	backstop   loopCoordinatorBackstopRunner
-	actor      taskpkg.ActorContext
+	actor      actorpkg.Context
 	now        func() time.Time
 }
 
 var _ loopStartedObserver = (*loopNativeHookObserver)(nil)
-var _ taskRunTerminalObserver = (*loopNativeHookObserver)(nil)
 var _ loopTerminalObserver = (*loopNativeHookObserver)(nil)
 
 func newLoopNativeHookObserver(
@@ -88,7 +86,7 @@ func newLoopNativeHookObserver(
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
 	}
-	actor, err := taskpkg.DeriveDaemonActorContext("loop-hook-observer", "loop.hooks")
+	actor, err := actorpkg.DeriveDaemonContext("loop-hook-observer", "loop.hooks")
 	if err != nil {
 		return nil, fmt.Errorf("daemon: derive loop hook actor: %w", err)
 	}
@@ -111,62 +109,36 @@ func (o *loopNativeHookObserver) OnLoopStarted(
 	return o.startLoopCoordinatorBackstop(ctx)
 }
 
-func (o *loopNativeHookObserver) OnTaskRunTerminal(
+func (o *loopNativeHookObserver) observeExecutionCellTerminal(
 	ctx context.Context,
-	payload hookspkg.TaskRunLeasePayload,
+	executionID string,
+	node *hookspkg.LoopNodeTerminalPayload,
 ) error {
-	loopRunID := strings.TrimSpace(payload.LoopRunID)
+	if o == nil || node == nil {
+		return nil
+	}
+	loopRunID := strings.TrimSpace(node.LoopRunID)
 	if loopRunID == "" {
 		return nil
 	}
-	if optionalRunKind(payload.RunKind) == taskpkg.RunKindCoordinator.String() {
-		return o.startLoopCoordinatorBackstop(ctx)
-	}
-
 	var errs []error
-	loopPayload := hookspkg.LoopNodeTerminalPayload{
-		Event:       hookspkg.HookLoopNodeTerminal,
-		Timestamp:   payload.Timestamp,
-		ProfileID:   strings.TrimSpace(payload.ProfileID),
-		LoopRunID:   loopRunID,
-		WorkspaceID: strings.TrimSpace(payload.WorkspaceID),
-		TaskID:      strings.TrimSpace(payload.TaskID),
-		RunID:       strings.TrimSpace(payload.RunID),
-		RunKind:     optionalRunKind(payload.RunKind),
-		WorkflowID:  strings.TrimSpace(payload.WorkflowID),
-
-		AgentName:    strings.TrimSpace(payload.AgentName),
-		SessionID:    strings.TrimSpace(payload.SessionID),
-		ActorKind:    strings.TrimSpace(payload.ActorKind),
-		ActorID:      strings.TrimSpace(payload.ActorID),
-		OriginKind:   strings.TrimSpace(payload.OriginKind),
-		OriginRef:    strings.TrimSpace(payload.OriginRef),
-		TaskStatus:   strings.TrimSpace(payload.TaskStatus),
-		RunStatus:    strings.TrimSpace(payload.RunStatus),
-		FailureClass: loopNodeHookFailureClass(payload),
-		Disposition:  loopNodeHookDisposition(payload.RunStatus),
-		Attempt:      payload.Attempt,
-		Target:       strings.TrimSpace(payload.AgentName),
-		Error:        strings.TrimSpace(payload.Error),
-	}
-	if err := o.store.AdvanceLoopRunProgress(ctx, loopRunID, payload.Timestamp); err != nil {
+	if err := o.store.AdvanceLoopRunProgress(ctx, loopRunID, node.Timestamp); err != nil {
 		errs = append(errs, err)
 	}
 	suppress, suppressErr := o.suppressIntermediateGoalTerminal(
 		ctx,
-		payload.WorkspaceID,
+		node.WorkspaceID,
 		loopRunID,
-		payload.RunID,
+		executionID,
 	)
 	if suppressErr != nil {
 		errs = append(errs, suppressErr)
 	}
-	if err := o.enqueueNodeTerminalWake(ctx, payload); err != nil {
+	if err := o.enqueueNodeTerminalWake(ctx, loopRunID, executionID); err != nil {
 		errs = append(errs, err)
 	}
 	if !suppress && suppressErr == nil {
-		_, err := o.dispatcher.DispatchLoopNodeTerminal(ctx, loopPayload)
-		if err != nil {
+		if _, err := o.dispatcher.DispatchLoopNodeTerminal(ctx, *node); err != nil {
 			errs = append(errs, fmt.Errorf("dispatch loop.node.terminal: %w", err))
 		}
 	}
@@ -177,13 +149,13 @@ func (o *loopNativeHookObserver) suppressIntermediateGoalTerminal(
 	ctx context.Context,
 	workspaceID string,
 	loopRunID string,
-	taskRunID string,
+	executionID string,
 ) (bool, error) {
 	status, found, err := o.store.LookupLoopGenerationOutputStatus(
 		ctx,
 		strings.TrimSpace(workspaceID),
 		loopRunID,
-		strings.TrimSpace(taskRunID),
+		strings.TrimSpace(executionID),
 	)
 	if err != nil {
 		return true, fmt.Errorf("lookup loop generation output status: %w", err)
@@ -197,12 +169,13 @@ func (o *loopNativeHookObserver) suppressIntermediateGoalTerminal(
 
 func (o *loopNativeHookObserver) enqueueNodeTerminalWake(
 	ctx context.Context,
-	payload hookspkg.TaskRunLeasePayload,
+	loopRunID string,
+	executionID string,
 ) error {
 	_, added, err := o.store.EnqueueLoopCoordinatorWake(
 		ctx,
-		strings.TrimSpace(payload.LoopRunID),
-		loopNodeTerminalWakeKey(payload),
+		strings.TrimSpace(loopRunID),
+		loopNodeTerminalWakeKey(loopRunID, executionID),
 		o.actor.Origin,
 		o.now().UTC(),
 	)
@@ -220,14 +193,14 @@ func (o *loopNativeHookObserver) OnLoopTerminal(
 	payload hookspkg.LoopTerminalPayload,
 ) error {
 	var errs []error
-	if err := o.dispatchSettledGoalNodeTerminals(ctx, payload); err != nil {
+	if err := o.dispatchSettledGoalNodeTerminals(ctx, &payload); err != nil {
 		errs = append(errs, err)
 	}
-	parentWakeAdded, err := o.enqueueParentAwaitWake(ctx, payload)
+	parentWakeAdded, err := o.enqueueParentAwaitWake(ctx, &payload)
 	if err != nil {
 		errs = append(errs, err)
 	}
-	queuedPromotionAdded, err := o.promoteQueuedLoop(ctx, payload)
+	queuedPromotionAdded, err := o.promoteQueuedLoop(ctx, &payload)
 	if err != nil {
 		errs = append(errs, err)
 	}
@@ -241,7 +214,7 @@ func (o *loopNativeHookObserver) OnLoopTerminal(
 
 func (o *loopNativeHookObserver) dispatchSettledGoalNodeTerminals(
 	ctx context.Context,
-	payload hookspkg.LoopTerminalPayload,
+	payload *hookspkg.LoopTerminalPayload,
 ) error {
 	loopStatus := looppkg.Status(strings.TrimSpace(payload.Status))
 	if loopStatus != looppkg.StatusBlocked && loopStatus != looppkg.StatusExhausted {
@@ -260,8 +233,9 @@ func (o *loopNativeHookObserver) dispatchSettledGoalNodeTerminals(
 		return fmt.Errorf("daemon: list settled Goal outputs: %w", err)
 	}
 	var errs []error
-	for _, output := range outputs {
-		if output.Status != hookAgentEventsFailedKey || strings.TrimSpace(output.TaskRunID) == "" {
+	for idx := range outputs {
+		output := &outputs[idx]
+		if output.Status != hookAgentEventsFailedKey || strings.TrimSpace(output.ExecutionID) == "" {
 			continue
 		}
 		if err := o.dispatchSettledGoalNodeTerminal(ctx, payload, output); err != nil {
@@ -273,55 +247,53 @@ func (o *loopNativeHookObserver) dispatchSettledGoalNodeTerminals(
 
 func (o *loopNativeHookObserver) dispatchSettledGoalNodeTerminal(
 	ctx context.Context,
-	payload hookspkg.LoopTerminalPayload,
-	output looppkg.GenerationOutput,
+	payload *hookspkg.LoopTerminalPayload,
+	output *looppkg.GenerationOutput,
 ) error {
-	run, err := o.store.GetTaskRun(ctx, strings.TrimSpace(output.TaskRunID))
+	exec, err := o.store.GetExecution(ctx, strings.TrimSpace(output.ExecutionID))
 	if err != nil {
-		return fmt.Errorf("daemon: load settled Goal task run %q: %w", output.TaskRunID, err)
+		return fmt.Errorf("daemon: load settled Goal execution %q: %w", output.ExecutionID, err)
 	}
-	result := run.ResultValue()
-	if run.Status.Normalize() != taskpkg.TaskRunStatusCompleted || !isLoopActionControlEnvelope(result) {
+	result := exec.ResultValue()
+	if exec.Status.Normalize() != execution.StatusCompleted || !isLoopActionControlEnvelope(result) {
 		return nil
 	}
 	control, err := looppkg.DecodeActionControlResult(result)
 	if err != nil {
-		return fmt.Errorf("daemon: decode settled Goal task run %q: %w", run.ID, err)
+		return fmt.Errorf("daemon: decode settled Goal execution %q: %w", exec.ID, err)
 	}
 	if control.Disposition != looppkg.ActionDispositionBlocked &&
 		control.Disposition != looppkg.ActionDispositionExhausted {
 		return nil
-	}
-	taskRecord, err := o.store.GetTask(ctx, run.TaskID)
-	if err != nil {
-		return fmt.Errorf("daemon: load settled Goal task %q: %w", run.TaskID, err)
 	}
 	details, err := json.Marshal(control)
 	if err != nil {
 		return fmt.Errorf("daemon: marshal settled Goal control: %w", err)
 	}
 	nodePayload := hookspkg.LoopNodeTerminalPayload{
-		Event:       hookspkg.HookLoopNodeTerminal,
-		Timestamp:   payload.Timestamp,
-		ProfileID:   strings.TrimSpace(run.ProfileID),
-		LoopRunID:   strings.TrimSpace(payload.LoopRunID),
-		WorkspaceID: strings.TrimSpace(payload.WorkspaceID),
-		LoopName:    strings.TrimSpace(payload.LoopName),
-		Generation:  output.Generation,
-		TaskID:      strings.TrimSpace(run.TaskID),
-		RunID:       strings.TrimSpace(run.ID),
-		RunKind:     run.RunKind.Normalize().String(),
-		NodeID:      strings.TrimSpace(output.NodeID),
-
-		SessionID:   strings.TrimSpace(run.SessionID),
-		ActorKind:   strings.TrimSpace(payload.ActorKind),
-		ActorID:     strings.TrimSpace(payload.ActorID),
-		OriginKind:  string(run.Origin.Kind.Normalize()),
-		OriginRef:   strings.TrimSpace(run.Origin.Ref),
-		TaskStatus:  string(taskRecord.Status.Normalize()),
-		RunStatus:   run.Status.Normalize().String(),
+		PayloadBase: hookspkg.PayloadBase{
+			Event:     hookspkg.HookLoopNodeTerminal,
+			Timestamp: payload.Timestamp,
+		},
+		LoopContext: hookspkg.LoopContext{
+			ProfileID:   strings.TrimSpace(exec.ProfileID),
+			LoopRunID:   strings.TrimSpace(payload.LoopRunID),
+			WorkspaceID: strings.TrimSpace(payload.WorkspaceID),
+			LoopName:    strings.TrimSpace(payload.LoopName),
+			Generation:  output.Generation,
+			ExecutionID: strings.TrimSpace(exec.ID),
+			RunID:       strings.TrimSpace(exec.ID),
+			RunKind:     string(exec.Kind.Normalize()),
+			NodeID:      strings.TrimSpace(output.NodeID),
+			SessionID:   strings.TrimSpace(exec.SessionID),
+			ActorKind:   strings.TrimSpace(payload.ActorKind),
+			ActorID:     strings.TrimSpace(payload.ActorID),
+			OriginKind:  string(exec.Origin.Kind.Normalize()),
+			OriginRef:   strings.TrimSpace(exec.Origin.Ref),
+		},
+		RunStatus:   string(exec.Status.Normalize()),
 		Disposition: string(looppkg.AttemptEscalated),
-		Attempt:     int(run.Attempt),
+		Attempt:     int(exec.Attempt),
 		Error:       string(control.Cause),
 		Details:     details,
 	}
@@ -331,18 +303,11 @@ func (o *loopNativeHookObserver) dispatchSettledGoalNodeTerminal(
 	return nil
 }
 
-func loopNodeHookFailureClass(payload hookspkg.TaskRunLeasePayload) string {
-	if strings.TrimSpace(payload.Error) == "" {
-		return ""
-	}
-	return string(looppkg.FailurePayloadDeclared)
-}
-
 func loopNodeHookDisposition(status string) string {
-	switch taskpkg.ParseRunStatus(strings.TrimSpace(status)).Normalize() {
-	case taskpkg.TaskRunStatusCompleted:
+	switch execution.Status(status).Normalize() {
+	case execution.StatusCompleted:
 		return string(looppkg.AttemptSucceeded)
-	case taskpkg.TaskRunStatusCanceled:
+	case execution.StatusCanceled:
 		return string(looppkg.AttemptCanceled)
 	default:
 		return ""
@@ -361,7 +326,7 @@ func isLoopActionControlEnvelope(raw json.RawMessage) bool {
 
 func (o *loopNativeHookObserver) enqueueParentAwaitWake(
 	ctx context.Context,
-	payload hookspkg.LoopTerminalPayload,
+	payload *hookspkg.LoopTerminalPayload,
 ) (bool, error) {
 	parentLoopRunID := strings.TrimSpace(payload.ParentLoopRunID)
 	if parentLoopRunID == "" {
@@ -382,7 +347,7 @@ func (o *loopNativeHookObserver) enqueueParentAwaitWake(
 
 func (o *loopNativeHookObserver) promoteQueuedLoop(
 	ctx context.Context,
-	payload hookspkg.LoopTerminalPayload,
+	payload *hookspkg.LoopTerminalPayload,
 ) (bool, error) {
 	workspaceID := strings.TrimSpace(payload.WorkspaceID)
 	loopName := strings.TrimSpace(payload.LoopName)
@@ -408,22 +373,15 @@ func (o *loopNativeHookObserver) startLoopCoordinatorBackstop(ctx context.Contex
 	return err
 }
 
-func optionalRunKind(runKind *string) string {
-	if runKind == nil {
-		return ""
-	}
-	return strings.TrimSpace(*runKind)
-}
-
-func loopNodeTerminalWakeKey(payload hookspkg.TaskRunLeasePayload) string {
+func loopNodeTerminalWakeKey(loopRunID string, executionID string) string {
 	return fmt.Sprintf(
 		"loop.coordinator.node_terminal.%s.%s",
-		strings.TrimSpace(payload.LoopRunID),
-		strings.TrimSpace(payload.RunID),
+		strings.TrimSpace(loopRunID),
+		strings.TrimSpace(executionID),
 	)
 }
 
-func loopParentAwaitWakeKey(payload hookspkg.LoopTerminalPayload) string {
+func loopParentAwaitWakeKey(payload *hookspkg.LoopTerminalPayload) string {
 	return fmt.Sprintf(
 		"loop.coordinator.child_terminal.%s.%s",
 		strings.TrimSpace(payload.ParentLoopRunID),
@@ -435,7 +393,9 @@ func normalizeLoopWakeError(err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, taskpkg.ErrInvalidStatusTransition), errors.Is(err, taskpkg.ErrConflict):
+	case errors.Is(err, execution.ErrInvalidStatusTransition),
+		errors.Is(err, execution.ErrConflict),
+		errors.Is(err, looppkg.ErrInvalidTransition):
 		return nil
 	default:
 		return err

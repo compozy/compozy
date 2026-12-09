@@ -1908,7 +1908,7 @@ func newExtensionVaultProductionEngine(
 		options := httpServerOptions(&deps)
 		options = append(options, httpapi.WithEngine(engine), httpapi.WithTerminalProvider(nil),
 			httpapi.WithSessionManager(authoredContextSessionManager()),
-			httpapi.WithTaskService(&apitest.StubTaskManager{}), httpapi.WithObserver(apitest.StubObserver{}),
+			httpapi.WithObserver(apitest.StubObserver{}),
 			httpapi.WithWorkspaceResolver(apitest.StubWorkspaceService{}))
 		if _, err := httpapi.New(options...); err != nil {
 			t.Fatal(err)
@@ -1921,7 +1921,6 @@ func newExtensionVaultProductionEngine(
 			udsapi.WithTerminalProvider(nil),
 			udsapi.WithSocketPath(shortSocketPath(t)),
 			udsapi.WithSessionManager(authoredContextSessionManager()),
-			udsapi.WithTaskService(&apitest.StubTaskManager{}),
 			udsapi.WithObserver(apitest.StubObserver{}),
 			udsapi.WithWorkspaceResolver(apitest.StubWorkspaceService{}),
 		)

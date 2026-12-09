@@ -14,7 +14,7 @@ import (
 //go:embed catalog.json
 var catalogJSON []byte
 
-var familyOrder = []string{"core", "automation", "tasks", "resources", "clarify"}
+var familyOrder = []string{"core", "automation", "loops", "resources", "clarify"}
 
 type namedType struct {
 	Name  string `json:"name"`

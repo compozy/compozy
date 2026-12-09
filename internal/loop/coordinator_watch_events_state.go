@@ -11,30 +11,92 @@ import (
 	"github.com/compozy/compozy/internal/loop/dsl"
 	watchpkg "github.com/compozy/compozy/internal/loop/watch"
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/task"
 )
+
+func loadNodeWatchAmendment(
+	control controlEvalContext,
+	nodeID NodeID,
+) ([]WatchEventOverride, bool, error) {
+	if control.nodeControls == nil {
+		return nil, false, nil
+	}
+	controls, err := control.nodeControls.ListNodeControls(control.ctx, control.run.WorkspaceID, control.run.ID)
+	if err != nil {
+		return nil, false, fmt.Errorf("loop: list node controls for watch amendment: %w", err)
+	}
+	nodeControl, found := nodeControlsByID(controls)[nodeID]
+	if !found || len(nodeControl.QuarantineEntry) == 0 {
+		return nil, false, nil
+	}
+	entry, err := DecodeQuarantineEntry(nodeControl.QuarantineEntry)
+	if err != nil {
+		return nil, false, nil
+	}
+	if entry.WatchAmendment == nil || len(entry.WatchAmendment.Events) == 0 {
+		return nil, false, nil
+	}
+	return entry.WatchAmendment.Events, true, nil
+}
+
+func effectiveWatchEventsContracts(
+	pinned map[hooks.HookEvent]WatchEventsContract,
+	hasAmendment bool,
+) map[hooks.HookEvent]WatchEventsContract {
+	if !hasAmendment {
+		return pinned
+	}
+	merged := SupportedWatchEvents()
+	maps.Copy(merged, pinned)
+	return merged
+}
+
+func watchEventSubscriptionRefs(
+	node dsl.Node,
+	amended []WatchEventOverride,
+	hasAmendment bool,
+) []watchpkg.EventSubscriptionRef {
+	if hasAmendment {
+		refs := make([]watchpkg.EventSubscriptionRef, 0, len(amended))
+		for _, sub := range amended {
+			refs = append(refs, watchpkg.EventSubscriptionRef{
+				Kind:   strings.TrimSpace(sub.Kind),
+				Filter: strings.TrimSpace(sub.Filter),
+			})
+		}
+		return refs
+	}
+	refs := make([]watchpkg.EventSubscriptionRef, 0, len(node.Events))
+	for _, sub := range node.Events {
+		refs = append(refs, watchpkg.EventSubscriptionRef{
+			Kind:   strings.TrimSpace(sub.Kind),
+			Filter: strings.TrimSpace(sub.Filter),
+		})
+	}
+	return refs
+}
 
 func recoverWatchEventsState(
 	ctx context.Context,
 	run Run,
 	output GenerationOutput,
 	node dsl.Node,
+	effectiveSubs []watchpkg.EventSubscriptionRef,
 	contracts map[hooks.HookEvent]WatchEventsContract,
 	runtime coordinatorWatchEventsRuntime,
-) (watchpkg.EventsPendingState, *task.CoordinatorTerminal, error) {
+) (watchpkg.EventsPendingState, *CoordinatorTerminal, error) {
 	if state, ok, err := watchpkg.EventsPendingFromOutputRef(output.OutputRef); err != nil {
 		return watchpkg.EventsPendingState{}, nil, fmt.Errorf(
 			"loop: decode watch-events pending state for node %q: %w",
 			node.ID,
 			err,
 		)
-	} else if ok {
+	} else if ok && slices.Equal(state.Subscriptions, effectiveSubs) {
 		if err := validateWatchEventsPendingState(state, contracts); err != nil {
 			return watchpkg.EventsPendingState{}, watchEventsBlockedTerminal(watchEventsSpecInvalidReason), nil
 		}
 		return state, nil, nil
 	}
-	subscriptions, err := watchEventsSubscriptionsFromNode(node, contracts)
+	subscriptions, err := validateWatchEventsSubscriptions(node, effectiveSubs, contracts)
 	if err != nil {
 		return watchpkg.EventsPendingState{}, watchEventsBlockedTerminal(watchEventsSpecInvalidReason), nil
 	}
@@ -59,15 +121,16 @@ func recoverWatchEventsState(
 	return watchpkg.EventsPendingState{Subscriptions: subscriptions, Cursors: cursors}, nil, nil
 }
 
-func watchEventsSubscriptionsFromNode(
+func validateWatchEventsSubscriptions(
 	node dsl.Node,
+	subs []watchpkg.EventSubscriptionRef,
 	contracts map[hooks.HookEvent]WatchEventsContract,
 ) ([]watchpkg.EventSubscriptionRef, error) {
-	if len(node.Events) == 0 {
+	if len(subs) == 0 {
 		return nil, fmt.Errorf("%w: watch-events node %q requires subscriptions", ErrValidation, node.ID)
 	}
-	subscriptions := make([]watchpkg.EventSubscriptionRef, 0, len(node.Events))
-	for _, subscription := range node.Events {
+	subscriptions := make([]watchpkg.EventSubscriptionRef, 0, len(subs))
+	for _, subscription := range subs {
 		kind := hooks.HookEvent(strings.TrimSpace(subscription.Kind))
 		if _, ok := contracts[kind]; !ok {
 			return nil, fmt.Errorf("%w: watch-events kind is unsupported: %q", ErrValidation, subscription.Kind)

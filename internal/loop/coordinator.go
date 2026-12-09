@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/loop/gate"
-	"github.com/compozy/compozy/internal/task"
 )
 
 const (
@@ -54,9 +54,9 @@ func GenerationOutputStatusParked(status string) bool {
 	}
 }
 
-// CoordinatorTaskRunReader is the task-run read seam required by the loop coordinator.
-type CoordinatorTaskRunReader interface {
-	GetTaskRun(ctx context.Context, id string) (task.Run, error)
+// CoordinatorExecutionReader is the execution read seam required by the loop coordinator.
+type CoordinatorExecutionReader interface {
+	GetExecution(ctx context.Context, id string) (execution.Execution, error)
 }
 
 // GenerationOutputLister reads loop-owned generation output snapshots.
@@ -100,10 +100,10 @@ type GateDecisionReader interface {
 	) (map[string]gate.HumanDecision, error)
 }
 
-// CoordinatorRunner computes loop generation plans without mutating task storage.
+// CoordinatorRunner computes loop generation plans without mutating execution storage.
 type CoordinatorRunner struct {
 	candidateVerifier  WorktreeCandidateVerifier
-	taskRuns           CoordinatorTaskRunReader
+	executions         CoordinatorExecutionReader
 	store              Store
 	outputs            GenerationOutputReader
 	attempts           NodeAttemptReader
@@ -123,18 +123,18 @@ type CoordinatorRunner struct {
 	watchSilenceWindow time.Duration
 }
 
-var _ task.CoordinatorRunner = (*CoordinatorRunner)(nil)
+var _ CoordinatorPlanner = (*CoordinatorRunner)(nil)
 
 // NewCoordinatorRunner constructs the in-daemon loop generation coordinator.
 func NewCoordinatorRunner(
-	taskRuns CoordinatorTaskRunReader,
+	executions CoordinatorExecutionReader,
 	loopStore Store,
 	outputs GenerationOutputReader,
 	logger *slog.Logger,
 	opts ...CoordinatorRunnerOption,
 ) (*CoordinatorRunner, error) {
-	if taskRuns == nil {
-		return nil, fmt.Errorf("%w: task run reader is required", ErrValidation)
+	if executions == nil {
+		return nil, fmt.Errorf("%w: execution reader is required", ErrValidation)
 	}
 	if loopStore == nil {
 		return nil, fmt.Errorf("%w: loop store is required", ErrValidation)
@@ -146,7 +146,7 @@ func NewCoordinatorRunner(
 		logger = slog.Default()
 	}
 	runner := &CoordinatorRunner{
-		taskRuns:           taskRuns,
+		executions:         executions,
 		store:              loopStore,
 		outputs:            outputs,
 		logger:             logger,
@@ -169,77 +169,77 @@ func NewCoordinatorRunner(
 	return runner, nil
 }
 
-// Run returns the coordinator plan for a claimed coordinator task_run.
+// Run returns the coordinator plan for a claimed coordinator execution.
 func (r *CoordinatorRunner) Run(
 	ctx context.Context,
-	taskRunID task.RunID,
-) (task.CoordinatorCompletionPlan, error) {
-	trimmedRunID := strings.TrimSpace(string(taskRunID))
-	if trimmedRunID == "" {
-		return task.CoordinatorCompletionPlan{}, fmt.Errorf(
-			"%w: task run id is required",
+	executionID string,
+) (CoordinatorCompletionPlan, error) {
+	trimmedID := strings.TrimSpace(executionID)
+	if trimmedID == "" {
+		return CoordinatorCompletionPlan{}, fmt.Errorf(
+			"%w: execution id is required",
 			ErrValidation,
 		)
 	}
-	taskRun, err := r.taskRuns.GetTaskRun(ctx, trimmedRunID)
+	exec, err := r.executions.GetExecution(ctx, trimmedID)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
-	if taskRun.RunKind.Normalize() != task.RunKindCoordinator {
-		return task.CoordinatorCompletionPlan{}, fmt.Errorf(
-			"%w: task run %q is %q, not %q",
+	if !exec.Kind.Normalize().IsCoordinator() {
+		return CoordinatorCompletionPlan{}, fmt.Errorf(
+			"%w: execution %q is %q, not %q",
 			ErrValidation,
-			taskRun.ID,
-			taskRun.RunKind.Normalize(),
-			task.RunKindCoordinator,
+			exec.ID,
+			exec.Kind.Normalize(),
+			execution.KindCoordinator,
 		)
 	}
-	loopRunID := RunID(strings.TrimSpace(taskRun.LoopRunID))
+	loopRunID := RunID(strings.TrimSpace(exec.LoopRunID))
 	if loopRunID == "" {
-		return task.CoordinatorCompletionPlan{}, fmt.Errorf(
-			"%w: coordinator task run has no loop_run_id",
+		return CoordinatorCompletionPlan{}, fmt.Errorf(
+			"%w: coordinator execution has no loop_run_id",
 			ErrValidation,
 		)
 	}
 	loopRun, err := r.store.GetLoopRunByID(ctx, loopRunID)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	resolved, err := r.resolvePinnedDefinition(ctx, loopRun)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
-	plan, err := r.buildCoordinatorPlan(ctx, taskRun, loopRun, resolved)
+	plan, err := r.buildCoordinatorPlan(ctx, exec, loopRun, resolved)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	plan, err = r.applyPausedNodeControls(ctx, loopRun, plan)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	if err := attachCoordinatorEffectIntents(loopRun, resolved, &plan); err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	if err := attachCoordinatorParentCloseIntents(loopRun, resolved, &plan); err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	return plan, nil
 }
 
 func (r *CoordinatorRunner) buildCoordinatorPlan(
 	ctx context.Context,
-	taskRun task.Run,
+	exec execution.Execution,
 	run Run,
 	resolved *ResolvedDefinition,
-) (task.CoordinatorCompletionPlan, error) {
+) (CoordinatorCompletionPlan, error) {
 	executionResolved, err := controlExecutionResolved(resolved)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	resolved = executionResolved
 	effective, err := pinnedEffectiveConfig(resolved)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	resolved = coordinatorResolvedWithEffectiveConfig(resolved, effective)
 	def := resolved.Definition
@@ -247,35 +247,35 @@ func (r *CoordinatorRunner) buildCoordinatorPlan(
 	fanOutWidth := coordinatorFanOutWidth(effective)
 	if len(graph.Nodes) == 0 {
 		plan := noOpCoordinatorPlan(run)
-		return r.dispatchGateHooks(ctx, taskRun, run, plan), nil
+		return r.dispatchGateHooks(ctx, exec, run, plan), nil
 	}
 	if plan, found, err := r.buildExistingGenerationPlan(
-		ctx, taskRun, run, resolved, effective, fanOutWidth,
+		ctx, exec, run, resolved, effective, fanOutWidth,
 	); err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	} else if found {
-		return r.dispatchGateHooks(ctx, taskRun, run, plan), nil
+		return r.dispatchGateHooks(ctx, exec, run, plan), nil
 	}
 	generation := run.Generation + 1
 	if terminal := iterationCapTerminal(run, generation); terminal != nil {
 		plan := terminalCoordinatorPlan(run, terminal)
-		return r.dispatchGateHooks(ctx, taskRun, run, plan), nil
+		return r.dispatchGateHooks(ctx, exec, run, plan), nil
 	}
 	intent := GenerationIntent{
 		Generation:       int64(generation),
 		ParentGeneration: 0,
 		Origin:           OriginInitial,
 	}
-	if denied, plan := r.dispatchGenerationPre(ctx, taskRun, run, intent); denied {
+	if denied, plan := r.dispatchGenerationPre(ctx, exec, run, intent); denied {
 		return plan, nil
 	}
 	history, err := r.readGenerationHistory(ctx, run, generation)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	plan, err := r.buildInitialControlAwareCoordinatorPlan(
 		ctx,
-		taskRun,
+		exec,
 		run,
 		generation,
 		resolved,
@@ -285,33 +285,33 @@ func (r *CoordinatorRunner) buildCoordinatorPlan(
 		r.now().UTC(),
 	)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
-	r.dispatchGenerationPost(ctx, taskRun, run, intent)
-	return r.dispatchGateHooks(ctx, taskRun, run, plan), nil
+	r.dispatchGenerationPost(ctx, exec, run, intent)
+	return r.dispatchGateHooks(ctx, exec, run, plan), nil
 }
 
 func (r *CoordinatorRunner) buildExistingGenerationPlan(
 	ctx context.Context,
-	taskRun task.Run,
+	exec execution.Execution,
 	run Run,
 	resolved *ResolvedDefinition,
 	effective EffectiveConfig,
 	fanOutWidth int,
-) (task.CoordinatorCompletionPlan, bool, error) {
+) (CoordinatorCompletionPlan, bool, error) {
 	if run.Generation <= 0 {
-		return task.CoordinatorCompletionPlan{}, false, nil
+		return CoordinatorCompletionPlan{}, false, nil
 	}
 	outputs, err := r.outputs.ListGenerationOutputs(ctx, run.WorkspaceID, run.ID, run.Generation)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, false, err
+		return CoordinatorCompletionPlan{}, false, err
 	}
 	if len(outputs) == 0 {
-		return task.CoordinatorCompletionPlan{}, false, nil
+		return CoordinatorCompletionPlan{}, false, nil
 	}
 	if plan, pending, planErr := r.buildPendingRequeuePlan(
 		ctx,
-		taskRun,
+		exec,
 		run,
 		resolved.Definition.Graph,
 		outputs,
@@ -324,13 +324,13 @@ func (r *CoordinatorRunner) buildExistingGenerationPlan(
 		generation:  run.Generation,
 	}, outputs)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, false, err
+		return CoordinatorCompletionPlan{}, false, err
 	}
 	plan, err := r.buildGenerationFinisherPlan(
-		ctx, taskRun, run, run.Generation, resolved, effective, fanOutWidth, outputs,
+		ctx, exec, run, run.Generation, resolved, effective, fanOutWidth, outputs,
 	)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, false, err
+		return CoordinatorCompletionPlan{}, false, err
 	}
 	return plan, true, nil
 }

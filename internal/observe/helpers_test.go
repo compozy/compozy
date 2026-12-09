@@ -71,35 +71,31 @@ func TestNewOpensRegistryAndCloseSucceeds(t *testing.T) {
 	}
 }
 
-func TestWithTaskDashboardConfigOverridesDefaults(t *testing.T) {
+func TestWithExecutionHealthAndFreshnessOptions(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should override defaults and preserve prior partial overrides", func(t *testing.T) {
+	t.Run("Should override execution health and freshness defaults", func(t *testing.T) {
 		t.Parallel()
-		observer := &Observer{taskDashboardConfig: defaultTaskDashboardConfig()}
-		WithTaskDashboardConfig(TaskDashboardConfig{
-			ActiveRunLimit:   7,
-			BacklogWarnAfter: 45 * time.Second,
-			StaleAfter:       15 * time.Second,
-		})(observer)
-		if got, want := observer.taskDashboardConfig.activeRunLimit, 7; got != want {
-			t.Fatalf("taskDashboardConfig.activeRunLimit = %d, want %d", got, want)
+		observer := &Observer{
+			executionHealthConfig: defaultExecutionHealthConfig(),
+			freshnessStaleAfter:   defaultOverviewFreshnessStaleAfter,
 		}
-		if got, want := observer.taskDashboardConfig.backlogWarnAfter, 45*time.Second; got != want {
-			t.Fatalf("taskDashboardConfig.backlogWarnAfter = %v, want %v", got, want)
+		cfg := ExecutionHealthConfig{
+			ClaimedStuckAfter:  2 * time.Minute,
+			StartingStuckAfter: 3 * time.Minute,
+			RunningStuckAfter:  15 * time.Minute,
 		}
-		if got, want := observer.taskDashboardConfig.staleAfter, 15*time.Second; got != want {
-			t.Fatalf("taskDashboardConfig.staleAfter = %v, want %v", got, want)
+		WithExecutionHealthConfig(cfg)(observer)
+		if observer.executionHealthConfig != cfg {
+			t.Fatalf("executionHealthConfig = %+v, want %+v", observer.executionHealthConfig, cfg)
 		}
-		WithTaskDashboardConfig(TaskDashboardConfig{StaleAfter: 45 * time.Minute})(observer)
-		if got, want := observer.taskDashboardConfig.activeRunLimit, 7; got != want {
-			t.Fatalf("layered activeRunLimit = %d, want %d", got, want)
+		WithOverviewFreshnessStaleAfter(45 * time.Second)(observer)
+		if got, want := observer.freshnessStaleAfter, 45*time.Second; got != want {
+			t.Fatalf("freshnessStaleAfter = %v, want %v", got, want)
 		}
-		if got, want := observer.taskDashboardConfig.backlogWarnAfter, 45*time.Second; got != want {
-			t.Fatalf("layered backlogWarnAfter = %v, want %v", got, want)
-		}
-		if got, want := observer.taskDashboardConfig.staleAfter, 45*time.Minute; got != want {
-			t.Fatalf("layered staleAfter = %v, want %v", got, want)
+		WithOverviewFreshnessStaleAfter(0)(observer)
+		if got, want := observer.freshnessStaleAfter, 45*time.Second; got != want {
+			t.Fatalf("non-positive freshnessStaleAfter overwrote value: %v, want %v", got, want)
 		}
 	})
 }

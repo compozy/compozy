@@ -13,7 +13,7 @@ import (
 
 func revokeGoalPromptEvidence(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	checkpoint goal.Checkpoint,
 	row *goalPromptRow,
 	request goal.RevokePromptRequest,
@@ -42,7 +42,7 @@ func revokeGoalPromptEvidence(
 
 func terminalizePreparedGoalRevocation(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	row *goalPromptRow,
 	request goal.RevokePromptRequest,
 ) error {
@@ -55,7 +55,7 @@ func terminalizePreparedGoalRevocation(
 			UpdatedAt:           store.FormatTimestamp(request.RevokedAt),
 			ID:                  row.id,
 			LoopRunID:           goalNullableString(string(request.Key.LoopRunID)),
-			TaskRunID:           strings.TrimSpace(request.TaskRunID),
+			ExecutionID:         strings.TrimSpace(request.ExecutionID),
 			PromptID:            goalNullableString(request.PromptID),
 			OwnerKind:           goalNullableString(goalPromptOwnerKind),
 			OwnerEpoch:          goalNullableInt64(&request.ExpectedControlEpoch),
@@ -69,7 +69,7 @@ func terminalizePreparedGoalRevocation(
 
 func terminalizeClaimedGoalRevocation(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	row *goalPromptRow,
 	request goal.RevokePromptRequest,
 ) error {
@@ -82,7 +82,7 @@ func terminalizeClaimedGoalRevocation(
 			UpdatedAt:          store.FormatTimestamp(request.RevokedAt),
 			ID:                 row.id,
 			LoopRunID:          goalNullableString(string(request.Key.LoopRunID)),
-			TaskRunID:          strings.TrimSpace(request.TaskRunID),
+			ExecutionID:        strings.TrimSpace(request.ExecutionID),
 			PromptID:           goalNullableString(request.PromptID),
 			OwnerKind:          goalNullableString(goalPromptOwnerKind),
 			OwnerEpoch:         goalNullableInt64(&request.ExpectedControlEpoch),
@@ -96,7 +96,7 @@ func terminalizeClaimedGoalRevocation(
 
 func terminalizeRevokedGoalTurn(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	row *goalPromptRow,
 	request goal.RevokePromptRequest,
 ) error {

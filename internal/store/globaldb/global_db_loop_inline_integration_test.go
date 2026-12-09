@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
@@ -101,9 +101,9 @@ func TestGlobalDBInlineGoalStartAndReplaceIntegration(t *testing.T) {
 		if _, err := globalDB.CreateInlineLoopRunForStart(ctx, first); err != nil {
 			t.Fatalf("CreateInlineLoopRunForStart(old) error = %v", err)
 		}
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindHTTP, "goal.replace")
+		actorCtx, err := actor.DeriveHumanContext("operator", actor.OriginKindHTTP, "goal.replace")
 		if err != nil {
-			t.Fatalf("DeriveHumanActorContext() error = %v", err)
+			t.Fatalf("DeriveHumanContext() error = %v", err)
 		}
 		replacementA := inlineGoalRunForTest(
 			t, "run-inline-replace-race-a", "ws-inline-replace-race", origin, now.Add(time.Second),
@@ -115,12 +115,12 @@ func TestGlobalDBInlineGoalStartAndReplaceIntegration(t *testing.T) {
 			{
 				ExpectedRunID: first.ID,
 				Run:           &replacementA,
-				Actor:         actor, ReplacedAt: now.Add(time.Second),
+				Actor:         actorCtx, ReplacedAt: now.Add(time.Second),
 			},
 			{
 				ExpectedRunID: first.ID,
 				Run:           &replacementB,
-				Actor:         actor, ReplacedAt: now.Add(time.Second),
+				Actor:         actorCtx, ReplacedAt: now.Add(time.Second),
 			},
 		}
 		results := runInlineReplacementsConcurrently(ctx, globalDB, requests)
@@ -271,9 +271,9 @@ func TestGlobalDBInlineGoalStartAndReplaceIntegration(t *testing.T) {
 		`); err != nil {
 			t.Fatalf("create injected replacement trigger error = %v", err)
 		}
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindHTTP, "goal.replace")
+		actorCtx, err := actor.DeriveHumanContext("operator", actor.OriginKindHTTP, "goal.replace")
 		if err != nil {
-			t.Fatalf("DeriveHumanActorContext() error = %v", err)
+			t.Fatalf("DeriveHumanContext() error = %v", err)
 		}
 		candidate := inlineGoalRunForTest(
 			t,
@@ -285,7 +285,7 @@ func TestGlobalDBInlineGoalStartAndReplaceIntegration(t *testing.T) {
 		if _, err := globalDB.ReplaceInlineLoopRun(ctx, looppkg.InlineReplaceStoreRequest{
 			ExpectedRunID: old.ID,
 			Run:           &candidate,
-			Actor:         actor,
+			Actor:         actorCtx,
 			ReplacedAt:    now.Add(time.Second),
 		}); err == nil {
 			t.Fatal("ReplaceInlineLoopRun(injected failure) error = nil")
@@ -347,15 +347,15 @@ func TestGlobalDBInlineGoalStartAndReplaceIntegration(t *testing.T) {
 		_, err = globalDB.CreateInlineLoopRunForStart(ctx, conflict)
 		requireInlineGoalReason(t, err, looppkg.ReasonCodeGoalReplaceRequired)
 
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindHTTP, "goal.replace")
+		actorCtx, err := actor.DeriveHumanContext("operator", actor.OriginKindHTTP, "goal.replace")
 		if err != nil {
-			t.Fatalf("DeriveHumanActorContext() error = %v", err)
+			t.Fatalf("DeriveHumanContext() error = %v", err)
 		}
 		replacement := inlineGoalRunForTest(t, "run-inline-2", "ws-inline", origin, now.Add(2*time.Second))
 		_, err = globalDB.ReplaceInlineLoopRun(ctx, looppkg.InlineReplaceStoreRequest{
 			ExpectedRunID: "run-stale",
 			Run:           &replacement,
-			Actor:         actor,
+			Actor:         actorCtx,
 			ReplacedAt:    now.Add(2 * time.Second),
 		})
 		requireInlineGoalReason(t, err, looppkg.ReasonCodeGoalReplaceStale)
@@ -367,7 +367,7 @@ func TestGlobalDBInlineGoalStartAndReplaceIntegration(t *testing.T) {
 		result, err := globalDB.ReplaceInlineLoopRun(ctx, looppkg.InlineReplaceStoreRequest{
 			ExpectedRunID: first.ID,
 			Run:           &replacement,
-			Actor:         actor,
+			Actor:         actorCtx,
 			ReplacedAt:    now.Add(2 * time.Second),
 		})
 		if err != nil {
@@ -393,7 +393,7 @@ func TestGlobalDBInlineGoalStartAndReplaceIntegration(t *testing.T) {
 		cleared, err := globalDB.ClearInlineGoal(ctx, looppkg.InlineGoalClearStoreRequest{
 			WorkspaceID:     "ws-inline",
 			OriginSessionID: origin.SessionID,
-			Actor:           actor,
+			Actor:           actorCtx,
 			ClearedAt:       now.Add(3 * time.Second),
 		})
 		if err != nil {
@@ -424,7 +424,7 @@ func TestGlobalDBInlineGoalStartAndReplaceIntegration(t *testing.T) {
 		_, err = globalDB.ClearInlineGoal(ctx, looppkg.InlineGoalClearStoreRequest{
 			WorkspaceID:     "ws-inline",
 			OriginSessionID: origin.SessionID,
-			Actor:           actor,
+			Actor:           actorCtx,
 			ClearedAt:       now.Add(4 * time.Second),
 		})
 		requireInlineGoalReason(t, err, looppkg.ReasonCodeGoalNotActive)
@@ -447,9 +447,9 @@ func TestGlobalDBInlineGoalStartAndReplaceIntegration(t *testing.T) {
 				CreationDigest:     origin.CreationDigest,
 			},
 		)
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindUDS, "goal.clear")
+		actorCtx, err := actor.DeriveHumanContext("operator", actor.OriginKindUDS, "goal.clear")
 		if err != nil {
-			t.Fatalf("DeriveHumanActorContext() error = %v", err)
+			t.Fatalf("DeriveHumanContext() error = %v", err)
 		}
 		first := inlineGoalRunForTest(t, "run-inline-terminal-a", "ws-inline-terminal", origin, now)
 		if _, err := globalDB.CreateInlineLoopRunForStart(ctx, first); err != nil {
@@ -494,7 +494,7 @@ func TestGlobalDBInlineGoalStartAndReplaceIntegration(t *testing.T) {
 				Intent:    looppkg.GenerationIntent{Generation: 1, Origin: looppkg.OriginInitial},
 				CreatedAt: historical.CreatedAt,
 			}},
-			Actor: actor,
+			Actor: actorCtx,
 		})
 		if err != nil {
 			t.Fatalf("NewRunHistoryImport(session history) error = %v", err)
@@ -506,7 +506,7 @@ func TestGlobalDBInlineGoalStartAndReplaceIntegration(t *testing.T) {
 		cleared, err := globalDB.ClearInlineGoal(ctx, looppkg.InlineGoalClearStoreRequest{
 			WorkspaceID:     "ws-inline-terminal",
 			OriginSessionID: origin.SessionID,
-			Actor:           actor,
+			Actor:           actorCtx,
 			ClearedAt:       now.Add(5 * time.Second),
 		})
 		if err != nil {
@@ -693,16 +693,16 @@ func inlineGoalRunForTest(
 	if err != nil {
 		t.Fatalf("BuildExecutedDefinitionSnapshot(inline Goal) error = %v", err)
 	}
-	actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindHTTP, "goal.start")
+	actorCtx, err := actor.DeriveHumanContext("operator", actor.OriginKindHTTP, "goal.start")
 	if err != nil {
-		t.Fatalf("DeriveHumanActorContext(start) error = %v", err)
+		t.Fatalf("DeriveHumanContext(start) error = %v", err)
 	}
 	run := looppkg.Run{
 		ID: looppkg.RunID(runID), WorkspaceID: workspaceID,
 		LoopName: looppkg.InlineGoalLoopName, Status: looppkg.StatusRunning,
 		ReattemptStrategy: looppkg.ReattemptFailedOnly,
 		CreatedAt:         at, StartedAt: at, LastProgressAt: at,
-		StartedBy: actor.Actor, StartedOrigin: actor.Origin,
+		StartedBy: actorCtx.Actor, StartedOrigin: actorCtx.Origin,
 		DefinitionVersion: resolved.DefinitionVersion,
 		DefinitionDigest:  digest, DefinitionSnapshot: snapshot,
 		StartMetadata: map[string]any{},

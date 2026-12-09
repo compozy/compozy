@@ -10,11 +10,6 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
-const (
-	profilePauseOwner  = "profile"
-	profilePauseReason = "profile archived"
-)
-
 func (m *Manager) Archive(
 	ctx context.Context,
 	name, planRevision string,
@@ -95,9 +90,6 @@ func (m *Manager) archiveProfileWrite(
 		ctx, `UPDATE profiles SET state = 'archived', archived_at = ? WHERE id = ?`, now, profile.ID,
 	); err != nil {
 		return fmt.Errorf("profile: archive %q: %w", name, err)
-	}
-	if err := setProfileQueuedRunsPaused(ctx, exec, profile.ID, true, now); err != nil {
-		return fmt.Errorf("profile: freeze queued work for %q: %w", name, err)
 	}
 	if err := pauseProfileAutomations(ctx, exec, profile.ID, plan.AutomationsToPause, now); err != nil {
 		return err
@@ -185,9 +177,6 @@ func (m *Manager) Unarchive(ctx context.Context, name string) (UnarchiveResult, 
 		); err != nil {
 			return fmt.Errorf("profile: unarchive %q: %w", name, err)
 		}
-		if err := setProfileQueuedRunsPaused(ctx, exec, profile.ID, false, now); err != nil {
-			return fmt.Errorf("profile: unfreeze queued work for %q: %w", name, err)
-		}
 		revision, err := fingerprint(struct {
 			ProfileID, Name, At string
 		}{profile.ID, profile.Name, now})
@@ -246,31 +235,6 @@ func (m *Manager) pausedAutomations(ctx context.Context, q queryer, profileID st
 		) latest ON latest.id = o.id
 		WHERE s.action LIKE 'paused_automation:%'
 		ORDER BY s.seq`, profileID)
-}
-
-func setProfileQueuedRunsPaused(
-	ctx context.Context,
-	exec globaldb.ProfileWriteExecutor,
-	profileID string,
-	paused bool,
-	now string,
-) error {
-	if paused {
-		_, err := exec.ExecContext(
-			ctx,
-			`UPDATE tasks SET paused = 1, paused_by = ?, paused_at = ?, paused_reason = ?
-			 WHERE profile_id = ? AND paused = 0`,
-			profilePauseOwner, now, profilePauseReason, profileID,
-		)
-		return err
-	}
-	_, err := exec.ExecContext(
-		ctx,
-		`UPDATE tasks SET paused = 0, paused_by = '', paused_at = NULL, paused_reason = ''
-		 WHERE profile_id = ? AND paused = 1 AND paused_by = ? AND paused_reason = ?`,
-		profileID, profilePauseOwner, profilePauseReason,
-	)
-	return err
 }
 
 func approvalsPendingError(ids []string) error {

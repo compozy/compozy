@@ -4,13 +4,13 @@ import (
 	"context"
 	"time"
 
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 func (r *CoordinatorRunner) finishInitialControlPlan(
 	ctx context.Context,
-	taskRun task.Run,
-	plan *task.CoordinatorCompletionPlan,
+	exec execution.Execution,
+	plan *CoordinatorCompletionPlan,
 	run Run,
 	generation int,
 	resolved *ResolvedDefinition,
@@ -21,7 +21,7 @@ func (r *CoordinatorRunner) finishInitialControlPlan(
 	gateEvaluations *gateEvaluationCollector,
 	history GenerationHistory,
 	scheduledAt time.Time,
-) (task.CoordinatorCompletionPlan, error) {
+) (CoordinatorCompletionPlan, error) {
 	graph := resolved.Definition.Graph
 	postReserveOutputs := cloneGenerationOutputs(outputs)
 	if err := appendReadyNodeRunsControlAware(
@@ -34,7 +34,7 @@ func (r *CoordinatorRunner) finishInitialControlPlan(
 		postReserveOutputs,
 		scheduledAt,
 	); err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	if err := appendCoordinatorArtifactsForOutputs(
 		plan,
@@ -45,9 +45,9 @@ func (r *CoordinatorRunner) finishInitialControlPlan(
 		r.gateEvaluator != nil,
 		postReserveOutputs,
 	); err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
-	if len(plan.NodeRuns) > 0 {
+	if len(plan.NodeExecutions) > 0 {
 		postReserveOutputs = generationOutputsExpectCurrentEpoch(postReserveOutputs)
 		plan.PostReserveSnapshot = generationSnapshotWithOutputs(
 			run.ID,
@@ -58,7 +58,7 @@ func (r *CoordinatorRunner) finishInitialControlPlan(
 		return *plan, nil
 	}
 	if allGenerationOutputsSucceededControlAware(graph, topology, outputs) {
-		plan.Terminal = &task.CoordinatorTerminal{
+		plan.Terminal = &CoordinatorTerminal{
 			Status: string(StatusDone),
 			Cause:  string(TransitionCauseContract),
 		}
@@ -70,7 +70,7 @@ func (r *CoordinatorRunner) finishInitialControlPlan(
 		return *plan, nil
 	}
 	return r.finishIdleGenerationPlan(
-		ctx, taskRun, run, generation, resolved, effective, topology, r.gateEvaluator,
+		ctx, exec, run, generation, resolved, effective, topology, r.gateEvaluator,
 		*plan, outputs, gateEvaluations, history,
 	)
 }
@@ -117,8 +117,8 @@ func generationSnapshotWithOutputs(
 	generation int,
 	outputs []GenerationOutput,
 	outputBlobs []GenerationOutputBlob,
-) *task.GenerationSnapshot {
-	return &task.GenerationSnapshot{
+) *GenerationSnapshot {
+	return &GenerationSnapshot{
 		LoopRunID:  string(runID),
 		Generation: generation,
 		Payload:    generationSnapshotPayload(outputs, outputBlobs),

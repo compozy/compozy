@@ -42,6 +42,8 @@ const (
 	RunEventNodeAmended          RunEventKind = "node_amended"
 	RunEventBranchPruned         RunEventKind = "branch_pruned"
 	RunEventRunForked            RunEventKind = "run_forked"
+	RunEventExecutionCompleted   RunEventKind = "execution.completed"
+	RunEventExecutionFailed      RunEventKind = "execution.failed"
 )
 
 func RunEventKindValues() []string {
@@ -59,6 +61,7 @@ func RunEventKindValues() []string {
 		string(RunEventStaleScheduleDropped), string(RunEventLateArrival), string(RunEventRequestOpened),
 		string(RunEventRequestAnswered), string(RunEventRequestExpired), string(RunEventRequestCanceled),
 		string(RunEventNodeAmended), string(RunEventBranchPruned), string(RunEventRunForked),
+		string(RunEventExecutionCompleted), string(RunEventExecutionFailed),
 	}
 }
 

@@ -57,23 +57,11 @@ type UpgradeGateHooks struct {
 	) error
 }
 
-// runLoopSubstratePreMigrationStep3 is the Phase 3 seam for Step 3 classification & baseline.
-var runLoopSubstratePreMigrationStep3 = func(
-	_ context.Context,
-	_ *sql.DB,
-	_, _ string,
-) (*UpgradeStep3Baseline, error) {
-	return &UpgradeStep3Baseline{}, nil
-}
+// runLoopSubstratePreMigrationStep3 is the Step 3 pre-migration classifier and baseline hook.
+var runLoopSubstratePreMigrationStep3 = executeLoopSubstratePreMigrationStep3
 
-// verifyLoopSubstratePostMigrationStep5 is the Phase 3 seam for Step 5 post-migration verification.
-var verifyLoopSubstratePostMigrationStep5 = func(
-	_ context.Context,
-	_ *sql.DB,
-	_ *UpgradeStep3Baseline,
-) error {
-	return nil
-}
+// verifyLoopSubstratePostMigrationStep5 is the Step 5 post-migration differential verifier hook.
+var verifyLoopSubstratePostMigrationStep5 = executeLoopSubstratePostMigrationStep5
 
 func defaultUpgradeGateHooks() UpgradeGateHooks {
 	return UpgradeGateHooks{
@@ -120,7 +108,7 @@ type upgradeLayout struct {
 	telemetryPublishFile string
 }
 
-func resolveUpgradePaths(livePath string, cfg openConfig) upgradeLayout {
+func resolveUpgradePaths(livePath string, cfg *openConfig) upgradeLayout {
 	cleanLive := strings.TrimSpace(livePath)
 	homeDir := filepath.Dir(cleanLive)
 	upgradeDir := strings.TrimSpace(cfg.upgradeHomePaths.UpgradeDir)
@@ -193,7 +181,7 @@ func runCopyThenSwapUpgrade(
 	ctx context.Context,
 	livePath string,
 	plan store.MigrationPlanSummary,
-	cfg openConfig,
+	cfg *openConfig,
 ) error {
 	layout := resolveUpgradePaths(livePath, cfg)
 	now := time.Now().UTC()
@@ -255,7 +243,7 @@ func executeUpgradeSteps(
 	ctx context.Context,
 	layout upgradeLayout,
 	plan store.MigrationPlanSummary,
-	cfg openConfig,
+	cfg *openConfig,
 	now time.Time,
 	updateStatus func(string),
 ) error {
@@ -291,7 +279,7 @@ func prepareUpgradeStep1Dirs(
 	ctx context.Context,
 	layout upgradeLayout,
 	plan store.MigrationPlanSummary,
-	cfg openConfig,
+	cfg *openConfig,
 	updateStatus func(string),
 ) error {
 	if err := recoverUncommittedTelemetryPublish(
@@ -322,7 +310,7 @@ func executeUpgradeStep1Copy(
 	ctx context.Context,
 	layout upgradeLayout,
 	plan store.MigrationPlanSummary,
-	cfg openConfig,
+	cfg *openConfig,
 	now time.Time,
 	updateStatus func(string),
 ) (*store.SQLiteUpgradeSource, *store.SQLiteUpgradeSource, telemetryUpgradeMode, string, error) {
@@ -335,7 +323,7 @@ func executeUpgradeStep1Copy(
 			layout.liveTelemetry, upgradeStepCopy, err,
 		)
 	}
-	busyTimeout := cfg.effectiveUpgradeBusyTimeout()
+	busyTimeout := defaultUpgradeSourceBusyTimeout
 	coreSource, err := store.OpenSQLiteUpgradeSource(ctx, layout.livePath, busyTimeout)
 	if err != nil {
 		return nil, nil, mode, "", store.ClassifySQLiteUpgradeError(layout.livePath, upgradeStepCopy, err)
@@ -380,12 +368,12 @@ func executeUpgradeSteps2To4(
 	layout upgradeLayout,
 	sourceVersion, targetVersion int64,
 	mode telemetryUpgradeMode,
-	cfg openConfig,
+	cfg *openConfig,
 	hooks UpgradeGateHooks,
 	updateStatus func(string),
 ) (*sql.DB, *UpgradeStep3Baseline, error) {
 	copyDB, err := store.OpenSQLiteDatabaseWithPragmas(
-		ctx, layout.copyPath, []string{"wal_autocheckpoint(0)"}, nil,
+		ctx, layout.copyPath, []string{sqliteWALAutocheckpointOffPragma}, nil,
 	)
 	if err != nil {
 		return nil, nil, store.ClassifySQLiteUpgradeError(layout.copyPath, upgradeStepPrepare, err)

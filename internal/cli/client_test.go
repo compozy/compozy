@@ -31,8 +31,8 @@ import (
 
 	diagnosticcontract "github.com/compozy/compozy/internal/diagnosticcontract"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/loop/execution"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	compozyupdate "github.com/compozy/compozy/internal/update"
 	"github.com/compozy/compozy/internal/windowmanager"
@@ -1026,7 +1026,11 @@ func TestUnixSocketClientAgentMeSendsIdentityHeaders(t *testing.T) {
 					}
 					return newHTTPResponse(
 						http.StatusOK,
-						`{"me":{"self":{"session_id":"sess-1","agent_name":"coder","provider":"test"},"workspace":{"id":"ws-1"},"session":{"id":"sess-1","agent_name":"coder","state":"active","created_at":"2026-04-03T12:00:00Z","updated_at":"2026-04-03T12:00:00Z"},"capabilities":[],"channels":[],"active_task_leases":[]}}`,
+						`{"me":{"self":{"session_id":"sess-1","agent_name":"coder","provider":"test"},`+
+							`"workspace":{"id":"ws-1"},"session":{"id":"sess-1","agent_name":"coder",`+
+							`"state":"active","created_at":"2026-04-03T12:00:00Z",`+
+							`"updated_at":"2026-04-03T12:00:00Z"},"capabilities":[],`+
+							`"active_execution_leases":[]}}`,
 					), nil
 				}),
 			},
@@ -1401,266 +1405,10 @@ func TestUnixSocketClientLoopMutationsSendIdentityHeaders(t *testing.T) {
 	})
 }
 
-func TestUnixSocketClientTaskMethodsRejectNilPointerRequests(t *testing.T) {
+func TestUnixSocketClientErrorsRedactSensitiveMaterial(t *testing.T) {
 	t.Parallel()
 
-	client := &daemonClient{
-		target: LocalClientTarget("/tmp/compozy.sock"),
-		httpClient: &http.Client{
-			Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
-				t.Fatal("HTTP transport should not be called for nil pointer requests")
-				return nil, nil
-			}),
-		},
-	}
-
-	tests := []struct {
-		name string
-		run  func() error
-		want string
-	}{
-		{
-			name: "Should reject nil task execution profile request",
-			run: func() error {
-				_, err := client.SetTaskExecutionProfile(t.Context(), "task-1", nil)
-				return err
-			},
-			want: "cli: task execution profile request is required",
-		},
-		{
-			name: "Should reject nil task worktree policy request",
-			run: func() error {
-				_, err := client.SetTaskWorktreePolicy(t.Context(), "task-1", nil)
-				return err
-			},
-			want: "cli: task worktree policy request is required",
-		},
-		{
-			name: "Should reject nil task run review request",
-			run: func() error {
-				_, err := client.RequestTaskRunReview(t.Context(), "run-1", nil)
-				return err
-			},
-			want: "cli: task run review request is required",
-		},
-		{
-			name: "Should reject nil task run review verdict request",
-			run: func() error {
-				_, err := client.SubmitTaskRunReviewVerdict(t.Context(), "review-1", nil)
-				return err
-			},
-			want: "cli: task run review verdict request is required",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			err := tt.run()
-			if err == nil || err.Error() != tt.want {
-				t.Fatalf("error = %v, want %q", err, tt.want)
-			}
-		})
-	}
-}
-
-func TestUnixSocketClientAgentTaskMethods(t *testing.T) {
-	t.Parallel()
-
-	credentials := agentidentity.Credentials{
-		SessionID: "sess-1",
-		AgentName: "coder",
-	}
-	var sawClaim bool
-	var sawNoWork bool
-	var sawHeartbeat bool
-	var sawComplete bool
-	var sawFail bool
-	var sawRelease bool
-
-	client := &daemonClient{
-		target: LocalClientTarget("/tmp/compozy.sock"),
-		httpClient: &http.Client{
-			Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
-				assertAgentRequestHeaders(t, req, credentials)
-				switch {
-				case req.Method == http.MethodPost && req.URL.Path == "/api/agent/tasks/claim-next":
-					var payload contract.AgentTaskClaimNextRequest
-					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-						t.Fatalf("json.Decode(claim-next body) error = %v", err)
-					}
-					if payload.WorkspaceID == "empty" {
-						sawNoWork = true
-						return newHTTPResponse(http.StatusNoContent, ""), nil
-					}
-					sawClaim = true
-					if payload.WorkspaceID != "ws-1" ||
-						payload.PriorityMin != 2 ||
-						payload.LeaseSeconds != 120 ||
-						!payload.Wait ||
-						len(payload.RequiredCapabilities) != 1 ||
-						payload.RequiredCapabilities[0] != "go" {
-						t.Fatalf("claim-next body = %#v, want parsed request", payload)
-					}
-
-					body := mustJSON(t, contract.AgentTaskClaimResponse{Claim: contract.AgentTaskClaimPayload{
-						Task: contract.TaskReferencePayload{
-							ID: "task-1", Title: "Run task", Status: taskpkg.TaskStatusInProgress,
-							Scope: taskpkg.ScopeWorkspace, WorkspaceID: "ws-1",
-						},
-						Run: contract.TaskRunPayload{
-							ID: "run-1", TaskID: "task-1", Status: taskpkg.TaskRunStatusClaimed,
-							Attempt: 1, SessionID: "sess-1", QueuedAt: fixedTestNow,
-						},
-						Lease: contract.TaskRunLeaseSummaryPayload{
-							TaskID: "task-1", RunID: "run-1", Status: taskpkg.TaskRunStatusClaimed,
-							SessionID:      "sess-1",
-							ClaimTokenHash: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-						},
-					}})
-					return newHTTPResponse(http.StatusOK, string(body)), nil
-				case req.Method == http.MethodPost && req.URL.Path == "/api/agent/tasks/run-1/heartbeat":
-					sawHeartbeat = true
-					var payload contract.AgentTaskHeartbeatRequest
-					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-						t.Fatalf("json.Decode(heartbeat body) error = %v", err)
-					}
-					if payload.LeaseSeconds != 60 {
-						t.Fatalf("heartbeat body = %#v, want lease duration only", payload)
-					}
-					return agentTaskLeaseHTTPResponse(t, taskpkg.TaskRunStatusClaimed), nil
-				case req.Method == http.MethodPost && req.URL.Path == "/api/agent/tasks/run-1/complete":
-					sawComplete = true
-					var payload contract.AgentTaskCompleteRequest
-					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-						t.Fatalf("json.Decode(complete body) error = %v", err)
-					}
-					if string(payload.Result) != `{"ok":true}` {
-						t.Fatalf("complete body = %#v, want result only", payload)
-					}
-					return agentTaskLeaseHTTPResponse(t, taskpkg.TaskRunStatusCompleted), nil
-				case req.Method == http.MethodPost && req.URL.Path == "/api/agent/tasks/run-1/fail":
-					sawFail = true
-					var payload contract.AgentTaskFailRequest
-					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-						t.Fatalf("json.Decode(fail body) error = %v", err)
-					}
-					if payload.Error != "boom" ||
-						string(payload.Metadata) != `{"code":"E_TASK"}` {
-						t.Fatalf("fail body = %#v, want error metadata only", payload)
-					}
-					return agentTaskLeaseHTTPResponse(t, taskpkg.TaskRunStatusFailed), nil
-				case req.Method == http.MethodPost && req.URL.Path == "/api/agent/tasks/run-1/release":
-					sawRelease = true
-					var payload contract.AgentTaskReleaseRequest
-					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-						t.Fatalf("json.Decode(release body) error = %v", err)
-					}
-					if payload.Reason != "handoff" {
-						t.Fatalf("release body = %#v, want reason only", payload)
-					}
-					return agentTaskLeaseHTTPResponse(t, taskpkg.TaskRunStatusQueued), nil
-				default:
-					t.Fatalf("unexpected request = %s %s", req.Method, req.URL.Path)
-					return nil, nil
-				}
-			}),
-		},
-	}
-
-	t.Run("Should claim next task", func(t *testing.T) {
-		claim, err := client.AgentTaskClaimNext(t.Context(), AgentTaskClaimNextRequest{
-			WorkspaceID:          "ws-1",
-			RequiredCapabilities: []string{"go"},
-			PriorityMin:          2,
-			LeaseSeconds:         120,
-			Wait:                 true,
-		}, credentials)
-		if err != nil {
-			t.Fatalf("AgentTaskClaimNext() error = %v", err)
-		}
-		if !claim.Claimed || claim.Claim == nil || claim.Claim.Lease.ClaimTokenHash == "" {
-			t.Fatalf("AgentTaskClaimNext() = %#v, want claimed session-bound lease response", claim)
-		}
-	})
-	t.Run("Should return no work", func(t *testing.T) {
-		noWork, err := client.AgentTaskClaimNext(
-			t.Context(),
-			AgentTaskClaimNextRequest{WorkspaceID: "empty"},
-			credentials,
-		)
-		if err != nil {
-			t.Fatalf("AgentTaskClaimNext(no work) error = %v", err)
-		}
-		if noWork.Claimed || noWork.Claim != nil {
-			t.Fatalf("AgentTaskClaimNext(no work) = %#v, want claimed false", noWork)
-		}
-	})
-	t.Run("Should heartbeat claimed task", func(t *testing.T) {
-		lease, err := client.AgentTaskHeartbeat(
-			t.Context(),
-			"run-1",
-			AgentTaskHeartbeatRequest{LeaseSeconds: 60},
-			credentials,
-		)
-		if err != nil || lease.Status != taskpkg.TaskRunStatusClaimed {
-			t.Fatalf("AgentTaskHeartbeat() = %#v, %v", lease, err)
-		}
-	})
-	t.Run("Should complete claimed task", func(t *testing.T) {
-		lease, err := client.AgentTaskComplete(
-			t.Context(),
-			"run-1",
-			AgentTaskCompleteRequest{Result: json.RawMessage(`{"ok":true}`)},
-			credentials,
-		)
-		if err != nil || lease.Status != taskpkg.TaskRunStatusCompleted {
-			t.Fatalf("AgentTaskComplete() = %#v, %v", lease, err)
-		}
-	})
-	t.Run("Should fail claimed task", func(t *testing.T) {
-		lease, err := client.AgentTaskFail(
-			t.Context(),
-			"run-1",
-			AgentTaskFailRequest{
-				Error:    "boom",
-				Metadata: json.RawMessage(`{"code":"E_TASK"}`),
-			},
-			credentials,
-		)
-		if err != nil || lease.Status != taskpkg.TaskRunStatusFailed {
-			t.Fatalf("AgentTaskFail() = %#v, %v", lease, err)
-		}
-	})
-	t.Run("Should release claimed task", func(t *testing.T) {
-		lease, err := client.AgentTaskRelease(
-			t.Context(),
-			"run-1",
-			AgentTaskReleaseRequest{Reason: "handoff"},
-			credentials,
-		)
-		if err != nil || lease.Status != taskpkg.TaskRunStatusQueued {
-			t.Fatalf("AgentTaskRelease() = %#v, %v", lease, err)
-		}
-	})
-	if !sawClaim || !sawNoWork || !sawHeartbeat || !sawComplete || !sawFail || !sawRelease {
-		t.Fatalf(
-			"method coverage claim=%t no_work=%t heartbeat=%t complete=%t fail=%t release=%t, want all true",
-			sawClaim,
-			sawNoWork,
-			sawHeartbeat,
-			sawComplete,
-			sawFail,
-			sawRelease,
-		)
-	}
-}
-
-func TestUnixSocketClientAgentTaskErrorsRedactClaimTokens(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Should redact claim tokens from task errors", func(t *testing.T) {
+	t.Run("Should redact claim tokens from API errors", func(t *testing.T) {
 		t.Parallel()
 
 		rawToken := "compozy_claim_CLIENTERRORTOKEN123"
@@ -1670,19 +1418,14 @@ func TestUnixSocketClientAgentTaskErrorsRedactClaimTokens(t *testing.T) {
 				Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
 					return newHTTPResponse(
 						http.StatusConflict,
-						`{"error":"task: invalid claim token: `+rawToken+`"}`,
+						`{"error":"invalid claim token: `+rawToken+`"}`,
 					), nil
 				}),
 			},
 		}
-		_, err := client.AgentTaskRelease(
-			t.Context(),
-			"run-1",
-			AgentTaskReleaseRequest{},
-			agentidentity.Credentials{SessionID: "sess-1", AgentName: "coder"},
-		)
+		_, err := client.GetLoopExecution(t.Context(), "ws-1", "run-1", "exec-1")
 		if err == nil {
-			t.Fatal("AgentTaskRelease() error = nil, want redacted API error")
+			t.Fatal("GetLoopExecution() error = nil, want redacted API error")
 		}
 		if strings.Contains(err.Error(), rawToken) || !strings.Contains(err.Error(), "compozy_claim_[REDACTED]") {
 			t.Fatalf("error = %q, want redacted claim token", err.Error())
@@ -1780,17 +1523,6 @@ func TestUnixSocketClientAgentTaskErrorsRedactClaimTokens(t *testing.T) {
 			t.Fatalf("diagnostic = %#v, %v", item, ok)
 		}
 	})
-}
-
-func agentTaskLeaseHTTPResponse(t *testing.T, status taskpkg.RunStatus) *http.Response {
-	t.Helper()
-	body := mustJSON(t, contract.AgentTaskLeaseResponse{Lease: contract.TaskRunLeaseSummaryPayload{
-		TaskID:    "task-1",
-		RunID:     "run-1",
-		Status:    status,
-		SessionID: "sess-1",
-	}})
-	return newHTTPResponse(http.StatusOK, string(body))
 }
 
 func TestUnixSocketClientToolMethods(t *testing.T) {
@@ -2601,67 +2333,6 @@ func TestUnixSocketClientStreamsSessionEvents(t *testing.T) {
 		}
 		if len(events) != 1 || events[0].ID != "evt-1" || events[0].Event != "tool_call" {
 			t.Fatalf("events = %#v, want one tool_call event", events)
-		}
-	})
-}
-
-func TestUnixSocketClientTaskExecutionMethods(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Should execute task mutation methods", func(t *testing.T) {
-		t.Parallel()
-
-		client := &daemonClient{
-			target: LocalClientTarget("/tmp/compozy.sock"),
-			httpClient: &http.Client{
-				Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
-					if req.Method != http.MethodPost {
-						t.Fatalf("request method = %s, want POST", req.Method)
-					}
-					switch req.URL.Path {
-					case "/api/tasks/task-1/publish", "/api/tasks/task-1/start", "/api/tasks/task-1/approve":
-						var request TaskExecutionRequest
-						if err := json.NewDecoder(req.Body).Decode(&request); err != nil {
-							t.Fatalf("decode task execution body: %v", err)
-						}
-
-						if request.IdempotencyKey != "idem-1" {
-							t.Fatalf("task execution request = %#v, want idempotency", request)
-						}
-						return newHTTPResponse(http.StatusOK, string(mustJSON(t, sampleTaskExecutionRecord()))), nil
-					default:
-						t.Fatalf("unexpected request path = %s", req.URL.Path)
-						return nil, nil
-					}
-				}),
-			},
-		}
-		request := TaskExecutionRequest{
-			IdempotencyKey: "idem-1",
-
-			Metadata: json.RawMessage(`{"source":"cli-test"}`),
-		}
-
-		published, err := client.PublishTask(t.Context(), " task-1 ", request)
-		if err != nil {
-			t.Fatalf("PublishTask() error = %v", err)
-		}
-		if published.Task.ID == "" || published.Run.ID == "" {
-			t.Fatalf("PublishTask() = %#v, want task and run", published)
-		}
-		started, err := client.StartTask(t.Context(), " task-1 ", request)
-		if err != nil {
-			t.Fatalf("StartTask() error = %v", err)
-		}
-		if started.Task.ID != published.Task.ID {
-			t.Fatalf("StartTask() task id = %q, want %q", started.Task.ID, published.Task.ID)
-		}
-		approved, err := client.ApproveTask(t.Context(), " task-1 ", request)
-		if err != nil {
-			t.Fatalf("ApproveTask() error = %v", err)
-		}
-		if approved.Run.ID != published.Run.ID {
-			t.Fatalf("ApproveTask() run id = %q, want %q", approved.Run.ID, published.Run.ID)
 		}
 	})
 }
@@ -4598,363 +4269,6 @@ func TestUnixSocketClientAutomationMethods(t *testing.T) {
 	})
 }
 
-func TestUnixSocketClientTaskMethods(t *testing.T) {
-	t.Parallel()
-
-	client := &daemonClient{
-		target: LocalClientTarget("/tmp/compozy.sock"),
-		httpClient: &http.Client{
-			Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
-				switch {
-				case req.Method == http.MethodGet && req.URL.Path == "/api/tasks":
-					if got := req.URL.Query().Get("scope"); got != "workspace" {
-						t.Fatalf("task scope query = %q, want %q", got, "workspace")
-					}
-					if got := req.URL.Query().Get("workspace"); got != "alpha" {
-						t.Fatalf("task workspace query = %q, want %q", got, "alpha")
-					}
-					if got := req.URL.Query().Get("status"); got != "ready" {
-						t.Fatalf("task status query = %q, want %q", got, "ready")
-					}
-					if got := req.URL.Query().Get("owner_kind"); got != "pool" {
-						t.Fatalf("task owner_kind query = %q, want %q", got, "pool")
-					}
-					if got := req.URL.Query().Get("owner_ref"); got != "triage" {
-						t.Fatalf("task owner_ref query = %q, want %q", got, "triage")
-					}
-					if got := req.URL.Query().Get("parent_task_id"); got != "task-root" {
-						t.Fatalf("task parent_task_id query = %q, want %q", got, "task-root")
-					}
-					if got := req.URL.Query().Get("worktree"); got != "wt-alpha" {
-						t.Fatalf("task worktree query = %q, want %q", got, "wt-alpha")
-					}
-					if got := req.URL.Query().Get("limit"); got != "3" {
-						t.Fatalf("task limit query = %q, want %q", got, "3")
-					}
-					body := mustJSON(
-						t,
-						contract.TasksResponse{Tasks: []contract.TaskCatalogItemPayload{sampleTaskCatalogItemRecord()}},
-					)
-					return newHTTPResponse(http.StatusOK, string(body)), nil
-				case req.Method == http.MethodPost && req.URL.Path == "/api/tasks":
-					var payload contract.CreateTaskRequest
-					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-						t.Fatalf("json.Decode(create task body) error = %v", err)
-					}
-
-					if payload.Scope != taskpkg.ScopeWorkspace ||
-						payload.Workspace != "alpha" ||
-						payload.Title != "Investigate flaky task runs" ||
-						payload.Owner == nil ||
-						payload.Owner.Kind != taskpkg.OwnerKindPool ||
-						payload.Owner.Ref != "triage" {
-						t.Fatalf("create task payload = %#v", payload)
-					}
-					body := mustJSON(t, contract.TaskResponse{Task: sampleTaskRecord()})
-					return newHTTPResponse(http.StatusCreated, string(body)), nil
-				case req.Method == http.MethodGet && req.URL.Path == "/api/tasks/task-1":
-					body := mustJSON(t, contract.TaskDetailResponse{Task: sampleTaskDetailRecord()})
-					return newHTTPResponse(http.StatusOK, string(body)), nil
-				case req.Method == http.MethodPatch && req.URL.Path == "/api/tasks/task-1":
-					var payload contract.UpdateTaskRequest
-					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-						t.Fatalf("json.Decode(update task body) error = %v", err)
-					}
-
-					if payload.Title == nil || *payload.Title != "Investigate resolved" {
-						t.Fatalf("update task payload = %#v", payload)
-					}
-					updated := sampleTaskRecord()
-					updated.Title = "Investigate resolved"
-
-					body := mustJSON(t, contract.TaskResponse{Task: updated})
-					return newHTTPResponse(http.StatusOK, string(body)), nil
-				case req.Method == http.MethodPost && req.URL.Path == "/api/tasks/task-1/cancel":
-					var payload contract.CancelTaskRequest
-					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-						t.Fatalf("json.Decode(cancel task body) error = %v", err)
-					}
-					if payload.Reason != "operator-request" {
-						t.Fatalf("cancel task payload = %#v, want reason", payload)
-					}
-					canceled := sampleTaskRecord()
-					canceled.Status = taskpkg.TaskStatusCanceled
-					body := mustJSON(t, contract.TaskResponse{Task: canceled})
-					return newHTTPResponse(http.StatusOK, string(body)), nil
-				case req.Method == http.MethodPost && req.URL.Path == "/api/tasks/task-1/children":
-					var payload contract.CreateTaskChildRequest
-					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-						t.Fatalf("json.Decode(create child body) error = %v", err)
-					}
-					if payload.Scope != taskpkg.ScopeWorkspace || payload.Workspace != "alpha" ||
-						payload.Title != "Check runtime logs" {
-						t.Fatalf("create child payload = %#v", payload)
-					}
-					child := sampleTaskRecord()
-					child.ID = "task-child"
-					child.Title = "Check runtime logs"
-					body := mustJSON(t, contract.TaskResponse{Task: child})
-					return newHTTPResponse(http.StatusCreated, string(body)), nil
-				case req.Method == http.MethodPost && req.URL.Path == "/api/tasks/task-1/dependencies":
-					var payload contract.AddTaskDependencyRequest
-					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-						t.Fatalf("json.Decode(add dependency body) error = %v", err)
-					}
-					if payload.DependsOnTaskID != "task-blocker" || payload.Kind != taskpkg.DependencyKindBlocks {
-						t.Fatalf("add dependency payload = %#v", payload)
-					}
-					body := mustJSON(t, contract.TaskDetailResponse{Task: sampleTaskDetailRecord()})
-					return newHTTPResponse(http.StatusOK, string(body)), nil
-				case req.Method == http.MethodDelete && req.URL.Path == "/api/tasks/task-1/dependencies/task-blocker":
-					body := mustJSON(t, contract.TaskDetailResponse{Task: sampleTaskDetailRecord()})
-					return newHTTPResponse(http.StatusOK, string(body)), nil
-				case req.Method == http.MethodPost && req.URL.Path == "/api/tasks/task-1/runs":
-					var payload contract.EnqueueTaskRunRequest
-					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-						t.Fatalf("json.Decode(enqueue run body) error = %v", err)
-					}
-
-					if payload.IdempotencyKey != "idem-1" {
-						t.Fatalf("enqueue run payload = %#v", payload)
-					}
-					if got, want := string(payload.Metadata), `{"schema":"compozy.harness.detached.v1"}`; got != want {
-						t.Fatalf("enqueue run metadata = %q, want %q", got, want)
-					}
-					body := mustJSON(t, contract.TaskRunResponse{Run: sampleTaskRunRecord(taskpkg.TaskRunStatusQueued)})
-					return newHTTPResponse(http.StatusCreated, string(body)), nil
-				case req.Method == http.MethodGet && req.URL.Path == "/api/tasks/task-1/runs":
-					if got := req.URL.Query().Get("status"); got != "running" {
-						t.Fatalf("task runs status query = %q, want %q", got, "running")
-					}
-					if got := req.URL.Query().Get("session_id"); got != "sess-1" {
-						t.Fatalf("task runs session_id query = %q, want %q", got, "sess-1")
-					}
-					if got := req.URL.Query().Get("limit"); got != "2" {
-						t.Fatalf("task runs limit query = %q, want %q", got, "2")
-					}
-					body := mustJSON(
-						t,
-						contract.TaskRunsResponse{
-							Runs: []contract.TaskRunPayload{sampleTaskRunRecord(taskpkg.TaskRunStatusRunning)},
-						},
-					)
-					return newHTTPResponse(http.StatusOK, string(body)), nil
-				case req.Method == http.MethodGet && req.URL.Path == "/api/task-runs/run-1":
-					body := mustJSON(t, contract.TaskRunDetailResponse{
-						Run: sampleTaskRunDetailRecord(taskpkg.TaskRunStatusQueued),
-					})
-					return newHTTPResponse(http.StatusOK, string(body)), nil
-				case req.Method == http.MethodPost && req.URL.Path == "/api/task-runs/run-1/start":
-					var payload contract.StartTaskRunRequest
-					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-						t.Fatalf("json.Decode(start run body) error = %v", err)
-					}
-					if payload.IdempotencyKey != "idem-start" {
-						t.Fatalf("start run payload = %#v", payload)
-					}
-					body := mustJSON(
-						t,
-						contract.TaskRunResponse{Run: sampleTaskRunRecord(taskpkg.TaskRunStatusRunning)},
-					)
-					return newHTTPResponse(http.StatusOK, string(body)), nil
-				case req.Method == http.MethodPost && req.URL.Path == "/api/task-runs/run-1/attach-session":
-					var payload contract.AttachTaskRunSessionRequest
-					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-						t.Fatalf("json.Decode(attach session body) error = %v", err)
-					}
-					if payload.SessionID != "sess-attach" {
-						t.Fatalf("attach session payload = %#v", payload)
-					}
-					body := mustJSON(
-						t,
-						contract.TaskRunResponse{Run: sampleTaskRunRecord(taskpkg.TaskRunStatusStarting)},
-					)
-					return newHTTPResponse(http.StatusOK, string(body)), nil
-				case req.Method == http.MethodPost && req.URL.Path == "/api/task-runs/run-1/complete":
-					var payload contract.CompleteTaskRunRequest
-					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-						t.Fatalf("json.Decode(complete run body) error = %v", err)
-					}
-					if string(payload.Result) != `{"ok":true}` {
-						t.Fatalf("complete run payload = %#v", payload)
-					}
-					body := mustJSON(
-						t,
-						contract.TaskRunResponse{Run: sampleTaskRunRecord(taskpkg.TaskRunStatusCompleted)},
-					)
-					return newHTTPResponse(http.StatusOK, string(body)), nil
-				case req.Method == http.MethodPost && req.URL.Path == "/api/task-runs/run-1/fail":
-					var payload contract.FailTaskRunRequest
-					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-						t.Fatalf("json.Decode(fail run body) error = %v", err)
-					}
-					if payload.Error != "boom" || string(payload.Metadata) != `{"code":"E_TASK"}` {
-						t.Fatalf("fail run payload = %#v", payload)
-					}
-					body := mustJSON(t, contract.TaskRunResponse{Run: sampleTaskRunRecord(taskpkg.TaskRunStatusFailed)})
-					return newHTTPResponse(http.StatusOK, string(body)), nil
-				case req.Method == http.MethodPost && req.URL.Path == "/api/task-runs/run-1/cancel":
-					var payload contract.CancelTaskRunRequest
-					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
-						t.Fatalf("json.Decode(cancel run body) error = %v", err)
-					}
-					if payload.Reason != "operator-request" || string(payload.Metadata) != `{"source":"cli"}` {
-						t.Fatalf("cancel run payload = %#v", payload)
-					}
-					body := mustJSON(
-						t,
-						contract.TaskRunResponse{Run: sampleTaskRunRecord(taskpkg.TaskRunStatusCanceled)},
-					)
-					return newHTTPResponse(http.StatusOK, string(body)), nil
-				default:
-					return newHTTPResponse(http.StatusNotFound, `{"error":"missing"}`), nil
-				}
-			}),
-		},
-	}
-
-	ctx := t.Context()
-
-	t.Run("Should list tasks", func(t *testing.T) {
-		tasks, err := client.ListTasks(ctx, TaskListQuery{
-			Scope:        taskpkg.CatalogScopeWorkspace,
-			Workspace:    "alpha",
-			Status:       taskpkg.TaskStatusReady,
-			OwnerKind:    taskpkg.OwnerKindPool,
-			OwnerRef:     "triage",
-			ParentTaskID: "task-root",
-			Worktree:     "wt-alpha",
-
-			Limit: 3,
-		})
-		if err != nil || len(tasks.Tasks) != 1 || tasks.Tasks[0].ID != "task-1" {
-			t.Fatalf("ListTasks() = %#v, %v", tasks, err)
-		}
-	})
-
-	t.Run("Should create get update and cancel tasks", func(t *testing.T) {
-		created, err := client.CreateTask(ctx, CreateTaskRequest{
-			Scope:     taskpkg.ScopeWorkspace,
-			Workspace: "alpha",
-
-			Title: "Investigate flaky task runs",
-			Owner: &taskpkg.Ownership{Kind: taskpkg.OwnerKindPool, Ref: "triage"},
-		})
-		if err != nil || created.ID != "task-1" {
-			t.Fatalf("CreateTask() = %#v, %v", created, err)
-		}
-
-		detail, err := client.GetTask(ctx, "task-1")
-		if err != nil || detail.Task.ID != "task-1" || len(detail.Dependencies) != 1 {
-			t.Fatalf("GetTask() = %#v, %v", detail, err)
-		}
-
-		updated, err := client.UpdateTask(ctx, "task-1", UpdateTaskRequest{
-			Title: new("Investigate resolved"),
-		})
-		if err != nil || updated.Title != "Investigate resolved" {
-			t.Fatalf("UpdateTask() = %#v, %v", updated, err)
-		}
-
-		canceled, err := client.CancelTask(ctx, "task-1", CancelTaskRequest{Reason: "operator-request"})
-		if err != nil || canceled.Status != taskpkg.TaskStatusCanceled {
-			t.Fatalf("CancelTask() = %#v, %v", canceled, err)
-		}
-	})
-
-	t.Run("Should manage child tasks dependencies and runs", func(t *testing.T) {
-		child, err := client.CreateChildTask(ctx, "task-1", CreateTaskChildRequest{
-			Scope:     taskpkg.ScopeWorkspace,
-			Workspace: "alpha",
-			Title:     "Check runtime logs",
-		})
-		if err != nil || child.ID != "task-child" {
-			t.Fatalf("CreateChildTask() = %#v, %v", child, err)
-		}
-
-		detail, err := client.AddTaskDependency(ctx, "task-1", AddTaskDependencyRequest{
-			DependsOnTaskID: "task-blocker",
-			Kind:            taskpkg.DependencyKindBlocks,
-		})
-		if err != nil || len(detail.Dependencies) != 1 {
-			t.Fatalf("AddTaskDependency() = %#v, %v", detail, err)
-		}
-
-		detail, err = client.RemoveTaskDependency(ctx, "task-1", "task-blocker")
-		if err != nil || len(detail.Runs) != 1 {
-			t.Fatalf("RemoveTaskDependency() = %#v, %v", detail, err)
-		}
-
-		enqueued, err := client.EnqueueTaskRun(ctx, "task-1", EnqueueTaskRunRequest{
-			IdempotencyKey: "idem-1",
-
-			Metadata: json.RawMessage(`{"schema":"compozy.harness.detached.v1"}`),
-		})
-		if err != nil || enqueued.Status != taskpkg.TaskRunStatusQueued {
-			t.Fatalf("EnqueueTaskRun() = %#v, %v", enqueued, err)
-		}
-
-		runs, err := client.ListTaskRuns(ctx, "task-1", TaskRunListQuery{
-			Status:    taskpkg.TaskRunStatusRunning,
-			SessionID: "sess-1",
-
-			Limit: 2,
-		})
-		if err != nil || len(runs) != 1 || runs[0].Status != taskpkg.TaskRunStatusRunning {
-			t.Fatalf("ListTaskRuns() = %#v, %v", runs, err)
-		}
-
-		shown, err := client.GetTaskRun(ctx, "run-1")
-		if err != nil ||
-			shown.Run.ID != "run-1" ||
-			shown.Run.Status != taskpkg.TaskRunStatusQueued ||
-			shown.Task.ID != "task-1" {
-			t.Fatalf("GetTaskRun() = %#v, %v", shown, err)
-		}
-
-		started, err := client.StartTaskRun(ctx, "run-1", StartTaskRunRequest{IdempotencyKey: "idem-start"})
-		if err != nil || started.Status != taskpkg.TaskRunStatusRunning {
-			t.Fatalf("StartTaskRun() = %#v, %v", started, err)
-		}
-
-		attached, err := client.AttachTaskRunSession(
-			ctx,
-			"run-1",
-			AttachTaskRunSessionRequest{SessionID: "sess-attach"},
-		)
-		if err != nil || attached.Status != taskpkg.TaskRunStatusStarting {
-			t.Fatalf("AttachTaskRunSession() = %#v, %v", attached, err)
-		}
-
-		completed, err := client.CompleteTaskRun(
-			ctx,
-			"run-1",
-			CompleteTaskRunRequest{Result: mustJSON(t, map[string]bool{"ok": true})},
-		)
-		if err != nil || completed.Status != taskpkg.TaskRunStatusCompleted {
-			t.Fatalf("CompleteTaskRun() = %#v, %v", completed, err)
-		}
-
-		failed, err := client.FailTaskRun(
-			ctx,
-			"run-1",
-			FailTaskRunRequest{Error: "boom", Metadata: mustJSON(t, map[string]string{"code": "E_TASK"})},
-		)
-		if err != nil || failed.Status != taskpkg.TaskRunStatusFailed {
-			t.Fatalf("FailTaskRun() = %#v, %v", failed, err)
-		}
-
-		canceled, err := client.CancelTaskRun(
-			ctx,
-			"run-1",
-			CancelTaskRunRequest{Reason: "operator-request", Metadata: mustJSON(t, map[string]string{"source": "cli"})},
-		)
-		if err != nil || canceled.Status != taskpkg.TaskRunStatusCanceled {
-			t.Fatalf("CancelTaskRun() = %#v, %v", canceled, err)
-		}
-	})
-}
-
 func TestReadAPIErrorAndHelpers(t *testing.T) {
 	t.Parallel()
 
@@ -5112,32 +4426,6 @@ func TestReadAPIErrorAndHelpers(t *testing.T) {
 		Limit:     4,
 	}); got.Get("job_id") != "job-1" || got.Get("trigger_id") != "trg-1" || got.Get("status") != "completed" || got.Get("limit") != "4" {
 		t.Fatalf("automationRunValues() = %v, want all run filters", got)
-	}
-
-	if got := taskValues(TaskListQuery{
-		Scope:        taskpkg.CatalogScopeWorkspace,
-		Workspace:    "alpha",
-		Status:       taskpkg.TaskStatusReady,
-		OwnerKind:    taskpkg.OwnerKindPool,
-		OwnerRef:     "triage",
-		ParentTaskID: "task-root",
-		Worktree:     "wt-alpha",
-		IncludeLoop:  true,
-		LoopRunID:    "looprun-alpha",
-
-		Limit: 3,
-	}); got.Get("scope") != "workspace" || got.Get("workspace") != "alpha" || got.Get("status") != "ready" || got.Get("owner_kind") != "pool" || got.Get("owner_ref") != "triage" || got.Get("parent_task_id") != "task-root" || got.Get("worktree") != "wt-alpha" || got.Get("include_loop") != "true" || got.Get("loop_run_id") != "looprun-alpha" || got.Get("limit") != "3" {
-		t.Fatalf("taskValues() = %v, want all task filters", got)
-	}
-
-	if got := taskRunValues(TaskRunListQuery{
-		Status:    taskpkg.TaskRunStatusRunning,
-		SessionID: "sess-1",
-
-		Limit: 2,
-	}); got.Get("status") != "running" || got.Get("session_id") != "sess-1" ||
-		got.Get("limit") != "2" {
-		t.Fatalf("taskRunValues() = %v, want all task run filters", got)
 	}
 
 	plain := newHTTPResponse(http.StatusInternalServerError, "plain failure")
@@ -6174,4 +5462,132 @@ func TestTriggerAutomationJobWaitBudget(t *testing.T) {
 			t.Fatal("shared client timeout changed")
 		}
 	})
+}
+
+func TestUnixSocketClientLoopExecutionAndBulkNodeMethods(t *testing.T) {
+	t.Parallel()
+
+	client := &daemonClient{
+		target: LocalClientTarget("/tmp/compozy.sock"),
+		httpClient: &http.Client{
+			Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				switch {
+				case req.Method == http.MethodGet && req.URL.Path == "/api/loop-executions":
+					if req.URL.Query().Get("workspace_id") != "ws-1" || req.URL.Query().Get("limit") != "10" {
+						t.Fatalf("list query = %s", req.URL.RawQuery)
+					}
+					return newHTTPResponse(http.StatusOK, string(mustJSON(t, contract.LoopExecutionsResponse{
+						Executions: []execution.Record{{ID: "exec-1", LoopRunID: "run-1", Kind: execution.KindWorker}},
+					}))), nil
+				case req.Method == http.MethodGet &&
+					req.URL.Path == "/api/workspaces/ws-1/loop-runs/run-1/executions/exec-1":
+					return newHTTPResponse(http.StatusOK, string(mustJSON(t, contract.LoopExecutionResponse{
+						Record: execution.Record{ID: "exec-1", LoopRunID: "run-1", Status: execution.StatusCompleted},
+					}))), nil
+				case req.Method == http.MethodGet &&
+					req.URL.Path == "/api/workspaces/ws-1/loop-runs/run-1/executions/exec-1/result":
+					if req.URL.Query().Get("offset") != "0" || req.URL.Query().Get("limit") != "64" {
+						t.Fatalf("result query = %s", req.URL.RawQuery)
+					}
+					return newHTTPResponse(http.StatusOK, string(mustJSON(t, contract.LoopExecutionResultResponse{
+						DataBase64: "b2s=",
+						Offset:     0,
+						NextOffset: 2,
+						TotalBytes: 2,
+						EOF:        true,
+					}))), nil
+				case req.Method == http.MethodGet &&
+					req.URL.Path == "/api/workspaces/ws-1/loop-runs/run-1/executions/missing":
+					return newHTTPResponse(
+						http.StatusNotFound,
+						`{"code":"loop_execution_not_found","message":"execution missing"}`,
+					), nil
+				case req.Method == http.MethodPost &&
+					req.URL.Path == "/api/workspaces/ws-1/loop-runs/run-1/nodes/requeue":
+					var body contract.LoopBulkNodeReasonRequest
+					if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+						t.Fatalf("decode bulk requeue: %v", err)
+					}
+					if body.Reason != "retired_task_gate" || body.Limit != 5 {
+						t.Fatalf("bulk requeue body = %#v", body)
+					}
+					return newHTTPResponse(http.StatusOK, string(mustJSON(t, contract.LoopBulkNodeResponse{
+						Action:    "requeue",
+						Reason:    body.Reason,
+						Succeeded: 1,
+					}))), nil
+				case req.Method == http.MethodPost &&
+					req.URL.Path == "/api/workspaces/ws-1/loop-runs/run-1/nodes/cancel":
+					return newHTTPResponse(http.StatusOK, string(mustJSON(t, contract.LoopBulkNodeResponse{
+						Action:    "cancel",
+						Reason:    "retired_task_gate",
+						Succeeded: 1,
+					}))), nil
+				case req.Method == http.MethodPost &&
+					req.URL.Path == "/api/workspaces/ws-1/loop-runs/run-1/nodes/amend":
+					var body contract.LoopBulkNodeAmendRequest
+					if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+						t.Fatalf("decode bulk amend: %v", err)
+					}
+					if body.Reason != "retired_watch_event" || len(body.Events) != 1 {
+						t.Fatalf("bulk amend body = %#v", body)
+					}
+					return newHTTPResponse(http.StatusOK, string(mustJSON(t, contract.LoopBulkNodeResponse{
+						Action:    "amend",
+						Reason:    body.Reason,
+						Succeeded: 2,
+					}))), nil
+				default:
+					t.Fatalf("unexpected request %s %s", req.Method, req.URL.Path)
+					return nil, nil
+				}
+			}),
+		},
+	}
+
+	listed, err := client.ListLoopExecutions(t.Context(), "ws-1", LoopExecutionsQuery{Limit: 10})
+	if err != nil || len(listed.Executions) != 1 || listed.Executions[0].ID != "exec-1" {
+		t.Fatalf("ListLoopExecutions() = %#v, %v", listed, err)
+	}
+	detail, err := client.GetLoopExecution(t.Context(), "ws-1", "run-1", "exec-1")
+	if err != nil || detail.Status != execution.StatusCompleted {
+		t.Fatalf("GetLoopExecution() = %#v, %v", detail, err)
+	}
+	page, err := client.ReadLoopExecutionResult(t.Context(), "ws-1", "run-1", "exec-1", 0, 64)
+	if err != nil || !page.EOF || page.DataBase64 != "b2s=" {
+		t.Fatalf("ReadLoopExecutionResult() = %#v, %v", page, err)
+	}
+	_, err = client.GetLoopExecution(t.Context(), "ws-1", "run-1", "missing")
+	apiErr, ok := errors.AsType[*daemonAPIError](err)
+	if !ok || apiErr.payload.Code != loopExecutionNotFoundCode {
+		t.Fatalf("GetLoopExecution(missing) err = %T %v, want loop_execution_not_found", err, err)
+	}
+
+	requeued, err := client.BulkRequeueLoopNodes(
+		t.Context(), "ws-1", "run-1",
+		contract.LoopBulkNodeReasonRequest{Reason: "retired_task_gate", Limit: 5},
+		agentidentity.Credentials{},
+	)
+	if err != nil || requeued.Succeeded != 1 {
+		t.Fatalf("BulkRequeueLoopNodes() = %#v, %v", requeued, err)
+	}
+	canceled, err := client.BulkCancelLoopNodes(
+		t.Context(), "ws-1", "run-1",
+		contract.LoopBulkNodeReasonRequest{Reason: "retired_task_gate"},
+		agentidentity.Credentials{},
+	)
+	if err != nil || canceled.Succeeded != 1 {
+		t.Fatalf("BulkCancelLoopNodes() = %#v, %v", canceled, err)
+	}
+	amended, err := client.BulkAmendLoopNodes(
+		t.Context(), "ws-1", "run-1",
+		contract.LoopBulkNodeAmendRequest{
+			Reason: "retired_watch_event",
+			Events: []contract.LoopWatchEventOverride{{Kind: "loop.execution.completed"}},
+		},
+		agentidentity.Credentials{},
+	)
+	if err != nil || amended.Succeeded != 2 {
+		t.Fatalf("BulkAmendLoopNodes() = %#v, %v", amended, err)
+	}
 }

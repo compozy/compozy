@@ -6,7 +6,7 @@ const (
 	projectionReasonAgentsExcluded     = "agents are outside the approved MCP families"
 	projectionReasonAutomationExcluded = "automation is outside the approved MCP families"
 	projectionReasonModelsExcluded     = "models are outside the approved MCP families"
-	projectionReasonTargetOnly         = "target-only request has no workspace binding"
+	projectionReasonLoopsExcluded      = "Loop inspection uses the native Loop tools"
 )
 
 // Every Host API method must appear here. This table is deliberately explicit so registry drift fails closed.
@@ -71,24 +71,9 @@ var hostAPIProjectionDecisions = map[extensionprotocol.HostAPIMethod]projectionD
 	extensionprotocol.HostAPIMethodAutomationTriggersRuns:   {Reason: projectionReasonAutomationExcluded},
 	extensionprotocol.HostAPIMethodAutomationTriggersFire:   {Reason: projectionReasonAutomationExcluded},
 	extensionprotocol.HostAPIMethodAutomationRuns:           {Reason: projectionReasonAutomationExcluded},
-	extensionprotocol.HostAPIMethodTasks:                    {Publish: true},
-	extensionprotocol.HostAPIMethodTasksGet:                 {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksTimeline:            {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksTree:                {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksDashboard:           {Publish: true},
-	extensionprotocol.HostAPIMethodTasksInbox:               {Publish: true},
-	extensionprotocol.HostAPIMethodTasksCreate:              {Publish: true},
-	extensionprotocol.HostAPIMethodTasksUpdate:              {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksCancel:              {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksRuns:                {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksRunsGet:             {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksRunsResult:          {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksRunsEnqueue:         {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksRunsStart:           {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksRunsAttachSession:   {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksRunsComplete:        {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksRunsFail:            {Reason: projectionReasonTargetOnly},
-	extensionprotocol.HostAPIMethodTasksRunsCancel:          {Reason: projectionReasonTargetOnly},
+	extensionprotocol.HostAPIMethodLoopExecutionsList:       {Reason: projectionReasonLoopsExcluded},
+	extensionprotocol.HostAPIMethodLoopExecutionsGet:        {Reason: projectionReasonLoopsExcluded},
+	extensionprotocol.HostAPIMethodLoopExecutionsResult:     {Reason: projectionReasonLoopsExcluded},
 	extensionprotocol.HostAPIMethodResourcesList:            {Publish: true},
 	extensionprotocol.HostAPIMethodResourcesGet:             {Publish: true},
 	extensionprotocol.HostAPIMethodResourcesSnapshot:        {Publish: true},

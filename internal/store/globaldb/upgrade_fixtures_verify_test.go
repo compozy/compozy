@@ -24,7 +24,10 @@ func TestUpgradeFixtures(t *testing.T) {
 			t.Fatalf("SourceVersion = %d, want 236", fixture.SourceVersion)
 		}
 		if len(fixture.Workspaces) != 2 || len(fixture.Profiles) != 2 {
-			t.Fatalf("unexpected fixture scopes: workspaces=%d profiles=%d", len(fixture.Workspaces), len(fixture.Profiles))
+			t.Fatalf(
+				"unexpected fixture scopes: workspaces=%d profiles=%d",
+				len(fixture.Workspaces), len(fixture.Profiles),
+			)
 		}
 		if err := rejectSessionMetadataWithoutRuntime(ctx, fixture.DBPath); err != nil {
 			t.Fatalf("rejectSessionMetadataWithoutRuntime() = %v", err)

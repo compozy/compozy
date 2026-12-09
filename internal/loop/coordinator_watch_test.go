@@ -13,9 +13,9 @@ import (
 
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	watchpkg "github.com/compozy/compozy/internal/loop/watch"
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/task"
 )
 
 func TestCoordinatorRunnerWatchSource(t *testing.T) {
@@ -37,7 +37,7 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 		runner := newWatchCoordinatorRunnerForTest(t, loopRun, coordinatorRun, nil, coordinatorRunnerOutputs{}, poller)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -58,8 +58,8 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 		if digest != "sha256:current" {
 			t.Fatalf("pending digest = %q, want sha256:current", digest)
 		}
-		if len(plan.NodeRuns) != 0 {
-			t.Fatalf("NodeRuns = %#v, want none while watching", plan.NodeRuns)
+		if len(plan.NodeExecutions) != 0 {
+			t.Fatalf("NodeRuns = %#v, want none while watching", plan.NodeExecutions)
 		}
 	})
 
@@ -114,7 +114,7 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -160,7 +160,7 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -170,10 +170,11 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 		if plan.Yield {
 			t.Fatal("Yield = true, want downstream enqueue")
 		}
-		if got, want := len(plan.NodeRuns), 1; got != want {
+		if got, want := len(plan.NodeExecutions), 1; got != want {
 			t.Fatalf("NodeRuns = %d, want %d", got, want)
 		}
-		if got, want := plan.NodeRuns[0].TaskID, coordinatorNodeTaskID(loopRun.ID, 1, "fix_review", 0); got != want {
+		if got, want := enqueueSpecCellID(plan.NodeExecutions[0]),
+			coordinatorNodeCellID(loopRun.ID, 1, "fix_review", 0); got != want {
 			t.Fatalf("NodeRuns[0].TaskID = %q, want %q", got, want)
 		}
 		snapshot := outputsByNodeForTest(coordinatorSnapshotPayloadForTest(t, plan).Outputs)
@@ -208,7 +209,7 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -232,7 +233,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		loopRun := watchLoopRun(StatusRunning, 0, now.Add(-24*time.Hour))
 		coordinatorRun := watchCoordinatorRun(loopRun)
 		ledger := &watchEventsLedgerForTest{
-			cursors: map[string]int64{WatchEventsTaskStream: 12},
+			cursors: map[string]int64{WatchEventsLoopStream: 12},
 		}
 		runner := newWatchEventsCoordinatorRunnerForTest(
 			t,
@@ -244,7 +245,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -262,17 +263,17 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		if got, want := pending.Kind, "watch_events_pending"; got != want {
 			t.Fatalf("pending.Kind = %q, want %q", got, want)
 		}
-		if got, want := pending.Cursors[WatchEventsTaskStream], int64(12); got != want {
+		if got, want := pending.Cursors[WatchEventsLoopStream], int64(12); got != want {
 			t.Fatalf("pending cursor = %d, want %d", got, want)
 		}
 		if got, want := len(pending.Subscriptions), 1; got != want {
 			t.Fatalf("subscriptions len = %d, want %d", got, want)
 		}
-		if got, want := pending.Subscriptions[0].Kind, string(hooks.HookTaskStatusChanged); got != want {
+		if got, want := pending.Subscriptions[0].Kind, string(hooks.HookLoopExecutionCompleted); got != want {
 			t.Fatalf("subscription kind = %q, want %q", got, want)
 		}
-		if len(plan.NodeRuns) != 0 {
-			t.Fatalf("NodeRuns = %#v, want none while watching", plan.NodeRuns)
+		if len(plan.NodeExecutions) != 0 {
+			t.Fatalf("NodeRuns = %#v, want none while watching", plan.NodeExecutions)
 		}
 		if got, want := ledger.cursorQueries[0].Limit, LoopWatchEventPageLimit; got != want {
 			t.Fatalf("cursor query Limit = %d, want %d", got, want)
@@ -300,7 +301,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -312,7 +313,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		}
 		outputs := outputsByNodeForTest(coordinatorSnapshotPayloadForTest(t, plan).Outputs)
 		pending := decodeWatchEventsOutputRefForTest(t, outputs["watch_tasks"].OutputRef)
-		if got, want := pending.Cursors[WatchEventsTaskStream], int64(7); got != want {
+		if got, want := pending.Cursors[WatchEventsLoopStream], int64(7); got != want {
 			t.Fatalf("pending cursor = %d, want %d", got, want)
 		}
 	})
@@ -323,7 +324,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		now := time.Date(2026, 7, 8, 12, 0, 0, 0, time.UTC)
 		loopRun := watchLoopRun(StatusWatching, 1, now.Add(-time.Minute))
 		coordinatorRun := watchCoordinatorRun(loopRun)
-		filter := `event.task_id == "task-target"`
+		filter := `event.execution_id == "task-target"`
 		pendingRef := watchEventsPendingRefForTest(t, int64(1), filter)
 		ledger := &watchEventsLedgerForTest{rows: watchLargeTaskStatusEventsForTest(2, LoopWatchEventPageLimit)}
 		runner := newWatchEventsCoordinatorRunnerForTest(
@@ -339,7 +340,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -349,7 +350,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		outputs := outputsByNodeForTest(coordinatorSnapshotPayloadForTest(t, plan).Outputs)
 		pending := decodeWatchEventsOutputRefForTest(t, outputs["watch_tasks"].OutputRef)
 		wantCursor := int64(1 + LoopWatchEventPageLimit)
-		if got := pending.Cursors[WatchEventsTaskStream]; got != wantCursor {
+		if got := pending.Cursors[WatchEventsLoopStream]; got != wantCursor {
 			t.Fatalf("pending cursor = %d, want %d", got, wantCursor)
 		}
 		if got, want := len(plan.PostCommitWakes), 1; got != want {
@@ -385,14 +386,14 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
 		if plan.Yield || plan.Terminal != nil {
 			t.Fatalf("plan Yield=%v Terminal=%#v, want downstream enqueue", plan.Yield, plan.Terminal)
 		}
-		if got, want := len(plan.NodeRuns), 1; got != want {
+		if got, want := len(plan.NodeExecutions), 1; got != want {
 			t.Fatalf("NodeRuns = %d, want %d", got, want)
 		}
 	})
@@ -404,7 +405,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		loopRun := watchLoopRun(StatusWatching, 1, now.Add(-time.Minute))
 		loopRun.Inputs = map[string]any{"parent_task_id": "task-1"}
 		coordinatorRun := watchCoordinatorRun(loopRun)
-		filter := `event.task_id == inputs.parent_task_id && event.payload.to_status == "blocked"`
+		filter := `event.execution_id == inputs.parent_task_id && event.payload.to_status == "blocked"`
 		pendingRef := watchEventsPendingRefForTest(t, int64(7), filter)
 		ledger := &watchEventsLedgerForTest{
 			rows: []WatchEvent{
@@ -425,14 +426,14 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
 		if plan.Yield || plan.Terminal != nil {
 			t.Fatalf("plan Yield=%v Terminal=%#v, want downstream enqueue", plan.Yield, plan.Terminal)
 		}
-		if got, want := len(plan.NodeRuns), 1; got != want {
+		if got, want := len(plan.NodeExecutions), 1; got != want {
 			t.Fatalf("NodeRuns = %d, want %d", got, want)
 		}
 		outputs := outputsByNodeForTest(coordinatorSnapshotPayloadForTest(t, plan).Outputs)
@@ -440,7 +441,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		if got, want := confirmed.Kind, "watch_events_confirmed"; got != want {
 			t.Fatalf("confirmed.Kind = %q, want %q", got, want)
 		}
-		if got, want := confirmed.Cursors[WatchEventsTaskStream], int64(9); got != want {
+		if got, want := confirmed.Cursors[WatchEventsLoopStream], int64(9); got != want {
 			t.Fatalf("confirmed cursor = %d, want %d", got, want)
 		}
 		var events []WatchEvent
@@ -479,7 +480,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 		)
 		runner.now = func() time.Time { return now }
 
-		plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
@@ -534,7 +535,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 			now := time.Date(2026, 7, 8, 12, 0, 0, 0, time.UTC)
 			loopRun := watchLoopRun(StatusWatching, 1, now.Add(-time.Minute))
 			coordinatorRun := watchCoordinatorRun(loopRun)
-			filter := `size(event.task_id) / 0 > 1`
+			filter := `size(event.execution_id) / 0 > 1`
 			definition := watchEventsDefinitionForTest(filter)
 			definition.Graph.Nodes[0].OnEvalError = tt.policy
 			runner := newWatchEventsCoordinatorRunnerForTest(
@@ -555,7 +556,7 @@ func TestCoordinatorRunnerWatchEvents(t *testing.T) {
 			)
 			runner.now = func() time.Time { return now }
 
-			plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+			plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
 			if err != nil {
 				t.Fatalf("Run() error = %v", err)
 			}
@@ -614,13 +615,13 @@ func TestCoordinatorRunnerEventWaitAheadArrival(t *testing.T) {
 			ledger,
 		)
 		runner.now = func() time.Time { return now }
-		plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
-		if len(plan.NodeRuns) != 1 || len(ledger.matchQueries) != 1 {
+		if len(plan.NodeExecutions) != 1 || len(ledger.matchQueries) != 1 {
 			t.Fatalf("ahead consume plan runs=%d match queries=%d, want one each",
-				len(plan.NodeRuns), len(ledger.matchQueries))
+				len(plan.NodeExecutions), len(ledger.matchQueries))
 		}
 		payload := coordinatorSnapshotPayloadForTest(t, plan)
 		outputs := outputsByNodeAndItemForTest(payload.Outputs)
@@ -630,7 +631,7 @@ func TestCoordinatorRunnerEventWaitAheadArrival(t *testing.T) {
 		}
 		if len(payload.Waits) != 1 || payload.Waits[0].ClaimState != WaitClaimResumed ||
 			payload.Waits[0].ClaimedByKind != "ahead_event" ||
-			payload.Waits[0].ClaimedByID != WatchEventsTaskStream+":8" {
+			payload.Waits[0].ClaimedByID != WatchEventsLoopStream+":8" {
 			t.Fatalf("ahead wait intent = %#v, want durable resumed provenance", payload.Waits)
 		}
 		if len(payload.OutputBlobs) != 0 || len(payload.Events) != 2 {
@@ -658,7 +659,7 @@ func TestCoordinatorRunnerEventWaitAheadArrival(t *testing.T) {
 		loopRun := controlLoopRun("looprun-event-wait-ahead-reject", nil)
 		coordinatorRun := controlCoordinatorRun(loopRun, 1)
 		ledger := &watchEventsLedgerForTest{
-			cursors: map[string]int64{WatchEventsTaskStream: 8},
+			cursors: map[string]int64{WatchEventsLoopStream: 8},
 			rows:    []WatchEvent{watchTaskStatusEventForTest(8, "task-42", "blocked")},
 		}
 		runner := newWatchEventsCoordinatorRunnerForTest(
@@ -673,14 +674,14 @@ func TestCoordinatorRunnerEventWaitAheadArrival(t *testing.T) {
 			ledger,
 		)
 		runner.now = func() time.Time { return now }
-		plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+		plan, err := runner.Run(t.Context(), string(coordinatorRun.ID))
 		if err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
-		if !plan.Yield || !plan.GenerationInFlight || len(plan.NodeRuns) != 0 ||
+		if !plan.Yield || !plan.GenerationInFlight || len(plan.NodeExecutions) != 0 ||
 			len(ledger.matchQueries) != 0 || len(ledger.cursorQueries) != 1 {
 			t.Fatalf("ahead reject plan = yield:%v live:%v runs:%d matches:%d cursors:%d",
-				plan.Yield, plan.GenerationInFlight, len(plan.NodeRuns), len(ledger.matchQueries),
+				plan.Yield, plan.GenerationInFlight, len(plan.NodeExecutions), len(ledger.matchQueries),
 				len(ledger.cursorQueries))
 		}
 		payload := coordinatorSnapshotPayloadForTest(t, plan)
@@ -688,11 +689,11 @@ func TestCoordinatorRunnerEventWaitAheadArrival(t *testing.T) {
 			t.Fatalf("ahead reject waits = %#v, want one waiting intent", payload.Waits)
 		}
 		cursors, rejected, err := DecodeWaitAheadRejectCursors(payload.Waits[0].AheadPayload)
-		if err != nil || !rejected || cursors[WatchEventsTaskStream] != 8 {
+		if err != nil || !rejected || cursors[WatchEventsLoopStream] != 8 {
 			t.Fatalf("ahead reject fence = %#v/%v/%v, want task cursor 8", cursors, rejected, err)
 		}
 		if len(payload.Events) != 1 || payload.Events[0].AheadArrival != string(dsl.WaitAheadReject) ||
-			payload.Events[0].AheadCursors[WatchEventsTaskStream] != 8 {
+			payload.Events[0].AheadCursors[WatchEventsLoopStream] != 8 {
 			t.Fatalf("ahead reject event = %#v, want durable diagnostic fence", payload.Events)
 		}
 	})
@@ -707,8 +708,8 @@ func eventWaitDefinitionForTest(ahead dsl.WaitAheadArrival) dsl.Definition {
 				{ID: "wait_for_task", Class: dsl.NodeClassControl, Kind: string(dsl.ControlWait),
 					Params: dsl.NodeParams{
 						"event": map[string]any{
-							"kind":   string(hooks.HookTaskStatusChanged),
-							"filter": `event.task_id == "task-42"`,
+							"kind":   string(hooks.HookLoopExecutionCompleted),
+							"filter": `event.execution_id == "task-42"`,
 						},
 						"expect": map[string]any{"type": "object"}, "ahead_arrival": string(ahead),
 					}},
@@ -732,7 +733,7 @@ func TestWatchEventsEvaluatorHelpers(t *testing.T) {
 			t.Fatalf("validateWatchEventsPendingState(empty) error = %v, want subscriptions validation", err)
 		}
 		err = validateWatchEventsPendingState(watchpkg.EventsPendingState{
-			Subscriptions: []watchpkg.EventSubscriptionRef{{Kind: string(hooks.HookTaskStatusChanged)}},
+			Subscriptions: []watchpkg.EventSubscriptionRef{{Kind: string(hooks.HookLoopExecutionCompleted)}},
 		}, contracts)
 		if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "cursor for kind") {
 			t.Fatalf("validateWatchEventsPendingState(no cursors) error = %v, want cursor validation", err)
@@ -744,7 +745,7 @@ func TestWatchEventsEvaluatorHelpers(t *testing.T) {
 
 		_, err := watchEventsQuery(Run{WorkspaceID: "ws-1"}, watchpkg.EventsPendingState{
 			Subscriptions: []watchpkg.EventSubscriptionRef{{Kind: "unknown.event"}},
-			Cursors:       map[string]int64{WatchEventsTaskStream: 1},
+			Cursors:       map[string]int64{WatchEventsLoopStream: 1},
 		}, SupportedWatchEvents())
 		if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), `unsupported: "unknown.event"`) {
 			t.Fatalf("watchEventsQuery(unknown kind) error = %v, want unsupported-kind validation", err)
@@ -786,21 +787,20 @@ func watchLoopRun(status Status, generation int, lastProgressAt time.Time) Run {
 	}
 }
 
-func watchCoordinatorRun(run Run) task.Run {
-	return task.Run{
+func watchCoordinatorRun(run Run) execution.Execution {
+	return execution.Execution{
 		ID:        "run-coordinator-watch",
-		TaskID:    "task-coordinator-watch",
-		RunKind:   task.RunKindCoordinator,
+		Kind:      execution.KindCoordinator,
 		LoopRunID: string(run.ID),
-		Status:    task.TaskRunStatusClaimed,
+		Status:    execution.StatusClaimed,
 	}
 }
 
 func newWatchCoordinatorRunnerForTest(
 	t *testing.T,
 	loopRun Run,
-	coordinatorRun task.Run,
-	runs map[string]task.Run,
+	coordinatorRun execution.Execution,
+	runs map[string]execution.Execution,
 	outputs GenerationOutputReader,
 	poller WatchPoller,
 ) *CoordinatorRunner {
@@ -819,15 +819,15 @@ func newWatchCoordinatorRunnerForTest(
 func newWatchCoordinatorRunnerWithGraphForTest(
 	t *testing.T,
 	loopRun Run,
-	coordinatorRun task.Run,
-	runs map[string]task.Run,
+	coordinatorRun execution.Execution,
+	runs map[string]execution.Execution,
 	outputs GenerationOutputReader,
 	graph dsl.Graph,
 	poller WatchPoller,
 ) *CoordinatorRunner {
 	t.Helper()
 	if runs == nil {
-		runs = map[string]task.Run{coordinatorRun.ID: coordinatorRun}
+		runs = map[string]execution.Execution{coordinatorRun.ID: coordinatorRun}
 	}
 	resolved := resolvedCoordinatorDefinitionForTest(t, dsl.Definition{Graph: graph})
 	loopRun, snapshot := pinCoordinatorResolvedForTest(
@@ -905,7 +905,7 @@ func cloneWatchEventsQueryForTest(query WatchEventsQuery) WatchEventsQuery {
 func newWatchEventsCoordinatorRunnerForTest(
 	t *testing.T,
 	loopRun Run,
-	coordinatorRun task.Run,
+	coordinatorRun execution.Execution,
 	outputs GenerationOutputReader,
 	resolved *ResolvedDefinition,
 	ledger WatchEventsLedger,
@@ -918,7 +918,7 @@ func newWatchEventsCoordinatorRunnerForTest(
 		snapshotEffectiveConfig(),
 	)
 	runner, err := NewCoordinatorRunner(
-		&coordinatorRunnerTaskRunReader{runs: map[string]task.Run{coordinatorRun.ID: coordinatorRun}},
+		&coordinatorRunnerTaskRunReader{runs: map[string]execution.Execution{coordinatorRun.ID: coordinatorRun}},
 		&coordinatorRunnerLoopStore{run: loopRun, snapshot: snapshot},
 		outputs,
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -942,7 +942,7 @@ func watchEventsDefinitionForTest(filter string) dsl.Definition {
 					Class: dsl.NodeClassSource,
 					Kind:  string(dsl.SourceWatchEvents),
 					Events: []dsl.EventSubscription{{
-						Kind:   string(hooks.HookTaskStatusChanged),
+						Kind:   string(hooks.HookLoopExecutionCompleted),
 						Filter: filter,
 					}},
 				},
@@ -970,10 +970,10 @@ func watchEventsPendingRefForTest(t *testing.T, cursor int64, filter string) str
 	t.Helper()
 	ref, err := watchpkg.EventsPendingOutputRef(watchpkg.EventsPendingState{
 		Subscriptions: []watchpkg.EventSubscriptionRef{{
-			Kind:   string(hooks.HookTaskStatusChanged),
+			Kind:   string(hooks.HookLoopExecutionCompleted),
 			Filter: strings.TrimSpace(filter),
 		}},
-		Cursors: map[string]int64{WatchEventsTaskStream: cursor},
+		Cursors: map[string]int64{WatchEventsLoopStream: cursor},
 	})
 	if err != nil {
 		t.Fatalf("EventsPendingOutputRef() error = %v", err)
@@ -992,13 +992,13 @@ func decodeWatchEventsOutputRefForTest(t *testing.T, ref string) watchpkg.Output
 
 func watchTaskStatusEventForTest(seq int64, taskID string, toStatus string) WatchEvent {
 	return WatchEvent{
-		Kind:        string(hooks.HookTaskStatusChanged),
-		LedgerKind:  string(hooks.HookTaskStatusChanged),
+		Kind:        string(hooks.HookLoopExecutionCompleted),
+		LedgerKind:  loopRunEventLedgerExecutionCompleted,
 		Seq:         seq,
-		Stream:      WatchEventsTaskStream,
+		Stream:      WatchEventsLoopStream,
 		At:          time.Date(2026, 7, 8, 12, 0, 0, 0, time.UTC).Format(time.RFC3339),
 		WorkspaceID: "ws-1",
-		TaskID:      taskID,
+		ExecutionID: taskID,
 		Payload: map[string]any{
 			"from_status": "ready",
 			"to_status":   toStatus,
@@ -1018,7 +1018,7 @@ func watchLargeTaskStatusEventsForTest(firstSeq int64, count int) []WatchEvent {
 
 func BenchmarkFilterWatchEventsRows(b *testing.B) {
 	b.Run("Should evaluate a capped nonmatching batch", func(b *testing.B) {
-		definition := watchEventsDefinitionForTest(`event.task_id == "task-target"`)
+		definition := watchEventsDefinitionForTest(`event.execution_id == "task-target"`)
 		resolved, err := NewCompiler().Compile(definition)
 		if err != nil {
 			b.Fatalf("Compile() error = %v", err)
@@ -1040,10 +1040,10 @@ func BenchmarkFilterWatchEventsRows(b *testing.B) {
 		}}
 		state := watchpkg.EventsPendingState{
 			Subscriptions: []watchpkg.EventSubscriptionRef{{
-				Kind:   string(hooks.HookTaskStatusChanged),
-				Filter: `event.task_id == "task-target"`,
+				Kind:   string(hooks.HookLoopExecutionCompleted),
+				Filter: `event.execution_id == "task-target"`,
 			}},
-			Cursors: map[string]int64{WatchEventsTaskStream: 1},
+			Cursors: map[string]int64{WatchEventsLoopStream: 1},
 		}
 		rows := watchLargeTaskStatusEventsForTest(2, LoopWatchEventPageLimit)
 		topology := newControlTopology(definition.Graph)

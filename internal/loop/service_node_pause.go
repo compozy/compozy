@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/actor"
 )
 
 // PauseNode parks one authored node across its live cells.
@@ -17,9 +17,9 @@ func (s *service) PauseNode(
 	itemIndex *int,
 	mode NodePauseMode,
 	reason string,
-	actor task.ActorContext,
+	principal actor.Context,
 ) (NodePauseResult, error) {
-	if err := s.requireMutableRun(ctx, ws, runID); err != nil {
+	if _, err := s.requireMutableRun(ctx, ws, runID, principal); err != nil {
 		return NodePauseResult{}, err
 	}
 	store, ok := s.store.(NodePauseStore)
@@ -33,7 +33,7 @@ func (s *service) PauseNode(
 		ItemIndex:   cloneIntPointer(itemIndex),
 		Mode:        mode,
 		Reason:      strings.TrimSpace(reason),
-		Actor:       actor,
+		Actor:       principal,
 		RequestedAt: s.now().UTC(),
 	}
 	result, err := store.PauseNode(ctx, mutation)
@@ -54,9 +54,9 @@ func (s *service) ResumeNode(
 	nodeID NodeID,
 	itemIndex *int,
 	mode NodeResumeMode,
-	actor task.ActorContext,
+	principal actor.Context,
 ) (NodeResumeResult, error) {
-	if err := s.requireMutableRun(ctx, ws, runID); err != nil {
+	if _, err := s.requireMutableRun(ctx, ws, runID, principal); err != nil {
 		return NodeResumeResult{}, err
 	}
 	store, ok := s.store.(NodePauseStore)
@@ -69,7 +69,7 @@ func (s *service) ResumeNode(
 		NodeID:      nodeID,
 		ItemIndex:   cloneIntPointer(itemIndex),
 		Mode:        mode,
-		Actor:       actor,
+		Actor:       principal,
 		RequestedAt: s.now().UTC(),
 	})
 	if err != nil {

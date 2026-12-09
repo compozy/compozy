@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -32,7 +33,6 @@ import (
 	registrypkg "github.com/compozy/compozy/internal/registry"
 	registrygit "github.com/compozy/compozy/internal/registry/gitsrc"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -96,11 +96,23 @@ func TestNativeExtensionScopedActorContextShouldCarryProfileScope(t *testing.T) 
 	for _, test := range []struct {
 		name  string
 		scope toolspkg.Scope
-		want  taskpkg.ActorKind
+		want  actorpkg.Kind
 	}{
-		{name: "Should scope agent actor", scope: toolspkg.Scope{SessionID: "session-extension", WorkspaceID: "ws-extension", ProfileID: profileID}, want: taskpkg.ActorKindAgentSession},
-		{name: "Should scope operator actor", scope: toolspkg.Scope{Operator: true, WorkspaceID: "ws-extension", ProfileID: profileID}, want: taskpkg.ActorKindHuman},
-		{name: "Should scope daemon actor", scope: toolspkg.Scope{WorkspaceID: "ws-extension", ProfileID: profileID}, want: taskpkg.ActorKindDaemon},
+		{
+			name:  "Should scope agent actor",
+			scope: toolspkg.Scope{SessionID: "session-extension", WorkspaceID: "ws-extension", ProfileID: profileID},
+			want:  actorpkg.KindAgentSession,
+		},
+		{
+			name:  "Should scope operator actor",
+			scope: toolspkg.Scope{Operator: true, WorkspaceID: "ws-extension", ProfileID: profileID},
+			want:  actorpkg.KindHuman,
+		},
+		{
+			name:  "Should scope daemon actor",
+			scope: toolspkg.Scope{WorkspaceID: "ws-extension", ProfileID: profileID},
+			want:  actorpkg.KindDaemon,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -231,9 +243,9 @@ func TestDaemonNativeExtensionTools(t *testing.T) {
 	t.Run("Should preserve the extension permission error code for reads and writes", func(t *testing.T) {
 		t.Parallel()
 		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDExtensionsInventory, toolspkg.ToolIDExtensionsInstall} {
-			err := nativeExtensionToolError(id, taskpkg.ErrPermissionDenied)
+			err := nativeExtensionToolError(id, actorpkg.ErrPermissionDenied)
 			toolErr, ok := errors.AsType[*toolspkg.ToolError](err)
-			if !ok || toolErr.Code != toolspkg.ErrorCodeBackendFailed || !errors.Is(err, taskpkg.ErrPermissionDenied) ||
+			if !ok || toolErr.Code != toolspkg.ErrorCodeBackendFailed || !errors.Is(err, actorpkg.ErrPermissionDenied) ||
 				!strings.Contains(
 					toolErr.Message,
 					"extension access",
@@ -1309,13 +1321,13 @@ func TestDaemonNativeExtensionTools(t *testing.T) {
 type nativeInventoryExtensionService struct {
 	core.ExtensionService
 	inventory contract.ExtensionInventoryPayload
-	actor     taskpkg.ActorContext
+	actor     actorpkg.Context
 }
 
 func (s *nativeInventoryExtensionService) InventoryScoped(
 	_ context.Context,
 	_ string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionInventoryPayload, error) {
 	s.actor = actor
 	return s.inventory, nil

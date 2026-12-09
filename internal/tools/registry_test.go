@@ -141,7 +141,7 @@ func TestRuntimeRegistryIndexingAndCollisions(t *testing.T) {
 		t.Parallel()
 
 		descriptor := validDescriptor()
-		sibling := descriptorWithID(ToolIDTaskRead, "Read Task")
+		sibling := descriptorWithID(ToolIDLoopStatus, "Read Task")
 		provider := registryTestProvider{
 			source: descriptor.Source,
 			list: func() []Descriptor {
@@ -178,7 +178,7 @@ func TestRuntimeRegistryIndexingAndCollisions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		healthy := descriptorWithID(ToolIDTaskRead, "Read Task")
+		healthy := descriptorWithID(ToolIDLoopStatus, "Read Task")
 		broken := &scopedListingTestProvider{registryTestProvider: providerWithDescriptors(
 			SourceRef{Kind: SourceExtension, Owner: "broken"},
 		)}
@@ -226,7 +226,7 @@ func TestRuntimeRegistryIndexingAndCollisions(t *testing.T) {
 		if err != nil {
 			t.Fatalf("NewNativeProvider() error = %v", err)
 		}
-		first := descriptorWithID(ToolIDTaskRead, "Read Task")
+		first := descriptorWithID(ToolIDLoopStatus, "Read Task")
 		last := descriptorWithID(ToolIDToolList, "List Tools")
 		descriptors := []Descriptor{last, descriptor, first}
 		dynamic := providerWithDescriptors(descriptor.Source, descriptors...)
@@ -489,7 +489,7 @@ func TestRuntimeRegistryIndexingAndCollisions(t *testing.T) {
 
 		descriptor := validDescriptor()
 		descriptor.ID = ToolID("compozy__" + longASCII(65))
-		sibling := descriptorWithID(ToolIDTaskRead, "Read Task")
+		sibling := descriptorWithID(ToolIDLoopStatus, "Read Task")
 		provider := providerWithDescriptors(SourceRef{Kind: SourceBuiltin, Owner: "daemon"}, descriptor, sibling)
 		registry, err := NewRegistry(WithProviders(provider))
 		if err != nil {
@@ -577,7 +577,7 @@ func TestRuntimeRegistryProjections(t *testing.T) {
 	// Owner: registry projection memoization; canonical suite: TestRuntimeRegistryProjections.
 	t.Run("Should not memoize a policy projection built from a partial listing", func(t *testing.T) {
 		t.Parallel()
-		valid := descriptorWithID(ToolIDTaskRead, "Read Task")
+		valid := descriptorWithID(ToolIDLoopStatus, "Read Task")
 		invalid := descriptorWithID(ToolIDToolList, "List Tools")
 		invalid.InputSchema = json.RawMessage(`{"type":"not-a-schema-type"}`)
 		provider := &scopedListingTestProvider{
@@ -822,7 +822,7 @@ func TestRuntimeRegistryProjections(t *testing.T) {
 		func(t *testing.T) {
 			t.Parallel()
 
-			alpha := descriptorWithID(ToolIDTaskRead, "Read task")
+			alpha := descriptorWithID(ToolIDLoopStatus, "Read task")
 			beta := descriptorWithID(ToolIDToolList, "List tools")
 			hidden := validDescriptor()
 			firstCalls, secondCalls := 0, 0
@@ -900,7 +900,7 @@ func TestRuntimeRegistryProjections(t *testing.T) {
 
 		// Invariant: passes sharing ProjectionListings reuse one successful listing per provider
 		// projection scope, never reuse a failure, and keep caller views isolated.
-		alpha := descriptorWithID(ToolIDTaskRead, "Read task")
+		alpha := descriptorWithID(ToolIDLoopStatus, "Read task")
 		provider := &scopedListingTestProvider{registryTestProvider: providerWithDescriptors(alpha.Source, alpha)}
 		inputs := DefaultPolicyInputs()
 		inputs.Session = SessionToolPolicy{Enforced: true, Tools: []ToolID{alpha.ID}}
@@ -955,7 +955,7 @@ func TestRuntimeRegistryProjections(t *testing.T) {
 
 		// Invariant: a waiter joins the leader's in-flight listing, stops on its own cancellation
 		// without disturbing the leader, and lists on its own when the leader fails.
-		alpha := descriptorWithID(ToolIDTaskRead, "Read task")
+		alpha := descriptorWithID(ToolIDLoopStatus, "Read task")
 		inputs := DefaultPolicyInputs()
 		inputs.Session = SessionToolPolicy{Enforced: true, Tools: []ToolID{alpha.ID}}
 		type outcome struct {
@@ -1192,8 +1192,8 @@ func TestRuntimeRegistryProjections(t *testing.T) {
 		t.Parallel()
 
 		ctx := t.Context()
-		local := descriptorWithID(ToolIDTaskRunClaimNext, "Claim Task Run", ToolsetIDAutonomy)
-		secondLocal := descriptorWithID(ToolIDTaskRead, "Read Task", ToolsetIDTasks)
+		local := descriptorWithID(ToolIDGoalReport, "Claim Task Run", ToolsetIDSessions)
+		secondLocal := descriptorWithID(ToolIDLoopStatus, "Read Task", ToolsetIDLoops)
 		remote := mcpDescriptor("mcp__github__search", "github", "search")
 		localProvider := providerWithDescriptors(
 			SourceRef{Kind: SourceBuiltin, Owner: "daemon"},
@@ -1256,7 +1256,7 @@ func TestRuntimeRegistryProjections(t *testing.T) {
 		t.Parallel()
 
 		ctx := t.Context()
-		local := descriptorWithID(ToolIDTaskRead, "Read Task", ToolsetIDTasks)
+		local := descriptorWithID(ToolIDLoopStatus, "Read Task", ToolsetIDLoops)
 		remote := mcpDescriptor("mcp__github__search", "github", "search")
 		remotePattern, err := ParseToolPattern(remote.ID.String())
 		if err != nil {
@@ -1299,7 +1299,7 @@ func TestRuntimeRegistryProjections(t *testing.T) {
 	t.Run("Should discover a deferred server granted by the session during bootstrap", func(t *testing.T) {
 		t.Parallel()
 
-		local := descriptorWithID(ToolIDTaskRead, "Read Task", ToolsetIDTasks)
+		local := descriptorWithID(ToolIDLoopStatus, "Read Task", ToolsetIDLoops)
 		remote := mcpDescriptor("mcp__github__search", "github", "search")
 		remoteProvider := providerWithDescriptors(SourceRef{Kind: SourceDynamic, Owner: "mcp"}, remote)
 		remoteProvider.deferred = true
@@ -1332,7 +1332,7 @@ func TestRuntimeRegistryProjections(t *testing.T) {
 	t.Run("Should retain deferred descriptor metadata after a bootstrap projection", func(t *testing.T) {
 		t.Parallel()
 
-		local := descriptorWithID(ToolIDTaskRead, "Read Task", ToolsetIDTasks)
+		local := descriptorWithID(ToolIDLoopStatus, "Read Task", ToolsetIDLoops)
 		remote := mcpDescriptor("mcp__github__search", "github", "search")
 		remote.ToolPresentation = NewToolPresentation(remote.DisplayTitle, "Searching GitHub", "query")
 		remoteProvider := providerWithDescriptors(SourceRef{Kind: SourceDynamic, Owner: "mcp"}, remote)
@@ -1368,7 +1368,7 @@ func TestRuntimeRegistryProjections(t *testing.T) {
 	t.Run("Should reject a bootstrap call when deferred discovery conflicts with its tool ID", func(t *testing.T) {
 		t.Parallel()
 
-		local := descriptorWithID(ToolIDTaskRead, "Read Task", ToolsetIDTasks)
+		local := descriptorWithID(ToolIDLoopStatus, "Read Task", ToolsetIDLoops)
 		localCalled := false
 		localProvider := providerWithDescriptors(SourceRef{Kind: SourceBuiltin, Owner: "daemon"}, local)
 		localProvider.handles[local.ID] = &registryTestHandle{
@@ -1620,7 +1620,7 @@ func TestRuntimeRegistryDynamicPolicyResolver(t *testing.T) {
 	toolList := descriptorWithID(ToolIDToolList, "Tool List", ToolsetIDBootstrap)
 	toolInfo := descriptorWithID(ToolIDToolInfo, "Tool Info", ToolsetIDBootstrap)
 	skillView := descriptorWithID(ToolIDSkillView, "Skill View", ToolsetIDCatalog)
-	taskRead := descriptorWithID(ToolIDTaskRead, "Task Read", ToolsetIDTasks)
+	taskRead := descriptorWithID(ToolIDLoopStatus, "Task Read", ToolsetIDLoops)
 	provider := providerWithDescriptors(
 		SourceRef{Kind: SourceBuiltin, Owner: "daemon"},
 		toolList,
@@ -1674,7 +1674,7 @@ func TestRuntimeRegistryDynamicPolicyResolver(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SessionProjection(full default) error = %v", err)
 		}
-		requireToolIDs(t, views, ToolIDToolInfo, ToolIDToolList, ToolIDSkillView, ToolIDTaskRead)
+		requireToolIDs(t, views, ToolIDToolInfo, ToolIDToolList, ToolIDSkillView, ToolIDLoopStatus)
 
 		operatorViews, err := registry.OperatorProjection(ctx, Scope{
 			SessionID: "sess-1",
@@ -1684,14 +1684,14 @@ func TestRuntimeRegistryDynamicPolicyResolver(t *testing.T) {
 		if err != nil {
 			t.Fatalf("OperatorProjection(scoped diagnostics) error = %v", err)
 		}
-		requireToolIDs(t, operatorViews, ToolIDToolInfo, ToolIDToolList, ToolIDSkillView, ToolIDTaskRead)
+		requireToolIDs(t, operatorViews, ToolIDToolInfo, ToolIDToolList, ToolIDSkillView, ToolIDLoopStatus)
 
-		resolver.inputs.Agent.Toolsets = []ToolsetID{ToolsetIDTasks}
+		resolver.inputs.Agent.Toolsets = []ToolsetID{ToolsetIDLoops}
 		views, err = registry.SessionProjection(ctx, sessionScope)
 		if err != nil {
 			t.Fatalf("SessionProjection(narrowed agent) error = %v", err)
 		}
-		requireToolIDs(t, views, ToolIDTaskRead)
+		requireToolIDs(t, views, ToolIDLoopStatus)
 		requireNoToolID(t, views, ToolIDSkillView)
 		requireNoToolID(t, views, ToolIDToolList)
 
@@ -1726,7 +1726,7 @@ func TestRuntimeRegistryDynamicPolicyResolver(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SessionProjection(denied full default) error = %v", err)
 		}
-		requireToolIDs(t, views, ToolIDToolInfo, ToolIDToolList, ToolIDTaskRead)
+		requireToolIDs(t, views, ToolIDToolInfo, ToolIDToolList, ToolIDLoopStatus)
 		requireNoToolID(t, views, ToolIDSkillView)
 
 		resolver.inputs = PolicyInputs{
@@ -1948,8 +1948,8 @@ func defaultDiscoveryTestCatalog(t *testing.T) ToolsetCatalog {
 			Toolsets: []ToolsetID{ToolsetIDBootstrap},
 		},
 		Toolset{
-			ID:    ToolsetIDTasks,
-			Tools: []string{ToolIDTaskRead.String()},
+			ID:    ToolsetIDLoops,
+			Tools: []string{ToolIDLoopStatus.String()},
 		},
 	)
 	if err != nil {
@@ -2022,7 +2022,7 @@ func TestRuntimeRegistryToolsets(t *testing.T) {
 				calls++
 				id := ToolIDSkillView
 				if calls > 1 {
-					id = ToolIDTaskRead
+					id = ToolIDLoopStatus
 				}
 				return []Descriptor{descriptorWithID(id, "Current tool")}
 			},
@@ -2031,7 +2031,7 @@ func TestRuntimeRegistryToolsets(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []ToolID{ToolIDSkillView, ToolIDTaskRead} {
+		for _, want := range []ToolID{ToolIDSkillView, ToolIDLoopStatus} {
 			views, err := registry.ListToolsets(t.Context(), Scope{WorkspaceID: "workspace-a", ProfileID: "profile-a"})
 			if err != nil {
 				t.Fatal(err)

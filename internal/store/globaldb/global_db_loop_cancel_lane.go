@@ -10,7 +10,7 @@ import (
 
 func (g *LoopRepo) requestNodeLaneCancellation(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.CancellationMutation,
 	run looppkg.Run,
 	result *looppkg.CancellationResult,
@@ -37,8 +37,9 @@ func (g *LoopRepo) requestNodeLaneCancellation(
 		cause, disposition, started_at, ended_at
 	) SELECT output.loop_run_id, output.generation, output.node_id, output.item_index,
 		MAX(output.attempt, 1), 'cancellation', ?, ?, 'canceled',
-		COALESCE(task_run.started_at, task_run.claimed_at, task_run.queued_at, ?), ?
-		FROM loop_generation_outputs AS output LEFT JOIN task_runs AS task_run ON task_run.id = output.task_run_id
+		COALESCE(exec_row.started_at, exec_row.claimed_at, exec_row.queued_at, ?), ?
+		FROM loop_generation_outputs AS output
+		LEFT JOIN loop_executions AS exec_row ON exec_row.id = output.execution_id
 		WHERE output.loop_run_id = ? AND output.generation = ? AND output.node_id = ?
 		AND output.item_index = ? AND output.status IN (`+liveCancelOutputStatuses+`)
 		ON CONFLICT(loop_run_id, generation, node_id, item_index, attempt) DO NOTHING`,
@@ -47,7 +48,7 @@ func (g *LoopRepo) requestNodeLaneCancellation(
 		return fmt.Errorf("store: append canceled Loop node lane attempt: %w", err)
 	}
 	if _, err := exec.ExecContext(ctx, `UPDATE loop_generation_outputs SET status = 'canceled',
-		next_attempt_at = NULL, task_run_id = NULL, epoch = epoch + 1 WHERE loop_run_id = ?
+		next_attempt_at = NULL, execution_id = NULL, epoch = epoch + 1 WHERE loop_run_id = ?
 		AND generation = ? AND node_id = ? AND item_index = ? AND status IN (`+liveCancelOutputStatuses+`)`,
 		mutation.RunID, run.Generation, mutation.NodeID, itemIndex); err != nil {
 		return fmt.Errorf("store: cancel Loop node lane: %w", err)
@@ -90,7 +91,7 @@ func (g *LoopRepo) requestNodeLaneCancellation(
 
 func (g *LoopRepo) prepareNodeLaneCancellation(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.CancellationMutation,
 	run looppkg.Run,
 ) ([]string, error) {
@@ -101,7 +102,7 @@ func (g *LoopRepo) prepareNodeLaneCancellation(
 	if err := claimCancellationWaits(ctx, exec, mutation, run); err != nil {
 		return nil, err
 	}
-	if err := g.tasks.closeCanceledRunAgentLaneBinding(ctx, exec, mutation, run.Generation); err != nil {
+	if err := closeCanceledRunAgentLaneBinding(ctx, exec, &mutation, run.Generation); err != nil {
 		return nil, err
 	}
 	// Terminal binding settlement owns cleanup before generic cancellation fills remaining obligations.
@@ -110,7 +111,7 @@ func (g *LoopRepo) prepareNodeLaneCancellation(
 
 func nodeLaneLive(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	generation int,
 	nodeID looppkg.NodeID,

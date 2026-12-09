@@ -29,7 +29,7 @@ func (g *LoopRepo) RequestRunCancellation(
 		return looppkg.CancellationResult{}, err
 	}
 	var result looppkg.CancellationResult
-	err := g.withTaskImmediateTransaction(ctx, "request Loop run cancellation", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "request Loop run cancellation", func(exec globalSQLExecutor) error {
 		run, err := cancellationRun(ctx, exec, mutation)
 		if err != nil {
 			return err
@@ -83,7 +83,7 @@ func (g *LoopRepo) RequestNodeCancellation(
 		return looppkg.CancellationResult{}, err
 	}
 	var result looppkg.CancellationResult
-	err := g.withTaskImmediateTransaction(ctx, "request Loop node cancellation", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "request Loop node cancellation", func(exec globalSQLExecutor) error {
 		run, err := cancellationRun(ctx, exec, mutation)
 		if err != nil {
 			return err
@@ -136,7 +136,7 @@ func (g *LoopRepo) RequestNodeCancellation(
 
 func cancellationRun(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.CancellationMutation,
 ) (looppkg.Run, error) {
 	run, err := getLoopRunByIDWithExecutor(ctx, exec, mutation.RunID)
@@ -149,7 +149,7 @@ func cancellationRun(
 	return run, nil
 }
 
-func projectRunCancellation(ctx context.Context, exec taskSQLExecutor, mutation looppkg.CancellationMutation) error {
+func projectRunCancellation(ctx context.Context, exec globalSQLExecutor, mutation looppkg.CancellationMutation) error {
 	if _, err := exec.ExecContext(ctx, `INSERT INTO loop_node_controls (
 		loop_run_id, node_id, cancel_state, cancel_actor_kind, cancel_actor_id, cancel_reason,
 		cancel_requested_at, revision, updated_at
@@ -186,7 +186,7 @@ func projectRunCancellation(ctx context.Context, exec taskSQLExecutor, mutation 
 
 func writeNodeCancellationIntent(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.CancellationMutation,
 ) (bool, error) {
 	result, err := exec.ExecContext(ctx, `INSERT INTO loop_node_controls (
@@ -209,7 +209,7 @@ func writeNodeCancellationIntent(
 	return affected == 1, err
 }
 
-func fenceNodeCancellation(ctx context.Context, exec taskSQLExecutor, mutation looppkg.CancellationMutation) error {
+func fenceNodeCancellation(ctx context.Context, exec globalSQLExecutor, mutation looppkg.CancellationMutation) error {
 	_, err := exec.ExecContext(ctx, `UPDATE loop_generation_outputs SET epoch = epoch + 1
 		WHERE loop_run_id = ? AND node_id = ? AND status IN (`+liveCancelOutputStatuses+`)`,
 		mutation.RunID, mutation.NodeID)
@@ -221,7 +221,7 @@ func fenceNodeCancellation(ctx context.Context, exec taskSQLExecutor, mutation l
 
 func cleanupRunCancellationGoals(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.CancellationMutation,
 ) ([]looppkg.GoalPromptLease, error) {
 	request := goalCancellationRequest{
@@ -240,15 +240,19 @@ func cleanupRunCancellationGoals(
 
 func terminalizeRunCancellation(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.CancellationMutation,
 	run looppkg.Run,
 ) error {
 	if err := claimCancellationWaits(ctx, exec, mutation, run); err != nil {
 		return err
 	}
-	if _, err := exec.ExecContext(ctx, `UPDATE loop_generation_outputs SET status = 'canceled',
-		next_attempt_at = NULL WHERE loop_run_id = ? AND status IN (`+liveCancelOutputStatuses+`)`, mutation.RunID); err != nil {
+	if _, err := exec.ExecContext(
+		ctx,
+		`UPDATE loop_generation_outputs SET status = 'canceled',
+		next_attempt_at = NULL WHERE loop_run_id = ? AND status IN (`+liveCancelOutputStatuses+`)`,
+		mutation.RunID,
+	); err != nil {
 		return fmt.Errorf("store: terminalize canceled Loop outputs: %w", err)
 	}
 	if err := compareAndSwapLoopRunStatusWithEffects(

@@ -1855,7 +1855,7 @@ func TestCreateRequiresHostedMCPForRestrictedTools(t *testing.T) {
 			AgentName:            "coder",
 			Name:                 "restricted",
 			Workspace:            h.workspaceID,
-			AllowedToolsOverride: []string{toolspkg.ToolIDTaskRunClaimNext.String()},
+			AllowedToolsOverride: []string{toolspkg.ToolIDSessionList.String()},
 		}))
 		if !errors.Is(err, ErrHostedMCPUnavailable) {
 			t.Fatalf("Create() error = %v, want %v", err, ErrHostedMCPUnavailable)
@@ -1885,7 +1885,7 @@ func TestCreateRequiresHostedMCPForRestrictedTools(t *testing.T) {
 			AgentName:            "coder",
 			Name:                 "restricted",
 			Workspace:            h.workspaceID,
-			AllowedToolsOverride: []string{toolspkg.ToolIDTaskRunClaimNext.String()},
+			AllowedToolsOverride: []string{toolspkg.ToolIDSessionList.String()},
 		}))
 		if !errors.Is(err, ErrHostedMCPUnavailable) {
 			t.Fatalf("Create() error = %v, want %v", err, ErrHostedMCPUnavailable)
@@ -1904,7 +1904,7 @@ func TestCreateRequiresHostedMCPForRestrictedTools(t *testing.T) {
 			Name:                 "restricted-verdict",
 			Workspace:            h.workspaceID,
 			RuntimeMode:          RuntimeModeVerdictOnly,
-			AllowedToolsOverride: []string{toolspkg.ToolIDTaskRunClaimNext.String()},
+			AllowedToolsOverride: []string{toolspkg.ToolIDSessionList.String()},
 		}))
 		if !errors.Is(err, ErrHostedMCPUnavailable) {
 			t.Fatalf("Create() error = %v, want %v", err, ErrHostedMCPUnavailable)

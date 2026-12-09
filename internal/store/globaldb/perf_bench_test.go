@@ -1,11 +1,14 @@
 package globaldb
 
 import (
+	"context"
 	"fmt"
+	"path/filepath"
 	"testing"
 
+	"github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // The paired daemon workload runs these same reads against both revisions.
@@ -44,17 +47,30 @@ func BenchmarkScopedCatalogReads(b *testing.B) {
 			}
 		}
 	})
-	b.Run("EmptyTaskPage", func(b *testing.B) {
-		db := benchmarkTaskCatalogHistoryDB(b)
-		query := taskpkg.CatalogQuery{
-			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
-			Scope:     taskpkg.CatalogScopeWorkspace, WorkspaceID: "ws-empty", Limit: 50,
+	b.Run("EmptyLoopExecutionPage", func(b *testing.B) {
+		ctx := b.Context()
+		db, err := OpenGlobalDB(ctx, filepath.Join(b.TempDir(), GlobalDatabaseName))
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				b.Error(err)
+			}
+		})
+		query := execution.Query{
+			Scope: execution.Scope{
+				ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
+				WorkspaceID: "ws-empty",
+			},
+			Limit: 50,
 		}
 		b.ReportAllocs()
 		for b.Loop() {
-			page, err := db.ListTaskCatalog(b.Context(), query)
-			if err != nil || page.Total != 0 || page.Tasks == nil || len(page.Tasks) != 0 || page.Limit != query.Limit {
-				b.Fatalf("empty task page = %+v, error = %v", page, err)
+			page, err := db.ListLoopExecutions(ctx, query)
+			if err != nil || page.Page.Total != 0 || page.Executions == nil ||
+				len(page.Executions) != 0 || page.Page.Limit != query.Limit {
+				b.Fatalf("empty loop execution page = %+v, error = %v", page, err)
 			}
 		}
 	})

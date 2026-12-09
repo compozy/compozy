@@ -7,8 +7,6 @@ import (
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
-
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -38,30 +36,6 @@ func cloneRawMessagePtr(value *json.RawMessage) *json.RawMessage {
 		return nil
 	}
 	return new(cloneJSON(*value))
-}
-
-func taskPriorityPtr(value *string) *taskpkg.Priority {
-	if value == nil {
-		return nil
-	}
-	return new(taskpkg.Priority(strings.TrimSpace(*value)))
-}
-
-func taskApprovalPolicyPtr(value *string) *taskpkg.ApprovalPolicy {
-	if value == nil {
-		return nil
-	}
-	return new(taskpkg.ApprovalPolicy(strings.TrimSpace(*value)))
-}
-
-func cloneTaskOwner(owner *taskpkg.Ownership) *taskpkg.Ownership {
-	if owner == nil {
-		return nil
-	}
-	cloned := *owner
-	cloned.Kind = taskpkg.OwnerKind(strings.TrimSpace(string(cloned.Kind)))
-	cloned.Ref = strings.TrimSpace(cloned.Ref)
-	return &cloned
 }
 
 func cloneJSON(raw json.RawMessage) json.RawMessage {

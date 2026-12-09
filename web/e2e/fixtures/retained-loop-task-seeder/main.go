@@ -12,7 +12,6 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 type options struct {
@@ -49,48 +48,38 @@ func run(ctx context.Context, args []string) (err error) {
 	}()
 
 	now := time.Now().UTC()
+	nowText := now.Format(time.RFC3339Nano)
 	metadata, err := json.Marshal(map[string]string{"loop_run_id": options.loopRunID})
 	if err != nil {
-		return fmt.Errorf("encode retained task metadata: %w", err)
-	}
-	record := taskpkg.Task{
-		ID:             options.taskID,
-		ProfileID:      options.profileID,
-		Scope:          taskpkg.ScopeWorkspace,
-		WorkspaceID:    options.workspaceID,
-		Title:          "Retained Loop execution record",
-		Priority:       taskpkg.PriorityMedium,
-		MaxAttempts:    1,
-		Status:         taskpkg.TaskStatusCompleted,
-		ApprovalPolicy: taskpkg.ApprovalPolicyNone,
-		ApprovalState:  taskpkg.ApprovalStateNotRequired,
-		CreatedBy:      taskpkg.ActorIdentity{Kind: taskpkg.ActorKindDaemon, Ref: "loop-coordinator"},
-		Origin: taskpkg.Origin{
-			Kind: taskpkg.OriginKindDaemon,
-			Ref:  "retention-fixture",
-		},
-		CreatedAt: now,
-		UpdatedAt: now,
-		ClosedAt:  now,
-		Metadata:  metadata,
-	}
-	if err := store.CreateTask(ctx, record); err != nil {
-		return fmt.Errorf("create retained task: %w", err)
+		return fmt.Errorf("encode retained loop execution metadata: %w", err)
 	}
 	if _, err := store.DB().ExecContext(
 		ctx,
-		`INSERT INTO task_runs
-			(id, task_id, workspace_id, status, attempt, origin_kind, origin_ref,
-			 queued_at, ended_at, metadata_json, run_kind, loop_run_id)
-		 VALUES (?, ?, ?, 'completed', 1, 'daemon', 'retention-fixture', ?, ?, '{}', 'worker', ?)`,
-		options.runID,
-		options.taskID,
-		options.workspaceID,
-		now.Format(time.RFC3339Nano),
-		now.Format(time.RFC3339Nano),
+		`INSERT OR IGNORE INTO loop_runs
+			(id, profile_id, workspace_id, loop_name, status, last_progress_at, inputs_json)
+		 VALUES (?, ?, ?, 'retained-fixture', 'done', ?, '{}')`,
 		options.loopRunID,
+		options.profileID,
+		options.workspaceID,
+		nowText,
 	); err != nil {
-		return fmt.Errorf("create retained task run: %w", err)
+		return fmt.Errorf("create retained loop run: %w", err)
+	}
+	if _, err := store.DB().ExecContext(
+		ctx,
+		`INSERT INTO loop_executions
+			(id, profile_id, workspace_id, loop_run_id, kind, generation, node_id, item_index,
+			 attempt, cell_epoch, status, origin_kind, origin_ref, metadata_json, queued_at, ended_at)
+		 VALUES (?, ?, ?, ?, 'worker', 1, 'work', 0, 1, 0, 'completed', 'daemon', 'retention-fixture', ?, ?, ?)`,
+		options.runID,
+		options.profileID,
+		options.workspaceID,
+		options.loopRunID,
+		string(metadata),
+		nowText,
+		nowText,
+	); err != nil {
+		return fmt.Errorf("create retained loop execution: %w", err)
 	}
 	return nil
 }
@@ -110,10 +99,10 @@ func parseOptions(args []string) (options, error) {
 	}
 	if strings.TrimSpace(parsed.homeDir) == "" || strings.TrimSpace(parsed.profileID) == "" ||
 		strings.TrimSpace(parsed.workspaceID) == "" ||
-		strings.TrimSpace(parsed.taskID) == "" || strings.TrimSpace(parsed.runID) == "" ||
+		strings.TrimSpace(parsed.runID) == "" ||
 		strings.TrimSpace(parsed.loopRunID) == "" {
 		return options{}, errors.New(
-			"retained Loop task seeder requires home, profile, workspace, task, run, and loop-run",
+			"retained Loop execution seeder requires home, profile, workspace, run, and loop-run",
 		)
 	}
 	return parsed, nil

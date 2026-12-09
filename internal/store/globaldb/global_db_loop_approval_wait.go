@@ -14,44 +14,14 @@ import (
 
 func claimActiveApprovalWait(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 	decision looppkg.GateDecisionRecord,
 ) error {
-	var activeCount int
-	if err := exec.QueryRowContext(ctx, `SELECT COUNT(*) FROM loop_node_waits
-		WHERE loop_run_id = ? AND generation = ? AND node_id = ? AND kind = 'approval_escalation'
-		AND claim_state IN ('waiting','intervention_required')`,
-		run.ID, decision.Generation, decision.GateID).Scan(&activeCount); err != nil {
-		return fmt.Errorf("store: count active approval waits: %w", err)
+	wait, found, err := loadUniqueActiveApprovalWait(ctx, exec, run.ID, decision)
+	if err != nil || !found {
+		return err
 	}
-	if activeCount == 0 {
-		return nil
-	}
-	if activeCount > 1 {
-		return fmt.Errorf(
-			"%w: gate %q has %d active approval waits but the decision has no item identity",
-			looppkg.ErrTransitionConflict,
-			decision.GateID,
-			activeCount,
-		)
-	}
-	var wait looppkg.NodeWait
-	var itemIndex int64
-	err := exec.QueryRowContext(ctx, `SELECT loop_run_id, generation, node_id, item_index,
-		issued_epoch, created_at FROM loop_node_waits WHERE loop_run_id = ? AND generation = ?
-		AND node_id = ? AND kind = 'approval_escalation'
-		AND claim_state IN ('waiting','intervention_required')`,
-		run.ID, decision.Generation, decision.GateID).Scan(
-		&wait.LoopRunID, &wait.Generation, &wait.NodeID, &itemIndex, &wait.IssuedEpoch, &wait.CreatedAt,
-	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("%w: active approval wait disappeared", looppkg.ErrTransitionConflict)
-	}
-	if err != nil {
-		return fmt.Errorf("store: load active approval wait: %w", err)
-	}
-	wait.ItemIndex = int(itemIndex)
 	payload, err := json.Marshal(map[string]any{
 		watchEventsPayloadDecisionKey: decision.Decision, "criterion_id": decision.CriterionID,
 	})
@@ -76,8 +46,7 @@ func claimActiveApprovalWait(
 	if err := rearmDecidedApprovalGate(ctx, exec, wait, decision.Decision); err != nil {
 		return err
 	}
-	parkedFor := decision.DecidedAt.UTC().Sub(wait.CreatedAt.UTC())
-	parkedFor = max(parkedFor, 0)
+	parkedFor := max(decision.DecidedAt.UTC().Sub(wait.CreatedAt.UTC()), 0)
 	if err := shiftLoopWallClockIfUnparked(ctx, exec, run.ID, parkedFor); err != nil {
 		return err
 	}
@@ -94,9 +63,52 @@ func claimActiveApprovalWait(
 		}, decision.DecidedAt)
 }
 
+func loadUniqueActiveApprovalWait(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	runID looppkg.RunID,
+	decision looppkg.GateDecisionRecord,
+) (looppkg.NodeWait, bool, error) {
+	var activeCount int
+	if err := exec.QueryRowContext(ctx, `SELECT COUNT(*) FROM loop_node_waits
+		WHERE loop_run_id = ? AND generation = ? AND node_id = ? AND kind = 'approval_escalation'
+		AND claim_state IN ('waiting','intervention_required')`,
+		runID, decision.Generation, decision.GateID).Scan(&activeCount); err != nil {
+		return looppkg.NodeWait{}, false, fmt.Errorf("store: count active approval waits: %w", err)
+	}
+	if activeCount == 0 {
+		return looppkg.NodeWait{}, false, nil
+	}
+	if activeCount > 1 {
+		return looppkg.NodeWait{}, false, fmt.Errorf(
+			"%w: gate %q has %d active approval waits but the decision has no item identity",
+			looppkg.ErrTransitionConflict,
+			decision.GateID,
+			activeCount,
+		)
+	}
+	var wait looppkg.NodeWait
+	var itemIndex int64
+	err := exec.QueryRowContext(ctx, `SELECT loop_run_id, generation, node_id, item_index,
+		issued_epoch, created_at FROM loop_node_waits WHERE loop_run_id = ? AND generation = ?
+		AND node_id = ? AND kind = 'approval_escalation'
+		AND claim_state IN ('waiting','intervention_required')`,
+		runID, decision.Generation, decision.GateID).Scan(
+		&wait.LoopRunID, &wait.Generation, &wait.NodeID, &itemIndex, &wait.IssuedEpoch, &wait.CreatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return looppkg.NodeWait{}, false, fmt.Errorf("%w: active approval wait disappeared", looppkg.ErrTransitionConflict)
+	}
+	if err != nil {
+		return looppkg.NodeWait{}, false, fmt.Errorf("store: load active approval wait: %w", err)
+	}
+	wait.ItemIndex = int(itemIndex)
+	return wait, true, nil
+}
+
 func rearmDecidedApprovalGate(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	wait looppkg.NodeWait,
 	decision looppkg.GateDecision,
 ) error {

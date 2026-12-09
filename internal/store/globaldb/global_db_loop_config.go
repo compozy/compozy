@@ -2,6 +2,7 @@ package globaldb
 
 import (
 	"context"
+	"strings"
 
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
@@ -67,7 +68,7 @@ func upsertLoopConfigWithExecutor(
 		return err
 	}
 	insert := sqlcgen.InsertLoopConfigIfMissingParams{
-		ProfileID:           loopStateProfileID(looppkg.WorkspaceID(workspaceID), profileID),
+		ProfileID:           strings.TrimSpace(profileID),
 		WorkspaceID:         workspaceID,
 		LoopName:            loopName,
 		HumanGateEnabled:    int64(boolPtrToInt(normalized.HumanGateEnabled)),

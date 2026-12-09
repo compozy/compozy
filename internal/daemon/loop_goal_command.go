@@ -7,10 +7,10 @@ import (
 	"log/slog"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 type goalCommandHandlerInstaller interface {
@@ -60,7 +60,7 @@ func (s *daemonLoopAPIService) Handle(
 		return goalCommandErrorDecision(session.GoalReasonRuntimeInvalid, nil), nil
 	}
 	actor, err := goalCommandActor(caller, workspaceID, sessionID)
-	if workspaceID == "" && taskpkg.ActorKind(caller.Kind).Normalize() == taskpkg.ActorKindAgentSession {
+	if workspaceID == "" && actorpkg.Kind(caller.Kind).Normalize() == actorpkg.KindAgentSession {
 		info, statusErr := s.sessionStatus.Status(ctx, sessionID)
 		if statusErr != nil {
 			return session.GoalDispatchDecision{}, statusErr
@@ -68,8 +68,8 @@ func (s *daemonLoopAPIService) Handle(
 		if info == nil {
 			return goalCommandErrorDecision(session.GoalReasonCallerUnauthorized, nil), nil
 		}
-		actor, err = taskpkg.DeriveUserSessionActorContextForOrigin(
-			caller.ID, info.ProfileID, taskpkg.OriginKind(caller.Source), "goal.command:"+sessionID,
+		actor, err = actorpkg.DeriveUserSessionContextForOrigin(
+			caller.ID, info.ProfileID, actorpkg.OriginKind(caller.Source), "goal.command:"+sessionID,
 		)
 	}
 	if err != nil {
@@ -84,7 +84,7 @@ func (s *daemonLoopAPIService) Handle(
 
 func (s *daemonLoopAPIService) dispatchSessionGoalControl(
 	ctx context.Context, workspaceID, sessionID string, command session.GoalCommand,
-	runtime *looppkg.RuntimeSpec, actor taskpkg.ActorContext,
+	runtime *looppkg.RuntimeSpec, actor actorpkg.Context,
 ) (session.GoalDispatchDecision, error) {
 	switch strings.TrimSpace(command.Verb) {
 	case session.GoalCommandVerbSet:
@@ -137,7 +137,7 @@ func (s *daemonLoopAPIService) authorizeGoalCaller(
 	sessionID string,
 	caller session.PromptCaller,
 ) error {
-	if taskpkg.ActorKind(strings.TrimSpace(caller.Kind)).Normalize() != taskpkg.ActorKindAgentSession {
+	if actorpkg.Kind(strings.TrimSpace(caller.Kind)).Normalize() != actorpkg.KindAgentSession {
 		return nil
 	}
 	target, callerInfo, err := s.loadGoalCallerSessions(ctx, sessionID, caller.ID)
@@ -246,16 +246,16 @@ func goalCommandActor(
 	caller session.PromptCaller,
 	workspaceID string,
 	sessionID string,
-) (taskpkg.ActorContext, error) {
-	originKind := taskpkg.OriginKind(strings.TrimSpace(caller.Source)).Normalize()
+) (actorpkg.Context, error) {
+	originKind := actorpkg.OriginKind(strings.TrimSpace(caller.Source)).Normalize()
 	originRef := fmt.Sprintf("goal.command:%s", strings.TrimSpace(sessionID))
-	switch taskpkg.ActorKind(strings.TrimSpace(caller.Kind)).Normalize() {
-	case taskpkg.ActorKindHuman:
-		return taskpkg.DeriveHumanActorContextForWorkspace(caller.ID, workspaceID, originKind, originRef)
-	case taskpkg.ActorKindAgentSession:
-		return taskpkg.DeriveAgentSessionActorContextForOrigin(caller.ID, workspaceID, originKind, originRef)
+	switch actorpkg.Kind(strings.TrimSpace(caller.Kind)).Normalize() {
+	case actorpkg.KindHuman:
+		return actorpkg.DeriveHumanContextForWorkspace(caller.ID, workspaceID, originKind, originRef)
+	case actorpkg.KindAgentSession:
+		return actorpkg.DeriveAgentSessionContextForOrigin(caller.ID, workspaceID, originKind, originRef)
 	default:
-		return taskpkg.ActorContext{}, fmt.Errorf("%w: Goal caller kind is invalid", taskpkg.ErrValidation)
+		return actorpkg.Context{}, fmt.Errorf("%w: Goal caller kind is invalid", actorpkg.ErrValidation)
 	}
 }
 

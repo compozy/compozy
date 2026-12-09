@@ -142,17 +142,15 @@ func buildUpgradeFixtureDirtyPost00152(t *testing.T, homeDir string) upgradeFixt
 	)
 
 	return upgradeFixtureDirtyPost00152{
-		upgradeFixtureHome: upgradeFixtureHome{
-			HomeDir:         homeDir,
-			DBPath:          dbPath,
-			TelemetryDBPath: telemetryPath,
-			SourceVersion:   198,
-			Workspaces: map[string]string{
-				"ws-dirty-alpha": wsAlphaRoot,
-				"ws-dirty-beta":  wsBetaRoot,
-			},
-			Profiles: []string{store.DefaultProfileID, upgradeFixtureSecondaryProfileID},
+		HomeDir:         homeDir,
+		DBPath:          dbPath,
+		TelemetryDBPath: telemetryPath,
+		SourceVersion:   198,
+		Workspaces: map[string]string{
+			"ws-dirty-alpha": wsAlphaRoot,
+			"ws-dirty-beta":  wsBetaRoot,
 		},
+		Profiles:             []string{store.DefaultProfileID, upgradeFixtureSecondaryProfileID},
 		CostRepairSessionID:  "sess-dirty-cost-repair",
 		CostRepairDay:        costDay,
 		ExpectedRepairedCost: 3.0,
@@ -242,21 +240,19 @@ func buildUpgradeFixturePre00152(t *testing.T, homeDir string) upgradeFixturePre
 	)
 
 	return upgradeFixturePre00152{
-		upgradeFixtureHome: upgradeFixtureHome{
-			HomeDir:         homeDir,
-			DBPath:          dbPath,
-			ClientStatePath: clientStatePath,
-			SourceVersion:   150,
-			Workspaces: map[string]string{
-				"ws-home-legacy": homeDir,
-				"ws-proj-legacy": wsProjRoot,
-			},
-			Profiles: []string{
-				store.DefaultProfileID,
-				upgradeFixturePre152JournalOnlyProfileID,
-				upgradeFixturePre152UserJournalProfileID,
-				upgradeFixturePre152LayoutOnlyProfileID,
-			},
+		HomeDir:         homeDir,
+		DBPath:          dbPath,
+		ClientStatePath: clientStatePath,
+		SourceVersion:   150,
+		Workspaces: map[string]string{
+			"ws-home-legacy": homeDir,
+			"ws-proj-legacy": wsProjRoot,
+		},
+		Profiles: []string{
+			store.DefaultProfileID,
+			upgradeFixturePre152JournalOnlyProfileID,
+			upgradeFixturePre152UserJournalProfileID,
+			upgradeFixturePre152LayoutOnlyProfileID,
 		},
 		HomeWorkspaceID:      "ws-home-legacy",
 		ProjectWorkspaceID:   "ws-proj-legacy",
@@ -340,15 +336,13 @@ func buildUpgradeFixturePre00190(t *testing.T, homeDir string) upgradeFixturePre
 	)
 
 	return upgradeFixturePre00190{
-		upgradeFixtureHome: upgradeFixtureHome{
-			HomeDir:       homeDir,
-			DBPath:        dbPath,
-			SourceVersion: 189,
-			Workspaces: map[string]string{
-				"ws-pre190": wsRoot,
-			},
-			Profiles: []string{store.DefaultProfileID},
+		HomeDir:       homeDir,
+		DBPath:        dbPath,
+		SourceVersion: 189,
+		Workspaces: map[string]string{
+			"ws-pre190": wsRoot,
 		},
+		Profiles:             []string{store.DefaultProfileID},
 		WorkspaceID:          "ws-pre190",
 		LoopRunID:            "lr-pre190",
 		CostRepairSessionID:  "sess-pre190-cost",

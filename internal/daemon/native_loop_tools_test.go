@@ -11,15 +11,16 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	apitest "github.com/compozy/compozy/internal/api/testutil"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	goalpkg "github.com/compozy/compozy/internal/loop/goal"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -81,8 +82,8 @@ func TestDaemonNativeLoopTools(t *testing.T) {
 		if capturedWorkspaceID != "ws-alpha" || capturedTargetID != "sess-child" {
 			t.Fatalf("Goal target = %s/%s, want ws-alpha/sess-child", capturedWorkspaceID, capturedTargetID)
 		}
-		if capturedCaller.Kind != string(taskpkg.ActorKindAgentSession) || capturedCaller.ID != "sess-alpha" ||
-			capturedCaller.Source != string(taskpkg.OriginKindAgentSession) {
+		if capturedCaller.Kind != string(actorpkg.KindAgentSession) || capturedCaller.ID != "sess-alpha" ||
+			capturedCaller.Source != string(actorpkg.OriginKindAgentSession) {
 			t.Fatalf("Goal caller = %#v", capturedCaller)
 		}
 		if capturedCommand.Verb != session.GoalCommandVerbReplace || capturedCommand.ExpectedRunID != "run-current" ||
@@ -456,7 +457,7 @@ func TestDaemonNativeLoopTools(t *testing.T) {
 								string,
 								string,
 								contract.ApproveLoopRunRequest,
-								taskpkg.ActorContext,
+								actorpkg.Context,
 							) error {
 								return domainErr
 							},
@@ -559,7 +560,7 @@ func TestDaemonNativeLoopTools(t *testing.T) {
 				runID string,
 				nodeID string,
 				req contract.LoopNodePauseRequest,
-				_ taskpkg.ActorContext,
+				_ actorpkg.Context,
 			) (contract.LoopMutationResponse, error) {
 				calls = append(calls, "node.pause")
 				if workspaceID != "ws-alpha" || runID != "run-1" || nodeID != "approval" ||
@@ -574,7 +575,7 @@ func TestDaemonNativeLoopTools(t *testing.T) {
 				runID string,
 				nodeID string,
 				req contract.LoopNodeResumeRequest,
-				_ taskpkg.ActorContext,
+				_ actorpkg.Context,
 			) (contract.LoopMutationResponse, error) {
 				calls = append(calls, "node.resume")
 				validPayload := string(req.Payload) == `{"approved":true}`
@@ -656,11 +657,11 @@ func TestDaemonNativeLoopTools(t *testing.T) {
 
 		loopSvc := &nativeLoopServiceStub{amendLoopNodeFn: func(
 			_ context.Context, workspaceID, runID, nodeID string,
-			req contract.LoopNodeAmendRequest, actor taskpkg.ActorContext,
+			req contract.LoopNodeAmendRequest, actor actorpkg.Context,
 		) (contract.LoopNodeAmendResponse, error) {
 			if workspaceID != "ws-alpha" || runID != "run-1" || nodeID != "repair" ||
 				req.ItemIndex != 3 || string(req.Payload) != `{"value":"fixed"}` ||
-				actor.Actor.Kind.Normalize() != taskpkg.ActorKindAgentSession {
+				actor.Actor.Kind.Normalize() != actorpkg.KindAgentSession {
 				t.Fatalf("AmendLoopNode request = %s/%s/%s %#v actor=%#v", workspaceID, runID, nodeID, req, actor)
 			}
 			return contract.LoopNodeAmendResponse{OK: true, Amendment: contract.LoopNodeAmendmentPayload{
@@ -695,7 +696,7 @@ func TestDaemonNativeLoopTools(t *testing.T) {
 		t.Parallel()
 
 		var capturedStartKind dsl.StartKind
-		var capturedActor taskpkg.ActorContext
+		var capturedActor actorpkg.Context
 		var capturedDry bool
 		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
 			Sessions: nativeTestSessionManager("ws-alpha", "profile-marketing"),
@@ -776,7 +777,7 @@ func TestDaemonNativeLoopTools(t *testing.T) {
 		if capturedStartKind != dsl.StartNativeTool {
 			t.Fatalf("startKind = %q, want native_tool", capturedStartKind)
 		}
-		if capturedActor.Actor.Kind != taskpkg.ActorKindAgentSession || capturedActor.Actor.Ref != "sess-caller" {
+		if capturedActor.Actor.Kind != actorpkg.KindAgentSession || capturedActor.Actor.Ref != "sess-caller" {
 			t.Fatalf("actor = %#v, want agent session sess-caller", capturedActor.Actor)
 		}
 		if !capturedDry {
@@ -1090,6 +1091,7 @@ func TestDaemonNativeLoopTools(t *testing.T) {
 						_ context.Context,
 						workspaceID string,
 						_ string,
+						_ actorpkg.ReadScope,
 					) (contract.LoopRunResponse, error) {
 						capturedWorkspaceID = workspaceID
 						return contract.LoopRunResponse{
@@ -1187,9 +1189,9 @@ func TestDaemonNativeLoopTools(t *testing.T) {
 			Sessions: nativeTestSessionManager("ws-alpha"),
 			Loops: func() core.LoopService {
 				return &nativeLoopServiceStub{
-					approveLoopRunFn: func(context.Context, string, string, contract.ApproveLoopRunRequest, taskpkg.ActorContext) error {
+					approveLoopRunFn: func(context.Context, string, string, contract.ApproveLoopRunRequest, actorpkg.Context) error {
 						approveCalled = true
-						return taskpkg.ErrPermissionDenied
+						return actorpkg.ErrPermissionDenied
 					},
 				}
 			},
@@ -1393,7 +1395,7 @@ func TestDaemonNativeLoopTools(t *testing.T) {
 			captured.Evidence != "waiting on release approval" {
 			t.Fatalf("RecordGoalReport request = %#v", captured)
 		}
-		if captured.ActorKind != string(taskpkg.ActorKindAgentSession) || captured.ActorID != "session-bound" {
+		if captured.ActorKind != string(actorpkg.KindAgentSession) || captured.ActorID != "session-bound" {
 			t.Fatalf("RecordGoalReport actor = %s/%s", captured.ActorKind, captured.ActorID)
 		}
 		requireNativeStructuredContains(t, result, []byte(`"prompt_id":"prompt-current"`))
@@ -1522,7 +1524,7 @@ func nativeLoopNodeMutationRecorder(
 	string,
 	string,
 	contract.LoopNodeMutationRequest,
-	taskpkg.ActorContext,
+	actorpkg.Context,
 ) (contract.LoopMutationResponse, error) {
 	t.Helper()
 	return func(
@@ -1531,7 +1533,7 @@ func nativeLoopNodeMutationRecorder(
 		runID string,
 		nodeID string,
 		req contract.LoopNodeMutationRequest,
-		_ taskpkg.ActorContext,
+		_ actorpkg.Context,
 	) (contract.LoopMutationResponse, error) {
 		*calls = append(*calls, name)
 		if workspaceID != "ws-alpha" || runID != "run-1" || nodeID != "approval" || req.Reason != "inspect" {
@@ -1542,7 +1544,7 @@ func nativeLoopNodeMutationRecorder(
 }
 
 type nativeLoopServiceStub struct {
-	getLoopRequestFn       func(context.Context, string, string, int, string, int) (contract.LoopRequestPayload, error)
+	getLoopRequestFn       func(context.Context, string, string, int, string, int, actorpkg.ReadScope) (contract.LoopRequestPayload, error)
 	listLoopRequestsFn     func(context.Context, string, core.LoopRequestListQuery) (contract.LoopRequestsResponse, error)
 	listLoopsFn            func(context.Context, string, looppkg.CatalogQuery) (contract.LoopsResponse, error)
 	createLoopFn           func(context.Context, string, contract.CreateLoopRequest) (contract.LoopResponse, error)
@@ -1554,7 +1556,14 @@ type nativeLoopServiceStub struct {
 	getLoopConfigFn        func(context.Context, string, string) (contract.LoopConfigResponse, error)
 	putLoopConfigFn        func(context.Context, string, string, contract.PutLoopConfigRequest) (contract.LoopConfigResponse, error)
 	listLoopRunsFn         func(context.Context, string, core.LoopRunListQuery) (contract.LoopRunsResponse, error)
-	getLoopRunFn           func(context.Context, string, string) (contract.LoopRunResponse, error)
+	getLoopRunFn           func(context.Context, string, string, actorpkg.ReadScope) (contract.LoopRunResponse, error)
+	diffLoopRunFn          func(context.Context, string, string, looppkg.DiffQuery) (contract.LoopDiffResponse, error)
+	listLoopExecutionsFn   func(context.Context, execution.Query) (execution.List, error)
+	getLoopExecutionFn     func(context.Context, execution.Key) (execution.Execution, error)
+	readLoopExecResultFn   func(context.Context, execution.Key, int64, int64) (execution.ResultPage, error)
+	bulkRequeueLoopNodesFn func(context.Context, string, string, contract.LoopBulkNodeReasonRequest, actorpkg.Context) (contract.LoopBulkNodeResponse, error)
+	bulkCancelLoopNodesFn  func(context.Context, string, string, contract.LoopBulkNodeReasonRequest, actorpkg.Context) (contract.LoopBulkNodeResponse, error)
+	bulkAmendLoopNodesFn   func(context.Context, string, string, contract.LoopBulkNodeAmendRequest, actorpkg.Context) (contract.LoopBulkNodeResponse, error)
 	getSessionGoalFn       func(context.Context, string, string) (*session.GoalSnapshot, error)
 	goalCommandFn          func(context.Context, string, string, session.PromptCaller, session.GoalCommand) (session.GoalDispatchDecision, error)
 	listGoalTurnsFn        func(context.Context, string, string, core.GoalTurnListQuery) (session.GoalTurnPage, error)
@@ -1568,14 +1577,14 @@ type nativeLoopServiceStub struct {
 	cancelLoopRunFn                func(context.Context, string, string) (contract.LoopMutationResponse, error)
 	pauseLoopRunFn                 func(context.Context, string, string) error
 	resumeLoopRunFn                func(context.Context, string, string) error
-	approveLoopRunFn               func(context.Context, string, string, contract.ApproveLoopRunRequest, taskpkg.ActorContext) error
+	approveLoopRunFn               func(context.Context, string, string, contract.ApproveLoopRunRequest, actorpkg.Context) error
 	listLoopRunEventsFn            func(context.Context, string, string, int64, store.ReadScope) ([]contract.LoopRunEventPayload, error)
 	listLoopNodesFn                func(context.Context, string, core.LoopNodeListQuery) (contract.LoopNodeInventoryResponse, error)
-	pauseLoopNodeFn                func(context.Context, string, string, string, contract.LoopNodePauseRequest, taskpkg.ActorContext) (contract.LoopMutationResponse, error)
-	resumeLoopNodeFn               func(context.Context, string, string, string, contract.LoopNodeResumeRequest, taskpkg.ActorContext) (contract.LoopMutationResponse, error)
-	cancelLoopNodeFn               func(context.Context, string, string, string, contract.LoopNodeMutationRequest, taskpkg.ActorContext) (contract.LoopMutationResponse, error)
-	requeueLoopNodeFn              func(context.Context, string, string, string, contract.LoopNodeMutationRequest, taskpkg.ActorContext) (contract.LoopMutationResponse, error)
-	amendLoopNodeFn                func(context.Context, string, string, string, contract.LoopNodeAmendRequest, taskpkg.ActorContext) (contract.LoopNodeAmendResponse, error)
+	pauseLoopNodeFn                func(context.Context, string, string, string, contract.LoopNodePauseRequest, actorpkg.Context) (contract.LoopMutationResponse, error)
+	resumeLoopNodeFn               func(context.Context, string, string, string, contract.LoopNodeResumeRequest, actorpkg.Context) (contract.LoopMutationResponse, error)
+	cancelLoopNodeFn               func(context.Context, string, string, string, contract.LoopNodeMutationRequest, actorpkg.Context) (contract.LoopMutationResponse, error)
+	requeueLoopNodeFn              func(context.Context, string, string, string, contract.LoopNodeMutationRequest, actorpkg.Context) (contract.LoopMutationResponse, error)
+	amendLoopNodeFn                func(context.Context, string, string, string, contract.LoopNodeAmendRequest, actorpkg.Context) (contract.LoopNodeAmendResponse, error)
 }
 
 var _ core.LoopService = (*nativeLoopServiceStub)(nil)
@@ -1854,27 +1863,102 @@ func (s *nativeLoopServiceStub) GetLoopRun(
 	ctx context.Context,
 	workspaceID string,
 	runID string,
+	readScope actorpkg.ReadScope,
 ) (contract.LoopRunResponse, error) {
 	if s.getLoopRunFn != nil {
-		return s.getLoopRunFn(ctx, workspaceID, runID)
+		return s.getLoopRunFn(ctx, workspaceID, runID, readScope)
 	}
 	return contract.LoopRunResponse{}, errors.New("unexpected GetLoopRun call")
 }
 
 func (s *nativeLoopServiceStub) DiffLoopRun(
-	context.Context, string, string, looppkg.DiffQuery,
+	ctx context.Context, workspaceID, runID string, query looppkg.DiffQuery,
 ) (contract.LoopDiffResponse, error) {
+	if s.diffLoopRunFn != nil {
+		return s.diffLoopRunFn(ctx, workspaceID, runID, query)
+	}
 	return contract.LoopDiffResponse{}, errors.New("unexpected DiffLoopRun call")
 }
 
+func (s *nativeLoopServiceStub) ListLoopExecutions(
+	ctx context.Context,
+	query execution.Query,
+) (execution.List, error) {
+	if s.listLoopExecutionsFn != nil {
+		return s.listLoopExecutionsFn(ctx, query)
+	}
+	return execution.List{}, errors.New("unexpected ListLoopExecutions call")
+}
+
+func (s *nativeLoopServiceStub) GetLoopExecution(
+	ctx context.Context,
+	key execution.Key,
+) (execution.Execution, error) {
+	if s.getLoopExecutionFn != nil {
+		return s.getLoopExecutionFn(ctx, key)
+	}
+	return execution.Execution{}, errors.New("unexpected GetLoopExecution call")
+}
+
+func (s *nativeLoopServiceStub) ReadLoopExecutionResult(
+	ctx context.Context,
+	key execution.Key,
+	offset int64,
+	limit int64,
+) (execution.ResultPage, error) {
+	if s.readLoopExecResultFn != nil {
+		return s.readLoopExecResultFn(ctx, key, offset, limit)
+	}
+	return execution.ResultPage{}, errors.New("unexpected ReadLoopExecutionResult call")
+}
+
+func (s *nativeLoopServiceStub) BulkRequeueLoopNodes(
+	ctx context.Context,
+	workspaceID string,
+	runID string,
+	req contract.LoopBulkNodeReasonRequest,
+	actor actorpkg.Context,
+) (contract.LoopBulkNodeResponse, error) {
+	if s.bulkRequeueLoopNodesFn != nil {
+		return s.bulkRequeueLoopNodesFn(ctx, workspaceID, runID, req, actor)
+	}
+	return contract.LoopBulkNodeResponse{}, errors.New("unexpected BulkRequeueLoopNodes call")
+}
+
+func (s *nativeLoopServiceStub) BulkCancelLoopNodes(
+	ctx context.Context,
+	workspaceID string,
+	runID string,
+	req contract.LoopBulkNodeReasonRequest,
+	actor actorpkg.Context,
+) (contract.LoopBulkNodeResponse, error) {
+	if s.bulkCancelLoopNodesFn != nil {
+		return s.bulkCancelLoopNodesFn(ctx, workspaceID, runID, req, actor)
+	}
+	return contract.LoopBulkNodeResponse{}, errors.New("unexpected BulkCancelLoopNodes call")
+}
+
+func (s *nativeLoopServiceStub) BulkAmendLoopNodes(
+	ctx context.Context,
+	workspaceID string,
+	runID string,
+	req contract.LoopBulkNodeAmendRequest,
+	actor actorpkg.Context,
+) (contract.LoopBulkNodeResponse, error) {
+	if s.bulkAmendLoopNodesFn != nil {
+		return s.bulkAmendLoopNodesFn(ctx, workspaceID, runID, req, actor)
+	}
+	return contract.LoopBulkNodeResponse{}, errors.New("unexpected BulkAmendLoopNodes call")
+}
+
 func (s *nativeLoopServiceStub) RerunLoopRun(
-	context.Context, string, string, contract.RerunLoopRequest, taskpkg.ActorContext,
+	context.Context, string, string, contract.RerunLoopRequest, actorpkg.Context,
 ) (contract.RerunLoopResponse, error) {
 	return contract.RerunLoopResponse{}, errors.New("unexpected RerunLoopRun call")
 }
 
 func (s *nativeLoopServiceStub) ForkLoopRun(
-	context.Context, string, string, contract.ForkLoopRequest, taskpkg.ActorContext,
+	context.Context, string, string, contract.ForkLoopRequest, actorpkg.Context,
 ) (contract.ForkLoopResponse, error) {
 	return contract.ForkLoopResponse{}, errors.New("unexpected ForkLoopRun call")
 }
@@ -1883,7 +1967,7 @@ func (s *nativeLoopServiceStub) CancelLoopRun(
 	ctx context.Context,
 	workspaceID string,
 	runID string,
-	_ taskpkg.ActorContext,
+	_ actorpkg.Context,
 ) (contract.LoopMutationResponse, error) {
 	if s.cancelLoopRunFn != nil {
 		return s.cancelLoopRunFn(ctx, workspaceID, runID)
@@ -1908,7 +1992,7 @@ func (s *nativeLoopServiceStub) PauseLoopNode(
 	runID string,
 	nodeID string,
 	req contract.LoopNodePauseRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.LoopMutationResponse, error) {
 	if s.pauseLoopNodeFn != nil {
 		return s.pauseLoopNodeFn(ctx, workspaceID, runID, nodeID, req, actor)
@@ -1922,7 +2006,7 @@ func (s *nativeLoopServiceStub) ResumeLoopNode(
 	runID string,
 	nodeID string,
 	req contract.LoopNodeResumeRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.LoopMutationResponse, error) {
 	if s.resumeLoopNodeFn != nil {
 		return s.resumeLoopNodeFn(ctx, workspaceID, runID, nodeID, req, actor)
@@ -1936,7 +2020,7 @@ func (s *nativeLoopServiceStub) CancelLoopNode(
 	runID string,
 	nodeID string,
 	req contract.LoopNodeMutationRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.LoopMutationResponse, error) {
 	if s.cancelLoopNodeFn != nil {
 		return s.cancelLoopNodeFn(ctx, workspaceID, runID, nodeID, req, actor)
@@ -1950,7 +2034,7 @@ func (s *nativeLoopServiceStub) RequeueLoopNode(
 	runID string,
 	nodeID string,
 	req contract.LoopNodeMutationRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.LoopMutationResponse, error) {
 	if s.requeueLoopNodeFn != nil {
 		return s.requeueLoopNodeFn(ctx, workspaceID, runID, nodeID, req, actor)
@@ -1962,7 +2046,7 @@ func (s *nativeLoopServiceStub) PauseLoopRun(
 	ctx context.Context,
 	workspaceID string,
 	runID string,
-	_ taskpkg.ActorContext,
+	_ actorpkg.Context,
 ) error {
 	if s.pauseLoopRunFn != nil {
 		return s.pauseLoopRunFn(ctx, workspaceID, runID)
@@ -1974,7 +2058,7 @@ func (s *nativeLoopServiceStub) ResumeLoopRun(
 	ctx context.Context,
 	workspaceID string,
 	runID string,
-	_ taskpkg.ActorContext,
+	_ actorpkg.Context,
 ) error {
 	if s.resumeLoopRunFn != nil {
 		return s.resumeLoopRunFn(ctx, workspaceID, runID)
@@ -1987,7 +2071,7 @@ func (s *nativeLoopServiceStub) ApproveLoopRun(
 	workspaceID string,
 	runID string,
 	req contract.ApproveLoopRunRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) error {
 	if s.approveLoopRunFn != nil {
 		return s.approveLoopRunFn(ctx, workspaceID, runID, req, actor)
@@ -2012,9 +2096,10 @@ func (s *nativeLoopServiceStub) GetLoopRequest(
 	generation int,
 	node string,
 	item int,
+	readScope actorpkg.ReadScope,
 ) (contract.LoopRequestPayload, error) {
 	if s.getLoopRequestFn != nil {
-		return s.getLoopRequestFn(ctx, workspace, run, generation, node, item)
+		return s.getLoopRequestFn(ctx, workspace, run, generation, node, item, readScope)
 	}
 	return contract.LoopRequestPayload{}, errors.New("unexpected GetLoopRequest call")
 }
@@ -2025,7 +2110,7 @@ func (s *nativeLoopServiceStub) RespondLoopRequest(
 	string,
 	string,
 	contract.RespondLoopRequest,
-	taskpkg.ActorContext,
+	actorpkg.Context,
 ) (contract.RespondLoopRequestResponse, error) {
 	return contract.RespondLoopRequestResponse{}, errors.New("unexpected RespondLoopRequest call")
 }
@@ -2036,7 +2121,7 @@ func (s *nativeLoopServiceStub) AmendLoopNode(
 	runID string,
 	nodeID string,
 	req contract.LoopNodeAmendRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.LoopNodeAmendResponse, error) {
 	if s.amendLoopNodeFn != nil {
 		return s.amendLoopNodeFn(ctx, workspaceID, runID, nodeID, req, actor)

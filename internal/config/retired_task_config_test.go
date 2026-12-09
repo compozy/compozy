@@ -105,14 +105,18 @@ func TestRetiredTaskConfig(t *testing.T) {
 	t.Run("Should extract legacy cap directly from raw TOML", func(t *testing.T) {
 		t.Parallel()
 
-		val, err := extractLegacyMaxActiveRunsFromTOML([]byte("[task.orchestration]\nmax_active_runs_per_workspace = 0\n"))
+		val, err := extractLegacyMaxActiveRunsFromTOML(
+			[]byte("[task.orchestration]\nmax_active_runs_per_workspace = 0\n"),
+		)
 		if err != nil {
 			t.Fatalf("extractLegacyMaxActiveRunsFromTOML() error = %v", err)
 		}
 		if val == nil || *val != 0 {
 			t.Fatalf("extractLegacyMaxActiveRunsFromTOML() = %v, want 0", val)
 		}
-		absent, err := extractLegacyMaxActiveRunsFromTOML([]byte("[loops]\nmax_active_executions_per_workspace = 4\n"))
+		absent, err := extractLegacyMaxActiveRunsFromTOML(
+			[]byte("[loops]\nmax_active_executions_per_workspace = 4\n"),
+		)
 		if err != nil {
 			t.Fatalf("extractLegacyMaxActiveRunsFromTOML(absent) error = %v", err)
 		}

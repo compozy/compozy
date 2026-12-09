@@ -538,8 +538,8 @@ func TestClientGeneratedOperations(t *testing.T) {
 		name, wire string
 		target     any
 	}{
-		{"task status", `"running"`, new(TaskRunStatus)},
-		{"run kind", `"worker"`, new(RunKind)},
+		{"execution status", `"running"`, new(ExecutionStatus)},
+		{"execution kind", `"worker"`, new(Kind)},
 		{"percent threshold", `"66%"`, new(StrategyThreshold)},
 		{"count threshold", `{"count":2}`, new(StrategyThreshold)},
 		{"strategy shorthand", `"all"`, new(StrategySpec)},

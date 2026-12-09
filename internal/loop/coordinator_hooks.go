@@ -5,24 +5,24 @@ import (
 	"strings"
 
 	hookspkg "github.com/compozy/compozy/internal/hooks"
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 const coordinatorGateStatusEvaluated = "evaluated"
 
 func (r *CoordinatorRunner) dispatchGenerationPre(
 	ctx context.Context,
-	taskRun task.Run,
+	exec execution.Execution,
 	run Run,
 	intent GenerationIntent,
-) (bool, task.CoordinatorCompletionPlan) {
+) (bool, CoordinatorCompletionPlan) {
 	if r.hooks == nil {
-		return false, task.CoordinatorCompletionPlan{}
+		return false, CoordinatorCompletionPlan{}
 	}
 	payload := hookspkg.LoopGenerationPrePayload{
 		Event:            hookspkg.HookLoopGenerationPre,
 		Timestamp:        r.now().UTC(),
-		LoopContext:      coordinatorLoopContext(taskRun, run, int(intent.Generation)),
+		LoopContext:      coordinatorLoopContext(exec, run, int(intent.Generation)),
 		Origin:           hookspkg.LoopGenerationOrigin(intent.Origin),
 		ParentGeneration: intent.ParentGeneration,
 		Status:           string(run.Status),
@@ -44,12 +44,12 @@ func (r *CoordinatorRunner) dispatchGenerationPre(
 			"error", err,
 		)
 	}
-	return false, task.CoordinatorCompletionPlan{}
+	return false, CoordinatorCompletionPlan{}
 }
 
 func (r *CoordinatorRunner) dispatchGenerationPost(
 	ctx context.Context,
-	taskRun task.Run,
+	exec execution.Execution,
 	run Run,
 	intent GenerationIntent,
 ) {
@@ -59,7 +59,7 @@ func (r *CoordinatorRunner) dispatchGenerationPost(
 	payload := hookspkg.LoopGenerationPostPayload{
 		Event:            hookspkg.HookLoopGenerationPost,
 		Timestamp:        r.now().UTC(),
-		LoopContext:      coordinatorLoopContext(taskRun, run, int(intent.Generation)),
+		LoopContext:      coordinatorLoopContext(exec, run, int(intent.Generation)),
 		Origin:           hookspkg.LoopGenerationOrigin(intent.Origin),
 		ParentGeneration: intent.ParentGeneration,
 		Status:           "planned",
@@ -81,10 +81,10 @@ func (r *CoordinatorRunner) dispatchGenerationPost(
 
 func (r *CoordinatorRunner) dispatchGateHooks(
 	ctx context.Context,
-	taskRun task.Run,
+	exec execution.Execution,
 	run Run,
-	plan task.CoordinatorCompletionPlan,
-) task.CoordinatorCompletionPlan {
+	plan CoordinatorCompletionPlan,
+) CoordinatorCompletionPlan {
 	if r.hooks == nil {
 		return plan
 	}
@@ -108,10 +108,10 @@ func (r *CoordinatorRunner) dispatchGateHooks(
 	}
 	hookCtx, cancel := loopPostCommitContext(ctx)
 	defer cancel()
-	var deniedTerminal *task.CoordinatorTerminal
+	var deniedTerminal *CoordinatorTerminal
 	for _, verdict := range payload.Verdicts {
 		pre := r.loopGateHookPayload(
-			taskRun,
+			exec,
 			run,
 			plan,
 			hookspkg.HookLoopGatePre,
@@ -132,7 +132,7 @@ func (r *CoordinatorRunner) dispatchGateHooks(
 	}
 	for _, verdict := range payload.Verdicts {
 		post := r.loopGateHookPayload(
-			taskRun,
+			exec,
 			run,
 			plan,
 			hookspkg.HookLoopGatePost,
@@ -149,9 +149,9 @@ func (r *CoordinatorRunner) dispatchGateHooks(
 }
 
 func (r *CoordinatorRunner) loopGateHookPayload(
-	taskRun task.Run,
+	exec execution.Execution,
 	run Run,
-	plan task.CoordinatorCompletionPlan,
+	plan CoordinatorCompletionPlan,
 	event hookspkg.HookEvent,
 	gateID string,
 	outcome string,
@@ -161,7 +161,7 @@ func (r *CoordinatorRunner) loopGateHookPayload(
 	status, reasonCode := loopGateHookPlanState(plan)
 	return hookspkg.LoopGatePayload{
 		Event: event, Timestamp: r.now().UTC(),
-		LoopContext:    coordinatorLoopContext(taskRun, run, plan.Snapshot.Generation),
+		LoopContext:    coordinatorLoopContext(exec, run, plan.Snapshot.Generation),
 		GateID:         gateID,
 		Outcome:        outcome,
 		Score:          cloneFloat64(score),
@@ -171,7 +171,7 @@ func (r *CoordinatorRunner) loopGateHookPayload(
 	}
 }
 
-func loopGateHookPlanState(plan task.CoordinatorCompletionPlan) (string, string) {
+func loopGateHookPlanState(plan CoordinatorCompletionPlan) (string, string) {
 	if plan.Terminal == nil {
 		return coordinatorGateStatusEvaluated, ""
 	}
@@ -201,9 +201,9 @@ func deniedGenerationPlan(
 	generation int,
 	status Status,
 	reason string,
-) task.CoordinatorCompletionPlan {
-	return task.CoordinatorCompletionPlan{
-		Snapshot: task.GenerationSnapshot{
+) CoordinatorCompletionPlan {
+	return CoordinatorCompletionPlan{
+		Snapshot: GenerationSnapshot{
 			LoopRunID:  string(run.ID),
 			Generation: generation,
 			Payload:    GenerationSnapshotPayload{},
@@ -212,8 +212,8 @@ func deniedGenerationPlan(
 	}
 }
 
-func deniedCoordinatorTerminal(status Status, reason string) *task.CoordinatorTerminal {
-	terminal := &task.CoordinatorTerminal{
+func deniedCoordinatorTerminal(status Status, reason string) *CoordinatorTerminal {
+	terminal := &CoordinatorTerminal{
 		Status:     string(status),
 		Cause:      string(TransitionCauseContract),
 		ReasonCode: "hook_denied",
@@ -224,19 +224,19 @@ func deniedCoordinatorTerminal(status Status, reason string) *task.CoordinatorTe
 	return terminal
 }
 
-func coordinatorLoopContext(taskRun task.Run, run Run, generation int) hookspkg.LoopContext {
+func coordinatorLoopContext(exec execution.Execution, run Run, generation int) hookspkg.LoopContext {
 	return hookspkg.LoopContext{
+		ExecutionID:     strings.TrimSpace(exec.ID),
 		ProfileID:       strings.TrimSpace(run.ProfileID),
 		LoopRunID:       string(run.ID),
 		ParentLoopRunID: string(run.ParentLoopRunID),
 		WorkspaceID:     string(run.WorkspaceID),
 		LoopName:        strings.TrimSpace(run.LoopName),
 		Generation:      generation,
-		TaskID:          strings.TrimSpace(taskRun.TaskID),
-		RunID:           strings.TrimSpace(taskRun.ID),
-		RunKind:         taskRun.RunKind.Normalize().String(),
-		SessionID:       strings.TrimSpace(taskRun.SessionID),
-		OriginKind:      string(taskRun.Origin.Kind.Normalize()),
-		OriginRef:       strings.TrimSpace(taskRun.Origin.Ref),
+		RunID:           strings.TrimSpace(exec.ID),
+		RunKind:         string(exec.Kind.Normalize()),
+		SessionID:       strings.TrimSpace(exec.SessionID),
+		OriginKind:      string(exec.Origin.Kind.Normalize()),
+		OriginRef:       strings.TrimSpace(exec.Origin.Ref),
 	}
 }

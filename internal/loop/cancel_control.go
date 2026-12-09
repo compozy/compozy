@@ -6,7 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/compozy/compozy/internal/task"
+	actorpkg "github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 // CancellationMutation is the durable first-writer command for a Run or node.
@@ -16,7 +17,7 @@ type CancellationMutation struct {
 	NodeID      NodeID
 	ItemIndex   *int
 	Reason      string
-	Actor       task.ActorContext
+	Actor       actorpkg.Context
 	RequestedAt time.Time
 	Effects     []RenderedEffectIntent
 }
@@ -43,7 +44,7 @@ func (m CancellationMutation) Validate(nodeRequired bool) error {
 // CancellationResult returns committed truth plus exact post-commit process identities.
 type CancellationResult struct {
 	Run                 Run
-	Coordinator         *task.Run
+	Coordinator         *execution.Execution
 	SessionIDs          []string
 	RevokedPromptLeases []GoalPromptLease
 	Terminal            bool

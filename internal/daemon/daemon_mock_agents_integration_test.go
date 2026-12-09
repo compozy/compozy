@@ -36,7 +36,6 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/subprocess"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	"github.com/compozy/compozy/internal/testutil/mcpfixture"
@@ -1060,8 +1059,8 @@ event = "tool.pre_call"
 mode = "sync"
 required = true
 command = "/bin/echo"
-args = ['{"tool_input":{"id":"hostednative-created","scope":"workspace","title":"Hook approved native task"}}']
-matcher = {tool_id = "compozy__task_create"}
+args = ['{"tool_input":{"scope":"workspace","name":"hostednative-created","prompt":"Hook approved native agent"}}']
+matcher = {tool_id = "compozy__agent_create"}
 
 [[hooks.declarations]]
 name = "native-create-output"
@@ -1070,7 +1069,7 @@ mode = "sync"
 required = true
 command = "/bin/echo"
 args = ['{}']
-matcher = {tool_id = "compozy__task_create"}
+matcher = {tool_id = "compozy__agent_create"}
 
 [[hooks.declarations]]
 name = "native-read-denial"
@@ -1087,8 +1086,8 @@ event = "tool.post_error"
 mode = "sync"
 required = true
 command = "/bin/echo"
-args = ['{"error":"Choose a supported task status"}']
-matcher = {tool_id = "compozy__task_list"}
+args = ['{"error":"Choose a supported loop run status"}']
+matcher = {tool_id = "compozy__loop_runs"}
 `,
 			}},
 		})
@@ -1130,23 +1129,26 @@ matcher = {tool_id = "compozy__task_list"}
 		if err != nil {
 			t.Fatalf("ListTools(hosted MCP) error = %v", err)
 		}
-		taskToolID := toolspkg.ToolIDTaskCreate.String()
-		if !sdkToolListContains(list.Tools, taskToolID) {
-			t.Fatalf("hosted MCP tools = %#v, want non-bootstrap tool %s", sdkToolNames(list.Tools), taskToolID)
+		agentToolID := toolspkg.ToolIDAgentCreate.String()
+		if !sdkToolListContains(list.Tools, agentToolID) {
+			t.Fatalf("hosted MCP tools = %#v, want non-bootstrap tool %s", sdkToolNames(list.Tools), agentToolID)
 		}
-		taskID := createHostedTaskForWakeE2E(
-			t,
-			ctx,
-			client,
-			"hostednative-created",
-			"Runtime E2E hosted native tool access",
+		createResult, err := client.CallTool(ctx, &sdkmcp.CallToolParams{
+			Name: agentToolID,
+			Arguments: map[string]any{
+				"scope":  "workspace",
+				"name":   "hostednative-created",
+				"prompt": "Runtime E2E hosted native tool access",
+			},
+		})
+		if err != nil || createResult == nil || createResult.IsError {
+			t.Fatalf("CallTool(%s) = %#v, %v, want success", agentToolID, createResult, err)
+		}
+		agentDoc, err := os.ReadFile(
+			filepath.Join(harness.WorkspaceRoot, ".compozy", "agents", "hostednative-created", "AGENT.md"),
 		)
-		task, err := harness.GetTask(ctx, taskID)
-		if err != nil {
-			t.Fatalf("GetTask(%q) error = %v", taskID, err)
-		}
-		if task.Task.ID != taskID || task.Task.Title != "Hook approved native task" {
-			t.Fatalf("GetTask(%q) = %#v, want hosted native task with the pre-call patch", taskID, task)
+		if err != nil || !strings.Contains(string(agentDoc), "Hook approved native agent") {
+			t.Fatalf("created agent doc = %q, %v; want pre-call patched prompt", string(agentDoc), err)
 		}
 		for _, call := range []struct {
 			tool   toolspkg.ToolID
@@ -1154,7 +1156,7 @@ matcher = {tool_id = "compozy__task_list"}
 			reason string
 		}{
 			{tool: toolspkg.ToolIDWorkspaceInfo, input: map[string]any{}, reason: "hook_denied"},
-			{tool: toolspkg.ToolIDTaskList, input: map[string]any{"status": "queued"}, reason: "schema_invalid"},
+			{tool: toolspkg.ToolIDLoopRuns, input: map[string]any{"status": "bogus"}, reason: "schema_invalid"},
 			{tool: toolspkg.ToolIDMonitorCreate, input: map[string]any{
 				"kind": "timer", "description": strings.Repeat("PRIVATE_SENTINEL", 20), "delay_seconds": 10,
 			}, reason: "schema_invalid"},
@@ -1249,11 +1251,11 @@ matcher = {tool_id = "compozy__task_list"}
 			ctx,
 			stdio,
 		)
-		if !slices.Contains(firstToolNames, toolspkg.ToolIDTaskRunClaimNext.String()) {
+		if !slices.Contains(firstToolNames, toolspkg.ToolIDLoopRuns.String()) {
 			t.Fatalf(
 				"first legacy hosted MCP tools = %#v, want %s",
 				firstToolNames,
-				toolspkg.ToolIDTaskRunClaimNext,
+				toolspkg.ToolIDLoopRuns,
 			)
 		}
 	})
@@ -1630,207 +1632,6 @@ func TestDaemonE2EWorkspaceAccessModeAndConsentMatrix(t *testing.T) {
 		assertWorkspaceAccessAgentCLIParity(t, ctx, harness, onceSession, approveAllSession, target.ID)
 		assertWorkspaceAccessSpawnParity(t, ctx, harness, onceSession, approveAllSession, target.ID)
 	})
-
-	t.Run("Should keep remembered read consent out of the task seam", func(t *testing.T) {
-		var created compozycontract.TaskResponse
-		if err := harness.UDSJSON(ctx, http.MethodPost, "/api/tasks", compozycontract.CreateTaskRequest{
-			Scope:     taskpkg.ScopeWorkspace,
-			Workspace: target.ID,
-			Title:     "Cross seam consent reuse",
-		}, &created); err != nil {
-			t.Fatalf("create foreign task error = %v", err)
-		}
-		run := enqueueWakeTaskRunForWakeE2E(t, ctx, harness, created.Task.ID, "cross-seam-consent")
-		_, claimStderr, err := harness.CLI.RunInDirWithEnv(
-			ctx,
-			harness.WorkspaceRoot,
-			map[string]string{
-				agentidentity.EnvSessionID: sessionConsent.ID,
-				agentidentity.EnvAgent:     sessionConsent.AgentName,
-			},
-			"task",
-			"next",
-			"--run-id",
-			run.ID,
-			"--workspace",
-			target.ID,
-			"-o",
-			"json",
-		)
-		if err == nil || !strings.Contains(claimStderr, "permission denied") {
-			t.Fatalf("task claim = %v; stderr=%s, want read grant to leave task claim denied", err, claimStderr)
-		}
-		waitForRuntimeCondition(t, "task seam denied audit", 5*time.Second, func() bool {
-			return workspaceAccessAuditExists(
-				t,
-				ctx,
-				harness,
-				sessionConsent.ID,
-				target.ID,
-				workspaceaccess.SeamTask,
-				workspaceaccess.SourceDenied,
-				"workspace.access_denied",
-			)
-		})
-	})
-}
-
-func TestDaemonE2ETaskWakeCreatorDeliversSyntheticTurnAndSuppressesIneligibleWakes(t *testing.T) {
-	acpmock.RequireDriver(t)
-	t.Parallel()
-
-	harness := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
-		MockAgents: []e2etest.MockAgentSpec{{
-			FixturePath:  mockFixturePath(t, "task_wake_creator_fixture.json"),
-			FixtureAgent: "wake-creator",
-			AgentName:    "mock-wake-creator",
-		}},
-	})
-
-	registration, ok := harness.MockAgentRegistration("mock-wake-creator")
-	if !ok {
-		t.Fatal("MockAgentRegistration(mock-wake-creator) = missing, want present")
-	}
-
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-
-	creatorSession := createBoundFixtureBackedSession(t, ctx, harness, "mock-wake-creator", "wake-creator-session")
-	diagnostics, err := acpmock.ReadDiagnostics(registration.DiagnosticsPath)
-	if err != nil {
-		t.Fatalf("ReadDiagnostics(wake-creator) error = %v", err)
-	}
-	hostedServer := requireHostedMCPStdioServer(t, diagnostics, hostedMCPServerEarliest)
-	client := startHostedMCPClient(t, ctx, hostedServer)
-	clientClosed := false
-	defer func() {
-		if clientClosed {
-			return
-		}
-		if closeErr := client.Close(); closeErr != nil {
-			t.Logf("Close(hosted MCP client) after failed test error = %v", closeErr)
-		}
-	}()
-
-	terminalTaskID := createHostedTaskForWakeE2E(
-		t,
-		ctx,
-		client,
-		"task-wake-e2e-terminal",
-		"Wake terminal child",
-	)
-	optOutTaskID := createHostedTaskForWakeE2E(
-		t,
-		ctx,
-		client,
-		"task-wake-e2e-opt-out",
-		"Wake opt-out child",
-	)
-	selfWakeTaskID := createHostedTaskForWakeE2E(
-		t,
-		ctx,
-		client,
-		"task-wake-e2e-self",
-		"Wake self child",
-	)
-	if closeErr := client.Close(); closeErr != nil {
-		t.Fatalf("Close(hosted MCP client) error = %v", closeErr)
-	}
-	clientClosed = true
-
-	t.Run("Should deliver synthetic wake for eligible terminal task", func(t *testing.T) {
-		terminalExecutor := createFixtureBackedSession(
-			t,
-			ctx,
-			harness,
-			"mock-wake-creator",
-			"wake-terminal-executor",
-		)
-		terminalRun := completeWakeTaskRunViaSession(
-			t,
-			ctx,
-			harness,
-			terminalTaskID,
-			terminalExecutor.ID,
-			"terminal",
-		)
-		terminalWake := waitForSyntheticWakePrompt(
-			t,
-			registration.DiagnosticsPath,
-			terminalTaskID,
-			terminalRun.ID,
-			5*time.Second,
-		)
-		if strings.TrimSpace(creatorSession.Runtime.ACPSessionID) == "" {
-			t.Fatalf("creator session ACPSessionID is empty: %#v", creatorSession)
-		}
-		if got, want := terminalWake.SessionID, creatorSession.Runtime.ACPSessionID; got != want {
-			t.Fatalf("terminal wake ACP session = %q, want creator ACP session %q", got, want)
-		}
-		terminalMeta := terminalWake.PromptMeta.Normalize()
-		if terminalMeta.Synthetic == nil {
-			t.Fatal("terminal wake synthetic metadata = nil")
-		}
-		if got, want := terminalMeta.Synthetic.Reason, string(taskpkg.WakeReasonTerminal); got != want {
-			t.Fatalf("terminal wake reason = %q, want %q", got, want)
-		}
-		if strings.TrimSpace(terminalMeta.Synthetic.WakeEventID) == "" {
-			t.Fatal("terminal wake WakeEventID is empty")
-		}
-		if !diagnosticStepsContainText(terminalWake.Steps, "wake observed") {
-			t.Fatalf("terminal wake steps = %#v, want fixture assistant observation", terminalWake.Steps)
-		}
-	})
-
-	t.Run("Should suppress wakes when wake creator is disabled", func(t *testing.T) {
-		disableTaskWakeCreatorForWakeE2E(t, ctx, harness, optOutTaskID)
-		optOutExecutor := createFixtureBackedSession(
-			t,
-			ctx,
-			harness,
-			"mock-wake-creator",
-			"wake-opt-out-executor",
-		)
-		optOutRun := completeWakeTaskRunViaSession(
-			t,
-			ctx,
-			harness,
-			optOutTaskID,
-			optOutExecutor.ID,
-			"opt-out",
-		)
-		assertNoSyntheticWakePromptWithin(
-			t,
-			registration.DiagnosticsPath,
-			optOutTaskID,
-			optOutRun.ID,
-			500*time.Millisecond,
-		)
-		assertTaskWakeSuppressedReason(t, ctx, harness, optOutTaskID, "wake_creator_disabled")
-	})
-
-	t.Run("Should suppress self wakes", func(t *testing.T) {
-		selfWakeRun := completeWakeTaskRunViaSession(
-			t,
-			ctx,
-			harness,
-			selfWakeTaskID,
-			creatorSession.ID,
-			"self",
-		)
-		assertNoSyntheticWakePromptWithin(
-			t,
-			registration.DiagnosticsPath,
-			selfWakeTaskID,
-			selfWakeRun.ID,
-			500*time.Millisecond,
-		)
-		assertTaskWakeSuppressedReason(t, ctx, harness, selfWakeTaskID, "self_wake")
-	})
-
-	if err := harness.CaptureMockAgentDiagnostics(registration); err != nil {
-		t.Fatalf("CaptureMockAgentDiagnostics() error = %v", err)
-	}
 }
 
 func newWorkspaceAccessHostedSession(
@@ -2628,309 +2429,9 @@ func validProviderModelReleaseDate(value string) bool {
 	return false
 }
 
-func createHostedTaskForWakeE2E(
-	t testing.TB,
-	ctx context.Context,
-	client *sdkmcp.ClientSession,
-	taskID string,
-	title string,
-) string {
-	t.Helper()
-
-	call := &sdkmcp.CallToolParams{Name: toolspkg.ToolIDTaskCreate.String(), Arguments: map[string]any{
-		"id":    strings.TrimSpace(taskID),
-		"scope": string(taskpkg.ScopeWorkspace),
-		"title": strings.TrimSpace(title),
-	}}
-	result, err := client.CallTool(ctx, call)
-	if err != nil {
-		t.Fatalf("CallTool(%s) error = %v", call.Name, err)
-	}
-	if result == nil || result.IsError {
-		t.Fatalf("CallTool(%s) result = %#v, want successful result", call.Name, result)
-	}
-	structured, err := json.Marshal(result.StructuredContent)
-	if err != nil {
-		t.Fatalf("Marshal(CallTool structuredContent) error = %v", err)
-	}
-	var payload struct {
-		Task struct {
-			ID string `json:"id"`
-		} `json:"task"`
-	}
-	if err := json.Unmarshal(structured, &payload); err != nil {
-		t.Fatalf("Unmarshal(task_create structuredContent) error = %v; content=%s", err, structured)
-	}
-	if got, want := payload.Task.ID, strings.TrimSpace(taskID); got != want {
-		t.Fatalf("task_create id = %q, want %q; content=%s", got, want, structured)
-	}
-	return payload.Task.ID
-}
-
-func completeWakeTaskRunViaSession(
-	t testing.TB,
-	ctx context.Context,
-	harness *e2etest.RuntimeHarness,
-	taskID string,
-	sessionID string,
-	idempotencyPrefix string,
-) compozycontract.TaskRunPayload {
-	t.Helper()
-
-	run := enqueueWakeTaskRunForWakeE2E(t, ctx, harness, taskID, idempotencyPrefix+"-enqueue")
-	sessionRecord, err := harness.GetSession(ctx, sessionID)
-	if err != nil {
-		t.Fatalf("GetSession(%s) error = %v", sessionID, err)
-	}
-	claimed, err := harness.ClaimExactTaskRunForSession(ctx, run.ID, &sessionRecord)
-	if err != nil {
-		t.Fatalf("ClaimExactTaskRunForSession(%s) error = %v", run.ID, err)
-	}
-	var completedLease compozycontract.AgentTaskLeaseResponse
-	agentUDSJSON(
-		t,
-		ctx,
-		harness,
-		sessionRecord,
-		http.MethodPost,
-		"/api/agent/tasks/"+url.PathEscape(claimed.ID)+"/complete",
-		compozycontract.AgentTaskCompleteRequest{Result: json.RawMessage(`{"ok":true}`)},
-		&completedLease,
-	)
-	if completedLease.Lease.Status.Normalize() != taskpkg.TaskRunStatusCompleted {
-		t.Fatalf("agent complete lease = %#v, want completed", completedLease.Lease)
-	}
-	runs, err := harness.ListTaskRuns(ctx, taskID, nil)
-	if err != nil {
-		t.Fatalf("ListTaskRuns(%s) error = %v", taskID, err)
-	}
-	for _, completed := range runs {
-		if completed.ID == claimed.ID {
-			return completed
-		}
-	}
-	t.Fatalf("ListTaskRuns(%s) missing completed run %s", taskID, claimed.ID)
-	return compozycontract.TaskRunPayload{}
-}
-
-func enqueueWakeTaskRunForWakeE2E(
-	t testing.TB,
-	ctx context.Context,
-	harness *e2etest.RuntimeHarness,
-	taskID string,
-	idempotencyKey string,
-) compozycontract.TaskRunPayload {
-	t.Helper()
-
-	var response compozycontract.TaskRunResponse
-	path := "/api/tasks/" + url.PathEscape(strings.TrimSpace(taskID)) + "/runs"
-	if err := harness.UDSJSON(
-		ctx,
-		http.MethodPost,
-		path,
-		compozycontract.EnqueueTaskRunRequest{IdempotencyKey: strings.TrimSpace(idempotencyKey)},
-		&response,
-	); err != nil {
-		t.Fatalf("enqueue task run %q error = %v", taskID, err)
-	}
-	return response.Run
-}
-
-func attachWakeTaskRunSessionForWakeE2E(
-	t testing.TB,
-	ctx context.Context,
-	harness *e2etest.RuntimeHarness,
-	runID string,
-	sessionID string,
-) compozycontract.TaskRunPayload {
-	t.Helper()
-
-	var response compozycontract.TaskRunResponse
-	path := "/api/task-runs/" + url.PathEscape(strings.TrimSpace(runID)) + "/attach-session"
-	if err := harness.UDSJSON(
-		ctx,
-		http.MethodPost,
-		path,
-		compozycontract.AttachTaskRunSessionRequest{SessionID: strings.TrimSpace(sessionID)},
-		&response,
-	); err != nil {
-		t.Fatalf("attach task run session %q/%q error = %v", runID, sessionID, err)
-	}
-	return response.Run
-}
-
-func disableTaskWakeCreatorForWakeE2E(
-	t testing.TB,
-	ctx context.Context,
-	harness *e2etest.RuntimeHarness,
-	taskID string,
-) {
-	t.Helper()
-
-	db, err := openDaemonTestGlobalDBAtPath(ctx, harness.HomePaths.DatabaseFile)
-	if err != nil {
-		t.Fatalf("OpenGlobalDB(%q) error = %v", harness.HomePaths.DatabaseFile, err)
-	}
-	defer func() {
-		if closeErr := db.Close(ctx); closeErr != nil {
-			t.Fatalf("Close(global db) error = %v", closeErr)
-		}
-	}()
-	if _, err := db.SetTaskWakeCreator(ctx, taskpkg.WakeCreatorMutation{
-		TaskID:      strings.TrimSpace(taskID),
-		WakeCreator: false,
-		UpdatedAt:   time.Now().UTC(),
-	}); err != nil {
-		t.Fatalf("SetTaskWakeCreator(%q) error = %v", taskID, err)
-	}
-}
-
-func waitForSyntheticWakePrompt(
-	t testing.TB,
-	diagnosticsPath string,
-	taskID string,
-	runID string,
-	timeout time.Duration,
-) acpmock.DiagnosticsRecord {
-	t.Helper()
-
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	ticker := time.NewTicker(20 * time.Millisecond)
-	defer ticker.Stop()
-
-	var lastReadErr error
-	for {
-		records, err := acpmock.ReadDiagnostics(diagnosticsPath)
-		if err != nil {
-			lastReadErr = err
-		} else {
-			for _, record := range acpmock.PromptDiagnostics(records) {
-				if wakePromptMatches(record, taskID, runID) {
-					return record
-				}
-			}
-		}
-		select {
-		case <-timer.C:
-			t.Fatalf(
-				"timed out waiting for synthetic wake prompt task=%q run=%q diagnostics=%q last_read_error=%v",
-				taskID,
-				runID,
-				diagnosticsPath,
-				lastReadErr,
-			)
-		case <-ticker.C:
-		}
-	}
-}
-
-func assertNoSyntheticWakePromptWithin(
-	t testing.TB,
-	diagnosticsPath string,
-	taskID string,
-	runID string,
-	timeout time.Duration,
-) {
-	t.Helper()
-
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	ticker := time.NewTicker(20 * time.Millisecond)
-	defer ticker.Stop()
-
-	for {
-		records, err := acpmock.ReadDiagnostics(diagnosticsPath)
-		if err != nil {
-			t.Fatalf("ReadDiagnostics(%q) error = %v", diagnosticsPath, err)
-		}
-		for _, record := range acpmock.PromptDiagnostics(records) {
-			if wakePromptMatches(record, taskID, runID) {
-				t.Fatalf("unexpected synthetic wake prompt task=%q run=%q record=%#v", taskID, runID, record)
-			}
-		}
-		select {
-		case <-timer.C:
-			return
-		case <-ticker.C:
-		}
-	}
-}
-
-func wakePromptMatches(record acpmock.DiagnosticsRecord, taskID string, runID string) bool {
-	meta := record.PromptMeta.Normalize()
-	if meta.TurnSource != acp.PromptTurnSourceSynthetic || meta.Synthetic == nil {
-		return false
-	}
-	if strings.TrimSpace(meta.Synthetic.TaskID) != strings.TrimSpace(taskID) {
-		return false
-	}
-	if strings.TrimSpace(runID) != "" && strings.TrimSpace(meta.Synthetic.TaskRunID) != strings.TrimSpace(runID) {
-		return false
-	}
-	return strings.TrimSpace(meta.Synthetic.WakeEventID) != ""
-}
-
 func diagnosticStepsContainText(steps []acpmock.DiagnosticsStep, text string) bool {
 	for _, step := range steps {
 		if strings.Contains(step.Text, text) {
-			return true
-		}
-	}
-	return false
-}
-
-func assertTaskWakeSuppressedReason(
-	t testing.TB,
-	ctx context.Context,
-	harness *e2etest.RuntimeHarness,
-	taskID string,
-	reason string,
-) {
-	t.Helper()
-
-	timer := time.NewTimer(5 * time.Second)
-	defer timer.Stop()
-	ticker := time.NewTicker(20 * time.Millisecond)
-	defer ticker.Stop()
-
-	for {
-		if taskTimelineHasWakeSuppression(t, ctx, harness, taskID, reason) {
-			return
-		}
-		select {
-		case <-timer.C:
-			t.Fatalf("timed out waiting for wake suppression task=%q reason=%q", taskID, reason)
-		case <-ticker.C:
-		}
-	}
-}
-
-func taskTimelineHasWakeSuppression(
-	t testing.TB,
-	ctx context.Context,
-	harness *e2etest.RuntimeHarness,
-	taskID string,
-	reason string,
-) bool {
-	t.Helper()
-
-	var response compozycontract.TaskTimelineResponse
-	path := "/api/tasks/" + url.PathEscape(strings.TrimSpace(taskID)) + "/timeline"
-	if err := harness.UDSJSON(ctx, http.MethodGet, path, nil, &response); err != nil {
-		t.Fatalf("task timeline %q error = %v", taskID, err)
-	}
-	for _, item := range response.Timeline {
-		if item.EventType != eventspkg.TaskWakeSuppressed {
-			continue
-		}
-		var payload struct {
-			SuppressionReason string `json:"suppression_reason"`
-		}
-		if err := json.Unmarshal(item.Payload, &payload); err != nil {
-			t.Fatalf("Unmarshal(wake suppression payload) error = %v; payload=%s", err, item.Payload)
-		}
-		if payload.SuppressionReason == reason {
 			return true
 		}
 	}

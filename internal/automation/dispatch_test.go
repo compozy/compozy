@@ -25,7 +25,6 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
@@ -272,91 +271,31 @@ func TestDispatchGlobalAutomationUsesUserScope(t *testing.T) {
 	})
 }
 
-func TestDispatchTaskBackedJobDelegatesToTaskServiceWithoutSessionRuntime(t *testing.T) {
+func TestDispatchRetiredTaskTargetSkipsWithoutSessionOrRun(t *testing.T) {
 	t.Parallel()
 
 	store := newMemoryRunStore()
 	creator := newRecordingSessionCreator()
-	tasks := newRecordingTaskService()
-	dispatcher := newTestDispatcher(t, creator, store, WithDispatcherTasks(tasks))
+	dispatcher := newTestDispatcher(t, creator, store)
 
-	job := testJob(AutomationScopeWorkspace, "job-task-backed", "ws_alpha")
+	job := testJob(AutomationScopeWorkspace, "job-task-retired", "ws_alpha")
 	job.Task = &JobTaskConfig{
-		Title:       "Review automation findings",
-		Description: "Create a durable review task.",
-		Owner: &taskpkg.Ownership{
-			Kind: taskpkg.OwnerKindAutomation,
-			Ref:  "job-task-backed",
-		},
+		Title:       "Retired automation task",
+		Description: "Must not dispatch.",
 	}
 
 	run, err := dispatcher.Dispatch(testutil.Context(t), DispatchRequest{
 		Kind: DispatchKindSchedule,
 		Job:  &job,
 	})
-	if err != nil {
-		t.Fatalf("Dispatch() error = %v", err)
+	if !errors.Is(err, ErrAutomationTargetRetired) {
+		t.Fatalf("Dispatch() error = %v, want ErrAutomationTargetRetired", err)
 	}
-
+	if run != nil {
+		t.Fatalf("Dispatch() run = %#v, want nil", run)
+	}
 	if got := len(creator.createCalls()); got != 0 {
 		t.Fatalf("len(Create calls) = %d, want 0", got)
-	}
-	if got := len(creator.promptCalls()); got != 0 {
-		t.Fatalf("len(Prompt calls) = %d, want 0", got)
-	}
-	if got := len(creator.stopCalls()); got != 0 {
-		t.Fatalf("len(StopWithCause calls) = %d, want 0", got)
-	}
-	if got, want := run.Status, RunDelegated; got != want {
-		t.Fatalf("run.Status = %q, want %q", got, want)
-	}
-	if got := run.SessionID; got != "" {
-		t.Fatalf("run.SessionID = %q, want empty", got)
-	}
-	if got, want := run.TaskID, "task-1"; got != want {
-		t.Fatalf("run.TaskID = %q, want %q", got, want)
-	}
-	if got, want := run.TaskRunID, "task-run-1"; got != want {
-		t.Fatalf("run.TaskRunID = %q, want %q", got, want)
-	}
-
-	if got, want := len(tasks.createCalls), 1; got != want {
-		t.Fatalf("len(CreateTask calls) = %d, want %d", got, want)
-	}
-	createCall := tasks.createCalls[0]
-	if got, want := createCall.actor.Actor.Kind, taskpkg.ActorKindAutomation; got != want {
-		t.Fatalf("CreateTask().actor.kind = %q, want %q", got, want)
-	}
-	if got, want := createCall.actor.Actor.Ref, job.ID; got != want {
-		t.Fatalf("CreateTask().actor.ref = %q, want %q", got, want)
-	}
-	if got, want := createCall.actor.Origin.Kind, taskpkg.OriginKindAutomation; got != want {
-		t.Fatalf("CreateTask().origin.kind = %q, want %q", got, want)
-	}
-	if got, want := createCall.actor.Origin.Ref, "run:"+run.ID; got != want {
-		t.Fatalf("CreateTask().origin.ref = %q, want %q", got, want)
-	}
-	if got, want := createCall.actor.Scope.WorkspaceID, job.WorkspaceID; got != want {
-		t.Fatalf("CreateTask().actor.scope.workspace_id = %q, want %q", got, want)
-	}
-	if got, want := createCall.spec.Scope, taskpkg.ScopeWorkspace; got != want {
-		t.Fatalf("CreateTask().scope = %q, want %q", got, want)
-	}
-	if got, want := createCall.spec.WorkspaceID, "ws_alpha"; got != want {
-		t.Fatalf("CreateTask().workspace_id = %q, want %q", got, want)
-	}
-	if got, want := createCall.spec.ProfileID, job.ProfileID; got != want {
-		t.Fatalf("CreateTask().profile_id = %q, want %q", got, want)
-	}
-	if got, want := len(tasks.enqueueCalls), 1; got != want {
-		t.Fatalf("len(EnqueueRun calls) = %d, want %d", got, want)
-	}
-	enqueueCall := tasks.enqueueCalls[0]
-	if got, want := enqueueCall.spec.TaskID, "task-1"; got != want {
-		t.Fatalf("EnqueueRun().task_id = %q, want %q", got, want)
-	}
-	if got, want := enqueueCall.spec.IdempotencyKey, "automation-run:"+run.ID; got != want {
-		t.Fatalf("EnqueueRun().idempotency_key = %q, want %q", got, want)
 	}
 }
 
@@ -877,7 +816,7 @@ func TestDispatchLoopTargetRetryPreservesAutomationRunAttribution(t *testing.T) 
 	}
 }
 
-func TestDispatchNonTaskJobStillUsesSessionRuntimeAndRecordsAutomationSessionActor(t *testing.T) {
+func TestDispatchNonTaskJobStillUsesSessionRuntime(t *testing.T) {
 	t.Parallel()
 
 	store := newMemoryRunStore()
@@ -885,8 +824,7 @@ func TestDispatchNonTaskJobStillUsesSessionRuntimeAndRecordsAutomationSessionAct
 		sessionID:   "sess-automation-1",
 		workspaceID: "ws-automation-global",
 	})
-	recorder := &recordingTaskActorRecorder{}
-	dispatcher := newTestDispatcher(t, creator, store, WithDispatcherTaskActorRecorder(recorder))
+	dispatcher := newTestDispatcher(t, creator, store)
 
 	job := testJob(AutomationScopeGlobal, "job-runtime", "")
 	run, err := dispatcher.Dispatch(testutil.Context(t), DispatchRequest{
@@ -903,163 +841,8 @@ func TestDispatchNonTaskJobStillUsesSessionRuntimeAndRecordsAutomationSessionAct
 	if got, want := len(creator.promptCalls()), 1; got != want {
 		t.Fatalf("len(Prompt calls) = %d, want %d", got, want)
 	}
-	if got, want := len(recorder.recorded), 1; got != want {
-		t.Fatalf("len(recorded actors) = %d, want %d", got, want)
-	}
-	recordedActor, ok := recorder.recorded["sess-automation-1"]
-	if !ok {
-		t.Fatalf("recorded actors = %#v, want session key", recorder.recorded)
-	}
-	if got, want := recordedActor.Actor.Kind, taskpkg.ActorKindAgentSession; got != want {
-		t.Fatalf("recorded actor.kind = %q, want %q", got, want)
-	}
-	if got, want := recordedActor.Actor.Ref, "sess-automation-1"; got != want {
-		t.Fatalf("recorded actor.ref = %q, want %q", got, want)
-	}
-	if got, want := recordedActor.Origin.Kind, taskpkg.OriginKindAutomation; got != want {
-		t.Fatalf("recorded origin.kind = %q, want %q", got, want)
-	}
-	if got, want := recordedActor.Origin.Ref, "run:"+run.ID; got != want {
-		t.Fatalf("recorded origin.ref = %q, want %q", got, want)
-	}
-	if got, want := recordedActor.Scope, (taskpkg.CallerScope{
-		SessionID:   "sess-automation-1",
-		WorkspaceID: "ws-automation-global",
-	}); got != want {
-		t.Fatalf("recorded scope = %#v, want %#v", got, want)
-	}
-	if got, want := len(recorder.deleted), 1; got != want {
-		t.Fatalf("len(deleted actors) = %d, want %d", got, want)
-	}
-	if got, want := recorder.deleted[0], "sess-automation-1"; got != want {
-		t.Fatalf("deleted session id = %q, want %q", got, want)
-	}
 	if got, want := run.Status, RunCompleted; got != want {
 		t.Fatalf("run.Status = %q, want %q", got, want)
-	}
-}
-
-func TestDispatchTaskBackedJobFailsWhenTaskServiceIsUnavailable(t *testing.T) {
-	t.Parallel()
-
-	store := newMemoryRunStore()
-	creator := newRecordingSessionCreator()
-	dispatcher := newTestDispatcher(t, creator, store)
-
-	job := testJob(AutomationScopeGlobal, "job-task-missing-service", "")
-	job.Task = &JobTaskConfig{Title: "Create durable task"}
-
-	run, err := dispatcher.Dispatch(testutil.Context(t), DispatchRequest{
-		Kind: DispatchKindManual,
-		Job:  &job,
-	})
-	if err == nil || !strings.Contains(err.Error(), "task-backed job requires task service") {
-		t.Fatalf("Dispatch() error = %v, want missing task service failure", err)
-	}
-	if got, want := run.Status, RunFailed; got != want {
-		t.Fatalf("run.Status = %q, want %q", got, want)
-	}
-	if got := len(creator.createCalls()); got != 0 {
-		t.Fatalf("len(Create calls) = %d, want 0", got)
-	}
-}
-
-func TestDispatchTaskBackedJobMarksRunCancelledForTaskServiceCancellation(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name       string
-		createErr  error
-		enqueueErr error
-	}{
-		{name: "ShouldClassifyCreateTaskCancellation", createErr: context.Canceled},
-		{name: "ShouldClassifyEnqueueRunDeadlineExceeded", enqueueErr: context.DeadlineExceeded},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			store := newMemoryRunStore()
-			creator := newRecordingSessionCreator()
-			tasks := &recordingTaskService{
-				createErr:  tt.createErr,
-				enqueueErr: tt.enqueueErr,
-			}
-			dispatcher := newTestDispatcher(t, creator, store, WithDispatcherTasks(tasks))
-
-			job := testJob(AutomationScopeGlobal, "job-task-canceled", "")
-			job.Task = &JobTaskConfig{Title: "Create durable task"}
-
-			run, err := dispatcher.Dispatch(testutil.Context(t), DispatchRequest{
-				Kind: DispatchKindManual,
-				Job:  &job,
-			})
-			if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("Dispatch() error = %v, want cancellation-classified error", err)
-			}
-			if got, want := run.Status, RunCancelled; got != want {
-				t.Fatalf("run.Status = %q, want %q", got, want)
-			}
-			if got := len(creator.createCalls()); got != 0 {
-				t.Fatalf("len(Create calls) = %d, want 0", got)
-			}
-		})
-	}
-}
-
-func TestDirectTaskSpecFallsBackToJobNameAndPrompt(t *testing.T) {
-	t.Parallel()
-
-	job := testJob(AutomationScopeGlobal, "job-fallbacks", "")
-	job.Prompt = "  Review the latest automation output.  "
-	job.Task = &JobTaskConfig{}
-
-	spec := directTaskSpec(&job, job.Prompt)
-	if got, want := spec.Scope, taskpkg.ScopeGlobal; got != want {
-		t.Fatalf("spec.Scope = %q, want %q", got, want)
-	}
-	if got, want := spec.Title, "job-fallbacks"; got != want {
-		t.Fatalf("spec.Title = %q, want %q", got, want)
-	}
-	if got, want := spec.Description, "Review the latest automation output."; got != want {
-		t.Fatalf("spec.Description = %q, want %q", got, want)
-	}
-}
-
-func TestDispatchTaskBackedJobUsesRewrittenPreFirePromptForTaskDescription(t *testing.T) {
-	t.Parallel()
-
-	store := newMemoryRunStore()
-	creator := newRecordingSessionCreator()
-	tasks := newRecordingTaskService()
-	hooks := &recordingAutomationHooks{
-		onJobPreFire: func(_ context.Context, payload hookspkg.AutomationJobPreFirePayload) (hookspkg.AutomationJobPreFirePayload, error) {
-			payload.Prompt = "Hook-rewritten durable task prompt."
-			return payload, nil
-		},
-	}
-	dispatcher := newTestDispatcher(t, creator, store, WithDispatcherTasks(tasks), WithDispatcherHooks(hooks))
-
-	job := testJob(AutomationScopeGlobal, "job-hook-task", "")
-	job.Prompt = "Original automation prompt."
-	job.Task = &JobTaskConfig{Title: "Create durable task"}
-
-	run, err := dispatcher.Dispatch(testutil.Context(t), DispatchRequest{
-		Kind: DispatchKindManual,
-		Job:  &job,
-	})
-	if err != nil {
-		t.Fatalf("Dispatch() error = %v", err)
-	}
-	if got, want := run.Status, RunDelegated; got != want {
-		t.Fatalf("run.Status = %q, want %q", got, want)
-	}
-	if got, want := len(tasks.createCalls), 1; got != want {
-		t.Fatalf("len(CreateTask calls) = %d, want %d", got, want)
-	}
-	if got, want := tasks.createCalls[0].spec.Description, "Hook-rewritten durable task prompt."; got != want {
-		t.Fatalf("CreateTask().description = %q, want %q", got, want)
 	}
 }
 
@@ -2448,61 +2231,6 @@ type stopCall struct {
 	detail    string
 }
 
-type taskCreateCall struct {
-	spec  taskpkg.CreateTask
-	actor taskpkg.ActorContext
-}
-
-type taskEnqueueCall struct {
-	spec  taskpkg.EnqueueRun
-	actor taskpkg.ActorContext
-}
-
-type recordingTaskService struct {
-	createCalls  []taskCreateCall
-	enqueueCalls []taskEnqueueCall
-	createErr    error
-	enqueueErr   error
-}
-
-func newRecordingTaskService() *recordingTaskService {
-	return &recordingTaskService{}
-}
-
-func (s *recordingTaskService) CreateTask(
-	_ context.Context,
-	spec taskpkg.CreateTask,
-	actor taskpkg.ActorContext,
-) (*taskpkg.Task, error) {
-	s.createCalls = append(s.createCalls, taskCreateCall{spec: spec, actor: actor})
-	if s.createErr != nil {
-		return nil, s.createErr
-	}
-	return &taskpkg.Task{
-		ID:          "task-1",
-		Scope:       spec.Scope,
-		WorkspaceID: spec.WorkspaceID,
-		Owner:       cloneTaskOwnership(spec.Owner),
-	}, nil
-}
-
-func (s *recordingTaskService) EnqueueRun(
-	_ context.Context,
-	spec taskpkg.EnqueueRun,
-	actor taskpkg.ActorContext,
-) (*taskpkg.Run, error) {
-	s.enqueueCalls = append(s.enqueueCalls, taskEnqueueCall{spec: spec, actor: actor})
-	if s.enqueueErr != nil {
-		return nil, s.enqueueErr
-	}
-	return &taskpkg.Run{
-		ID:             "task-run-1",
-		TaskID:         spec.TaskID,
-		Origin:         actor.Origin,
-		IdempotencyKey: spec.IdempotencyKey,
-	}, nil
-}
-
 type recordingLoopStarter struct {
 	mu              sync.Mutex
 	validateCalls   []LoopTargetValidationRequest
@@ -2651,26 +2379,6 @@ func cloneLoopStartRequest(req LoopStartRequest) LoopStartRequest {
 		CatchUp:         req.CatchUp,
 		CatchUpPolicy:   req.CatchUpPolicy,
 	}
-}
-
-type recordingTaskActorRecorder struct {
-	recorded map[string]taskpkg.ActorContext
-	deleted  []string
-}
-
-func (r *recordingTaskActorRecorder) RecordAutomationSessionTaskActor(
-	sessionID string,
-	actor taskpkg.ActorContext,
-) error {
-	if r.recorded == nil {
-		r.recorded = make(map[string]taskpkg.ActorContext)
-	}
-	r.recorded[sessionID] = actor
-	return nil
-}
-
-func (r *recordingTaskActorRecorder) DeleteAutomationSessionTaskActor(sessionID string) {
-	r.deleted = append(r.deleted, sessionID)
 }
 
 type recordingSessionCreator struct {
@@ -2907,28 +2615,6 @@ func testEnvelope(scope Scope, workspaceID string) ActivationEnvelope {
 			"payload": "deploy",
 		},
 	}
-}
-
-func TestAutomationSessionTaskActorContextBindsUserSessionsToTheirProfile(t *testing.T) {
-	t.Parallel()
-	t.Run("Should derive a User actor for a workspace-less automation session", func(t *testing.T) {
-		t.Parallel()
-		actor, err := automationSessionTaskActorContext("sess-user", "", &Run{ID: "run-1", ProfileID: "profile-a"})
-		if err != nil {
-			t.Fatalf("automationSessionTaskActorContext(User) error = %v", err)
-		}
-		if actor.Scope.UserProfileID != "profile-a" || actor.Scope.WorkspaceID != "" ||
-			actor.ReadScope.ProfileID != "profile-a" || actor.Origin.Ref != "run:run-1" {
-			t.Fatalf("actor = %#v, want a User actor bound to profile-a and run:run-1", actor)
-		}
-	})
-	t.Run("Should keep the workspace actor for a project automation session", func(t *testing.T) {
-		t.Parallel()
-		actor, err := automationSessionTaskActorContext("sess-ws", "ws-a", &Run{ID: "run-2", ProfileID: "profile-a"})
-		if err != nil || actor.Scope.WorkspaceID != "ws-a" || actor.Scope.UserProfileID != "" {
-			t.Fatalf("actor = %#v, %v, want the ws-a agent actor", actor, err)
-		}
-	})
 }
 
 func TestDispatchInitiatorIdentity(t *testing.T) {

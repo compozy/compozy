@@ -7,15 +7,30 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/core"
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
+
+type crossWorkspaceLoopStub struct {
+	core.LoopService
+	runFn func(context.Context, string, string, core.LoopRunInput) (contract.RunLoopResponse, error)
+}
+
+func (s crossWorkspaceLoopStub) RunLoop(
+	ctx context.Context,
+	workspaceRef string,
+	loopName string,
+	input core.LoopRunInput,
+) (contract.RunLoopResponse, error) {
+	return s.runFn(ctx, workspaceRef, loopName, input)
+}
 
 func TestAgentContextHTTPIdentity(t *testing.T) {
 	t.Parallel()
@@ -197,21 +212,19 @@ func TestAgentCrossWorkspaceHTTPIdentityMapping(t *testing.T) {
 			},
 		}
 		created := 0
-		tasks := &stubTaskManager{
-			CreateTaskFn: func(_ context.Context, spec taskpkg.CreateTask, actor taskpkg.ActorContext) (*taskpkg.Task, error) {
+		loops := crossWorkspaceLoopStub{
+			runFn: func(
+				_ context.Context,
+				workspaceRef string,
+				loopName string,
+				input core.LoopRunInput,
+			) (contract.RunLoopResponse, error) {
 				created++
-				if spec.WorkspaceID != targetWorkspaceID || actor.Actor.Ref == "" {
-					t.Fatalf("CreateTask() spec=%#v actor=%#v, want foreign workspace agent actor", spec, actor)
+				if workspaceRef != "target" || loopName != "demo" || input.Actor.Actor.Ref == "" ||
+					input.Actor.Origin.Kind != actorpkg.OriginKindHTTP {
+					t.Fatalf("RunLoop() ref=%q name=%q actor=%#v", workspaceRef, loopName, input.Actor)
 				}
-				return &taskpkg.Task{
-					ID:          "task-cross-workspace",
-					Scope:       taskpkg.ScopeWorkspace,
-					WorkspaceID: targetWorkspaceID,
-					Title:       spec.Title,
-					Status:      taskpkg.TaskStatusPending,
-					CreatedBy:   actor.Actor,
-					Origin:      actor.Origin,
-				}, nil
+				return contract.RunLoopResponse{RunID: "run-cross-workspace"}, nil
 			},
 		}
 		workspaces := stubWorkspaceService{
@@ -222,7 +235,7 @@ func TestAgentCrossWorkspaceHTTPIdentityMapping(t *testing.T) {
 				return workspacepkg.Workspace{ID: targetWorkspaceID, Name: "target"}, nil
 			},
 			ResolveFn: func(_ context.Context, ref string) (workspacepkg.ResolvedWorkspace, error) {
-				if ref != targetWorkspaceID {
+				if ref != targetWorkspaceID && ref != "target" {
 					t.Fatalf("Resolve() ref = %q, want %q", ref, targetWorkspaceID)
 				}
 				return workspacepkg.ResolvedWorkspace{
@@ -246,25 +259,31 @@ func TestAgentCrossWorkspaceHTTPIdentityMapping(t *testing.T) {
 				}, nil
 			},
 		}
-		handlers := newTestHandlersWithAutomationTasksAndWorkspace(
+		handlers := newTestHandlersWithAutomationAndWorkspace(
 			t,
 			manager,
 			stubObserver{},
 			nil,
-			tasks,
-
 			workspaces,
 			newTestHomePaths(t),
 		)
+		handlers.Loops = loops
 		handlers.MaskInternalErrors = false
 		handlers.WorkspaceAccess = policy
 		engine := newTestRouter(t, handlers)
-		body := []byte(`{"scope":"workspace","workspace":"target","title":"Cross workspace"}`)
+		body := []byte(`{}`)
 
-		denied := performRequestWithHeaders(t, engine, http.MethodPost, "/api/tasks", body, map[string]string{
-			agentidentity.HeaderSessionID: "sess-approve-reads",
-			agentidentity.HeaderAgent:     "coder",
-		})
+		denied := performRequestWithHeaders(
+			t,
+			engine,
+			http.MethodPost,
+			"/api/workspaces/target/loops/demo/run",
+			body,
+			map[string]string{
+				agentidentity.HeaderSessionID: "sess-approve-reads",
+				agentidentity.HeaderAgent:     "coder",
+			},
+		)
 		if denied.Code != http.StatusForbidden {
 			t.Fatalf(
 				"approve-reads status = %d, want %d; body=%s",
@@ -277,16 +296,23 @@ func TestAgentCrossWorkspaceHTTPIdentityMapping(t *testing.T) {
 			t.Fatalf("approve-reads body = %s, want denial hint", denied.Body.String())
 		}
 		if created != 0 {
-			t.Fatalf("CreateTask() calls after deny = %d, want 0", created)
+			t.Fatalf("RunLoop() calls after deny = %d, want 0", created)
 		}
 		if len(policyRequests) != 1 || policyRequests[0].Seam != workspaceaccess.SeamIdentity {
-			t.Fatalf("task policy requests = %#v, want identity seam", policyRequests)
+			t.Fatalf("loop policy requests = %#v, want identity seam", policyRequests)
 		}
 
-		allowed := performRequestWithHeaders(t, engine, http.MethodPost, "/api/tasks", body, map[string]string{
-			agentidentity.HeaderSessionID: "sess-approve-all",
-			agentidentity.HeaderAgent:     "coder",
-		})
+		allowed := performRequestWithHeaders(
+			t,
+			engine,
+			http.MethodPost,
+			"/api/workspaces/target/loops/demo/run",
+			body,
+			map[string]string{
+				agentidentity.HeaderSessionID: "sess-approve-all",
+				agentidentity.HeaderAgent:     "coder",
+			},
+		)
 		if allowed.Code != http.StatusCreated {
 			t.Fatalf(
 				"approve-all status = %d, want %d; body=%s",

@@ -68,23 +68,7 @@ func (j Job) Validate(path string) error {
 	if err := j.FireLimit.Validate(nestedPath(path, "fire_limit")); err != nil {
 		return err
 	}
-	if j.Task != nil {
-		if enforceRetiredTaskTargetOnValidate {
-			return newRetiredTaskTargetError()
-		}
-		if err := j.Task.Validate(nestedPath(path, "task")); err != nil {
-			return err
-		}
-		if j.Retry.Strategy != RetryStrategyNone {
-			return fmt.Errorf(
-				"%s.strategy must be %q when %s is configured",
-				nestedPath(path, "retry"),
-				RetryStrategyNone,
-				nestedPath(path, "task"),
-			)
-		}
-	}
-	if j.RetiredTarget || targetKind == TargetKindRetired {
+	if j.Task != nil || j.RetiredTarget || targetKind == TargetKindRetired {
 		return newRetiredTaskTargetError()
 	}
 

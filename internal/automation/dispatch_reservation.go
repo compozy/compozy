@@ -57,8 +57,15 @@ func (d *Dispatcher) dispatchAttempt(ctx context.Context, req DispatchRequest, a
 	if err != nil {
 		return scheduledRun, err
 	}
-	if req.Job != nil && req.Job.Task != nil {
-		return d.dispatchTaskBackedAttempt(ctx, req, scheduledRun, attempt)
+	if req.Job != nil && req.Job.IsRetiredTaskTarget() {
+		retiredErr := req.Job.ValidateForWrite("dispatch.job")
+		d.logger.Warn(
+			"automation.dispatch.retired_target_skipped",
+			"job_id", strings.TrimSpace(req.Job.ID),
+			"job_name", strings.TrimSpace(req.Job.Name),
+			"target", "task",
+		)
+		return d.finishRun(ctx, scheduledRun, RunCancelled, retiredErr)
 	}
 	if req.Trigger != nil && req.Trigger.TargetKind.Normalize() == TargetKindAgentInstance {
 		return d.dispatchInstanceEvent(ctx, req, scheduledRun, attempt)
@@ -126,13 +133,6 @@ func (d *Dispatcher) dispatchAgentSession(
 	})
 	if err != nil {
 		return cloneRun(scheduledRun), err
-	}
-	if err := d.recordAutomationSessionTaskActor(
-		createdSession.ID,
-		createdSession.WorkspaceID,
-		runningRun,
-	); err != nil {
-		return d.finishRunAfterSessionStop(ctx, runningRun, createdSession.ID, RunFailed, err)
 	}
 
 	events, promptErr := d.sessions.Prompt(ctx, createdSession.ID, prompt)

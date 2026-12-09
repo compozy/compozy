@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentinstance"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/gate"
 	"github.com/compozy/compozy/internal/loop/goal"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
@@ -31,7 +31,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		ticket := prepareGoalRuntimePrompt(t, db, key, taskRunID, promptID, now)
 		decision := flushGoalRuntimeBudget(t, db, key, taskRunID, goal.BudgetBeforeWork, promptID, 0)
 		claimed, err := db.ClaimPreparedWorkPrompt(ctx, goal.ClaimPreparedWorkPromptRequest{
-			Key: key, ExpectedControlEpoch: 1, TaskRunID: taskRunID, QueueEntryID: ticket.QueueEntryID,
+			Key: key, ExpectedControlEpoch: 1, ExecutionID: taskRunID, QueueEntryID: ticket.QueueEntryID,
 			PromptID: promptID, SessionID: "session-goal-runtime", BindingHandle: "goal:runtime",
 			BindingEpoch: 1, BudgetDecision: decision, ActorKind: "daemon", ActorID: "loop-action",
 		})
@@ -48,17 +48,17 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		if _, err := db.Instances().Pause(ctx, instance.ID, "manual"); err != nil {
 			t.Fatal(err)
 		}
-		actor, err := taskpkg.DeriveDaemonActorContext("agent_instance:"+instance.ID, "")
+		actorCtx, err := actor.DeriveDaemonContext("agent_instance:"+instance.ID, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.RequestGoalPause(ctx, key.WorkspaceID, key.LoopRunID, actor); err != nil {
+		if _, err := db.RequestGoalPause(ctx, key.WorkspaceID, key.LoopRunID, actorCtx); err != nil {
 			t.Fatal(err)
 		}
 		terminal := looppkg.ActionPromptResult{PromptID: promptID,
 			Outcome: looppkg.ActionPromptOutcomeCompleted, StopReason: looppkg.ActionStopEndTurn}
 		if err := db.FinalizeGoalPrompt(ctx, goal.FinalizePromptRequest{
-			Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, TaskRunID: taskRunID,
+			Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, ExecutionID: taskRunID,
 			QueueEntryID: ticket.QueueEntryID, PromptID: promptID, SessionID: "session-goal-runtime",
 			BindingHandle: "goal:runtime", DispatchToken: claimed.DispatchToken,
 			Result: terminal, TerminalAt: now.Add(time.Second),
@@ -66,7 +66,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := db.CompleteTurn(ctx, goal.CompleteTurnRequest{
-			Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, TaskRunID: taskRunID,
+			Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, ExecutionID: taskRunID,
 			QueueEntryID: ticket.QueueEntryID, PromptID: promptID, Result: terminal,
 			DispatchActorKind: "daemon", DispatchActorID: "loop-action",
 		}); err != nil {
@@ -110,7 +110,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 					t.Fatalf("pause before prepare = %#v, %v", leases, err)
 				}
 				_, err = db.PrepareGoalPrompt(ctx, goal.PreparePromptRequest{
-					Key: key, ExpectedControlEpoch: 1, TaskRunID: taskRunID,
+					Key: key, ExpectedControlEpoch: 1, ExecutionID: taskRunID,
 					QueueEntryID: "queue:paused", PromptID: "prompt-paused", PromptKind: "work",
 					SessionID: "session-goal-runtime", BindingHandle: "goal:runtime", BindingEpoch: 1,
 					Message: "Must not dispatch after pause", PreparedAt: now,
@@ -138,7 +138,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		firstRequest := goal.PreparePromptRequest{
 			Key:                  key,
 			ExpectedControlEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         "queue:goal-prompt-first",
 			PromptID:             "goal-prompt-first",
 			PromptKind:           "work",
@@ -237,7 +237,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			ticket := prepareGoalRuntimePrompt(t, globalDB, key, taskRunID, promptID, at)
 			decision := flushGoalRuntimeBudget(t, globalDB, key, taskRunID, goal.BudgetBeforeWork, promptID, 0)
 			claim := goal.ClaimPreparedWorkPromptRequest{
-				Key: key, ExpectedControlEpoch: 1, TaskRunID: taskRunID,
+				Key: key, ExpectedControlEpoch: 1, ExecutionID: taskRunID,
 				QueueEntryID: ticket.QueueEntryID, PromptID: promptID,
 				SessionID: "session-goal-runtime", BindingHandle: "goal:runtime", BindingEpoch: 1,
 				BudgetDecision: decision, ActorKind: "daemon", ActorID: "loop-action",
@@ -302,7 +302,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			}
 			promptID := "goal-prompt-pause-race"
 			ticket, err := globalDB.PrepareGoalPrompt(ctx, goal.PreparePromptRequest{
-				Key: key, ExpectedControlEpoch: 1, TaskRunID: taskRunID,
+				Key: key, ExpectedControlEpoch: 1, ExecutionID: taskRunID,
 				QueueEntryID: "queue:" + promptID, PromptID: promptID, PromptKind: "work",
 				SessionID: "session-goal-runtime", BindingHandle: "goal:runtime", BindingEpoch: 1,
 				Message: "Advance the durable Goal", PreparedAt: now,
@@ -312,7 +312,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			}
 			decision := flushGoalRuntimeBudget(t, globalDB, key, taskRunID, goal.BudgetBeforeWork, promptID, 0)
 			claim := goal.ClaimPreparedWorkPromptRequest{
-				Key: key, ExpectedControlEpoch: 1, TaskRunID: taskRunID,
+				Key: key, ExpectedControlEpoch: 1, ExecutionID: taskRunID,
 				QueueEntryID: ticket.QueueEntryID, PromptID: promptID,
 				SessionID: "session-goal-runtime", BindingHandle: "goal:runtime", BindingEpoch: 1,
 				BudgetDecision: decision, ActorKind: "daemon", ActorID: "loop-action",
@@ -358,7 +358,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 				globalDB, key, taskRunID, now := seedGoalTurnRuntime(t, runID)
 				promptID := "goal-prompt-usage-nullability-" + strconv.Itoa(index)
 				ticket, err := globalDB.PrepareGoalPrompt(testutil.Context(t), goal.PreparePromptRequest{
-					Key: key, ExpectedControlEpoch: 1, TaskRunID: taskRunID,
+					Key: key, ExpectedControlEpoch: 1, ExecutionID: taskRunID,
 					QueueEntryID: "queue:" + promptID, PromptID: promptID, PromptKind: "work",
 					SessionID: "session-goal-runtime", BindingHandle: "goal:runtime", BindingEpoch: 1,
 					UsageBaseTokens: 0, UsageBaseReported: tc.reported,
@@ -371,7 +371,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 					t, globalDB, key, taskRunID, goal.BudgetBeforeWork, promptID, 0,
 				)
 				if _, err := globalDB.ClaimPreparedWorkPrompt(testutil.Context(t), goal.ClaimPreparedWorkPromptRequest{
-					Key: key, ExpectedControlEpoch: 1, TaskRunID: taskRunID,
+					Key: key, ExpectedControlEpoch: 1, ExecutionID: taskRunID,
 					QueueEntryID: ticket.QueueEntryID, PromptID: promptID,
 					SessionID: "session-goal-runtime", BindingHandle: "goal:runtime", BindingEpoch: 1,
 					UsageBaseTokens: 0, UsageBaseReported: tc.reported, BudgetDecision: decision,
@@ -402,7 +402,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			ticket := prepareGoalRuntimePrompt(t, globalDB, key, taskRunID, promptID, now)
 			request := goal.RejectPreparedPromptRequest{
 				Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1,
-				TaskRunID: taskRunID, QueueEntryID: ticket.QueueEntryID, PromptID: promptID,
+				ExecutionID: taskRunID, QueueEntryID: ticket.QueueEntryID, PromptID: promptID,
 				ReasonCode: reason,
 			}
 			if err := globalDB.RejectPreparedGoalPrompt(testutil.Context(t), request); err != nil {
@@ -460,7 +460,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			t, globalDB, key, taskRunID, goal.BudgetBeforeWork, promptID, 0,
 		)
 		if _, err := globalDB.ClaimPreparedWorkPrompt(testutil.Context(t), goal.ClaimPreparedWorkPromptRequest{
-			Key: key, ExpectedControlEpoch: 1, TaskRunID: taskRunID,
+			Key: key, ExpectedControlEpoch: 1, ExecutionID: taskRunID,
 			QueueEntryID: ticket.QueueEntryID, PromptID: promptID,
 			SessionID: "session-goal-runtime", BindingHandle: "goal:runtime", BindingEpoch: 1,
 			BudgetDecision: decision, ActorKind: "daemon", ActorID: "loop-action",
@@ -473,7 +473,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		}
 		request := goal.RecoverPromptTerminalRequest{
 			Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1,
-			TaskRunID: taskRunID, QueueEntryID: ticket.QueueEntryID, PromptID: promptID,
+			ExecutionID: taskRunID, QueueEntryID: ticket.QueueEntryID, PromptID: promptID,
 			SessionID: "session-goal-runtime", BindingHandle: "goal:runtime",
 			Result: result, TerminalAt: now.Add(time.Second),
 		}
@@ -555,7 +555,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 					Key:                  key,
 					ExpectedControlEpoch: 1,
 					ExpectedBindingEpoch: 1,
-					TaskRunID:            taskRunID,
+					ExecutionID:          taskRunID,
 					QueueEntryID:         ticket.QueueEntryID,
 					PromptID:             promptID,
 					Outcome:              looppkg.ActionPromptOutcomeBudgetFenced,
@@ -587,7 +587,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		request := goal.PreparePromptRequest{
 			Key:                  key,
 			ExpectedControlEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         "queue:" + promptID,
 			PromptID:             promptID,
 			PromptKind:           "work",
@@ -608,7 +608,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			Outcome:              looppkg.ActionPromptOutcomeBudgetFenced,
@@ -636,7 +636,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			Outcome:              looppkg.ActionPromptOutcomeControlFenced,
@@ -670,7 +670,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		claimed, err := globalDB.ClaimPreparedWorkPrompt(ctx, goal.ClaimPreparedWorkPromptRequest{
 			Key:                  key,
 			ExpectedControlEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -694,7 +694,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  wrongWorkspaceKey,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -709,7 +709,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  wrongWorkspaceKey,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -728,7 +728,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -750,7 +750,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -775,7 +775,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			PromptID:             promptID,
 			Turn:                 1,
 			JudgeDigest:          "judge-digest-runtime",
@@ -798,7 +798,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			PromptID:             promptID,
 			Verdict:              verdict,
 			TokensUsed:           0,
@@ -810,7 +810,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			Result:               promptResult,
@@ -931,7 +931,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			t.Fatalf("CompleteTurn(conflicting) error = %v, want transition conflict", err)
 		}
 		wrongOwner := completeReq
-		wrongOwner.TaskRunID = "other-task-run"
+		wrongOwner.ExecutionID = "other-task-run"
 		if _, err := globalDB.CompleteTurn(ctx, wrongOwner); !errors.Is(err, looppkg.ErrTransitionConflict) {
 			t.Fatalf("CompleteTurn(wrong owner) error = %v, want transition conflict", err)
 		}
@@ -971,7 +971,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 					t, globalDB, key, taskRunID, goal.BudgetBeforeWork, promptID, 0,
 				)
 				claimed, err := globalDB.ClaimPreparedWorkPrompt(ctx, goal.ClaimPreparedWorkPromptRequest{
-					Key: key, ExpectedControlEpoch: 1, TaskRunID: taskRunID,
+					Key: key, ExpectedControlEpoch: 1, ExecutionID: taskRunID,
 					QueueEntryID: ticket.QueueEntryID, PromptID: promptID,
 					SessionID: "session-goal-runtime", BindingHandle: "goal:runtime", BindingEpoch: 1,
 					BudgetDecision: decision, ActorKind: "daemon", ActorID: "loop-action",
@@ -984,7 +984,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 					StopReason: looppkg.ActionStopEndTurn,
 				}
 				if err := globalDB.FinalizeGoalPrompt(ctx, goal.FinalizePromptRequest{
-					Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, TaskRunID: taskRunID,
+					Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, ExecutionID: taskRunID,
 					QueueEntryID: ticket.QueueEntryID, PromptID: promptID,
 					SessionID: "session-goal-runtime", BindingHandle: "goal:runtime",
 					DispatchToken: claimed.DispatchToken, Result: terminal, TerminalAt: now.Add(time.Second),
@@ -993,7 +993,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 				}
 				verdict := gate.Verdict{Outcome: gate.VerdictOutcomeBlocked}
 				settled, err := globalDB.CompleteTurn(ctx, goal.CompleteTurnRequest{
-					Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, TaskRunID: taskRunID,
+					Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, ExecutionID: taskRunID,
 					QueueEntryID: ticket.QueueEntryID, PromptID: promptID, Result: terminal, Verdict: &verdict,
 					DispatchActorKind: "daemon", DispatchActorID: "loop-action",
 				})
@@ -1040,7 +1040,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		_, err := globalDB.ClaimPreparedWorkPrompt(ctx, goal.ClaimPreparedWorkPromptRequest{
 			Key:                  key,
 			ExpectedControlEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -1085,7 +1085,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		claimed, err := globalDB.ClaimPreparedWorkPrompt(ctx, goal.ClaimPreparedWorkPromptRequest{
 			Key:                  key,
 			ExpectedControlEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -1112,7 +1112,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -1128,7 +1128,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -1159,7 +1159,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			Cause:                looppkg.ReasonCodeGoalRecoveryAmbiguous,
@@ -1201,7 +1201,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		ticket, err := globalDB.PrepareGoalPrompt(ctx, goal.PreparePromptRequest{
 			Key:                  key,
 			ExpectedControlEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         "queue:" + promptID,
 			PromptID:             promptID,
 			PromptKind:           "compact",
@@ -1226,7 +1226,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		claimed, err := globalDB.ClaimPreparedCompaction(ctx, goal.ClaimPreparedCompactionRequest{
 			Key:                  key,
 			ExpectedControlEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -1248,7 +1248,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -1268,7 +1268,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -1310,7 +1310,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			Result:               result,
@@ -1404,7 +1404,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 				Key:                  key,
 				ExpectedControlEpoch: 1,
 				ExpectedBindingEpoch: 1,
-				TaskRunID:            taskRunID,
+				ExecutionID:          taskRunID,
 				QueueEntryID:         ticket.QueueEntryID,
 				PromptID:             ticket.PromptID,
 				Result: goal.CompactionResult{
@@ -1450,7 +1450,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		)
 		usageBaselineUsed := int64(9)
 		completed, err := globalDB.CompleteCompaction(testutil.Context(t), goal.CompleteCompactionRequest{
-			Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, TaskRunID: taskRunID,
+			Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, ExecutionID: taskRunID,
 			QueueEntryID: ticket.QueueEntryID, PromptID: ticket.PromptID,
 			Result: goal.CompactionResult{
 				PromptResult: terminal, Outcome: goal.CompactionIneffective,
@@ -1473,7 +1473,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		ctx := testutil.Context(t)
 		promptID := "goal-prompt-compact-null-baseline"
 		ticket, err := globalDB.PrepareGoalPrompt(ctx, goal.PreparePromptRequest{
-			Key: key, ExpectedControlEpoch: 1, TaskRunID: taskRunID,
+			Key: key, ExpectedControlEpoch: 1, ExecutionID: taskRunID,
 			QueueEntryID: "queue:" + promptID, PromptID: promptID, PromptKind: "compact",
 			SessionID: "session-goal-runtime", BindingHandle: "goal:runtime", BindingEpoch: 1,
 			Message: "Compact without prior telemetry", PreparedAt: now,
@@ -1485,7 +1485,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			t, globalDB, key, taskRunID, goal.BudgetBeforeCompact, promptID, 0,
 		)
 		claimed, err := globalDB.ClaimPreparedCompaction(ctx, goal.ClaimPreparedCompactionRequest{
-			Key: key, ExpectedControlEpoch: 1, TaskRunID: taskRunID,
+			Key: key, ExpectedControlEpoch: 1, ExecutionID: taskRunID,
 			QueueEntryID: ticket.QueueEntryID, PromptID: promptID,
 			SessionID: "session-goal-runtime", BindingHandle: "goal:runtime", BindingEpoch: 1,
 			BudgetDecision: decision,
@@ -1497,7 +1497,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			t.Fatalf("claimed nil-baseline compaction = %#v", claimed.Checkpoint)
 		}
 		if err := globalDB.RecordGoalDriverAttached(ctx, goal.DriverAttachmentRequest{
-			Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, TaskRunID: taskRunID,
+			Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, ExecutionID: taskRunID,
 			QueueEntryID: ticket.QueueEntryID, PromptID: promptID,
 			SessionID: "session-goal-runtime", BindingHandle: "goal:runtime",
 			DispatchToken: claimed.DispatchToken, DriverTurnID: promptID, AttachedAt: now.Add(time.Second),
@@ -1508,7 +1508,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			PromptID: promptID, Outcome: looppkg.ActionPromptOutcomeCompleted, StopReason: looppkg.ActionStopEndTurn,
 		}
 		if err := globalDB.FinalizeGoalPrompt(ctx, goal.FinalizePromptRequest{
-			Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, TaskRunID: taskRunID,
+			Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, ExecutionID: taskRunID,
 			QueueEntryID: ticket.QueueEntryID, PromptID: promptID,
 			SessionID: "session-goal-runtime", BindingHandle: "goal:runtime",
 			DispatchToken: claimed.DispatchToken, Result: terminal, TerminalAt: now.Add(2 * time.Second),
@@ -1516,7 +1516,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			t.Fatalf("FinalizeGoalPrompt(nil baseline) error = %v", err)
 		}
 		completed, err := globalDB.CompleteCompaction(ctx, goal.CompleteCompactionRequest{
-			Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, TaskRunID: taskRunID,
+			Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, ExecutionID: taskRunID,
 			QueueEntryID: ticket.QueueEntryID, PromptID: promptID,
 			Result: goal.CompactionResult{PromptResult: terminal, Outcome: goal.CompactionSucceeded},
 		})
@@ -1548,7 +1548,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		currentKey.Generation = 2
 		if _, err := globalDB.CreateCheckpoint(ctx, goal.CreateCheckpointRequest{Checkpoint: goal.Checkpoint{
 			Key: currentKey, ControlEpoch: 1, Phase: "idle", Status: "active", TurnLimit: 3,
-			TaskRunID: taskRunID, SessionID: "session-goal-runtime", BindingHandle: "goal:runtime",
+			ExecutionID: taskRunID, SessionID: "session-goal-runtime", BindingHandle: "goal:runtime",
 			BindingEpoch: 1, ContextState: "unknown", ContextNudgeRatio: 0.8, UpdatedAt: now,
 		}}); err != nil {
 			t.Fatal(err)
@@ -1607,7 +1607,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			Disposition:          looppkg.ActionDispositionPaused,
@@ -1628,7 +1628,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		if _, err := globalDB.ClaimPreparedWorkPrompt(ctx, goal.ClaimPreparedWorkPromptRequest{
 			Key:                  key,
 			ExpectedControlEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -1685,7 +1685,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 				t, globalDB, key, taskRunID, goal.BudgetBeforeWork, promptID, 0,
 			)
 			claimed, err := globalDB.ClaimPreparedWorkPrompt(ctx, goal.ClaimPreparedWorkPromptRequest{
-				Key: key, ExpectedControlEpoch: 1, TaskRunID: taskRunID,
+				Key: key, ExpectedControlEpoch: 1, ExecutionID: taskRunID,
 				QueueEntryID: ticket.QueueEntryID, PromptID: promptID,
 				SessionID: "session-goal-runtime", BindingHandle: "goal:runtime", BindingEpoch: 1,
 				BudgetDecision: decision, ActorKind: "daemon", ActorID: "loop-action",
@@ -1693,14 +1693,14 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ClaimPreparedWorkPrompt() error = %v", err)
 			}
-			actor, err := taskpkg.DeriveHumanActorContext("operator-cancel", taskpkg.OriginKindCLI, "cli")
+			actorCtx, err := actor.DeriveHumanContext("operator-cancel", actor.OriginKindCLI, "cli")
 			if err != nil {
-				t.Fatalf("DeriveHumanActorContext() error = %v", err)
+				t.Fatalf("DeriveHumanContext() error = %v", err)
 			}
 			canceledAt := now.Add(time.Second)
 			mutation := looppkg.CancellationMutation{
 				WorkspaceID: key.WorkspaceID, RunID: key.LoopRunID, Reason: "operator canceled run",
-				Actor: actor, RequestedAt: canceledAt,
+				Actor: actorCtx, RequestedAt: canceledAt,
 			}
 			result, err := globalDB.RequestRunCancellation(ctx, mutation)
 			if err != nil {
@@ -1712,7 +1712,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			lease := result.RevokedPromptLeases[0]
 			if lease.QueueEntryID != ticket.QueueEntryID || lease.SessionID != "session-goal-runtime" ||
 				lease.OwnerKind != "goal" || lease.LoopRunID != string(key.LoopRunID) ||
-				lease.TaskRunID != taskRunID || lease.RunGeneration != int64(key.Generation) ||
+				lease.ExecutionID != taskRunID || lease.RunGeneration != int64(key.Generation) ||
 				lease.ControlEpoch != 1 || lease.BindingEpoch != 1 || lease.PromptID != promptID ||
 				lease.PromptKind != "work" {
 				t.Fatalf("revoked prompt lease = %#v", lease)
@@ -1729,8 +1729,8 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 				t.Fatalf("LoadCheckpoint() error = %v", err)
 			}
 			if checkpoint.ControlEpoch != 2 || checkpoint.Phase != "terminal" || checkpoint.Status != "paused" ||
-				checkpoint.ControlActorKind != string(actor.Actor.Kind.Normalize()) ||
-				checkpoint.ControlActorID != actor.Actor.Ref {
+				checkpoint.ControlActorKind != string(actorCtx.Actor.Kind.Normalize()) ||
+				checkpoint.ControlActorID != actorCtx.Actor.Ref {
 				t.Fatalf("stopped checkpoint = %#v", checkpoint)
 			}
 			assertGoalRuntimeTurn(t, globalDB, key, promptID, "ambiguous", "")
@@ -1743,14 +1743,14 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 				t.Fatalf("ListLoopRunEvents() error = %v", err)
 			}
 			statusEvent := loopEventPayloadForKind(t, events, loopRunEventGoalStatusChanged)
-			if statusEvent["actor_kind"] != string(actor.Actor.Kind.Normalize()) ||
-				statusEvent["actor_id"] != actor.Actor.Ref ||
+			if statusEvent["actor_kind"] != string(actorCtx.Actor.Kind.Normalize()) ||
+				statusEvent["actor_id"] != actorCtx.Actor.Ref ||
 				statusEvent["cause"] != string(looppkg.ReasonCodeGoalControlRevokedInFlight) {
 				t.Fatalf("stopped Goal status event = %#v", statusEvent)
 			}
 			if err := globalDB.FinalizeGoalPrompt(ctx, goal.FinalizePromptRequest{
 				Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1,
-				TaskRunID: taskRunID, QueueEntryID: ticket.QueueEntryID, PromptID: promptID,
+				ExecutionID: taskRunID, QueueEntryID: ticket.QueueEntryID, PromptID: promptID,
 				SessionID: "session-goal-runtime", BindingHandle: "goal:runtime",
 				DispatchToken: claimed.DispatchToken,
 				Result: looppkg.ActionPromptResult{
@@ -1766,7 +1766,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			// but cannot revive a canceled run or rewrite its control outcome.
 			late := goal.FinalizePromptRequest{
 				Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1,
-				TaskRunID: taskRunID, QueueEntryID: ticket.QueueEntryID, PromptID: promptID,
+				ExecutionID: taskRunID, QueueEntryID: ticket.QueueEntryID, PromptID: promptID,
 				SessionID: "session-goal-runtime", BindingHandle: "goal:runtime", DispatchToken: claimed.DispatchToken,
 				Result: looppkg.ActionPromptResult{PromptID: promptID, Outcome: looppkg.ActionPromptOutcomeCompleted,
 					StopReason: looppkg.ActionStopCancelled, EventStartSeq: 12, EventEndSeq: 13,
@@ -1915,12 +1915,12 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "cli")
+			actorCtx, err := actor.DeriveHumanContext("operator", actor.OriginKindCLI, "cli")
 			if err != nil {
 				t.Fatal(err)
 			}
 			mutation := looppkg.CancellationMutation{
-				WorkspaceID: key.WorkspaceID, RunID: key.LoopRunID, Actor: actor,
+				WorkspaceID: key.WorkspaceID, RunID: key.LoopRunID, Actor: actorCtx,
 				Reason: "session deleted", RequestedAt: now.Add(time.Second),
 			}
 			for range 2 {
@@ -1979,7 +1979,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			Disposition:          looppkg.ActionDispositionPaused,
@@ -2032,7 +2032,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		claimed, err := globalDB.ClaimPreparedWorkPrompt(ctx, goal.ClaimPreparedWorkPromptRequest{
 			Key:                  key,
 			ExpectedControlEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -2049,7 +2049,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			Disposition:          looppkg.ActionDispositionPaused,
@@ -2117,7 +2117,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -2133,7 +2133,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -2163,7 +2163,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		claimed, err := globalDB.ClaimPreparedWorkPrompt(ctx, goal.ClaimPreparedWorkPromptRequest{
 			Key:                  key,
 			ExpectedControlEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -2180,7 +2180,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -2205,7 +2205,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -2220,7 +2220,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			Disposition:          looppkg.ActionDispositionPaused,
@@ -2299,7 +2299,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		claimed, err := globalDB.ClaimPreparedWorkPrompt(testutil.Context(t), goal.ClaimPreparedWorkPromptRequest{
 			Key:                  key,
 			ExpectedControlEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -2316,7 +2316,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			Cause:                looppkg.ReasonCodeGoalRecoveryAmbiguous,
@@ -2389,7 +2389,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			ExpectedControlEpoch: checkpoint.ControlEpoch,
 			ExpectedBindingEpoch: checkpoint.BindingEpoch,
 			ExpectedPhase:        checkpoint.Phase,
-			TaskRunID:            checkpoint.TaskRunID,
+			ExecutionID:          checkpoint.ExecutionID,
 			QueueEntryID:         checkpoint.QueueEntryID,
 			PromptID:             checkpoint.PromptID,
 			Disposition:          looppkg.ActionDispositionPaused,
@@ -2440,7 +2440,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		claimed, err := globalDB.ClaimPreparedWorkPrompt(ctx, goal.ClaimPreparedWorkPromptRequest{
 			Key:                  key,
 			ExpectedControlEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -2480,7 +2480,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -2505,7 +2505,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			PromptID:             promptID,
 			Turn:                 1,
 			JudgeDigest:          "judge-after-pause-digest",
@@ -2519,7 +2519,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			Result:               terminal,
@@ -2592,7 +2592,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		claimed, err := globalDB.ClaimPreparedWorkPrompt(ctx, goal.ClaimPreparedWorkPromptRequest{
 			Key:                  key,
 			ExpectedControlEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -2628,7 +2628,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		pauseActor := operatorActorContextForTest("user:boundary-race")
 		budgetSnapshot := goalBudgetSnapshotForTest(t, globalDB, goal.BudgetBoundarySnapshot{
 			Key:                 key,
-			TaskRunID:           taskRunID,
+			ExecutionID:         taskRunID,
 			Boundary:            goal.BudgetAfterWork,
 			Phase:               "boundary-race",
 			Turn:                1,
@@ -2669,7 +2669,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 					Key:                  key,
 					ExpectedControlEpoch: 1,
 					ExpectedBindingEpoch: 1,
-					TaskRunID:            taskRunID,
+					ExecutionID:          taskRunID,
 					QueueEntryID:         ticket.QueueEntryID,
 					PromptID:             promptID,
 					SessionID:            "session-goal-runtime",
@@ -2717,7 +2717,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			Result:               terminal,
@@ -2799,7 +2799,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 				_, err := globalDB.ClaimPreparedWorkPrompt(t.Context(), goal.ClaimPreparedWorkPromptRequest{
 					Key:                  key,
 					ExpectedControlEpoch: 1,
-					TaskRunID:            taskRunID,
+					ExecutionID:          taskRunID,
 					QueueEntryID:         ticket.QueueEntryID,
 					PromptID:             promptID,
 					SessionID:            "session-goal-runtime",
@@ -2874,7 +2874,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		_, err := globalDB.ClaimPreparedWorkPrompt(ctx, goal.ClaimPreparedWorkPromptRequest{
 			Key:                  key,
 			ExpectedControlEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -2930,7 +2930,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		metadata := `{"generation":1,"node_id":"converge","item_index":0,"attempt":1,"epoch":0,"goal_segment_epoch":1}`
 		if _, err := globalDB.db.ExecContext(
 			ctx,
-			`UPDATE task_runs SET tokens_used = 1, metadata_json = ? WHERE id = ?`,
+			`UPDATE loop_executions SET tokens_used = 1, metadata_json = ? WHERE id = ?`,
 			metadata,
 			taskRunID,
 		); err != nil {
@@ -2946,7 +2946,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		if _, err := globalDB.db.ExecContext(
 			ctx,
 			`INSERT INTO loop_generation_outputs (
-				loop_run_id, generation, node_id, item_index, status, task_run_id,
+				loop_run_id, generation, node_id, item_index, status, execution_id,
 				goal_status, goal_turns_used, goal_turn_limit
 			) VALUES (?, 1, 'converge', 0, 'enqueued', ?, 'active', 2, 3)`,
 			string(key.LoopRunID),
@@ -2958,7 +2958,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		ticket := prepareGoalRuntimePrompt(t, globalDB, key, taskRunID, promptID, now)
 		denied, err := globalDB.FlushAndCheck(ctx, goalBudgetSnapshotForTest(t, globalDB, goal.BudgetBoundarySnapshot{
 			Key:                 key,
-			TaskRunID:           taskRunID,
+			ExecutionID:         taskRunID,
 			Boundary:            goal.BudgetBeforeWork,
 			Phase:               "pre-submit",
 			Turn:                3,
@@ -2974,7 +2974,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 1,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            taskRunID,
+			ExecutionID:          taskRunID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			Outcome:              looppkg.ActionPromptOutcomeBudgetFenced,
@@ -3034,7 +3034,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		}
 		allowed, err := globalDB.FlushAndCheck(ctx, goalBudgetSnapshotForTest(t, globalDB, goal.BudgetBoundarySnapshot{
 			Key:                 key,
-			TaskRunID:           reactivated.Run.ID,
+			ExecutionID:         reactivated.Run.ID,
 			Boundary:            goal.BudgetBeforeWork,
 			Phase:               "ready-slot",
 			Turn:                3,
@@ -3048,7 +3048,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		claimed, err := globalDB.ClaimPreparedWorkPrompt(ctx, goal.ClaimPreparedWorkPromptRequest{
 			Key:                  key,
 			ExpectedControlEpoch: 2,
-			TaskRunID:            reactivated.Run.ID,
+			ExecutionID:          reactivated.Run.ID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -3070,7 +3070,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 2,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            reactivated.Run.ID,
+			ExecutionID:          reactivated.Run.ID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			SessionID:            "session-goal-runtime",
@@ -3085,7 +3085,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 2,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            reactivated.Run.ID,
+			ExecutionID:          reactivated.Run.ID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			Result:               terminal,
@@ -3109,7 +3109,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		metadata := `{"generation":1,"node_id":"converge","item_index":0,"attempt":1,"epoch":0,"goal_segment_epoch":1}`
 		if _, err := globalDB.db.ExecContext(
 			ctx,
-			`UPDATE task_runs SET tokens_used = 1, metadata_json = ? WHERE id = ?`,
+			`UPDATE loop_executions SET tokens_used = 1, metadata_json = ? WHERE id = ?`,
 			metadata,
 			taskRunID,
 		); err != nil {
@@ -3127,7 +3127,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		if _, err := globalDB.db.ExecContext(
 			ctx,
 			`INSERT INTO loop_generation_outputs (
-				loop_run_id, generation, node_id, item_index, status, task_run_id,
+				loop_run_id, generation, node_id, item_index, status, execution_id,
 				goal_status, goal_turns_used, goal_turn_limit
 			) VALUES (?, 1, 'converge', 0, 'awaiting_goal', ?, 'budget-limited', 1, 3)`,
 			string(key.LoopRunID),
@@ -3212,7 +3212,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		}
 		decision, err := globalDB.FlushAndCheck(ctx, goalBudgetSnapshotForTest(t, globalDB, goal.BudgetBoundarySnapshot{
 			Key:                 key,
-			TaskRunID:           reactivated.Run.ID,
+			ExecutionID:         reactivated.Run.ID,
 			Boundary:            goal.BudgetBeforeJudge,
 			Phase:               "judging",
 			Turn:                1,
@@ -3228,7 +3228,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 2,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            reactivated.Run.ID,
+			ExecutionID:          reactivated.Run.ID,
 			PromptID:             promptID,
 			Turn:                 1,
 			JudgeDigest:          "judge-budget-settle-digest",
@@ -3243,7 +3243,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 2,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            reactivated.Run.ID,
+			ExecutionID:          reactivated.Run.ID,
 			PromptID:             promptID,
 			Verdict:              verdict,
 		}); err != nil {
@@ -3258,7 +3258,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 			Key:                  key,
 			ExpectedControlEpoch: 2,
 			ExpectedBindingEpoch: 1,
-			TaskRunID:            reactivated.Run.ID,
+			ExecutionID:          reactivated.Run.ID,
 			QueueEntryID:         ticket.QueueEntryID,
 			PromptID:             promptID,
 			Result:               terminal,
@@ -3282,7 +3282,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		metadata := `{"generation":1,"node_id":"converge","item_index":0,"attempt":1,"epoch":0,"goal_segment_epoch":1}`
 		if _, err := globalDB.db.ExecContext(
 			ctx,
-			`UPDATE task_runs SET metadata_json = ? WHERE id = ?`,
+			`UPDATE loop_executions SET metadata_json = ? WHERE id = ?`,
 			metadata,
 			taskRunID,
 		); err != nil {
@@ -3291,7 +3291,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		if _, err := globalDB.db.ExecContext(
 			ctx,
 			`INSERT INTO loop_generation_outputs (
-				loop_run_id, generation, node_id, item_index, status, task_run_id,
+				loop_run_id, generation, node_id, item_index, status, execution_id,
 				goal_status, goal_turns_used, goal_turn_limit
 			) VALUES (?, 1, 'converge', 0, 'awaiting_goal', ?, 'budget-limited', 3, 3)`,
 			string(key.LoopRunID),
@@ -3375,7 +3375,7 @@ func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 		var successorCount int
 		if err := globalDB.db.QueryRowContext(
 			ctx,
-			`SELECT COUNT(*) FROM task_runs WHERE id = ?`,
+			`SELECT COUNT(*) FROM loop_executions WHERE id = ?`,
 			successorRunID,
 		).Scan(&successorCount); err != nil {
 			t.Fatalf("count turn-extension successor error = %v", err)
@@ -3621,7 +3621,7 @@ func seedGoalTurnRuntime(
 			Phase:             "idle",
 			Status:            "active",
 			TurnLimit:         3,
-			TaskRunID:         taskRunID,
+			ExecutionID:       taskRunID,
 			SessionID:         "session-goal-runtime",
 			BindingHandle:     "goal:runtime",
 			BindingEpoch:      1,
@@ -3720,7 +3720,7 @@ func prepareGoalRuntimePrompt(
 	ticket, err := globalDB.PrepareGoalPrompt(testutil.Context(t), goal.PreparePromptRequest{
 		Key:                  key,
 		ExpectedControlEpoch: 1,
-		TaskRunID:            taskRunID,
+		ExecutionID:          taskRunID,
 		QueueEntryID:         "queue:" + promptID,
 		PromptID:             promptID,
 		PromptKind:           "work",
@@ -3749,7 +3749,7 @@ func finalizeGoalRuntimeCompaction(
 	ctx := testutil.Context(t)
 	usageBaselineUsed := int64(9)
 	ticket, err := globalDB.PrepareGoalPrompt(ctx, goal.PreparePromptRequest{
-		Key: key, ExpectedControlEpoch: 1, TaskRunID: taskRunID, QueueEntryID: "queue:" + promptID,
+		Key: key, ExpectedControlEpoch: 1, ExecutionID: taskRunID, QueueEntryID: "queue:" + promptID,
 		PromptID: promptID, PromptKind: "compact", SessionID: "session-goal-runtime",
 		BindingHandle: "goal:runtime", BindingEpoch: 1,
 		ContextUsageSequence: &usageSequence, ContextUsageUsed: &usageBaselineUsed,
@@ -3760,7 +3760,7 @@ func finalizeGoalRuntimeCompaction(
 	}
 	decision := flushGoalRuntimeBudget(t, globalDB, key, taskRunID, goal.BudgetBeforeCompact, promptID, 0)
 	claimed, err := globalDB.ClaimPreparedCompaction(ctx, goal.ClaimPreparedCompactionRequest{
-		Key: key, ExpectedControlEpoch: 1, TaskRunID: taskRunID, QueueEntryID: ticket.QueueEntryID,
+		Key: key, ExpectedControlEpoch: 1, ExecutionID: taskRunID, QueueEntryID: ticket.QueueEntryID,
 		PromptID: promptID, SessionID: "session-goal-runtime", BindingHandle: "goal:runtime",
 		BindingEpoch: 1, UsageSequence: &usageSequence, BudgetDecision: decision,
 	})
@@ -3768,7 +3768,7 @@ func finalizeGoalRuntimeCompaction(
 		t.Fatalf("ClaimPreparedCompaction() error = %v", err)
 	}
 	if err := globalDB.RecordGoalDriverAttached(ctx, goal.DriverAttachmentRequest{
-		Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, TaskRunID: taskRunID,
+		Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, ExecutionID: taskRunID,
 		QueueEntryID: ticket.QueueEntryID, PromptID: promptID, SessionID: "session-goal-runtime",
 		BindingHandle: "goal:runtime", DispatchToken: claimed.DispatchToken, DriverTurnID: promptID,
 		AttachedAt: now.Add(time.Second),
@@ -3780,7 +3780,7 @@ func finalizeGoalRuntimeCompaction(
 		StopReason: looppkg.ActionStopMaxTokens,
 	}
 	if err := globalDB.FinalizeGoalPrompt(ctx, goal.FinalizePromptRequest{
-		Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, TaskRunID: taskRunID,
+		Key: key, ExpectedControlEpoch: 1, ExpectedBindingEpoch: 1, ExecutionID: taskRunID,
 		QueueEntryID: ticket.QueueEntryID, PromptID: promptID, SessionID: "session-goal-runtime",
 		BindingHandle: "goal:runtime", DispatchToken: claimed.DispatchToken, Result: terminal,
 		TerminalAt: now.Add(2 * time.Second),
@@ -3805,7 +3805,7 @@ func flushGoalRuntimeBudget(
 		testutil.Context(t),
 		goalBudgetSnapshotForTest(t, globalDB, goal.BudgetBoundarySnapshot{
 			Key:                 key,
-			TaskRunID:           taskRunID,
+			ExecutionID:         taskRunID,
 			Boundary:            boundary,
 			Phase:               "runtime-test",
 			Turn:                1,

@@ -72,7 +72,8 @@ type StatusPayload struct {
 	SubprocessHealth SubprocessHealthAggregatePayload `json:"subprocess_health"`
 	Health           ObserveHealthPayload             `json:"health"`
 	Automation       AutomationHealthPayload          `json:"automation"`
-	Tasks            TaskHealthPayload                `json:"tasks"`
+	LoopExecutions   LoopExecutionHealthPayload       `json:"loop_executions"`
+	SchedulerPause   SchedulerPauseHealthPayload      `json:"scheduler_pause"`
 	Providers        []ProviderStatusPayload          `json:"providers,omitempty"`
 	MCPServers       []MCPServerStatusPayload         `json:"mcp_servers,omitempty"`
 	Skills           SkillRuntimeStatusPayload        `json:"skills"`
@@ -215,57 +216,35 @@ type SubprocessHealthSessionPayload struct {
 	Reason              string     `json:"reason,omitempty"`
 }
 
-// TaskHealthPayload exposes observer-owned task health in the status surface.
-type TaskHealthPayload struct {
-	Status                string                    `json:"status"`
-	QueueDepthTotal       int                       `json:"queue_depth_total"`
-	OldestQueuedAt        *time.Time                `json:"oldest_queued_at,omitempty"`
-	OldestQueueAgeMilli   int64                     `json:"oldest_queue_age_ms"`
-	QueueDepth            []TaskQueueDepthPayload   `json:"queue_depth,omitempty"`
-	StuckRuns             []StuckTaskRunPayload     `json:"stuck_runs,omitempty"`
-	ActiveOrphanRuns      int                       `json:"active_orphan_runs"`
-	TaskTotals            []TaskStatusTotalPayload  `json:"task_totals,omitempty"`
-	RunTotals             []TaskRunTotalPayload     `json:"run_totals,omitempty"`
-	OwnerTotals           []TaskOwnerTotalPayload   `json:"owner_totals,omitempty"`
-	ForcedStopsSinceStart int                       `json:"forced_stops_since_start"`
-	RecoverySinceStart    TaskRecoveryTotalsPayload `json:"recovery_since_start"`
+// LoopExecutionHealthPayload exposes observer-owned Loop execution health in the status surface.
+type LoopExecutionHealthPayload struct {
+	Status                 string                      `json:"status"`
+	QueueDepthTotal        int                         `json:"queue_depth_total"`
+	OldestQueuedAt         *time.Time                  `json:"oldest_queued_at,omitempty"`
+	OldestQueueAgeMilli    int64                       `json:"oldest_queue_age_ms"`
+	ActiveExecutions       int                         `json:"active_executions"`
+	ActiveOrphanExecutions int                         `json:"active_orphan_executions"`
+	StuckExecutions        []StuckLoopExecutionPayload `json:"stuck_executions,omitempty"`
+	ByStatus               map[string]int              `json:"by_status,omitempty"`
 }
 
-type TaskQueueDepthPayload struct {
-	Count               int        `json:"count"`
-	OldestQueuedAt      *time.Time `json:"oldest_queued_at,omitempty"`
-	OldestQueueAgeMilli int64      `json:"oldest_queue_age_ms"`
+// StuckLoopExecutionPayload reports one open Loop execution that exceeded its stuck threshold.
+type StuckLoopExecutionPayload struct {
+	ExecutionID string `json:"execution_id"`
+	LoopRunID   string `json:"loop_run_id"`
+	Kind        string `json:"kind"`
+	NodeID      string `json:"node_id,omitempty"`
+	Status      string `json:"status"`
+	OriginKind  string `json:"origin_kind,omitempty"`
+	SessionID   string `json:"session_id,omitempty"`
+	AgeMillis   int64  `json:"age_ms"`
 }
 
-type StuckTaskRunPayload struct {
-	TaskID     string `json:"task_id"`
-	RunID      string `json:"run_id"`
-	Status     string `json:"status"`
-	OriginKind string `json:"origin_kind"`
-	SessionID  string `json:"session_id,omitempty"`
-	AgeMillis  int64  `json:"age_ms"`
-}
-
-type TaskStatusTotalPayload struct {
-	Scope  string `json:"scope"`
-	Status string `json:"status"`
-	Count  int    `json:"count"`
-}
-
-type TaskRunTotalPayload struct {
-	Status     string `json:"status"`
-	OriginKind string `json:"origin_kind"`
-	Count      int    `json:"count"`
-}
-
-type TaskOwnerTotalPayload struct {
-	OwnerKind string `json:"owner_kind"`
-	OwnerRef  string `json:"owner_ref"`
-	Count     int    `json:"count"`
-}
-
-type TaskRecoveryTotalsPayload struct {
-	Requeued      int `json:"requeued"`
-	MarkedRunning int `json:"marked_running"`
-	Failed        int `json:"failed"`
+// SchedulerPauseHealthPayload exposes the daemon scheduler pause singleton state.
+type SchedulerPauseHealthPayload struct {
+	Paused    bool       `json:"paused"`
+	PausedBy  string     `json:"paused_by,omitempty"`
+	PausedAt  *time.Time `json:"paused_at,omitempty"`
+	Reason    string     `json:"reason,omitempty"`
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 }

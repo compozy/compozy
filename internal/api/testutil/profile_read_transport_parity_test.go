@@ -13,34 +13,43 @@ import (
 	"github.com/compozy/compozy/internal/api/httpapi"
 	"github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/api/udsapi"
+	looppkg "github.com/compozy/compozy/internal/loop"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/worktree"
 	"github.com/gin-gonic/gin"
 )
 
 const aggregateReadProfileID = "mmmmmmmmmmmmmmmmmmmmmmmmmm"
 
+type parityLoopService struct {
+	core.LoopService
+	getLoopRunFn func(context.Context, string, string) (contract.LoopRunResponse, error)
+}
+
+func (s parityLoopService) GetLoopRun(
+	ctx context.Context, workspaceID, runID string, _ store.ReadScope,
+) (contract.LoopRunResponse, error) {
+	return s.getLoopRunFn(ctx, workspaceID, runID)
+}
+
 // Canonical suite: IT-070 scoped and aggregate detail-read parity across HTTP and UDS.
 func TestProfileDetailReadHTTPUDSTransportParityIT070(t *testing.T) {
 	t.Parallel()
 
-	taskService := &testutil.StubTaskManager{GetTaskFn: func(
+	loopService := parityLoopService{getLoopRunFn: func(
 		_ context.Context,
-		id string,
-		_ taskpkg.ActorContext,
-	) (*taskpkg.View, error) {
-		record := taskpkg.Task{
-			ID: id, ProfileID: aggregateReadProfileID, Scope: taskpkg.ScopeGlobal,
-			Title: "Foreign task", Status: taskpkg.TaskStatusReady,
-		}
-		return &taskpkg.View{
-			Task: record,
-			Summary: taskpkg.Summary{
-				ID: id, ProfileID: aggregateReadProfileID, Scope: taskpkg.ScopeGlobal,
-				Title: "Foreign task", Status: taskpkg.TaskStatusReady,
+		workspaceID string,
+		runID string,
+	) (contract.LoopRunResponse, error) {
+		return contract.LoopRunResponse{
+			Run: contract.LoopRunPayload{
+				ID:          runID,
+				WorkspaceID: workspaceID,
+				ProfileID:   aggregateReadProfileID,
+				LoopName:    "deploy",
+				Status:      contract.LoopRunStatusRunning,
 			},
 		}, nil
 	}}
@@ -50,16 +59,24 @@ func TestProfileDetailReadHTTPUDSTransportParityIT070(t *testing.T) {
 		{
 			ID: aggregateReadProfileID, Name: "marketing", Color: "#E8572A", State: profilepkg.StateActive},
 	}}
-	httpRouter := newProfileReadParityHTTPRouter(t, taskService, profiles, &testutil.StubSessionManager{})
-	udsRouter := newProfileReadParityUDSRouter(t, taskService, profiles, &testutil.StubSessionManager{})
+	httpRouter := newProfileReadParityHTTPRouter(t, loopService, profiles, &testutil.StubSessionManager{})
+	udsRouter := newProfileReadParityUDSRouter(t, loopService, profiles, &testutil.StubSessionManager{})
 
 	for _, test := range []struct {
 		name       string
 		path       string
 		wantStatus int
 	}{
-		{name: "scoped foreign item", path: "/api/tasks/task-foreign", wantStatus: http.StatusNotFound},
-		{name: "aggregate owner-labeled item", path: "/api/tasks/task-foreign?all_profiles=true", wantStatus: http.StatusOK},
+		{
+			name:       "scoped foreign item",
+			path:       "/api/workspaces/ws-public/loop-runs/run-foreign",
+			wantStatus: http.StatusNotFound,
+		},
+		{
+			name:       "aggregate owner-labeled item",
+			path:       "/api/workspaces/ws-public/loop-runs/run-foreign?all_profiles=true",
+			wantStatus: http.StatusOK,
+		},
 	} {
 		t.Run("Should match "+test.name, func(t *testing.T) {
 			httpResponse := performWorktreeParityRequest(t, httpRouter, http.MethodGet, test.path, "")
@@ -68,20 +85,20 @@ func TestProfileDetailReadHTTPUDSTransportParityIT070(t *testing.T) {
 			if test.wantStatus != http.StatusOK {
 				var payload contract.ErrorPayload
 				if err := json.Unmarshal(httpResponse.Body.Bytes(), &payload); err != nil {
-					t.Fatalf("decode scoped foreign task error: %v; body=%s", err, httpResponse.Body.String())
+					t.Fatalf("decode scoped foreign loop run error: %v; body=%s", err, httpResponse.Body.String())
 				}
-				if payload.Error != taskpkg.ErrTaskNotFound.Error() {
-					t.Fatalf("scoped foreign task error = %q, want %q", payload.Error, taskpkg.ErrTaskNotFound.Error())
+				if payload.Error != looppkg.ErrRunNotFound.Error() {
+					t.Fatalf("scoped foreign loop run error = %q, want %q", payload.Error, looppkg.ErrRunNotFound.Error())
 				}
 				return
 			}
-			var response contract.TaskDetailResponse
+			var response contract.LoopRunResponse
 			if err := json.Unmarshal(httpResponse.Body.Bytes(), &response); err != nil {
-				t.Fatalf("decode aggregate task response: %v", err)
+				t.Fatalf("decode aggregate loop run response: %v", err)
 			}
-			if response.Task.Task.ProfileID != aggregateReadProfileID ||
-				response.Task.Task.ProfileName != "marketing" {
-				t.Fatalf("aggregate task owner = %#v, want marketing", response.Task.Task)
+			if response.Run.ProfileID != aggregateReadProfileID ||
+				response.Run.ProfileName != "marketing" {
+				t.Fatalf("aggregate loop run owner = %#v, want marketing", response.Run)
 			}
 		})
 	}
@@ -101,8 +118,8 @@ func TestWorkspaceSessionProfileFenceHTTPUDSTransportParity(t *testing.T) {
 		{ID: store.DefaultProfileID, Name: "default", Color: "#8E8EB5", State: profilepkg.StateActive},
 		{ID: aggregateReadProfileID, Name: "marketing", Color: "#E8572A", State: profilepkg.StateActive},
 	}}
-	httpRouter := newProfileReadParityHTTPRouter(t, &testutil.StubTaskManager{}, profiles, sessions)
-	udsRouter := newProfileReadParityUDSRouter(t, &testutil.StubTaskManager{}, profiles, sessions)
+	httpRouter := newProfileReadParityHTTPRouter(t, nil, profiles, sessions)
+	udsRouter := newProfileReadParityUDSRouter(t, nil, profiles, sessions)
 	const route = "/api/workspaces/ws-public/sessions/sess-foreign"
 	const prompt = `{"message":"hello","message_id":"msg-parity","idempotency_key":"idem-parity"}`
 	for _, test := range []struct {
@@ -159,7 +176,7 @@ func (s parityProfileService) List(context.Context) ([]profilepkg.WithCounts, er
 
 func newProfileReadParityHTTPRouter(
 	t *testing.T,
-	tasks core.TaskService,
+	loops core.LoopService,
 	profiles core.ProfileService,
 	sessions core.SessionManager,
 ) http.Handler {
@@ -175,7 +192,7 @@ func newProfileReadParityHTTPRouter(
 		httpapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
 		httpapi.WithStartedAt(parityWorktreeTime()), httpapi.WithNow(parityWorktreeTime),
 		httpapi.WithSessionManager(sessions),
-		httpapi.WithTaskService(tasks), httpapi.WithProfileService(profiles),
+		httpapi.WithLoopService(loops), httpapi.WithProfileService(profiles),
 		httpapi.WithObserver(testutil.StubObserver{}),
 		httpapi.WithWorkspaceResolver(parityWorkspaceService()),
 		httpapi.WithWorktreeService(foreignFileWorktreeService()),
@@ -187,7 +204,7 @@ func newProfileReadParityHTTPRouter(
 
 func newProfileReadParityUDSRouter(
 	t *testing.T,
-	tasks core.TaskService,
+	loops core.LoopService,
 	profiles core.ProfileService,
 	sessions core.SessionManager,
 ) http.Handler {
@@ -201,7 +218,7 @@ func newProfileReadParityUDSRouter(
 		udsapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
 		udsapi.WithStartedAt(parityWorktreeTime()), udsapi.WithNow(parityWorktreeTime),
 		udsapi.WithSessionManager(sessions),
-		udsapi.WithTaskService(tasks), udsapi.WithProfileService(profiles),
+		udsapi.WithLoopService(loops), udsapi.WithProfileService(profiles),
 		udsapi.WithObserver(testutil.StubObserver{}),
 		udsapi.WithWorkspaceResolver(parityWorkspaceService()),
 		udsapi.WithWorktreeService(foreignFileWorktreeService()),

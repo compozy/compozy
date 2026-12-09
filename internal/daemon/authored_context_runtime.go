@@ -22,6 +22,10 @@ const (
 	authoredContextRuntimeValidKey = "valid"
 )
 
+type schedulerSyntheticPrompter interface {
+	PromptSynthetic(ctx context.Context, id string, opts session.SyntheticPromptOpts) (<-chan acp.AgentEvent, error)
+}
+
 type authoredContextDeps struct {
 	SoulAuthoring      core.SoulAuthoringService
 	SoulHistoryPurger  core.SoulHistoryPurger

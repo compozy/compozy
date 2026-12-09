@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/loop/gate"
-	"github.com/compozy/compozy/internal/task"
 )
 
 func rejectionRerunSet(
@@ -200,15 +200,15 @@ func (r *CoordinatorRunner) loadPersistedRouteCauses(
 
 func (r *CoordinatorRunner) buildGateSuccessionPlan(
 	ctx context.Context,
-	taskRun task.Run,
+	taskRun execution.Execution,
 	run Run,
 	currentGeneration int,
 	graph dsl.Graph,
 	gatesEnabled bool,
-	currentPlan task.CoordinatorCompletionPlan,
+	currentPlan CoordinatorCompletionPlan,
 	currentOutputs []GenerationOutput,
 	causes []gateEvaluation,
-) (task.CoordinatorCompletionPlan, error) {
+) (CoordinatorCompletionPlan, error) {
 	nextGeneration := currentGeneration + 1
 	if terminal := iterationCapTerminal(run, nextGeneration); terminal != nil {
 		currentPlan.Terminal = terminal
@@ -217,13 +217,13 @@ func (r *CoordinatorRunner) buildGateSuccessionPlan(
 	action := routeActionForCauses(causes)
 	intent, err := r.gateSuccessionIntent(run, currentGeneration, nextGeneration, action, causes)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	if denied, deniedPlan := r.dispatchGenerationPre(ctx, taskRun, run, intent); denied {
 		deniedPlan.Snapshot = currentPlan.Snapshot
 		return deniedPlan, nil
 	}
-	var nextPlan task.CoordinatorCompletionPlan
+	var nextPlan CoordinatorCompletionPlan
 	switch action {
 	case gate.RouteNextGeneration:
 		nextPlan, err = buildFreshGenerationCoordinatorPlan(
@@ -257,7 +257,7 @@ func (r *CoordinatorRunner) buildGateSuccessionPlan(
 		err = fmt.Errorf("%w: unsupported gate succession action %q", ErrValidation, action)
 	}
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	nextPlan.Snapshot = currentPlan.Snapshot
 	r.dispatchGenerationPost(ctx, taskRun, run, intent)
@@ -319,20 +319,20 @@ func originForNextGeneration(causes []gateEvaluation) GenerationOrigin {
 
 func (r *CoordinatorRunner) buildReviseGenerationPlan(
 	ctx context.Context,
-	taskRun task.Run,
+	taskRun execution.Execution,
 	run Run,
 	currentGeneration int,
 	nextGeneration int,
 	graph dsl.Graph,
 	gatesEnabled bool,
 	currentOutputs []GenerationOutput,
-	loopStops []task.CoordinatorStopSpec,
+	loopStops []CoordinatorStopSpec,
 	causes []gateEvaluation,
 	intent GenerationIntent,
-) (task.CoordinatorCompletionPlan, error) {
+) (CoordinatorCompletionPlan, error) {
 	rerun, err := rejectionRerunSet(graph, currentOutputs, routeCauseIDs(causes))
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	seed := currentOutputs
 	if intent.Origin == OriginRatchetRestore {
@@ -343,7 +343,7 @@ func (r *CoordinatorRunner) buildReviseGenerationPlan(
 			int(intent.ParentGeneration),
 		)
 		if err != nil {
-			return task.CoordinatorCompletionPlan{}, fmt.Errorf("load ratchet baseline outputs: %w", err)
+			return CoordinatorCompletionPlan{}, fmt.Errorf("load ratchet baseline outputs: %w", err)
 		}
 		seed, err = generationOutputRuntimeView(ctx, r.outputs, generationOutputRuntimeScope{
 			workspaceID: run.WorkspaceID,
@@ -351,7 +351,7 @@ func (r *CoordinatorRunner) buildReviseGenerationPlan(
 			generation:  int(intent.ParentGeneration),
 		}, seed)
 		if err != nil {
-			return task.CoordinatorCompletionPlan{}, fmt.Errorf("load ratchet baseline output payloads: %w", err)
+			return CoordinatorCompletionPlan{}, fmt.Errorf("load ratchet baseline output payloads: %w", err)
 		}
 	}
 	nextOutputs := successionGenerationOutputs(graph, seed, currentOutputs, rerun, nextGeneration)
@@ -367,10 +367,10 @@ func (r *CoordinatorRunner) buildReviseGenerationPlan(
 		loopStops,
 	)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	if err := applyGenerationIntent(&plan, intent); err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	return plan, nil
 }

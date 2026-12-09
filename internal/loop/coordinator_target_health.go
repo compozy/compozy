@@ -7,8 +7,8 @@ import (
 
 	"github.com/compozy/compozy/internal/deadentity"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/task"
 )
 
 func (r *CoordinatorRunner) accountActionTarget(
@@ -16,7 +16,7 @@ func (r *CoordinatorRunner) accountActionTarget(
 	run Run,
 	node dsl.Node,
 	input ActionExecutionInput,
-	taskRun task.Run,
+	taskRun execution.Execution,
 	failure *ClassifiedFailure,
 	disposition AttemptDisposition,
 ) ([]GenerationLifecycleEventIntent, error) {

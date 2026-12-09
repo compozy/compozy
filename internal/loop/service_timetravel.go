@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	storepkg "github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -18,11 +18,14 @@ func (s *service) RerunFromNode(ctx context.Context, input RerunInput) (RerunRes
 	if err := validateRerunInput(input); err != nil {
 		return RerunResult{}, err
 	}
+	if err := authorizeActorMutationScope(input.Actor); err != nil {
+		return RerunResult{}, err
+	}
 	store, ok := s.store.(TimeTravelStore)
 	if !ok {
 		return RerunResult{}, fmt.Errorf("%w: time-travel store is unavailable", ErrActionDependencyMissing)
 	}
-	run, err := s.store.GetLoopRun(ctx, input.WorkspaceID, input.RunID)
+	run, err := s.loadMutableTimeTravelRun(ctx, input.WorkspaceID, input.RunID, input.Actor)
 	if err != nil {
 		return RerunResult{}, err
 	}
@@ -34,21 +37,8 @@ func (s *service) RerunFromNode(ctx context.Context, input RerunInput) (RerunRes
 	if err != nil {
 		return RerunResult{}, err
 	}
-	if replay, found, replayErr := store.LookupRerunReplay(
-		ctx, input.WorkspaceID, strings.TrimSpace(input.RequestID), digest,
-	); replayErr != nil {
-		return RerunResult{}, replayErr
-	} else if found {
-		outputs, _, rerunNodes, planErr := s.planRerunGeneration(
-			ctx, historyRun, int(replay.ParentGeneration), input.FromNode, input.ItemIndex, int(replay.Generation),
-		)
-		if planErr != nil {
-			return RerunResult{}, planErr
-		}
-		replay.RerunNodes = rerunNodes
-		replay.Carried = len(outputs) - len(rerunNodes)
-		replay.Replayed = true
-		return replay, nil
+	if replay, found, replayErr := s.lookupRerunReplay(ctx, store, historyRun, input, digest); replayErr != nil || found {
+		return replay, replayErr
 	}
 	if err := s.rejectExecutingTimeTravelSelfOperation(ctx, run, input.Actor); err != nil {
 		return RerunResult{}, err
@@ -66,25 +56,18 @@ func (s *service) RerunFromNode(ctx context.Context, input RerunInput) (RerunRes
 		return RerunResult{}, err
 	}
 	op, err := newTimeTravelOp(
-		timeTravelKindRerun,
-		input.RequestID,
-		digest,
-		historyRun,
-		input.Actor,
-		input.Reason,
-		input.FromNode,
-		input.ItemIndex,
-		run.ID,
-		new(int64(nextGeneration)),
-		s.now(),
+		timeTravelKindRerun, input.RequestID, digest, historyRun, input.Actor, input.Reason,
+		input.FromNode, input.ItemIndex, run.ID, new(int64(nextGeneration)), s.now(),
 	)
 	if err != nil {
 		return RerunResult{}, err
 	}
 	result, replayed, err := store.CreateRerun(ctx, RerunStoreRequest{
 		WorkspaceID: input.WorkspaceID, Source: &run, NextOutputs: next,
-		Intent: GenerationIntent{Generation: int64(nextGeneration), ParentGeneration: int64(historyRun.Generation),
-			Origin: OriginOperatorRerun},
+		Intent: GenerationIntent{
+			Generation: int64(nextGeneration), ParentGeneration: int64(historyRun.Generation),
+			Origin: OriginOperatorRerun,
+		},
 		Operation: op, RequestDigest: digest, IdempotencyKey: strings.TrimSpace(input.RequestID), At: s.now(),
 	})
 	if err != nil {
@@ -94,6 +77,48 @@ func (s *service) RerunFromNode(ctx context.Context, input RerunInput) (RerunRes
 	result.Carried = len(outputs) - len(rerunNodes)
 	result.Replayed = replayed
 	return result, nil
+}
+
+func (s *service) loadMutableTimeTravelRun(
+	ctx context.Context,
+	workspaceID WorkspaceID,
+	runID RunID,
+	principal actor.Context,
+) (Run, error) {
+	run, err := s.store.GetLoopRun(ctx, workspaceID, runID)
+	if err != nil {
+		return Run{}, err
+	}
+	if err := authorizeRunMutationProfile(run, principal); err != nil {
+		return Run{}, err
+	}
+	if err := rejectHistoricalRunMutation(run); err != nil {
+		return Run{}, err
+	}
+	return run, nil
+}
+
+func (s *service) lookupRerunReplay(
+	ctx context.Context,
+	store TimeTravelStore,
+	historyRun Run,
+	input RerunInput,
+	digest string,
+) (RerunResult, bool, error) {
+	replay, found, err := store.LookupRerunReplay(ctx, input.WorkspaceID, strings.TrimSpace(input.RequestID), digest)
+	if err != nil || !found {
+		return RerunResult{}, false, err
+	}
+	outputs, _, rerunNodes, err := s.planRerunGeneration(
+		ctx, historyRun, int(replay.ParentGeneration), input.FromNode, input.ItemIndex, int(replay.Generation),
+	)
+	if err != nil {
+		return RerunResult{}, false, err
+	}
+	replay.RerunNodes = rerunNodes
+	replay.Carried = len(outputs) - len(rerunNodes)
+	replay.Replayed = true
+	return replay, true, nil
 }
 
 // Reruns use immutable generation history: a successor can be persisted before
@@ -179,6 +204,9 @@ func (s *service) ForkRun(ctx context.Context, input ForkInput) (StartResult, er
 	if err := validateForkInput(input); err != nil {
 		return StartResult{}, err
 	}
+	if err := authorizeActorMutationScope(input.Actor); err != nil {
+		return StartResult{}, err
+	}
 	store, ok := s.store.(TimeTravelStore)
 	if !ok {
 		return StartResult{}, fmt.Errorf("%w: time-travel store is unavailable", ErrActionDependencyMissing)
@@ -256,7 +284,7 @@ func (s *service) forkChildRun(
 	child.Inputs = values
 	child.TokensUsed = 0
 	child.PauseRequested = false
-	child.ControlActor = task.ActorIdentity{}
+	child.ControlActor = actor.Identity{}
 	child.ControlRequestedAt = time.Time{}
 	child.ActiveGateID = ""
 	child.SetActiveHumanCriteria(json.RawMessage(`[]`))
@@ -311,14 +339,18 @@ func forkSeedOutputs(source []GenerationOutput) []GenerationOutput {
 	return seed
 }
 
-func (s *service) rejectExecutingTimeTravelSelfOperation(ctx context.Context, run Run, actor task.ActorContext) error {
-	if actor.Actor.Kind.Normalize() != task.ActorKindAgentSession || !run.Status.Live() {
+func (s *service) rejectExecutingTimeTravelSelfOperation(
+	ctx context.Context,
+	run Run,
+	principal actor.Context,
+) error {
+	if principal.Actor.Kind.Normalize() != actor.KindAgentSession || !run.Status.Live() {
 		return nil
 	}
 	if s.responderPolicy == nil {
 		return reasonError(ReasonCodeTimeTravelSelfDenied, ErrTimeTravelSelfDenied, nil)
 	}
-	denied, err := s.responderPolicy.DeniesSelfOperation(ctx, string(run.WorkspaceID), string(run.ID), actor)
+	denied, err := s.responderPolicy.DeniesSelfOperation(ctx, string(run.WorkspaceID), string(run.ID), principal)
 	if err != nil {
 		return fmt.Errorf("loop: evaluate time-travel responder policy: %w", err)
 	}
@@ -365,7 +397,7 @@ func timeTravelRequestDigest(value any) (string, error) {
 func newTimeTravelOp(
 	kind, requestID, digest string,
 	source Run,
-	actor task.ActorContext,
+	principal actor.Context,
 	reason string,
 	fromNode NodeID,
 	itemIndex *int,
@@ -380,7 +412,7 @@ func newTimeTravelOp(
 	return TimeTravelOp{
 		ID: id, Kind: kind, IdempotencyKey: strings.TrimSpace(requestID), RequestDigest: digest,
 		SourceRunID: source.ID, SourceGeneration: new(int64(source.Generation)), FromNode: fromNode,
-		ItemIndex: itemIndex, Actor: actor, Reason: strings.TrimSpace(reason), ResultRunID: resultRunID,
+		ItemIndex: itemIndex, Actor: principal, Reason: strings.TrimSpace(reason), ResultRunID: resultRunID,
 		ResultGeneration: resultGeneration, CreatedAt: at.UTC(),
 	}, nil
 }

@@ -42,7 +42,6 @@ func defaultSettingsTerminalPayload() contract.SettingsTerminalPayload {
 
 type stubSessionManager = testutil.StubSessionManager
 type stubObserver = testutil.StubObserver
-type stubTaskManager = testutil.StubTaskManager
 type stubResourceService = testutil.StubResourceService
 type stubWorkspaceService = testutil.StubWorkspaceService
 type sseRecord = testutil.SSERecord
@@ -362,13 +361,11 @@ func newTestHandlers(
 	homePaths compozyconfig.HomePaths,
 ) *Handlers {
 	t.Helper()
-	return newTestHandlersWithAutomationTasksAndWorkspace(
+	return newTestHandlersWithAutomationAndWorkspace(
 		t,
 		manager,
 		observer,
 		nil,
-		&stubTaskManager{},
-
 		stubWorkspaceService{},
 		homePaths,
 	)
@@ -383,25 +380,21 @@ func newTestHandlersWithServices(
 	homePaths compozyconfig.HomePaths,
 ) *Handlers {
 	t.Helper()
-	return newTestHandlersWithAutomationTasksAndWorkspace(
+	return newTestHandlersWithAutomationAndWorkspace(
 		t,
 		manager,
 		observer,
 		nil,
-		&stubTaskManager{},
-
 		workspaces,
 		homePaths,
 	)
 }
 
-func newTestHandlersWithAutomationTasksAndWorkspace(
+func newTestHandlersWithAutomationAndWorkspace(
 	t *testing.T,
 	manager core.SessionManager,
 	observer core.Observer,
 	automation core.AutomationManager,
-	tasks core.TaskService,
-
 	workspaces core.WorkspaceService,
 	homePaths compozyconfig.HomePaths,
 ) *Handlers {
@@ -416,7 +409,6 @@ func newTestHandlersWithAutomationTasksAndWorkspace(
 	return newHandlers(&handlerConfig{
 		sessions:       manager,
 		sessionCatalog: defaultTestSessionCatalog(manager),
-		tasks:          tasks,
 		observer:       observer,
 		automation:     automation,
 		workspaces:     workspaces,
@@ -519,7 +511,6 @@ func newTestHandlersWithResources(
 	return newHandlers(&handlerConfig{
 		sessions:       manager,
 		sessionCatalog: defaultTestSessionCatalog(manager),
-		tasks:          &stubTaskManager{},
 		observer:       observer,
 		resources:      resources,
 		workspaces:     stubWorkspaceService{},
@@ -553,7 +544,6 @@ func newTestHandlersWithResourcesAndAuth(
 	return newHandlers(&handlerConfig{
 		sessions:       manager,
 		sessionCatalog: defaultTestSessionCatalog(manager),
-		tasks:          &stubTaskManager{},
 		observer:       observer,
 		resources:      resources,
 		workspaces:     stubWorkspaceService{},
@@ -587,7 +577,6 @@ func newTestHandlersWithSettingsAndExtensions(
 
 	return newHandlers(&handlerConfig{
 		sessions:        &stubSessionManager{},
-		tasks:           &stubTaskManager{},
 		observer:        stubObserver{},
 		workspaces:      stubWorkspaceService{},
 		settings:        settings,

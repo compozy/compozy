@@ -2,15 +2,10 @@ package automation
 
 import (
 	"context"
-	"errors"
-
 	"strings"
 
 	hookspkg "github.com/compozy/compozy/internal/hooks"
-
 	"github.com/compozy/compozy/internal/session"
-
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // HandleWebhook validates, normalizes, and dispatches a webhook delivery
@@ -62,60 +57,4 @@ func (m *Manager) SessionObserver() session.Notifier {
 // hook-completion trigger ingress.
 func (m *Manager) HookTelemetrySink() hookspkg.TelemetrySink {
 	return managerHookTelemetrySink{manager: m}
-}
-
-// RecordAutomationSessionTaskActor stores the trusted task-domain actor
-// context for one automation-launched session.
-func (m *Manager) RecordAutomationSessionTaskActor(sessionID string, actor taskpkg.ActorContext) error {
-	if m == nil {
-		return nil
-	}
-	trimmedSessionID := strings.TrimSpace(sessionID)
-	if trimmedSessionID == "" {
-		return errors.New("automation: session id is required")
-	}
-	if err := actor.Validate(); err != nil {
-		return err
-	}
-
-	m.taskActorMu.Lock()
-	defer m.taskActorMu.Unlock()
-	m.sessionTaskActors[trimmedSessionID] = actor
-	return nil
-}
-
-// TaskActorContextForSession returns the automation-linked task actor context
-// previously recorded for one automation-launched session.
-func (m *Manager) TaskActorContextForSession(sessionID string) (taskpkg.ActorContext, error) {
-	if m == nil {
-		return taskpkg.ActorContext{}, ErrSessionTaskActorNotFound
-	}
-	trimmedSessionID := strings.TrimSpace(sessionID)
-	if trimmedSessionID == "" {
-		return taskpkg.ActorContext{}, errors.New("automation: session id is required")
-	}
-
-	m.taskActorMu.RLock()
-	actor, ok := m.sessionTaskActors[trimmedSessionID]
-	m.taskActorMu.RUnlock()
-	if !ok {
-		return taskpkg.ActorContext{}, ErrSessionTaskActorNotFound
-	}
-	return actor, nil
-}
-
-// DeleteAutomationSessionTaskActor removes any recorded task actor context for
-// the supplied automation-launched session.
-func (m *Manager) DeleteAutomationSessionTaskActor(sessionID string) {
-	if m == nil {
-		return
-	}
-	trimmedSessionID := strings.TrimSpace(sessionID)
-	if trimmedSessionID == "" {
-		return
-	}
-
-	m.taskActorMu.Lock()
-	defer m.taskActorMu.Unlock()
-	delete(m.sessionTaskActors, trimmedSessionID)
 }

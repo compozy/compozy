@@ -78,11 +78,15 @@ type RoleResolver interface {
 	Resolve(ctx context.Context, workspaceID string, role compozyconfig.RoleName) (ResolvedRole, error)
 }
 
+type roleAgentResolver interface {
+	ResolveAgent(name string, resolved *workspacepkg.ResolvedWorkspace) (compozyconfig.AgentDef, error)
+}
+
 type roleResolver struct {
 	profileNames      session.ProfileNameResolver
 	config            *compozyconfig.Config
 	workspaceResolver workspacepkg.RuntimeResolver
-	agents            coordinatorAgentResolver
+	agents            roleAgentResolver
 	events            roleEventSummaryWriter
 }
 
@@ -91,7 +95,7 @@ var _ RoleResolver = (*roleResolver)(nil)
 func newRoleResolver(
 	cfg *compozyconfig.Config,
 	workspaceResolver workspacepkg.RuntimeResolver,
-	agents coordinatorAgentResolver,
+	agents roleAgentResolver,
 	eventWriters ...roleEventSummaryWriter,
 ) *roleResolver {
 	resolver := &roleResolver{config: cfg, workspaceResolver: workspaceResolver, agents: agents}
@@ -323,8 +327,6 @@ func roleConfig(roles *compozyconfig.RolesConfig, role compozyconfig.RoleName) (
 		return compozyconfig.RoleConfig{}, errors.New("roles config is required")
 	}
 	switch role {
-	case compozyconfig.RoleCoordinator:
-		return roles.Coordinator.RoleConfig, nil
 	case compozyconfig.RoleAutoTitle:
 		return roles.AutoTitle, nil
 	default:
@@ -334,8 +336,6 @@ func roleConfig(roles *compozyconfig.RolesConfig, role compozyconfig.RoleName) (
 
 func defaultRoleIdentity(role compozyconfig.RoleName) (string, bool) {
 	switch role {
-	case compozyconfig.RoleCoordinator:
-		return compozyconfig.BuiltinCoordinatorAgentName, false
 	case compozyconfig.RoleAutoTitle:
 		return "", true
 	default:
@@ -373,11 +373,6 @@ func roleFields(role compozyconfig.RoleName, roles *compozyconfig.RolesConfig) m
 		compozyconfig.RoleFieldSpeed:      common.Speed,
 		compozyconfig.RoleFieldACPOptions: common.ACPOptions,
 		compozyconfig.RoleFieldFallbacks:  common.FallbackChain,
-	}
-	if role == compozyconfig.RoleCoordinator {
-		fields["ttl"] = roles.Coordinator.TTL
-		fields["max_children"] = roles.Coordinator.MaxChildren
-		fields["max_active_sessions_per_workspace"] = roles.Coordinator.MaxActiveSessionsPerWorkspace
 	}
 	return fields
 }

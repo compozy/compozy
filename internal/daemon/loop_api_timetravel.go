@@ -4,9 +4,9 @@ import (
 	"context"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	looppkg "github.com/compozy/compozy/internal/loop"
-	"github.com/compozy/compozy/internal/task"
 )
 
 func (s *daemonLoopAPIService) DiffLoopRun(
@@ -15,6 +15,14 @@ func (s *daemonLoopAPIService) DiffLoopRun(
 	runID string,
 	query looppkg.DiffQuery,
 ) (contract.LoopDiffResponse, error) {
+	if _, err := s.requireLoopRunScope(ctx, workspaceID, runID, query.ReadScope); err != nil {
+		return contract.LoopDiffResponse{}, err
+	}
+	if query.AgainstRunID != "" {
+		if _, err := s.requireLoopRunScope(ctx, workspaceID, string(query.AgainstRunID), query.ReadScope); err != nil {
+			return contract.LoopDiffResponse{}, err
+		}
+	}
 	ws, err := normalizeLoopWorkspaceID(workspaceID)
 	if err != nil {
 		return contract.LoopDiffResponse{}, err
@@ -40,8 +48,11 @@ func (s *daemonLoopAPIService) RerunLoopRun(
 	workspaceID string,
 	runID string,
 	request contract.RerunLoopRequest,
-	actor task.ActorContext,
+	actor actorpkg.Context,
 ) (contract.RerunLoopResponse, error) {
+	if err := s.requireLoopRunMutationScope(ctx, workspaceID, runID, actor); err != nil {
+		return contract.RerunLoopResponse{}, err
+	}
 	ws, err := normalizeLoopWorkspaceID(workspaceID)
 	if err != nil {
 		return contract.RerunLoopResponse{}, err
@@ -70,8 +81,11 @@ func (s *daemonLoopAPIService) ForkLoopRun(
 	workspaceID string,
 	runID string,
 	request contract.ForkLoopRequest,
-	actor task.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ForkLoopResponse, error) {
+	if err := s.requireLoopRunMutationScope(ctx, workspaceID, runID, actor); err != nil {
+		return contract.ForkLoopResponse{}, err
+	}
 	ws, err := normalizeLoopWorkspaceID(workspaceID)
 	if err != nil {
 		return contract.ForkLoopResponse{}, err

@@ -14,12 +14,10 @@ import (
 // an automation job targeting the retired job.task surface.
 const ErrCodeAutomationTargetRetired = "automation_target_retired"
 
+const automationTargetTask = "task"
+
 // ErrAutomationTargetRetired is the sentinel wrapped by RetiredAutomationTargetError.
 var ErrAutomationTargetRetired = errors.New(ErrCodeAutomationTargetRetired)
-
-// Phase 4 flip: set to true when internal/automation/dispatch_task* and task-backed
-// automation tests are removed so Job.Validate rejects job.task on every write path.
-const enforceRetiredTaskTargetOnValidate = false
 
 var warnedRetiredAutomationJobs sync.Map
 
@@ -56,9 +54,9 @@ func (e *RetiredAutomationTargetError) Code() string {
 }
 
 func newRetiredTaskTargetError() error {
-	replacement, _ := retired.Lookup(retired.AutomationTarget, "task")
+	replacement, _ := retired.Lookup(retired.AutomationTarget, automationTargetTask)
 	return &RetiredAutomationTargetError{
-		Target:      "task",
+		Target:      automationTargetTask,
 		Replacement: replacement,
 	}
 }
@@ -81,12 +79,8 @@ func (j *Job) MarkRetiredTaskTarget(owner string) bool {
 	return true
 }
 
-// ApplyRetiredTaskTargetOnLoad marks a saved job.task definition as retired_target once
-// task-backed automation dispatch is cut over.
+// ApplyRetiredTaskTargetOnLoad marks a saved job.task definition as retired_target on load.
 func (j *Job) ApplyRetiredTaskTargetOnLoad(owner string) bool {
-	if !enforceRetiredTaskTargetOnValidate {
-		return false
-	}
 	return j.MarkRetiredTaskTarget(owner)
 }
 

@@ -5,6 +5,7 @@ import (
 
 	"time"
 
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/resources"
 
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -31,10 +32,10 @@ func WithHostAPIAutomationManager(manager HostAPIAutomationManager) HostAPIOptio
 	}
 }
 
-// WithHostAPITaskManager injects the task manager used for task Host API methods.
-func WithHostAPITaskManager(manager hostAPITaskManager) HostAPIOption {
+// WithHostAPILoopExecutions injects the scoped execution reader.
+func WithHostAPILoopExecutions(reader execution.Reader) HostAPIOption {
 	return func(handler *HostAPIHandler) {
-		handler.tasks = manager
+		handler.loopExecutions = reader
 	}
 }
 
@@ -42,13 +43,6 @@ func WithHostAPITaskManager(manager hostAPITaskManager) HostAPIOption {
 func WithHostAPILoopRunReader(reader hostAPILoopRunReader) HostAPIOption {
 	return func(handler *HostAPIHandler) {
 		handler.loopRuns = reader
-	}
-}
-
-// WithHostAPITaskCatalogFilterMapper injects the API-owned task catalog filter semantics.
-func WithHostAPITaskCatalogFilterMapper(mapper HostAPITaskCatalogFilterMapper) HostAPIOption {
-	return func(handler *HostAPIHandler) {
-		handler.taskFilters = mapper
 	}
 }
 

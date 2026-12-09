@@ -22,7 +22,7 @@ const (
 // CancelLoopRun immediately fences and terminalizes one run.
 func (h *BaseHandlers) CancelLoopRun(c *gin.Context) {
 	h.mutateLoopLifecycle(c, loopActionCancel, func(service LoopService) (contract.LoopMutationResponse, error) {
-		actor, err := h.taskActorContextForWorkspace(c, loopActionCancel, c.Param("workspace_id"))
+		actor, err := h.actorContextForWorkspace(c, loopActionCancel, c.Param("workspace_id"))
 		if err != nil {
 			return contract.LoopMutationResponse{}, err
 		}
@@ -40,7 +40,7 @@ func (h *BaseHandlers) PauseLoopNode(c *gin.Context) {
 	h.mutateLoopNode(c, loopActionNodePause, func(
 		service LoopService,
 	) (contract.LoopMutationResponse, error) {
-		actor, err := h.taskActorContextForWorkspace(c, loopActionNodePause, c.Param("workspace_id"))
+		actor, err := h.actorContextForWorkspace(c, loopActionNodePause, c.Param("workspace_id"))
 		if err != nil {
 			return contract.LoopMutationResponse{}, err
 		}
@@ -60,7 +60,7 @@ func (h *BaseHandlers) ResumeLoopNode(c *gin.Context) {
 	h.mutateLoopNode(c, loopActionNodeResume, func(
 		service LoopService,
 	) (contract.LoopMutationResponse, error) {
-		actor, err := h.taskActorContextForWorkspace(c, loopActionNodeResume, c.Param("workspace_id"))
+		actor, err := h.actorContextForWorkspace(c, loopActionNodeResume, c.Param("workspace_id"))
 		if err != nil {
 			return contract.LoopMutationResponse{}, err
 		}
@@ -76,7 +76,7 @@ func (h *BaseHandlers) CancelLoopNode(c *gin.Context) {
 		service LoopService,
 		req contract.LoopNodeMutationRequest,
 	) (contract.LoopMutationResponse, error) {
-		actor, err := h.taskActorContextForWorkspace(c, loopActionNodeCancel, c.Param("workspace_id"))
+		actor, err := h.actorContextForWorkspace(c, loopActionNodeCancel, c.Param("workspace_id"))
 		if err != nil {
 			return contract.LoopMutationResponse{}, err
 		}
@@ -92,7 +92,7 @@ func (h *BaseHandlers) RequeueLoopNode(c *gin.Context) {
 		service LoopService,
 		req contract.LoopNodeMutationRequest,
 	) (contract.LoopMutationResponse, error) {
-		actor, err := h.taskActorContextForWorkspace(c, loopActionNodeRequeue, c.Param("workspace_id"))
+		actor, err := h.actorContextForWorkspace(c, loopActionNodeRequeue, c.Param("workspace_id"))
 		if err != nil {
 			return contract.LoopMutationResponse{}, err
 		}
@@ -102,28 +102,46 @@ func (h *BaseHandlers) RequeueLoopNode(c *gin.Context) {
 	})
 }
 
-// ListLoopNodes returns one stable workspace node-state page.
+// ListLoopNodes returns one stable workspace or aggregate node-state page.
 func (h *BaseHandlers) ListLoopNodes(c *gin.Context) {
 	service, ok := h.requireLoopService(c)
 	if !ok {
 		return
 	}
-	if _, err := h.taskActorContextForWorkspace(c, loopActionNodeList, c.Param("workspace_id")); err != nil {
-		h.respondLoopError(c, err)
+	breadth, ok := h.loopListBreadth(c)
+	if !ok {
 		return
+	}
+	readScope, err := h.resolveProfileReadScope(c)
+	if err != nil {
+		h.respondProfileReadScopeError(c, err)
+		return
+	}
+	if !breadth.AllWorkspaces {
+		if _, err := h.actorContextForWorkspace(c, loopActionNodeList, breadth.WorkspaceID); err != nil {
+			h.respondLoopError(c, err)
+			return
+		}
 	}
 	query, err := ParseLoopNodeListQuery(c)
 	if err != nil {
 		h.respondLoopError(c, fmt.Errorf("%w: loop node inventory query: %v", looppkg.ErrValidation, err))
 		return
 	}
-	if strings.TrimSpace(query.RunID) != "" && !h.requireLoopRunProfileByID(c, service, query.RunID, false) {
+	query.AllWorkspaces = breadth.AllWorkspaces
+	query.WorkspaceIDs = breadth.WorkspaceIDs
+	query.ReadScope = readScope
+	if strings.TrimSpace(query.RunID) != "" && !breadth.AllWorkspaces &&
+		!h.requireLoopRunProfileByID(c, service, query.RunID, false) {
 		return
 	}
-	response, err := service.ListLoopNodes(c.Request.Context(), c.Param("workspace_id"), query)
+	response, err := service.ListLoopNodes(c.Request.Context(), breadth.WorkspaceID, query)
 	if err != nil {
 		h.respondLoopError(c, err)
 		return
+	}
+	if breadth.AllWorkspaces {
+		logLoopAggregate(c, len(response.Items))
 	}
 	c.JSON(http.StatusOK, response)
 }
@@ -134,8 +152,22 @@ func ParseLoopNodeListQuery(c *gin.Context) (LoopNodeListQuery, error) {
 	if err != nil {
 		return LoopNodeListQuery{}, err
 	}
+	attentionOnly, err := ParseOptionalBool(c.Query("attention"))
+	if err != nil {
+		return LoopNodeListQuery{}, err
+	}
+	state := strings.TrimSpace(c.Query("state"))
+	if attentionOnly {
+		if state != "" && state != string(looppkg.NodeInventoryAttention) {
+			return LoopNodeListQuery{}, fmt.Errorf(
+				"attention=true cannot be combined with state=%q",
+				state,
+			)
+		}
+		state = string(looppkg.NodeInventoryAttention)
+	}
 	return LoopNodeListQuery{
-		State:    strings.TrimSpace(c.Query("state")),
+		State:    state,
 		LoopName: strings.TrimSpace(c.Query("loop")),
 		RunID:    strings.TrimSpace(c.Query("run_id")),
 		Cursor:   strings.TrimSpace(c.Query("cursor")),

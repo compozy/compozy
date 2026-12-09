@@ -5,8 +5,6 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
-
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // DefaultTimezone is the default schedule timezone used by automation config.
@@ -142,11 +140,17 @@ const (
 	ActivationSourceExtension ActivationSource = "extension"
 )
 
-// JobTaskConfig configures direct automation-to-task materialization for one job.
+// JobTaskOwnership preserves historical job.task owner metadata on decode without importing internal/task.
+type JobTaskOwnership struct {
+	Kind string `json:"kind,omitempty" toml:"kind,omitempty"`
+	Ref  string `json:"ref,omitempty"  toml:"ref,omitempty"`
+}
+
+// JobTaskConfig preserves historical direct automation-to-task config for load-time retirement decoding.
 type JobTaskConfig struct {
-	Title       string             `json:"title,omitempty"       toml:"title,omitempty"`
-	Description string             `json:"description,omitempty" toml:"description,omitempty"`
-	Owner       *taskpkg.Ownership `json:"owner,omitempty"       toml:"owner,omitempty"`
+	Title       string            `json:"title,omitempty"       toml:"title,omitempty"`
+	Description string            `json:"description,omitempty" toml:"description,omitempty"`
+	Owner       *JobTaskOwnership `json:"owner,omitempty"       toml:"owner,omitempty"`
 }
 
 // LoopTarget configures an automation fire to start a Loop instead of an agent session.

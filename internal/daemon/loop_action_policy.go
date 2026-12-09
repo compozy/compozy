@@ -11,7 +11,6 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
-	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -140,10 +139,7 @@ func allowedLoopAgentACPOptions(
 }
 
 func loopActionTerminalTools() []string {
-	return []string{
-		toolspkg.ToolIDTaskRunComplete.String(),
-		toolspkg.ToolIDTaskRunFail.String(),
-	}
+	return nil
 }
 
 func mergeLoopActionDeniedTools(groups ...[]string) []string {

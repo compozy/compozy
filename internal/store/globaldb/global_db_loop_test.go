@@ -20,13 +20,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/diagnostics"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/loop/gate"
 	storepkg "github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
@@ -49,8 +50,8 @@ func TestGlobalDBLoopTerminalMutationPathsShouldInvokeSettlementAuthority(t *tes
 			"TransitionLoopCoordinatorBoundary": {},
 		}
 		terminalSettlementAuthorities := map[string]struct{}{
-			"settleLoopRunTerminal":            {},
-			"settleLoopRunTerminalWithRecords": {},
+			"settleLoopRunTerminal":           {},
+			"settleLoopRunTerminalWithReason": {},
 		}
 		covered := 0
 		for _, entry := range entries {
@@ -134,12 +135,17 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 		if _, err := db.SweepLoopRunOrphans(ctx); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := db.BackfillLoopProvenance(ctx); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := db.db.ExecContext(ctx, `WITH RECURSIVE history(n) AS (
 			SELECT 1 UNION ALL SELECT n + 1 FROM history WHERE n < 12000
-		) INSERT INTO task_runs (id, task_id, workspace_id, status, attempt, origin_kind, origin_ref,
-			queued_at, run_kind, loop_run_id)
-		SELECT 'history-' || n, task_id, workspace_id, 'failed', 1, origin_kind, origin_ref,
-			queued_at, 'worker', loop_run_id FROM task_runs, history WHERE run_kind = 'coordinator'`); err != nil {
+		) INSERT INTO loop_executions (
+			id, profile_id, workspace_id, loop_run_id, kind, status, attempt, origin_kind, origin_ref, queued_at
+		)
+		SELECT 'history-' || n, profile_id, workspace_id, loop_run_id, 'worker', 'failed', 1,
+			origin_kind, origin_ref, queued_at
+		FROM loop_executions, history WHERE kind = 'coordinator'`); err != nil {
 			t.Fatal(err)
 		}
 		writer, err := db.db.Conn(ctx)
@@ -164,14 +170,14 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 		if err != nil || report != (looppkg.SweepReport{}) {
 			t.Fatalf("settled history sweep = %#v, %v", report, err)
 		}
-		t.Logf("12000 settled task runs scanned in %s", time.Since(started))
+		t.Logf("12000 settled loop executions scanned in %s", time.Since(started))
 		if count, err := db.BackfillLoopProvenance(scanCtx); err != nil || count != 0 {
 			t.Fatalf("settled provenance backfill = %d, %v", count, err)
 		}
 	})
 
-	// Invariant: each task has one deterministic provenance source; backfill owns this repair.
-	t.Run("Should select the latest coordinator provenance once per task", func(t *testing.T) {
+	// Invariant: each coordinator execution has one deterministic provenance source; backfill owns this repair.
+	t.Run("Should backfill coordinator provenance per execution idempotently", func(t *testing.T) {
 		t.Parallel()
 		db := openLoopTestGlobalDB(t)
 		ctx := t.Context()
@@ -184,27 +190,28 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 				t.Fatal(err)
 			}
 		}
-		taskID := loopCoordinatorTaskID(older.ID)
-		if _, err := db.db.ExecContext(ctx, `UPDATE task_runs SET task_id = ?, queued_at = ? WHERE loop_run_id = ?`,
-			taskID, now.Add(time.Minute).Format(time.RFC3339Nano), newer.ID); err != nil {
+		if _, err := db.db.ExecContext(
+			ctx,
+			`UPDATE loop_executions SET metadata_json = '{}' WHERE kind = 'coordinator'`,
+		); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.db.ExecContext(ctx, `UPDATE tasks SET metadata_json = '{}' WHERE id = ?`, taskID); err != nil {
-			t.Fatal(err)
+		if repaired, err := db.BackfillLoopProvenance(ctx); err != nil || repaired != 2 {
+			t.Fatalf("backfill = %d, %v, want two consistent updates", repaired, err)
 		}
-		if repaired, err := db.BackfillLoopProvenance(ctx); err != nil || repaired != 1 {
-			t.Fatalf("backfill = %d, %v, want one consistent update", repaired, err)
-		}
-		record, err := db.GetTask(ctx, taskID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var metadata map[string]any
-		if err := json.Unmarshal(record.Metadata, &metadata); err != nil {
-			t.Fatal(err)
-		}
-		if metadata["loop_run_id"] != string(newer.ID) || metadata["loop_name"] != newer.LoopName {
-			t.Fatalf("provenance = %#v, want aligned latest Loop id and name", metadata)
+		for _, run := range []looppkg.Run{older, newer} {
+			record, err := db.GetExecution(ctx, loopCoordinatorRunID(run.ID, 1))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var metadata map[string]any
+			if err := json.Unmarshal(record.Metadata, &metadata); err != nil {
+				t.Fatal(err)
+			}
+			if metadata["loop_run_id"] != string(run.ID) || metadata["loop_name"] != run.LoopName ||
+				metadata["workspace_id"] != string(run.WorkspaceID) {
+				t.Fatalf("provenance(%s) = %#v, want aligned Loop id, workspace, and name", run.ID, metadata)
+			}
 		}
 		if repaired, err := db.BackfillLoopProvenance(ctx); err != nil || repaired != 0 {
 			t.Fatalf("second backfill = %d, %v, want idempotent repair", repaired, err)
@@ -224,11 +231,11 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 		if err != nil {
 			t.Fatalf("CreateLoopRunForStart() error = %v", err)
 		}
-		coordinatorTaskID := loopCoordinatorTaskID(run.ID)
+		coordinatorExecID := loopCoordinatorRunID(run.ID, 1)
 		if _, err := globalDB.db.ExecContext(
 			ctx,
-			`UPDATE tasks SET metadata_json = '{}' WHERE id = ?`,
-			coordinatorTaskID,
+			`UPDATE loop_executions SET metadata_json = '{}' WHERE id = ?`,
+			coordinatorExecID,
 		); err != nil {
 			t.Fatalf("clear coordinator metadata error = %v", err)
 		}
@@ -245,38 +252,27 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 		if report.RunsExamined != 1 || report.RecordsSettled == 0 || report.OrphansRepaired != 1 {
 			t.Fatalf("first sweep report = %#v, want one repaired orphan", report)
 		}
-		taskRecord, err := globalDB.GetTask(ctx, coordinatorTaskID)
+		execRecord, err := globalDB.GetExecution(ctx, coordinatorExecID)
 		if err != nil {
-			t.Fatalf("GetTask(coordinator) error = %v", err)
+			t.Fatalf("GetExecution(coordinator) error = %v", err)
 		}
-		if taskRecord.Status != taskpkg.TaskStatusFailed {
-			t.Fatalf("coordinator status = %q, want failed", taskRecord.Status)
+		if execRecord.Status != execution.StatusCanceled || execRecord.Error == "" {
+			t.Fatalf("coordinator execution = %#v, want canceled with terminal reason", execRecord)
 		}
 		var liveRuns int
-		if err := globalDB.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM task_runs WHERE loop_run_id = ?
+		if err := globalDB.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM loop_executions WHERE loop_run_id = ?
 		AND status IN ('queued','claimed','starting','running','needs_attention')`, run.ID).Scan(&liveRuns); err != nil {
 			t.Fatalf("count live execution records error = %v", err)
 		}
 		if liveRuns != 0 {
 			t.Fatalf("live execution records = %d, want zero", liveRuns)
 		}
-		_, err = globalDB.ClaimNextRun(ctx, taskpkg.ClaimCriteria{
-			Scope: taskpkg.ScopeWorkspace, WorkspaceID: string(run.WorkspaceID),
-			RunKind: taskpkg.RunKindCoordinator, ClaimerSessionID: "boot-barrier",
-			ClaimedBy:     &taskpkg.ActorIdentity{Kind: taskpkg.ActorKindDaemon, Ref: "loop"},
-			LeaseDuration: time.Minute, Now: now.Add(time.Minute),
+		_, err = globalDB.NextQueuedLoopCoordinator(ctx, execution.Scope{
+			ReadScope:   actor.ReadScope{ProfileID: storepkg.DefaultProfileID},
+			WorkspaceID: string(run.WorkspaceID),
 		})
-		if !errors.Is(err, taskpkg.ErrNoClaimableRun) {
-			t.Fatalf("ClaimNextRun(after barrier) error = %v, want ErrNoClaimableRun", err)
-		}
-		var reason string
-		if err := globalDB.db.QueryRowContext(ctx, `SELECT json_extract(payload_json, '$.reason')
-		FROM task_events WHERE task_id = ? AND event_type = 'task.status_changed'
-		ORDER BY event_seq DESC LIMIT 1`, coordinatorTaskID).Scan(&reason); err != nil {
-			t.Fatalf("read settlement reason error = %v", err)
-		}
-		if reason != reconciledRunTerminalReason {
-			t.Fatalf("settlement reason = %q, want %q", reason, reconciledRunTerminalReason)
+		if !errors.Is(err, execution.ErrNoClaimableExecution) {
+			t.Fatalf("NextQueuedLoopCoordinator(after barrier) error = %v, want ErrNoClaimableExecution", err)
 		}
 		second, err := globalDB.SweepLoopRunOrphans(ctx)
 		if err != nil {
@@ -295,28 +291,42 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 		if repairedAgain, err := globalDB.BackfillLoopProvenance(ctx); err != nil || repairedAgain != 0 {
 			t.Fatalf("BackfillLoopProvenance(second) = %d, %v, want 0, nil", repairedAgain, err)
 		}
-		catalog, err := globalDB.ListTaskCatalog(ctx, taskpkg.CatalogQuery{
-			ReadScope: storepkg.ReadScope{ProfileID: storepkg.DefaultProfileID},
-			Scope:     taskpkg.CatalogScopeWorkspace, WorkspaceID: string(run.WorkspaceID),
-			LoopRunID: string(run.ID), IncludeDrafts: true, Limit: 10,
+		listed, err := globalDB.ListLoopExecutions(ctx, execution.Query{
+			Scope: execution.Scope{
+				ReadScope:   actor.ReadScope{ProfileID: storepkg.DefaultProfileID},
+				WorkspaceID: string(run.WorkspaceID),
+			},
+			RunID: string(run.ID),
+			Limit: 10,
 		})
 		if err != nil {
-			t.Fatalf("ListTaskCatalog(backfilled coordinator) error = %v", err)
+			t.Fatalf("ListLoopExecutions(backfilled coordinator) error = %v", err)
 		}
-		if len(catalog.Tasks) != 1 || catalog.Tasks[0].ID != coordinatorTaskID {
-			t.Fatalf("backfilled coordinator catalog = %#v, want only %q", catalog.Tasks, coordinatorTaskID)
+		if len(listed.Executions) != 1 || listed.Executions[0].ID != coordinatorExecID {
+			t.Fatalf("backfilled coordinator list = %#v, want only %q", listed.Executions, coordinatorExecID)
 		}
-		provenance := catalog.Tasks[0].RunProvenance
-		if provenance == nil || provenance.LoopRunID != string(run.ID) ||
-			provenance.RunKind != taskpkg.RunKindCoordinator {
-			t.Fatalf("backfilled coordinator provenance = %#v", provenance)
+		if listed.Executions[0].LoopRunID != string(run.ID) ||
+			listed.Executions[0].Kind != execution.KindCoordinator {
+			t.Fatalf("backfilled coordinator record = %#v", listed.Executions[0])
 		}
-		if catalog.Tasks[0].Status != taskpkg.TaskStatusFailed {
-			t.Fatalf("backfill changed coordinator status to %q", catalog.Tasks[0].Status)
+		if listed.Executions[0].Status != execution.StatusCanceled {
+			t.Fatalf("backfill changed coordinator status to %q", listed.Executions[0].Status)
+		}
+		afterBackfill, err := globalDB.GetExecution(ctx, coordinatorExecID)
+		if err != nil {
+			t.Fatalf("GetExecution(after backfill) error = %v", err)
+		}
+		var metadata map[string]any
+		if err := json.Unmarshal(afterBackfill.Metadata, &metadata); err != nil {
+			t.Fatalf("decode backfilled coordinator metadata error = %v", err)
+		}
+		if metadata["loop_run_id"] != string(run.ID) || metadata["workspace_id"] != string(run.WorkspaceID) ||
+			metadata["loop_name"] != run.LoopName {
+			t.Fatalf("backfilled coordinator metadata = %#v", metadata)
 		}
 	})
 
-	t.Run("Should audit a repaired live run under an already-terminal task once IT-006", func(t *testing.T) {
+	t.Run("Should repair a live worker execution under a terminal run once IT-006", func(t *testing.T) {
 		t.Parallel()
 
 		globalDB := openLoopTestGlobalDB(t)
@@ -328,16 +338,33 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 		if err != nil {
 			t.Fatalf("CreateLoopRunForStart() error = %v", err)
 		}
-		coordinatorTaskID := loopCoordinatorTaskID(run.ID)
-		var coordinatorRunID string
-		if err := globalDB.db.QueryRowContext(ctx, `SELECT id FROM task_runs
-			WHERE loop_run_id = ? AND run_kind = 'coordinator'`, run.ID).Scan(&coordinatorRunID); err != nil {
-			t.Fatalf("read coordinator run id error = %v", err)
+		coordinatorExecID := loopCoordinatorRunID(run.ID, 1)
+		if _, err := globalDB.db.ExecContext(
+			ctx,
+			`UPDATE loop_executions SET status = 'completed', ended_at = ? WHERE id = ?`,
+			storepkg.FormatTimestamp(now),
+			coordinatorExecID,
+		); err != nil {
+			t.Fatalf("seed terminal coordinator execution error = %v", err)
 		}
-		if _, err := globalDB.db.ExecContext(ctx, `UPDATE tasks SET status = 'failed', closed_at = ? WHERE id = ?`,
-			storepkg.FormatTimestamp(now), coordinatorTaskID); err != nil {
-			t.Fatalf("seed terminal coordinator task error = %v", err)
-		}
+		gen := int64(1)
+		nodeID := "work"
+		itemIdx := int64(0)
+		workerExecID := "exec-live-orphan-worker"
+		seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+			ID:          workerExecID,
+			ProfileID:   run.ProfileID,
+			WorkspaceID: string(run.WorkspaceID),
+			LoopRunID:   string(run.ID),
+			Kind:        execution.KindWorker,
+			Generation:  &gen,
+			NodeID:      &nodeID,
+			ItemIndex:   &itemIdx,
+			Attempt:     1,
+			CellEpoch:   1,
+			Status:      execution.StatusRunning,
+			QueuedAt:    now,
+		})
 		if _, err := globalDB.db.ExecContext(
 			ctx,
 			`UPDATE loop_runs SET status = 'failed' WHERE id = ?`,
@@ -345,47 +372,27 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 		); err != nil {
 			t.Fatalf("seed terminal Loop run error = %v", err)
 		}
-		before := countTaskStatusEventsForTest(t, globalDB, coordinatorTaskID)
 
 		report, err := globalDB.SweepLoopRunOrphans(ctx)
 		if err != nil {
 			t.Fatalf("SweepLoopRunOrphans() error = %v", err)
 		}
 		if report.RunsExamined != 1 || report.RecordsSettled != 1 || report.OrphansRepaired != 1 {
-			t.Fatalf("repair report = %#v, want one audited run repair", report)
+			t.Fatalf("repair report = %#v, want one repaired live worker", report)
 		}
-		coordinator, err := globalDB.GetTask(ctx, coordinatorTaskID)
+		coordinator, err := globalDB.GetExecution(ctx, coordinatorExecID)
 		if err != nil {
-			t.Fatalf("GetTask(coordinator) error = %v", err)
+			t.Fatalf("GetExecution(coordinator) error = %v", err)
 		}
-		if coordinator.Status != taskpkg.TaskStatusFailed {
-			t.Fatalf("coordinator status = %q, want unchanged failed", coordinator.Status)
+		if coordinator.Status != execution.StatusCompleted {
+			t.Fatalf("coordinator status = %q, want unchanged completed", coordinator.Status)
 		}
-		var runStatus string
-		if err := globalDB.db.QueryRowContext(ctx, `SELECT status FROM task_runs WHERE id = ?`, coordinatorRunID).
-			Scan(&runStatus); err != nil {
-			t.Fatalf("read repaired task run status error = %v", err)
+		worker, err := globalDB.GetExecution(ctx, workerExecID)
+		if err != nil {
+			t.Fatalf("GetExecution(repaired worker) error = %v", err)
 		}
-		if runStatus != taskpkg.TaskRunStatusCanceled.String() {
-			t.Fatalf("repaired task run status = %q, want canceled", runStatus)
-		}
-		var payloadJSON []byte
-		if err := globalDB.db.QueryRowContext(ctx, `SELECT payload_json FROM task_events
-			WHERE task_id = ? AND run_id = ? AND event_type = 'task.status_changed'
-			ORDER BY event_seq DESC LIMIT 1`, coordinatorTaskID, coordinatorRunID).Scan(&payloadJSON); err != nil {
-			t.Fatalf("read repair task event error = %v", err)
-		}
-		var payload taskStatusChangedEventPayload
-		if err := json.Unmarshal(payloadJSON, &payload); err != nil {
-			t.Fatalf("decode repair task event error = %v", err)
-		}
-		if payload.TaskID != coordinatorTaskID || payload.RunID != coordinatorRunID ||
-			payload.LoopRunID != string(run.ID) || payload.WorkspaceID != string(run.WorkspaceID) ||
-			payload.ActorKind != string(taskpkg.ActorKindDaemon) ||
-			payload.FromStatus != string(taskpkg.TaskStatusFailed) ||
-			payload.ToStatus != string(taskpkg.TaskStatusFailed) ||
-			payload.ReleaseReason != reconciledRunTerminalReason {
-			t.Fatalf("repair payload = %#v, want complete same-status audit anchors", payload)
+		if worker.Status != execution.StatusCanceled || worker.EndedAt.IsZero() || worker.Error == "" {
+			t.Fatalf("repaired worker = %#v, want canceled with ended_at and error", worker)
 		}
 		second, err := globalDB.SweepLoopRunOrphans(ctx)
 		if err != nil {
@@ -393,9 +400,6 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 		}
 		if second != (looppkg.SweepReport{}) {
 			t.Fatalf("second sweep = %#v, want silent", second)
-		}
-		if after := countTaskStatusEventsForTest(t, globalDB, coordinatorTaskID); after != before+1 {
-			t.Fatalf("task status event count = %d, want %d after silent second sweep", after, before+1)
 		}
 	})
 
@@ -419,7 +423,7 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 			t.Fatalf("active-run sweep = %#v, want no changes", report)
 		}
 		var liveRuns int
-		if err := globalDB.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM task_runs WHERE loop_run_id = ?
+		if err := globalDB.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM loop_executions WHERE loop_run_id = ?
 		AND status IN ('queued','claimed','starting','running','needs_attention')`, run.ID).Scan(&liveRuns); err != nil {
 			t.Fatalf("count active execution records error = %v", err)
 		}
@@ -440,22 +444,15 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 		if err != nil {
 			t.Fatalf("CreateLoopRunForStart() error = %v", err)
 		}
-		coordinatorTaskID := loopCoordinatorTaskID(run.ID)
-		beforeTask, err := globalDB.GetTask(ctx, coordinatorTaskID)
+		coordinatorExecID := loopCoordinatorRunID(run.ID, 1)
+		beforeExec, err := globalDB.GetExecution(ctx, coordinatorExecID)
 		if err != nil {
-			t.Fatalf("GetTask(before backfill) error = %v", err)
-		}
-		var taskRunID string
-		var beforeRunStatus string
-		if err := globalDB.db.QueryRowContext(ctx, `SELECT id, status FROM task_runs
-			WHERE task_id = ? AND loop_run_id = ? AND run_kind = 'coordinator'`,
-			coordinatorTaskID, run.ID).Scan(&taskRunID, &beforeRunStatus); err != nil {
-			t.Fatalf("read coordinator run before backfill error = %v", err)
+			t.Fatalf("GetExecution(before backfill) error = %v", err)
 		}
 		if _, err := globalDB.db.ExecContext(
 			ctx,
-			`UPDATE tasks SET metadata_json = '{}' WHERE id = ?`,
-			coordinatorTaskID,
+			`UPDATE loop_executions SET metadata_json = '{}' WHERE id = ?`,
+			coordinatorExecID,
 		); err != nil {
 			t.Fatalf("clear active coordinator metadata error = %v", err)
 		}
@@ -467,34 +464,37 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 		if repaired != 1 {
 			t.Fatalf("BackfillLoopProvenance() = %d, want 1", repaired)
 		}
-		afterTask, err := globalDB.GetTask(ctx, coordinatorTaskID)
+		afterExec, err := globalDB.GetExecution(ctx, coordinatorExecID)
 		if err != nil {
-			t.Fatalf("GetTask(after backfill) error = %v", err)
+			t.Fatalf("GetExecution(after backfill) error = %v", err)
 		}
-		var afterRunStatus string
-		if err := globalDB.db.QueryRowContext(ctx, `SELECT status FROM task_runs WHERE id = ?`, taskRunID).
-			Scan(&afterRunStatus); err != nil {
-			t.Fatalf("read coordinator run after backfill error = %v", err)
-		}
-		if afterTask.Status != beforeTask.Status || afterTask.CurrentRunID != beforeTask.CurrentRunID ||
-			afterRunStatus != beforeRunStatus {
+		if afterExec.Status != beforeExec.Status || afterExec.Kind != beforeExec.Kind {
 			t.Fatalf(
-				"backfill changed lifecycle: task %q/%q run %q, want %q/%q run %q",
-				afterTask.Status, afterTask.CurrentRunID, afterRunStatus,
-				beforeTask.Status, beforeTask.CurrentRunID, beforeRunStatus,
+				"backfill changed lifecycle: %q/%q, want %q/%q",
+				afterExec.Status, afterExec.Kind, beforeExec.Status, beforeExec.Kind,
 			)
 		}
-		catalog, err := globalDB.ListTaskCatalog(ctx, taskpkg.CatalogQuery{
-			ReadScope: storepkg.ReadScope{ProfileID: storepkg.DefaultProfileID},
-			Scope:     taskpkg.CatalogScopeWorkspace, WorkspaceID: string(run.WorkspaceID),
-			LoopRunID: string(run.ID), IncludeDrafts: true, Limit: 10,
+		var metadata map[string]any
+		if err := json.Unmarshal(afterExec.Metadata, &metadata); err != nil {
+			t.Fatalf("decode active coordinator metadata error = %v", err)
+		}
+		if metadata["loop_run_id"] != string(run.ID) || metadata["workspace_id"] != string(run.WorkspaceID) ||
+			metadata["loop_name"] != run.LoopName {
+			t.Fatalf("active coordinator metadata = %#v", metadata)
+		}
+		listed, err := globalDB.ListLoopExecutions(ctx, execution.Query{
+			Scope: execution.Scope{
+				ReadScope:   actor.ReadScope{ProfileID: storepkg.DefaultProfileID},
+				WorkspaceID: string(run.WorkspaceID),
+			},
+			RunID: string(run.ID),
+			Limit: 10,
 		})
 		if err != nil {
-			t.Fatalf("ListTaskCatalog(active backfill) error = %v", err)
+			t.Fatalf("ListLoopExecutions(active backfill) error = %v", err)
 		}
-		if len(catalog.Tasks) != 1 || catalog.Tasks[0].RunProvenance == nil ||
-			catalog.Tasks[0].RunProvenance.RunKind != taskpkg.RunKindCoordinator {
-			t.Fatalf("active backfill catalog = %#v", catalog.Tasks)
+		if len(listed.Executions) != 1 || listed.Executions[0].Kind != execution.KindCoordinator {
+			t.Fatalf("active backfill executions = %#v", listed.Executions)
 		}
 	})
 
@@ -514,18 +514,21 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 		if _, err := globalDB.CreateLoopRunForStart(ctx, foreign, dsl.ConcurrencyAllow); err != nil {
 			t.Fatalf("CreateLoopRunForStart(foreign) error = %v", err)
 		}
-		localCoordinatorID := loopCoordinatorTaskID(local.ID)
-		if _, err := globalDB.db.ExecContext(ctx, `UPDATE task_runs SET loop_run_id = NULL
-			WHERE loop_run_id = ? AND run_kind = 'coordinator'`, foreign.ID); err != nil {
-			t.Fatalf("detach foreign coordinator relation error = %v", err)
+		localCoordinatorID := loopCoordinatorRunID(local.ID, 1)
+		if _, err := globalDB.db.ExecContext(
+			ctx,
+			`DELETE FROM loop_executions WHERE loop_run_id = ? AND kind = 'coordinator'`,
+			foreign.ID,
+		); err != nil {
+			t.Fatalf("remove foreign coordinator error = %v", err)
 		}
-		if _, err := globalDB.db.ExecContext(ctx, `UPDATE task_runs SET loop_run_id = ?
-			WHERE task_id = ? AND run_kind = 'coordinator'`, foreign.ID, localCoordinatorID); err != nil {
+		if _, err := globalDB.db.ExecContext(
+			ctx,
+			`UPDATE loop_executions SET loop_run_id = ?, metadata_json = '{}' WHERE id = ?`,
+			foreign.ID,
+			localCoordinatorID,
+		); err != nil {
 			t.Fatalf("seed cross-workspace Loop relation error = %v", err)
-		}
-		if _, err := globalDB.db.ExecContext(ctx, `UPDATE tasks SET metadata_json = '{}'
-			WHERE id = ?`, localCoordinatorID); err != nil {
-			t.Fatalf("clear local coordinator metadata error = %v", err)
 		}
 
 		repaired, err := globalDB.BackfillLoopProvenance(ctx)
@@ -535,9 +538,9 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 		if repaired != 1 {
 			t.Fatalf("BackfillLoopProvenance() = %d, want 1", repaired)
 		}
-		record, err := globalDB.GetTask(ctx, localCoordinatorID)
+		record, err := globalDB.GetExecution(ctx, localCoordinatorID)
 		if err != nil {
-			t.Fatalf("GetTask(local coordinator) error = %v", err)
+			t.Fatalf("GetExecution(local coordinator) error = %v", err)
 		}
 		var metadata map[string]any
 		if err := json.Unmarshal(record.Metadata, &metadata); err != nil {
@@ -564,18 +567,26 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 		if err != nil {
 			t.Fatalf("CreateLoopRunForStart() error = %v", err)
 		}
-		coordinatorTaskID := loopCoordinatorTaskID(run.ID)
+		coordinatorExecID := loopCoordinatorRunID(run.ID, 1)
 		const missingRunID = "looprun-retention-missing"
-		if _, err := globalDB.db.ExecContext(ctx,
-			`UPDATE task_runs SET loop_run_id = ? WHERE loop_run_id = ?`, missingRunID, run.ID); err != nil {
-			t.Fatalf("seed missing Loop run reference error = %v", err)
+		conn, err := globalDB.db.Conn(ctx)
+		if err != nil {
+			t.Fatalf("Conn(retention orphan) error = %v", err)
 		}
-		if _, err := globalDB.db.ExecContext(
+		if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+			_ = conn.Close()
+			t.Fatalf("disable foreign_keys error = %v", err)
+		}
+		_, seedErr := conn.ExecContext(
 			ctx,
-			`UPDATE tasks SET metadata_json = '{"loop_name":"stale-name"}' WHERE id = ?`,
-			coordinatorTaskID,
-		); err != nil {
-			t.Fatalf("seed stale coordinator metadata error = %v", err)
+			`UPDATE loop_executions SET loop_run_id = ?, metadata_json = '{"loop_name":"stale-name"}' WHERE id = ?`,
+			missingRunID,
+			coordinatorExecID,
+		)
+		_, fkErr := conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`)
+		closeErr := conn.Close()
+		if seedErr != nil || fkErr != nil || closeErr != nil {
+			t.Fatalf("seed missing Loop run reference errors = %v / %v / %v", seedErr, fkErr, closeErr)
 		}
 
 		report, err := globalDB.SweepLoopRunOrphans(ctx)
@@ -585,24 +596,30 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 		if report.RunsExamined != 1 || report.OrphansRepaired != 1 {
 			t.Fatalf("retention-orphan report = %#v, want one repaired orphan", report)
 		}
-		var reason string
-		if err := globalDB.db.QueryRowContext(ctx, `SELECT json_extract(payload_json, '$.reason')
-			FROM task_events WHERE task_id = ? AND event_type = 'task.status_changed'
-			ORDER BY event_seq DESC LIMIT 1`, coordinatorTaskID).Scan(&reason); err != nil {
-			t.Fatalf("read retention-orphan reason error = %v", err)
+		var status, errText string
+		if err := globalDB.db.QueryRowContext(
+			ctx,
+			`SELECT status, COALESCE(error, '') FROM loop_executions WHERE id = ?`,
+			coordinatorExecID,
+		).Scan(&status, &errText); err != nil {
+			t.Fatalf("read retention-orphan execution error = %v", err)
 		}
-		if reason != runMissingReason {
-			t.Fatalf("retention-orphan reason = %q, want %q", reason, runMissingReason)
+		if status != string(execution.StatusCanceled) || errText == "" {
+			t.Fatalf("retention-orphan status/error = %q/%q, want canceled with reason", status, errText)
 		}
 		if repaired, err := globalDB.BackfillLoopProvenance(ctx); err != nil || repaired != 1 {
 			t.Fatalf("BackfillLoopProvenance() = %d, %v, want 1, nil", repaired, err)
 		}
-		taskRecord, err := globalDB.GetTask(ctx, coordinatorTaskID)
-		if err != nil {
-			t.Fatalf("GetTask(coordinator) error = %v", err)
+		var rawMeta, loopRunID, kind string
+		if err := globalDB.db.QueryRowContext(
+			ctx,
+			`SELECT COALESCE(metadata_json, ''), loop_run_id, kind FROM loop_executions WHERE id = ?`,
+			coordinatorExecID,
+		).Scan(&rawMeta, &loopRunID, &kind); err != nil {
+			t.Fatalf("read backfilled retention-orphan row error = %v", err)
 		}
 		var metadata map[string]any
-		if err := json.Unmarshal(taskRecord.Metadata, &metadata); err != nil {
+		if err := json.Unmarshal([]byte(rawMeta), &metadata); err != nil {
 			t.Fatalf("decode coordinator metadata error = %v", err)
 		}
 		if metadata["loop_run_id"] != missingRunID || metadata["workspace_id"] != string(run.WorkspaceID) {
@@ -611,21 +628,8 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 		if _, exists := metadata["loop_name"]; exists {
 			t.Fatalf("missing-run metadata retained loop_name: %#v", metadata)
 		}
-		catalog, err := globalDB.ListTaskCatalog(ctx, taskpkg.CatalogQuery{
-			ReadScope: storepkg.ReadScope{ProfileID: storepkg.DefaultProfileID},
-			Scope:     taskpkg.CatalogScopeWorkspace, WorkspaceID: string(run.WorkspaceID),
-			LoopRunID: missingRunID, IncludeDrafts: true, Limit: 10,
-		})
-		if err != nil {
-			t.Fatalf("ListTaskCatalog(retention orphan) error = %v", err)
-		}
-		if len(catalog.Tasks) != 1 || catalog.Tasks[0].ID != coordinatorTaskID {
-			t.Fatalf("retention-orphan catalog = %#v, want only %q", catalog.Tasks, coordinatorTaskID)
-		}
-		provenance := catalog.Tasks[0].RunProvenance
-		if provenance == nil || provenance.LoopRunID != missingRunID ||
-			provenance.RunKind != taskpkg.RunKindCoordinator {
-			t.Fatalf("retention-orphan provenance = %#v", provenance)
+		if loopRunID != missingRunID || kind != string(execution.KindCoordinator) {
+			t.Fatalf("retention-orphan identity = %q/%q, want %q/coordinator", loopRunID, kind, missingRunID)
 		}
 	})
 
@@ -659,15 +663,24 @@ func TestGlobalDBLoopTerminalReconciliationShouldConvergeExecutionRecords(t *tes
 				t.Fatalf("concurrent settlement error = %v", err)
 			}
 		}
-		var settlementEvents int
-		if err := globalDB.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM task_events
-			WHERE task_id = ? AND event_type = 'task.status_changed'
-			AND json_extract(payload_json, '$.reason') IN (?, ?)`, loopCoordinatorTaskID(run.ID),
-			loopRunTerminalReason, reconciledRunTerminalReason).Scan(&settlementEvents); err != nil {
-			t.Fatalf("count settlement events error = %v", err)
+		coordinator, err := globalDB.GetExecution(ctx, loopCoordinatorRunID(run.ID, 1))
+		if err != nil {
+			t.Fatalf("GetExecution(coordinator) error = %v", err)
 		}
-		if settlementEvents != 1 {
-			t.Fatalf("settlement events = %d, want one serialized winner", settlementEvents)
+		if coordinator.Status != execution.StatusCanceled || coordinator.EndedAt.IsZero() {
+			t.Fatalf("coordinator after race = %#v, want canceled with ended_at", coordinator)
+		}
+		var liveRuns int
+		if err := globalDB.db.QueryRowContext(
+			ctx,
+			`SELECT COUNT(*) FROM loop_executions WHERE loop_run_id = ?
+			AND status IN ('queued','claimed','starting','running','needs_attention')`,
+			run.ID,
+		).Scan(&liveRuns); err != nil {
+			t.Fatalf("count live executions after race error = %v", err)
+		}
+		if liveRuns != 0 {
+			t.Fatalf("live executions after race = %d, want 0", liveRuns)
 		}
 	})
 }
@@ -682,25 +695,36 @@ func TestGlobalDBLoopTerminalSettlementShouldApplyCauseMatrix(t *testing.T) {
 		name              string
 		status            looppkg.Status
 		cause             looppkg.TransitionCause
-		coordinatorStatus taskpkg.Status
-		detail            string
+		coordinatorStatus execution.Status
 	}{
 		{name: "done", status: looppkg.StatusDone, cause: looppkg.TransitionCauseContract,
-			coordinatorStatus: taskpkg.TaskStatusCompleted, detail: loopSettlementDoneDetail},
+			coordinatorStatus: execution.StatusCompleted},
 		{name: "no-op", status: looppkg.StatusNoOp, cause: looppkg.TransitionCauseContract,
-			coordinatorStatus: taskpkg.TaskStatusCompleted, detail: loopSettlementDoneDetail},
+			coordinatorStatus: execution.StatusCompleted},
 		{name: "failed", status: looppkg.StatusFailed, cause: looppkg.TransitionCauseContract,
-			coordinatorStatus: taskpkg.TaskStatusFailed, detail: "run failed; node no longer needed"},
+			coordinatorStatus: execution.StatusFailed},
 		{name: "exhausted", status: looppkg.StatusExhausted, cause: looppkg.TransitionCauseBudget,
-			coordinatorStatus: taskpkg.TaskStatusFailed, detail: "run exhausted; node no longer needed"},
+			coordinatorStatus: execution.StatusFailed},
 		{name: "stalled", status: looppkg.StatusStalled, cause: looppkg.TransitionCauseNoProgress,
-			coordinatorStatus: taskpkg.TaskStatusFailed, detail: "run stalled; node no longer needed"},
+			coordinatorStatus: execution.StatusFailed},
 		{name: "cancel", status: looppkg.StatusCanceled, cause: looppkg.TransitionCauseOperatorCancel,
-			coordinatorStatus: taskpkg.TaskStatusCanceled, detail: "run canceled; node no longer needed"},
+			coordinatorStatus: execution.StatusCanceled},
 	}
 	for _, testCase := range testCases {
 		t.Run("Should settle final state for "+testCase.name, func(t *testing.T) {
 			t.Parallel()
+
+			terminalCause, err := terminalCauseForLoopStatus(testCase.status)
+			if err != nil {
+				t.Fatalf("terminalCauseForLoopStatus(%s) error = %v", testCase.status, err)
+			}
+			gotTarget, err := loopSettlementTarget(terminalCause)
+			if err != nil {
+				t.Fatalf("loopSettlementTarget(%s) error = %v", terminalCause, err)
+			}
+			if gotTarget != testCase.coordinatorStatus {
+				t.Fatalf("loopSettlementTarget(%s) = %q, want %q", terminalCause, gotTarget, testCase.coordinatorStatus)
+			}
 
 			globalDB := openLoopTestGlobalDB(t)
 			ctx := testutil.Context(t)
@@ -712,31 +736,43 @@ func TestGlobalDBLoopTerminalSettlementShouldApplyCauseMatrix(t *testing.T) {
 			if err != nil {
 				t.Fatalf("CreateLoopRunForStart() error = %v", err)
 			}
-			coordinatorTaskID := loopCoordinatorTaskID(run.ID)
-			liveTask := workspaceTaskRecordForTest("task-cause-matrix-live-"+testCase.name, string(run.WorkspaceID))
-			liveTask.ParentTaskID = coordinatorTaskID
-			liveTask.Status = taskpkg.TaskStatusReady
-			if err := globalDB.CreateTask(ctx, liveTask); err != nil {
-				t.Fatalf("CreateTask(live cell) error = %v", err)
-			}
-			liveRun := taskRunForTest("run-cause-matrix-live-"+testCase.name, liveTask.ID)
-			liveRun.LoopRunID = string(run.ID)
-			liveRun.RunKind = taskpkg.RunKindWorker
-			if err := globalDB.CreateTaskRun(ctx, liveRun); err != nil {
-				t.Fatalf("CreateTaskRun(live cell) error = %v", err)
-			}
-			terminalTask := workspaceTaskRecordForTest(
-				"task-cause-matrix-terminal-"+testCase.name, string(run.WorkspaceID),
-			)
-			terminalTask.ParentTaskID = coordinatorTaskID
-			terminalTask.Status = taskpkg.TaskStatusCompleted
-			terminalTask.ClosedAt = now
-			if err := globalDB.CreateTask(ctx, terminalTask); err != nil {
-				t.Fatalf("CreateTask(terminal cell) error = %v", err)
-			}
+			coordinatorExecID := loopCoordinatorRunID(run.ID, 1)
+			gen := int64(1)
+			liveNode := "live-cell"
+			terminalNode := "terminal-cell"
+			itemIdx := int64(0)
+			liveExecID := "exec-cause-matrix-live-" + testCase.name
+			seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+				ID:          liveExecID,
+				ProfileID:   run.ProfileID,
+				WorkspaceID: string(run.WorkspaceID),
+				LoopRunID:   string(run.ID),
+				Kind:        execution.KindWorker,
+				Generation:  &gen,
+				NodeID:      &liveNode,
+				ItemIndex:   &itemIdx,
+				Attempt:     1,
+				CellEpoch:   1,
+				Status:      execution.StatusRunning,
+				QueuedAt:    now,
+			})
+			terminalExecID := "exec-cause-matrix-terminal-" + testCase.name
+			seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+				ID:          terminalExecID,
+				ProfileID:   run.ProfileID,
+				WorkspaceID: string(run.WorkspaceID),
+				LoopRunID:   string(run.ID),
+				Kind:        execution.KindWorker,
+				Generation:  &gen,
+				NodeID:      &terminalNode,
+				ItemIndex:   &itemIdx,
+				Attempt:     1,
+				CellEpoch:   1,
+				Status:      execution.StatusCompleted,
+				QueuedAt:    now,
+				EndedAt:     now,
+			})
 
-			observer := &recordingTaskEventCommitObserver{db: globalDB}
-			globalDB.SetTaskEventCommitObserver(observer)
 			if err := globalDB.CompareAndSwapLoopRunStatus(
 				ctx, run.ID, looppkg.StatusRunning, testCase.status, testCase.cause, now.Add(time.Second),
 			); err != nil {
@@ -754,34 +790,11 @@ func TestGlobalDBLoopTerminalSettlementShouldApplyCauseMatrix(t *testing.T) {
 				t,
 				globalDB,
 				run,
-				coordinatorTaskID,
-				liveTask.ID,
-				terminalTask.ID,
-				testCase.coordinatorStatus,
-				taskpkg.TaskStatusCompleted,
+				coordinatorExecID,
+				liveExecID,
+				terminalExecID,
+				execution.StatusCompleted,
 			)
-			if observer.err != nil {
-				t.Fatalf("task event observer error = %v", observer.err)
-			}
-			if len(observer.records) != 2 {
-				t.Fatalf("settlement events = %d, want live cell then coordinator", len(observer.records))
-			}
-			if observer.records[0].Event.TaskID != liveTask.ID ||
-				observer.records[1].Event.TaskID != coordinatorTaskID {
-				t.Fatalf("settlement order = %#v, want live cell before coordinator", observer.records)
-			}
-			for _, record := range observer.records {
-				var payload taskStatusChangedEventPayload
-				if err := json.Unmarshal(record.Event.Payload, &payload); err != nil {
-					t.Fatalf("decode settlement payload error = %v", err)
-				}
-				if payload.Reason != loopRunTerminalReason || payload.Detail != testCase.detail ||
-					payload.LoopRunID != string(run.ID) || payload.WorkspaceID != string(run.WorkspaceID) ||
-					payload.ActorKind != string(taskpkg.ActorKindDaemon) ||
-					payload.ReleaseReason != loopRunTerminalReason {
-					t.Fatalf("settlement payload = %#v, want structured terminal reason", payload)
-				}
-			}
 		})
 	}
 }
@@ -790,29 +803,28 @@ func assertLoopSettlementFinalStateForTest(
 	t *testing.T,
 	globalDB *GlobalDB,
 	run looppkg.Run,
-	coordinatorTaskID string,
-	liveTaskID string,
-	terminalTaskID string,
-	wantCoordinator taskpkg.Status,
-	wantTerminal taskpkg.Status,
+	coordinatorExecID string,
+	liveExecID string,
+	terminalExecID string,
+	wantTerminal execution.Status,
 ) {
 	t.Helper()
 	ctx := testutil.Context(t)
-	for taskID, wantStatus := range map[string]taskpkg.Status{
-		coordinatorTaskID: wantCoordinator,
-		liveTaskID:        taskpkg.TaskStatusCanceled,
-		terminalTaskID:    wantTerminal,
+	for execID, wantStatus := range map[string]execution.Status{
+		coordinatorExecID: execution.StatusCanceled,
+		liveExecID:        execution.StatusCanceled,
+		terminalExecID:    wantTerminal,
 	} {
-		record, err := globalDB.GetTask(ctx, taskID)
+		record, err := globalDB.GetExecution(ctx, execID)
 		if err != nil {
-			t.Fatalf("GetTask(%s) error = %v", taskID, err)
+			t.Fatalf("GetExecution(%s) error = %v", execID, err)
 		}
 		if record.Status != wantStatus {
-			t.Fatalf("task %s final status = %q, want %q", taskID, record.Status, wantStatus)
+			t.Fatalf("execution %s final status = %q, want %q", execID, record.Status, wantStatus)
 		}
 	}
 	var liveRecords int
-	if err := globalDB.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM task_runs WHERE loop_run_id = ?
+	if err := globalDB.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM loop_executions WHERE loop_run_id = ?
 		AND status IN ('queued','claimed','starting','running','needs_attention')`, run.ID).Scan(&liveRecords); err != nil {
 		t.Fatalf("count live Loop records error = %v", err)
 	}
@@ -820,7 +832,7 @@ func assertLoopSettlementFinalStateForTest(
 		t.Fatalf("live Loop records = %d, want zero", liveRecords)
 	}
 	var staleLeases int
-	if err := globalDB.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM task_runs WHERE loop_run_id = ?
+	if err := globalDB.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM loop_executions WHERE loop_run_id = ?
 		AND (claim_token IS NOT NULL OR lease_until IS NOT NULL OR heartbeat_at IS NOT NULL)`, run.ID).
 		Scan(&staleLeases); err != nil {
 		t.Fatalf("count stale Loop leases error = %v", err)
@@ -836,52 +848,71 @@ func seedLoopSettlementHierarchyForTest(
 	run looppkg.Run,
 	prefix string,
 	at time.Time,
-) (string, string, string, string) {
+) (string, string, string) {
 	t.Helper()
 	ctx := testutil.Context(t)
-	coordinatorTaskID := loopCoordinatorTaskID(run.ID)
-	liveTask := workspaceTaskRecordForTest(prefix+"-live-task", string(run.WorkspaceID))
-	liveTask.ParentTaskID = coordinatorTaskID
-	liveTask.Status = taskpkg.TaskStatusReady
-	if err := globalDB.CreateTask(ctx, liveTask); err != nil {
-		t.Fatalf("CreateTask(live settlement cell) error = %v", err)
-	}
-	liveRun := taskRunForTest(prefix+"-live-run", liveTask.ID)
-	liveRun.LoopRunID = string(run.ID)
-	liveRun.RunKind = taskpkg.RunKindWorker
-	if err := globalDB.CreateTaskRun(ctx, liveRun); err != nil {
-		t.Fatalf("CreateTaskRun(live settlement cell) error = %v", err)
-	}
+	coordinatorExecID := loopCoordinatorRunID(run.ID, 1)
+	gen := int64(1)
+	liveNode := "live-settlement"
+	terminalNode := "terminal-settlement"
+	itemIdx := int64(0)
+	liveExecID := prefix + "-live-exec"
 	const settlementClaimToken = "compozy_claim_settlement_secret"
-	settlementClaimHash, err := taskpkg.ClaimTokenHash(settlementClaimToken)
+	settlementClaimHash, err := actor.ClaimTokenHash(settlementClaimToken)
 	if err != nil {
 		t.Fatalf("ClaimTokenHash(live settlement cell) error = %v", err)
 	}
-	if _, err := globalDB.db.ExecContext(ctx, `UPDATE task_runs SET claim_token = ?,
-		claim_token_hash = ?, lease_until = ?, heartbeat_at = ? WHERE id = ?`,
-		settlementClaimToken, settlementClaimHash, at.Add(time.Minute), at, liveRun.ID); err != nil {
-		t.Fatalf("seed live settlement lease error = %v", err)
+	seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+		ID:             liveExecID,
+		ProfileID:      run.ProfileID,
+		WorkspaceID:    string(run.WorkspaceID),
+		LoopRunID:      string(run.ID),
+		Kind:           execution.KindWorker,
+		Generation:     &gen,
+		NodeID:         &liveNode,
+		ItemIndex:      &itemIdx,
+		Attempt:        1,
+		CellEpoch:      1,
+		Status:         execution.StatusRunning,
+		ClaimTokenHash: settlementClaimHash,
+		LeaseUntil:     at.Add(time.Minute),
+		HeartbeatAt:    at,
+		QueuedAt:       at,
+	})
+	if _, err := globalDB.db.ExecContext(
+		ctx,
+		`UPDATE loop_executions SET claim_token = ? WHERE id = ?`,
+		settlementClaimToken,
+		liveExecID,
+	); err != nil {
+		t.Fatalf("seed live settlement claim_token error = %v", err)
 	}
-	terminalTask := workspaceTaskRecordForTest(prefix+"-terminal-task", string(run.WorkspaceID))
-	terminalTask.ParentTaskID = coordinatorTaskID
-	terminalTask.Status = taskpkg.TaskStatusFailed
-	terminalTask.ClosedAt = at
-	if err := globalDB.CreateTask(ctx, terminalTask); err != nil {
-		t.Fatalf("CreateTask(terminal settlement cell) error = %v", err)
-	}
-	return coordinatorTaskID, liveTask.ID, liveRun.ID, terminalTask.ID
+	terminalExecID := prefix + "-terminal-exec"
+	seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+		ID:          terminalExecID,
+		ProfileID:   run.ProfileID,
+		WorkspaceID: string(run.WorkspaceID),
+		LoopRunID:   string(run.ID),
+		Kind:        execution.KindWorker,
+		Generation:  &gen,
+		NodeID:      &terminalNode,
+		ItemIndex:   &itemIdx,
+		Attempt:     1,
+		CellEpoch:   1,
+		Status:      execution.StatusFailed,
+		QueuedAt:    at,
+		EndedAt:     at,
+	})
+	return coordinatorExecID, liveExecID, terminalExecID
 }
 
 func assertLoopPublicTerminalSettlementForTest(
 	t *testing.T,
 	globalDB *GlobalDB,
 	run looppkg.Run,
-	coordinatorTaskID string,
-	liveTaskID string,
-	liveRunID string,
-	terminalTaskID string,
-	wantCoordinator taskpkg.Status,
-	wantDetail string,
+	coordinatorExecID string,
+	liveExecID string,
+	terminalExecID string,
 ) {
 	t.Helper()
 	ctx := testutil.Context(t)
@@ -889,66 +920,18 @@ func assertLoopPublicTerminalSettlementForTest(
 		t,
 		globalDB,
 		run,
-		coordinatorTaskID,
-		liveTaskID,
-		terminalTaskID,
-		wantCoordinator,
-		taskpkg.TaskStatusFailed,
+		coordinatorExecID,
+		liveExecID,
+		terminalExecID,
+		execution.StatusFailed,
 	)
-	liveRun, err := globalDB.GetTaskRun(ctx, liveRunID)
+	liveExec, err := globalDB.GetExecution(ctx, liveExecID)
 	if err != nil {
-		t.Fatalf("GetTaskRun(live settlement cell) error = %v", err)
+		t.Fatalf("GetExecution(live settlement cell) error = %v", err)
 	}
-	if liveRun.Status != taskpkg.TaskRunStatusCanceled {
-		t.Fatalf("live cell run final status = %q, want canceled", liveRun.Status)
+	if liveExec.Status != execution.StatusCanceled || liveExec.Error != loopTerminalCancelReason {
+		t.Fatalf("live cell execution = %#v, want canceled with terminal reason", liveExec)
 	}
-	var payloadJSON []byte
-	if err := globalDB.db.QueryRowContext(ctx, `SELECT payload_json FROM task_events
-		WHERE task_id = ? AND event_type = 'task.status_changed'
-		ORDER BY event_seq DESC LIMIT 1`, coordinatorTaskID).Scan(&payloadJSON); err != nil {
-		t.Fatalf("read coordinator settlement event error = %v", err)
-	}
-	var payload taskStatusChangedEventPayload
-	if err := json.Unmarshal(payloadJSON, &payload); err != nil {
-		t.Fatalf("decode coordinator settlement event error = %v", err)
-	}
-	if payload.TaskID != coordinatorTaskID || payload.ToStatus != string(wantCoordinator) ||
-		payload.Reason != loopRunTerminalReason || payload.Detail != wantDetail ||
-		payload.LoopRunID != string(run.ID) || payload.WorkspaceID != string(run.WorkspaceID) ||
-		payload.ActorKind != string(taskpkg.ActorKindDaemon) || payload.ReleaseReason != loopRunTerminalReason {
-		t.Fatalf("coordinator settlement payload = %#v, want structured terminal truth", payload)
-	}
-}
-
-func countTaskStatusEventsForTest(t *testing.T, globalDB *GlobalDB, taskID string) int {
-	t.Helper()
-	var count int
-	if err := globalDB.db.QueryRowContext(testutil.Context(t), `SELECT COUNT(*) FROM task_events
-		WHERE task_id = ? AND event_type = 'task.status_changed'`, taskID).Scan(&count); err != nil {
-		t.Fatalf("count task status events error = %v", err)
-	}
-	return count
-}
-
-func singleTaskStatusEventPayloadForTest(
-	t *testing.T,
-	globalDB *GlobalDB,
-	taskID string,
-) taskStatusChangedEventPayload {
-	t.Helper()
-	if got := countTaskStatusEventsForTest(t, globalDB, taskID); got != 1 {
-		t.Fatalf("task %q status events = %d, want 1", taskID, got)
-	}
-	var raw []byte
-	if err := globalDB.db.QueryRowContext(testutil.Context(t), `SELECT payload_json FROM task_events
-		WHERE task_id = ? AND event_type = 'task.status_changed'`, taskID).Scan(&raw); err != nil {
-		t.Fatalf("read task %q status event error = %v", taskID, err)
-	}
-	var payload taskStatusChangedEventPayload
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		t.Fatalf("decode task %q status event error = %v", taskID, err)
-	}
-	return payload
 }
 
 // Invariant: a time-travel operation and its generation or child run commit atomically under one
@@ -984,8 +967,8 @@ func TestGlobalDBLoopTimeTravelShouldCommitOneAtomicOperation(t *testing.T) {
 			); err != nil {
 				t.Fatalf("terminalize source error = %v", err)
 			}
-			if _, err := globalDB.db.ExecContext(ctx, `UPDATE task_runs SET status = 'completed', ended_at = ?
-			WHERE loop_run_id = ? AND run_kind = 'coordinator'`, now.Add(30*time.Second), source.ID); err != nil {
+			if _, err := globalDB.db.ExecContext(ctx, `UPDATE loop_executions SET status = 'completed', ended_at = ?
+			WHERE loop_run_id = ? AND kind = 'coordinator'`, now.Add(30*time.Second), source.ID); err != nil {
 				t.Fatalf("complete source coordinator error = %v", err)
 			}
 			source.Status = looppkg.StatusDone
@@ -1025,8 +1008,8 @@ func TestGlobalDBLoopTimeTravelShouldCommitOneAtomicOperation(t *testing.T) {
 			if persisted.CompletedAt != nil {
 				t.Fatalf("reactivated completed_at = %v, want nil", persisted.CompletedAt)
 			}
-			if got := countCoordinatorTaskRunsForLoop(ctx, t, globalDB, source.ID); got != 2 {
-				t.Fatalf("coordinator task runs = %d, want initial plus rerun", got)
+			if got := countCoordinatorExecutionsForLoop(ctx, t, globalDB, source.ID); got != 2 {
+				t.Fatalf("coordinator executions = %d, want initial plus rerun", got)
 			}
 			replay, replayed, err := globalDB.CreateRerun(ctx, request)
 			if err != nil || !replayed || replay.RunID != source.ID || replay.Generation != 2 {
@@ -1142,8 +1125,8 @@ func TestGlobalDBLoopTimeTravelShouldCommitOneAtomicOperation(t *testing.T) {
 			outputs[1].OutputRef != `{"environment":"staging"}` {
 			t.Fatalf("fork seed outputs = %#v error=%v", outputs, err)
 		}
-		if got := countCoordinatorTaskRunsForLoop(ctx, t, globalDB, child.ID); got != 1 {
-			t.Fatalf("fork coordinator task runs = %d, want generation-2 reservation", got)
+		if got := countCoordinatorExecutionsForLoop(ctx, t, globalDB, child.ID); got != 1 {
+			t.Fatalf("fork coordinator executions = %d, want generation-2 reservation", got)
 		}
 		forks, err := globalDB.ListForks(ctx, source.WorkspaceID, source.ID)
 		if err != nil || len(forks) != 1 || forks[0].RunID != child.ID || forks[0].Generation != 1 {
@@ -1779,7 +1762,7 @@ func TestGlobalDBLoopAmendmentsShouldPreserveRecordedOutputs(t *testing.T) {
 		if err := globalDB.db.QueryRowContext(ctx, `SELECT json_object(
 			'loop_run_id', loop_run_id, 'generation', generation, 'node_id', node_id,
 			'item_index', item_index, 'status', status, 'output_ref', output_ref,
-			'task_run_id', task_run_id, 'attempt', attempt, 'next_attempt_at', next_attempt_at,
+			'execution_id', execution_id, 'attempt', attempt, 'next_attempt_at', next_attempt_at,
 			'first_scheduled_at', first_scheduled_at, 'epoch', epoch
 		) FROM loop_generation_outputs WHERE loop_run_id = ? AND generation = 1
 		AND node_id = 'repair' AND item_index = 2`, run.ID).Scan(&snapshot); err != nil {
@@ -2211,14 +2194,14 @@ func TestGlobalDBLoopRunCancellationShouldCommitTerminalTruthAndCleanupAtomicall
 		globalDB := openLoopTestGlobalDB(t, "ws-1", "ws-other")
 		ctx := testutil.Context(t)
 		now := time.Date(2026, time.August, 31, 15, 0, 0, 0, time.UTC)
-		run, taskRunID := seedLiveLoopLivenessCellForTest(t, globalDB, now)
-		coordinatorTaskID, liveTaskID, liveRunID, terminalTaskID := seedLoopSettlementHierarchyForTest(
+		run, execID := seedLiveLoopLivenessCellForTest(t, globalDB, now)
+		coordinatorExecID, liveExecID, terminalExecID := seedLoopSettlementHierarchyForTest(
 			t, globalDB, run, "forced-cancel", now,
 		)
 		seedLoopCancellationBindingForTest(
 			t, globalDB, string(run.ID), string(run.WorkspaceID), "main", 1, "session-binding", now,
 		)
-		seedLoopTaskRunSessionForTest(t, globalDB, run.WorkspaceID, taskRunID, "session-task-run", now)
+		seedLoopExecutionSessionForTest(t, globalDB, run.WorkspaceID, execID, "session-task-run", now)
 
 		if _, err := globalDB.db.ExecContext(ctx, `INSERT INTO loop_generation_outputs (
 		loop_run_id, generation, node_id, item_index, status, attempt, first_scheduled_at, epoch
@@ -2232,7 +2215,7 @@ func TestGlobalDBLoopRunCancellationShouldCommitTerminalTruthAndCleanupAtomicall
 		}
 
 		originSessionID := "session-origin-borrowed"
-		seedLoopTaskRunSessionForTest(t, globalDB, run.WorkspaceID, liveRunID, originSessionID, now)
+		seedLoopExecutionSessionForTest(t, globalDB, run.WorkspaceID, liveExecID, originSessionID, now)
 		if _, err := globalDB.db.ExecContext(
 			ctx,
 			`UPDATE loop_runs SET origin_kind = 'session', origin_session_id = ?,
@@ -2282,18 +2265,15 @@ func TestGlobalDBLoopRunCancellationShouldCommitTerminalTruthAndCleanupAtomicall
 			t,
 			globalDB,
 			run,
-			coordinatorTaskID,
-			liveTaskID,
-			liveRunID,
-			terminalTaskID,
-			taskpkg.TaskStatusCanceled,
-			"run canceled; node no longer needed",
+			coordinatorExecID,
+			liveExecID,
+			terminalExecID,
 		)
 
 		var outputStatus string
 		var outputEpoch int64
 		if err := globalDB.db.QueryRowContext(ctx, `SELECT status, epoch FROM loop_generation_outputs
-		WHERE loop_run_id = ? AND task_run_id = ?`, run.ID, taskRunID).Scan(&outputStatus, &outputEpoch); err != nil {
+		WHERE loop_run_id = ? AND execution_id = ?`, run.ID, execID).Scan(&outputStatus, &outputEpoch); err != nil {
 			t.Fatalf("read canceled output error = %v", err)
 		}
 		if outputStatus != "canceled" || outputEpoch != 5 {
@@ -2373,11 +2353,11 @@ func TestGlobalDBLoopNodeCancellationShouldCommitTerminalCellAtomically(t *testi
 		globalDB := openLoopTestGlobalDB(t)
 		ctx := testutil.Context(t)
 		now := time.Date(2026, time.August, 31, 15, 30, 0, 0, time.UTC)
-		run, taskRunID := seedLiveLoopLivenessCellForTest(t, globalDB, now)
+		run, execID := seedLiveLoopLivenessCellForTest(t, globalDB, now)
 		seedLoopCancellationBindingForTest(
 			t, globalDB, string(run.ID), string(run.WorkspaceID), "main", 1, "session-binding", now,
 		)
-		seedLoopTaskRunSessionForTest(t, globalDB, run.WorkspaceID, taskRunID, "session-task-run", now)
+		seedLoopExecutionSessionForTest(t, globalDB, run.WorkspaceID, execID, "session-task-run", now)
 		seedLoopCancellationBindingForTest(
 			t, globalDB, string(run.ID), string(run.WorkspaceID), "other", 1, "session-other", now,
 		)
@@ -2545,9 +2525,9 @@ func TestGlobalDBLoopNodeLivenessShouldRaiseAndSelfClearSilenceAttention(t *test
 	globalDB := openLoopTestGlobalDB(t)
 	ctx := testutil.Context(t)
 	now := time.Date(2026, time.August, 3, 2, 0, 0, 0, time.UTC)
-	run, taskRunID := seedLiveLoopLivenessCellForTest(t, globalDB, now)
+	run, execID := seedLiveLoopLivenessCellForTest(t, globalDB, now)
 	observation := looppkg.NodeLivenessObservation{
-		WorkspaceID: run.WorkspaceID, LoopRunID: run.ID, TaskRunID: taskRunID,
+		WorkspaceID: run.WorkspaceID, LoopRunID: run.ID, ExecutionID: execID,
 		ObservedAt: now, Evidence: true, SilenceAfter: 30 * time.Minute,
 	}
 	if err := globalDB.RecordNodeLiveness(ctx, observation); err != nil {
@@ -2630,47 +2610,47 @@ func TestGlobalDBResumeDeadNodeShouldCommitOneBoundedContinuation(t *testing.T) 
 		globalDB := openLoopTestGlobalDB(t)
 		ctx := testutil.Context(t)
 		now := time.Date(2026, time.August, 3, 3, 0, 0, 0, time.UTC)
-		run, taskRunID := seedLiveLoopLivenessCellForTest(t, globalDB, now)
-		request := deadNodeResumeRequestForTest(run, taskRunID, 4, now)
+		run, execID := seedLiveLoopLivenessCellForTest(t, globalDB, now)
+		request := deadNodeResumeRequestForTest(run, execID, 4, now)
 
 		result, err := globalDB.ResumeDeadNode(ctx, request)
 		if err != nil {
 			t.Fatalf("ResumeDeadNode() error = %v", err)
 		}
-		if !result.Continued || result.Replay || result.IssuedEpoch != 5 || result.Run.ID == "" {
+		if !result.Continued || result.Replay || result.IssuedEpoch != 5 || result.Execution.ID == "" {
 			t.Fatalf("ResumeDeadNode() = %#v, want new epoch-5 continuation", result)
 		}
-		oldRun, err := globalDB.GetTaskRun(ctx, taskRunID)
+		oldExec, err := globalDB.GetExecution(ctx, execID)
 		if err != nil {
-			t.Fatalf("GetTaskRun(dead) error = %v", err)
+			t.Fatalf("GetExecution(dead) error = %v", err)
 		}
-		if oldRun.Status != taskpkg.TaskRunStatusFailed || oldRun.Error != request.Cause {
-			t.Fatalf("dead task run = %#v, want failed confirmed-death provenance", oldRun)
+		if oldExec.Status != execution.StatusFailed || oldExec.Error != request.Cause {
+			t.Fatalf("dead execution = %#v, want failed confirmed-death provenance", oldExec)
 		}
-		var status, currentTaskRunID string
+		var status, currentExecID string
 		var attempt int
 		var epoch int64
-		if err := globalDB.db.QueryRowContext(ctx, `SELECT status, task_run_id, attempt, epoch
+		if err := globalDB.db.QueryRowContext(ctx, `SELECT status, execution_id, attempt, epoch
 			FROM loop_generation_outputs
 			WHERE loop_run_id = ? AND generation = 1 AND node_id = 'work' AND item_index = 0`,
-			run.ID).Scan(&status, &currentTaskRunID, &attempt, &epoch); err != nil {
+			run.ID).Scan(&status, &currentExecID, &attempt, &epoch); err != nil {
 			t.Fatalf("read resumed output error = %v", err)
 		}
-		if status != "enqueued" || currentTaskRunID != result.Run.ID || attempt != 2 || epoch != 5 {
+		if status != "enqueued" || currentExecID != result.Execution.ID || attempt != 2 || epoch != 5 {
 			t.Fatalf("resumed output = %q/%q/%d/%d, want enqueued/%q/2/5",
-				status, currentTaskRunID, attempt, epoch, result.Run.ID)
+				status, currentExecID, attempt, epoch, result.Execution.ID)
 		}
 		var continuationMetadata struct {
-			ContinuationKind    string                         `json:"continuation_kind"`
-			ResumeFromTaskRunID string                         `json:"resume_from_task_run_id"`
-			ResumeFromSessionID string                         `json:"resume_from_session_id"`
-			Checkpoint          *looppkg.DeathResumeCheckpoint `json:"death_resume_checkpoint"`
+			ContinuationKind      string                         `json:"continuation_kind"`
+			ResumeFromExecutionID string                         `json:"resume_from_execution_id"`
+			ResumeFromSessionID   string                         `json:"resume_from_session_id"`
+			Checkpoint            *looppkg.DeathResumeCheckpoint `json:"death_resume_checkpoint"`
 		}
-		if err := json.Unmarshal(result.Run.Metadata, &continuationMetadata); err != nil {
+		if err := json.Unmarshal(result.Execution.Metadata, &continuationMetadata); err != nil {
 			t.Fatalf("decode continuation metadata error = %v", err)
 		}
 		if continuationMetadata.ContinuationKind != "death_resume" ||
-			continuationMetadata.ResumeFromTaskRunID != taskRunID ||
+			continuationMetadata.ResumeFromExecutionID != execID ||
 			continuationMetadata.ResumeFromSessionID != request.SourceSessionID ||
 			continuationMetadata.Checkpoint == nil || continuationMetadata.Checkpoint.EventEndSeq != 14 {
 			t.Fatalf("continuation metadata = %#v, want pinned checkpoint provenance", continuationMetadata)
@@ -2689,10 +2669,11 @@ func TestGlobalDBResumeDeadNodeShouldCommitOneBoundedContinuation(t *testing.T) 
 		if err != nil {
 			t.Fatalf("ResumeDeadNode(replay) error = %v", err)
 		}
-		if !replay.Continued || !replay.Replay || replay.Run.ID != result.Run.ID || replay.IssuedEpoch != 5 {
+		if !replay.Continued || !replay.Replay || replay.Execution.ID != result.Execution.ID ||
+			replay.IssuedEpoch != 5 {
 			t.Fatalf("ResumeDeadNode(replay) = %#v, want same continuation", replay)
 		}
-		assertDeathResumeCountsForTest(t, globalDB, run.ID, result.Run.TaskID, 2, 1)
+		assertDeathResumeCountsForTest(t, globalDB, run.ID, 2, 1)
 	})
 
 	t.Run("Should let cancellation and parked state win without continuation", func(t *testing.T) {
@@ -2732,11 +2713,11 @@ func TestGlobalDBResumeDeadNodeShouldCommitOneBoundedContinuation(t *testing.T) 
 				globalDB := openLoopTestGlobalDB(t)
 				ctx := testutil.Context(t)
 				now := time.Date(2026, time.August, 3, 4, 0, 0, 0, time.UTC)
-				run, taskRunID := seedLiveLoopLivenessCellForTest(t, globalDB, now)
-				testCase.prepare(t, globalDB, run, taskRunID, now.Add(time.Minute))
+				run, execID := seedLiveLoopLivenessCellForTest(t, globalDB, now)
+				testCase.prepare(t, globalDB, run, execID, now.Add(time.Minute))
 				result, err := globalDB.ResumeDeadNode(
 					ctx,
-					deadNodeResumeRequestForTest(run, taskRunID, 4, now.Add(2*time.Minute)),
+					deadNodeResumeRequestForTest(run, execID, 4, now.Add(2*time.Minute)),
 				)
 				if err != nil {
 					t.Fatalf("ResumeDeadNode() error = %v", err)
@@ -2744,7 +2725,7 @@ func TestGlobalDBResumeDeadNodeShouldCommitOneBoundedContinuation(t *testing.T) 
 				if result.Continued || result.Replay {
 					t.Fatalf("ResumeDeadNode() = %#v, want deterministic no-op", result)
 				}
-				assertDeathResumeCountsForTest(t, globalDB, run.ID, "", 1, 0)
+				assertDeathResumeCountsForTest(t, globalDB, run.ID, 1, 0)
 			})
 		}
 	})
@@ -2755,11 +2736,11 @@ func TestGlobalDBResumeDeadNodeShouldCommitOneBoundedContinuation(t *testing.T) 
 		globalDB := openLoopTestGlobalDB(t)
 		ctx := testutil.Context(t)
 		now := time.Date(2026, time.August, 3, 5, 0, 0, 0, time.UTC)
-		run, taskRunID := seedLiveLoopLivenessCellForTest(t, globalDB, now)
+		run, execID := seedLiveLoopLivenessCellForTest(t, globalDB, now)
 		epoch := int64(4)
 		for resume := 1; resume <= 3; resume++ {
 			result, err := globalDB.ResumeDeadNode(ctx, deadNodeResumeRequestForTest(
-				run, taskRunID, epoch, now.Add(time.Duration(resume)*time.Minute),
+				run, execID, epoch, now.Add(time.Duration(resume)*time.Minute),
 			))
 			if err != nil {
 				t.Fatalf("ResumeDeadNode(%d) error = %v", resume, err)
@@ -2767,7 +2748,7 @@ func TestGlobalDBResumeDeadNodeShouldCommitOneBoundedContinuation(t *testing.T) 
 			if !result.Continued || result.Replay {
 				t.Fatalf("ResumeDeadNode(%d) = %#v, want continuation", resume, result)
 			}
-			taskRunID = result.Run.ID
+			execID = result.Execution.ID
 			epoch = result.IssuedEpoch
 		}
 		controls, err := globalDB.ListNodeControls(ctx, run.WorkspaceID, run.ID)
@@ -2778,7 +2759,7 @@ func TestGlobalDBResumeDeadNodeShouldCommitOneBoundedContinuation(t *testing.T) 
 			controls[0].AttentionFlag != "resume_exhausted" {
 			t.Fatalf("death-resume controls = %#v, want streak 3 + resume_exhausted", controls)
 		}
-		fourth := deadNodeResumeRequestForTest(run, taskRunID, epoch, now.Add(4*time.Minute))
+		fourth := deadNodeResumeRequestForTest(run, execID, epoch, now.Add(4*time.Minute))
 		result, err := globalDB.ResumeDeadNode(ctx, fourth)
 		if err != nil {
 			t.Fatalf("ResumeDeadNode(4) error = %v", err)
@@ -2786,7 +2767,7 @@ func TestGlobalDBResumeDeadNodeShouldCommitOneBoundedContinuation(t *testing.T) 
 		if result.Continued || !result.AttentionRequired {
 			t.Fatalf("ResumeDeadNode(4) = %#v, want attention-only no-op", result)
 		}
-		assertDeathResumeCountsForTest(t, globalDB, run.ID, "", 4, 3)
+		assertDeathResumeCountsForTest(t, globalDB, run.ID, 4, 3)
 	})
 }
 
@@ -2814,23 +2795,15 @@ func TestGlobalDBLoopNodeRequeueShouldBeAtomic(t *testing.T) {
 			Actor:            operatorActorContextForTest("operator:alice"),
 			RequestedAt:      now.Add(time.Minute),
 		}
-		if _, err := globalDB.db.ExecContext(ctx, `CREATE TEMP TRIGGER fail_requeue_task_status_event
-			BEFORE INSERT ON task_events
-			WHEN NEW.event_type = 'task.status_changed'
-			BEGIN SELECT RAISE(ABORT, 'forced requeue task status event failure'); END`); err != nil {
-			t.Fatalf("create requeue task status event failure trigger error = %v", err)
+		if _, err := globalDB.db.ExecContext(ctx, `CREATE TEMP TRIGGER fail_requeue_loop_event
+			BEFORE INSERT ON loop_run_events
+			WHEN NEW.kind = 'node_requeued'
+			BEGIN SELECT RAISE(ABORT, 'forced requeue loop event failure'); END`); err != nil {
+			t.Fatalf("create requeue loop event failure trigger error = %v", err)
 		}
 		if _, err := globalDB.RequeueNode(ctx, mutation); err == nil ||
-			!strings.Contains(err.Error(), "forced requeue task status event failure") {
+			!strings.Contains(err.Error(), "forced requeue loop event failure") {
 			t.Fatalf("RequeueNode(forced event failure) error = %v", err)
-		}
-		cellTaskID := looppkg.NodeCellTaskID(run.ID, 2, "finish", 0)
-		stillParked, err := globalDB.GetTask(ctx, cellTaskID)
-		if err != nil {
-			t.Fatalf("GetTask(after rolled back requeue) error = %v", err)
-		}
-		if stillParked.Status != taskpkg.TaskStatusNeedsAttention || stillParked.NeedsAttention == nil {
-			t.Fatalf("task after rolled back requeue = %#v, want unchanged park", stillParked)
 		}
 		rolledBackControls, err := globalDB.ListNodeControls(ctx, run.WorkspaceID, run.ID)
 		if err != nil {
@@ -2842,18 +2815,15 @@ func TestGlobalDBLoopNodeRequeueShouldBeAtomic(t *testing.T) {
 		if len(rolledBackControls) != 3 || !finishRolledBack {
 			t.Fatalf("controls after rolled back requeue = %#v, want finish quarantine revision 4", rolledBackControls)
 		}
-		if got := countTaskStatusEventsForTest(t, globalDB, cellTaskID); got != 0 {
-			t.Fatalf("requeue task status events after rollback = %d, want 0", got)
-		}
-		if _, err := globalDB.db.ExecContext(ctx, `DROP TRIGGER fail_requeue_task_status_event`); err != nil {
-			t.Fatalf("drop requeue task status event failure trigger error = %v", err)
+		if _, err := globalDB.db.ExecContext(ctx, `DROP TRIGGER fail_requeue_loop_event`); err != nil {
+			t.Fatalf("drop requeue loop event failure trigger error = %v", err)
 		}
 		result, err := globalDB.RequeueNode(ctx, mutation)
 		if err != nil {
 			t.Fatalf("RequeueNode() error = %v", err)
 		}
 		if result.Control.NodeID != "finish" || result.Control.Quarantined || result.Control.Revision != 5 ||
-			result.Coordinator.Status != taskpkg.TaskRunStatusQueued {
+			result.Coordinator.Status != execution.StatusQueued {
 			t.Fatalf("RequeueNode() result = %#v, want cleared control and queued coordinator", result)
 		}
 		var entry looppkg.QuarantineEntry
@@ -2884,44 +2854,8 @@ func TestGlobalDBLoopNodeRequeueShouldBeAtomic(t *testing.T) {
 			unrelated.AttentionProducerNodeID != "other_producer" {
 			t.Fatalf("unrelated control = %#v, want preserved attention", unrelated)
 		}
-		var attentionAt sql.NullTime
-		var taskStatus string
-		if err := globalDB.db.QueryRowContext(
-			ctx,
-			`SELECT needs_attention_at, status FROM tasks WHERE id = ?`,
-			cellTaskID,
-		).Scan(&attentionAt, &taskStatus); err != nil {
-			t.Fatalf("read requeued cell task attention error = %v", err)
-		}
-		if attentionAt.Valid || taskStatus != string(taskpkg.TaskStatusReady) {
-			t.Fatalf(
-				"cell task attention/status = %v/%q, want cleared and ready on requeue",
-				attentionAt,
-				taskStatus,
-			)
-		}
-		statusPayload := singleTaskStatusEventPayloadForTest(
-			t,
-			globalDB,
-			cellTaskID,
-		)
-		if statusPayload.FromStatus != string(taskpkg.TaskStatusNeedsAttention) ||
-			statusPayload.ToStatus != string(taskpkg.TaskStatusReady) ||
-			statusPayload.Reason != diagnostics.RedactAndBound(requeueReason, 1024) ||
-			statusPayload.LoopRunID != string(run.ID) ||
-			statusPayload.ActorKind != string(taskpkg.ActorKindHuman) ||
-			statusPayload.ActorID != "operator:alice" {
-			t.Fatalf("requeue task status event = %#v, want audited unpark", statusPayload)
-		}
 		if _, replayErr := globalDB.RequeueNode(ctx, mutation); replayErr == nil {
 			t.Fatal("RequeueNode(replay) error = nil, want quarantine conflict")
-		}
-		if got := countTaskStatusEventsForTest(
-			t,
-			globalDB,
-			cellTaskID,
-		); got != 1 {
-			t.Fatalf("requeue task status events after conflict = %d, want 1", got)
 		}
 		var epoch int64
 		var firstScheduledAt time.Time
@@ -2962,24 +2896,15 @@ func TestGlobalDBLoopNodeRequeueShouldBeAtomic(t *testing.T) {
 			}
 		}
 		reason, _ := requeuePayload[loopRunEventPayloadKeyReason].(string)
-		if requeuePayload[loopRunEventPayloadKeyNodeID] != "finish" || reason == "" ||
+		if requeuePayload[loopRunEventPayloadKeyNodeID] != "finish" ||
+			reason != diagnostics.RedactAndBound(requeueReason, 1024) ||
 			strings.Contains(reason, "planted-secret") || len(reason) > 1024 {
 			t.Fatalf("node_requeued payload = %#v, want bounded structured provenance", requeuePayload)
 		}
 
-		claim, err := globalDB.ClaimNextRun(ctx, taskpkg.ClaimCriteria{
-			RunID:            result.Coordinator.ID,
-			Scope:            taskpkg.ScopeWorkspace,
-			WorkspaceID:      string(run.WorkspaceID),
-			RunKind:          taskpkg.RunKindCoordinator,
-			ClaimerSessionID: "daemon-loop-requeue",
-			ClaimedBy:        &taskpkg.ActorIdentity{Kind: taskpkg.ActorKindDaemon, Ref: "loop"},
-			LeaseDuration:    5 * time.Minute,
-			Now:              now.Add(2 * time.Minute),
-		})
-		if err != nil {
-			t.Fatalf("ClaimNextRun(requeue) error = %v", err)
-		}
+		claim, _ := claimExactLoopExecutionForTest(
+			ctx, t, globalDB, run, result.Coordinator.ID, now.Add(2*time.Minute),
+		)
 		runner, err := looppkg.NewCoordinatorRunner(
 			globalDB,
 			globalDB,
@@ -2990,19 +2915,21 @@ func TestGlobalDBLoopNodeRequeueShouldBeAtomic(t *testing.T) {
 		if err != nil {
 			t.Fatalf("NewCoordinatorRunner() error = %v", err)
 		}
-		plan, err := runner.Run(ctx, taskpkg.RunID(claim.Run.ID))
+		plan, err := runner.Run(ctx, claim.Lease.ExecutionID)
 		if err != nil {
 			t.Fatalf("CoordinatorRunner.Run(requeue) error = %v", err)
 		}
-		if _, err := globalDB.CompleteCoordinatorAndEnqueueNext(
+		if _, err := globalDB.ApplyLoopCoordinatorPlan(
 			ctx,
-			taskpkg.CoordinatorCompletion{
-				RunID: claim.Run.ID, ClaimToken: claim.ClaimToken,
-				Actor: coordinatorActorContextForTest(), Now: now.Add(3 * time.Minute), Plan: plan,
+			&looppkg.CoordinatorPlanMutation{
+				Fence: claimFenceForTest(claim),
+				Actor: coordinatorActorContextForTest(),
+				At:    now.Add(2*time.Minute + 30*time.Second),
+				Plan:  plan,
 			},
 			looppkg.NewStoreFinalizer(),
 		); err != nil {
-			t.Fatalf("CompleteCoordinatorAndEnqueueNext(requeue) error = %v", err)
+			t.Fatalf("ApplyLoopCoordinatorPlan(requeue) error = %v", err)
 		}
 		advanced, err := globalDB.GetLoopRunByID(ctx, run.ID)
 		if err != nil {
@@ -3042,25 +2969,15 @@ func TestGlobalDBLoopNodeRequeueShouldBeAtomic(t *testing.T) {
 		ctx := testutil.Context(t)
 		now := time.Date(2026, time.August, 2, 23, 52, 0, 0, time.UTC)
 		run := seedQuarantinedLoopNodeForTest(t, globalDB, now, looppkg.StatusRunning)
-		continuationTask := taskRecordForTest(looppkg.NodeCellTaskID(run.ID, 3, "finish", 0))
-		continuationTask.WorkspaceID = string(run.WorkspaceID)
-		continuationTask.Scope = taskpkg.ScopeWorkspace
-		continuationTask.Metadata = json.RawMessage(
-			`{"generation":3,"node_id":"finish","item_index":0,"attempt":1,"epoch":1}`,
-		)
-		if err := globalDB.CreateTask(ctx, continuationTask); err != nil {
-			t.Fatalf("CreateTask(quarantined continuation) error = %v", err)
-		}
 		if _, err := globalDB.db.ExecContext(
 			ctx,
-			`UPDATE tasks SET status = 'needs_attention',
-			 needs_attention_reason = 'loop node finish is quarantined', needs_attention_at = ?,
-			 needs_attention_by_kind = 'daemon', needs_attention_by_ref = 'loop-coordinator'
-			 WHERE id = ?`,
+			`INSERT INTO loop_cell_state (loop_run_id, generation, node_id, item_index, label, metadata_json, updated_at)
+			 VALUES (?, 3, 'finish', 0, 'Loop finish',
+			 '{"generation":3,"node_id":"finish","item_index":0,"attempt":1,"epoch":1}', ?)`,
+			run.ID,
 			storepkg.FormatTimestamp(now),
-			continuationTask.ID,
 		); err != nil {
-			t.Fatalf("mark continuation needs attention error = %v", err)
+			t.Fatalf("insert continuation cell state error = %v", err)
 		}
 		if _, err := globalDB.db.ExecContext(
 			ctx,
@@ -3087,15 +3004,15 @@ func TestGlobalDBLoopNodeRequeueShouldBeAtomic(t *testing.T) {
 		var workerRunID string
 		if err := globalDB.db.QueryRowContext(
 			ctx,
-			`SELECT task_run_id FROM loop_generation_outputs
+			`SELECT execution_id FROM loop_generation_outputs
 			 WHERE loop_run_id = ? AND generation = 3 AND node_id = 'finish' AND item_index = 0`,
 			run.ID,
 		).Scan(&workerRunID); err != nil {
-			t.Fatalf("read requeued worker run id error = %v", err)
+			t.Fatalf("read requeued worker execution id error = %v", err)
 		}
 		wantWorkerRunID := looppkg.NodeCellAttemptRunID(run.ID, 3, "finish", 0, 1)
 		if workerRunID != wantWorkerRunID {
-			t.Fatalf("requeued worker run id = %q, want preserved attempt %q", workerRunID, wantWorkerRunID)
+			t.Fatalf("requeued worker execution id = %q, want preserved attempt %q", workerRunID, wantWorkerRunID)
 		}
 		if len(result.Workers) != 1 || result.Workers[0].ID != wantWorkerRunID {
 			t.Fatalf("requeued worker activations = %#v, want %q", result.Workers, wantWorkerRunID)
@@ -3110,27 +3027,14 @@ func TestGlobalDBLoopNodeRequeueShouldBeAtomic(t *testing.T) {
 		if workerMetadata.Attempt != 1 || workerMetadata.Epoch != 2 {
 			t.Fatalf("requeued worker attempt/epoch = %d/%d, want 1/2", workerMetadata.Attempt, workerMetadata.Epoch)
 		}
-		claim, err := globalDB.ClaimNextRun(ctx, taskpkg.ClaimCriteria{
-			RunID:            workerRunID,
-			Scope:            taskpkg.ScopeWorkspace,
-			WorkspaceID:      string(run.WorkspaceID),
-			RunKind:          taskpkg.RunKindWorker,
-			ClaimerSessionID: "daemon-loop-requeue-worker",
-			ClaimedBy:        &taskpkg.ActorIdentity{Kind: taskpkg.ActorKindDaemon, Ref: "loop"},
-			LeaseDuration:    5 * time.Minute,
-			Now:              now.Add(2 * time.Minute),
-		})
-		if err != nil {
-			t.Fatalf("ClaimNextRun(requeued worker) error = %v", err)
-		}
-		if _, err := globalDB.CompleteRunLease(ctx, taskpkg.LeaseCompletion{
-			RunID:      claim.Run.ID,
-			ClaimToken: claim.ClaimToken,
-			Result:     taskpkg.RunResult{Value: json.RawMessage(`{"summary":"repaired"}`)},
-			Actor:      coordinatorActorContextForTest(),
-			Now:        now.Add(3 * time.Minute),
-		}); err != nil {
-			t.Fatalf("CompleteRunLease(requeued worker) error = %v", err)
+		claim, _ := claimExactLoopExecutionForTest(ctx, t, globalDB, run, workerRunID, now.Add(2*time.Minute))
+		completeAt := now.Add(2*time.Minute + 30*time.Second)
+		execSvc := newExecutionServiceForTest(t, globalDB, func() time.Time { return completeAt })
+		if _, err := execSvc.Complete(ctx, claimFenceForTest(claim), execution.Completion{
+			Result: json.RawMessage(`{"summary":"repaired"}`),
+			At:     completeAt,
+		}, coordinatorActorContextForTest()); err != nil {
+			t.Fatalf("Complete(requeued worker) error = %v", err)
 		}
 		var outputStatus string
 		if err := globalDB.db.QueryRowContext(
@@ -3333,15 +3237,16 @@ func TestGlobalDBGateRevisionCountersShouldPersistPerItem(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateLoopRunForStart() error = %v", err)
 		}
-		claim := claimCoordinatorRunForTest(ctx, t, globalDB, run.ID, "gate-revisions", now)
-		_, err = globalDB.CompleteCoordinatorAndEnqueueNext(
+		claim, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, run.ID, now)
+		_, err = globalDB.ApplyLoopCoordinatorPlan(
 			ctx,
-			taskpkg.CoordinatorCompletion{
-				RunID: claim.Run.ID, ClaimToken: claim.ClaimToken,
-				Actor: coordinatorActorContextForTest(), Now: now.Add(time.Second),
-				Plan: taskpkg.CoordinatorCompletionPlan{
+			&looppkg.CoordinatorPlanMutation{
+				Fence: claimFenceForTest(claim),
+				Actor: coordinatorActorContextForTest(),
+				At:    now.Add(time.Second),
+				Plan: looppkg.CoordinatorCompletionPlan{
 					Yield: true,
-					Snapshot: taskpkg.GenerationSnapshot{
+					Snapshot: looppkg.GenerationSnapshot{
 						LoopRunID: string(run.ID), Generation: 1,
 						Payload: looppkg.GenerationSnapshotPayload{
 							Controls: []looppkg.NodeControlMutation{{
@@ -3355,7 +3260,7 @@ func TestGlobalDBGateRevisionCountersShouldPersistPerItem(t *testing.T) {
 			looppkg.NewStoreFinalizer(),
 		)
 		if err != nil {
-			t.Fatalf("CompleteCoordinatorAndEnqueueNext() error = %v", err)
+			t.Fatalf("ApplyLoopCoordinatorPlan() error = %v", err)
 		}
 		controls, err := globalDB.ListNodeControls(ctx, run.WorkspaceID, run.ID)
 		if err != nil {
@@ -3392,22 +3297,36 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 		}, now.Add(time.Second)); err != nil {
 			t.Fatalf("insert generation-2 provenance error = %v", err)
 		}
-		completedTaskID := looppkg.NodeCellTaskID(created.ID, 2, "primary", 0)
-		completedTask := workspaceTaskRecordForTest(completedTaskID, string(created.WorkspaceID))
-		completedTask.ParentTaskID = loopCoordinatorTaskID(created.ID)
-		completedTask.Status = taskpkg.TaskStatusCompleted
-		completedTask.ClosedAt = now.Add(time.Second)
-		if err := globalDB.CreateTask(ctx, completedTask); err != nil {
-			t.Fatalf("CreateTask(completed generation-2 cell) error = %v", err)
-		}
-		claim := claimCoordinatorRunForTest(
+		gen2 := int64(2)
+		primaryNode := "primary"
+		itemZero := int64(0)
+		completedExecID := looppkg.NodeCellAttemptRunID(created.ID, 2, "primary", 0, 1)
+		seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+			ID:          completedExecID,
+			ProfileID:   created.ProfileID,
+			WorkspaceID: string(created.WorkspaceID),
+			LoopRunID:   string(created.ID),
+			Kind:        execution.KindWorker,
+			Generation:  &gen2,
+			NodeID:      &primaryNode,
+			ItemIndex:   &itemZero,
+			Attempt:     1,
+			CellEpoch:   1,
+			Status:      execution.StatusCompleted,
+			QueuedAt:    now,
+			EndedAt:     now.Add(time.Second),
+		})
+		if _, err := globalDB.db.ExecContext(
 			ctx,
-			t,
-			globalDB,
+			`INSERT INTO loop_cell_state (loop_run_id, generation, node_id, item_index, label, metadata_json, updated_at)
+			 VALUES (?, 2, 'primary', 0, 'Loop primary',
+			 '{"generation":2,"node_id":"primary","item_index":0,"attempt":1,"epoch":1}', ?)`,
 			created.ID,
-			"quarantine-continuation",
-			now.Add(2*time.Second),
-		)
+			storepkg.FormatTimestamp(now.Add(time.Second)),
+		); err != nil {
+			t.Fatalf("insert generation-2 cell state error = %v", err)
+		}
+		claim, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, created.ID, now.Add(2*time.Second))
 		entry, err := json.Marshal(looppkg.QuarantineEntry{
 			NodeID:   "primary",
 			InputRef: "loop-run:" + string(created.ID) + ":node:primary:input",
@@ -3422,12 +3341,12 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 		if err != nil {
 			t.Fatalf("json.Marshal(quarantine entry) error = %v", err)
 		}
-		continuationTaskID := looppkg.NodeCellTaskID(created.ID, 3, "primary", 0)
-		completion := taskpkg.CoordinatorCompletion{
-			RunID: claim.Run.ID, ClaimToken: claim.ClaimToken,
-			Actor: coordinatorActorContextForTest(), Now: now.Add(3 * time.Second),
-			Plan: taskpkg.CoordinatorCompletionPlan{
-				Snapshot: taskpkg.GenerationSnapshot{
+		mutation := &looppkg.CoordinatorPlanMutation{
+			Fence: claimFenceForTest(claim),
+			Actor: coordinatorActorContextForTest(),
+			At:    now.Add(3 * time.Second),
+			Plan: looppkg.CoordinatorCompletionPlan{
+				Snapshot: looppkg.GenerationSnapshot{
 					LoopRunID: string(created.ID), Generation: 2,
 					Payload: looppkg.GenerationSnapshotPayload{
 						Outputs: []looppkg.GenerationOutput{{
@@ -3439,7 +3358,7 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 						}},
 					},
 				},
-				PostReserveSnapshot: &taskpkg.GenerationSnapshot{
+				PostReserveSnapshot: &looppkg.GenerationSnapshot{
 					LoopRunID: string(created.ID), Generation: 3,
 					Payload: looppkg.GenerationSnapshotPayload{
 						Outputs: []looppkg.GenerationOutput{{
@@ -3450,44 +3369,39 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 						},
 					},
 				},
-				NextCoordinator: &taskpkg.EnqueueSpec{
-					TaskID:         loopCoordinatorTaskID(created.ID),
-					RunID:          loopCoordinatorRunID(created.ID, 3),
-					RunKind:        taskpkg.RunKindCoordinator,
+				NextCoordinator: &looppkg.CoordinatorEnqueueSpec{
+					ExecutionID:    loopCoordinatorRunID(created.ID, 3),
+					Kind:           execution.KindCoordinator,
 					LoopRunID:      string(created.ID),
 					IdempotencyKey: "quarantine-completed-source-g3",
 				},
 			},
 		}
-		if _, err := globalDB.CompleteCoordinatorAndEnqueueNext(
+		if _, err := globalDB.ApplyLoopCoordinatorPlan(
 			ctx,
-			completion,
+			mutation,
 			looppkg.NewStoreFinalizer(),
 		); err != nil {
-			t.Fatalf("CompleteCoordinatorAndEnqueueNext(quarantine continuation) error = %v", err)
+			t.Fatalf("ApplyLoopCoordinatorPlan(quarantine continuation) error = %v", err)
 		}
-		completed, err := globalDB.GetTask(ctx, completedTaskID)
+		completed, err := globalDB.GetExecution(ctx, completedExecID)
 		if err != nil {
-			t.Fatalf("GetTask(completed generation-2 cell) error = %v", err)
+			t.Fatalf("GetExecution(completed generation-2 cell) error = %v", err)
 		}
-		if completed.Status != taskpkg.TaskStatusCompleted || completed.NeedsAttention != nil {
-			t.Fatalf("completed generation-2 cell = %#v, want completed without attention", completed)
+		if completed.Status != execution.StatusCompleted {
+			t.Fatalf("completed generation-2 cell = %#v, want completed", completed)
 		}
-		continuation, err := globalDB.GetTask(ctx, continuationTaskID)
-		if err != nil {
-			t.Fatalf("GetTask(generation-3 continuation) error = %v", err)
+		var continuationMeta string
+		if err := globalDB.db.QueryRowContext(
+			ctx,
+			`SELECT COALESCE(metadata_json, '') FROM loop_cell_state
+			 WHERE loop_run_id = ? AND generation = 3 AND node_id = 'primary' AND item_index = 0`,
+			created.ID,
+		).Scan(&continuationMeta); err != nil {
+			t.Fatalf("read generation-3 continuation cell state error = %v", err)
 		}
-		if continuation.Status != taskpkg.TaskStatusNeedsAttention || continuation.NeedsAttention == nil {
-			t.Fatalf("generation-3 continuation = %#v, want quarantined needs-attention", continuation)
-		}
-		if got := countTaskStatusEventsForTest(t, globalDB, completedTaskID); got != 0 {
-			t.Fatalf("completed generation-2 cell status events = %d, want none", got)
-		}
-		statusPayload := singleTaskStatusEventPayloadForTest(t, globalDB, continuationTaskID)
-		if statusPayload.FromStatus != string(taskpkg.TaskStatusReady) ||
-			statusPayload.ToStatus != string(taskpkg.TaskStatusNeedsAttention) ||
-			statusPayload.LoopRunID != string(created.ID) {
-			t.Fatalf("generation-3 continuation status event = %#v, want audited quarantine park", statusPayload)
+		if !strings.Contains(continuationMeta, `"generation":3`) {
+			t.Fatalf("generation-3 continuation metadata = %q, want generation 3", continuationMeta)
 		}
 		controls, err := globalDB.ListNodeControls(ctx, created.WorkspaceID, created.ID)
 		if err != nil {
@@ -3503,6 +3417,13 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 		if len(outputs) != 1 || outputs[0].Status != "quarantined" {
 			t.Fatalf("generation-2 outputs = %#v, want committed quarantine snapshot", outputs)
 		}
+		gen3Outputs, err := globalDB.ListGenerationOutputs(ctx, created.WorkspaceID, created.ID, 3)
+		if err != nil {
+			t.Fatalf("ListGenerationOutputs(gen 3) error = %v", err)
+		}
+		if len(gen3Outputs) != 1 || gen3Outputs[0].Status != "quarantined" {
+			t.Fatalf("generation-3 outputs = %#v, want parked continuation", gen3Outputs)
+		}
 		persistedRun, err := globalDB.GetLoopRun(ctx, created.WorkspaceID, created.ID)
 		if err != nil {
 			t.Fatalf("GetLoopRun() error = %v", err)
@@ -3510,17 +3431,16 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 		if persistedRun.Generation != 2 {
 			t.Fatalf("quarantined run generation = %d, want parked at generation 2", persistedRun.Generation)
 		}
-		replayClaim := claimCoordinatorRunForTest(
-			ctx, t, globalDB, created.ID, "quarantine-completed-source-replay", now.Add(4*time.Second),
-		)
-		if _, err := globalDB.CompleteCoordinatorAndEnqueueNext(
+		replayClaim, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, created.ID, now.Add(4*time.Second))
+		if _, err := globalDB.ApplyLoopCoordinatorPlan(
 			ctx,
-			taskpkg.CoordinatorCompletion{
-				RunID: replayClaim.Run.ID, ClaimToken: replayClaim.ClaimToken,
-				Actor: coordinatorActorContextForTest(), Now: now.Add(5 * time.Second),
-				Plan: taskpkg.CoordinatorCompletionPlan{
+			&looppkg.CoordinatorPlanMutation{
+				Fence: claimFenceForTest(replayClaim),
+				Actor: coordinatorActorContextForTest(),
+				At:    now.Add(5 * time.Second),
+				Plan: looppkg.CoordinatorCompletionPlan{
 					Yield: true,
-					Snapshot: taskpkg.GenerationSnapshot{
+					Snapshot: looppkg.GenerationSnapshot{
 						LoopRunID: string(created.ID), Generation: 2,
 						Payload: looppkg.GenerationSnapshotPayload{Outputs: []looppkg.GenerationOutput{{
 							Generation: 2, NodeID: "primary", Status: "quarantined", Attempt: 1, Epoch: 1,
@@ -3530,18 +3450,18 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 			},
 			looppkg.NewStoreFinalizer(),
 		); err != nil {
-			t.Fatalf("CompleteCoordinatorAndEnqueueNext(completed-source replay) error = %v", err)
+			t.Fatalf("ApplyLoopCoordinatorPlan(completed-source replay) error = %v", err)
 		}
-		replayedCompleted, err := globalDB.GetTask(ctx, completedTaskID)
+		replayedCompleted, err := globalDB.GetExecution(ctx, completedExecID)
 		if err != nil {
-			t.Fatalf("GetTask(completed source after replay) error = %v", err)
+			t.Fatalf("GetExecution(completed source after replay) error = %v", err)
 		}
-		if replayedCompleted.Status != taskpkg.TaskStatusCompleted || replayedCompleted.NeedsAttention != nil {
+		if replayedCompleted.Status != execution.StatusCompleted {
 			t.Fatalf("completed source after replay = %#v, want unchanged completed", replayedCompleted)
 		}
 	})
 
-	t.Run("Should park the continuation after the source run fails and its task becomes retryable", func(t *testing.T) {
+	t.Run("Should park the continuation after the source execution fails", func(t *testing.T) {
 		t.Parallel()
 
 		globalDB := openLoopTestGlobalDB(t)
@@ -3560,55 +3480,62 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 		}, now.Add(time.Second)); err != nil {
 			t.Fatalf("insert generation-2 provenance error = %v", err)
 		}
-		sourceTaskID := looppkg.NodeCellTaskID(created.ID, 2, "review", 0)
-		sourceTask := workspaceTaskRecordForTest(sourceTaskID, string(created.WorkspaceID))
-		sourceTask.ParentTaskID = loopCoordinatorTaskID(created.ID)
-		sourceTask.Status = taskpkg.TaskStatusReady
-		if err := globalDB.CreateTask(ctx, sourceTask); err != nil {
-			t.Fatalf("CreateTask(generation-2 source) error = %v", err)
+		if _, err := globalDB.db.ExecContext(
+			ctx,
+			`INSERT INTO loop_cell_state (loop_run_id, generation, node_id, item_index, label, metadata_json, updated_at)
+			 VALUES (?, 2, 'review', 0, 'Loop review',
+			 '{"generation":2,"node_id":"review","item_index":0,"attempt":1,"epoch":1}', ?)`,
+			created.ID,
+			storepkg.FormatTimestamp(now.Add(time.Second)),
+		); err != nil {
+			t.Fatalf("insert generation-2 cell state error = %v", err)
 		}
-		sourceRun := taskRunForTest("taskrun-quarantine-failed-source", sourceTaskID)
-		sourceRun.LoopRunID = string(created.ID)
-		sourceRun.RunKind = taskpkg.RunKindWorker
-		sourceRun.Metadata = json.RawMessage(
-			`{"generation":2,"node_id":"review","item_index":0,"attempt":1,"epoch":1}`,
-		)
-		if err := globalDB.CreateTaskRun(ctx, sourceRun); err != nil {
-			t.Fatalf("CreateTaskRun(source) error = %v", err)
-		}
+		gen2 := int64(2)
+		reviewNode := "review"
+		itemZero := int64(0)
+		sourceExecID := "exec-quarantine-failed-source"
+		seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+			ID:          sourceExecID,
+			ProfileID:   created.ProfileID,
+			WorkspaceID: string(created.WorkspaceID),
+			LoopRunID:   string(created.ID),
+			Kind:        execution.KindWorker,
+			Generation:  &gen2,
+			NodeID:      &reviewNode,
+			ItemIndex:   &itemZero,
+			Attempt:     1,
+			CellEpoch:   1,
+			Status:      execution.StatusQueued,
+			Metadata:    json.RawMessage(`{"generation":2,"node_id":"review","item_index":0,"attempt":1,"epoch":1}`),
+			QueuedAt:    now.Add(time.Second),
+		})
 		if _, err := globalDB.db.ExecContext(
 			ctx,
 			`INSERT INTO loop_generation_outputs
-				(loop_run_id, generation, node_id, item_index, status, task_run_id, attempt, epoch)
+				(loop_run_id, generation, node_id, item_index, status, execution_id, attempt, epoch)
 			 VALUES (?, 2, 'review', 0, 'enqueued', ?, 1, 1)`,
 			created.ID,
-			sourceRun.ID,
+			sourceExecID,
 		); err != nil {
 			t.Fatalf("insert source generation output error = %v", err)
 		}
-		sourceRun, err = globalDB.GetTaskRun(ctx, sourceRun.ID)
+		sourceClaim, _ := claimExactLoopExecutionForTest(ctx, t, globalDB, created, sourceExecID, now.Add(time.Second))
+		failAt := now.Add(2 * time.Second)
+		execSvc := newExecutionServiceForTest(t, globalDB, func() time.Time { return failAt })
+		if _, err := execSvc.Fail(ctx, claimFenceForTest(sourceClaim), execution.Failure{
+			Error: "schema-invalid reviewer output",
+			At:    failAt,
+		}, coordinatorActorContextForTest()); err != nil {
+			t.Fatalf("Fail(source) error = %v", err)
+		}
+		failedExec, err := globalDB.GetExecution(ctx, sourceExecID)
 		if err != nil {
-			t.Fatalf("GetTaskRun(source) error = %v", err)
+			t.Fatalf("GetExecution(failed source) error = %v", err)
 		}
-		failed, err := forceFailTaskRunForTest(
-			ctx,
-			globalDB,
-			taskpkg.NewForceFailRunMutation(sourceRun, "schema-invalid reviewer output", now.Add(2*time.Second)),
-		)
-		if err != nil {
-			t.Fatalf("ForceFailTaskRun(source) error = %v", err)
+		if failedExec.Status != execution.StatusFailed {
+			t.Fatalf("source execution status = %q, want failed", failedExec.Status)
 		}
-		if failed.Run.Status != taskpkg.TaskRunStatusFailed {
-			t.Fatalf("source run status = %q, want failed", failed.Run.Status)
-		}
-		claim := claimCoordinatorRunForTest(
-			ctx,
-			t,
-			globalDB,
-			created.ID,
-			"quarantine-failed-source",
-			now.Add(3*time.Second),
-		)
+		claim, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, created.ID, now.Add(3*time.Second))
 		entry, err := json.Marshal(looppkg.QuarantineEntry{
 			NodeID:   "review",
 			InputRef: "loop-run:" + string(created.ID) + ":node:review:input",
@@ -3623,16 +3550,16 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 		if err != nil {
 			t.Fatalf("json.Marshal(quarantine entry) error = %v", err)
 		}
-		continuationTaskID := looppkg.NodeCellTaskID(created.ID, 3, "review", 0)
-		completion := taskpkg.CoordinatorCompletion{
-			RunID: claim.Run.ID, ClaimToken: claim.ClaimToken,
-			Actor: coordinatorActorContextForTest(), Now: now.Add(4 * time.Second),
-			Plan: taskpkg.CoordinatorCompletionPlan{
-				Snapshot: taskpkg.GenerationSnapshot{
+		mutation := &looppkg.CoordinatorPlanMutation{
+			Fence: claimFenceForTest(claim),
+			Actor: coordinatorActorContextForTest(),
+			At:    now.Add(4 * time.Second),
+			Plan: looppkg.CoordinatorCompletionPlan{
+				Snapshot: looppkg.GenerationSnapshot{
 					LoopRunID: string(created.ID), Generation: 2,
 					Payload: looppkg.GenerationSnapshotPayload{
 						Outputs: []looppkg.GenerationOutput{{
-							Generation: 2, NodeID: "review", Status: "quarantined", TaskRunID: sourceRun.ID,
+							Generation: 2, NodeID: "review", Status: "quarantined", ExecutionID: sourceExecID,
 							Attempt: 1, Epoch: 1,
 						}},
 						Controls: []looppkg.NodeControlMutation{{
@@ -3641,11 +3568,11 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 						}},
 					},
 				},
-				PostReserveSnapshot: &taskpkg.GenerationSnapshot{
+				PostReserveSnapshot: &looppkg.GenerationSnapshot{
 					LoopRunID: string(created.ID), Generation: 3,
 					Payload: looppkg.GenerationSnapshotPayload{
 						Outputs: []looppkg.GenerationOutput{{
-							Generation: 3, NodeID: "review", Status: "quarantined", TaskRunID: sourceRun.ID,
+							Generation: 3, NodeID: "review", Status: "quarantined", ExecutionID: sourceExecID,
 							Attempt: 1, Epoch: 1,
 						}},
 						GenerationProvenance: &looppkg.GenerationIntent{
@@ -3653,55 +3580,53 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 						},
 					},
 				},
-				NextCoordinator: &taskpkg.EnqueueSpec{
-					TaskID:         loopCoordinatorTaskID(created.ID),
-					RunID:          loopCoordinatorRunID(created.ID, 3),
-					RunKind:        taskpkg.RunKindCoordinator,
+				NextCoordinator: &looppkg.CoordinatorEnqueueSpec{
+					ExecutionID:    loopCoordinatorRunID(created.ID, 3),
+					Kind:           execution.KindCoordinator,
 					LoopRunID:      string(created.ID),
 					IdempotencyKey: "quarantine-failed-source-g3",
 				},
 			},
 		}
-		if _, err := globalDB.CompleteCoordinatorAndEnqueueNext(
+		if _, err := globalDB.ApplyLoopCoordinatorPlan(
 			ctx,
-			completion,
+			mutation,
 			looppkg.NewStoreFinalizer(),
 		); err != nil {
-			t.Fatalf("CompleteCoordinatorAndEnqueueNext(quarantine failed source) error = %v", err)
+			t.Fatalf("ApplyLoopCoordinatorPlan(quarantine failed source) error = %v", err)
 		}
-		source, err := globalDB.GetTask(ctx, sourceTaskID)
+		sourceAfter, err := globalDB.GetExecution(ctx, sourceExecID)
 		if err != nil {
-			t.Fatalf("GetTask(generation-2 source) error = %v", err)
+			t.Fatalf("GetExecution(generation-2 source) error = %v", err)
 		}
-		if source.Status != taskpkg.TaskStatusReady || source.NeedsAttention != nil {
-			t.Fatalf("generation-2 source = %#v, want retryable historical source", source)
+		if sourceAfter.Status != execution.StatusFailed {
+			t.Fatalf("generation-2 source = %#v, want preserved failed source", sourceAfter)
 		}
-		continuation, err := globalDB.GetTask(ctx, continuationTaskID)
-		if err != nil {
-			t.Fatalf("GetTask(generation-3 continuation) error = %v", err)
-		}
-		if continuation.Status != taskpkg.TaskStatusNeedsAttention || continuation.NeedsAttention == nil {
-			t.Fatalf("generation-3 continuation = %#v, want quarantined needs-attention", continuation)
-		}
-		replayClaim := claimCoordinatorRunForTest(
+		var continuationCount int
+		if err := globalDB.db.QueryRowContext(
 			ctx,
-			t,
-			globalDB,
+			`SELECT COUNT(*) FROM loop_cell_state
+			 WHERE loop_run_id = ? AND generation = 3 AND node_id = 'review' AND item_index = 0`,
 			created.ID,
-			"quarantine-failed-source-replay",
-			now.Add(5*time.Second),
-		)
-		if _, err := globalDB.CompleteCoordinatorAndEnqueueNext(
+		).Scan(&continuationCount); err != nil {
+			t.Fatalf("count generation-3 continuation cell error = %v", err)
+		}
+		if continuationCount != 1 {
+			t.Fatalf("generation-3 continuation cell count = %d, want 1", continuationCount)
+		}
+		replayClaim, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, created.ID, now.Add(5*time.Second))
+		if _, err := globalDB.ApplyLoopCoordinatorPlan(
 			ctx,
-			taskpkg.CoordinatorCompletion{
-				RunID: replayClaim.Run.ID, ClaimToken: replayClaim.ClaimToken,
-				Actor: coordinatorActorContextForTest(), Now: now.Add(6 * time.Second),
-				Plan: taskpkg.CoordinatorCompletionPlan{
+			&looppkg.CoordinatorPlanMutation{
+				Fence: claimFenceForTest(replayClaim),
+				Actor: coordinatorActorContextForTest(),
+				At:    now.Add(6 * time.Second),
+				Plan: looppkg.CoordinatorCompletionPlan{
 					Yield: true,
-					Snapshot: taskpkg.GenerationSnapshot{
+					Snapshot: looppkg.GenerationSnapshot{
 						LoopRunID: string(created.ID), Generation: 3,
 						Payload: looppkg.GenerationSnapshotPayload{Outputs: []looppkg.GenerationOutput{{
-							Generation: 3, NodeID: "review", Status: "quarantined", TaskRunID: sourceRun.ID,
+							Generation: 3, NodeID: "review", Status: "quarantined", ExecutionID: sourceExecID,
 							Attempt: 1, Epoch: 1,
 						}}},
 					},
@@ -3709,14 +3634,14 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 			},
 			looppkg.NewStoreFinalizer(),
 		); err != nil {
-			t.Fatalf("CompleteCoordinatorAndEnqueueNext(quarantine replay) error = %v", err)
+			t.Fatalf("ApplyLoopCoordinatorPlan(quarantine replay) error = %v", err)
 		}
-		replayed, err := globalDB.GetTask(ctx, continuationTaskID)
+		replayedOutputs, err := globalDB.ListGenerationOutputs(ctx, created.WorkspaceID, created.ID, 3)
 		if err != nil {
-			t.Fatalf("GetTask(generation-3 continuation after replay) error = %v", err)
+			t.Fatalf("ListGenerationOutputs(generation 3 after replay) error = %v", err)
 		}
-		if replayed.Status != taskpkg.TaskStatusNeedsAttention || replayed.NeedsAttention == nil {
-			t.Fatalf("generation-3 continuation after replay = %#v, want idempotent needs-attention", replayed)
+		if len(replayedOutputs) != 1 || replayedOutputs[0].Status != "quarantined" {
+			t.Fatalf("generation-3 continuation after replay = %#v, want idempotent quarantine", replayedOutputs)
 		}
 	})
 
@@ -3743,14 +3668,36 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 		currentOutputs := make([]looppkg.GenerationOutput, 0, len(itemIndexes))
 		continuationOutputs := make([]looppkg.GenerationOutput, 0, len(itemIndexes))
 		attempts := make([]looppkg.NodeAttempt, 0, len(itemIndexes))
+		gen2 := int64(2)
+		primaryNode := "primary"
 		for _, itemIndex := range itemIndexes {
-			completedTaskID := looppkg.NodeCellTaskID(created.ID, 2, "primary", itemIndex)
-			completedTask := workspaceTaskRecordForTest(completedTaskID, string(created.WorkspaceID))
-			completedTask.ParentTaskID = loopCoordinatorTaskID(created.ID)
-			completedTask.Status = taskpkg.TaskStatusCompleted
-			completedTask.ClosedAt = now.Add(time.Second)
-			if err := globalDB.CreateTask(ctx, completedTask); err != nil {
-				t.Fatalf("CreateTask(completed generation-2 cell %d) error = %v", itemIndex, err)
+			itemIdx := int64(itemIndex)
+			completedExecID := looppkg.NodeCellAttemptRunID(created.ID, 2, "primary", itemIndex, 1)
+			seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+				ID:          completedExecID,
+				ProfileID:   created.ProfileID,
+				WorkspaceID: string(created.WorkspaceID),
+				LoopRunID:   string(created.ID),
+				Kind:        execution.KindWorker,
+				Generation:  &gen2,
+				NodeID:      &primaryNode,
+				ItemIndex:   &itemIdx,
+				Attempt:     1,
+				CellEpoch:   1,
+				Status:      execution.StatusCompleted,
+				QueuedAt:    now,
+				EndedAt:     now.Add(time.Second),
+			})
+			if _, err := globalDB.db.ExecContext(
+				ctx,
+				`INSERT INTO loop_cell_state (loop_run_id, generation, node_id, item_index, label, metadata_json, updated_at)
+				 VALUES (?, 2, 'primary', ?, 'Loop primary', ?, ?)`,
+				created.ID,
+				itemIndex,
+				fmt.Sprintf(`{"generation":2,"node_id":"primary","item_index":%d,"attempt":1,"epoch":1}`, itemIndex),
+				storepkg.FormatTimestamp(now.Add(time.Second)),
+			); err != nil {
+				t.Fatalf("insert generation-2 cell state %d error = %v", itemIndex, err)
 			}
 			currentOutputs = append(currentOutputs, looppkg.GenerationOutput{
 				Generation: 2, NodeID: "primary", ItemIndex: itemIndex,
@@ -3765,14 +3712,7 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 				Attempt: 1, Disposition: looppkg.AttemptQuarantined, StartedAt: now,
 			})
 		}
-		claim := claimCoordinatorRunForTest(
-			ctx,
-			t,
-			globalDB,
-			created.ID,
-			"quarantine-fanout-continuations",
-			now.Add(2*time.Second),
-		)
+		claim, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, created.ID, now.Add(2*time.Second))
 		entry, err := json.Marshal(looppkg.QuarantineEntry{
 			NodeID:   "primary",
 			InputRef: "loop-run:" + string(created.ID) + ":node:primary:input",
@@ -3784,11 +3724,12 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 			t.Fatalf("json.Marshal(quarantine entry) error = %v", err)
 		}
 		nextCoordinatorID := loopCoordinatorRunID(created.ID, 3)
-		completion := taskpkg.CoordinatorCompletion{
-			RunID: claim.Run.ID, ClaimToken: claim.ClaimToken,
-			Actor: coordinatorActorContextForTest(), Now: now.Add(3 * time.Second),
-			Plan: taskpkg.CoordinatorCompletionPlan{
-				Snapshot: taskpkg.GenerationSnapshot{
+		mutation := &looppkg.CoordinatorPlanMutation{
+			Fence: claimFenceForTest(claim),
+			Actor: coordinatorActorContextForTest(),
+			At:    now.Add(3 * time.Second),
+			Plan: looppkg.CoordinatorCompletionPlan{
+				Snapshot: looppkg.GenerationSnapshot{
 					LoopRunID: string(created.ID), Generation: 2,
 					Payload: looppkg.GenerationSnapshotPayload{
 						Outputs: currentOutputs,
@@ -3798,7 +3739,7 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 						}},
 					},
 				},
-				PostReserveSnapshot: &taskpkg.GenerationSnapshot{
+				PostReserveSnapshot: &looppkg.GenerationSnapshot{
 					LoopRunID: string(created.ID), Generation: 3,
 					Payload: looppkg.GenerationSnapshotPayload{
 						Outputs: continuationOutputs,
@@ -3807,36 +3748,42 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 						},
 					},
 				},
-				NextCoordinator: &taskpkg.EnqueueSpec{
-					TaskID: claim.Run.TaskID, RunID: nextCoordinatorID,
-					RunKind: taskpkg.RunKindCoordinator, LoopRunID: string(created.ID),
+				NextCoordinator: &looppkg.CoordinatorEnqueueSpec{
+					ExecutionID:    nextCoordinatorID,
+					Kind:           execution.KindCoordinator,
+					LoopRunID:      string(created.ID),
 					IdempotencyKey: "quarantine-fanout-continuations-g3",
 				},
 			},
 		}
-		if _, err := globalDB.CompleteCoordinatorAndEnqueueNext(
+		if _, err := globalDB.ApplyLoopCoordinatorPlan(
 			ctx,
-			completion,
+			mutation,
 			looppkg.NewStoreFinalizer(),
 		); err != nil {
-			t.Fatalf("CompleteCoordinatorAndEnqueueNext(fan-out quarantine) error = %v", err)
+			t.Fatalf("ApplyLoopCoordinatorPlan(fan-out quarantine) error = %v", err)
 		}
 		for _, itemIndex := range itemIndexes {
-			completedTaskID := looppkg.NodeCellTaskID(created.ID, 2, "primary", itemIndex)
-			completed, err := globalDB.GetTask(ctx, completedTaskID)
+			completedExecID := looppkg.NodeCellAttemptRunID(created.ID, 2, "primary", itemIndex, 1)
+			completed, err := globalDB.GetExecution(ctx, completedExecID)
 			if err != nil {
-				t.Fatalf("GetTask(completed generation-2 cell %d) error = %v", itemIndex, err)
+				t.Fatalf("GetExecution(completed generation-2 cell %d) error = %v", itemIndex, err)
 			}
-			if completed.Status != taskpkg.TaskStatusCompleted || completed.NeedsAttention != nil {
-				t.Fatalf("completed generation-2 cell %d = %#v, want completed without attention", itemIndex, completed)
+			if completed.Status != execution.StatusCompleted {
+				t.Fatalf("completed generation-2 cell %d = %#v, want completed", itemIndex, completed)
 			}
-			continuationTaskID := looppkg.NodeCellTaskID(created.ID, 3, "primary", itemIndex)
-			continuation, err := globalDB.GetTask(ctx, continuationTaskID)
-			if err != nil {
-				t.Fatalf("GetTask(generation-3 continuation %d) error = %v", itemIndex, err)
+			var cellCount int
+			if err := globalDB.db.QueryRowContext(
+				ctx,
+				`SELECT COUNT(*) FROM loop_cell_state
+				 WHERE loop_run_id = ? AND generation = 3 AND node_id = 'primary' AND item_index = ?`,
+				created.ID,
+				itemIndex,
+			).Scan(&cellCount); err != nil {
+				t.Fatalf("count generation-3 continuation cell %d error = %v", itemIndex, err)
 			}
-			if continuation.Status != taskpkg.TaskStatusNeedsAttention || continuation.NeedsAttention == nil {
-				t.Fatalf("generation-3 continuation %d = %#v, want needs-attention", itemIndex, continuation)
+			if cellCount != 1 {
+				t.Fatalf("generation-3 continuation cell %d count = %d, want 1", itemIndex, cellCount)
 			}
 		}
 		controls, err := globalDB.ListNodeControls(ctx, created.WorkspaceID, created.ID)
@@ -3859,7 +3806,7 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 		if err != nil {
 			t.Fatalf("RequeueNode(fan-out continuation) error = %v", err)
 		}
-		if result.Coordinator.ID != nextCoordinatorID || result.Coordinator.Status != taskpkg.TaskRunStatusQueued {
+		if result.Coordinator.ID != nextCoordinatorID || result.Coordinator.Status != execution.StatusQueued {
 			t.Fatalf("requeue coordinator = %#v, want queued generation-3 coordinator", result.Coordinator)
 		}
 		generationTwoOutputs, err := globalDB.ListGenerationOutputs(ctx, created.WorkspaceID, created.ID, 2)
@@ -3877,43 +3824,40 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 			)
 		}
 		for index, itemIndex := range itemIndexes {
-			completedTaskID := looppkg.NodeCellTaskID(created.ID, 2, "primary", itemIndex)
-			completed, err := globalDB.GetTask(ctx, completedTaskID)
+			completedExecID := looppkg.NodeCellAttemptRunID(created.ID, 2, "primary", itemIndex, 1)
+			completed, err := globalDB.GetExecution(ctx, completedExecID)
 			if err != nil {
-				t.Fatalf("GetTask(completed cell %d after requeue) error = %v", itemIndex, err)
+				t.Fatalf("GetExecution(completed cell %d after requeue) error = %v", itemIndex, err)
 			}
-			if completed.Status != taskpkg.TaskStatusCompleted || completed.NeedsAttention != nil {
+			if completed.Status != execution.StatusCompleted {
 				t.Fatalf("completed cell %d after requeue = %#v, want unchanged completed", itemIndex, completed)
 			}
-			continuationTaskID := looppkg.NodeCellTaskID(created.ID, 3, "primary", itemIndex)
-			continuation, err := globalDB.GetTask(ctx, continuationTaskID)
-			if err != nil {
-				t.Fatalf("GetTask(continuation %d after requeue) error = %v", itemIndex, err)
-			}
-			if continuation.Status != taskpkg.TaskStatusReady || continuation.NeedsAttention != nil {
-				t.Fatalf("continuation %d after requeue = %#v, want released ready", itemIndex, continuation)
-			}
-			runID := looppkg.NodeCellAttemptRunID(created.ID, 3, "primary", itemIndex, 1)
+			execID := looppkg.NodeCellAttemptRunID(created.ID, 3, "primary", itemIndex, 1)
 			idempotencyKey := looppkg.NodeCellAttemptIdempotencyKey(created.ID, 3, "primary", itemIndex, 1)
-			reserved, err := globalDB.GetTaskRun(ctx, runID)
+			reserved, err := globalDB.GetExecution(ctx, execID)
 			if err != nil {
-				t.Fatalf("GetTaskRun(continuation %d) error = %v", itemIndex, err)
+				t.Fatalf("GetExecution(continuation %d) error = %v", itemIndex, err)
 			}
-			if reserved.TaskID != continuationTaskID || reserved.RunKind != taskpkg.RunKindWorker ||
-				reserved.LoopRunID != string(created.ID) || reserved.Status != taskpkg.TaskRunStatusQueued ||
-				reserved.IdempotencyKey != idempotencyKey {
-				t.Fatalf("continuation run %d = %#v, want queued worker for exact cell", itemIndex, reserved)
+			if reserved.Kind != execution.KindWorker ||
+				reserved.LoopRunID != string(created.ID) || reserved.Status != execution.StatusQueued ||
+				reserved.IdempotencyKey != idempotencyKey ||
+				reserved.Generation == nil || *reserved.Generation != 3 ||
+				reserved.NodeID == nil || *reserved.NodeID != "primary" ||
+				reserved.ItemIndex == nil || *reserved.ItemIndex != int64(itemIndex) {
+				t.Fatalf("continuation execution %d = %#v, want queued worker for exact cell", itemIndex, reserved)
 			}
 			var runCount int
 			if err := globalDB.db.QueryRowContext(
 				ctx,
-				`SELECT COUNT(*) FROM task_runs WHERE task_id = ?`,
-				continuationTaskID,
+				`SELECT COUNT(*) FROM loop_executions
+				 WHERE loop_run_id = ? AND generation = 3 AND node_id = 'primary' AND item_index = ?`,
+				created.ID,
+				itemIndex,
 			).Scan(&runCount); err != nil {
-				t.Fatalf("count continuation runs %d error = %v", itemIndex, err)
+				t.Fatalf("count continuation executions %d error = %v", itemIndex, err)
 			}
 			if runCount != 1 {
-				t.Fatalf("continuation runs %d = %d, want exactly 1", itemIndex, runCount)
+				t.Fatalf("continuation executions %d = %d, want exactly 1", itemIndex, runCount)
 			}
 			if generationTwoOutputs[index].ItemIndex != itemIndex ||
 				generationTwoOutputs[index].Status != "quarantined" {
@@ -3925,27 +3869,24 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 			}
 			if generationThreeOutputs[index].ItemIndex != itemIndex ||
 				generationThreeOutputs[index].Status != "enqueued" ||
-				generationThreeOutputs[index].TaskRunID != runID {
+				generationThreeOutputs[index].ExecutionID != execID {
 				t.Fatalf(
-					"generation-3 output %d = %#v, want exact enqueued run %q",
+					"generation-3 output %d = %#v, want exact enqueued execution %q",
 					itemIndex,
 					generationThreeOutputs[index],
-					runID,
+					execID,
 				)
 			}
-			if got := countTaskStatusEventsForTest(t, globalDB, continuationTaskID); got != 2 {
-				t.Fatalf("continuation %d status events = %d, want one park and one release", itemIndex, got)
-			}
 		}
-		if _, err := globalDB.GetTask(
+		if _, err := globalDB.GetExecution(
 			ctx,
-			looppkg.NodeCellTaskID(created.ID, 3, "primary", 0),
-		); !errors.Is(err, taskpkg.ErrTaskNotFound) {
-			t.Fatalf("GetTask(unrequested item 0) error = %v, want ErrTaskNotFound", err)
+			looppkg.NodeCellAttemptRunID(created.ID, 3, "primary", 0, 1),
+		); !errors.Is(err, execution.ErrNotFound) {
+			t.Fatalf("GetExecution(unrequested item 0) error = %v, want ErrNotFound", err)
 		}
 	})
 
-	t.Run("Should mark quarantined cell tasks needs-attention in the boundary transaction", func(t *testing.T) {
+	t.Run("Should persist quarantined cell state and controls atomically in the boundary transaction", func(t *testing.T) {
 		t.Parallel()
 
 		globalDB := openLoopTestGlobalDB(t)
@@ -3956,14 +3897,7 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateLoopRunForStart() error = %v", err)
 		}
-		claim := claimCoordinatorRunForTest(
-			ctx,
-			t,
-			globalDB,
-			created.ID,
-			"seed-quarantine-park",
-			now.Add(time.Millisecond),
-		)
+		claim, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, created.ID, now.Add(time.Millisecond))
 		entry, err := json.Marshal(looppkg.QuarantineEntry{
 			NodeID:   "execute",
 			InputRef: "loop-run:" + string(created.ID) + ":node:execute:input",
@@ -3978,16 +3912,20 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 		if err != nil {
 			t.Fatalf("json.Marshal(quarantine entry) error = %v", err)
 		}
-		cellTaskID := looppkg.NodeCellTaskID(created.ID, 1, "execute", 0)
-		completion := taskpkg.CoordinatorCompletion{
-			RunID: claim.Run.ID, ClaimToken: claim.ClaimToken,
-			Actor: coordinatorActorContextForTest(), Now: now.Add(time.Second),
-			Plan: taskpkg.CoordinatorCompletionPlan{
+		mutation := &looppkg.CoordinatorPlanMutation{
+			Fence: claimFenceForTest(claim),
+			Actor: coordinatorActorContextForTest(),
+			At:    now.Add(time.Second),
+			Plan: looppkg.CoordinatorCompletionPlan{
 				Yield: true,
-				NodeTasks: []taskpkg.CoordinatorTaskSpec{{
-					TaskID: cellTaskID, Title: "Loop quarantine-park node execute",
+				NodeCells: []looppkg.CoordinatorCellSpec{{
+					CellID:     looppkg.NodeCellID(created.ID, 1, "execute", 0),
+					Generation: 1,
+					NodeID:     "execute",
+					ItemIndex:  0,
+					Label:      "Loop quarantine-park node execute",
 				}},
-				Snapshot: taskpkg.GenerationSnapshot{
+				Snapshot: looppkg.GenerationSnapshot{
 					LoopRunID: string(created.ID), Generation: 1,
 					Payload: looppkg.GenerationSnapshotPayload{
 						Outputs: []looppkg.GenerationOutput{{
@@ -4001,24 +3939,30 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 				},
 			},
 		}
-		if _, err := globalDB.db.ExecContext(ctx, `CREATE TEMP TRIGGER fail_quarantine_task_status_event
-			BEFORE INSERT ON task_events
-			WHEN NEW.event_type = 'task.status_changed'
-			BEGIN SELECT RAISE(ABORT, 'forced quarantine task status event failure'); END`); err != nil {
-			t.Fatalf("create task status event failure trigger error = %v", err)
+		if _, err := globalDB.db.ExecContext(ctx, `CREATE TEMP TRIGGER fail_quarantine_control
+			BEFORE INSERT ON loop_node_controls
+			WHEN NEW.node_id = 'execute'
+			BEGIN SELECT RAISE(ABORT, 'forced quarantine control failure'); END`); err != nil {
+			t.Fatalf("create quarantine control failure trigger error = %v", err)
 		}
-		if _, err := globalDB.CompleteCoordinatorAndEnqueueNext(
+		if _, err := globalDB.ApplyLoopCoordinatorPlan(
 			ctx,
-			completion,
+			mutation,
 			looppkg.NewStoreFinalizer(),
-		); err == nil || !strings.Contains(err.Error(), "forced quarantine task status event failure") {
-			t.Fatalf("CompleteCoordinatorAndEnqueueNext(forced event failure) error = %v", err)
+		); err == nil || !strings.Contains(err.Error(), "forced quarantine control failure") {
+			t.Fatalf("ApplyLoopCoordinatorPlan(forced control failure) error = %v", err)
 		}
-		if _, err := globalDB.GetTask(ctx, cellTaskID); !errors.Is(err, taskpkg.ErrTaskNotFound) {
-			t.Fatalf("GetTask(after rolled back quarantine) error = %v, want ErrTaskNotFound", err)
+		var cellCount int
+		if err := globalDB.db.QueryRowContext(
+			ctx,
+			`SELECT COUNT(*) FROM loop_cell_state
+			 WHERE loop_run_id = ? AND generation = 1 AND node_id = 'execute' AND item_index = 0`,
+			created.ID,
+		).Scan(&cellCount); err != nil {
+			t.Fatalf("count cell state after rolled back quarantine error = %v", err)
 		}
-		if got := countTaskStatusEventsForTest(t, globalDB, cellTaskID); got != 0 {
-			t.Fatalf("quarantine task status events after rollback = %d, want 0", got)
+		if cellCount != 0 {
+			t.Fatalf("cell state rows after rolled back quarantine = %d, want 0", cellCount)
 		}
 		var controlCount int
 		if err := globalDB.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM loop_node_controls
@@ -4028,49 +3972,51 @@ func TestGlobalDBQuarantineSnapshotShouldParkCellTasks(t *testing.T) {
 		if controlCount != 0 {
 			t.Fatalf("node controls after rolled back quarantine = %d, want 0", controlCount)
 		}
-		if _, err := globalDB.db.ExecContext(ctx, `DROP TRIGGER fail_quarantine_task_status_event`); err != nil {
-			t.Fatalf("drop task status event failure trigger error = %v", err)
+		rolledBackCoord, err := globalDB.GetExecution(ctx, claim.Lease.ExecutionID)
+		if err != nil {
+			t.Fatalf("GetExecution(after rolled back quarantine) error = %v", err)
 		}
-		if _, err := globalDB.CompleteCoordinatorAndEnqueueNext(
+		if rolledBackCoord.Status != execution.StatusClaimed {
+			t.Fatalf("coordinator status after rollback = %q, want claimed", rolledBackCoord.Status)
+		}
+		if _, err := globalDB.db.ExecContext(ctx, `DROP TRIGGER fail_quarantine_control`); err != nil {
+			t.Fatalf("drop quarantine control failure trigger error = %v", err)
+		}
+		if _, err := globalDB.ApplyLoopCoordinatorPlan(
 			ctx,
-			completion,
+			mutation,
 			looppkg.NewStoreFinalizer(),
 		); err != nil {
-			t.Fatalf("CompleteCoordinatorAndEnqueueNext(quarantine) error = %v", err)
+			t.Fatalf("ApplyLoopCoordinatorPlan(quarantine) error = %v", err)
 		}
-		parked, err := globalDB.GetTask(ctx, cellTaskID)
-		if err != nil {
-			t.Fatalf("GetTask(parked cell) error = %v", err)
-		}
-		if parked.Status != taskpkg.TaskStatusNeedsAttention || parked.NeedsAttention == nil ||
-			parked.NeedsAttention.At.IsZero() ||
-			!strings.Contains(parked.NeedsAttention.Reason, "quarantined") {
-			t.Fatalf(
-				"cell task status/needs_attention = %q/%#v, want quarantine park with reason",
-				parked.Status,
-				parked.NeedsAttention,
-			)
-		}
-		statusPayload := singleTaskStatusEventPayloadForTest(t, globalDB, cellTaskID)
-		wantReason := "loop node execute is quarantined; requeue it from the run to resume"
-		if statusPayload.FromStatus != string(taskpkg.TaskStatusReady) ||
-			statusPayload.ToStatus != string(taskpkg.TaskStatusNeedsAttention) ||
-			statusPayload.Reason != wantReason || statusPayload.LoopRunID != string(created.ID) ||
-			statusPayload.ActorKind != string(taskpkg.ActorKindDaemon) || statusPayload.ActorID != "loop" {
-			t.Fatalf("quarantine task status event = %#v, want audited park", statusPayload)
-		}
-		if _, err := globalDB.CompleteCoordinatorAndEnqueueNext(
+		var cellLabel string
+		if err := globalDB.db.QueryRowContext(
 			ctx,
-			completion,
+			`SELECT label FROM loop_cell_state
+			 WHERE loop_run_id = ? AND generation = 1 AND node_id = 'execute' AND item_index = 0`,
+			created.ID,
+		).Scan(&cellLabel); err != nil {
+			t.Fatalf("read persisted quarantine cell state error = %v", err)
+		}
+		if cellLabel != "Loop quarantine-park node execute" {
+			t.Fatalf("quarantined cell label = %q, want Loop quarantine-park node execute", cellLabel)
+		}
+		controls, err := globalDB.ListNodeControls(ctx, created.WorkspaceID, created.ID)
+		if err != nil {
+			t.Fatalf("ListNodeControls(after quarantine) error = %v", err)
+		}
+		if len(controls) != 1 || controls[0].NodeID != "execute" || !controls[0].Quarantined {
+			t.Fatalf("node controls after quarantine = %#v, want execute quarantined", controls)
+		}
+		if _, err := globalDB.ApplyLoopCoordinatorPlan(
+			ctx,
+			mutation,
 			looppkg.NewStoreFinalizer(),
-		); !errors.Is(err, taskpkg.ErrInvalidStatusTransition) {
+		); !errors.Is(err, execution.ErrInvalidStatusTransition) {
 			t.Fatalf(
-				"CompleteCoordinatorAndEnqueueNext(quarantine replay) error = %v, want ErrInvalidStatusTransition",
+				"ApplyLoopCoordinatorPlan(quarantine replay) error = %v, want ErrInvalidStatusTransition",
 				err,
 			)
-		}
-		if got := countTaskStatusEventsForTest(t, globalDB, cellTaskID); got != 1 {
-			t.Fatalf("quarantine task status events after replay = %d, want 1", got)
 		}
 	})
 }
@@ -4091,10 +4037,10 @@ func TestGlobalDBLoopEffectAcknowledgementShouldBeAtomicAndIdempotent(t *testing
 	if err != nil {
 		t.Fatalf("CreateLoopRunForStart() error = %v", err)
 	}
-	err = globalDB.withTaskImmediateTransaction(
+	err = globalDB.LoopRepo.withImmediateTransaction(
 		ctx,
 		"seed loop effect acknowledgement",
-		func(exec taskSQLExecutor) error {
+		func(exec globalSQLExecutor) error {
 			sourceEventID, _, appendErr := appendLoopRunEventWithIdentity(
 				ctx,
 				exec,
@@ -4186,13 +4132,13 @@ func TestValidateLoopCoordinatorReactivation(t *testing.T) {
 	t.Run("Should reject approval with more than one gate decision", func(t *testing.T) {
 		t.Parallel()
 
-		actor, err := taskpkg.DeriveHumanActorContext(
+		actorCtx, err := actor.DeriveHumanContext(
 			"operator",
-			taskpkg.OriginKindCLI,
+			actor.OriginKindCLI,
 			"loop approve",
 		)
 		if err != nil {
-			t.Fatalf("DeriveHumanActorContext() error = %v", err)
+			t.Fatalf("DeriveHumanContext() error = %v", err)
 		}
 		run := looppkg.Run{
 			ID:           "looprun-approval",
@@ -4209,7 +4155,7 @@ func TestValidateLoopCoordinatorReactivation(t *testing.T) {
 		err = validateLoopCoordinatorReactivation(&looppkg.CoordinatorReactivationRequest{
 			Run:           run,
 			Cause:         looppkg.TransitionCauseApproval,
-			Actor:         actor,
+			Actor:         actorCtx,
 			Decisions:     []looppkg.GateDecisionRecord{decision, decision},
 			ReactivatedAt: time.Date(2026, 7, 29, 12, 0, 0, 0, time.UTC),
 		})
@@ -4239,7 +4185,7 @@ func TestGlobalDBLoopConfigShouldPersistOverrides(t *testing.T) {
 		judgeModel := "stored-judge"
 		environment := dsl.EnvironmentSpec{Mode: dsl.EnvironmentPerRun}
 
-		err := globalDB.UpsertLoopConfig(ctx, "ws-1", "", "delivery", looppkg.LoopConfig{
+		err := globalDB.UpsertLoopConfig(ctx, "ws-1", storepkg.DefaultProfileID, "delivery", looppkg.LoopConfig{
 			HumanGateEnabled:  &humanGate,
 			ReattemptStrategy: &reattempt,
 			EnabledChecks:     []byte(`{"command":true}`),
@@ -4260,7 +4206,7 @@ func TestGlobalDBLoopConfigShouldPersistOverrides(t *testing.T) {
 			t.Fatalf("UpsertLoopConfig() error = %v", err)
 		}
 
-		got, err := globalDB.GetLoopConfig(ctx, "ws-1", "", "delivery")
+		got, err := globalDB.GetLoopConfig(ctx, "ws-1", storepkg.DefaultProfileID, "delivery")
 		if err != nil {
 			t.Fatalf("GetLoopConfig() error = %v", err)
 		}
@@ -4288,7 +4234,7 @@ func TestGlobalDBLoopConfigShouldPersistOverrides(t *testing.T) {
 		if got.Environment == nil || got.Environment.Mode != dsl.EnvironmentPerRun {
 			t.Fatalf("Environment = %#v, want per_run", got.Environment)
 		}
-		_, err = globalDB.GetLoopConfig(ctx, "ws-2", "", "delivery")
+		_, err = globalDB.GetLoopConfig(ctx, "ws-2", storepkg.DefaultProfileID, "delivery")
 		if !errors.Is(err, looppkg.ErrConfigNotFound) {
 			t.Fatalf("GetLoopConfig(other workspace) error = %v, want ErrConfigNotFound", err)
 		}
@@ -4300,24 +4246,32 @@ func TestGlobalDBLoopConfigShouldPersistOverrides(t *testing.T) {
 		globalDB := openLoopTestGlobalDB(t)
 		ctx := testutil.Context(t)
 		cases := []struct {
-			name     string
-			ws       looppkg.WorkspaceID
-			loopName string
-			want     string
+			name      string
+			ws        looppkg.WorkspaceID
+			profileID string
+			loopName  string
+			want      string
 		}{
 			{
-				name:     "Should reject User scope without profile",
-				ws:       " ",
-				loopName: "delivery",
-				want:     "User scope requires profile_id",
+				name:      "Should reject missing profile",
+				ws:        " ",
+				profileID: "",
+				loopName:  "delivery",
+				want:      "profile_id is required",
 			},
-			{name: "Should reject empty loop name", ws: "ws-1", loopName: " ", want: "loop_name is required"},
+			{
+				name:      "Should reject empty loop name",
+				ws:        "ws-1",
+				profileID: storepkg.DefaultProfileID,
+				loopName:  " ",
+				want:      "loop_name is required",
+			},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 
-				err := globalDB.UpsertLoopConfig(ctx, tc.ws, "", tc.loopName, looppkg.LoopConfig{})
+				err := globalDB.UpsertLoopConfig(ctx, tc.ws, tc.profileID, tc.loopName, looppkg.LoopConfig{})
 				if !errors.Is(err, looppkg.ErrValidation) {
 					t.Fatalf("UpsertLoopConfig() error = %v, want ErrValidation", err)
 				}
@@ -4339,7 +4293,7 @@ func TestGlobalDBLoopConfigShouldPersistOverrides(t *testing.T) {
 		reattempt := looppkg.ReattemptFullBody
 		workerModel := "stored-worker"
 		environment := dsl.EnvironmentSpec{Mode: dsl.EnvironmentPerRun}
-		if err := globalDB.UpsertLoopConfig(ctx, "ws-1", "", "delivery", looppkg.LoopConfig{
+		if err := globalDB.UpsertLoopConfig(ctx, "ws-1", storepkg.DefaultProfileID, "delivery", looppkg.LoopConfig{
 			HumanGateEnabled:  &humanGate,
 			ReattemptStrategy: &reattempt,
 			EnabledChecks:     []byte(`{"command":true}`),
@@ -4352,13 +4306,13 @@ func TestGlobalDBLoopConfigShouldPersistOverrides(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("UpsertLoopConfig(initial) error = %v", err)
 		}
-		if err := globalDB.UpsertLoopConfig(ctx, "ws-1", "", "delivery", looppkg.LoopConfig{
+		if err := globalDB.UpsertLoopConfig(ctx, "ws-1", storepkg.DefaultProfileID, "delivery", looppkg.LoopConfig{
 			BudgetTokens: new(5000),
 		}); err != nil {
 			t.Fatalf("UpsertLoopConfig(partial) error = %v", err)
 		}
 
-		got, err := globalDB.GetLoopConfig(ctx, "ws-1", "", "delivery")
+		got, err := globalDB.GetLoopConfig(ctx, "ws-1", storepkg.DefaultProfileID, "delivery")
 		if err != nil {
 			t.Fatalf("GetLoopConfig() error = %v", err)
 		}
@@ -4423,43 +4377,32 @@ func TestGlobalDBLoopRunCreateShouldSeedInitialCoordinator(t *testing.T) {
 			t.Fatalf("initial generation = %#v, want generation 1 from initial origin", initial)
 		}
 
-		queued, err := globalDB.ListTaskRunsByStatus(ctx, []taskpkg.RunStatus{taskpkg.TaskRunStatusQueued})
+		queued, err := globalDB.ListExecutionsByStatus(ctx, []execution.Status{execution.StatusQueued})
 		if err != nil {
-			t.Fatalf("ListTaskRunsByStatus() error = %v", err)
+			t.Fatalf("ListExecutionsByStatus() error = %v", err)
 		}
 		if got, want := len(queued), 1; got != want {
-			t.Fatalf("queued task runs = %d, want %d", got, want)
+			t.Fatalf("queued executions = %d, want %d", got, want)
 		}
 		coordinator := queued[0]
-		if coordinator.RunKind.Normalize() != taskpkg.RunKindCoordinator {
-			t.Fatalf("RunKind = %q, want coordinator", coordinator.RunKind)
+		if coordinator.Kind.Normalize() != execution.KindCoordinator {
+			t.Fatalf("Kind = %q, want coordinator", coordinator.Kind)
 		}
 		if got, want := coordinator.LoopRunID, string(created.ID); got != want {
 			t.Fatalf("LoopRunID = %q, want %q", got, want)
 		}
 		if got, want := coordinator.ID, loopCoordinatorRunID(created.ID, created.Generation+1); got != want {
-			t.Fatalf("coordinator run id = %q, want %q", got, want)
+			t.Fatalf("coordinator execution id = %q, want %q", got, want)
 		}
 		wantIdempotencyKey := loopCoordinatorIdempotencyKey(created.ID, created.Generation+1)
 		if got, want := coordinator.IdempotencyKey, wantIdempotencyKey; got != want {
 			t.Fatalf("IdempotencyKey = %q, want %q", got, want)
 		}
-
-		taskRecord, err := globalDB.GetTask(ctx, coordinator.TaskID)
-		if err != nil {
-			t.Fatalf("GetTask(coordinator) error = %v", err)
+		if got, want := coordinator.WorkspaceID, string(created.WorkspaceID); got != want {
+			t.Fatalf("coordinator workspace_id = %q, want %q", got, want)
 		}
-		if got, want := taskRecord.ID, loopCoordinatorTaskID(created.ID); got != want {
-			t.Fatalf("coordinator task id = %q, want %q", got, want)
-		}
-		if taskRecord.Scope.Normalize() != taskpkg.ScopeWorkspace {
-			t.Fatalf("coordinator task scope = %q, want workspace", taskRecord.Scope)
-		}
-		if got, want := taskRecord.WorkspaceID, string(created.WorkspaceID); got != want {
-			t.Fatalf("coordinator task workspace_id = %q, want %q", got, want)
-		}
-		if taskRecord.AutoEnqueueOnReady {
-			t.Fatal("coordinator task AutoEnqueueOnReady = true, want false")
+		if got, want := coordinator.ProfileID, storepkg.DefaultProfileID; got != want {
+			t.Fatalf("coordinator profile_id = %q, want %q", got, want)
 		}
 	})
 
@@ -4481,8 +4424,8 @@ func TestGlobalDBLoopRunCreateShouldSeedInitialCoordinator(t *testing.T) {
 		if queuedRun.Status != looppkg.StatusQueued {
 			t.Fatalf("second status = %q, want queued", queuedRun.Status)
 		}
-		if got := countCoordinatorTaskRunsForLoop(ctx, t, globalDB, queuedRun.ID); got != 0 {
-			t.Fatalf("queued loop coordinator task runs = %d, want 0", got)
+		if got := countCoordinatorExecutionsForLoop(ctx, t, globalDB, queuedRun.ID); got != 0 {
+			t.Fatalf("queued loop coordinator executions = %d, want 0", got)
 		}
 	})
 
@@ -4502,7 +4445,7 @@ func TestGlobalDBLoopRunCreateShouldSeedInitialCoordinator(t *testing.T) {
 		}
 	})
 
-	t.Run("Should reserve coordinator wakes beyond the task retry budget", func(t *testing.T) {
+	t.Run("Should reserve coordinator wakes beyond the default attempt budget", func(t *testing.T) {
 		t.Parallel()
 
 		globalDB := openLoopTestGlobalDB(t)
@@ -4516,52 +4459,35 @@ func TestGlobalDBLoopRunCreateShouldSeedInitialCoordinator(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateLoopRunForStart() error = %v", err)
 		}
-		actor := coordinatorActorContextForTest()
-		claimCoordinator := func(runID string, at time.Time) taskpkg.ClaimResult {
+		actorCtx := coordinatorActorContextForTest()
+		completeCoordinator := func(execID string, claimAt, completeAt time.Time) {
 			t.Helper()
-			claim, err := globalDB.ClaimNextRun(ctx, taskpkg.ClaimCriteria{
-				RunID:            runID,
-				Scope:            taskpkg.ScopeWorkspace,
-				WorkspaceID:      string(created.WorkspaceID),
-				RunKind:          taskpkg.RunKindCoordinator,
-				ClaimerSessionID: "daemon-loop-coordinator-budget",
-				ClaimedBy:        &taskpkg.ActorIdentity{Kind: taskpkg.ActorKindDaemon, Ref: "loop"},
-				LeaseDuration:    time.Minute,
-				Now:              at,
-			})
-			if err != nil {
-				t.Fatalf("ClaimNextRun(%s) error = %v", runID, err)
-			}
-			return claim
-		}
-		completeCoordinator := func(claim taskpkg.ClaimResult, at time.Time) {
-			t.Helper()
-			_, err := globalDB.CompleteCoordinatorAndEnqueueNext(ctx, taskpkg.CoordinatorCompletion{
-				RunID:      claim.Run.ID,
-				ClaimToken: claim.ClaimToken,
-				Actor:      actor,
-				Plan: taskpkg.CoordinatorCompletionPlan{
-					Snapshot: taskpkg.GenerationSnapshot{
+			claim, _ := claimExactLoopExecutionForTest(ctx, t, globalDB, created, execID, claimAt)
+			_, err := globalDB.ApplyLoopCoordinatorPlan(ctx, &looppkg.CoordinatorPlanMutation{
+				Fence: claimFenceForTest(claim),
+				Actor: actorCtx,
+				Plan: looppkg.CoordinatorCompletionPlan{
+					Snapshot: looppkg.GenerationSnapshot{
 						LoopRunID:  string(created.ID),
 						Generation: created.Generation + 1,
 					},
 					Yield: true,
 				},
-				Now: at,
+				At: completeAt,
 			}, looppkg.NewStoreFinalizer())
 			if err != nil {
-				t.Fatalf("CompleteCoordinatorAndEnqueueNext(%s) error = %v", claim.Run.ID, err)
+				t.Fatalf("ApplyLoopCoordinatorPlan(%s) error = %v", execID, err)
 			}
 		}
 
-		initialRunID := loopCoordinatorRunID(created.ID, created.Generation+1)
-		completeCoordinator(claimCoordinator(initialRunID, now.Add(time.Second)), now.Add(2*time.Second))
-		for attempt := 2; attempt <= taskpkg.DefaultTaskMaxAttempts; attempt++ {
-			wakeRun, added, err := globalDB.EnqueueLoopCoordinatorWake(
+		initialExecID := loopCoordinatorRunID(created.ID, created.Generation+1)
+		completeCoordinator(initialExecID, now.Add(time.Second), now.Add(2*time.Second))
+		for attempt := 2; attempt <= execution.DefaultMaxAttempts; attempt++ {
+			wakeExec, added, err := globalDB.EnqueueLoopCoordinatorWake(
 				ctx,
 				string(created.ID),
 				fmt.Sprintf("coordinator-budget-wake-%d", attempt),
-				actor.Origin,
+				actorCtx.Origin,
 				now.Add(time.Duration(attempt*2+1)*time.Second),
 			)
 			if err != nil {
@@ -4571,7 +4497,8 @@ func TestGlobalDBLoopRunCreateShouldSeedInitialCoordinator(t *testing.T) {
 				t.Fatalf("EnqueueLoopCoordinatorWake(%d) added = false, want true", attempt)
 			}
 			completeCoordinator(
-				claimCoordinator(wakeRun.ID, now.Add(time.Duration(attempt*2+2)*time.Second)),
+				wakeExec.ID,
+				now.Add(time.Duration(attempt*2+2)*time.Second),
 				now.Add(time.Duration(attempt*2+3)*time.Second),
 			)
 		}
@@ -4580,17 +4507,19 @@ func TestGlobalDBLoopRunCreateShouldSeedInitialCoordinator(t *testing.T) {
 			ctx,
 			string(created.ID),
 			"coordinator-budget-after-default",
-			actor.Origin,
+			actorCtx.Origin,
 			now.Add(20*time.Second),
 		)
 		if err != nil {
 			t.Fatalf("EnqueueLoopCoordinatorWake(after budget) error = %v", err)
 		}
-		if !added {
-			t.Fatal("EnqueueLoopCoordinatorWake(after budget) added = false, want true")
+		if !added || afterBudget.Status != execution.StatusQueued {
+			t.Fatalf("EnqueueLoopCoordinatorWake(after budget) = %#v added=%v, want queued", afterBudget, added)
 		}
-		if got, want := afterBudget.Attempt, int32(taskpkg.DefaultTaskMaxAttempts+1); got != want {
-			t.Fatalf("after-budget attempt = %d, want %d", got, want)
+		if got, want := countCoordinatorExecutionsForLoop(
+			ctx, t, globalDB, created.ID,
+		), execution.DefaultMaxAttempts+1; got != want {
+			t.Fatalf("coordinator execution count after budget = %d, want %d", got, want)
 		}
 	})
 }
@@ -4682,13 +4611,13 @@ func TestGlobalDBLoopHistoryShouldPersistMachineFacts(t *testing.T) {
 			looppkg.StatusFailed,
 		)
 		historical.Generation = 1
-		actor, err := taskpkg.DeriveHumanActorContext(
+		actorCtx, err := actor.DeriveHumanContext(
 			"operator",
-			taskpkg.OriginKindCLI,
+			actor.OriginKindCLI,
 			"seed history",
 		)
 		if err != nil {
-			t.Fatalf("DeriveHumanActorContext() error = %v", err)
+			t.Fatalf("DeriveHumanContext() error = %v", err)
 		}
 		command, err := looppkg.NewRunHistoryImport(&looppkg.RunHistorySnapshot{
 			Run: historical,
@@ -4696,7 +4625,7 @@ func TestGlobalDBLoopHistoryShouldPersistMachineFacts(t *testing.T) {
 				Intent:    looppkg.GenerationIntent{Generation: 1, Origin: looppkg.OriginInitial},
 				CreatedAt: historical.CreatedAt,
 			}},
-			Actor: actor,
+			Actor: actorCtx,
 		})
 		if err != nil {
 			t.Fatalf("NewRunHistoryImport() error = %v", err)
@@ -4746,9 +4675,9 @@ func TestGlobalDBLoopHistoryShouldPersistMachineFacts(t *testing.T) {
 		globalDB := openLoopTestGlobalDB(t, "ws-1", "ws-2")
 		ctx := testutil.Context(t)
 		now := time.Date(2026, 8, 22, 13, 0, 0, 0, time.UTC)
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "seed history")
+		actorCtx, err := actor.DeriveHumanContext("operator", actor.OriginKindCLI, "seed history")
 		if err != nil {
-			t.Fatalf("DeriveHumanActorContext() error = %v", err)
+			t.Fatalf("DeriveHumanContext() error = %v", err)
 		}
 		parent := testLoopRun("looprun-history-parent", now, looppkg.StatusDone)
 		if _, err := globalDB.CreateLoopRunForStart(ctx, parent, dsl.ConcurrencyAllow); err != nil {
@@ -4773,7 +4702,7 @@ func TestGlobalDBLoopHistoryShouldPersistMachineFacts(t *testing.T) {
 					},
 					CreatedAt: run.CreatedAt,
 				}},
-				Actor: actor,
+				Actor: actorCtx,
 			})
 			if commandErr != nil {
 				t.Fatalf("NewRunHistoryImport(%q) error = %v", id, commandErr)
@@ -4818,7 +4747,7 @@ func TestGlobalDBLoopHistoryShouldPersistMachineFacts(t *testing.T) {
 			if err := looppkg.NewStoreFinalizer().WriteGenerationSnapshot(
 				ctx,
 				globalDB.db,
-				taskpkg.GenerationSnapshot{
+				looppkg.GenerationSnapshot{
 					LoopRunID: string(created.ID), Generation: generation,
 					Payload: looppkg.GenerationSnapshotPayload{Outputs: []looppkg.GenerationOutput{{
 						Generation: generation, NodeID: "draft", Status: "succeeded", OutputRef: outputRef,
@@ -5008,7 +4937,7 @@ func TestGlobalDBLoopHistoryShouldPersistMachineFacts(t *testing.T) {
 				generation,
 				looppkg.GenerationIntent{},
 				nil,
-				event,
+				&event,
 				now.Add(time.Duration(generation)*time.Minute),
 			); err != nil {
 				t.Fatalf("appendGenerationLifecycleEventWithExecutor(%d) error = %v", generation, err)
@@ -5090,9 +5019,9 @@ func TestGlobalDBLoopHistoryShouldPersistMachineFacts(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateLoopRunForStart() error = %v", err)
 		}
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "loop approve")
+		actorCtx, err := actor.DeriveHumanContext("operator", actor.OriginKindCLI, "loop approve")
 		if err != nil {
-			t.Fatalf("DeriveHumanActorContext() error = %v", err)
+			t.Fatalf("DeriveHumanContext() error = %v", err)
 		}
 		if err := globalDB.RecordLoopGateDecisions(ctx, []looppkg.GateDecisionRecord{{
 			WorkspaceID: created.WorkspaceID,
@@ -5101,7 +5030,7 @@ func TestGlobalDBLoopHistoryShouldPersistMachineFacts(t *testing.T) {
 			GateID:      "human-review",
 			CriterionID: "operator-approval",
 			Decision:    looppkg.GateDecisionApprove,
-			Actor:       actor,
+			Actor:       actorCtx,
 			DecidedAt:   now,
 		}}); err != nil {
 			t.Fatalf("RecordLoopGateDecisions() error = %v", err)
@@ -5183,7 +5112,7 @@ func TestGlobalDBLoopRetryDueShouldFenceAndPageSchedules(t *testing.T) {
 		if err := looppkg.NewStoreFinalizer().WriteGenerationSnapshot(
 			ctx,
 			globalDB.db,
-			taskpkg.GenerationSnapshot{
+			looppkg.GenerationSnapshot{
 				LoopRunID: string(cell.LoopRunID), Generation: 1,
 				Payload: looppkg.GenerationSnapshotPayload{Outputs: []looppkg.GenerationOutput{{
 					Generation: 1, NodeID: "second_retry", Status: "retrying", Attempt: 1, Epoch: 1,
@@ -5298,20 +5227,14 @@ func seedLoopRetryDueCell(
 		t.Fatalf("CreateLoopRunForStart(%s) error = %v", runID, err)
 	}
 	firstScheduledAt := createdAt.UTC()
-	claim := claimCoordinatorRunForTest(
+	claim, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, created.ID, createdAt.Add(time.Millisecond))
+	if _, err := globalDB.ApplyLoopCoordinatorPlan(
 		ctx,
-		t,
-		globalDB,
-		created.ID,
-		"run-retry-due-seed-"+runID,
-		createdAt.Add(time.Millisecond),
-	)
-	if _, err := globalDB.CompleteCoordinatorAndEnqueueNext(
-		ctx,
-		taskpkg.CoordinatorCompletion{
-			RunID: claim.Run.ID, ClaimToken: claim.ClaimToken,
-			Actor: coordinatorActorContextForTest(), Now: createdAt.Add(2 * time.Millisecond),
-			Plan: taskpkg.CoordinatorCompletionPlan{Yield: true, Snapshot: taskpkg.GenerationSnapshot{
+		&looppkg.CoordinatorPlanMutation{
+			Fence: claimFenceForTest(claim),
+			Actor: coordinatorActorContextForTest(),
+			At:    createdAt.Add(2 * time.Millisecond),
+			Plan: looppkg.CoordinatorCompletionPlan{Yield: true, Snapshot: looppkg.GenerationSnapshot{
 				LoopRunID:  string(created.ID),
 				Generation: 1,
 				Payload: looppkg.GenerationSnapshotPayload{Outputs: []looppkg.GenerationOutput{{
@@ -5322,7 +5245,7 @@ func seedLoopRetryDueCell(
 		},
 		looppkg.NewStoreFinalizer(),
 	); err != nil {
-		t.Fatalf("CompleteCoordinatorAndEnqueueNext(%s) error = %v", runID, err)
+		t.Fatalf("ApplyLoopCoordinatorPlan(%s) error = %v", runID, err)
 	}
 	if paused {
 		if _, err := globalDB.db.ExecContext(
@@ -5421,7 +5344,9 @@ func TestGlobalDBLoopRunStatusShouldUseCompareAndSwap(t *testing.T) {
 		if created.Status != looppkg.StatusRunning {
 			t.Fatalf("CreateLoopRunForStart() status = %s, want running", created.Status)
 		}
-		snapshot, err := globalDB.GetLoopDefinitionSnapshot(ctx, created.WorkspaceID, "", created.DefinitionDigest)
+		snapshot, err := globalDB.GetLoopDefinitionSnapshot(
+			ctx, created.WorkspaceID, storepkg.DefaultProfileID, created.DefinitionDigest,
+		)
 		if err != nil {
 			t.Fatalf("GetLoopDefinitionSnapshot() error = %v", err)
 		}
@@ -5744,24 +5669,17 @@ func TestGlobalDBLoopNodePauseShouldFenceAndRestoreRetryState(t *testing.T) {
 		reason.Meta[looppkg.ReasonMetaAllowedTransitions] != "pause,cancel" {
 		t.Fatalf("ResumeNode(unpaused) ReasonError = %#v", reason)
 	}
-	resumeClaim, err := globalDB.ClaimNextRun(ctx, taskpkg.ClaimCriteria{
-		RunID: resumed.Coordinator.ID, Scope: taskpkg.ScopeWorkspace,
-		WorkspaceID: string(run.WorkspaceID), RunKind: taskpkg.RunKindCoordinator,
-		ClaimerSessionID: "daemon-loop-pause-resume", ClaimedBy: &taskpkg.ActorIdentity{
-			Kind: taskpkg.ActorKindDaemon, Ref: "loop",
-		},
-		LeaseDuration: time.Minute, Now: resumeAt.Add(2 * time.Second),
-	})
-	if err != nil {
-		t.Fatalf("ClaimNextRun(pause resume) error = %v", err)
-	}
+	resumeClaim, _ := claimExactLoopExecutionForTest(
+		ctx, t, globalDB, run, resumed.Coordinator.ID, resumeAt.Add(2*time.Second),
+	)
 	expectedEpoch := int64(6)
-	if _, err := globalDB.CompleteCoordinatorAndEnqueueNext(
+	if _, err := globalDB.ApplyLoopCoordinatorPlan(
 		ctx,
-		taskpkg.CoordinatorCompletion{
-			RunID: resumeClaim.Run.ID, ClaimToken: resumeClaim.ClaimToken,
-			Actor: coordinatorActorContextForTest(), Now: resumeAt.Add(3 * time.Second),
-			Plan: taskpkg.CoordinatorCompletionPlan{Yield: true, Snapshot: taskpkg.GenerationSnapshot{
+		&looppkg.CoordinatorPlanMutation{
+			Fence: claimFenceForTest(resumeClaim),
+			Actor: coordinatorActorContextForTest(),
+			At:    resumeAt.Add(3 * time.Second),
+			Plan: looppkg.CoordinatorCompletionPlan{Yield: true, Snapshot: looppkg.GenerationSnapshot{
 				LoopRunID: string(run.ID), Generation: 1,
 				Payload: looppkg.GenerationSnapshotPayload{Outputs: []looppkg.GenerationOutput{{
 					Generation: 1, NodeID: "finish", Status: "retrying", OutputRef: "retry evidence",
@@ -5772,7 +5690,7 @@ func TestGlobalDBLoopNodePauseShouldFenceAndRestoreRetryState(t *testing.T) {
 		},
 		looppkg.NewStoreFinalizer(),
 	); err != nil {
-		t.Fatalf("CompleteCoordinatorAndEnqueueNext(resume fixture) error = %v", err)
+		t.Fatalf("ApplyLoopCoordinatorPlan(resume fixture) error = %v", err)
 	}
 	secondPauseAt := now.Add(4 * time.Minute)
 	if _, err := globalDB.PauseNode(ctx, looppkg.NodePauseMutation{
@@ -5926,13 +5844,14 @@ func TestGlobalDBLoopNodePauseShouldFenceAndRestoreRetryState(t *testing.T) {
 		globalDB := openLoopTestGlobalDB(t)
 		ctx := testutil.Context(t)
 		now := time.Date(2026, time.August, 4, 9, 48, 0, 0, time.UTC)
-		run, taskRunID := seedLiveLoopLivenessCellForTest(t, globalDB, now)
-		if _, err := globalDB.db.ExecContext(ctx, `UPDATE task_runs
-			SET metadata_json = json_set(metadata_json, '$.node_id', 'finish') WHERE id = ?`, taskRunID); err != nil {
-			t.Fatalf("retarget pause task metadata error = %v", err)
+		run, execID := seedLiveLoopLivenessCellForTest(t, globalDB, now)
+		if _, err := globalDB.db.ExecContext(ctx, `UPDATE loop_executions
+			SET node_id = 'finish', metadata_json = json_set(metadata_json, '$.node_id', 'finish')
+			WHERE id = ?`, execID); err != nil {
+			t.Fatalf("retarget pause execution metadata error = %v", err)
 		}
 		if _, err := globalDB.db.ExecContext(ctx, `UPDATE loop_generation_outputs
-			SET node_id = 'finish' WHERE loop_run_id = ? AND task_run_id = ?`, run.ID, taskRunID); err != nil {
+			SET node_id = 'finish' WHERE loop_run_id = ? AND execution_id = ?`, run.ID, execID); err != nil {
 			t.Fatalf("retarget pause output error = %v", err)
 		}
 		seedLoopCancellationBindingForTest(
@@ -6292,9 +6211,9 @@ func TestGlobalDBLoopWaitResumeShouldClaimExactlyOnce(t *testing.T) {
 			t.Fatalf("restart resume winner/replay = %#v / %#v", winner, replay)
 		}
 		var coordinatorRuns int
-		if err := reopened.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM task_runs
-			WHERE loop_run_id = ? AND run_kind = 'coordinator'`, run.ID).Scan(&coordinatorRuns); err != nil {
-			t.Fatalf("count coordinator runs after replay error = %v", err)
+		if err := reopened.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM loop_executions
+			WHERE loop_run_id = ? AND kind = 'coordinator'`, run.ID).Scan(&coordinatorRuns); err != nil {
+			t.Fatalf("count coordinator executions after replay error = %v", err)
 		}
 		if coordinatorRuns != 2 {
 			t.Fatalf("coordinator runs after restart replay = %d, want initial plus one resume", coordinatorRuns)
@@ -6561,7 +6480,9 @@ func TestGlobalDBLoopAdmissionClaimShouldSuppressConcurrentRedelivery(t *testing
 			t.Fatalf("result %d run id = %q, want winner %q", index, result.ID, winnerID)
 		}
 	}
-	claim, err := globalDB.GetAdmissionClaim(ctx, "ws-1", "", "delivery", "review-source", "review:42")
+	claim, err := globalDB.GetAdmissionClaim(
+		ctx, "ws-1", storepkg.DefaultProfileID, "delivery", "review-source", "review:42",
+	)
 	if err != nil {
 		t.Fatalf("GetAdmissionClaim() error = %v", err)
 	}
@@ -7296,20 +7217,21 @@ func completeInitialCoordinatorForParkedFixture(
 ) {
 	t.Helper()
 	ctx := testutil.Context(t)
-	claim := claimCoordinatorRunForTest(ctx, t, globalDB, run.ID, "parked-fixture", at.Add(time.Millisecond))
-	if _, err := globalDB.CompleteCoordinatorAndEnqueueNext(
+	claim, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, run.ID, at.Add(time.Millisecond))
+	if _, err := globalDB.ApplyLoopCoordinatorPlan(
 		ctx,
-		taskpkg.CoordinatorCompletion{
-			RunID: claim.Run.ID, ClaimToken: claim.ClaimToken,
-			Actor: coordinatorActorContextForTest(), Now: at.Add(2 * time.Millisecond),
-			Plan: taskpkg.CoordinatorCompletionPlan{Yield: true, Snapshot: taskpkg.GenerationSnapshot{
+		&looppkg.CoordinatorPlanMutation{
+			Fence: claimFenceForTest(claim),
+			Actor: coordinatorActorContextForTest(),
+			At:    at.Add(2 * time.Millisecond),
+			Plan: looppkg.CoordinatorCompletionPlan{Yield: true, Snapshot: looppkg.GenerationSnapshot{
 				LoopRunID: string(run.ID), Generation: 1,
 				Payload: looppkg.GenerationSnapshotPayload{},
 			}},
 		},
 		looppkg.NewStoreFinalizer(),
 	); err != nil {
-		t.Fatalf("CompleteCoordinatorAndEnqueueNext(parked fixture) error = %v", err)
+		t.Fatalf("ApplyLoopCoordinatorPlan(parked fixture) error = %v", err)
 	}
 }
 
@@ -7326,27 +7248,21 @@ func seedQuarantinedLoopNodeForTest(
 	if err != nil {
 		t.Fatalf("CreateLoopRunForStart() error = %v", err)
 	}
-	claim := claimCoordinatorRunForTest(
+	claim, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, created.ID, at.Add(time.Millisecond))
+	if _, err := globalDB.ApplyLoopCoordinatorPlan(
 		ctx,
-		t,
-		globalDB,
-		created.ID,
-		"seed-node-requeue-"+string(status),
-		at.Add(time.Millisecond),
-	)
-	if _, err := globalDB.CompleteCoordinatorAndEnqueueNext(
-		ctx,
-		taskpkg.CoordinatorCompletion{
-			RunID: claim.Run.ID, ClaimToken: claim.ClaimToken,
-			Actor: coordinatorActorContextForTest(), Now: at.Add(2 * time.Millisecond),
-			Plan: taskpkg.CoordinatorCompletionPlan{Yield: true, Snapshot: taskpkg.GenerationSnapshot{
+		&looppkg.CoordinatorPlanMutation{
+			Fence: claimFenceForTest(claim),
+			Actor: coordinatorActorContextForTest(),
+			At:    at.Add(2 * time.Millisecond),
+			Plan: looppkg.CoordinatorCompletionPlan{Yield: true, Snapshot: looppkg.GenerationSnapshot{
 				LoopRunID: string(created.ID), Generation: 1,
 				Payload: looppkg.GenerationSnapshotPayload{},
 			}},
 		},
 		looppkg.NewStoreFinalizer(),
 	); err != nil {
-		t.Fatalf("CompleteCoordinatorAndEnqueueNext(seed) error = %v", err)
+		t.Fatalf("ApplyLoopCoordinatorPlan(seed) error = %v", err)
 	}
 	if err := insertLoopGenerationWithExecutor(ctx, globalDB.db, created.ID, looppkg.GenerationIntent{
 		Generation: 2, ParentGeneration: 1, Origin: looppkg.OriginReattempt,
@@ -7420,22 +7336,15 @@ func seedQuarantinedLoopNodeForTest(
 	); err != nil {
 		t.Fatalf("insert finish dependency attention error = %v", err)
 	}
-	cellTask := taskRecordForTest(looppkg.NodeCellTaskID(created.ID, 2, "finish", 0))
-	cellTask.WorkspaceID = string(created.WorkspaceID)
-	cellTask.Scope = taskpkg.ScopeWorkspace
-	if err := globalDB.CreateTask(ctx, cellTask); err != nil {
-		t.Fatalf("CreateTask(quarantined cell) error = %v", err)
-	}
 	if _, err := globalDB.db.ExecContext(
 		ctx,
-		`UPDATE tasks SET status = 'needs_attention',
-			needs_attention_reason = 'loop node finish is quarantined',
-			needs_attention_at = ?, needs_attention_by_kind = 'daemon',
-			needs_attention_by_ref = 'loop-coordinator' WHERE id = ?`,
+		`INSERT INTO loop_cell_state (loop_run_id, generation, node_id, item_index, label, metadata_json, updated_at)
+		 VALUES (?, 2, 'finish', 0, 'Loop finish',
+		 '{"generation":2,"node_id":"finish","item_index":0,"attempt":1,"epoch":9}', ?)`,
+		created.ID,
 		storepkg.FormatTimestamp(at),
-		cellTask.ID,
 	); err != nil {
-		t.Fatalf("mark quarantined cell task error = %v", err)
+		t.Fatalf("insert quarantined cell state error = %v", err)
 	}
 	created.Status = status
 	created.Generation = 2
@@ -7461,38 +7370,40 @@ func seedLiveLoopLivenessCellForTest(
 	if err != nil {
 		t.Fatalf("CreateLoopRunForStart(liveness) error = %v", err)
 	}
-	taskRecord := workspaceTaskRecordForTest("task-loop-liveness-"+caseID, string(run.WorkspaceID))
-	taskRecord.MaxAttempts = taskpkg.MaxTaskMaxAttempts
-	if err := globalDB.CreateTask(ctx, taskRecord); err != nil {
-		t.Fatalf("CreateTask(liveness) error = %v", err)
-	}
 	metadata, err := json.Marshal(map[string]any{
 		"generation": 1, "node_id": "work", "item_index": 0, "attempt": 1, "epoch": 4,
-		"session_handle": "main",
+		"session_handle": "main", "designation_group_id": "designation-" + caseID,
 	})
 	if err != nil {
 		t.Fatalf("json.Marshal(liveness metadata) error = %v", err)
 	}
-	taskRun := taskRunForTest("run-loop-liveness-"+caseID, taskRecord.ID)
-	taskRun.WorkspaceID = string(run.WorkspaceID)
-	taskRun.RunKind = taskpkg.RunKindWorker
-	taskRun.LoopRunID = string(run.ID)
-	taskRun.DesignationGroupID = "designation-" + caseID
-	taskRun.RunWorktreeState = &taskpkg.RunWorktreeState{
-		ResolvedWorktreeMode: taskpkg.WorktreeModeNone,
-	}
-	taskRun.RequiredCapabilities = []string{"go"}
-	taskRun.PreferredCapabilities = []string{"review"}
-	taskRun.Metadata = metadata
-	if err := globalDB.CreateTaskRun(ctx, taskRun); err != nil {
-		t.Fatalf("CreateTaskRun(liveness) error = %v", err)
-	}
+	gen := int64(1)
+	nodeID := "work"
+	itemIdx := int64(0)
+	execID := "exec-loop-liveness-" + caseID
+	seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+		ID:                   execID,
+		ProfileID:            run.ProfileID,
+		WorkspaceID:          string(run.WorkspaceID),
+		LoopRunID:            string(run.ID),
+		Kind:                 execution.KindWorker,
+		Generation:           &gen,
+		NodeID:               &nodeID,
+		ItemIndex:            &itemIdx,
+		Attempt:              1,
+		CellEpoch:            4,
+		Status:               execution.StatusQueued,
+		MaxAttempts:          10,
+		ResolvedWorktreeMode: "none",
+		Metadata:             metadata,
+		QueuedAt:             at,
+	})
 	if _, err := globalDB.db.ExecContext(ctx, `INSERT INTO loop_generation_outputs (
-		loop_run_id, generation, node_id, item_index, status, task_run_id, attempt, epoch
-	) VALUES (?, 1, 'work', 0, 'running', ?, 1, 4)`, run.ID, taskRun.ID); err != nil {
+		loop_run_id, generation, node_id, item_index, status, execution_id, attempt, epoch
+	) VALUES (?, 1, 'work', 0, 'running', ?, 1, 4)`, run.ID, execID); err != nil {
 		t.Fatalf("insert liveness output error = %v", err)
 	}
-	return run, taskRun.ID
+	return run, execID
 }
 
 func seedLoopCancellationBindingForTest(
@@ -7526,11 +7437,11 @@ func seedLoopCancellationBindingForTest(
 	}
 }
 
-func seedLoopTaskRunSessionForTest(
+func seedLoopExecutionSessionForTest(
 	t *testing.T,
 	globalDB *GlobalDB,
 	workspaceID looppkg.WorkspaceID,
-	taskRunID string,
+	execID string,
 	sessionID string,
 	at time.Time,
 ) {
@@ -7546,28 +7457,28 @@ func seedLoopTaskRunSessionForTest(
 		CreatedAt:     at,
 		UpdatedAt:     at,
 	})); err != nil {
-		t.Fatalf("RegisterSession(task run cancellation) error = %v", err)
+		t.Fatalf("RegisterSession(execution cancellation) error = %v", err)
 	}
 	if _, err := globalDB.db.ExecContext(
 		ctx,
-		`UPDATE task_runs SET status = 'running', session_id = ?, started_at = ? WHERE id = ?`,
+		`UPDATE loop_executions SET status = 'running', session_id = ?, started_at = ? WHERE id = ?`,
 		sessionID,
 		storepkg.FormatTimestamp(at),
-		taskRunID,
+		execID,
 	); err != nil {
-		t.Fatalf("bind task run cancellation session error = %v", err)
+		t.Fatalf("bind execution cancellation session error = %v", err)
 	}
 }
 
 func deadNodeResumeRequestForTest(
 	run looppkg.Run,
-	taskRunID string,
+	execID string,
 	epoch int64,
 	at time.Time,
 ) looppkg.DeadNodeResumeRequest {
 	return looppkg.DeadNodeResumeRequest{
 		WorkspaceID: run.WorkspaceID, RunID: run.ID, Generation: 1, NodeID: "work", ItemIndex: 0,
-		TaskRunID: taskRunID, SourceSessionID: "session-dead-work", ExpectedEpoch: epoch, DeathStreakLimit: 3,
+		ExecutionID: execID, SourceSessionID: "session-dead-work", ExpectedEpoch: epoch, DeathStreakLimit: 3,
 		Checkpoint: &looppkg.DeathResumeCheckpoint{
 			SessionID: "session-dead-work", EventStartSeq: 12, EventEndSeq: 14,
 			Partials: []looppkg.DeathResumePartial{{Sequence: 14, Type: "agent_message", Text: "partial progress"}},
@@ -7580,22 +7491,19 @@ func assertDeathResumeCountsForTest(
 	t *testing.T,
 	globalDB *GlobalDB,
 	runID looppkg.RunID,
-	taskID string,
 	wantRuns int,
 	wantLedger int,
 ) {
 	t.Helper()
 	ctx := testutil.Context(t)
-	if taskID == "" {
-		if err := globalDB.db.QueryRowContext(ctx, `SELECT task_id FROM task_runs
-			WHERE loop_run_id = ? ORDER BY queued_at LIMIT 1`, runID).Scan(&taskID); err != nil {
-			t.Fatalf("read death-resume task id error = %v", err)
-		}
-	}
 	var runCount int
-	if err := globalDB.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM task_runs WHERE task_id = ?`, taskID).
-		Scan(&runCount); err != nil {
-		t.Fatalf("count death-resume task runs error = %v", err)
+	if err := globalDB.db.QueryRowContext(
+		ctx,
+		`SELECT COUNT(*) FROM loop_executions
+		 WHERE loop_run_id = ? AND generation = 1 AND node_id = 'work' AND item_index = 0`,
+		runID,
+	).Scan(&runCount); err != nil {
+		t.Fatalf("count death-resume executions error = %v", err)
 	}
 	var ledgerCount int
 	if err := globalDB.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM loop_node_attempts
@@ -7603,7 +7511,7 @@ func assertDeathResumeCountsForTest(
 		t.Fatalf("count death-resume ledger error = %v", err)
 	}
 	if runCount != wantRuns || ledgerCount != wantLedger {
-		t.Fatalf("death-resume counts = runs:%d ledger:%d, want runs:%d ledger:%d",
+		t.Fatalf("death-resume counts = executions:%d ledger:%d, want executions:%d ledger:%d",
 			runCount, ledgerCount, wantRuns, wantLedger)
 	}
 }
@@ -7695,7 +7603,7 @@ func countLoopRunEvents(
 	return count
 }
 
-func countCoordinatorTaskRunsForLoop(
+func countCoordinatorExecutionsForLoop(
 	ctx context.Context,
 	t *testing.T,
 	globalDB *GlobalDB,
@@ -7705,10 +7613,10 @@ func countCoordinatorTaskRunsForLoop(
 	var count int
 	if err := globalDB.db.QueryRowContext(
 		ctx,
-		`SELECT COUNT(*) FROM task_runs WHERE loop_run_id = ? AND run_kind = 'coordinator'`,
+		`SELECT COUNT(*) FROM loop_executions WHERE loop_run_id = ? AND kind = 'coordinator'`,
 		string(runID),
 	).Scan(&count); err != nil {
-		t.Fatalf("count coordinator task runs error = %v", err)
+		t.Fatalf("count coordinator executions error = %v", err)
 	}
 	return count
 }
@@ -7867,21 +7775,26 @@ func TestGlobalDBLoopRecoveredChild(t *testing.T) {
 		); err != nil {
 			t.Fatalf("settle recovered child: %v", err)
 		}
-		taskID := "loop." + string(parent.ID) + ".g1.node.review.0"
-		taskRecord := workspaceTaskRecordForTest(taskID, string(parent.WorkspaceID))
-		if err := globalDB.CreateTask(ctx, taskRecord); err != nil {
-			t.Fatalf("create review task: %v", err)
+		gen1 := int64(1)
+		reviewNode := "review"
+		itemZero := int64(0)
+		worker := execution.Execution{
+			ID:          "recovered-review-worker",
+			ProfileID:   parent.ProfileID,
+			WorkspaceID: string(parent.WorkspaceID),
+			LoopRunID:   string(parent.ID),
+			Kind:        execution.KindWorker,
+			Generation:  &gen1,
+			NodeID:      &reviewNode,
+			ItemIndex:   &itemZero,
+			Attempt:     1,
+			CellEpoch:   0,
+			Status:      execution.StatusCompleted,
+			QueuedAt:    now,
+			EndedAt:     now,
 		}
-		worker := taskRunForTest("recovered-review-worker", taskID)
-		worker.WorkspaceID = string(parent.WorkspaceID)
-		worker.LoopRunID = string(parent.ID)
-		worker.RunKind = taskpkg.RunKindWorker
-		worker.Status = taskpkg.TaskRunStatusCompleted
-		worker.EndedAt = now
 		worker.SetResult(json.RawMessage(`{"loop_run_id":"looprun-recovered-child","status":"awaiting_child"}`))
-		if err := globalDB.CreateTaskRun(ctx, worker); err != nil {
-			t.Fatalf("create completed review: %v", err)
-		}
+		seedLoopExecutionForTest(ctx, t, globalDB, &worker)
 		failure := looppkg.NewActionFailure("child_loop_status:failed", "child failed", "rerun child")
 		failure.Target = string(child.ID)
 		ref, ok := looppkg.ActionFailureOutputRef(failure)
@@ -7890,7 +7803,9 @@ func TestGlobalDBLoopRecoveredChild(t *testing.T) {
 		}
 		if _, err := globalDB.db.ExecContext(
 			ctx,
-			`INSERT INTO loop_generation_outputs (loop_run_id,generation,node_id,item_index,status,output_ref,child_loop_run_id,task_run_id,attempt) VALUES (?,1,'review',0,'failed',?,?,?,1)`,
+			`INSERT INTO loop_generation_outputs (
+				loop_run_id, generation, node_id, item_index, status, output_ref, child_loop_run_id, execution_id, attempt
+			) VALUES (?, 1, 'review', 0, 'failed', ?, ?, ?, 1)`,
 			parent.ID,
 			ref,
 			child.ID,
@@ -7898,13 +7813,12 @@ func TestGlobalDBLoopRecoveredChild(t *testing.T) {
 		); err != nil {
 			t.Fatalf("seed failed parent output: %v", err)
 		}
-		claim := claimExactLoopTaskRunForTest(
+		claim, _ := claimExactLoopExecutionForTest(
 			ctx,
 			t,
 			globalDB,
 			parent,
 			loopCoordinatorRunID(parent.ID, 1),
-			taskpkg.RunKindCoordinator,
 			now,
 		)
 		runner, err := looppkg.NewCoordinatorRunner(
@@ -7917,22 +7831,21 @@ func TestGlobalDBLoopRecoveredChild(t *testing.T) {
 		if err != nil {
 			t.Fatalf("create coordinator: %v", err)
 		}
-		plan, err := runner.Run(ctx, taskpkg.RunID(claim.Run.ID))
+		plan, err := runner.Run(ctx, claim.Lease.ExecutionID)
 		if err != nil {
 			t.Fatalf("reconcile recovered child: %v", err)
 		}
 		if plan.Terminal == nil || plan.Terminal.Status != "done" || plan.NextCoordinator != nil ||
-			len(plan.NodeRuns) != 0 {
+			len(plan.NodeExecutions) != 0 {
 			t.Fatalf("recovery plan = %#v", plan)
 		}
-		if _, err := globalDB.CompleteCoordinatorAndEnqueueNext(
+		if _, err := globalDB.ApplyLoopCoordinatorPlan(
 			ctx,
-			taskpkg.CoordinatorCompletion{
-				RunID:      claim.Run.ID,
-				ClaimToken: claim.ClaimToken,
-				Actor:      coordinatorActorContextForTest(),
-				Now:        now.Add(time.Second),
-				Plan:       plan,
+			&looppkg.CoordinatorPlanMutation{
+				Fence: claimFenceForTest(claim),
+				Actor: coordinatorActorContextForTest(),
+				At:    now.Add(time.Second),
+				Plan:  plan,
 			},
 			looppkg.NewStoreFinalizer(),
 		); err != nil {
@@ -8079,7 +7992,7 @@ func TestGlobalDBLoopUserScope(t *testing.T) {
 			"",
 			storepkg.DefaultProfileID,
 			project.LoopName,
-			taskpkg.Origin{Kind: taskpkg.OriginKindCLI, Ref: "test"},
+			actor.Origin{Kind: actor.OriginKindCLI, Ref: "test"},
 			now.Add(time.Minute),
 		)
 		if err != nil || !added {
@@ -8111,7 +8024,7 @@ func TestGlobalDBInstanceRunPause(t *testing.T) {
 		for _, id := range []string{"instance-owned", "operator-owned"} {
 			run := testLoopRun(id, time.Now(), looppkg.StatusRunning)
 			run.WorkspaceID = looppkg.WorkspaceID(workspace)
-			run.StartedBy = taskpkg.ActorIdentity{Kind: taskpkg.ActorKindAgentSession, Ref: main}
+			run.StartedBy = actor.Identity{Kind: actor.KindAgentSession, Ref: main}
 			if _, err := db.CreateLoopRunForStart(ctx, run, dsl.ConcurrencyAllow); err != nil {
 				t.Fatal(err)
 			}
@@ -8129,7 +8042,7 @@ func TestGlobalDBInstanceRunPause(t *testing.T) {
 		if _, err := db.Instances().Pause(ctx, instance.ID, "manual"); err != nil {
 			t.Fatal(err)
 		}
-		actor, err := taskpkg.DeriveDaemonActorContext("agent_instance:"+instance.ID, "")
+		actorCtx, err := actor.DeriveDaemonContext("agent_instance:"+instance.ID, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -8138,7 +8051,7 @@ func TestGlobalDBInstanceRunPause(t *testing.T) {
 			looppkg.WorkspaceID(workspace),
 			"instance-owned",
 			true,
-			actor,
+			actorCtx,
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -8169,7 +8082,7 @@ func TestGlobalDBInstanceRunPause(t *testing.T) {
 			looppkg.WorkspaceID(workspace),
 			"instance-owned",
 			false,
-			actor,
+			actorCtx,
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -8190,7 +8103,7 @@ func TestGlobalDBInstanceRunPause(t *testing.T) {
 			looppkg.WorkspaceID(workspace),
 			"instance-owned",
 			true,
-			actor,
+			actorCtx,
 		); !errors.Is(
 			err,
 			looppkg.ErrTransitionConflict,

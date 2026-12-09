@@ -12,7 +12,7 @@ import (
 
 func (g *LoopRepo) pauseNodeLane(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 	mutation looppkg.NodePauseMutation,
 	result *looppkg.NodePauseResult,
@@ -72,7 +72,7 @@ func (g *LoopRepo) pauseNodeLane(
 
 func (g *LoopRepo) resumeNodeLane(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 	mutation looppkg.NodeResumeMutation,
 	result *looppkg.NodeResumeResult,
@@ -123,7 +123,7 @@ func (g *LoopRepo) resumeNodeLane(
 	statusExpression, attemptExpression, nextAttemptExpression, args := nodeLaneResumeExpressions(mutation)
 	args = append(args, mutation.RunID, run.Generation, mutation.NodeID, itemIndex)
 	if _, err := exec.ExecContext(ctx, `UPDATE loop_generation_outputs SET status = `+statusExpression+`,
-		attempt = `+attemptExpression+`, next_attempt_at = `+nextAttemptExpression+`, task_run_id = NULL,
+		attempt = `+attemptExpression+`, next_attempt_at = `+nextAttemptExpression+`, execution_id = NULL,
 		output_ref = CASE WHEN `+statusExpression+` = 'pending' THEN NULL ELSE output_ref END,
 		epoch = epoch + 1 WHERE loop_run_id = ? AND generation = ? AND node_id = ? AND item_index = ?
 		AND status = 'paused'`, args...); err != nil {
@@ -133,7 +133,7 @@ func (g *LoopRepo) resumeNodeLane(
 		nodeResumeEventPayload(mutation, 2), mutation.RequestedAt); err != nil {
 		return err
 	}
-	coordinator, _, err := g.reserveLoopCoordinatorRunWithExecutor(ctx, exec, run, mutation.Actor.Origin,
+	coordinator, _, err := g.reserveLoopCoordinatorExecutionWithExecutor(ctx, exec, run, mutation.Actor.Origin,
 		mutation.RequestedAt, "", fmt.Sprintf("loop.node.resume.%s.%s.%d.%d",
 			mutation.RunID, mutation.NodeID, itemIndex, mutation.RequestedAt.UnixNano()))
 	if err != nil {

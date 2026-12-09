@@ -3,8 +3,9 @@ package loop
 import (
 	"context"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 // GoalGrantKind classifies one checkpoint-local reactivation permit.
@@ -39,7 +40,7 @@ type GoalControlState struct {
 	GoalStatus   string
 	TurnsUsed    int
 	TurnLimit    int
-	TaskRunID    string
+	ExecutionID  string
 	QueueEntryID string
 	PromptID     string
 	PromptKind   string
@@ -55,30 +56,30 @@ type GoalReactivationRequest struct {
 	Kind          GoalGrantKind
 	Scope         GoalGrantScope
 	TurnIncrement int
-	Actor         task.ActorContext
+	Actor         actor.Context
 	Decisions     []GateDecisionRecord
 }
 
 // GoalReactivationResult records the monotonic grant and exactly-one successor identity.
 type GoalReactivationResult struct {
-	Run          task.Run
+	Run          execution.Execution
 	ControlEpoch int64
 	GrantID      int64
 	Existing     bool
 }
 
-// GoalRunActivator hands a committed Goal successor to the existing task-run activation path.
+// GoalRunActivator hands a committed Goal successor to the Loop execution activation path.
 type GoalRunActivator interface {
-	ActivateGoalRun(context.Context, task.Run)
+	ActivateGoalRun(context.Context, execution.Execution)
 }
 
 // GoalRunActivatorFunc adapts a function to GoalRunActivator.
-type GoalRunActivatorFunc func(context.Context, task.Run)
+type GoalRunActivatorFunc func(context.Context, execution.Execution)
 
 // ActivateGoalRun implements GoalRunActivator.
-func (f GoalRunActivatorFunc) ActivateGoalRun(ctx context.Context, run task.Run) {
+func (f GoalRunActivatorFunc) ActivateGoalRun(ctx context.Context, exec execution.Execution) {
 	if f != nil {
-		f(ctx, run)
+		f(ctx, exec)
 	}
 }
 

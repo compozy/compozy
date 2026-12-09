@@ -146,24 +146,40 @@ func (e *bootstrapStatusFailure) Unwrap() error { return e.cause }
 func (e *bootstrapExecution) waitForLockOwnerReady(ownerPID int, emittedUpgrade bool) (DaemonStatus, error) {
 	timeout := e.deps.bootstrapAttachTimeout
 	parentCtx := e.cmd.Context()
-	deadline := time.NewTimer(timeout)
-	defer deadline.Stop()
+	windowCtx, windowCancel := context.WithTimeout(parentCtx, timeout)
+	defer func() { windowCancel() }()
 	probe := bootstrapDaemonProbe{deps: e.deps, homePaths: e.homePaths}
 	serving := bootstrapServingProbe{execution: e}
 	ticker := time.NewTicker(e.deps.pollInterval)
 	defer ticker.Stop()
+	extendOrTimeout := func(pid int, lockHeld bool) error {
+		if e.shouldExtendAttachUpgrade(pid, lockHeld) {
+			windowCancel()
+			windowCtx, windowCancel = context.WithTimeout(parentCtx, timeout)
+			return nil
+		}
+		return fmt.Errorf(
+			"cli: the running CompozyOS daemon pid=%d did not become ready within %s; "+
+				"it may still be starting, inspect the runtime log before retrying: %w",
+			pid, timeout, context.DeadlineExceeded,
+		)
+	}
 	for parentCtx.Err() == nil {
 		var lockHeld bool
 		ownerPID, lockHeld = e.currentLockOwner(ownerPID)
-		status, running, probeErr := probe.status(parentCtx)
+		status, ready, probeErr := e.probeLockOwnerOnce(windowCtx, &probe, &serving, ownerPID)
 		if parentCtx.Err() != nil {
 			break
 		}
-		if probeErr == nil && running && daemonReadyAs(status, ownerPID) {
+		if ready {
 			return status, nil
 		}
-		if servingStatus, ok := serving.status(parentCtx, ownerPID); ok {
-			return servingStatus, nil
+		if windowCtx.Err() != nil {
+			ownerPID, lockHeld = e.currentLockOwner(ownerPID)
+			if err := extendOrTimeout(ownerPID, lockHeld); err != nil {
+				return DaemonStatus{}, err
+			}
+			continue
 		}
 		if _, ok := errors.AsType[*bootstrapConfigFailure](probeErr); ok {
 			return DaemonStatus{}, probeErr
@@ -177,22 +193,42 @@ func (e *bootstrapExecution) waitForLockOwnerReady(ownerPID int, emittedUpgrade 
 		}
 		select {
 		case <-parentCtx.Done():
-		case <-deadline.C:
-			if (lockHeld || e.deps.processAlive(ownerPID)) && e.isActiveUpgrade(ownerPID) {
-				deadline.Reset(timeout)
-				continue
+		case <-windowCtx.Done():
+			if parentCtx.Err() != nil {
+				break
 			}
-			return DaemonStatus{}, fmt.Errorf(
-				"cli: the running CompozyOS daemon pid=%d did not become ready within %s; "+
-					"it may still be starting, inspect the runtime log before retrying: %w",
-				ownerPID, timeout, context.DeadlineExceeded,
-			)
+			if err := extendOrTimeout(ownerPID, lockHeld); err != nil {
+				return DaemonStatus{}, err
+			}
 		case <-ticker.C:
 		}
 	}
 	return DaemonStatus{}, fmt.Errorf(
 		"cli: stopped waiting for the running CompozyOS daemon pid=%d: %w", ownerPID, parentCtx.Err(),
 	)
+}
+
+func (e *bootstrapExecution) probeLockOwnerOnce(
+	ctx context.Context,
+	probe *bootstrapDaemonProbe,
+	serving *bootstrapServingProbe,
+	ownerPID int,
+) (DaemonStatus, bool, error) {
+	status, running, probeErr := probe.status(ctx)
+	if ctx.Err() != nil {
+		return DaemonStatus{}, false, nil
+	}
+	if probeErr == nil && running && daemonReadyAs(status, ownerPID) {
+		return status, true, nil
+	}
+	if servingStatus, ok := serving.status(ctx, ownerPID); ok && ctx.Err() == nil {
+		return servingStatus, true, nil
+	}
+	return DaemonStatus{}, false, probeErr
+}
+
+func (e *bootstrapExecution) shouldExtendAttachUpgrade(ownerPID int, lockHeld bool) bool {
+	return (lockHeld || e.deps.processAlive(ownerPID)) && e.isActiveUpgrade(ownerPID)
 }
 
 func (e *bootstrapExecution) bootingOwnerExitError(ownerPID int) error {

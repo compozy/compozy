@@ -9,10 +9,6 @@ import (
 	"github.com/compozy/compozy/internal/retired"
 )
 
-// Phase 4 flip: set to true when the Tasks/Scheduler Web apps and snapshot_v3/service_contract
-// tasks-window assertions are removed.
-const retireTaskWindowApps = false
-
 // RetiredTaskApp reports whether app is a retired Task/Scheduler surface mapped to session.
 func RetiredTaskApp(app string) (string, bool) {
 	return retired.Lookup(retired.App, app)
@@ -24,10 +20,8 @@ func RetiredApp(app string) (string, bool) {
 	case "jobs", "triggers":
 		return "automations", true
 	default:
-		if retireTaskWindowApps {
-			if replacement, ok := RetiredTaskApp(app); ok {
-				return replacement, true
-			}
+		if replacement, ok := RetiredTaskApp(app); ok {
+			return replacement, true
 		}
 		return app, false
 	}

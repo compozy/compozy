@@ -216,16 +216,14 @@ func execUpgradeFixtureSQL(t *testing.T, db *sql.DB, assetName string, replaceme
 
 func findUnreplacedFixturePlaceholder(content string) string {
 	for rest := content; ; {
-		start := strings.Index(rest, "__")
-		if start < 0 {
+		_, after, ok := strings.Cut(rest, "__")
+		if !ok {
 			return ""
 		}
-		after := rest[start+2:]
-		end := strings.Index(after, "__")
-		if end < 0 {
+		token, _, ok := strings.Cut(after, "__")
+		if !ok {
 			return ""
 		}
-		token := after[:end]
 		if token != "" && isUpperPlaceholderToken(token) {
 			return "__" + token + "__"
 		}

@@ -1922,7 +1922,7 @@ func TestLoadRejectsTimeoutOnSessionBackedRoles(t *testing.T) {
 	t.Run("Should ignore retired coordinator role keys", func(t *testing.T) {
 		t.Parallel()
 
-		contents := []byte("[roles." + string(RoleCoordinator) + "]\ntimeout = \"1s\"\n")
+		contents := []byte("[roles.coordinator]\ntimeout = \"1s\"\n")
 		if _, err := loadConfigOverlayBytes(contents, "roles.toml"); err != nil {
 			t.Fatalf("loadConfigOverlayBytes() error = %v, want retired coordinator key ignored", err)
 		}
@@ -1932,32 +1932,28 @@ func TestLoadRejectsTimeoutOnSessionBackedRoles(t *testing.T) {
 func TestLoadRejectsRemovedConfigKeys(t *testing.T) {
 	t.Parallel()
 
-	for _, tc := range []struct {
-		name    string
-		config  string
-		wantKey string
-	}{
-		{
-			name:    "Should reject the autonomy coordinator table",
-			config:  "[autonomy.coordinator]\nenabled = true\n",
-			wantKey: "autonomy.coordinator",
-		},
+	t.Run("Should ignore the retired autonomy coordinator table", func(t *testing.T) {
+		t.Parallel()
 
-		{
-			name:    "Should reject the session auto title flag",
-			config:  "[session]\nauto_title_enabled = false\n",
-			wantKey: "session.auto_title_enabled",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+		if _, err := loadConfigOverlayBytes(
+			[]byte("[autonomy.coordinator]\nenabled = true\n"),
+			"removed-role-key.toml",
+		); err != nil {
+			t.Fatalf("loadConfigOverlayBytes() error = %v, want retired autonomy table ignored", err)
+		}
+	})
 
-			_, err := loadConfigOverlayBytes([]byte(tc.config), "removed-role-key.toml")
-			if err == nil || !strings.Contains(err.Error(), tc.wantKey) {
-				t.Fatalf("loadConfigOverlayBytes() error = %v, want removed key %s", err, tc.wantKey)
-			}
-		})
-	}
+	t.Run("Should reject the session auto title flag", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := loadConfigOverlayBytes(
+			[]byte("[session]\nauto_title_enabled = false\n"),
+			"removed-role-key.toml",
+		)
+		if err == nil || !strings.Contains(err.Error(), "session.auto_title_enabled") {
+			t.Fatalf("loadConfigOverlayBytes() error = %v, want removed key session.auto_title_enabled", err)
+		}
+	})
 }
 
 func TestLoadRejectsUnknownSkillsConfigKeys(t *testing.T) {

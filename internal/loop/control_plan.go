@@ -8,15 +8,15 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/loop/gate"
-	"github.com/compozy/compozy/internal/task"
 )
 
 const subLoopEnteredOutputRef = "sub_loop_entered"
 
 func (r *CoordinatorRunner) buildInitialControlAwareCoordinatorPlan(
 	ctx context.Context,
-	taskRun task.Run,
+	taskRun execution.Execution,
 	run Run,
 	generation int,
 	resolved *ResolvedDefinition,
@@ -24,7 +24,7 @@ func (r *CoordinatorRunner) buildInitialControlAwareCoordinatorPlan(
 	fanOutWidth int,
 	history GenerationHistory,
 	scheduledAt time.Time,
-) (task.CoordinatorCompletionPlan, error) {
+) (CoordinatorCompletionPlan, error) {
 	graph := resolved.Definition.Graph
 	topology := newResolvedControlTopology(resolved)
 	outputs := initialGenerationOutputs(graph, topology, generation)
@@ -37,7 +37,7 @@ func (r *CoordinatorRunner) buildInitialControlAwareCoordinatorPlan(
 		outputs,
 	)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	outputBlobs := []GenerationOutputBlob{}
 	gateEvaluations := &gateEvaluationCollector{}
@@ -52,15 +52,15 @@ func (r *CoordinatorRunner) buildInitialControlAwareCoordinatorPlan(
 		&outputBlobs,
 	)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	payload, err := generationSnapshotPayloadPreservingIntents(plan.Snapshot.Payload, outputs, outputBlobs)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	plan.Snapshot.Payload = payload
 	if err := applyGateEvaluationIntents(&plan, run, generation, gateEvaluations); err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	if terminal != nil {
 		plan.Terminal = terminal
@@ -136,11 +136,11 @@ func initialGenerationOutputs(
 
 func advanceControlNodes(
 	eval *controlEvalContext,
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	outputs *[]GenerationOutput,
 	outputBlobs *[]GenerationOutputBlob,
-) (*task.CoordinatorTerminal, error) {
-	var approvalTerminal *task.CoordinatorTerminal
+) (*CoordinatorTerminal, error) {
+	var approvalTerminal *CoordinatorTerminal
 	for {
 		changed, err := advanceFanOutWindows(
 			eval.resolved.Definition.Graph, eval.topology, eval.generation, outputs,
@@ -172,7 +172,7 @@ func advanceControlNodes(
 				continue
 			}
 			var updated GenerationOutput
-			var terminal *task.CoordinatorTerminal
+			var terminal *CoordinatorTerminal
 			var err error
 			if isReview {
 				updated, err = evaluateActionReview(eval, plan, output, node, *outputs)
@@ -222,23 +222,15 @@ func materializationFailedOutput(output GenerationOutput) GenerationOutput {
 
 func evaluateControlNode(
 	eval *controlEvalContext,
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	output GenerationOutput,
 	node dsl.Node,
 	outputs *[]GenerationOutput,
 	outputBlobs *[]GenerationOutputBlob,
-) (GenerationOutput, *task.CoordinatorTerminal, error) {
+) (GenerationOutput, *CoordinatorTerminal, error) {
 	if evaluated, terminal, handled, err := evaluateSourceControlNode(
-		eval.ctx,
+		eval,
 		plan,
-		eval.run,
-		eval.generation,
-		eval.resolved,
-		eval.topology,
-		eval.watchRuntime,
-		eval.watchEventsRuntime,
-		eval.gateEvaluations,
-		eval.history,
 		output,
 		node,
 		*outputs,
@@ -251,12 +243,12 @@ func evaluateControlNode(
 
 func evaluateControlNodeKind(
 	eval *controlEvalContext,
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	output GenerationOutput,
 	node dsl.Node,
 	outputs *[]GenerationOutput,
 	outputBlobs *[]GenerationOutputBlob,
-) (GenerationOutput, *task.CoordinatorTerminal, error) {
+) (GenerationOutput, *CoordinatorTerminal, error) {
 	switch dsl.ControlKind(node.Kind) {
 	case dsl.ControlFanOut:
 		return evaluateFanOutNode(eval, output, node, outputs, outputBlobs)
@@ -329,7 +321,7 @@ func evaluateFanOutNode(
 	node dsl.Node,
 	outputs *[]GenerationOutput,
 	outputBlobs *[]GenerationOutputBlob,
-) (GenerationOutput, *task.CoordinatorTerminal, error) {
+) (GenerationOutput, *CoordinatorTerminal, error) {
 	namespace, err := runtimeNamespaceWithHistory(
 		eval.run,
 		eval.generation,
@@ -397,8 +389,8 @@ func evaluateFanOutNode(
 	return output, nil, nil
 }
 
-func fanOutBoundTerminal() *task.CoordinatorTerminal {
-	return &task.CoordinatorTerminal{
+func fanOutBoundTerminal() *CoordinatorTerminal {
+	return &CoordinatorTerminal{
 		Status:     string(StatusExhausted),
 		Cause:      string(TransitionCauseContract),
 		ReasonCode: "fan_out_bound_exceeded",

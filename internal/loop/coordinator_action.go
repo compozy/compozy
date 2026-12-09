@@ -9,8 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -27,51 +28,50 @@ const CoordinatorControlKindLoopAction = "loop_action"
 
 const coordinatorControlKindLoopAction = CoordinatorControlKindLoopAction
 
-// ExecuteActionRun executes one queued loop action node run through the configured action registry.
+// ExecuteActionRun executes one queued loop action node execution through the configured action registry.
 func (r *CoordinatorRunner) ExecuteActionRun(
 	ctx context.Context,
-	taskRun task.Run,
-	actor task.ActorContext,
-) (task.RunResult, error) {
+	exec execution.Execution,
+	principal actor.Context,
+) (execution.ActionResult, error) {
 	if r == nil || r.actionRegistry == nil {
-		return task.RunResult{}, fmt.Errorf(
+		return execution.ActionResult{}, fmt.Errorf(
 			"%w: coordinator action registry is required",
 			ErrActionDependencyMissing,
 		)
 	}
-	if taskRun.RunKind.Normalize() != task.RunKindWorker {
-		return task.RunResult{}, fmt.Errorf(
-			"%w: task run %q is %q, not %q",
+	if !exec.Kind.Normalize().IsAction() {
+		return execution.ActionResult{}, fmt.Errorf(
+			"%w: execution %q is %q, not an action execution",
 			ErrValidation,
-			taskRun.ID,
-			taskRun.RunKind.Normalize(),
-			task.RunKindWorker,
+			exec.ID,
+			exec.Kind.Normalize(),
 		)
 	}
-	actionCtx, err := r.resolveActionRun(ctx, taskRun)
+	actionCtx, err := r.resolveActionRun(ctx, exec)
 	if err != nil {
-		return task.RunResult{}, err
+		return execution.ActionResult{}, err
 	}
 	ctx = actionContextWithExtensionOwner(ctx, actionCtx.resolved)
 	outputs, err := r.readActionGenerationOutputs(ctx, &actionCtx)
 	if err != nil {
-		return task.RunResult{}, err
+		return execution.ActionResult{}, err
 	}
 	history, err := r.readGenerationHistory(ctx, actionCtx.loopRun, actionCtx.meta.Generation)
 	if err != nil {
-		return task.RunResult{}, err
+		return execution.ActionResult{}, err
 	}
 	provenanceParentSessionID := ""
 	actionKind := dsl.ActionKind(actionCtx.node.Kind)
 	if actionKind == dsl.ActionGoal || actionKind == dsl.ActionRunAgent {
 		provenanceParentSessionID, err = r.provenanceParentSessionID(ctx, actionCtx.loopRun)
 		if err != nil {
-			return task.RunResult{}, err
+			return execution.ActionResult{}, err
 		}
 	}
 	input, err := actionExecutionInput(
-		taskRun,
-		actor,
+		exec,
+		principal,
 		actionCtx.loopRun,
 		actionCtx.resolved,
 		actionCtx.effective,
@@ -82,19 +82,19 @@ func (r *CoordinatorRunner) ExecuteActionRun(
 		provenanceParentSessionID,
 	)
 	if err != nil {
-		return task.RunResult{}, actionMaterializationFailure(err)
+		return execution.ActionResult{}, actionMaterializationFailure(err)
 	}
-	if err := r.configureActionExecutionInput(ctx, taskRun, &actionCtx, &input); err != nil {
-		return task.RunResult{}, err
+	if err := r.configureActionExecutionInput(ctx, exec, &actionCtx, &input); err != nil {
+		return execution.ActionResult{}, err
 	}
 	executor, err := r.resolvePinnedActionExecutor(ctx, input.ToolScope, &actionCtx)
 	if err != nil {
-		return task.RunResult{}, err
+		return execution.ActionResult{}, err
 	}
-	if err := r.admitActionTarget(ctx, taskRun.ID, actionCtx.node, input); err != nil {
-		return task.RunResult{}, err
+	if err := r.admitActionTarget(ctx, exec.ID, actionCtx.node, input); err != nil {
+		return execution.ActionResult{}, err
 	}
-	result, err := executeActionTaskRun(ctx, r.actionRegistry, executor, actionCtx.node, input)
+	result, err := executeActionExecution(ctx, r.actionRegistry, executor, actionCtx.node, input)
 	return result, actionMaterializationFailure(err)
 }
 
@@ -158,56 +158,56 @@ func (r *CoordinatorRunner) resolvePinnedActionExecutor(
 	)
 }
 
-func executeActionTaskRun(
+func executeActionExecution(
 	ctx context.Context,
 	registry *ActionRegistry,
 	executor ActionExecutor,
 	node dsl.Node,
 	input ActionExecutionInput,
-) (task.RunResult, error) {
+) (execution.ActionResult, error) {
 	raw, err := executor.Execute(ctx, node, input)
 	if err != nil {
-		return task.RunResult{}, err
+		return execution.ActionResult{}, err
 	}
 	if raw.Control != nil {
 		if err := raw.Control.Validate(); err != nil {
-			return task.RunResult{}, err
+			return execution.ActionResult{}, err
 		}
 		if raw.Control.Disposition != ActionDispositionSucceeded {
-			return actionControlTaskRunResult(raw)
+			return actionControlExecutionResult(raw)
 		}
 	}
 	output, err := registry.Harvest(ctx, executor, node, raw)
 	if err != nil {
-		return task.RunResult{}, err
+		return execution.ActionResult{}, err
 	}
 	payload, err := actionRunResultPayload(output)
 	if err != nil {
-		return task.RunResult{}, err
+		return execution.ActionResult{}, err
 	}
-	return task.RunResult{Value: payload, TokensUsed: raw.TokensUsed}, nil
+	return execution.ActionResult{Value: payload, TokensUsed: raw.TokensUsed}, nil
 }
 
-func actionControlTaskRunResult(raw ActionRawResult) (task.RunResult, error) {
+func actionControlExecutionResult(raw ActionRawResult) (execution.ActionResult, error) {
 	payload, err := json.Marshal(raw.Control)
 	if err != nil {
-		return task.RunResult{}, fmt.Errorf("loop: marshal action coordinator control: %w", err)
+		return execution.ActionResult{}, fmt.Errorf("loop: marshal action coordinator control: %w", err)
 	}
-	return task.RunResult{
+	return execution.ActionResult{
 		TokensUsed: raw.TokensUsed,
-		CoordinatorControl: &task.CoordinatorControlResult{
+		CoordinatorControl: &execution.ControlResult{
 			Kind:    coordinatorControlKindLoopAction,
 			Payload: payload,
 		},
 	}, nil
 }
 
-// ActionRunTimeout returns the parsed node timeout for one queued loop action run.
+// ActionRunTimeout returns the parsed node timeout for one queued loop action execution.
 func (r *CoordinatorRunner) ActionRunTimeout(
 	ctx context.Context,
-	taskRun task.Run,
+	exec execution.Execution,
 ) (time.Duration, bool, error) {
-	limit, err := r.actionRunLimit(ctx, taskRun)
+	limit, err := r.actionRunLimit(ctx, exec)
 	return limit.duration, limit.enabled, err
 }
 
@@ -215,9 +215,9 @@ func (r *CoordinatorRunner) ActionRunTimeout(
 // deterministic timeout/deadline calculation as ActionRunTimeout.
 func (r *CoordinatorRunner) ActionRunTimeoutReason(
 	ctx context.Context,
-	taskRun task.Run,
+	exec execution.Execution,
 ) (string, error) {
-	limit, err := r.actionRunLimit(ctx, taskRun)
+	limit, err := r.actionRunLimit(ctx, exec)
 	return limit.reasonCode, err
 }
 
@@ -229,9 +229,9 @@ type actionRunLimit struct {
 
 func (r *CoordinatorRunner) actionRunLimit(
 	ctx context.Context,
-	taskRun task.Run,
+	exec execution.Execution,
 ) (actionRunLimit, error) {
-	actionCtx, err := r.resolveActionRun(ctx, taskRun)
+	actionCtx, err := r.resolveActionRun(ctx, exec)
 	if err != nil {
 		return actionRunLimit{}, err
 	}
@@ -291,16 +291,16 @@ func generationOutputForActionMetadata(
 
 func (r *CoordinatorRunner) resolveActionRun(
 	ctx context.Context,
-	taskRun task.Run,
+	exec execution.Execution,
 ) (coordinatorActionRunContext, error) {
-	meta, err := parseCoordinatorActionRunMetadata(taskRun.Metadata)
+	meta, err := parseCoordinatorActionRunMetadata(exec.Metadata)
 	if err != nil {
 		return coordinatorActionRunContext{}, err
 	}
-	loopRunID := RunID(strings.TrimSpace(taskRun.LoopRunID))
+	loopRunID := RunID(strings.TrimSpace(exec.LoopRunID))
 	if loopRunID == "" {
 		return coordinatorActionRunContext{}, fmt.Errorf(
-			"%w: action task run has no loop_run_id",
+			"%w: action execution has no loop_run_id",
 			ErrValidation,
 		)
 	}
@@ -318,7 +318,7 @@ func (r *CoordinatorRunner) resolveActionRun(
 	}
 	if dsl.ActionKind(node.Kind) == dsl.ActionGoal && meta.GoalSegmentEpoch < 1 {
 		return coordinatorActionRunContext{}, fmt.Errorf(
-			"%w: Goal action task metadata requires goal_segment_epoch",
+			"%w: Goal action execution metadata requires goal_segment_epoch",
 			ErrValidation,
 		)
 	}
@@ -332,8 +332,8 @@ func (r *CoordinatorRunner) resolveActionRun(
 }
 
 func actionExecutionInput(
-	taskRun task.Run,
-	actor task.ActorContext,
+	exec execution.Execution,
+	principal actor.Context,
 	loopRun Run,
 	resolved *ResolvedDefinition,
 	effective EffectiveConfig,
@@ -374,9 +374,9 @@ func actionExecutionInput(
 		RepairFailures:   actionRepairFailures(history),
 		Namespace:        namespace,
 		Contract:         &contract,
-		ToolScope:        actionToolScope(loopRun, actor),
-		Actor:            &actor,
-		CorrelationID:    strings.TrimSpace(taskRun.ID),
+		ToolScope:        actionToolScope(loopRun, principal),
+		Actor:            &principal,
+		CorrelationID:    strings.TrimSpace(exec.ID),
 		RuntimeSelection: &ActionRuntimeSelection{
 			Defaults:    effective.RuntimeDefaults,
 			ConfigRules: cloneRuntimeRules(effective.RuntimeRules),
@@ -395,9 +395,9 @@ func actionExecutionInput(
 	)
 	if meta.ContinuationKind == deathResumeContinuationKind {
 		input.DeathResume = &DeathResumeContext{
-			SourceTaskRunID: meta.ResumeFromTaskRunID,
-			SourceSessionID: meta.ResumeFromSessionID,
-			Checkpoint:      meta.DeathCheckpoint.Clone(),
+			SourceExecutionID: meta.ResumeFromExecutionID,
+			SourceSessionID:   meta.ResumeFromSessionID,
+			Checkpoint:        meta.DeathCheckpoint.Clone(),
 		}
 	}
 	return input, nil
@@ -446,11 +446,11 @@ func actionContextWithExtensionOwner(ctx context.Context, resolved *ResolvedDefi
 	return tools.WithTrustedExtensionOwner(ctx, resolved.ExtensionOwner)
 }
 
-func actionToolScope(run Run, actor task.ActorContext) tools.Scope {
+func actionToolScope(run Run, principal actor.Context) tools.Scope {
 	return tools.Scope{
 		ProfileID:   strings.TrimSpace(run.ProfileID),
 		WorkspaceID: string(run.WorkspaceID),
-		ActorKind:   string(actor.Actor.Kind.Normalize()),
+		ActorKind:   string(principal.Actor.Kind.Normalize()),
 	}
 }
 

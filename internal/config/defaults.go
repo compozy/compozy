@@ -87,13 +87,8 @@ func DefaultWithHome(homePaths HomePaths) Config {
 		},
 		Loops:     DefaultLoopsConfig(),
 		Goals:     DefaultGoalsConfig(),
-		Task:      DefaultTaskConfig(),
 		Computers: DefaultComputersConfig(),
 		Remote:    DefaultRemoteConfig(),
-		Autonomy: AutonomyConfig{
-			BlockRecurrenceLimit: DefaultBlockRecurrenceLimit,
-			Scheduler:            DefaultSchedulerConfig(),
-		},
 		Worktrees: DefaultWorktreesConfig(),
 		Client:    DefaultClientConfig(),
 	}

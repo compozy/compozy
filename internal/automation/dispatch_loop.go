@@ -250,7 +250,7 @@ func loopTargetActorContext(req DispatchRequest, runID string) (actorpkg.Context
 	if actorRef == "" {
 		return actorpkg.Context{}, errors.New("automation: loop target automation id is required")
 	}
-	return actorpkg.DeriveAutomationContext(actorRef, automationTaskOriginRef(runID))
+	return actorpkg.DeriveAutomationContext(actorRef, automationOriginRef(runID))
 }
 
 func (r DispatchRequest) loopTarget() *LoopTarget {

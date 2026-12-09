@@ -255,8 +255,12 @@ func (n *daemonNativeTools) loopTurns(
 			fmt.Errorf("%w: Goal turn node must be nonempty when present", looppkg.ErrValidation),
 		)
 	}
+	readScope, err := n.nativeProfileReadScope(ctx, scope)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
 	page, err := n.loopService().ListGoalTurns(ctx, workspaceID, runID, core.GoalTurnListQuery{
-		NodeID: strings.TrimSpace(input.NodeID), ItemIndex: input.ItemIndex,
+		ReadScope: readScope, NodeID: strings.TrimSpace(input.NodeID), ItemIndex: input.ItemIndex,
 		AfterSeq: input.AfterSeq, Limit: input.Limit,
 	})
 	if err != nil {

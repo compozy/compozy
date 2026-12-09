@@ -63,7 +63,7 @@ func (g *LoopRepo) ListEffectOutbox(
 
 func insertLoopEffectIntentsWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 	sourceEventID string,
 	intents []looppkg.RenderedEffectIntent,

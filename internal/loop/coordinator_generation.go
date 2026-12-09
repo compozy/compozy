@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/loop/gate"
-	"github.com/compozy/compozy/internal/task"
 )
 
 type generationFinisherState struct {
@@ -14,51 +14,51 @@ type generationFinisherState struct {
 	controls        []NodeControlMutation
 	events          []GenerationLifecycleEventIntent
 	topology        controlTopology
-	controlTerminal *task.CoordinatorTerminal
-	loopStops       []task.CoordinatorStopSpec
+	controlTerminal *CoordinatorTerminal
+	loopStops       []CoordinatorStopSpec
 	live            bool
 }
 
 func (r *CoordinatorRunner) buildGenerationFinisherPlan(
 	ctx context.Context,
-	taskRun task.Run,
+	exec execution.Execution,
 	run Run,
 	generation int,
 	resolved *ResolvedDefinition,
 	effective EffectiveConfig,
 	fanOutWidth int,
 	outputs []GenerationOutput,
-) (task.CoordinatorCompletionPlan, error) {
+) (CoordinatorCompletionPlan, error) {
 	def := resolved.Definition
 	state, err := r.prepareGenerationFinisherState(ctx, run, generation, resolved, effective, outputs)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	failed := selectFailedOutputControlAware(def.Graph, state.topology, state.outputs)
 	plan := coordinatorFinisherPlan(run, generation, state.outputs, state.loopStops)
 	if err := appendAttemptsToGenerationSnapshot(&plan.Snapshot, state.attempts); err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	if err := appendControlsToGenerationSnapshot(&plan.Snapshot, state.controls); err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	if err := appendLifecycleEventsToGenerationSnapshot(&plan.Snapshot, state.events); err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	if err := appendRetryScheduleIntents(&plan, state.outputs, state.attempts); err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	plan.GenerationInFlight = state.live
 	if state.controlTerminal != nil {
 		return r.buildGoalControlFinisherPlan(
-			ctx, taskRun, run, generation, resolved, effective, state.topology,
+			ctx, exec, run, generation, resolved, effective, state.topology,
 			fanOutWidth, plan, state.outputs, state.live, state.controlTerminal,
 		)
 	}
 	if failed != nil {
 		return r.buildFailedGenerationPlan(
 			ctx,
-			taskRun,
+			exec,
 			run,
 			generation,
 			def,
@@ -73,7 +73,7 @@ func (r *CoordinatorRunner) buildGenerationFinisherPlan(
 	}
 	return r.buildLiveGenerationPlan(
 		ctx,
-		taskRun,
+		exec,
 		run,
 		generation,
 		resolved,
@@ -116,7 +116,7 @@ func (r *CoordinatorRunner) prepareGenerationFinisherState(
 	}, nil
 }
 
-func appendControlsToGenerationSnapshot(snapshot *task.GenerationSnapshot, controls []NodeControlMutation) error {
+func appendControlsToGenerationSnapshot(snapshot *GenerationSnapshot, controls []NodeControlMutation) error {
 	if snapshot == nil || len(controls) == 0 {
 		return nil
 	}
@@ -130,7 +130,7 @@ func appendControlsToGenerationSnapshot(snapshot *task.GenerationSnapshot, contr
 }
 
 func appendRetryScheduleIntents(
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	outputs []GenerationOutput,
 	attempts []NodeAttempt,
 ) error {
@@ -165,7 +165,7 @@ func appendRetryScheduleIntents(
 			ItemIndex: attempt.ItemIndex, Attempt: attempt.Attempt + 1, IssuedEpoch: output.Epoch,
 			NextAttemptAt: cloneTimePointer(attempt.NextAttemptAt), FailureClass: *attempt.FailureClass,
 		})
-		plan.PostCommitTimers = append(plan.PostCommitTimers, task.CoordinatorTimerSpec{
+		plan.PostCommitTimers = append(plan.PostCommitTimers, CoordinatorTimerSpec{
 			LoopRunID: string(cell.LoopRunID), Generation: cell.Generation, NodeID: string(cell.NodeID),
 			ItemIndex: cell.ItemIndex, Attempt: cell.Attempt, IssuedEpoch: cell.Epoch,
 			FireAt: cell.NextAttemptAt, IdempotencyKey: RetryWakeIdempotencyKey(cell),
@@ -185,7 +185,7 @@ func generationOutputByAttempt(outputs []GenerationOutput, attempt NodeAttempt) 
 	return GenerationOutput{}, false
 }
 
-func planRetryRunID(plan *task.CoordinatorCompletionPlan) RunID {
+func planRetryRunID(plan *CoordinatorCompletionPlan) RunID {
 	if plan == nil {
 		return ""
 	}
@@ -194,18 +194,18 @@ func planRetryRunID(plan *task.CoordinatorCompletionPlan) RunID {
 
 func (r *CoordinatorRunner) buildGoalControlFinisherPlan(
 	ctx context.Context,
-	taskRun task.Run,
+	exec execution.Execution,
 	run Run,
 	generation int,
 	resolved *ResolvedDefinition,
 	effective EffectiveConfig,
 	topology controlTopology,
 	fanOutWidth int,
-	plan task.CoordinatorCompletionPlan,
+	plan CoordinatorCompletionPlan,
 	normalized []GenerationOutput,
 	live bool,
-	controlTerminal *task.CoordinatorTerminal,
-) (task.CoordinatorCompletionPlan, error) {
+	controlTerminal *CoordinatorTerminal,
+) (CoordinatorCompletionPlan, error) {
 	if !live {
 		plan.Terminal = controlTerminal
 		plan.GenerationInFlight = false
@@ -213,7 +213,7 @@ func (r *CoordinatorRunner) buildGoalControlFinisherPlan(
 	}
 	goalPlan, err := r.buildLiveGenerationPlan(
 		ctx,
-		taskRun,
+		exec,
 		run,
 		generation,
 		resolved,
@@ -228,17 +228,17 @@ func (r *CoordinatorRunner) buildGoalControlFinisherPlan(
 		live,
 	)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	goalPlan.Terminal = controlTerminal
 	goalPlan.Yield = false
-	goalPlan.GenerationInFlight = live || len(goalPlan.NodeRuns) > 0
+	goalPlan.GenerationInFlight = live || len(goalPlan.NodeExecutions) > 0
 	return goalPlan, nil
 }
 
 func (r *CoordinatorRunner) buildLiveGenerationPlan(
 	ctx context.Context,
-	taskRun task.Run,
+	exec execution.Execution,
 	run Run,
 	generation int,
 	resolved *ResolvedDefinition,
@@ -248,13 +248,13 @@ func (r *CoordinatorRunner) buildLiveGenerationPlan(
 	fanOutWidth int,
 	watchRuntime coordinatorWatchRuntime,
 	watchEventsRuntime coordinatorWatchEventsRuntime,
-	plan task.CoordinatorCompletionPlan,
+	plan CoordinatorCompletionPlan,
 	normalized []GenerationOutput,
 	live bool,
-) (task.CoordinatorCompletionPlan, error) {
+) (CoordinatorCompletionPlan, error) {
 	history, err := r.readGenerationHistory(ctx, run, generation)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	advancedOutputs := cloneGenerationOutputs(normalized)
 	applyWaitExpiryRoutes(resolved.Definition.Graph, topology, &advancedOutputs)
@@ -271,7 +271,7 @@ func (r *CoordinatorRunner) buildLiveGenerationPlan(
 		&outputBlobs,
 	)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	payload, err := generationSnapshotPayloadPreservingIntents(
 		plan.Snapshot.Payload,
@@ -279,11 +279,11 @@ func (r *CoordinatorRunner) buildLiveGenerationPlan(
 		outputBlobs,
 	)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	plan.Snapshot.Payload = payload
 	if err := applyGateEvaluationIntents(&plan, run, generation, gateEvaluations); err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	if terminal != nil {
 		plan.Terminal = terminal
@@ -293,7 +293,7 @@ func (r *CoordinatorRunner) buildLiveGenerationPlan(
 	}
 	return r.finishLiveGenerationPlan(
 		ctx,
-		taskRun,
+		exec,
 		run,
 		generation,
 		resolved,
@@ -346,20 +346,20 @@ func (r *CoordinatorRunner) liveControlEvalContext(
 
 func (r *CoordinatorRunner) finishLiveGenerationPlan(
 	ctx context.Context,
-	taskRun task.Run,
+	exec execution.Execution,
 	run Run,
 	generation int,
 	resolved *ResolvedDefinition,
 	effective EffectiveConfig,
 	topology controlTopology,
 	gateEvaluator gate.GateEvaluator,
-	plan task.CoordinatorCompletionPlan,
+	plan CoordinatorCompletionPlan,
 	advancedOutputs []GenerationOutput,
 	outputBlobs []GenerationOutputBlob,
 	live bool,
 	gateEvaluations *gateEvaluationCollector,
 	history GenerationHistory,
-) (task.CoordinatorCompletionPlan, error) {
+) (CoordinatorCompletionPlan, error) {
 	hasReadyRuns, err := appendReadyNodeRunsToPlan(
 		&plan,
 		run,
@@ -372,7 +372,7 @@ func (r *CoordinatorRunner) finishLiveGenerationPlan(
 		r.now().UTC(),
 	)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	if hasReadyRuns {
 		return plan, nil
@@ -382,13 +382,13 @@ func (r *CoordinatorRunner) finishLiveGenerationPlan(
 		return plan, nil
 	}
 	return r.finishIdleGenerationPlan(
-		ctx, taskRun, run, generation, resolved, effective, topology, gateEvaluator,
+		ctx, exec, run, generation, resolved, effective, topology, gateEvaluator,
 		plan, advancedOutputs, gateEvaluations, history,
 	)
 }
 
 func appendAttemptsToGenerationSnapshot(
-	snapshot *task.GenerationSnapshot,
+	snapshot *GenerationSnapshot,
 	attempts []NodeAttempt,
 ) error {
 	if snapshot == nil || len(attempts) == 0 {
@@ -404,7 +404,7 @@ func appendAttemptsToGenerationSnapshot(
 }
 
 func appendLifecycleEventsToGenerationSnapshot(
-	snapshot *task.GenerationSnapshot,
+	snapshot *GenerationSnapshot,
 	events []GenerationLifecycleEventIntent,
 ) error {
 	if snapshot == nil || len(events) == 0 {
@@ -419,11 +419,11 @@ func appendLifecycleEventsToGenerationSnapshot(
 	return nil
 }
 
-func iterationCapTerminal(run Run, generation int) *task.CoordinatorTerminal {
+func iterationCapTerminal(run Run, generation int) *CoordinatorTerminal {
 	if run.IterationCap <= 0 || generation <= run.IterationCap {
 		return nil
 	}
-	return &task.CoordinatorTerminal{
+	return &CoordinatorTerminal{
 		Status:     string(StatusExhausted),
 		Cause:      string(TransitionCauseIterationCap),
 		ReasonCode: "iteration_cap_exceeded",
@@ -443,11 +443,11 @@ func coordinatorFinisherPlan(
 	run Run,
 	generation int,
 	outputs []GenerationOutput,
-	loopStops []task.CoordinatorStopSpec,
-) task.CoordinatorCompletionPlan {
-	return task.CoordinatorCompletionPlan{
+	loopStops []CoordinatorStopSpec,
+) CoordinatorCompletionPlan {
+	return CoordinatorCompletionPlan{
 		RunStops: loopStops,
-		Snapshot: task.GenerationSnapshot{
+		Snapshot: GenerationSnapshot{
 			LoopRunID:  string(run.ID),
 			Generation: generation,
 			Payload:    GenerationSnapshotPayload{Outputs: outputs},

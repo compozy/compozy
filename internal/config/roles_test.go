@@ -7,37 +7,12 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	speedpkg "github.com/compozy/compozy/internal/speed"
 )
 
 func TestDefaultRolesConfigPreservesRoleBehavior(t *testing.T) {
 	t.Parallel()
-
-	t.Run("Should preserve coordinator defaults", func(t *testing.T) {
-		t.Parallel()
-
-		got := DefaultRolesConfig().Coordinator
-		if got.Enabled {
-			t.Fatal("DefaultRolesConfig().Coordinator.Enabled = true, want false")
-		}
-		if got.Agent != "" {
-			t.Fatalf("DefaultRolesConfig().Coordinator.Agent = %q, want empty", got.Agent)
-		}
-		if got.TTL != 2*time.Hour {
-			t.Fatalf("DefaultRolesConfig().Coordinator.TTL = %s, want 2h", got.TTL)
-		}
-		if got.MaxChildren != 5 {
-			t.Fatalf("DefaultRolesConfig().Coordinator.MaxChildren = %d, want 5", got.MaxChildren)
-		}
-		if got.MaxActiveSessionsPerWorkspace != 5 {
-			t.Fatalf(
-				"DefaultRolesConfig().Coordinator.MaxActiveSessionsPerWorkspace = %d, want 5",
-				got.MaxActiveSessionsPerWorkspace,
-			)
-		}
-	})
 
 	t.Run("Should preserve session-backed role defaults", func(t *testing.T) {
 		t.Parallel()
@@ -63,18 +38,15 @@ func TestDefaultRolesConfigPreservesRoleBehavior(t *testing.T) {
 
 		source := DefaultRolesConfig()
 		source.AutoTitle.FallbackChain = []RoleFallback{{Provider: "primary", Model: "title-model"}}
-		source.Coordinator.FallbackChain = []RoleFallback{{Provider: "backup", Model: "coordinator-model"}}
 		source.AutoTitle.Speed = speedpkg.SpeedFast
 		source.AutoTitle.ACPOptions = []ACPOptionSelection{{ID: "thinking", BoolValue: new(true)}}
 		source.AutoTitle.FallbackChain[0].ACPOptions = []ACPOptionSelection{{ID: "context", ValueID: "1m"}}
 		cloned := CloneRolesConfig(&source)
 		cloned.AutoTitle.FallbackChain[0].Model = "changed-title"
-		cloned.Coordinator.FallbackChain[0].Model = "changed-coordinator"
 		cloned.AutoTitle.Speed = speedpkg.SpeedNormal
 		*cloned.AutoTitle.ACPOptions[0].BoolValue = false
 		cloned.AutoTitle.FallbackChain[0].ACPOptions[0].ValueID = "128k"
 		if source.AutoTitle.FallbackChain[0].Model != "title-model" ||
-			source.Coordinator.FallbackChain[0].Model != "coordinator-model" ||
 			source.AutoTitle.Speed != speedpkg.SpeedFast ||
 			source.AutoTitle.ACPOptions[0].BoolValue == nil || !*source.AutoTitle.ACPOptions[0].BoolValue ||
 			source.AutoTitle.FallbackChain[0].ACPOptions[0].ValueID != "1m" {
@@ -82,23 +54,23 @@ func TestDefaultRolesConfigPreservesRoleBehavior(t *testing.T) {
 		}
 	})
 
-	t.Run("Should clone and validate a coordinator route command", func(t *testing.T) { // UT-002
+	t.Run("Should clone and validate a role route command", func(t *testing.T) { // UT-002
 		t.Parallel()
 
 		const command = "CLAUDE_CONFIG_DIR=/Users/ada/.claude-work claude --acp"
 		source := DefaultRolesConfig()
-		source.Coordinator.FallbackChain = []RoleFallback{{
+		source.AutoTitle.FallbackChain = []RoleFallback{{
 			Provider: "claude", Model: "haiku-4-5", Command: command,
 		}}
 		if err := source.Validate("roles", &Config{}); err != nil {
-			t.Fatalf("Validate(coordinator route command) error = %v", err)
+			t.Fatalf("Validate(role route command) error = %v", err)
 		}
 		cloned := CloneRolesConfig(&source)
-		if got := cloned.Coordinator.FallbackChain[0].Command; got != command {
+		if got := cloned.AutoTitle.FallbackChain[0].Command; got != command {
 			t.Fatalf("cloned route command = %q, want %q", got, command)
 		}
-		cloned.Coordinator.FallbackChain[0].Command = "changed"
-		if got := source.Coordinator.FallbackChain[0].Command; got != command {
+		cloned.AutoTitle.FallbackChain[0].Command = "changed"
+		if got := source.AutoTitle.FallbackChain[0].Command; got != command {
 			t.Fatalf("source route command = %q after clone mutation, want %q", got, command)
 		}
 	})
@@ -106,75 +78,6 @@ func TestDefaultRolesConfigPreservesRoleBehavior(t *testing.T) {
 
 func TestRolesConfigValidateEnforcesBoundsAndRoutes(t *testing.T) {
 	t.Parallel()
-
-	t.Run("Should reject a coordinator TTL below the floor", func(t *testing.T) {
-		t.Parallel()
-
-		cfg := DefaultRolesConfig()
-		cfg.Coordinator.TTL = 30 * time.Second
-		err := cfg.Validate("roles", &Config{})
-		if err == nil || !strings.Contains(err.Error(), "roles.coordinator.ttl") ||
-			!strings.Contains(err.Error(), "1m0s") || !strings.Contains(err.Error(), "24h0m0s") {
-			t.Fatalf("Validate() error = %v, want coordinator TTL path and bounds", err)
-		}
-	})
-
-	t.Run("Should accept both coordinator TTL boundaries", func(t *testing.T) {
-		t.Parallel()
-
-		for _, ttl := range []time.Duration{time.Minute, 24 * time.Hour} {
-			cfg := DefaultRolesConfig()
-			cfg.Coordinator.TTL = ttl
-			if err := cfg.Validate("roles", &Config{}); err != nil {
-				t.Fatalf("Validate(ttl=%s) error = %v", ttl, err)
-			}
-		}
-	})
-
-	t.Run("Should reject a coordinator TTL above the ceiling", func(t *testing.T) {
-		t.Parallel()
-
-		cfg := DefaultRolesConfig()
-		cfg.Coordinator.TTL = 24*time.Hour + time.Second
-		err := cfg.Validate("roles", &Config{})
-		if err == nil || !strings.Contains(err.Error(), "roles.coordinator.ttl") {
-			t.Fatalf("Validate() error = %v, want coordinator TTL error", err)
-		}
-	})
-
-	t.Run("Should reject coordinator child counts outside the safe range", func(t *testing.T) {
-		t.Parallel()
-
-		for _, tc := range []struct {
-			value   int
-			message string
-		}{
-			{value: 0, message: "must be positive"},
-			{value: 6, message: "must be <= 5"},
-		} {
-			cfg := DefaultRolesConfig()
-			cfg.Coordinator.MaxChildren = tc.value
-			err := cfg.Validate("roles", &Config{})
-			if err == nil || !strings.Contains(err.Error(), "roles.coordinator.max_children") ||
-				!strings.Contains(err.Error(), tc.message) {
-				t.Errorf("Validate(max_children=%d) error = %v, want %q", tc.value, err, tc.message)
-			}
-		}
-	})
-
-	t.Run("Should reject non-positive coordinator active session caps", func(t *testing.T) {
-		t.Parallel()
-
-		for _, value := range []int{0, -1} {
-			cfg := DefaultRolesConfig()
-			cfg.Coordinator.MaxActiveSessionsPerWorkspace = value
-			err := cfg.Validate("roles", &Config{})
-			if err == nil || !strings.Contains(err.Error(), "roles.coordinator.max_active_sessions_per_workspace") ||
-				!strings.Contains(err.Error(), "must be positive") {
-				t.Errorf("Validate(max_active_sessions_per_workspace=%d) error = %v, want positive bound", value, err)
-			}
-		}
-	})
 
 	t.Run("Should require a provider for every fallback", func(t *testing.T) {
 		t.Parallel()
@@ -341,10 +244,10 @@ func TestRolesConfigValidateEnforcesBoundsAndRoutes(t *testing.T) {
 	})
 }
 
-func TestLoadAllowsDirectACPCoordinatorWithoutModel(t *testing.T) {
+func TestLoadIgnoresRetiredCoordinatorRoleTable(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should allow a direct ACP coordinator without a model", func(t *testing.T) {
+	t.Run("Should ignore retired roles.coordinator without failing load", func(t *testing.T) {
 		t.Parallel()
 
 		homePaths, err := ResolveHomePathsFrom(filepath.Join(t.TempDir(), "home"))
@@ -354,14 +257,10 @@ func TestLoadAllowsDirectACPCoordinatorWithoutModel(t *testing.T) {
 		if err := EnsureHomeLayout(homePaths); err != nil {
 			t.Fatalf("EnsureHomeLayout() error = %v", err)
 		}
-		writeFile(t, homePaths.ConfigFile, "[roles.coordinator]\nprovider = \"opencode\"\n")
+		writeFile(t, homePaths.ConfigFile, "[roles.coordinator]\nprovider = \"opencode\"\nenabled = true\nttl = \"1h\"\n")
 
-		cfg, err := LoadForHome(homePaths, WithWorkspaceRoot(t.TempDir()))
-		if err != nil {
-			t.Fatalf("LoadForHome() error = %v", err)
-		}
-		if got := cfg.Roles.Coordinator.Model; got != "" {
-			t.Fatalf("LoadForHome() coordinator model = %q, want empty for direct ACP", got)
+		if _, err := LoadForHome(homePaths, WithWorkspaceRoot(t.TempDir())); err != nil {
+			t.Fatalf("LoadForHome() error = %v, want retired roles.coordinator ignored", err)
 		}
 	})
 }
@@ -397,32 +296,6 @@ func TestLoadKeepsPreReleaseFallbackChains(t *testing.T) {
 		if len(chain) != 12 || chain[0].Model != "model-00" || chain[11].Model != "model-11" ||
 			chain[11].Command != "" {
 			t.Fatalf("Roles.AutoTitle.FallbackChain = %#v, want 12 unchanged routes", chain)
-		}
-	})
-}
-
-func TestRolesCoordinatorOverlayDecodesEmbeddedFields(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Should decode shared fields and coordinator extras from one table", func(t *testing.T) {
-		t.Parallel()
-
-		overlay, err := loadConfigOverlayBytes([]byte(`
-[roles.coordinator]
-enabled = true
-model = "model-a"
-ttl = "1h"
-`), "roles.toml")
-		if err != nil {
-			t.Fatalf("loadConfigOverlayBytes() error = %v", err)
-		}
-		cfg := DefaultWithHome(HomePaths{})
-		if err := overlay.Apply(&cfg); err != nil {
-			t.Fatalf("Apply() error = %v", err)
-		}
-		if !cfg.Roles.Coordinator.Enabled || cfg.Roles.Coordinator.Model != "model-a" ||
-			cfg.Roles.Coordinator.TTL != time.Hour {
-			t.Fatalf("Config.Roles.Coordinator = %#v, want enabled/model/ttl overlay", cfg.Roles.Coordinator)
 		}
 	})
 }

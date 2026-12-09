@@ -18,10 +18,6 @@ var ErrCreateScopeConflict = errors.New("session_create_scope_conflict")
 // ErrCoordinatorSessionRetired reports that a historical coordinator session cannot be resumed.
 var ErrCoordinatorSessionRetired = errors.New("coordinator_session_retired")
 
-// Phase 4 flip: set to true when internal/coordinator and coordinator_fallback_test.go /
-// manager_resume_test.go coordinator cases are removed.
-const retireCoordinatorSessions = false
-
 const (
 	sessionDefaultProfileName = "default"
 	coordinatorReadFallback   = "general"
@@ -29,7 +25,7 @@ const (
 
 // ValidateSessionResumable reports whether a persisted session type remains resumable.
 func ValidateSessionResumable(sessionType Type) error {
-	if retireCoordinatorSessions && normalizeSessionType(sessionType) == SessionTypeCoordinator {
+	if normalizeSessionType(sessionType) == SessionTypeCoordinator {
 		return fmt.Errorf(
 			"%w: historical coordinator sessions are read-only after %s",
 			ErrCoordinatorSessionRetired,
@@ -354,15 +350,8 @@ func resolveWorkspaceSessionAgentDefinition(
 	return agentDef, nil
 }
 
-func builtinSessionAgentDef(agentName string, sessionType Type) (compozyconfig.AgentDef, bool) {
+func builtinSessionAgentDef(_ string, sessionType Type) (compozyconfig.AgentDef, bool) {
 	if normalizeSessionType(sessionType) != SessionTypeCoordinator {
-		return compozyconfig.AgentDef{}, false
-	}
-	if !retireCoordinatorSessions {
-		def, ok := compozyconfig.BuiltinAgentDef(agentName)
-		if ok && def.Name == compozyconfig.BuiltinCoordinatorAgentName {
-			return def, true
-		}
 		return compozyconfig.AgentDef{}, false
 	}
 	return builtinCoordinatorReadFallback()

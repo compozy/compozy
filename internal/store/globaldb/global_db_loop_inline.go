@@ -29,7 +29,7 @@ func (g *LoopRepo) CreateInlineLoopRunForStart(
 	if err != nil {
 		return looppkg.Run{}, err
 	}
-	err = g.withTaskImmediateTransaction(ctx, "create inline Loop Run", func(exec taskSQLExecutor) error {
+	err = g.withImmediateTransaction(ctx, "create inline Loop Run", func(exec globalSQLExecutor) error {
 		if err := validateInlineRunOrigin(ctx, exec, normalized); err != nil {
 			return err
 		}
@@ -101,7 +101,7 @@ func (g *LoopRepo) replaceInlineLoopRunTransaction(
 ) (looppkg.InlineReplaceStoreResult, error) {
 	run := *request.Run
 	result := newInlineReplaceStoreResult(request.ExpectedRunID)
-	err := g.withTaskImmediateTransaction(ctx, "replace inline Loop Run", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "replace inline Loop Run", func(exec globalSQLExecutor) error {
 		if err := validateInlineRunOrigin(ctx, exec, run); err != nil {
 			return err
 		}
@@ -120,46 +120,22 @@ func (g *LoopRepo) replaceInlineLoopRunTransaction(
 		cancelRequest := goalCancellationRequest{
 			WorkspaceID: run.WorkspaceID,
 			RunID:       current.ID,
-			Actor:       request.Actor, CanceledAt: request.ReplacedAt,
+			Actor:       request.Actor,
+			CanceledAt:  request.ReplacedAt,
 		}
-		leases, err := cancelGoalCheckpointsWithExecutor(ctx, exec, cancelRequest, false)
+		leases, err := cancelReplacedInlineGoal(ctx, exec, current, cancelRequest)
 		if err != nil {
 			return err
 		}
-		if err := closeCanceledGoalBindings(ctx, exec, cancelRequest); err != nil {
-			return err
-		}
-		if err := compareAndSwapLoopRunStatusWithExecutor(
-			ctx,
-			exec,
-			current.ID,
-			current.Status,
-			looppkg.StatusFailed,
-			looppkg.TransitionCauseGoalReplace,
-			request.ReplacedAt,
-		); err != nil {
-			return err
-		}
 		if err := g.persistStartedLoopRunWithExecutor(
-			ctx,
-			exec,
-			run,
-			inputsJSON,
-			metadataJSON,
+			ctx, exec, run, inputsJSON, metadataJSON,
 		); err != nil {
 			return err
 		}
 		boundSessionID := run.Origin.SessionID
 		if err := enqueueGoalProjectionOutboxForSessionOrigin(
-			ctx,
-			exec,
-			run.Origin.SessionID,
-			run.WorkspaceID,
-			run.ID,
-			&boundSessionID,
-			goal.SessionOutboxCauseReplace,
-			string(run.ID),
-			request.ReplacedAt,
+			ctx, exec, run.Origin.SessionID, run.WorkspaceID, run.ID,
+			&boundSessionID, goal.SessionOutboxCauseReplace, string(run.ID), request.ReplacedAt,
 		); err != nil {
 			return err
 		}
@@ -173,6 +149,28 @@ func (g *LoopRepo) replaceInlineLoopRunTransaction(
 		return looppkg.InlineReplaceStoreResult{}, err
 	}
 	return result, nil
+}
+
+func cancelReplacedInlineGoal(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	current *looppkg.Run,
+	cancelRequest goalCancellationRequest,
+) ([]looppkg.GoalPromptLease, error) {
+	leases, err := cancelGoalCheckpointsWithExecutor(ctx, exec, cancelRequest, false)
+	if err != nil {
+		return nil, err
+	}
+	if err := closeCanceledGoalBindings(ctx, exec, cancelRequest); err != nil {
+		return nil, err
+	}
+	if err := compareAndSwapLoopRunStatusWithExecutor(
+		ctx, exec, current.ID, current.Status,
+		looppkg.StatusFailed, looppkg.TransitionCauseGoalReplace, cancelRequest.CanceledAt,
+	); err != nil {
+		return nil, err
+	}
+	return leases, nil
 }
 
 func newInlineReplaceStoreResult(expectedRunID looppkg.RunID) looppkg.InlineReplaceStoreResult {
@@ -197,7 +195,7 @@ func (g *LoopRepo) ClearInlineGoal(
 		return looppkg.InlineGoalClearStoreResult{}, err
 	}
 	result := looppkg.InlineGoalClearStoreResult{RevokedPromptLeases: make([]looppkg.GoalPromptLease, 0)}
-	err := g.withTaskImmediateTransaction(ctx, "clear inline Goal", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "clear inline Goal", func(exec globalSQLExecutor) error {
 		run, alreadyCleared, err := findNewestSessionGoalWithExecutor(
 			ctx,
 			exec,
@@ -273,7 +271,7 @@ func validateInlineGoalClearRequest(request looppkg.InlineGoalClearStoreRequest)
 
 func findNewestSessionGoalWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	workspaceID looppkg.WorkspaceID,
 	sessionID string,
 ) (*looppkg.Run, bool, error) {
@@ -295,7 +293,7 @@ func findNewestSessionGoalWithExecutor(
 
 func markInlineGoalRunCleared(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	workspaceID looppkg.WorkspaceID,
 	clearedAt time.Time,
@@ -331,7 +329,7 @@ func normalizeInlineLoopRun(run looppkg.Run) (looppkg.Run, []byte, []byte, error
 	return normalized, inputsJSON, metadataJSON, nil
 }
 
-func validateInlineRunOrigin(ctx context.Context, exec taskSQLExecutor, run looppkg.Run) error {
+func validateInlineRunOrigin(ctx context.Context, exec globalSQLExecutor, run looppkg.Run) error {
 	row, err := sqlcgen.New(exec).GetInlineGoalOriginSession(ctx, run.Origin.SessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return inlineOriginReasonError(looppkg.ReasonCodeGoalOriginInvalid, store.ErrSessionNotFound)
@@ -356,7 +354,7 @@ func validateInlineRunOrigin(ctx context.Context, exec taskSQLExecutor, run loop
 
 func findLiveSessionGoalWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	workspaceID looppkg.WorkspaceID,
 	sessionID string,
 ) (*looppkg.Run, error) {
@@ -396,7 +394,7 @@ func goalReplaceRequiredError(active looppkg.Run) error {
 
 func mapInlineStartPersistError(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 	cause error,
 ) error {

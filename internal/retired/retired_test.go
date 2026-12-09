@@ -149,7 +149,10 @@ func TestLookup(t *testing.T) {
 
 		replacement, found := LookupConfigPath([]string{"task", "orchestration", "max_active_runs_per_workspace"})
 		if !found || replacement != LoopsMaxActiveExecutionsConfigPath {
-			t.Fatalf("LookupConfigPath(cap) = (%q, %v), want (%q, true)", replacement, found, LoopsMaxActiveExecutionsConfigPath)
+			t.Fatalf(
+				"LookupConfigPath(cap) = (%q, %v), want (%q, true)",
+				replacement, found, LoopsMaxActiveExecutionsConfigPath,
+			)
 		}
 		if _, found := LookupConfigPath([]string{"roles", "auto_title"}); found {
 			t.Fatal("LookupConfigPath(roles.auto_title) = true, want false")

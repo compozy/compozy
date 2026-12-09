@@ -71,7 +71,7 @@ func renderSessionToon(info *SessionRecord) (string, error) {
 		"attached_to",
 		"attach_expires_at",
 		"stop_reason",
-		taskFailureKindKey,
+		cliFailureKindKey,
 		"failure_summary",
 		"crash_bundle_path",
 		"acp_session_id",
@@ -236,7 +236,7 @@ func sessionApprovalBundle(sessionID string, record SessionApprovalRecord) outpu
 		human: func() (string, error) {
 			return renderHumanSection("Session Approval", []keyValue{
 				{Label: sessionSessionValue, Value: stringOrDash(payload.SessionID)},
-				{Label: taskOutcomeValue, Value: stringOrDash(payload.Outcome)},
+				{Label: cliOutcomeValue, Value: stringOrDash(payload.Outcome)},
 				{Label: "Request", Value: stringOrDash(payload.RequestID)},
 				{Label: "Decision", Value: stringOrDash(payload.Decision)},
 				{Label: "Resolved Decision", Value: stringOrDash(payload.ResolvedDecision)},

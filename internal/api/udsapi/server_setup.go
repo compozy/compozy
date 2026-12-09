@@ -77,8 +77,6 @@ func (s *Server) validateRequired() error {
 	switch {
 	case s.sessions == nil:
 		return ErrSessionManagerRequired
-	case s.tasks == nil:
-		return ErrTaskServiceRequired
 	case s.observer == nil:
 		return ErrObserverRequired
 	case s.workspaces == nil:

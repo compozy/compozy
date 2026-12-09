@@ -12,14 +12,13 @@ import (
 	automationpkg "github.com/compozy/compozy/internal/automation"
 
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 	observepkg "github.com/compozy/compozy/internal/observe"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 	skillspkg "github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
-
-	taskpkg "github.com/compozy/compozy/internal/task"
 
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -88,19 +87,11 @@ const hostAPIResourceSessionContextKey hostAPIContextKey = "extension.host_api.r
 // HostAPIOption customizes a HostAPIHandler.
 type HostAPIOption func(*HostAPIHandler)
 
-// HostAPITaskCatalogFilterMapper applies API-owned task catalog filter semantics.
-type HostAPITaskCatalogFilterMapper func(
-	query *taskpkg.CatalogQuery,
-	includeLoop bool,
-	loopRunID string,
-)
-
 // HostAPIHandler handles extension -> Compozy Host API JSON-RPC requests.
 type HostAPIHandler struct {
 	sessions         hostAPISessionManager
 	automation       HostAPIAutomationManager
-	tasks            hostAPITaskManager
-	taskFilters      HostAPITaskCatalogFilterMapper
+	loopExecutions   execution.Reader
 	observer         hostAPIObserver
 	skills           hostAPISkillsRegistry
 	modelCatalog     hostAPIModelCatalogService
@@ -194,12 +185,6 @@ type hostAPIPendingInputSessionManager interface {
 type hostAPIObserver interface {
 	Health(ctx context.Context) (observepkg.Health, error)
 	QueryEvents(ctx context.Context, query store.EventSummaryQuery) ([]store.EventSummary, error)
-	QueryTaskDashboard(ctx context.Context, query observepkg.TaskDashboardQuery) (observepkg.TaskDashboardView, error)
-	QueryTaskInbox(
-		ctx context.Context,
-		query observepkg.TaskInboxQuery,
-		actor taskpkg.ActorIdentity,
-	) (observepkg.TaskInboxView, error)
 }
 
 // HostAPIAutomationManager is the automation surface exposed to the extension Host API.
@@ -231,80 +216,6 @@ type HostAPIAutomationManager interface {
 		ctx context.Context,
 		request automationpkg.ExtensionTriggerRequest,
 	) (automationpkg.TriggerResult, error)
-}
-
-type hostAPITaskManager interface {
-	ListTaskCatalog(
-		ctx context.Context,
-		query taskpkg.CatalogQuery,
-		actor taskpkg.ActorContext,
-	) (taskpkg.CatalogPage, error)
-	GetTask(ctx context.Context, id string, actor taskpkg.ActorContext) (*taskpkg.View, error)
-	Timeline(
-		ctx context.Context,
-		taskID string,
-		query taskpkg.TimelineQuery,
-		actor taskpkg.ActorContext,
-	) ([]taskpkg.TimelineItem, error)
-	Tree(ctx context.Context, taskID string, actor taskpkg.ActorContext) (*taskpkg.TreeView, error)
-	RunDetail(ctx context.Context, runID string, actor taskpkg.ActorContext) (*taskpkg.RunDetailView, error)
-	ReadTaskRunResult(
-		ctx context.Context,
-		runID string,
-		offset int64,
-		limit int64,
-		actor taskpkg.ActorContext,
-	) (taskpkg.RunResultPage, error)
-	ListTaskRuns(
-		ctx context.Context,
-		taskID string,
-		query taskpkg.RunQuery,
-		actor taskpkg.ActorContext,
-	) ([]taskpkg.Run, error)
-	CreateTask(ctx context.Context, spec taskpkg.CreateTask, actor taskpkg.ActorContext) (*taskpkg.Task, error)
-	UpdateTask(
-		ctx context.Context,
-		id string,
-		patch taskpkg.Patch,
-		actor taskpkg.ActorContext,
-	) (*taskpkg.Task, error)
-	CancelTask(
-		ctx context.Context,
-		id string,
-		req taskpkg.CancelTask,
-		actor taskpkg.ActorContext,
-	) (*taskpkg.Task, error)
-	EnqueueRun(ctx context.Context, spec taskpkg.EnqueueRun, actor taskpkg.ActorContext) (*taskpkg.Run, error)
-	StartRun(
-		ctx context.Context,
-		runID string,
-		req taskpkg.StartRun,
-		actor taskpkg.ActorContext,
-	) (*taskpkg.Run, error)
-	AttachRunSession(
-		ctx context.Context,
-		runID string,
-		sessionID string,
-		actor taskpkg.ActorContext,
-	) (*taskpkg.Run, error)
-	CompleteRun(
-		ctx context.Context,
-		runID string,
-		result taskpkg.RunResult,
-		actor taskpkg.ActorContext,
-	) (*taskpkg.Run, error)
-	FailRun(
-		ctx context.Context,
-		runID string,
-		failure taskpkg.RunFailure,
-		actor taskpkg.ActorContext,
-	) (*taskpkg.Run, error)
-	CancelRun(
-		ctx context.Context,
-		runID string,
-		req taskpkg.CancelRun,
-		actor taskpkg.ActorContext,
-	) (*taskpkg.Run, error)
 }
 
 type hostAPISkillsRegistry interface {

@@ -40,10 +40,7 @@ func (d *Daemon) nativeToolsDeps(
 		MarketplaceCatalog:      state.deps.MarketplaceCatalog,
 		Settings:                func() core.SettingsService { return state.deps.Settings },
 
-		Tasks:            state.deps.Tasks,
-		TaskDesignations: state.registry,
-		TaskClaimHandoff: taskClaimHandoffForState(state),
-		Roles:            roleResolverForState(state),
+		Roles: roleResolverForState(state),
 
 		Remote:          state.deps.Remote,
 		Account:         state.deps.Account,

@@ -10,7 +10,6 @@ import (
 
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // ImportRunHistory atomically imports one already-executed Loop run together with its
@@ -26,7 +25,7 @@ func (g *LoopRepo) ImportRunHistory(ctx context.Context, command *looppkg.RunHis
 	if err != nil {
 		return err
 	}
-	return g.withTaskImmediateTransaction(ctx, "import loop run history", func(exec taskSQLExecutor) error {
+	return g.withImmediateTransaction(ctx, "import loop run history", func(exec globalSQLExecutor) error {
 		if err := insertLoopRunHistoryRecord(ctx, exec, &prepared); err != nil {
 			return err
 		}
@@ -55,7 +54,7 @@ func (g *LoopRepo) ImportRunHistoryBatch(ctx context.Context, commands []*looppk
 		}
 		prepared = append(prepared, item)
 	}
-	return g.withTaskImmediateTransaction(ctx, "import loop run history batch", func(exec taskSQLExecutor) error {
+	return g.withImmediateTransaction(ctx, "import loop run history batch", func(exec globalSQLExecutor) error {
 		for index := range prepared {
 			if err := insertLoopRunHistoryRecord(ctx, exec, &prepared[index]); err != nil {
 				return err
@@ -112,7 +111,7 @@ func (g *LoopRepo) DeleteRunHistory(
 	if trimmedRun == "" {
 		return fmt.Errorf("%w: workspace_id and run id are required", looppkg.ErrValidation)
 	}
-	return g.withTaskImmediateTransaction(ctx, "delete loop run history", func(exec taskSQLExecutor) error {
+	return g.withImmediateTransaction(ctx, "delete loop run history", func(exec globalSQLExecutor) error {
 		var historical int64
 		if err := exec.QueryRowContext(
 			ctx,
@@ -152,7 +151,7 @@ func (g *LoopRepo) DeleteRunHistory(
 
 func insertLoopRunHistoryRecord(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	prepared *preparedLoopRunHistoryImport,
 ) error {
 	run := prepared.snapshot.Run
@@ -164,7 +163,7 @@ func insertLoopRunHistoryRecord(
 
 func importLoopRunHistoryLedger(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	snapshot *looppkg.RunHistorySnapshot,
 ) error {
 	run := snapshot.Run
@@ -201,7 +200,7 @@ func importLoopRunHistoryLedger(
 
 func importLoopHistoryGoalTurns(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 	turns []looppkg.RunHistoryGoalTurn,
 ) error {
@@ -250,25 +249,25 @@ func importLoopHistoryGoalTurns(
 
 func validateLoopHistoryReferences(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 	outputs []looppkg.GenerationOutput,
 ) error {
 	for _, output := range outputs {
-		if output.TaskRunID != "" {
+		if output.ExecutionID != "" {
 			var workspaceID string
 			err := exec.QueryRowContext(
 				ctx,
-				`SELECT workspace_id FROM task_runs WHERE id = ?`,
-				output.TaskRunID,
+				`SELECT workspace_id FROM loop_executions WHERE id = ?`,
+				output.ExecutionID,
 			).Scan(&workspaceID)
 			if err != nil {
-				return fmt.Errorf("store: inspect output %q task run %q: %w", output.NodeID, output.TaskRunID, err)
+				return fmt.Errorf("store: inspect output %q execution %q: %w", output.NodeID, output.ExecutionID, err)
 			}
 			if workspaceID != string(run.WorkspaceID) {
 				return fmt.Errorf(
-					"%w: output %q task run %q is not owned by workspace %q",
-					looppkg.ErrValidation, output.NodeID, output.TaskRunID, run.WorkspaceID,
+					"%w: output %q execution %q is not owned by workspace %q",
+					looppkg.ErrValidation, output.NodeID, output.ExecutionID, run.WorkspaceID,
 				)
 			}
 		}
@@ -298,7 +297,7 @@ func validateLoopHistoryReferences(
 	return nil
 }
 
-func validateLoopHistoryParent(ctx context.Context, exec taskSQLExecutor, run looppkg.Run) error {
+func validateLoopHistoryParent(ctx context.Context, exec globalSQLExecutor, run looppkg.Run) error {
 	parentID := strings.TrimSpace(string(run.ParentLoopRunID))
 	if parentID == "" {
 		return nil
@@ -325,7 +324,7 @@ func validateLoopHistoryParent(ctx context.Context, exec taskSQLExecutor, run lo
 
 func importLoopHistoryGeneration(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	finalizer *looppkg.StoreFinalizer,
 	run looppkg.Run,
 	generation looppkg.RunHistoryGeneration,
@@ -344,7 +343,7 @@ func importLoopHistoryGeneration(
 		Waits:       generation.Waits,
 		Requests:    generation.Requests,
 	}
-	if err := finalizer.WriteGenerationSnapshot(ctx, exec, taskpkg.GenerationSnapshot{
+	if err := finalizer.WriteGenerationSnapshot(ctx, exec, looppkg.GenerationSnapshot{
 		LoopRunID: string(run.ID), Generation: number, Payload: payload,
 	}); err != nil {
 		return err
@@ -361,7 +360,7 @@ func importLoopHistoryGeneration(
 
 func importLoopHistoryEvents(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	run looppkg.Run,
 	events []looppkg.RunHistoryEvent,
 ) error {

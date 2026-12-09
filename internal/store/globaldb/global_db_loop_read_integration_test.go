@@ -24,14 +24,14 @@ func TestGlobalDBLoopReadServiceIntegration(t *testing.T) {
 	// Owner: durable Loop read model; canonical read integration suite.
 	t.Run("Should expose a live lease before the first coordinator completes", func(t *testing.T) {
 		t.Parallel()
-		db, key, taskID, now := seedGoalTurnRuntime(t, "run-work-evidence")
+		db, key, execID, now := seedGoalTurnRuntime(t, "run-work-evidence")
 		ctx := testutil.Context(t)
 		until := now.Add(time.Minute)
 		if _, err := db.db.ExecContext(
 			ctx,
-			`UPDATE task_runs SET status = 'running', ended_at = NULL, lease_until = ? WHERE id = ?`,
+			`UPDATE loop_executions SET status = 'running', ended_at = NULL, lease_until = ? WHERE id = ?`,
 			store.FormatTimestamp(until),
-			taskID,
+			execID,
 		); err != nil {
 			t.Fatal(err)
 		}

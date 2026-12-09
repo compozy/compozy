@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	looppkg "github.com/compozy/compozy/internal/loop"
-	taskpkg "github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 type loopGoalRunActivator struct {
@@ -15,27 +15,31 @@ type loopGoalRunActivator struct {
 
 var _ looppkg.GoalRunActivator = loopGoalRunActivator{}
 
-func (a loopGoalRunActivator) ActivateGoalRun(ctx context.Context, run taskpkg.Run) {
-	if a.state == nil || a.state.tasks == nil {
-		a.logUnavailable(run, "task runtime is unavailable")
+func (a loopGoalRunActivator) ActivateGoalRun(ctx context.Context, exec execution.Execution) {
+	if a.state == nil || a.state.loops == nil {
+		a.logUnavailable(&exec, "Loop runtime is unavailable")
 		return
 	}
-	dispatcher := a.state.tasks.activation.Load()
+	dispatcher := a.state.loops.activation.Load()
 	if dispatcher == nil {
-		a.logUnavailable(run, "activation dispatcher is unavailable")
+		a.logUnavailable(&exec, "activation dispatcher is unavailable")
 		return
 	}
-	dispatcher.OnTaskRunEnqueued(ctx, activationDispatchPayload(run))
+	dispatcher.ActivateExecution(ctx, &exec)
 }
 
-func (a loopGoalRunActivator) logUnavailable(run taskpkg.Run, reason string) {
+func (a loopGoalRunActivator) logUnavailable(exec *execution.Execution, reason string) {
 	logger := slog.Default()
 	if a.state != nil && a.state.logger != nil {
 		logger = a.state.logger
 	}
+	executionID := ""
+	if exec != nil {
+		executionID = strings.TrimSpace(exec.ID)
+	}
 	logger.Error(
 		"daemon: committed Goal successor could not enter activation dispatcher",
 		"reason", strings.TrimSpace(reason),
-		daemonLogRunIDKey, strings.TrimSpace(run.ID),
+		daemonExecutionIDKey, executionID,
 	)
 }

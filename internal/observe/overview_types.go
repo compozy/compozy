@@ -4,24 +4,16 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 const (
-	// OverviewAttentionKindApproval marks items waiting for an approval decision.
-	OverviewAttentionKindApproval = "approval"
 	// OverviewAttentionKindNeedsInput marks items escalated for operator attention.
 	OverviewAttentionKindNeedsInput = "needs_input"
 	// OverviewAttentionKindFailure marks items whose latest execution failed.
 	OverviewAttentionKindFailure = "failure"
 
-	// OverviewActionApprove approves an approval-gated task.
-	OverviewActionApprove = "approve"
-	// OverviewActionReject rejects an approval-gated task.
-	OverviewActionReject = "reject"
-	// OverviewActionRetry retries the failed run behind an attention item.
-	OverviewActionRetry = "retry"
 	// OverviewActionOpen opens the attention item's owning entity.
 	OverviewActionOpen = "open"
 )
@@ -31,8 +23,6 @@ const (
 	overviewPulseWindowDays   = 14
 	overviewShareWindowDays   = 30
 	overviewShareMaxAgents    = 4
-	overviewAttentionScan     = 50
-	overviewAttentionItemCap  = 12
 	overviewDefaultUsageDays  = 30
 )
 
@@ -43,9 +33,9 @@ type OverviewQuery struct {
 	ReadScope                store.ReadScope
 	WorkspaceID              string
 	WorkspaceIDs             []string
-	TaskScope                taskpkg.CatalogScope
+	AllWorkspaces            bool
 	UsageWindowDays          int
-	Actor                    taskpkg.ActorIdentity
+	Actor                    actor.Identity
 }
 
 // Validate normalizes the usage window and rejects unsupported values.
@@ -72,15 +62,15 @@ func ValidateUsageWindowDays(days int) error {
 
 // OverviewView is the composed home overview read model.
 type OverviewView struct {
-	GeneratedAt time.Time
-	Attention   OverviewAttention
-	Today       OverviewToday
-	Outcomes    OverviewOutcomes
-	Usage       OverviewUsage
-	Pulse       OverviewPulse
-
-	System    OverviewSystem
-	Freshness TaskDashboardFreshness
+	GeneratedAt    time.Time
+	Attention      OverviewAttention
+	Today          OverviewToday
+	Outcomes       OverviewOutcomes
+	Usage          OverviewUsage
+	Pulse          OverviewPulse
+	System         OverviewSystem
+	Freshness      OverviewFreshness
+	SchedulerPause SchedulerPauseHealth
 }
 
 // OverviewAttention lists everything currently waiting on the user.
@@ -98,8 +88,8 @@ type OverviewAttentionItem struct {
 	Kind           string
 	Title          string
 	Detail         string
-	TaskID         string
-	RunID          string
+	LoopRunID      string
+	ExecutionID    string
 	SessionID      string
 	OccurredAt     time.Time
 	Actions        []string
@@ -107,12 +97,12 @@ type OverviewAttentionItem struct {
 
 // OverviewToday summarizes today's terminal work.
 type OverviewToday struct {
-	RunsCompleted int
-	RunsFailed    int
-	TasksClosed   int
+	RunsCompleted    int
+	RunsFailed       int
+	SessionsFinished int
 }
 
-// OverviewOutcomes summarizes terminal run outcomes across the fixed window.
+// OverviewOutcomes summarizes terminal Loop execution outcomes across the fixed window.
 type OverviewOutcomes struct {
 	WindowDays int
 	Days       []store.TaskRunOutcomeDay

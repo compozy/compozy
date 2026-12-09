@@ -6,22 +6,23 @@ import (
 	"fmt"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
 	storepkg "github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 // resumeConfirmedDeadAction leaves supervised stops to their receipt owner and resumes confirmed interruptions.
 func (r *loopActionRuntime) resumeConfirmedDeadAction(
 	ctx context.Context,
-	run taskpkg.Run,
-	actor taskpkg.ActorContext,
+	exec *execution.Execution,
+	actor actorpkg.Context,
 	workspaceID looppkg.WorkspaceID,
 	sessionID string,
 	deathStreakLimit int,
 ) (bool, error) {
-	if r == nil || r.sessions == nil || strings.TrimSpace(sessionID) == "" {
+	if r == nil || exec == nil || r.sessions == nil || strings.TrimSpace(sessionID) == "" {
 		return false, nil
 	}
 	sessionID = strings.TrimSpace(sessionID)
@@ -56,8 +57,8 @@ func (r *loopActionRuntime) resumeConfirmedDeadAction(
 	if !ok {
 		return false, fmt.Errorf("daemon: Loop store does not support confirmed-death continuation")
 	}
-	request, err := looppkg.DeadNodeResumeRequestForTaskRun(
-		run,
+	request, err := looppkg.DeadNodeResumeRequestForExecution(
+		*exec,
 		workspaceID,
 		sessionID,
 		checkpoint,
@@ -76,9 +77,9 @@ func (r *loopActionRuntime) resumeConfirmedDeadAction(
 	if result.Continued {
 		r.logger.Info(
 			"daemon: resumed confirmed-dead Loop action",
-			"loop_run_id", run.LoopRunID,
-			"task_run_id", run.ID,
-			"continuation_task_run_id", result.Run.ID,
+			daemonLoopRunIDKey, exec.LoopRunID,
+			daemonExecutionIDKey, exec.ID,
+			"continuation_execution_id", result.Execution.ID,
 			"issued_epoch", result.IssuedEpoch,
 			"replay", result.Replay,
 		)
@@ -113,24 +114,25 @@ func confirmedLoopActionDeathCause(info *session.Info) string {
 
 // recoverInterruptedRuns fences Loop cells before generic boot lease recovery can requeue their old attempts.
 // The Loop store remains the sole owner of continuation identities and its death-streak breaker.
-func (r *loopActionRuntime) recoverInterruptedRuns(ctx context.Context, actor taskpkg.ActorContext) error {
-	runs, err := r.store.ListTaskRunsByStatus(ctx, []taskpkg.RunStatus{
-		taskpkg.TaskRunStatusClaimed, taskpkg.TaskRunStatusStarting, taskpkg.TaskRunStatusRunning,
+func (r *loopActionRuntime) recoverInterruptedRuns(ctx context.Context, actor actorpkg.Context) error {
+	executions, err := r.store.ListExecutionsByStatus(ctx, []execution.Status{
+		execution.StatusClaimed, execution.StatusStarting, execution.StatusRunning,
 	})
 	if err != nil {
 		return err
 	}
 	var errs []error
-	for _, run := range runs {
+	for idx := range executions {
+		exec := &executions[idx]
 		if err := ctx.Err(); err != nil {
 			return errors.Join(append(errs, err)...)
 		}
-		if run.LoopRunID == "" || run.SessionID == "" {
+		if exec.LoopRunID == "" || exec.SessionID == "" {
 			continue
 		}
-		if err := r.recoverInterruptedRun(ctx, run, actor); err != nil &&
+		if err := r.recoverInterruptedRun(ctx, exec, actor); err != nil &&
 			!errors.Is(err, session.ErrSessionNotFound) {
-			errs = append(errs, fmt.Errorf("daemon: recover interrupted Loop run %q: %w", run.ID, err))
+			errs = append(errs, fmt.Errorf("daemon: recover interrupted Loop execution %q: %w", exec.ID, err))
 		}
 	}
 	return errors.Join(errs...)
@@ -138,42 +140,42 @@ func (r *loopActionRuntime) recoverInterruptedRuns(ctx context.Context, actor ta
 
 func (r *loopActionRuntime) recoverInterruptedRun(
 	ctx context.Context,
-	run taskpkg.Run,
-	actor taskpkg.ActorContext,
+	exec *execution.Execution,
+	actor actorpkg.Context,
 ) error {
-	info, err := r.sessions.Status(ctx, run.SessionID)
+	info, err := r.sessions.Status(ctx, exec.SessionID)
 	if err != nil {
 		return err
 	}
 	if info == nil || info.State != session.StateStopped || info.StopReason != storepkg.StopShutdown {
 		return nil
 	}
-	limit, err := r.actionDeathStreakLimitForRun(ctx, run)
+	limit, err := r.actionDeathStreakLimitForRun(ctx, exec)
 	if err != nil {
 		return err
 	}
 	handled, err := r.resumeConfirmedDeadAction(
 		ctx,
-		run,
+		exec,
 		actor,
 		looppkg.WorkspaceID(info.WorkspaceID),
-		run.SessionID,
+		exec.SessionID,
 		limit,
 	)
 	if err != nil && !errors.Is(err, session.ErrRestartContinuationSkipped) {
 		return err
 	}
 	if !handled {
-		return r.pauseInterruptedRun(ctx, run, actor, info.WorkspaceID, limit)
+		return r.pauseInterruptedRun(ctx, exec, actor, info.WorkspaceID, limit)
 	}
 	return nil
 }
 
 func (r *loopActionRuntime) pauseInterruptedRun(
-	ctx context.Context, run taskpkg.Run, actor taskpkg.ActorContext, workspaceID string, limit int,
+	ctx context.Context, exec *execution.Execution, actor actorpkg.Context, workspaceID string, limit int,
 ) error {
-	request, err := looppkg.DeadNodeResumeRequestForTaskRun(run, looppkg.WorkspaceID(workspaceID),
-		run.SessionID, nil, limit, "Restart continuation requires review.", actor, r.now().UTC())
+	request, err := looppkg.DeadNodeResumeRequestForExecution(*exec, looppkg.WorkspaceID(workspaceID),
+		exec.SessionID, nil, limit, "Restart continuation requires review.", actor, r.now().UTC())
 	if err != nil {
 		return err
 	}

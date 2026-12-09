@@ -1214,7 +1214,7 @@ func TestGlobalDBSessionCascadeMigration(t *testing.T) {
 				return time.Date(2026, 7, 14, 12, 0, 0, 0, time.UTC)
 			},
 		}
-		prefixGlobalDB.initializeRepositories(openConfig{})
+		prefixGlobalDB.initializeRepositories(&openConfig{})
 		targetID := "sess-v2-upgrade-target"
 		survivorID := "sess-v2-upgrade-survivor"
 		seedSessionDeletePrefixRows(t, prefixGlobalDB, targetID)
@@ -1851,7 +1851,7 @@ func TestGlobalDBUserFolderMigration(t *testing.T) {
 			path: path,
 			now:  func() time.Time { return time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC) },
 		}
-		old.initializeRepositories(openConfig{})
+		old.initializeRepositories(&openConfig{})
 		ctx := t.Context()
 		workspace := registerPrefixWorkspace(t, raw, "preserved", t.TempDir())
 		scope := store.SessionLayoutScope{ProfileID: store.DefaultProfileID, WorkspaceID: workspace}

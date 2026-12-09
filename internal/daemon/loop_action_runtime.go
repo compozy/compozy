@@ -10,41 +10,55 @@ import (
 	"sync/atomic"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
-	taskpkg "github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 const (
 	loopActionRuntimeActorRef       = "loop-action"
 	loopActionRuntimeOriginRef      = "daemon.loop-action"
 	loopActionHeartbeatMaxInterval  = 5 * time.Minute
-	loopActionRuntimeReasonEnqueued = "task_run_enqueued"
+	loopActionRuntimeReasonEnqueued = "loop_execution_enqueued"
 	loopActionRuntimeReasonRecover  = "recovery"
 	loopActionRuntimeReasonKey      = "reason"
 )
 
-type loopActionTaskManager interface {
-	ReserveRunLeaseSettlement(context.Context, string, string, time.Time, taskpkg.ActorContext) (func(), error)
-	ClaimNextRun(context.Context, taskpkg.ClaimCriteria, taskpkg.ActorContext) (*taskpkg.ClaimResult, error)
-	HeartbeatRunLease(context.Context, taskpkg.LeaseHeartbeat, taskpkg.ActorContext) (*taskpkg.Run, error)
-	BindLeasedRunSession(context.Context, taskpkg.LeaseSessionBinding, taskpkg.ActorContext) (*taskpkg.Run, error)
-	CompleteRunLease(context.Context, taskpkg.LeaseCompletion, taskpkg.ActorContext) (*taskpkg.Run, error)
-	FailRunLease(context.Context, taskpkg.LeaseFailure, taskpkg.ActorContext) (*taskpkg.Run, error)
+type loopActionExecutionService interface {
+	Claim(context.Context, execution.ClaimRequest, actorpkg.Context) (*execution.Claim, error)
+	StartAction(context.Context, execution.Fence, actorpkg.Context) (execution.Lease, error)
+	BindSession(context.Context, execution.Fence, string) error
+	Heartbeat(context.Context, execution.Fence, execution.Usage) (execution.Lease, error)
+	ReserveSettlement(context.Context, execution.Fence, time.Time, actorpkg.Context) (func(), error)
+	Complete(context.Context, execution.Fence, execution.Completion, actorpkg.Context) (*execution.TerminalState, error)
+	Fail(context.Context, execution.Fence, execution.Failure, actorpkg.Context) (*execution.TerminalState, error)
+}
+
+var _ loopActionExecutionService = (*execution.Service)(nil)
+
+type loopActionRuntimeStore interface {
+	GetExecution(context.Context, string) (execution.Execution, error)
+	ListExecutionsByStatus(context.Context, []execution.Status) ([]execution.Execution, error)
 }
 
 type loopActionRunner interface {
-	ExecuteActionRun(context.Context, taskpkg.Run, taskpkg.ActorContext) (taskpkg.RunResult, error)
-	ActionRunTimeout(context.Context, taskpkg.Run) (time.Duration, bool, error)
+	ExecuteActionRun(context.Context, execution.Execution, actorpkg.Context) (execution.ActionResult, error)
+	ActionRunTimeout(context.Context, execution.Execution) (time.Duration, bool, error)
+}
+
+type claimedLoopAction struct {
+	exec  execution.Execution
+	fence execution.Fence
 }
 
 type loopActionRuntime struct {
-	manager  loopActionTaskManager
-	store    taskStore
-	runner   loopActionRunner
-	sessions loopActionSessionStatus
-	logger   *slog.Logger
-	now      func() time.Time
+	executions loopActionExecutionService
+	store      loopActionRuntimeStore
+	runner     loopActionRunner
+	sessions   loopActionSessionStatus
+	logger     *slog.Logger
+	now        func() time.Time
 
 	root                      context.Context
 	cancel                    context.CancelFunc
@@ -58,23 +72,23 @@ type loopActionRuntime struct {
 	persistenceAttemptTimeout time.Duration
 }
 
-var _ taskRunEnqueuedObserver = (*loopActionRuntime)(nil)
+var _ loopExecutionEnqueuedObserver = (*loopActionRuntime)(nil)
 
 const loopActionConcurrencyLimit = 64
 
 func newLoopActionRuntime(
-	manager loopActionTaskManager,
-	store taskStore,
+	store loopActionRuntimeStore,
 	runner loopActionRunner,
 	sessions loopActionSessionStatus,
 	logger *slog.Logger,
 	now func() time.Time,
+	executions loopActionExecutionService,
 ) (*loopActionRuntime, error) {
-	if manager == nil {
-		return nil, errors.New("daemon: loop action runtime requires task manager")
+	if executions == nil {
+		return nil, errors.New("daemon: loop action runtime requires execution service")
 	}
 	if store == nil {
-		return nil, errors.New("daemon: loop action runtime requires task store")
+		return nil, errors.New("daemon: loop action runtime requires execution store")
 	}
 	if runner == nil {
 		return nil, errors.New("daemon: loop action runtime requires coordinator runner")
@@ -87,7 +101,7 @@ func newLoopActionRuntime(
 	}
 	root, cancel := context.WithCancel(context.Background())
 	return &loopActionRuntime{
-		manager:              manager,
+		executions:           executions,
 		store:                store,
 		runner:               runner,
 		sessions:             sessions,
@@ -102,67 +116,61 @@ func newLoopActionRuntime(
 	}, nil
 }
 
-func (r *loopActionRuntime) OnTaskRunEnqueued(
+func (r *loopActionRuntime) OnLoopExecutionEnqueued(
 	ctx context.Context,
-	payload hookspkg.TaskRunEnqueuedPayload,
-) {
+	payload hookspkg.LoopExecutionEnqueuedPayload,
+) error {
 	if r == nil {
-		return
+		return nil
 	}
-	ctx, cancel := taskRunActivationContext(ctx)
+	actCtx, cancel := loopExecutionActivationContext(ctx)
 	defer cancel()
-	runID := strings.TrimSpace(payload.RunID)
-	if runID == "" {
-		r.logError("daemon: loop action enqueue payload missing run id", nil, payload)
-		return
+	executionID := strings.TrimSpace(payload.ExecutionID)
+	if executionID == "" {
+		r.logError("daemon: loop action enqueue payload missing execution id", nil, &payload)
+		return nil
 	}
-	run, err := r.store.GetTaskRun(ctx, runID)
+	exec, err := r.store.GetExecution(actCtx, executionID)
 	if err != nil {
-		r.logError("daemon: load loop action run", err, payload)
-		return
+		r.logError("daemon: load loop action execution", err, &payload)
+		return err
 	}
-	taskRecord, err := r.store.GetTask(ctx, run.TaskID)
-	if err != nil {
-		r.logError("daemon: load loop action task", err, payload)
-		return
-	}
-	r.startQueuedRun(ctx, taskRecord, run, loopActionRuntimeReasonEnqueued, payload)
+	r.startQueuedRun(actCtx, &exec, loopActionRuntimeReasonEnqueued, &payload)
+	return nil
 }
 
 func (r *loopActionRuntime) Recover(ctx context.Context) {
-	if r == nil {
+	if r == nil || ctx == nil {
 		return
 	}
-	if ctx == nil {
-		return
-	}
-	runs, err := r.store.ListTaskRunsByStatus(ctx, []taskpkg.RunStatus{taskpkg.TaskRunStatusQueued})
+	executions, err := r.store.ListExecutionsByStatus(ctx, []execution.Status{execution.StatusQueued})
 	if err != nil {
-		r.logError("daemon: list queued loop action runs", err, hookspkg.TaskRunEnqueuedPayload{})
+		r.logError("daemon: list queued loop action executions", err, nil)
 		return
 	}
-	for _, run := range runs {
-		if !isQueuedLoopActionRun(run) {
+	for idx := range executions {
+		exec := &executions[idx]
+		if !isQueuedLoopActionExecution(exec) {
 			continue
 		}
-		taskRecord, err := r.store.GetTask(ctx, run.TaskID)
-		if err != nil {
-			r.logError("daemon: load loop action recovery task", err, loopActionPayload(run))
-			continue
-		}
-		r.startQueuedRun(ctx, taskRecord, run, loopActionRuntimeReasonRecover, loopActionPayload(run))
+		payload := loopActionPayload(exec)
+		r.startQueuedRun(ctx, exec, loopActionRuntimeReasonRecover, &payload)
 	}
 }
 
 func (r *loopActionRuntime) startQueuedRun(
 	ctx context.Context,
-	taskRecord taskpkg.Task,
-	run taskpkg.Run,
+	exec *execution.Execution,
 	reason string,
-	payload hookspkg.TaskRunEnqueuedPayload,
+	payload *hookspkg.LoopExecutionEnqueuedPayload,
 ) {
-	if r == nil {
+	if r == nil || exec == nil {
 		return
+	}
+	snapshot := *exec
+	var payloadCopy hookspkg.LoopExecutionEnqueuedPayload
+	if payload != nil {
+		payloadCopy = *payload
 	}
 	r.spawnMu.Lock()
 	defer r.spawnMu.Unlock()
@@ -174,90 +182,105 @@ func (r *loopActionRuntime) startQueuedRun(
 		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		stop := context.AfterFunc(r.root, cancel)
 		defer func() { stop(); cancel() }()
-		if err := r.executeStartedRun(runCtx, taskRecord, run, reason); err != nil &&
+		if err := r.executeStartedRun(runCtx, &snapshot, reason); err != nil &&
 			!errors.Is(err, context.Canceled) {
-			r.logError("daemon: execute loop action run", err, payload)
+			r.logError("daemon: execute loop action run", err, &payloadCopy)
 		}
 	})
 }
 
 func (r *loopActionRuntime) executeQueuedRun(
 	ctx context.Context,
-	taskRecord taskpkg.Task,
-	run taskpkg.Run,
+	exec *execution.Execution,
 	reason string,
 ) error {
-	if !isQueuedLoopActionRun(run) {
+	if !isQueuedLoopActionExecution(exec) {
 		return nil
 	}
-	actor, err := taskpkg.DeriveDaemonActorContext(
+	actor, err := actorpkg.DeriveDaemonContext(
 		loopActionRuntimeActorRef,
 		loopActionRuntimeOriginRef,
 	)
 	if err != nil {
 		return err
 	}
-	policy, err := r.actionLivenessPolicyForRun(ctx, run)
+	policy, err := r.actionLivenessPolicyForRun(ctx, exec)
 	if err != nil {
 		return err
 	}
-	claim, err := r.claimQueuedRun(ctx, taskRecord, run, policy.leaseDuration, actor)
+	claimed, err := r.claimQueuedRun(ctx, exec, policy.leaseDuration, actor)
 	if err != nil {
-		if errors.Is(err, taskpkg.ErrNoClaimableRun) {
+		if errors.Is(err, execution.ErrNoClaimableExecution) {
 			return nil
 		}
 		return err
 	}
 	result, controlled, err := r.executeClaimedRun(
 		ctx,
-		claim,
+		claimed,
 		actor,
 		policy.leaseDuration,
 		policy.actionTimeout,
 		policy.timeoutReason,
-		looppkg.WorkspaceID(taskRecord.WorkspaceID),
+		looppkg.WorkspaceID(claimed.exec.WorkspaceID),
 		policy.silenceWindow,
 		policy.deathStreakLimit,
 	)
 	if controlled {
 		return err
 	}
-	return r.settleExecutedRun(ctx, claim, actor, reason, result, err)
+	return r.settleExecutedRun(ctx, claimed, actor, reason, result, err)
 }
 
 func (r *loopActionRuntime) claimQueuedRun(
 	ctx context.Context,
-	taskRecord taskpkg.Task,
-	run taskpkg.Run,
+	exec *execution.Execution,
 	leaseDuration time.Duration,
-	actor taskpkg.ActorContext,
-) (*taskpkg.ClaimResult, error) {
-	var claim *taskpkg.ClaimResult
+	actor actorpkg.Context,
+) (*claimedLoopAction, error) {
+	var claim *execution.Claim
 	err := retrySQLitePersistence(ctx, r.persistenceAttemptTimeout, func(attemptCtx context.Context) error {
-		var err error
-		claim, err = r.manager.ClaimNextRun(attemptCtx, taskpkg.ClaimCriteria{
-			RunID:       strings.TrimSpace(run.ID),
-			Scope:       taskRecord.Scope.Normalize(),
-			WorkspaceID: strings.TrimSpace(taskRecord.WorkspaceID),
-			RunKind:     taskpkg.RunKindWorker,
-			ClaimedBy: &taskpkg.ActorIdentity{
-				Kind: taskpkg.ActorKindDaemon,
-				Ref:  loopActionRuntimeActorRef,
-			},
+		var claimErr error
+		claim, claimErr = r.executions.Claim(attemptCtx, execution.ClaimRequest{
+			Key:           exec.Key(),
+			CellEpoch:     exec.CellEpoch,
 			LeaseDuration: leaseDuration,
-			Now:           r.now().UTC(),
+			At:            r.now().UTC(),
 		}, actor)
-		return err
+		return claimErr
 	})
-	return claim, err
+	if err != nil {
+		return nil, err
+	}
+	fence := execution.Fence{
+		Key:        claim.Lease.Key,
+		ClaimToken: claim.ClaimToken,
+		CellEpoch:  claim.Lease.CellEpoch,
+	}
+	var started execution.Lease
+	err = retrySQLitePersistence(ctx, r.persistenceAttemptTimeout, func(attemptCtx context.Context) error {
+		var startErr error
+		started, startErr = r.executions.StartAction(attemptCtx, fence, actor)
+		return startErr
+	})
+	if err != nil {
+		return nil, err
+	}
+	active := *exec
+	active.Status = started.Status
+	active.ClaimedBy = started.ClaimedBy
+	active.ClaimedAt = started.ClaimedAt
+	active.LeaseUntil = started.LeaseUntil
+	active.ClaimTokenHash = started.ClaimTokenHash
+	return &claimedLoopAction{exec: active, fence: fence}, nil
 }
 
 func (r *loopActionRuntime) settleExecutedRun(
 	ctx context.Context,
-	claim *taskpkg.ClaimResult,
-	actor taskpkg.ActorContext,
+	claimed *claimedLoopAction,
+	actor actorpkg.Context,
 	reason string,
-	result taskpkg.RunResult,
+	result execution.ActionResult,
 	err error,
 ) error {
 	if err != nil && ctx.Err() != nil {
@@ -271,15 +294,9 @@ func (r *loopActionRuntime) settleExecutedRun(
 		settleCtx,
 		r.persistenceAttemptTimeout,
 		func(attemptCtx context.Context) error {
-			var reserveErr error
-			release, reserveErr = r.manager.ReserveRunLeaseSettlement(
-				attemptCtx,
-				claim.Run.ID,
-				claim.ClaimToken,
-				settledAt,
-				actor,
-			)
-			return reserveErr
+			var resErr error
+			release, resErr = r.executions.ReserveSettlement(attemptCtx, claimed.fence, settledAt, actor)
+			return resErr
 		},
 	)
 	if reserveErr != nil {
@@ -287,17 +304,23 @@ func (r *loopActionRuntime) settleExecutedRun(
 	}
 	defer release()
 	if err == nil {
-		err = looppkg.ValidateActionRunResult(claim.Run, result)
+		err = looppkg.ValidateActionRunResult(claimed.exec, result)
+	}
+	var stored []byte
+	if err == nil {
+		stored, err = result.StoredValue()
 	}
 	if err != nil {
-		return r.failClaimedRun(settleCtx, claim, actor, reason, result.TokensUsed, settledAt, err)
+		return r.failClaimedRun(settleCtx, claimed, actor, reason, result.TokensUsed, settledAt, err)
 	}
-	var completed *taskpkg.Run
+	var completed *execution.TerminalState
 	var completionErr error
-	err = retrySQLitePersistence(settleCtx, r.persistenceAttemptTimeout, func(settleCtx context.Context) error {
-		completed, completionErr = r.manager.CompleteRunLease(settleCtx, taskpkg.LeaseCompletion{
-			RunID: claim.Run.ID, ClaimToken: claim.ClaimToken, Result: result,
-			TokensUsed: result.TokensUsed, Now: settledAt,
+	err = retrySQLitePersistence(settleCtx, r.persistenceAttemptTimeout, func(attemptCtx context.Context) error {
+		completed, completionErr = r.executions.Complete(attemptCtx, claimed.fence, execution.Completion{
+			Result:         stored,
+			ControlPending: result.CoordinatorControl != nil,
+			TokensUsed:     result.TokensUsed,
+			At:             settledAt,
 		}, actor)
 		if completed != nil {
 			return nil
@@ -308,21 +331,21 @@ func (r *loopActionRuntime) settleExecutedRun(
 		return completionErr
 	}
 	if err != nil && settleCtx.Err() == nil {
-		return r.failClaimedRun(settleCtx, claim, actor, reason, result.TokensUsed, settledAt, err)
+		return r.failClaimedRun(settleCtx, claimed, actor, reason, result.TokensUsed, settledAt, err)
 	}
 	return err
 }
 
 func (r *loopActionRuntime) failClaimedRun(
 	ctx context.Context,
-	claim *taskpkg.ClaimResult,
-	actor taskpkg.ActorContext,
+	claimed *claimedLoopAction,
+	actor actorpkg.Context,
 	reason string,
 	tokensUsed int64,
 	settledAt time.Time,
 	cause error,
 ) error {
-	if claim == nil {
+	if claimed == nil {
 		return cause
 	}
 	metadata, err := marshalLoopActionFailureMetadata(reason, cause)
@@ -331,10 +354,11 @@ func (r *loopActionRuntime) failClaimedRun(
 	}
 	var failureErr error
 	retryErr := retrySQLitePersistence(ctx, r.persistenceAttemptTimeout, func(settleCtx context.Context) error {
-		failed, err := r.manager.FailRunLease(settleCtx, taskpkg.LeaseFailure{
-			RunID: claim.Run.ID, ClaimToken: claim.ClaimToken,
-			Failure:    taskpkg.RunFailure{Error: cause.Error(), Metadata: metadata},
-			TokensUsed: tokensUsed, Now: settledAt,
+		failed, err := r.executions.Fail(settleCtx, claimed.fence, execution.Failure{
+			Error:      cause.Error(),
+			Metadata:   metadata,
+			TokensUsed: tokensUsed,
+			At:         settledAt,
 		}, actor)
 		failureErr = err
 		if failed != nil {
@@ -374,31 +398,45 @@ func (r *loopActionRuntime) wait(ctx context.Context) error {
 	}
 }
 
-func isQueuedLoopActionRun(run taskpkg.Run) bool {
-	return run.Status.Normalize() == taskpkg.TaskRunStatusQueued &&
-		run.RunKind.Normalize() == taskpkg.RunKindWorker &&
-		strings.TrimSpace(run.LoopRunID) != ""
+func isQueuedLoopActionExecution(exec *execution.Execution) bool {
+	return exec != nil &&
+		exec.Status.Normalize() == execution.StatusQueued &&
+		exec.Kind.Normalize().IsAction() &&
+		strings.TrimSpace(exec.LoopRunID) != ""
 }
 
-func loopActionPayload(run taskpkg.Run) hookspkg.TaskRunEnqueuedPayload {
-	return hookspkg.TaskRunEnqueuedPayload{
-		ProfileID: strings.TrimSpace(run.ProfileID),
-		TaskID:    run.TaskID,
-		RunID:     run.ID,
+func loopActionPayload(exec *execution.Execution) hookspkg.LoopExecutionEnqueuedPayload {
+	if exec == nil {
+		return hookspkg.LoopExecutionEnqueuedPayload{}
+	}
+	return hookspkg.LoopExecutionEnqueuedPayload{
+		LoopExecutionClaimContext: hookspkg.LoopExecutionClaimContext{
+			ProfileID:   strings.TrimSpace(exec.ProfileID),
+			WorkspaceID: strings.TrimSpace(exec.WorkspaceID),
+			ExecutionID: strings.TrimSpace(exec.ID),
+			LoopRunID:   strings.TrimSpace(exec.LoopRunID),
+			Kind:        string(exec.Kind.Normalize()),
+		},
 	}
 }
 
 func (r *loopActionRuntime) logError(
 	msg string,
 	err error,
-	payload hookspkg.TaskRunEnqueuedPayload,
+	payload *hookspkg.LoopExecutionEnqueuedPayload,
 ) {
 	if r == nil || r.logger == nil {
 		return
 	}
+	executionID := ""
+	loopRunID := ""
+	if payload != nil {
+		executionID = strings.TrimSpace(payload.ExecutionID)
+		loopRunID = strings.TrimSpace(payload.LoopRunID)
+	}
 	args := []any{
-		coordinatorRuntimeTaskIDKey, strings.TrimSpace(payload.TaskID),
-		daemonLogRunIDKey, strings.TrimSpace(payload.RunID),
+		daemonExecutionIDKey, executionID,
+		daemonLoopRunIDKey, loopRunID,
 	}
 	if err != nil {
 		args = append(args, "error", err)

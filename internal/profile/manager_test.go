@@ -1309,7 +1309,25 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 		if err := os.WriteFile(siblingMemory, []byte("sibling note"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		if err := database.InsertWorkspace(ctx, workspacepkg.Workspace{
+			ID: "ws-loop-delete", Name: "loop-delete", RootDir: t.TempDir(),
+		}); err != nil {
+			t.Fatal(err)
+		}
 		for _, profileID := range []string{created.ID, sibling.ID, ""} {
+			for _, statement := range []string{
+				`INSERT INTO loop_config (workspace_id, profile_id, loop_name, iteration_cap)
+				 VALUES ('ws-loop-delete', ?, 'delivery', 7)`,
+				`INSERT INTO loop_ui_annotations (workspace_id, profile_id, loop_name, node_id, x, y)
+				 VALUES ('ws-loop-delete', ?, 'delivery', 'draft', 1, 2)`,
+				`INSERT INTO loop_admission_claims
+				 (workspace_id, profile_id, loop_name, source_key, event_key, loop_run_id, claimed_at, expires_at)
+				 VALUES ('ws-loop-delete', ?, 'delivery', 'source', 'event', 'missing', '2026-11-06', '2026-11-07')`,
+			} {
+				if _, err := database.DB().ExecContext(ctx, statement, profileID); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if _, err := database.DB().ExecContext(ctx, `INSERT INTO extension_inputs
 				(extension, profile, input_id, type, value_json, updated_at)
 				VALUES ('profile-kit', ?, 'region', 'string', '"west"', '2026-09-14T00:00:00Z')`, profileID); err != nil {
@@ -1321,6 +1339,29 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 				t.Fatal(err)
 			}
 		}
+		for _, pair := range []struct{ id, profileID string }{
+			{id: "arch-task-growth", profileID: created.ID},
+			{id: "arch-task-sibling", profileID: sibling.ID},
+		} {
+			if _, err := database.DB().ExecContext(ctx, `
+				INSERT INTO archived_tasks
+				(id, profile_id, scope, workspace_id, title, status,
+				 created_by_kind, created_by_ref, origin_kind, origin_ref, created_at, updated_at)
+				VALUES (?, ?, 'global', NULL, 'Archived task', 'completed',
+				 'human', 'operator', 'cli', 'test', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')`,
+				pair.id, pair.profileID,
+			); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := database.DB().ExecContext(ctx, `
+				INSERT INTO task_retirement_log
+				(subject_kind, subject_id, profile_id, workspace_id, disposition, reason, retired_at, previous_status)
+				VALUES ('task', ?, ?, '', 'retired_by_upgrade', 'upgrade', '2026-11-01T00:00:00Z', 'ready')`,
+				pair.id, pair.profileID,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
 
 		deletePlan, err := manager.PrepareDelete(ctx, "growth")
 		if err != nil {
@@ -1328,9 +1369,9 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 		}
 		if deletePlan.Removed.ConfigKeys != 2 || deletePlan.Removed.MCPServers != 2 ||
 			deletePlan.Removed.CredentialOverrides != 3 || deletePlan.Removed.DesktopPartitions != 2 ||
-			deletePlan.Removed.EventSummaries != 1 {
+			deletePlan.Removed.EventSummaries != 1 || deletePlan.Removed.ArchivedTaskRecords != 2 {
 			t.Fatalf(
-				"PrepareDelete().Removed = %#v, want config=2 MCP=2 credentials=3 desktops=2 events=1",
+				"PrepareDelete().Removed = %#v, want config=2 MCP=2 credentials=3 desktops=2 events=1 archivedTasks=2",
 				deletePlan.Removed,
 			)
 		}
@@ -1381,6 +1422,43 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 			}
 			if count != 0 {
 				t.Fatalf("%s retained %d rows after profile deletion", table, count)
+			}
+		}
+		for _, table := range []string{"loop_config", "loop_ui_annotations", "loop_admission_claims"} {
+			for _, profileID := range []string{created.ID, sibling.ID, ""} {
+				want := 1
+				if profileID == created.ID {
+					want = 0
+				}
+				var count int
+				if err := database.DB().
+					QueryRowContext(
+						ctx,
+						"SELECT COUNT(*) FROM "+table+" WHERE workspace_id = 'ws-loop-delete' AND profile_id = ?",
+						profileID,
+					).Scan(&count); err != nil {
+					t.Fatal(err)
+				}
+				if count != want {
+					t.Fatalf("%s profile %q retained %d rows, want %d", table, profileID, count, want)
+				}
+			}
+		}
+		for _, table := range []string{"archived_tasks", "task_retirement_log"} {
+			for _, profileID := range []string{created.ID, sibling.ID} {
+				want := 1
+				if profileID == created.ID {
+					want = 0
+				}
+				var count int
+				if err := database.DB().
+					QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table+" WHERE profile_id = ?", profileID).
+					Scan(&count); err != nil {
+					t.Fatal(err)
+				}
+				if count != want {
+					t.Fatalf("%s profile %q retained %d rows, want %d", table, profileID, count, want)
+				}
 			}
 		}
 		for _, table := range []string{"extension_inputs", "extension_mcp_overrides"} {
@@ -2635,4 +2713,114 @@ func (p *userArtifactRemovalProbe) RemoveUserArtifacts(ctx context.Context, prof
 		return errors.New("artifact storage unavailable")
 	}
 	return p.store.RemoveUserArtifacts(ctx, profileID)
+}
+
+func TestManagerLoopExecutionArchiveAndCounts(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should count loop runs and executions and freeze queued executions via profile state", func(t *testing.T) {
+		t.Parallel()
+
+		manager, database, _ := newTestManager(t)
+		ctx := testutil.Context(t)
+		created, err := manager.Create(ctx, CreateInput{Name: "loops"})
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		const ts = "2026-11-02T10:00:00Z"
+		if _, err := database.DB().ExecContext(ctx, `
+			INSERT INTO loop_runs
+			(id, profile_id, workspace_id, loop_name, status, last_progress_at, inputs_json)
+			VALUES ('lr-profile-1', ?, '', 'nightly', 'running', ?, '{}')`,
+			created.ID, ts,
+		); err != nil {
+			t.Fatalf("insert loop_runs error = %v", err)
+		}
+		if _, err := database.DB().ExecContext(ctx, `
+			INSERT INTO loop_executions
+			(id, profile_id, workspace_id, loop_run_id, kind, generation, node_id, item_index, cell_epoch,
+			 status, origin_kind, origin_ref, queued_at)
+			VALUES ('exec-queued', ?, '', 'lr-profile-1', 'worker', 1, 'build', 0, 1,
+			 'queued', 'daemon', 'loop', ?)`,
+			created.ID, ts,
+		); err != nil {
+			t.Fatalf("insert queued loop_execution error = %v", err)
+		}
+
+		detail, err := manager.GetWithCounts(ctx, "loops")
+		if err != nil {
+			t.Fatalf("GetWithCounts() error = %v", err)
+		}
+		if detail.WorkItems != 2 {
+			t.Fatalf("GetWithCounts().WorkItems = %d, want 2 (loop_run + loop_execution)", detail.WorkItems)
+		}
+
+		archivePlan, err := manager.PrepareArchive(ctx, "loops")
+		if err != nil {
+			t.Fatalf("PrepareArchive() error = %v", err)
+		}
+		if archivePlan.LeasedRuns != 0 || archivePlan.QueuedRunsToFreeze != 1 {
+			t.Fatalf("PrepareArchive() = %+v, want leased=0 queued=1", archivePlan)
+		}
+
+		archived, err := manager.Archive(ctx, "loops", archivePlan.Revision)
+		if err != nil {
+			t.Fatalf("Archive() error = %v", err)
+		}
+		if archived.FrozenQueuedRuns != 1 {
+			t.Fatalf("Archive().FrozenQueuedRuns = %d, want 1", archived.FrozenQueuedRuns)
+		}
+		var execStatus string
+		if err := database.DB().QueryRowContext(
+			ctx, `SELECT status FROM loop_executions WHERE id = 'exec-queued'`,
+		).Scan(&execStatus); err != nil {
+			t.Fatalf("read queued execution status error = %v", err)
+		}
+		if execStatus != "queued" {
+			t.Fatalf("execution status after archive = %q, want queued", execStatus)
+		}
+
+		if _, err := manager.Unarchive(ctx, "loops"); err != nil {
+			t.Fatalf("Unarchive() error = %v", err)
+		}
+	})
+
+	t.Run("Should block archiving while a loop execution holds an active lease", func(t *testing.T) {
+		t.Parallel()
+
+		manager, database, _ := newTestManager(t)
+		ctx := testutil.Context(t)
+		created, err := manager.Create(ctx, CreateInput{Name: "leased"})
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		const ts = "2026-11-02T10:00:00Z"
+		if _, err := database.DB().ExecContext(ctx, `
+			INSERT INTO loop_runs
+			(id, profile_id, workspace_id, loop_name, status, last_progress_at, inputs_json)
+			VALUES ('lr-profile-leased', ?, '', 'nightly', 'running', ?, '{}')`,
+			created.ID, ts,
+		); err != nil {
+			t.Fatalf("insert loop_runs error = %v", err)
+		}
+		if _, err := database.DB().ExecContext(ctx, `
+			INSERT INTO loop_executions
+			(id, profile_id, workspace_id, loop_run_id, kind, status, origin_kind, origin_ref, queued_at)
+			VALUES ('exec-running', ?, '', 'lr-profile-leased', 'coordinator', 'running', 'daemon', 'loop', ?)`,
+			created.ID, ts,
+		); err != nil {
+			t.Fatalf("insert running loop_execution error = %v", err)
+		}
+
+		plan, err := manager.PrepareArchive(ctx, "leased")
+		if err != nil {
+			t.Fatalf("PrepareArchive() error = %v", err)
+		}
+		if plan.LeasedRuns != 1 {
+			t.Fatalf("PrepareArchive().LeasedRuns = %d, want 1", plan.LeasedRuns)
+		}
+		if _, err := manager.Archive(ctx, "leased", plan.Revision); !errors.Is(err, ErrOwnsWork) {
+			t.Fatalf("Archive(leased) error = %v, want ErrOwnsWork", err)
+		}
+	})
 }

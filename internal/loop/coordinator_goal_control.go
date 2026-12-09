@@ -10,15 +10,15 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 type goalControlCandidate struct {
 	key      generationOutputKey
-	terminal task.CoordinatorTerminal
+	terminal CoordinatorTerminal
 }
 
-func selectGoalControlTerminal(candidates []goalControlCandidate) *task.CoordinatorTerminal {
+func selectGoalControlTerminal(candidates []goalControlCandidate) *CoordinatorTerminal {
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -31,8 +31,8 @@ func selectGoalControlTerminal(candidates []goalControlCandidate) *task.Coordina
 func resolveGoalActionControl(
 	parent Run,
 	output GenerationOutput,
-	run task.Run,
-) (GenerationOutput, *task.CoordinatorTerminal, error) {
+	run execution.Execution,
+) (GenerationOutput, *CoordinatorTerminal, error) {
 	wasAwaitingGoal := output.Status == generationOutputAwaitingGoal
 	control, err := DecodeActionControlResult(run.ResultValue())
 	if err != nil {
@@ -66,7 +66,7 @@ func resolveGoalActionControl(
 
 // DecodeActionControlResult validates one persisted neutral task completion for Loop ownership.
 func DecodeActionControlResult(raw json.RawMessage) (ActionControl, error) {
-	var envelope task.CoordinatorControlResult
+	var envelope execution.ControlResult
 	if err := decodeStrictJSON(raw, &envelope); err != nil {
 		return ActionControl{}, invalidActionControlError("coordinator_control", err.Error())
 	}
@@ -123,8 +123,8 @@ func SyntheticGoalGateID(nodeID dsl.NodeID, generation int, itemIndex int, cause
 	))
 }
 
-func goalControlTerminal(control ActionControl) task.CoordinatorTerminal {
-	terminal := task.CoordinatorTerminal{
+func goalControlTerminal(control ActionControl) CoordinatorTerminal {
+	terminal := CoordinatorTerminal{
 		Cause:      string(control.Cause),
 		ReasonCode: string(control.Cause),
 	}

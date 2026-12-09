@@ -4,28 +4,27 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 func buildReattemptCoordinatorPlan(
-	taskRun task.Run,
+	exec execution.Execution,
 	run Run,
 	currentGeneration int,
 	nextGeneration int,
 	graph dsl.Graph,
 	currentOutputs []GenerationOutput,
-	loopStops []task.CoordinatorStopSpec,
-) (task.CoordinatorCompletionPlan, error) {
+	loopStops []CoordinatorStopSpec,
+) (CoordinatorCompletionPlan, error) {
 	rerun, err := reattemptRerunSet(run.ReattemptStrategy, graph, currentOutputs)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	nextOutputs := reattemptGenerationOutputs(graph, currentOutputs, rerun, nextGeneration)
 	return buildNextGenerationCoordinatorPlan(
-		taskRun,
+		exec,
 		run,
 		currentGeneration,
 		nextGeneration,
@@ -38,19 +37,19 @@ func buildReattemptCoordinatorPlan(
 }
 
 func buildFreshGenerationCoordinatorPlan(
-	taskRun task.Run,
+	exec execution.Execution,
 	run Run,
 	currentGeneration int,
 	nextGeneration int,
 	graph dsl.Graph,
 	gatesEnabled bool,
 	currentOutputs []GenerationOutput,
-	loopStops []task.CoordinatorStopSpec,
-) (task.CoordinatorCompletionPlan, error) {
+	loopStops []CoordinatorStopSpec,
+) (CoordinatorCompletionPlan, error) {
 	topology := newControlTopology(graph)
 	nextOutputs := initialGenerationOutputs(graph, topology, nextGeneration)
 	return buildNextGenerationCoordinatorPlan(
-		taskRun,
+		exec,
 		run,
 		currentGeneration,
 		nextGeneration,
@@ -63,7 +62,7 @@ func buildFreshGenerationCoordinatorPlan(
 }
 
 func buildNextGenerationCoordinatorPlan(
-	taskRun task.Run,
+	_ execution.Execution,
 	run Run,
 	currentGeneration int,
 	nextGeneration int,
@@ -71,13 +70,12 @@ func buildNextGenerationCoordinatorPlan(
 	gatesEnabled bool,
 	currentOutputs []GenerationOutput,
 	nextOutputs []GenerationOutput,
-	loopStops []task.CoordinatorStopSpec,
-) (task.CoordinatorCompletionPlan, error) {
+	loopStops []CoordinatorStopSpec,
+) (CoordinatorCompletionPlan, error) {
 	topology := newControlTopology(graph)
 	plan := coordinatorFinisherPlan(run, currentGeneration, currentOutputs, loopStops)
-	plan.NodeTasks = make([]task.CoordinatorTaskSpec, 0, len(nextOutputs))
-	plan.Dependencies = make([]task.CoordinatorDependencySpec, 0, len(graph.Edges))
-	if err := appendCoordinatorTasksForOutputs(
+	plan.NodeCells = make([]CoordinatorCellSpec, 0, len(nextOutputs))
+	if err := appendCoordinatorCellsForOutputs(
 		&plan,
 		run,
 		nextGeneration,
@@ -86,26 +84,16 @@ func buildNextGenerationCoordinatorPlan(
 		gatesEnabled,
 		nextOutputs,
 	); err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
-	appendCoordinatorDependenciesForOutputs(
-		&plan,
-		run,
-		nextGeneration,
-		graph,
-		topology,
-		gatesEnabled,
-		nextOutputs,
-	)
-	plan.PostReserveSnapshot = &task.GenerationSnapshot{
+	plan.PostReserveSnapshot = &GenerationSnapshot{
 		LoopRunID:  string(run.ID),
 		Generation: nextGeneration,
 		Payload:    GenerationSnapshotPayload{Outputs: nextOutputs},
 	}
-	plan.NextCoordinator = &task.EnqueueSpec{
-		TaskID:         strings.TrimSpace(taskRun.TaskID),
-		RunID:          coordinatorRunID(run.ID, nextGeneration),
-		RunKind:        task.RunKindCoordinator,
+	plan.NextCoordinator = &CoordinatorEnqueueSpec{
+		ExecutionID:    coordinatorRunID(run.ID, nextGeneration),
+		Kind:           execution.KindCoordinator,
 		LoopRunID:      string(run.ID),
 		IdempotencyKey: coordinatorIdempotencyKey(run.ID, nextGeneration),
 	}

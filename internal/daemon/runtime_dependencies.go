@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/projectfiles"
 	"github.com/compozy/compozy/internal/projectfiles/changes"
 )
@@ -41,6 +42,10 @@ func (d *Daemon) runtimeDeps(
 		ToolArtifacts:         state.toolArtifacts,
 		SessionFiles:          newSessionFileIndex(state.logger),
 		DrainController:       d,
+		Executions:            loopExecutionServiceForState(state),
+		Scheduler:             newDaemonSchedulerService(state.registry, d.now),
+		FinishedSessions:      newDaemonFinishedSessionSummarizer(state.registry),
+		TaskArchive:           taskArchiveForState(state),
 		Registry:              state.registry,
 		Profiles:              state.profiles,
 		SchemaStreams:         newDaemonSchemaStreamStatusReader(state.registry),
@@ -71,7 +76,6 @@ func (d *Daemon) runtimeDeps(
 		HeartbeatWake:         authoredContext.HeartbeatWake,
 		SessionHealth:         authoredContext.SessionHealth,
 		WakeEvents:            authoredContext.WakeEvents,
-		CoordinatorRole:       coordinatorRoleResolverFor(roles),
 		Roles:                 roles,
 		SkillsRegistry:        skillsRegistryAPI(state.skillsRegistry),
 		ToolRegistry:          state.toolRegistry,
@@ -109,4 +113,22 @@ func withProjectFileServices(deps *RuntimeDeps) *RuntimeDeps {
 	deps.FileTree = projectfiles.NewReader()
 	deps.SessionChanges = changes.NewEngine()
 	return deps
+}
+
+func loopExecutionServiceForState(state *bootState) *execution.Service {
+	if state == nil {
+		return nil
+	}
+	if state.loops != nil {
+		return state.loops.executions
+	}
+	return state.deps.Executions
+}
+
+func taskArchiveForState(state *bootState) TaskArchiveExporter {
+	if state == nil {
+		return nil
+	}
+	exporter, _ := state.registry.(TaskArchiveExporter)
+	return exporter
 }

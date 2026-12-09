@@ -173,65 +173,6 @@ func TestAllEventDescriptorsReturnsFullTaxonomy(t *testing.T) {
 		patch        string
 		syncEligible bool
 	}{
-		HookCoordinatorPreSpawn: {
-			HookEventFamilyCoordinator,
-			"CoordinatorPreSpawnPayload",
-			"CoordinatorSpawnPatch",
-			true,
-		},
-		HookCoordinatorSpawned: {
-			HookEventFamilyCoordinator,
-			"CoordinatorSpawnedPayload",
-			"CoordinatorObservationPatch",
-			true,
-		},
-		HookCoordinatorDecision: {
-			HookEventFamilyCoordinator,
-			"CoordinatorDecisionPayload",
-			"CoordinatorObservationPatch",
-			true,
-		},
-		HookCoordinatorStopped: {
-			HookEventFamilyCoordinator,
-			"CoordinatorStoppedPayload",
-			"CoordinatorObservationPatch",
-			true,
-		},
-		HookCoordinatorFailed: {
-			HookEventFamilyCoordinator,
-			"CoordinatorFailedPayload",
-			"CoordinatorObservationPatch",
-			true,
-		},
-		HookTaskBlocked:        {HookEventFamilyTask, "TaskBlockedPayload", "TaskObservationPatch", true},
-		HookTaskUnblocked:      {HookEventFamilyTask, "TaskUnblockedPayload", "TaskObservationPatch", true},
-		HookTaskNeedsAttention: {HookEventFamilyTask, "TaskNeedsAttentionPayload", "TaskObservationPatch", true},
-		HookTaskRecovered:      {HookEventFamilyTask, "TaskRecoveredPayload", "TaskObservationPatch", true},
-		HookTaskStatusChanged:  {HookEventFamilyTask, "TaskStatusChangedPayload", "TaskObservationPatch", false},
-		HookTaskRunEnqueued:    {HookEventFamilyTaskRun, "TaskRunEnqueuedPayload", "TaskRunObservationPatch", true},
-		HookTaskRunPreClaim:    {HookEventFamilyTaskRun, "TaskRunPreClaimPayload", "TaskRunPreClaimPatch", true},
-		HookTaskRunPostClaim:   {HookEventFamilyTaskRun, "TaskRunPostClaimPayload", "TaskRunObservationPatch", true},
-		HookTaskRunLeaseExtended: {
-			HookEventFamilyTaskRun,
-			"TaskRunLeaseExtendedPayload",
-			"TaskRunObservationPatch",
-			true,
-		},
-		HookTaskRunLeaseExpired: {
-			HookEventFamilyTaskRun,
-			"TaskRunLeaseExpiredPayload",
-			"TaskRunObservationPatch",
-			true,
-		},
-		HookTaskRunLeaseRecovered: {
-			HookEventFamilyTaskRun,
-			"TaskRunLeaseRecoveredPayload",
-			"TaskRunObservationPatch",
-			true,
-		},
-		HookTaskRunReleased:  {HookEventFamilyTaskRun, "TaskRunReleasedPayload", "TaskRunObservationPatch", true},
-		HookTaskRunCompleted: {HookEventFamilyTaskRun, "TaskRunCompletedPayload", "TaskRunObservationPatch", true},
-		HookTaskRunFailed:    {HookEventFamilyTaskRun, "TaskRunFailedPayload", "TaskRunObservationPatch", true},
 		HookLoopExecutionEnqueued: {
 			HookEventFamilyLoop,
 			"LoopExecutionEnqueuedPayload",

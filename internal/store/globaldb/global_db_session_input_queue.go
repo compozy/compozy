@@ -355,7 +355,7 @@ func insertSessionInputQueueEntry(
 		RuntimeSpeed:           normalized.Runtime.Speed,
 		RuntimeAcpOptionsJson:  runtimeOptionsJSON,
 		SessionGeneration:      normalized.SessionGeneration,
-		TaskRunID:              normalized.TaskRunID,
+		ExecutionID:            normalized.TaskRunID,
 		RunGeneration:          runGeneration,
 		EnqueuedAt:             nowRaw,
 		UpdatedAt:              nowRaw,

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
@@ -46,7 +47,6 @@ import (
 	"github.com/compozy/compozy/internal/soul"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -2105,540 +2105,6 @@ func TestAutomationTriggerHistoryAndRunsIntegration(t *testing.T) {
 	})
 }
 
-func TestCLITaskCreateListGetIntegration(t *testing.T) {
-	t.Parallel()
-
-	h := newIntegrationHarness(t)
-	mustExecuteRoot(t, h.deps, "daemon", "start", "-o", "json")
-	if _, _, err := executeRootCommand(
-		t,
-		h.deps,
-		"workspace",
-		"add",
-		h.workspace,
-		"--name",
-		"alpha",
-		"-o",
-		"json",
-	); err != nil {
-		t.Fatalf("workspace add error = %v", err)
-	}
-
-	createOut, _, err := executeRootCommand(
-		t,
-		h.deps,
-		"task", "create",
-		"--scope", "workspace",
-		"--workspace", "alpha",
-
-		"--title", "Investigate flaky task runs",
-		"--description", "Capture root cause",
-		"--priority", "high",
-		"--owner-kind", "pool",
-		"--owner-ref", "triage",
-		"--metadata", `{"source":"qa"}`,
-		"-o", "json",
-	)
-	if err != nil {
-		t.Fatalf("task create error = %v", err)
-	}
-
-	var created TaskRecord
-	if err := json.Unmarshal([]byte(createOut), &created); err != nil {
-		t.Fatalf("json.Unmarshal(task create) error = %v", err)
-	}
-	if created.ID == "" ||
-		created.Scope != taskpkg.ScopeWorkspace ||
-		created.WorkspaceID == "" ||
-		created.Priority != taskpkg.PriorityHigh {
-		t.Fatalf("created task = %#v, want high-priority workspace task with id", created)
-	}
-
-	listOut, _, err := executeRootCommand(
-		t,
-		h.deps,
-		"task",
-		"list",
-		"--scope",
-		"workspace",
-		"--workspace",
-		"alpha",
-		"--status",
-		"ready",
-		"-o",
-		"json",
-	)
-	if err != nil {
-		t.Fatalf("task list error = %v", err)
-	}
-	var listed TaskListRecord
-	if err := json.Unmarshal([]byte(listOut), &listed); err != nil {
-		t.Fatalf("json.Unmarshal(task list) error = %v", err)
-	}
-	if len(listed.Tasks) != 1 || listed.Tasks[0].ID != created.ID {
-		t.Fatalf("listed tasks = %#v, want created task", listed)
-	}
-
-	getOut, _, err := executeRootCommand(t, h.deps, "task", "get", created.ID, "-o", "json")
-	if err != nil {
-		t.Fatalf("task get error = %v", err)
-	}
-	var detail TaskDetailRecord
-	if err := json.Unmarshal([]byte(getOut), &detail); err != nil {
-		t.Fatalf("json.Unmarshal(task get) error = %v", err)
-	}
-	if detail.Task.ID != created.ID || detail.Task.Owner == nil || detail.Task.Owner.Kind != taskpkg.OwnerKindPool {
-		t.Fatalf("task detail = %#v, want created task detail with owner", detail)
-	}
-}
-
-func TestCLITaskRunLifecycleIntegration(t *testing.T) {
-	t.Parallel()
-
-	h := newIntegrationHarness(t)
-	mustExecuteRoot(t, h.deps, "daemon", "start", "-o", "json")
-	if _, _, err := executeRootCommand(
-		t,
-		h.deps,
-		"workspace",
-		"add",
-		h.workspace,
-		"--name",
-		"alpha",
-		"-o",
-		"json",
-	); err != nil {
-		t.Fatalf("workspace add error = %v", err)
-	}
-
-	createOut := mustExecuteRoot(
-		t,
-		h.deps,
-		"task",
-		"create",
-		"--scope",
-		"workspace",
-		"--workspace",
-		"alpha",
-		"--title",
-		"Review task lifecycle",
-		"-o",
-		"json",
-	)
-	var created TaskRecord
-	if err := json.Unmarshal([]byte(createOut), &created); err != nil {
-		t.Fatalf("json.Unmarshal(task create) error = %v", err)
-	}
-	if created.ID == "" {
-		t.Fatal("expected created task id")
-	}
-
-	enqueueOut := mustExecuteRoot(
-		t,
-		h.deps,
-		"task",
-		"run",
-		"enqueue",
-		created.ID,
-		"--idempotency-key",
-		"idem-1",
-
-		"--metadata",
-		`{"schema":"compozy.harness.detached.v1"}`,
-		"-o",
-		"json",
-	)
-	var enqueued TaskRunRecord
-	if err := json.Unmarshal([]byte(enqueueOut), &enqueued); err != nil {
-		t.Fatalf("json.Unmarshal(task run enqueue) error = %v", err)
-	}
-	if enqueued.Status != taskpkg.TaskRunStatusQueued {
-		t.Fatalf("enqueued run = %#v, want queued", enqueued)
-	}
-	assertDetachedHarnessMetadata(t, "enqueued metadata", enqueued.Metadata)
-
-	agentDeps, worker := newIntegrationAgentCommandDeps(t, h, "task-run-lifecycle-worker", "alpha")
-	claimOut := mustExecuteRoot(t, agentDeps, "task", "next", "--run-id", enqueued.ID, "-o", "json")
-	var next AgentTaskNextRecord
-	if err := json.Unmarshal([]byte(claimOut), &next); err != nil {
-		t.Fatalf("json.Unmarshal(task next exact claim) error = %v", err)
-	}
-	if !next.Claimed || next.Claim == nil || next.Claim.Run.ID != enqueued.ID ||
-		next.Claim.Run.Status != taskpkg.TaskRunStatusClaimed {
-		t.Fatalf("task next = %#v, want exact claimed run %q", next, enqueued.ID)
-	}
-
-	completeOut := mustExecuteRoot(
-		t,
-		agentDeps,
-		"task",
-		"complete",
-		enqueued.ID,
-		"--result",
-		`{"ok":true}`,
-		"-o",
-		"json",
-	)
-	var completed AgentTaskLeaseRecord
-	if err := json.Unmarshal([]byte(completeOut), &completed); err != nil {
-		t.Fatalf("json.Unmarshal(task complete) error = %v", err)
-	}
-	if completed.Status != taskpkg.TaskRunStatusCompleted || completed.RunID != enqueued.ID ||
-		completed.SessionID != worker.ID {
-		t.Fatalf("completed lease = %#v, want completed run %q for worker %q", completed, enqueued.ID, worker.ID)
-	}
-
-	runsOut := mustExecuteRoot(t, h.deps, "task", "run", "list", created.ID, "-o", "json")
-	var runs []TaskRunRecord
-	if err := json.Unmarshal([]byte(runsOut), &runs); err != nil {
-		t.Fatalf("json.Unmarshal(task run list) error = %v", err)
-	}
-	if len(runs) != 1 || runs[0].Status != taskpkg.TaskRunStatusCompleted {
-		t.Fatalf("runs = %#v, want completed run history", runs)
-	}
-	var resultPayload map[string]bool
-	if err := json.Unmarshal(runs[0].Result, &resultPayload); err != nil {
-		t.Fatalf("json.Unmarshal(completed result) error = %v", err)
-	}
-	if !resultPayload["ok"] {
-		t.Fatalf("runs[0].Result = %s, want ok=true", runs[0].Result)
-	}
-	assertDetachedHarnessMetadata(t, "runs[0].Metadata", runs[0].Metadata)
-
-	stopOut := stopIntegrationSessionAndRead(t, h.deps, worker.ID)
-	var stoppedWorker SessionRecord
-	if err := json.Unmarshal([]byte(stopOut), &stoppedWorker); err != nil {
-		t.Fatalf("json.Unmarshal(session stop worker) error = %v", err)
-	}
-	if stoppedWorker.State != session.StateStopped {
-		t.Fatalf("stopped worker = %#v, want stopped", stoppedWorker)
-	}
-
-	getOut := mustExecuteRoot(t, h.deps, "task", "get", created.ID, "-o", "json")
-	var detail TaskDetailRecord
-	if err := json.Unmarshal([]byte(getOut), &detail); err != nil {
-		t.Fatalf("json.Unmarshal(task get) error = %v", err)
-	}
-	if detail.Task.Status != taskpkg.TaskStatusCompleted || len(detail.Runs) != 1 || detail.Runs[0].SessionID == "" {
-		t.Fatalf("task detail = %#v, want completed task with persisted run", detail)
-	}
-}
-
-func assertDetachedHarnessMetadata(t *testing.T, label string, metadata json.RawMessage) {
-	t.Helper()
-
-	var decoded map[string]string
-	if err := json.Unmarshal(metadata, &decoded); err != nil {
-		t.Fatalf("json.Unmarshal(%s) error = %v; metadata=%s", label, err, string(metadata))
-	}
-	if got, want := decoded["schema"], "compozy.harness.detached.v1"; got != want || len(decoded) != 1 {
-		t.Fatalf("%s = %#v, want schema %q only", label, decoded, want)
-	}
-}
-
-func TestCLIAgentTaskLeaseLifecycleIntegration(t *testing.T) {
-	t.Parallel()
-
-	h := newIntegrationHarness(t)
-	mustExecuteRoot(t, h.deps, "daemon", "start", "-o", "json")
-	if _, _, err := executeRootCommand(
-		t,
-		h.deps,
-		"workspace",
-		"add",
-		h.workspace,
-		"--name",
-		"alpha",
-		"-o",
-		"json",
-	); err != nil {
-		t.Fatalf("workspace add error = %v", err)
-	}
-	sessionOut := mustExecuteRoot(
-		t,
-		h.deps,
-		"session",
-		"new",
-		"--agent",
-		"coder",
-		"--name",
-		"agent-worker",
-		"--workspace",
-		"alpha",
-		"-o",
-		"json",
-	)
-	var worker SessionRecord
-	if err := json.Unmarshal([]byte(sessionOut), &worker); err != nil {
-		t.Fatalf("json.Unmarshal(session new) error = %v", err)
-	}
-	if worker.ID == "" || worker.WorkspaceID == "" || worker.State != session.StateActive {
-		t.Fatalf("worker = %#v, want active workspace session", worker)
-	}
-	agentSessionID := worker.ID
-	agentDeps := h.deps
-	agentDeps.getenv = func(key string) string {
-		switch key {
-		case agentidentity.EnvSessionID:
-			return agentSessionID
-		case agentidentity.EnvAgent:
-			return worker.AgentName
-		default:
-			return ""
-		}
-	}
-
-	createOut := mustExecuteRoot(
-		t,
-		h.deps,
-		"task",
-		"create",
-		"--scope",
-		"workspace",
-		"--workspace",
-		"alpha",
-		"--title",
-		"Agent lease task",
-		"-o",
-		"json",
-	)
-	var created TaskRecord
-	if err := json.Unmarshal([]byte(createOut), &created); err != nil {
-		t.Fatalf("json.Unmarshal(task create) error = %v", err)
-	}
-	enqueueOut := mustExecuteRoot(
-		t,
-		h.deps,
-		"task",
-		"run",
-		"enqueue",
-		created.ID,
-		"--idempotency-key",
-		"idem-agent-lease",
-		"-o",
-		"json",
-	)
-	var enqueued TaskRunRecord
-	if err := json.Unmarshal([]byte(enqueueOut), &enqueued); err != nil {
-		t.Fatalf("json.Unmarshal(task run enqueue) error = %v", err)
-	}
-	if enqueued.Status != taskpkg.TaskRunStatusQueued {
-		t.Fatalf("enqueued = %#v, want queued", enqueued)
-	}
-
-	var next AgentTaskNextRecord
-
-	t.Run("Should claim the exact local task run without a fictional channel", func(t *testing.T) {
-		nextOut := mustExecuteRoot(
-			t,
-			agentDeps,
-			"task",
-			"next",
-			"--run-id",
-			enqueued.ID,
-			"-o",
-			"json",
-		)
-		if err := json.Unmarshal([]byte(nextOut), &next); err != nil {
-			t.Fatalf("json.Unmarshal(task next) error = %v", err)
-		}
-		if !next.Claimed ||
-			next.Claim == nil ||
-			next.Claim.Lease.ClaimTokenHash == "" ||
-			next.Claim.Run.ID != enqueued.ID {
-			t.Fatalf("next = %#v, want claimed run with lease hash", next)
-		}
-		if strings.Contains(nextOut, `"claim_token"`) || strings.Contains(nextOut, "compozy_claim_") {
-			t.Fatal("task next output exposed raw claim token")
-		}
-	})
-
-	t.Run("Should renew the claimed lease", func(t *testing.T) {
-		heartbeatOut := mustExecuteRoot(
-			t,
-			agentDeps,
-			"task",
-			"heartbeat",
-			enqueued.ID,
-			"--lease-seconds",
-			"60",
-			"-o",
-			"json",
-		)
-		if strings.Contains(heartbeatOut, `"claim_token"`) || strings.Contains(heartbeatOut, "compozy_claim_") {
-			t.Fatal("heartbeat output exposed raw claim token")
-		}
-		var heartbeat AgentTaskLeaseRecord
-		if err := json.Unmarshal([]byte(heartbeatOut), &heartbeat); err != nil {
-			t.Fatalf("json.Unmarshal(task heartbeat) error = %v", err)
-		}
-		if heartbeat.RunID != enqueued.ID || heartbeat.Status != taskpkg.TaskRunStatusClaimed ||
-			heartbeat.LeaseUntil == nil {
-			t.Fatalf("heartbeat = %#v, want renewed claimed lease", heartbeat)
-		}
-	})
-
-	t.Run("Should complete the claimed task and reject token reuse", func(t *testing.T) {
-		completeOut := mustExecuteRoot(
-			t,
-			agentDeps,
-			"task",
-			"complete",
-			enqueued.ID,
-			"--result",
-			`{"ok":true}`,
-			"-o",
-			"json",
-		)
-		if strings.Contains(completeOut, `"claim_token"`) || strings.Contains(completeOut, "compozy_claim_") {
-			t.Fatal("complete output exposed raw claim token")
-		}
-		var completed AgentTaskLeaseRecord
-		if err := json.Unmarshal([]byte(completeOut), &completed); err != nil {
-			t.Fatalf("json.Unmarshal(task complete) error = %v", err)
-		}
-		if completed.Status != taskpkg.TaskRunStatusCompleted || completed.RunID != enqueued.ID {
-			t.Fatalf("completed = %#v, want completed leased run", completed)
-		}
-
-		exitCode, _, stderr := executeRootCommandWithExit(
-			t,
-			agentDeps,
-			"task",
-			"complete",
-			enqueued.ID,
-			"--result",
-			`{"ok":true}`,
-			"-o",
-			"json",
-		)
-		if exitCode == 0 {
-			t.Fatal("second task complete exit code = 0, want stale token/lifecycle rejection")
-		}
-		if !strings.Contains(stderr, "not an active lease") {
-			t.Fatal("second complete stderr did not include inactive lease rejection")
-		}
-		if strings.Contains(stderr, `"claim_token"`) || strings.Contains(stderr, "compozy_claim_") {
-			t.Fatal("second complete stderr leaked raw claim token")
-		}
-	})
-
-	t.Run("Should return structured no-work result", func(t *testing.T) {
-		noWorkOut := mustExecuteRoot(t, agentDeps, "task", "next", "-o", "json")
-		var noWork AgentTaskNextRecord
-		if err := json.Unmarshal([]byte(noWorkOut), &noWork); err != nil {
-			t.Fatalf("json.Unmarshal(task next no-work) error = %v", err)
-		}
-		if noWork.Claimed || noWork.Claim != nil {
-			t.Fatalf("noWork = %#v, want structured no-work result", noWork)
-		}
-	})
-
-	t.Run("Should recover stale lease and reject stale token", func(t *testing.T) {
-		staleCreateOut := mustExecuteRoot(
-			t,
-			h.deps,
-			"task",
-			"create",
-			"--scope",
-			"workspace",
-			"--workspace",
-			"alpha",
-			"--title",
-			"Agent stale lease task",
-			"-o",
-			"json",
-		)
-		var staleTask TaskRecord
-		if err := json.Unmarshal([]byte(staleCreateOut), &staleTask); err != nil {
-			t.Fatalf("json.Unmarshal(stale task create) error = %v", err)
-		}
-		staleEnqueueOut := mustExecuteRoot(
-			t,
-			h.deps,
-			"task",
-			"run",
-			"enqueue",
-			staleTask.ID,
-			"--idempotency-key",
-			"idem-agent-stale-lease",
-			"-o",
-			"json",
-		)
-		var staleRun TaskRunRecord
-		if err := json.Unmarshal([]byte(staleEnqueueOut), &staleRun); err != nil {
-			t.Fatalf("json.Unmarshal(stale run enqueue) error = %v", err)
-		}
-		staleNextOut := mustExecuteRoot(
-			t,
-			agentDeps,
-			"task",
-			"next",
-			"--run-id",
-			staleRun.ID,
-			"--lease-seconds",
-			"1",
-			"-o",
-			"json",
-		)
-		var staleNext AgentTaskNextRecord
-		if err := json.Unmarshal([]byte(staleNextOut), &staleNext); err != nil {
-			t.Fatalf("json.Unmarshal(stale task next) error = %v", err)
-		}
-		if !staleNext.Claimed || staleNext.Claim == nil || staleNext.Claim.Run.ID != staleRun.ID {
-			t.Fatalf("staleNext = %#v, want claimed stale-test run", staleNext)
-		}
-		if strings.Contains(staleNextOut, `"claim_token"`) || strings.Contains(staleNextOut, "compozy_claim_") {
-			t.Fatal("stale task next output exposed raw claim token")
-		}
-		if staleNext.Claim.Lease.LeaseUntil == nil {
-			t.Fatal("staleNext.Claim.Lease.LeaseUntil = nil, want bounded lease expiry")
-		}
-		waitUntilLeaseExpires(t, *staleNext.Claim.Lease.LeaseUntil, 3*time.Second)
-
-		for _, tt := range []struct {
-			name string
-			args []string
-		}{
-			{
-				name: "heartbeat",
-				args: []string{
-					"task",
-					"heartbeat",
-					staleRun.ID,
-					"-o",
-					"json",
-				},
-			},
-			{
-				name: "fail",
-				args: []string{
-					"task",
-					"fail",
-					staleRun.ID,
-					"--error",
-					"stale holder",
-					"-o",
-					"json",
-				},
-			},
-		} {
-			t.Run("Should reject expired "+tt.name+" mutation", func(t *testing.T) {
-				exitCode, _, stderr := executeRootCommandWithExit(t, agentDeps, tt.args...)
-				if exitCode == 0 {
-					t.Fatalf("task %s after expiry exit code = 0, want lease expiry rejection", tt.name)
-				}
-				if !strings.Contains(stderr, "lease expired") {
-					t.Fatalf("task %s after expiry stderr = %q, want lease expired rejection", tt.name, stderr)
-				}
-				if strings.Contains(stderr, `"claim_token"`) || strings.Contains(stderr, "compozy_claim_") {
-					t.Fatalf("task %s after expiry leaked raw claim token", tt.name)
-				}
-			})
-		}
-	})
-}
-
 func assertNoActiveSessions(t *testing.T, deps commandDeps) {
 	t.Helper()
 
@@ -2716,45 +2182,6 @@ func (h integrationHarness) stopAndWait(t *testing.T) error {
 	return cleanupErr
 }
 
-func newIntegrationAgentCommandDeps(
-	t *testing.T,
-	h integrationHarness,
-	name string,
-	workspace string,
-) (commandDeps, SessionRecord) {
-	t.Helper()
-
-	args := []string{"session", "new", "--agent", "coder", "--name", name}
-	if workspace != "" {
-		args = append(args, "--workspace", workspace)
-	} else {
-		args = append(args, "--cwd", h.workspace)
-	}
-	args = append(args, "-o", "json")
-
-	sessionOut := mustExecuteRoot(t, h.deps, args...)
-	var worker SessionRecord
-	if err := json.Unmarshal([]byte(sessionOut), &worker); err != nil {
-		t.Fatalf("json.Unmarshal(agent session) error = %v", err)
-	}
-	if worker.ID == "" || worker.AgentName == "" || worker.State != session.StateActive {
-		t.Fatalf("agent session = %#v, want active agent identity", worker)
-	}
-
-	agentDeps := h.deps
-	agentDeps.getenv = func(key string) string {
-		switch key {
-		case agentidentity.EnvSessionID:
-			return worker.ID
-		case agentidentity.EnvAgent:
-			return worker.AgentName
-		default:
-			return ""
-		}
-	}
-	return agentDeps, worker
-}
-
 type integrationSoulRunActivityChecker struct{}
 
 func (integrationSoulRunActivityChecker) HasActiveRunForSession(context.Context, string, time.Time) (bool, error) {
@@ -2776,7 +2203,6 @@ type integrationDaemon struct {
 
 	driver           *integrationDriver
 	manager          *session.Manager
-	tasks            core.TaskService
 	observer         core.Observer
 	extensions       *integrationExtensionService
 	extensionSources []registrypkg.Source
@@ -2820,7 +2246,7 @@ func (s *integrationExtensionService) Search(
 func (s *integrationExtensionService) UpdateBatch(
 	context.Context,
 	contract.UpdateExtensionsRequest,
-	taskpkg.ActorContext,
+	actor.Context,
 ) ([]contract.ManagedExtensionUpdatePayload, error) {
 	return nil, nil
 }
@@ -2839,11 +2265,6 @@ type integrationDriver struct {
 }
 
 var _ session.AgentExitVerifier = (*integrationDriver)(nil)
-
-type integrationTaskExecutor struct {
-	mu   sync.Mutex
-	next int
-}
 
 type lockedBuffer struct {
 	mu     sync.Mutex
@@ -2870,7 +2291,7 @@ func (s *integrationExtensionService) List(ctx context.Context) ([]contract.Exte
 func (s *integrationExtensionService) Install(
 	ctx context.Context,
 	req contract.InstallExtensionRequest,
-	_ taskpkg.ActorContext,
+	_ actor.Context,
 ) (contract.ExtensionPayload, error) {
 	if req.Source != contract.InstallExtensionSourceLocalPath {
 		sourceFilter := string(req.Source)
@@ -2929,7 +2350,7 @@ func (s *integrationExtensionService) Install(
 func (s *integrationExtensionService) PreviewInstall(
 	ctx context.Context,
 	req contract.InstallExtensionRequest,
-	_ taskpkg.ActorContext,
+	_ actor.Context,
 ) (_ contract.ExtensionInstallPreviewPayload, resultErr error) {
 	if s.marketplaceTrust == nil {
 		if err := extensionpkg.ValidateUnverifiedSideLoad(
@@ -2980,7 +2401,7 @@ func (s *integrationExtensionService) Update(
 	ctx context.Context,
 	name string,
 	req contract.UpdateExtensionRequest,
-	_ taskpkg.ActorContext,
+	_ actor.Context,
 ) (contract.ManagedExtensionUpdatePayload, error) {
 	items, err := extensionpkg.UpdateMarketplaceManaged(
 		ctx,
@@ -3020,7 +2441,7 @@ func (s *integrationExtensionService) Update(
 func (s *integrationExtensionService) Remove(
 	ctx context.Context,
 	name string,
-	_ taskpkg.ActorContext,
+	_ actor.Context,
 ) (contract.ManagedExtensionRemovePayload, error) {
 	info, err := s.registry.Get(name)
 	if err != nil {
@@ -3043,7 +2464,7 @@ func (s *integrationExtensionService) Enable(
 	ctx context.Context,
 	name string,
 	_ contract.EnableExtensionRequest,
-	_ taskpkg.ActorContext,
+	_ actor.Context,
 ) (contract.ExtensionEnableResult, error) {
 	if err := s.registry.Enable(name); err != nil {
 		return contract.ExtensionEnableResult{}, err
@@ -3058,7 +2479,7 @@ func (s *integrationExtensionService) Enable(
 func (s *integrationExtensionService) Disable(
 	ctx context.Context,
 	name string,
-	_ taskpkg.ActorContext,
+	_ actor.Context,
 ) (contract.ExtensionPayload, error) {
 	if err := s.registry.Disable(name); err != nil {
 		return contract.ExtensionPayload{}, err
@@ -3086,7 +2507,7 @@ func (s *integrationExtensionService) Status(_ context.Context, name string) (co
 func (s *integrationExtensionService) InventoryScoped(
 	ctx context.Context,
 	name string,
-	_ taskpkg.ActorContext,
+	_ actor.Context,
 ) (contract.ExtensionInventoryPayload, error) {
 	if err := s.requireEmptyIntegrationExtensionKit(ctx, name); err != nil {
 		return contract.ExtensionInventoryPayload{}, err
@@ -3143,7 +2564,7 @@ func (s *integrationExtensionService) requireEmptyIntegrationExtensionKit(ctx co
 func (*integrationExtensionService) ListExtensionSecrets(
 	context.Context,
 	string,
-	taskpkg.ActorContext,
+	actor.Context,
 ) (contract.ExtensionSecretsPayload, error) {
 	return contract.ExtensionSecretsPayload{}, errors.New("integration extension secrets are unsupported")
 }
@@ -3152,7 +2573,7 @@ func (*integrationExtensionService) SetExtensionSecrets(
 	context.Context,
 	string,
 	contract.SetExtensionSecretsRequest,
-	taskpkg.ActorContext,
+	actor.Context,
 ) (contract.ExtensionSecretsPayload, error) {
 	return contract.ExtensionSecretsPayload{}, errors.New("integration extension secrets are unsupported")
 }
@@ -3161,7 +2582,7 @@ func (*integrationExtensionService) DeleteExtensionSecret(
 	context.Context,
 	string,
 	string,
-	taskpkg.ActorContext,
+	actor.Context,
 ) error {
 	return errors.New("integration extension secrets are unsupported")
 }
@@ -3412,14 +2833,6 @@ func (d *integrationDaemon) Run(ctx context.Context) (runErr error) {
 		},
 	)
 
-	taskManager, err := taskpkg.NewManager(
-		taskpkg.WithStore(registry),
-		taskpkg.WithSessionExecutor(&integrationTaskExecutor{}),
-	)
-	if err != nil {
-		return fmt.Errorf("new task manager: %w", err)
-	}
-
 	observer, err := observe.New(
 		context.Background(),
 		observe.WithHomePaths(d.homePaths),
@@ -3433,7 +2846,6 @@ func (d *integrationDaemon) Run(ctx context.Context) (runErr error) {
 		return fmt.Errorf("new observer: %w", err)
 	}
 	d.mu.Lock()
-	d.tasks = taskManager
 	d.observer = observer
 	d.mu.Unlock()
 	defer func() {
@@ -3536,7 +2948,6 @@ func (d *integrationDaemon) Run(ctx context.Context) (runErr error) {
 		udsapi.WithPollInterval(10*time.Millisecond),
 		udsapi.WithSessionManager(manager),
 		udsapi.WithSessionCatalog(registry),
-		udsapi.WithTaskService(taskManager),
 
 		udsapi.WithObserver(observer),
 		udsapi.WithAutomation(automationManager),
@@ -3598,7 +3009,6 @@ func (d *integrationDaemon) Run(ctx context.Context) (runErr error) {
 
 		d.manager = nil
 		d.driver = nil
-		d.tasks = nil
 		d.observer = nil
 		d.mu.Unlock()
 	}()
@@ -3708,32 +3118,6 @@ func (*integrationDriver) VerifyExit(proc *session.AgentProcess) (bool, error) {
 	default:
 		return false, nil
 	}
-}
-
-func (e *integrationTaskExecutor) StartTaskSession(
-	_ context.Context,
-	_ *taskpkg.StartTaskSession,
-) (*taskpkg.SessionRef, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.next++
-	return &taskpkg.SessionRef{SessionID: fmt.Sprintf("task-sess-%d", e.next)}, nil
-}
-
-func (e *integrationTaskExecutor) AttachTaskSession(
-	_ context.Context,
-	_ string,
-	sessionID string,
-) (*taskpkg.SessionRef, error) {
-	return &taskpkg.SessionRef{SessionID: strings.TrimSpace(sessionID)}, nil
-}
-
-func (e *integrationTaskExecutor) RequestTaskStop(context.Context, string, taskpkg.StopReason) error {
-	return nil
-}
-
-func (e *integrationTaskExecutor) ForceTaskStop(context.Context, string, taskpkg.StopReason) error {
-	return nil
 }
 
 func (d *integrationDriver) Start(_ context.Context, opts acp.StartOpts) (*session.AgentProcess, error) {
@@ -4024,26 +3408,6 @@ func waitForCondition(t *testing.T, timeout time.Duration, fn func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("timed out waiting for condition")
-}
-
-func waitUntilLeaseExpires(t *testing.T, leaseUntil time.Time, timeout time.Duration) {
-	t.Helper()
-
-	ctx, cancel := context.WithTimeout(t.Context(), timeout)
-	defer cancel()
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-
-	for {
-		if time.Now().After(leaseUntil) {
-			return
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("timed out waiting for lease expiry at %s", leaseUntil.Format(time.RFC3339Nano))
-		case <-ticker.C:
-		}
-	}
 }
 
 // Lifecycle journeys require verified termination before reading final session fields.

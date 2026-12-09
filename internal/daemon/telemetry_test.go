@@ -565,11 +565,6 @@ func TestDaemonSyntheticIdentitiesMatchTelemetryValidators(t *testing.T) {
 			id:    taskClaimHandoffTurnID("sess-1", "run-1"),
 			valid: sessionid.IsTurnID,
 		},
-		{
-			name:  "Should accept task role activation turn IDs",
-			id:    taskRolePromptTurnID("sess-1", "run-1"),
-			valid: sessionid.IsTurnID,
-		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -76,7 +76,8 @@ FROM loop_node_controls AS control
 JOIN loop_runs AS run ON run.id = control.loop_run_id
 WHERE (CAST(sqlc.arg(all_workspaces) AS BOOLEAN) OR run.workspace_id = sqlc.arg(filter_workspace_id))
  AND (NOT CAST(sqlc.arg(all_workspaces) AS BOOLEAN) OR run.workspace_id = '' OR run.workspace_id IN (SELECT id FROM workspaces))
- AND (CAST(sqlc.arg(all_profiles) AS BOOLEAN) OR run.profile_id = sqlc.arg(profile_id)) AND control.attention_flag != ''
+ AND (CAST(sqlc.arg(all_profiles) AS BOOLEAN) OR run.profile_id = sqlc.arg(profile_id))
+  AND (control.attention_flag != '' OR control.quarantined = 1)
   AND (CAST(sqlc.arg(filter_loop_name) AS TEXT) = '' OR run.loop_name = CAST(sqlc.arg(filter_loop_name) AS TEXT))
   AND (CAST(sqlc.arg(filter_run_id) AS TEXT) = '' OR run.id = CAST(sqlc.arg(filter_run_id) AS TEXT))
   AND (
@@ -171,18 +172,18 @@ SELECT lr.id, lr.created_at, lr.status,
     AND checkpoint.binding_handle = binding.handle AND checkpoint.binding_epoch = binding.binding_epoch
    WHERE binding.loop_run_id = lr.id AND binding.session_id = sqlc.arg(session_id)
     AND binding.state = 'active'))) AS INTEGER) AS owns_goal,
- CAST(COALESCE((SELECT MAX(tr.lease_until) FROM task_runs tr
+ CAST(COALESCE((SELECT MAX(tr.lease_until) FROM loop_executions tr
   WHERE tr.loop_run_id = lr.id AND tr.status IN ('claimed','starting','running')), '') AS TEXT) AS lease_until,
  EXISTS(SELECT 1 FROM loop_node_controls control WHERE control.loop_run_id = lr.id
   AND (control.attention_flag != '' OR control.quarantined = 1)) AS needs_attention,
- CAST(COALESCE((SELECT MAX(tr.ended_at) FROM task_runs tr
-  WHERE tr.loop_run_id = lr.id AND tr.run_kind = 'coordinator' AND tr.status = 'completed'), '') AS TEXT) AS reconciled_at
+ CAST(COALESCE((SELECT MAX(tr.ended_at) FROM loop_executions tr
+  WHERE tr.loop_run_id = lr.id AND tr.kind = 'coordinator' AND tr.status = 'completed'), '') AS TEXT) AS reconciled_at
 FROM loop_runs lr
 WHERE lr.workspace_id = sqlc.arg(workspace_id)
 AND (sqlc.arg(all_profiles) = 1 OR lr.profile_id = sqlc.arg(profile_id))
 AND lr.status NOT IN ('done','no-op','blocked','failed','exhausted','stalled','canceled')
 AND (lr.origin_session_id = sqlc.arg(session_id) OR lr.id = sqlc.arg(owner_run_id)
- OR EXISTS (SELECT 1 FROM task_runs bound WHERE bound.loop_run_id = lr.id AND bound.session_id = sqlc.arg(session_id))
+ OR EXISTS (SELECT 1 FROM loop_executions bound WHERE bound.loop_run_id = lr.id AND bound.session_id = sqlc.arg(session_id))
  OR EXISTS (SELECT 1 FROM loop_session_bindings binding WHERE binding.loop_run_id = lr.id
   AND binding.session_id = sqlc.arg(session_id) AND binding.state = 'active'))
 ORDER BY lr.id;
@@ -200,3 +201,17 @@ UPDATE loop_node_waits SET next_escalation_at = sqlc.arg(deadline)
 WHERE loop_run_id = sqlc.arg(loop_run_id) AND generation = sqlc.arg(generation)
 AND node_id = sqlc.arg(node_id) AND item_index = sqlc.arg(item_index)
 AND kind = 'event' AND claim_state = 'waiting' AND next_escalation_at IS NULL;
+
+-- name: ListQuarantinedNodesByReason :many
+SELECT run.workspace_id, run.profile_id, control.loop_run_id, control.node_id,
+       control.revision, COALESCE(control.quarantine_entry_json, '{}') AS quarantine_entry_json
+FROM loop_node_controls AS control
+JOIN loop_runs AS run ON run.id = control.loop_run_id
+WHERE control.quarantined = 1
+  AND COALESCE(control.cancel_state, '') = ''
+  AND json_extract(COALESCE(control.quarantine_entry_json, '{}'), '$.reason') = sqlc.arg(reason)
+  AND (CAST(sqlc.arg(all_profiles) AS BOOLEAN) OR run.profile_id = sqlc.arg(profile_id))
+  AND (CAST(sqlc.arg(all_workspaces) AS BOOLEAN) OR run.workspace_id = sqlc.arg(workspace_id))
+  AND (CAST(sqlc.arg(filter_run_id) AS TEXT) = '' OR control.loop_run_id = CAST(sqlc.arg(filter_run_id) AS TEXT))
+ORDER BY run.workspace_id ASC, control.loop_run_id ASC, control.node_id ASC
+LIMIT sqlc.arg(page_limit);

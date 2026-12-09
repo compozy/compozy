@@ -32,7 +32,7 @@ func (g *LoopRepo) PauseNode(
 		return looppkg.NodePauseResult{}, err
 	}
 	var result looppkg.NodePauseResult
-	err := g.withTaskImmediateTransaction(ctx, "pause Loop node", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "pause Loop node", func(exec globalSQLExecutor) error {
 		return g.pauseNodeWithExecutor(ctx, exec, mutation, &result)
 	})
 	if err != nil {
@@ -43,7 +43,7 @@ func (g *LoopRepo) PauseNode(
 
 func (g *LoopRepo) pauseNodeWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.NodePauseMutation,
 	result *looppkg.NodePauseResult,
 ) error {
@@ -106,7 +106,7 @@ func (g *LoopRepo) pauseNodeWithExecutor(
 
 func (g *LoopRepo) collectPauseCancellationSessions(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.NodePauseMutation,
 	result *looppkg.NodePauseResult,
 ) error {
@@ -138,7 +138,7 @@ func (g *LoopRepo) ResumeNode(
 		return looppkg.NodeResumeResult{}, err
 	}
 	var result looppkg.NodeResumeResult
-	err := g.withTaskImmediateTransaction(ctx, "resume Loop node", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "resume Loop node", func(exec globalSQLExecutor) error {
 		run, err := nodePauseRun(ctx, exec, mutation.WorkspaceID, mutation.RunID)
 		if err != nil {
 			return err
@@ -187,7 +187,7 @@ func (g *LoopRepo) ResumeNode(
 			nodeResumeEventPayload(mutation, nextRevision), mutation.RequestedAt); err != nil {
 			return err
 		}
-		coordinator, _, err := g.reserveLoopCoordinatorRunWithExecutor(
+		coordinator, _, err := g.reserveLoopCoordinatorExecutionWithExecutor(
 			ctx, exec, run, mutation.Actor.Origin, mutation.RequestedAt, "",
 			fmt.Sprintf("loop.node.resume.%s.%s.%d", mutation.RunID, mutation.NodeID, nextRevision),
 		)
@@ -208,7 +208,7 @@ func (g *LoopRepo) ResumeNode(
 
 func nodePauseRun(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	workspaceID looppkg.WorkspaceID,
 	runID looppkg.RunID,
 ) (looppkg.Run, error) {
@@ -233,7 +233,7 @@ func nodePauseRun(
 
 func loadNodePauseControl(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	workspaceID looppkg.WorkspaceID,
 	runID looppkg.RunID,
 	nodeID looppkg.NodeID,
@@ -257,7 +257,7 @@ func loadNodePauseControl(
 
 func writeNodePauseControl(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.NodePauseMutation,
 	found bool,
 	currentRevision int64,
@@ -287,7 +287,7 @@ func writeNodePauseControl(
 	return requireSinglePauseMutation(result, mutation.NodeID)
 }
 
-func parkNodeSchedules(ctx context.Context, exec taskSQLExecutor, mutation looppkg.NodePauseMutation) error {
+func parkNodeSchedules(ctx context.Context, exec globalSQLExecutor, mutation looppkg.NodePauseMutation) error {
 	statuses := "'pending','enqueued','retrying'"
 	if mutation.Mode == looppkg.NodePauseCancel {
 		statuses += ",'running','control_pending','awaiting_goal'"
@@ -303,7 +303,7 @@ func parkNodeSchedules(ctx context.Context, exec taskSQLExecutor, mutation loopp
 
 func releaseNodePause(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.NodeResumeMutation,
 	control looppkg.NodeControl,
 ) error {
@@ -318,7 +318,7 @@ func releaseNodePause(
 
 func restorePausedNodeCells(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.NodeResumeMutation,
 	control looppkg.NodeControl,
 ) error {
@@ -346,7 +346,7 @@ func restorePausedNodeCells(
 	}
 	args = append(args, mutation.RunID, mutation.RunID, mutation.NodeID)
 	_, err := exec.ExecContext(ctx, `UPDATE loop_generation_outputs SET status = `+statusExpression+`,
-		attempt = `+attemptExpression+`, next_attempt_at = `+nextAttemptExpression+`, task_run_id = NULL,
+		attempt = `+attemptExpression+`, next_attempt_at = `+nextAttemptExpression+`, execution_id = NULL,
 		output_ref = CASE WHEN `+statusExpression+` = 'pending' THEN NULL ELSE output_ref END,
 		epoch = epoch + 1 WHERE loop_run_id = ?
 		AND generation = (SELECT generation FROM loop_runs WHERE id = ?)

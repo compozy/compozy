@@ -15,14 +15,15 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	apitest "github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/heartbeat"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/testutil"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -408,14 +409,14 @@ func TestHooksNotifierSubprocessHealthRuntimeForwarding(t *testing.T) {
 func TestHooksNotifierEmitsGlobalHookDispatchSummariesForAutonomyHooks(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should emit correlated global summaries for autonomy hooks", func(t *testing.T) {
+	t.Run("Should emit correlated global summaries for Loop execution hooks", func(t *testing.T) {
 		t.Parallel()
 
 		fixedNow := time.Date(2026, 5, 4, 22, 0, 0, 0, time.UTC)
 		decls := []hookspkg.HookDecl{
 			{
-				Name:         "coord-stop-observer",
-				Event:        hookspkg.HookCoordinatorStopped,
+				Name:         "loop-exec-completed-observer",
+				Event:        hookspkg.HookLoopExecutionCompleted,
 				Mode:         hookspkg.HookModeSync,
 				Source:       hookspkg.HookSourceConfig,
 				Required:     true,
@@ -424,8 +425,8 @@ func TestHooksNotifierEmitsGlobalHookDispatchSummariesForAutonomyHooks(t *testin
 				ExecutorKind: hookspkg.HookExecutorNative,
 			},
 			{
-				Name:         "task-release-observer",
-				Event:        hookspkg.HookTaskRunReleased,
+				Name:         "loop-exec-release-observer",
+				Event:        hookspkg.HookLoopExecutionReleased,
 				Mode:         hookspkg.HookModeSync,
 				Source:       hookspkg.HookSourceConfig,
 				Required:     true,
@@ -435,22 +436,22 @@ func TestHooksNotifierEmitsGlobalHookDispatchSummariesForAutonomyHooks(t *testin
 			},
 		}
 		executors := map[string]hookspkg.Executor{
-			"coord-stop-observer": hookspkg.NewTypedNativeExecutor(
+			"loop-exec-completed-observer": hookspkg.NewTypedNativeExecutor(
 				func(
 					context.Context,
 					hookspkg.RegisteredHook,
-					hookspkg.CoordinatorStoppedPayload,
-				) (hookspkg.CoordinatorObservationPatch, error) {
-					return hookspkg.CoordinatorObservationPatch{}, nil
+					hookspkg.LoopExecutionTerminalPayload,
+				) (hookspkg.LoopObservationPatch, error) {
+					return hookspkg.LoopObservationPatch{}, nil
 				},
 			),
-			"task-release-observer": hookspkg.NewTypedNativeExecutor(
+			"loop-exec-release-observer": hookspkg.NewTypedNativeExecutor(
 				func(
 					context.Context,
 					hookspkg.RegisteredHook,
-					hookspkg.TaskRunReleasedPayload,
-				) (hookspkg.TaskRunObservationPatch, error) {
-					return hookspkg.TaskRunObservationPatch{}, nil
+					hookspkg.LoopExecutionReleasedPayload,
+				) (hookspkg.LoopObservationPatch, error) {
+					return hookspkg.LoopObservationPatch{}, nil
 				},
 			),
 		}
@@ -469,128 +470,80 @@ func TestHooksNotifierEmitsGlobalHookDispatchSummariesForAutonomyHooks(t *testin
 		notifier := newHooksNotifier(discardLogger(), func() time.Time { return fixedNow })
 		notifier.setRuntime(hooks, nil, summaries)
 
-		_, err := notifier.DispatchCoordinatorStopped(testutil.Context(t), hookspkg.CoordinatorStoppedPayload{
-			Event:                hookspkg.HookCoordinatorStopped,
-			Timestamp:            fixedNow,
-			WorkspaceID:          "ws-1",
-			AgentName:            "coordinator",
-			CoordinatorSessionID: "sess-coordinator-1",
-			TaskID:               "task-1",
-			RunID:                "run-1",
-			WorkflowID:           "wf-1",
-			StopReason:           "completed",
+		_, err := notifier.DispatchLoopExecutionCompleted(testutil.Context(t), hookspkg.LoopExecutionTerminalPayload{
+			PayloadBase: hookspkg.PayloadBase{
+				Event:     hookspkg.HookLoopExecutionCompleted,
+				Timestamp: fixedNow,
+			},
+			WorkspaceID: "ws-1",
+			ExecutionID: "exec-2",
+			LoopRunID:   "loop-run-1",
+			Kind:        string(execution.KindWorker),
+			SessionID:   "sess-worker-2",
+			AgentName:   "worker",
+			Status:      string(execution.StatusCompleted),
+			ActorKind:   "daemon",
+			ActorID:     "loop-action",
 		})
 		if err != nil {
-			t.Fatalf("DispatchCoordinatorStopped() error = %v", err)
+			t.Fatalf("DispatchLoopExecutionCompleted() error = %v", err)
 		}
 
-		_, err = notifier.DispatchTaskRunReleased(testutil.Context(t), hookspkg.TaskRunReleasedPayload{
-			Event:             hookspkg.HookTaskRunReleased,
-			Timestamp:         fixedNow,
-			TaskID:            "task-1",
-			RunID:             "run-1",
-			WorkspaceID:       "ws-1",
-			WorkflowID:        "wf-1",
-			SessionID:         "sess-worker-1",
-			AgentName:         "worker",
-			ActorKind:         "agent_session",
-			ActorID:           "sess-worker-1",
-			ReleaseReason:     "manual_release",
-			PreviousRunStatus: "claimed",
-			PreviousSessionID: "sess-worker-1",
-			RecoveryReason:    "manual_release",
+		_, err = notifier.DispatchLoopExecutionReleased(testutil.Context(t), hookspkg.LoopExecutionReleasedPayload{
+			PayloadBase: hookspkg.PayloadBase{
+				Event:     hookspkg.HookLoopExecutionReleased,
+				Timestamp: fixedNow,
+			},
+			LoopExecutionClaimContext: hookspkg.LoopExecutionClaimContext{
+				ExecutionID: "exec-1",
+				LoopRunID:   "loop-run-1",
+				WorkspaceID: "ws-1",
+				Kind:        string(execution.KindWorker),
+				SessionID:   "sess-worker-1",
+				AgentName:   "worker",
+				ActorKind:   "agent_session",
+				ActorID:     "sess-worker-1",
+			},
+			Status:         string(execution.StatusQueued),
+			PreviousStatus: string(execution.StatusClaimed),
+			Reason:         "manual_release",
 		})
 		if err != nil {
-			t.Fatalf("DispatchTaskRunReleased() error = %v", err)
+			t.Fatalf("DispatchLoopExecutionReleased() error = %v", err)
 		}
 
 		records := summaries.snapshot()
-		if got, want := len(records), 5; got != want {
+		if got, want := len(records), 4; got != want {
 			t.Fatalf("len(summary records) = %d, want %d", got, want)
 		}
 
-		coordinatorWatch := findEventSummaryByType(t, records, string(hookspkg.HookCoordinatorStopped))
-		if got, want := coordinatorWatch.CoordinatorSessionID, "sess-coordinator-1"; got != want {
-			t.Fatalf("coordinator watch CoordinatorSessionID = %q, want %q", got, want)
+		completedStart := findEventSummaryByHookName(
+			t,
+			records,
+			"loop-exec-completed-observer",
+			"hook.dispatch.start",
+		)
+		if got, want := completedStart.RunID, "exec-2"; got != want {
+			t.Fatalf("completed start RunID = %q, want %q", got, want)
 		}
-		if got, want := coordinatorWatch.HookEvent, string(hookspkg.HookCoordinatorStopped); got != want {
-			t.Fatalf("coordinator watch HookEvent = %q, want %q", got, want)
-		}
-		var coordinatorWatchContent map[string]any
-		if err := json.Unmarshal(coordinatorWatch.Content, &coordinatorWatchContent); err != nil {
-			t.Fatalf("Unmarshal(coordinator watch content) error = %v", err)
-		}
-		if got, want := coordinatorWatchContent[watchEventsPayloadStopReasonKey], "completed"; got != want {
-			t.Fatalf("coordinator watch stop_reason = %v, want %q", got, want)
+		if got, want := completedStart.ActorID, "loop-action"; got != want {
+			t.Fatalf("completed start ActorID = %q, want %q", got, want)
 		}
 
-		coordinatorStart := findEventSummaryByHookName(t, records, "coord-stop-observer", "hook.dispatch.start")
-		if got, want := coordinatorStart.CoordinatorSessionID, "sess-coordinator-1"; got != want {
-			t.Fatalf("coordinator start CoordinatorSessionID = %q, want %q", got, want)
-		}
-		if got, want := coordinatorStart.WorkflowID, "wf-1"; got != want {
-			t.Fatalf("coordinator start WorkflowID = %q, want %q", got, want)
-		}
-
-		releaseStart := findEventSummaryByHookName(t, records, "task-release-observer", "hook.dispatch.start")
+		releaseStart := findEventSummaryByHookName(
+			t,
+			records,
+			"loop-exec-release-observer",
+			"hook.dispatch.start",
+		)
 		if got, want := releaseStart.ReleaseReason, "manual_release"; got != want {
 			t.Fatalf("release start ReleaseReason = %q, want %q", got, want)
 		}
 		if got, want := releaseStart.ActorID, "sess-worker-1"; got != want {
 			t.Fatalf("release start ActorID = %q, want %q", got, want)
 		}
-		if got, want := releaseStart.TaskID, "task-1"; got != want {
-			t.Fatalf("release start TaskID = %q, want %q", got, want)
-		}
-	})
-}
-
-func TestHooksNotifierWritesCoordinatorWatchSummaryWithoutConfiguredHook(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Should persist a dedicated coordinator row without configured hooks", func(t *testing.T) {
-		t.Parallel()
-
-		fixedNow := time.Date(2026, 7, 9, 13, 0, 0, 0, time.UTC)
-		summaries := &recordingEventSummaryWriter{}
-		notifier := newHooksNotifier(discardLogger(), func() time.Time { return fixedNow })
-		notifier.setRuntime(&fakeHookRuntime{}, nil, summaries)
-
-		_, err := notifier.DispatchCoordinatorStopped(testutil.Context(t), hookspkg.CoordinatorStoppedPayload{
-			Event:                hookspkg.HookCoordinatorStopped,
-			Timestamp:            fixedNow,
-			WorkspaceID:          "ws-1",
-			AgentName:            "coordinator",
-			CoordinatorSessionID: "sess-coordinator-no-hook",
-			TaskID:               "task-1",
-			RunID:                "run-1",
-			WorkflowID:           "wf-1",
-			Provider:             "mock",
-			StopReason:           "completed",
-		})
-		if err != nil {
-			t.Fatalf("DispatchCoordinatorStopped(no hook) error = %v", err)
-		}
-
-		records := summaries.snapshot()
-		if got, want := len(records), 1; got != want {
-			t.Fatalf("len(summary records) = %d, want dedicated coordinator row only", got)
-		}
-		record := findEventSummaryByType(t, records, string(hookspkg.HookCoordinatorStopped))
-		if got, want := record.WorkspaceID, "ws-1"; got != want {
-			t.Fatalf("WorkspaceID = %q, want %q", got, want)
-		}
-		if got, want := record.CoordinatorSessionID, "sess-coordinator-no-hook"; got != want {
-			t.Fatalf("CoordinatorSessionID = %q, want %q", got, want)
-		}
-		if got, want := record.HookEvent, string(hookspkg.HookCoordinatorStopped); got != want {
-			t.Fatalf("HookEvent = %q, want %q", got, want)
-		}
-		if got, want := record.WorkflowID, "wf-1"; got != want {
-			t.Fatalf("WorkflowID = %q, want %q", got, want)
-		}
-		if record.HookName != "" {
-			t.Fatalf("HookName = %q, want empty dedicated row", record.HookName)
+		if got, want := releaseStart.RunID, "exec-1"; got != want {
+			t.Fatalf("release start RunID = %q, want %q", got, want)
 		}
 	})
 }
@@ -598,42 +551,16 @@ func TestHooksNotifierWritesCoordinatorWatchSummaryWithoutConfiguredHook(t *test
 func TestHooksNotifierDispatchesPhaseCWatchObservers(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should dispatch phase C observers with durable redacted summaries", func(t *testing.T) {
+	t.Run("Should dispatch event post-record observers without leaking content", func(t *testing.T) {
 		t.Parallel()
 
 		fixedNow := time.Date(2026, 7, 9, 14, 0, 0, 0, time.UTC)
 		summaries := &recordingEventSummaryWriter{}
 		notifier := newHooksNotifier(discardLogger(), func() time.Time { return fixedNow })
 		notifier.setRuntime(&fakeHookRuntime{}, nil, summaries)
-		coordinatorObserver := &recordingCoordinatorWatchObserver{}
 		eventObserver := &recordingEventRecordWatchObserver{}
-		notifier.AddCoordinatorWatchObserver(coordinatorObserver)
 		notifier.AddEventRecordWatchObserver(eventObserver)
 
-		if _, err := notifier.DispatchCoordinatorSpawned(
-			testutil.Context(t),
-			coordinatorPayloadForWatchObserverTest(hookspkg.HookCoordinatorSpawned, fixedNow),
-		); err != nil {
-			t.Fatalf("DispatchCoordinatorSpawned() error = %v", err)
-		}
-		if _, err := notifier.DispatchCoordinatorDecision(
-			testutil.Context(t),
-			coordinatorPayloadForWatchObserverTest(hookspkg.HookCoordinatorDecision, fixedNow),
-		); err != nil {
-			t.Fatalf("DispatchCoordinatorDecision() error = %v", err)
-		}
-		if _, err := notifier.DispatchCoordinatorStopped(
-			testutil.Context(t),
-			coordinatorPayloadForWatchObserverTest(hookspkg.HookCoordinatorStopped, fixedNow),
-		); err != nil {
-			t.Fatalf("DispatchCoordinatorStopped() error = %v", err)
-		}
-		if _, err := notifier.DispatchCoordinatorFailed(
-			testutil.Context(t),
-			coordinatorPayloadForWatchObserverTest(hookspkg.HookCoordinatorFailed, fixedNow),
-		); err != nil {
-			t.Fatalf("DispatchCoordinatorFailed() error = %v", err)
-		}
 		if _, err := notifier.DispatchEventPostRecord(testutil.Context(t), hookspkg.EventPostRecordPayload{
 			Event: hookspkg.HookEventPostRecord, Timestamp: fixedNow,
 			SessionID:   "sess-hot",
@@ -646,55 +573,10 @@ func TestHooksNotifierDispatchesPhaseCWatchObservers(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("DispatchEventPostRecord() error = %v", err)
 		}
-
-		records := summaries.snapshot()
-		for _, event := range []hookspkg.HookEvent{
-			hookspkg.HookCoordinatorSpawned,
-			hookspkg.HookCoordinatorDecision,
-			hookspkg.HookCoordinatorStopped,
-			hookspkg.HookCoordinatorFailed,
-		} {
-			record := findEventSummaryByType(t, records, string(event))
-			if got, want := record.CoordinatorSessionID, "sess-coordinator-phase-c"; got != want {
-				t.Fatalf("%s CoordinatorSessionID = %q, want %q", event, got, want)
-			}
-			if got, want := record.WorkspaceID, "ws-1"; got != want {
-				t.Fatalf("%s WorkspaceID = %q, want %q", event, got, want)
-			}
-		}
-		if got, want := coordinatorObserver.events, []hookspkg.HookEvent{
-			hookspkg.HookCoordinatorSpawned,
-			hookspkg.HookCoordinatorDecision,
-			hookspkg.HookCoordinatorStopped,
-			hookspkg.HookCoordinatorFailed,
-		}; !slices.Equal(got, want) {
-			t.Fatalf("coordinator observer events = %#v, want %#v", got, want)
-		}
 		if got, want := eventObserver.payloads, []int64{42}; !slices.Equal(got, want) {
 			t.Fatalf("event observer sequences = %#v, want %#v", got, want)
 		}
 	})
-}
-
-func coordinatorPayloadForWatchObserverTest(
-	event hookspkg.HookEvent,
-	now time.Time,
-) hookspkg.CoordinatorLifecyclePayload {
-	return hookspkg.CoordinatorLifecyclePayload{
-		Event: event, Timestamp: now,
-		WorkspaceID:          "ws-1",
-		AgentName:            "coordinator",
-		CoordinatorSessionID: "sess-coordinator-phase-c",
-		TaskID:               "task-1",
-		RunID:                "run-1",
-		WorkflowID:           "wf-1",
-		Provider:             "mock",
-		Model:                "mock-model",
-		DecisionKind:         "next_action",
-		Decision:             "continue",
-		StopReason:           "completed",
-		Error:                "boom",
-	}
 }
 
 func mustJSON(t *testing.T, value any) json.RawMessage {
@@ -705,22 +587,6 @@ func mustJSON(t *testing.T, value any) json.RawMessage {
 		t.Fatalf("json.Marshal() error = %v", err)
 	}
 	return raw
-}
-
-func findEventSummaryByType(
-	t *testing.T,
-	summaries []store.EventSummary,
-	eventType string,
-) store.EventSummary {
-	t.Helper()
-
-	for _, summary := range summaries {
-		if summary.Type == eventType {
-			return summary
-		}
-	}
-	t.Fatalf("missing event summary type %q in %#v", eventType, summaries)
-	return store.EventSummary{}
 }
 
 func findEventSummaryByHookName(
@@ -771,42 +637,6 @@ func (w *recordingEventSummaryWriter) snapshot() []store.EventSummary {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return append([]store.EventSummary(nil), w.summaries...)
-}
-
-type recordingCoordinatorWatchObserver struct {
-	events []hookspkg.HookEvent
-}
-
-func (o *recordingCoordinatorWatchObserver) OnCoordinatorSpawned(
-	_ context.Context,
-	payload hookspkg.CoordinatorSpawnedPayload,
-) error {
-	o.events = append(o.events, payload.Event)
-	return nil
-}
-
-func (o *recordingCoordinatorWatchObserver) OnCoordinatorDecision(
-	_ context.Context,
-	payload hookspkg.CoordinatorDecisionPayload,
-) error {
-	o.events = append(o.events, payload.Event)
-	return nil
-}
-
-func (o *recordingCoordinatorWatchObserver) OnCoordinatorStopped(
-	_ context.Context,
-	payload hookspkg.CoordinatorStoppedPayload,
-) error {
-	o.events = append(o.events, payload.Event)
-	return nil
-}
-
-func (o *recordingCoordinatorWatchObserver) OnCoordinatorFailed(
-	_ context.Context,
-	payload hookspkg.CoordinatorFailedPayload,
-) error {
-	o.events = append(o.events, payload.Event)
-	return nil
 }
 
 type recordingEventRecordWatchObserver struct {
@@ -987,8 +817,8 @@ func TestScopeWorkspaceHookDeclsOnlyInjectsSupportedMatcherFields(t *testing.T) 
 				Event: hookspkg.HookSessionPostCreate,
 			},
 			{
-				Name:  "task-run",
-				Event: hookspkg.HookTaskRunEnqueued,
+				Name:  "loop-exec",
+				Event: hookspkg.HookLoopExecutionEnqueued,
 			},
 			{
 				Name:  "message",
@@ -1116,8 +946,8 @@ func TestScopeWorkspaceHookDeclsInjectsWorkspaceWorkingDirWhenUnset(t *testing.T
 		resolved := workspaceResolvedForTest("ws-1", "/tmp/ws-1")
 		decls := []hookspkg.HookDecl{
 			{
-				Name:  "task-run",
-				Event: hookspkg.HookTaskRunEnqueued,
+				Name:  "loop-exec",
+				Event: hookspkg.HookLoopExecutionEnqueued,
 			},
 			{
 				Name:  "message",
@@ -1127,7 +957,7 @@ func TestScopeWorkspaceHookDeclsInjectsWorkspaceWorkingDirWhenUnset(t *testing.T
 
 		scoped := scopeWorkspaceHookDecls(decls, &resolved)
 		if got, want := scoped[0].WorkingDir, resolved.RootDir; got != want {
-			t.Fatalf("task-run WorkingDir = %q, want %q", got, want)
+			t.Fatalf("loop-exec WorkingDir = %q, want %q", got, want)
 		}
 		if got, want := scoped[1].WorkingDir, resolved.RootDir; got != want {
 			t.Fatalf("message WorkingDir = %q, want %q", got, want)
@@ -1140,7 +970,7 @@ func TestScopeWorkspaceHookDeclsInjectsWorkspaceWorkingDirWhenUnset(t *testing.T
 		resolved := workspaceResolvedForTest("ws-1", "/tmp/ws-1")
 		decls := []hookspkg.HookDecl{{
 			Name:       "explicit",
-			Event:      hookspkg.HookTaskRunEnqueued,
+			Event:      hookspkg.HookLoopExecutionEnqueued,
 			WorkingDir: "/tmp/keep-me",
 		}}
 
@@ -1380,24 +1210,27 @@ func TestHooksNotifierLoopNodeTerminalObserverFiltersAndWakes(t *testing.T) {
 		if err != nil {
 			t.Fatalf("newLoopNativeHookObserver() error = %v", err)
 		}
-		notifier.AddTaskRunTerminalObserver(observer)
+		notifier.AddLoopExecutionTerminalObserver(observer)
 
-		if _, err := notifier.DispatchTaskRunCompleted(t.Context(), hookspkg.TaskRunCompletedPayload{
-			Event: hookspkg.HookTaskRunCompleted, Timestamp: fixedNow,
-			TaskID: "task-no-loop",
-			RunID:  "run-no-loop",
+		if _, err := notifier.DispatchLoopExecutionCompleted(t.Context(), hookspkg.LoopExecutionTerminalPayload{
+			PayloadBase: hookspkg.PayloadBase{
+				Event:     hookspkg.HookLoopExecutionCompleted,
+				Timestamp: fixedNow,
+			},
+			ExecutionID: "exec-no-loop",
 		}); err != nil {
-			t.Fatalf("DispatchTaskRunCompleted(non-loop) error = %v", err)
+			t.Fatalf("DispatchLoopExecutionCompleted(non-loop) error = %v", err)
 		}
-		coordinatorKind := taskpkg.RunKindCoordinator.String()
-		if _, err := notifier.DispatchTaskRunCompleted(t.Context(), hookspkg.TaskRunCompletedPayload{
-			Event: hookspkg.HookTaskRunCompleted, Timestamp: fixedNow,
-			TaskID:    "task-coordinator",
-			RunID:     "run-coordinator",
-			RunKind:   &coordinatorKind,
-			LoopRunID: "loop-run-1",
+		if _, err := notifier.DispatchLoopExecutionCompleted(t.Context(), hookspkg.LoopExecutionTerminalPayload{
+			PayloadBase: hookspkg.PayloadBase{
+				Event:     hookspkg.HookLoopExecutionCompleted,
+				Timestamp: fixedNow,
+			},
+			ExecutionID: "exec-coordinator",
+			Kind:        string(execution.KindCoordinator),
+			LoopRunID:   "loop-run-1",
 		}); err != nil {
-			t.Fatalf("DispatchTaskRunCompleted(coordinator) error = %v", err)
+			t.Fatalf("DispatchLoopExecutionCompleted(coordinator) error = %v", err)
 		}
 		if got, want := len(backstop.calls), 1; got != want {
 			t.Fatalf("coordinator terminal backstop calls = %d, want %d", got, want)
@@ -1411,19 +1244,19 @@ func TestHooksNotifierLoopNodeTerminalObserverFiltersAndWakes(t *testing.T) {
 		if got := len(loopStore.wakes); got != 0 {
 			t.Fatalf("coordinator node wake calls = %d, want 0", got)
 		}
-		workerKind := taskpkg.RunKindWorker.String()
-		if _, err := notifier.DispatchTaskRunFailed(t.Context(), hookspkg.TaskRunFailedPayload{
-			Event: hookspkg.HookTaskRunFailed, Timestamp: fixedNow,
-			TaskID:      "task-node",
-			RunID:       "run-node",
-			RunKind:     &workerKind,
+		if _, err := notifier.DispatchLoopExecutionFailed(t.Context(), hookspkg.LoopExecutionTerminalPayload{
+			PayloadBase: hookspkg.PayloadBase{
+				Event:     hookspkg.HookLoopExecutionFailed,
+				Timestamp: fixedNow,
+			},
+			ExecutionID: "run-node",
+			Kind:        string(execution.KindWorker),
 			LoopRunID:   "loop-run-1",
 			WorkspaceID: "ws-1",
-			RunStatus:   taskpkg.TaskRunStatusFailed.String(),
-			TaskStatus:  string(taskpkg.TaskStatusFailed),
+			Status:      string(execution.StatusFailed),
 			Error:       "node failed",
 		}); err != nil {
-			t.Fatalf("DispatchTaskRunFailed(loop node) error = %v", err)
+			t.Fatalf("DispatchLoopExecutionFailed(loop node) error = %v", err)
 		}
 
 		if got, want := len(nodePayloads), 1; got != want {
@@ -1541,8 +1374,7 @@ type recordingLoopHookStore struct {
 	promotions     []recordingLoopPromotionCall
 	outputStatuses map[string]string
 	outputs        []looppkg.GenerationOutput
-	runs           map[string]taskpkg.Run
-	tasks          map[string]taskpkg.Task
+	executions     map[string]execution.Execution
 }
 
 type recordingLoopBackstopRunner struct {
@@ -1551,13 +1383,13 @@ type recordingLoopBackstopRunner struct {
 
 type recordingLoopBackstopCall struct {
 	now   time.Time
-	actor taskpkg.ActorContext
+	actor actorpkg.Context
 }
 
 func (r *recordingLoopBackstopRunner) RunLoopCoordinatorBackstop(
 	_ context.Context,
 	now time.Time,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (int, error) {
 	r.calls = append(r.calls, recordingLoopBackstopCall{now: now, actor: actor})
 	return 1, nil
@@ -1571,14 +1403,14 @@ type recordingLoopProgressCall struct {
 type recordingLoopWakeCall struct {
 	loopRunID      string
 	idempotencyKey string
-	origin         taskpkg.Origin
+	origin         actorpkg.Origin
 	now            time.Time
 }
 
 type recordingLoopPromotionCall struct {
 	workspaceID string
 	loopName    string
-	origin      taskpkg.Origin
+	origin      actorpkg.Origin
 	now         time.Time
 }
 
@@ -1595,16 +1427,16 @@ func (r *recordingLoopHookStore) EnqueueLoopCoordinatorWake(
 	_ context.Context,
 	loopRunID string,
 	idempotencyKey string,
-	origin taskpkg.Origin,
+	origin actorpkg.Origin,
 	now time.Time,
-) (taskpkg.Run, bool, error) {
+) (execution.Execution, bool, error) {
 	r.wakes = append(r.wakes, recordingLoopWakeCall{
 		loopRunID:      loopRunID,
 		idempotencyKey: idempotencyKey,
 		origin:         origin,
 		now:            now,
 	})
-	return taskpkg.Run{ID: "run-parent-wake", LoopRunID: loopRunID}, true, nil
+	return execution.Execution{ID: "exec-parent-wake", LoopRunID: loopRunID}, true, nil
 }
 
 func (r *recordingLoopHookStore) PromoteOldestQueuedLoopRun(
@@ -1612,25 +1444,25 @@ func (r *recordingLoopHookStore) PromoteOldestQueuedLoopRun(
 	workspaceID string,
 	_ string,
 	loopName string,
-	origin taskpkg.Origin,
+	origin actorpkg.Origin,
 	now time.Time,
-) (taskpkg.Run, bool, error) {
+) (execution.Execution, bool, error) {
 	r.promotions = append(r.promotions, recordingLoopPromotionCall{
 		workspaceID: workspaceID,
 		loopName:    loopName,
 		origin:      origin,
 		now:         now,
 	})
-	return taskpkg.Run{ID: "run-promoted", LoopRunID: "queued-loop-run"}, true, nil
+	return execution.Execution{ID: "exec-promoted", LoopRunID: "queued-loop-run"}, true, nil
 }
 
 func (r *recordingLoopHookStore) LookupLoopGenerationOutputStatus(
 	_ context.Context,
 	_ string,
 	loopRunID string,
-	taskRunID string,
+	executionID string,
 ) (string, bool, error) {
-	status, ok := r.outputStatuses[loopRunID+"/"+taskRunID]
+	status, ok := r.outputStatuses[loopRunID+"/"+executionID]
 	return status, ok, nil
 }
 
@@ -1643,20 +1475,12 @@ func (r *recordingLoopHookStore) ListGenerationOutputs(
 	return append([]looppkg.GenerationOutput(nil), r.outputs...), nil
 }
 
-func (r *recordingLoopHookStore) GetTaskRun(_ context.Context, id string) (taskpkg.Run, error) {
-	run, ok := r.runs[id]
+func (r *recordingLoopHookStore) GetExecution(_ context.Context, id string) (execution.Execution, error) {
+	exec, ok := r.executions[id]
 	if !ok {
-		return taskpkg.Run{}, taskpkg.ErrTaskRunNotFound
+		return execution.Execution{}, execution.ErrNotFound
 	}
-	return run, nil
-}
-
-func (r *recordingLoopHookStore) GetTask(_ context.Context, id string) (taskpkg.Task, error) {
-	taskRecord, ok := r.tasks[id]
-	if !ok {
-		return taskpkg.Task{}, taskpkg.ErrTaskNotFound
-	}
-	return taskRecord, nil
+	return exec, nil
 }
 
 type panickingLoopTerminalObserver struct{}

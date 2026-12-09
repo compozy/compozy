@@ -168,7 +168,8 @@ FROM loop_node_controls AS control
 JOIN loop_runs AS run ON run.id = control.loop_run_id
 WHERE (CAST(?1 AS BOOLEAN) OR run.workspace_id = ?2)
  AND (NOT CAST(?1 AS BOOLEAN) OR run.workspace_id = '' OR run.workspace_id IN (SELECT id FROM workspaces))
- AND (CAST(?3 AS BOOLEAN) OR run.profile_id = ?4) AND control.attention_flag != ''
+ AND (CAST(?3 AS BOOLEAN) OR run.profile_id = ?4)
+  AND (control.attention_flag != '' OR control.quarantined = 1)
   AND (CAST(?5 AS TEXT) = '' OR run.loop_name = CAST(?5 AS TEXT))
   AND (CAST(?6 AS TEXT) = '' OR run.id = CAST(?6 AS TEXT))
   AND (
@@ -674,6 +675,78 @@ func (q *Queries) ListQuarantinedLoopNodeInventory(ctx context.Context, arg List
 	return items, nil
 }
 
+const listQuarantinedNodesByReason = `-- name: ListQuarantinedNodesByReason :many
+SELECT run.workspace_id, run.profile_id, control.loop_run_id, control.node_id,
+       control.revision, COALESCE(control.quarantine_entry_json, '{}') AS quarantine_entry_json
+FROM loop_node_controls AS control
+JOIN loop_runs AS run ON run.id = control.loop_run_id
+WHERE control.quarantined = 1
+  AND COALESCE(control.cancel_state, '') = ''
+  AND json_extract(COALESCE(control.quarantine_entry_json, '{}'), '$.reason') = ?1
+  AND (CAST(?2 AS BOOLEAN) OR run.profile_id = ?3)
+  AND (CAST(?4 AS BOOLEAN) OR run.workspace_id = ?5)
+  AND (CAST(?6 AS TEXT) = '' OR control.loop_run_id = CAST(?6 AS TEXT))
+ORDER BY run.workspace_id ASC, control.loop_run_id ASC, control.node_id ASC
+LIMIT ?7
+`
+
+type ListQuarantinedNodesByReasonParams struct {
+	Reason        sql.NullString `json:"reason"`
+	AllProfiles   bool           `json:"all_profiles"`
+	ProfileID     string         `json:"profile_id"`
+	AllWorkspaces bool           `json:"all_workspaces"`
+	WorkspaceID   string         `json:"workspace_id"`
+	FilterRunID   string         `json:"filter_run_id"`
+	PageLimit     int64          `json:"page_limit"`
+}
+
+type ListQuarantinedNodesByReasonRow struct {
+	WorkspaceID         string `json:"workspace_id"`
+	ProfileID           string `json:"profile_id"`
+	LoopRunID           string `json:"loop_run_id"`
+	NodeID              string `json:"node_id"`
+	Revision            int64  `json:"revision"`
+	QuarantineEntryJson string `json:"quarantine_entry_json"`
+}
+
+func (q *Queries) ListQuarantinedNodesByReason(ctx context.Context, arg ListQuarantinedNodesByReasonParams) ([]ListQuarantinedNodesByReasonRow, error) {
+	rows, err := q.db.QueryContext(ctx, listQuarantinedNodesByReason,
+		arg.Reason,
+		arg.AllProfiles,
+		arg.ProfileID,
+		arg.AllWorkspaces,
+		arg.WorkspaceID,
+		arg.FilterRunID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListQuarantinedNodesByReasonRow{}
+	for rows.Next() {
+		var i ListQuarantinedNodesByReasonRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.ProfileID,
+			&i.LoopRunID,
+			&i.NodeID,
+			&i.Revision,
+			&i.QuarantineEntryJson,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRetryingLoopNodeInventory = `-- name: ListRetryingLoopNodeInventory :many
 SELECT run.workspace_id, run.id AS loop_run_id, run.loop_name, output.generation, output.node_id,
   output.item_index, output.next_attempt_at AS state_at
@@ -781,18 +854,18 @@ SELECT lr.id, lr.created_at, lr.status,
     AND checkpoint.binding_handle = binding.handle AND checkpoint.binding_epoch = binding.binding_epoch
    WHERE binding.loop_run_id = lr.id AND binding.session_id = ?1
     AND binding.state = 'active'))) AS INTEGER) AS owns_goal,
- CAST(COALESCE((SELECT MAX(tr.lease_until) FROM task_runs tr
+ CAST(COALESCE((SELECT MAX(tr.lease_until) FROM loop_executions tr
   WHERE tr.loop_run_id = lr.id AND tr.status IN ('claimed','starting','running')), '') AS TEXT) AS lease_until,
  EXISTS(SELECT 1 FROM loop_node_controls control WHERE control.loop_run_id = lr.id
   AND (control.attention_flag != '' OR control.quarantined = 1)) AS needs_attention,
- CAST(COALESCE((SELECT MAX(tr.ended_at) FROM task_runs tr
-  WHERE tr.loop_run_id = lr.id AND tr.run_kind = 'coordinator' AND tr.status = 'completed'), '') AS TEXT) AS reconciled_at
+ CAST(COALESCE((SELECT MAX(tr.ended_at) FROM loop_executions tr
+  WHERE tr.loop_run_id = lr.id AND tr.kind = 'coordinator' AND tr.status = 'completed'), '') AS TEXT) AS reconciled_at
 FROM loop_runs lr
 WHERE lr.workspace_id = ?2
 AND (?3 = 1 OR lr.profile_id = ?4)
 AND lr.status NOT IN ('done','no-op','blocked','failed','exhausted','stalled','canceled')
 AND (lr.origin_session_id = ?1 OR lr.id = ?5
- OR EXISTS (SELECT 1 FROM task_runs bound WHERE bound.loop_run_id = lr.id AND bound.session_id = ?1)
+ OR EXISTS (SELECT 1 FROM loop_executions bound WHERE bound.loop_run_id = lr.id AND bound.session_id = ?1)
  OR EXISTS (SELECT 1 FROM loop_session_bindings binding WHERE binding.loop_run_id = lr.id
   AND binding.session_id = ?1 AND binding.state = 'active'))
 ORDER BY lr.id

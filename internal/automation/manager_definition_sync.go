@@ -233,6 +233,13 @@ func (m *Manager) resolveConfigJob(ctx context.Context, raw compozyconfig.Automa
 		FireLimit:   fireLimit,
 		Source:      JobSourceConfig,
 	}
+	if job.IsRetiredTaskTarget() {
+		job.MarkRetiredTaskTarget("config:" + job.Name)
+		if err := job.ValidateLoaded("job"); err != nil {
+			return Job{}, fmt.Errorf("automation: resolve config job %q: %w", strings.TrimSpace(raw.Name), err)
+		}
+		return job, nil
+	}
 	if err := job.Validate("job"); err != nil {
 		return Job{}, fmt.Errorf("automation: resolve config job %q: %w", strings.TrimSpace(raw.Name), err)
 	}

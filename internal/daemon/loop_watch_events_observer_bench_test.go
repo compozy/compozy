@@ -8,6 +8,7 @@ import (
 
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 	watchpkg "github.com/compozy/compozy/internal/loop/watch"
 )
 
@@ -20,9 +21,9 @@ func TestLoopWatchEventsObserverShouldUseKindIndexBeforeDoorbellCEL(t *testing.T
 		watchStore := newRecordingLoopWatchEventsStore()
 		watchStore.setParked(watchEventsDoorbellSubscriptionsForTest(
 			512,
-			hookspkg.HookTaskStatusChanged,
-			looppkg.WatchEventsTaskStream,
-			`event.payload.to_status == "blocked"`,
+			hookspkg.HookLoopNodeTerminal,
+			looppkg.WatchEventsLoopStream,
+			`event.payload.run_status == "failed"`,
 		))
 		observer := newLoopWatchEventsObserverForTest(
 			t,
@@ -49,9 +50,9 @@ func TestLoopWatchEventsObserverShouldUseKindIndexBeforeDoorbellCEL(t *testing.T
 
 		parked := watchEventsDoorbellSubscriptionsForTest(
 			512,
-			hookspkg.HookTaskStatusChanged,
-			looppkg.WatchEventsTaskStream,
-			`event.payload.to_status == "blocked"`,
+			hookspkg.HookLoopNodeTerminal,
+			looppkg.WatchEventsLoopStream,
+			`event.payload.run_status == "failed"`,
 		)
 		parked = append(parked, watchEventsDoorbellSubscriptionsForTest(
 			3,
@@ -84,9 +85,9 @@ func BenchmarkLoopWatchEventsObserverEventPostRecordDoorbell(b *testing.B) {
 		watchStore := newRecordingLoopWatchEventsStore()
 		watchStore.setParked(watchEventsDoorbellSubscriptionsForTest(
 			4096,
-			hookspkg.HookTaskStatusChanged,
-			looppkg.WatchEventsTaskStream,
-			`event.payload.to_status == "blocked"`,
+			hookspkg.HookLoopNodeTerminal,
+			looppkg.WatchEventsLoopStream,
+			`event.payload.run_status == "failed"`,
 		))
 		observer := newLoopWatchEventsObserverForBenchmark(b, watchStore)
 		matcher := &countingWatchEventsDoorbellMatcher{}
@@ -137,24 +138,25 @@ func BenchmarkLoopWatchEventsObserverWorkerTerminal(b *testing.B) {
 	watchStore := newRecordingLoopWatchEventsStore()
 	watchStore.setParked(watchEventsDoorbellSubscriptionsForTest(
 		4096,
-		hookspkg.HookTaskStatusChanged,
-		looppkg.WatchEventsTaskStream,
-		`event.payload.to_status == "blocked"`,
+		hookspkg.HookLoopNodeTerminal,
+		looppkg.WatchEventsLoopStream,
+		`event.payload.run_status == "failed"`,
 	))
 	observer := newLoopWatchEventsObserverForBenchmark(b, watchStore)
-	runKind := "worker"
-	payload := hookspkg.TaskRunLeasePayload{
-		Event:     hookspkg.HookTaskRunCompleted,
-		RunID:     "worker-run",
-		RunKind:   &runKind,
-		LoopRunID: "loop-run-1",
+	payload := hookspkg.LoopExecutionTerminalPayload{
+		PayloadBase: hookspkg.PayloadBase{
+			Event: hookspkg.HookLoopExecutionCompleted,
+		},
+		ExecutionID: "worker-exec",
+		Kind:        string(execution.KindWorker),
+		LoopRunID:   "loop-run-1",
 	}
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		if err := observer.OnTaskRunTerminal(b.Context(), payload); err != nil {
-			b.Fatalf("OnTaskRunTerminal(worker) error = %v", err)
+		if err := observer.OnLoopExecutionTerminal(b.Context(), payload); err != nil {
+			b.Fatalf("OnLoopExecutionTerminal(worker) error = %v", err)
 		}
 	}
 }

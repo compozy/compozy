@@ -1,0 +1,565 @@
+package globaldb
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/actor"
+	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/testutil"
+)
+
+type failingLoopFinalizer struct{ err error }
+
+func (f failingLoopFinalizer) WriteGenerationSnapshot(
+	context.Context,
+	looppkg.Tx,
+	looppkg.GenerationSnapshot,
+) error {
+	return f.err
+}
+
+func TestGlobalDBApplyLoopCoordinatorPlanAtomicityAndFencing(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should rollback coordinator settlement and cells when finalizer fails", func(t *testing.T) {
+		t.Parallel()
+
+		globalDB := openLoopTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, time.August, 2, 15, 5, 0, 0, time.UTC)
+		loopRun, err := globalDB.CreateLoopRunForStart(
+			ctx,
+			testLoopRun("looprun-coord-rollback", now, looppkg.StatusRunning),
+			dsl.ConcurrencyAllow,
+		)
+		if err != nil {
+			t.Fatalf("CreateLoopRunForStart() error = %v", err)
+		}
+		claim, coordExec := claimCoordinatorExecutionForTest(ctx, t, globalDB, loopRun.ID, now)
+		finalizerErr := errors.New("injected finalizer rollback")
+		_, err = globalDB.ApplyLoopCoordinatorPlan(ctx, looppkg.CoordinatorPlanMutation{
+			Fence: claimFenceForTest(claim),
+			Actor: coordinatorActorContextForTest(),
+			At:    now.Add(time.Second),
+			Plan: looppkg.CoordinatorCompletionPlan{
+				NodeCells: []looppkg.CoordinatorCellSpec{{
+					CellID:     "cell-rollback-1",
+					Generation: 1,
+					NodeID:     "work",
+					ItemIndex:  0,
+					Title:      "Work",
+					Metadata:   json.RawMessage(`{"node_id":"work"}`),
+				}},
+				Snapshot: looppkg.GenerationSnapshot{
+					LoopRunID:  string(loopRun.ID),
+					Generation: 1,
+					Payload:    looppkg.GenerationSnapshotPayload{},
+				},
+			},
+		}, failingLoopFinalizer{err: finalizerErr})
+		if !errors.Is(err, finalizerErr) {
+			t.Fatalf("ApplyLoopCoordinatorPlan() error = %v, want %v", err, finalizerErr)
+		}
+
+		storedExec, err := globalDB.GetExecution(ctx, coordExec.ID)
+		if err != nil {
+			t.Fatalf("GetExecution() error = %v", err)
+		}
+		if storedExec.Status != execution.StatusClaimed {
+			t.Fatalf("coordinator status after rollback = %q, want claimed", storedExec.Status)
+		}
+		var cellCount int
+		if err := globalDB.DB().QueryRowContext(
+			ctx, `SELECT COUNT(1) FROM loop_cell_state WHERE loop_run_id = ?`, loopRun.ID,
+		).Scan(&cellCount); err != nil {
+			t.Fatalf("count loop_cell_state error = %v", err)
+		}
+		if cellCount != 0 {
+			t.Fatalf("loop_cell_state count after rollback = %d, want 0", cellCount)
+		}
+		storedLoop, err := globalDB.GetLoopRunByID(ctx, loopRun.ID)
+		if err != nil {
+			t.Fatalf("GetLoopRunByID() error = %v", err)
+		}
+		if storedLoop.Status != looppkg.StatusRunning {
+			t.Fatalf("loop status after rollback = %q, want running", storedLoop.Status)
+		}
+	})
+
+	t.Run("Should leave generation intent state untouched for a stale claim token", func(t *testing.T) {
+		t.Parallel()
+
+		globalDB := openLoopTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 7, 4, 15, 5, 0, 0, time.UTC)
+		loopRun, err := globalDB.CreateLoopRunForStart(
+			ctx,
+			testLoopRun("looprun-coord-stale-token", now, looppkg.StatusRunning),
+			dsl.ConcurrencyAllow,
+		)
+		if err != nil {
+			t.Fatalf("CreateLoopRunForStart() error = %v", err)
+		}
+		claim, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, loopRun.ID, now)
+		staleFence := execution.Fence{Key: claim.Lease.Key, ClaimToken: "compozy_claim_stale_token"}
+		_, err = globalDB.ApplyLoopCoordinatorPlan(ctx, looppkg.CoordinatorPlanMutation{
+			Fence: staleFence,
+			Actor: coordinatorActorContextForTest(),
+			At:    now.Add(time.Second),
+			Plan: looppkg.CoordinatorCompletionPlan{
+				Snapshot: looppkg.GenerationSnapshot{
+					LoopRunID:  string(loopRun.ID),
+					Generation: 1,
+					Payload: looppkg.GenerationSnapshotPayload{
+						Outputs: []looppkg.GenerationOutput{{
+							Generation: 1, NodeID: "work", ItemIndex: 0, Status: "pending",
+						}},
+					},
+				},
+			},
+		}, looppkg.NewStoreFinalizer())
+		if !errors.Is(err, execution.ErrInvalidClaimToken) {
+			t.Fatalf("ApplyLoopCoordinatorPlan(stale token) error = %v, want %v", err, execution.ErrInvalidClaimToken)
+		}
+		outputs, err := globalDB.ListLoopGenerationOutputs(ctx, loopRun.WorkspaceID, loopRun.ID, 1)
+		if err != nil {
+			t.Fatalf("ListLoopGenerationOutputs() error = %v", err)
+		}
+		if len(outputs) != 0 {
+			t.Fatalf("generation outputs after stale token = %#v, want empty", outputs)
+		}
+	})
+
+	t.Run("Should keep node outputs pending when pause boundary skips worker reservation", func(t *testing.T) {
+		t.Parallel()
+
+		globalDB := openLoopTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, time.August, 2, 16, 0, 0, 0, time.UTC)
+		loopRun, err := globalDB.CreateLoopRunForStart(
+			ctx,
+			testLoopRun("looprun-pause-skip-reserve", now, looppkg.StatusRunning),
+			dsl.ConcurrencyAllow,
+		)
+		if err != nil {
+			t.Fatalf("CreateLoopRunForStart() error = %v", err)
+		}
+		if err := globalDB.SetLoopRunPauseRequested(
+			ctx, loopRun.WorkspaceID, loopRun.ID, true, operatorActorContextForTest("op-pause"), now,
+		); err != nil {
+			t.Fatalf("SetLoopRunPauseRequested() error = %v", err)
+		}
+		claim, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, loopRun.ID, now.Add(time.Second))
+		gen := 1
+		itemIdx := 0
+		result, err := globalDB.ApplyLoopCoordinatorPlan(ctx, looppkg.CoordinatorPlanMutation{
+			Fence: claimFenceForTest(claim),
+			Actor: coordinatorActorContextForTest(),
+			At:    now.Add(2 * time.Second),
+			Plan: looppkg.CoordinatorCompletionPlan{
+				NodeExecutions: []looppkg.CoordinatorEnqueueSpec{{
+					ExecutionID: "exec-should-not-enqueue",
+					Kind:        execution.KindWorker,
+					LoopRunID:   string(loopRun.ID),
+					Generation:  &gen,
+					NodeID:      "work",
+					ItemIndex:   &itemIdx,
+					Attempt:     1,
+				}},
+				Snapshot: looppkg.GenerationSnapshot{
+					LoopRunID:  string(loopRun.ID),
+					Generation: 1,
+					Payload: looppkg.GenerationSnapshotPayload{
+						Outputs: []looppkg.GenerationOutput{{
+							Generation: 1, NodeID: "work", ItemIndex: 0, Status: "pending",
+						}},
+					},
+				},
+			},
+		}, looppkg.NewStoreFinalizer())
+		if err != nil {
+			t.Fatalf("ApplyLoopCoordinatorPlan(pause boundary) error = %v", err)
+		}
+		if got := coordinatorResultStatus(t, result); got != string(looppkg.StatusPaused) {
+			t.Fatalf("coordinator result status = %q, want paused", got)
+		}
+		if _, err := globalDB.GetExecution(ctx, "exec-should-not-enqueue"); !errors.Is(err, execution.ErrNotFound) {
+			t.Fatalf("GetExecution(skipped worker) error = %v, want ErrNotFound", err)
+		}
+	})
+
+	t.Run("Should commit retry attempt and schedule event atomically", func(t *testing.T) {
+		t.Parallel()
+
+		globalDB := openLoopTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, time.August, 2, 23, 30, 0, 0, time.UTC)
+		loopRun, err := globalDB.CreateLoopRunForStart(
+			ctx,
+			testLoopRun("looprun-retry-atomic", now, looppkg.StatusRunning),
+			dsl.ConcurrencyAllow,
+		)
+		if err != nil {
+			t.Fatalf("CreateLoopRunForStart() error = %v", err)
+		}
+		claim, _ := claimCoordinatorExecutionForTest(ctx, t, globalDB, loopRun.ID, now.Add(time.Millisecond))
+		endedAt := now.Add(2 * time.Millisecond)
+		nextAttemptAt := now.Add(time.Second)
+		firstScheduledAt := now.Add(-time.Second)
+		_, err = globalDB.ApplyLoopCoordinatorPlan(ctx, looppkg.CoordinatorPlanMutation{
+			Fence: claimFenceForTest(claim),
+			Actor: coordinatorActorContextForTest(),
+			At:    endedAt,
+			Plan: looppkg.CoordinatorCompletionPlan{
+				Yield: true,
+				Snapshot: looppkg.GenerationSnapshot{
+					LoopRunID:  string(loopRun.ID),
+					Generation: 1,
+					Payload: looppkg.GenerationSnapshotPayload{
+						Outputs: []looppkg.GenerationOutput{{
+							Generation:       1,
+							NodeID:           "work",
+							ItemIndex:        0,
+							Status:           "retrying",
+							Attempt:          1,
+							NextAttemptAt:    &nextAttemptAt,
+							FirstScheduledAt: &firstScheduledAt,
+							Epoch:            1,
+						}},
+						Attempts: []looppkg.NodeAttempt{{
+							Generation:   1,
+							NodeID:       "work",
+							ItemIndex:    0,
+							Attempt:      1,
+							FailureClass: looppkg.FailureTransport,
+							FailureCode:  "transport_timeout",
+							Cause:        "timed out",
+							Disposition:  looppkg.AttemptRetried,
+							StartedAt:    firstScheduledAt,
+							EndedAt:      endedAt,
+						}},
+					},
+				},
+			},
+		}, looppkg.NewStoreFinalizer())
+		if err != nil {
+			t.Fatalf("ApplyLoopCoordinatorPlan(retry) error = %v", err)
+		}
+		attempts, err := globalDB.ListLoopNodeAttempts(ctx, loopRun.WorkspaceID, loopRun.ID)
+		if err != nil {
+			t.Fatalf("ListLoopNodeAttempts() error = %v", err)
+		}
+		if len(attempts) != 1 || attempts[0].Disposition != looppkg.AttemptRetried {
+			t.Fatalf("attempts = %#v, want 1 retried attempt", attempts)
+		}
+		events, err := globalDB.ListLoopRunEvents(ctx, loopRun.WorkspaceID, loopRun.ID, 0, 50)
+		if err != nil {
+			t.Fatalf("ListLoopRunEvents() error = %v", err)
+		}
+		payload := loopEventPayloadForKind(t, events, loopRunEventNodeRetryScheduled)
+		if payload[loopRunEventPayloadKeyNodeID] != "work" {
+			t.Fatalf("retry scheduled payload = %#v, want node_id=work", payload)
+		}
+	})
+}
+
+func TestGlobalDBLoopExecutionInvariantsAndLateArrivals(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should count control-pending tokens without marking node succeeded", func(t *testing.T) {
+		t.Parallel()
+
+		globalDB := openLoopTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 7, 10, 17, 0, 0, 0, time.UTC)
+		loopRun, err := globalDB.CreateLoopRunForStart(
+			ctx,
+			testLoopRun("looprun-control-pending", now, looppkg.StatusRunning),
+			dsl.ConcurrencyAllow,
+		)
+		if err != nil {
+			t.Fatalf("CreateLoopRunForStart() error = %v", err)
+		}
+		execID := "exec-control-pending"
+		nodeID := "converge"
+		gen := int64(1)
+		itemIdx := int64(0)
+		if _, err := globalDB.DB().ExecContext(ctx, `INSERT INTO loop_generations (
+			loop_run_id, generation, parent_generation, origin, created_at
+		) VALUES (?, 1, 0, 'initial', ?) ON CONFLICT DO NOTHING`,
+			loopRun.ID, store.FormatTimestamp(now)); err != nil {
+			t.Fatalf("insert generation error = %v", err)
+		}
+		if _, err := globalDB.DB().ExecContext(ctx, `INSERT INTO loop_generation_outputs (
+			loop_run_id, generation, node_id, item_index, status, execution_id, attempt, epoch
+		) VALUES (?, 1, ?, 0, 'running', ?, 1, 2)`, loopRun.ID, nodeID, execID); err != nil {
+			t.Fatalf("insert generation output error = %v", err)
+		}
+		meta, _ := json.Marshal(map[string]any{
+			"generation": 1, "node_id": nodeID, "item_index": 0, "attempt": 1, "epoch": 2,
+		})
+		seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+			ID: execID, ProfileID: loopRun.ProfileID, WorkspaceID: string(loopRun.WorkspaceID),
+			LoopRunID: string(loopRun.ID), Kind: execution.KindWorker,
+			Generation: &gen, NodeID: &nodeID, ItemIndex: &itemIdx, Attempt: 1, CellEpoch: 2,
+			Status: execution.StatusQueued, Metadata: meta, QueuedAt: now,
+		})
+		claim, _ := claimExactLoopExecutionForTest(ctx, t, globalDB, loopRun, execID, now)
+		svc := newExecutionServiceForTest(t, globalDB, func() time.Time { return now.Add(time.Second) })
+		if _, err := svc.Complete(ctx, claimFenceForTest(claim), execution.Completion{
+			Result:         json.RawMessage(`{"control":"pending"}`),
+			ControlPending: true,
+			TokensUsed:     321,
+			At:             now.Add(time.Second),
+		}, coordinatorActorContextForTest()); err != nil {
+			t.Fatalf("Complete(control_pending) error = %v", err)
+		}
+		var outputStatus string
+		if err := globalDB.DB().QueryRowContext(
+			ctx,
+			`SELECT status FROM loop_generation_outputs WHERE loop_run_id = ? AND generation = 1 AND node_id = ?`,
+			loopRun.ID, nodeID,
+		).Scan(&outputStatus); err != nil {
+			t.Fatalf("query generation output error = %v", err)
+		}
+		if outputStatus != "running" {
+			t.Fatalf("generation output status = %q, want running (not succeeded on control_pending)", outputStatus)
+		}
+		updatedLoop, err := globalDB.GetLoopRunByID(ctx, loopRun.ID)
+		if err != nil {
+			t.Fatalf("GetLoopRunByID() error = %v", err)
+		}
+		if updatedLoop.TokensUsed != 321 {
+			t.Fatalf("loop TokensUsed = %d, want 321", updatedLoop.TokensUsed)
+		}
+	})
+
+	t.Run("Should keep late large results bounded without mutating newer cell while counting tokens", func(t *testing.T) {
+		t.Parallel()
+
+		globalDB := openLoopTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 7, 11, 17, 0, 0, 0, time.UTC)
+		loopRun, err := globalDB.CreateLoopRunForStart(
+			ctx,
+			testLoopRun("looprun-late-large", now, looppkg.StatusRunning),
+			dsl.ConcurrencyAllow,
+		)
+		if err != nil {
+			t.Fatalf("CreateLoopRunForStart() error = %v", err)
+		}
+		lateID := "exec-late-epoch-1"
+		newerID := "exec-newer-epoch-2"
+		nodeID := "work"
+		gen := int64(1)
+		itemIdx := int64(0)
+		if _, err := globalDB.DB().ExecContext(ctx, `INSERT INTO loop_generations (
+			loop_run_id, generation, parent_generation, origin, created_at
+		) VALUES (?, 1, 0, 'initial', ?) ON CONFLICT DO NOTHING`,
+			loopRun.ID, store.FormatTimestamp(now)); err != nil {
+			t.Fatalf("insert generation error = %v", err)
+		}
+		// Cell has already advanced to epoch=2 with newerID.
+		if _, err := globalDB.DB().ExecContext(ctx, `INSERT INTO loop_generation_outputs (
+			loop_run_id, generation, node_id, item_index, status, execution_id, attempt, epoch
+		) VALUES (?, 1, ?, 0, 'running', ?, 2, 2)`, loopRun.ID, nodeID, newerID); err != nil {
+			t.Fatalf("insert generation output error = %v", err)
+		}
+		meta, _ := json.Marshal(map[string]any{
+			"generation": 1, "node_id": nodeID, "item_index": 0, "attempt": 1, "epoch": 1,
+		})
+		seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+			ID: lateID, ProfileID: loopRun.ProfileID, WorkspaceID: string(loopRun.WorkspaceID),
+			LoopRunID: string(loopRun.ID), Kind: execution.KindWorker,
+			Generation: &gen, NodeID: &nodeID, ItemIndex: &itemIdx, Attempt: 1, CellEpoch: 1,
+			Status: execution.StatusQueued, Metadata: meta, QueuedAt: now,
+		})
+		claim, _ := claimExactLoopExecutionForTest(ctx, t, globalDB, loopRun, lateID, now)
+		largeText := strings.Repeat("é", 4000)
+		largePayload, _ := json.Marshal(map[string]string{"text": largeText})
+		svc := newExecutionServiceForTest(t, globalDB, func() time.Time { return now.Add(time.Second) })
+		if _, err := svc.Complete(ctx, claimFenceForTest(claim), execution.Completion{
+			Result:     largePayload,
+			TokensUsed: 777,
+			At:         now.Add(time.Second),
+		}, coordinatorActorContextForTest()); err != nil {
+			t.Fatalf("Complete(late large result) error = %v", err)
+		}
+
+		// Newer cell stays untouched.
+		var status, currentExecID string
+		var epoch int64
+		if err := globalDB.DB().QueryRowContext(
+			ctx,
+			`SELECT status, execution_id, epoch FROM loop_generation_outputs
+			 WHERE loop_run_id = ? AND generation = 1 AND node_id = ? AND item_index = 0`,
+			loopRun.ID, nodeID,
+		).Scan(&status, &currentExecID, &epoch); err != nil {
+			t.Fatalf("query cell error = %v", err)
+		}
+		if status != "running" || currentExecID != newerID || epoch != 2 {
+			t.Fatalf("cell mutated by late arrival: (%q, %q, %d), want (running, %q, 2)", status, currentExecID, epoch, newerID)
+		}
+		// Late tokens STILL count.
+		updatedLoop, err := globalDB.GetLoopRunByID(ctx, loopRun.ID)
+		if err != nil {
+			t.Fatalf("GetLoopRunByID() error = %v", err)
+		}
+		if updatedLoop.TokensUsed != 777 {
+			t.Fatalf("loop TokensUsed = %d, want 777 from late arrival", updatedLoop.TokensUsed)
+		}
+		// UTF-8 edge paging works cleanly on original execution result.
+		page, err := globalDB.ReadLoopExecutionResult(ctx, claim.Lease.Key, 0, 25)
+		if err != nil {
+			t.Fatalf("ReadLoopExecutionResult() error = %v", err)
+		}
+		if page.TotalBytes != int64(len(largePayload)) || page.EOF || page.DataBase64 == "" {
+			t.Fatalf("ReadLoopExecutionResult() = %+v, want paged partial UTF-8 slice", page)
+		}
+		// Offset at TotalBytes returns EOF with empty data (UT-019).
+		eofPage, err := globalDB.ReadLoopExecutionResult(ctx, claim.Lease.Key, page.TotalBytes, 64)
+		if err != nil {
+			t.Fatalf("ReadLoopExecutionResult(at EOF) error = %v", err)
+		}
+		if !eofPage.EOF || eofPage.DataBase64 != "" {
+			t.Fatalf("ReadLoopExecutionResult(at EOF) = %+v, want eof=true empty data", eofPage)
+		}
+	})
+
+	t.Run("Should keep watching Loops claimable for coordinators while workers stay parked", func(t *testing.T) {
+		t.Parallel()
+
+		globalDB := openLoopTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 7, 12, 10, 0, 0, 0, time.UTC)
+		ws := registerWorkspaceForGlobalTests(t, globalDB, "watching-claim", t.TempDir())
+		run := seedAdversarialLoopRun(ctx, t, globalDB, "looprun-watching-claim", ws, store.DefaultProfileID, now)
+		if _, err := globalDB.DB().ExecContext(
+			ctx, `UPDATE loop_runs SET status = 'watching' WHERE id = ?`, run.ID,
+		); err != nil {
+			t.Fatalf("set watching error = %v", err)
+		}
+		coord := execution.Execution{
+			ID: "exec-watch-coord", ProfileID: store.DefaultProfileID, WorkspaceID: ws,
+			LoopRunID: string(run.ID), Kind: execution.KindCoordinator, Status: execution.StatusQueued, QueuedAt: now,
+		}
+		gen := int64(1)
+		itemIdx := int64(0)
+		nodeID := "work"
+		worker := execution.Execution{
+			ID: "exec-watch-worker", ProfileID: store.DefaultProfileID, WorkspaceID: ws,
+			LoopRunID: string(run.ID), Kind: execution.KindWorker,
+			Generation: &gen, NodeID: &nodeID, ItemIndex: &itemIdx, Attempt: 1, CellEpoch: 0,
+			Status: execution.StatusQueued, QueuedAt: now,
+		}
+		seedLoopExecutionForTest(ctx, t, globalDB, &coord)
+		seedLoopExecutionForTest(ctx, t, globalDB, &worker)
+
+		nextCoord, err := globalDB.NextQueuedLoopCoordinator(ctx, execution.Scope{
+			ReadScope:   actor.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: ws,
+		})
+		if err != nil {
+			t.Fatalf("NextQueuedLoopCoordinator(watching) error = %v", err)
+		}
+		if nextCoord.ExecutionID != coord.ID {
+			t.Fatalf("NextQueuedLoopCoordinator() = %q, want %q", nextCoord.ExecutionID, coord.ID)
+		}
+		svc := newExecutionServiceForTest(t, globalDB, func() time.Time { return now })
+		if _, err := svc.Claim(ctx, execution.ClaimRequest{
+			Key: worker.Key(), CellEpoch: 0, LeaseDuration: time.Minute, At: now,
+		}, coordinatorActorContextForTest()); !errors.Is(err, execution.ErrNoClaimableExecution) {
+			t.Fatalf("Claim(worker on watching Loop) error = %v, want ErrNoClaimableExecution", err)
+		}
+		if _, err := svc.Claim(ctx, execution.ClaimRequest{
+			Key: coord.Key(), LeaseDuration: time.Minute, At: now,
+		}, coordinatorActorContextForTest()); err != nil {
+			t.Fatalf("Claim(coordinator on watching Loop) error = %v", err)
+		}
+	})
+
+	t.Run("Should freeze queued claims when profile is archived and unfreeze when active", func(t *testing.T) {
+		t.Parallel()
+
+		globalDB := openLoopTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 7, 13, 10, 0, 0, 0, time.UTC)
+		ws := registerWorkspaceForGlobalTests(t, globalDB, "profile-freeze", t.TempDir())
+		profileID := seedAdversarialProfile(ctx, t, globalDB, "01ARZ3NDEKTSV4RRFFQ69G5FAW", now)
+		worker := seedAdversarialWorkerExecutions(ctx, t, globalDB, "prof-freeze", ws, profileID, 1, now)[0]
+		svc := newExecutionServiceForTest(t, globalDB, func() time.Time { return now })
+
+		if _, err := globalDB.DB().ExecContext(
+			ctx, `UPDATE profiles SET state = 'archived' WHERE id = ?`, profileID,
+		); err != nil {
+			t.Fatalf("archive profile error = %v", err)
+		}
+		if _, err := svc.Claim(ctx, execution.ClaimRequest{
+			Key: worker.Key(), CellEpoch: worker.CellEpoch, LeaseDuration: time.Minute, At: now,
+		}, coordinatorActorContextForTest()); !errors.Is(err, execution.ErrNoClaimableExecution) {
+			t.Fatalf("Claim(archived profile) error = %v, want ErrNoClaimableExecution", err)
+		}
+		if _, err := globalDB.DB().ExecContext(
+			ctx, `UPDATE profiles SET state = 'active' WHERE id = ?`, profileID,
+		); err != nil {
+			t.Fatalf("unarchive profile error = %v", err)
+		}
+		if _, err := svc.Claim(ctx, execution.ClaimRequest{
+			Key: worker.Key(), CellEpoch: worker.CellEpoch, LeaseDuration: time.Minute, At: now,
+		}, coordinatorActorContextForTest()); err != nil {
+			t.Fatalf("Claim(reactivated profile) error = %v", err)
+		}
+	})
+
+	t.Run("Should block expired lease recovery while settlement is reserved then recover", func(t *testing.T) {
+		t.Parallel()
+
+		globalDB := openLoopTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 7, 14, 10, 0, 0, 0, time.UTC)
+		ws := registerWorkspaceForGlobalTests(t, globalDB, "settle-handshake", t.TempDir())
+		worker := seedAdversarialWorkerExecutions(ctx, t, globalDB, "handshake", ws, store.DefaultProfileID, 1, now)[0]
+		svc := newExecutionServiceForTest(t, globalDB, func() time.Time { return now })
+		claim, err := svc.Claim(ctx, execution.ClaimRequest{
+			Key: worker.Key(), CellEpoch: worker.CellEpoch, LeaseDuration: time.Minute, At: now,
+		}, coordinatorActorContextForTest())
+		if err != nil {
+			t.Fatalf("Claim() error = %v", err)
+		}
+		releaseSettlement, err := svc.ReserveSettlement(
+			ctx, claimFenceForTest(claim), now.Add(30*time.Second), coordinatorActorContextForTest(),
+		)
+		if err != nil {
+			t.Fatalf("ReserveSettlement() error = %v", err)
+		}
+		recoveredWhileReserved, err := svc.RecoverExpired(ctx, execution.ExpiredLeaseRecovery{
+			Now: now.Add(2 * time.Minute), Limit: 10, Reason: "lease_expired",
+		}, coordinatorActorContextForTest())
+		if err != nil {
+			t.Fatalf("RecoverExpired(while reserved) error = %v", err)
+		}
+		if len(recoveredWhileReserved) != 0 {
+			t.Fatalf("RecoverExpired(while reserved) = %#v, want 0 recovered", recoveredWhileReserved)
+		}
+		releaseSettlement()
+
+		recovered, err := svc.RecoverExpired(ctx, execution.ExpiredLeaseRecovery{
+			Now: now.Add(2 * time.Minute), Limit: 10, Reason: "lease_expired",
+		}, coordinatorActorContextForTest())
+		if err != nil {
+			t.Fatalf("RecoverExpired(after release) error = %v", err)
+		}
+		if len(recovered) != 1 || recovered[0].Execution.ID != worker.ID ||
+			recovered[0].Execution.Status != execution.StatusQueued {
+			t.Fatalf("RecoverExpired(after release) = %#v, want 1 requeued execution", recovered)
+		}
+	})
+}

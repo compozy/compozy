@@ -7,7 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 const deathResumeContinuationKind = "death_resume"
@@ -19,13 +20,13 @@ type DeadNodeResumeRequest struct {
 	Generation       int
 	NodeID           NodeID
 	ItemIndex        int
-	TaskRunID        string
+	ExecutionID      string
 	SourceSessionID  string
 	Checkpoint       *DeathResumeCheckpoint
 	ExpectedEpoch    int64
 	DeathStreakLimit int
 	Cause            string
-	Actor            task.ActorContext
+	Actor            actor.Context
 	ConfirmedAt      time.Time
 }
 
@@ -33,7 +34,7 @@ type DeadNodeResumeRequest struct {
 func (r DeadNodeResumeRequest) Validate() error {
 	if strings.TrimSpace(string(r.WorkspaceID)) == "" || strings.TrimSpace(string(r.RunID)) == "" ||
 		r.Generation < 1 || strings.TrimSpace(string(r.NodeID)) == "" || r.ItemIndex < 0 ||
-		strings.TrimSpace(r.TaskRunID) == "" || strings.TrimSpace(r.SourceSessionID) == "" ||
+		strings.TrimSpace(r.ExecutionID) == "" || strings.TrimSpace(r.SourceSessionID) == "" ||
 		r.ExpectedEpoch < 0 || r.DeathStreakLimit <= 0 ||
 		strings.TrimSpace(r.Cause) == "" || r.ConfirmedAt.IsZero() {
 		return fmt.Errorf("%w: dead node resume identity is incomplete", ErrValidation)
@@ -49,34 +50,34 @@ func (r DeadNodeResumeRequest) Validate() error {
 	return nil
 }
 
-// DeadNodeResumeRequestForTaskRun derives the exact cell identity pinned into one worker run.
-func DeadNodeResumeRequestForTaskRun(
-	run task.Run,
+// DeadNodeResumeRequestForExecution derives the exact cell identity pinned into one worker execution.
+func DeadNodeResumeRequestForExecution(
+	exec execution.Execution,
 	workspaceID WorkspaceID,
 	sourceSessionID string,
 	checkpoint *DeathResumeCheckpoint,
 	deathStreakLimit int,
 	cause string,
-	actor task.ActorContext,
+	principal actor.Context,
 	confirmedAt time.Time,
 ) (DeadNodeResumeRequest, error) {
-	metadata, err := parseCoordinatorActionRunMetadata(run.Metadata)
+	metadata, err := parseCoordinatorActionRunMetadata(exec.Metadata)
 	if err != nil {
 		return DeadNodeResumeRequest{}, err
 	}
 	request := DeadNodeResumeRequest{
 		WorkspaceID:      workspaceID,
-		RunID:            RunID(strings.TrimSpace(run.LoopRunID)),
+		RunID:            RunID(strings.TrimSpace(exec.LoopRunID)),
 		Generation:       metadata.Generation,
 		NodeID:           NodeID(metadata.NodeID),
 		ItemIndex:        metadata.ItemIndex,
-		TaskRunID:        strings.TrimSpace(run.ID),
+		ExecutionID:      strings.TrimSpace(exec.ID),
 		SourceSessionID:  strings.TrimSpace(sourceSessionID),
 		Checkpoint:       checkpoint.Clone(),
 		ExpectedEpoch:    metadata.Epoch,
 		DeathStreakLimit: deathStreakLimit,
 		Cause:            strings.TrimSpace(cause),
-		Actor:            actor,
+		Actor:            principal,
 		ConfirmedAt:      confirmedAt.UTC(),
 	}
 	if err := request.Validate(); err != nil {
@@ -131,9 +132,9 @@ func (c *DeathResumeCheckpoint) Clone() *DeathResumeCheckpoint {
 
 // DeathResumeContext identifies the continuation provenance exposed to an action executor.
 type DeathResumeContext struct {
-	SourceTaskRunID string
-	SourceSessionID string
-	Checkpoint      *DeathResumeCheckpoint
+	SourceExecutionID string
+	SourceSessionID   string
+	Checkpoint        *DeathResumeCheckpoint
 }
 
 func runAgentPromptWithDeathResume(
@@ -145,12 +146,12 @@ func runAgentPromptWithDeathResume(
 	}
 	payload, err := json.Marshal(struct {
 		Kind               string                 `json:"kind"`
-		SourceTaskRunID    string                 `json:"source_task_run_id"`
+		SourceExecutionID  string                 `json:"source_execution_id"`
 		SourceSessionID    string                 `json:"source_session_id"`
 		ProgressCheckpoint *DeathResumeCheckpoint `json:"progress_checkpoint,omitzero"`
 	}{
 		Kind:               deathResumeContinuationKind,
-		SourceTaskRunID:    resume.SourceTaskRunID,
+		SourceExecutionID:  resume.SourceExecutionID,
 		SourceSessionID:    resume.SourceSessionID,
 		ProgressCheckpoint: resume.Checkpoint.Clone(),
 	})
@@ -165,7 +166,7 @@ func runAgentPromptWithDeathResume(
 
 // DeadNodeResumeResult reports whether one deterministic continuation was committed.
 type DeadNodeResumeResult struct {
-	Run               task.Run
+	Execution         execution.Execution
 	Continued         bool
 	Replay            bool
 	AttentionRequired bool

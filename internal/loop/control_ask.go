@@ -8,18 +8,17 @@ import (
 
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 )
 
 const requestPreviewLimitBytes = 16 * 1024
 
 func evaluateAskNode(
 	eval *controlEvalContext,
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	output GenerationOutput,
 	node dsl.Node,
 	outputs []GenerationOutput,
-) (GenerationOutput, *task.CoordinatorTerminal, error) {
+) (GenerationOutput, *CoordinatorTerminal, error) {
 	namespace, err := runtimeNamespaceWithHistory(
 		eval.run, eval.generation, eval.resolved.Definition.Graph, eval.topology,
 		outputs, eval.history, node.ID, output.ItemIndex,
@@ -32,7 +31,7 @@ func evaluateAskNode(
 		return GenerationOutput{}, nil, err
 	}
 	output.Status = generationOutputWaiting
-	output.TaskRunID = ""
+	output.ExecutionID = ""
 	output.NextAttemptAt = nil
 	output.Epoch++
 	wait := NodeWaitIntent{

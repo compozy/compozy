@@ -617,26 +617,21 @@ func TestCloneConfigProducesDeepCopy(t *testing.T) {
 				},
 			},
 			Roles: compozyconfig.RolesConfig{
-				Coordinator: compozyconfig.CoordinatorRoleConfig{
-					RoleConfig: compozyconfig.RoleConfig{
-						Enabled:    true,
-						Agent:      "coordinator",
-						Provider:   "codex",
-						Model:      "gpt-4o",
-						ACPOptions: []compozyconfig.ACPOptionSelection{{ID: "thinking", BoolValue: &roleThinking}},
-						FallbackChain: []compozyconfig.RoleFallback{{
-							Provider:   "claude",
-							Model:      "sonnet",
-							ACPOptions: []compozyconfig.ACPOptionSelection{{ID: "context", ValueID: "1m"}},
-						}},
-					},
-					TTL:                           45 * time.Minute,
-					MaxChildren:                   5,
-					MaxActiveSessionsPerWorkspace: 5,
+				AutoTitle: compozyconfig.RoleConfig{
+					Enabled:    true,
+					Agent:      "general",
+					Provider:   "codex",
+					Model:      "gpt-4o",
+					ACPOptions: []compozyconfig.ACPOptionSelection{{ID: "thinking", BoolValue: &roleThinking}},
+					FallbackChain: []compozyconfig.RoleFallback{{
+						Provider:   "claude",
+						Model:      "sonnet",
+						ACPOptions: []compozyconfig.ACPOptionSelection{{ID: "context", ValueID: "1m"}},
+					}},
 				},
 			},
 			RoleSources: compozyconfig.RoleFieldSources{
-				compozyconfig.RoleCoordinator: {"model": compozyconfig.RoleFieldSourceDefault},
+				compozyconfig.RoleAutoTitle: {"model": compozyconfig.RoleFieldSourceDefault},
 			},
 			Providers: map[string]compozyconfig.ProviderConfig{
 				"claude": {
@@ -684,24 +679,22 @@ func TestCloneConfigProducesDeepCopy(t *testing.T) {
 		}
 
 		cloned := cloneConfig(&original)
-		if !cloned.Roles.Coordinator.Enabled || cloned.Roles.Coordinator.Agent != "coordinator" ||
-			cloned.Roles.Coordinator.TTL != 45*time.Minute ||
-			!reflect.DeepEqual(cloned.Roles.Coordinator.FallbackChain, original.Roles.Coordinator.FallbackChain) {
-			t.Fatalf("cloned Roles.Coordinator = %#v, want preserved role config", cloned.Roles.Coordinator)
+		if !cloned.Roles.AutoTitle.Enabled || cloned.Roles.AutoTitle.Agent != "general" ||
+			!reflect.DeepEqual(cloned.Roles.AutoTitle.FallbackChain, original.Roles.AutoTitle.FallbackChain) {
+			t.Fatalf("cloned Roles.AutoTitle = %#v, want preserved role config", cloned.Roles.AutoTitle)
 		}
-		if got := cloned.RoleSources[compozyconfig.RoleCoordinator]["model"]; got != compozyconfig.RoleFieldSourceDefault {
-			t.Fatalf("cloned RoleSources = %#v, want preserved coordinator model source", cloned.RoleSources)
+		if got := cloned.RoleSources[compozyconfig.RoleAutoTitle]["model"]; got != compozyconfig.RoleFieldSourceDefault {
+			t.Fatalf("cloned RoleSources = %#v, want preserved auto_title model source", cloned.RoleSources)
 		}
 		cloned.Agents.Soul.MaxBodyBytes = 8192
 		cloned.Agents.Heartbeat.MaxBodyBytes = 8192
 		cloned.Session.Limits.Timeout = 2 * time.Minute
-		cloned.Roles.Coordinator.Enabled = false
-		cloned.Roles.Coordinator.Agent = "mutated-coordinator"
-		cloned.Roles.Coordinator.TTL = 2 * time.Hour
-		*cloned.Roles.Coordinator.ACPOptions[0].BoolValue = false
-		cloned.Roles.Coordinator.FallbackChain[0].Model = "mutated-model"
-		cloned.Roles.Coordinator.FallbackChain[0].ACPOptions[0].ValueID = "200k"
-		cloned.RoleSources[compozyconfig.RoleCoordinator]["model"] = "overlay"
+		cloned.Roles.AutoTitle.Enabled = false
+		cloned.Roles.AutoTitle.Agent = "mutated-auto-title"
+		*cloned.Roles.AutoTitle.ACPOptions[0].BoolValue = false
+		cloned.Roles.AutoTitle.FallbackChain[0].Model = "mutated-model"
+		cloned.Roles.AutoTitle.FallbackChain[0].ACPOptions[0].ValueID = "200k"
+		cloned.RoleSources[compozyconfig.RoleAutoTitle]["model"] = "overlay"
 		cloned.Providers["claude"] = compozyconfig.ProviderConfig{}
 		cloned.Skills.DisabledSkills[0] = "beta"
 		cloned.Hooks.Declarations[0].Args[0] = "two"
@@ -718,24 +711,21 @@ func TestCloneConfigProducesDeepCopy(t *testing.T) {
 		if got, want := original.Session.Limits.Timeout, time.Minute; got != want {
 			t.Fatalf("original Session.Limits.Timeout = %s, want %s", got, want)
 		}
-		if got, want := original.Roles.Coordinator.TTL, 45*time.Minute; got != want {
-			t.Fatalf("original Roles.Coordinator.TTL = %s, want %s", got, want)
+		if !original.Roles.AutoTitle.Enabled {
+			t.Fatal("original Roles.AutoTitle.Enabled = false, want true")
 		}
-		if !original.Roles.Coordinator.Enabled {
-			t.Fatal("original Roles.Coordinator.Enabled = false, want true")
+		if got, want := original.Roles.AutoTitle.Agent, "general"; got != want {
+			t.Fatalf("original Roles.AutoTitle.Agent = %q, want %q", got, want)
 		}
-		if got, want := original.Roles.Coordinator.Agent, "coordinator"; got != want {
-			t.Fatalf("original Roles.Coordinator.Agent = %q, want %q", got, want)
+		if got, want := original.Roles.AutoTitle.FallbackChain[0].Model, "sonnet"; got != want {
+			t.Fatalf("original.Roles.AutoTitle.FallbackChain[0].Model = %q, want %q", got, want)
 		}
-		if got, want := original.Roles.Coordinator.FallbackChain[0].Model, "sonnet"; got != want {
-			t.Fatalf("original.Roles.Coordinator.FallbackChain[0].Model = %q, want %q", got, want)
+		if original.Roles.AutoTitle.ACPOptions[0].BoolValue == nil ||
+			!*original.Roles.AutoTitle.ACPOptions[0].BoolValue ||
+			original.Roles.AutoTitle.FallbackChain[0].ACPOptions[0].ValueID != "1m" {
+			t.Fatalf("original role ACP options mutated through clone: %#v", original.Roles.AutoTitle)
 		}
-		if original.Roles.Coordinator.ACPOptions[0].BoolValue == nil ||
-			!*original.Roles.Coordinator.ACPOptions[0].BoolValue ||
-			original.Roles.Coordinator.FallbackChain[0].ACPOptions[0].ValueID != "1m" {
-			t.Fatalf("original role ACP options mutated through clone: %#v", original.Roles.Coordinator)
-		}
-		if got := original.RoleSources[compozyconfig.RoleCoordinator]["model"]; got != compozyconfig.RoleFieldSourceDefault {
+		if got := original.RoleSources[compozyconfig.RoleAutoTitle]["model"]; got != compozyconfig.RoleFieldSourceDefault {
 			t.Fatalf("original RoleSources mutated through clone: %#v", original.RoleSources)
 		}
 		provider := original.Providers["claude"]

@@ -1,8 +1,8 @@
 package spec
 
 import (
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
-
 	"github.com/compozy/compozy/internal/hooks"
 )
 
@@ -13,11 +13,26 @@ func agentCreateScopeValues() []string {
 	}
 }
 
-func coordinatorConfigSourceValues() []string {
+func actorKindValues() []string {
 	return []string{
-		string(contract.CoordinatorConfigSourceWorkspace),
-		string(contract.CoordinatorConfigSourceGlobal),
-		string(contract.CoordinatorConfigSourceDefault),
+		string(actor.KindHuman),
+		string(actor.KindAgentSession),
+		string(actor.KindAutomation),
+		string(actor.KindExtension),
+		string(actor.KindDaemon),
+	}
+}
+
+func actorOriginKindValues() []string {
+	return []string{
+		string(actor.OriginKindCLI),
+		string(actor.OriginKindWeb),
+		string(actor.OriginKindUDS),
+		string(actor.OriginKindHTTP),
+		string(actor.OriginKindAutomation),
+		string(actor.OriginKindExtension),
+		string(actor.OriginKindAgentSession),
+		string(actor.OriginKindDaemon),
 	}
 }
 

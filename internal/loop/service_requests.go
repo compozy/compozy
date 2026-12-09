@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 )
 
 // ListRequests returns one workspace-scoped request inventory page.
@@ -85,6 +85,9 @@ func (s *service) Respond(ctx context.Context, input RespondInput) (RespondResul
 	if err := input.Actor.Validate(); err != nil {
 		return RespondResult{}, fmt.Errorf("%w: actor context: %w", ErrValidation, err)
 	}
+	if err := authorizeActorMutationScope(input.Actor); err != nil {
+		return RespondResult{}, err
+	}
 	input.WorkspaceID = WorkspaceID(strings.TrimSpace(string(input.WorkspaceID)))
 	input.RunID = RunID(strings.TrimSpace(string(input.RunID)))
 	input.NodeID = NodeID(strings.TrimSpace(string(input.NodeID)))
@@ -95,6 +98,12 @@ func (s *service) Respond(ctx context.Context, input RespondInput) (RespondResul
 	}
 	run, err := s.store.GetLoopRun(ctx, input.WorkspaceID, input.RunID)
 	if err != nil {
+		return RespondResult{}, err
+	}
+	if err := authorizeRunMutationProfile(run, input.Actor); err != nil {
+		return RespondResult{}, err
+	}
+	if err := rejectHistoricalRunMutation(run); err != nil {
 		return RespondResult{}, err
 	}
 	resolved, err := s.pinnedResolvedDefinition(ctx, run)
@@ -116,7 +125,7 @@ func (s *service) Respond(ctx context.Context, input RespondInput) (RespondResul
 	if err := s.rejectSelfOperation(ctx, input.WorkspaceID, input.RunID, input.Actor); err != nil {
 		return RespondResult{}, err
 	}
-	if input.Actor.Actor.Kind.Normalize() == task.ActorKindAgentSession {
+	if input.Actor.Actor.Kind.Normalize() == actor.KindAgentSession {
 		allowed, err := s.requestAllowsAgentResponder(ctx, input)
 		if err != nil {
 			return RespondResult{}, err
@@ -224,15 +233,15 @@ func (s *service) rejectSelfOperation(
 	ctx context.Context,
 	workspaceID WorkspaceID,
 	runID RunID,
-	actor task.ActorContext,
+	principal actor.Context,
 ) error {
-	if actor.Actor.Kind.Normalize() != task.ActorKindAgentSession {
+	if principal.Actor.Kind.Normalize() != actor.KindAgentSession {
 		return nil
 	}
 	if s.responderPolicy == nil {
 		return NewRequestReasonError(ReasonCodeRespondSelfDenied, ErrRespondSelfDenied, nil)
 	}
-	denied, err := s.responderPolicy.DeniesSelfOperation(ctx, string(workspaceID), string(runID), actor)
+	denied, err := s.responderPolicy.DeniesSelfOperation(ctx, string(workspaceID), string(runID), principal)
 	if err != nil {
 		return fmt.Errorf("loop: evaluate responder policy: %w", err)
 	}

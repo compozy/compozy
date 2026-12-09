@@ -18,9 +18,9 @@ func ObserveOverviewPayloadFromView(view *observe.OverviewView) contract.Observe
 		GeneratedAt:   view.GeneratedAt,
 		Attention:     overviewAttentionPayload(view.Attention),
 		Today: contract.OverviewTodayPayload{
-			RunsCompleted: view.Today.RunsCompleted,
-			RunsFailed:    view.Today.RunsFailed,
-			TasksClosed:   view.Today.TasksClosed,
+			RunsCompleted:    view.Today.RunsCompleted,
+			RunsFailed:       view.Today.RunsFailed,
+			SessionsFinished: view.Today.SessionsFinished,
 		},
 		Outcomes: overviewOutcomesPayload(view.Outcomes),
 		Usage:    overviewUsagePayload(view.Usage),
@@ -30,7 +30,20 @@ func ObserveOverviewPayloadFromView(view *observe.OverviewView) contract.Observe
 			HookFailuresToday: view.System.HookFailuresToday,
 			RetentionDays:     view.System.RetentionDays,
 		},
-		Freshness: taskDashboardFreshnessPayload(view.Freshness),
+		Freshness:      overviewFreshnessPayload(view.Freshness),
+		SchedulerPause: SchedulerPauseHealthPayloadFromObserve(view.SchedulerPause),
+	}
+}
+
+func overviewFreshnessPayload(freshness observe.OverviewFreshness) contract.OverviewFreshnessPayload {
+	return contract.OverviewFreshnessPayload{
+		ObservedAt:       freshness.ObservedAt,
+		LatestActivityAt: freshness.LatestActivityAt,
+		AgeMilli:         freshness.AgeMilli,
+		StaleAfterMilli:  freshness.StaleAfterMilli,
+		HasLiveWork:      freshness.HasLiveWork,
+		Status:           freshness.Status,
+		Stale:            freshness.Stale,
 	}
 }
 
@@ -50,8 +63,8 @@ func overviewAttentionPayload(attention observe.OverviewAttention) contract.Over
 			Kind:           item.Kind,
 			Title:          item.Title,
 			Detail:         item.Detail,
-			TaskID:         item.TaskID,
-			RunID:          item.RunID,
+			LoopRunID:      item.LoopRunID,
+			ExecutionID:    item.ExecutionID,
 			SessionID:      item.SessionID,
 			WorkspaceID:    item.WorkspaceID,
 			OccurredAt:     item.OccurredAt,

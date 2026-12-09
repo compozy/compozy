@@ -17,13 +17,14 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/loop/gate"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	storepkg "github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/task"
 )
 
 func TestNodeLifecycleConfigShouldResolveAndPinAdmissionValues(t *testing.T) {
@@ -125,7 +126,7 @@ func TestServiceShouldPreserveOwnershipAndLifecycleContext(t *testing.T) {
 		}
 		run, err := svc.Start(t.Context(), "ws-1", "valid-loop", loop.Inputs{ProfileID: "profile-marketing",
 			Values: map[string]any{"tasks": "task-ref"},
-		}, humanActor(t))
+		}, humanActorForProfile(t, "profile-marketing"))
 		if err != nil {
 			t.Fatalf("Start() error = %v", err)
 		}
@@ -912,7 +913,7 @@ func TestServiceInlineGoalStartAndReplaceShouldSharePinnedStartPath(t *testing.T
 		old.Origin = &origin
 		store.seed(old)
 		store.inlineReplaceRevokedPromptLeases = []loop.GoalPromptLease{{
-			LoopRunID: string(old.ID), TaskRunID: "task-run-cleanup", JudgeAttemptID: "judge-cleanup",
+			LoopRunID: string(old.ID), ExecutionID: "exec-cleanup", JudgeAttemptID: "judge-cleanup",
 		}}
 		cleanupErr := errors.New("stop judge session")
 		var logs bytes.Buffer
@@ -1290,10 +1291,11 @@ func TestServiceControlMethodsShouldPreserveStatusContracts(t *testing.T) {
 		run.StartedBy = humanActor(t).Actor
 		store.seed(run)
 		svc := newTestService(t, store, validDefinition())
-		pauseActor, err := task.DeriveHumanActorContext("pause-operator", task.OriginKindHTTP, "http")
+		pauseActor, err := actorpkg.DeriveHumanContext("pause-operator", actorpkg.OriginKindHTTP, "http")
 		if err != nil {
 			t.Fatal(err)
 		}
+		pauseActor.ReadScope = actorpkg.ReadScope{ProfileID: run.ProfileID}
 		if err := svc.Pause(t.Context(), run.WorkspaceID, run.ID, pauseActor); err != nil {
 			t.Fatalf("Pause(session Goal) error = %v", err)
 		}
@@ -1582,12 +1584,12 @@ func TestServiceShouldAllocateTypedGoalGrantsFromDurableControl(t *testing.T) {
 			GoalStatus:   "budget-limited",
 			TurnsUsed:    4,
 			TurnLimit:    4,
-			TaskRunID:    "goal-segment-1",
+			ExecutionID:  "goal-segment-1",
 			GateID:       run.ActiveGateID,
 			Cause:        loop.ReasonCodeGoalTurnsExhausted,
 			RunStatus:    loop.StatusNeedsApproval,
 		}
-		var activated task.Run
+		var activated execution.Execution
 		var cancelApprove context.CancelFunc
 		var activationActive bool
 		var activationDeadline bool
@@ -1595,7 +1597,7 @@ func TestServiceShouldAllocateTypedGoalGrantsFromDurableControl(t *testing.T) {
 			t,
 			store,
 			validDefinition(),
-			loop.WithGoalRunActivator(loop.GoalRunActivatorFunc(func(ctx context.Context, run task.Run) {
+			loop.WithGoalRunActivator(loop.GoalRunActivatorFunc(func(ctx context.Context, run execution.Execution) {
 				cancelApprove()
 				_, activationDeadline = ctx.Deadline()
 				activationActive = ctx.Err() == nil
@@ -1670,7 +1672,7 @@ func TestServiceShouldAllocateTypedGoalGrantsFromDurableControl(t *testing.T) {
 				store.goalControl = &loop.GoalControlState{
 					WorkspaceID: run.WorkspaceID, LoopRunID: run.ID, Generation: 1,
 					NodeID: "converge", ControlEpoch: 1, GoalStatus: "awaiting-control",
-					TurnsUsed: 1, TurnLimit: 3, TaskRunID: "goal-segment-1",
+					TurnsUsed: 1, TurnLimit: 3, ExecutionID: "goal-segment-1",
 					GateID: run.ActiveGateID, Cause: tc.cause, OpenTurn: tc.openTurn,
 					RunStatus: loop.StatusNeedsApproval,
 				}
@@ -1699,7 +1701,7 @@ func TestServiceShouldAllocateTypedGoalGrantsFromDurableControl(t *testing.T) {
 		store.goalControl = &loop.GoalControlState{
 			WorkspaceID: run.WorkspaceID, LoopRunID: run.ID, Generation: 1,
 			NodeID: "converge", ControlEpoch: 1, GoalStatus: "paused",
-			TurnsUsed: 1, TurnLimit: 3, TaskRunID: "goal-segment-1",
+			TurnsUsed: 1, TurnLimit: 3, ExecutionID: "goal-segment-1",
 			Cause: loop.ReasonCode(loop.TransitionCausePauseBoundary), RunStatus: loop.StatusPaused,
 		}
 		svc := newTestService(t, store, validDefinition())
@@ -1729,7 +1731,7 @@ func TestServiceConfigMethodsShouldReadWriteRawOverrides(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("Configure() error = %v", err)
 		}
-		cfg, err := svc.GetConfig(t.Context(), "ws-1", "valid-loop")
+		cfg, err := svc.GetConfig(t.Context(), "ws-1", storepkg.DefaultProfileID, "valid-loop")
 		if err != nil {
 			t.Fatalf("GetConfig() error = %v", err)
 		}
@@ -2305,7 +2307,13 @@ func TestServiceDryRunShouldReturnPlanPreviewWithoutState(t *testing.T) {
 		if _, err := svc.DryRun(t.Context(), "ws-1", "valid-loop", inputs); err != nil {
 			t.Fatalf("DryRun() error = %v", err)
 		}
-		if _, err := svc.Start(t.Context(), "ws-1", "valid-loop", inputs, humanActor(t)); err != nil {
+		if _, err := svc.Start(
+			t.Context(),
+			"ws-1",
+			"valid-loop",
+			inputs,
+			humanActorForProfile(t, "profile-engineering"),
+		); err != nil {
 			t.Fatalf("Start() error = %v", err)
 		}
 		if got, want := len(profileIDs), 4; got != want {
@@ -2565,10 +2573,16 @@ func TestServiceTimeTravelShouldPreserveHistoryContracts(t *testing.T) {
 		t.Parallel()
 
 		store := newTimeTravelFakeStore()
-		base := loop.Run{ID: "run-base", WorkspaceID: "ws-1", LoopName: "delivery", Status: loop.StatusDone,
-			Generation: 2, DefinitionDigest: "definition-a", Inputs: map[string]any{"service": "billing"}}
-		against := loop.Run{ID: "run-against", WorkspaceID: "ws-1", LoopName: "delivery", Status: loop.StatusRunning,
-			Generation: 2, DefinitionDigest: "definition-a", Inputs: map[string]any{"service": "payments"}}
+		base := loop.Run{
+			ID: "run-base", ProfileID: storepkg.DefaultProfileID, WorkspaceID: "ws-1", LoopName: "delivery",
+			Status: loop.StatusDone, Generation: 2, DefinitionDigest: "definition-a",
+			Inputs: map[string]any{"service": "billing"},
+		}
+		against := loop.Run{
+			ID: "run-against", ProfileID: storepkg.DefaultProfileID, WorkspaceID: "ws-1", LoopName: "delivery",
+			Status: loop.StatusRunning, Generation: 2, DefinitionDigest: "definition-a",
+			Inputs: map[string]any{"service": "payments"},
+		}
 		store.seed(base)
 		store.seed(against)
 		large := json.RawMessage(`{"payload":"` + strings.Repeat("x", 17*1024) + `"}`)
@@ -2604,7 +2618,8 @@ func TestServiceTimeTravelShouldPreserveHistoryContracts(t *testing.T) {
 		svc := newTestServiceWithOptions(t, store, validDefinition()).(loop.TimeTravelService)
 
 		result, err := svc.DiffRun(t.Context(), "ws-1", loop.DiffQuery{
-			RunID: base.ID, AgainstRunID: against.ID,
+			ReadScope: actorpkg.ReadScope{ProfileID: storepkg.DefaultProfileID},
+			RunID:     base.ID, AgainstRunID: against.ID,
 		})
 		if err != nil {
 			t.Fatalf("DiffRun() error = %v", err)
@@ -2639,7 +2654,8 @@ func TestServiceTimeTravelShouldPreserveHistoryContracts(t *testing.T) {
 		}
 
 		same, err := svc.DiffRun(t.Context(), "ws-1", loop.DiffQuery{
-			RunID: base.ID, Generation: 1, AgainstGeneration: 1,
+			ReadScope: actorpkg.ReadScope{ProfileID: storepkg.DefaultProfileID},
+			RunID:     base.ID, Generation: 1, AgainstGeneration: 1,
 		})
 		if err != nil || len(same.Nodes) != 0 {
 			t.Fatalf("self diff = %#v error=%v, want empty", same, err)
@@ -2648,7 +2664,8 @@ func TestServiceTimeTravelShouldPreserveHistoryContracts(t *testing.T) {
 		against.DefinitionDigest = "definition-b"
 		store.seed(against)
 		diverged, err := svc.DiffRun(t.Context(), "ws-1", loop.DiffQuery{
-			RunID: base.ID, Generation: 1, AgainstRunID: against.ID, AgainstGeneration: 1,
+			ReadScope: actorpkg.ReadScope{ProfileID: storepkg.DefaultProfileID},
+			RunID:     base.ID, Generation: 1, AgainstRunID: against.ID, AgainstGeneration: 1,
 		})
 		if err != nil || !diverged.DefinitionDivergence {
 			t.Fatalf("definition divergence = %#v error=%v", diverged, err)
@@ -2662,7 +2679,10 @@ func TestServiceTimeTravelShouldPreserveHistoryContracts(t *testing.T) {
 		foreign := against
 		foreign.ID, foreign.LoopName = "run-foreign", "other-loop"
 		store.seed(foreign)
-		_, err = svc.DiffRun(t.Context(), "ws-1", loop.DiffQuery{RunID: base.ID, AgainstRunID: foreign.ID})
+		_, err = svc.DiffRun(t.Context(), "ws-1", loop.DiffQuery{
+			ReadScope: actorpkg.ReadScope{ProfileID: storepkg.DefaultProfileID},
+			RunID:     base.ID, AgainstRunID: foreign.ID,
+		})
 		if !errors.Is(err, loop.ErrDiffCrossLoop) {
 			t.Fatalf("cross-loop DiffRun() error = %v, want ErrDiffCrossLoop", err)
 		}
@@ -2729,7 +2749,8 @@ func TestServiceTimeTravelShouldPreserveHistoryContracts(t *testing.T) {
 			t.Fatalf("rerun result = %#v", result)
 		}
 		if store.rerunRequest == nil || store.rerunRequest.Intent.Origin != loop.OriginOperatorRerun ||
-			store.rerunRequest.Operation.Actor.Actor != actor.Actor || store.rerunRequest.Operation.Reason != "retry flaky provider" {
+			store.rerunRequest.Operation.Actor.Actor != actor.Actor ||
+			store.rerunRequest.Operation.Reason != "retry flaky provider" {
 			t.Fatalf("rerun request = %#v, want operator_rerun provenance", store.rerunRequest)
 		}
 		var publish *loop.GenerationOutput
@@ -3020,7 +3041,7 @@ func TestServiceCancellationShouldRecordCanceledTerminalTruth(t *testing.T) {
 		definition.Graph.Nodes[2].Normalize()
 		definition.Graph.Nodes[2].OnCancel = []dsl.EffectSpec{{Emit: &dsl.EmitSpec{Kind: "cell_canceled"}}}
 		var stopped []string
-		var activated task.Run
+		var activated execution.Execution
 		svc := newTestServiceWithOptions(
 			t,
 			store,
@@ -3031,7 +3052,7 @@ func TestServiceCancellationShouldRecordCanceledTerminalTruth(t *testing.T) {
 					return nil
 				},
 			}),
-			loop.WithCoordinatorRunActivator(loop.CoordinatorRunActivatorFunc(func(_ context.Context, run task.Run) {
+			loop.WithCoordinatorRunActivator(loop.CoordinatorRunActivatorFunc(func(_ context.Context, run execution.Execution) {
 				activated = run
 			})),
 		)
@@ -3151,11 +3172,11 @@ func TestServiceCancellationShouldRecordCanceledTerminalTruth(t *testing.T) {
 			t.Fatalf("Start() error = %v", err)
 		}
 		terminateChild := loop.Run{
-			ID: "child-terminate", WorkspaceID: parent.WorkspaceID, Status: loop.StatusRunning,
+			ID: "child-terminate", ProfileID: parent.ProfileID, WorkspaceID: parent.WorkspaceID, Status: loop.StatusRunning,
 			ParentLoopRunID: parent.ID,
 		}
 		abandonChild := loop.Run{
-			ID: "child-abandon", WorkspaceID: parent.WorkspaceID, Status: loop.StatusRunning,
+			ID: "child-abandon", ProfileID: parent.ProfileID, WorkspaceID: parent.WorkspaceID, Status: loop.StatusRunning,
 			ParentLoopRunID: parent.ID,
 		}
 		store.mu.Lock()
@@ -3224,7 +3245,7 @@ func TestServiceNodePauseShouldRetryCancellationDelivery(t *testing.T) {
 	t.Parallel()
 
 	base := newFakeLoopStore()
-	base.seed(loop.Run{ID: "run-1", WorkspaceID: "ws-1", Status: loop.StatusRunning})
+	base.seed(loop.Run{ID: "run-1", ProfileID: storepkg.DefaultProfileID, WorkspaceID: "ws-1", Status: loop.StatusRunning})
 	store := &nodePauseRetryStore{Store: base}
 	deliveries := 0
 	svc := newTestServiceWithOptions(
@@ -3369,7 +3390,7 @@ func TestServiceRespondShouldValidateAnnotatedEntityReferences(t *testing.T) {
 			loop.Inputs{ProfileID: "profile-engineering",
 				Values: map[string]any{"tasks": "task-ref"},
 			},
-			humanActor(t),
+			humanActorForProfile(t, "profile-engineering"),
 		)
 		if err != nil {
 			t.Fatalf("Start() error = %v", err)
@@ -3384,7 +3405,7 @@ func TestServiceRespondShouldValidateAnnotatedEntityReferences(t *testing.T) {
 				Payload: json.RawMessage(
 					fmt.Sprintf(`{"assignment":{"reviewers":[%q]}}`, reviewer),
 				),
-				Actor: humanActor(t),
+				Actor: humanActorForProfile(t, "profile-engineering"),
 			})
 			return respondErr
 		}
@@ -3544,6 +3565,7 @@ func compileDefinition(t *testing.T, def dsl.Definition) *loop.ResolvedDefinitio
 func seedFakeRun(store *fakeLoopStore, status loop.Status) loop.Run {
 	run := loop.Run{
 		ID:                loop.RunID("run-" + string(status)),
+		ProfileID:         storepkg.DefaultProfileID,
 		WorkspaceID:       "ws-1",
 		LoopName:          "valid-loop",
 		Status:            status,
@@ -4108,11 +4130,11 @@ func (s *fakeLoopStore) RequestNodeCancellation(
 	result := loop.CancellationResult{
 		Run: run, Applied: true, SessionIDs: append([]string(nil), s.cancellationSessionIDs...),
 	}
-	coordinator := task.Run{
+	coordinator := execution.Execution{
 		ID:          "run-node-cancel-wake-" + string(mutation.RunID),
 		WorkspaceID: string(mutation.WorkspaceID),
 		LoopRunID:   string(mutation.RunID),
-		RunKind:     task.RunKindCoordinator,
+		Kind:        execution.KindCoordinator,
 	}
 	result.Coordinator = &coordinator
 	return result, nil
@@ -4166,7 +4188,7 @@ func (s *fakeLoopStore) ReactivateGoalRun(
 	s.runs[run.ID] = run
 	s.goalControl = nil
 	return loop.GoalReactivationResult{
-		Run:          task.Run{ID: "goal-successor"},
+		Run:          execution.Execution{ID: "goal-successor"},
 		ControlEpoch: req.State.ControlEpoch + 1,
 		GrantID:      int64(len(s.goalReactivations)),
 	}, nil
@@ -4211,7 +4233,7 @@ func (s *fakeLoopStore) ReactivateLoopCoordinator(
 		cause: req.Cause,
 	})
 	return loop.CoordinatorReactivationResult{
-		Run: task.Run{ID: "coordinator-successor", LoopRunID: string(run.ID)},
+		Run: execution.Execution{ID: "coordinator-successor", LoopRunID: string(run.ID)},
 	}, nil
 }
 
@@ -4324,7 +4346,7 @@ func gateDecisionKey(ws loop.WorkspaceID, runID loop.RunID, generation int, gate
 }
 
 func (s *fakeLoopStore) RequestGoalPause(ctx context.Context, ws loop.WorkspaceID,
-	runID loop.RunID, actor task.ActorContext) ([]loop.GoalPromptLease, error) {
+	runID loop.RunID, actor actorpkg.Context) ([]loop.GoalPromptLease, error) {
 	return nil, s.SetLoopRunPauseRequested(ctx, ws, runID, true, actor)
 }
 
@@ -4333,7 +4355,7 @@ func (s *fakeLoopStore) SetLoopRunPauseRequested(
 	ws loop.WorkspaceID,
 	runID loop.RunID,
 	requested bool,
-	actor task.ActorContext,
+	actor actorpkg.Context,
 ) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -4346,7 +4368,7 @@ func (s *fakeLoopStore) SetLoopRunPauseRequested(
 		run.ControlActor = actor.Actor
 		run.ControlRequestedAt = time.Now().UTC()
 	} else {
-		run.ControlActor = task.ActorIdentity{}
+		run.ControlActor = actorpkg.Identity{}
 		run.ControlRequestedAt = time.Time{}
 	}
 	s.runs[runID] = run
@@ -4379,12 +4401,18 @@ func (s *fakeLoopStore) GetLoopConfig(
 	return &cfg, nil
 }
 
-func humanActor(t *testing.T) task.ActorContext {
+func humanActor(t *testing.T) actorpkg.Context {
 	t.Helper()
-	actor, err := task.DeriveHumanActorContext("operator", task.OriginKindCLI, "cli")
+	return humanActorForProfile(t, storepkg.DefaultProfileID)
+}
+
+func humanActorForProfile(t *testing.T, profileID string) actorpkg.Context {
+	t.Helper()
+	actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "cli")
 	if err != nil {
-		t.Fatalf("DeriveHumanActorContext() error = %v", err)
+		t.Fatalf("DeriveHumanContext() error = %v", err)
 	}
+	actor.ReadScope = actorpkg.ReadScope{ProfileID: profileID}
 	return actor
 }
 

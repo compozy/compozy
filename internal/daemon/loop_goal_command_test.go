@@ -19,12 +19,12 @@ import (
 	goalpkg "github.com/compozy/compozy/internal/loop/goal"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -251,8 +251,8 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 				}
 				assertGoalCommandOutcome(t, paused, session.GoalOutcomePaused, "")
 			}
-			actor, err := taskpkg.DeriveHumanActorContextForWorkspace("operator", fixture.workspaceID,
-				taskpkg.OriginKindHTTP, "http")
+			actor, err := actorpkg.DeriveHumanContextForWorkspace("operator", fixture.workspaceID,
+				actorpkg.OriginHTTP, "http")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -484,7 +484,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 
 		fixture := newGoalCommandHandlerFixture(t)
 		ctx := testutil.Context(t)
-		caller := session.PromptCaller{Kind: string(taskpkg.ActorKindHuman), ID: "operator", Source: "http"}
+		caller := session.PromptCaller{Kind: string(actorpkg.KindHuman), ID: "operator", Source: "http"}
 
 		started, err := fixture.service.Handle(ctx, fixture.workspaceID, fixture.sessionID, caller, session.GoalCommand{
 			Verb:      "set",
@@ -500,8 +500,8 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 		}
 		first := fixture.mustRun(t, started.Result.Snapshot.RunID)
 		if first.ProfileID != fixture.profileID || first.ProfileID == store.DefaultProfileID ||
-			first.StartedBy.Kind != taskpkg.ActorKindHuman || first.StartedBy.Ref != "operator" ||
-			first.StartedOrigin.Kind != taskpkg.OriginKindHTTP || first.Origin.CreationProfileRef != fixture.profileRef {
+			first.StartedBy.Kind != actorpkg.KindHuman || first.StartedBy.Ref != "operator" ||
+			first.StartedOrigin.Kind != actorpkg.OriginHTTP || first.Origin.CreationProfileRef != fixture.profileRef {
 			t.Fatalf("started Goal identity = %#v", first)
 		}
 		fixture.assertPinnedGoalDefinition(t, first, goalCommandCursorModel)
@@ -640,7 +640,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 
 		fixture := newGoalCommandHandlerFixture(t)
 		ctx := testutil.Context(t)
-		caller := session.PromptCaller{Kind: string(taskpkg.ActorKindHuman), ID: "operator", Source: "http"}
+		caller := session.PromptCaller{Kind: string(actorpkg.KindHuman), ID: "operator", Source: "http"}
 		epoch := mcppkg.NewProjectionEpoch()
 		fixture.service.goalToolsChanged = func() { epoch.Advance() }
 		native := &daemonNativeTools{
@@ -696,7 +696,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 			fixture.workspaceID,
 			fixture.sessionID,
 			session.PromptCaller{
-				Kind: string(taskpkg.ActorKindHuman), ID: "operator", Source: "http",
+				Kind: string(actorpkg.KindHuman), ID: "operator", Source: "http",
 			},
 			session.GoalCommand{
 				Verb:      "set",
@@ -725,7 +725,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 			t.Context(),
 			"ws-1",
 			"session-1",
-			session.PromptCaller{Kind: string(taskpkg.ActorKindHuman), ID: "operator", Source: "uds"},
+			session.PromptCaller{Kind: string(actorpkg.KindHuman), ID: "operator", Source: "uds"},
 			session.GoalCommand{Verb: "draft", Objective: "make this concrete"},
 		)
 		if err != nil {
@@ -746,7 +746,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 		status.callers["other-agent"] = &session.Info{ID: "other-agent", WorkspaceID: fixture.workspaceID}
 		decision, err := fixture.service.Handle(
 			testutil.Context(t), fixture.workspaceID, fixture.sessionID,
-			session.PromptCaller{Kind: string(taskpkg.ActorKindAgentSession), ID: "other-agent", Source: "http"},
+			session.PromptCaller{Kind: string(actorpkg.KindAgentSession), ID: "other-agent", Source: "http"},
 			session.GoalCommand{Verb: session.GoalCommandVerbDraft, Objective: "do not rewrite this"},
 		)
 		if err != nil {
@@ -764,7 +764,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 		status.statusErrs = map[string]error{fixture.sessionID: statusErr}
 		decision, err := fixture.service.Handle(
 			testutil.Context(t), fixture.workspaceID, fixture.sessionID,
-			session.PromptCaller{Kind: string(taskpkg.ActorKindAgentSession), ID: "agent-operator", Source: "http"},
+			session.PromptCaller{Kind: string(actorpkg.KindAgentSession), ID: "agent-operator", Source: "http"},
 			session.GoalCommand{Verb: session.GoalCommandVerbSet, Objective: "surface the store outage"},
 		)
 		if !errors.Is(err, statusErr) {
@@ -781,7 +781,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 		fixture := newGoalCommandHandlerFixture(t)
 		decision, err := fixture.service.Handle(
 			testutil.Context(t), fixture.workspaceID, fixture.sessionID,
-			session.PromptCaller{Kind: string(taskpkg.ActorKindHuman), ID: "operator", Source: "http"},
+			session.PromptCaller{Kind: string(actorpkg.KindHuman), ID: "operator", Source: "http"},
 			session.GoalCommand{
 				Verb: session.GoalCommandVerbSet, Objective: "Ship with the selected worker",
 				Runtime: &session.RuntimeSelection{
@@ -822,7 +822,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 		fixture := newGoalCommandHandlerFixture(t)
 		decision, err := fixture.service.Handle(
 			testutil.Context(t), fixture.workspaceID, fixture.sessionID,
-			session.PromptCaller{Kind: string(taskpkg.ActorKindHuman), ID: "operator", Source: "http"},
+			session.PromptCaller{Kind: string(actorpkg.KindHuman), ID: "operator", Source: "http"},
 			session.GoalCommand{
 				Verb: session.GoalCommandVerbSet, Objective: "Switch providers without inheriting the origin model",
 				Runtime: &session.RuntimeSelection{Provider: "openrouter", Speed: speedpkg.SpeedNormal},
@@ -858,7 +858,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 		status.info.Model = "claude-opus-5-5"
 		decision, err := fixture.service.Handle(
 			testutil.Context(t), fixture.workspaceID, fixture.sessionID,
-			session.PromptCaller{Kind: string(taskpkg.ActorKindHuman), ID: "operator", Source: "http"},
+			session.PromptCaller{Kind: string(actorpkg.KindHuman), ID: "operator", Source: "http"},
 			session.GoalCommand{
 				Verb: session.GoalCommandVerbSet, Objective: "Reject an unknown Goal runtime provider",
 				Runtime: &session.RuntimeSelection{Provider: "missing-provider", Model: "missing-model"},
@@ -887,7 +887,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 		if err != nil {
 			t.Fatal(err)
 		}
-		caller := session.PromptCaller{Kind: string(taskpkg.ActorKindAgentSession), ID: "agent-operator", Source: "uds"}
+		caller := session.PromptCaller{Kind: string(actorpkg.KindAgentSession), ID: "agent-operator", Source: "uds"}
 		command := session.GoalCommand{Verb: session.GoalCommandVerbSet, Objective: "Ship with a rebound runtime",
 			Runtime: &session.RuntimeSelection{Provider: "claude", Model: "claude-opus-5-5", ReasoningEffort: "xhigh"}}
 		for _, verb := range []string{session.GoalCommandVerbSet, session.GoalCommandVerbReplace} {
@@ -983,7 +983,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 					fixture.workspaceID,
 					fixture.sessionID,
 					session.PromptCaller{
-						Kind: string(taskpkg.ActorKindHuman), ID: "operator", Source: "http",
+						Kind: string(actorpkg.KindHuman), ID: "operator", Source: "http",
 					},
 					session.GoalCommand{Verb: "set", Objective: "Ship without an invalid origin"},
 				)
@@ -1014,7 +1014,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 			fixture.workspaceID,
 			fixture.sessionID,
 			session.PromptCaller{
-				Kind: string(taskpkg.ActorKindAgentSession), ID: "agent-operator", Source: "uds",
+				Kind: string(actorpkg.KindAgentSession), ID: "agent-operator", Source: "uds",
 			},
 			session.GoalCommand{Verb: "set", Objective: "Ship through an agent-operated surface"},
 		)
@@ -1026,8 +1026,8 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 			t.Fatal("agent-started Goal snapshot = nil")
 		}
 		run := fixture.mustRun(t, decision.Result.Snapshot.RunID)
-		if run.StartedBy.Kind != taskpkg.ActorKindAgentSession || run.StartedBy.Ref != "agent-operator" ||
-			run.StartedOrigin.Kind != taskpkg.OriginKindUDS {
+		if run.StartedBy.Kind != actorpkg.KindAgentSession || run.StartedBy.Ref != "agent-operator" ||
+			run.StartedOrigin.Kind != actorpkg.OriginUDS {
 			t.Fatalf("agent-started Run identity = %#v", run)
 		}
 	})
@@ -1046,7 +1046,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 		}
 		decision, err := fixture.service.Handle(
 			testutil.Context(t), fixture.workspaceID, fixture.sessionID,
-			session.PromptCaller{Kind: string(taskpkg.ActorKindAgentSession), ID: "agent-operator", Source: "uds"},
+			session.PromptCaller{Kind: string(actorpkg.KindAgentSession), ID: "agent-operator", Source: "uds"},
 			session.GoalCommand{Verb: session.GoalCommandVerbSet, Objective: "Reject this cross-tree Goal"},
 		)
 		if err != nil {
@@ -1073,7 +1073,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 			}
 			decision, err := fixture.service.Handle(
 				testutil.Context(t), fixture.workspaceID, fixture.sessionID,
-				session.PromptCaller{Kind: string(taskpkg.ActorKindAgentSession), ID: "agent-operator", Source: "uds"},
+				session.PromptCaller{Kind: string(actorpkg.KindAgentSession), ID: "agent-operator", Source: "uds"},
 				session.GoalCommand{Verb: session.GoalCommandVerbSet, Objective: "reject foreign lineage"},
 			)
 			if err != nil {
@@ -1091,7 +1091,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 			}
 			decision, err := fixture.service.Handle(
 				testutil.Context(t), fixture.workspaceID, fixture.sessionID,
-				session.PromptCaller{Kind: string(taskpkg.ActorKindAgentSession), ID: "agent-operator", Source: "uds"},
+				session.PromptCaller{Kind: string(actorpkg.KindAgentSession), ID: "agent-operator", Source: "uds"},
 				session.GoalCommand{Verb: session.GoalCommandVerbSet, Objective: "reject a continued session"},
 			)
 			if err != nil {
@@ -1111,7 +1111,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 			}
 			decision, err := fixture.service.Handle(
 				testutil.Context(t), fixture.workspaceID, fixture.sessionID,
-				session.PromptCaller{Kind: string(taskpkg.ActorKindAgentSession), ID: "agent-operator", Source: "uds"},
+				session.PromptCaller{Kind: string(actorpkg.KindAgentSession), ID: "agent-operator", Source: "uds"},
 				session.GoalCommand{Verb: session.GoalCommandVerbSet, Objective: "reject cyclic lineage"},
 			)
 			if err != nil {
@@ -1201,7 +1201,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 			go func(childID string, index int) {
 				decision, err := fixture.service.Handle(
 					testutil.Context(t), fixture.workspaceID, childID,
-					session.PromptCaller{Kind: string(taskpkg.ActorKindAgentSession), ID: parentID, Source: "uds"},
+					session.PromptCaller{Kind: string(actorpkg.KindAgentSession), ID: parentID, Source: "uds"},
 					session.GoalCommand{
 						Verb: session.GoalCommandVerbSet, Objective: "Ship child " + childID,
 						Runtime: &session.RuntimeSelection{
@@ -1265,7 +1265,7 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 			fixture.workspaceID,
 			"session-goal-child-b",
 			session.PromptCaller{
-				Kind:   string(taskpkg.ActorKindAgentSession),
+				Kind:   string(actorpkg.KindAgentSession),
 				ID:     "session-goal-child-a",
 				Source: "uds",
 			},
@@ -1594,7 +1594,7 @@ type cancelRequestOnGoalStop struct {
 }
 
 func (s *cancelRequestOnGoalStop) CancelRun(ctx context.Context, ws looppkg.WorkspaceID,
-	runID looppkg.RunID, reason string, actor taskpkg.ActorContext) error {
+	runID looppkg.RunID, reason string, actor actorpkg.Context) error {
 	s.stopContext = ctx
 	s.cancelRequest()
 	return s.Service.CancelRun(ctx, ws, runID, reason, actor)

@@ -189,19 +189,17 @@ func appendRetiredCatalogEntries(
 ) []CatalogEntry {
 	for _, record := range retiredHooks {
 		candidate := &ResolvedHook{
-			RegisteredHook: RegisteredHook{
-				Name:      record.Decl.Name,
-				ProfileID: record.ProfileID,
-				Event:     record.Decl.Event,
-				Source:    record.Decl.Source,
-				Mode:      record.Decl.Mode,
-				Required:  record.Decl.Required,
-				Priority:  record.Decl.Priority,
-				Timeout:   record.Decl.Timeout,
-				Matcher:   record.Decl.Matcher,
-				Metadata:  record.Decl.Metadata,
-			},
-			Decl: record.Decl,
+			Name:      record.Decl.Name,
+			ProfileID: record.ProfileID,
+			Event:     record.Decl.Event,
+			Source:    record.Decl.Source,
+			Mode:      record.Decl.Mode,
+			Required:  record.Decl.Required,
+			Priority:  record.Decl.Priority,
+			Timeout:   record.Decl.Timeout,
+			Matcher:   record.Decl.Matcher,
+			Metadata:  record.Decl.Metadata,
+			Decl:      record.Decl,
 		}
 		if !catalogHookMatchesFilter(candidate, filter) {
 			continue

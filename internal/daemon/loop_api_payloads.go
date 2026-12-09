@@ -135,6 +135,7 @@ func loopRunPayload(run looppkg.Run) (contract.LoopRunPayload, error) {
 		TokensUsed:        run.TokensUsed,
 		ParentLoopRunID:   string(run.ParentLoopRunID),
 		PauseRequested:    run.PauseRequested,
+		PauseReason:       run.PauseReason,
 		Inputs:            inputs,
 	}
 	payload.BestGeneration = cloneOptional(run.BestGeneration)

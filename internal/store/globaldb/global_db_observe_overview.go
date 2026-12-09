@@ -6,9 +6,30 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
+
+// FinishedSessionSummaryQuery scopes finished-session counts for overview reads.
+type FinishedSessionSummaryQuery struct {
+	ReadScope     actor.ReadScope
+	WorkspaceID   string
+	AllWorkspaces bool
+	WorkspaceIDs  []string
+	EndedSince    time.Time
+}
+
+// FinishedSessionDay aggregates finished normal sessions for one daemon-local date.
+type FinishedSessionDay struct {
+	Date     string
+	Finished int64
+}
+
+// FinishedSessionSummary reports daily finished-session buckets for the requested scope.
+type FinishedSessionSummary struct {
+	Days []FinishedSessionDay
+}
 
 // UpsertTokenUsageDaily merges one turn of token usage into the daily rollup bucket.
 func (g *ObserveRepo) UpsertTokenUsageDaily(ctx context.Context, update store.TokenUsageDailyUpdate) error {
@@ -109,34 +130,37 @@ func (g *ObserveRepo) SumTokenUsageCost(
 	return g.queryTokenUsageCosts(ctx, query)
 }
 
-// CountTaskRunOutcomesByDay returns terminal worker-run outcome counts per daemon-local day.
-func (g *ObserveRepo) CountTaskRunOutcomesByDay(
+// CountLoopExecutionOutcomesByDay returns terminal worker and goal-segment outcomes per local day.
+func (g *ObserveRepo) CountLoopExecutionOutcomesByDay(
 	ctx context.Context,
 	query store.OverviewSinceQuery,
 ) ([]store.TaskRunOutcomeDay, error) {
-	if err := g.checkReady(ctx, "count task run outcomes by day"); err != nil {
+	if err := g.checkReady(ctx, "count loop execution outcomes by day"); err != nil {
 		return nil, err
 	}
 	if err := query.Validate(); err != nil {
 		return nil, err
 	}
 
-	return g.queryTaskRunOutcomeDays(ctx, query)
+	return g.queryLoopExecutionOutcomeDays(ctx, query)
 }
 
-// CountTasksClosedByDay returns completed-task closure counts per daemon-local day.
-func (g *ObserveRepo) CountTasksClosedByDay(
+// SummarizeFinishedSessions returns normal stopped-session counts per daemon-local day.
+func (g *ObserveRepo) SummarizeFinishedSessions(
 	ctx context.Context,
-	query store.OverviewSinceQuery,
-) ([]store.TaskClosedDay, error) {
-	if err := g.checkReady(ctx, "count tasks closed by day"); err != nil {
-		return nil, err
+	query FinishedSessionSummaryQuery,
+) (FinishedSessionSummary, error) {
+	if err := g.checkReady(ctx, "summarize finished sessions"); err != nil {
+		return FinishedSessionSummary{}, err
 	}
-	if err := query.Validate(); err != nil {
-		return nil, err
+	if err := query.ReadScope.Validate(); err != nil {
+		return FinishedSessionSummary{}, err
+	}
+	if query.EndedSince.IsZero() {
+		return FinishedSessionSummary{}, fmt.Errorf("store: finished session summary requires ended_since")
 	}
 
-	return g.queryTaskClosedDays(ctx, query)
+	return g.queryFinishedSessionSummary(ctx, query)
 }
 
 // CountEventsByHourWeekday returns hour-by-weekday session event counts inside the window.

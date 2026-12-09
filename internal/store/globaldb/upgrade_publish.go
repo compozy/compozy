@@ -104,7 +104,9 @@ func foldAndVerifyUpgradeCopies(
 }
 
 func foldStagedTelemetryCopy(ctx context.Context, stagedTelemetry string) error {
-	db, err := store.OpenSQLiteDatabaseWithPragmas(ctx, stagedTelemetry, []string{"wal_autocheckpoint(0)"}, nil)
+	db, err := store.OpenSQLiteDatabaseWithPragmas(
+		ctx, stagedTelemetry, []string{sqliteWALAutocheckpointOffPragma}, nil,
+	)
 	if err != nil {
 		return err
 	}
@@ -317,7 +319,7 @@ func finishCommittedPublication(homeDir, backupPath string) error {
 func allocateUpgradeBackupPath(backupsDir string, sourceVersion int64, now time.Time) (string, error) {
 	stamp := now.UTC().Format("20060102T150405Z")
 	base := fmt.Sprintf("compozy-%05d-%s", sourceVersion, stamp)
-	for suffix := 0; suffix < 100; suffix++ {
+	for suffix := range 100 {
 		name := base + ".db"
 		if suffix > 0 {
 			name = fmt.Sprintf("%s-%d.db", base, suffix)

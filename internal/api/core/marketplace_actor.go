@@ -20,8 +20,8 @@ func (h *BaseHandlers) marketplaceReadActorForScope(
 
 	action = "marketplace." + strings.TrimSpace(action)
 	var actor actorpkg.Context
-	if h.TaskActorContextResolver != nil {
-		actor, err = h.TaskActorContextResolver(c, action)
+	if h.ActorContextResolver != nil {
+		actor, err = h.ActorContextResolver(c, action)
 	} else if credentials := agentCallerCredentialsFromRequest(c); hasAgentCallerIdentityCredentials(credentials) {
 		caller, resolveErr := h.resolveAgentCallerForWorkspace(
 			c.Request.Context(),
@@ -33,14 +33,14 @@ func (h *BaseHandlers) marketplaceReadActorForScope(
 		actor = caller.Actor
 	} else {
 		actor, err = actorpkg.DeriveHumanContextForWorkspace(
-			defaultTaskActorRef,
+			defaultActorRef,
 			scope.workspaceID,
-			taskOriginKindForTransport(h.transportName()),
+			originKindForTransport(h.transportName()),
 			action,
 		)
 	}
 	if err != nil {
-		h.respondError(c, StatusForTaskError(err), err)
+		h.respondError(c, StatusForActorError(err), err)
 		return nil, false
 	}
 	if scope.scope != settingspkg.ScopeUser {

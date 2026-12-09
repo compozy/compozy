@@ -29,16 +29,24 @@ func TestJobRetiredTaskTarget(t *testing.T) {
 		t.Parallel()
 
 		job := sampleRetiredJob()
-		err := job.ValidateForWrite("automation.jobs[0]")
-		if !errors.Is(err, ErrAutomationTargetRetired) {
-			t.Fatalf("ValidateForWrite() error = %v, want %v", err, ErrAutomationTargetRetired)
-		}
-		retiredErr, ok := errors.AsType[*RetiredAutomationTargetError](err)
-		if !ok || retiredErr.Code() != ErrCodeAutomationTargetRetired {
-			t.Fatalf("ValidateForWrite() error = %#v, want code %q", err, ErrCodeAutomationTargetRetired)
-		}
-		if !strings.Contains(retiredErr.Error(), "v0.9.0") || !strings.Contains(retiredErr.Error(), "loop") {
-			t.Fatalf("ValidateForWrite() message = %q, want version and replacement", retiredErr.Error())
+		for _, fn := range []struct {
+			name string
+			call func(string) error
+		}{
+			{name: "Validate", call: job.Validate},
+			{name: "ValidateForWrite", call: job.ValidateForWrite},
+		} {
+			err := fn.call("automation.jobs[0]")
+			if !errors.Is(err, ErrAutomationTargetRetired) {
+				t.Fatalf("%s() error = %v, want %v", fn.name, err, ErrAutomationTargetRetired)
+			}
+			retiredErr, ok := errors.AsType[*RetiredAutomationTargetError](err)
+			if !ok || retiredErr.Code() != ErrCodeAutomationTargetRetired {
+				t.Fatalf("%s() error = %#v, want code %q", fn.name, err, ErrCodeAutomationTargetRetired)
+			}
+			if !strings.Contains(retiredErr.Error(), "v0.9.0") || !strings.Contains(retiredErr.Error(), "loop") {
+				t.Fatalf("%s() message = %q, want version and replacement", fn.name, retiredErr.Error())
+			}
 		}
 	})
 
@@ -46,8 +54,8 @@ func TestJobRetiredTaskTarget(t *testing.T) {
 		t.Parallel()
 
 		job := sampleRetiredJob()
-		if !job.MarkRetiredTaskTarget("config:nightly-triage") {
-			t.Fatal("MarkRetiredTaskTarget() = false, want true")
+		if !job.ApplyRetiredTaskTargetOnLoad("config:nightly-triage") {
+			t.Fatal("ApplyRetiredTaskTargetOnLoad() = false, want true")
 		}
 		if !job.RetiredTarget || job.TargetKind != TargetKindRetired || job.Enabled {
 			t.Fatalf("marked job = %+v, want retired_target disabled", job)

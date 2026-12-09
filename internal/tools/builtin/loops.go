@@ -268,6 +268,7 @@ var loopTools = []toolspkg.Descriptor{
 
 func loopDescriptors() []toolspkg.Descriptor {
 	descriptors := append([]toolspkg.Descriptor{goalControlDescriptor}, loopTools...)
+	descriptors = append(descriptors, loopExecutionTools...)
 	descriptors = append(descriptors, loopRequestTools...)
 	return append(descriptors, loopTimeTravelTools...)
 }
@@ -293,6 +294,14 @@ func nativeLoopDescriptor(
 		descriptor.OutputSchema = json.RawMessage(loopStatusOutputSchema)
 	case toolspkg.ToolIDLoopRuns:
 		descriptor.OutputSchema = json.RawMessage(loopRunsOutputSchema)
+	case toolspkg.ToolIDLoopExecutions:
+		descriptor.OutputSchema = json.RawMessage(loopExecutionsOutputSchema)
+	case toolspkg.ToolIDLoopExecutionResult:
+		descriptor.OutputSchema = json.RawMessage(loopExecutionResultOutputSchema)
+	case toolspkg.ToolIDLoopNodesRequeue,
+		toolspkg.ToolIDLoopNodesCancel,
+		toolspkg.ToolIDLoopNodesAmend:
+		descriptor.OutputSchema = json.RawMessage(loopBulkQuarantineOutputSchema)
 	case toolspkg.ToolIDLoopNodes:
 		descriptor.OutputSchema = json.RawMessage(loopNodesOutputSchema)
 	case toolspkg.ToolIDLoopRequests:
@@ -323,7 +332,9 @@ func nativeLoopDescriptor(
 	if id == toolspkg.ToolIDLoopApprove {
 		return withRequiredCapabilities(descriptor, "loops.approve")
 	}
-	if id == toolspkg.ToolIDLoopRespond || id == toolspkg.ToolIDLoopNodeAmend {
+	if id == toolspkg.ToolIDLoopRespond ||
+		id == toolspkg.ToolIDLoopNodeAmend ||
+		id == toolspkg.ToolIDLoopNodesAmend {
 		return withRequiredCapabilities(descriptor, "loops.respond")
 	}
 	if id == toolspkg.ToolIDLoopRerun || id == toolspkg.ToolIDLoopFork {

@@ -260,50 +260,54 @@ func (e *bootstrapExecution) waitForRuntimeMutation(
 	mutationErr error,
 ) (DaemonStatus, error) {
 	timeout := e.deps.bootstrapAttachTimeout
-	deadline := time.NewTimer(timeout)
-	defer deadline.Stop()
+	windowCtx, windowCancel := context.WithTimeout(ctx, timeout)
+	defer func() { windowCancel() }()
 	ticker := time.NewTicker(e.deps.pollInterval)
 	defer ticker.Stop()
 	serving := bootstrapServingProbe{execution: e}
+	extendOrTimeout := func() error {
+		if ctx.Err() != nil {
+			return fmt.Errorf("cli: stopped waiting for the runtime mutation: %w", ctx.Err())
+		}
+		if e.isActiveUpgrade(ownerPID) {
+			if err := e.emitMutationUpgradeOnce(resolution, ownerPID, &emittedUpgrade); err != nil {
+				return err
+			}
+			windowCancel()
+			windowCtx, windowCancel = context.WithTimeout(ctx, timeout)
+			return nil
+		}
+		return fmt.Errorf(
+			"cli: another CompozyOS update or restart did not finish within %s; "+
+				"inspect the runtime log before retrying: %w",
+			timeout, mutationErr,
+		)
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return DaemonStatus{}, fmt.Errorf("cli: stopped waiting for the runtime mutation: %w", ctx.Err())
-		case <-deadline.C:
-			if e.isActiveUpgrade(ownerPID) {
-				if !emittedUpgrade {
-					if writeErr := writeBootstrapEvent(e.cmd, bootstrapEvent{
-						Type: bootstrapEventType, Phase: bootstrapPhaseUpgrade, Status: bootstrapStatusStarted,
-						Resolution: resolution, Message: bootstrapUpgradeMessage,
-					}); writeErr != nil {
-						return DaemonStatus{}, writeErr
-					}
-					emittedUpgrade = true
-				}
-				deadline.Reset(timeout)
-				continue
+		case <-windowCtx.Done():
+			if err := extendOrTimeout(); err != nil {
+				return DaemonStatus{}, err
 			}
-			return DaemonStatus{}, fmt.Errorf(
-				"cli: another CompozyOS update or restart did not finish within %s; "+
-					"inspect the runtime log before retrying: %w",
-				timeout, mutationErr,
-			)
+			continue
 		case <-ticker.C:
 		}
 		if upgradeErr := readBootstrapUpgradeFailure(e.homePaths, mutationErr); upgradeErr != nil {
 			return DaemonStatus{}, upgradeErr
 		}
-		if !emittedUpgrade && e.isActiveUpgrade(ownerPID) {
-			if writeErr := writeBootstrapEvent(e.cmd, bootstrapEvent{
-				Type: bootstrapEventType, Phase: bootstrapPhaseUpgrade, Status: bootstrapStatusStarted,
-				Resolution: resolution, Message: bootstrapUpgradeMessage,
-			}); writeErr != nil {
-				return DaemonStatus{}, writeErr
-			}
-			emittedUpgrade = true
+		if err := e.emitMutationUpgradeOnce(resolution, ownerPID, &emittedUpgrade); err != nil {
+			return DaemonStatus{}, err
 		}
-		if servingStatus, ok := serving.status(ctx, 0); ok {
+		if servingStatus, ok := serving.status(windowCtx, 0); ok && windowCtx.Err() == nil {
 			return servingStatus, nil
+		}
+		if windowCtx.Err() != nil {
+			if err := extendOrTimeout(); err != nil {
+				return DaemonStatus{}, err
+			}
+			continue
 		}
 		status, err := runBootstrapDaemonDetached(ctx, e.deps, e.homePaths, runtimePath, e.options.readyPhase, observe)
 		if !errors.Is(err, compozydaemon.ErrRuntimeMutationInProgress) {
@@ -311,6 +315,24 @@ func (e *bootstrapExecution) waitForRuntimeMutation(
 		}
 		mutationErr = err
 	}
+}
+
+func (e *bootstrapExecution) emitMutationUpgradeOnce(
+	resolution bootstrapResolution,
+	ownerPID int,
+	emitted *bool,
+) error {
+	if *emitted || !e.isActiveUpgrade(ownerPID) {
+		return nil
+	}
+	if err := writeBootstrapEvent(e.cmd, bootstrapEvent{
+		Type: bootstrapEventType, Phase: bootstrapPhaseUpgrade, Status: bootstrapStatusStarted,
+		Resolution: resolution, Message: bootstrapUpgradeMessage,
+	}); err != nil {
+		return err
+	}
+	*emitted = true
+	return nil
 }
 
 // bootstrapMutationOwnerPID reads the PID the runtime mutation lock holder recorded, or 0 when it

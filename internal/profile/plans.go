@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/vault"
 )
 
@@ -195,14 +196,14 @@ func (m *Manager) archivePlan(ctx context.Context, q queryer, profile Profile) (
 		return ArchivePlan{}, err
 	}
 	if err := q.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM task_runs r JOIN tasks t ON t.id = r.task_id
-		WHERE t.profile_id = ? AND r.status IN ('claimed','starting','running')`, profile.ID).
+		SELECT COUNT(*) FROM loop_executions
+		WHERE profile_id = ? AND status IN ('claimed','starting','running')`, profile.ID).
 		Scan(&plan.LeasedRuns); err != nil {
 		return ArchivePlan{}, fmt.Errorf("profile: count leased runs: %w", err)
 	}
 	if err := q.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM task_runs r JOIN tasks t ON t.id = r.task_id
-		WHERE t.profile_id = ? AND r.status = 'queued' AND t.paused = 0`, profile.ID).
+		SELECT COUNT(*) FROM loop_executions
+		WHERE profile_id = ? AND status = 'queued'`, profile.ID).
 		Scan(&plan.QueuedRunsToFreeze); err != nil {
 		return ArchivePlan{}, fmt.Errorf("profile: count queued runs to freeze: %w", err)
 	}
@@ -277,6 +278,12 @@ func (m *Manager) deletePlan(ctx context.Context, q queryer, profile Profile) (D
 	plan.Removed.EventSummaries, err = m.store.CountProfileEventSummaries(ctx, profile.ID)
 	if err != nil {
 		return DeletePlan{}, fmt.Errorf("profile: count event summaries for removal: %w", err)
+	}
+	plan.Removed.ArchivedTaskRecords, err = globaldb.CountProfileArchivedTaskRecordsWithQueryer(
+		ctx, q, profile.ID,
+	)
+	if err != nil {
+		return DeletePlan{}, fmt.Errorf("profile: count archived task records for removal: %w", err)
 	}
 	if err := q.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM tool_approval_pending

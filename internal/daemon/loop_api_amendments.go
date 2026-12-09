@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/diagnostics"
 	looppkg "github.com/compozy/compozy/internal/loop"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 const amendmentInlineLimitBytes = 16 * 1024
@@ -20,11 +20,39 @@ func (s *daemonLoopAPIService) AmendLoopNode(
 	runID string,
 	nodeID string,
 	req contract.LoopNodeAmendRequest,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.LoopNodeAmendResponse, error) {
+	if err := s.requireLoopRunMutationScope(ctx, workspaceID, runID, actor); err != nil {
+		return contract.LoopNodeAmendResponse{}, err
+	}
 	ws, normalizedRunID, normalizedNodeID, err := normalizeLoopNodeIdentity(workspaceID, runID, nodeID)
 	if err != nil {
 		return contract.LoopNodeAmendResponse{}, err
+	}
+	if len(req.Events) > 0 {
+		if len(req.Payload) > 0 {
+			return contract.LoopNodeAmendResponse{}, fmt.Errorf(
+				"%w: amend cannot specify both payload and events",
+				looppkg.ErrValidation,
+			)
+		}
+		lifecycle, lifecycleErr := s.nodeLifecycleService()
+		if lifecycleErr != nil {
+			return contract.LoopNodeAmendResponse{}, lifecycleErr
+		}
+		result, amendErr := lifecycle.AmendQuarantinedWatch(ctx, looppkg.WatchAmendInput{
+			WorkspaceID: ws,
+			RunID:       normalizedRunID,
+			NodeID:      normalizedNodeID,
+			Events:      loopWatchEventOverridesDomain(req.Events),
+			Reason:      strings.TrimSpace(req.Reason),
+			Actor:       actor,
+		})
+		if amendErr != nil {
+			return contract.LoopNodeAmendResponse{}, amendErr
+		}
+		control := loopNodeControlPayload(result.Control)
+		return contract.LoopNodeAmendResponse{OK: true, Control: &control}, nil
 	}
 	amendment, err := s.aggregate.AmendNodeOutput(ctx, looppkg.AmendInput{
 		WorkspaceID: ws, RunID: normalizedRunID, Generation: req.Generation,

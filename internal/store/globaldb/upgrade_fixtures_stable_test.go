@@ -203,19 +203,17 @@ func buildUpgradeFixtureStableV084(t *testing.T, homeDir string) upgradeFixtureS
 	)
 
 	return upgradeFixtureStableV084{
-		upgradeFixtureHome: upgradeFixtureHome{
-			HomeDir:         homeDir,
-			DBPath:          dbPath,
-			TelemetryDBPath: telemetryPath,
-			ClientStatePath: clientStatePath,
-			ConfigPath:      configPath,
-			SourceVersion:   236,
-			Workspaces: map[string]string{
-				"ws-alpha": wsAlphaRoot,
-				"ws-beta":  wsBetaRoot,
-			},
-			Profiles: []string{store.DefaultProfileID, upgradeFixtureSecondaryProfileID},
+		HomeDir:         homeDir,
+		DBPath:          dbPath,
+		TelemetryDBPath: telemetryPath,
+		ClientStatePath: clientStatePath,
+		ConfigPath:      configPath,
+		SourceVersion:   236,
+		Workspaces: map[string]string{
+			"ws-alpha": wsAlphaRoot,
+			"ws-beta":  wsBetaRoot,
 		},
+		Profiles:           []string{store.DefaultProfileID, upgradeFixtureSecondaryProfileID},
 		AgentMDPath:        agentMDPath,
 		ActiveDefDigest:    activeDefDigest,
 		WatchDefDigest:     watchDefDigest,

@@ -2,14 +2,16 @@ package globaldb
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 var _ looppkg.GoalControlStore = (*GoalRepo)(nil)
@@ -52,7 +54,7 @@ func (g *GoalRepo) ReactivateGoalRun(
 		return looppkg.GoalReactivationResult{}, err
 	}
 	var result looppkg.GoalReactivationResult
-	err = g.withTaskImmediateTransaction(ctx, "reactivate Goal run", func(exec taskSQLExecutor) error {
+	err = g.withImmediateTransaction(ctx, "reactivate Goal run", func(exec globalSQLExecutor) error {
 		applied, applyErr := g.reactivateGoalRunWithExecutor(ctx, exec, req, decisions)
 		if applyErr != nil {
 			return applyErr
@@ -68,7 +70,7 @@ func (g *GoalRepo) ReactivateGoalRun(
 
 func (g *GoalRepo) reactivateGoalRunWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req looppkg.GoalReactivationRequest,
 	decisions []looppkg.GateDecisionRecord,
 ) (looppkg.GoalReactivationResult, error) {
@@ -90,11 +92,11 @@ func (g *GoalRepo) reactivateGoalRunWithExecutor(
 	if err != nil {
 		return looppkg.GoalReactivationResult{}, err
 	}
-	successor, nextEpoch, grantID, err := g.reserveGoalReentrySuccessor(ctx, exec, current, oldRun)
+	successor, nextEpoch, grantID, err := g.reserveGoalReentrySuccessor(ctx, exec, current, &oldRun)
 	if err != nil {
 		return looppkg.GoalReactivationResult{}, err
 	}
-	return g.applyGoalReentry(ctx, exec, req, decisions, current, successor, nextEpoch, grantID)
+	return g.applyGoalReentry(ctx, exec, req, decisions, current, &successor, nextEpoch, grantID)
 }
 
 func validateGoalReentryControl(
@@ -113,33 +115,33 @@ func validateGoalReentryControl(
 
 func (g *GoalRepo) loadCompletedGoalSegment(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	current goalReentryRow,
-) (taskpkg.Run, error) {
-	oldRun, err := g.tasks.getTaskRunWithExecutor(ctx, exec, current.state.TaskRunID)
+) (execution.Execution, error) {
+	oldRun, err := getLoopExecutionByIDWithExecutor(ctx, exec, current.state.ExecutionID)
 	if err != nil {
-		return taskpkg.Run{}, err
+		return execution.Execution{}, err
 	}
-	if oldRun.Status.Normalize() != taskpkg.TaskRunStatusCompleted || !oldRun.IsLoopWorker() {
-		return taskpkg.Run{}, goalReentryStaleError("previous Goal segment is not completed")
+	if oldRun.Status.Normalize() != execution.StatusCompleted || !oldRun.IsLoopWorker() {
+		return execution.Execution{}, goalReentryStaleError("previous Goal segment is not completed")
 	}
-	metadata, ok, err := loopNodeMetadataFromTaskRun(oldRun.Metadata)
+	metadata, ok, err := loopNodeMetadataFromExecution(&oldRun)
 	if err != nil {
-		return taskpkg.Run{}, err
+		return execution.Execution{}, err
 	}
 	if !ok || metadata.Generation != current.state.Generation ||
 		metadata.NodeID != string(current.state.NodeID) || metadata.ItemIndex != current.state.ItemIndex {
-		return taskpkg.Run{}, goalReentryStaleError("Goal worker metadata changed")
+		return execution.Execution{}, goalReentryStaleError("Goal worker metadata changed")
 	}
 	return oldRun, nil
 }
 
 func (g *GoalRepo) reserveGoalReentrySuccessor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	current goalReentryRow,
-	oldRun taskpkg.Run,
-) (taskpkg.Run, int64, int64, error) {
+	oldRun *execution.Execution,
+) (execution.Execution, int64, int64, error) {
 	nextEpoch := current.state.ControlEpoch + 1
 	grantID := int64(1)
 	if current.grantID.Valid {
@@ -154,7 +156,7 @@ func (g *GoalRepo) reserveGoalReentrySuccessor(
 	)
 	successorMetadata, err := goalSuccessorMetadata(oldRun.Metadata, nextEpoch)
 	if err != nil {
-		return taskpkg.Run{}, 0, 0, err
+		return execution.Execution{}, 0, 0, err
 	}
 	idempotencyKey := looppkg.GoalSegmentIdempotencyKey(
 		current.state.LoopRunID,
@@ -163,36 +165,72 @@ func (g *GoalRepo) reserveGoalReentrySuccessor(
 		current.state.ItemIndex,
 		nextEpoch,
 	)
-	_, successor, existing, err := g.tasks.reserveQueuedRunWithExecutor(ctx, exec, queuedRunReservationInput{
-		taskID:         oldRun.TaskID,
-		runID:          successorRunID,
-		runKind:        taskpkg.RunKindWorker,
-		loopRunID:      string(current.state.LoopRunID),
-		idempotencyKey: idempotencyKey,
-		origin:         oldRun.Origin,
-
-		designationGroupID: oldRun.DesignationGroupID,
-		metadata:           successorMetadata,
-		queuedAt:           g.now(),
-	})
+	requiredCaps, preferredCaps, err := loadExecutionCapabilitiesWithExecutor(ctx, exec, oldRun.ID)
 	if err != nil {
-		return taskpkg.Run{}, 0, 0, err
+		return execution.Execution{}, 0, 0, err
 	}
-	if existing {
-		return taskpkg.Run{}, 0, 0, goalReentryStaleError(
+	res := execution.Reservation{
+		Key: execution.Key{
+			ReadScope:   actor.ReadScope{ProfileID: oldRun.ProfileID},
+			WorkspaceID: oldRun.WorkspaceID,
+			RunID:       string(current.state.LoopRunID),
+			ExecutionID: successorRunID,
+		},
+		Kind:                  execution.KindGoalSegment,
+		Generation:            new(int64(current.state.Generation)),
+		NodeID:                string(current.state.NodeID),
+		ItemIndex:             new(int64(current.state.ItemIndex)),
+		CellEpoch:             oldRun.CellEpoch,
+		GoalControlEpoch:      new(nextEpoch),
+		Origin:                oldRun.Origin,
+		IdempotencyKey:        idempotencyKey,
+		AgentName:             oldRun.AgentName,
+		DesignationGroupID:    oldRun.DesignationGroupID,
+		PreviousExecutionID:   oldRun.ID,
+		RequiredCapabilities:  requiredCaps,
+		PreferredCapabilities: preferredCaps,
+		Metadata:              jsontext.Value(successorMetadata),
+		QueuedAt:              g.now(),
+	}
+	reserved, successor, err := reserveLoopExecutionWithExecutor(ctx, exec, &res)
+	if err != nil {
+		return execution.Execution{}, 0, 0, err
+	}
+	if reserved.Existing {
+		return execution.Execution{}, 0, 0, goalReentryStaleError(
 			"successor segment already existed before grant",
 		)
 	}
 	return successor, nextEpoch, grantID, nil
 }
 
+func loadExecutionCapabilitiesWithExecutor(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	executionID string,
+) (required []string, preferred []string, err error) {
+	rows, err := sqlcgen.New(exec).ListLoopExecutionCapabilities(ctx, executionID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("store: list capabilities for execution %q: %w", executionID, err)
+	}
+	for _, row := range rows {
+		switch row.Preference {
+		case execCapabilityRequired:
+			required = append(required, row.CapabilityID)
+		case execCapabilityPreferred:
+			preferred = append(preferred, row.CapabilityID)
+		}
+	}
+	return required, preferred, nil
+}
+
 func (g *GoalRepo) applyGoalReentry(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req looppkg.GoalReactivationRequest,
 	decisions []looppkg.GateDecisionRecord,
 	current goalReentryRow,
-	successor taskpkg.Run,
+	successor *execution.Execution,
 	nextEpoch int64,
 	grantID int64,
 ) (looppkg.GoalReactivationResult, error) {
@@ -245,48 +283,15 @@ func (g *GoalRepo) applyGoalReentry(
 		return looppkg.GoalReactivationResult{}, err
 	}
 	return looppkg.GoalReactivationResult{
-		Run:          successor,
+		Run:          *successor,
 		ControlEpoch: nextEpoch,
 		GrantID:      grantID,
 	}, nil
 }
 
-func shiftGoalReentryClocks(
-	ctx context.Context,
-	exec taskSQLExecutor,
-	current goalReentryRow,
-	resumedAt time.Time,
-) error {
-	if current.parkedAt.IsZero() {
-		return nil
-	}
-	parkedFor := resumedAt.UTC().Sub(current.parkedAt.UTC())
-	if parkedFor <= 0 {
-		return nil
-	}
-	firstScheduledAt, err := shiftedLoopCellFirstScheduledAt(
-		ctx, exec, current.state.LoopRunID, current.state.Generation,
-		current.state.NodeID, current.state.ItemIndex, parkedFor,
-	)
-	if err != nil {
-		return err
-	}
-	result, err := exec.ExecContext(ctx, `UPDATE loop_generation_outputs SET first_scheduled_at = ?
-		WHERE loop_run_id = ? AND generation = ? AND node_id = ? AND item_index = ?
-		AND status = 'enqueued'`, firstScheduledAt, current.state.LoopRunID,
-		current.state.Generation, current.state.NodeID, current.state.ItemIndex)
-	if err != nil {
-		return fmt.Errorf("store: shift Goal node clock after reentry: %w", err)
-	}
-	if err := requireGoalRowsAffected(result, "shift Goal node clock after reentry"); err != nil {
-		return err
-	}
-	return shiftLoopWallClockIfUnparked(ctx, exec, current.state.LoopRunID, parkedFor)
-}
-
 func (g *GoalRepo) replayedGoalReactivation(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	current goalReentryRow,
 	req looppkg.GoalReactivationRequest,
 ) (looppkg.GoalReactivationResult, error) {
@@ -299,14 +304,14 @@ func (g *GoalRepo) replayedGoalReactivation(
 		nextEpoch,
 	)
 	if current.state.ControlEpoch != nextEpoch || current.outputStatus != goalGenerationOutputEnqueued ||
-		current.outputTaskRun != expectedRunID || !current.grantID.Valid ||
+		current.outputExecutionID != expectedRunID || !current.grantID.Valid ||
 		current.grantKind.String != string(req.Kind) || current.grantCause.String != string(req.State.Cause) ||
 		!current.grantTurn.Valid || current.grantTurn.Int64 != int64(goalReentryGrantTurn(req)) ||
 		current.grantScope.String != string(req.Scope) || !current.grantConsumed.Valid ||
 		(current.grantConsumed.Int64 != 0) != goalReentryGrantConsumed(req.Kind) {
 		return looppkg.GoalReactivationResult{}, goalReentryStaleError("Goal control epoch changed")
 	}
-	run, err := g.tasks.getTaskRunWithExecutor(ctx, exec, expectedRunID)
+	run, err := getLoopExecutionByIDWithExecutor(ctx, exec, expectedRunID)
 	if err != nil {
 		return looppkg.GoalReactivationResult{}, err
 	}
@@ -320,7 +325,7 @@ func (g *GoalRepo) replayedGoalReactivation(
 
 func updateGoalCheckpointForReentry(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req looppkg.GoalReactivationRequest,
 	current goalReentryRow,
 	successorRunID string,
@@ -340,7 +345,7 @@ func updateGoalCheckpointForReentry(
 	}
 	affected, err := sqlcgen.New(exec).UpdateGoalCheckpointForReentry(ctx, sqlcgen.UpdateGoalCheckpointForReentryParams{
 		NextControlEpoch: nextEpoch, Phase: phase, TurnLimit: int64(turnLimit),
-		SuccessorTaskRunID: goalNullableString(successorRunID), ClearOperation: boolToInt(clearOperation),
+		SuccessorExecutionID: goalNullableString(successorRunID), ClearOperation: boolToInt(clearOperation),
 		ControlGrantID: grantID, ControlGrantKind: goalNullableString(string(req.Kind)),
 		ControlGrantCause: goalNullableString(string(req.State.Cause)), ControlGrantTurn: grantTurn,
 		ControlGrantScope:    goalNullableString(string(req.Scope)),
@@ -348,7 +353,7 @@ func updateGoalCheckpointForReentry(
 		UpdatedAt:            store.FormatTimestamp(now), LoopRunID: string(current.state.LoopRunID),
 		Generation: int64(current.state.Generation), NodeID: string(current.state.NodeID),
 		ItemIndex: int64(current.state.ItemIndex), ExpectedControlEpoch: current.state.ControlEpoch,
-		ExpectedTaskRunID: goalNullableString(current.state.TaskRunID),
+		ExpectedExecutionID: goalNullableString(current.state.ExecutionID),
 	})
 	if err != nil {
 		return fmt.Errorf("store: reactivate Goal checkpoint: %w", err)
@@ -356,38 +361,9 @@ func updateGoalCheckpointForReentry(
 	return requireGoalAffectedCount(affected, "reactivate Goal checkpoint")
 }
 
-func goalCheckpointPhaseForReentry(
-	ctx context.Context,
-	exec taskSQLExecutor,
-	current goalReentryRow,
-	clearOperation bool,
-) (string, error) {
-	if clearOperation || strings.TrimSpace(current.state.QueueEntryID) == "" ||
-		strings.TrimSpace(current.state.PromptID) == "" {
-		return goalCheckpointPhaseIdle, nil
-	}
-	if !current.state.OpenTurn {
-		return goalCheckpointPhaseQueued, nil
-	}
-	row, err := loadGoalPromptRow(ctx, exec, current.state.LoopRunID, current.state.PromptID)
-	if err != nil {
-		return "", err
-	}
-	if row.terminalAt == nil {
-		return "", goalReentryStaleError("open Goal turn has no terminal result to settle")
-	}
-	if row.terminalKind.Valid && row.terminalKind.String == string(looppkg.ActionPromptOutcomeCompleted) &&
-		row.terminalStopReason.Valid &&
-		(row.terminalStopReason.String == string(looppkg.ActionStopEndTurn) ||
-			row.terminalStopReason.String == string(looppkg.ActionStopMaxTurnRequests)) {
-		return goalCheckpointPhaseJudging, nil
-	}
-	return goalCheckpointPhasePersisting, nil
-}
-
 func updateGoalPromptOwnerForReentry(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req looppkg.GoalReactivationRequest,
 	current goalReentryRow,
 	successorRunID string,
@@ -403,17 +379,17 @@ func updateGoalPromptOwnerForReentry(
 	clearControlFence := req.Kind == looppkg.GoalGrantPlainResume
 	affected, err := sqlcgen.New(exec).
 		UpdateGoalPromptOwnerForReentry(ctx, sqlcgen.UpdateGoalPromptOwnerForReentryParams{
-			SuccessorTaskRunID: successorRunID,
-			NextOwnerEpoch:     goalNullableInt64(&nextEpoch),
-			ClearControlFence:  boolToInt(clearControlFence),
-			UpdatedAt:          store.FormatTimestamp(now),
-			ID:                 current.state.QueueEntryID,
-			LoopRunID:          goalNullableString(string(current.state.LoopRunID)),
-			PromptID:           goalNullableString(current.state.PromptID),
+			SuccessorExecutionID: successorRunID,
+			NextOwnerEpoch:       goalNullableInt64(&nextEpoch),
+			ClearControlFence:    boolToInt(clearControlFence),
+			UpdatedAt:            store.FormatTimestamp(now),
+			ID:                   current.state.QueueEntryID,
+			LoopRunID:            goalNullableString(string(current.state.LoopRunID)),
+			PromptID:             goalNullableString(current.state.PromptID),
 			ExpectedOwnerEpoch: goalNullableInt64(
 				&current.state.ControlEpoch,
 			),
-			ExpectedTaskRunID: current.state.TaskRunID,
+			ExpectedExecutionID: current.state.ExecutionID,
 		})
 	if err != nil {
 		return fmt.Errorf("store: reassign Goal prompt to successor segment: %w", err)
@@ -423,18 +399,18 @@ func updateGoalPromptOwnerForReentry(
 
 func updateGoalOutputForReentry(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	current goalReentryRow,
 	successorRunID string,
 	turnLimit int,
 ) error {
 	turnsUsed64, turnLimit64 := int64(current.state.TurnsUsed), int64(turnLimit)
 	affected, err := sqlcgen.New(exec).UpdateGoalOutputForReentry(ctx, sqlcgen.UpdateGoalOutputForReentryParams{
-		SuccessorTaskRunID: goalNullableString(successorRunID), GoalTurnsUsed: goalNullableInt64(&turnsUsed64),
+		SuccessorExecutionID: goalNullableString(successorRunID), GoalTurnsUsed: goalNullableInt64(&turnsUsed64),
 		GoalTurnLimit: goalNullableInt64(&turnLimit64), LoopRunID: string(current.state.LoopRunID),
 		Generation: int64(current.state.Generation), NodeID: string(current.state.NodeID),
 		ItemIndex: int64(current.state.ItemIndex), ExpectedStatus: looppkg.GenerationOutputStatusAwaitingGoal,
-		ExpectedTaskRunID: goalNullableString(current.state.TaskRunID),
+		ExpectedExecutionID: goalNullableString(current.state.ExecutionID),
 	})
 	if err != nil {
 		return fmt.Errorf("store: reactivate Goal generation output: %w", err)
@@ -444,7 +420,7 @@ func updateGoalOutputForReentry(
 
 func (g *GoalRepo) transitionGoalRunForReentry(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	req looppkg.GoalReactivationRequest,
 	current goalReentryRow,
 ) error {

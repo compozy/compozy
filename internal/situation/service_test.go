@@ -11,14 +11,14 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
-
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
 	skillspkg "github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/soul"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -47,10 +47,10 @@ func TestRenderPromptPreservesSectionOrderAndOmitsUnavailableSections(t *testing
 			Section: contract.AgentContextSectionMetaPayload{Limit: 2},
 		},
 		Limits: contract.AgentLimitsPayload{
-			MaxChildren:         5,
-			MaxSpawnDepth:       1,
-			MaxActiveTaskLeases: 1,
-			ContextSectionLimit: 2,
+			MaxChildren:              5,
+			MaxSpawnDepth:            1,
+			MaxActiveExecutionLeases: 16,
+			ContextSectionLimit:      2,
 		},
 		Provenance: contract.AgentContextProvenancePayload{
 			GeneratedAt: fixedTime(),
@@ -72,7 +72,7 @@ func TestRenderPromptPreservesSectionOrderAndOmitsUnavailableSections(t *testing
 		`"provenance"`,
 	}
 	assertOrder(t, rendered, wantOrder)
-	for _, omitted := range []string{`"task"`} {
+	for _, omitted := range []string{`"task"`, `"loop_execution"`} {
 		if strings.Contains(rendered, omitted) {
 			t.Fatalf("RenderPrompt() included unavailable section %s: %s", omitted, rendered)
 		}
@@ -434,40 +434,62 @@ func TestContextReportsEnforcedSpawnBudget(t *testing.T) {
 	})
 }
 
-func TestContextForSessionBoundsListsAndIncludesTaskProvenance(t *testing.T) {
+func TestContextForSessionBoundsListsAndIncludesLoopExecutionProvenance(t *testing.T) {
 	t.Parallel()
 
-	taskRecord := taskpkg.Task{
-		ID: "task-1", ProfileID: store.DefaultProfileID,
-		Identifier:  "AUTO-1",
-		Scope:       taskpkg.ScopeWorkspace,
+	gen := int64(1)
+	nodeID := "build"
+	itemIndex := int64(0)
+	priorExec := execution.Execution{
+		ID:          "exec-0",
+		ProfileID:   store.DefaultProfileID,
 		WorkspaceID: "ws-1",
-		Title:       "Implement context",
-		Status:      taskpkg.TaskStatusInProgress,
-		Priority:    taskpkg.PriorityHigh,
-		Owner:       &taskpkg.Ownership{Kind: taskpkg.OwnerKindAgentSession, Ref: "sess-1"},
-		UpdatedAt:   fixedTime().Add(time.Minute),
+		LoopRunID:   "lr-1",
+		LoopName:    "delivery",
+		Kind:        execution.KindWorker,
+		Generation:  &gen,
+		NodeID:      &nodeID,
+		ItemIndex:   &itemIndex,
+		Attempt:     1,
+		MaxAttempts: 3,
+		Status:      execution.StatusFailed,
+		SessionID:   "sess-prior",
+		QueuedAt:    fixedTime().Add(-5 * time.Minute),
+		StartedAt:   fixedTime().Add(-4 * time.Minute),
+		EndedAt:     fixedTime().Add(-2 * time.Minute),
+		Error:       "prior attempt failed with compozy_claim_PRIOR_SECRET",
 	}
-	run := taskpkg.Run{
-		ID:        "run-1",
-		TaskID:    "task-1",
-		Status:    taskpkg.TaskRunStatusRunning,
-		Attempt:   1,
-		ClaimedBy: &taskpkg.ActorIdentity{Kind: taskpkg.ActorKindAgentSession, Ref: "sess-1"},
-		SessionID: "sess-1",
-
-		Metadata:  jsonRaw(t, `{"workflow_id":"wf-1"}`),
-		QueuedAt:  fixedTime(),
-		StartedAt: fixedTime().Add(time.Minute),
+	execRecord := execution.Execution{
+		ID:             "exec-1",
+		ProfileID:      store.DefaultProfileID,
+		WorkspaceID:    "ws-1",
+		LoopRunID:      "lr-1",
+		LoopName:       "delivery",
+		Kind:           execution.KindWorker,
+		Generation:     &gen,
+		NodeID:         &nodeID,
+		ItemIndex:      &itemIndex,
+		Attempt:        2,
+		MaxAttempts:    3,
+		Status:         execution.StatusRunning,
+		ClaimedBy:      actor.Ref{Kind: actor.KindAgentSession, Ref: "sess-1"},
+		ClaimTokenHash: "sha256:lease-hash",
+		SessionID:      "sess-1",
+		QueuedAt:       fixedTime(),
+		StartedAt:      fixedTime().Add(time.Minute),
 	}
 
+	capLimit := 8
 	service := NewService(Deps{
 		Now:          fixedNow,
 		SectionLimit: 2,
 		WorkspaceResolver: workspaceResolverFunc(func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
 			return workspacepkg.ResolvedWorkspace{
 				ID: "ws-1", Name: "Compozy", RootDir: "/work/compozy",
-				Config: compozyconfig.Config{Defaults: compozyconfig.DefaultsConfig{Provider: "codex"}},
+				Config: compozyconfig.Config{
+					Defaults: compozyconfig.DefaultsConfig{Provider: "codex"},
+					Loops:    compozyconfig.LoopsConfig{MaxActiveExecutionsPerWorkspace: &capLimit},
+				},
 			}, nil
 		}),
 		AgentResolver: agentResolverFunc(func(string, *workspacepkg.ResolvedWorkspace) (compozyconfig.AgentDef, error) {
@@ -489,9 +511,8 @@ func TestContextForSessionBoundsListsAndIncludesTaskProvenance(t *testing.T) {
 				}, nil
 			},
 		),
-		TaskStore: taskStoreStub{
-			tasks: map[string]taskpkg.Task{"task-1": taskRecord},
-			runs:  []taskpkg.Run{run},
+		ExecutionStore: executionStoreStub{
+			executions: []execution.Execution{priorExec, execRecord},
 		},
 	})
 
@@ -511,8 +532,7 @@ func TestContextForSessionBoundsListsAndIncludesTaskProvenance(t *testing.T) {
 			SpawnRole:       "worker",
 			SpawnBudget:     store.SessionSpawnBudget{MaxChildren: 3},
 		},
-		State: session.StateActive,
-
+		State:     session.StateActive,
 		CreatedAt: fixedTime(),
 		UpdatedAt: fixedTime(),
 	})
@@ -529,24 +549,29 @@ func TestContextForSessionBoundsListsAndIncludesTaskProvenance(t *testing.T) {
 		payload.Session.Lineage.SpawnDepth != 1 {
 		t.Fatalf("Session.Lineage = %#v, want spawned lineage projection", payload.Session.Lineage)
 	}
-	if payload.Task.Task == nil || payload.Task.Task.ID != "task-1" {
-		t.Fatalf("Task section = %#v, want task-1", payload.Task)
+	if !payload.LoopExecution.Available || payload.LoopExecution.ExecutionID != "exec-1" {
+		t.Fatalf("LoopExecution section = %#v, want exec-1", payload.LoopExecution)
 	}
-
-	if payload.Task.Lease == nil || payload.Task.Lease.RunID != "run-1" {
-		t.Fatalf("Task lease = %#v, want run-1", payload.Task.Lease)
+	if payload.LoopExecution.Lease == nil || payload.LoopExecution.Lease.ExecutionID != "exec-1" {
+		t.Fatalf("LoopExecution lease = %#v, want exec-1", payload.LoopExecution.Lease)
 	}
-	if payload.Task.Bundle == nil ||
-		payload.Task.Bundle.CurrentRun == nil ||
-		payload.Task.Bundle.CurrentRun.ID != "run-1" {
-		t.Fatalf("Task bundle = %#v, want current run context", payload.Task.Bundle)
+	if len(payload.ActiveExecutionLeases) != 1 || payload.ActiveExecutionLeases[0].ExecutionID != "exec-1" {
+		t.Fatalf("ActiveExecutionLeases = %#v, want exec-1", payload.ActiveExecutionLeases)
 	}
-
+	if len(payload.LoopExecution.PriorAttempts) != 1 || payload.LoopExecution.PriorAttempts[0].ID != "exec-0" {
+		t.Fatalf("LoopExecution.PriorAttempts = %#v, want exec-0", payload.LoopExecution.PriorAttempts)
+	}
+	if strings.Contains(payload.LoopExecution.PriorAttempts[0].Error, "PRIOR_SECRET") {
+		t.Fatalf("PriorAttempts[0].Error leaked claim token: %q", payload.LoopExecution.PriorAttempts[0].Error)
+	}
 	if got := payload.Capabilities.Section; got.Limit != 2 || got.Returned != 2 || !got.Truncated {
 		t.Fatalf("Capability section = %#v, want truncated limit 2", got)
 	}
 	if got, want := payload.Limits.MaxChildren, 3; got != want {
 		t.Fatalf("Limits.MaxChildren = %d, want %d", got, want)
+	}
+	if got, want := payload.Limits.MaxActiveExecutionLeases, 8; got != want {
+		t.Fatalf("Limits.MaxActiveExecutionLeases = %d, want %d", got, want)
 	}
 	if !payload.Limits.CanSpawnChildren {
 		t.Fatalf("Limits.CanSpawnChildren = false, want true for a provenance-linked user session")
@@ -563,19 +588,22 @@ func TestContextForSessionBoundsListsAndIncludesTaskProvenance(t *testing.T) {
 		`"self"`,
 		`"workspace"`,
 		`"session"`,
-		`"task"`,
+		`"loop_execution"`,
 		`"capabilities"`,
 		"\n  \"limits\"",
 		`"provenance"`,
 	})
-	if strings.Contains(rendered, "claim_token") {
+	if strings.Contains(rendered, `"task":`) {
+		t.Fatalf("RenderPrompt() contained legacy task section: %s", rendered)
+	}
+	if strings.Contains(rendered, "PRIOR_SECRET") || strings.Contains(rendered, `"claim_token":`) {
 		t.Fatalf("RenderPrompt() leaked raw claim token field: %s", rendered)
 	}
 }
 
 func TestContextForSessionProfileLeakProbe(t *testing.T) {
 	t.Parallel()
-	t.Run("Should omit foreign-profile task context", func(t *testing.T) {
+	t.Run("Should omit foreign-profile loop execution context", func(t *testing.T) {
 		t.Parallel()
 		testContextForSessionProfileLeakProbe(t)
 	})
@@ -583,14 +611,15 @@ func TestContextForSessionProfileLeakProbe(t *testing.T) {
 
 func testContextForSessionProfileLeakProbe(t *testing.T) {
 	const foreignProfileID = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
-	queries := []taskpkg.RunQuery{}
-	ownedTask := taskpkg.Task{
-		ID: "task-owned", ProfileID: store.DefaultProfileID, Scope: taskpkg.ScopeWorkspace,
-		WorkspaceID: "ws-1", Title: "owned context", Status: taskpkg.TaskStatusInProgress,
+	ownedExec := execution.Execution{
+		ID: "exec-owned", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1",
+		LoopRunID: "lr-owned", LoopName: "owned-loop", Kind: execution.KindWorker,
+		SessionID: "sess-1", Status: execution.StatusRunning,
 	}
-	foreignTask := taskpkg.Task{
-		ID: "task-foreign", ProfileID: foreignProfileID, Scope: taskpkg.ScopeWorkspace,
-		WorkspaceID: "ws-1", Title: "FOREIGN_PROFILE_SECRET", Status: taskpkg.TaskStatusInProgress,
+	foreignExec := execution.Execution{
+		ID: "exec-foreign", ProfileID: foreignProfileID, WorkspaceID: "ws-1",
+		LoopRunID: "lr-foreign", LoopName: "FOREIGN_PROFILE_SECRET", Kind: execution.KindWorker,
+		SessionID: "sess-1", Status: execution.StatusRunning,
 	}
 	service := NewService(Deps{
 		Now: fixedNow,
@@ -599,13 +628,8 @@ func testContextForSessionProfileLeakProbe(t *testing.T) {
 				ID: "ws-1", Name: "Compozy", RootDir: "/work/compozy",
 			}, nil
 		}),
-		TaskStore: taskStoreStub{
-			tasks: map[string]taskpkg.Task{ownedTask.ID: ownedTask, foreignTask.ID: foreignTask},
-			runs: []taskpkg.Run{
-				{ID: "run-owned", TaskID: ownedTask.ID, SessionID: "sess-1", Status: taskpkg.TaskRunStatusRunning},
-				{ID: "run-foreign", TaskID: foreignTask.ID, SessionID: "sess-1", Status: taskpkg.TaskRunStatusRunning},
-			},
-			runQueries: &queries,
+		ExecutionStore: executionStoreStub{
+			executions: []execution.Execution{ownedExec, foreignExec},
 		},
 	})
 
@@ -617,565 +641,98 @@ func testContextForSessionProfileLeakProbe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ContextForSession() error = %v", err)
 	}
-	if !payload.Task.Available || payload.Task.Task == nil || payload.Task.Task.ID != ownedTask.ID {
-		t.Fatalf("Task context = %#v, want owned task only", payload.Task)
+	if !payload.LoopExecution.Available || payload.LoopExecution.ExecutionID != ownedExec.ID {
+		t.Fatalf("LoopExecution context = %#v, want owned execution only", payload.LoopExecution)
+	}
+	if len(payload.ActiveExecutionLeases) != 1 || payload.ActiveExecutionLeases[0].ExecutionID != ownedExec.ID {
+		t.Fatalf("ActiveExecutionLeases = %#v, want owned lease only", payload.ActiveExecutionLeases)
 	}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatalf("json.Marshal(payload) error = %v", err)
 	}
 	if strings.Contains(string(encoded), "FOREIGN_PROFILE_SECRET") ||
-		strings.Contains(string(encoded), foreignTask.ID) {
+		strings.Contains(string(encoded), foreignExec.ID) {
 		t.Fatalf("situation payload leaked foreign profile data: %s", encoded)
 	}
-	if len(queries) == 0 {
-		t.Fatal("task store received no scoped run query")
-	}
-	for _, query := range queries {
-		if query.ReadScope != (store.ReadScope{ProfileID: store.DefaultProfileID}) {
-			t.Fatalf("run query ReadScope = %#v, want session profile", query.ReadScope)
-		}
-	}
 }
 
-func TestContextBundleRedactsReviewContinuationAndRawClaimTokens(t *testing.T) {
+func TestContextForSessionKeepsLoopExecutionWhenPriorAttemptsFail(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should redact raw claim tokens from continuation text and event payloads", func(t *testing.T) {
+	t.Run("Should keep active execution context when prior attempt lookup fails", func(t *testing.T) {
 		t.Parallel()
 
-		taskRecord := taskpkg.Task{
-			ID: "task-redact", ProfileID: store.DefaultProfileID,
-			Identifier:   "ORCH-23",
-			Scope:        taskpkg.ScopeWorkspace,
-			WorkspaceID:  "ws-redact",
-			Title:        "Continue after review",
-			Status:       taskpkg.TaskStatusInProgress,
-			Priority:     taskpkg.PriorityHigh,
-			MaxAttempts:  3,
-			CurrentRunID: "run-cont",
-		}
-		review := taskpkg.RunReview{
-			ReviewID:    "review-1",
-			TaskID:      taskRecord.ID,
-			RunID:       "run-reviewed",
-			ReviewRound: 1,
-			Attempt:     1,
-			Status:      taskpkg.RunReviewStatusRecorded,
-			Outcome:     taskpkg.RunReviewOutcomeRejected,
-			Reason:      "Reviewer found compozy_claim_REVIEW_SECRET in the output",
-			MissingWork: jsonRaw(
-				t,
-				`["remove compozy_claim_MISSING_SECRET from docs","add regression coverage"]`,
-			),
-			NextRoundGuidance: "Continue without compozy_claim_GUIDANCE_SECRET",
-			ReviewerAgentName: "reviewer",
-			ReviewerSessionID: "sess-reviewer",
-			ReviewedAt:        fixedTime().Add(10 * time.Minute),
-		}
-		currentRun := taskpkg.Run{
-			ID:        "run-cont",
-			TaskID:    taskRecord.ID,
-			Status:    taskpkg.TaskRunStatusRunning,
-			Attempt:   2,
-			SessionID: "sess-worker",
-			Review: &taskpkg.RunReviewLineage{
-				ParentRunID:        review.RunID,
-				ReviewID:           review.ReviewID,
-				ReviewRound:        2,
-				ContinuationReason: "review_rejected",
-				MissingWork:        review.MissingWork,
-				NextRoundGuidance:  review.NextRoundGuidance,
-			},
-			QueuedAt:  fixedTime().Add(20 * time.Minute),
-			StartedAt: fixedTime().Add(21 * time.Minute),
-			Error:     "do not leak compozy_claim_RUN_SECRET",
-		}
-		priorRun := taskpkg.Run{
-			ID:        review.RunID,
-			TaskID:    taskRecord.ID,
-			Status:    taskpkg.TaskRunStatusCompleted,
-			Attempt:   1,
-			SessionID: "sess-original",
-			QueuedAt:  fixedTime(),
-			StartedAt: fixedTime().Add(time.Minute),
-			EndedAt:   fixedTime().Add(5 * time.Minute),
-			Error:     "prior error had compozy_claim_PRIOR_SECRET",
+		execRecord := execution.Execution{
+			ID: "exec-active", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-active",
+			LoopRunID: "lr-active", LoopName: "nightly", Kind: execution.KindWorker,
+			Attempt: 2, Status: execution.StatusRunning, SessionID: "sess-active",
+			QueuedAt: fixedTime(), StartedAt: fixedTime().Add(time.Minute),
 		}
 		service := NewService(Deps{
 			Now: fixedNow,
-			WorkspaceResolver: workspaceResolverFunc(
-				func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
-					return workspacepkg.ResolvedWorkspace{
-						ID: "ws-redact", Name: "Compozy", RootDir: "/work/compozy",
-						Config: workspaceConfigWithTaskDefaults(),
-					}, nil
-				},
-			),
-			TaskStore: taskStoreStub{
-				tasks: map[string]taskpkg.Task{taskRecord.ID: taskRecord},
-				runs:  []taskpkg.Run{priorRun, currentRun},
-				events: []taskpkg.Event{
-					{
-						ID:        "evt-1",
-						TaskID:    taskRecord.ID,
-						RunID:     currentRun.ID,
-						EventType: "task.run.continued",
-						Payload: jsonRaw(
-							t,
-							`{"message":"saw compozy_claim_EVENT_SECRET","claim_token":"raw","mcp_auth_token":"mcp-secret","oauth_code":"oauth-secret","pkce_verifier":"pkce-secret","nested":{"token":"compozy_claim_NESTED_SECRET","secret_binding":"vault-ref","session_secret":"super-secret"}}`,
-						),
-						Timestamp: fixedTime().Add(22 * time.Minute),
-					},
-				},
-				reviews: map[string]taskpkg.RunReview{review.ReviewID: review},
-			},
-		})
-
-		bundle, err := service.BundleForActiveLease(t.Context(), taskpkg.ContextRequest{
-			ProfileID: store.DefaultProfileID,
-			SessionID: currentRun.SessionID,
-			RunID:     currentRun.ID,
-			Now:       fixedTime().Add(30 * time.Minute),
-		})
-		if err != nil {
-			t.Fatalf("BundleForActiveLease() error = %v", err)
-		}
-		if bundle.ReviewContinuation == nil {
-			t.Fatalf("ReviewContinuation = nil, want rejected-review continuation")
-		}
-		if bundle.LatestEventSeq != 1 || bundle.Task.LatestEventSeq != 1 {
-			t.Fatalf("LatestEventSeq bundle=%d task=%d, want 1", bundle.LatestEventSeq, bundle.Task.LatestEventSeq)
-		}
-		if len(bundle.RecentEvents) != 1 || bundle.RecentEvents[0].Sequence != 1 {
-			t.Fatalf("RecentEvents = %#v, want one sequenced event", bundle.RecentEvents)
-		}
-		if got := bundle.ReviewContinuation.Reason; strings.Contains(got, "REVIEW_SECRET") ||
-			!strings.Contains(got, "compozy_claim_[REDACTED]") {
-			t.Fatalf("ReviewContinuation.Reason = %q, want redacted reviewer reason", got)
-		}
-		encoded, err := json.Marshal(bundle)
-		if err != nil {
-			t.Fatalf("json.Marshal(bundle) error = %v", err)
-		}
-		encodedText := string(encoded)
-		for _, leaked := range []string{
-			"REVIEW_SECRET",
-			"MISSING_SECRET",
-			"GUIDANCE_SECRET",
-			"RUN_SECRET",
-			"PRIOR_SECRET",
-			"EVENT_SECRET",
-			"NESTED_SECRET",
-			"mcp-secret",
-			"oauth-secret",
-			"pkce-secret",
-			"vault-ref",
-			"super-secret",
-			`"claim_token"`,
-			`"mcp_auth_token"`,
-			`"oauth_code"`,
-			`"pkce_verifier"`,
-			`"secret_binding"`,
-			`"session_secret"`,
-		} {
-			if strings.Contains(encodedText, leaked) {
-				t.Fatalf("ContextBundle leaked %q: %s", leaked, encodedText)
-			}
-		}
-		if !strings.Contains(encodedText, "compozy_claim_[REDACTED]") {
-			t.Fatalf("ContextBundle = %s, want redaction marker", encodedText)
-		}
-	})
-}
-
-func TestTaskRunPromptOverlayByIDRejectsMismatchedRunTaskPair(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Should reject run ids that belong to another task", func(t *testing.T) {
-		t.Parallel()
-
-		taskRecord := taskpkg.Task{
-			ID: "task-overlay", ProfileID: store.DefaultProfileID,
-			Scope:       taskpkg.ScopeWorkspace,
-			WorkspaceID: "ws-overlay",
-			Title:       "Overlay task",
-			Status:      taskpkg.TaskStatusInProgress,
-		}
-		mismatchedRun := taskpkg.Run{
-			ID:         "run-other-task",
-			TaskID:     "task-other",
-			Status:     taskpkg.TaskRunStatusRunning,
-			SessionID:  "sess-overlay",
-			QueuedAt:   fixedTime(),
-			ClaimedAt:  fixedTime(),
-			StartedAt:  fixedTime(),
-			LeaseUntil: fixedTime().Add(time.Minute),
-		}
-		cfg := workspaceConfigWithTaskDefaults()
-		service := NewService(Deps{
-			Now: fixedNow,
-			WorkspaceResolver: workspaceResolverFunc(
-				func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
-					return workspacepkg.ResolvedWorkspace{
-						ID: "ws-overlay", Name: "Compozy", RootDir: "/work/compozy",
-						Config: cfg,
-					}, nil
-				},
-			),
-			TaskStore: taskStoreStub{
-				tasks: map[string]taskpkg.Task{taskRecord.ID: taskRecord},
-				runs:  []taskpkg.Run{mismatchedRun},
-			},
-		})
-
-		_, err := service.TaskRunPromptOverlayByID(t.Context(), taskRecord.ID, mismatchedRun.ID)
-		if !errors.Is(err, taskpkg.ErrValidation) {
-			t.Fatalf("TaskRunPromptOverlayByID() error = %v, want %v", err, taskpkg.ErrValidation)
-		}
-		if err == nil || !strings.Contains(err.Error(), "belongs to task") {
-			t.Fatalf("TaskRunPromptOverlayByID() error = %v, want mismatched task detail", err)
-		}
-	})
-}
-
-func TestBundleForOperatorTaskRejectsOversizedUntrimmableBundle(t *testing.T) {
-	t.Parallel()
-
-	taskRecord := taskpkg.Task{
-		ID: "task-oversized-bundle", ProfileID: store.DefaultProfileID,
-		Scope:       taskpkg.ScopeWorkspace,
-		WorkspaceID: "ws-oversized-bundle",
-		Title:       strings.Repeat("x", 256),
-		Status:      taskpkg.TaskStatusReady,
-	}
-	cfg := workspaceConfigWithTaskDefaults()
-	cfg.Task.Orchestration.ContextBodyMaxBytes = 64
-	service := NewService(Deps{
-		Now: fixedNow,
-		WorkspaceResolver: workspaceResolverFunc(
-			func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
-				return workspacepkg.ResolvedWorkspace{
-					ID:      taskRecord.WorkspaceID,
-					Name:    "Compozy",
-					RootDir: "/work/compozy",
-					Config:  cfg,
-				}, nil
-			},
-		),
-		TaskStore: taskStoreStub{
-			tasks: map[string]taskpkg.Task{taskRecord.ID: taskRecord},
-		},
-	})
-
-	_, err := service.BundleForOperatorTask(t.Context(), taskpkg.OperatorTaskContextRequest{
-		ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
-		TaskID:    taskRecord.ID,
-		Now:       fixedTime(),
-	})
-	if !errors.Is(err, taskpkg.ErrPayloadTooLarge) {
-		t.Fatalf("BundleForOperatorTask() error = %v, want %v", err, taskpkg.ErrPayloadTooLarge)
-	}
-	if err == nil || !strings.Contains(err.Error(), "exceeds 64 bytes after trimming") {
-		t.Fatalf("BundleForOperatorTask() error = %v, want oversized bundle detail", err)
-	}
-}
-
-func TestContextForSessionIncludesReviewerTaskBundleWithoutActiveLease(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Should expose review-bound task context without a worker lease", func(t *testing.T) {
-		t.Parallel()
-
-		taskRecord := taskpkg.Task{
-			ID: "task-review", ProfileID: store.DefaultProfileID,
-			Scope:       taskpkg.ScopeWorkspace,
-			WorkspaceID: "ws-review",
-			Title:       "Review context",
-			Status:      taskpkg.TaskStatusInProgress,
-		}
-		run := taskpkg.Run{
-			ID:        "run-reviewed",
-			TaskID:    taskRecord.ID,
-			Status:    taskpkg.TaskRunStatusCompleted,
-			SessionID: "sess-worker",
-
-			StartedAt: fixedTime(),
-			EndedAt:   fixedTime().Add(10 * time.Minute),
-		}
-		review := taskpkg.RunReview{
-			ReviewID:          "review-bound",
-			TaskID:            taskRecord.ID,
-			RunID:             run.ID,
-			Status:            taskpkg.RunReviewStatusInReview,
-			Policy:            taskpkg.ReviewPolicyAlways,
-			ReviewRound:       1,
-			Attempt:           1,
-			ReviewerSessionID: "sess-reviewer",
-			ReviewerAgentName: "reviewer",
-		}
-		service := NewService(Deps{
-			Now: fixedNow,
-			WorkspaceResolver: workspaceResolverFunc(
-				func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
-					return workspacepkg.ResolvedWorkspace{
-						ID: "ws-review", Name: "Compozy", RootDir: "/work/compozy",
-						Config: workspaceConfigWithTaskDefaults(),
-					}, nil
-				},
-			),
-			AgentResolver: agentResolverFunc(
-				func(string, *workspacepkg.ResolvedWorkspace) (compozyconfig.AgentDef, error) {
-					return compozyconfig.AgentDef{Name: "reviewer", Provider: "codex", Model: "gpt-review"}, nil
-				},
-			),
-			TaskStore: taskStoreStub{
-				tasks:   map[string]taskpkg.Task{taskRecord.ID: taskRecord},
-				runs:    []taskpkg.Run{run},
-				reviews: map[string]taskpkg.RunReview{review.ReviewID: review},
+			ExecutionStore: executionStoreStub{
+				executions:               []execution.Execution{execRecord},
+				listLoopRunExecutionsErr: errors.New("history lookup unavailable"),
 			},
 		})
 
 		payload, err := service.ContextForSession(t.Context(), &session.Info{
-			ID:          "sess-reviewer",
-			ProfileID:   store.DefaultProfileID,
-			AgentName:   "reviewer",
-			Provider:    "codex",
-			WorkspaceID: "ws-review",
-			Workspace:   "/work/compozy",
-
-			Type:      session.SessionTypeSystem,
-			State:     session.StateActive,
-			CreatedAt: fixedTime(),
-			UpdatedAt: fixedTime(),
-		})
-		if err != nil {
-			t.Fatalf("ContextForSession(reviewer) error = %v", err)
-		}
-		if !payload.Task.Available || payload.Task.Task == nil || payload.Task.Task.ID != taskRecord.ID {
-			t.Fatalf("Task context = %#v, want review-bound task", payload.Task)
-		}
-		if payload.Task.Lease != nil {
-			t.Fatalf("Task lease = %#v, want no worker lease for reviewer binding", payload.Task.Lease)
-		}
-		if payload.Task.Bundle == nil ||
-			payload.Task.Bundle.CurrentRun == nil ||
-			payload.Task.Bundle.CurrentRun.ID != run.ID {
-			t.Fatalf("Task bundle = %#v, want reviewed run context", payload.Task.Bundle)
-		}
-	})
-
-	t.Run("Should skip review-bound context when the stored run belongs to another task", func(t *testing.T) {
-		t.Parallel()
-
-		taskRecord := taskpkg.Task{
-			ID: "task-review", ProfileID: store.DefaultProfileID,
-			Scope:       taskpkg.ScopeWorkspace,
-			WorkspaceID: "ws-review",
-			Title:       "Review context",
-			Status:      taskpkg.TaskStatusInProgress,
-		}
-		run := taskpkg.Run{
-			ID:        "run-mismatched",
-			TaskID:    "task-other",
-			Status:    taskpkg.TaskRunStatusCompleted,
-			SessionID: "sess-worker",
-
-			StartedAt: fixedTime(),
-			EndedAt:   fixedTime().Add(10 * time.Minute),
-		}
-		review := taskpkg.RunReview{
-			ReviewID:          "review-bound",
-			TaskID:            taskRecord.ID,
-			RunID:             run.ID,
-			Status:            taskpkg.RunReviewStatusInReview,
-			Policy:            taskpkg.ReviewPolicyAlways,
-			ReviewRound:       1,
-			Attempt:           1,
-			ReviewerSessionID: "sess-reviewer",
-			ReviewerAgentName: "reviewer",
-		}
-		service := NewService(Deps{
-			Now: fixedNow,
-			WorkspaceResolver: workspaceResolverFunc(
-				func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
-					return workspacepkg.ResolvedWorkspace{
-						ID: "ws-review", Name: "Compozy", RootDir: "/work/compozy",
-						Config: workspaceConfigWithTaskDefaults(),
-					}, nil
-				},
-			),
-			AgentResolver: agentResolverFunc(
-				func(string, *workspacepkg.ResolvedWorkspace) (compozyconfig.AgentDef, error) {
-					return compozyconfig.AgentDef{Name: "reviewer", Provider: "codex", Model: "gpt-review"}, nil
-				},
-			),
-			TaskStore: taskStoreStub{
-				tasks:   map[string]taskpkg.Task{taskRecord.ID: taskRecord},
-				runs:    []taskpkg.Run{run},
-				reviews: map[string]taskpkg.RunReview{review.ReviewID: review},
-			},
-		})
-
-		payload, err := service.ContextForSession(t.Context(), &session.Info{
-			ID:          "sess-reviewer",
-			ProfileID:   store.DefaultProfileID,
-			AgentName:   "reviewer",
-			Provider:    "codex",
-			WorkspaceID: "ws-review",
-			Workspace:   "/work/compozy",
-
-			Type:      session.SessionTypeSystem,
-			State:     session.StateActive,
-			CreatedAt: fixedTime(),
-			UpdatedAt: fixedTime(),
-		})
-		if err != nil {
-			t.Fatalf("ContextForSession(reviewer mismatch) error = %v", err)
-		}
-		if payload.Task.Available || payload.Task.Task != nil || payload.Task.Bundle != nil ||
-			payload.Task.Lease != nil {
-			t.Fatalf("Task context = %#v, want no mismatched review-bound task context", payload.Task)
-		}
-	})
-}
-
-func TestContextForSessionKeepsTaskContextWhenBundleEnrichmentFails(t *testing.T) {
-	t.Parallel()
-
-	t.Run("Should keep active-lease task context when bundle enrichment fails", func(t *testing.T) {
-		t.Parallel()
-
-		taskRecord := taskpkg.Task{
-			ID: "task-bundle-active", ProfileID: store.DefaultProfileID,
-			Scope:       taskpkg.ScopeWorkspace,
-			WorkspaceID: "ws-bundle-active",
-			Title:       "Active lease context",
-			Status:      taskpkg.TaskStatusInProgress,
-		}
-		run := taskpkg.Run{
-			ID:        "run-bundle-active",
-			TaskID:    taskRecord.ID,
-			Status:    taskpkg.TaskRunStatusRunning,
-			SessionID: "sess-active",
-
-			QueuedAt:  fixedTime(),
-			StartedAt: fixedTime().Add(time.Minute),
-		}
-		service := NewService(Deps{
-			Now: fixedNow,
-			WorkspaceResolver: workspaceResolverFunc(
-				func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
-					return workspacepkg.ResolvedWorkspace{
-						ID:      taskRecord.WorkspaceID,
-						Name:    "Compozy",
-						RootDir: "/work/compozy",
-						Config:  workspaceConfigWithTaskDefaults(),
-					}, nil
-				},
-			),
-			TaskStore: taskStoreStub{
-				tasks:                   map[string]taskpkg.Task{taskRecord.ID: taskRecord},
-				runs:                    []taskpkg.Run{run},
-				listTaskEventRecordsErr: errors.New("historical event projection broke"),
-			},
-		})
-
-		payload, err := service.ContextForSession(t.Context(), &session.Info{
-			ID:          "sess-active",
-			ProfileID:   store.DefaultProfileID,
-			AgentName:   "coder",
-			Provider:    "codex",
-			WorkspaceID: taskRecord.WorkspaceID,
-			Workspace:   "/work/compozy",
-
-			Type:      session.SessionTypeSystem,
-			State:     session.StateActive,
-			CreatedAt: fixedTime(),
-			UpdatedAt: fixedTime(),
+			ID: "sess-active", ProfileID: store.DefaultProfileID, AgentName: "coder", Provider: "codex",
+			WorkspaceID: execRecord.WorkspaceID, Workspace: "/work/compozy",
+			Type: session.SessionTypeSystem, State: session.StateActive,
+			CreatedAt: fixedTime(), UpdatedAt: fixedTime(),
 		})
 		if err != nil {
 			t.Fatalf("ContextForSession(active lease) error = %v", err)
 		}
-		if !payload.Task.Available || payload.Task.Task == nil || payload.Task.Task.ID != taskRecord.ID {
-			t.Fatalf("Task context = %#v, want active task context", payload.Task)
+		if !payload.LoopExecution.Available || payload.LoopExecution.ExecutionID != execRecord.ID {
+			t.Fatalf("LoopExecution = %#v, want active execution context", payload.LoopExecution)
 		}
-		if payload.Task.Bundle != nil {
-			t.Fatalf("Task.Bundle = %#v, want nil optional bundle on enrichment failure", payload.Task.Bundle)
+		if len(payload.LoopExecution.PriorAttempts) != 0 {
+			t.Fatalf("PriorAttempts = %#v, want empty on lookup error", payload.LoopExecution.PriorAttempts)
 		}
-		if payload.Task.Lease == nil || payload.Task.Lease.RunID != run.ID {
-			t.Fatalf("Task.Lease = %#v, want active run lease", payload.Task.Lease)
+		if payload.LoopExecution.Lease == nil || payload.LoopExecution.Lease.ExecutionID != execRecord.ID {
+			t.Fatalf("LoopExecution.Lease = %#v, want active execution lease", payload.LoopExecution.Lease)
 		}
 	})
 
-	t.Run("Should keep review-bound task context when bundle enrichment fails", func(t *testing.T) {
+	t.Run("Should respect preserved execution context budget trimming and default cap", func(t *testing.T) {
 		t.Parallel()
 
-		taskRecord := taskpkg.Task{
-			ID: "task-bundle-review", ProfileID: store.DefaultProfileID,
-			Scope:       taskpkg.ScopeWorkspace,
-			WorkspaceID: "ws-bundle-review",
-			Title:       "Review context",
-			Status:      taskpkg.TaskStatusInProgress,
-		}
-		run := taskpkg.Run{
-			ID:        "run-bundle-review",
-			TaskID:    taskRecord.ID,
-			Status:    taskpkg.TaskRunStatusCompleted,
-			SessionID: "sess-worker",
-
-			StartedAt: fixedTime(),
-			EndedAt:   fixedTime().Add(10 * time.Minute),
-		}
-		review := taskpkg.RunReview{
-			ReviewID:          "review-bundle",
-			TaskID:            taskRecord.ID,
-			RunID:             run.ID,
-			Status:            taskpkg.RunReviewStatusInReview,
-			ReviewerSessionID: "sess-reviewer",
-			ReviewerAgentName: "reviewer",
-		}
+		zero := 0
 		service := NewService(Deps{
 			Now: fixedNow,
-			WorkspaceResolver: workspaceResolverFunc(
-				func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
-					return workspacepkg.ResolvedWorkspace{
-						ID:      taskRecord.WorkspaceID,
-						Name:    "Compozy",
-						RootDir: "/work/compozy",
-						Config:  workspaceConfigWithTaskDefaults(),
-					}, nil
-				},
-			),
-			TaskStore: taskStoreStub{
-				tasks:                   map[string]taskpkg.Task{taskRecord.ID: taskRecord},
-				runs:                    []taskpkg.Run{run},
-				reviews:                 map[string]taskpkg.RunReview{review.ReviewID: review},
-				listTaskEventRecordsErr: errors.New("historical event projection broke"),
-			},
+			WorkspaceResolver: workspaceResolverFunc(func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
+				return workspacepkg.ResolvedWorkspace{
+					ID: "ws-unlimited", Name: "Compozy", RootDir: "/work/compozy",
+					Config: compozyconfig.Config{
+						Loops: compozyconfig.LoopsConfig{MaxActiveExecutionsPerWorkspace: &zero},
+					},
+				}, nil
+			}),
 		})
-
 		payload, err := service.ContextForSession(t.Context(), &session.Info{
-			ID:          "sess-reviewer",
-			ProfileID:   store.DefaultProfileID,
-			AgentName:   "reviewer",
-			Provider:    "codex",
-			WorkspaceID: taskRecord.WorkspaceID,
-			Workspace:   "/work/compozy",
-
-			Type:      session.SessionTypeSystem,
-			State:     session.StateActive,
-			CreatedAt: fixedTime(),
-			UpdatedAt: fixedTime(),
+			ID: "sess-unlimited", ProfileID: store.DefaultProfileID, AgentName: "coder",
+			WorkspaceID: "ws-unlimited", Workspace: "/work/compozy",
+			Type: session.SessionTypeUser, State: session.StateActive,
+			CreatedAt: fixedTime(), UpdatedAt: fixedTime(),
 		})
 		if err != nil {
-			t.Fatalf("ContextForSession(review binding) error = %v", err)
+			t.Fatalf("ContextForSession() error = %v", err)
 		}
-		if !payload.Task.Available || payload.Task.Task == nil || payload.Task.Task.ID != taskRecord.ID {
-			t.Fatalf("Task context = %#v, want review-bound task context", payload.Task)
+		if payload.Limits.MaxActiveExecutionLeases != 0 {
+			t.Fatalf("Limits.MaxActiveExecutionLeases = %d, want 0 (explicit unlimited)", payload.Limits.MaxActiveExecutionLeases)
 		}
-		if payload.Task.Bundle != nil {
-			t.Fatalf("Task.Bundle = %#v, want nil optional bundle on enrichment failure", payload.Task.Bundle)
+
+		oversized := contract.AgentLoopExecutionContextPayload{
+			Available:    true,
+			ExecutionID:  "exec-big",
+			LoopRunID:    "lr-big",
+			HandoffError: strings.Repeat("x", 512),
+		}
+		if _, err := enforceExecutionContextBudget(&oversized, 32); !errors.Is(err, execution.ErrPayloadTooLarge) {
+			t.Fatalf("enforceExecutionContextBudget(oversized) error = %v, want %v", err, execution.ErrPayloadTooLarge)
 		}
 	})
 }
@@ -1183,28 +740,15 @@ func TestContextForSessionKeepsTaskContextWhenBundleEnrichmentFails(t *testing.T
 func TestContextForSessionIncludesCompactSoulProjection(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should expose compact soul before task without full body", func(t *testing.T) {
+	t.Run("Should expose compact soul before loop_execution without full body", func(t *testing.T) {
 		t.Parallel()
 
 		snapshot := testSituationSoulSnapshot(t, "body-secret-marker")
-		taskRecord := taskpkg.Task{
-			ID: "task-soul", ProfileID: store.DefaultProfileID,
-			Identifier:  "SOUL-1",
-			Scope:       taskpkg.ScopeWorkspace,
-			WorkspaceID: "ws-1",
-			Title:       "Use soul context",
-			Status:      taskpkg.TaskStatusInProgress,
-			Priority:    taskpkg.PriorityMedium,
-			Owner:       &taskpkg.Ownership{Kind: taskpkg.OwnerKindAgentSession, Ref: "sess-1"},
-			UpdatedAt:   fixedTime().Add(time.Minute),
-		}
-		run := taskpkg.Run{
-			ID:        "run-soul",
-			TaskID:    taskRecord.ID,
-			Status:    taskpkg.TaskRunStatusRunning,
-			SessionID: "sess-1",
-			QueuedAt:  fixedTime(),
-			StartedAt: fixedTime().Add(time.Minute),
+		execRecord := execution.Execution{
+			ID: "exec-soul", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1",
+			LoopRunID: "lr-soul", LoopName: "soul-loop", Kind: execution.KindWorker,
+			Status: execution.StatusRunning, SessionID: "sess-1",
+			QueuedAt: fixedTime(), StartedAt: fixedTime().Add(time.Minute),
 		}
 		service := NewService(Deps{
 			Now:          fixedNow,
@@ -1222,9 +766,8 @@ func TestContextForSessionIncludesCompactSoulProjection(t *testing.T) {
 					return compozyconfig.AgentDef{Name: "coder", Provider: "codex", Model: "gpt-test"}, nil
 				},
 			),
-			TaskStore: taskStoreStub{
-				tasks: map[string]taskpkg.Task{taskRecord.ID: taskRecord},
-				runs:  []taskpkg.Run{run},
+			ExecutionStore: executionStoreStub{
+				executions: []execution.Execution{execRecord},
 			},
 			SoulSnapshots: soulSnapshotStoreStub{
 				snapshots: map[string]soul.Snapshot{snapshot.ID: snapshot},
@@ -1282,7 +825,7 @@ func TestContextForSessionIncludesCompactSoulProjection(t *testing.T) {
 			`"workspace"`,
 			`"session"`,
 			`"soul"`,
-			`"task"`,
+			`"loop_execution"`,
 			`"capabilities"`,
 			"\n  \"limits\"",
 			`"provenance"`,
@@ -1315,15 +858,15 @@ func TestContextForSessionMissingOptionalServicesOmitsUnavailableSections(t *tes
 	if err != nil {
 		t.Fatalf("ContextForSession() error = %v", err)
 	}
-	if payload.Task.Available {
-		t.Fatalf("Task.Available = true, want false without task store")
+	if payload.LoopExecution.Available {
+		t.Fatalf("LoopExecution.Available = true, want false without execution store")
 	}
 
 	rendered, err := RenderPrompt(&payload)
 	if err != nil {
 		t.Fatalf("RenderPrompt() error = %v", err)
 	}
-	for _, omitted := range []string{`"task"`} {
+	for _, omitted := range []string{`"task"`, `"loop_execution"`} {
 		if strings.Contains(rendered, omitted) {
 			t.Fatalf("RenderPrompt() included unavailable section %s: %s", omitted, rendered)
 		}
@@ -1617,35 +1160,36 @@ func TestSelectionPreviewAndBoundingHelpers(t *testing.T) {
 	t.Parallel()
 
 	queuedAt := fixedTime()
-	runs := []taskpkg.Run{
-		{ID: "done", Status: taskpkg.TaskRunStatusCompleted, QueuedAt: queuedAt.Add(4 * time.Minute)},
-		{ID: "queued", Status: taskpkg.TaskRunStatusQueued, QueuedAt: queuedAt.Add(3 * time.Minute)},
-		{ID: "claimed", Status: taskpkg.TaskRunStatusClaimed, QueuedAt: queuedAt.Add(2 * time.Minute)},
-		{ID: "starting", Status: taskpkg.TaskRunStatusStarting, QueuedAt: queuedAt.Add(time.Minute)},
-		{ID: "running", Status: taskpkg.TaskRunStatusRunning, StartedAt: queuedAt.Add(5 * time.Minute)},
+	execs := []execution.Execution{
+		{ID: "done", Status: execution.StatusCompleted, QueuedAt: queuedAt.Add(4 * time.Minute)},
+		{ID: "queued", Status: execution.StatusQueued, QueuedAt: queuedAt.Add(3 * time.Minute)},
+		{ID: "claimed", Status: execution.StatusClaimed, QueuedAt: queuedAt.Add(2 * time.Minute)},
+		{ID: "starting", Status: execution.StatusStarting, QueuedAt: queuedAt.Add(time.Minute)},
+		{ID: "running", Status: execution.StatusRunning, StartedAt: queuedAt.Add(5 * time.Minute)},
 	}
-	selected, ok := selectActiveRun(runs)
+	selected, ok := selectActiveExecution(execs)
 	if !ok || selected.ID != "running" {
-		t.Fatalf("selectActiveRun() = %#v, %v; want running", selected, ok)
+		t.Fatalf("selectActiveExecution() = %#v, %v; want running", selected, ok)
 	}
-	if _, ok := selectActiveRun([]taskpkg.Run{{ID: "done", Status: taskpkg.TaskRunStatusCompleted}}); ok {
-		t.Fatal("selectActiveRun(terminal) ok = true, want false")
+	if _, ok := selectActiveExecution([]execution.Execution{{ID: "done", Status: execution.StatusCompleted}}); ok {
+		t.Fatal("selectActiveExecution(terminal) ok = true, want false")
 	}
-	if got := activeRunRank(taskpkg.TaskRunStatusCanceled); got != -1 {
-		t.Fatalf("activeRunRank(canceled) = %d, want -1", got)
+	if got := activeExecutionRank(execution.StatusCanceled); got != -1 {
+		t.Fatalf("activeExecutionRank(canceled) = %d, want -1", got)
 	}
-	if got := runActivityTime(taskpkg.Run{QueuedAt: queuedAt, StartedAt: queuedAt.Add(time.Minute)}); !got.Equal(
-		queuedAt.Add(time.Minute),
-	) {
-		t.Fatalf("runActivityTime() = %s, want latest start", got)
+	if got := executionActivityTime(&execution.Execution{
+		QueuedAt:  queuedAt,
+		StartedAt: queuedAt.Add(time.Minute),
+	}); !got.Equal(queuedAt.Add(time.Minute)) {
+		t.Fatalf("executionActivityTime() = %s, want latest start", got)
 	}
 
 	long := strings.Repeat("x", 30)
-	if got := truncateRunes(long, 12); utf8.RuneCountInString(got) != 12 || !strings.HasSuffix(got, "...") {
-		t.Fatalf("truncateRunes() = %q, want 12-rune ellipsized value", got)
+	if got := truncateUTF8Bytes(long, 12); !utf8.ValidString(got) || len(got) != 12 || !strings.HasSuffix(got, "...") {
+		t.Fatalf("truncateUTF8Bytes() = %q, want 12-byte ellipsized value", got)
 	}
-	if got, want := truncateRunes("abcdef", 2), ".."; got != want {
-		t.Fatalf("truncateRunes(short limit) = %q, want %q", got, want)
+	if got, want := truncateUTF8Bytes("abcdef", 2), ".."; got != want {
+		t.Fatalf("truncateUTF8Bytes(short limit) = %q, want %q", got, want)
 	}
 }
 
@@ -1689,22 +1233,6 @@ func newSituationCompactionSession() *session.Session {
 		ACPSessionID: "acp-1",
 		CreatedAt:    fixedTime(),
 		UpdatedAt:    fixedTime(),
-	}
-}
-
-func jsonRaw(t *testing.T, value string) json.RawMessage {
-	t.Helper()
-
-	if !json.Valid([]byte(value)) {
-		t.Fatalf("invalid JSON fixture: %s", value)
-	}
-	return json.RawMessage(value)
-}
-
-func workspaceConfigWithTaskDefaults() compozyconfig.Config {
-	return compozyconfig.Config{
-		Defaults: compozyconfig.DefaultsConfig{Provider: "codex"},
-		Task:     compozyconfig.DefaultTaskConfig(),
 	}
 }
 
@@ -1771,247 +1299,49 @@ func (fn spawnAllowanceResolverFunc) ChildSpawnAllowance(
 	return fn(ctx, info)
 }
 
-type taskStoreStub struct {
-	tasks                   map[string]taskpkg.Task
-	runs                    []taskpkg.Run
-	events                  []taskpkg.Event
-	profiles                map[string]taskpkg.ExecutionProfile
-	reviews                 map[string]taskpkg.RunReview
-	getTaskErr              error
-	listTaskRunsErr         error
-	getTaskRunErr           error
-	listTaskEventsErr       error
-	listTaskEventRecordsErr error
-	getExecutionProfileErr  error
-	getRunReviewErr         error
-	lookupRunReviewErr      error
-	listRunReviewsErr       error
-	runQueries              *[]taskpkg.RunQuery
+type executionStoreStub struct {
+	executions               []execution.Execution
+	getExecutionErr          error
+	listSessionExecutionsErr error
+	listLoopRunExecutionsErr error
 }
 
-func (s taskStoreStub) GetTask(_ context.Context, id string) (taskpkg.Task, error) {
-	if s.getTaskErr != nil {
-		return taskpkg.Task{}, s.getTaskErr
+func (s executionStoreStub) GetExecution(_ context.Context, id string) (execution.Execution, error) {
+	if s.getExecutionErr != nil {
+		return execution.Execution{}, s.getExecutionErr
 	}
-	taskRecord, ok := s.tasks[id]
-	if !ok {
-		return taskpkg.Task{}, errors.New("missing task")
+	for i := range s.executions {
+		if strings.TrimSpace(s.executions[i].ID) == strings.TrimSpace(id) {
+			return s.executions[i], nil
+		}
 	}
-	taskRecord.LatestEventSeq = s.latestEventSeq(taskRecord.ID)
-	return taskRecord, nil
+	return execution.Execution{}, execution.ErrNotFound
 }
 
-func (s taskStoreStub) ListTaskRuns(_ context.Context, query taskpkg.RunQuery) ([]taskpkg.Run, error) {
-	if s.runQueries != nil {
-		*s.runQueries = append(*s.runQueries, query)
+func (s executionStoreStub) ListExecutionsBySession(_ context.Context, sessionID string) ([]execution.Execution, error) {
+	if s.listSessionExecutionsErr != nil {
+		return nil, s.listSessionExecutionsErr
 	}
-	if err := query.ReadScope.Validate(); err != nil {
-		return nil, err
+	result := make([]execution.Execution, 0, len(s.executions))
+	for i := range s.executions {
+		if strings.TrimSpace(s.executions[i].SessionID) == strings.TrimSpace(sessionID) {
+			result = append(result, s.executions[i])
+		}
 	}
-	if s.listTaskRunsErr != nil {
-		return nil, s.listTaskRunsErr
-	}
-	runs := make([]taskpkg.Run, 0, len(s.runs))
-	for _, run := range s.runs {
-		taskRecord, ok := s.tasks[run.TaskID]
-		if !ok {
-			continue
-		}
-		if !query.ReadScope.Matches(taskRecord.ProfileID) {
-			continue
-		}
-		if strings.TrimSpace(query.TaskID) != "" &&
-			strings.TrimSpace(run.TaskID) != strings.TrimSpace(query.TaskID) {
-			continue
-		}
-		if query.Status != taskpkg.TaskRunStatusUnknown && run.Status.Normalize() != query.Status.Normalize() {
-			continue
-		}
-		if strings.TrimSpace(query.SessionID) != "" &&
-			strings.TrimSpace(run.SessionID) != strings.TrimSpace(query.SessionID) {
-			continue
-		}
-		runs = append(runs, run)
-	}
-	if query.Limit > 0 && len(runs) > query.Limit {
-		runs = runs[len(runs)-query.Limit:]
-	}
-	return runs, nil
+	return result, nil
 }
 
-func (s taskStoreStub) GetTaskRun(_ context.Context, id string) (taskpkg.Run, error) {
-	if s.getTaskRunErr != nil {
-		return taskpkg.Run{}, s.getTaskRunErr
+func (s executionStoreStub) ListLoopRunExecutions(_ context.Context, loopRunID string) ([]execution.Execution, error) {
+	if s.listLoopRunExecutionsErr != nil {
+		return nil, s.listLoopRunExecutionsErr
 	}
-	for _, run := range s.runs {
-		if strings.TrimSpace(run.ID) == strings.TrimSpace(id) {
-			return run, nil
+	result := make([]execution.Execution, 0, len(s.executions))
+	for i := range s.executions {
+		if strings.TrimSpace(s.executions[i].LoopRunID) == strings.TrimSpace(loopRunID) {
+			result = append(result, s.executions[i])
 		}
 	}
-	return taskpkg.Run{}, taskpkg.ErrTaskRunNotFound
-}
-
-func (s taskStoreStub) ListTaskEvents(_ context.Context, query taskpkg.EventQuery) ([]taskpkg.Event, error) {
-	if s.listTaskEventsErr != nil {
-		return nil, s.listTaskEventsErr
-	}
-	events := make([]taskpkg.Event, 0, len(s.events))
-	for _, event := range s.events {
-		if strings.TrimSpace(query.TaskID) != "" &&
-			strings.TrimSpace(event.TaskID) != strings.TrimSpace(query.TaskID) {
-			continue
-		}
-		if strings.TrimSpace(query.RunID) != "" &&
-			strings.TrimSpace(event.RunID) != strings.TrimSpace(query.RunID) {
-			continue
-		}
-		if strings.TrimSpace(query.EventType) != "" &&
-			strings.TrimSpace(event.EventType) != strings.TrimSpace(query.EventType) {
-			continue
-		}
-		events = append(events, event)
-	}
-	if query.Limit > 0 && len(events) > query.Limit {
-		events = events[len(events)-query.Limit:]
-	}
-	return events, nil
-}
-
-func (s taskStoreStub) TaskWakeEventExists(context.Context, string, string) (bool, error) {
-	return false, nil
-}
-
-func (s taskStoreStub) ListTaskEventRecords(
-	_ context.Context,
-	query taskpkg.EventRecordQuery,
-) ([]taskpkg.EventRecord, error) {
-	if err := query.Validate("task_event_record_query"); err != nil {
-		return nil, err
-	}
-	if s.listTaskEventRecordsErr != nil {
-		return nil, s.listTaskEventRecordsErr
-	}
-	records := make([]taskpkg.EventRecord, 0, len(s.events))
-	for idx, event := range s.events {
-		if strings.TrimSpace(event.TaskID) != strings.TrimSpace(query.TaskID) {
-			continue
-		}
-		sequence := int64(idx + 1)
-		if sequence <= query.AfterSequence {
-			continue
-		}
-		records = append(records, taskpkg.EventRecord{
-			Sequence: sequence,
-			Event:    event,
-		})
-	}
-	slices.SortStableFunc(records, func(left, right taskpkg.EventRecord) int {
-		if query.Descending {
-			if left.Sequence > right.Sequence {
-				return -1
-			}
-			if left.Sequence < right.Sequence {
-				return 1
-			}
-			return 0
-		}
-		if left.Sequence < right.Sequence {
-			return -1
-		}
-		if left.Sequence > right.Sequence {
-			return 1
-		}
-		return 0
-	})
-	if query.Limit > 0 && len(records) > query.Limit {
-		return append([]taskpkg.EventRecord(nil), records[:query.Limit]...), nil
-	}
-	return records, nil
-}
-
-func (s taskStoreStub) latestEventSeq(taskID string) int64 {
-	var latest int64
-	trimmedTaskID := strings.TrimSpace(taskID)
-	for idx, event := range s.events {
-		if strings.TrimSpace(event.TaskID) != trimmedTaskID {
-			continue
-		}
-		latest = int64(idx + 1)
-	}
-	return latest
-}
-
-func (s taskStoreStub) GetExecutionProfile(_ context.Context, taskID string) (taskpkg.ExecutionProfile, error) {
-	if s.getExecutionProfileErr != nil {
-		return taskpkg.ExecutionProfile{}, s.getExecutionProfileErr
-	}
-	profile, ok := s.profiles[strings.TrimSpace(taskID)]
-	if !ok {
-		return taskpkg.ExecutionProfile{}, taskpkg.ErrExecutionProfileNotFound
-	}
-	return profile, nil
-}
-
-func (s taskStoreStub) GetRunReview(_ context.Context, reviewID string) (taskpkg.RunReview, error) {
-	if s.getRunReviewErr != nil {
-		return taskpkg.RunReview{}, s.getRunReviewErr
-	}
-	review, ok := s.reviews[strings.TrimSpace(reviewID)]
-	if !ok {
-		return taskpkg.RunReview{}, taskpkg.ErrRunReviewNotFound
-	}
-	return review, nil
-}
-
-func (s taskStoreStub) LookupRunReviewBySession(_ context.Context, sessionID string) (taskpkg.RunReview, error) {
-	if s.lookupRunReviewErr != nil {
-		return taskpkg.RunReview{}, s.lookupRunReviewErr
-	}
-	for _, review := range s.reviews {
-		if strings.TrimSpace(review.ReviewerSessionID) == strings.TrimSpace(sessionID) {
-			return review, nil
-		}
-	}
-	return taskpkg.RunReview{}, taskpkg.ErrRunReviewNotFound
-}
-
-func (s taskStoreStub) ListRunReviews(_ context.Context, query taskpkg.RunReviewQuery) ([]taskpkg.RunReview, error) {
-	if s.listRunReviewsErr != nil {
-		return nil, s.listRunReviewsErr
-	}
-	reviews := make([]taskpkg.RunReview, 0, len(s.reviews))
-	for _, review := range s.reviews {
-		if strings.TrimSpace(query.TaskID) != "" &&
-			strings.TrimSpace(review.TaskID) != strings.TrimSpace(query.TaskID) {
-			continue
-		}
-		if strings.TrimSpace(query.RunID) != "" &&
-			strings.TrimSpace(review.RunID) != strings.TrimSpace(query.RunID) {
-			continue
-		}
-		if query.Status != "" && review.Status.Normalize() != query.Status.Normalize() {
-			continue
-		}
-		if strings.TrimSpace(query.ReviewerSessionID) != "" &&
-			strings.TrimSpace(review.ReviewerSessionID) != strings.TrimSpace(query.ReviewerSessionID) {
-			continue
-		}
-		reviews = append(reviews, review)
-	}
-	slices.SortFunc(reviews, func(left, right taskpkg.RunReview) int {
-		switch {
-		case left.UpdatedAt.After(right.UpdatedAt):
-			return -1
-		case left.UpdatedAt.Before(right.UpdatedAt):
-			return 1
-		default:
-			return strings.Compare(right.ReviewID, left.ReviewID)
-		}
-	})
-	if query.Limit > 0 && len(reviews) > query.Limit {
-		reviews = reviews[:query.Limit]
-	}
-	return reviews, nil
+	return result, nil
 }
 
 type soulSnapshotStoreStub struct {
@@ -2218,7 +1548,10 @@ func TestCapabilitiesForSession(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		deps.TaskStoreFunc = func() TaskStore { t.Error("capability read resolved task context"); return nil }
+		deps.ExecutionStoreFunc = func() ExecutionStore {
+			t.Error("capability read resolved loop execution context")
+			return nil
+		}
 		deps.SoulSnapshotsFunc = func() SoulSnapshotStore { t.Error("capability read resolved soul context"); return nil }
 		deps.SpawnAllowanceFunc = func() SpawnAllowanceResolver { t.Error("capability read resolved spawn limits"); return nil }
 		capabilities, err := NewService(deps).CapabilitiesForSession(t.Context(), info)

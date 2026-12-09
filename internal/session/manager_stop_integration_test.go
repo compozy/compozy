@@ -32,7 +32,6 @@ import (
 	"github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -489,24 +488,28 @@ func TestManagerIntegrationSupervisedWorkRecovery(t *testing.T) {
 				t.Errorf("cleanup Stop: %v", err)
 			}
 		})
-		tasks, claim := seedSupervisedTaskForSession(t, db, sess, base)
-		source := claim.Run
 		artifact := filepath.Join(h.workspace, "committed-output.txt")
 		if err := os.WriteFile(artifact, []byte("part-1\npart-2\npart-3\npart-4\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		h.manager.SetSupervisedWorkRecovery(func(ctx context.Context, info *Info, eventID string) error {
+		var (
+			recoveryCalls  atomic.Int32
+			recoveredSess  atomic.Value
+			recoveredEvent atomic.Value
+		)
+		h.manager.SetSupervisedWorkRecovery(func(_ context.Context, info *Info, eventID string) error {
 			if sessionStopProcessAlive(proc.PID) || sessionStopProcessAlive(childPID) {
 				return fmt.Errorf("recovery ran before process tree exit")
 			}
-			return tasks.RecoverSupervisedWork(ctx, taskpkg.SupervisedStop{
-				SessionID: info.ID, WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID, EventID: eventID,
-			})
+			recoveryCalls.Add(1)
+			recoveredSess.Store(info.ID)
+			recoveredEvent.Store(eventID)
+			return nil
 		})
 		installAbsentWorkSources(h.manager)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		promptEvents, err := h.manager.Prompt(ctx, sess.ID, "Continue the claimed task")
+		promptEvents, err := h.manager.Prompt(ctx, sess.ID, "Continue the claimed work")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -529,75 +532,21 @@ func TestManagerIntegrationSupervisedWorkRecovery(t *testing.T) {
 			t.Fatalf("supervised stop = %#v, %v", outcome, err)
 		}
 		collectEvents(t, promptEvents)
-		runs, err := db.ListTaskRuns(ctx, taskpkg.RunQuery{TaskID: source.TaskID})
-		if err != nil || len(runs) != 2 {
-			t.Fatalf("recovered runs = %#v, %v", runs, err)
+		if got := recoveryCalls.Load(); got != 1 {
+			t.Fatalf("supervised recovery calls = %d, want 1", got)
 		}
-		for _, run := range runs {
-			if run.ID == source.ID {
-				if run.Status != taskpkg.TaskRunStatusFailed || run.Error != taskpkg.SupervisedSilenceReason ||
-					!run.LeaseUntil.IsZero() || !run.HeartbeatAt.IsZero() {
-					t.Fatalf("source retained a live lease after recovery: %#v", run)
-				}
-			}
-			if run.ID != source.ID && (run.PreviousRunID != source.ID || run.Attempt != 2 ||
-				run.Status != taskpkg.TaskRunStatusQueued || run.SessionID != "") {
-				t.Fatalf("successor = %#v", run)
-			}
+		if got, _ := recoveredSess.Load().(string); got != sess.ID {
+			t.Fatalf("recovered session = %q, want %q", got, sess.ID)
+		}
+		if got, _ := recoveredEvent.Load().(string); strings.TrimSpace(got) == "" {
+			t.Fatal("recovered event id = empty, want non-empty supervision event id")
 		}
 		content, err := os.ReadFile(artifact)
 		if err != nil || string(content) != "part-1\npart-2\npart-3\npart-4\n" {
 			t.Fatalf("committed output = %q, %v", content, err)
 		}
-		agent, err := taskpkg.DeriveAgentSessionActorContext(sess.ID, sess.WorkspaceID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := tasks.HeartbeatRunLease(ctx, taskpkg.LeaseHeartbeat{
-			RunID: source.ID, ClaimToken: claim.ClaimToken, LeaseDuration: time.Minute,
-			Now: base.Add(time.Minute),
-		}, agent); !errors.Is(err, taskpkg.ErrInvalidStatusTransition) {
-			t.Fatalf("old lease retained write authority: %v", err)
-		}
 		assertSupervisionEventCorrelation(t, h.manager, sess, "session.supervision_stopped")
 	})
-}
-
-func seedSupervisedTaskForSession(
-	t *testing.T, db *globaldb.GlobalDB, sess *Session, at time.Time,
-) (*taskpkg.Service, *taskpkg.ClaimResult) {
-	t.Helper()
-	tasks, err := taskpkg.NewManager(taskpkg.WithStore(db), taskpkg.WithManagerNow(func() time.Time { return at }))
-	if err != nil {
-		t.Fatal(err)
-	}
-	actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	record, err := tasks.CreateTask(t.Context(), taskpkg.CreateTask{
-		ProfileID: sess.Info().ProfileID, Scope: taskpkg.ScopeWorkspace, WorkspaceID: sess.WorkspaceID,
-		Title: "Recover committed work", MaxAttempts: new(3),
-	}, actor)
-	if err != nil {
-		t.Fatal(err)
-	}
-	run, err := tasks.EnqueueRun(t.Context(), taskpkg.EnqueueRun{TaskID: record.ID}, actor)
-	if err != nil {
-		t.Fatal(err)
-	}
-	agent, err := taskpkg.DeriveAgentSessionActorContext(sess.ID, sess.WorkspaceID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	claim, err := tasks.ClaimNextRun(t.Context(), taskpkg.ClaimCriteria{
-		RunID: run.ID, Scope: taskpkg.ScopeWorkspace, WorkspaceID: sess.WorkspaceID,
-		ClaimerSessionID: sess.ID, LeaseDuration: time.Second, Now: at.Add(-time.Minute),
-	}, agent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return tasks, claim
 }
 
 func TestManagerIntegrationResumeReplayRestoresLoadUnsupportedContext(t *testing.T) {

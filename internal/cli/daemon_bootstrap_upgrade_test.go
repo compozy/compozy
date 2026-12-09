@@ -78,7 +78,10 @@ func TestDaemonBootstrapUpgrade(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fixture := newBootstrapLockOwnerFixture(t)
 			fixture.lockHeld = false
-			if err := globaldb.WriteUpgradeStatus(bootstrapUpgradeStatusPath(fixture.homePaths), tc.status); err != nil {
+			if err := globaldb.WriteUpgradeStatus(
+				bootstrapUpgradeStatusPath(fixture.homePaths),
+				tc.status,
+			); err != nil {
 				t.Fatal(err)
 			}
 

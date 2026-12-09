@@ -52,7 +52,6 @@ func TestGenerateDeterministicAndStructured(t *testing.T) {
 		requiredSnippets := []string{
 			generatedHeader,
 			`export type IssueSeverity = "error" | "warning" | "warn" | "info";`,
-			`export type LoopProvenanceRole = "coordinator" | "cell";`,
 			`export type ReasoningEffort = string;`,
 			`export type CostStatus = "actual" | "estimated" | "included" | "unknown";`,
 			`export type CostSource = "agent_reported" | "catalog_config" | "models_dev" | "builtin" | "none";`,

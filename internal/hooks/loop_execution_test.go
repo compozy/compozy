@@ -55,7 +55,8 @@ func TestLoopExecutionHooks(t *testing.T) {
 					_ LoopExecutionPreClaimPayload,
 				) (LoopExecutionPreClaimPatch, error) {
 					return LoopExecutionPreClaimPatch{
-						ControlPatch: ControlPatch{Deny: true, DenyReason: "wrong profile"},
+						Deny:       true,
+						DenyReason: "wrong profile",
 					}, nil
 				},
 			),
@@ -66,21 +67,17 @@ func TestLoopExecutionHooks(t *testing.T) {
 		}
 
 		payload := LoopExecutionPreClaimPayload{
-			PayloadBase: PayloadBase{
-				Event:     HookLoopExecutionPreClaim,
-				Timestamp: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC),
-			},
-			LoopExecutionClaimContext: LoopExecutionClaimContext{
-				ProfileID:   "profile-a",
-				WorkspaceID: "ws-a",
-				ExecutionID: "exec-1",
-				LoopRunID:   "lr-1",
-				LoopName:    "delivery",
-				NodeID:      "build",
-				Kind:        "worker",
-				Attempt:     1,
-				SessionID:   "sess-1",
-			},
+			Event:       HookLoopExecutionPreClaim,
+			Timestamp:   time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC),
+			ProfileID:   "profile-a",
+			WorkspaceID: "ws-a",
+			ExecutionID: "exec-1",
+			LoopRunID:   "lr-1",
+			LoopName:    "delivery",
+			NodeID:      "build",
+			Kind:        "worker",
+			Attempt:     1,
+			SessionID:   "sess-1",
 			Criteria: LoopExecutionClaimCriteria{
 				RequiredCapabilities: []string{"docker"},
 				PriorityMin:          2,
@@ -213,14 +210,16 @@ func TestLoopExecutionHooks(t *testing.T) {
 		}
 
 		if _, err := runtime.DispatchLoopExecutionEnqueued(t.Context(), LoopExecutionEnqueuedPayload{
-			PayloadBase:               PayloadBase{Event: HookLoopExecutionEnqueued, Timestamp: at},
+			Event:                     HookLoopExecutionEnqueued,
+			Timestamp:                 at,
 			LoopExecutionClaimContext: claimCtx,
 			QueuedAt:                  at,
 		}); err != nil {
 			t.Fatalf("DispatchLoopExecutionEnqueued() error = %v", err)
 		}
 		if _, err := runtime.DispatchLoopExecutionClaimed(t.Context(), LoopExecutionClaimedPayload{
-			PayloadBase:               PayloadBase{Event: HookLoopExecutionClaimed, Timestamp: at},
+			Event:                     HookLoopExecutionClaimed,
+			Timestamp:                 at,
 			LoopExecutionClaimContext: claimCtx,
 			ClaimedAt:                 at,
 			LeaseUntil:                at.Add(time.Minute),
@@ -228,7 +227,8 @@ func TestLoopExecutionHooks(t *testing.T) {
 			t.Fatalf("DispatchLoopExecutionClaimed() error = %v", err)
 		}
 		if _, err := runtime.DispatchLoopExecutionLeaseExtended(t.Context(), LoopExecutionLeaseExtendedPayload{
-			PayloadBase: PayloadBase{Event: HookLoopExecutionLeaseExtended, Timestamp: at},
+			Event:       HookLoopExecutionLeaseExtended,
+			Timestamp:   at,
 			ProfileID:   claimCtx.ProfileID,
 			WorkspaceID: claimCtx.WorkspaceID,
 			ExecutionID: claimCtx.ExecutionID,
@@ -246,7 +246,8 @@ func TestLoopExecutionHooks(t *testing.T) {
 			t.Fatalf("DispatchLoopExecutionLeaseExtended() error = %v", err)
 		}
 		if _, err := runtime.DispatchLoopExecutionLeaseExpired(t.Context(), LoopExecutionLeaseExpiredPayload{
-			PayloadBase:               PayloadBase{Event: HookLoopExecutionLeaseExpired, Timestamp: at},
+			Event:                     HookLoopExecutionLeaseExpired,
+			Timestamp:                 at,
 			LoopExecutionClaimContext: claimCtx,
 			Status:                    "queued",
 			PreviousStatus:            "running",
@@ -259,7 +260,8 @@ func TestLoopExecutionHooks(t *testing.T) {
 			t.Fatalf("DispatchLoopExecutionLeaseExpired() error = %v", err)
 		}
 		if _, err := runtime.DispatchLoopExecutionLeaseRecovered(t.Context(), LoopExecutionLeaseRecoveredPayload{
-			PayloadBase:               PayloadBase{Event: HookLoopExecutionLeaseRecovered, Timestamp: at},
+			Event:                     HookLoopExecutionLeaseRecovered,
+			Timestamp:                 at,
 			LoopExecutionClaimContext: claimCtx,
 			Status:                    "queued",
 			PreviousStatus:            "running",
@@ -273,7 +275,8 @@ func TestLoopExecutionHooks(t *testing.T) {
 			t.Fatalf("DispatchLoopExecutionLeaseRecovered() error = %v", err)
 		}
 		if _, err := runtime.DispatchLoopExecutionReleased(t.Context(), LoopExecutionReleasedPayload{
-			PayloadBase:               PayloadBase{Event: HookLoopExecutionReleased, Timestamp: at},
+			Event:                     HookLoopExecutionReleased,
+			Timestamp:                 at,
 			LoopExecutionClaimContext: claimCtx,
 			Status:                    "queued",
 			PreviousStatus:            "running",
@@ -283,7 +286,8 @@ func TestLoopExecutionHooks(t *testing.T) {
 			t.Fatalf("DispatchLoopExecutionReleased() error = %v", err)
 		}
 		terminal := LoopExecutionTerminalPayload{
-			PayloadBase:     PayloadBase{Event: HookLoopExecutionCompleted, Timestamp: at},
+			Event:           HookLoopExecutionCompleted,
+			Timestamp:       at,
 			ProfileID:       claimCtx.ProfileID,
 			WorkspaceID:     claimCtx.WorkspaceID,
 			ExecutionID:     claimCtx.ExecutionID,

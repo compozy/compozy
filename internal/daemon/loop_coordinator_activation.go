@@ -6,9 +6,10 @@ import (
 	"strings"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 type loopCoordinatorRunActivator struct {
@@ -17,35 +18,42 @@ type loopCoordinatorRunActivator struct {
 
 var _ looppkg.CoordinatorRunActivator = loopCoordinatorRunActivator{}
 
-func (a loopCoordinatorRunActivator) ActivateCoordinatorRun(ctx context.Context, run taskpkg.Run) {
-	if a.state == nil || a.state.tasks == nil || a.state.tasks.coordinatorBackstop == nil {
-		a.logFailure(run, "coordinator backstop is unavailable", nil)
+func (a loopCoordinatorRunActivator) ActivateCoordinatorRun(ctx context.Context, exec execution.Execution) {
+	if a.state == nil || a.state.loops == nil || a.state.loops.coordinatorBackstop == nil {
+		a.logFailure(&exec, "coordinator backstop is unavailable", nil)
 		return
 	}
-	actor, err := taskpkg.DeriveDaemonActorContext("loop-control-activation", "loop.control")
+	actor, err := actorpkg.DeriveDaemonContext("loop-control-activation", "loop.control")
 	if err != nil {
-		a.logFailure(run, "derive coordinator activation actor", err)
+		a.logFailure(&exec, "derive coordinator activation actor", err)
 		return
 	}
-	activationCtx, cancel := context.WithTimeout(store.WithoutMutationCommitGuard(ctx), taskpkg.DefaultRunLeaseDuration)
+	activationCtx, cancel := context.WithTimeout(
+		store.WithoutMutationCommitGuard(ctx),
+		execution.DefaultLeaseDuration,
+	)
 	defer cancel()
-	if _, err := a.state.tasks.coordinatorBackstop.RunLoopCoordinatorBackstop(
+	if _, err := a.state.loops.coordinatorBackstop.RunLoopCoordinatorBackstop(
 		activationCtx,
 		time.Now().UTC(),
 		actor,
 	); err != nil {
-		a.logFailure(run, "start coordinator backstop", err)
+		a.logFailure(&exec, "start coordinator backstop", err)
 	}
 }
 
-func (a loopCoordinatorRunActivator) logFailure(run taskpkg.Run, reason string, err error) {
+func (a loopCoordinatorRunActivator) logFailure(exec *execution.Execution, reason string, err error) {
 	logger := slog.Default()
 	if a.state != nil && a.state.logger != nil {
 		logger = a.state.logger
 	}
+	executionID := ""
+	if exec != nil {
+		executionID = strings.TrimSpace(exec.ID)
+	}
 	args := []any{
 		loopActionRuntimeReasonKey, strings.TrimSpace(reason),
-		daemonLogRunIDKey, strings.TrimSpace(run.ID),
+		daemonExecutionIDKey, executionID,
 	}
 	if err != nil {
 		args = append(args, "error", err)

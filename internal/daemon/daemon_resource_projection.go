@@ -57,7 +57,6 @@ func (d *Daemon) applyAutomationManagerFactoryDefault() {
 			),
 			automationpkg.WithStore(deps.Store),
 			automationpkg.WithSessions(deps.Sessions),
-			automationpkg.WithTasks(deps.Tasks),
 			automationpkg.WithWorkspaceResolver(deps.WorkspaceResolver),
 			automationpkg.WithConfig(deps.Config),
 			automationpkg.WithHooks(deps.Hooks),

@@ -23,7 +23,7 @@ import (
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 
-	taskpkg "github.com/compozy/compozy/internal/task"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/vault"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
@@ -375,7 +375,7 @@ func RespondOpenAIError(c *gin.Context, status int, err error, maskInternalError
 	case strings.TrimSpace(message) == "":
 		message = errorsUnknownErrorValue
 	}
-	message = diagnosticspkg.Redact(taskpkg.RedactClaimTokens(message))
+	message = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(message))
 	c.JSON(status, contract.OpenAIErrorResponse{
 		Error: contract.OpenAIErrorPayload{
 			Message: message,

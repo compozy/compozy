@@ -67,8 +67,16 @@ func seedGlobalTelemetryAt(t *testing.T, dbPath string, version int64) {
 	if version >= telemetryMovedVersion {
 		return
 	}
-	if err := applyGlobalMigrationPrefix(t, db, globalMigrationPrefixThrough(t, "00190_freeze_telemetry_export.sql")); err != nil {
+	if err := applyGlobalMigrationPrefix(
+		t, db, globalMigrationPrefixThrough(t, "00190_freeze_telemetry_export.sql"),
+	); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func withUpgradeTargetVersion(version int64) OpenOption {
+	return func(config *openConfig) {
+		config.upgradeTargetVersion = version
 	}
 }
 
@@ -174,7 +182,7 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		if plan.Version != 235 {
 			t.Fatalf("live version after failed upgrade = %d, want 235", plan.Version)
 		}
-		statusFile := resolveUpgradePaths(paths.DatabaseFile, openConfig{upgradeHomePaths: paths}).statusFile
+		statusFile := resolveUpgradePaths(paths.DatabaseFile, &openConfig{upgradeHomePaths: paths}).statusFile
 		status, found, err := ReadUpgradeStatus(statusFile)
 		if err != nil || !found || status.State != UpgradeStatusStateFailed ||
 			status.Code != store.SQLiteUpgradeFailed || status.Step != upgradeStepVerify {
@@ -222,7 +230,7 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		if !step3Ran || !step5Ran {
 			t.Fatalf("hooks ran: step3=%t step5=%t, want both true", step3Ran, step5Ran)
 		}
-		layout := resolveUpgradePaths(paths.DatabaseFile, openConfig{upgradeHomePaths: paths})
+		layout := resolveUpgradePaths(paths.DatabaseFile, &openConfig{upgradeHomePaths: paths})
 		if _, err := os.Stat(layout.upgradeDir); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("upgrade dir still exists after commit: %v", err)
 		}
@@ -356,7 +364,7 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 				t.Errorf("close Subcase 1B db: %v", closeErr)
 			}
 		})
-		layout := resolveUpgradePaths(paths.DatabaseFile, openConfig{upgradeHomePaths: paths})
+		layout := resolveUpgradePaths(paths.DatabaseFile, &openConfig{upgradeHomePaths: paths})
 		telBackups, err := filepath.Glob(filepath.Join(layout.backupsDir, "compozy-00190-*.db.telemetry.db"))
 		if err != nil || len(telBackups) != 1 {
 			t.Fatalf("telemetry backups = %v, %v; want 1", telBackups, err)
@@ -367,7 +375,7 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		t.Parallel()
 		paths := testUpgradeHomePaths(t)
 		seedGlobalPrefixAt(t, paths.DatabaseFile, "00190_freeze_telemetry_export.sql")
-		layout := resolveUpgradePaths(paths.DatabaseFile, openConfig{upgradeHomePaths: paths})
+		layout := resolveUpgradePaths(paths.DatabaseFile, &openConfig{upgradeHomePaths: paths})
 		if err := store.PrepareSQLiteUpgradeDirectory(layout.upgradeDir); err != nil {
 			t.Fatal(err)
 		}

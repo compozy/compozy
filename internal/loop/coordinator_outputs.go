@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -21,7 +21,7 @@ func (r *CoordinatorRunner) refreshGenerationOutputs(
 	graph dsl.Graph,
 	topology controlTopology,
 	existing []GenerationOutput,
-) ([]GenerationOutput, *GenerationOutput, *task.CoordinatorTerminal, bool, []task.CoordinatorStopSpec, error) {
+) ([]GenerationOutput, *GenerationOutput, *CoordinatorTerminal, bool, []CoordinatorStopSpec, error) {
 	outputs := generationOutputMap(existing)
 	for key, output := range outputs {
 		if output.Attempt == 0 {
@@ -51,10 +51,10 @@ func (r *CoordinatorRunner) refreshGenerationOutputs(
 		outputs[key] = output
 	}
 	live := false
-	loopStops := make([]task.CoordinatorStopSpec, 0)
+	loopStops := make([]CoordinatorStopSpec, 0)
 	controlTerminals := make([]goalControlCandidate, 0, 1)
 	for key, output := range outputs {
-		refreshed, isLive, stops, controlTerminal, err := r.refreshGenerationOutputFromTaskRun(
+		refreshed, isLive, stops, controlTerminal, err := r.refreshGenerationOutputFromExecution(
 			ctx,
 			run,
 			graph,
@@ -117,7 +117,7 @@ func selectFailedOutput(outputs []GenerationOutput) *GenerationOutput {
 		if output.Status != generationOutputFailed {
 			continue
 		}
-		failure := classifyGenerationOutputFailure(output, task.Run{})
+		failure := classifyGenerationOutputFailure(output, execution.Execution{})
 		if failure.Class == FailureTargetUnavailable {
 			return new(output)
 		}
@@ -134,12 +134,12 @@ func selectFailedOutput(outputs []GenerationOutput) *GenerationOutput {
 	return first
 }
 
-func (r *CoordinatorRunner) refreshGenerationOutputFromTaskRun(
+func (r *CoordinatorRunner) refreshGenerationOutputFromExecution(
 	ctx context.Context,
 	parent Run,
 	graph dsl.Graph,
 	output GenerationOutput,
-) (GenerationOutput, bool, []task.CoordinatorStopSpec, *task.CoordinatorTerminal, error) {
+) (GenerationOutput, bool, []CoordinatorStopSpec, *CoordinatorTerminal, error) {
 	switch output.Status {
 	case generationOutputRetrying:
 		return r.refreshRetryingGenerationOutput(graph, output)
@@ -147,22 +147,22 @@ func (r *CoordinatorRunner) refreshGenerationOutputFromTaskRun(
 		refreshed, live, stops, err := r.refreshAwaitingChildOutput(ctx, parent, graph, output)
 		return refreshed, live, stops, nil, err
 	}
-	if generationOutputSettledWithoutTaskRun(output) {
+	if generationOutputSettledWithoutExecution(output) {
 		return output, false, nil, nil, nil
 	}
-	taskRunID := strings.TrimSpace(output.TaskRunID)
-	if taskRunID == "" {
+	executionID := strings.TrimSpace(output.ExecutionID)
+	if executionID == "" {
 		if output.Status == generationOutputControlPending || output.Status == generationOutputAwaitingGoal {
-			return GenerationOutput{}, false, nil, nil, invalidActionControlError("task_run_id", "")
+			return GenerationOutput{}, false, nil, nil, invalidActionControlError("execution_id", "")
 		}
 		return output, output.Status == generationOutputRunning ||
 			output.Status == generationOutputEnqueued, nil, nil, nil
 	}
-	run, err := r.taskRuns.GetTaskRun(ctx, taskRunID)
+	exec, err := r.executions.GetExecution(ctx, executionID)
 	if err != nil {
 		return GenerationOutput{}, false, nil, nil, err
 	}
-	refreshed, live, stops, terminal, err := refreshGenerationOutputFromTaskStatus(parent, graph, output, run)
+	refreshed, live, stops, terminal, err := refreshGenerationOutputFromExecutionStatus(parent, graph, output, exec)
 	if err != nil || refreshed.Status != generationOutputAwaitingChild {
 		return refreshed, live, stops, terminal, err
 	}
@@ -173,7 +173,7 @@ func (r *CoordinatorRunner) refreshGenerationOutputFromTaskRun(
 func (r *CoordinatorRunner) refreshRetryingGenerationOutput(
 	graph dsl.Graph,
 	output GenerationOutput,
-) (GenerationOutput, bool, []task.CoordinatorStopSpec, *task.CoordinatorTerminal, error) {
+) (GenerationOutput, bool, []CoordinatorStopSpec, *CoordinatorTerminal, error) {
 	if output.NextAttemptAt == nil {
 		return GenerationOutput{}, false, nil, nil, fmt.Errorf(
 			"%w: retrying output %s/%d has no next_attempt_at",
@@ -203,14 +203,14 @@ func (r *CoordinatorRunner) refreshRetryingGenerationOutput(
 	output.Status = generationOutputPending
 	output.Attempt++
 	output.NextAttemptAt = nil
-	output.TaskRunID = ""
+	output.ExecutionID = ""
 	setGenerationOutputRef(&output, "")
 	return output, false, nil, nil, nil
 }
 
-func generationOutputSettledWithoutTaskRun(output GenerationOutput) bool {
+func generationOutputSettledWithoutExecution(output GenerationOutput) bool {
 	if output.Status == generationOutputSucceeded {
-		return output.FirstScheduledAt == nil || strings.TrimSpace(output.TaskRunID) == "" ||
+		return output.FirstScheduledAt == nil || strings.TrimSpace(output.ExecutionID) == "" ||
 			outputRefRepresentsAbsentValue(output.OutputRef)
 	}
 	switch output.Status {
@@ -222,21 +222,21 @@ func generationOutputSettledWithoutTaskRun(output GenerationOutput) bool {
 	}
 }
 
-func refreshGenerationOutputFromTaskStatus(
+func refreshGenerationOutputFromExecutionStatus(
 	parent Run,
 	graph dsl.Graph,
 	output GenerationOutput,
-	run task.Run,
-) (GenerationOutput, bool, []task.CoordinatorStopSpec, *task.CoordinatorTerminal, error) {
-	switch run.Status.Normalize() {
-	case task.TaskRunStatusCompleted:
-		return refreshCompletedTaskRunOutput(parent, graph, output, run)
-	case task.TaskRunStatusFailed, task.TaskRunStatusCanceled:
+	exec execution.Execution,
+) (GenerationOutput, bool, []CoordinatorStopSpec, *CoordinatorTerminal, error) {
+	switch exec.Status.Normalize() {
+	case execution.StatusCompleted:
+		return refreshCompletedExecutionOutput(parent, graph, output, exec)
+	case execution.StatusFailed, execution.StatusCanceled:
 		output.Status = generationOutputFailed
-		if failureRef, ok := ActionFailureOutputRefFromMetadata(run.Metadata); ok {
+		if failureRef, ok := ActionFailureOutputRefFromMetadata(exec.Metadata); ok {
 			setGenerationOutputRef(&output, failureRef)
 		} else if output.OutputRef == "" {
-			reasonCode := failureReasonCode(run.Error)
+			reasonCode := failureReasonCode(exec.Error)
 			if reasonCode != "" {
 				failure := NewActionFailure(reasonCode, reasonCode, "")
 				if failureRef, ok := ActionFailureOutputRef(failure); ok {
@@ -245,10 +245,10 @@ func refreshGenerationOutputFromTaskStatus(
 			}
 		}
 		return output, false, nil, nil, nil
-	case task.TaskRunStatusQueued:
+	case execution.StatusQueued:
 		output.Status = generationOutputEnqueued
 		return output, true, nil, nil, nil
-	case task.TaskRunStatusClaimed, task.TaskRunStatusStarting, task.TaskRunStatusRunning:
+	case execution.StatusClaimed, execution.StatusStarting, execution.StatusRunning:
 		output.Status = generationOutputRunning
 		return output, true, nil, nil, nil
 	default:
@@ -257,17 +257,17 @@ func refreshGenerationOutputFromTaskStatus(
 	}
 }
 
-func refreshCompletedTaskRunOutput(
+func refreshCompletedExecutionOutput(
 	parent Run,
 	graph dsl.Graph,
 	output GenerationOutput,
-	run task.Run,
-) (GenerationOutput, bool, []task.CoordinatorStopSpec, *task.CoordinatorTerminal, error) {
+	exec execution.Execution,
+) (GenerationOutput, bool, []CoordinatorStopSpec, *CoordinatorTerminal, error) {
 	if output.Status == generationOutputControlPending || output.Status == generationOutputAwaitingGoal {
-		refreshed, terminal, err := resolveGoalActionControl(parent, output, run)
+		refreshed, terminal, err := resolveGoalActionControl(parent, output, exec)
 		return refreshed, false, nil, terminal, err
 	}
-	payload := run.ResultValue()
+	payload := exec.ResultValue()
 	runtimeRef := generationOutputRuntimePayload(output)
 	if len(payload) == 0 && runtimeRef != "" && !OutputRefLooksContentAddressed(runtimeRef) {
 		payload = json.RawMessage(runtimeRef)
@@ -325,7 +325,7 @@ func (r *CoordinatorRunner) refreshAwaitingChildOutput(
 	parent Run,
 	graph dsl.Graph,
 	output GenerationOutput,
-) (GenerationOutput, bool, []task.CoordinatorStopSpec, error) {
+) (GenerationOutput, bool, []CoordinatorStopSpec, error) {
 	childRunID := output.ChildLoopRunID
 	if childRunID == "" {
 		output.Status = generationOutputFailed
@@ -366,7 +366,7 @@ func (r *CoordinatorRunner) refreshAwaitingChildOutput(
 	}
 	output.Status = generationOutputFailed
 	setGenerationOutputRef(&output, childLoopTimeoutReason)
-	return output, false, []task.CoordinatorStopSpec{{
+	return output, false, []CoordinatorStopSpec{{
 		LoopRunID:  childRunID,
 		ReasonCode: childLoopTimeoutReason,
 	}}, nil

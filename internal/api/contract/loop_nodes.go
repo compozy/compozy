@@ -108,11 +108,18 @@ type LoopNodeMutationRequest struct {
 	ItemIndex *int   `json:"item_index,omitzero"`
 }
 
+// LoopWatchEventOverride specifies one replacement watch/wait event subscription.
+type LoopWatchEventOverride struct {
+	Kind   string `json:"kind"`
+	Filter string `json:"filter,omitempty"`
+}
+
 type LoopNodeAmendRequest struct {
-	Generation int             `json:"generation,omitzero"`
-	ItemIndex  int             `json:"item_index,omitzero"`
-	Payload    json.RawMessage `json:"payload"`
-	Reason     string          `json:"reason,omitempty"`
+	Generation int                      `json:"generation,omitzero"`
+	ItemIndex  int                      `json:"item_index,omitzero"`
+	Payload    json.RawMessage          `json:"payload,omitempty"`
+	Events     []LoopWatchEventOverride `json:"events,omitempty"`
+	Reason     string                   `json:"reason,omitempty"`
 }
 
 type LoopNodeAmendmentPayload struct {
@@ -139,6 +146,43 @@ type LoopAmendmentValueSummary struct {
 type LoopNodeAmendResponse struct {
 	OK        bool                     `json:"ok"`
 	Amendment LoopNodeAmendmentPayload `json:"amendment"`
+	Control   *LoopNodeControlPayload  `json:"control,omitzero"`
+}
+
+// LoopBulkNodeReasonRequest targets quarantined nodes of a Loop run matching Reason.
+type LoopBulkNodeReasonRequest struct {
+	Reason string `json:"reason"`
+	Note   string `json:"note,omitempty"`
+	Limit  int    `json:"limit,omitzero"`
+}
+
+// LoopBulkNodeAmendRequest replaces watch/wait subscriptions on quarantined nodes matching Reason.
+type LoopBulkNodeAmendRequest struct {
+	Reason string                   `json:"reason"`
+	Events []LoopWatchEventOverride `json:"events"`
+	Note   string                   `json:"note,omitempty"`
+	Limit  int                      `json:"limit,omitzero"`
+}
+
+// LoopBulkNodeResultItem reports the isolated per-node result of one bulk quarantine operation.
+type LoopBulkNodeResultItem struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	RunID       string `json:"run_id,omitempty"`
+	NodeID      string `json:"node_id"`
+	ItemIndex   int    `json:"item_index"`
+	Outcome     string `json:"outcome"`
+	Code        string `json:"code,omitempty"`
+	Message     string `json:"message,omitempty"`
+}
+
+// LoopBulkNodeResponse summarizes one bulk quarantined-node requeue, cancel, or amend operation.
+type LoopBulkNodeResponse struct {
+	Action    string                   `json:"action,omitempty"`
+	Reason    string                   `json:"reason,omitempty"`
+	Results   []LoopBulkNodeResultItem `json:"results"`
+	Succeeded int                      `json:"succeeded"`
+	Skipped   int                      `json:"skipped"`
+	Failed    int                      `json:"failed"`
 }
 
 // LoopMutationResponse is the shared structured answer for lifecycle verbs.
