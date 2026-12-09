@@ -81,9 +81,10 @@ func (q *Queries) GetMCPAuthGrantRejection(ctx context.Context, arg GetMCPAuthGr
 }
 
 const getMCPAuthNoticeProfile = `-- name: GetMCPAuthNoticeProfile :one
-SELECT id FROM profiles WHERE name = ? AND state = 'active'
+SELECT id FROM profiles WHERE name = ?
 `
 
+// An archived profile keeps its notices. ListMCPAuthGrantNotices shows them again after unarchive.
 func (q *Queries) GetMCPAuthNoticeProfile(ctx context.Context, name string) (string, error) {
 	row := q.db.QueryRowContext(ctx, getMCPAuthNoticeProfile, name)
 	var id string

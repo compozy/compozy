@@ -16,7 +16,8 @@ WHERE scope = ? AND scope_id = ? AND owner = ? AND server_name = ?;
 DELETE FROM mcp_auth_grant_rejections WHERE workspace_id = ?;
 
 -- name: GetMCPAuthNoticeProfile :one
-SELECT id FROM profiles WHERE name = ? AND state = 'active';
+-- An archived profile keeps its notices. ListMCPAuthGrantNotices shows them again after unarchive.
+SELECT id FROM profiles WHERE name = ?;
 
 -- name: ListMCPAuthGrantNotices :many
 SELECT r.* FROM mcp_auth_grant_rejections AS r

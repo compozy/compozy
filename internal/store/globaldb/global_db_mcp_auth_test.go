@@ -474,7 +474,7 @@ func TestMCPAuthGrantRejectionPersistence(t *testing.T) {
 		}
 		t.Cleanup(func() {
 			if db != nil {
-				if err := db.Close(context.Background()); err != nil {
+				if err := db.Close(context.WithoutCancel(ctx)); err != nil {
 					t.Error(err)
 				}
 			}
@@ -529,6 +529,46 @@ func TestMCPAuthGrantRejectionPersistence(t *testing.T) {
 		if stored, err := db.GetMCPAuthGrantFailure(ctx, token.Target.Normalize()); err != nil || stored == nil ||
 			!stored.GrantRejected || stored.OAuthError != "invalid_grant" {
 			t.Fatalf("muting the notice lost the OAuth status: %+v, %v", stored, err)
+		}
+	})
+
+	t.Run("Should keep a profile notice that ends while its profile is archived", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ctx := t.Context()
+		profileID := "01ARZ3NDEKTSV4RRFFQ69G5FAW"
+		now := store.FormatTimestamp(time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC))
+		if _, err := db.db.ExecContext(ctx, `INSERT INTO profiles (id, name, color, icon, state, created_at)
+			VALUES (?, 'marketing', '#8E8EB5', 'circle', 'active', ?)`, profileID, now); err != nil {
+			t.Fatal(err)
+		}
+		token := mcpAuthTokenAtomicityRecord("linear", "fixture-access", "fixture-refresh")
+		token.Target.Scope, token.Target.WorkspaceID = mcpauth.ScopeProfile, "marketing"
+		if err := db.SaveMCPAuthToken(ctx, token); err != nil {
+			t.Fatal(err)
+		}
+		setState := func(state, archivedAt any) {
+			t.Helper()
+			if _, err := db.db.ExecContext(ctx, `UPDATE profiles SET state = ?, archived_at = ? WHERE id = ?`,
+				state, archivedAt, profileID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		setState("archived", now)
+		notice, err := db.RejectMCPAuthGrant(ctx, token.Target, mcpauth.RefreshFailure{
+			Class: "invalid_grant", HTTPStatus: 400, OAuthError: "invalid_grant", GrantRejected: true,
+			Attempts: 1, OccurredAt: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC),
+		})
+		if err != nil || notice == nil || notice.ProfileID != profileID || !notice.Notify {
+			t.Fatalf("archived profile grant rejection = %+v, %v", notice, err)
+		}
+		if notices, err := db.ListMCPAuthGrantNotices(ctx); err != nil || len(notices) != 0 {
+			t.Fatalf("archived profile notice appeared in the bell: %+v, %v", notices, err)
+		}
+		setState("active", nil)
+		if notices, err := db.ListMCPAuthGrantNotices(ctx); err != nil || len(notices) != 1 ||
+			notices[0].ID != notice.ID {
+			t.Fatalf("unarchived profile lost its notice: %+v, %v", notices, err)
 		}
 	})
 }

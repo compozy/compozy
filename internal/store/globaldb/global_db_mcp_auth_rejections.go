@@ -119,6 +119,8 @@ func (g *VaultRepo) GetMCPAuthGrantFailure(
 	if err := g.checkReady(ctx, "read MCP OAuth grant rejection"); err != nil {
 		return nil, err
 	}
+	// RejectMCPAuthGrant stores the normalized target, so an implicit manual owner reads the same row.
+	target = target.Normalize()
 	row, err := g.readQueries.GetMCPAuthGrantRejection(ctx, sqlcgen.GetMCPAuthGrantRejectionParams{
 		Scope: string(target.Scope), ScopeID: target.WorkspaceID, Owner: target.Owner, ServerName: target.ServerName,
 	})
