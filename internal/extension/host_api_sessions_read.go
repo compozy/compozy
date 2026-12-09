@@ -73,7 +73,10 @@ func sessionReadProjection(info *session.Info, page transcript.Page) extensionco
 		})
 		text := diagnostics.RedactAndBound(transcript.UIMessageText(message), sessionReadTextBytes)
 		if text != "" {
-			result.Messages = append(result.Messages, extensioncontract.SessionReadMessage{Role: message.Role, Text: text})
+			result.Messages = append(result.Messages, extensioncontract.SessionReadMessage{
+				Role: message.Role,
+				Text: text,
+			})
 		}
 	}
 	return result

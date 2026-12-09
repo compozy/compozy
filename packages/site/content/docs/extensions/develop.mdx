@@ -475,10 +475,9 @@ The host requires `session.read` and checks that the session belongs to the call
 and workspace. The TypeScript SDK exposes this call as `host.sessions.read(params)`.
 
 `SessionReadResult` includes the session ID, title, creation and last-update timestamps
-(`started_at` and `updated_at`), and `message_count` across the retained user and assistant
-transcript entries. The host selects the latest 12 entries and returns their visible text in
-transcript order. Entries without visible text contribute to the count. `has_older` indicates
-that older entries fall outside the window.
+(`started_at` and `updated_at`), and `message_count` across retained user and assistant entries
+with visible conversation text. The host returns excerpts from the latest 12 such entries in
+transcript order. `has_older` indicates that older messages fall outside the window.
 
 The host redacts secrets before limiting the title to 256 UTF-8 bytes and each excerpt to
 1,024 UTF-8 bytes. Shortened text ends with `...[truncated]`. The result contains only

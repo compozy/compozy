@@ -110,7 +110,8 @@ func TestHostAPIHandlerSessionsRead(t *testing.T) {
 			t.Fatalf("unexpected session metadata: id=%q title=%q started=%v updated=%v",
 				got.SessionID, got.Title, got.StartedAt, got.UpdatedAt)
 		}
-		if got.MessageCount != sessionReadMessageLimit+2 || len(got.Messages) != sessionReadMessageLimit || !got.HasOlder {
+		if got.MessageCount != sessionReadMessageLimit+2 ||
+			len(got.Messages) != sessionReadMessageLimit || !got.HasOlder {
 			t.Fatalf("unexpected bounds: count=%d excerpts=%d has_older=%t",
 				got.MessageCount, len(got.Messages), got.HasOlder)
 		}
@@ -135,7 +136,11 @@ func TestHostAPIHandlerSessionsRead(t *testing.T) {
 				Parts: []transcriptpkg.UIMessagePart{
 					{Type: "text", Text: "Visible reply"},
 					{Type: "text", Text: "Nested reply", ParentToolCallID: "tool-1"},
-					{Type: "dynamic-tool", Input: json.RawMessage(`{"path":"private"}`), Output: json.RawMessage(`"private result"`)},
+					{
+						Type:   "dynamic-tool",
+						Input:  json.RawMessage(`{"path":"private"}`),
+						Output: json.RawMessage(`"private result"`),
+					},
 					{Type: "reasoning", Text: "Private reasoning"},
 				},
 			},

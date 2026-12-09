@@ -2423,6 +2423,12 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 			{Type: acp.EventTypeAgentMessage, TurnID: "turn-2", Text: "Second answer"},
 			{Type: acp.EventTypeDone, TurnID: "turn-2"},
 			{Type: acp.EventTypeSyntheticReentry, TurnID: "turn-3", Text: "System context"},
+			{Type: acp.EventTypeToolCall, TurnID: "turn-3", ToolCallID: "tool-3", Title: "Bash"},
+			{
+				Type: acp.EventTypeToolResult, TurnID: "turn-3", ToolCallID: "tool-3",
+				Raw: json.RawMessage(`{"status":"completed","rawOutput":{"stdout":"tool data"}}`),
+			},
+			{Type: acp.EventTypeAgentMessage, TurnID: "turn-3", Text: "\u2003\n"},
 		}
 		for _, event := range events {
 			event.SessionID = sessionID

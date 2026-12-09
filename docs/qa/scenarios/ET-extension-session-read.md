@@ -15,10 +15,10 @@ qa_status: pending
 2. Call `sessions/read` with the session ID from an extension that declares the
    method and holds `session.read`. Use the same workspace and profile. Repeat
    after stopping the session.
-3. Verify the ID and timestamps, the full retained message count, and
-   `has_older: true`. Verify that the returned texts come from the latest
-   12 entries in transcript order. Verify that the title and excerpts are
-   redacted and within their byte limits, and that tool payloads and nested
-   tool text are absent.
+3. Verify the ID and timestamps, the full count of retained entries with visible
+   conversation text, and `has_older: true`. Verify that the returned excerpts
+   come from the latest 12 such entries in transcript order. Verify that the
+   title and excerpts are redacted and within their byte limits, and that tool
+   payloads and nested tool text are absent.
 4. Verify that an empty session ID yields invalid params, an ID in a different
    workspace or profile yields not found, and a caller without the grant is denied.

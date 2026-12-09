@@ -117,16 +117,14 @@ func queryTranscriptPage(
 		page.MaxSequence = min(page.MaxSequence, *query.ThroughSequence)
 	}
 
-	entries, err := queryMaterializedTranscriptPage(ctx, tx, query)
+	var entries []transcript.Entry
+	if query.ConversationTail {
+		entries, page.MessageCount, err = queryTranscriptConversationTail(ctx, sqlcgen.New(tx), query.Limit+1)
+	} else {
+		entries, err = queryMaterializedTranscriptPage(ctx, tx, query)
+	}
 	if err != nil {
 		return transcript.Page{}, fmt.Errorf("store: query transcript page: %w", err)
-	}
-	if query.ConversationTail {
-		count, countErr := sqlcgen.New(tx).CountTranscriptConversationEntries(ctx)
-		if countErr != nil {
-			return transcript.Page{}, fmt.Errorf("store: count transcript conversation entries: %w", countErr)
-		}
-		page.MessageCount = int(count)
 	}
 	if len(entries) > query.Limit {
 		page.HasOlder = true
@@ -152,9 +150,6 @@ func queryMaterializedTranscriptPage(
 		return []transcript.Entry{}, nil
 	}
 	queries := sqlcgen.New(tx)
-	if query.ConversationTail {
-		return queryTranscriptConversationTail(ctx, queries, query.Limit+1)
-	}
 	if query.ThroughSequence != nil {
 		return queryInheritedTranscriptEntries(ctx, queries, query)
 	}
@@ -207,12 +202,22 @@ func queryMaterializedTranscriptPage(
 
 func queryTranscriptConversationTail(
 	ctx context.Context, queries *sqlcgen.Queries, limit int,
-) ([]transcript.Entry, error) {
-	rows, err := queries.ListLatestTranscriptConversationEntries(ctx, int64(limit))
+) ([]transcript.Entry, int, error) {
+	// Match strings.TrimSpace when deciding whether a text part contains conversation.
+	const whitespace = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005" +
+		"\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+	params := sqlcgen.ListLatestTranscriptConversationEntriesParams{
+		Whitespace:  whitespace,
+		HeaderField: partHeaderField,
+		TextField:   partTextField,
+		RowLimit:    int64(limit),
+	}
+	rows, err := queries.ListLatestTranscriptConversationEntries(ctx, params)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	entries := make([]transcript.Entry, 0, len(rows))
+	var count int
 	for _, row := range rows {
 		entry, err := materializedTranscriptEntry(
 			ctx, queries,
@@ -220,11 +225,12 @@ func queryTranscriptConversationTail(
 			row.StartSequence, row.UpdatedSequence, row.EventType, row.MarkerJson,
 		)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
+		count = int(row.MessageCount)
 		entries = append(entries, entry)
 	}
-	return entries, nil
+	return entries, count, nil
 }
 
 func queryTranscriptChanges(
