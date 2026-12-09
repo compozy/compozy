@@ -244,24 +244,13 @@ func (p *AgentProcess) emitPromptEvent(event AgentEvent) bool {
 		return false
 	}
 
-	return p.emitEventOnActive(active, event)
-}
-
-// emitEventOnActive routes an event through the same projection and admission
-// pipeline as emitPromptEvent but against a captured sink. It lets a terminal
-// boundary commit stay fenced to the turn that owns it even when a newer turn
-// has replaced p.activePrompt in the meantime (#2220).
-func (p *AgentProcess) emitEventOnActive(active *activePromptState, event AgentEvent) bool {
-	if active == nil {
-		return false
-	}
-
 	if event.Type == EventTypeAgentMessage && active.firstOutputAt.Load() == 0 {
 		active.firstOutputAt.CompareAndSwap(0, event.Timestamp.UnixNano())
 	}
 	active.sendMu.Lock()
 	defer active.sendMu.Unlock()
-
+	// emitEventLocked also backs the external-turn boundary's fenced terminal
+	// commit against a captured sink, so a stale turn cannot emit to a newer one.
 	return p.emitEventLocked(active, event)
 }
 
