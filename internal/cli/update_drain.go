@@ -113,6 +113,11 @@ func (r *cliUpdateRuntime) drainForUpdate(
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	// Older daemons lack the read endpoint and ignore drain ownership.
+	if _, err := client.GetDrainStatus(waitCtx); err != nil {
+		return nil, fmt.Errorf("cli: read daemon drain status before update: %w", err)
+	}
+
 	owner := uuid.NewV4().String()
 	restore := func() error {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultUnixSocketClientTimeout)

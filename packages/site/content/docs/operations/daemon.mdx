@@ -169,7 +169,8 @@ one requested while the update is waiting. A daemon restart clears its in-memory
 
 Both guards apply only when an update is available. Choose one guard at a time, and use
 `--drain-timeout` only with `--drain`. For status checks and cancellation, run `--check` or
-`--cancel` separately.
+`--cancel` separately. If the running daemon does not support drain status, guarded updates
+exit non-zero and leave admission unchanged.
 
 ## Stop and restart the daemon
 

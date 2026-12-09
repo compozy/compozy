@@ -168,6 +168,7 @@ func TestUpdateCommandContract(t *testing.T) {
 		booting    bool
 		manualRace bool
 		openOnPlan bool
+		statusErr  error
 		wantErr    string
 		wantDrain  bool
 		wantResume bool
@@ -197,6 +198,13 @@ func TestUpdateCommandContract(t *testing.T) {
 			booting: true, settle: true, wantDrain: true, wantResume: true,
 		},
 		{
+			name:      "Should leave admission unchanged when an older daemon lacks drain status",
+			flag:      "--drain",
+			start:     DrainStatusRecord{AdmissionClosed: true, ActiveTaskClaims: 1},
+			statusErr: errors.New("GET /api/drain returned 404"),
+			wantErr:   "GET /api/drain returned 404",
+		},
+		{
 			name: "Should restore admission when drain times out",
 			flag: "--drain", start: DrainStatusRecord{ActiveTaskClaims: 1},
 			wantErr: "context deadline exceeded", wantDrain: true, wantResume: true,
@@ -221,6 +229,9 @@ func TestUpdateCommandContract(t *testing.T) {
 			store := newCLIUpdateOperationStore(t)
 			client := &stubClient{
 				getDrainStatusFn: func(context.Context) (DrainStatusRecord, error) {
+					if tc.statusErr != nil {
+						return DrainStatusRecord{}, tc.statusErr
+					}
 					if drained {
 						operation, err := store.Read(t.Context())
 						if err != nil || operation != nil {
