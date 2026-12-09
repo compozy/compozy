@@ -5,6 +5,10 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/compozy/compozy/internal/store"
 )
 
 // codexThreadIdleUpdate is the v1-visible codex-acp mapping of the app-server
@@ -374,6 +378,249 @@ func TestExternalTurnBoundaryStaleIdleDoesNotCloseEmptyResume(t *testing.T) {
 	}
 	if done, ok := drainExternalTurnUntilDone(t, source, 200*time.Millisecond); ok {
 		t.Fatalf("stale idle synthesized premature Done %+v", done)
+	}
+}
+
+// newManualBoundary builds a fully wired process sink and boundary without
+// starting the autonomous run loop, so a commit race can be driven step by step.
+func newManualBoundary(
+	t *testing.T,
+	turnID string,
+	generation int64,
+	cfg externalBoundaryConfig,
+) (*AgentProcess, *activePromptState, *externalTurnBoundary, <-chan AgentEvent) {
+	t.Helper()
+
+	proc := newElicitationTestProcess(t)
+	active, err := proc.beginPromptForRun(
+		t.Context(), turnID, "run-"+turnID, generation, trace.SpanContext{},
+		externalTurnEventBuffer, func() {},
+	)
+	if err != nil {
+		t.Fatalf("beginPromptForRun() error = %v", err)
+	}
+	t.Cleanup(func() { proc.endPrompt(active) })
+
+	boundary := newExternalTurnBoundary(proc, active, cfg)
+	active.externalBoundary.Store(boundary)
+
+	return proc, active, boundary, active.events
+}
+
+// TestExternalTurnCompleteRechecksActivityAtCommit reproduces the evaluate→
+// complete race: a progress event admitted in the gap after evaluate approved
+// idle completion clears idleSeen and renews activity. complete must re-check
+// the settle condition at commit time (under the event-admission lock) and
+// withhold Done rather than finish a turn Codex is still working on (#2220).
+func TestExternalTurnCompleteRechecksActivityAtCommit(t *testing.T) {
+	t.Parallel()
+
+	base := time.Unix(1_700_000_000, 0)
+	clock := base
+	cfg := externalBoundaryConfig{
+		settle:   40 * time.Millisecond,
+		fallback: 40 * time.Millisecond,
+		tick:     5 * time.Millisecond,
+		now:      func() time.Time { return clock },
+	}
+	_, _, boundary, source := newManualBoundary(t, "resume-race", 1, cfg)
+
+	// Arm and report an authoritative idle, then let the settle window pass.
+	boundary.noteEvent(AgentEvent{Type: EventTypeAgentMessage})
+	boundary.signalIdle()
+	clock = base.Add(60 * time.Millisecond)
+	if !boundary.evaluate(clock) {
+		t.Fatal("evaluate() = false, want idle completion before the racing event")
+	}
+
+	// A new progress event lands in the evaluate→complete gap: it clears the
+	// idle and renews the quiet window.
+	clock = base.Add(61 * time.Millisecond)
+	boundary.noteEvent(AgentEvent{Type: EventTypeAgentMessage})
+
+	if boundary.complete() {
+		t.Fatal("complete() = true after fresh progress invalidated idle, want false")
+	}
+	if done, ok := drainExternalTurnUntilDone(t, source, 200*time.Millisecond); ok {
+		t.Fatalf("Done %+v arrived despite rejected commit", done)
+	}
+}
+
+// TestExternalTurnCompleteFencesTerminalEventToOwnSink reproduces the
+// wrong-sink race: a delayed boundary commit for turn A runs after A detached
+// and turn B attached. A's Done must never be delivered to B's stream
+// (#2220, CodeRabbit Major).
+func TestExternalTurnCompleteFencesTerminalEventToOwnSink(t *testing.T) {
+	t.Parallel()
+
+	proc := newElicitationTestProcess(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	sourceA, finishA, err := proc.beginExternalTurn(
+		ctx, "turn-A", "run-A", 1, fastBoundaryConfig(time.Now),
+	)
+	if err != nil {
+		t.Fatalf("beginExternalTurn(A) error = %v", err)
+	}
+	activeA := proc.currentPrompt()
+	boundaryA := activeA.externalBoundary.Load()
+
+	// Make A's boundary ready to commit.
+	boundaryA.noteEvent(AgentEvent{Type: EventTypeAgentMessage})
+	boundaryA.signalIdle()
+
+	// A detaches and B attaches before A's delayed commit runs.
+	finishA()
+
+	sourceB, finishB, err := proc.beginExternalTurn(
+		ctx, "turn-B", "run-B", 2, fastBoundaryConfig(time.Now),
+	)
+	if err != nil {
+		t.Fatalf("beginExternalTurn(B) error = %v", err)
+	}
+	defer finishB()
+
+	// A's stale ticker commits now.
+	boundaryA.complete()
+
+	// B must not receive A's terminal event.
+	select {
+	case ev, ok := <-sourceB:
+		t.Fatalf("B received event %+v (ok=%v) from A's stale commit; terminal event must be fenced to A", ev, ok)
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	// A's own stream is torn down with its sink; it must not carry a stray Done.
+	select {
+	case ev, ok := <-sourceA:
+		if ok && ev.Type == EventTypeDone {
+			t.Fatalf("A received a late Done after detach: %+v", ev)
+		}
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// TestExternalTurnBoundaryFailsWhenProcessExits reproduces Greptile P1: when
+// Codex dies during an adapter-started external turn there is no prompt RPC to
+// return an error and process exit alone does not close the ingest gate. The
+// boundary must watch proc.Done and inject a terminal error on its own sink so
+// the pump can run recovery/final cleanup instead of waiting minutes (#2220).
+func TestExternalTurnBoundaryFailsWhenProcessExits(t *testing.T) {
+	t.Parallel()
+
+	proc := newElicitationTestProcess(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	source, finish, err := proc.beginExternalTurn(
+		ctx, "resume-crash", "run-crash", 1, fastBoundaryConfig(time.Now),
+	)
+	if err != nil {
+		t.Fatalf("beginExternalTurn() error = %v", err)
+	}
+	defer finish()
+
+	// Simulate the subprocess exiting (the direct test process owns this chan
+	// and no waitForExit goroutine closes it).
+	close(proc.done)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case ev, ok := <-source:
+			if !ok {
+				t.Fatal("source closed before a terminal process-exit error was delivered")
+			}
+			if ev.Type == EventTypeError {
+				if ev.Failure == nil || ev.Failure.Kind != store.FailureProcess {
+					t.Fatalf("process-exit error Failure = %+v, want kind %q", ev.Failure, store.FailureProcess)
+				}
+				return
+			}
+			if ev.Type == EventTypeDone {
+				t.Fatalf("process crash produced clean Done %+v, want an error terminal", ev)
+			}
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	t.Fatal("timed out waiting for process-exit error after proc.Done closed")
+}
+
+// TestExternalTurnStartupTimeoutReportsErrorNotCleanDone locks the :228 quick
+// win: an unarmed attachment that reaches the startup deadline must emit a
+// timeout-classified error, not a clean end_turn Done with no failure evidence.
+func TestExternalTurnStartupTimeoutReportsErrorNotCleanDone(t *testing.T) {
+	t.Parallel()
+
+	base := time.Unix(1_700_000_000, 0)
+	clock := base
+	cfg := externalBoundaryConfig{
+		settle:   40 * time.Millisecond,
+		fallback: time.Hour,
+		startup:  100 * time.Millisecond,
+		tick:     5 * time.Millisecond,
+		now:      func() time.Time { return clock },
+	}
+	_, _, boundary, source := newManualBoundary(t, "resume-start-timeout", 1, cfg)
+
+	clock = base.Add(150 * time.Millisecond)
+	if !boundary.complete() {
+		t.Fatal("complete() = false at startup deadline, want true")
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case ev, ok := <-source:
+			if !ok {
+				t.Fatal("source closed before the timeout error was delivered")
+			}
+			if ev.Type == EventTypeDone {
+				t.Fatalf("startup timeout produced clean Done %+v, want a timeout error", ev)
+			}
+			if ev.Type == EventTypeError {
+				if ev.Failure == nil || ev.Failure.Kind != store.FailureTimeout {
+					t.Fatalf("startup error Failure = %+v, want %q", ev.Failure, store.FailureTimeout)
+				}
+				return
+			}
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	t.Fatal("timed out waiting for startup timeout error")
+}
+
+// TestExternalTurnStartupDeadlineIgnoresStaleUpdates locks the M1 quick win:
+// unrelated/stale updates that renew lastActivity without arming the turn must
+// not push out the unarmed startup timeout, which is anchored at attachment.
+func TestExternalTurnStartupDeadlineIgnoresStaleUpdates(t *testing.T) {
+	t.Parallel()
+
+	base := time.Unix(1_700_000_000, 0)
+	clock := base
+	cfg := externalBoundaryConfig{
+		settle:   time.Second,
+		fallback: time.Minute,
+		startup:  2 * time.Minute,
+		tick:     time.Millisecond,
+		now:      func() time.Time { return clock },
+	}
+	boundary := newExternalTurnBoundary(nil, &activePromptState{}, cfg)
+
+	// Non-progress metadata/status events renew activity but never arm.
+	for i := range 20 {
+		clock = base.Add(time.Duration(i+1) * 5 * time.Second)
+		boundary.noteEvent(AgentEvent{Type: EventTypeSystem, Raw: json.RawMessage(`{"unrelated":true}`)})
+		if boundary.armed.Load() {
+			t.Fatal("unrelated metadata event armed the boundary")
+		}
+	}
+	// Last stale update is at +100s, but attachment was at base; the startup
+	// deadline (+120s from attachment) must still fire.
+	clock = base.Add(121 * time.Second)
+	if !boundary.evaluate(clock) {
+		t.Fatal("evaluate() = false past the attachment-anchored startup timeout despite stale updates")
 	}
 }
 

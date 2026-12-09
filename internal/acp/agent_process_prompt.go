@@ -15,19 +15,22 @@ import (
 )
 
 type activePromptState struct {
-	promptContext         context.Context
-	clarificationContext  context.Context
-	cancelClarifications  context.CancelFunc
-	steerMu               sync.Mutex
-	steerWG               sync.WaitGroup
-	finishing             bool
-	turnID                string
-	runID                 string
-	generation            int64
-	events                chan AgentEvent
-	ingest                *IngestGate
-	activity              chan struct{}
-	detached              chan struct{}
+	promptContext        context.Context
+	clarificationContext context.Context
+	cancelClarifications context.CancelFunc
+	steerMu              sync.Mutex
+	steerWG              sync.WaitGroup
+	finishing            bool
+	turnID               string
+	runID                string
+	generation           int64
+	events               chan AgentEvent
+	ingest               *IngestGate
+	activity             chan struct{}
+	detached             chan struct{}
+	// forwardDone closes when forwardIngestEvents exits, letting cleanup/tests
+	// join the ingest forwarder instead of leaking it on abandonment.
+	forwardDone           chan struct{}
 	cancel                context.CancelFunc
 	cooperativeCancelSent atomic.Bool
 
@@ -122,6 +125,7 @@ func (p *AgentProcess) beginPromptState(
 		ingest:               NewIngestGate(defaultIngestCapacity, defaultIngestMaxBytes),
 		activity:             make(chan struct{}, 1),
 		detached:             make(chan struct{}),
+		forwardDone:          make(chan struct{}),
 		cancel:               cancel,
 		seenToolCalls:        make(map[string]toolCallProjection),
 		pendingToolResultIDs: make(map[string]struct{}),
@@ -240,11 +244,30 @@ func (p *AgentProcess) emitPromptEvent(event AgentEvent) bool {
 		return false
 	}
 
+	return p.emitEventOnActive(active, event)
+}
+
+// emitEventOnActive routes an event through the same projection and admission
+// pipeline as emitPromptEvent but against a captured sink. It lets a terminal
+// boundary commit stay fenced to the turn that owns it even when a newer turn
+// has replaced p.activePrompt in the meantime (#2220).
+func (p *AgentProcess) emitEventOnActive(active *activePromptState, event AgentEvent) bool {
+	if active == nil {
+		return false
+	}
+
 	if event.Type == EventTypeAgentMessage && active.firstOutputAt.Load() == 0 {
 		active.firstOutputAt.CompareAndSwap(0, event.Timestamp.UnixNano())
 	}
 	active.sendMu.Lock()
 	defer active.sendMu.Unlock()
+
+	return p.emitEventLocked(active, event)
+}
+
+// emitEventLocked runs the admission/projection pipeline. The caller must hold
+// active.sendMu.
+func (p *AgentProcess) emitEventLocked(active *activePromptState, event AgentEvent) bool {
 	if active.closed {
 		return false
 	}

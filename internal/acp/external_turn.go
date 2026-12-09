@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 
 	"go.opentelemetry.io/otel/trace"
@@ -66,7 +67,7 @@ func (p *AgentProcess) beginExternalTurn(
 	)
 	if err != nil {
 		cancel()
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("acp: begin external turn: %w", err)
 	}
 	boundary := newExternalTurnBoundary(p, active, cfg)
 	active.externalBoundary.Store(boundary)
@@ -76,6 +77,10 @@ func (p *AgentProcess) beginExternalTurn(
 		finishOnce.Do(func() {
 			p.endPrompt(active)
 			cancel()
+			// Join the boundary goroutine so cleanup cannot return while it
+			// may still emit a terminal event (#2220). endPrompt/cancel release
+			// its select, so this cannot block.
+			<-boundary.runDone
 		})
 	}
 	return active.events, finish, nil

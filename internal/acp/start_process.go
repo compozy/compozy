@@ -217,7 +217,7 @@ func startElicitationAsker(opts StartOpts) ElicitationAsker {
 
 // startAsyncElicitationResolved reads the optional resume-turn hook that rides
 // with the approval policy bound to this launch.
-func startAsyncElicitationResolved(opts StartOpts) func(context.Context, *AgentProcess) error {
+func startAsyncElicitationResolved(opts StartOpts) func(context.Context, *AgentProcess, string) error {
 	if opts.PermissionPolicy == nil {
 		return nil
 	}

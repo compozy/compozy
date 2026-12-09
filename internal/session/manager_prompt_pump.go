@@ -257,6 +257,12 @@ func (m *Manager) finishPromptPump(
 	}
 	m.finishManagedInputPrompt(lifecycleCtx, session, turnState)
 	if turnState != nil {
+		// Detach an adapter-owned external-turn sink before the slot is cleared
+		// and queued input starts, so a concurrent async answer cannot pass the
+		// session slot wait only to be rejected by a still-active ACP sink.
+		if turnState.detachExternalSink != nil {
+			turnState.detachExternalSink()
+		}
 		clearPromptState(session, turnState.turnID)
 	}
 	if identityErr == nil {

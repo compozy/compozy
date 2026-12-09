@@ -8,6 +8,8 @@ import (
 	"time"
 
 	acpsdk "github.com/coder/acp-go-sdk"
+
+	"github.com/compozy/compozy/internal/store"
 )
 
 // Timing for the host-synthesized terminal boundary of an adapter-started
@@ -84,10 +86,18 @@ type externalTurnBoundary struct {
 	active *activePromptState
 	cfg    externalBoundaryConfig
 
+	// runDone closes when the run goroutine exits, so cleanup can join it
+	// instead of leaving an untracked goroutine that may still emit.
+	runDone chan struct{}
+
 	lastActivityNano atomic.Int64
-	armed            atomic.Bool
-	idleSeen         atomic.Bool
-	finished         atomic.Bool
+	// attachedAtNano is the single attachment time used only for the unarmed
+	// startup deadline. Ignored/stale updates renew lastActivityNano for the
+	// armed quiet window but must not push out the "never started" timeout.
+	attachedAtNano atomic.Int64
+	armed          atomic.Bool
+	idleSeen       atomic.Bool
+	finished       atomic.Bool
 }
 
 func newExternalTurnBoundary(
@@ -96,8 +106,9 @@ func newExternalTurnBoundary(
 	cfg externalBoundaryConfig,
 ) *externalTurnBoundary {
 	cfg = cfg.normalized()
-	b := &externalTurnBoundary{proc: proc, active: active, cfg: cfg}
+	b := &externalTurnBoundary{proc: proc, active: active, cfg: cfg, runDone: make(chan struct{})}
 	b.lastActivityNano.Store(cfg.now().UnixNano())
+	b.attachedAtNano.Store(cfg.now().UnixNano())
 	return b
 }
 
@@ -158,13 +169,26 @@ func (b *externalTurnBoundary) signalIdle() {
 }
 
 func (b *externalTurnBoundary) run(ctx context.Context) {
+	defer close(b.runDone)
 	ticker := time.NewTicker(b.cfg.tick)
 	defer ticker.Stop()
+	// A boundary built without a process (unit tests) has no exit signal.
+	var processExited <-chan struct{}
+	if b.proc != nil {
+		processExited = b.proc.Done()
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-b.active.detached:
+			return
+		case <-processExited:
+			// The adapter process died mid-resume: no prompt RPC will return
+			// and the ingest gate is not closed by process exit alone. Inject a
+			// terminal failure on this sink so the pump enters recovery/final
+			// cleanup instead of waiting for the multi-minute timeout (#2220).
+			b.completeProcessExit()
 			return
 		case <-ticker.C:
 			if b.evaluate(b.cfg.now()) && b.complete() {
@@ -172,6 +196,39 @@ func (b *externalTurnBoundary) run(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// completeProcessExit finalizes the boundary when its subprocess exits. It is
+// fenced like complete: the finished CAS makes it idempotent against a
+// concurrent normal Done, and the error is emitted to this boundary's own sink.
+func (b *externalTurnBoundary) completeProcessExit() bool {
+	if b == nil || b.active == nil || b.proc == nil {
+		return false
+	}
+	active := b.active
+	if !b.finished.CompareAndSwap(false, true) {
+		return true
+	}
+
+	summary := "ACP subprocess exited during active prompt"
+	active.sendMu.Lock()
+	if !active.closed {
+		b.proc.emitEventLocked(active, AgentEvent{
+			Type:      EventTypeError,
+			SessionID: b.proc.SessionID,
+			TurnID:    active.turnID,
+			Timestamp: b.cfg.now().UTC(),
+			Error:     summary,
+			Failure: &store.SessionFailure{
+				Kind:    store.FailureProcess,
+				Summary: summary,
+			},
+		})
+	}
+	active.sendMu.Unlock()
+
+	b.proc.endPrompt(active)
+	return true
 }
 
 // evaluate reports whether the terminal boundary has been reached.
@@ -185,59 +242,135 @@ func (b *externalTurnBoundary) run(ctx context.Context) {
 //
 // The fallback branch is for adapters without the idle report: it needs real
 // activity, no open tool call, and the long quiet window.
+// externalSettleReason identifies which terminal branch the boundary reached.
+type externalSettleReason int
+
+const (
+	settleNone externalSettleReason = iota
+	// settleIdle is an authoritative codex idle after activity and settle.
+	settleIdle
+	// settleStartupTimeout is an attachment that never armed: the steer was
+	// dropped or never started. It is reported as a timeout, not a clean turn.
+	settleStartupTimeout
+	// settleFallback is the long quiet window without an idle report.
+	settleFallback
+)
+
 func (b *externalTurnBoundary) evaluate(now time.Time) bool {
 	if b == nil || b.finished.Load() {
 		return false
 	}
+
+	return b.settleReason(now, b.active.openToolCallCount()) != settleNone
+}
+
+// settleReason reports why the terminal boundary is reached for the given
+// open-tool count. openTools must be read under active.sendMu when the caller
+// is about to commit, so the decision and the tool projection cannot diverge.
+func (b *externalTurnBoundary) settleReason(now time.Time, openTools int) externalSettleReason {
 	last := time.Unix(0, b.lastActivityNano.Load())
 	quiet := now.Sub(last)
 	if b.idleSeen.Load() && b.armed.Load() && quiet >= b.cfg.settle {
-		return true
+		return settleIdle
 	}
-	if !b.armed.Load() && quiet >= b.cfg.startup {
+	if !b.armed.Load() && now.Sub(time.Unix(0, b.attachedAtNano.Load())) >= b.cfg.startup {
 		// Nothing ever started (steer failed or was dropped): release the slot
-		// instead of pinning it until session teardown.
-		return true
+		// instead of pinning it until session teardown. The deadline is anchored
+		// at attachment, not the last ignored update, so stale idle/metadata
+		// events cannot keep pushing it out.
+		return settleStartupTimeout
 	}
-	if b.armed.Load() && !b.idleSeen.Load() &&
-		b.active.openToolCallCount() == 0 && quiet >= b.cfg.fallback {
-		return true
+	if b.armed.Load() && !b.idleSeen.Load() && openTools == 0 && quiet >= b.cfg.fallback {
+		return settleFallback
 	}
-	return false
+	return settleNone
 }
 
-// complete injects the terminal Done into the same sink the pump consumes,
-// then tears the sink down exactly as runPrompt does after its Done. It
-// returns false when a fallback decision was invalidated by a tool call racing
-// the check, so the loop re-evaluates; the session goroutine's finish is
+// complete injects the terminal event into the boundary's OWN sink, then tears
+// the sink down exactly as runPrompt does after its Done. It returns false when
+// the settle decision was invalidated by progress admitted in the evaluate→
+// commit gap, so the loop re-evaluates; the session goroutine's finish is
 // idempotent and re-enters endPrompt.
+//
+// The re-check and the emission happen under the sink's sendMu, the same lock
+// under which admitted events call noteEvent, so a message/active status that
+// renews activity cannot be overtaken by the terminal event. The event is sent
+// to the captured active rather than re-resolving p.activePrompt, so a stale
+// commit for turn A can never deliver A's Done to a newer turn B (#2220).
 func (b *externalTurnBoundary) complete() bool {
-	if !b.idleSeen.Load() && b.active.openToolCallCount() > 0 {
+	if b == nil || b.active == nil {
+		return false
+	}
+
+	active := b.active
+	active.sendMu.Lock()
+	if b.finished.Load() {
+		active.sendMu.Unlock()
+		return true
+	}
+	reason := b.settleReason(b.cfg.now(), active.openToolCallCountLocked())
+	if reason == settleNone {
+		active.sendMu.Unlock()
 		return false
 	}
 	if !b.finished.CompareAndSwap(false, true) {
+		active.sendMu.Unlock()
 		return true
 	}
-	active := b.active
+	if !active.closed {
+		if reason == settleStartupTimeout {
+			b.proc.emitEventLocked(active, b.startupTimeoutEvent(b.cfg.now()))
+		} else {
+			b.proc.emitEventLocked(active, b.terminalDoneEvent(b.cfg.now()))
+		}
+	}
+	active.sendMu.Unlock()
+
+	// Detach outside sendMu because endPrompt takes it. Its promptMu ownership
+	// check only clears p.activePrompt when it still equals this sink, so a
+	// newer turn attached in between is left intact.
+	b.proc.endPrompt(active)
+	return true
+}
+
+// terminalDoneEvent builds the synthetic terminal event for this turn,
+// carrying merged usage when available and otherwise the missing-evidence
+// marker so budget accounting treats it like a prompt RPC completion.
+func (b *externalTurnBoundary) terminalDoneEvent(now time.Time) AgentEvent {
 	done := AgentEvent{
 		Type:             EventTypeDone,
 		SessionID:        b.proc.SessionID,
-		TurnID:           active.turnID,
-		Timestamp:        b.cfg.now().UTC(),
+		TurnID:           b.active.turnID,
+		Timestamp:        now.UTC(),
 		StopReason:       string(acpsdk.StopReasonEndTurn),
 		PromptStopReason: PromptStopReasonEndTurn,
 	}
-	// Mirror runPrompt's terminal event: carry merged usage when the adapter
-	// reported it and otherwise mark the missing evidence so budget accounting
-	// treats this synthetic boundary the same as a prompt RPC completion.
-	if usage := active.snapshotUsage(); !usage.IsZero() {
+	if usage := b.active.snapshotUsage(); !usage.IsZero() {
 		done.Usage = &usage
 	} else {
 		done = done.WithDailyBudgetUsageEvidence(false, true)
 	}
-	b.proc.emitPromptEvent(done)
-	b.proc.endPrompt(active)
-	return true
+	return done
+}
+
+// startupTimeoutEvent classifies an attachment that never showed any sign of
+// starting as a timeout rather than a clean end_turn, so downstream records
+// failure evidence and does not dispatch a successful TurnEnd (#2220). It is
+// neither auto-recovered nor fatal in the session layer, so the slot is still
+// released without stopping the session.
+func (b *externalTurnBoundary) startupTimeoutEvent(now time.Time) AgentEvent {
+	summary := "external turn did not start within the attachment timeout"
+	return AgentEvent{
+		Type:      EventTypeError,
+		SessionID: b.proc.SessionID,
+		TurnID:    b.active.turnID,
+		Timestamp: now.UTC(),
+		Error:     summary,
+		Failure: &store.SessionFailure{
+			Kind:    store.FailureTimeout,
+			Summary: summary,
+		},
+	}
 }
 
 // openToolCallCount returns tool calls that have not yet received a result.
@@ -249,6 +382,15 @@ func (a *activePromptState) openToolCallCount() int {
 	}
 	a.sendMu.Lock()
 	defer a.sendMu.Unlock()
+	return a.openToolCallCountLocked()
+}
+
+// openToolCallCountLocked is openToolCallCount for callers already holding
+// sendMu.
+func (a *activePromptState) openToolCallCountLocked() int {
+	if a == nil {
+		return 0
+	}
 	open := 0
 	for _, projection := range a.seenToolCalls {
 		if !projection.hasResult {

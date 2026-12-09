@@ -109,7 +109,7 @@ type AgentProcess struct {
 	// this process so the session layer can open the resumed turn's event
 	// sink. Nil keeps the legacy behavior where the resumed turn has no
 	// host-owned sink (compozy/compozy#2170).
-	asyncElicitationResolved func(context.Context, *AgentProcess) error
+	asyncElicitationResolved func(context.Context, *AgentProcess, string) error
 	hostedApprovals          hostedApprovals
 	hostedAnnounced          hostedAnnouncements
 	compozySessionID         string

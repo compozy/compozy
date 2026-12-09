@@ -20,6 +20,11 @@ func (a *activePromptState) failIngest(cause error) {
 
 func (p *AgentProcess) forwardIngestEvents(ctx context.Context, active *activePromptState) {
 	defer close(active.events)
+	defer func() {
+		if active.forwardDone != nil {
+			close(active.forwardDone)
+		}
+	}()
 	// Process death must not discard events already accepted for durable append.
 	// The session manager owns this consumer until the closed gate is drained.
 	for {
@@ -34,7 +39,23 @@ func (p *AgentProcess) forwardIngestEvents(ctx context.Context, active *activePr
 				Failure: &store.SessionFailure{Kind: store.FailureTransport, Summary: err.Error()},
 			}
 		}
-		active.events <- event
+		// A non-blocking try preserves the drain path while the channel has
+		// room. Once the buffer is full, a consumer that abandoned the sink
+		// (endPrompt closes detached) must release this goroutine instead of
+		// blocking forever on a send nobody reads (#2220).
+		select {
+		case active.events <- event:
+			if err != nil {
+				return
+			}
+			continue
+		default:
+		}
+		select {
+		case active.events <- event:
+		case <-active.detached:
+			return
+		}
 		if err != nil {
 			return
 		}

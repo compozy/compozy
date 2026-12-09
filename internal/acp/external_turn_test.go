@@ -2,9 +2,22 @@ package acp
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
+
+	"go.opentelemetry.io/otel/trace"
 )
+
+func assertErrorContains(t *testing.T, err error, want string) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("error = nil, want containing %q", want)
+	}
+	if !strings.Contains(err.Error(), want) {
+		t.Fatalf("error = %q, want containing %q", err.Error(), want)
+	}
+}
 
 // TestAgentProcessBeginExternalTurnRoutesEvents covers the #2170 seam: after an
 // async Codex clarify answer, codex-acp starts a new turn on the bound session
@@ -59,6 +72,8 @@ func TestAgentProcessBeginExternalTurnRoutesEvents(t *testing.T) {
 	// Only one turn sink may be active on a process at a time.
 	if _, _, err := proc.BeginExternalTurn(ctx, "other-turn", "run-other", 1); err == nil {
 		t.Fatal("second BeginExternalTurn() error = nil, want already-in-progress rejection")
+	} else {
+		assertErrorContains(t, err, "prompt already in progress")
 	}
 
 	finishOnce()
@@ -88,11 +103,62 @@ func TestAgentProcessBeginExternalTurnRejectsIncompleteIdentity(t *testing.T) {
 
 	if _, _, err := proc.BeginExternalTurn(t.Context(), "turn", "", 1); err == nil {
 		t.Fatal("BeginExternalTurn() with empty runID error = nil, want identity error")
+	} else {
+		assertErrorContains(t, err, "prompt run identity is incomplete")
 	}
 	if _, _, err := proc.BeginExternalTurn(t.Context(), "turn", "run", 0); err == nil {
 		t.Fatal("BeginExternalTurn() with generation 0 error = nil, want identity error")
+	} else {
+		assertErrorContains(t, err, "prompt run identity is incomplete")
 	}
 	if proc.currentPrompt() != nil {
 		t.Fatal("no active sink should be published after rejected begin")
+	}
+}
+
+// TestForwardIngestReleasesWhenAbandonedWithFullChannel reproduces the
+// Heavy-lift finding: with a one-slot event buffer and no consumer, the
+// forwarder blocks on send once the buffer is full. endPrompt closes the gate
+// and detached; the forwarder must exit and close the returned channel instead
+// of leaking (#2220).
+func TestForwardIngestReleasesWhenAbandonedWithFullChannel(t *testing.T) {
+	t.Parallel()
+
+	proc := newElicitationTestProcess(t)
+	active, err := proc.beginPromptForRun(
+		t.Context(), "turn-abandon", "run-abandon", 1, trace.SpanContext{}, 1, func() {},
+	)
+	if err != nil {
+		t.Fatalf("beginPromptForRun() error = %v", err)
+	}
+
+	// Non-text events are not coalesced by the ingest gate, so the forwarder
+	// really has a second event to block on once the one-slot buffer is full.
+	for i := range 5 {
+		if !proc.emitPromptEvent(AgentEvent{
+			Type: EventTypePlan, TurnID: "turn-abandon", ToolCallID: "plan-" + string(rune('a'+i)),
+		}) {
+			t.Fatal("emitPromptEvent() = false while admitting backlog")
+		}
+	}
+
+	// Wait until the one-slot buffer is full, meaning the forwarder is blocked
+	// trying to send the next event.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && len(active.events) < 1 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if len(active.events) != 1 {
+		t.Fatalf("event buffer len = %d, want 1 full slot", len(active.events))
+	}
+
+	proc.endPrompt(active)
+
+	// No consumer drains the channel: the forwarder must still exit via the
+	// detached release and close forwardDone rather than leak.
+	select {
+	case <-active.forwardDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("forwarder did not release the abandoned full channel after endPrompt")
 	}
 }

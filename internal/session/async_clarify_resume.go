@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -47,6 +48,7 @@ func (m *Manager) handleAsyncClarifyResume(
 	ctx context.Context,
 	sessionID string,
 	starter externalTurnStarter,
+	answerText string,
 ) error {
 	if m == nil {
 		return errors.New("session: manager is required")
@@ -56,7 +58,7 @@ func (m *Manager) handleAsyncClarifyResume(
 		return errors.New("session: session id is required")
 	}
 	if ctx == nil {
-		ctx = context.Background()
+		return errors.New("session: context is required")
 	}
 	if starter == nil {
 		return errors.New("session: external turn starter is not bound")
@@ -64,24 +66,37 @@ func (m *Manager) handleAsyncClarifyResume(
 
 	sess, err := m.lookupPromptSession(ctx, target)
 	if err != nil {
-		return err
+		return fmt.Errorf("session: lookup async clarify session: %w", err)
 	}
 	if err := waitForAsyncResumeSlot(ctx, sess); err != nil {
-		return err
+		return fmt.Errorf("session: wait for async resume slot: %w", err)
 	}
 
-	turnState, lifeCtx, cancelExecution, finishSetup, err := m.prepareAsyncResumeTurn(sess)
+	turnState, lifeCtx, cancelExecution, finishSetup, err := m.prepareAsyncResumeTurn(sess, answerText)
 	if err != nil {
-		return err
+		return fmt.Errorf("session: prepare async resume turn: %w", err)
 	}
 	// Balance the setup critical-section counter. The turn itself stays owned
 	// via currentTurnID until the pump finalizer calls clearPromptState.
 	defer finishSetup()
 
 	rollback := m.asyncResumeRollback(sess, turnState, cancelExecution)
+
+	// Fence the sink to the process that currently owns the session. The
+	// elicitation callback's process can have been released or replaced while
+	// the answer was accepted; opening the sink on a stale process would leave
+	// the synthetic turn bound to a sink with no producer (#2220). Test fakes
+	// are not concrete *acp.AgentProcess and skip this identity check.
+	if owner, ok := starter.(*acp.AgentProcess); ok {
+		if current := sess.nativeACPProcess(); current == nil || current != owner {
+			rollback(false)
+			return errors.New("session: async clarify resume process no longer owns the session")
+		}
+	}
+
 	boundRun, err := m.bindAndPublishAsyncResume(ctx, sess, turnState, rollback)
 	if err != nil {
-		return err
+		return fmt.Errorf("session: bind async resume run: %w", err)
 	}
 
 	source, finishSink, err := starter.BeginExternalTurn(
@@ -89,7 +104,7 @@ func (m *Manager) handleAsyncClarifyResume(
 	)
 	if err != nil {
 		rollback(boundRun)
-		return err
+		return fmt.Errorf("session: open external turn sink: %w", err)
 	}
 
 	m.startAsyncResumePump(lifeCtx, sess, turnState, source, finishSink, cancelExecution)
@@ -102,6 +117,7 @@ func (m *Manager) handleAsyncClarifyResume(
 // is canceled by the pump finalizer or the rollback path.
 func (m *Manager) prepareAsyncResumeTurn(
 	sess *Session,
+	answerText string,
 ) (*promptTurnDispatchState, context.Context, context.CancelFunc, func(), error) {
 	turnID, err := m.newPromptTurnID()
 	if err != nil {
@@ -133,9 +149,10 @@ func (m *Manager) prepareAsyncResumeTurn(
 	// against the hosted bind record during pump finalization, plus the
 	// execution context and ready channel the recovery path expects.
 	recovery := &promptRecoveryState{
-		authReady:    make(chan struct{}, 1),
-		executionCtx: lifeCtx,
-		request:      acp.PromptRequest{TurnID: turnID, RunID: runID, Generation: generation},
+		authReady:       make(chan struct{}, 1),
+		executionCtx:    lifeCtx,
+		originalMessage: asyncResumeRecoveryMessage(answerText),
+		request:         acp.PromptRequest{TurnID: turnID, RunID: runID, Generation: generation},
 	}
 	turnState := &promptTurnDispatchState{
 		session:          sess,
@@ -210,6 +227,10 @@ func (m *Manager) startAsyncResumePump(
 ) {
 	activity := newPromptActivitySupervisor(lifeCtx, m, sess, turnState, m.supervision)
 	activity.start()
+	// Release the ACP sink inside finalization, before clearPromptState exposes
+	// the slot to the next async answer; the post-pump finishSink below stays as
+	// an idempotent backstop for paths that bypass the finalizer hook.
+	turnState.detachExternalSink = finishSink
 	m.startTrackedPromptTask(func() {
 		m.pumpPrompt(
 			lifeCtx,
@@ -226,14 +247,48 @@ func (m *Manager) startAsyncResumePump(
 	})
 }
 
+// asyncResumeEmptyAnswerMessage is the defensive recovery text when an
+// accepted async clarify answer rendered to no plain text. A valid answer
+// always renders non-empty; this only keeps a transport recovery from sending
+// a prompt with no content (which Validate rejects) when a replay block is
+// absent.
+const asyncResumeEmptyAnswerMessage = "Continue the task with the clarification answer I just submitted."
+
+// asyncResumeRecoveryMessage stores what a transport-failure recovery should
+// restate as the user request for the steered resume turn.
+func asyncResumeRecoveryMessage(answerText string) string {
+	if trimmed := strings.TrimSpace(answerText); trimmed != "" {
+		return trimmed
+	}
+	return asyncResumeEmptyAnswerMessage
+}
+
 // asyncElicitationResolved builds the launch-policy hook that attaches the
 // adapter-started resume turn when an async clarify answer is accepted.
 func (m *Manager) asyncElicitationResolved(
 	sessionID string,
-) func(context.Context, *acp.AgentProcess) error {
-	return func(ctx context.Context, proc *acp.AgentProcess) error {
-		return m.handleAsyncClarifyResume(ctx, sessionID, proc)
+) func(context.Context, *acp.AgentProcess, string) error {
+	return func(ctx context.Context, proc *acp.AgentProcess, answerText string) error {
+		return m.handleAsyncClarifyResume(ctx, sessionID, proc, answerText)
 	}
+}
+
+// nativeACPProcess returns the concrete ACP process behind the session's
+// process handle, or nil when the handle is absent or not an ACP process.
+func (s *Session) nativeACPProcess() *acp.AgentProcess {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.process == nil {
+		return nil
+	}
+	native, ok := s.process.native.(*acp.AgentProcess)
+	if !ok {
+		return nil
+	}
+	return native
 }
 
 // waitForAsyncResumeSlot waits for the originating prompt turn to clear the

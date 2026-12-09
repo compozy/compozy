@@ -11,6 +11,12 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+// resumeHookCall captures the process and rendered answer the resume hook got.
+type resumeHookCall struct {
+	proc   *AgentProcess
+	answer string
+}
+
 // asyncClarifyParams is a minimal Codex-style async clarify form with one
 // choice field and the _meta.codex.delivery=async marker.
 func asyncClarifyParams(t *testing.T, async bool) json.RawMessage {
@@ -42,9 +48,9 @@ func TestHandleCreateElicitationAsyncNotifiesResume(t *testing.T) {
 		t.Parallel()
 
 		proc := newElicitationTestProcess(t)
-		notified := make(chan *AgentProcess, 1)
-		proc.asyncElicitationResolved = func(_ context.Context, got *AgentProcess) error {
-			notified <- got
+		notified := make(chan resumeHookCall, 1)
+		proc.asyncElicitationResolved = func(_ context.Context, got *AgentProcess, answer string) error {
+			notified <- resumeHookCall{proc: got, answer: answer}
 			return nil
 		}
 		proc.elicitationAsker = func(context.Context, toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
@@ -61,8 +67,11 @@ func TestHandleCreateElicitationAsyncNotifiesResume(t *testing.T) {
 		}
 		select {
 		case got := <-notified:
-			if got != proc {
-				t.Fatalf("resume callback process = %p, want the elicitation owner %p", got, proc)
+			if got.proc != proc {
+				t.Fatalf("resume callback process = %p, want the elicitation owner %p", got.proc, proc)
+			}
+			if got.answer != "Sync now" {
+				t.Fatalf("resume callback answer = %q, want the rendered choice %q", got.answer, "Sync now")
 			}
 		case <-time.After(2 * time.Second):
 			t.Fatal("async resume callback was not invoked after the answer")
@@ -74,7 +83,7 @@ func TestHandleCreateElicitationAsyncNotifiesResume(t *testing.T) {
 
 		proc := newElicitationTestProcess(t)
 		called := false
-		proc.asyncElicitationResolved = func(context.Context, *AgentProcess) error {
+		proc.asyncElicitationResolved = func(context.Context, *AgentProcess, string) error {
 			called = true
 			return nil
 		}
@@ -99,7 +108,7 @@ func TestHandleCreateElicitationAsyncNotifiesResume(t *testing.T) {
 		t.Parallel()
 
 		proc := newElicitationTestProcess(t)
-		proc.asyncElicitationResolved = func(context.Context, *AgentProcess) error {
+		proc.asyncElicitationResolved = func(context.Context, *AgentProcess, string) error {
 			return errors.New("resume turn setup failed")
 		}
 		proc.elicitationAsker = func(context.Context, toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {

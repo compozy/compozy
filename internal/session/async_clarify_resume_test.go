@@ -3,12 +3,14 @@ package session
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/store"
 )
 
 // resumeFakeHostedMCP records run binding calls for the async-clarify resume
@@ -55,10 +57,12 @@ var _ HostedMCPLauncher = (*resumeFakeHostedMCP)(nil)
 // resumeFakeStarter records the external-turn sink request and returns an
 // open event channel that the resume pump consumes until session shutdown.
 type resumeFakeStarter struct {
-	mu     sync.Mutex
-	begun  []resumeBeginCall
-	err    error
-	events chan acp.AgentEvent
+	mu        sync.Mutex
+	begun     []resumeBeginCall
+	err       error
+	events    chan acp.AgentEvent
+	onFinish  func()
+	finishCnt int
 }
 
 type resumeBeginCall struct {
@@ -79,9 +83,19 @@ func (f *resumeFakeStarter) BeginExternalTurn(
 		return nil, nil, f.err
 	}
 	if f.events == nil {
-		f.events = make(chan acp.AgentEvent)
+		// Buffered so a test's terminal-event sender does not block on the
+		// pump and leak a goroutine if the test ends before it is read.
+		f.events = make(chan acp.AgentEvent, 16)
 	}
-	return f.events, func() {}, nil
+	return f.events, func() {
+		f.mu.Lock()
+		f.finishCnt++
+		hook := f.onFinish
+		f.mu.Unlock()
+		if hook != nil {
+			hook()
+		}
+	}, nil
 }
 
 func (f *resumeFakeStarter) beginCount() int {
@@ -115,10 +129,27 @@ func TestHandleAsyncClarifyResumeBindsRunAndOccupiesTurn(t *testing.T) {
 	h := newHarness(t, WithHostedMCPLauncher(hosted))
 	sess := resumeTestSession(t, h)
 
-	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter); err != nil {
+	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "Sync now"); err != nil {
 		t.Fatalf("handleAsyncClarifyResume() error = %v", err)
 	}
 
+	// The accepted answer must be carried into recovery so a transport failure
+	// restates it instead of sending an empty prompt (#2220 Major).
+	sess.mu.Lock()
+	recoveryMessage := ""
+	if sess.currentPromptRecovery != nil {
+		recoveryMessage = sess.currentPromptRecovery.originalMessage
+	}
+	sess.mu.Unlock()
+	if recoveryMessage != "Sync now" {
+		t.Fatalf("recovery originalMessage = %q, want the accepted answer %q", recoveryMessage, "Sync now")
+	}
+	if _, message := recoveredPromptPayload(
+		sess.currentPromptRecovery,
+		store.SessionRuntimeRecoveryRuntimeExit,
+	); message != "Sync now" {
+		t.Fatalf("recoveredPromptPayload message = %q, want the accepted answer", message)
+	}
 	hosted.mu.Lock()
 	if len(hosted.binds) != 1 {
 		hosted.mu.Unlock()
@@ -164,9 +195,12 @@ func TestHandleAsyncClarifyResumeBusySlotSkips(t *testing.T) {
 	sess.finishPromptSetup()
 	t.Cleanup(func() { clearPromptState(sess, "occupy-turn") })
 
-	err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter)
+	err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "")
 	if err == nil {
 		t.Fatal("handleAsyncClarifyResume() on a busy slot error = nil, want skip")
+	}
+	if !strings.Contains(err.Error(), "still owns the slot") {
+		t.Fatalf("busy-slot error = %q, want the slot-ownership rejection", err.Error())
 	}
 	hosted.mu.Lock()
 	bindCount := len(hosted.binds)
@@ -187,8 +221,10 @@ func TestHandleAsyncClarifyResumeBindFailureRollsBack(t *testing.T) {
 	h := newHarness(t, WithHostedMCPLauncher(hosted))
 	sess := resumeTestSession(t, h)
 
-	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter); err == nil {
+	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, ""); err == nil {
 		t.Fatal("handleAsyncClarifyResume() with BindRun failure error = nil, want error")
+	} else if !strings.Contains(err.Error(), "bind denied") {
+		t.Fatalf("bind-failure error = %q, want the injected BindRun cause", err.Error())
 	}
 	if got := sess.CurrentTurnID(); got != "" {
 		t.Fatalf("currentTurnID = %q after bind failure, want cleared", got)
@@ -206,8 +242,10 @@ func TestHandleAsyncClarifyResumeSinkFailureReleasesRun(t *testing.T) {
 	h := newHarness(t, WithHostedMCPLauncher(hosted))
 	sess := resumeTestSession(t, h)
 
-	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter); err == nil {
+	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, ""); err == nil {
 		t.Fatal("handleAsyncClarifyResume() with sink failure error = nil, want error")
+	} else if !strings.Contains(err.Error(), "sink busy") {
+		t.Fatalf("sink-failure error = %q, want the injected BeginExternalTurn cause", err.Error())
 	}
 	hosted.mu.Lock()
 	releaseCount := len(hosted.releases)
@@ -225,8 +263,10 @@ func TestHandleAsyncClarifyResumeUnknownSession(t *testing.T) {
 
 	h := newHarness(t)
 	starter := &resumeFakeStarter{}
-	if err := h.manager.handleAsyncClarifyResume(t.Context(), "sess-does-not-exist", starter); err == nil {
+	if err := h.manager.handleAsyncClarifyResume(t.Context(), "sess-does-not-exist", starter, ""); err == nil {
 		t.Fatal("handleAsyncClarifyResume() for unknown session error = nil, want lookup error")
+	} else if !errors.Is(err, ErrSessionNotFound) {
+		t.Fatalf("unknown-session error = %v, want ErrSessionNotFound", err)
 	}
 	if starter.beginCount() != 0 {
 		t.Fatal("BeginExternalTurn must not be called for an unknown session")
@@ -245,7 +285,7 @@ func TestHandleAsyncClarifyResumeSyntheticDoneReleasesRun(t *testing.T) {
 	h := newHarness(t, WithHostedMCPLauncher(hosted))
 	sess := resumeTestSession(t, h)
 
-	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter); err != nil {
+	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, ""); err != nil {
 		t.Fatalf("handleAsyncClarifyResume() error = %v", err)
 	}
 
@@ -259,30 +299,39 @@ func TestHandleAsyncClarifyResumeSyntheticDoneReleasesRun(t *testing.T) {
 	starter.mu.Unlock()
 
 	// The boundary (real AgentProcess in production) injects a terminal Done;
-	// the fake starter stands in for the channel it returns.
-	go func() {
-		select {
-		case events <- acp.AgentEvent{
-			Type:             acp.EventTypeDone,
-			SessionID:        sess.ID,
-			TurnID:           turnID,
-			Timestamp:        time.Now().UTC(),
-			StopReason:       string(acp.PromptStopReasonEndTurn),
-			PromptStopReason: acp.PromptStopReasonEndTurn,
-		}:
-		case <-t.Context().Done():
-		}
-	}()
+	// the fake starter stands in for the channel it returns. The fake channel
+	// is buffered, so the synchronous send cannot block and needs no sender
+	// goroutine to join.
+	events <- acp.AgentEvent{
+		Type:             acp.EventTypeDone,
+		SessionID:        sess.ID,
+		TurnID:           turnID,
+		Timestamp:        time.Now().UTC(),
+		StopReason:       string(acp.PromptStopReasonEndTurn),
+		PromptStopReason: acp.PromptStopReasonEndTurn,
+	}
 
 	deadline := time.Now().Add(5 * time.Second)
+	settled := false
 	for time.Now().Before(deadline) {
 		hosted.mu.Lock()
 		releases := len(hosted.releases)
 		hosted.mu.Unlock()
-		if releases >= 1 && sess.CurrentTurnID() == "" {
-			return
+		if releases > 1 {
+			t.Fatalf("ReleaseRun calls = %d after synthetic Done, want exactly 1", releases)
+		}
+		if releases == 1 && sess.CurrentTurnID() == "" {
+			settled = true
+			break
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	if !settled {
+		hosted.mu.Lock()
+		releaseCount := len(hosted.releases)
+		hosted.mu.Unlock()
+		t.Fatalf("timed out waiting for exactly one release and a clear turn; releases=%d turnID=%q",
+			releaseCount, sess.CurrentTurnID())
 	}
 
 	hosted.mu.Lock()
@@ -293,5 +342,96 @@ func TestHandleAsyncClarifyResumeSyntheticDoneReleasesRun(t *testing.T) {
 	}
 	if got := sess.CurrentTurnID(); got != "" {
 		t.Fatalf("currentTurnID after synthetic Done = %q, want cleared", got)
+	}
+}
+
+// TestHandleAsyncClarifyResumeDetachesSinkBeforeSlotCleared locks the H-C
+// ordering: the external ACP sink finish must run inside pump finalization
+// before clearPromptState exposes the session slot. If it only ran after
+// pumpPrompt returned, a concurrent async answer could pass the slot wait and
+// be rejected by the still-active ACP sink (#2220 Major).
+func TestHandleAsyncClarifyResumeDetachesSinkBeforeSlotCleared(t *testing.T) {
+	t.Parallel()
+
+	hosted := &resumeFakeHostedMCP{}
+	starter := &resumeFakeStarter{}
+	h := newHarness(t, WithHostedMCPLauncher(hosted))
+	sess := resumeTestSession(t, h)
+
+	var finishMu sync.Mutex
+	turnAtFirstFinish := "<unset>"
+	var recordOnce sync.Once
+	starter.onFinish = func() {
+		finishMu.Lock()
+		defer finishMu.Unlock()
+		recordOnce.Do(func() { turnAtFirstFinish = sess.CurrentTurnID() })
+	}
+
+	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, ""); err != nil {
+		t.Fatalf("handleAsyncClarifyResume() error = %v", err)
+	}
+
+	starter.mu.Lock()
+	turnID := starter.begun[0].turnID
+	events := starter.events
+	starter.mu.Unlock()
+
+	// Buffered fake channel: synchronous send completes without a goroutine.
+	events <- acp.AgentEvent{
+		Type:             acp.EventTypeDone,
+		SessionID:        sess.ID,
+		TurnID:           turnID,
+		Timestamp:        time.Now().UTC(),
+		StopReason:       string(acp.PromptStopReasonEndTurn),
+		PromptStopReason: acp.PromptStopReasonEndTurn,
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && sess.CurrentTurnID() != "" {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := sess.CurrentTurnID(); got != "" {
+		t.Fatalf("currentTurnID = %q after Done, want cleared", got)
+	}
+
+	finishMu.Lock()
+	atFinish := turnAtFirstFinish
+	finishMu.Unlock()
+	if atFinish != turnID {
+		t.Fatalf("sink finished while CurrentTurnID = %q, want %q (detach must precede slot clear)", atFinish, turnID)
+	}
+}
+
+// TestHandleAsyncClarifyResumeRejectsStaleProcess locks the M8 quick win:
+// when the elicitation callback's concrete ACP process is no longer the one
+// the session owns, the resume attachment must reject and roll the setup back
+// instead of opening a sink with no producer (#2220).
+func TestHandleAsyncClarifyResumeRejectsStaleProcess(t *testing.T) {
+	t.Parallel()
+
+	hosted := &resumeFakeHostedMCP{}
+	h := newHarness(t, WithHostedMCPLauncher(hosted))
+	sess := resumeTestSession(t, h)
+
+	// A concrete *acp.AgentProcess that is not the session's current native
+	// process. It implements externalTurnStarter, but the fence must stop
+	// before BeginExternalTurn is called.
+	stale := &acp.AgentProcess{}
+
+	err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, stale, "answer")
+	if err == nil {
+		t.Fatal("handleAsyncClarifyResume() with a stale process error = nil, want rejection")
+	}
+	if !strings.Contains(err.Error(), "no longer owns the session") {
+		t.Fatalf("stale-process error = %q, want the ownership rejection", err.Error())
+	}
+	if got := sess.CurrentTurnID(); got != "" {
+		t.Fatalf("currentTurnID = %q after stale-process rejection, want cleared", got)
+	}
+	hosted.mu.Lock()
+	binds := len(hosted.binds)
+	hosted.mu.Unlock()
+	if binds != 0 {
+		t.Fatalf("BindRun calls after stale-process rejection = %d, want 0", binds)
 	}
 }
