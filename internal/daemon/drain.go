@@ -13,7 +13,7 @@ type activeClaimCounter interface {
 	CountActiveTaskRunClaims(context.Context) (int, error)
 }
 
-type sessionPromptStateReader interface {
+type sessionPromptExecutionCounter interface {
 	ActivePromptExecutionCount() int
 }
 
@@ -105,7 +105,7 @@ func (d *Daemon) DrainStatus(ctx context.Context) (contract.DrainStatusResponse,
 
 	activeExecutions := 0
 	executionsKnown := sessions == nil
-	if promptState, ok := sessions.(sessionPromptStateReader); ok {
+	if promptState, ok := sessions.(sessionPromptExecutionCounter); ok {
 		executionsKnown = true
 		activeExecutions = promptState.ActivePromptExecutionCount()
 	}
