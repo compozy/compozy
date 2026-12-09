@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
+import { useSessionThreadReadOnly } from "@/components/assistant-ui/hooks/use-session-thread-read-only";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { ComputerId } from "@/lib/computer-scope";
 
@@ -18,7 +19,12 @@ export interface SessionComponentScope {
   running: boolean;
   /** The scope names a session and its profile, so action routes can be called. */
   ready: boolean;
-  /** The session can take a message: it is ready and not archived. */
+  /**
+   * The transcript is read-only: an inherited conversation or a subagent's activity. Its cards
+   * run no action that writes to the session.
+   */
+  readOnly: boolean;
+  /** The session can take a message: it is ready, not archived, and the transcript is writable. */
   acceptsMessages: boolean;
 }
 
@@ -33,11 +39,13 @@ function selectComponentDetail(session: SessionPayload): SessionComponentDetail 
 
 /**
  * The session scope of the transcript a component renders in. Outside a session transcript the
- * scope is not ready, and the component shows only its renderer-run actions.
+ * scope is not ready, and the component shows only its renderer-run actions. A read-only
+ * transcript keeps the scope of its source session for reads, but takes no message.
  */
 export function useSessionComponentScope(): SessionComponentScope {
   const render = useSessionRuntimeRenderContext();
   const computerId = useCurrentComputerId();
+  const readOnly = useSessionThreadReadOnly();
   const workspaceId = render?.workspaceId ?? "";
   const sessionId = render?.sessionId ?? "";
   // The detail read is already live for an open session; `select` keeps rerenders to the
@@ -54,6 +62,7 @@ export function useSessionComponentScope(): SessionComponentScope {
     computerId,
     running: render?.sessionRunning === true,
     ready,
-    acceptsMessages: ready && detail.data?.archived !== true,
+    readOnly,
+    acceptsMessages: ready && !readOnly && detail.data?.archived !== true,
   };
 }

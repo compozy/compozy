@@ -24,6 +24,16 @@ export const SESSION_COMPONENT_ACTION_KINDS: readonly ComponentBlockActionKind[]
   "prompt_session",
 ];
 
+/**
+ * Kinds a card runs in a read-only transcript: the ones that write nothing to the session.
+ * `navigate` opens an app, so only `tool`, `prompt_session`, and live `handler` are absent.
+ */
+export const READ_ONLY_COMPONENT_ACTION_KINDS: readonly ComponentBlockActionKind[] = [
+  "url",
+  "copy",
+  "navigate",
+];
+
 /** No host-run action is allowed until the daemon lists the block's action ids. */
 export const NO_COMPONENT_ACTION_IDS: readonly string[] = [];
 

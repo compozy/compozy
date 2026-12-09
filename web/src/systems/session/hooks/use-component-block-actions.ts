@@ -2,6 +2,7 @@ import {
   toast,
   type ComponentBlockAction,
   type ComponentBlockActionContext,
+  type ComponentBlockActionKind,
   type ComponentBlockActionProps,
   type ComponentBlockChoiceOption,
   type TranscriptBlock,
@@ -19,6 +20,7 @@ import {
 import {
   blockHasHostActions,
   NO_COMPONENT_ACTION_IDS,
+  READ_ONLY_COMPONENT_ACTION_KINDS,
   SESSION_COMPONENT_ACTION_KINDS,
   toastComponentActionFailure,
 } from "../lib/component-actions";
@@ -92,6 +94,15 @@ function actionIds(
   return [...live.frame.actionIds, ...liveHandlerActionIds(live.frame.block)];
 }
 
+/** The kinds the card runs: a read-only transcript writes nothing; a live card adds `handler`. */
+function actionKinds(
+  readOnly: boolean,
+  live: ComponentLiveActions | null
+): readonly ComponentBlockActionKind[] {
+  if (readOnly) return READ_ONLY_COMPONENT_ACTION_KINDS;
+  return live ? LIVE_COMPONENT_ACTION_KINDS : SESSION_COMPONENT_ACTION_KINDS;
+}
+
 /**
  * How long a `handler` press shows pending without a new frame: the daemon's 3 s acknowledgement
  * budget (`_spec.md` Business Rule 13). A missed budget lets the operator press again.
@@ -114,7 +125,8 @@ interface HandlerPress {
  * it runs sends nothing. A `prompt_session` action and a `choice` option wait for the
  * send-to-session confirmation; a `tool` action that needs approval opens the approval dialog.
  * On a live card (`live`), `handler` actions run as live events and every other host-run action
- * addresses the current frame. `block` stays the persisted snapshot.
+ * addresses the current frame. `block` stays the persisted snapshot. In a read-only transcript
+ * the card still shows its live frames, but only `url`, `copy`, and `navigate` actions run.
  */
 export function useComponentBlockActions(
   blockId: string | null,
@@ -196,7 +208,10 @@ export function useComponentBlockActions(
     });
   };
 
+  const kinds = actionKinds(scope.readOnly, live);
+
   const onAction = (action: ComponentBlockAction, context: ComponentBlockActionContext) => {
+    if (!kinds.includes(action.kind)) return;
     if (action.kind === "handler") {
       sendHandler(action);
       return;
@@ -230,7 +245,7 @@ export function useComponentBlockActions(
   const shownPending = pendingId ?? handlerPending;
   const actions: ComponentBlockActionProps = {
     onAction,
-    availableActionKinds: live ? LIVE_COMPONENT_ACTION_KINDS : SESSION_COMPONENT_ACTION_KINDS,
+    availableActionKinds: kinds,
     availableActionIds: actionIds(available.data, live),
     actionFeedback:
       shownPending === null ? { status: "idle" } : { status: "pending", actionId: shownPending },

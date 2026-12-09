@@ -5,7 +5,8 @@
 // frame's view_session and revision, a stale refusal re-asks with the current text, and a
 // handler action goes to the live event route and stays pending until the next frame or its
 // refusal. A live card shows the host-run actions its current frame lists, also ones its
-// snapshot lacks (S7 frame authority).
+// snapshot lacks (S7 frame authority). In a read-only transcript a card runs only the actions
+// that write nothing to the session (`url`, `copy`, `navigate`); it still shows live frames.
 // Owning layer: ComponentBlockRow with its action scope over MSW at the fetch boundary.
 // Canonical suite: this file.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -15,6 +16,7 @@ import { HttpResponse, type HttpHandler } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UIProvider, type TranscriptBlock } from "@compozy/ui";
+import { SessionThreadReadOnlyProvider } from "@/components/assistant-ui/session-thread-read-only-provider";
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 import { createStreamEventSource } from "@/lib/ticketed-event-source";
 import { compozyApiMock } from "@/storybook/openapi-msw";
@@ -80,14 +82,18 @@ interface ActionCall {
 
 let handlers: HttpHandler[] = [];
 
-function actionHandlers(calls: ActionCall[], gate: Promise<void> = Promise.resolve()) {
+function actionHandlers(
+  calls: ActionCall[],
+  gate: Promise<void> = Promise.resolve(),
+  availableIds: readonly string[] = ["assign", "fix"]
+) {
   return [
     compozyApiMock.get("/api/workspaces", () => HttpResponse.json({ workspaces: [] })),
     compozyApiMock.get("/api/workspaces/{workspace_id}/sessions/{session_id}", () =>
       HttpResponse.json({ session: primarySessionFixture })
     ),
     compozyApiMock.get("/api/sessions/{session_id}/components/{block_id}/actions", () =>
-      HttpResponse.json({ available_action_ids: ["assign", "fix"] })
+      HttpResponse.json({ available_action_ids: availableIds })
     ),
     compozyApiMock.post(
       "/api/sessions/{session_id}/components/{block_id}/actions/{action_id}",
@@ -238,7 +244,7 @@ function showRow() {
   });
 }
 
-function renderRow(row: SessionComponentPart = part) {
+function renderRow(row: SessionComponentPart = part, readOnly = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(
     sessionDetailOptions(WORKSPACE_ID, SESSION_ID).queryKey,
@@ -248,7 +254,9 @@ function renderRow(row: SessionComponentPart = part) {
     <QueryClientProvider client={client}>
       <UIProvider reducedMotion="never" skipAnimations>
         <SessionRuntimeRenderProvider sessionId={SESSION_ID} workspaceId={WORKSPACE_ID}>
-          <ComponentBlockRow part={row} />
+          <SessionThreadReadOnlyProvider readOnly={readOnly}>
+            <ComponentBlockRow part={row} />
+          </SessionThreadReadOnlyProvider>
         </SessionRuntimeRenderProvider>
       </UIProvider>
     </QueryClientProvider>
@@ -427,5 +435,84 @@ describe("ComponentBlockRow actions", () => {
     await user.click(screen.getByRole("button", { name: /Refresh/ }));
     await waitFor(() => expect(events).toHaveLength(2));
     expect(events[1]).toMatchObject({ handler: "handler_1", revision: "vr_1", seq: 2 });
+  });
+
+  // Greptile P1 on PR #2219: an inherited conversation or a subagent's activity is read-only.
+  it("Should run only non-writing actions and show static choices in a read-only transcript", async () => {
+    const user = userEvent.setup();
+    const calls: ActionCall[] = [];
+    handlers = actionHandlers(calls, Promise.resolve(), ["assign", "fix", "open"]);
+    renderRow(
+      {
+        ...part,
+        block: {
+          block: "v1",
+          footer: "From Fixture",
+          root: {
+            type: "card",
+            props: { title: "ENG-142 Fix login redirect" },
+            children: [
+              {
+                type: "choice",
+                props: {
+                  question: "Which fix?",
+                  options: [
+                    { id: "a", title: "Patch the redirect" },
+                    { id: "b", title: "Revert the change" },
+                  ],
+                },
+              },
+              {
+                type: "actions",
+                props: {
+                  items: [
+                    { id: "assign", title: "Assign to me", kind: "tool", tool: "assign_issue" },
+                    {
+                      id: "fix",
+                      title: "Ask agent to fix",
+                      kind: "prompt_session",
+                      content: MESSAGE,
+                    },
+                    { id: "open", title: "Open in Files", kind: "navigate", app: "files" },
+                    { id: "copy", title: "Copy ID", kind: "copy", content: "ENG-142" },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      },
+      true
+    );
+
+    expect(await screen.findByRole("button", { name: /Open in Files/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Copy ID/ })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Assign to me/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Ask agent to fix/ })).toBeNull();
+    expect(screen.getByText("Patch the redirect")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Patch the redirect/ })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: /Open in Files/ }));
+    await waitFor(() => expect(calls).toEqual([{ actionId: "open", body: {} }]));
+  });
+
+  it("Should show a read-only transcript's live frames without its handler or prompt actions", async () => {
+    const calls: ActionCall[] = [];
+    const events: unknown[] = [];
+    const stream = new FakeStream();
+    const live = liveBlock(1);
+    const deployed = { ...live, root: { ...live.root, props: { title: "ENG-142 Deployed" } } };
+    handlers = liveHandlers(calls, events, liveFrame(1, deployed as TranscriptBlock));
+    vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
+    vi.mocked(createStreamEventSource).mockReturnValue(stream as unknown as StreamEventSource);
+    renderRow({ ...part, live: true }, true);
+    await waitFor(() => expect(observed.callback).not.toBeNull());
+    showRow();
+
+    expect(await screen.findByText("ENG-142 Deployed")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Refresh/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Ask agent to fix/ })).toBeNull();
+    expect(calls).toHaveLength(0);
+    expect(events).toHaveLength(0);
   });
 });

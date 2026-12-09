@@ -16,6 +16,7 @@ const SCOPE: SessionComponentScope = {
   computerId: LOCAL_COMPUTER_ID,
   running: false,
   ready: true,
+  readOnly: false,
   acceptsMessages: true,
 };
 
