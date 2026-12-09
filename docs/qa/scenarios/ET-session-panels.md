@@ -11,7 +11,8 @@ qa_status: untested
 ## Fixture
 
 Install a programmable test extension with a `resources.session_panels` entry
-and a read-only source tool. Configure an annotated lead and member in the test
+and a read-only source tool. Use the Go activity panel from the extension guide
+for SDK build and reload coverage. Configure an annotated lead and member in the test
 workspace. Add another workspace and profile with sessions whose IDs the fixture
 can use to exercise unavailable bound rows.
 
@@ -37,5 +38,14 @@ can use to exercise unavailable bound rows.
 6. Stop the extension provider. Verify that the panel lists as unhealthy and a
    read or open returns `extension_unavailable`. Run the missing-panel CLI read
    and verify `panel_not_found` with exit code 1.
+
+## SDK development loop
+
+1. Run `compozy extension dev activity --watch` and confirm the generated manifest
+   declares the live panel and its read-only source. Open Activity in an annotated
+   session and read it from the CLI. Verify the first tree matches on both surfaces.
+2. Change the example text while its panel is open. Verify that reload opens a
+   view against the new generation and that both the open panel and the CLI read
+   show the new text.
 
 Browser host and integrated Swarm journeys run with S19 and S26, respectively.

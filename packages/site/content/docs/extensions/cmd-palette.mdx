@@ -111,7 +111,7 @@ rejected at validation time, so opening a declarative view never starts an appro
 ## Programmable views
 
 A programmable view sets `program: true` instead of `source`. It is backed by the public
-`view.provider` provide surface and is TypeScript-only in this release. Start from the complete
+`view.provider` provide surface. For a TypeScript program, start from the complete
 template:
 
 ```bash
@@ -196,8 +196,8 @@ to `view/open`. Custom clients and providers can use the following transport fea
 - A `resync` client can send `visibility` with one boolean argument so the provider can pause
   updates while the view is hidden. Both control events use the view session's attachment token.
 
-Building a programmable view with the Go SDK fails with
-`views[<index>].program: view programs require a TypeScript extension this release`.
+Go extensions can implement the same `view/open`, `view/event` and `view/close` service methods.
+For the dedicated panel API, see [Session Panels](/docs/extensions/session-panels).
 
 ## Default shortcuts
 

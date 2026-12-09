@@ -281,11 +281,11 @@ the live catalog.
 
 For a programmable view, start with `view-provider-ts`, declare `program: true`, and map view IDs to
 React components with `registerReactViews` from `@compozy/extension-react`. This registers the
-TypeScript-only `view.provider` surface (`view/open`, `view/event`, `view/close`). Add `view/patch`
-to `permissions.requires` only when the provider pushes frames between user events. Each attached
-client owns an isolated session; handler `AbortSignal`s are canceled when work is superseded or the
-session closes. Go builds reject programs with `views[<index>].program: view programs require a
-TypeScript extension this release`.
+`view.provider` surface (`view/open`, `view/event`, `view/close`). Add `view/patch`
+to `permissions.requires` when the provider pushes frames. Each attached client owns an isolated
+session. The SDK cancels handler `AbortSignal`s when work is superseded or the session closes.
+Go extensions can implement the same service methods. For the dedicated Go and TypeScript panel
+APIs, see [Session Panels](session-panels.md).
 
 The shared view-session transport forwards optional client capabilities to `view/open`. A custom
 client declaring `resync` can request a full payload after a marked SSE frame and send

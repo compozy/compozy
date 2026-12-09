@@ -24,6 +24,8 @@ import {
   ShutdownInProgressError,
   ToolExecutionError,
 } from "../errors.js";
+import { panel, panelBlocks } from "../panel-blocks.js";
+import type { PanelSession } from "../session-panel.js";
 import { canonicalJSON, schemaDigest } from "../schema-digest.js";
 import {
   registerSessionSubscriber,
@@ -825,6 +827,124 @@ describe("Extension", () => {
     expect(registry.size).toBe(0);
     expect(signals).toHaveLength(2);
     expect(signals.every(signal => signal instanceof AbortSignal)).toBe(true);
+  });
+
+  it("routes session panels alongside palette views and fences provider updates by revision", async () => {
+    const harness = new TestHarness();
+    const publish = vi
+      .fn<(params: unknown) => Promise<object>>()
+      .mockRejectedValueOnce(new Error("frame rejected"))
+      .mockResolvedValue({});
+    harness.mockHostAPI("view/patch", publish);
+    const declaration = {
+      id: "activity",
+      title: "Activity",
+      icon: "activity",
+      program: true,
+      activation: { annotation: { namespace: "activity", kinds: ["lead"] } },
+      source: { tool: "ext__activity__panel_read" },
+    };
+    const extension = new Extension({
+      name: "activity",
+      version: "0.1.0",
+      resources: { session_panels: [declaration] },
+      permissions: { requires: ["view/patch"] },
+    });
+    const handle: { updates?: PanelSession } = {};
+    extension.sessionPanel("activity", {
+      open: request => {
+        handle.updates = request.updates;
+        return panel(panelBlocks.header({ title: request.session.id }));
+      },
+      event: async event => {
+        expect(event.name).toBe("range");
+        await event.updates.replaceRange("activity", { first: 5, last: 8 }, [{ key: "entry" }]);
+      },
+    });
+    registerViewProvider(extension, {
+      open: (_context, request) => viewFrame(request.view_session, "palette-revision", 0),
+      event: () => undefined,
+      close: () => undefined,
+    });
+    expect(extension.describe().resources?.session_panels).toEqual([declaration]);
+    await harness.loadExtension(extension);
+
+    const common = { workspace: "ws_1", client: "client_1", profile_lens: DEFAULT_PROFILE_LENS };
+    await expect(
+      harness.call(VIEW_OPEN_METHOD, {
+        ...common,
+        view: "activity.browser",
+        view_session: "vs_palette",
+      })
+    ).resolves.toMatchObject({ revision: "palette-revision" });
+    await expect(
+      harness.call(VIEW_OPEN_METHOD, {
+        ...common,
+        view: "ext.activity.activity",
+        view_session: "vs_panel",
+        session: {
+          id: "sess_actual",
+          workspace: "ws_1",
+          profile_id: DEFAULT_PROFILE_LENS.profile_lens_id,
+          annotation: {
+            namespace: "activity",
+            key: "one",
+            kind: "lead",
+            name: "lead",
+            fold: false,
+          },
+        },
+        host: { protocol_version: 1, blocks: ["header"], capabilities: ["collection"] },
+        args: { session: "sess_untrusted" },
+      })
+    ).resolves.toMatchObject({
+      revision: "1",
+      payload: { panel: { header: { type: "header", title: "sess_actual" } } },
+    });
+
+    const { updates } = handle;
+    if (!updates) {
+      throw new Error("open did not supply a panel update handle");
+    }
+    const op = { op: "replace", path: "/header/title", value: "Updated" };
+    await expect(updates.patch(op)).rejects.toThrow("frame rejected");
+    await updates.patch(op);
+    expect(publish).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        revision: "2",
+        patch: { view_id: "ext.activity.activity", from: "1", to: "2", ops: [op] },
+      })
+    );
+    await harness.call(VIEW_EVENT_METHOD, {
+      view_session: "vs_panel",
+      handler: "range",
+      revision: "2",
+      seq: 3,
+      generation: 1,
+    });
+    expect(publish).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        revision: "3",
+        generation: 1,
+        in_reply_to: 3,
+        collection: {
+          from: "2",
+          block: "activity",
+          op: "replace_range",
+          first_seq: 5,
+          last_seq: 8,
+          items: [{ key: "entry" }],
+        },
+      })
+    );
+    await harness.call(VIEW_CLOSE_METHOD, {
+      view_session: "vs_panel",
+      profile_lens: DEFAULT_PROFILE_LENS,
+    });
+    await expect(updates.patch(op)).rejects.toThrow("open view");
+    expect(publish).toHaveBeenCalledTimes(3);
   });
 
   it("rolls back view sessions when open fails", async () => {

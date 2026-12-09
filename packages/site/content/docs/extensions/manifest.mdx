@@ -106,6 +106,7 @@ most authors never write this block.
 | `loop.watch_source`  | `watch/poll`                                            | yes    |
 | `session.subscriber` | `sessions/changed`                                      | yes    |
 | `heartbeat.source`   | `heartbeat/source_poll`                                 | yes    |
+| `view.provider`      | `view/open`, `view/event`, `view/close`                 | yes    |
 | `forge.provider`     | `forge/capabilities`, `forge/status`, `forge/pr_create` | yes    |
 
 An unknown value fails manifest load with the valid set in the error. There is no shape-only
@@ -171,6 +172,7 @@ with a table containing the same `path`, leaving `profile` omitted to preserve i
 | `resources.hooks`          | Hook declarations, stamped with source `extension`.                     |
 | `resources.tools`          | Extension-host tools. Generated from SDK registrations.                 |
 | `resources.cmd_palette`    | Commands, declarative views, and default shortcut suggestions.          |
+| `resources.session_panels` | Experimental panels shown on sessions with matching annotations.        |
 | `resources.command_groups` | Presentation-only command groups. Generated from `commandGroup(...)`.   |
 | `resources.mcp_servers`    | Named MCP server declarations.                                          |
 | `resources.publish`        | Requested resource families and scope ceiling for `resources/snapshot`. |
@@ -192,6 +194,36 @@ The same placement field applies to skills, agents, Loops, automation, layouts, 
 servers, command groups, and command-palette commands and views. A placement for an absent profile is
 dormant: the extension remains valid, but CompozyOS does not publish that resource until the profile
 exists. The extension detail response lists dormant placements and provides the profile create action.
+
+### Session panels
+
+Declare a session panel in `resources.session_panels`. Subprocess extensions set it in their SDK
+definition, and `compozy extension build` writes a declaration like this.
+
+```toml
+[[resources.session_panels]]
+id = "activity"
+title = "Activity"
+icon = "activity"
+program = true
+default_size = "45%"
+
+[resources.session_panels.activation.annotation]
+namespace = "activity"
+kinds = ["tracked"]
+
+[resources.session_panels.source]
+tool = "ext__activity__panel_read"
+```
+
+`id`, `title`, `icon`, `activation.annotation.namespace`, `activation.annotation.kinds` and
+`source.tool` are required. The source must be a read-only tool owned by the extension.
+`program = true` selects a live Go or TypeScript provider and requires `view.provider`. Otherwise,
+the host reads the initial tree from the source tool. The default `kind` is `blocks`. The value
+`app` is reserved and is rejected by manifest validation. `default_size` supplies the initial size.
+
+See [Session Panels](/docs/extensions/session-panels) for SDK registration, block types and the icon
+registry.
 
 ## `[[profiles]]`
 

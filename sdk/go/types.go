@@ -36,7 +36,7 @@ const CapabilityProvideWatchSource = "loop.watch_source"
 // CapabilityProvideForgeProvider is the public forge integration surface.
 const CapabilityProvideForgeProvider = "forge.provider"
 
-// CapabilityProvideViewProvider is reserved for TypeScript programmable command-palette views.
+// CapabilityProvideViewProvider provides programmable palette views or session panels.
 const CapabilityProvideViewProvider = "view.provider"
 
 // ExtensionServiceMethodProvideTools is the runtime descriptor service method.

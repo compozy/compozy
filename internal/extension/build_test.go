@@ -86,7 +86,7 @@ func TestBuildBundle(t *testing.T) {
 		}
 	})
 
-	t.Run("Should reject programmable views built with the Go toolchain [UT-167]", func(t *testing.T) {
+	t.Run("Should publish a programmable view built with the Go toolchain [UT-167]", func(t *testing.T) {
 		t.Parallel()
 
 		dir := t.TempDir()
@@ -104,9 +104,12 @@ func TestBuildBundle(t *testing.T) {
 			BuildRequest{SourceDir: dir},
 			newBuildTestRunner(&payload),
 		)
-		const want = "views[0].program: view programs require a TypeScript extension this release"
-		if result != nil || err == nil || err.Error() != want {
-			t.Fatalf("buildBundle(program Go) = %#v, %v; want exact %q", result, err, want)
+		if err != nil {
+			t.Fatalf("buildBundle(program Go) error = %v", err)
+		}
+		views := result.Manifest.Resources.CmdPalette.Views
+		if len(views) != 1 || views[0].ID != "browser" || !views[0].Program {
+			t.Fatalf("built views = %#v, want programmable browser view", views)
 		}
 	})
 

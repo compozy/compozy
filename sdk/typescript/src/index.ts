@@ -59,7 +59,7 @@ export type {
   ExtensionToolContext,
   ExtensionToolHandler,
   ExtensionToolOptions,
-} from "./extension.js";
+} from "./extension-contract.js";
 export type {
   ExtensionWatchSourceContext,
   ExtensionWatchSourceHandler,
@@ -354,3 +354,11 @@ export type {
 export type { State as SessionState } from "./types.js";
 
 export * from "./heartbeat-source.js";
+export * from "./panel-blocks.js";
+export type {
+  PanelEvent,
+  PanelHandlers,
+  PanelOpenRequest,
+  PanelReadRequest,
+  PanelSession,
+} from "./session-panel.js";

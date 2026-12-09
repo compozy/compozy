@@ -341,8 +341,8 @@ A view provider owns the behavior behind a programmable command-palette view. St
 `registerReactViews`. The helper implements `view/open`, `view/event`, and `view/close` and adds
 `view.provider` to the generated manifest.
 
-Programmable views are TypeScript-only in this release. Building one with the Go SDK fails with
-`views[<index>].program: view programs require a TypeScript extension this release`.
+Go and TypeScript both support programmable session panels through the same view transport. See
+[Session Panels](/docs/extensions/session-panels) for the SDK builders and registration.
 
 Each attached client gets an isolated session. CompozyOS cancels superseded work through the
 handler's `AbortSignal`, closes the session when the palette, client, extension, or workspace goes

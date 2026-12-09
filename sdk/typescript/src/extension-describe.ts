@@ -96,6 +96,9 @@ export function buildExtensionDescribePayload(input: ExtensionDescribeInput): De
       agents: normalizeDescribeResourcePaths(input.definition.resources?.agents),
       automation: normalizeDescribeResourcePaths(input.definition.resources?.automation),
       layouts: normalizeDescribeResourcePaths(input.definition.resources?.layouts),
+      ...(input.definition.resources?.session_panels === undefined
+        ? {}
+        : { session_panels: structuredClone(input.definition.resources.session_panels) }),
       ...(input.definition.resources?.cmd_palette === undefined
         ? {}
         : { cmd_palette: structuredClone(input.definition.resources.cmd_palette) }),

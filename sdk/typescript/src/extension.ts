@@ -1,3 +1,4 @@
+import { ExtensionSessionPanels, type PanelHandlers } from "./session-panel.js";
 import {
   ExtensionHeartbeatSources,
   type HeartbeatSourceHandler,
@@ -53,6 +54,7 @@ import {
 import { callRegisteredTool, provideRegisteredTools } from "./extension-tool-dispatch.js";
 import {
   ExtensionProvideSurfaces,
+  assertRegistrationOpen,
   registerProvideSurface,
   type ProvideSurfaceRegistration,
 } from "./extension-provide-surface.js";
@@ -74,6 +76,7 @@ export class Extension {
   private readonly describeProcess: NonNullable<ExtensionOptions["describeProcess"]>;
   private readonly handlers = new Map<string, ExtensionHandler>();
   private readonly toolHandlers = new Map<string, RegisteredTool>();
+  private readonly panels = new ExtensionSessionPanels();
   private readonly heartbeatSources = new ExtensionHeartbeatSources();
   private readonly commandGroups: ExtensionCommandGroupSpec[] = [];
   private readonly watchSources = new ExtensionWatchSources({
@@ -144,7 +147,7 @@ export class Extension {
     method: string,
     handler: ExtensionHandler<TParams, TResult>
   ): this {
-    this.ensureRegistrationOpen();
+    this[assertRegistrationOpen]();
     const cleanMethod = method.trim();
     if (!cleanMethod) {
       throw new Error("method is required");
@@ -173,8 +176,15 @@ export class Extension {
     capability: string,
     registrations: readonly ProvideSurfaceRegistration[]
   ): this {
-    this.ensureRegistrationOpen();
+    this[assertRegistrationOpen]();
     this.provideSurfaces.register(this.definition, capability, registrations);
+    return this;
+  }
+
+  /** Registers the program for a panel declared in resources.session_panels. */
+  public sessionPanel(id: string, handlers: PanelHandlers): this {
+    this[assertRegistrationOpen]();
+    this.panels.register(this, id, handlers);
     return this;
   }
 
@@ -183,7 +193,7 @@ export class Extension {
     options: ExtensionToolOptions,
     toolHandler: ExtensionToolHandler<TInput>
   ): this {
-    this.ensureRegistrationOpen();
+    this[assertRegistrationOpen]();
     const cleanHandler = handler.trim();
     if (!cleanHandler) {
       throw new Error("tool handler is required");
@@ -208,7 +218,7 @@ export class Extension {
     options: ExtensionWatchSourceOptions,
     handler: ExtensionWatchSourceHandler<TSpec>
   ): this {
-    this.ensureRegistrationOpen();
+    this[assertRegistrationOpen]();
     this.watchSources.register(this.definition, kind, options, handler);
     return this;
   }
@@ -218,7 +228,7 @@ export class Extension {
     options: Omit<HeartbeatSourceKind, "kind">,
     handler: HeartbeatSourceHandler
   ): this {
-    this.ensureRegistrationOpen();
+    this[assertRegistrationOpen]();
     if (!this.heartbeatSources.hasHandlers() && this.handlers.has("heartbeat/source_poll"))
       throw new Error("heartbeat/source_poll is already registered");
     const first = !this.heartbeatSources.hasHandlers();
@@ -232,11 +242,11 @@ export class Extension {
     return this;
   }
   public commandGroup(path: string, summary: string): this {
-    this.ensureRegistrationOpen();
+    this[assertRegistrationOpen]();
     this.commandGroups.push({ path: path.trim(), summary: summary.trim() });
     return this;
   }
-  private ensureRegistrationOpen(): void {
+  public [assertRegistrationOpen](): void {
     if (this.initialized || this.startPromise || this.shutdownStarted) {
       throw new Error("extension registration is closed after start");
     }
@@ -487,14 +497,3 @@ export class Extension {
     this.bindMethod(TOOLS_CALL_METHOD);
   }
 }
-
-export type {
-  ExtensionContext,
-  ExtensionDescribeProcess,
-  ExtensionHandler,
-  ExtensionOptions,
-  ExtensionSession,
-  ExtensionToolContext,
-  ExtensionToolHandler,
-  ExtensionToolOptions,
-} from "./extension-contract.js";

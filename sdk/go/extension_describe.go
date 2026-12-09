@@ -69,12 +69,13 @@ func (e *Extension) Describe() (contracts.DescribePayload, error) {
 		Inputs:      inputs,
 		Profiles:    normalizeDescribeProfiles(e.definition.Profiles),
 		Resources: contracts.DescribeResources{
-			Skills:     normalizeDescribeResourcePaths(e.definition.Resources.Skills),
-			Loops:      normalizeDescribeResourcePaths(e.definition.Resources.Loops),
-			Agents:     normalizeDescribeResourcePaths(e.definition.Resources.Agents),
-			Automation: normalizeDescribeResourcePaths(e.definition.Resources.Automation),
-			Layouts:    normalizeDescribeResourcePaths(e.definition.Resources.Layouts),
-			CmdPalette: cloneCmdPaletteConfig(e.definition.Resources.CmdPalette),
+			Skills:        normalizeDescribeResourcePaths(e.definition.Resources.Skills),
+			Loops:         normalizeDescribeResourcePaths(e.definition.Resources.Loops),
+			Agents:        normalizeDescribeResourcePaths(e.definition.Resources.Agents),
+			Automation:    normalizeDescribeResourcePaths(e.definition.Resources.Automation),
+			Layouts:       normalizeDescribeResourcePaths(e.definition.Resources.Layouts),
+			CmdPalette:    cloneCmdPaletteConfig(e.definition.Resources.CmdPalette),
+			SessionPanels: cloneDescribeSessionPanels(e.definition.Resources.SessionPanels),
 		},
 		Subprocess: contracts.DescribeSubprocess{
 			Command: strings.TrimSpace(e.definition.Subprocess.Command),
@@ -163,6 +164,18 @@ func cmdPaletteViewIDs(config contracts.CmdPaletteConfig) []string {
 		ids = append(ids, id)
 	}
 	return ids
+}
+
+func cloneDescribeSessionPanels(value []contracts.SessionPanelManifest) []contracts.SessionPanelManifest {
+	cloned := slices.Clone(value)
+	for i := range cloned {
+		if cloned[i].Activation != nil {
+			activation := *cloned[i].Activation
+			activation.Annotation.Kinds = slices.Clone(activation.Annotation.Kinds)
+			cloned[i].Activation = &activation
+		}
+	}
+	return cloned
 }
 
 func cloneCmdPaletteConfig(value contracts.CmdPaletteConfig) contracts.CmdPaletteConfig {

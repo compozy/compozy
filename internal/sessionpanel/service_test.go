@@ -15,6 +15,8 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/sdk/go/contracts"
+	"github.com/compozy/compozy/sdk/go/panel"
 )
 
 func TestPanelTreeValidation(t *testing.T) {
@@ -55,6 +57,85 @@ func TestPanelTreeValidation(t *testing.T) {
 			t.Fatalf("decode error = %v", err)
 		}
 	})
+	t.Run("Should validate and diff a panel authored with the Go SDK [UT-052]", func(t *testing.T) {
+		t.Parallel()
+
+		previous := sdkPanelTree("Working")
+		next := sdkPanelTree("Waiting")
+		wire, err := json.Marshal(previous)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tree protocol.Panel
+		if err := json.Unmarshal(wire, &tree); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := validateTree(&tree, "swarm"); err != nil {
+			t.Fatal(err)
+		}
+		var found []string
+		walkPanel(&tree, func(block *protocol.PanelBlock) bool {
+			found = append(found, block.Type)
+			return true
+		})
+		slices.Sort(found)
+		expected := slices.Clone(blockTypes)
+		slices.Sort(expected)
+		if !slices.Equal(found, expected) {
+			t.Fatalf("builder block types = %v, want %v", found, expected)
+		}
+		ops, err := panel.Diff(previous, next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ops) != 1 || ops[0].Op != "replace" || ops[0].Path != "/header/state/word" ||
+			string(ops[0].Value) != `"Waiting"` {
+			t.Fatalf("Diff() = %#v, want one replacement of the header state word", ops)
+		}
+		patched, err := cmdpalette.ApplyPanelPatch(&tree, cmdpalette.ViewPatch{Ops: []cmdpalette.PatchOp{{
+			Op: ops[0].Op, Path: ops[0].Path, Value: ops[0].Value,
+		}}})
+		if err != nil || patched.Header.State.Word != "Waiting" {
+			t.Fatalf("ApplyPanelPatch() = %#v, %v, want Waiting", patched, err)
+		}
+	})
+}
+
+func sdkPanelTree(word string) contracts.Panel {
+	action := contracts.PanelAction{ID: "inspect", Label: "Inspect", Tool: "ext__swarm__inspect"}
+	return panel.New(
+		panel.Header(contracts.PanelBlock{Title: "Swarm", State: &contracts.PanelState{Word: word, Tone: "neutral"}}),
+		panel.Section(contracts.PanelBlock{Blocks: []contracts.PanelBlock{
+			panel.Tabs(panel.Tab("overview", "Overview")),
+		}}),
+		panel.Banner(contracts.PanelBlock{Text: "Working", Tone: "neutral"}),
+		panel.Split(contracts.PanelBlock{}),
+		panel.MetricGrid(
+			contracts.PanelBlock{Metrics: []contracts.PanelMetric{{Label: "Members", Value: json.RawMessage("2")}}},
+		),
+		panel.Progress(
+			contracts.PanelBlock{Segments: []contracts.PanelSegment{{Value: 1, Tone: "neutral", Label: "Done"}}},
+		),
+		panel.List(contracts.PanelBlock{Groups: []contracts.PanelRowGroup{{
+			Title: "Members", Count: 1, Rows: []contracts.PanelRow{{ID: "member", Title: "Member"}},
+		}}}),
+		panel.Feed("feed", contracts.PanelWindow{First: 1, Last: 1, Total: 1}, contracts.PanelItem{Key: "message-1"}),
+		panel.Timeline(contracts.PanelBlock{Range: &contracts.PanelRange{From: 0, To: 1}}),
+		panel.Graph(contracts.PanelBlock{Nodes: []contracts.PanelNode{{ID: "lead", Title: "Lead"}}}),
+		panel.MediaStrip(contracts.PanelBlock{Series: []contracts.PanelMediaSeries{{
+			ID: "captures", Title: "Captures", Items: []contracts.PanelMedia{{Asset: "capture.png"}},
+		}}}),
+		panel.Compare(contracts.PanelBlock{
+			Before: &contracts.PanelMedia{Asset: "before.png"}, After: &contracts.PanelMedia{Asset: "after.png"},
+		}),
+		panel.Text(contracts.PanelBlock{Spans: []contracts.PanelSpan{{Type: "text", Text: "Update"}}}),
+		panel.Form(contracts.PanelBlock{}),
+		panel.Action(contracts.PanelBlock{Action: &action}),
+		panel.Menu(contracts.PanelBlock{}),
+		panel.Composer(contracts.PanelBlock{Placeholder: "Add a note"}),
+		panel.Attention(contracts.PanelBlock{Sessions: []string{"sess_lead"}}),
+		panel.Empty(contracts.PanelBlock{Text: "No pending work"}),
+	)
 }
 
 func TestPanelProjection(t *testing.T) {

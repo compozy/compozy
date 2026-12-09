@@ -42,3 +42,10 @@ or composer fields and confirm the host's confirmation prompt. The daemon
 uses the binding from the requested revision and attributes the invocation to
 the operator, with the panel's session as the subject. On `action_stale`,
 refresh the panel before asking the operator to repeat the action.
+
+To author a panel, register its program with Go `Extension.SessionPanel` and
+the `sdk/go/panel` builders, or TypeScript `extension.sessionPanel` and
+`panelBlocks`. The React extension SDK exposes the same TypeScript builders.
+Declare `view/patch` when the program sends live frames. Reply to `resync`
+with the full tree using the event's update handle. See the site extension
+guide, **Session Panels**, for a complete activity panel.
