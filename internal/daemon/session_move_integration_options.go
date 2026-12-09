@@ -3,10 +3,20 @@
 package daemon
 
 import (
+	"time"
+
 	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/worktree"
 )
+
+// WithMoveFixtureClocks lets move deadlines advance independently of Cloud credentials.
+func WithMoveFixtureClocks(moveNow, cloudNow func() time.Time) Option {
+	return func(d *Daemon) {
+		d.now = moveNow
+		d.accountCloudNow = cloudNow
+	}
+}
 
 // WithMoveLoopbackHTTP permits an integration fixture's local Git origin.
 func WithMoveLoopbackHTTP() Option {

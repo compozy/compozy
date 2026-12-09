@@ -196,7 +196,7 @@ func moveFixtureProposalOutput(t *testing.T, lab moveDaemonLab, id, prompt strin
 		t.Fatalf("%q: HTTP %d %s %v", prompt, response.StatusCode, raw, err)
 	}
 	// The raw prompt stream omits the ACP tool result body. The transcript keeps the canonical result.
-	reply := lab.source.uds(t, http.MethodGet, controllerSessions+"/"+id+"/transcript", nil)
+	reply := lab.source.uds(t, http.MethodGet, moveFixtureTranscriptPath(lab.sourceWorkspace, id), nil)
 	reply.expect(t, http.StatusOK, "entries")
 	page := authJSON[contract.SessionTranscriptResponse](t, reply)
 	for _, entry := range page.Entries {
@@ -221,10 +221,10 @@ func readMoveFixtureProposal(t *testing.T, lab moveDaemonLab, id string) contrac
 	return *card
 }
 
-func waitMoveFixtureTranscript(t *testing.T, daemon daemonAccountFixture, id, text string) {
+func waitMoveFixtureTranscript(t *testing.T, daemon daemonAccountFixture, workspaceID, id, text string) {
 	t.Helper()
 	testutil.Eventually(t, "transcript contains "+text, 15*time.Second, func() bool {
-		reply := daemon.uds(t, http.MethodGet, controllerSessions+"/"+id+"/transcript", nil)
+		reply := daemon.uds(t, http.MethodGet, moveFixtureTranscriptPath(workspaceID, id), nil)
 		return reply.StatusCode == http.StatusOK && bytes.Contains(reply.body, []byte(text))
 	})
 }
@@ -251,7 +251,7 @@ func TestDaemonSessionMovePending(t *testing.T) {
 					t.Fatalf("cancelled move = %+v", status)
 				}
 				release()
-				waitMoveFixtureTranscript(t, lab.source, id, "Continuing on the source.")
+				waitMoveFixtureTranscript(t, lab.source, lab.sourceWorkspace, id, "Continuing on the source.")
 				continue
 			}
 			release()
@@ -279,7 +279,7 @@ func TestDaemonSessionMovePending(t *testing.T) {
 			t.Fatalf("queue human prompt: HTTP %d", response.StatusCode)
 		}
 		release()
-		waitMoveFixtureTranscript(t, lab.source, id, "Continuing on the source.")
+		waitMoveFixtureTranscript(t, lab.source, lab.sourceWorkspace, id, "Continuing on the source.")
 		reconnected, _ := bootMoveComputer(
 			t,
 			lab.cloud,
@@ -340,8 +340,8 @@ func TestDaemonSessionMoveAgentProposal(t *testing.T) {
 		request.RequestID = card.RequestID
 		accepted := startFixtureMove(t, lab.source, request)
 		moved := lab.wait(t, accepted.MoveID, "moved")
-		waitMoveFixtureTranscript(t, lab.target, moved.Target.SessionID, moveFixtureContinuation)
-		waitMoveFixtureTranscript(t, lab.source, id, "Moved to")
+		waitMoveFixtureTranscript(t, lab.target, lab.targetWorkspace, moved.Target.SessionID, moveFixtureContinuation)
+		waitMoveFixtureTranscript(t, lab.source, lab.sourceWorkspace, id, "Moved to")
 	})
 }
 
@@ -426,7 +426,7 @@ func TestDaemonSessionMoveReconfirmAndDismiss(t *testing.T) {
 		if dismissed.Status != "dismissed" {
 			t.Fatalf("dismiss response = %+v", dismissed)
 		}
-		waitMoveFixtureTranscript(t, lab.source, id, "Dismissed")
+		waitMoveFixtureTranscript(t, lab.source, lab.sourceWorkspace, id, "Dismissed")
 
 		id = lab.session(t, "Dismiss through native tool")
 		card = submitMoveFixtureProposal(t, lab, id)
@@ -457,7 +457,7 @@ func TestDaemonSessionMoveReconfirmAndDismiss(t *testing.T) {
 		reply.expect(t, http.StatusConflict, `"status":"confirmed"`)
 		controller.uds(t, http.MethodPost, move.StatusURL+"/cancel", nil).expect(t, http.StatusOK, "aborted")
 		release()
-		waitMoveFixtureTranscript(t, lab.source, id, "Dismissed")
+		waitMoveFixtureTranscript(t, lab.source, lab.sourceWorkspace, id, "Dismissed")
 	})
 }
 

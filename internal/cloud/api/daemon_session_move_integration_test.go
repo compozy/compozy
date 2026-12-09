@@ -104,8 +104,9 @@ func newMoveDaemonLab(
 		// Advancing move deadlines must not expire the bridge's credentials.
 		clock = clockwork.NewFakeClockAt(fixture.clock.Now())
 	}
+	clockOption := daemon.WithMoveFixtureClocks(clock.Now, fixture.clock.Now)
 	targetOptions := append(
-		[]daemon.Option{daemon.WithMoveLoopbackHTTP(), daemon.WithNow(clock.Now)},
+		[]daemon.Option{daemon.WithMoveLoopbackHTTP(), clockOption},
 		settings.daemonOptions...)
 	if wrap != nil {
 		targetOptions = append(targetOptions, daemon.WithRemoteTunnelMiddleware(wrap))
@@ -127,7 +128,7 @@ func newMoveDaemonLab(
 	sourceHome := filepath.Join(root, "source")
 	var sourceAccount *account.Service
 	sourceOptions := append([]daemon.Option{daemon.WithMoveLoopbackHTTP(),
-		daemon.WithNow(clock.Now),
+		clockOption,
 		daemon.WithAccountOptions(func(a *account.Service) { sourceAccount = a })}, settings.daemonOptions...)
 	if settings.sourceACP != nil {
 		settings.sourceACP(sourceHome)
@@ -190,6 +191,16 @@ func bootMoveComputer(
 ) (daemonAccountFixture, *daemonAccountKeyring) {
 	t.Helper()
 	boot.direct = true
+	edit := boot.edit
+	boot.edit = func(editor *config.OverlayEditor) error {
+		if err := editor.SetValue([]string{"model_catalog", "sources", "models_dev", "enabled"}, false); err != nil {
+			return err
+		}
+		if edit != nil {
+			return edit(editor)
+		}
+		return nil
+	}
 	binary := e2etest.BuildCompozyBinary(t)
 	boot.options = append(boot.options, daemon.WithCompozyExecutableResolver(func() (string, error) {
 		return binary, nil
@@ -203,7 +214,8 @@ func (lab moveDaemonLab) controller(
 ) (daemonAccountFixture, *daemonAccountKeyring) {
 	t.Helper()
 	host, keys := startMoveComputer(t, lab.cloud, home, false, daemonAccountBoot{
-		edit: movePhaseEdit(phaseTimeout), options: []daemon.Option{daemon.WithNow(lab.clock.Now)},
+		edit:    movePhaseEdit(phaseTimeout),
+		options: []daemon.Option{daemon.WithMoveFixtureClocks(lab.clock.Now, lab.cloud.clock.Now)},
 	})
 	linkSessionComputer(t, host)
 	for _, id := range []remoteproto.ComputerID{lab.sourceID, lab.targetID} {
@@ -557,10 +569,15 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 		}
 		lab.source.uds(t, http.MethodPost, fixtureMovePath+"/"+move.MoveID+"/cancel", nil).
 			expect(t, http.StatusConflict, "move_committed")
-		lab.source.uds(t, http.MethodGet, controllerSessions+"/"+id+"/transcript", nil).
+		lab.source.uds(t, http.MethodGet, moveFixtureTranscriptPath(lab.sourceWorkspace, id), nil).
 			expect(t, http.StatusOK, "transcript_marker.session_moved")
 		testutil.Eventually(t, "target receives the divider and continuation prompt", 12*time.Second, func() bool {
-			reply := lab.target.uds(t, http.MethodGet, controllerSessions+"/"+move.Target.SessionID+"/transcript", nil)
+			reply := lab.target.uds(
+				t,
+				http.MethodGet,
+				moveFixtureTranscriptPath(lab.targetWorkspace, move.Target.SessionID),
+				nil,
+			)
 			return reply.StatusCode == http.StatusOK &&
 				bytes.Contains(reply.body, []byte("transcript_marker.session_moved")) &&
 				bytes.Contains(reply.body, []byte("Check the moved changes first."))
@@ -631,7 +648,7 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 		lab.source.uds(t, http.MethodGet, controllerSessions+"/"+id, nil).expect(t, http.StatusOK, `"phase":"aborted"`)
 		testutil.Eventually(t, "source receives the deferred monitor wake after resume", 15*time.Second, func() bool {
 			items := readMoveMonitors(t, lab.source, lab.sourceWorkspace, id)
-			log := lab.source.uds(t, http.MethodGet, controllerSessions+"/"+id+"/transcript", nil)
+			log := lab.source.uds(t, http.MethodGet, moveFixtureTranscriptPath(lab.sourceWorkspace, id), nil)
 			return len(items) == 1 && items[0].Status == "fired" &&
 				bytes.Contains(log.body, []byte("Wake deferred by the move"))
 		})
@@ -1016,8 +1033,10 @@ func TestDaemonSessionMoveBundlePrerequisites(t *testing.T) {
 			}
 			close(release)
 			moved := lab.wait(t, started.MoveID, "moved")
-			lab.target.uds(t, http.MethodGet, controllerSessions+"/"+moved.Target.SessionID, nil).
-				expect(t, http.StatusOK, `"state":"active"`)
+			testutil.Eventually(t, "second attempt starts the target runtime", 15*time.Second, func() bool {
+				reply := lab.target.uds(t, http.MethodGet, controllerSessions+"/"+moved.Target.SessionID, nil)
+				return reply.StatusCode == http.StatusOK && bytes.Contains(reply.body, []byte(`"state":"active"`))
+			})
 			addAccountComputer(t, lab.target, lab.sourceID)
 			waitComputerRoute(t, lab.target, lab.sourceID, remoteproto.RouteDirect)
 			journal := readMovePeer(t, lab.target, lab.sourceID, started.MoveID)
@@ -1593,7 +1612,7 @@ func TestDaemonSessionMoveSourceDeadline(t *testing.T) {
 			keyring: keys,
 			direct:  true,
 			edit:    movePhaseEdit("1m"),
-			options: []daemon.Option{daemon.WithNow(lab.clock.Now)},
+			options: []daemon.Option{daemon.WithMoveFixtureClocks(lab.clock.Now, lab.cloud.clock.Now)},
 		})
 		for _, peer := range []remoteproto.ComputerID{lab.sourceID, lab.targetID} {
 			waitComputerRoute(t, replacement, peer, remoteproto.RouteDirect)
@@ -1692,10 +1711,14 @@ func assertMoveTargetHidden(t *testing.T, lab moveDaemonLab, id string) {
 	}
 }
 
+func moveFixtureTranscriptPath(workspaceID, sessionID string) string {
+	return "/api/workspaces/" + workspaceID + "/sessions/" + sessionID + "/transcript"
+}
+
 func assertMoveContinuationOnce(t *testing.T, lab moveDaemonLab, id string) {
 	t.Helper()
 	testutil.Eventually(t, "the target receives one continuation prompt", 15*time.Second, func() bool {
-		reply := lab.target.uds(t, http.MethodGet, controllerSessions+"/"+id+"/transcript", nil)
+		reply := lab.target.uds(t, http.MethodGet, moveFixtureTranscriptPath(lab.targetWorkspace, id), nil)
 		reply.expect(t, http.StatusOK, "")
 		count := 0
 		for _, entry := range authJSON[contract.SessionTranscriptResponse](t, reply).Entries {

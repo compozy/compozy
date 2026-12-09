@@ -134,14 +134,14 @@ func TestDaemonSessionMoveReturnChain(t *testing.T) {
 			first := startFixtureMove(t, lab.source, firstRequest)
 			waitMoveCleanup(t, lab.source, first.MoveID, "retained", "changed_after_move")
 			hopB := waitMoveControllerPhase(t, lab.source, first.MoveID, "moved").Target.SessionID
-			waitMoveIdle(t, lab.target, hopB, firstRequest.Message)
+			waitMoveIdle(t, lab.target, lab.targetWorkspace, hopB, firstRequest.Message)
 
 			bRequests := targetRequests.Load()
 			secondRequest := chainMoveRequest(string(lab.targetID), hopB, string(thirdID))
 			secondRequest.Message = "Continue the second hop."
 			second := startFixtureMove(t, lab.source, secondRequest)
 			hopC := waitMoveControllerPhase(t, lab.source, second.MoveID, "moved").Target.SessionID
-			waitMoveIdle(t, third, hopC, secondRequest.Message)
+			waitMoveIdle(t, third, thirdWorkspace, hopC, secondRequest.Message)
 			if targetRequests.Load() <= bRequests || thirdRequests.Load() == 0 {
 				t.Fatal("controller did not use the direct bridge to both peers for B to C")
 			}
@@ -204,10 +204,10 @@ func chainMoveRequest(source, id, target string) contract.StartComputerMoveReque
 	}
 }
 
-func waitMoveIdle(t *testing.T, host daemonAccountFixture, id, continuation string) {
+func waitMoveIdle(t *testing.T, host daemonAccountFixture, workspaceID, id, continuation string) {
 	t.Helper()
 	testutil.Eventually(t, "arrived session becomes eligible to move", 15*time.Second, func() bool {
-		transcript := host.uds(t, http.MethodGet, controllerSessions+"/"+id+"/transcript", nil)
+		transcript := host.uds(t, http.MethodGet, moveFixtureTranscriptPath(workspaceID, id), nil)
 		if transcript.StatusCode != http.StatusOK || !bytes.Contains(transcript.body, []byte(continuation)) {
 			return false
 		}

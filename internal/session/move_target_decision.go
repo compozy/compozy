@@ -111,7 +111,8 @@ func (s *MoveService) authorizeMoveActivation(
 func (s *MoveService) runMoveArrival(
 	parent context.Context, row *store.SessionMove, manifest *MoveManifest, resources *moveTargetResources,
 ) error {
-	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
+	// The signed activation is durable. The daemon owns the arrival work after the peer request ends.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(store.WithoutMutationCommitGuard(parent)))
 	defer cancel()
 	stop := context.AfterFunc(s.manager.fallbackLifecycleContext(), cancel)
 	defer stop()

@@ -23,7 +23,11 @@ func (d *Daemon) bootAccount(ctx context.Context, state *bootState, cleanup *boo
 	if !ok {
 		return nil
 	}
-	cloud, err := cloudclient.New(cloudclient.WithClock(d.now))
+	cloudNow := d.now
+	if d.accountCloudNow != nil {
+		cloudNow = d.accountCloudNow
+	}
+	cloud, err := cloudclient.New(cloudclient.WithClock(cloudNow))
 	if err != nil {
 		return fmt.Errorf("daemon: configure Compozy Cloud: %w", err)
 	}
