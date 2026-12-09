@@ -183,6 +183,19 @@
         }
     },
     {
+        "constant": "HostAPIMethodSessionsRead",
+        "wire": "sessions/read",
+        "family": "core",
+        "params": {
+            "name": "SessionTargetParams",
+            "value": "SessionTargetParams{}"
+        },
+        "result": {
+            "name": "SessionReadResult",
+            "value": "SessionReadResult{}"
+        }
+    },
+    {
         "constant": "HostAPIMethodSessionsSoulRefresh",
         "wire": "sessions/soul/refresh",
         "family": "core",

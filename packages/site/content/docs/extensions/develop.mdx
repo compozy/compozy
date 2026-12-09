@@ -467,6 +467,23 @@ It belongs to `task:read` and accepts the workspace, run ID, byte offset, and pa
 `eof`. Keep the same workspace and run while paging, and decode after joining bytes when the result
 is UTF-8 text.
 
+### Read one session's conversation
+
+Declare `sessions/read` to read the conversation of a known `session_id`. Pass `workspace_id`
+for the session's workspace. An extension bound to that workspace can omit the workspace ID.
+The host requires `session.read` and checks that the session belongs to the caller's profile
+and workspace. The TypeScript SDK exposes this call as `host.sessions.read(params)`.
+
+`SessionReadResult` includes the session ID, title, creation and last-update timestamps
+(`started_at` and `updated_at`), and `message_count` across the retained user and assistant
+transcript entries. The host selects the latest 12 entries and returns their visible text in
+transcript order. Entries without visible text contribute to the count. `has_older` indicates
+that older entries fall outside the window.
+
+The host redacts secrets before limiting the title to 256 UTF-8 bytes and each excerpt to
+1,024 UTF-8 bytes. Shortened text ends with `...[truncated]`. The result contains only
+top-level conversation text. Select the session IDs and assemble any digest in the extension.
+
 ### Loop run usage
 
 Declare `loops/usage` to read a run's measured `tokens_used` and, when `include_children` is true,

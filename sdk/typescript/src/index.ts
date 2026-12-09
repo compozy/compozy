@@ -266,6 +266,8 @@ export type {
   SessionPreStopPatch,
   SessionPreStopPayload,
   SessionPromptResult,
+  SessionReadMessage,
+  SessionReadResult,
   SessionSoulRefreshParams,
   SessionSoulRefreshRequest,
   SessionStatus,

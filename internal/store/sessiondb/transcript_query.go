@@ -121,6 +121,13 @@ func queryTranscriptPage(
 	if err != nil {
 		return transcript.Page{}, fmt.Errorf("store: query transcript page: %w", err)
 	}
+	if query.ConversationTail {
+		count, countErr := sqlcgen.New(tx).CountTranscriptConversationEntries(ctx)
+		if countErr != nil {
+			return transcript.Page{}, fmt.Errorf("store: count transcript conversation entries: %w", countErr)
+		}
+		page.MessageCount = int(count)
+	}
 	if len(entries) > query.Limit {
 		page.HasOlder = true
 		entries = entries[:query.Limit]
@@ -145,6 +152,9 @@ func queryMaterializedTranscriptPage(
 		return []transcript.Entry{}, nil
 	}
 	queries := sqlcgen.New(tx)
+	if query.ConversationTail {
+		return queryTranscriptConversationTail(ctx, queries, query.Limit+1)
+	}
 	if query.ThroughSequence != nil {
 		return queryInheritedTranscriptEntries(ctx, queries, query)
 	}
@@ -189,6 +199,28 @@ func queryMaterializedTranscriptPage(
 		)
 		if mapErr != nil {
 			return nil, mapErr
+		}
+		entries = append(entries, entry)
+	}
+	return entries, nil
+}
+
+func queryTranscriptConversationTail(
+	ctx context.Context, queries *sqlcgen.Queries, limit int,
+) ([]transcript.Entry, error) {
+	rows, err := queries.ListLatestTranscriptConversationEntries(ctx, int64(limit))
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]transcript.Entry, 0, len(rows))
+	for _, row := range rows {
+		entry, err := materializedTranscriptEntry(
+			ctx, queries,
+			projectedMessage{row.EntryKey, row.MessageJson, row.PartCount, row.Complete != 0},
+			row.StartSequence, row.UpdatedSequence, row.EventType, row.MarkerJson,
+		)
+		if err != nil {
+			return nil, err
 		}
 		entries = append(entries, entry)
 	}

@@ -79,6 +79,11 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Result: NamedType{Name: "SessionEvent", Value: []SessionEvent{}},
 	},
 	{
+		Method: HostAPIMethod("sessions/read"),
+		Params: NamedType{Name: "SessionTargetParams", Value: SessionTargetParams{}},
+		Result: NamedType{Name: "SessionReadResult", Value: SessionReadResult{}},
+	},
+	{
 		Method: HostAPIMethod("sessions/soul/refresh"),
 		Params: NamedType{Name: "SessionSoulRefreshParams", Value: SessionSoulRefreshParams{}},
 		Result: NamedType{Name: "AgentSoulPayload", Value: apicontract.AgentSoulPayload{}},

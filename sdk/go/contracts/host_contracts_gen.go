@@ -24,6 +24,7 @@ var HostAPISessionsArchiveContract = HostAPIMethodContract[SessionTargetParams, 
 var HostAPISessionsUnarchiveContract = HostAPIMethodContract[SessionTargetParams, SessionStatus]{Method: HostAPIMethodSessionsUnarchive}
 var HostAPISessionsStatusContract = HostAPIMethodContract[SessionTargetParams, SessionStatus]{Method: HostAPIMethodSessionsStatus}
 var HostAPISessionsEventsContract = HostAPIMethodContract[SessionEventsParams, []SessionEvent]{Method: HostAPIMethodSessionsEvents}
+var HostAPISessionsReadContract = HostAPIMethodContract[SessionTargetParams, SessionReadResult]{Method: HostAPIMethodSessionsRead}
 var HostAPISessionsSoulRefreshContract = HostAPIMethodContract[SessionSoulRefreshParams, AgentSoulPayload]{Method: HostAPIMethodSessionsSoulRefresh}
 var HostAPISessionsHealthGetContract = HostAPIMethodContract[SessionHealthGetParams, SessionHealthResponse]{Method: HostAPIMethodSessionsHealthGet}
 var HostAPISessionsStatusGetContract = HostAPIMethodContract[SessionStatusGetParams, SessionStatusResponse]{Method: HostAPIMethodSessionsStatusGet}

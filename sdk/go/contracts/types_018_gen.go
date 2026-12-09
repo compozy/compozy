@@ -253,6 +253,21 @@ type SessionQueueSummaryPayload struct {
 	Cap     int `json:"cap"`
 }
 
+type SessionReadMessage struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
+}
+
+type SessionReadResult struct {
+	SessionID    string               `json:"session_id"`
+	Title        string               `json:"title"`
+	StartedAt    time.Time            `json:"started_at"`
+	UpdatedAt    time.Time            `json:"updated_at"`
+	MessageCount int                  `json:"message_count"`
+	Messages     []SessionReadMessage `json:"messages"`
+	HasOlder     bool                 `json:"has_older"`
+}
+
 type SessionRuntimeClearParams struct {
 	WorkspaceID      string `json:"workspace_id"`
 	SessionID        string `json:"session_id"`
@@ -369,19 +384,4 @@ type SessionRuntimeRecoverySucceededPayload struct {
 	Generation      int64     `json:"generation"`
 	FailureKind     string    `json:"failure_kind,omitempty"`
 	FailureDetail   string    `json:"failure_detail,omitempty"`
-}
-
-type SessionRuntimeSelectionPayload struct {
-	Provider        string                    `json:"provider"`
-	Model           string                    `json:"model,omitempty"`
-	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
-	Speed           Speed                     `json:"speed,omitempty"`
-	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
-}
-
-type SessionRuntimeSetParams struct {
-	WorkspaceID      string                         `json:"workspace_id"`
-	SessionID        string                         `json:"session_id"`
-	Runtime          SessionRuntimeSelectionPayload `json:"runtime"`
-	ExpectedRevision *int64                         `json:"expected_revision"`
 }

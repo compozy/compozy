@@ -156,6 +156,23 @@ type SessionTargetParams struct {
 	SessionID   string `json:"session_id"`
 }
 
+// SessionReadResult is a bounded projection of one session's retained conversation.
+type SessionReadResult struct {
+	SessionID    string               `json:"session_id"`
+	Title        string               `json:"title"`
+	StartedAt    time.Time            `json:"started_at"`
+	UpdatedAt    time.Time            `json:"updated_at"`
+	MessageCount int                  `json:"message_count"`
+	Messages     []SessionReadMessage `json:"messages"`
+	HasOlder     bool                 `json:"has_older"`
+}
+
+// SessionReadMessage contains visible text from a user or assistant message.
+type SessionReadMessage struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
+}
+
 // SessionEventsParams filters persisted session events.
 type SessionEventsParams struct {
 	WorkspaceID string    `json:"workspace_id"`

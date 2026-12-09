@@ -28,6 +28,7 @@ var hostAPIProjectionDecisions = map[extensionprotocol.HostAPIMethod]projectionD
 	extensionprotocol.HostAPIMethodSessionsStop:          {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsStatus:        {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsEvents:        {Publish: true},
+	extensionprotocol.HostAPIMethodSessionsRead:          {Reason: "conversation excerpts are scoped to extensions"},
 	extensionprotocol.HostAPIMethodSessionsSoulRefresh:   {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsHealthGet:     {Publish: true},
 	extensionprotocol.HostAPIMethodSessionsStatusGet:     {Publish: true},

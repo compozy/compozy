@@ -120,6 +120,17 @@ WHERE message_json IS NOT NULL
 ORDER BY start_sequence DESC
 LIMIT sqlc.arg(row_limit);
 
+-- name: CountTranscriptConversationEntries :one
+SELECT COUNT(*) FROM transcript_entries
+WHERE kind IN ('user', 'assistant') AND message_json IS NOT NULL;
+
+-- name: ListLatestTranscriptConversationEntries :many
+SELECT entry_key, part_count, complete, message_json, start_sequence, updated_sequence, event_type, marker_json
+FROM transcript_entries
+WHERE kind IN ('user', 'assistant') AND message_json IS NOT NULL
+ORDER BY start_sequence DESC
+LIMIT sqlc.arg(row_limit);
+
 -- name: ListTranscriptSearchCandidates :many
 SELECT entry_key, part_count, complete, message_json, start_sequence, turn_id
 FROM transcript_entries

@@ -164,6 +164,17 @@ without deleting history. Only stopped sessions can be archived. `sessions/list`
 rows by default and accepts `archive` as `exclude`, `only`, or `include`. Archived sessions remain
 available through direct read methods, but must be unarchived before a prompt or resume operation.
 
+### Session conversation excerpt
+
+Declare `sessions/read` and pass one explicit `session_id` with `workspace_id`. An extension
+bound to the workspace can omit `workspace_id`. The method requires `session.read` and checks
+profile and workspace ownership. The result gives the redacted title, creation and last-update
+timestamps, the total retained user and assistant entry count, and visible text from the latest
+12 entries in transcript order. `has_older` marks entries outside that window. The title is
+capped at 256 UTF-8 bytes and each excerpt at 1,024 UTF-8 bytes after redaction. Tool payloads,
+reasoning and text nested under tool calls are excluded. Choose the session IDs and build the
+digest in the extension.
+
 ## Provide Surfaces
 
 Closed set, validated at build, install, and load.

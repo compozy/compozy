@@ -1,0 +1,24 @@
+---
+id: ET-extension-session-read
+area: ET
+title: Read one bounded, redacted session conversation from an extension
+persona: Ada
+journey: J-extension-distribution
+expected: An extension granted sessions/read receives a redacted excerpt of the requested session in its workspace and profile, with the full retained message count and bounded conversation text.
+entry_points: extension manifest permissions.requires, extension Host API sessions/read, TypeScript SDK host.sessions.read
+qa_status: pending
+---
+
+1. Create a session with more than 12 user and assistant entries. Give it a
+   credential-shaped title and include a credential-shaped value in a long message,
+   another in a tool result, and text inside a nested tool call.
+2. Call `sessions/read` with the session ID from an extension that declares the
+   method and holds `session.read`. Use the same workspace and profile. Repeat
+   after stopping the session.
+3. Verify the ID and timestamps, the full retained message count, and
+   `has_older: true`. Verify that the returned texts come from the latest
+   12 entries in transcript order. Verify that the title and excerpts are
+   redacted and within their byte limits, and that tool payloads and nested
+   tool text are absent.
+4. Verify that an empty session ID yields invalid params, an ID in a different
+   workspace or profile yields not found, and a caller without the grant is denied.

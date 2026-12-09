@@ -10,6 +10,18 @@ import (
 	"database/sql"
 )
 
+const countTranscriptConversationEntries = `-- name: CountTranscriptConversationEntries :one
+SELECT COUNT(*) FROM transcript_entries
+WHERE kind IN ('user', 'assistant') AND message_json IS NOT NULL
+`
+
+func (q *Queries) CountTranscriptConversationEntries(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countTranscriptConversationEntries)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countTranscriptEntriesThrough = `-- name: CountTranscriptEntriesThrough :one
 SELECT COUNT(*)
 FROM transcript_entries
@@ -291,6 +303,57 @@ func (q *Queries) ListEventsForTranscriptEntryAfter(ctx context.Context, arg Lis
 			&i.Content,
 			&i.Archived,
 			&i.Timestamp,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLatestTranscriptConversationEntries = `-- name: ListLatestTranscriptConversationEntries :many
+SELECT entry_key, part_count, complete, message_json, start_sequence, updated_sequence, event_type, marker_json
+FROM transcript_entries
+WHERE kind IN ('user', 'assistant') AND message_json IS NOT NULL
+ORDER BY start_sequence DESC
+LIMIT ?1
+`
+
+type ListLatestTranscriptConversationEntriesRow struct {
+	EntryKey        string         `json:"entry_key"`
+	PartCount       int64          `json:"part_count"`
+	Complete        int64          `json:"complete"`
+	MessageJson     sql.NullString `json:"message_json"`
+	StartSequence   int64          `json:"start_sequence"`
+	UpdatedSequence int64          `json:"updated_sequence"`
+	EventType       string         `json:"event_type"`
+	MarkerJson      sql.NullString `json:"marker_json"`
+}
+
+func (q *Queries) ListLatestTranscriptConversationEntries(ctx context.Context, rowLimit int64) ([]ListLatestTranscriptConversationEntriesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLatestTranscriptConversationEntries, rowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLatestTranscriptConversationEntriesRow{}
+	for rows.Next() {
+		var i ListLatestTranscriptConversationEntriesRow
+		if err := rows.Scan(
+			&i.EntryKey,
+			&i.PartCount,
+			&i.Complete,
+			&i.MessageJson,
+			&i.StartSequence,
+			&i.UpdatedSequence,
+			&i.EventType,
+			&i.MarkerJson,
 		); err != nil {
 			return nil, err
 		}

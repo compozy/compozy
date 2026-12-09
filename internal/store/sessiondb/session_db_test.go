@@ -2411,6 +2411,37 @@ func readInlineTranscriptFixture(t *testing.T, db *sql.DB) transcript.Page {
 }
 
 func TestSessionDBTranscriptProjection(t *testing.T) {
+	t.Run("Should count retained conversation entries before taking the latest window", func(t *testing.T) {
+		t.Parallel()
+		const sessionID = "sess-conversation-tail"
+		db := openTestSessionDB(t, sessionID)
+		events := []acp.AgentEvent{
+			{Type: acp.EventTypeUserMessage, TurnID: "turn-1", Text: "First question"},
+			{Type: acp.EventTypeAgentMessage, TurnID: "turn-1", Text: "First answer"},
+			{Type: acp.EventTypeDone, TurnID: "turn-1"},
+			{Type: acp.EventTypeUserMessage, TurnID: "turn-2", Text: "Second question"},
+			{Type: acp.EventTypeAgentMessage, TurnID: "turn-2", Text: "Second answer"},
+			{Type: acp.EventTypeDone, TurnID: "turn-2"},
+			{Type: acp.EventTypeSyntheticReentry, TurnID: "turn-3", Text: "System context"},
+		}
+		for _, event := range events {
+			event.SessionID = sessionID
+			if _, err := db.RecordPersisted(t.Context(), canonicalStoreEvent(t, event, "coder")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := db.TranscriptPage(t.Context(), transcript.PageQuery{Limit: 2, ConversationTail: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.MessageCount != 4 || !got.HasOlder || len(got.Entries) != 2 {
+			t.Fatalf("unexpected conversation window: %+v", got)
+		}
+		if transcript.UIMessageText(got.Entries[0].Message) != "Second question" ||
+			transcript.UIMessageText(got.Entries[1].Message) != "Second answer" {
+			t.Fatalf("unexpected conversation order: %+v", got.Entries)
+		}
+	})
 	t.Run("Should preserve an entry at the cut across a late tool update", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
