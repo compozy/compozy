@@ -10,8 +10,8 @@
         "@cloudflare/containers": "0.3.7"
     },
     "devDependencies": {
-        "@cloudflare/workers-types": "5.20260730.1",
+        "@cloudflare/workers-types": "5.20261207.1",
         "esbuild": "0.28.2",
-        "miniflare": "4.20260730.0"
+        "miniflare": "5.20261207.1"
     }
 }

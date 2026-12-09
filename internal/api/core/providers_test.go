@@ -781,6 +781,34 @@ func (s *activeProviderSettings) ActiveConfig(context.Context) (compozyconfig.Co
 func TestProviderInventoryEnabled(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should report live apply for the configured runtime provider", func(t *testing.T) {
+		t.Parallel()
+		cfg := providerAuthTestConfig(t)
+		provider := cfg.Providers["public"]
+		provider.RuntimeProvider = "claude"
+		cfg.Providers["public"] = provider
+		handlers := NewBaseHandlers(&BaseHandlerConfig{Config: cfg})
+		router := gin.New()
+		router.GET("/providers", handlers.ListProviders)
+		router.GET("/providers/:provider_id", handlers.GetProvider)
+
+		var inventory contract.ProviderListResponse
+		serveProviderJSON(t, router, "/providers", &inventory)
+		liveApply := map[string]contract.ProviderRuntimeLiveApply{}
+		for _, option := range inventory.Providers {
+			liveApply[option.Name] = option.RuntimeLiveApply
+		}
+		if liveApply["public"] != contract.ProviderRuntimeLiveApplyNextStep {
+			t.Fatalf("public live apply = %q, want next_step", liveApply["public"])
+		}
+
+		var detail contract.ProviderSummaryPayload
+		serveProviderJSON(t, router, "/providers/public", &detail)
+		if detail.RuntimeLiveApply != contract.ProviderRuntimeLiveApplyNextStep {
+			t.Fatalf("public detail live apply = %q, want next_step", detail.RuntimeLiveApply)
+		}
+	})
+
 	t.Run("Should list a disabled provider with enabled false next to enabled ones", func(t *testing.T) {
 		t.Parallel()
 		homePaths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())

@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { createMDX } from "fumadocs-mdx/next";
 import extensionsFeed from "../../catalog/v3/extensions.json" with { type: "json" };
 
-const withMDX = createMDX();
+const withMDX = createMDX({ macro: { include: ["**/docs-collection.ts"] } });
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 /** @type {import('next').NextConfig} */

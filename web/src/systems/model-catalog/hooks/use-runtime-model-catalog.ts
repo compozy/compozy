@@ -57,13 +57,20 @@ function describeCatalogError(error: unknown): string {
  */
 export function useRuntimeModelCatalog(
   providers: readonly RuntimeCatalogProvider[],
-  options: { enabled?: boolean; includeStale?: boolean; computerId?: ComputerId } = {}
+  options: {
+    enabled?: boolean;
+    includeStale?: boolean;
+    computerId?: ComputerId;
+    profile?: string;
+  } = {}
 ): RuntimeModelCatalog {
-  const { enabled = true, includeStale = true, computerId } = options;
-  const query = useQuery(allModelsListOptions({ view: "all", includeStale, enabled, computerId }));
-  const refreshMutation = useRefreshAllModels(computerId);
+  const { enabled = true, includeStale = true, computerId, profile } = options;
+  const query = useQuery(
+    allModelsListOptions({ view: "all", includeStale, enabled, computerId, profile })
+  );
+  const refreshMutation = useRefreshAllModels(computerId, profile);
   const { mutate: refreshAllModels } = refreshMutation;
-  const sourceStatus = useQuery(modelSourceStatusOptions(enabled, computerId));
+  const sourceStatus = useQuery(modelSourceStatusOptions(enabled, computerId, profile));
 
   // Without explicit memoization, React Compiler rebuilds these Map/array
   // projections on unrelated shell renders and wakes their consumers.
@@ -77,6 +84,7 @@ export function useRuntimeModelCatalog(
     enabled,
     missingAllowedProvider,
     computerId,
+    profile,
   });
 
   // A user-initiated refresh must re-run discovery: an unforced refresh is a no-op

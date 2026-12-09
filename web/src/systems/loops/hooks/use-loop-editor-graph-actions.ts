@@ -1,7 +1,7 @@
 import {
   addEdge,
-  applyEdgeChanges,
-  applyNodeChanges,
+  EdgeChangeset,
+  NodeChangeset,
   type Connection,
   type EdgeChange,
   type NodeChange,
@@ -46,7 +46,7 @@ export function useLoopEditorGraphActions({
     }
     if (rest.length > 0) {
       const positionsChanged = rest.some(change => change.type === "position");
-      actions.applyGraphNodes(applyNodeChanges(rest, nodes), positionsChanged, false);
+      actions.applyGraphNodes(new NodeChangeset(rest).applyTo(nodes), positionsChanged, false);
     }
     if (removals.length > 0) actions.deleteNodes(removals);
   };
@@ -61,12 +61,12 @@ export function useLoopEditorGraphActions({
       const edge = edges.find(candidate => candidate.id === change.id);
       return edge ? [edge] : [];
     });
+    let nextEdges = new EdgeChangeset(allowed).applyTo(edges);
     if (removedEdges.length === 0) {
-      actions.applyGraphEdges(applyEdgeChanges(allowed, edges), false);
+      actions.applyGraphEdges(nextEdges, false);
       return;
     }
     let nextNodes = nodes;
-    let nextEdges = applyEdgeChanges(allowed, edges);
     for (const edge of removedEdges) {
       nextNodes = removeRouteTargets(nextNodes, new Set([edge.target]), edge.source);
       nextEdges = reconcileRouteEdges(nextNodes, nextEdges, edge.source);

@@ -1,4 +1,5 @@
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+import type { ComputerId } from "@/lib/computer-scope";
 import { use, useEffect, useRef } from "react";
 import { useSelector } from "@xstate/store-react";
 import { toast } from "@compozy/ui";
@@ -7,8 +8,8 @@ import { isReasoningEffort, type RuntimeSpeed } from "@/lib/api-contract";
 
 import type { SessionPromptRuntimeSnapshot } from "../contexts/session-prompt-runtime-context-value";
 import {
-  SessionPromptRuntimeCapabilitiesContext,
   SessionPromptRuntimePersistenceContext,
+  SessionPromptRuntimeSessionContext,
 } from "../contexts/session-prompt-runtime-context-value";
 import type { SessionPromptRuntimeStore } from "../stores/session-prompt-runtime-store";
 import type { SessionRuntimeSelection, SessionRuntimePayload } from "../types";
@@ -34,11 +35,7 @@ import {
   type RuntimeSelectorValue,
   type RuntimeModelOption,
 } from "@/systems/runtime";
-import {
-  type SessionProviderOption,
-  useWorkspace,
-  workspaceProviderToOption,
-} from "@/systems/workspace";
+import { USER_SCOPE_SELECTOR, useWorkspace, workspaceProviderToOption } from "@/systems/workspace";
 
 /** Convert the requested selection to picker intent without inventing optional ACP values. */
 function runtimeValueFromSelection(
@@ -78,23 +75,33 @@ function snapshotFromSelection(
   };
 }
 
+/** Map a global provider registry entry to the shared runtime-selector contract. */
+function globalProviderToOption(provider: ProviderSummary): RuntimeProviderOption {
+  return {
+    id: provider.name,
+    name: provider.display_name?.trim() || provider.name,
+    ...(provider.runtime_strategy ? { runtime_strategy: provider.runtime_strategy } : {}),
+    ...(provider.runtime_live_apply ? { runtime_live_apply: provider.runtime_live_apply } : {}),
+  };
+}
+
 /**
- * Combine workspace provider availability with the profile inventory's auth and enabled state.
- * The workspace list is not profile-scoped, so the inventory marks a profile-disabled provider
- * there; a session still bound to a provider the workspace dropped gets it back, marked disabled.
- * The picker shows a disabled provider only as the current value and refuses new picks.
+ * Apply the provider inventory's auth and enabled state to the selector options.
+ * Keep the current provider visible if it is disabled and missing from the source list.
  */
-function runtimeProviderOptions(
-  providers: SessionProviderOption[] | undefined,
+function withProviderInventory(
+  baseOptions: RuntimeProviderOption[],
   globalProviders: ProviderSummary[] | undefined,
   selectedProvider: string
 ): RuntimeProviderOption[] {
   const inventory = new Map((globalProviders ?? []).map(provider => [provider.name, provider]));
-  const options: RuntimeProviderOption[] = (providers ?? []).map(provider => {
-    const summary = inventory.get(provider.name);
+  const options: RuntimeProviderOption[] = baseOptions.map(option => {
+    const summary = inventory.get(option.id);
     return {
-      ...workspaceProviderToOption(provider),
-      needs_auth: summary ? providerNeedsAuth(summary.auth_status?.state) : false,
+      ...option,
+      needs_auth: summary
+        ? providerNeedsAuth(summary.auth_status?.state)
+        : (option.needs_auth ?? false),
       ...(summary && !isProviderEnabled(summary) ? { disabled: true } : {}),
     };
   });
@@ -102,15 +109,39 @@ function runtimeProviderOptions(
   if (selected.length === 0 || options.some(option => option.id === selected)) return options;
   const disabled = inventory.get(selected);
   if (!disabled || isProviderEnabled(disabled)) return options;
-  return [
-    ...options,
-    {
-      id: disabled.name,
-      name: disabled.display_name?.trim() || disabled.name,
-      ...(disabled.runtime_strategy ? { runtime_strategy: disabled.runtime_strategy } : {}),
-      disabled: true,
+  return [...options, { ...globalProviderToOption(disabled), disabled: true }];
+}
+
+function useRuntimeProviderAvailability(
+  workspaceId: string,
+  canPrompt: boolean,
+  computerId: ComputerId,
+  selectedProvider: string,
+  profile: string | undefined
+) {
+  // User sessions use the provider inventory. Workspace detail accepts only projects.
+  const isUserScope = workspaceId === "" || workspaceId === USER_SCOPE_SELECTOR;
+  const workspace = useWorkspace(workspaceId, { enabled: canPrompt && !isUserScope, computerId });
+  const inventory = useProviders({ computerId, profile });
+  const globalProviders = inventory.data?.providers;
+  const baseOptions = isUserScope
+    ? (globalProviders ?? []).map(globalProviderToOption)
+    : (workspace.data?.providers ?? []).map(workspaceProviderToOption);
+  const availabilityError = describeProviderAvailabilityError(
+    isUserScope ? null : workspace.error,
+    inventory.error
+  );
+
+  return {
+    availabilityError,
+    inventoryReady: !inventory.isLoading && availabilityError === null,
+    providers: withProviderInventory(baseOptions, globalProviders, selectedProvider),
+    workspaceLoading: !isUserScope && workspace.isLoading,
+    onRetryProviders: () => {
+      if (!isUserScope) void workspace.refetch();
+      void inventory.refetch();
     },
-  ];
+  };
 }
 
 /**
@@ -120,22 +151,21 @@ function runtimeProviderOptions(
  */
 export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
   const computerId = useCurrentComputerId();
-  const runtimeCapabilities = use(SessionPromptRuntimeCapabilitiesContext);
+  const session = use(SessionPromptRuntimeSessionContext);
   const owner = use(AgentIdentityScopeContext);
   const persistDraft = use(SessionPromptRuntimePersistenceContext);
   const input = useSelector(store, snapshot => snapshot.context.input);
   const selectedValue = useSelector(store, snapshot => snapshot.context.selectedValue);
   const selectedSpeed = useSelector(store, snapshot => snapshot.context.selectedSpeed);
-  const runtimeSelection = useSetSessionRuntime(input.workspaceId, computerId);
+  const profile = userRuntimeProfile(input.workspaceId, session?.profile_name);
+  const runtimeSelection = useSetSessionRuntime(input.workspaceId, computerId, profile);
   const runtimeSelectionController = useRef<AbortController | null>(null);
   const queuedSelection = useRef<{ value: RuntimeSelectorValue; speed: RuntimeSpeed } | null>(null);
   const { applyNotice, setApplyTarget } = useRuntimeApplyNotice();
-  const workspace = useWorkspace(input.workspaceId, { enabled: input.canPrompt, computerId });
-  const globalProviders = useProviders({ computerId });
   const agents = useAgents(input.workspaceId, {
     enabled: input.canPrompt,
     computerId,
-    profile: owner.profile ?? undefined,
+    profile: profile ?? owner.profile ?? undefined,
   });
   const agent = agents.data?.find(candidate => candidate.name === input.agentName);
   const baseline = input.requestedRuntime ?? input.effectiveRuntime;
@@ -159,33 +189,27 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
     },
     []
   );
-  const providers = runtimeProviderOptions(
-    workspace.data?.providers,
-    globalProviders.data?.providers,
-    value.provider
-  );
+  const { providers, availabilityError, inventoryReady, workspaceLoading, onRetryProviders } =
+    useRuntimeProviderAvailability(
+      input.workspaceId,
+      input.canPrompt,
+      computerId,
+      value.provider,
+      profile
+    );
   const catalogProviders: RuntimeCatalogProvider[] = providers.flatMap(provider =>
     provider.disabled ? [] : [{ id: provider.id, needsAuth: provider.needs_auth }]
   );
-  const availabilityError = workspace.error
-    ? describeWorkspaceProvidersError(workspace.error)
-    : globalProviders.error
-      ? describeGlobalProvidersError(globalProviders.error)
-      : null;
   const catalog = useRuntimeModelCatalog(catalogProviders, {
     computerId,
-    enabled:
-      input.canPrompt &&
-      !globalProviders.isLoading &&
-      availabilityError === null &&
-      catalogProviders.length > 0,
+    profile,
+    enabled: input.canPrompt && inventoryReady && catalogProviders.length > 0,
   });
   const canSelectRuntime =
     input.canPrompt &&
     !runtimeSelection.isPending &&
-    !workspace.isLoading &&
-    !globalProviders.isLoading &&
-    availabilityError === null &&
+    !workspaceLoading &&
+    inventoryReady &&
     providers.length > 0;
 
   const persistRuntimeSelection = (nextValue: RuntimeSelectorValue, nextSpeed: RuntimeSpeed) => {
@@ -273,7 +297,7 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
       error: catalog.error,
       loaded: catalog.loaded,
       loading: catalog.loading,
-      models: sessionModelCapabilities(catalog.models, runtimeCapabilities),
+      models: sessionModelCapabilities(catalog.models, session?.runtime),
       providers,
       refresh: catalog.refresh,
       refreshError: catalog.refreshError,
@@ -282,10 +306,7 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
       stale: catalog.stale,
     },
     getRuntimeSnapshot: () => snapshotFromSelection(value, speed),
-    onRetryProviders: () => {
-      void workspace.refetch();
-      void globalProviders.refetch();
-    },
+    onRetryProviders,
     onRuntimeChange: (next: RuntimeSelectorValue, normalizedSpeed?: RuntimeSpeed) => {
       const nextSpeed = normalizedSpeed ?? speed;
       store.trigger.runtimeSelected({ value: next });
@@ -373,12 +394,20 @@ export function getSessionPromptRuntimeSnapshot(
   return snapshotFromSelection(value, speed);
 }
 
-function describeWorkspaceProvidersError(error: unknown): string {
-  if (error instanceof Error && error.message.trim().length > 0) return error.message;
-  return "Couldn't load workspace providers. Retry to choose a runtime.";
+function userRuntimeProfile(workspaceId: string, profileName?: string): string | undefined {
+  const profile = profileName?.trim();
+  if (workspaceId === USER_SCOPE_SELECTOR && profile && profile !== "default") return profile;
+  return undefined;
 }
 
-function describeGlobalProvidersError(error: unknown): string {
+function describeProviderAvailabilityError(
+  workspaceError: Error | null,
+  inventoryError: Error | null
+) {
+  const error = workspaceError || inventoryError;
+  if (!error) return null;
   if (error instanceof Error && error.message.trim().length > 0) return error.message;
-  return "Couldn't load provider authentication. Retry to choose a runtime.";
+  return workspaceError
+    ? "Couldn't load workspace providers. Retry to choose a runtime."
+    : "Couldn't load provider authentication. Retry to choose a runtime.";
 }

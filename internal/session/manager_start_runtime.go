@@ -41,6 +41,9 @@ func (m *Manager) resolveSessionRuntimeWithDefinition(
 	if spec.sessionType == SessionTypeTriage {
 		agentDef = applyTriageSessionPolicy(&runtimeConfig, spec, agentDef)
 	}
+	if strings.EqualFold(spec.runtimeMode, RuntimeModeVerdictOnly) {
+		agentDef = verdictOnlyAgentDef(agentDef)
+	}
 	resolved, err := m.resolveSessionAgentForStart(ctx, &runtimeConfig, spec, agentDef)
 	if err != nil {
 		return sessionStartRuntime{}, fmt.Errorf("session: resolve session agent %q: %w", spec.agentName, err)

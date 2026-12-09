@@ -17,7 +17,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { formatAbsoluteTime, toast } from "@compozy/ui";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 import { expectFetchRequest, mockJsonResponse } from "@/test/fetch-test-utils";
 import { allModelsListOptions, type ProviderModelPayload } from "@/systems/model-catalog";
@@ -4994,7 +4994,7 @@ describe("SessionList breadth and Group by", () => {
   const failing = new Set<string>();
   /** Session folders the daemon lists, by the workspace id in the request path. */
   const listedFolders = new Map<string, unknown[]>();
-  let fetcher: ReturnType<typeof vi.spyOn<typeof globalThis, "fetch">>;
+  let fetcher: MockInstance<typeof globalThis.fetch>;
   beforeEach(() => {
     failing.clear();
     listedFolders.clear();

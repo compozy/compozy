@@ -151,7 +151,7 @@ func Launch(ctx context.Context, cfg LaunchConfig) (*Process, error) {
 	}
 
 	runtime := resolveLaunchRuntime(cfg)
-	cmd, stdin, stdout, stderr, stderrPipeline, err := startManagedCommand(cfg)
+	cmd, stdin, stdout, stderr, stderrPipeline, err := startManagedCommand(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -254,6 +254,7 @@ func resolveLaunchRuntime(cfg LaunchConfig) launchRuntimeConfig {
 
 // startManagedCommand binds executable resolution, priority inheritance, and process ownership.
 func startManagedCommand(
+	ctx context.Context,
 	cfg LaunchConfig,
 ) (*exec.Cmd, io.WriteCloser, io.ReadCloser, *boundedBuffer, *stderrPipeline, error) {
 	environment := effectiveEnvironment(cfg.Env)
@@ -275,6 +276,9 @@ func startManagedCommand(
 	configureManagedCommand(cmd)
 	cmd.Dir = cfg.Dir
 	cmd.Env = environment
+	if err := applyWindowsBatchShaping(ctx, cmd); err != nil {
+		return nil, nil, nil, nil, nil, fmt.Errorf("subprocess: start %q: %w", cfg.Command, err)
+	}
 
 	stdout, stdoutWriter, err := os.Pipe()
 	if err != nil {
@@ -293,7 +297,13 @@ func startManagedCommand(
 	stderr := &boundedBuffer{limit: 128 * 1024}
 	stderrPipeline := newStderrPipeline(stderr, cfg.StderrSink, cfg.StderrTransform)
 	cmd.Stderr = stderrPipeline
-	if err := StartWithLaunchNiceness(resolveLaunchRuntime(cfg).logger, cfg.Niceness, cmd, cmd.Start); err != nil {
+	start := func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return cmd.Start()
+	}
+	if err := StartWithLaunchNiceness(resolveLaunchRuntime(cfg).logger, cfg.Niceness, cmd, start); err != nil {
 		return nil, nil, nil, nil, nil, errors.Join(
 			fmt.Errorf("subprocess: start %q: %w", cfg.Command, err),
 			closeCommandPipes(stdin, stdout, stdoutWriter),

@@ -19,6 +19,7 @@ const (
 	permissionHeartbeatRead   = "heartbeat.read"
 	permissionHeartbeatWrite  = "heartbeat.write"
 	permissionLoopRead        = "loop.read"
+	permissionSessionVerdict  = "session.verdict"
 	permissionSessionRead     = "session.read"
 	permissionSessionWrite    = "session.write"
 	permissionSoulRead        = "soul.read"
@@ -84,6 +85,8 @@ var consentByHostAPIMethod = map[string]string{
 	"logs/list":                  "logs.read",
 	"loops/usage":                permissionLoopRead,
 	"observe/health":             "observe.read",
+	"sessions/verdict":           permissionSessionVerdict,
+	"sessions/usage":             permissionSessionRead,
 	"sessions/create":            permissionSessionWrite,
 	"sessions/events":            permissionSessionRead,
 	"sessions/health/get":        permissionSessionRead,

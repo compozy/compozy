@@ -79,6 +79,7 @@ type SessionLineage struct {
 	Kind                LineageKind             `json:"kind,omitempty"`
 	OriginMessageID     string                  `json:"origin_message_id,omitempty"`
 	OriginAgentName     string                  `json:"origin_agent_name,omitempty"`
+	OriginInvocationID  string                  `json:"origin_invocation_id,omitempty"`
 	TTLExpiresAt        *time.Time              `json:"ttl_expires_at,omitempty"`
 	AutoStopOnParent    bool                    `json:"auto_stop_on_parent"`
 	NotifyCreator       bool                    `json:"notify_creator"`
@@ -113,6 +114,7 @@ func NormalizeSessionLineage(sessionID string, lineage *SessionLineage) *Session
 	normalized.Kind = LineageKind(strings.TrimSpace(string(normalized.Kind)))
 	normalized.OriginMessageID = strings.TrimSpace(normalized.OriginMessageID)
 	normalized.OriginAgentName = strings.TrimSpace(normalized.OriginAgentName)
+	normalized.OriginInvocationID = strings.TrimSpace(normalized.OriginInvocationID)
 	if normalized.TTLExpiresAt != nil {
 		normalized.TTLExpiresAt = new(normalized.TTLExpiresAt.UTC())
 	}

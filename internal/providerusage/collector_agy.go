@@ -30,6 +30,9 @@ const (
 	windowsPlatform    = "windows"
 	// The Code Assist backend serves quota only to Antigravity clients; the suffix names this reader.
 	agyUserAgent = "antigravity compozy-provider-usage"
+	// The Antigravity CLI meters its models on the daily Code Assist backend; the production
+	// host answers the same calls with a separate, untouched quota and model catalog.
+	agyBaseURL = "https://daily-cloudcode-pa.googleapis.com"
 )
 
 type AgyOption func(*AgyCollector)
@@ -46,7 +49,7 @@ var _ Collector = (*AgyCollector)(nil)
 
 func NewAgyCollector(options []CollectorOption, agyOptions ...AgyOption) *AgyCollector {
 	c := &AgyCollector{
-		collectorHTTP: newCollectorHTTP("https://cloudcode-pa.googleapis.com", options),
+		collectorHTTP: newCollectorHTTP(agyBaseURL, options),
 		keychain:      defaultAgyKeychain(),
 		platform:      runtime.GOOS,
 	}
@@ -296,10 +299,14 @@ func (resp agyAvailableModelsResponse) geminiWindows() ([]Window, error) {
 		if model.Disabled || model.IsInternal || !isAgyGeminiModel(modelID, model) {
 			continue
 		}
-		if model.QuotaInfo == nil || model.QuotaInfo.Remaining == nil {
+		if model.QuotaInfo == nil {
 			continue
 		}
-		remaining := *model.QuotaInfo.Remaining
+		fraction, ok := agyRemainingFraction(model.QuotaInfo.Remaining, model.QuotaInfo.Reset)
+		if !ok {
+			continue
+		}
+		remaining := *fraction
 		if !validCollectorPercent(remaining) || remaining > 1 {
 			sawMalformed = true
 			continue
@@ -403,89 +410,4 @@ func mergeAgyWindows(summaryWindows, geminiWindows []Window) []Window {
 	}
 	sortAgyWindows(merged)
 	return merged
-}
-
-type agyQuotaBucket struct {
-	ID        string   `json:"bucketId"`
-	Name      string   `json:"displayName"`
-	Window    string   `json:"window"`
-	Remaining *float64 `json:"remainingFraction"`
-	Disabled  bool     `json:"disabled"`
-	Reset     string   `json:"resetTime"`
-}
-
-type agyQuotaSummary struct {
-	Buckets []agyQuotaBucket `json:"buckets"`
-	Groups  []struct {
-		Name    string           `json:"displayName"`
-		Buckets []agyQuotaBucket `json:"buckets"`
-	} `json:"groups"`
-}
-
-// windows maps each enabled bucket to one window; grouped buckets carry their group's name.
-func (summary agyQuotaSummary) windows() ([]Window, error) {
-	var result []Window
-	seen := map[string]struct{}{}
-	add := func(group string, bucket agyQuotaBucket) error {
-		if bucket.Disabled {
-			return nil
-		}
-		window, err := agyWindow(group, bucket)
-		if err != nil {
-			return err
-		}
-		if _, duplicate := seen[window.ID]; duplicate {
-			return NewUsageError(ErrorCodeParseError, agyLabel)
-		}
-		seen[window.ID] = struct{}{}
-		result = append(result, window)
-		return nil
-	}
-	for _, bucket := range summary.Buckets {
-		if err := add("", bucket); err != nil {
-			return nil, err
-		}
-	}
-	for _, group := range summary.Groups {
-		for _, bucket := range group.Buckets {
-			if err := add(group.Name, bucket); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if len(result) == 0 {
-		return nil, NewUsageError(ErrorCodeParseError, agyLabel)
-	}
-	sortAgyWindows(result)
-	return result, nil
-}
-
-func agyWindow(group string, bucket agyQuotaBucket) (Window, error) {
-	slug := strings.Trim(collectorModelSlug.ReplaceAllString(strings.ToLower(bucket.ID), "-"), "-")
-	if slug == "" {
-		return Window{}, NewUsageError(ErrorCodeParseError, agyLabel)
-	}
-	// Known durations use the shared Session/Daily/Weekly labels; others keep the provider's name.
-	window := Window{Kind: WindowKindOther, Label: cmp.Or(bucket.Name, bucket.ID)}
-	if seconds, ok := agyWindowSeconds[strings.ToLower(bucket.Window)]; ok {
-		window = collectorWindow(seconds)
-	}
-	window.ID = "bucket:" + slug
-	window.ResetsAt = collectorReset(bucket.Reset)
-	if group != "" {
-		window.Label = group + " · " + window.Label
-	}
-	if bucket.Remaining == nil || !validCollectorPercent(*bucket.Remaining) || *bucket.Remaining > 1 {
-		return Window{}, NewUsageError(ErrorCodeParseError, agyLabel)
-	}
-	window.UsedPercent = new((1 - *bucket.Remaining) * 100)
-	return window, nil
-}
-
-var agyWindowSeconds = map[string]int64{
-	"5h":                     18000,
-	string(WindowKindDaily):  86400,
-	"1d":                     86400,
-	string(WindowKindWeekly): 604800,
-	"7d":                     604800,
 }

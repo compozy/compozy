@@ -19,8 +19,16 @@ const (
 	resumeValidationCheckAgent      = "agent"
 	resumeValidationCheckEventStore = "event_store"
 	resumeStopDetailAgentCrashed    = "daemon crashed while session active"
-	resumeStopDetailStartIncomplete = "start did not complete"
+	resumeStopDetailStartIncomplete = resumeStopDetailStartIncompleteText
 )
+
+// ResumeStopDetailStartIncomplete is the stop detail boot reconciliation writes
+// for a session whose start never completed. A daemon that repairs such a
+// session can recognize the outcome by this detail, so the repair does not have
+// to preserve the pre-recovery interruption state.
+const ResumeStopDetailStartIncomplete = resumeStopDetailStartIncompleteText
+
+const resumeStopDetailStartIncompleteText = "start did not complete"
 
 var errResumeRepairContextRequired = errors.New("session: resume repair context is required")
 

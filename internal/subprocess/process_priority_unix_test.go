@@ -21,7 +21,7 @@ func TestLaunchAppliesNiceness(t *testing.T) {
 		if runtime.GOOS != "linux" {
 			t.Skip("before-exec priority is Linux-specific")
 		}
-		cmd, stdin, stdout, _, _, err := startManagedCommand(LaunchConfig{
+		cmd, stdin, stdout, _, _, err := startManagedCommand(t.Context(), LaunchConfig{
 			Command: "sh", Args: []string{"-c", `ps -o ni= -p $$; sh -c 'ps -o ni= -p $$'`}, Niceness: 19,
 		})
 		if err != nil {
