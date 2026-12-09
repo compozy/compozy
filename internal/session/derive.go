@@ -162,9 +162,21 @@ func (m *Manager) deriveSession(ctx context.Context, spec deriveSpec) (_ DeriveR
 	}
 	defer endReservation()
 
+	return m.commitDerivedSession(ctx, spec, derivations, snapshot.sealedMove, &prepared, release, &timing)
+}
+
+func (m *Manager) commitDerivedSession(
+	ctx context.Context,
+	spec deriveSpec,
+	derivations store.SessionDerivationStore,
+	sealedMove *store.SessionMove,
+	prepared *preparedDerive,
+	release func(),
+	timing *deriveTiming,
+) (_ DeriveResult, retErr error) {
 	var childCommitted bool
-	if snapshot.sealedMove != nil {
-		rollback, err := m.prepareMovedForkCheckout(ctx, snapshot.sealedMove, &prepared)
+	if sealedMove != nil {
+		rollback, err := m.prepareMovedForkCheckout(ctx, sealedMove, prepared)
 		if err != nil {
 			return DeriveResult{}, err
 		}
@@ -200,7 +212,7 @@ func (m *Manager) deriveSession(ctx context.Context, spec deriveSpec) (_ DeriveR
 	}
 	childCommitted = true
 	release()
-	return m.finishDerivedChild(ctx, spec, child, &prepared)
+	return m.finishDerivedChild(ctx, spec, child, prepared)
 }
 
 func (m *Manager) finishDerivedChild(

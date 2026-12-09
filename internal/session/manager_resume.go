@@ -55,13 +55,7 @@ func (m *Manager) resume(ctx context.Context, id string, mode resumeMode) (resum
 		return nil, err
 	}
 	admissionCtx := ctx
-	operation := moveWrite
-	if mode != resumeAndDispatch {
-		operation = moveRestart
-	} else if ctx.Value(moveHumanPromptContextKey{}) == target {
-		operation = moveHumanPrompt
-	}
-	ctx, releaseMove, err := m.guardMove(ctx, target, operation)
+	ctx, releaseMove, err := m.guardMove(ctx, target, resumeMoveOperation(ctx, target, mode))
 	if err != nil {
 		return nil, err
 	}
@@ -114,6 +108,16 @@ func (m *Manager) resume(ctx context.Context, id string, mode resumeMode) (resum
 		return nil, err
 	}
 	return m.resumeSession(ctx, target, mode)
+}
+
+func resumeMoveOperation(ctx context.Context, target string, mode resumeMode) moveOperation {
+	if mode != resumeAndDispatch {
+		return moveRestart
+	}
+	if ctx.Value(moveHumanPromptContextKey{}) == target {
+		return moveHumanPrompt
+	}
+	return moveWrite
 }
 
 func (m *Manager) afterSessionResumed(ctx context.Context, id string) {

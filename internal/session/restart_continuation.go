@@ -259,14 +259,20 @@ func (m *Manager) ResumeInterruptedSession(ctx context.Context, id string) (bool
 	if err != nil || !found {
 		return false, err
 	}
-	reason, err := m.restartSkipReason(ctx, &meta, checkpoint)
+	return m.resumeRestartCheckpoint(ctx, id, &meta, checkpoint)
+}
+
+func (m *Manager) resumeRestartCheckpoint(
+	ctx context.Context, id string, meta *store.SessionMeta, checkpoint store.SessionRestartCheckpoint,
+) (bool, error) {
+	reason, err := m.restartSkipReason(ctx, meta, checkpoint)
 	if err != nil {
 		return false, err
 	}
 	if reason != "" {
-		return false, m.skipRestartContinuation(ctx, &meta, checkpoint, reason)
+		return false, m.skipRestartContinuation(ctx, meta, checkpoint, reason)
 	}
-	if err := m.appendRestartEvent(ctx, &meta, restartAttemptEvent, checkpoint, ""); err != nil {
+	if err := m.appendRestartEvent(ctx, meta, restartAttemptEvent, checkpoint, ""); err != nil {
 		return false, err
 	}
 	active, err := m.resume(ctx, id, resumeWithoutDispatch)

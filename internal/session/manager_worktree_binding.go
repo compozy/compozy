@@ -67,13 +67,7 @@ func (m *Manager) ChangeWorktreeBinding(ctx context.Context, id, ref string, exp
 	if err := m.recoverActiveWorktreeBinding(ctx, target, &meta); err != nil {
 		return nil, err
 	}
-	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, id); err != nil {
-		return nil, err
-	}
-	if expected != nil && *expected != meta.WorktreeIDValue() {
-		return nil, store.ErrSessionWorktreeConflict
-	}
-	if err := m.requireWorktreeBindingIdle(ctx, id); err != nil {
+	if err := m.validateWorktreeBindingChange(ctx, id, &meta, expected); err != nil {
 		return nil, err
 	}
 	cwd, worktreeID, release, err := m.prepareWorktreeBindingDestination(ctx, &meta, ref)
@@ -96,6 +90,18 @@ func (m *Manager) ChangeWorktreeBinding(ctx context.Context, id, ref string, exp
 		changed, previous = info, meta.WorktreeIDValue()
 	}
 	return info, err
+}
+
+func (m *Manager) validateWorktreeBindingChange(
+	ctx context.Context, id string, meta *store.SessionMeta, expected *string,
+) error {
+	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, id); err != nil {
+		return err
+	}
+	if expected != nil && *expected != meta.WorktreeIDValue() {
+		return store.ErrSessionWorktreeConflict
+	}
+	return m.requireWorktreeBindingIdle(ctx, id)
 }
 
 func (m *Manager) reserveWorktreeBindingCheckouts(workspaceID string, ids ...string) (func(), error) {

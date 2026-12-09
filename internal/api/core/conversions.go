@@ -23,18 +23,16 @@ func SessionPayloadFromInfo(info *session.Info) contract.SessionPayload {
 }
 
 func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.SessionPayload {
-	scope := workspaceScopeValue
-	if info != nil && info.WorkspaceID == "" {
-		scope = userScopeValue
-	}
-	payload := contract.SessionPayload{
-		Scope: scope}
 	if info == nil {
-		return payload
+		return contract.SessionPayload{Scope: workspaceScopeValue}
+	}
+	scope := workspaceScopeValue
+	if info.WorkspaceID == "" {
+		scope = userScopeValue
 	}
 
 	ref := workref.NewPath(info.WorkspaceID, info.Workspace)
-	payload = contract.SessionPayload{
+	payload := contract.SessionPayload{
 		ComputerMove:              computerMovePayload(info.ComputerMove),
 		ComputerMoveRequest:       computerMoveRequestPayload(info.ComputerMoveRequest),
 		SupportsSourceReplacement: true,
