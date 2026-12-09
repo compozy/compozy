@@ -19,6 +19,7 @@ import {
   MCPServersManagementDialogs,
   SettingsPageFrame,
   useSettingsTopbar,
+  type MCPAuthNoticeTarget,
 } from "@/systems/settings";
 
 type MCPScopeLane = "user" | "workspace";
@@ -30,8 +31,8 @@ type MCPScopeLane = "user" | "workspace";
  * (or the acting profile) versus one project; rows still act on the scope the daemon returned them
  * from, never on the lane selected here.
  */
-export function MCPSettingsPage() {
-  const page = useSettingsMCPPage();
+export function MCPSettingsPage({ mcpAuthTarget }: { mcpAuthTarget?: MCPAuthNoticeTarget } = {}) {
+  const page = useSettingsMCPPage(mcpAuthTarget);
   useSettingsTopbar({
     actions: (
       <Button

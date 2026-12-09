@@ -58,6 +58,7 @@ export type {
   SessionAttentionEventPayload,
   SessionAttentionSummary,
   OperatorNotificationEventPayload,
+  MCPAuthGrantRejectedEventPayload,
   SessionCatalogEventPayload,
   SessionCommandPayload,
   SessionCommandsResponse,

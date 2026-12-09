@@ -1,4 +1,5 @@
 // Invariant: Settings actions select the daemon-returned MCP owner and scope, even when names repeat;
+// a sign-in notice opens the page on its exact server (name, owner and scope) with Reauthorize;
 // runtime groups, approval and copy act on the daemon's runtime inventory and approval digests.
 // Owner: the MCP Settings page; no existing route suite exercises this composition.
 // Canonical suite: this file. HTTP is mocked; routing, query state, controllers and editors run normally.
@@ -36,6 +37,7 @@ import type { RuntimeMCPSnapshot } from "@/systems/settings/types";
 import { resetSettingsRestartStore } from "@/systems/settings/stores/use-settings-restart-store";
 import {
   mcpServerRowTestId,
+  type MCPAuthNoticeTarget,
   type SettingsMCPServerEntry,
   type SettingsMCPServerRequest,
 } from "@/systems/settings";
@@ -69,7 +71,10 @@ afterEach(() => {
   server.resetHandlers();
   resetSettingsRestartStore();
 });
-function renderSettings({ profile }: { profile?: string } = {}) {
+function renderSettings({
+  profile,
+  mcpAuthTarget,
+}: { profile?: string; mcpAuthTarget?: MCPAuthNoticeTarget } = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -79,7 +84,7 @@ function renderSettings({ profile }: { profile?: string } = {}) {
       <ProfilePin profile={profile}>
         <TopbarSlotProvider>
           <Topbar title="Settings" />
-          <MCPSettingsPage />
+          <MCPSettingsPage mcpAuthTarget={mcpAuthTarget} />
         </TopbarSlotProvider>
       </ProfilePin>
     ),
@@ -101,6 +106,39 @@ async function openSettings() {
 }
 
 describe("MCP Settings page", () => {
+  it("Should open a sign-in notice on its exact server, not its same-name sibling", async () => {
+    const extension = definitions[1]!;
+    definitions[1] = {
+      ...extension,
+      auth_status: {
+        ...extension.auth_status!,
+        last_refresh_failure: {
+          attempts: 1,
+          class: "grant_rejected",
+          grant_rejected: true,
+          http_status: 400,
+          oauth_error: "invalid_grant",
+          occurred_at: "2026-12-09T12:00:00Z",
+        },
+      },
+    };
+    renderSettings({
+      mcpAuthTarget: { server_name: "github", owner: "extension:github", scope: "user" },
+    });
+
+    const selected = await screen.findByRole("button", { name: "Select github from github" });
+    await waitFor(() => expect(selected).toHaveAttribute("aria-current", "true"));
+    expect(screen.getByRole("button", { name: "Select github" })).not.toHaveAttribute(
+      "aria-current"
+    );
+    expect(screen.getByLabelText("Search MCP servers")).toHaveValue("github");
+    expect(
+      within(screen.getByTestId(mcpServerRowTestId(definitions[1]!))).getByRole("button", {
+        name: "Reauthorize github from github",
+      })
+    ).toBeVisible();
+  });
+
   it("Should turn off only the selected owner and show the saved state", async () => {
     const user = userEvent.setup();
     const writes: Array<{ owner: string | null; enabled: boolean }> = [];

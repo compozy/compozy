@@ -18,6 +18,11 @@ export type OperatorNotificationEventPayload = Extract<
   SessionCatalogStreamPayload,
   { notification_id: string }
 >;
+/** A provider ended an MCP sign-in (#2141): live-only, the bell keeps the durable occurrence. */
+export type MCPAuthGrantRejectedEventPayload = Extract<
+  SessionCatalogStreamPayload,
+  { occurrence_id: string }
+>;
 export type SessionsQuery = OperationQuery<"listSessions"> & {
   /** `_dx.md`: hides always-on main sessions from rows, cards and counts. */
   exclude_instance_main?: boolean;

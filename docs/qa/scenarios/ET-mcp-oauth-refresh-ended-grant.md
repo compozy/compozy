@@ -37,13 +37,13 @@ story: As a builder whose remote MCP provider caps a sign-in at a fixed lifetime
 
 ## Operator notice (#2141)
 
-1. Connect the desktop with attention notifications enabled and no agent session running. Trigger a background renewal that receives `400 invalid_grant`. Expect one unread bell item and one desktop notification naming the server, owner, HTTP status, and OAuth code. Check that the provider's description and the token are absent.
-2. Read auth status repeatedly and reconnect the desktop. Expect no second notification. Restart the daemon with the item unread. Expect the same bell item and `last_refresh_failure`, with no notification replay. Acknowledge the item and restart again. Expect it to stay read.
-3. Use each notice affordance to open the affected server in **Settings → MCP servers**. Verify **Reauthorize** is available. Use the same server name in two scopes and check the notice opens the rejected grant's scope and owner.
-4. Complete a new sign-in. Expect the previous notice to clear. Reject the new grant and expect a new bell item and desktop notification. Log out and check that the bell item and status reason clear.
-5. Repeat for a muted workspace. Expect `needs_login` and the rejection reason in Settings, with neither notice. Repeat with `503 server_error` in an unmuted workspace and check that retries continue without a notice.
+1. Connect the desktop with attention notifications enabled and no agent session running. Trigger a background renewal that receives `400 invalid_grant`. Expect one unread bell item under **Needs you**: title "{server} sign-in ended", line "Sign in again · HTTP 400 invalid_grant", the unplugged warning mark and its time. With the app in front, expect one toast with the same title and "The provider ended this sign-in (HTTP 400 invalid_grant). Sign in again."; an extension-owned server adds "From {extension}". With the app in the background, expect one system notification with the same words. Check that the provider's description and the token are absent from every channel.
+2. Read auth status repeatedly and reconnect the desktop. Expect no second toast or system notification. Restart the daemon with the item unread. Expect the same bell item and `last_refresh_failure`, with no notification replay. Acknowledge the item with its check button and restart again. Expect it to stay read.
+3. Select the bell row. Expect the bell to close and Settings → MCP servers to open with the search set to the server name and the exact row selected (selection strip shown), with **Reauthorize** on the row. Repeat from the toast and from the system notification. Add the same server name in another scope or owner (for example a manual server beside an extension server), reject one grant, and check that the notice selects the rejected grant's owner and scope, not its sibling. For a workspace grant, expect the **Project** lane on that project.
+4. Complete a new sign-in. Expect the previous bell item to clear. Reject the new grant and expect a new bell item and one new notification. Log out and check that the bell item and status reason clear.
+5. Repeat for a muted workspace. Expect `needs_login` and the rejection reason in Settings, with no bell item, toast, sound or system notification. Repeat with `503 server_error` in an unmuted workspace and check that retries continue without a notice.
 
-The desktop and Settings walkthrough is pending the frontend changes for #2141.
+Web coverage: bell row mapping (`use-os-attention`), stream routing (`use-session-catalog-streams`), once-per-occurrence and mute policy (`attention-delivery`), row selection target (`use-menubar-attention-selection`) and Settings row selection (`-mcp-settings-page`). Stories: `AttentionBellContract/McpSignInEnded`, `AttentionToast/McpSignInEnded`, `McpServers/SignInNoticeTarget`.
 
 ## QA run 2026-12-02 (PR #2140, head 6eaea6eea)
 
