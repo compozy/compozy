@@ -642,7 +642,9 @@ jobs:
           CGO_ENABLED: 0
 
       - name: Verify Windows managed stdout lifetime and batch launch quoting
-        run: gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 --jsonfile .tmp/gotest-json/gotest-windows-3.json --packages "./internal/subprocess" -- -run '^(TestProcessStdoutLifetime|TestWindowsBatchLaunchPreservesQuotedArguments|TestWindowsBatchLaunchProtectsCmdMetacharacters|TestWindowsBatchLaunchDeliversExactChildArgv|TestWindowsBatchLaunchDeliversMultipleArgumentsVerbatim)$' -count=1
+        run: >-
+          gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 --jsonfile .tmp/gotest-json/gotest-windows-3.json
+          --packages "./internal/subprocess" -- -run '^(TestProcessStdoutLifetime|TestWindowsBatchLaunchPreservesQuotedArguments|TestWindowsBatchLaunchProtectsCmdMetacharacters|TestWindowsBatchLaunchDeliversExactChildArgv|TestWindowsBatchLaunchDeliversMultipleArgumentsVerbatim|TestWindowsBatchLaunchRejectsUnsafeArguments)$' -count=1
         env:
           CGO_ENABLED: 0
 

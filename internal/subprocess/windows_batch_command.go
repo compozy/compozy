@@ -1,7 +1,13 @@
 package subprocess
 
 import (
+	"errors"
 	"strings"
+)
+
+// ErrUnsafeWindowsBatchArgs reports that cmd.exe cannot preserve the argument list.
+var ErrUnsafeWindowsBatchArgs = errors.New(
+	"subprocess: cmd.exe cannot preserve the Windows batch arguments. Configure a native executable",
 )
 
 // windowsBaseName returns the final path element using Windows separator
@@ -58,17 +64,7 @@ func isWindowsBatchFile(path string) bool {
 // cmd's batch variable expansion (%VAR%) is a separate mechanism that quoting
 // does not suppress and is intentionally left to cmd.
 //
-// One residual grammar limit applies to arbitrary multi-argument vectors: cmd
-// keeps a single quote state for the whole line, while CRT represents each
-// literal quote with one raw '"' in \" . An argument with an odd number of
-// literal quotes therefore leaves cmd in the quoted state, and a later
-// argument that itself contains a metacharacter can expose it. No per-argument
-// encoding can make such an odd-quote token parity-even for cmd without adding
-// a raw quote that CRT treats as an unmatched delimiter across the following
-// separator; the same double-parser hazard is why Node disallows directly
-// spawning .bat/.cmd files (CVE-2024-27980). Compozy's own arguments (flags,
-// package specs, paths and URL queries) contain no literal quote characters,
-// and the multi-argument Windows regression locks those shapes.
+// validateWindowsBatchArgs checks the quote state across argument boundaries.
 func quoteWindowsCommandToken(s string) string {
 	if s == "" {
 		return `""`
@@ -105,6 +101,24 @@ func isWindowsCmdMetachar(ch byte) bool {
 	default:
 		return false
 	}
+}
+
+func validateWindowsBatchArgs(args []string) error {
+	oddQuotes := false
+	for _, arg := range args {
+		// The encoder starts each token with an unquoted state.
+		if oddQuotes {
+			for i := range len(arg) {
+				if isWindowsCmdMetachar(arg[i]) {
+					return ErrUnsafeWindowsBatchArgs
+				}
+			}
+		}
+		if strings.Count(arg, `"`)%2 != 0 {
+			oddQuotes = !oddQuotes
+		}
+	}
+	return nil
 }
 
 // windowsCRTEscape encodes s with the Go syscall EscapeArg rules. When

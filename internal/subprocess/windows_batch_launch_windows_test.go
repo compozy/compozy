@@ -5,6 +5,7 @@ package subprocess
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
@@ -383,6 +384,37 @@ func TestWindowsBatchLaunchDeliversMultipleArgumentsVerbatim(t *testing.T) {
 					t.Fatalf("multi-arg child argv mismatch:\n got: %#v\nwant: %#v", got, want)
 				}
 			})
+		}
+	})
+}
+
+func TestWindowsBatchLaunchRejectsUnsafeArguments(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should reject unsupported arguments before starting an unknown shim", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		path := filepath.Join(dir, "custom.CMD")
+		if err := os.WriteFile(path, []byte("@exit /b 0\r\n"), 0o600); err != nil {
+			t.Fatalf("write batch fixture: %v", err)
+		}
+		proc, err := Launch(t.Context(), LaunchConfig{
+			Command: path, Executable: path, Args: []string{`a"b`, `caret^`},
+			Dir: dir, DisableTransport: true,
+		})
+		if proc != nil {
+			t.Cleanup(func() {
+				ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
+				defer cancel()
+				if err := errors.Join(proc.Shutdown(ctx), proc.Stdout().Close()); err != nil {
+					t.Errorf("clean up batch process: %v", err)
+				}
+			})
+			t.Error("Launch(.CMD) started a process")
+		}
+		if !errors.Is(err, ErrUnsafeWindowsBatchArgs) {
+			t.Errorf("Launch(.CMD) error = %v, want %v", err, ErrUnsafeWindowsBatchArgs)
 		}
 	})
 }

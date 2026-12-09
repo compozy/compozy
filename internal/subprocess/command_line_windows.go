@@ -9,13 +9,17 @@ import (
 	"github.com/compozy/compozy/internal/procutil"
 )
 
-// applyWindowsBatchShaping routes a .cmd or .bat launch through cmd.exe.
-func applyWindowsBatchShaping(cmd *exec.Cmd, resolvedPath string, args []string) {
-	if !isWindowsBatchFile(resolvedPath) {
-		return
+func applyWindowsBatchShaping(cmd *exec.Cmd) error {
+	if !isWindowsBatchFile(cmd.Path) {
+		return nil
 	}
 
-	cmdExe, commandLine := windowsBatchLaunchCommand(resolvedPath, args, os.Getenv("SystemRoot"))
+	args := cmd.Args[1:]
+	if err := validateWindowsBatchArgs(args); err != nil {
+		return err
+	}
+
+	cmdExe, commandLine := windowsBatchLaunchCommand(cmd.Path, args, os.Getenv("SystemRoot"))
 
 	// cmd.Path is passed to CreateProcess as lpApplicationName, so it must be
 	// the real cmd.exe binary (a PE image), never the batch path.
@@ -25,4 +29,5 @@ func applyWindowsBatchShaping(cmd *exec.Cmd, resolvedPath string, args []string)
 	cmd.Args = []string{cmdExe, "/d", "/s", "/c"}
 
 	procutil.SetWindowsCommandLine(cmd, commandLine)
+	return nil
 }
