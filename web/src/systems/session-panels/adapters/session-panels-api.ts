@@ -181,12 +181,36 @@ export function panelViewStreamURL(viewSession: string, streamToken: string): st
   return `/api/cmd-palette/view-sessions/${encodeURIComponent(viewSession)}/stream?token=${encodeURIComponent(streamToken)}`;
 }
 
-/** The image route of a registered extension asset in the panel's workspace (`_dx.md` HTTP). */
-export function panelAssetURL(scope: PanelScope, extension: string, asset: string): string {
-  const workspace = encodeURIComponent(sessionWorkspacePath(scope.workspaceId));
-  const path = `/api/workspaces/${workspace}/extensions/${encodeURIComponent(extension)}/assets/${encodeURIComponent(asset)}`;
-  return scope.profile ? `${path}?profile=${encodeURIComponent(scope.profile)}` : path;
-}
-
 /** The SSE event name that carries a view frame. */
 export const PANEL_FRAME_EVENT = "cmd_palette.view.frame";
+
+/** The daemon's asset id rule (`internal/sessionpanel` `validatePanelAsset`): one local name. */
+const LOCAL_ASSET_ID = /^[^/\\:%?#]+$/;
+
+/**
+ * The same-origin URL of a registered extension asset (`GET …/extensions/{extension}/assets/{asset}`),
+ * in the panel's workspace and profile. Any other reference, such as a remote URL, gets no URL:
+ * the host never loads a third-party image for a panel (US-034).
+ */
+export function extensionAssetUrl(
+  scope: PanelScope,
+  extension: string,
+  asset: string | undefined,
+  attempt = 0
+): string | null {
+  if (!asset || asset === "." || asset === ".." || !LOCAL_ASSET_ID.test(asset)) return null;
+  const path = [
+    "/api/workspaces",
+    encodeURIComponent(sessionWorkspacePath(scope.workspaceId)),
+    "extensions",
+    encodeURIComponent(extension),
+    "assets",
+    encodeURIComponent(asset),
+  ].join("/");
+  const query = new URLSearchParams();
+  if (scope.profile) query.set("profile", scope.profile);
+  // A retry is a new URL, so the browser asks the daemon again after a failed load.
+  if (attempt > 0) query.set("attempt", String(attempt));
+  const search = query.toString();
+  return search ? `${path}?${search}` : path;
+}

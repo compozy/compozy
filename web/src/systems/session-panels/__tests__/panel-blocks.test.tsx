@@ -1,17 +1,20 @@
-// Suite: panel block registry and panel list (US-029, US-032, UT-044)
+// Suite: panel block registry and panel list (US-029, US-032, UT-044), graph and media blocks
+// (US-023, US-034, UT-049)
 // Invariant: every block goes through the one registry; an unknown block draws its fallback or a
 // quiet placeholder; a block that throws on bad data shows its own error state while its siblings
-// still draw; a panel that leaves the list (extension disabled) loses its toggle and closes.
+// still draw; a panel that leaves the list (extension disabled) loses its toggle and closes. The
+// graph table lists the same edges and counts as the canvas; media load only from the asset route.
 // Boundary IN: registry, block view and boundary, useSessionPanelsHost with the list adapter
-// mocked at its I/O boundary.
+// mocked at its I/O boundary, the graph canvas library mocked at its render boundary.
 // Boundary OUT: transport and frames (panel session suite), the right-region store (its suite).
 
 import { UIProvider } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { listSessionPanels } from "../adapters/session-panels-api";
+import { extensionAssetUrl, listSessionPanels } from "../adapters/session-panels-api";
 import {
   PanelBlockHostContext,
   type PanelBlockHost,
@@ -22,6 +25,7 @@ import { useSessionPanelsHost } from "../hooks/use-session-panels-host";
 import { FIXTURE_PANEL } from "../mocks/panel-fixtures";
 import { createPanelActionStore } from "../stores/panel-action-store";
 import { sessionRightRegion, sessionRightRegionStore } from "../stores/right-region-store";
+import type { PanelGraphEdgeData, PanelGraphNodeData } from "../lib/panel-graph-layout";
 import type { PanelBlock } from "../types";
 
 vi.mock("../adapters/session-panels-api", async importOriginal => ({
@@ -29,20 +33,37 @@ vi.mock("../adapters/session-panels-api", async importOriginal => ({
   listSessionPanels: vi.fn(),
 }));
 
-function blockHost(): PanelBlockHost {
+interface CapturedCanvas {
+  nodes?: { id: string; data: PanelGraphNodeData }[];
+  edges?: { id: string; source: string; target: string; data: PanelGraphEdgeData }[];
+}
+
+let capturedCanvas: CapturedCanvas = {};
+
+vi.mock("@xyflow/react", async importOriginal => ({
+  ...(await importOriginal<typeof import("@xyflow/react")>()),
+  Background: () => null,
+  ReactFlow: (props: CapturedCanvas & { children?: ReactNode }) => {
+    capturedCanvas = props;
+    return <div data-testid="graph-canvas">{props.children}</div>;
+  },
+}));
+
+function blockHost(overrides: Partial<PanelBlockHost> = {}): PanelBlockHost {
   return {
     extensionName: "release-checks",
     actions: createPanelActionStore(),
     runAction: vi.fn(async () => true),
     renderBlocks: blocks => <PanelBlockList blocks={blocks} />,
     headerCondensed: false,
+    ...overrides,
   };
 }
 
-function renderBlocks(blocks: PanelBlock[]) {
+function renderBlocks(blocks: PanelBlock[], overrides: Partial<PanelBlockHost> = {}) {
   return render(
     <UIProvider>
-      <PanelBlockHostContext value={blockHost()}>
+      <PanelBlockHostContext value={blockHost(overrides)}>
         <PanelBlockList blocks={blocks} />
       </PanelBlockHostContext>
     </UIProvider>
@@ -58,21 +79,31 @@ describe("panel block registry [UT-044]", () => {
   });
 
   it("Should advertise only the block types it draws", () => {
-    expect(SUPPORTED_PANEL_BLOCKS).toEqual(
-      expect.arrayContaining([
+    // The whole v1 catalog (`_dx.md` "Block catalog (v1)"): nothing more, nothing less.
+    expect([...SUPPORTED_PANEL_BLOCKS].sort()).toEqual(
+      [
         "header",
         "tabs",
-        "form",
-        "composer",
-        "empty",
+        "section",
+        "banner",
+        "split",
+        "metric_grid",
+        "progress",
         "list",
-        "attention",
         "feed",
-      ])
+        "timeline",
+        "graph",
+        "media_strip",
+        "compare",
+        "text",
+        "form",
+        "action",
+        "menu",
+        "composer",
+        "attention",
+        "empty",
+      ].sort()
     );
-    for (const later of ["timeline", "graph", "media_strip", "compare"]) {
-      expect(SUPPORTED_PANEL_BLOCKS).not.toContain(later);
-    }
   });
 
   it("Should draw the fallback of an unknown block", () => {
@@ -107,6 +138,124 @@ describe("panel block registry [UT-044]", () => {
     expect(screen.getByTestId("panel-invalid-block")).toHaveAttribute("data-block-type", "text");
     expect(screen.getByText("Before")).toBeInTheDocument();
     expect(screen.getByText("After")).toBeInTheDocument();
+  });
+});
+
+function graphNodes(count: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `n${index}`,
+    title: `member-${index}`,
+  }));
+}
+
+describe("graph block [UT-049]", () => {
+  beforeEach(() => {
+    capturedCanvas = {};
+  });
+
+  it("Should list every canvas edge in the table with the same counts", async () => {
+    const sendEvent = vi.fn();
+    renderBlocks(
+      [
+        {
+          type: "graph",
+          id: "mentions",
+          table_label: "Who mentioned whom",
+          nodes: [
+            { id: "lead", title: "lead" },
+            { id: "api", title: "api" },
+            { id: "ui", title: "ui" },
+          ],
+          edges: [
+            { from: "lead", to: "api", weight: 3 },
+            { from: "api", to: "ui", weight: 1 },
+            { from: "lead", to: "api", weight: 2 },
+            { from: "ui", to: "ghost", weight: 9 },
+          ],
+        },
+      ],
+      { sendEvent }
+    );
+
+    await screen.findByTestId("graph-canvas");
+    const canvasCounts = (capturedCanvas.edges ?? []).map(edge => [
+      edge.source,
+      edge.target,
+      edge.data.link.weight,
+    ]);
+    expect(canvasCounts).toEqual([
+      ["api", "ui", 1],
+      ["lead", "api", 5],
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
+    const table = screen.getByRole("table", { name: "Who mentioned whom" });
+    const rows = Array.from(table.querySelectorAll("tbody tr")).map(row =>
+      Array.from(row.querySelectorAll("td")).map(cell => cell.textContent)
+    );
+    expect(rows).toEqual([
+      ["api", "ui", "1"],
+      ["lead", "api", "5"],
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "lead" }));
+    expect(sendEvent).toHaveBeenLastCalledWith("focus", [
+      { block: "mentions", edge: { from: "lead", to: "api" } },
+    ]);
+  });
+
+  it("Should use the compact layout over 16 nodes", async () => {
+    const nodes = graphNodes(17);
+    const edges = nodes.slice(1).map(node => ({ from: "n0", to: node.id, weight: 1 }));
+    renderBlocks([{ type: "graph", nodes, edges }]);
+
+    await screen.findByTestId("graph-canvas");
+    expect(document.querySelector("[data-slot=panel-graph-block]")).toHaveAttribute(
+      "data-density",
+      "compact"
+    );
+    expect(capturedCanvas.nodes?.every(node => node.data.density === "compact")).toBe(true);
+  });
+
+  it("Should keep the regular layout at 16 nodes", async () => {
+    const nodes = graphNodes(16);
+    const edges = nodes.slice(1).map(node => ({ from: "n0", to: node.id, weight: 1 }));
+    renderBlocks([{ type: "graph", nodes, edges }]);
+
+    await screen.findByTestId("graph-canvas");
+    expect(capturedCanvas.nodes?.every(node => node.data.density === "regular")).toBe(true);
+  });
+});
+
+describe("media blocks (US-034)", () => {
+  it("Should load images only through the asset route of the panel's extension", () => {
+    const scope = { workspaceId: "ws-alpha", sessionId: "sess-media" };
+    renderBlocks(
+      [
+        {
+          type: "media_strip",
+          series: [
+            {
+              id: "billing",
+              title: "Billing page",
+              items: [
+                { asset: "https://cdn.example.com/shot.png", caption: "Remote shot" },
+                { asset: "cap-2.png", caption: "Local shot" },
+              ],
+            },
+          ],
+        },
+      ],
+      { assetUrl: (asset, attempt) => extensionAssetUrl(scope, "release-checks", asset, attempt) }
+    );
+
+    const sources = Array.from(document.querySelectorAll("img")).map(img =>
+      img.getAttribute("src")
+    );
+    expect(sources).toContain(
+      "/api/workspaces/ws-alpha/extensions/release-checks/assets/cap-2.png"
+    );
+    expect(sources.some(src => src?.includes("cdn.example.com"))).toBe(false);
   });
 });
 

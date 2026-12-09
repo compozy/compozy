@@ -73,12 +73,14 @@ export function ImageCompareLayer({
   widthPct,
   heightPct,
   onLoad,
+  onError,
 }: {
   side: ImageCompareSide;
   sizesDiffer: boolean;
   widthPct: number;
   heightPct: number;
   onLoad: (event: SyntheticEvent<HTMLImageElement>) => void;
+  onError?: () => void;
 }) {
   if (side.state === "error") {
     return (
@@ -101,6 +103,7 @@ export function ImageCompareLayer({
       )}
       decoding="async"
       draggable={false}
+      onError={onError}
       onLoad={onLoad}
       src={side.src}
       style={sizesDiffer ? { width: `${widthPct}%`, height: `${heightPct}%` } : undefined}

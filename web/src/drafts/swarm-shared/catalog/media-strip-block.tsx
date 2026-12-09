@@ -1,24 +1,15 @@
 /**
  * `media_strip` block renderer (`_dx.md` §Block catalog (v1), US-034).
  * One filmstrip rail per series with captions, metadata, hatched loading and failed-image
- * states with working Retry (Worqio `ui/media-frame.tsx`), and full-size viewer `Dialog`
- * composing `@compozy/ui` `FileImagePreview` with Next/Previous navigation.
+ * states with working Retry (Worqio `ui/media-frame.tsx`), and the production full-size viewer
+ * `PanelMediaViewer` with Next/Previous navigation.
  */
-import { AlertCircle, ChevronLeft, ChevronRight, ImageIcon, RotateCcw } from "@compozy/ui/icons";
+import { AlertCircle, ImageIcon, RotateCcw } from "@compozy/ui/icons";
 import { useState } from "react";
 
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  Eyebrow,
-  FileImagePreview,
-  Skeleton,
-  toast,
-} from "@compozy/ui";
+import { Button, Eyebrow, Skeleton, toast } from "@compozy/ui";
+
+import { PanelMediaViewer } from "@/systems/session-panels";
 
 import { NumberTicker } from "../number-ticker";
 import { CatalogClockTime } from "./catalog-time";
@@ -187,67 +178,22 @@ export function MediaStripBlock({ series, loading = false, error }: MediaStripBl
         </section>
       ))}
 
-      <Dialog
-        onOpenChange={open => (!open ? setViewer(null) : undefined)}
-        open={Boolean(activeViewerItem)}
-      >
-        <DialogContent className="max-w-3xl">
-          {activeViewerItem && viewer ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>{activeViewerItem.caption}</DialogTitle>
-                <DialogDescription>
-                  {activeSeries?.title} · {viewer.index + 1} of {readyItems.length}
-                </DialogDescription>
-              </DialogHeader>
-              <div className="max-h-[60vh] overflow-hidden rounded-md border border-line bg-sunken">
-                <FileImagePreview
-                  alt={activeViewerItem.caption}
-                  className="max-h-[58vh] p-3"
-                  meta={activeViewerItem.meta}
-                  src={
-                    retriedIds[activeViewerItem.id]
-                      ? (activeViewerItem.retryAsset ?? activeViewerItem.asset)
-                      : activeViewerItem.asset
-                  }
-                />
-              </div>
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <Button
-                  disabled={viewer.index <= 0}
-                  onClick={() =>
-                    setViewer(prev =>
-                      prev ? { ...prev, index: Math.max(0, prev.index - 1) } : null
-                    )
-                  }
-                  size="sm"
-                  type="button"
-                  variant="secondary"
-                >
-                  <ChevronLeft aria-hidden="true" className="size-3.5" />
-                  Previous
-                </Button>
-                <Button
-                  disabled={viewer.index >= readyItems.length - 1}
-                  onClick={() =>
-                    setViewer(prev =>
-                      prev
-                        ? { ...prev, index: Math.min(readyItems.length - 1, prev.index + 1) }
-                        : null
-                    )
-                  }
-                  size="sm"
-                  type="button"
-                  variant="secondary"
-                >
-                  Next
-                  <ChevronRight aria-hidden="true" className="size-3.5" />
-                </Button>
-              </div>
-            </>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+      {activeSeries && viewer ? (
+        <PanelMediaViewer
+          index={viewer.index}
+          items={readyItems.map(item => ({
+            id: item.id,
+            caption: item.caption,
+            src: retriedIds[item.id] ? (item.retryAsset ?? item.asset) : item.asset,
+            width: item.width,
+            height: item.height,
+          }))}
+          onIndexChange={index => setViewer(prev => (prev ? { ...prev, index } : null))}
+          onOpenChange={open => (!open ? setViewer(null) : undefined)}
+          open={Boolean(activeViewerItem)}
+          title={activeSeries.title}
+        />
+      ) : null}
     </div>
   );
 }

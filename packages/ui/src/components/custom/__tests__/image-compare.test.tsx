@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -91,6 +91,16 @@ describe("ImageCompare", () => {
     expect(screen.getByText("Earlier image failed to load")).toBeInTheDocument();
     expect(screen.queryByAltText("Billing page, earlier")).not.toBeInTheDocument();
     expect(screen.getByAltText("Billing page, later")).toBeInTheDocument();
+  });
+
+  it("Should show the failure plate when an image fails to load at runtime", () => {
+    render(<ImageCompare after={LATER} before={EARLIER} />);
+
+    fireEvent.error(screen.getByAltText("Billing page, later"));
+
+    expect(screen.getByText("Later image failed to load")).toBeInTheDocument();
+    expect(screen.queryByAltText("Billing page, later")).not.toBeInTheDocument();
+    expect(screen.getByAltText("Billing page, earlier")).toBeInTheDocument();
   });
 
   it("Should center the divider from the 50% button", async () => {

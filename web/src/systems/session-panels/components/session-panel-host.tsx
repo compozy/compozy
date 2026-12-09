@@ -4,7 +4,7 @@ import { use, type ReactNode } from "react";
 
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
-import { panelAssetURL, type PanelScope } from "../adapters/session-panels-api";
+import { extensionAssetUrl, type PanelScope } from "../adapters/session-panels-api";
 import type { UsePanelActionsResult } from "../hooks/use-panel-actions";
 import { usePanelHostSession } from "../hooks/use-panel-host-session";
 import { panelSignalTone } from "../lib/panel-format";
@@ -151,7 +151,7 @@ export function SessionPanelHost({
     headerCondensed: headerCondensedFor(tabs, currentTab),
     onOpenSession: links.onOpenSession,
     sendEvent: connection.sendEvent,
-    assetUrl: asset => panelAssetURL(scope, descriptor.extension, asset),
+    assetUrl: (asset, attempt) => extensionAssetUrl(scope, descriptor.extension, asset, attempt),
   };
 
   const frame = {

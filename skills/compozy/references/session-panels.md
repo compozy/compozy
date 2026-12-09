@@ -57,6 +57,12 @@ panel at a time in the right region (a drawer below 900 px of window width). It
 advertises only the block types it draws, so send a `fallback` for any other
 type. The open panel, width and tab are per session and shared by every window.
 Use `open_once` on a badge to open the panel by itself one time per session.
+Timeline times are Unix milliseconds. The web host sends program events for
+operator choices: `replay` with `[{block, at, live}]` when the timeline replay
+moves, and `focus` with `[{block, node}]`, `[{block, edge: {from, to}}]` or
+`[{block, ref}]` when the operator selects a graph node, a graph edge or a media
+reference. Media and compare blocks load only registered assets of the panel's
+extension; the host shows a placeholder for any other reference.
 
 A web `feed` sends `range` `{block, first, last}`, `filter` `{block, filters}`,
 `search` `{block, query}` and `focus` `{block, read_through}` events. Answer a

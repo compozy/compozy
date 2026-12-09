@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 import { ArrowRightLeft, Scaling } from "../../icons";
 import { cn } from "../../lib/utils";
 import { Button } from "../button";
@@ -40,14 +42,20 @@ export interface ImageCompareProps {
 
 const CENTER = 50;
 
+/** A side whose image failed to load at runtime reads as `error`, like a declared failure. */
+function withRuntimeFailure(side: ImageCompareSide, failed: ReadonlySet<string>): ImageCompareSide {
+  return side.state !== "error" && failed.has(side.src) ? { ...side, state: "error" } : side;
+}
+
 /**
  * Two images in one stage with a draggable divider. The divider is a `Slider`, so arrows step,
  * Page keys take large steps, and Home and End go to 0 and 100. Images of different sizes share
- * one box, aligned at the top-left corner, with a size notice.
+ * one box, aligned at the top-left corner, with a size notice. An image that fails to load shows
+ * the failure plate of its side.
  */
 export function ImageCompare({
-  before,
-  after,
+  before: beforeInput,
+  after: afterInput,
   value,
   defaultValue = CENTER,
   onValueChange,
@@ -72,6 +80,11 @@ export function ImageCompare({
     handleBeforeLoad,
     handleAfterLoad,
   } = useImageCompareDrag({ value, defaultValue, onValueChange });
+  const [failedSrcs, setFailedSrcs] = useState<ReadonlySet<string>>(() => new Set());
+  const before = withRuntimeFailure(beforeInput, failedSrcs);
+  const after = withRuntimeFailure(afterInput, failedSrcs);
+  const markFailed = (src: string) =>
+    setFailedSrcs(prev => (prev.has(src) ? prev : new Set([...prev, src])));
   const layout = resolveCompareBoxLayout(before, after, measuredBefore, measuredAfter);
   const roundedPct = Math.round(percent);
   const stageMaxHeight = layout.sizesDiffer
@@ -141,6 +154,7 @@ export function ImageCompare({
       >
         <ImageCompareLayer
           heightPct={layout.afterHeightPct}
+          onError={() => markFailed(after.src)}
           onLoad={handleAfterLoad}
           side={after}
           sizesDiffer={layout.sizesDiffer}
@@ -153,6 +167,7 @@ export function ImageCompare({
         >
           <ImageCompareLayer
             heightPct={layout.beforeHeightPct}
+            onError={() => markFailed(before.src)}
             onLoad={handleBeforeLoad}
             side={before}
             sizesDiffer={layout.sizesDiffer}

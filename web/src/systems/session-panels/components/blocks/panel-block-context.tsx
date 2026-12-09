@@ -24,10 +24,16 @@ export interface PanelBlockHost {
   /** The header block reads condensed off the panel's first tab (`_uiux.md` S2). */
   headerCondensed: boolean;
   onOpenSession?: (sessionId: string) => void;
-  /** Sends a program event (`range`, `filter`, `search`, `focus`) under the drawn revision. */
+  /**
+   * Sends a program event (`range`, `filter`, `search`, `focus`, `replay`) under the drawn
+   * revision. A handler the latest frame did not declare is dropped. Absent outside a live view.
+   */
   sendEvent?: (handler: string, args?: readonly unknown[]) => void;
-  /** The same-origin URL of an extension asset id, such as a capture in a feed item. */
-  assetUrl?: (asset: string) => string;
+  /**
+   * The same-origin URL of an asset of this panel's extension, or null for a reference the host
+   * refuses (a remote URL, another path). `attempt` makes a retry a new request.
+   */
+  assetUrl?: (asset: string | undefined, attempt?: number) => string | null;
 }
 
 export const PanelBlockHostContext = createContext<PanelBlockHost | null>(null);

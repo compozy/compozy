@@ -243,6 +243,28 @@ host shows that number beside the search field. A `cite` span with a numeric `re
 item and marks it. When the item is not in the window, the host clears the filter and search and
 asks for the range.
 
+### Timeline, graph and media events
+
+Times in `timeline` blocks (`spans[].from`, `spans[].to`, `marks[].at` and `range`) are Unix
+milliseconds. A `timeline` with `replay: true` shows a replay control. The replay never advances
+unless the operator presses Play. A `graph` lays out its nodes in the host. Above 16 nodes it uses
+a compact layout, and in a narrow panel it shows avatars only. Its **Table** view lists every edge
+with its count, and `table_label` names that table. The host sends these events with one argument
+object:
+
+| Event    | Argument                    | When                                                      |
+| -------- | --------------------------- | --------------------------------------------------------- |
+| `replay` | `{block, at, live}`         | The replay position changes. `at` is in Unix milliseconds |
+| `focus`  | `{block, node}`             | The operator selects a graph node                         |
+| `focus`  | `{block, edge: {from, to}}` | The operator selects a graph edge or a table row          |
+| `focus`  | `{block}`                   | The graph selection clears                                |
+| `focus`  | `{block, ref}`              | The operator selects the `ref` of a media item            |
+
+Answer `replay` with the state at that time, for example the graph edges up to `at`. `media_strip`
+and `compare` load images only from your extension's registered assets. Any other reference, such
+as a remote URL, shows a placeholder, and the host never fetches it. The operator can compare two
+images of a series and open an image at full size.
+
 ## Icon tokens
 
 Use a lowercase Lucide token. The registry includes `activity`, `arrow-down`, `arrow-left`,

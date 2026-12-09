@@ -102,5 +102,17 @@ form and a block type that the host does not draw.
     a filter chip and type a search. Verify the `filter` and `search` events,
     the match count and "Nothing matches" with no result. Verify a 32 KiB item
     clamps and expands.
+11. Add a `timeline` with `replay`, a `graph` with more than 16 nodes, a
+    `media_strip` with two series and a `compare` block. Verify the timeline
+    stays live until you press Play, and that Pause, a scrub or a preset stops
+    it. Verify the graph uses the compact layout and shows avatars only in a
+    narrow panel, with the name on hover. Open the Table view and verify it
+    lists every edge with the canvas counts. Select an edge and verify the
+    program receives a `focus` event with that pair.
+12. In the media strip, turn on Compare and move the divider with the arrows,
+    Home and End. Open an image at full size and step with Previous, Next and
+    the arrow keys. Point one item at a remote URL and one at a missing asset.
+    Verify the remote item shows a placeholder and makes no network request,
+    and the missing asset shows the failure plate with Retry.
 
 The integrated Swarm journey runs with S26.

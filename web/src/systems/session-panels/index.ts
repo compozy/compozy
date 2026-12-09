@@ -4,6 +4,11 @@ export { SessionPanelHost, type SessionPanelHostProps } from "./components/sessi
 export { PANEL_TAB_SELECT_HANDLER } from "./lib/panel-session";
 export { SessionPanelLinksContext, type SessionPanelLinks } from "./components/session-panel-links";
 export {
+  PanelMediaViewer,
+  type PanelMediaViewerItem,
+  type PanelMediaViewerProps,
+} from "./components/panel-media-viewer";
+export {
   PANEL_BLOCK_RENDERERS,
   SUPPORTED_PANEL_BLOCKS,
   type PanelBlockRenderer,

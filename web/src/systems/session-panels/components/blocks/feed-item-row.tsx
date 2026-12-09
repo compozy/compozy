@@ -25,7 +25,7 @@ export interface PanelFeedItemRowProps {
   marked: boolean;
   onCite: (number: number) => void;
   onName: (name: string) => void;
-  assetUrl?: (asset: string) => string;
+  assetUrl?: (asset: string) => string | null;
 }
 
 /** Time only; the full date shows on hover, and the day divider carries the day. */
@@ -91,39 +91,45 @@ function FeedItemMedia({
   assetUrl,
 }: {
   item: PanelItem;
-  assetUrl?: (asset: string) => string;
+  assetUrl?: (asset: string) => string | null;
 }) {
   const media = item.media ?? [];
   if (media.length === 0 || !assetUrl) return null;
   return (
     <div className="flex flex-wrap gap-2 pt-0.5">
-      {media.map(entry => (
-        <figure
-          className="m-0 flex items-center gap-2 rounded-sm border border-line bg-canvas-soft px-2 py-1"
-          key={entry.asset}
-        >
-          <img
-            alt={entry.caption ?? ""}
-            className="h-9 w-14 rounded-xxs object-cover"
-            loading="lazy"
-            src={assetUrl(entry.asset)}
-          />
-          {entry.caption || entry.meta ? (
-            <figcaption className="flex min-w-0 flex-col">
-              {entry.caption ? (
-                <span className="max-w-44 truncate text-micro font-medium text-fg">
-                  {entry.caption}
-                </span>
-              ) : null}
-              {entry.meta ? (
-                <span className="max-w-44 truncate text-micro text-subtle tabular-nums">
-                  {entry.meta}
-                </span>
-              ) : null}
-            </figcaption>
-          ) : null}
-        </figure>
-      ))}
+      {media.map(entry => {
+        // A reference the host refuses (a remote URL) gets no image, only its caption.
+        const src = assetUrl(entry.asset);
+        return (
+          <figure
+            className="m-0 flex items-center gap-2 rounded-sm border border-line bg-canvas-soft px-2 py-1"
+            key={entry.asset}
+          >
+            {src ? (
+              <img
+                alt={entry.caption ?? ""}
+                className="h-9 w-14 rounded-xxs object-cover"
+                loading="lazy"
+                src={src}
+              />
+            ) : null}
+            {entry.caption || entry.meta ? (
+              <figcaption className="flex min-w-0 flex-col">
+                {entry.caption ? (
+                  <span className="max-w-44 truncate text-micro font-medium text-fg">
+                    {entry.caption}
+                  </span>
+                ) : null}
+                {entry.meta ? (
+                  <span className="max-w-44 truncate text-micro text-subtle tabular-nums">
+                    {entry.meta}
+                  </span>
+                ) : null}
+              </figcaption>
+            ) : null}
+          </figure>
+        );
+      })}
     </div>
   );
 }
