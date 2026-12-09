@@ -27,6 +27,7 @@ import { sessionMoveProgressView } from "../lib/session-move-progress-view";
 import {
   invalidateSessionMoveQueries,
   sessionMovePreflightOptions,
+  subscribeSessionMoveArrival,
 } from "../lib/session-move-query-options";
 import { sessionMoveWriters } from "../lib/session-move-state";
 import type { SessionMoveDialogPhase, SessionMoveWritersNotice } from "../lib/session-move-view";
@@ -146,13 +147,12 @@ function moveDialogModel(
 
 function useMoveArrival(
   input: UseSessionMoveDialogInput,
-  move: SessionMoveStatusResponse | undefined,
+  moveId: string | null,
   scopeComputer: (id: string) => ComputerId,
   queryClient: ReturnType<typeof useQueryClient>
 ) {
   const retarget = useSessionMoveRetarget(input.openInThisWindow);
-  const followMovedSession = useEffectEvent(() => {
-    if (!move) return;
+  const followMovedSession = useEffectEvent((move: SessionMoveStatusResponse) => {
     const target = {
       computerId: scopeComputer(move.target.computer_id),
       sessionId: move.target.session_id,
@@ -169,8 +169,9 @@ function useMoveArrival(
     void retarget(target);
   });
   useEffect(() => {
-    if (move?.move_id) followMovedSession();
-  }, [move?.move_id]);
+    if (!moveId) return;
+    return subscribeSessionMoveArrival(queryClient, moveId, move => followMovedSession(move));
+  }, [moveId, queryClient]);
 }
 
 function moveDialogActions({
@@ -308,7 +309,7 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
   const status = run.status.data;
   const view = moveDialogModel(input, draft, computers, response, moveId, status);
   const { accessReason, selectedId, progress } = view;
-  useMoveArrival(input, progress?.moved ? status : undefined, computers.scope, queryClient);
+  useMoveArrival(input, moveId, computers.scope, queryClient);
   const actions = moveDialogActions({
     input,
     draft,

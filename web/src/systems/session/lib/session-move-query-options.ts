@@ -1,7 +1,11 @@
 import { computerQueryKey, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
-import { queryOptions, type QueryClient } from "@tanstack/react-query";
+import { hashKey, queryOptions, type QueryClient } from "@tanstack/react-query";
 
-import { fetchSessionMove, previewSessionMove } from "../adapters/session-move-api";
+import {
+  fetchSessionMove,
+  previewSessionMove,
+  type SessionMoveStatusResponse,
+} from "../adapters/session-move-api";
 import { fetchReleaseCheckoutPreview } from "../adapters/session-release-checkout-api";
 import { sessionKeys } from "./query-keys";
 
@@ -68,6 +72,29 @@ export function sessionMoveStatusOptions(moveId: string | null) {
     refetchInterval: query =>
       isSessionMoveSettled(query.state.data?.phase) ? false : SESSION_MOVE_STATUS_POLL_MS,
   });
+}
+
+/** A window follows the destination once, using the same status record as its progress view. */
+export function subscribeSessionMoveArrival(
+  queryClient: QueryClient,
+  moveId: string,
+  onArrival: (move: SessionMoveStatusResponse) => void
+): () => void {
+  const queryKey = sessionMoveKeys.status(moveId);
+  const queryHash = hashKey(queryKey);
+  let arrived = false;
+  const checkArrival = () => {
+    if (arrived) return;
+    const move = queryClient.getQueryData<SessionMoveStatusResponse>(queryKey);
+    if (move?.phase !== "moved" && move?.phase !== "active") return;
+    arrived = true;
+    onArrival(move);
+  };
+  const unsubscribe = queryClient.getQueryCache().subscribe(event => {
+    if (event.type === "updated" && event.query.queryHash === queryHash) checkArrival();
+  });
+  checkArrival();
+  return unsubscribe;
 }
 
 /** The kept worktree's removal preview (`_uiux.md` S10). Each open reads it fresh. */
