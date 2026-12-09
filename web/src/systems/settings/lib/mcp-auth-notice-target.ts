@@ -8,8 +8,12 @@ const WORKSPACE_PROFILE_SEPARATOR = "@pf:";
 /**
  * Settings › MCP servers opened on one sign-in target: the server's name, owner and credential
  * scope. Same-named servers can exist in several scopes, so the name alone selects nothing.
+ * The notice ID makes each new notice a new route, so it opens on its row again.
  */
-export function mcpAuthNoticeLocation(target: MCPAuthNoticeTarget): {
+export function mcpAuthNoticeLocation(
+  target: MCPAuthNoticeTarget,
+  noticeId: string
+): {
   pathname: string;
   search: Record<string, string>;
 } {
@@ -20,8 +24,14 @@ export function mcpAuthNoticeLocation(target: MCPAuthNoticeTarget): {
       owner: target.owner,
       scope: target.scope,
       ...(target.scope_id ? { scope_id: target.scope_id } : {}),
+      notice: noticeId,
     },
   };
+}
+
+/** The notice a Settings › MCP servers route opened from, or undefined when it names none. */
+export function mcpAuthNoticeIdFromSearch(search: Record<string, unknown>): string | undefined {
+  return searchText(search.notice);
 }
 
 /** The sign-in target a Settings › MCP servers route names, or undefined when it names none. */

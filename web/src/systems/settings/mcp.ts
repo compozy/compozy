@@ -30,6 +30,7 @@ export {
 export type { MCPManagementFilter } from "./lib/mcp-management-target";
 export {
   mcpAuthNoticeFailure,
+  mcpAuthNoticeIdFromSearch,
   mcpAuthNoticeLocation,
   mcpAuthNoticeMatches,
   mcpAuthNoticeTargetFromSearch,

@@ -108,7 +108,7 @@ export function useMenubarAttentionSelection(
       }
       // Settings is not bound to a project: it opens on the exact server whose sign-in ended.
       case "mcp-auth":
-        open({ app: "settings", route: mcpAuthNoticeLocation(row.target) });
+        open({ app: "settings", route: mcpAuthNoticeLocation(row.target, row.id) });
         return;
       // Nothing to open: the bell marks it read where it is activated.
       case "layout-upgrade":

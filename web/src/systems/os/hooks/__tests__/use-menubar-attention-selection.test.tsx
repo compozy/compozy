@@ -201,6 +201,7 @@ describe("useMenubarAttentionSelection", () => {
           owner: "extension:linear",
           scope: "workspace_profile",
           scope_id: "ws-beta@pf:work",
+          notice: "mcp-occ-1",
         },
       },
     });

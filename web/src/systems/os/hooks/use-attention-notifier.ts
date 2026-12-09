@@ -110,10 +110,10 @@ function activate(
   jump: AttentionJump,
   openBell: () => void,
   resolve: AttentionDeliveryContext["resolve"],
-  openMCPAuth: (target: MCPAuthNoticeTarget) => void
+  openMCPAuth: (target: MCPAuthNoticeTarget, noticeId: string) => void
 ): void {
   if (delivery.kind === "mcp-auth") {
-    openMCPAuth(delivery.notice.mcp_auth.target);
+    openMCPAuth(delivery.notice.mcp_auth.target, delivery.notice.occurrence_id);
     return;
   }
   const target = attentionJumpTargetFor(delivery);
@@ -165,9 +165,9 @@ export function useAttentionNotifier({
   const jump = useAttentionJump();
   const { coordinator } = useOsShell();
   // The same Settings row the bell item opens, with Reauthorize on it.
-  const openMCPAuth = (target: MCPAuthNoticeTarget) => {
+  const openMCPAuth = (target: MCPAuthNoticeTarget, noticeId: string) => {
     void coordinator
-      .userOpen({ app: "settings", route: mcpAuthNoticeLocation(target) })
+      .userOpen({ app: "settings", route: mcpAuthNoticeLocation(target, noticeId) })
       .catch(() =>
         notifyUser({ message: "Couldn't open this notification. Try again.", tone: "error" })
       );
