@@ -1,10 +1,8 @@
-import { useSelector } from "@xstate/store-react";
-import { createContext, use, type ReactNode } from "react";
+import { createContext, type ReactNode } from "react";
 
-import type { RunPanelActionOptions } from "../../hooks/use-panel-actions";
-import type { PanelActionStatus } from "../../lib/panel-actions";
-import type { PanelActionStore } from "../../stores/panel-action-store";
-import type { PanelAction, PanelBlock } from "../../types";
+import type { RunPanelActionOptions } from "../hooks/use-panel-actions";
+import type { PanelActionStore } from "../stores/panel-action-store";
+import type { PanelAction, PanelBlock } from "../types";
 
 /**
  * What a block renderer may reach in its host: the action runner and its state, the nested
@@ -39,14 +37,3 @@ export interface PanelBlockHost {
 }
 
 export const PanelBlockHostContext = createContext<PanelBlockHost | null>(null);
-
-export function usePanelBlockHost(): PanelBlockHost {
-  const host = use(PanelBlockHostContext);
-  if (!host) throw new Error("A panel block renders only inside the panel host.");
-  return host;
-}
-
-export function usePanelActionStatus(actionId: string): PanelActionStatus | undefined {
-  const { actions } = usePanelBlockHost();
-  return useSelector(actions, snapshot => snapshot.context.byAction[actionId]);
-}

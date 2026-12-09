@@ -16,7 +16,7 @@ import {
 } from "../fixtures/sessions";
 import { isoAgo, SWARM_NOW_MS } from "../fixtures/time";
 import type { SwarmSnapshot } from "../model";
-import { alignIsoToWallClock } from "../swarm-time";
+import { alignIsoToWallClock } from "../swarm-time-format";
 import type { AnnotatedSessionRailProps } from "./annotated-session-rail";
 import type { AnnotatedChildItem, AnnotatedParentSummary, ExtensionPanelSpec } from "./host-model";
 

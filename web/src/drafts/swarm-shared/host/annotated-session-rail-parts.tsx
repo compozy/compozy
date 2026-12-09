@@ -43,7 +43,7 @@ import { boardRuntimeFixture } from "@/systems/session/mocks/sessions-board-view
 import type { SessionPayload } from "@/systems/session/types";
 
 import { SWARM_NOW_MS } from "../fixtures/time";
-import { alignIsoToWallClock } from "../swarm-time";
+import { alignIsoToWallClock } from "../swarm-time-format";
 import { mostUrgentChildSignal, type AnnotatedChildItem } from "./host-model";
 
 const LIFECYCLE_ACTIONS = sessionLifecycleActionsFixture();

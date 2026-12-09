@@ -98,13 +98,18 @@ export function PaletteAndCheatsheetStandIn({
 
   return (
     <div
-      className="absolute inset-0 z-30 flex items-start justify-center bg-overlay-scrim px-6 pt-12"
+      className="absolute inset-0 z-30 flex items-start justify-center px-6 pt-12"
       data-testid="host-palette-cheatsheet-overlay"
-      onClick={event => {
-        if (event.target === event.currentTarget) onDismiss?.();
-      }}
     >
-      <div className="grid w-full max-w-4xl items-start gap-4 md:grid-cols-[minmax(0,1.15fr)_minmax(0,0.95fr)]">
+      {/* The scrim is its own control: a click outside the palette dismisses it. */}
+      <button
+        aria-label="Close the palette"
+        className="absolute inset-0 cursor-default bg-overlay-scrim outline-none"
+        onClick={() => onDismiss?.()}
+        tabIndex={-1}
+        type="button"
+      />
+      <div className="relative grid w-full max-w-4xl items-start gap-4 md:grid-cols-[minmax(0,1.15fr)_minmax(0,0.95fr)]">
         <div className="overflow-hidden rounded-lg border border-line bg-popover shadow-overlay">
           <Command
             className={paletteInputRailClass}

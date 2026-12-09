@@ -22,15 +22,16 @@ const DIGIT_SLOTS = [
   { id: "slot-wrap", label: 0 },
 ] as const;
 
+const NUMBER_FORMAT = new Intl.NumberFormat("en-US");
+
 export interface NumberTickerProps {
   value: number;
-  format?: Intl.NumberFormatOptions;
   duration?: number;
   className?: string;
 }
 
-export function NumberTicker({ value, format, duration = 450, className }: NumberTickerProps) {
-  const text = Number.isFinite(value) ? new Intl.NumberFormat("en-US", format).format(value) : "–";
+export function NumberTicker({ value, duration = 450, className }: NumberTickerProps) {
+  const text = Number.isFinite(value) ? NUMBER_FORMAT.format(value) : "–";
   const parts = splitFormattedNumber(text);
   const { registerStack } = useNumberTicker(value, parts, duration);
 
@@ -49,10 +50,7 @@ export function NumberTicker({ value, format, duration = 450, className }: Numbe
               className="swarm-digit-mask inline-block h-[1.15em] overflow-hidden"
               key={part.key}
             >
-              <span
-                className="flex flex-col will-change-transform"
-                ref={registerStack(part.key, part.digit)}
-              >
+              <span className="flex flex-col" ref={registerStack(part.key, part.digit)}>
                 {DIGIT_SLOTS.map(slot => (
                   <span className="block h-[1.15em] text-center" key={slot.id}>
                     {slot.label}

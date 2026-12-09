@@ -100,60 +100,59 @@ export function ComposerSlashCommandStandIn({
             <div className="eyebrow px-2 pt-2 pb-1 text-muted-foreground" role="presentation">
               {section}
             </div>
-            {commands
-              .filter(cmd => cmd.section === section)
-              .map(cmd => {
-                const IconComp = cmd.icon;
-                const highlighted = activeToken === cmd.token;
-                return (
-                  <button
-                    aria-selected={highlighted}
+            {commands.flatMap(cmd => {
+              if (cmd.section !== section) return [];
+              const IconComp = cmd.icon;
+              const highlighted = activeToken === cmd.token;
+              return (
+                <button
+                  aria-selected={highlighted}
+                  className={cn(
+                    TRIGGER_MENU_ROW_GEOMETRY,
+                    "group/trigger-row cursor-pointer text-left text-fg outline-none select-none",
+                    "transition-colors duration-fast ease-out hover:bg-surface-2 focus-visible:shadow-focus-ring",
+                    highlighted && "bg-surface-2"
+                  )}
+                  data-command-token={cmd.token}
+                  data-highlighted={highlighted ? "" : undefined}
+                  data-testid={`host-slash-item-${cmd.token.slice(1)}`}
+                  key={cmd.token}
+                  onClick={() => {
+                    setActiveToken(cmd.token);
+                    onSelect?.(cmd.token);
+                  }}
+                  onFocus={() => setActiveToken(cmd.token)}
+                  onMouseEnter={() => setActiveToken(cmd.token)}
+                  ref={node => {
+                    optionRefs.current[cmd.token] = node;
+                  }}
+                  role="option"
+                  type="button"
+                >
+                  <span
                     className={cn(
-                      TRIGGER_MENU_ROW_GEOMETRY,
-                      "group/trigger-row cursor-pointer text-left text-fg outline-none select-none",
-                      "transition-colors duration-fast ease-out hover:bg-surface-2 focus-visible:shadow-focus-ring",
-                      highlighted && "bg-surface-2"
+                      TRIGGER_MENU_ROW_ICON_WELL,
+                      highlighted ? "text-fg" : "text-muted-foreground"
                     )}
-                    data-command-token={cmd.token}
-                    data-highlighted={highlighted ? "" : undefined}
-                    data-testid={`host-slash-item-${cmd.token.slice(1)}`}
-                    key={cmd.token}
-                    onClick={() => {
-                      setActiveToken(cmd.token);
-                      onSelect?.(cmd.token);
-                    }}
-                    onFocus={() => setActiveToken(cmd.token)}
-                    onMouseEnter={() => setActiveToken(cmd.token)}
-                    ref={node => {
-                      optionRefs.current[cmd.token] = node;
-                    }}
-                    role="option"
-                    type="button"
                   >
-                    <span
-                      className={cn(
-                        TRIGGER_MENU_ROW_ICON_WELL,
-                        highlighted ? "text-fg" : "text-muted-foreground"
-                      )}
-                    >
-                      <IconComp aria-hidden="true" className="size-3.5" />
+                    <IconComp aria-hidden="true" className="size-3.5" />
+                  </span>
+                  <span className={TRIGGER_MENU_ROW_LABEL}>
+                    <span className="shrink-0 font-mono font-medium">{cmd.token}</span>
+                    <span className="truncate text-transcript-caption text-subtle">
+                      {cmd.description}
                     </span>
-                    <span className={TRIGGER_MENU_ROW_LABEL}>
-                      <span className="shrink-0 font-mono font-medium">{cmd.token}</span>
-                      <span className="truncate text-transcript-caption text-subtle">
-                        {cmd.description}
-                      </span>
+                  </span>
+                  {cmd.origin ? (
+                    <span className="ml-auto flex shrink-0 items-center gap-1.5">
+                      <Pill className="max-w-28 truncate" mono size="xs">
+                        {cmd.origin}
+                      </Pill>
                     </span>
-                    {cmd.origin ? (
-                      <span className="ml-auto flex shrink-0 items-center gap-1.5">
-                        <Pill className="max-w-28 truncate" mono size="xs">
-                          {cmd.origin}
-                        </Pill>
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
+                  ) : null}
+                </button>
+              );
+            })}
           </div>
         ))}
       </div>

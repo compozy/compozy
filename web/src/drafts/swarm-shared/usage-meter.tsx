@@ -96,13 +96,16 @@ export function UsageMeter({ usage, spendLimitTokens }: UsageMeterProps) {
           {`${formatTokens(usage.totalTokens)} of ${formatTokens(spendLimitTokens)} tokens (${pct}%)`}
         </TooltipContent>
       </Tooltip>
-      <div
+      <meter
         aria-label={`Token usage: ${formatTokens(usage.totalTokens)} of ${formatTokens(spendLimitTokens)}`}
-        aria-valuemax={spendLimitTokens}
-        aria-valuemin={0}
-        aria-valuenow={Math.min(usage.totalTokens, spendLimitTokens)}
+        className="sr-only"
+        max={spendLimitTokens}
+        min={0}
+        value={Math.min(usage.totalTokens, spendLimitTokens)}
+      />
+      <div
+        aria-hidden="true"
         className="relative h-1.5 w-18 shrink-0 overflow-hidden rounded-pill bg-surface-2"
-        role="meter"
       >
         <div
           className={cn(

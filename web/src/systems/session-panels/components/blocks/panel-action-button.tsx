@@ -14,7 +14,8 @@ import type { ReactNode } from "react";
 
 import { panelSignalTone } from "../../lib/panel-format";
 import type { PanelAction } from "../../types";
-import { usePanelActionStatus, usePanelBlockHost } from "./panel-block-context";
+import { usePanelActionStatus } from "../../hooks/use-panel-action-status";
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 
 function buttonVariant(tone: string | undefined): "primary" | "secondary" | "destructive" {
   if (tone === "primary") return "primary";

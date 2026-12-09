@@ -12,9 +12,9 @@ import { ChartBar, Pause, Play, RotateCcw } from "@compozy/ui/icons";
 
 import { usePanelReplay, type PanelReplayPreset } from "../../hooks/use-panel-replay";
 import { PANEL_REPLAY_HANDLER, panelReplayArgs } from "../../lib/panel-events";
-import { panelSignalTone } from "../../lib/panel-format";
+import { laneSpanTone, panelRefLabel } from "../../lib/panel-format";
 import type { PanelBlock, PanelMark, PanelSpan } from "../../types";
-import { usePanelBlockHost } from "./panel-block-context";
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { PanelMemberAvatar } from "./panel-member-avatar";
 
 const LEGEND_LABELS: Record<LaneChartSpanTone, string> = {
@@ -40,36 +40,11 @@ const POSITION_ITEMS: { value: PanelReplayPreset | ""; label: string }[] = [
   { value: "live", label: "Live" },
 ];
 
-/** Wire tones are free strings; the chart draws five. Anything unknown reads as finished work. */
-export function laneSpanTone(tone: string | undefined): LaneChartSpanTone {
-  switch (tone) {
-    case "running":
-    case "working":
-    case "active":
-      return "running";
-    case "waiting":
-    case "delegated":
-    case "queued":
-    case "blocked":
-      return "waiting";
-    default: {
-      const signal = panelSignalTone(tone);
-      if (signal === "attention") return "attention";
-      if (signal === "danger") return "failed";
-      return "done";
-    }
-  }
-}
-
 /** Block times are Unix milliseconds; the chart reads ISO 8601. */
 function isoAt(ms: number | undefined): string | null {
   if (typeof ms !== "number" || !Number.isFinite(ms)) return null;
   const date = new Date(ms);
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
-
-function markLabel(ref: string): string {
-  return /^\d+$/.test(ref) ? `#${ref}` : ref;
 }
 
 function chartSpans(spans: readonly PanelSpan[]): LaneChartSpan[] {
@@ -99,7 +74,7 @@ function chartMarks(marks: readonly PanelMark[]): LaneChartMark[] {
       id: `${mark.lane}-${mark.ref}-${index}`,
       lane: mark.lane,
       at,
-      label: markLabel(mark.ref),
+      label: panelRefLabel(mark.ref),
     });
   });
   return out;

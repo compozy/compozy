@@ -14,10 +14,8 @@ import { selectCounts } from "../swarm-shared/fixtures/selectors";
 import { useHostPanelRecovery } from "../swarm-shared/host/hooks/use-host-panel-recovery";
 import { HostChangesStandIn } from "../swarm-shared/host/host-changes-standin";
 import { adaptSwarmToRailProps, swarmPanelSpec } from "../swarm-shared/host/host-example-adapters";
-import {
-  ExampleExtensionPanel,
-  useExamplePanelFrameSlots,
-} from "../swarm-shared/host/host-example-content";
+import { useExamplePanelFrameSlots } from "../swarm-shared/host/hooks/use-example-panel-frame-slots";
+import { ExampleExtensionPanel } from "../swarm-shared/host/host-example-content";
 import type {
   ExtensionPanelSpec,
   HostPanelStateKind,

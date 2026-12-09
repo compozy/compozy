@@ -12,10 +12,11 @@ import {
 import { ArrowRightLeft, ChevronDown, Columns2, ImageIcon } from "@compozy/ui/icons";
 import { useState } from "react";
 
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { PANEL_FOCUS_HANDLER, panelFocusArgs } from "../../lib/panel-events";
+import { panelRefLabel } from "../../lib/panel-format";
 import type { PanelBlock, PanelMedia, PanelMediaSeries } from "../../types";
 import { PanelMediaViewer, type PanelMediaViewerItem } from "../panel-media-viewer";
-import { usePanelBlockHost } from "./panel-block-context";
 import { PanelClockTime } from "./panel-clock-time";
 
 interface StripImage extends PanelMediaViewerItem {
@@ -34,9 +35,16 @@ function CaptureMeta({ media }: { media: PanelMedia }) {
   );
 }
 
-/** A `ref` reads as a number when it is one (`#12`), else as given. */
-export function panelRefLabel(ref: string): string {
-  return /^\d+$/.test(ref) ? `#${ref}` : ref;
+/** One side of a compare, drawn from the original capture; a missing one reads as an error. */
+function compareSide(image: StripImage | undefined, label: string) {
+  return {
+    src: image?.originalSrc ?? "",
+    alt: image?.caption ?? label,
+    label,
+    caption: image?.caption,
+    timestamp: image?.media.time,
+    state: image?.originalSrc ? ("ready" as const) : ("error" as const),
+  };
 }
 
 /** The pair a compare shows: the selected image against the one before it (or after the first). */
@@ -137,14 +145,6 @@ function SeriesRail({
       : undefined,
   }));
   const countWord = images.length === 1 ? "image" : "images";
-  const side = (image: StripImage | undefined, label: string) => ({
-    src: image?.originalSrc ?? "",
-    alt: image?.caption ?? label,
-    label,
-    caption: image?.caption,
-    timestamp: image?.media.time,
-    state: image?.originalSrc ? ("ready" as const) : ("error" as const),
-  });
 
   return (
     <section
@@ -237,9 +237,9 @@ function SeriesRail({
             />
           </div>
           <ImageCompare
-            after={side(images[afterIndex], "After")}
+            after={compareSide(images[afterIndex], "After")}
             ariaLabel={`Compare ${series.title}`}
-            before={side(images[beforeIndex], "Before")}
+            before={compareSide(images[beforeIndex], "Before")}
             key={`${beforeIndex}-${afterIndex}`}
           />
         </div>

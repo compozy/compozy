@@ -8,10 +8,11 @@ import { useSessionDetails } from "@/systems/session/hooks/use-sessions";
 
 import { panelAttentionAsks, uniqueSessionIds } from "../../lib/panel-attention";
 import { panelBoundSession } from "../../lib/panel-bound-session";
+import { panelKeyedEntries } from "../../lib/panel-keys";
 import type { PanelBlock, PanelItem } from "../../types";
 import { AttentionSessionAsk } from "./attention-session-ask";
 import { PanelActionButton } from "./panel-action-button";
-import { usePanelBlockHost } from "./panel-block-context";
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { PanelSpanRun } from "./text-block";
 
 /** A program item (a stall, a reached limit): text and actions that run the program's tools. */
@@ -35,7 +36,7 @@ function AttentionProgramItem({ item, first }: { item: PanelItem; first: boolean
                 label={item.author}
                 quietIdle
                 size={18}
-                still
+                state="idle"
               />
             ) : null}
             <span className="truncate">{item.author || extensionName}</span>
@@ -117,12 +118,10 @@ export function AttentionBlock({ block }: { block: PanelBlock }) {
           onResolved={() => markResolved(entry.ask.interaction_id)}
         />
       ))}
-      {items.map((item, index) => (
-        <AttentionProgramItem
-          first={asks.length === 0 && index === 0}
-          item={item}
-          key={item.id ?? `item:${index}`}
-        />
+      {panelKeyedEntries(items, item =>
+        item.id ? `id:${item.id}` : `text:${item.text ?? ""}`
+      ).map(({ entry, key }, index) => (
+        <AttentionProgramItem first={asks.length === 0 && index === 0} item={entry} key={key} />
       ))}
       {unavailable > 0 ? <UnavailableSessions count={unavailable} /> : null}
     </div>

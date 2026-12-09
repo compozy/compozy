@@ -12,7 +12,8 @@ import { useState, type KeyboardEvent } from "react";
 
 import type { PanelActionResponse, PanelBlock } from "../../types";
 import { PanelActionNote } from "./panel-action-button";
-import { usePanelActionStatus, usePanelBlockHost } from "./panel-block-context";
+import { usePanelActionStatus } from "../../hooks/use-panel-action-status";
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 
 function submissionNotes({ structured }: PanelActionResponse["result"]): string[] {
   if (!structured || typeof structured !== "object") return [];

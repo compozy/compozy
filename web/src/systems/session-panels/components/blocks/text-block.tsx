@@ -5,7 +5,7 @@ import { useRouter } from "@tanstack/react-router";
 import { panelCiteNumber } from "../../lib/panel-feed";
 import { isSameOriginPath } from "../../lib/panel-format";
 import type { PanelBlock, PanelSpan } from "../../types";
-import { usePanelBlockHost } from "./panel-block-context";
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { PanelClockTime } from "./panel-clock-time";
 import { PanelHighlight } from "./panel-highlight";
 

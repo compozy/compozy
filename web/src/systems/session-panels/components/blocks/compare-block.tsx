@@ -1,7 +1,7 @@
 import { ImageCompare, type ImageCompareSide } from "@compozy/ui";
 
 import type { PanelBlock, PanelMedia } from "../../types";
-import { usePanelBlockHost } from "./panel-block-context";
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 
 /**
  * `compare`: two images of extension storage overlaid with a divider that moves by pointer and by

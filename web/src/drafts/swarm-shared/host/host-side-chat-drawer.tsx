@@ -22,7 +22,7 @@ import {
   WorkingLine,
 } from "../../always-on-agents-shared/transcript";
 import { isoAgo } from "../fixtures/time";
-import { alignIsoToWallClock } from "../swarm-time";
+import { alignIsoToWallClock } from "../swarm-time-format";
 import { HostComposer } from "./host-session-window";
 
 const HOST_SIDE_CHATS: readonly SessionSideItem[] = [

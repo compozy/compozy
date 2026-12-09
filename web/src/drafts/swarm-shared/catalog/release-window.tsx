@@ -5,7 +5,7 @@
  * inside the real OS shell with zero swarm vocabulary or fixtures.
  */
 import { ClipboardCheck, MessageSquare } from "@compozy/ui/icons";
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { SearchInput, StateGlyph, type TopbarSlotValue } from "@compozy/ui";
 
@@ -29,11 +29,10 @@ import {
   UserTurn,
   WorkingLine,
 } from "../../always-on-agents-shared/transcript";
-import { useContainerNarrow } from "../hooks/use-container-narrow";
 import { PanelToggle } from "../panel-toggle";
 import { InertSessionListToolbar } from "../rail-chrome";
 import { RightRegion } from "../right-region";
-import { alignIsoToWallClock } from "../swarm-time";
+import { alignIsoToWallClock } from "../swarm-time-format";
 import {
   RELEASE_MAIN_SESSION,
   RELEASE_NOW_MS,
@@ -41,8 +40,10 @@ import {
   RELEASE_SNAPSHOT,
   releaseTranscriptTurns,
 } from "./fixtures-release";
+import { useReleaseWindowState } from "./hooks/use-release-window-state";
 
 const LIFECYCLE_ACTIONS = sessionLifecycleActionsFixture();
+const ALL_RELEASE_SESSIONS = [RELEASE_MAIN_SESSION, ...RELEASE_SIBLING_SESSIONS];
 const RELEASE_RAIL_WIDTH = 264;
 const RELEASE_WORKSPACE_LABEL = "mobile\u2011app";
 
@@ -93,11 +94,10 @@ function ReleaseSessionRail({
   wallNowMs: number;
 }) {
   const [query, setQuery] = useState("");
-  const allSessions = [RELEASE_MAIN_SESSION, ...RELEASE_SIBLING_SESSIONS];
   const normalized = query.trim().toLowerCase();
   const visible = normalized
-    ? allSessions.filter(s => (s.name ?? "").toLowerCase().includes(normalized))
-    : allSessions;
+    ? ALL_RELEASE_SESSIONS.filter(s => (s.name ?? "").toLowerCase().includes(normalized))
+    : ALL_RELEASE_SESSIONS;
 
   return (
     <aside
@@ -120,7 +120,7 @@ function ReleaseSessionRail({
           <div className="flex min-h-7 min-w-0 items-center gap-1 rounded-sm">
             <SessionListGroupToggle
               collapsed={false}
-              count={allSessions.length}
+              count={ALL_RELEASE_SESSIONS.length}
               identity={
                 <WorkspaceBadge
                   identity={{ kind: "project", name: RELEASE_WORKSPACE_LABEL }}
@@ -181,13 +181,17 @@ export function ReleaseWindow({
   attentionCount = RELEASE_SNAPSHOT.needsOperator,
   panel,
 }: ReleaseWindowProps) {
-  const windowBodyRef = useRef<HTMLDivElement>(null);
-  const narrowWindow = useContainerNarrow(windowBodyRef, 900);
-  const [panelOpen, setPanelOpen] = useState(true);
-  const [railOpen, setRailOpen] = useState(true);
-  const [selectedSessionId, setSelectedSessionId] = useState(RELEASE_MAIN_SESSION.id);
-  const [wallNowMs] = useState(() => Date.now());
-  const showRail = railOpen && !narrowWindow;
+  const {
+    windowBodyRef,
+    narrowWindow,
+    panelOpen,
+    setPanelOpen,
+    setRailOpen,
+    selectedSessionId,
+    setSelectedSessionId,
+    wallNowMs,
+    showRail,
+  } = useReleaseWindowState(RELEASE_MAIN_SESSION.id);
   const transcriptTurns = releaseTranscriptTurns(attentionCount);
 
   const tabs: readonly DraftTab[] = [

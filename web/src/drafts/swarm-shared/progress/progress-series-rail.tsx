@@ -21,7 +21,8 @@ import {
 import { AgentAvatar } from "../../always-on-agents-shared/agent-avatar";
 import type { SwarmCapture, SwarmCaptureSeries } from "../model";
 import { NumberTicker } from "../number-ticker";
-import { FeedClockTime, dayKeyForIso } from "../swarm-time";
+import { FeedClockTime } from "../swarm-time";
+import { dayKeyForIso } from "../swarm-time-format";
 import { clampMediaStripIndex, formatMediaMonthDayClock } from "./media-strip-model";
 import { ProgressCaptureFoot } from "./progress-capture-foot";
 import { ProgressCapturePreview } from "./progress-capture-preview";
@@ -154,29 +155,31 @@ function SeriesHeader({
     <header className="flex flex-col gap-0.5">
       <div className="flex min-w-0 items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <button
-            aria-expanded={isOpen}
-            className="group/toggle flex min-w-0 items-center gap-1.5 rounded-xs text-left outline-none focus-visible:shadow-focus-ring"
-            data-testid={`series-toggle-${series.id}`}
-            onClick={onToggleOpen}
-            type="button"
-          >
-            {isOpen ? (
-              <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-            ) : (
-              <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-            )}
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <h3 className="m-0 min-w-0 truncate text-item-title font-medium text-fg-strong group-hover/toggle:underline" />
-                }
-              >
-                {series.title}
-              </TooltipTrigger>
-              <TooltipContent>{series.title}</TooltipContent>
-            </Tooltip>
-          </button>
+          <h3 className="m-0 flex min-w-0">
+            <button
+              aria-expanded={isOpen}
+              className="group/toggle flex min-w-0 items-center gap-1.5 rounded-xs text-left outline-none focus-visible:shadow-focus-ring"
+              data-testid={`series-toggle-${series.id}`}
+              onClick={onToggleOpen}
+              type="button"
+            >
+              {isOpen ? (
+                <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
+              ) : (
+                <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
+              )}
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <span className="min-w-0 truncate text-item-title font-medium text-fg-strong group-hover/toggle:underline" />
+                  }
+                >
+                  {series.title}
+                </TooltipTrigger>
+                <TooltipContent>{series.title}</TooltipContent>
+              </Tooltip>
+            </button>
+          </h3>
           <span className="inline-flex shrink-0 items-baseline gap-1 text-micro text-subtle tabular-nums">
             <NumberTicker value={captures.length} />
             <span>{countWord}</span>

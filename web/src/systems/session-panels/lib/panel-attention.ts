@@ -42,5 +42,10 @@ export function panelAttentionAsks(
 
 /** Each session id once, in the program's order, without blanks. */
 export function uniqueSessionIds(ids: readonly string[] | undefined): string[] {
-  return [...new Set((ids ?? []).map(id => id.trim()).filter(Boolean))];
+  const unique = new Set<string>();
+  for (const id of ids ?? []) {
+    const trimmed = id.trim();
+    if (trimmed) unique.add(trimmed);
+  }
+  return [...unique];
 }

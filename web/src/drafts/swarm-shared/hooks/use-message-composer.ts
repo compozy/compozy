@@ -89,9 +89,10 @@ export function useMessageComposer({
   const submit = () => {
     const text = draft.trim();
     if (!text) return;
-    const mentions = candidates
-      .filter(item => text.toLowerCase().includes(`@${item.name.toLowerCase()}`))
-      .map(item => item.name);
+    const lowered = text.toLowerCase();
+    const mentions = candidates.flatMap(item =>
+      lowered.includes(`@${item.name.toLowerCase()}`) ? [item.name] : []
+    );
     const recipients = mentions.length > 0 ? mentions : ["all"];
     onSend({ text, recipients, mentions });
     setDraft("");

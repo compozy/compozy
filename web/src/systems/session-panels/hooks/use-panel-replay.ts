@@ -1,5 +1,5 @@
 import { useReducedMotionConfig } from "motion/react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 export type PanelReplayPreset = "start" | "mid" | "live";
 
@@ -21,52 +21,49 @@ function clampRatio(value: number): number {
  * The operator-driven replay cursor of a timeline (US-023 AC-2). It starts live and never moves
  * by itself: it advances only after Play, and Pause, a scrub or a preset stops it. With reduced
  * motion it moves in larger steps, without animation (EC-3). `onChange` hears every new position
- * after the first.
+ * after the first, from the event or the playback step that moved the cursor.
  */
 export function usePanelReplay(onChange?: (ratio: number) => void, initialRatio = 1) {
   const reducedMotion = useReducedMotionConfig();
   const [ratio, setRatio] = useState(() => clampRatio(initialRatio));
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<1 | 2>(1);
-  const reported = useRef(clampRatio(initialRatio));
 
+  // Every move goes through here: the program renders the state at the cursor, so it hears
+  // each new position once.
+  const moveTo = (next: number) => {
+    const clamped = clampRatio(next);
+    if (clamped === ratio) return;
+    setRatio(clamped);
+    onChange?.(clamped);
+  };
+
+  const step = useEffectEvent((delta: number) => {
+    const next = clampRatio(ratio + delta);
+    moveTo(next);
+    if (next >= 1) setPlaying(false);
+  });
   useEffect(() => {
     if (!playing) return;
     const stepMs = reducedMotion ? 450 : 120;
     const delta = (reducedMotion ? 0.06 : 0.015) * speed;
-    const timer = window.setInterval(() => {
-      setRatio(prev => {
-        const next = clampRatio(prev + delta);
-        if (next >= 1) setPlaying(false);
-        return next;
-      });
-    }, stepMs);
+    const timer = window.setInterval(() => step(delta), stepMs);
     return () => window.clearInterval(timer);
   }, [playing, speed, reducedMotion]);
 
-  // The program renders the state at the cursor: tell it each new position once.
-  const report = useEffectEvent((next: number) => {
-    if (next === reported.current) return;
-    reported.current = next;
-    onChange?.(next);
-  });
-  useEffect(() => {
-    report(ratio);
-  }, [ratio]);
-
   const selectPreset = (preset: PanelReplayPreset) => {
     setPlaying(false);
-    setRatio(PRESET_RATIO[preset]);
+    moveTo(PRESET_RATIO[preset]);
   };
 
   const togglePlay = () => {
-    if (!playing && ratio >= 1) setRatio(0);
+    if (!playing && ratio >= 1) moveTo(0);
     setPlaying(prev => !prev);
   };
 
   const scrubTo = (next: number) => {
     setPlaying(false);
-    setRatio(clampRatio(next));
+    moveTo(next);
   };
 
   const toggleSpeed = () => setSpeed(prev => (prev === 1 ? 2 : 1));

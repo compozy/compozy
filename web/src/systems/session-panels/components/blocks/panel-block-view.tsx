@@ -1,5 +1,5 @@
 import type { PanelBlock } from "../../types";
-import { usePanelBlockHost } from "./panel-block-context";
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { resolvePanelBlock } from "./panel-block-registry";
 import { PanelBlockBoundary, UnsupportedPanelBlock } from "./panel-block-states";
 

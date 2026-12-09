@@ -1,11 +1,12 @@
 import { ConfirmDialog } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
-import { use, useEffect, useRef, useState, type ReactNode } from "react";
+import { use, useState, type ReactNode } from "react";
 
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
 import { extensionAssetUrl, type PanelScope } from "../adapters/session-panels-api";
 import type { UsePanelActionsResult } from "../hooks/use-panel-actions";
+import { usePanelFocusTab } from "../hooks/use-panel-focus-tab";
 import { usePanelHostSession } from "../hooks/use-panel-host-session";
 import { panelSignalTone } from "../lib/panel-format";
 import { FEED_RANGE_PAGE } from "../lib/panel-feed";
@@ -16,7 +17,7 @@ import {
   type PanelDescriptor,
   type PanelTab,
 } from "../types";
-import { PanelBlockHostContext, type PanelBlockHost } from "./blocks/panel-block-context";
+import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { SUPPORTED_PANEL_BLOCKS } from "./blocks/panel-block-registry";
 import { PanelBlockList, PanelBlockView } from "./blocks/panel-block-view";
 import { SessionPanelFrame } from "./session-panel-frame";
@@ -133,6 +134,7 @@ export function SessionPanelHost({
     eventSourceFactory,
     healthy: descriptor.healthy,
   });
+  usePanelFocusTab(connection.store, onSelectTab);
   const { state } = connection;
   const revision = state.snapshot?.revision;
 
@@ -141,14 +143,6 @@ export function SessionPanelHost({
   const currentTab = currentTabOf(tabs, activeTab);
   const focusTab = tree?.focus?.tab;
   const focusRef = tree?.focus?.ref;
-  const focusAvailable = tabs.some(tab => tab.id === focusTab);
-  const handledFocus = useRef<string | null>(null);
-  useEffect(() => {
-    const key = focusAvailable && focusRef ? `${focusTab}:${focusRef}` : null;
-    if (key === handledFocus.current) return;
-    handledFocus.current = key;
-    if (focusTab && key !== null) onSelectTab(focusTab);
-  }, [focusAvailable, focusTab, focusRef, onSelectTab]);
   const selectTab = (tab: string) => {
     setFeedCitation(undefined);
     onSelectTab(tab);

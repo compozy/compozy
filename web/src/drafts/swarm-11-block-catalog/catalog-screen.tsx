@@ -18,6 +18,10 @@ import {
   type ReleasePanelTabId,
 } from "./catalog-presets";
 
+function handleTabChange(next: ReleasePanelTabId) {
+  goToState(RELEASE_TAB_PRIMARY_STATE[next]);
+}
+
 export function CatalogScreen({ preset }: { preset: CatalogPreset }) {
   const scrollBody = preset.scrollBody ?? true;
   const attentionCount = preset.attentionCount ?? RELEASE_SNAPSHOT.needsOperator;
@@ -31,10 +35,6 @@ export function CatalogScreen({ preset }: { preset: CatalogPreset }) {
         ? { ...metric, value: String(attentionCount), numericValue: attentionCount }
         : metric
     ),
-  };
-
-  const handleTabChange = (next: ReleasePanelTabId) => {
-    goToState(RELEASE_TAB_PRIMARY_STATE[next]);
   };
 
   const panel = (

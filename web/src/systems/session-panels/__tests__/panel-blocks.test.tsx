@@ -15,10 +15,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { extensionAssetUrl, listSessionPanels } from "../adapters/session-panels-api";
-import {
-  PanelBlockHostContext,
-  type PanelBlockHost,
-} from "../components/blocks/panel-block-context";
+import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { SUPPORTED_PANEL_BLOCKS } from "../components/blocks/panel-block-registry";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { useSessionPanelsHost } from "../hooks/use-session-panels-host";

@@ -30,7 +30,7 @@ import { SWARM_NOW_MS } from "./fixtures/time";
 import type { SwarmMember, SwarmSnapshot } from "./model";
 import { InertSessionListToolbar, RailTotals } from "./rail-chrome";
 import { SwarmLeadRow } from "./swarm-rail-lead-row";
-import { alignIsoToWallClock } from "./swarm-time";
+import { alignIsoToWallClock } from "./swarm-time-format";
 
 const LIFECYCLE_ACTIONS = sessionLifecycleActionsFixture();
 

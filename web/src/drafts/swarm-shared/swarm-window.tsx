@@ -4,7 +4,7 @@
  * with panel toggles, `RightRegion` (docked >= 900 px, drawer < 900 px), and `overlay`.
  */
 import { MessageSquare, Network, type LucideIcon } from "@compozy/ui/icons";
-import { useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { cn, type TopbarSlotValue } from "@compozy/ui";
 
@@ -22,13 +22,11 @@ import {
 } from "../always-on-agents-shared/transcript";
 import type { LeadTranscriptTurn } from "./fixtures/sessions";
 import { selectCounts, selectWaitingChains } from "./fixtures/selectors";
-import { useContainerNarrow } from "./hooks/use-container-narrow";
+import { useSwarmWindowChrome } from "./hooks/use-swarm-window-chrome";
 import type { SwarmSnapshot } from "./model";
 import { PanelToggle } from "./panel-toggle";
 import { RightRegion, type PanelFormMode, type PanelSizePreset } from "./right-region";
 import { SwarmRail, type SwarmRailPreset } from "./swarm-rail";
-
-const SHELL_COMPACT_MENUBAR_PX = 640;
 
 const SWARM_COMPACT_MENUBAR_CLASS = [
   "[&_[data-slot=os-menubar-safe-area]]:gap-1.5",
@@ -221,20 +219,16 @@ export function SwarmWindow({
   overlay,
   panel,
 }: SwarmWindowProps) {
-  const shellRef = useRef<HTMLDivElement>(null);
-  const windowBodyRef = useRef<HTMLDivElement>(null);
-  const compactMenubar = useContainerNarrow(shellRef, SHELL_COMPACT_MENUBAR_PX);
-  const narrowWindow = useContainerNarrow(windowBodyRef, 900);
-  const [innerPanelOpen, setInnerPanelOpen] = useState(controlledOpen ?? true);
-  const [railOpen, setRailOpen] = useState(!railClosed);
-
-  const panelOpen = controlledOpen ?? innerPanelOpen;
-  const setPanelOpen = (next: boolean) => {
-    setInnerPanelOpen(next);
-    onPanelOpenChange?.(next);
-  };
-
-  const showRail = railOpen && !narrowWindow;
+  const {
+    shellRef,
+    windowBodyRef,
+    compactMenubar,
+    narrowWindow,
+    panelOpen,
+    setPanelOpen,
+    toggleRail,
+    showRail,
+  } = useSwarmWindowChrome({ controlledOpen, onPanelOpenChange, railClosed });
   const counts = selectCounts(swarm);
   const tabs: readonly DraftTab[] = [
     {
@@ -284,11 +278,7 @@ export function SwarmWindow({
             unhealthyReason={secondToggle.unhealthyReason}
           />
         ) : null}
-        <SessionPanelToggle
-          onToggle={() => setRailOpen(prev => !prev)}
-          open={showRail}
-          panel="sidebar"
-        />
+        <SessionPanelToggle onToggle={toggleRail} open={showRail} panel="sidebar" />
         <SessionPanelToggle onToggle={() => undefined} open={false} panel="inspector" />
       </>
     ),

@@ -2,7 +2,7 @@ import { Button, cn, LaneTabs, type LaneTabsItem } from "@compozy/ui";
 import { X } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
-import { panelIcon } from "../lib/panel-icon";
+import { PanelIcon } from "./panel-icon";
 
 export interface SessionPanelFrameProps {
   title: string;
@@ -36,7 +36,6 @@ export function SessionPanelFrame({
   children,
   className,
 }: SessionPanelFrameProps) {
-  const Glyph = panelIcon(icon);
   return (
     <section
       aria-label={`${title} panel`}
@@ -48,7 +47,11 @@ export function SessionPanelFrame({
       data-testid="session-panel-frame"
     >
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-4">
-        <Glyph aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <PanelIcon
+          aria-hidden="true"
+          className="size-4 shrink-0 text-muted-foreground"
+          token={icon}
+        />
         <span className="min-w-0 truncate text-item-title font-medium text-fg-strong">{title}</span>
         {titleAccessory ? (
           <span className="flex shrink-0 items-center gap-1.5">{titleAccessory}</span>

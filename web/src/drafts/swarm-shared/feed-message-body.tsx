@@ -41,22 +41,27 @@ function escapeRegExp(value: string): string {
 }
 
 function highlightString(text: string, needle: string): ReactNode {
-  const pattern = new RegExp(`(${escapeRegExp(needle)})`, "gi");
-  const parts = text.split(pattern);
-  if (parts.length <= 1) return text;
-  return parts.map((part, idx) =>
-    idx % 2 === 1 ? (
+  const pattern = new RegExp(escapeRegExp(needle), "gi");
+  const nodes: ReactNode[] = [];
+  let cursor = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (match[0] === "") continue;
+    const start = match.index;
+    if (start > cursor) nodes.push(text.slice(cursor, start));
+    nodes.push(
       <mark
         className="rounded-xxs bg-bar-fill px-0.5 text-fg-strong ring-1 ring-line-strong"
         data-slot="search-highlight"
-        key={idx}
+        key={`hl-${start}`}
       >
-        {part}
+        {match[0]}
       </mark>
-    ) : (
-      part
-    )
-  );
+    );
+    cursor = start + match[0].length;
+  }
+  if (nodes.length === 0) return text;
+  if (cursor < text.length) nodes.push(text.slice(cursor));
+  return nodes;
 }
 
 function highlightChildren(node: ReactNode, needle: string): ReactNode {

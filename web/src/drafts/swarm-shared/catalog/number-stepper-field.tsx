@@ -10,6 +10,8 @@ import { useNumberStepper } from "./hooks/use-number-stepper";
 
 export interface NumberStepperFieldProps {
   id: string;
+  /** Accessible name of the input; the visible field label carries the same text. */
+  label: string;
   value: number;
   min?: number;
   max?: number;
@@ -22,6 +24,7 @@ export interface NumberStepperFieldProps {
 
 export function NumberStepperField({
   id,
+  label,
   value,
   min,
   max,
@@ -42,14 +45,18 @@ export function NumberStepperField({
       )}
     >
       <input
+        aria-label={label}
         aria-invalid={invalid || undefined}
         className="h-full min-w-0 flex-1 bg-transparent px-3 text-small-body text-fg tabular-nums outline-none"
         disabled={disabled}
         id={id}
         inputMode="numeric"
         onChange={event => {
-          const parsed = Number(event.target.value);
-          if (Number.isFinite(parsed)) onChange(parsed);
+          // A cleared or partial entry is not a number: keep the last value.
+          const raw = event.target.value.trim();
+          if (raw === "") return;
+          const parsed = Number(raw);
+          if (!Number.isNaN(parsed) && Number.isFinite(parsed)) onChange(parsed);
         }}
         onKeyDown={stepper.handleKeyDown}
         type="text"

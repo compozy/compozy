@@ -1,5 +1,5 @@
 import { useSelector } from "@xstate/store-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 
 import { createStreamEventSource, type StreamEventSource } from "@/lib/ticketed-event-source";
 
@@ -43,12 +43,45 @@ export interface UsePanelConnectionResult {
   reload: () => void;
 }
 
+interface PanelEventTarget {
+  store: PanelSessionStore;
+  sessionRef: RefObject<ViewSessionIdentity | null>;
+  seqRef: RefObject<number>;
+  attachmentToken: string;
+}
+
+/**
+ * Posts one program or control event under the drawn revision. A program handler that the latest
+ * frame did not declare is dropped. A failed `resync` lets the store ask again.
+ */
+function postPanelEvent(
+  { store, sessionRef, seqRef, attachmentToken }: PanelEventTarget,
+  handler: string,
+  args: readonly unknown[]
+): void {
+  const identity = sessionRef.current;
+  const current = store.getSnapshot().context;
+  if (!identity || !current.snapshot) return;
+  if (!CONTROL_HANDLERS.has(handler) && !current.handlers.includes(handler)) return;
+  seqRef.current += 1;
+  const event = {
+    handler,
+    args: [...args],
+    revision: current.snapshot.revision,
+    seq: seqRef.current,
+  };
+  void sendPanelViewEvent(identity.viewSession, attachmentToken, event).catch(() => {
+    if (handler === "resync") store.trigger.resyncFailed();
+  });
+}
+
 /**
  * One open panel's view session (ADR-006): open with the host's capabilities, follow the frame
  * stream, ask for a full tree on a gap, and reopen after a dropped stream with a quiet cue.
  */
 export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConnectionResult {
   const { scope, panelId, attachmentToken, blocks, eventSourceFactory } = input;
+  const { workspaceId, sessionId, profile } = scope;
   const [store] = useState(createPanelSessionStore);
   const state = useSelector(store, snapshot => snapshot.context);
   const [session, setSession] = useState<ViewSessionIdentity | null>(null);
@@ -71,7 +104,7 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
     const controller = new AbortController();
     let opened: ViewSessionIdentity | null = null;
     void openSessionPanel(
-      scope,
+      { workspaceId, sessionId, profile },
       panelId,
       {
         attachment_token: attachmentToken,
@@ -110,9 +143,9 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
     attachmentToken,
     blockList,
     panelId,
-    scope.profile,
-    scope.sessionId,
-    scope.workspaceId,
+    profile,
+    sessionId,
+    workspaceId,
     state.openEpoch,
     store,
   ]);
@@ -161,36 +194,25 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
     return () => window.clearTimeout(timer);
   }, [state.phase, state.reconnectAttempts]);
 
-  const sendEvent = (handler: string, args: readonly unknown[] = []): void => {
-    const identity = sessionRef.current;
-    const current = store.getSnapshot().context;
-    if (!identity || !current.snapshot) return;
-    if (!CONTROL_HANDLERS.has(handler) && !current.handlers.includes(handler)) return;
-    seqRef.current += 1;
-    const event = {
-      handler,
-      args: [...args],
-      revision: current.snapshot.revision,
-      seq: seqRef.current,
-    };
-    void sendPanelViewEvent(identity.viewSession, attachmentToken, event).catch(() => {
-      if (handler === "resync") store.trigger.resyncFailed();
-    });
-  };
-  const sendControlEvent = useEffectEvent(sendEvent);
+  const sendEvent = (handler: string, args: readonly unknown[] = []): void =>
+    postPanelEvent({ store, sessionRef, seqRef, attachmentToken }, handler, args);
 
+  // A gap asks the daemon for a full tree once per gap.
   useEffect(() => {
     if (state.resync !== "needed" || !session) return;
     store.trigger.resyncSent();
-    sendControlEvent("resync");
-  }, [session, state.resync, store]);
+    postPanelEvent({ store, sessionRef, seqRef, attachmentToken }, "resync", []);
+  }, [attachmentToken, session, state.resync, store]);
 
   useEffect(() => {
     if (!session || typeof document === "undefined") return undefined;
-    const onVisibility = () => sendControlEvent("visibility", [!document.hidden]);
+    const onVisibility = () =>
+      postPanelEvent({ store, sessionRef, seqRef, attachmentToken }, "visibility", [
+        !document.hidden,
+      ]);
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, [session]);
+  }, [attachmentToken, session, store]);
 
   return {
     store,

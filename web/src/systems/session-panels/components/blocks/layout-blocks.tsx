@@ -5,7 +5,7 @@ import { useState } from "react";
 import { panelSignalTone } from "../../lib/panel-format";
 import type { PanelBlock } from "../../types";
 import { PanelActionButton } from "./panel-action-button";
-import { usePanelBlockHost } from "./panel-block-context";
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 
 /** `tabs` inside the tree: local tab state; the panel's root tabs belong to the frame. */
 export function TabsBlock({ block }: { block: PanelBlock }) {

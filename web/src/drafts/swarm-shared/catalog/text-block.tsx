@@ -15,6 +15,17 @@ function isSafeSameOriginHref(href: string): boolean {
   return href.startsWith("/") && !href.startsWith("//");
 }
 
+/** Content keys for the spans: a repeated span gets its occurrence number. */
+function keyedSpans(spans: readonly PanelTextSpan[]) {
+  const seen = new Map<string, number>();
+  return spans.map(span => {
+    const base = `${span.kind}-${span.value}-${String(span.ref ?? "")}`;
+    const occurrence = seen.get(base) ?? 0;
+    seen.set(base, occurrence + 1);
+    return { span, key: occurrence === 0 ? base : `${base}-${occurrence}` };
+  });
+}
+
 export interface TextSpanRunProps {
   spans: readonly PanelTextSpan[];
   onCite?: (ref: number) => void;
@@ -34,9 +45,7 @@ export function TextSpanRun({
     <span
       className={cn("text-small-body leading-relaxed text-fg [overflow-wrap:anywhere]", className)}
     >
-      {spans.map((span, idx) => {
-        const key = `${span.kind}-${span.value}-${String(span.ref ?? idx)}`;
-
+      {keyedSpans(spans).map(({ span, key }) => {
         if (span.kind === "text") {
           return <span key={key}>{span.value}</span>;
         }

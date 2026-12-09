@@ -1,7 +1,20 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@compozy/ui";
 
 import type { PanelBlock } from "../../types";
-import { PanelBlockHostContext, usePanelBlockHost } from "./panel-block-context";
+import { PanelBlockHostContext, type PanelBlockHost } from "../../contexts/panel-block-context";
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
+
+/** The host inside a dialog: a form that saves closes the dialog. */
+function dialogHost(host: PanelBlockHost, block: PanelBlock, onClose: () => void): PanelBlockHost {
+  return {
+    ...host,
+    runAction: async (action, options) => {
+      const saved = await host.runAction(action, options);
+      if (saved && block.type === "form") onClose();
+      return saved;
+    },
+  };
+}
 
 export function PanelBlockDialog({ block, onClose }: { block: PanelBlock; onClose: () => void }) {
   const host = usePanelBlockHost();
@@ -16,16 +29,7 @@ export function PanelBlockDialog({ block, onClose }: { block: PanelBlock; onClos
         <DialogHeader>
           <DialogTitle>{block.title}</DialogTitle>
         </DialogHeader>
-        <PanelBlockHostContext
-          value={{
-            ...host,
-            runAction: async (action, options) => {
-              const saved = await host.runAction(action, options);
-              if (saved && block.type === "form") onClose();
-              return saved;
-            },
-          }}
-        >
+        <PanelBlockHostContext value={dialogHost(host, block, onClose)}>
           {host.renderBlocks([block])}
         </PanelBlockHostContext>
       </DialogContent>

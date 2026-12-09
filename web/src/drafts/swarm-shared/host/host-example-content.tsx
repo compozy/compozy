@@ -22,18 +22,17 @@ import { AttentionQueue } from "../attention-queue";
 import { NORMAL_MESSAGES } from "../fixtures/messages";
 import {
   selectAssignmentsByGroup,
-  selectCounts,
   selectLiveMembers,
   selectWaitingChains,
 } from "../fixtures/selectors";
 import { useOverviewState } from "../hooks/use-overview-state";
 import { MemberRow } from "../member-row";
 import type { SwarmSnapshot } from "../model";
-import { PanelFrame, type PanelFrameTab } from "../panel-frame";
-import { SwarmHeader } from "../swarm-header";
+import { PanelFrame } from "../panel-frame";
 import { SwarmPanel } from "../swarm-panel";
-import { swarmPanelTabs, type SwarmTabId } from "../swarm-tabs";
-import { dayDividerLabel, dayKeyForIso, FeedClockTime } from "../swarm-time";
+import type { SwarmTabId } from "../swarm-tabs";
+import { FeedClockTime } from "../swarm-time";
+import { dayDividerLabel, dayKeyForIso } from "../swarm-time-format";
 import { WaitingChain } from "../waiting-chain";
 
 function CompactGroupSummary({ swarm }: { swarm: SwarmSnapshot }) {
@@ -213,24 +212,6 @@ export function ExampleExtensionPanel({
       <ExampleTabContent middleBlockOverride={middleBlockOverride} swarm={swarm} tab={tab} />
     </SwarmPanel>
   );
-}
-
-/** Header, tabs, and body slots wired into `PanelFrame` for `crashed` and `reconnecting`. */
-export function useExamplePanelFrameSlots(swarm: SwarmSnapshot) {
-  const [tab, setTab] = useState<SwarmTabId>("overview");
-  const counts = selectCounts(swarm);
-  const tabs: readonly PanelFrameTab<string>[] = swarmPanelTabs({
-    unreadMessages: swarm.unreadMessages,
-    liveMembers: counts.live,
-  });
-
-  return {
-    panelHeader: <SwarmHeader density={tab === "overview" ? "full" : "condensed"} swarm={swarm} />,
-    panelTabs: tabs,
-    activePanelTab: tab,
-    onPanelTabChange: (next: string) => setTab(next as SwarmTabId),
-    panelBody: <ExampleTabContent swarm={swarm} tab={tab} />,
-  };
 }
 
 /** Second example extension panel (`metrics` / `Trace`) for S1 `two-panels`. */

@@ -1,3 +1,5 @@
+import type { LaneChartSpanTone } from "@compozy/ui";
+
 /**
  * Block tones are free strings on the wire. The host reads three signals and draws every other
  * tone as neutral, so a program never picks a color outside the token set.
@@ -41,4 +43,35 @@ export function isSameOriginPath(url: string | undefined): url is string {
   return (
     typeof url === "string" && url.startsWith("/") && !url.startsWith("//") && !url.includes("\\")
   );
+}
+
+/** A `ref` reads as a number when it is one (`#12`), else as given. */
+export function panelRefLabel(ref: string): string {
+  return /^\d+$/.test(ref) ? `#${ref}` : ref;
+}
+
+/** A graph weight as a short count: integers plain, fractions to one decimal. */
+export function formatGraphWeight(weight: number): string {
+  return Number.isInteger(weight) ? String(weight) : weight.toFixed(1);
+}
+
+/** Wire tones are free strings; the chart draws five. Anything unknown reads as finished work. */
+export function laneSpanTone(tone: string | undefined): LaneChartSpanTone {
+  switch (tone) {
+    case "running":
+    case "working":
+    case "active":
+      return "running";
+    case "waiting":
+    case "delegated":
+    case "queued":
+    case "blocked":
+      return "waiting";
+    default: {
+      const signal = panelSignalTone(tone);
+      if (signal === "attention") return "attention";
+      if (signal === "danger") return "failed";
+      return "done";
+    }
+  }
 }

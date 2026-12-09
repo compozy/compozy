@@ -17,14 +17,13 @@ export function useOverviewState(swarm: SwarmSnapshot, startAttentionOpen: boole
   const queue = useAttentionQueue(swarm.attention, startAttentionOpen);
 
   const openAttentionMembers = new Set(
-    queue.items
-      .filter(
-        item =>
-          item.status !== "answered" &&
-          (item.kind === "question" || item.kind === "approval") &&
-          item.memberName
-      )
-      .map(item => item.memberName!)
+    queue.items.flatMap(item =>
+      item.status !== "answered" &&
+      (item.kind === "question" || item.kind === "approval") &&
+      item.memberName
+        ? [item.memberName]
+        : []
+    )
   );
 
   const syncedMembers = swarm.members.map(member =>

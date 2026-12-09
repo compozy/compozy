@@ -24,10 +24,7 @@ import type {
   SessionPendingInteraction,
 } from "@/systems/session/types";
 
-import {
-  PanelBlockHostContext,
-  type PanelBlockHost,
-} from "../components/blocks/panel-block-context";
+import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { createPanelActionStore } from "../stores/panel-action-store";
 import type { PanelBlock } from "../types";

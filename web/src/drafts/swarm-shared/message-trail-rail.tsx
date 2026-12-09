@@ -46,8 +46,10 @@ function sampleRailMessages(
   }
   return [...picked]
     .sort((a, b) => a - b)
-    .map(idx => messages[idx]!)
-    .filter(Boolean);
+    .flatMap(idx => {
+      const message = messages[idx];
+      return message ? [message] : [];
+    });
 }
 
 function firstPreviewLine(text: string): string {

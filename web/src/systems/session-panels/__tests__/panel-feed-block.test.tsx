@@ -11,10 +11,7 @@ import { UIProvider } from "@compozy/ui";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  PanelBlockHostContext,
-  type PanelBlockHost,
-} from "../components/blocks/panel-block-context";
+import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { FEED_SEARCH_DEBOUNCE_MS, feedEstimateSize, feedRows } from "../lib/panel-feed";
 import { applyPanelCollection } from "../lib/panel-tree";

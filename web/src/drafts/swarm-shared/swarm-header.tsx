@@ -49,6 +49,93 @@ function headerStateWord(swarm: SwarmSnapshot, baseWord: string): string {
   return "Paused by you";
 }
 
+function displayTitleFor(swarm: SwarmSnapshot): string {
+  if (swarm.hasPlan) return swarm.title;
+  return swarm.objective.length > 60 ? `${swarm.objective.slice(0, 59)}…` : swarm.objective;
+}
+
+function SwarmHeaderState({ swarm }: { swarm: SwarmSnapshot }) {
+  const signal = swarmLifecycleSignal(swarm.state);
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1 text-micro tabular-nums",
+        signal.tone === "destructive" ? "text-destructive" : "text-muted-foreground"
+      )}
+      data-testid="swarm-header-state"
+    >
+      <StateGlyph size="sm" state={signal.glyph} still={swarm.state !== "open"} />
+      <span className="max-w-44 truncate font-medium">{headerStateWord(swarm, signal.word)}</span>
+      <span aria-hidden="true" className="text-subtle">
+        ·
+      </span>
+      <PinnedElapsed className="text-subtle" endIso={swarm.finishedAt} iso={swarm.startedAt} />
+    </span>
+  );
+}
+
+function FinishedHeaderSummary({ swarm }: { swarm: SwarmSnapshot }) {
+  const counts = selectCounts(swarm);
+  return (
+    <div className="flex flex-col gap-1 pt-0.5 text-micro text-muted-foreground">
+      {swarm.finalSummary ? (
+        <p className="m-0 line-clamp-2 text-small-body leading-snug text-fg">
+          {swarm.finalSummary}
+        </p>
+      ) : null}
+      <span className="text-subtle tabular-nums">
+        {counts.assignmentsFinished} of {counts.assignmentsTotal} assignments finished ·{" "}
+        {counts.retired} members retired · {formatTokens(swarm.usage.totalTokens)} tokens
+      </span>
+    </div>
+  );
+}
+
+function LiveHeaderRows({
+  swarm,
+  selectedBucket,
+  onSelectBucket,
+  onSelectMember,
+  onOpenWakes,
+}: Pick<SwarmHeaderProps, "swarm" | "onSelectBucket" | "onSelectMember" | "onOpenWakes"> & {
+  selectedBucket: HeaderMemberBucket | null;
+}) {
+  const counts = selectCounts(swarm);
+  const undeliveredWakes = swarm.wakes.refused + swarm.wakes.lost;
+  return (
+    <>
+      <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+        <MemberAvatarStrip
+          members={swarm.members}
+          onSelectMember={onSelectMember}
+          paused={swarm.state === "paused"}
+          retiredCount={counts.retired}
+          selectedBucket={selectedBucket}
+        />
+        <UsageMeter spendLimitTokens={swarm.limits.spendTokens} usage={swarm.usage} />
+      </div>
+
+      <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <MemberLegendBar
+          members={swarm.members}
+          onSelectBucket={onSelectBucket}
+          selectedBucket={selectedBucket}
+        />
+        {undeliveredWakes > 0 ? (
+          <button
+            className="ml-auto shrink-0 text-micro text-subtle underline decoration-line-strong underline-offset-3 transition-colors hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
+            data-testid="swarm-wakes-not-delivered"
+            onClick={onOpenWakes}
+            type="button"
+          >
+            {undeliveredWakes} {undeliveredWakes === 1 ? "wake" : "wakes"} not delivered
+          </button>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
 export function SwarmHeader({
   swarm,
   density = "full",
@@ -65,34 +152,10 @@ export function SwarmHeader({
   readOnlyEarlier = false,
 }: SwarmHeaderProps) {
   const [expanded, setExpanded] = useState(false);
-  const counts = selectCounts(swarm);
-  const signal = swarmLifecycleSignal(swarm.state);
-  const stateWord = headerStateWord(swarm, signal.word);
-  const displayTitle = swarm.hasPlan
-    ? swarm.title
-    : swarm.objective.length > 60
-      ? `${swarm.objective.slice(0, 59)}…`
-      : swarm.objective;
-  const undeliveredWakes = swarm.wakes.refused + swarm.wakes.lost;
+  const displayTitle = displayTitleFor(swarm);
   const isFinished = swarm.state === "finished" || readOnlyEarlier;
   const isCondensed = density === "condensed" && !expanded;
-
-  const stateMeta = (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1 text-micro tabular-nums",
-        signal.tone === "destructive" ? "text-destructive" : "text-muted-foreground"
-      )}
-      data-testid="swarm-header-state"
-    >
-      <StateGlyph size="sm" state={signal.glyph} still={swarm.state !== "open"} />
-      <span className="max-w-44 truncate font-medium">{stateWord}</span>
-      <span aria-hidden="true" className="text-subtle">
-        ·
-      </span>
-      <PinnedElapsed className="text-subtle" endIso={swarm.finishedAt} iso={swarm.startedAt} />
-    </span>
-  );
+  const stateMeta = <SwarmHeaderState swarm={swarm} />;
 
   const controls = (
     <HeaderIconControls
@@ -165,48 +228,15 @@ export function SwarmHeader({
         </p>
 
         {isFinished ? (
-          <div className="flex flex-col gap-1 pt-0.5 text-micro text-muted-foreground">
-            {swarm.finalSummary ? (
-              <p className="m-0 line-clamp-2 text-small-body leading-snug text-fg">
-                {swarm.finalSummary}
-              </p>
-            ) : null}
-            <span className="text-subtle tabular-nums">
-              {counts.assignmentsFinished} of {counts.assignmentsTotal} assignments finished ·{" "}
-              {counts.retired} members retired · {formatTokens(swarm.usage.totalTokens)} tokens
-            </span>
-          </div>
+          <FinishedHeaderSummary swarm={swarm} />
         ) : (
-          <>
-            <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-              <MemberAvatarStrip
-                members={swarm.members}
-                onSelectMember={onSelectMember}
-                paused={swarm.state === "paused"}
-                retiredCount={counts.retired}
-                selectedBucket={selectedBucket}
-              />
-              <UsageMeter spendLimitTokens={swarm.limits.spendTokens} usage={swarm.usage} />
-            </div>
-
-            <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-2 gap-y-1">
-              <MemberLegendBar
-                members={swarm.members}
-                onSelectBucket={onSelectBucket}
-                selectedBucket={selectedBucket}
-              />
-              {undeliveredWakes > 0 ? (
-                <button
-                  className="ml-auto shrink-0 text-micro text-subtle underline decoration-line-strong underline-offset-3 transition-colors hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
-                  data-testid="swarm-wakes-not-delivered"
-                  onClick={onOpenWakes}
-                  type="button"
-                >
-                  {undeliveredWakes} {undeliveredWakes === 1 ? "wake" : "wakes"} not delivered
-                </button>
-              ) : null}
-            </div>
-          </>
+          <LiveHeaderRows
+            onOpenWakes={onOpenWakes}
+            onSelectBucket={onSelectBucket}
+            onSelectMember={onSelectMember}
+            selectedBucket={selectedBucket}
+            swarm={swarm}
+          />
         )}
       </div>
     </header>

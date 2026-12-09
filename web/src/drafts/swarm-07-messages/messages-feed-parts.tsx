@@ -10,7 +10,7 @@ import { Button, Empty, cn } from "@compozy/ui";
 
 import { FeedMessageRow } from "../swarm-shared/feed-message-row";
 import type { SwarmMessage } from "../swarm-shared/model";
-import { dayDividerLabel, dayKeyForIso } from "../swarm-shared/swarm-time";
+import { dayDividerLabel, dayKeyForIso } from "../swarm-shared/swarm-time-format";
 
 const RUN_GAP_MS = 5 * 60 * 1000;
 

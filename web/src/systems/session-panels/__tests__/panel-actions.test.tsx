@@ -11,7 +11,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { SessionPanelApiError } from "../adapters/session-panels-api";
-import { PanelBlockHostContext } from "../components/blocks/panel-block-context";
+import { PanelBlockHostContext } from "../contexts/panel-block-context";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { runPanelAction, type RunPanelActionDeps } from "../hooks/use-panel-actions";
 import { PANEL_ACTION_STALE_MESSAGE } from "../lib/panel-actions";

@@ -12,16 +12,15 @@ import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lif
 import type { SessionDragHandlers, SessionRowDropEdge } from "../../hooks/use-session-list-dnd";
 import type { SessionRuntimeLabel } from "../../hooks/use-session-runtime-label";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
-import { useAnnotatedGroupSummary } from "../../hooks/use-annotated-group-summary";
 import { sessionBadgeSignal } from "../../lib/session-badge";
 import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
+import { useSessionRowModelView } from "../../hooks/use-session-row-model-view";
+import { useSessionRowPlace } from "../../hooks/use-session-row-place";
 import {
   lookupSessionComputer,
   SessionListComputerContext,
   type SessionRowComputerInfo,
 } from "../../lib/session-list-computer";
-import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
-import { SessionListLocationContext } from "../../lib/session-row-location";
 import type { SessionRowLayoutMenu } from "../../lib/session-menu-tree";
 import { sessionWaitingOn } from "../../lib/session-pull-request";
 import { rowMeta } from "../../lib/session-row-meta";
@@ -115,38 +114,6 @@ function rowDataComputerId(
   if (computer?.id) return computer.id;
   if (effectiveComputerId && effectiveComputerId !== "local") return effectiveComputerId;
   return undefined;
-}
-
-function runtimeModelLabel(runtime: SessionRuntimeLabel): string {
-  return runtime.model || (runtime.next ? runtime.label : "");
-}
-
-function runtimeNextModelLabel(runtime: SessionRuntimeLabel): string {
-  return runtime.next ? runtime.next.model || runtime.next.label : "";
-}
-
-/**
- * An annotated group head (US-018): line 2 carries its summary instead of the model, and its
- * leading mark shows a group session that needs you.
- */
-function useRowModelView(
-  session: SessionPayload,
-  runtime: SessionRuntimeLabel,
-  descendantsEscalation: SessionDescendantsEscalation | null | undefined
-) {
-  const group = useAnnotatedGroupSummary(session);
-  if (!group) {
-    return {
-      model: runtimeModelLabel(runtime),
-      nextModel: runtimeNextModelLabel(runtime),
-      escalation: descendantsEscalation,
-    };
-  }
-  return {
-    model: "",
-    nextModel: "",
-    escalation: group.needsYou > 0 ? ("attention" as const) : descendantsEscalation,
-  };
 }
 
 /** The meta line's agent face and provider mark. Both navigate like the row. */
@@ -266,7 +233,7 @@ function SessionListRowBody({
 }: SessionListRowBodyProps) {
   const title = useSessionDisplayTitle(session);
   const signal = sessionBadgeSignal(session.badge, sessionWaitingOn(session));
-  const modelView = useRowModelView(session, runtime, descendantsEscalation);
+  const modelView = useSessionRowModelView(session, runtime, descendantsEscalation);
   const { keyboardFocus, focusHandlers } = useKeyboardFocusToken();
   const actionsVisible = showActions && !selection?.mode;
   const agent = useAgentIdentityView(session.agent_name, {
@@ -281,11 +248,7 @@ function SessionListRowBody({
     signal,
     orphanedSubagent,
   });
-  const badgeOf = useContext(SessionListBadgeContext);
-  // A Pinned row names its project on its own location line, a carried row under its pin none.
-  const locationOf = useContext(SessionListLocationContext);
-  const location = inheritsProject ? undefined : locationOf?.(session);
-  const badge = inheritsProject || locationOf ? undefined : badgeOf?.(session);
+  const { location, badge } = useSessionRowPlace(session, inheritsProject);
   const activate = (event: React.MouseEvent<HTMLElement>) =>
     activateSessionRow(event, rowKey, selection, onSelect);
   return (

@@ -10,7 +10,7 @@ import { usePanelBoundSession } from "../../hooks/use-panel-bound-session";
 import type { PanelBoundSession } from "../../lib/panel-bound-session";
 import type { PanelBlock, PanelRow } from "../../types";
 import { PanelActionButton, PanelActionMenu } from "./panel-action-button";
-import { usePanelBlockHost } from "./panel-block-context";
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { PanelBlockDialog } from "./panel-block-dialog";
 import {
   DeletedSessionRow,

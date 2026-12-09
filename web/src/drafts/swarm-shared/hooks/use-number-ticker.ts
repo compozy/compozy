@@ -79,6 +79,10 @@ export function useNumberTicker(value: number, parts: readonly TickerPart[], dur
       return undefined;
     }
 
+    // The transform hint lives only while a roll runs, so idle digits keep no GPU layer.
+    const setHint = (hint: string) => {
+      for (const el of stacks.current.values()) el.style.willChange = hint;
+    };
     let raf = 0;
     const start = performance.now();
     const tick = (now: number) => {
@@ -89,9 +93,14 @@ export function useNumberTicker(value: number, parts: readonly TickerPart[], dur
       }
       apply();
       if (progress < 1) raf = requestAnimationFrame(tick);
+      else setHint("");
     };
+    setHint("transform");
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      setHint("");
+    };
   }, [value, parts, duration, reduced]);
 
   const registerStack = (key: string, initialDigit: number) => (el: HTMLElement | null) => {

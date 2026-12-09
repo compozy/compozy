@@ -6,7 +6,7 @@ import type { FeedRow } from "../../lib/panel-feed";
 import type { PanelBlock } from "../../types";
 import { PanelFeedItemRow } from "./feed-item-row";
 import { PanelFeedFilterBar, PanelFeedToolbar } from "./feed-toolbar";
-import { usePanelBlockHost } from "./panel-block-context";
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 
 function DayDivider({ label }: { label: string }) {
   return <Separator className="my-1.5 gap-2.5 py-0.5" label={label} lineClassName="bg-line-soft" />;

@@ -20,11 +20,10 @@ import {
   type EdgeTypes,
   type NodeTypes,
 } from "@xyflow/react";
-import { useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useState, type CSSProperties } from "react";
 
 import { useThemePreference } from "@/systems/theme";
 
-import { PANEL_FOCUS_HANDLER, panelFocusArgs, type PanelFocusTarget } from "../../lib/panel-events";
 import {
   layoutPanelGraph,
   panelGraphDensity,
@@ -33,8 +32,9 @@ import {
   type PanelGraphSelection,
 } from "../../lib/panel-graph-layout";
 import type { PanelBlock, PanelNode } from "../../types";
-import { formatGraphWeight, PanelGraphEdgeView, PanelGraphNodeView } from "./graph-elements";
-import { usePanelBlockHost } from "./panel-block-context";
+import { usePanelGraphSelection } from "../../hooks/use-panel-graph-selection";
+import { PanelGraphEdgeView, PanelGraphNodeView } from "./graph-elements";
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 
 // The Loop editor's token mapping, so both read-only canvases share one look.
 const FLOW_TOKEN_STYLE = {
@@ -50,8 +50,6 @@ const NODE_TYPES: NodeTypes = { panelNode: PanelGraphNodeView };
 const EDGE_TYPES: EdgeTypes = { panelEdge: PanelGraphEdgeView };
 
 type GraphView = "graph" | "table";
-
-const NO_SELECTION: PanelGraphSelection = { nodeId: null, edgeKey: null, hoveredNodeId: null };
 
 function nodeTitle(nodes: readonly PanelNode[], id: string): string {
   return nodes.find(node => node.id === id)?.title ?? id;
@@ -154,9 +152,12 @@ function SelectionLine({
 export function GraphBlock({ block }: { block: PanelBlock }) {
   const { sendEvent, onOpenSession } = usePanelBlockHost();
   const { resolvedTheme } = useThemePreference();
-  const [measureRef, bounds] = useMeasure<HTMLDivElement>();
+  const [measureRef, bounds] = useMeasure<HTMLElement>();
   const [view, setView] = useState<GraphView>("graph");
-  const [selection, setSelection] = useState<PanelGraphSelection>(NO_SELECTION);
+  const { selection, clear, selectLink, selectNode, hoverNode, onKeyDown } = usePanelGraphSelection(
+    block.id,
+    sendEvent
+  );
   const nodes = block.nodes ?? [];
   const edges = block.edges ?? [];
   const density = panelGraphDensity(nodes, edges, bounds.width);
@@ -164,25 +165,6 @@ export function GraphBlock({ block }: { block: PanelBlock }) {
   const placement = placePanelGraph(nodes, edges, density);
   const layout = layoutPanelGraph(nodes, placement, selection);
   const label = block.table_label?.trim() || "Links between nodes";
-
-  const focus = (next: PanelGraphSelection, target: PanelFocusTarget) => {
-    setSelection(next);
-    sendEvent?.(PANEL_FOCUS_HANDLER, panelFocusArgs(block.id, target));
-  };
-  const clear = () => focus(NO_SELECTION, null);
-  const selectLink = (link: PanelGraphLink) => {
-    if (selection.edgeKey === link.key) clear();
-    else focus({ ...NO_SELECTION, edgeKey: link.key }, { edge: { from: link.from, to: link.to } });
-  };
-  const selectNode = (id: string) => {
-    if (selection.nodeId === id) clear();
-    else focus({ ...NO_SELECTION, nodeId: id }, { node: id });
-  };
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Escape" || (!selection.nodeId && !selection.edgeKey)) return;
-    event.stopPropagation();
-    clear();
-  };
 
   if (layout.links.length === 0) {
     return (
@@ -227,12 +209,11 @@ export function GraphBlock({ block }: { block: PanelBlock }) {
           selectedKey={selection.edgeKey}
         />
       ) : (
-        <div
+        <figure
           aria-label={label}
           className="relative w-full overflow-hidden rounded-md border border-line bg-canvas"
           data-slot="panel-graph-canvas"
           ref={measureRef}
-          role="figure"
           style={{ ...FLOW_TOKEN_STYLE, height: canvasHeight }}
         >
           <ReactFlow
@@ -255,16 +236,14 @@ export function GraphBlock({ block }: { block: PanelBlock }) {
               if (link) selectLink(link);
             }}
             onNodeClick={(_event, node) => selectNode(node.id)}
-            onNodeMouseEnter={(_event, node) =>
-              setSelection(prev => ({ ...prev, hoveredNodeId: node.id }))
-            }
-            onNodeMouseLeave={() => setSelection(prev => ({ ...prev, hoveredNodeId: null }))}
+            onNodeMouseEnter={(_event, node) => hoverNode(node.id)}
+            onNodeMouseLeave={() => hoverNode(null)}
             onPaneClick={clear}
             proOptions={{ hideAttribution: true }}
           >
             <Background gap={22} size={1} variant={BackgroundVariant.Dots} />
           </ReactFlow>
-        </div>
+        </figure>
       )}
 
       <SelectionLine

@@ -20,7 +20,8 @@ import { useSettingsRuntimeCatalog } from "@/systems/settings";
 
 import type { PanelBlock, PanelField } from "../../types";
 import { PanelActionNote } from "./panel-action-button";
-import { usePanelActionStatus, usePanelBlockHost } from "./panel-block-context";
+import { usePanelActionStatus } from "../../hooks/use-panel-action-status";
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 
 type FieldValues = Record<string, unknown>;
 

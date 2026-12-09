@@ -28,7 +28,7 @@ import {
 } from "@compozy/ui";
 
 import type { EarlierSwarmRef, SwarmSnapshot } from "./model";
-import { formatShortDate } from "./swarm-time";
+import { formatShortDate } from "./swarm-time-format";
 
 export function SwarmTitleControl({
   title,

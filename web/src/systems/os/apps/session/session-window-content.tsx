@@ -19,11 +19,9 @@ import { SessionPullRequestExitSurface } from "./session-pull-request-exit-surfa
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { SessionWindowRailLayout, SessionWindowSidebarRail } from "./session-window-rail";
 import { SessionWindowClearDialog, SessionWindowRowDialogs } from "./session-window-row-dialogs";
-import { useSessionWindowController } from "./use-session-window-controller";
 import { useSessionWindowDerivedSessions } from "./hooks/use-session-window-derived-sessions";
 import { useSessionWindowReplacements } from "./hooks/use-session-window-replacements";
-import { useSessionWindowWorktreeDialogs } from "./hooks/use-session-window-worktree-dialogs";
-import { useSessionWindowPanels } from "./hooks/use-session-window-panels";
+import { useSessionWindowPage } from "./hooks/use-session-window-page";
 import { SessionPanelLinksContext } from "@/systems/session-panels";
 import type { useSessionWindowDerive } from "./use-session-window-derive";
 import { sessionPromptCapability } from "@/systems/session/lib/session-prompt-capability";
@@ -95,23 +93,15 @@ export function SessionWindowContent({
   liveDataEnabled: boolean;
   focused?: boolean;
 }) {
-  const { computerId, onOpenWorktreeContext, onResolveMissingWorktree } =
-    useSessionWindowWorktreeDialogs();
   const { derive, sideChat } = useSessionWindowDerivedSessions({ windowId, session, workspaceId });
-  const panels = useSessionWindowPanels({ session, workspaceId, computerId });
-  const page = useSessionWindowController({
+  const { computerId, panels, page } = useSessionWindowPage({
     windowId,
     sessionId,
-    workspaceId,
     session,
+    workspaceId,
     liveDataEnabled,
-    onOpenWorktreeContext,
-    onResolveMissingWorktree,
-    origin: derive.origin,
-    onOpenOriginSource: derive.onOpenOriginSource,
-    sideChatsControl: sideChat.control,
-    panelsControl: panels.panelsControl,
-    activePanelIds: panels.activePanelIds,
+    derive,
+    sideChat,
   });
   const {
     controls,

@@ -14,10 +14,11 @@ import {
 import { Check, ChevronDown, ChevronUp } from "@compozy/ui/icons";
 import { Fragment, useState } from "react";
 
+import { panelKeyedEntries } from "../../lib/panel-keys";
 import { panelMetricValue, panelSignalTone, panelToneTextClass } from "../../lib/panel-format";
 import type { PanelAction, PanelBlock, PanelMetric } from "../../types";
 import { PanelActionButton, PanelActionMenu } from "./panel-action-button";
-import { usePanelBlockHost } from "./panel-block-context";
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { PanelBlockDialog } from "./panel-block-dialog";
 
 const NO_ACTIONS: readonly PanelAction[] = [];
@@ -240,19 +241,21 @@ function HeaderFormEntries({
   forms: readonly PanelBlock[];
   onSelect: (id: string | undefined) => void;
 }) {
-  return forms.map((form, index) => (
-    <Fragment key={form.id ?? index}>
-      {index > 0 &&
-      panelSignalTone(forms[index - 1]?.tone) === "danger" &&
-      panelSignalTone(form.tone) !== "danger" ? (
-        <DropdownMenuSeparator />
-      ) : null}
-      <DropdownMenuItem
-        className={cn(panelSignalTone(form.tone) === "danger" && "text-destructive")}
-        onClick={() => onSelect(form.id)}
-      >
-        {form.title}
-      </DropdownMenuItem>
-    </Fragment>
-  ));
+  return panelKeyedEntries(forms, form => form.id ?? `title:${form.title ?? ""}`).map(
+    ({ entry: form, key }, index) => (
+      <Fragment key={key}>
+        {index > 0 &&
+        panelSignalTone(forms[index - 1]?.tone) === "danger" &&
+        panelSignalTone(form.tone) !== "danger" ? (
+          <DropdownMenuSeparator />
+        ) : null}
+        <DropdownMenuItem
+          className={cn(panelSignalTone(form.tone) === "danger" && "text-destructive")}
+          onClick={() => onSelect(form.id)}
+        >
+          {form.title}
+        </DropdownMenuItem>
+      </Fragment>
+    )
+  );
 }

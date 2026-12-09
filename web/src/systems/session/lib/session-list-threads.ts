@@ -177,10 +177,12 @@ function annotatedVisibleOrder(
   collapsedThreads: SessionThreadFoldSet,
   collapsed: boolean
 ): string[] {
-  const foldable = thread.childSessions.filter(child => !isSubagentSession(child));
-  const subagents = thread.childSessions
-    .filter(isSubagentSession)
-    .map(child => sessionRowKeyFor(child));
+  const foldable: SessionPayload[] = [];
+  const subagents: string[] = [];
+  for (const child of thread.childSessions) {
+    if (isSubagentSession(child)) subagents.push(sessionRowKeyFor(child));
+    else foldable.push(child);
+  }
   if (collapsed) return subagents;
   const { top, nested } = annotatedThreadBranches(foldable);
   const rows = top.flatMap(child => {

@@ -212,6 +212,7 @@ export function FormBlock({
                 disabled={submitting}
                 id={fieldId}
                 invalid={invalid}
+                label={field.label}
                 max={field.max}
                 min={field.min}
                 onChange={next => setFieldValue(field, next)}

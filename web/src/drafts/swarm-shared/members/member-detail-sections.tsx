@@ -28,6 +28,15 @@ import {
   formatUncommittedLabel,
 } from "./roster-model";
 
+/** The word before a member's relative time, by state; other states read "Updated". */
+const STEP_LABELS: Partial<Record<SwarmMember["state"], string>> = {
+  needs_answer: "Asked",
+  needs_approval: "Requested",
+  failed: "Failed",
+  stuck: "Last progress",
+  retired: "Retired",
+};
+
 function StepTimestamp({ member }: { member: SwarmMember }) {
   if (member.state === "working" || member.state === "starting") {
     return (
@@ -49,18 +58,7 @@ function StepTimestamp({ member }: { member: SwarmMember }) {
     );
   }
 
-  const label =
-    member.state === "needs_answer"
-      ? "Asked"
-      : member.state === "needs_approval"
-        ? "Requested"
-        : member.state === "failed"
-          ? "Failed"
-          : member.state === "stuck"
-            ? "Last progress"
-            : member.state === "retired"
-              ? "Retired"
-              : "Updated";
+  const label = STEP_LABELS[member.state] ?? "Updated";
 
   const iso =
     member.state === "retired" ? (member.retiredAt ?? member.updatedAt) : member.updatedAt;
@@ -187,19 +185,24 @@ export function WorkingCopyAndUsageRow({
         </div>
 
         {member.usage.known && member.usage.tokens !== null ? (
-          <div
-            aria-label={`Member token share: ${pct}% of swarm usage`}
-            aria-valuemax={100}
-            aria-valuemin={0}
-            aria-valuenow={pct}
-            className="mt-0.5 h-1.5 w-full overflow-hidden rounded-pill bg-surface-2"
-            role="meter"
-          >
-            <div
-              className="h-full origin-left rounded-pill bg-viz-bar transition-transform duration-base ease-out motion-reduce:transition-none"
-              style={{ transform: `scaleX(${Math.max(0.03, share)})` }}
+          <>
+            <meter
+              aria-label={`Member token share: ${pct}% of swarm usage`}
+              className="sr-only"
+              max={100}
+              min={0}
+              value={pct}
             />
-          </div>
+            <div
+              aria-hidden="true"
+              className="mt-0.5 h-1.5 w-full overflow-hidden rounded-pill bg-surface-2"
+            >
+              <div
+                className="h-full origin-left rounded-pill bg-viz-bar transition-transform duration-base ease-out motion-reduce:transition-none"
+                style={{ transform: `scaleX(${Math.max(0.03, share)})` }}
+              />
+            </div>
+          </>
         ) : (
           <p className="m-0 text-micro text-muted-foreground">
             Provider did not report token usage.

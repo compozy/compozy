@@ -22,6 +22,10 @@ export interface AttentionQueueProps {
   onAction?: (item: SwarmAttentionItem, kind: "primary" | "secondary") => void;
 }
 
+function isDestructive(kind: SwarmAttentionItem["kind"]): boolean {
+  return kind === "failed_member" || kind === "failed_add";
+}
+
 export function AttentionQueue({
   items,
   openId,
@@ -36,8 +40,6 @@ export function AttentionQueue({
   onAction,
 }: AttentionQueueProps) {
   const openItems = items.filter(item => item.status !== "answered");
-  const isDestructive = (kind: SwarmAttentionItem["kind"]) =>
-    kind === "failed_member" || kind === "failed_add";
   const openTarget = openItems.find(item => item.id === openId);
   const amberOwnerId =
     openTarget && !isDestructive(openTarget.kind)

@@ -9,15 +9,11 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 
+import { formatGraphWeight } from "../../lib/panel-format";
 import type { PanelGraphEdgeData, PanelGraphNodeData } from "../../lib/panel-graph-layout";
 import { PanelMemberAvatar } from "./panel-member-avatar";
 
 const HANDLE_CLASS = "!size-1.5 !border-line !bg-indicator";
-
-/** A graph weight as a short count: integers plain, fractions to one decimal. */
-export function formatGraphWeight(weight: number): string {
-  return Number.isInteger(weight) ? String(weight) : weight.toFixed(1);
-}
 
 function AvatarNode({ data }: { data: PanelGraphNodeData }) {
   const { node, dimmed, selected, showName } = data;
