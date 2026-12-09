@@ -7,6 +7,113 @@ import (
 	"time"
 )
 
+// MCPServerRow is a daemon API value.
+type MCPServerRow struct {
+	Scope         string             `json:"scope,omitempty"`
+	WorkspaceID   string             `json:"workspace_id,omitempty"`
+	Profile       string             `json:"profile,omitempty"`
+	Transport     string             `json:"transport,omitempty"`
+	Command       string             `json:"command,omitempty"`
+	Args          []string           `json:"args,omitempty"`
+	URL           string             `json:"url,omitempty"`
+	Source        MCPServerSource    `json:"source"`
+	Approval      *MCPServerApproval `json:"approval,omitempty"`
+	Name          string             `json:"name"`
+	Owner         string             `json:"owner"`
+	State         string             `json:"state"`
+	ToolCount     int                `json:"tool_count"`
+	CallableCount int                `json:"callable_count"`
+	Reason        string             `json:"reason"`
+}
+
+// MCPServerSource is a daemon API value.
+type MCPServerSource struct {
+	Kind string `json:"kind"`
+	Path string `json:"path,omitempty"`
+}
+
+// MCPServerStatusPayload is a daemon API value.
+type MCPServerStatusPayload struct {
+	Name          string `json:"name"`
+	Scope         string `json:"scope"`
+	WorkspaceID   string `json:"workspace_id,omitempty"`
+	AuthStatus    string `json:"auth_status,omitempty"`
+	Configured    bool   `json:"configured"`
+	Initialized   bool   `json:"initialized"`
+	State         string `json:"state"`
+	Probe         string `json:"probe,omitempty"`
+	ToolCount     int    `json:"tool_count,omitzero"`
+	Reason        string `json:"reason,omitempty"`
+	Diagnostic    string `json:"diagnostic,omitempty"`
+	Transport     string `json:"transport,omitempty"`
+	RuntimeStatus string `json:"runtime_status"`
+}
+
+// MCPSummary is a daemon API value.
+type MCPSummary struct {
+	Usable        int  `json:"usable"`
+	Attention     int  `json:"attention"`
+	PendingReload bool `json:"pending_reload"`
+}
+
+// ManagedExtensionRemovePayload is a daemon API value.
+type ManagedExtensionRemovePayload struct {
+	Name           string           `json:"name"`
+	Path           string           `json:"path"`
+	DataPath       string           `json:"data_path,omitempty"`
+	QuarantinePath string           `json:"quarantine_path,omitempty"`
+	Status         string           `json:"status"`
+	Warnings       []DiagnosticItem `json:"warnings,omitempty"`
+	Permanent      bool             `json:"permanent"`
+	TombstonedAt   string           `json:"tombstoned_at"`
+}
+
+// ManagedExtensionUpdatePayload is a daemon API value.
+type ManagedExtensionUpdatePayload struct {
+	Name           string           `json:"name"`
+	Slug           string           `json:"slug"`
+	Registry       string           `json:"registry"`
+	CurrentVersion string           `json:"current_version,omitempty"`
+	LatestVersion  string           `json:"latest_version,omitempty"`
+	Path           string           `json:"path"`
+	Status         string           `json:"status"`
+	Warnings       []DiagnosticItem `json:"warnings,omitempty"`
+	Error          *DiagnosticItem  `json:"error,omitzero"`
+}
+
+// MarketplaceCategoryCount is a daemon API value.
+type MarketplaceCategoryCount struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Count int    `json:"count"`
+}
+
+// MarketplaceEntryResponse is a daemon API value.
+type MarketplaceEntryResponse struct {
+	Entry     MarketplaceListingPayload          `json:"entry"`
+	Extension *MarketplaceExtensionDetailPayload `json:"extension,omitzero"`
+}
+
+// MarketplaceExtensionDetailPayload is a daemon API value.
+type MarketplaceExtensionDetailPayload struct {
+	ResolvedRef  string                     `json:"resolved_ref,omitempty"`
+	Layout       string                     `json:"layout,omitempty"`
+	Inputs       []MarketplaceInputPayload  `json:"inputs"`
+	MCPServers   []MarketplaceServerPayload `json:"mcp_servers"`
+	Contents     ExtensionContentsPayload   `json:"contents"`
+	Diagnostics  []DiagnosticItem           `json:"diagnostics,omitempty"`
+	InstallSlug  string                     `json:"install_slug"`
+	ArtifactURL  string                     `json:"artifact_url,omitempty"`
+	DigestSHA256 string                     `json:"digest_sha256"`
+	Repository   string                     `json:"repository,omitempty"`
+}
+
+// MarketplaceInputBindingPayload is a daemon API value.
+type MarketplaceInputBindingPayload struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
+}
+
 // MarketplaceInputPayload is a daemon API value.
 type MarketplaceInputPayload struct {
 	ID       string                         `json:"id"`
@@ -313,50 +420,10 @@ type NoProgress struct {
 
 // Node is a daemon API value.
 type Node struct {
-	ID             NodeID              `json:"id"`
-	Class          NodeClass           `json:"class"`
-	Kind           string              `json:"kind"`
-	Session        *SessionSpec        `json:"session,omitzero"`
-	Timeout        string              `json:"timeout,omitempty"`
-	Retry          *RetrySpec          `json:"retry,omitzero"`
-	Review         *ReviewSpec         `json:"review,omitzero"`
-	Deadline       string              `json:"deadline,omitempty"`
-	ResultContract *ResultContract     `json:"result_contract,omitzero"`
-	OnError        *ErrorPolicy        `json:"on_error,omitzero"`
-	OnRetry        []EffectSpec        `json:"on_retry,omitempty"`
-	OnSuccess      []EffectSpec        `json:"on_success,omitempty"`
-	OnPause        []EffectSpec        `json:"on_pause,omitempty"`
-	OnTimeout      []EffectSpec        `json:"on_timeout,omitempty"`
-	OnCancel       []EffectSpec        `json:"on_cancel,omitempty"`
-	OnQuarantine   []EffectSpec        `json:"on_quarantine,omitempty"`
-	OnParentClose  ParentClosePolicy   `json:"on_parent_close,omitempty"`
-	Harvest        *HarvestSpec        `json:"harvest,omitzero"`
-	Produces       map[string]any      `json:"produces,omitempty"`
-	Params         map[string]any      `json:"params,omitempty"`
-	Collection     string              `json:"collection,omitempty"`
-	Filter         string              `json:"filter,omitempty"`
-	BatchSize      int                 `json:"batch_size,omitzero"`
-	MaxParallel    int                 `json:"max_parallel,omitzero"`
-	MaxFanOut      int                 `json:"max_fan_out,omitzero"`
-	Strategy       *StrategySpec       `json:"strategy,omitzero"`
-	BindAs         string              `json:"bind_as,omitempty"`
-	IndexAs        string              `json:"index_as,omitempty"`
-	Condition      string              `json:"condition,omitempty"`
-	OnEvalError    EvalErrorPolicy     `json:"on_eval_error,omitempty"`
-	Routes         []RouteSpec         `json:"routes,omitempty"`
-	Default        NodeID              `json:"default,omitempty"`
-	Criteria       []GateCriterion     `json:"criteria,omitempty"`
-	VerdictPolicy  VerdictPolicy       `json:"verdict_policy,omitempty"`
-	OnResult       map[string]any      `json:"on_result,omitempty"`
-	MaxRevisions   int                 `json:"max_revisions,omitzero"`
-	Expires        *WaitExpiry         `json:"expires,omitzero"`
-	Body           *Graph              `json:"body,omitzero"`
-	Contract       *Contract           `json:"contract,omitzero"`
-	InputRef       string              `json:"input_ref,omitempty"`
-	Pattern        string              `json:"pattern,omitempty"`
-	Parse          FileParseKind       `json:"parse,omitempty"`
-	WatchSpec      map[string]any      `json:"watch,omitempty"`
-	Events         []EventSubscription `json:"events,omitempty"`
+	Type     NodeType        `json:"type"`
+	ID       string          `json:"id,omitempty"`
+	Props    json.RawMessage `json:"props"`
+	Children []Node          `json:"children,omitempty"`
 }
 
 // NodeAttemptView is a daemon API value.
@@ -379,61 +446,3 @@ type NodeCancellation struct {
 
 // NodeClass is a daemon API value.
 type NodeClass string
-
-// NodeID is a daemon API value.
-type NodeID string
-
-// NodeKind is a daemon API value.
-type NodeKind string
-
-// NodeState is a daemon API value.
-type NodeState string
-
-// NodeUsage is a daemon API value.
-type NodeUsage struct {
-	Tokens int64 `json:"tokens"`
-}
-
-// OTelSignalStatusPayload is a daemon API value.
-type OTelSignalStatusPayload struct {
-	Enabled        bool      `json:"enabled"`
-	LastExportAt   time.Time `json:"last_export_at,omitzero"`
-	LastErrorClass string    `json:"last_error_class,omitempty"`
-	FailedExports  int64     `json:"failed_exports"`
-}
-
-// OTelStatusPayload is a daemon API value.
-type OTelStatusPayload struct {
-	State              string                  `json:"state"`
-	Protocol           string                  `json:"protocol,omitempty"`
-	EndpointHost       string                  `json:"endpoint_host,omitempty"`
-	SampleRatio        float64                 `json:"sample_ratio"`
-	ForwardToProviders bool                    `json:"forward_to_providers"`
-	Traces             OTelSignalStatusPayload `json:"traces"`
-	Metrics            OTelSignalStatusPayload `json:"metrics"`
-	DroppedSpans       int64                   `json:"dropped_spans"`
-}
-
-// ObserveFailureHealthPayload is a daemon API value.
-type ObserveFailureHealthPayload struct {
-	Status string                        `json:"status"`
-	Total  int                           `json:"total"`
-	ByKind map[FailureKind]int           `json:"by_kind,omitempty"`
-	Recent []SessionFailureHealthPayload `json:"recent,omitempty"`
-}
-
-// ObserveHealthPayload is a daemon API value.
-type ObserveHealthPayload struct {
-	Status             string                          `json:"status"`
-	UptimeSeconds      int64                           `json:"uptime_seconds"`
-	ActiveSessions     int                             `json:"active_sessions"`
-	ActiveAgents       int                             `json:"active_agents"`
-	GlobalDBSizeBytes  int64                           `json:"global_db_size_bytes"`
-	SessionDBSizeBytes int64                           `json:"session_db_size_bytes"`
-	Persistence        ObservePersistenceHealthPayload `json:"persistence"`
-	Retention          ObserveRetentionHealthPayload   `json:"retention"`
-	Failures           ObserveFailureHealthPayload     `json:"failures"`
-	AgentProbes        []AgentProbeHealthPayload       `json:"agent_probes,omitempty"`
-	Activities         []SessionActivityHealthPayload  `json:"activities,omitempty"`
-	Version            string                          `json:"version"`
-}

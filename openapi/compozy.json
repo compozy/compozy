@@ -5298,6 +5298,24 @@
         ],
         "type": "object"
       },
+      "Block": {
+        "properties": {
+          "block": {
+            "type": "string"
+          },
+          "footer": {
+            "type": "string"
+          },
+          "root": {
+            "$ref": "#/components/schemas/TranscriptblockNode"
+          }
+        },
+        "required": [
+          "block",
+          "root"
+        ],
+        "type": "object"
+      },
       "BlockedReason": {
         "properties": {
           "block_id": {
@@ -10639,6 +10657,124 @@
         ],
         "type": "object"
       },
+      "ExtensionComponent": {
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "openui_name": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "extension_inactive",
+              "name_conflict"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "args",
+          "description",
+          "id",
+          "live",
+          "openui_name",
+          "status",
+          "title",
+          "tools"
+        ],
+        "type": "object"
+      },
+      "ExtensionComponentListItem": {
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "extension": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "openui_name": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "extension_inactive",
+              "name_conflict"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "args",
+          "description",
+          "extension",
+          "id",
+          "live",
+          "openui_name",
+          "status",
+          "title",
+          "tools"
+        ],
+        "type": "object"
+      },
+      "ExtensionComponentsResponse": {
+        "properties": {
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/ExtensionComponentListItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "components"
+        ],
+        "type": "object"
+      },
       "ExtensionContentsPayload": {
         "properties": {
           "agents": {
@@ -11226,6 +11362,12 @@
             },
             "type": "array"
           },
+          "transcript_components": {
+            "items": {
+              "$ref": "#/components/schemas/ExtensionComponentListItem"
+            },
+            "type": "array"
+          },
           "version": {
             "type": "string"
           }
@@ -11558,6 +11700,12 @@
           },
           "state": {
             "type": "string"
+          },
+          "transcript_components": {
+            "items": {
+              "$ref": "#/components/schemas/ExtensionComponent"
+            },
+            "type": "array"
           },
           "trust": {
             "oneOf": [
@@ -25888,6 +26036,45 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "RenderExtensionComponentRequest": {
+        "properties": {
+          "component": {
+            "type": "string"
+          },
+          "props": {},
+          "workspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "component",
+          "props"
+        ],
+        "type": "object"
+      },
+      "RenderExtensionComponentResponse": {
+        "properties": {
+          "block": {
+            "$ref": "#/components/schemas/Block"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "component": {
+            "type": "string"
+          },
+          "nodes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "block",
+          "bytes",
+          "component",
+          "nodes"
         ],
         "type": "object"
       },
@@ -48134,6 +48321,28 @@
           "max_sequence",
           "reset",
           "session_id"
+        ],
+        "type": "object"
+      },
+      "TranscriptblockNode": {
+        "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/TranscriptblockNode"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "props": {},
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "props",
+          "type"
         ],
         "type": "object"
       },
@@ -71618,6 +71827,197 @@
           "http",
           "uds"
         ]
+      }
+    },
+    "/api/extensions/components": {
+      "get": {
+        "operationId": "listExtensionComponents",
+        "parameters": [
+          {
+            "description": "Filter by exact extension name",
+            "in": "query",
+            "name": "extension",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Operator workspace reference; omit for the global instance",
+            "in": "query",
+            "name": "workspace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtensionComponentsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Extension service is not configured"
+          }
+        },
+        "summary": "List transcript component declarations and their status",
+        "tags": [
+          "extensions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ],
+        "x-stability": "experimental"
+      }
+    },
+    "/api/extensions/components/render": {
+      "post": {
+        "operationId": "renderExtensionComponent",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderExtensionComponentRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderExtensionComponentResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Component extension is inactive"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unknown component, invalid props, or invalid block"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Component extension is unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Component render timed out"
+          }
+        },
+        "summary": "Preview a transcript component without saving it",
+        "tags": [
+          "extensions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ],
+        "x-stability": "experimental"
       }
     },
     "/api/extensions/dev": {

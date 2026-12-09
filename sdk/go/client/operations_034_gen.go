@@ -78,6 +78,28 @@ func (c *Client) RenameWorkspaceFolder(ctx context.Context, params RenameWorkspa
 	return &out, nil
 }
 
+// RenderExtensionComponentParams carries the path, query, and header parameters.
+type RenderExtensionComponentParams struct {
+	Profile *string `url:"profile"`
+}
+
+// RenderExtensionComponent Preview a transcript component without saving it Experimental: pin the exact SDK version.
+func (c *Client) RenderExtensionComponent(ctx context.Context, params RenderExtensionComponentParams, body RenderExtensionComponentRequest) (*RenderExtensionComponentResponse, error) {
+	path := "/api/extensions/components/render"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out RenderExtensionComponentResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ReorderSessionFoldersParams carries the path, query, and header parameters.
 type ReorderSessionFoldersParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -418,30 +440,6 @@ func (c *Client) ResolveAgentSkillInstallConflict(ctx context.Context, params Re
 		path += "?" + query.Encode()
 	}
 	var out AgentSkillInstallConflictResolveResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ResolvePendingToolApprovalParams carries the path, query, and header parameters.
-type ResolvePendingToolApprovalParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// ResolvePendingToolApproval Approve or deny one pending tool approval
-func (c *Client) ResolvePendingToolApproval(ctx context.Context, params ResolvePendingToolApprovalParams, body ResolveToolApprovalRequest) (*ToolApprovalStatusResponse, error) {
-	path := "/api/tools/approvals/{id}/resolve"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ToolApprovalStatusResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}

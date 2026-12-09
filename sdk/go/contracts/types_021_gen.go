@@ -7,6 +7,27 @@ import (
 	"time"
 )
 
+type SubagentRuntimePayload struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
+type SubagentSettledPayload struct {
+	Event           HookEvent                `json:"event"`
+	Timestamp       time.Time                `json:"timestamp"`
+	Isolation       string                   `json:"isolation"`
+	Worktree        *SubagentWorktreePayload `json:"worktree,omitempty"`
+	ProfileID       string                   `json:"profile_id,omitempty"`
+	WorkspaceID     string                   `json:"workspace_id"`
+	SubagentID      string                   `json:"subagent_id"`
+	ParentSessionID string                   `json:"parent_session_id"`
+	ChildSessionID  *string                  `json:"child_session_id"`
+	Origin          string                   `json:"origin"`
+	Status          string                   `json:"status"`
+	Runtime         SubagentRuntimePayload   `json:"runtime"`
+	DurationMS      int64                    `json:"duration_ms"`
+}
+
 type SubagentSpawnPayload struct {
 	Isolation  string `json:"isolation"`
 	WorktreeID string `json:"worktree_id,omitempty"`
@@ -303,20 +324,4 @@ type TaskDashboardInProgressCardPayload struct {
 	ClaimedRuns  int    `json:"claimed_runs"`
 	QueuedRuns   int    `json:"queued_runs"`
 	HealthStatus string `json:"health_status"`
-}
-
-type TaskDashboardLatencyCardPayload struct {
-	ClaimLatencyMillis TaskLatencyMetricPayload `json:"claim_latency_ms"`
-	StartLatencyMillis TaskLatencyMetricPayload `json:"start_latency_ms"`
-}
-
-type TaskDashboardParams struct {
-	AllWorkspaces bool       `json:"all_workspaces,omitzero"`
-	WorkspaceIDs  []string   `json:"workspace_ids,omitempty"`
-	Scope         TaskScope  `json:"scope,omitempty"`
-	Workspace     string     `json:"workspace,omitempty"`
-	Worktree      string     `json:"worktree,omitempty"`
-	OwnerKind     OwnerKind  `json:"owner_kind,omitempty"`
-	OwnerRef      string     `json:"owner_ref,omitempty"`
-	OriginKind    OriginKind `json:"origin_kind,omitempty"`
 }

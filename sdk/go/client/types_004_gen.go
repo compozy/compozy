@@ -378,6 +378,13 @@ type BindingsConfig struct {
 	BottomCenter string `json:"bottom_center"`
 }
 
+// Block is a daemon API value.
+type Block struct {
+	Block  string `json:"block"`
+	Root   Node   `json:"root"`
+	Footer string `json:"footer,omitempty"`
+}
+
 // BlockKind is a daemon API value.
 type BlockKind string
 
@@ -435,10 +442,4 @@ type BrowserApprovalStatus struct {
 // BrowserPeersResponse is a daemon API value.
 type BrowserPeersResponse struct {
 	Peers []HostedPeer `json:"peers"`
-}
-
-// BrowserSessionRequest is a daemon API value.
-type BrowserSessionRequest struct {
-	Code         string `json:"code"`
-	CodeVerifier string `json:"code_verifier"`
 }

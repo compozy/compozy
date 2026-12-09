@@ -2311,6 +2311,13 @@
             "resource": "extensions",
             "app_access": "denied"
         },
+        "listExtensionComponents": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.extensions.listExtensionComponents();",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListExtensionComponents(ctx, client.ListExtensionComponentsParams{})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "extensions",
+            "app_access": "denied"
+        },
         "listExtensionEnablement": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.extensions.listExtensionEnablement({ path: { \"name\": \"name\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListExtensionEnablement(ctx, client.ListExtensionEnablementParams{Name: \"name\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -3520,6 +3527,13 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.RenameWorkspaceFolder(ctx, client.RenameWorkspaceFolderParams{FolderID: \"folder_id\"}, client.RenameWorkspaceFolderRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "workspaces",
+            "app_access": "denied"
+        },
+        "renderExtensionComponent": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.extensions.renderExtensionComponent({ body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.RenderExtensionComponent(ctx, client.RenderExtensionComponentParams{}, client.RenderExtensionComponentRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "extensions",
             "app_access": "denied"
         },
         "reorderSessionFolders": {

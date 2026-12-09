@@ -2046,6 +2046,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/extensions/components": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List transcript component declarations and their status */
+    get: operations["listExtensionComponents"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/extensions/components/render": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Preview a transcript component without saving it */
+    post: operations["renderExtensionComponent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/extensions/dev": {
     parameters: {
       query?: never;
@@ -10440,6 +10474,11 @@ export interface components {
       bottom_center: string;
       top_center: string;
     };
+    Block: {
+      block: string;
+      footer?: string;
+      root: components["schemas"]["TranscriptblockNode"];
+    };
     BlockedReason: {
       block_id?: string;
       depends_on_task_ids?: string[];
@@ -11830,6 +11869,32 @@ export interface components {
       commands: components["schemas"]["ExtensionCommandPayload"][];
       groups: components["schemas"]["ExtensionCommandGroupPayload"][];
     };
+    ExtensionComponent: {
+      args: string[];
+      description: string;
+      id: string;
+      live: boolean;
+      openui_name: string;
+      /** @enum {string} */
+      status: "ok" | "extension_inactive" | "name_conflict";
+      title: string;
+      tools: string[];
+    };
+    ExtensionComponentListItem: {
+      args: string[];
+      description: string;
+      extension: string;
+      id: string;
+      live: boolean;
+      openui_name: string;
+      /** @enum {string} */
+      status: "ok" | "extension_inactive" | "name_conflict";
+      title: string;
+      tools: string[];
+    };
+    ExtensionComponentsResponse: {
+      components: components["schemas"]["ExtensionComponentListItem"][];
+    };
     ExtensionContentsPayload: {
       agents: number;
       hooks: number;
@@ -11971,6 +12036,7 @@ export interface components {
       name: string;
       permissions: string[];
       provides: string[];
+      transcript_components?: components["schemas"]["ExtensionComponentListItem"][];
       version: string;
     };
     ExtensionOperationErrorPayload: {
@@ -12039,6 +12105,7 @@ export interface components {
       restart_backoff_ms: number;
       source: string;
       state: string;
+      transcript_components?: components["schemas"]["ExtensionComponent"][];
       trust?: components["schemas"]["ExtensionTrustReportPayload"] | null;
       type: string;
       unmet_dependencies?: components["schemas"]["ExtensionDependencyPayload"][];
@@ -16317,6 +16384,17 @@ export interface components {
     };
     RenameWorkspaceFolderRequest: {
       name: string;
+    };
+    RenderExtensionComponentRequest: {
+      component: string;
+      props: unknown;
+      workspace?: string;
+    };
+    RenderExtensionComponentResponse: {
+      block: components["schemas"]["Block"];
+      bytes: number;
+      component: string;
+      nodes: number;
     };
     ReorderSessionFoldersRequest: {
       folder_ids: string[];
@@ -23048,6 +23126,12 @@ export interface components {
       session_id: string;
       workspace_id?: string;
       workspace_path?: string;
+    };
+    TranscriptblockNode: {
+      children?: components["schemas"]["TranscriptblockNode"][];
+      id?: string;
+      props: unknown;
+      type: string;
     };
     TriggerPayload: {
       agent_name: string;
@@ -37184,6 +37268,142 @@ export interface operations {
       };
       /** @description Extension service is not configured */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listExtensionComponents: {
+    parameters: {
+      query?: {
+        /** @description Filter by exact extension name */
+        extension?: string;
+        /** @description Operator workspace reference; omit for the global instance */
+        workspace?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ExtensionComponentsResponse"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Extension service is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  renderExtensionComponent: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RenderExtensionComponentRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RenderExtensionComponentResponse"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Component extension is inactive */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unknown component, invalid props, or invalid block */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Component extension is unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Component render timed out */
+      504: {
         headers: {
           [name: string]: unknown;
         };

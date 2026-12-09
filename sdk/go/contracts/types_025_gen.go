@@ -7,6 +7,40 @@ import (
 	"time"
 )
 
+type TaskUpdateParams struct {
+	ID                 string           `json:"id"`
+	Title              *string          `json:"title,omitempty"`
+	Description        *string          `json:"description,omitempty"`
+	Priority           *Priority        `json:"priority,omitempty"`
+	MaxAttempts        *int             `json:"max_attempts,omitempty"`
+	AutoEnqueueOnReady *bool            `json:"auto_enqueue_on_ready,omitempty"`
+	ApprovalPolicy     *ApprovalPolicy  `json:"approval_policy,omitempty"`
+	Metadata           *json.RawMessage `json:"metadata,omitempty"`
+	Owner              *Ownership       `json:"owner,omitempty"`
+	ClearOwner         bool             `json:"clear_owner,omitempty"`
+}
+
+type TasksParams struct {
+	AllWorkspaces bool          `json:"all_workspaces,omitzero"`
+	WorkspaceIDs  []string      `json:"workspace_ids,omitempty"`
+	Scope         CatalogScope  `json:"scope,omitempty"`
+	Workspace     string        `json:"workspace,omitempty"`
+	Status        Status        `json:"status,omitempty"`
+	Priority      Priority      `json:"priority,omitempty"`
+	IncludeDrafts bool          `json:"include_drafts,omitempty"`
+	IncludeLoop   bool          `json:"include_loop,omitempty"`
+	LoopRunID     string        `json:"loop_run_id,omitempty"`
+	ApprovalState ApprovalState `json:"approval_state,omitempty"`
+	OwnerKind     OwnerKind     `json:"owner_kind,omitempty"`
+	OwnerRef      string        `json:"owner_ref,omitempty"`
+	ParentTaskID  string        `json:"parent_task_id,omitempty"`
+	Worktree      string        `json:"worktree,omitempty"`
+	Query         string        `json:"query,omitempty"`
+	Sort          CatalogSort   `json:"sort,omitempty"`
+	Cursor        string        `json:"cursor,omitempty"`
+	Limit         int           `json:"limit,omitempty"`
+}
+
 type TasksResponse struct {
 	Tasks  []TaskCatalogItemPayload `json:"tasks"`
 	Page   CountedCursorPagePayload `json:"page"`
@@ -301,64 +335,4 @@ type ToolPostErrorPatch struct {
 	Title      *string         `json:"title,omitempty"`
 	ToolResult json.RawMessage `json:"tool_result,omitempty"`
 	Error      *string         `json:"error,omitempty"`
-}
-
-type ToolPostErrorPayload struct {
-	Event            HookEvent       `json:"event"`
-	Timestamp        time.Time       `json:"timestamp"`
-	LineageKind      string          `json:"lineage_kind,omitempty"`
-	ParentSessionID  string          `json:"parent_session_id,omitempty"`
-	ProfileID        string          `json:"profile_id,omitempty"`
-	SessionID        string          `json:"session_id,omitempty"`
-	SessionName      string          `json:"session_name,omitempty"`
-	SessionType      string          `json:"session_type,omitempty"`
-	AgentName        string          `json:"agent_name,omitempty"`
-	WorkspaceID      string          `json:"workspace_id,omitempty"`
-	Workspace        string          `json:"workspace,omitempty"`
-	WorktreeID       string          `json:"worktree_id,omitempty"`
-	ACPSessionID     string          `json:"acp_session_id,omitempty"`
-	State            string          `json:"state,omitempty"`
-	SoulSnapshotID   string          `json:"soul_snapshot_id,omitempty"`
-	SoulDigest       string          `json:"soul_digest,omitempty"`
-	CreatedAt        time.Time       `json:"created_at"`
-	UpdatedAt        time.Time       `json:"updated_at"`
-	TurnID           string          `json:"turn_id,omitempty"`
-	ComputerID       string          `json:"computer_id,omitempty"`
-	ToolCallID       string          `json:"tool_call_id,omitempty"`
-	ToolID           string          `json:"tool_id,omitempty"`
-	ReadOnly         bool            `json:"read_only,omitempty"`
-	HasResultViews   bool            `json:"has_result_views,omitempty"`
-	PinnedResultView string          `json:"pinned_result_view,omitempty"`
-	Title            string          `json:"title,omitempty"`
-	ToolInput        json.RawMessage `json:"tool_input,omitempty"`
-	Error            string          `json:"error,omitempty"`
-}
-
-type ToolPreCallPayload struct {
-	Event            HookEvent       `json:"event"`
-	Timestamp        time.Time       `json:"timestamp"`
-	LineageKind      string          `json:"lineage_kind,omitempty"`
-	ParentSessionID  string          `json:"parent_session_id,omitempty"`
-	ProfileID        string          `json:"profile_id,omitempty"`
-	SessionID        string          `json:"session_id,omitempty"`
-	SessionName      string          `json:"session_name,omitempty"`
-	SessionType      string          `json:"session_type,omitempty"`
-	AgentName        string          `json:"agent_name,omitempty"`
-	WorkspaceID      string          `json:"workspace_id,omitempty"`
-	Workspace        string          `json:"workspace,omitempty"`
-	WorktreeID       string          `json:"worktree_id,omitempty"`
-	ACPSessionID     string          `json:"acp_session_id,omitempty"`
-	State            string          `json:"state,omitempty"`
-	SoulSnapshotID   string          `json:"soul_snapshot_id,omitempty"`
-	SoulDigest       string          `json:"soul_digest,omitempty"`
-	CreatedAt        time.Time       `json:"created_at"`
-	UpdatedAt        time.Time       `json:"updated_at"`
-	TurnID           string          `json:"turn_id,omitempty"`
-	ComputerID       string          `json:"computer_id,omitempty"`
-	ToolCallID       string          `json:"tool_call_id,omitempty"`
-	ToolID           string          `json:"tool_id,omitempty"`
-	ReadOnly         bool            `json:"read_only,omitempty"`
-	HasResultViews   bool            `json:"has_result_views,omitempty"`
-	PinnedResultView string          `json:"pinned_result_view,omitempty"`
-	ToolInput        json.RawMessage `json:"tool_input,omitempty"`
 }

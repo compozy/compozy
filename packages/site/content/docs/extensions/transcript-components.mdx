@@ -146,6 +146,36 @@ CompozyOS sets that text, not the extension.
 A card renders from its stored snapshot. Reloading the page or reopening the session does not
 call the extension again.
 
+## List and preview components
+
+```sh
+compozy extension components linear --json
+compozy extension component render ext.linear.issue_card --props '{"id":"ENG-142"}' --json
+```
+
+Use `--props @issue.json` to read props from a file. Preview validates props and returns the
+block with its node and byte counts. It leaves the session transcript untouched. A schema
+failure reports `component_props_invalid` with the failing JSON pointer. Other preview errors
+include `component_unknown` for an unlisted ID, `component_extension_inactive` for a disabled
+extension, and `component_block_invalid` for an invalid block. A render that passes the
+three-second limit returns HTTP 504 with `component_render_timeout`.
+
+The list shows each component's ID, OpenUI name, bound tool IDs, arguments, and status.
+OpenUI names use `Ext_<Extension>_<Name>`, such as `Ext_Linear_IssueCard`. The extension
+segment follows the tool namespace, with each underscore-separated part capitalized and
+joined. If two enabled extensions produce the same name, both report `name_conflict`.
+Disabled extensions report `extension_inactive`.
+
+HTTP and UDS expose the same JSON through `GET /api/extensions/components` with optional
+`extension` and `workspace` query filters, and `POST /api/extensions/components/render`
+with `{"component":"ext.linear.issue_card","props":{"id":"ENG-142"}}` and an optional
+`workspace` field. Select the workspace with `--workspace` on the CLI. On a linked computer,
+use `--computer` or the `/c/{computer_id}` HTTP prefix with `settings:write` scope.
+
+`compozy__extensions_info` and `compozy__extensions_list` include `transcript_components`
+for extensions that declare them. The compact view gives `id`, `openui_name`, `live`, and
+`status`. Set `result_view: "full"` for the title, description, bound tools, and argument order.
+
 ## Built-in nodes
 
 A v1 block has a `block: "v1"` field and a `root` node. Each node has a `type` and

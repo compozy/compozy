@@ -1472,6 +1472,12 @@ export type BindingsConfig = {
   top_center: string;
 };
 
+export type Block = {
+  block: string;
+  footer?: string;
+  root: TranscriptblockNode;
+};
+
 export type BlockedReason = {
   block_id?: string;
   depends_on_task_ids?: Array<string>;
@@ -2841,6 +2847,33 @@ export type ExtensionCommandsResponse = {
   groups: Array<ExtensionCommandGroupPayload>;
 };
 
+export type ExtensionComponent = {
+  args: Array<string>;
+  description: string;
+  id: string;
+  live: boolean;
+  openui_name: string;
+  status: "ok" | "extension_inactive" | "name_conflict";
+  title: string;
+  tools: Array<string>;
+};
+
+export type ExtensionComponentListItem = {
+  args: Array<string>;
+  description: string;
+  extension: string;
+  id: string;
+  live: boolean;
+  openui_name: string;
+  status: "ok" | "extension_inactive" | "name_conflict";
+  title: string;
+  tools: Array<string>;
+};
+
+export type ExtensionComponentsResponse = {
+  components: Array<ExtensionComponentListItem>;
+};
+
 export type ExtensionContentsPayload = {
   agents: number;
   hooks: number;
@@ -3059,6 +3092,7 @@ export type ExtensionPayload = {
   restart_backoff_ms: number;
   source: string;
   state: string;
+  transcript_components?: Array<ExtensionComponent>;
   trust?: ExtensionTrustReportPayload | null;
   type: string;
   unmet_dependencies?: Array<ExtensionDependencyPayload>;
@@ -7231,6 +7265,19 @@ export type RenameSessionRequest = {
 
 export type RenameWorkspaceFolderRequest = {
   name: string;
+};
+
+export type RenderExtensionComponentRequest = {
+  component: string;
+  props: unknown;
+  workspace?: string;
+};
+
+export type RenderExtensionComponentResponse = {
+  block: Block;
+  bytes: number;
+  component: string;
+  nodes: number;
 };
 
 export type ReorderSessionFoldersRequest = {
@@ -13777,6 +13824,13 @@ export type TranscriptMarkerPayload = {
   kind: string;
   occurred_at: string;
   summary: string;
+};
+
+export type TranscriptblockNode = {
+  children?: Array<TranscriptblockNode>;
+  id?: string;
+  props: unknown;
+  type: string;
 };
 
 export type TriggerPayload = {
@@ -23573,6 +23627,109 @@ export type ListExtensionCommandsResponses = {
 
 export type ListExtensionCommandsResponse =
   ListExtensionCommandsResponses[keyof ListExtensionCommandsResponses];
+
+export type ListExtensionComponentsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Filter by exact extension name
+     */
+    extension?: string;
+    /**
+     * Operator workspace reference; omit for the global instance
+     */
+    workspace?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/extensions/components";
+};
+
+export type ListExtensionComponentsErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Extension service is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ListExtensionComponentsError =
+  ListExtensionComponentsErrors[keyof ListExtensionComponentsErrors];
+
+export type ListExtensionComponentsResponses = {
+  /**
+   * OK
+   */
+  200: ExtensionComponentsResponse;
+};
+
+export type ListExtensionComponentsResponse =
+  ListExtensionComponentsResponses[keyof ListExtensionComponentsResponses];
+
+export type RenderExtensionComponentData = {
+  /**
+   * JSON request body
+   */
+  body: RenderExtensionComponentRequest;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/extensions/components/render";
+};
+
+export type RenderExtensionComponentErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Component extension is inactive
+   */
+  409: ErrorPayload;
+  /**
+   * Unknown component, invalid props, or invalid block
+   */
+  422: ErrorPayload;
+  /**
+   * Component extension is unavailable
+   */
+  503: ErrorPayload;
+  /**
+   * Component render timed out
+   */
+  504: ErrorPayload;
+};
+
+export type RenderExtensionComponentError =
+  RenderExtensionComponentErrors[keyof RenderExtensionComponentErrors];
+
+export type RenderExtensionComponentResponses = {
+  /**
+   * OK
+   */
+  200: RenderExtensionComponentResponse;
+};
+
+export type RenderExtensionComponentResponse2 =
+  RenderExtensionComponentResponses[keyof RenderExtensionComponentResponses];
 
 export type DevExtensionData = {
   /**

@@ -281,6 +281,54 @@ type DrainStatusResponse struct {
 	SafeToStop                 bool       `json:"safe_to_stop"`
 }
 
+// DslNode is a daemon API value.
+type DslNode struct {
+	ID             NodeID              `json:"id"`
+	Class          NodeClass           `json:"class"`
+	Kind           string              `json:"kind"`
+	Session        *SessionSpec        `json:"session,omitzero"`
+	Timeout        string              `json:"timeout,omitempty"`
+	Retry          *RetrySpec          `json:"retry,omitzero"`
+	Review         *ReviewSpec         `json:"review,omitzero"`
+	Deadline       string              `json:"deadline,omitempty"`
+	ResultContract *ResultContract     `json:"result_contract,omitzero"`
+	OnError        *ErrorPolicy        `json:"on_error,omitzero"`
+	OnRetry        []EffectSpec        `json:"on_retry,omitempty"`
+	OnSuccess      []EffectSpec        `json:"on_success,omitempty"`
+	OnPause        []EffectSpec        `json:"on_pause,omitempty"`
+	OnTimeout      []EffectSpec        `json:"on_timeout,omitempty"`
+	OnCancel       []EffectSpec        `json:"on_cancel,omitempty"`
+	OnQuarantine   []EffectSpec        `json:"on_quarantine,omitempty"`
+	OnParentClose  ParentClosePolicy   `json:"on_parent_close,omitempty"`
+	Harvest        *HarvestSpec        `json:"harvest,omitzero"`
+	Produces       map[string]any      `json:"produces,omitempty"`
+	Params         map[string]any      `json:"params,omitempty"`
+	Collection     string              `json:"collection,omitempty"`
+	Filter         string              `json:"filter,omitempty"`
+	BatchSize      int                 `json:"batch_size,omitzero"`
+	MaxParallel    int                 `json:"max_parallel,omitzero"`
+	MaxFanOut      int                 `json:"max_fan_out,omitzero"`
+	Strategy       *StrategySpec       `json:"strategy,omitzero"`
+	BindAs         string              `json:"bind_as,omitempty"`
+	IndexAs        string              `json:"index_as,omitempty"`
+	Condition      string              `json:"condition,omitempty"`
+	OnEvalError    EvalErrorPolicy     `json:"on_eval_error,omitempty"`
+	Routes         []RouteSpec         `json:"routes,omitempty"`
+	Default        NodeID              `json:"default,omitempty"`
+	Criteria       []GateCriterion     `json:"criteria,omitempty"`
+	VerdictPolicy  VerdictPolicy       `json:"verdict_policy,omitempty"`
+	OnResult       map[string]any      `json:"on_result,omitempty"`
+	MaxRevisions   int                 `json:"max_revisions,omitzero"`
+	Expires        *WaitExpiry         `json:"expires,omitzero"`
+	Body           *Graph              `json:"body,omitzero"`
+	Contract       *Contract           `json:"contract,omitzero"`
+	InputRef       string              `json:"input_ref,omitempty"`
+	Pattern        string              `json:"pattern,omitempty"`
+	Parse          FileParseKind       `json:"parse,omitempty"`
+	WatchSpec      map[string]any      `json:"watch,omitempty"`
+	Events         []EventSubscription `json:"events,omitempty"`
+}
+
 // DslTerminalState is a daemon API value.
 type DslTerminalState string
 
@@ -394,48 +442,3 @@ type Error struct {
 
 // ErrorCode is a daemon API value.
 type ErrorCode string
-
-// ErrorPayload is a daemon API value.
-type ErrorPayload struct {
-	Retryable       bool                      `json:"retryable,omitzero"`
-	ClientMessageID string                    `json:"client_message_id,omitempty"`
-	ProviderError   string                    `json:"provider_error,omitempty"`
-	Blockers        []WorkspaceArchiveBlocker `json:"blockers,omitempty"`
-	Error           string                    `json:"error"`
-	Code            string                    `json:"code,omitempty"`
-	CurrentTurnID   string                    `json:"current_turn_id,omitempty"`
-	CurrentRevision string                    `json:"current_revision,omitempty"`
-	Details         map[string]string         `json:"details,omitempty"`
-	Diagnostic      *DiagnosticItem           `json:"diagnostic,omitzero"`
-	ConfigPath      string                    `json:"config_path,omitempty"`
-	UnknownKeys     []string                  `json:"unknown_keys,omitempty"`
-}
-
-// ErrorPolicy is a daemon API value.
-type ErrorPolicy struct {
-	Route     NodeID       `json:"route,omitempty"`
-	AllowFail bool         `json:"allow_fail,omitzero"`
-	Effects   []EffectSpec `json:"effects,omitempty"`
-}
-
-// EvalErrorPolicy is a daemon API value.
-type EvalErrorPolicy string
-
-// Event is a daemon API value.
-type Event struct {
-	ID    string `json:"id"`
-	Event string `json:"event"`
-	Data  Change `json:"data"`
-}
-
-// EventSubscription is a daemon API value.
-type EventSubscription struct {
-	Kind   string `json:"kind"`
-	Filter string `json:"filter,omitempty"`
-}
-
-// ExecutionPolicy is a daemon API value.
-type ExecutionPolicy struct {
-	SingleFlight bool `json:"single_flight"`
-	RetrySafe    bool `json:"retry_safe"`
-}

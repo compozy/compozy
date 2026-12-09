@@ -3,6 +3,7 @@
 ## Contents
 
 - Extension kits
+- Transcript component management
 - Packaged inputs and server auth
 - Built-in open design
 - Portable Agent Plugins
@@ -15,6 +16,20 @@
 - Reload, last-good, and failure states
 - Logs and watch
 - Hooks
+
+## Transcript Component Management
+
+For experimental component discovery, call `compozy__extensions_info` or
+`compozy__extensions_list` and read `transcript_components`. The compact view gives the ID,
+OpenUI name, live flag, and status. Set `result_view: "full"` for the title, description,
+bound tool IDs, and positional arguments.
+
+Use `compozy extension components [extension] --json` or
+`GET /api/extensions/components?extension=<name>&workspace=<id>` over HTTP or UDS.
+Use `compozy extension component render <id> --props @props.json --json` or
+`POST /api/extensions/components/render` with `{component, props, workspace?}` to preview
+a validated block. Props can also be inline JSON. Preview creates no transcript entry.
+Use `--computer` to run on a linked computer. The target needs `settings:write`.
 
 ## Extension Kits
 

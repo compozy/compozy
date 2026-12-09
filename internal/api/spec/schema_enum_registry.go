@@ -98,6 +98,7 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 		reflect.TypeFor[contract.TerminalInputRejectOutcome]():     contract.TerminalInputRejectOutcomeValues(),
 		reflect.TypeFor[contract.TerminalInputResolutionOutcome](): contract.TerminalInputResolutionOutcomeValues(),
 		reflect.TypeFor[contract.TerminalErrorCode]():              contract.TerminalErrorCodeValues(),
+		reflect.TypeFor[contract.ExtensionComponentStatus]():       contract.ExtensionComponentStatusValues(),
 		reflect.TypeFor[contract.IssueSeverity]():                  contract.IssueSeverityValues(),
 		reflect.TypeFor[contract.DrainState]():                     drainStateValues(),
 		reflect.TypeFor[contract.SettingsShellSessionSort]():       settingsShellSessionSortValues(),

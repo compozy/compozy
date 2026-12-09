@@ -62,6 +62,8 @@ func newExtensionCommand(deps commandDeps) *cobra.Command {
 
 	cmd.AddCommand(newExtensionSearchCommand(deps))
 	cmd.AddCommand(newExtensionCommandsCommand(deps))
+	cmd.AddCommand(newExtensionComponentsCommand(deps))
+	cmd.AddCommand(newExtensionComponentCommand(deps))
 	cmd.AddCommand(newExtensionExecCommand(deps))
 	cmd.AddCommand(newExtensionInitCommand())
 	cmd.AddCommand(newExtensionBuildCommand(deps))

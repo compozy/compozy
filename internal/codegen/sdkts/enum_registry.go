@@ -17,9 +17,10 @@ import (
 const enumUnknownValue = "unknown"
 
 var enumValuesRegistry = map[reflect.Type][]string{
-	reflect.TypeFor[transcriptblock.NodeType]():   transcriptblock.NodeTypeValues(),
-	reflect.TypeFor[transcriptblock.ActionKind](): transcriptblock.ActionKindValues(),
-	reflect.TypeFor[transcriptblock.Origin]():     transcriptblock.OriginValues(),
+	reflect.TypeFor[apicontract.ExtensionComponentStatus](): apicontract.ExtensionComponentStatusValues(),
+	reflect.TypeFor[transcriptblock.NodeType]():             transcriptblock.NodeTypeValues(),
+	reflect.TypeFor[transcriptblock.ActionKind]():           transcriptblock.ActionKindValues(),
+	reflect.TypeFor[transcriptblock.Origin]():               transcriptblock.OriginValues(),
 
 	reflect.TypeFor[session.Badge](): {
 		"running",

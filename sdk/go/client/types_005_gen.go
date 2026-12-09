@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// BrowserSessionRequest is a daemon API value.
+type BrowserSessionRequest struct {
+	Code         string `json:"code"`
+	CodeVerifier string `json:"code_verifier"`
+}
+
 // BrowserSessionResponse is a daemon API value.
 type BrowserSessionResponse struct {
 	SessionID string  `json:"session_id"`

@@ -1780,7 +1780,22 @@ export interface EventRecordPayload {
   content?: JSONValue;
 }
 
+export type ExtensionComponentStatus = "ok" | "extension_inactive" | "name_conflict";
+
+export interface ExtensionComponentListItem {
+  extension: string;
+  id: string;
+  openui_name: string;
+  live: boolean;
+  status: ExtensionComponentStatus;
+  title: string;
+  description: string;
+  tools: string[];
+  args: string[];
+}
+
 export interface ExtensionManifestSummary {
+  transcript_components?: ExtensionComponentListItem[];
   name: string;
   version: string;
   description?: string;

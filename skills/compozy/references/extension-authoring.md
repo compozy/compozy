@@ -247,6 +247,11 @@ A text-only result supplies `{}`. Rendering has a three-second limit. The sessio
 validated snapshot, or a render error, when the extension updates or is no longer available.
 The tool response follows the ordinary hosted call path.
 
+Run `compozy extension components <extension> --json` to get component IDs, OpenUI names,
+bound tools, argument order, and status. Run `compozy extension component render <component-id>
+--props @props.json --json` or pass inline JSON to preview the validated block without saving it.
+If the CLI reports `component_props_invalid`, fix the property named by the JSON pointer.
+
 ## Command Palette Contributions
 
 Set `resources.cmd_palette` in the SDK definition to add commands, default shortcut suggestions, and

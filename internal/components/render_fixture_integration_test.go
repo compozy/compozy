@@ -13,7 +13,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,6 +30,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
+	"github.com/compozy/compozy/internal/testutil/e2e"
 	"github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
 )
@@ -75,7 +75,11 @@ func newRenderFixture(t *testing.T) *renderFixture {
 	f.turn.Store("")
 	f.install(t, "0.1.0")
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	f.extension = extensionpkg.NewManager(f.registry, extensionpkg.WithHomePaths(paths), extensionpkg.WithLogger(logger))
+	f.extension = extensionpkg.NewManager(
+		f.registry,
+		extensionpkg.WithHomePaths(paths),
+		extensionpkg.WithLogger(logger),
+	)
 	if err := f.extension.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +105,10 @@ func newRenderFixture(t *testing.T) *renderFixture {
 		}
 	})
 
-	provider, err := extensionpkg.NewExtensionToolProvider(f.registry, func() extensionpkg.ExtensionToolRuntime { return f.extension })
+	provider, err := extensionpkg.NewExtensionToolProvider(
+		f.registry,
+		func() extensionpkg.ExtensionToolRuntime { return f.extension },
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,9 +130,18 @@ func newRenderFixture(t *testing.T) *renderFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.peer = mcp.PeerInfo{PID: os.Getpid(), UID: os.Getuid(), GID: os.Getgid(), ExecutablePath: executable, Supported: true}
+	f.peer = mcp.PeerInfo{
+		PID:            os.Getpid(),
+		UID:            os.Getuid(),
+		GID:            os.Getgid(),
+		ExecutablePath: executable,
+		Supported:      true,
+	}
 	launch, err := f.hosted.Launch(ctx, mcp.HostedLaunchRequest{
-		SessionID: fixtureSession, WorkspaceID: f.owner.WorkspaceID, ProfileID: store.DefaultProfileID, AgentName: "coder",
+		SessionID:   fixtureSession,
+		WorkspaceID: f.owner.WorkspaceID,
+		ProfileID:   store.DefaultProfileID,
+		AgentName:   "coder",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +149,11 @@ func newRenderFixture(t *testing.T) *renderFixture {
 	if err := f.hosted.ArmLaunch(ctx, fixtureSession); err != nil {
 		t.Fatal(err)
 	}
-	bind, err := f.hosted.Bind(ctx, mcp.HostedBindRequest{SessionID: fixtureSession, Nonce: launch.Args[len(launch.Args)-1]}, f.peer)
+	bind, err := f.hosted.Bind(
+		ctx,
+		mcp.HostedBindRequest{SessionID: fixtureSession, Nonce: launch.Args[len(launch.Args)-1]},
+		f.peer,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,31 +164,7 @@ func newRenderFixture(t *testing.T) *renderFixture {
 
 func (f *renderFixture) install(t *testing.T, version string) {
 	t.Helper()
-	src, err := os.ReadFile("testdata/render-fixture.ts")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sdk, err := filepath.Abs("../../sdk/typescript/src")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	src = []byte(strings.NewReplacer(
-		"__SDK_ROOT__", filepath.ToSlash(sdk), "__FIXTURE_VERSION__", version, "__COUNTER_PATH__", f.counter,
-	).Replace(string(src)))
-	if err := os.WriteFile(filepath.Join(dir, "index.ts"), src, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"scripts":{
-		"build":"bun build index.ts --target=node --format=cjs --outfile=dist/index.cjs",
-		"start":"node dist/index.cjs"
-	}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	result, err := extensionpkg.BuildBundle(t.Context(), extensionpkg.BuildRequest{SourceDir: dir})
-	if err != nil {
-		t.Fatal(err)
-	}
+	result := e2e.BuildTranscriptComponentFixture(t, version, f.counter)
 	if err := f.registry.Install(result.Manifest, result.GenerationDir, result.GenerationHash,
 		extensionpkg.WithInstallReplaceExisting()); err != nil {
 		t.Fatal(err)
@@ -306,7 +302,11 @@ func (s transcriptSessions) Status(context.Context, string) (*session.Info, erro
 	return &session.Info{ID: fixtureSession, ProfileID: store.DefaultProfileID}, nil
 }
 
-func (s transcriptSessions) TranscriptPage(ctx context.Context, _ string, query transcript.PageQuery) (transcript.Page, error) {
+func (s transcriptSessions) TranscriptPage(
+	ctx context.Context,
+	_ string,
+	query transcript.PageQuery,
+) (transcript.Page, error) {
 	return s.db.TranscriptPage(ctx, query)
 }
 
@@ -350,7 +350,11 @@ func hasToolPart(parts []transcript.UIMessagePart, id string) bool {
 
 type remoteResultRegistry struct{ tools.Registry }
 
-func (r remoteResultRegistry) Call(ctx context.Context, scope tools.Scope, req tools.CallRequest) (tools.ToolResult, error) {
+func (r remoteResultRegistry) Call(
+	ctx context.Context,
+	scope tools.Scope,
+	req tools.CallRequest,
+) (tools.ToolResult, error) {
 	result, err := r.Registry.Call(ctx, scope, req)
 	if bytes.Contains(req.Input, []byte(`"remote"`)) {
 		result.ComputerID = "remote_fixture"

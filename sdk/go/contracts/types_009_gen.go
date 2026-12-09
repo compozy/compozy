@@ -4,6 +4,18 @@ package contracts
 
 import "time"
 
+type ForgeReviewThread struct {
+	ID     string `json:"id"`
+	Commit string `json:"commit,omitempty"`
+}
+
+type ForgeReviews struct {
+	Items             []ForgeReview       `json:"items"`
+	Threads           []ForgeReviewThread `json:"threads,omitempty"`
+	UnresolvedThreads int                 `json:"unresolved_threads"`
+	Truncated         bool                `json:"truncated,omitempty"`
+}
+
 type ForgeStatusRequest struct {
 	RemoteURLs []string `json:"remote_urls"`
 	Branch     string   `json:"branch"`
@@ -202,14 +214,3 @@ type HeartbeatPromptContributionPayload struct {
 	Diagnostics      []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
 	Context          HeartbeatContextProjectionPayload  `json:"context"`
 }
-
-type HeartbeatPutRequest struct {
-	ApproveAuthoritySHA256 string `json:"approve_authority_sha256,omitempty"`
-	WorkspaceID            string `json:"workspace_id,omitempty"`
-	AgentName              string `json:"agent_name"`
-	Body                   string `json:"body"`
-	ExpectedDigest         string `json:"expected_digest"`
-	IdempotencyKey         string `json:"idempotency_key,omitempty"`
-}
-
-type HeartbeatRevisionOperation string

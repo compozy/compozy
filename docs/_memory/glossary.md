@@ -151,6 +151,18 @@ An extension declaration under `resources.transcript.components` with full ID
 One rendered instance of a transcript component. CompozyOS persists the validated v1 block as
 a snapshot in the owning session transcript.
 
+### OpenUI component name
+
+The identifier an agent uses for a transcript component in an OpenUI fence. Extension names
+take the form `Ext_<Extension>_<Name>`, while built-in components keep names such as `Card`.
+When two enabled extensions produce the same name, the component list reports `name_conflict`
+for both declarations.
+
+### Component preview
+
+A validated block returned by `compozy extension component render` from supplied JSON props.
+A preview does not create a transcript snapshot.
+
 ### Tool-bound component
 
 A transcript component selected by a tool's `result_component` declaration. Its props come from the

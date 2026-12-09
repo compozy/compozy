@@ -998,6 +998,9 @@ import type {
   ListExtensionCommandsData,
   ListExtensionCommandsErrors,
   ListExtensionCommandsResponses,
+  ListExtensionComponentsData,
+  ListExtensionComponentsErrors,
+  ListExtensionComponentsResponses,
   ListExtensionEnablementData,
   ListExtensionEnablementErrors,
   ListExtensionEnablementResponses,
@@ -1517,6 +1520,9 @@ import type {
   RenameWorkspaceFolderData,
   RenameWorkspaceFolderErrors,
   RenameWorkspaceFolderResponses,
+  RenderExtensionComponentData,
+  RenderExtensionComponentErrors,
+  RenderExtensionComponentResponses,
   ReorderSessionFoldersData,
   ReorderSessionFoldersErrors,
   ReorderSessionFoldersResponses,
@@ -5426,6 +5432,60 @@ export class extensions extends HeyApiClient {
       responseStyle: "data",
       url: "/api/extensions/commands",
       ...options,
+    });
+  }
+
+  /**
+   * List transcript component declarations and their status
+   *
+   * @stability experimental
+   */
+  public listExtensionComponents<ThrowOnError extends boolean = true>(
+    options?: Options<ListExtensionComponentsData, ThrowOnError>
+  ): RequestResult<
+    ListExtensionComponentsResponses,
+    ListExtensionComponentsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListExtensionComponentsResponses,
+      ListExtensionComponentsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/extensions/components",
+      ...options,
+    });
+  }
+
+  /**
+   * Preview a transcript component without saving it
+   *
+   * @stability experimental
+   */
+  public renderExtensionComponent<ThrowOnError extends boolean = true>(
+    options: Options<RenderExtensionComponentData, ThrowOnError>
+  ): RequestResult<
+    RenderExtensionComponentResponses,
+    RenderExtensionComponentErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RenderExtensionComponentResponses,
+      RenderExtensionComponentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/extensions/components/render",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 

@@ -11,6 +11,13 @@ import (
 	"strings"
 )
 
+// SteerSessionPromptParams carries the path, query, and header parameters.
+type SteerSessionPromptParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
 // SteerSessionPrompt Stage steering input for the active session turn
 func (c *Client) SteerSessionPrompt(ctx context.Context, params SteerSessionPromptParams, body SteerPromptRequest) (*SendPromptResultResponse, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/steer"

@@ -24,10 +24,11 @@ import (
 const componentRenderTimeout = 3 * time.Second
 
 var (
-	ErrComponentExtensionInactive = errors.New("component_extension_inactive")
-	ErrComponentUnknown           = errors.New("component_unknown")
-	ErrComponentPropsInvalid      = errors.New("component_props_invalid")
-	ErrComponentRenderTimeout     = errors.New("component_render_timeout")
+	ErrComponentExtensionInactive    = errors.New("component_extension_inactive")
+	ErrComponentExtensionUnavailable = errors.New("component_extension_unavailable")
+	ErrComponentUnknown              = errors.New("component_unknown")
+	ErrComponentPropsInvalid         = errors.New("component_props_invalid")
+	ErrComponentRenderTimeout        = errors.New("component_render_timeout")
 )
 
 type ComponentRenderRequest = extensioncontract.ComponentRenderRequest
@@ -88,7 +89,11 @@ func (m *Manager) callComponentRenderer(
 ) (ComponentRenderSnapshot, error) {
 	var snapshot ComponentRenderSnapshot
 	if m.registry != nil {
-		enabled, err := m.registry.IsEnabledForProfileContext(ctx, key.Name, cmp.Or(key.ProfileID, store.DefaultProfileID))
+		enabled, err := m.registry.IsEnabledForProfileContext(
+			ctx,
+			key.Name,
+			cmp.Or(key.ProfileID, store.DefaultProfileID),
+		)
 		if err != nil {
 			return snapshot, err
 		}

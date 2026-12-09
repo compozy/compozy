@@ -123,7 +123,7 @@ func (s *Service) renderForTool(req mcp.ToolComponentRequest, dedupeKey string) 
 	binding := req.Binding
 	record, inserted, err := s.store.ClaimComponent(s.ctx, req.SessionID, store.ComponentRecord{
 		BlockID: "cb_" + ulid.Make().String(), DedupeKey: dedupeKey, Origin: transcriptblock.OriginTool,
-		ComponentID: "ext." + binding.Extension + "." + binding.Component,
+		ComponentID: extensionpkg.QualifiedComponentID(binding.Extension, binding.Component),
 		Title:       binding.Title, Extension: binding.Extension, ExtensionVersion: binding.ExtensionVersion,
 		ToolCallID: req.ToolCallID, HostedCallID: req.HostedCallID, TurnID: req.TurnID,
 		ClaimOwner: s.lifetimeID, Live: binding.Live, Props: props,
@@ -151,7 +151,7 @@ func (s *Service) renderForTool(req mcp.ToolComponentRequest, dedupeKey string) 
 func (s *Service) renderSnapshot(
 	req mcp.ToolComponentRequest, props json.RawMessage, record *store.ComponentRecord,
 ) string {
-	const unavailable = "component_extension_unavailable"
+	unavailable := extensionpkg.ErrComponentExtensionUnavailable.Error()
 	renderer := s.renderer()
 	if renderer == nil {
 		return unavailable

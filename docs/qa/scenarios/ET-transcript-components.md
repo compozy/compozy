@@ -5,7 +5,7 @@ title: Author and use an extension transcript component
 persona: Ada
 journey: J-extension-agent-authoring
 expected: A bound extension tool can produce a validated component block that remains visible after reopening the session.
-entry_points: `compozy extension init`; `compozy extension build`; `compozy extension validate`
+entry_points: `compozy extension init`; `compozy extension build`; `compozy extension validate`; `compozy extension components`; `compozy extension component render`
 qa_status: pending
 ---
 
@@ -15,9 +15,18 @@ qa_status: pending
 2. Install the TypeScript scaffold's dependencies and build and validate both extensions.
 3. Confirm each generated manifest declares `transcript.component_provider`, a floor of 0.9.0
    or higher, the `issue_card` component with `args = ["id"]`, and its binding to `get_issue`.
-4. Request the issue card with `{"id":"ENG-142"}` once the preview surface is available.
-   Confirm the result is a v1 card titled `ENG-142` with an `Open` badge.
-5. Repeat with `{"id":142}`. Confirm the render request reports `component_props_invalid`.
+4. Install and enable the TypeScript extension as `fixture`. Run
+   `compozy extension components fixture --json`. Confirm `ext.fixture.issue_card` has
+   `Ext_Fixture_IssueCard`, the full bound tool ID, and status `ok`.
+5. Run `compozy extension component render ext.fixture.issue_card --props '{"id":"ENG-142"}' --json`.
+   Confirm the result is a v1 card titled `ENG-142` with an `Open` badge and that the command
+   creates no transcript entry. Repeat using the same props in `@issue.json` and compare the block.
+6. Repeat with `{"id":142}`. Confirm exit code 1 and `component_props_invalid` with pointer
+   `/id`. Disable `fixture` in the active profile and confirm the original request reports
+   `component_extension_inactive`.
+7. Re-enable the extension. Inspect it through `compozy__extensions_info` and confirm the compact
+   entry contains the OpenUI name and status. Request the full view and verify the bound tool and
+   argument order match the CLI.
 
 The integrated QA walk owns verification of this scenario. IT-019 covers the Go scaffold
 through the real extension runtime.

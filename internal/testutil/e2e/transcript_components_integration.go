@@ -1,0 +1,65 @@
+//go:build integration && !windows
+
+package e2e
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	compozycontract "github.com/compozy/compozy/internal/api/contract"
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	extensionpkg "github.com/compozy/compozy/internal/extension"
+)
+
+const (
+	TranscriptFixtureName = "fixture"
+	TranscriptFixtureID   = "ext.fixture.issue_card"
+)
+
+func BuildTranscriptComponentFixture(t *testing.T, version, counter string) *extensionpkg.BuildResult {
+	t.Helper()
+	root := mustRepoRoot(t)
+	src, err := os.ReadFile(filepath.Join(root, "internal", "components", "testdata", "render-fixture.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sdk := filepath.Join(root, "sdk", "typescript", "src")
+	dir := t.TempDir()
+	src = []byte(strings.NewReplacer(
+		"__SDK_ROOT__", filepath.ToSlash(sdk), "__FIXTURE_VERSION__", version, "__COUNTER_PATH__", counter,
+	).Replace(string(src)))
+	if err := os.WriteFile(filepath.Join(dir, "index.ts"), src, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"scripts":{
+		"build":"bun build index.ts --target=node --format=cjs --outfile=dist/index.cjs",
+		"start":"node dist/index.cjs"
+	}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := extensionpkg.BuildBundle(t.Context(), extensionpkg.BuildRequest{SourceDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func StartTranscriptComponentHarness(t *testing.T) *RuntimeHarness {
+	t.Helper()
+	fixture := BuildTranscriptComponentFixture(t, "0.1.0", filepath.Join(t.TempDir(), "renders.log"))
+	harness := StartRuntimeHarness(t, &RuntimeHarnessOptions{
+		ConfigSeed: ConfigSeedOptions{Mutate: func(cfg *compozyconfig.Config) {
+			cfg.Extensions.Trust.AllowUnverified = true
+		}},
+	})
+	installed, err := harness.InstallExtension(t.Context(), compozycontract.InstallExtensionRequest{
+		Source: compozycontract.InstallExtensionSourceLocalPath, Ref: fixture.GenerationDir,
+		AllowUnverified: true, Enable: true,
+	})
+	if err != nil || installed.Name != TranscriptFixtureName || !installed.Enabled {
+		t.Fatalf("install transcript fixture = %+v, %v", installed, err)
+	}
+	return harness
+}

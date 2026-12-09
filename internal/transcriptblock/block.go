@@ -106,6 +106,14 @@ func invalid(pointer, message string) error {
 	return &ValidationError{Code: InvalidCode, Pointer: pointer, Message: message}
 }
 
+func NodeCount(root Node) int {
+	count := 1
+	for _, child := range root.Children {
+		count += NodeCount(child)
+	}
+	return count
+}
+
 func NodeTypeValues() []string {
 	return []string{
 		string(NodeCard), string(NodeStack), string(NodeText), string(NodeMarkdown),

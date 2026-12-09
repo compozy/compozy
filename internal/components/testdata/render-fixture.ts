@@ -4,7 +4,7 @@ import { Extension } from "__SDK_ROOT__/index.ts";
 import { card, stack, text } from "__SDK_ROOT__/transcript/index.ts";
 
 const version = "__FIXTURE_VERSION__";
-type Props = { mode?: string; api_key?: string };
+type Props = { mode?: string; api_key?: string; title?: string };
 const secret = "sk-live-fixture-sensitive-9231";
 const inputSchema = { type: "object", properties: { mode: { type: "string" } } };
 
@@ -20,7 +20,9 @@ const extension = new Extension({
           id: "issue_card",
           name: "IssueCard",
           title: "Fixture issue",
-          props_schema: { type: "object" },
+          description: "An issue preview with a title",
+          props_schema: { type: "object", properties: { title: { type: "string" } } },
+          args: ["title"],
         },
       ],
     },
@@ -63,9 +65,12 @@ extension.component<Props>("issue_card", async props => {
     return card({ title: "ENG-142 Fix login redirect" }, [
       text("The login page redirects to /home after the session expires."),
     ]);
-  return card({ title: version + " " + (props.mode ?? (props.api_key ? "redacted" : "empty")) }, [
-    text(props.api_key ? secret : "Fixture details"),
-  ]);
+  return card(
+    {
+      title: props.title ?? version + " " + (props.mode ?? (props.api_key ? "redacted" : "empty")),
+    },
+    [text(props.api_key ? secret : "Fixture details")]
+  );
 });
 
 void extension.start();

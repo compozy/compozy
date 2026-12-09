@@ -7,6 +7,22 @@ import (
 	"time"
 )
 
+type TaskDashboardLatencyCardPayload struct {
+	ClaimLatencyMillis TaskLatencyMetricPayload `json:"claim_latency_ms"`
+	StartLatencyMillis TaskLatencyMetricPayload `json:"start_latency_ms"`
+}
+
+type TaskDashboardParams struct {
+	AllWorkspaces bool       `json:"all_workspaces,omitzero"`
+	WorkspaceIDs  []string   `json:"workspace_ids,omitempty"`
+	Scope         TaskScope  `json:"scope,omitempty"`
+	Workspace     string     `json:"workspace,omitempty"`
+	Worktree      string     `json:"worktree,omitempty"`
+	OwnerKind     OwnerKind  `json:"owner_kind,omitempty"`
+	OwnerRef      string     `json:"owner_ref,omitempty"`
+	OriginKind    OriginKind `json:"origin_kind,omitempty"`
+}
+
 type TaskDashboardQueueDepthPayload struct {
 	Count               int       `json:"count"`
 	OldestQueuedAt      time.Time `json:"oldest_queued_at"`
@@ -212,16 +228,4 @@ type TaskNeedsAttentionPayload struct {
 
 type TaskObservationPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
-}
-
-type TaskOwnerTotal struct {
-	OwnerKind OwnerKind `json:"owner_kind"`
-	OwnerRef  string    `json:"owner_ref"`
-	Count     int       `json:"count"`
-}
-
-type TaskQueueDepth struct {
-	Count               int       `json:"count"`
-	OldestQueuedAt      time.Time `json:"oldest_queued_at"`
-	OldestQueueAgeMilli int64     `json:"oldest_queue_age_ms"`
 }
