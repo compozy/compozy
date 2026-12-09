@@ -1,5 +1,5 @@
 import { toast } from "@compozy/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   fetchComponentToolApproval,
@@ -38,15 +38,15 @@ export function useComponentActionApproval(
   onClose: () => void
 ) {
   const profile = scope.profile || undefined;
-  const query = useQuery(
-    sessionComponentApprovalOptions(
-      scope.workspaceId,
-      scope.sessionId,
-      scope.profile,
-      request.approvalId,
-      scope.computerId
-    )
+  const queryClient = useQueryClient();
+  const approvalOptions = sessionComponentApprovalOptions(
+    scope.workspaceId,
+    scope.sessionId,
+    scope.profile,
+    request.approvalId,
+    scope.computerId
   );
+  const query = useQuery(approvalOptions);
   const decision = useMutation({
     mutationFn: async (outcome: ComponentToolApprovalDecision) => {
       const status = await resolveComponentToolApproval(
@@ -65,7 +65,10 @@ export function useComponentActionApproval(
       toast.error(`Couldn't run "${request.title}"`, {
         description: componentActionFailure(error),
       }),
-    onSettled: () => onClose(),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: approvalOptions.queryKey });
+      onClose();
+    },
   });
   const status = query.data;
   const canDecide = status?.approval_status === "pending" && !decision.isPending;
