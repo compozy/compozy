@@ -55,6 +55,7 @@ import { OperationWatcher } from "./update/operation-watcher";
 import { UpdateTransitionClient } from "./update/transition-client";
 import { BootWindow } from "./window/boot-window";
 import { ProductWindow } from "./window/product-window";
+import { operatorQuit } from "./window/unload-prompt";
 import { WindowTheme } from "./window/window-theme";
 import type { WindowPresentation } from "./window/window-presentation";
 import { applyDefaultDenyPermissions } from "./window/security";
@@ -167,6 +168,9 @@ async function quitCleanly(): Promise<void> {
   if (!installerOwnsQuit) app.quit();
 }
 
+/** Cmd+Q, the app menu Quit, the boot window Quit and an OS quit ask the product page first. */
+const requestQuit = operatorQuit(() => (cleanupPromise ? null : product), quitCleanly, logger);
+
 /** Initializes the shell and permits verified staged updates before runtime readiness. */
 async function start(): Promise<void> {
   await mkdir(paths.home, { recursive: true, mode: 0o700 });
@@ -265,7 +269,7 @@ async function start(): Promise<void> {
     openConfig: async () => await shell.openPath(paths.config),
     openExternal: async url => await shell.openExternal(url),
     targetVersion: () => statePublisher.snapshot().to_version,
-    quit: () => void quitCleanly(),
+    quit: requestQuit,
     forward: async (method, params) => await controlHandler(method, params),
   });
   ipcMain.handle("boot:control", async (_event, method: unknown, params: unknown) =>
@@ -489,6 +493,6 @@ if (!app.requestSingleInstanceLock()) {
   app.on("before-quit", event => {
     if (cleanupComplete) return;
     event.preventDefault();
-    if (!installerOwnsQuit) void quitCleanly();
+    if (!installerOwnsQuit) requestQuit();
   });
 }

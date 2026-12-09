@@ -645,6 +645,70 @@ test("E2E-007: quitting drains shell resources even when renderer unload cannot 
   }
 });
 
+test("E2E-007: Quit asks before it drops unsaved edits, and Stay keeps the app open", async ({
+  launchDesktop,
+}) => {
+  const desktop = await launchDesktop();
+  const product = await desktop.product();
+  const desk = product.getByTestId("os-desk-empty").filter({ visible: true });
+  await expect(desk).toBeVisible();
+  const before = await jsonCommand(desktop, ["status", "-o", "json"]);
+  // The observer answers the native unload prompt as the operator would, by button label.
+  await desktop.app.evaluate(() => {
+    Reflect.set(globalThis, "__compozyUnloadPrompts", []);
+    Reflect.set(globalThis, "__compozyUnloadAnswer", "Stay");
+    Reflect.set(
+      globalThis,
+      "__compozyUnloadPromptObserver",
+      (options: { message?: string; buttons?: string[] }) => {
+        (Reflect.get(globalThis, "__compozyUnloadPrompts") as string[]).push(options.message ?? "");
+        return options.buttons?.indexOf(Reflect.get(globalThis, "__compozyUnloadAnswer") as string);
+      }
+    );
+  });
+  const prompts = async () =>
+    await desktop.app.evaluate(() => Reflect.get(globalThis, "__compozyUnloadPrompts") as string[]);
+  const productWindows = async () =>
+    await desktop.app.evaluate(
+      ({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().filter(candidate =>
+          /^https?:/u.test(candidate.webContents.getURL())
+        ).length
+    );
+
+  // The same veto a dirty agent editor or a retained draft installs. Chromium honors it only
+  // after a real input event, so the desk gets one trusted click on its empty corner. The
+  // marker shows later that the page itself survived, not a reload of it.
+  await product.evaluate(() => {
+    Reflect.set(window, "__compozyUnsavedMarker", "kept");
+    window.addEventListener("beforeunload", event => event.preventDefault());
+  });
+  await desk.click({ position: { x: 4, y: 4 } });
+
+  await test.step("Stay keeps the app, its window and its runtime connection", async () => {
+    await desktop.app.evaluate(({ app }) => app.quit());
+    await expect.poll(prompts).toEqual(["Leave with unsaved changes?"]);
+    // The quit was cancelled: the window, its page and the shell stay.
+    expect(await productWindows()).toBe(1);
+    expect(await product.evaluate(() => Reflect.get(window, "__compozyUnsavedMarker"))).toBe(
+      "kept"
+    );
+    expect(desktop.shellProcess.exitCode).toBeNull();
+    const alive = await jsonCommand(desktop, ["status", "-o", "json"]);
+    expect(alive).toMatchObject({
+      daemon: { status: "running", pid: (before.daemon as Record<string, unknown>).pid },
+    });
+  });
+
+  await test.step("Leave quits the app", async () => {
+    // The veto is still armed, so only a Leave answer lets this quit finish.
+    await desktop.app.evaluate(() => Reflect.set(globalThis, "__compozyUnloadAnswer", "Leave"));
+    await desktop.closeShell();
+    expect(desktop.shellProcess.signalCode).toBeNull();
+    expect(desktop.shellProcess.exitCode).toBe(0);
+  });
+});
+
 test("E2E-007: failed product-window disposal retains the previous startup diagnosis", async ({
   launchDesktop,
 }) => {
