@@ -296,14 +296,15 @@ function runTool(name, args) {
 }
 
 function removeUnusedImports(filePaths) {
-  runTool("oxlint", [
-    "--config",
-    IMPORT_FIX_CONFIG,
-    "--disable-nested-config",
-    "--no-ignore",
-    "--fix",
-    ...filePaths,
-  ]);
+  const args = ["--config", IMPORT_FIX_CONFIG, "--disable-nested-config", "--no-ignore", "--fix"];
+  let pending = filePaths;
+  while (pending.length > 0) {
+    const sizes = new Map(pending.map(filePath => [filePath, fs.statSync(filePath).size]));
+    runTool("oxlint", [...args, ...pending]);
+    // Oxlint defers fixes whose spans touch. Each import removal shrinks the file,
+    // so another pass can handle adjacent removals and stops once the file is stable.
+    pending = pending.filter(filePath => fs.statSync(filePath).size < sizes.get(filePath));
+  }
 }
 
 function cleanEdits(edits, { runOxfmt }) {
