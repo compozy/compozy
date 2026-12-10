@@ -5757,6 +5757,7 @@ func registerGrantTestChild(t *testing.T, db *GlobalDB, parentID, suffix string,
 	err := db.RegisterSession(t.Context(), &store.SessionInfo{
 		ID: "grant-child-" + suffix, ProfileID: store.DefaultProfileID, AgentName: "coder",
 		WorkspaceID: "ws-input-queue-workspace", SessionType: "user", State: "active", CreatedAt: now,
+		RuntimeStatus: store.SessionRuntimeUnbound,
 		Lineage: &store.SessionLineage{
 			ParentSessionID: parentID, RootSessionID: parentID, SpawnDepth: 1, Kind: store.LineageKindProvenance,
 		},
