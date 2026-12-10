@@ -7204,6 +7204,7 @@ export type PanelOpenRequest = {
 export type PanelOpenResponse = {
   capabilities: PanelHostCapabilities;
   first_frame: ViewFrame;
+  last_event_seq?: number;
   missing?: Array<string>;
   revision: string;
   stream_token: string;

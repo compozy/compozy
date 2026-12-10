@@ -16277,6 +16277,8 @@ export interface components {
     PanelOpenResponse: {
       capabilities: components["schemas"]["PanelHostCapabilities"];
       first_frame: components["schemas"]["ViewFrame"];
+      /** Format: int64 */
+      last_event_seq?: number;
       missing?: string[];
       revision: string;
       stream_token: string;

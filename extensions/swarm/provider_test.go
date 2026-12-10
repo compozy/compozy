@@ -385,7 +385,7 @@ func testStartRepair(t *testing.T) {
 
 func TestPlanAndCallerRoles(t *testing.T) {
 	t.Parallel()
-	t.Run("Should publish strict post limits and accurate execution policy", func(t *testing.T) {
+	t.Run("Should retain accepted legacy post fields and publish accurate execution policy", func(t *testing.T) {
 		t.Parallel()
 		raw, err := fs.ReadFile(FS(), "extension.json")
 		if err != nil {
@@ -413,8 +413,8 @@ func TestPlanAndCallerRoles(t *testing.T) {
 		}
 		tools := manifest.Resources.Tools
 		post := tools["post"].InputSchema
-		if post.AdditionalProperties == nil || *post.AdditionalProperties ||
-			post.Properties["captures"].MaxItems != maxCaptures ||
+		if post.AdditionalProperties == nil || !*post.AdditionalProperties ||
+			post.Properties["captures"].MaxItems != 0 ||
 			post.Properties["text"].MaxLength != maxMessageBytes {
 			t.Fatalf("post contract = %+v", post)
 		}
@@ -436,7 +436,8 @@ func TestPlanAndCallerRoles(t *testing.T) {
 		before := number(t, c.db, "SELECT total_changes()")
 		c.host = nil
 		got, err := status(t.Context(), c, statusInput{})
-		if err != nil || got.SwarmID != id || got.State != stateOpen || number(t, c.db, "SELECT total_changes()") != before {
+		if err != nil || got.SwarmID != id || got.State != stateOpen ||
+			number(t, c.db, "SELECT total_changes()") != before {
 			t.Fatalf("status changed the store: %+v, %v", got, err)
 		}
 	})

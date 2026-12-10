@@ -577,8 +577,44 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
       const refusal = await rejected;
       expect(refusal.status()).toBe(401);
       expect(await refusal.json()).toMatchObject({ error: { code: "attachment_token_invalid" } });
-      await recovered;
+      const reopened = await recovered;
       await expectPanelOnDetails(second, share);
+
+      // Rotate again with the pane open. A stale event must recover without a toggle.
+      await runtime.requestJSON(workspaceRegistrationPath + new URL(response.url()).search, {
+        method: "POST",
+        body: JSON.stringify({ workspace_id: workspace.id, client_id: clientId, kind: "browser" }),
+      });
+      const issued = (await reopened.json()).view_session;
+      const isVisibility = (candidate: Response) => {
+        const request = candidate.request();
+        return (
+          request.method() === "POST" &&
+          /^\/api\/cmd-palette\/view-sessions\/[^/]+\/events$/.test(
+            new URL(candidate.url()).pathname
+          ) &&
+          request.postDataJSON()?.handler === "visibility"
+        );
+      };
+      const refusedEvent = page.waitForResponse(
+        candidate =>
+          isVisibility(candidate) && candidate.url().includes(issued) && candidate.status() === 403
+      );
+      const repaired = page.waitForResponse(
+        candidate => isPanelOpen(candidate) && candidate.status() === 201
+      );
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      expect(await (await refusedEvent).json()).toMatchObject({
+        error: { code: "session_forbidden" },
+      });
+      const fresh = (await (await repaired).json()).view_session;
+      const accepted = page.waitForResponse(
+        candidate =>
+          isVisibility(candidate) && candidate.url().includes(fresh) && candidate.status() === 202
+      );
+      await expectPanelOnDetails(second, share);
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await accepted;
     });
 
     await test.step("a stopped extension process shows the crash band with Retry", async () => {

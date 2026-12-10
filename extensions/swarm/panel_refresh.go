@@ -84,16 +84,17 @@ func (r *panelRefresh) loadSource(ctx context.Context, c call, id string) (panel
 	if err != nil {
 		return panelRefreshSource{}, err
 	}
-	catalog := r.catalog
-	if status.State != stateFinished {
-		if catalog == nil {
-			catalog, err = annotatedSessions(ctx, c, id)
-			if err != nil {
-				return panelRefreshSource{}, err
-			}
-		}
-		status.applySessionActivity(catalog)
+	if status.State == stateFinished {
+		return panelRefreshSource{status: status}, nil
 	}
+	catalog := r.catalog
+	if catalog == nil {
+		catalog, err = annotatedSessions(ctx, c, id)
+		if err != nil {
+			return panelRefreshSource{}, err
+		}
+	}
+	status.applySessionActivity(catalog)
 	var usage usageCheck
 	if r.background {
 		usage, err = c.db.panelUsage.read(ctx, c, id, catalog)

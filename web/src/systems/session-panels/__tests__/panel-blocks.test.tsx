@@ -11,6 +11,7 @@
 // boundary.
 // Boundary OUT: transport and frames (panel session suite), the right-region store (its suite).
 
+import { createAtom } from "@xstate/store";
 import { UIProvider } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -20,6 +21,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 import { useSessionWindowPanels } from "@/systems/os/apps/session/hooks/use-session-window-panels";
+import { DeskProfileContext } from "@/systems/os/contexts/desk-profile-context";
+import { OsShellContext, type OsShellHandle } from "@/systems/os/contexts/os-shell-context";
+import type { OsDesktopRuntimeStore } from "@/systems/os/lib/os-types";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 
 import {
@@ -27,6 +31,8 @@ import {
   extensionAssetUrl,
   listSessionPanels,
   openSessionPanel,
+  sendPanelViewEvent,
+  SessionPanelApiError,
 } from "../adapters/session-panels-api";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { SUPPORTED_PANEL_BLOCKS } from "../components/blocks/panel-block-registry";
@@ -452,13 +458,23 @@ function HostProbe() {
   );
 }
 
-function WindowPanelsProbe() {
+function WindowPanelsProbe({ showPanel = false }: { showPanel?: boolean }) {
   const host = useSessionWindowPanels({
-    session: { ...primarySessionFixture, id: "sess-work", profile_name: "work" },
+    session: {
+      ...primarySessionFixture,
+      id: "sess-work",
+      profile_id: "work-profile",
+      profile_name: "work",
+    },
     workspaceId: "ws-alpha",
     computerId: LOCAL_COMPUTER_ID,
   });
-  return <span data-testid="panel-count">{host.panels.length}</span>;
+  return (
+    <>
+      <span data-testid="panel-count">{host.panels.length}</span>
+      {showPanel ? host.extensionPanel?.content : null}
+    </>
+  );
 }
 
 describe("panel list [UT-044]", () => {
@@ -480,6 +496,54 @@ describe("panel list [UT-044]", () => {
     expect(scope).toEqual({ workspaceId: "ws-alpha", sessionId: "sess-work", profile: "work" });
     expect(extensionAssetUrl(scope!, "release-checks", "cap-2.png")).toBe(
       "/api/workspaces/ws-alpha/extensions/release-checks/assets/cap-2.png?profile=work"
+    );
+  });
+
+  it("Should ask for the owner profile and recover only with its desktop attachment", async () => {
+    const list = vi.mocked(listSessionPanels);
+    const open = vi.mocked(openSessionPanel);
+    list.mockResolvedValueOnce({ panels: [FIXTURE_PANEL] });
+    open.mockClear();
+    const recover = vi.fn();
+    const projection = createAtom({
+      client: { workspaceId: "global" },
+      clientAttachmentToken: "foreign-proof",
+    } as OsDesktopRuntimeStore);
+    const shell = { projection, recoverClient: recover } as unknown as OsShellHandle;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const frame = (profile: string) => (
+      <UIProvider>
+        <QueryClientProvider client={client}>
+          <DeskProfileContext.Provider value={profile}>
+            <OsShellContext.Provider value={shell}>
+              <WindowPanelsProbe showPanel />
+            </OsShellContext.Provider>
+          </DeskProfileContext.Provider>
+        </QueryClientProvider>
+      </UIProvider>
+    );
+    sessionRightRegionStore.trigger.opened({
+      sessionId: "sess-work",
+      kind: "extension",
+      panel: FIXTURE_PANEL.id,
+    });
+    const host = render(frame("destination-profile"));
+    expect(await screen.findByText("Switch to the work profile to open this panel.")).toBeVisible();
+    expect(open).not.toHaveBeenCalled();
+    expect(recover).not.toHaveBeenCalled();
+
+    open.mockRejectedValueOnce(
+      new SessionPanelApiError("Expired", 401, "attachment_token_invalid")
+    );
+    projection.set(value => ({ ...value, clientAttachmentToken: "owner-proof" }));
+    host.rerender(frame("work"));
+    await waitFor(() => expect(recover).toHaveBeenCalledExactlyOnceWith("owner-proof"));
+    expect(open).toHaveBeenCalledWith(
+      { workspaceId: "ws-alpha", sessionId: "sess-work", profile: "work" },
+      FIXTURE_PANEL.id,
+      expect.objectContaining({ attachment_token: "owner-proof" }),
+      "global",
+      expect.any(AbortSignal)
     );
   });
 
@@ -560,11 +624,13 @@ function quietEventSource(): StreamEventSource {
 function renderHost(
   tree: PanelTree,
   activeTab: string,
-  attachment: PanelAttachmentSource = { current: { token: "attach", workspace: "global" } }
+  attachment: PanelAttachmentSource = { current: { token: "attach", workspace: "global" } },
+  lastEventSeq = 0
 ) {
   vi.mocked(openSessionPanel).mockResolvedValue({
     view_session: FIXTURE_VIEW_SESSION,
     stream_token: "stream",
+    last_event_seq: lastEventSeq,
     revision: "r1",
     capabilities: { protocol_version: 1, blocks: [], capabilities: [] },
     first_frame: fullFrame("r1", tree),
@@ -614,6 +680,42 @@ describe("panel presentation hints [UT-044]", () => {
       expect.objectContaining({ attachment_token: "new-proof" }),
       "global",
       expect.any(AbortSignal)
+    );
+  });
+
+  it("Should wait for the unmounted view to close before mounting another", async () => {
+    const close = vi.mocked(closePanelViewSession);
+    const open = vi.mocked(openSessionPanel);
+    open.mockClear();
+    let finishClose = () => {};
+    close.mockImplementationOnce(
+      () =>
+        new Promise<void>(resolve => {
+          finishClose = resolve;
+        })
+    );
+    const first = renderHost(hintedTree(false), "people");
+    try {
+      await screen.findByTestId("panel-list-row-alpha");
+      first.unmount();
+      renderHost(hintedTree(false), "people");
+      expect(open).toHaveBeenCalledTimes(1);
+    } finally {
+      finishClose();
+    }
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+  });
+
+  it("Should synchronize the restored tab above the last acknowledged event sequence", async () => {
+    const send = vi.mocked(sendPanelViewEvent);
+    send.mockClear();
+    renderHost(hintedTree(false), "log", undefined, 12);
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        FIXTURE_VIEW_SESSION,
+        "attach",
+        expect.objectContaining({ handler: "tab.select", args: ["log"], seq: 13 })
+      )
     );
   });
 

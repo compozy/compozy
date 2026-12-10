@@ -114,7 +114,8 @@ Consent areas cover the cataloged Host API methods:
 | `soul:write`       | `agents/soul/delete`, `agents/soul/put`, `agents/soul/rollback`, `sessions/soul/refresh`                                                                                                                                      |
 
 On `sessions/archive`, `processes: "terminate"` also terminates process trees
-owned by the stopped session in the calling profile and workspace. Omit
+owned by a stopped child that the calling extension created in the same
+profile and workspace. The plain archive permission remains unchanged. Omit
 `processes` or pass `"keep"` to preserve the existing archive behavior. A caller
 can retry cleanup if archive succeeded before process termination failed.
 

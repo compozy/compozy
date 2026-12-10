@@ -34,6 +34,7 @@ type readResult struct {
 	ReadSeq  *int          `json:"read_seq,omitempty"`
 	More     bool          `json:"more"`
 	Limit    int           `json:"limit"`
+	Warnings []string      `json:"warnings,omitempty"`
 }
 
 type feedMessage struct {
@@ -117,6 +118,9 @@ func readFeed(ctx context.Context, q feedQuery, a actor, in readInput, update bo
 	page := readResult{Messages: []feedMessage{}, Limit: defaultReadLimit}
 	if in.Limit != nil {
 		page.Limit = min(*in.Limit, maxReadLimit)
+		if *in.Limit > maxReadLimit {
+			page.Warnings = []string{"Read limit was reduced to 100. Larger limits will be rejected from v0.9.0."}
+		}
 	}
 	after := 0
 	if a.hasRoster() {

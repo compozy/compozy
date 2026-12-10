@@ -51,7 +51,12 @@ func sendClaimedWake(ctx context.Context, c call, w wake) (bool, error) {
 	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeHostTimeout)
 	defer cancel()
 	updated, err := settleWake(settleCtx, c.db, w, result)
-	return updated && result.state == promptPending && result.reason == "", errors.Join(err, lookupErr)
+	var handled bool
+	if updated && (result.state == promptPending || result.state == promptAdmitted) {
+		w.state = result.state
+		handled, err = withdrawReadWake(settleCtx, c, w, result.queueID)
+	}
+	return updated && !handled && result.state == promptPending && result.reason == "", errors.Join(err, lookupErr)
 }
 
 func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
@@ -97,7 +102,7 @@ func admittedTurnID(result contracts.SessionPromptResult) string {
 
 func rejectedWake(err error, code string) (wakeSettlement, bool) {
 	switch code {
-	case "message_hop_limit", "message_rate_limited", "session_archived", "session_not_active",
+	case "message_hop_limit", "message_rate_limited", "session_not_active",
 		"session_archive_requires_stopped", "session_prompt_idempotency_conflict":
 		return wakeSettlement{state: wakeRefused, reason: code}, true
 	case "session_in_later":
@@ -216,9 +221,21 @@ func refreshWakeStatus(ctx context.Context, c call, w wake) error {
 		result = wakeSettlement{state: wakeLost, reason: wakeLost}
 	case w.state == promptSending:
 		result = admissionSettlement(status)
+	case status.State == promptStateQueued || status.State == turnStateRunning:
+		queueID := status.QueueEntryID
+		if status.State == turnStateRunning {
+			queueID = ""
+		}
+		_, err := withdrawReadWake(ctx, c, w, queueID)
+		return err
 	default:
 		return nil
 	}
-	_, err = settleWake(ctx, c.db, w, result)
+	updated, err := settleWake(ctx, c.db, w, result)
+	if err != nil || !updated || result.state != promptAdmitted {
+		return err
+	}
+	w.state = result.state
+	_, err = withdrawReadWake(ctx, c, w, result.queueID)
 	return err
 }

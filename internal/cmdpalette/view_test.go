@@ -496,6 +496,11 @@ func TestViewProgramSessions(t *testing.T) {
 		t.Parallel()
 		testPanelViewIdle(t)
 	})
+	t.Run(
+		"Should renew a replayed panel and resume its host event sequence",
+		testPanelReopenExtendsIdleAndResumesEvents,
+	)
+	t.Run("Should keep healthy profile streams during a scoped extension crash", testPanelInstanceProfileInvalidation)
 
 	t.Run("Should emit the correlated programmable-view lifecycle [IT-033]", func(t *testing.T) {
 		t.Parallel()

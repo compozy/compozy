@@ -181,6 +181,11 @@ func (s *Service) reservePanelOpen(
 		s.viewSessionMu.Lock()
 		if session := s.panelForClientLocked(key); session != nil {
 			s.setViewVisibilityLocked(session, true)
+			if session.idleTimer != nil {
+				session.idleTimer.Stop()
+				session.idleTimer = nil
+			}
+			s.armViewIdleLocked(session)
 			result := viewSessionOpenResult(session, panelReplayFrame(session))
 			s.viewSessionMu.Unlock()
 			return result, nil, nil
@@ -230,9 +235,10 @@ func panelReplayFrame(session *viewSession) ViewFrame {
 
 func viewSessionOpenResult(session *viewSession, frame ViewFrame) ViewSessionOpenResult {
 	result := ViewSessionOpenResult{
-		ProfileLens: session.profileLens,
-		Token:       SessionToken{ViewSession: session.id, StreamToken: session.streamToken},
-		FirstFrame:  panelClientFrame(session, cloneViewFrame(frame)),
+		ProfileLens:  session.profileLens,
+		Token:        SessionToken{ViewSession: session.id, StreamToken: session.streamToken},
+		FirstFrame:   panelClientFrame(session, cloneViewFrame(frame)),
+		LastEventSeq: session.lastSeq,
 	}
 	if session.panel != nil {
 		result.PanelHost = &session.panel.Host
@@ -267,7 +273,8 @@ func (session *viewSession) providerWorkspace() WorkspaceID {
 	if session.panel != nil {
 		return WorkspaceID(session.panel.Session.Workspace)
 	}
-	if !session.isTranscript() && windowmanager.IsReservedDesktopPartition(windowmanager.WorkspaceID(session.workspace)) {
+	if !session.isTranscript() &&
+		windowmanager.IsReservedDesktopPartition(windowmanager.WorkspaceID(session.workspace)) {
 		return ""
 	}
 	return session.workspace

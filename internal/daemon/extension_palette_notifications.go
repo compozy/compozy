@@ -9,6 +9,7 @@ import (
 	"github.com/compozy/compozy/internal/cmdpalette"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -195,7 +196,12 @@ func (s extensionPaletteLifecycleEventSink) RecordExtensionLifecycleEvent(
 	if event.Type != eventspkg.ExtensionCrashLoopBackoff {
 		return nil
 	}
-	return s.notifier.NotifyExtensionChanged(ctx, event.WorkspaceID, event.ExtensionName)
+	profileID := strings.TrimSpace(event.ProfileID)
+	if profileID == "" {
+		profileID = store.DefaultProfileID
+	}
+	return s.notifier.NotifyExtensionProfileChanged(ctx, event.WorkspaceID, event.ExtensionName,
+		cmdpalette.ScopedProfileLens(cmdpalette.ProfileLensID(profileID), event.ProfileName))
 }
 
 func extensionLifecycleChangesPalette(eventType string) bool {

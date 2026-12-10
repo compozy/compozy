@@ -11,6 +11,7 @@ import (
 	"time"
 
 	apicontract "github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/cmdpalette"
 
 	"github.com/compozy/compozy/internal/subprocess"
 )
@@ -44,17 +45,42 @@ func (h *HostAPIHandler) workspaceHostAPIRateKey(ctx context.Context, name strin
 	return name + "\x00" + hostAPIProfileID(ctx) + "\x00" + workspace
 }
 
+func (h *HostAPIHandler) viewHostAPIRateKey(ctx context.Context, name string, params json.RawMessage) string {
+	key, bound := hostAPIInstanceKeyFromContext(ctx)
+	if !bound || key.Name != name {
+		return name
+	}
+	profile := hostAPIProfileID(ctx)
+	workspace := key.WorkspaceID
+	var frame struct {
+		ViewSession string `json:"view_session"`
+	}
+	reader, ok := h.views.(interface {
+		ProgramViewWorkspace(context.Context, cmdpalette.SessionToken) (cmdpalette.WorkspaceID, bool)
+	})
+	if ok && json.Unmarshal(params, &frame) == nil && frame.ViewSession != "" {
+		if scope, authorized := reader.ProgramViewWorkspace(ctx, cmdpalette.SessionToken{
+			ViewSession: frame.ViewSession, Extension: name,
+			ExtensionProfile: cmdpalette.ProfileLensID(profile), ExtensionWorkspace: cmdpalette.WorkspaceID(workspace),
+		}); authorized {
+			workspace = string(scope)
+		}
+	}
+	return name + "\x00" + profile + "\x00" + workspace
+}
+
 const (
 	defaultViewHostAPIRateLimit = 60
 	defaultViewHostAPIBurst     = 120
 )
 
 type hostAPIRateLimiter struct {
-	mu      sync.Mutex
-	now     func() time.Time
-	limit   int
-	burst   int
-	entries map[string]hostAPIRateState
+	mu        sync.Mutex
+	now       func() time.Time
+	limit     int
+	burst     int
+	entries   map[string]hostAPIRateState
+	nextSweep time.Time
 }
 
 type hostAPIRateState struct {
@@ -88,6 +114,15 @@ func (l *hostAPIRateLimiter) Allow(extName string, method string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
+	if !now.Before(l.nextSweep) {
+		idle := max(10*time.Minute, time.Duration(float64(l.burst)/float64(l.limit)*float64(time.Second)))
+		for bucket, state := range l.entries {
+			if now.Sub(state.updatedAt) >= idle {
+				delete(l.entries, bucket)
+			}
+		}
+		l.nextSweep = now.Add(time.Minute)
+	}
 	state := l.entries[key]
 	if state.updatedAt.IsZero() {
 		state.tokens = float64(l.burst)

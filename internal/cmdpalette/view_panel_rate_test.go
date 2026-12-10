@@ -137,6 +137,39 @@ func testPanelViewWorkspaceInvalidation(t *testing.T) {
 	}
 }
 
+func testPanelInstanceProfileInvalidation(t *testing.T) {
+	t.Helper()
+	program := &panelViewProgramStub{viewProgramProviderStub: newViewProgramProviderStub()}
+	service, _, healthy := openTestPanel(t, program, "global")
+	other := ScopedProfileLens("01ARZ3NDEKTSV4RRFFQ69G5FAV", "work")
+	service.viewSessionMu.Lock()
+	healthyPanel := service.viewSessions[healthy.ViewSession].panel
+	service.viewSessionMu.Unlock()
+	failed, err := service.OpenSession(t.Context(), ViewSessionOpenRequest{
+		ProfileLens: other, Workspace: "global", Client: "client-a", AttachmentToken: "token-a",
+		View: "swarm", Panel: healthyPanel,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, unsubscribe, err := service.SubscribeSessionFrames(t.Context(), healthy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsubscribe()
+	if err := service.InvalidateInstance(t.Context(), other, "workspace-a", "notes", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := service.SubscribeSessionFrames(t.Context(), failed.Token); !errors.Is(err, ErrViewSessionGone) {
+		t.Fatalf("failed profile view is still live: %v", err)
+	}
+	_, _, second, err := service.SubscribeSessionFrames(t.Context(), healthy)
+	if err != nil {
+		t.Fatalf("healthy profile stream closed: %v", err)
+	}
+	defer second()
+}
+
 func testPanelViewIdle(t *testing.T) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
@@ -166,6 +199,38 @@ func testPanelViewIdle(t *testing.T) {
 		_, _, _, err = abandonedService.SubscribeSessionFrames(t.Context(), abandoned)
 		if !errors.Is(err, ErrViewSessionGone) {
 			t.Fatalf("abandoned panel subscription: %v, want gone", err)
+		}
+	})
+}
+
+func testPanelReopenExtendsIdleAndResumesEvents(t *testing.T) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		program := &panelViewProgramStub{viewProgramProviderStub: newViewProgramProviderStub()}
+		service, client, stream := openTestPanel(t, program, "global")
+		service.viewSessionMu.Lock()
+		view := service.viewSessions[client.ViewSession]
+		view.lastSeq = 7
+		request := ViewSessionOpenRequest{ProfileLens: testProfileLens, Workspace: "global", Client: "client-a",
+			AttachmentToken: "token-a", View: "swarm", Panel: view.panel}
+		service.viewSessionMu.Unlock()
+		time.Sleep(liveViewIdle - time.Second)
+		reopened, err := service.OpenSession(t.Context(), request)
+		if err != nil || reopened.Token.ViewSession != client.ViewSession || reopened.LastEventSeq != 7 {
+			t.Fatalf("replayed panel = %+v, %v", reopened, err)
+		}
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		_, _, unsubscribe, err := service.SubscribeSessionFrames(t.Context(), stream)
+		if err != nil {
+			t.Fatalf("replayed panel expired before it subscribed: %v", err)
+		}
+		defer unsubscribe()
+		if err := service.AdmitEvent(t.Context(), client, ViewEvent{
+			Handler: ViewEventVisibility, Args: []any{true}, Seq: reopened.LastEventSeq + 1,
+			Revision: reopened.FirstFrame.Revision,
+		}); err != nil {
+			t.Fatalf("first event after reload = %v", err)
 		}
 	})
 }

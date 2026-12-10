@@ -270,6 +270,7 @@ type PanelOpenRequest struct {
 type PanelOpenResponse struct {
 	ViewSession  string                `json:"view_session"`
 	StreamToken  string                `json:"stream_token"`
+	LastEventSeq int64                 `json:"last_event_seq,omitempty"`
 	Revision     string                `json:"revision"`
 	FirstFrame   ViewFrame             `json:"first_frame"`
 	Capabilities PanelHostCapabilities `json:"capabilities"`

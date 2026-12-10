@@ -130,10 +130,11 @@ type ViewSessionOpenRequest struct {
 
 // ViewSessionOpenResult is returned to the attached client after view/open.
 type ViewSessionOpenResult struct {
-	PanelHost   *extensionprotocol.PanelHostCapabilities `json:"-"`
-	ProfileLens ProfileLens                              `json:"profile_lens"`
-	Token       SessionToken                             `json:"-"`
-	FirstFrame  ViewFrame                                `json:"first_frame"`
+	LastEventSeq int64                                    `json:"-"`
+	PanelHost    *extensionprotocol.PanelHostCapabilities `json:"-"`
+	ProfileLens  ProfileLens                              `json:"profile_lens"`
+	Token        SessionToken                             `json:"-"`
+	FirstFrame   ViewFrame                                `json:"first_frame"`
 }
 
 // ViewProgramProvider calls the negotiated view.provider service.

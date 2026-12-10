@@ -142,7 +142,7 @@ func (m *Manager) recordOwnedInstanceFailure(
 	runExtensionRedactionCleanups(cleanups)
 	if eventErr := recordExtensionLifecycleEvent(m.lifecycleContext(), m.lifecycleEventSink, LifecycleEvent{
 		Type: eventspkg.ExtensionCrashLoopBackoff, ExtensionName: key.Name,
-		WorkspaceID: key.WorkspaceID,
+		WorkspaceID: key.WorkspaceID, ProfileID: key.ProfileID,
 	}); eventErr != nil {
 		m.logger.Error("extension: record crash-loop backoff event", managerExtensionKey, name, "error", eventErr)
 	}
@@ -232,7 +232,11 @@ func (m *Manager) disableOwnedInstance(identity managedInstanceIdentity, reason 
 	runExtensionRedactionCleanups(cleanups)
 
 	if identity.key.IsGlobal() && m.registry != nil {
-		_, err := m.registry.DisableProfileIfLifecycleToken(identity.key.Name, identity.key.ProfileID, identity.lifecycleToken)
+		_, err := m.registry.DisableProfileIfLifecycleToken(
+			identity.key.Name,
+			identity.key.ProfileID,
+			identity.lifecycleToken,
+		)
 		if err != nil {
 			reason = errors.Join(reason, err)
 			safeReason = safeExtensionFailure(reason)

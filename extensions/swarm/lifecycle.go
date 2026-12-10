@@ -169,12 +169,12 @@ func resume(ctx context.Context, c call, in controlInput) (pauseResult, error) {
 }
 
 func reopenSwarm(ctx context.Context, c call, id string) error {
-	var state, cause, leadSession string
+	var state, leadSession string
 	var summary *string
 	var limit *int64
 	err := c.db.QueryRowContext(ctx, `SELECT state, final_summary, limit_spend_tokens,
-		COALESCE(pause_cause, ''), lead_session_id FROM swarms WHERE id = ?`, id).
-		Scan(&state, &summary, &limit, &cause, &leadSession)
+		lead_session_id FROM swarms WHERE id = ?`, id).
+		Scan(&state, &summary, &limit, &leadSession)
 	if errors.Is(err, sql.ErrNoRows) || state == stateStarting {
 		return swarmNotFound()
 	}
@@ -184,14 +184,17 @@ func reopenSwarm(ctx context.Context, c call, id string) error {
 	if (state != statePaused && state != stateOpen) || summary != nil {
 		return invalidState(state)
 	}
-	if cause == leadArchivedCause || cause == leadUnavailableCause {
+	if state == statePaused {
 		catalog, err := annotatedSessions(ctx, c, id)
 		if err != nil {
 			return err
 		}
 		lead := catalog[leadSession]
-		if lead.Archived || !isSwarmLead(id, lead.Annotation) {
-			return invalidState(cause)
+		if lead.Archived {
+			return invalidState(leadArchivedCause)
+		}
+		if !isSwarmLead(id, lead.Annotation) {
+			return invalidState(leadUnavailableCause)
 		}
 	}
 	if err := allowSpendResume(ctx, c, id, state, limit); err != nil || state == stateOpen {
@@ -201,7 +204,11 @@ func reopenSwarm(ctx context.Context, c call, id string) error {
 		return err
 	}
 	return c.db.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE swarms SET state = 'open', pause_cause = NULL WHERE id = ?", id)
+		_, err := tx.ExecContext(
+			ctx,
+			"UPDATE swarms SET state = 'open', pause_cause = NULL, epoch = epoch + 1 WHERE id = ?",
+			id,
+		)
 		if err != nil {
 			return err
 		}
@@ -271,7 +278,10 @@ func stopCatalogMembers(ctx context.Context, c call, result stopResult, members 
 			continue
 		}
 		if _, found := catalog[m.sessionID]; !found {
-			result.Warnings = append(result.Warnings, fmt.Sprintf("Could not find %s in the swarm session catalog.", m.name))
+			result.Warnings = append(
+				result.Warnings,
+				fmt.Sprintf("Could not find %s in the swarm session catalog.", m.name),
+			)
 			continue
 		}
 		available = append(available, m)
@@ -293,7 +303,11 @@ type stopOutcome[T any] struct {
 	err   error
 }
 
-func stopMemberBatch[T any](ctx context.Context, members []lifecycleMember, stop func(context.Context, lifecycleMember) (T, error)) []stopOutcome[T] {
+func stopMemberBatch[T any](
+	ctx context.Context,
+	members []lifecycleMember,
+	stop func(context.Context, lifecycleMember) (T, error),
+) []stopOutcome[T] {
 	const parallelStops, memberStopTimeout = 8, 25 * time.Second
 	results := make([]stopOutcome[T], len(members))
 	var workers errgroup.Group
@@ -417,6 +431,10 @@ func finishSwarm(ctx context.Context, c call, id, summary string) (finishResult,
 		ready = append(ready, outcome.value)
 	}
 	if err := errors.Join(fenceErr, stopErr, retireRoster(ctx, c, id, ready)); err != nil {
+		return finishResult{}, err
+	}
+	usage, sampleErr := readSwarmUsage(ctx, c, id)
+	if err := storeUsageSample(ctx, c.db, id, usage, sampleErr, true); err != nil {
 		return finishResult{}, err
 	}
 	return completeFinish(ctx, c.db, id)

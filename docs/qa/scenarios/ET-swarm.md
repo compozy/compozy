@@ -137,7 +137,9 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     once. Wakes pause when known usage reaches the limit.
 
 23. Finish one swarm, leave another open, and pause a third in a disposable
-    profile. Advance the retention clock past the setting. Verify only the
+    profile. Verify finished history survives with default settings. Set
+    `finished_retention_days` and advance the clock past the grace period.
+    Verify only the
     finished swarm expires, its unshared captures are removed, and shared
     captures stay readable. Page through the list and try adding a new
     member when the lifetime cap has been reached.
@@ -145,8 +147,9 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     status, list, and the panel report read-only. Use Stop and confirm it
     stops annotated members without trying to update the damaged store.
 25. Restart with a Swarm store owned by a non-default profile. Verify its
-    pending recovery runs before calling any tools in that profile and that
-    disabling the extension for that profile leaves the default profile active.
+    pending recovery runs before calling any tools in that profile, even
+    with the default profile's extension disabled. Verify a crash in one
+    profile leaves the other profile's panel stream open.
 26. Search for an old message using a phrase, then select older and newer
     pages in the lead's history selector. Verify a large first feed item
     remains selectable within the frame budget. When Finish is interrupted,

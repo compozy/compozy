@@ -75,11 +75,19 @@ func loadWake(ctx context.Context, db *swarmStore, id int64) (wake, error) {
 }
 
 func claimWake(ctx context.Context, db *swarmStore, w *wake) (bool, error) {
-	result, err := db.ExecContext(ctx, `UPDATE outbox SET state = 'sending', attempt = attempt + 1, last_error = NULL, origin = ?
+	result, err := db.ExecContext(
+		ctx,
+		`UPDATE outbox SET state = 'sending', attempt = attempt + 1, last_error = NULL, origin = ?
 		WHERE id = ? AND state = ? AND attempt = ? AND idempotency_key = ?
 		AND EXISTS (SELECT 1 FROM swarms s WHERE s.id = outbox.swarm_id AND s.state = 'open')
 		AND EXISTS (SELECT 1 FROM members m WHERE m.swarm_id = outbox.swarm_id AND m.name = outbox.target_name
-			AND m.state = 'live' AND m.outstanding_wake_id = outbox.id)`, w.origin, w.id, w.state, w.attempt, w.key)
+			AND m.state = 'live' AND m.outstanding_wake_id = outbox.id)`,
+		w.origin,
+		w.id,
+		w.state,
+		w.attempt,
+		w.key,
+	)
 	if err != nil {
 		return false, err
 	}
@@ -131,7 +139,8 @@ func consumeReadWake(ctx context.Context, q feedQuery, a actor, through int) err
 	err := q.QueryRowContext(ctx, `UPDATE outbox SET state = 'consumed',
 		settled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 		WHERE id = (SELECT outstanding_wake_id FROM members WHERE swarm_id = ? AND name = ?)
-			AND first_unread_seq <= ? AND state IN ('pending','held','sending','admitted')
+			AND first_unread_seq <= ?
+			AND (state IN ('pending','held') OR (state = 'admitted' AND COALESCE(queue_entry_id, '') = ''))
 		RETURNING id`, a.swarmID, a.name, through).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil

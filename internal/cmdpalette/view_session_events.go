@@ -175,6 +175,19 @@ func viewGenerationActiveLocked(session *viewSession, generation uint64) bool {
 	return exists
 }
 
+// ProgramViewWorkspace resolves rate-limit scope for a live view owned by this instance.
+func (s *Service) ProgramViewWorkspace(ctx context.Context, token SessionToken) (WorkspaceID, bool) {
+	if token.Extension == "" || token.ExtensionProfile == "" {
+		return "", false
+	}
+	session, err := s.authorizeViewSession(ctx, &token, true)
+	if err != nil || token.ExtensionProfile != session.profileLens.ID ||
+		token.ExtensionWorkspace != "" && token.ExtensionWorkspace != session.providerWorkspace() {
+		return "", false
+	}
+	return session.providerWorkspace(), true
+}
+
 // PublishFrame validates extension ownership, causal freshness, revision order,
 // and effect acknowledgement before fanning a frame out to session subscribers.
 func (s *Service) PublishFrame(ctx context.Context, token SessionToken, frame ViewFrame) error {

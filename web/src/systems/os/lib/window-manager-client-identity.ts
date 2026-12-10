@@ -1,6 +1,8 @@
 export const WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY = "compozy.window-manager.client-id";
 export const WINDOW_MANAGER_CLIENT_ID_MEMORY_KEY = "compozy.window-manager.client-id.memory";
 
+const reloadClientKey = `${WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY}.reload`;
+
 let clientIdClaim: Promise<string> | undefined;
 
 function randomClientId(): string {
@@ -51,10 +53,32 @@ export function canClaimWindowManagerClientId(): boolean {
   return typeof navigator !== "undefined" && navigator.locks !== undefined;
 }
 
-/** Without cross-tab locking, a fresh document cannot safely keep a stored ID. */
+/** An exiting document leaves a one-use handoff only in that tab's storage. */
 export function windowManagerDocumentId(): string {
   if (typeof window === "undefined") return "web-server-render";
-  return rememberedClientId() ?? persistClientId(randomClientId());
+  const cached = rememberedClientId();
+  if (cached) return cached;
+  let next = randomClientId();
+  try {
+    const stored = window.sessionStorage.getItem(WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY);
+    const handoff = window.sessionStorage.getItem(reloadClientKey);
+    window.sessionStorage.removeItem(reloadClientKey);
+    if (stored && handoff === stored) next = stored;
+    const client = next;
+    const handOff = (event: PageTransitionEvent) => {
+      if (event.persisted) return;
+      window.removeEventListener("pagehide", handOff);
+      try {
+        window.sessionStorage.setItem(reloadClientKey, client);
+      } catch {
+        // Storage may be unavailable during document teardown.
+      }
+    };
+    window.addEventListener("pagehide", handOff);
+  } catch {
+    // This document can still use its own in-memory identity.
+  }
+  return persistClientId(next);
 }
 
 /** A copied sessionStorage ID must not let two live pages rotate the same daemon token. */

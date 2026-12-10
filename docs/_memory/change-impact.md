@@ -7530,17 +7530,21 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
   and extension data from the original workspace and profile. All projects
   uses its own attachment. Browser Retry reads current credentials and
   recovers a rotated attachment. Go and TypeScript generated clients
-  expose the optional header. Obsolete panel views expire and provider reload
+  expose the optional header and the optional resume sequence. A cross-profile
+  panel directs the operator to its owning profile. Obsolete panel views expire and provider reload
   closes its views across desktop partitions.
 - **Native tools and CLI:** Bundled extension logs are readable by an
   operator in the owning profile when workspace logs are absent. Agents
   receive an explicit refusal for the shared profile-wide log. Swarm list
   adds limits and a cursor. Status returns a persisted read-only snapshot.
-  Post and Done schemas publish the actual capture bounds. Stop, Retire
+  Post, Read and Done retain the shipped inputs with warnings for unknown
+  Post keys, limits above 100 and more than eight captures until v0.9.0. Stop, Retire
   and Finish publish their destructive risk. The same workspace and profile
   may read a swarm without joining it.
 - **Host API and extension SDK:** `sessions/archive` accepts optional
-  `processes: "terminate"` with unchanged behavior when omitted. Session
+  `processes: "terminate"` for extension-created children with unchanged
+  behavior when omitted. The existing typed Go symbol remains through the
+  compatibility release. The extended contract has a separate symbol. Session
   errors retain their JSON-RPC shape and add stable session codes.
   Annotation results expose whether a session is in Later. Bundled Swarm
   uses independent profile/workspace rate budgets and respects structured
@@ -7548,7 +7552,9 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
 - **User state:** Additive Swarm migrations 00007 through 00010 preserve
   message history, read cursors and existing swarms. They add per-member
   usage baselines, snapshots, retention and capture cleanup, and search
-  indexes. Finished swarms get a full retention interval after upgrade.
+  indexes. 00011 and 00012 add recovery checkpoints and indexed timeline
+  counts. Finished swarms stay indefinitely unless the operator enables
+  retention, with a full interval before cleanup begins.
 - **Docs and QA:** The bundled Swarm skill and member agent, official CompozyOS
   skill, Swarm guide and extension SDK documentation cover archive and
   resume, wake recovery, usage limits, retention and read-only recovery.

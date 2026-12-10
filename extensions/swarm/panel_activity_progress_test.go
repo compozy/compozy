@@ -216,6 +216,13 @@ func testPanelHistoryWindows(t *testing.T) {
 			t.Fatalf("%s next window = %+v", blockID, window)
 		}
 	}
+	sendPanelFixtureEvent(t, p, "range", map[string]any{"block": activityLanes, "first": 625, "last": 640})
+	window := requirePanelWindow(t, view.tree, activityLanes)
+	middle := findSwarmPanelBlock(view.tree.Tabs, activityLanes)
+	if window.First != 625 || window.Last != 640 || len(middle.Spans) != 16 || middle.Spans[0].ID != "turn-625" {
+		t.Fatalf("middle timeline window = %+v, spans=%+v", window, middle.Spans)
+	}
+
 }
 
 func requirePanelWindow(t *testing.T, tree contracts.Panel, id string) contracts.PanelWindow {

@@ -113,7 +113,8 @@ func testFinishedRetention(t *testing.T) {
 	requirePost(t, c, postInput{Text: "Old evidence", RequestID: "old-capture",
 		Captures: []captureInput{{Path: "shared.png"}, {Path: "old-only.png"}}})
 	var oldOnly, shared string
-	if err := c.db.QueryRowContext(t.Context(), `SELECT asset_id FROM captures WHERE swarm_id = ? ORDER BY rowid DESC LIMIT 1`, old).Scan(&oldOnly); err != nil {
+	if err := c.db.QueryRowContext(t.Context(), `SELECT asset_id FROM captures WHERE swarm_id = ? ORDER BY rowid DESC LIMIT 1`, old).
+		Scan(&oldOnly); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
@@ -123,11 +124,44 @@ func testFinishedRetention(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	requirePost(t, c, postInput{Text: "Current evidence", RequestID: "shared-capture", Captures: []captureInput{{Path: "shared.png"}}})
-	if err := c.db.QueryRowContext(t.Context(), "SELECT asset_id FROM captures WHERE swarm_id = ?", active.SwarmID).Scan(&shared); err != nil {
+	requirePost(
+		t,
+		c,
+		postInput{
+			Text:      "Current evidence",
+			RequestID: "shared-capture",
+			Captures:  []captureInput{{Path: "shared.png"}},
+		},
+	)
+	if err := c.db.QueryRowContext(t.Context(), "SELECT asset_id FROM captures WHERE swarm_id = ?", active.SwarmID).
+		Scan(&shared); err != nil {
 		t.Fatal(err)
 	}
-	if err := sweepFinishedSwarms(t.Context(), c.db, now); err != nil || number(t, c.db, "SELECT COUNT(*) FROM swarms") != 2 {
+	applySQL(t, c.db, "UPDATE swarm_retention_state SET started_at = ?", expired)
+	if err := sweepFinishedSwarms(
+		t.Context(),
+		c.db,
+		now,
+	); err != nil ||
+		number(t, c.db, "SELECT COUNT(*) FROM swarms") != 2 {
+		t.Fatalf("disabled retention removed saved history: %v", err)
+	}
+	operator := c
+	operator.caller.Kind = callerHuman
+	if _, err := configure(
+		t.Context(),
+		operator,
+		settingsInput{Set: &settingsUpdate{FinishedRetentionDays: new(30)}},
+	); err != nil {
+		t.Fatal(err)
+	}
+	applySQL(t, c.db, "UPDATE swarm_retention_state SET started_at = ?", now.Format(time.RFC3339Nano))
+	if err := sweepFinishedSwarms(
+		t.Context(),
+		c.db,
+		now,
+	); err != nil ||
+		number(t, c.db, "SELECT COUNT(*) FROM swarms") != 2 {
 		t.Fatalf("retention expired migrated history during its grace period: %v", err)
 	}
 	applySQL(t, c.db, "UPDATE swarm_retention_state SET started_at = ?", expired)

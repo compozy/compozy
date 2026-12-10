@@ -8,11 +8,10 @@ import (
 )
 
 const (
-	maxLiveMembers       = 64
-	maxLifetimeMembers   = 256
-	maxStallMinutes      = 60
-	defaultRetentionDays = 30
-	maxRetentionDays     = 3650
+	maxLiveMembers     = 64
+	maxLifetimeMembers = 256
+	maxStallMinutes    = 60
+	maxRetentionDays   = 3650
 )
 
 type settings struct {
@@ -45,7 +44,7 @@ func (s settings) limits() limits {
 }
 
 func readSettings(ctx context.Context, q rowQuery) (settings, error) {
-	value := settings{LiveMembers: 8, Helpers: true, StallMinutes: 5, FinishedRetentionDays: defaultRetentionDays}
+	value := settings{LiveMembers: 8, Helpers: true, StallMinutes: 5}
 	var raw []byte
 	err := q.QueryRowContext(ctx, "SELECT value FROM settings WHERE key = 'defaults'").Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -76,8 +75,17 @@ func configure(ctx context.Context, c call, input settingsInput) (settingsResult
 		if err != nil {
 			return err
 		}
+		previousRetention := value.FinishedRetentionDays
 		if err := input.Set.apply(&value); err != nil {
 			return err
+		}
+		if previousRetention == 0 && value.FinishedRetentionDays > 0 {
+			if _, err := tx.ExecContext(
+				ctx,
+				"UPDATE swarm_retention_state SET started_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+			); err != nil {
+				return err
+			}
 		}
 		data, err := json.Marshal(value)
 		if err != nil {

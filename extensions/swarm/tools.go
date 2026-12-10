@@ -100,7 +100,7 @@ func registerFeedTools(ext *sdk.Extension, p *provider) error {
 	return errors.Join(
 		register(ext, p, "post",
 			"Post a numbered message to the feed and wake each addressed member or group.",
-			json.RawMessage(schemaObjectStart+`"required":["text"],"properties":{`+
+			json.RawMessage(`{"type":"object","additionalProperties":true,"required":["text"],"properties":{`+
 				`"text":{"type":"string"`+schemaMaxLength(maxMessageBytes)+`,"description":"Message body, up to 32,768 bytes. Use @name, `+
 				`@group, or @all (lead or operator only) to wake targets. Use @operator to flag the `+
 				`message for the operator. It wakes no session. Use #seq to cite earlier messages."},`+
@@ -120,7 +120,7 @@ func registerFeedTools(ext *sdk.Extension, p *provider) error {
 				`"after":{"type":"integer","minimum":0,"description":"Return messages with sequence `+
 				`numbers strictly greater than this value. Defaults to your read cursor, or 0 for `+
 				`nonparticipants."},`+
-				`"limit":{"type":"integer"`+schemaBounds(1, maxReadLimit)+`,"description":"Maximum messages to return in one `+
+				`"limit":{"type":"integer","minimum":1,"description":"Maximum messages to return in one `+
 				`page. Defaults to 20, caps at 100, and may return fewer to stay under 256 KiB."},`+
 				`"author":{"type":"string","description":"Optional filter for one exact author roster `+
 				`name, such as lead, operator, or a member name."},`+
@@ -217,7 +217,9 @@ func registerLifecycleTools(ext *sdk.Extension, p *provider) error {
 			member(
 				"Roster name of the member or helper to retire. Cannot target lead "+
 					"(use ext__swarm__finish to close the swarm).",
-				`,"reason":{"type":"string"`+schemaMaxLength(maxMessageBytes)+`,"description":"Optional short retirement reason recorded `+
+				`,"reason":{"type":"string"`+schemaMaxLength(
+					maxMessageBytes,
+				)+`,"description":"Optional short retirement reason recorded `+
 					`as a system message in the feed, up to 32,768 bytes."}`,
 			),
 			false, retire),

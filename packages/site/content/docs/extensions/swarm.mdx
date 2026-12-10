@@ -183,11 +183,12 @@ compozy tool invoke ext__swarm__settings --input '{"set":{"default_live_members"
 | `default_spend_tokens`    | None    | Positive integer or `null` to clear |
 | `helpers`                 | On      | `true` or `false`                   |
 | `stall_minutes`           | 5       | 1–60 minutes                        |
-| `finished_retention_days` | 30      | 0 to keep forever, or 1–3,650 days  |
+| `finished_retention_days` | 0       | 0 to keep forever, or 1–3,650 days  |
 
 Defaults apply to new swarms in this workspace and profile. The retention
-setting applies to finished swarms in this scope. Existing history gets one
-full retention interval after upgrade. A swarm can reserve up to 256 member
+setting applies to finished swarms in this scope. Finished history is kept
+indefinitely by default. Set `finished_retention_days` to a positive value
+to opt in. Existing history gets a full retention interval from opt-in. A swarm can reserve up to 256 member
 names over its lifetime. Retention preserves open and paused swarms and any
 captures still used by another swarm. Restoring the built-in extension
 preserves saved state.
@@ -209,7 +210,8 @@ disabled Swarm, review its logs and re-enable the extension after recovery.
 ## Attach evidence
 
 Pass `captures: [{ path, caption, series }]` to `ext__swarm__post` or
-`ext__swarm__done`. Use a file in your working copy or the workspace. Each message supports up to eight captures, 500 bytes per caption, and 64 bytes per series name. Swarm
+`ext__swarm__done`. Use a file in your working copy or the workspace. Use at most eight captures per message, 500 bytes per caption, and 64 bytes
+per series name. Swarm
 keeps a copy and a thumbnail with the message, so removing the working copy
 does not remove the capture. Use the same series name for successive captures
 of the same screen.
@@ -218,3 +220,15 @@ Captures support PNG, JPEG, WebP and GIF, up to 10 MiB each. A swarm can store
 up to 1 GiB of captures and thumbnails. If the tool returns
 `capture_rejected`, see `details.reason` for the cause. Fix the capture or
 remove it from the request and post the message again.
+
+### Swarm tool compatibility
+
+During the compatibility release, `post` ignores unknown fields and includes
+a warning. `read` caps requests above 100 messages per page and includes a
+warning. Posts and completion reports with more than eight captures also
+include a warning. Update these inputs before v0.9.0, when strict limits are
+scheduled to take effect. Per-capture validation still applies.
+
+On hosts that cannot inspect session processes, Retire and Finish report a
+cleanup warning and preserve working copies. Stop any remaining member
+processes before removing the working copy.

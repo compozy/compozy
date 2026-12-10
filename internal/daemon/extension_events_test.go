@@ -210,9 +210,10 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 		}
 	})
 
-	t.Run("Should invalidate workspace view sessions on extension crash", func(t *testing.T) {
+	t.Run("Should invalidate only the failed profile on a workspace extension crash", func(t *testing.T) {
 		t.Parallel()
 
+		profile := cmdpalette.ScopedProfileLens("01ARZ3NDEKTSV4RRFFQ69G5FAV", "work")
 		catalog := &recordingExtensionPaletteCatalog{}
 		views := &recordingExtensionViewSessions{}
 		sink := extensionPaletteLifecycleEventSink{notifier: &extensionPaletteNotifier{
@@ -221,6 +222,7 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 		}}
 		if err := sink.RecordExtensionLifecycleEvent(t.Context(), extensionpkg.LifecycleEvent{
 			Type: eventspkg.ExtensionCrashLoopBackoff, ExtensionName: "notes", WorkspaceID: "ws-a",
+			ProfileID: string(profile.ID), ProfileName: profile.Name,
 		}); err != nil {
 			t.Fatalf("RecordExtensionLifecycleEvent(crash) error = %v", err)
 		}
@@ -228,7 +230,7 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 			t.Fatalf("notified workspaces = %#v, want ws-a", catalog.workspaces)
 		}
 		if !reflect.DeepEqual(views.invalidations, []viewSessionInvalidation{{
-			profileLens: cmdpalette.AggregateProfileLens(), workspace: "ws-a", extension: "notes",
+			profileLens: profile, workspace: "ws-a", extension: "notes",
 		}}) {
 			t.Fatalf("view invalidations = %#v, want notes in ws-a", views.invalidations)
 		}

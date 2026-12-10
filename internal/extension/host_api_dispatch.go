@@ -50,8 +50,12 @@ func (h *HostAPIHandler) Handle(
 	rateKey := extName
 	if method == string(extensioncontract.HostAPIMethodViewPatch) {
 		limiter = h.viewLimiter
+		rateKey = h.viewHostAPIRateKey(hostCtx, extName, params)
 	} else if _, scoped := h.workspaceRateScopes[extName]; scoped {
-		if binding, defined := HostAPIWorkspaceBindingFor(extensioncontract.HostAPIMethod(method)); defined && binding != HostAPIWorkspaceBindingNone {
+		if binding, defined := HostAPIWorkspaceBindingFor(
+			extensioncontract.HostAPIMethod(method),
+		); defined &&
+			binding != HostAPIWorkspaceBindingNone {
 			rateKey = h.workspaceHostAPIRateKey(hostCtx, extName, params)
 		}
 	}

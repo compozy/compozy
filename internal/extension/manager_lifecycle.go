@@ -84,27 +84,38 @@ func (m *Manager) startLocked(ctx context.Context, targets []string, profileID s
 			m.startDevLinkOnBoot(ctx, links[i])
 		}
 	}
-	errs = append(errs, m.startProfileRuntimesOnBoot(ctx))
+	errs = append(errs, m.startProfileRuntimesOnBoot(ctx, targets, profileID))
 
 	return errors.Join(ctx.Err(), errors.Join(errs...))
 }
 
-func (m *Manager) startProfileRuntimesOnBoot(ctx context.Context) error {
+func (m *Manager) startProfileRuntimesOnBoot(ctx context.Context, targets []string, profileID string) error {
 	if m.startupProfileRuntimes == nil {
 		return nil
 	}
 	keys, result := m.startupProfileRuntimes(ctx)
+	if result != nil && len(targets) > 0 {
+		m.logger.WarnContext(
+			ctx,
+			"Could not discover extension profile runtimes",
+			"error",
+			safeExtensionFailure(result),
+		)
+		result = nil
+	}
 	for _, key := range keys {
 		enabled, err := m.registry.IsEnabledForProfileContext(ctx, key.Name, key.ProfileID)
-		if err != nil {
-			result = errors.Join(result, err)
+		if err == nil && enabled {
+			_, err = m.ensureProfileRuntime(ctx, key)
+		}
+		if err == nil {
 			continue
 		}
-		if !enabled {
-			continue
-		}
-		if _, err := m.ensureProfileRuntime(ctx, key); err != nil {
+		if len(targets) == 0 || slices.Contains(targets, key.Name) && (profileID == "" || profileID == key.ProfileID) {
 			result = errors.Join(result, fmt.Errorf("extension: resume profile runtime %q: %w", key.runtimeID(), err))
+		} else {
+			m.logger.WarnContext(ctx, "Could not resume extension profile runtime", "instance", key.runtimeID(),
+				"error", safeExtensionFailure(err))
 		}
 	}
 	return result

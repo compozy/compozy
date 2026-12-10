@@ -24,11 +24,12 @@ const (
 )
 
 type postInput struct {
-	Text      string         `json:"text"`
-	Kind      string         `json:"kind,omitempty"`
-	Captures  []captureInput `json:"captures,omitempty"`
-	RequestID string         `json:"request_id"`
-	SwarmID   string         `json:"swarm_id,omitempty"`
+	Text          string         `json:"text"`
+	Kind          string         `json:"kind,omitempty"`
+	Captures      []captureInput `json:"captures,omitempty"`
+	RequestID     string         `json:"request_id"`
+	SwarmID       string         `json:"swarm_id,omitempty"`
+	ignoredFields bool
 }
 
 type doneInput struct {
@@ -48,8 +49,9 @@ type doneResult struct {
 	Seq        int    `json:"seq"`
 	Assignment string `json:"assignment"`
 	worktreeReport
-	Woken []string `json:"woken"`
-	Next  string   `json:"next,omitempty"`
+	Woken    []string `json:"woken"`
+	Next     string   `json:"next,omitempty"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 type worktreeReport struct {
@@ -89,6 +91,15 @@ func post(ctx context.Context, c call, in postInput) (postResult, error) {
 	result, _, err := sendMessage(ctx, c, in.SwarmID, messageDraft{
 		body: in.Text, kind: kind, requestID: in.RequestID, captures: in.Captures,
 	}, time.Now())
+	if err == nil {
+		result.Warnings = captureCompatibilityWarnings(result.Warnings, len(in.Captures))
+		if in.ignoredFields {
+			result.Warnings = append(
+				result.Warnings,
+				"Unknown post fields are ignored and will be rejected from v0.9.0.",
+			)
+		}
+	}
 	return result, err
 }
 
@@ -102,6 +113,7 @@ func done(ctx context.Context, c call, in doneInput) (doneResult, error) {
 	return doneResult{
 		Seq: result.Seq, Assignment: stateFinished, worktreeReport: worktree,
 		Woken: result.Woken, Next: doneNextHint,
+		Warnings: captureCompatibilityWarnings(nil, len(in.Captures)),
 	}, nil
 }
 
@@ -211,9 +223,6 @@ func validateMessage(draft messageDraft) error {
 		return invalid(field, "provide a message")
 	case len(draft.body) > maxMessageBytes:
 		return tooLarge(field, "bytes", maxMessageBytes, len(draft.body))
-	}
-	if len(draft.captures) > maxCaptures {
-		return captureRejected("too_many_captures", maxCaptures)
 	}
 	for _, item := range draft.captures {
 		if len(item.Caption) > maxCaptionBytes {

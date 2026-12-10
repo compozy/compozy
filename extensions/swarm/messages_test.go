@@ -232,6 +232,25 @@ func TestMessageReferences(t *testing.T) {
 
 func TestReadAndDone(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain deprecated read and post arguments for the compatibility release", func(t *testing.T) {
+		t.Parallel()
+		c, _, _ := messageFixture(t)
+		var input postInput
+		if err := json.Unmarshal(
+			[]byte(`{"text":"Legacy note","request_id":"legacy","legacy_field":true}`),
+			&input,
+		); err != nil {
+			t.Fatal(err)
+		}
+		posted := requirePost(t, c, input)
+		if len(posted.Warnings) != 1 {
+			t.Fatalf("post did not report its deprecated argument: %+v", posted)
+		}
+		got, err := read(t.Context(), c, readInput{Limit: new(150)})
+		if err != nil || got.Limit != maxReadLimit || len(got.Warnings) != 1 {
+			t.Fatalf("compatibility page = %+v, %v", got, err)
+		}
+	})
 	t.Run("Should page, filter and keep a single-message lookup out of the cursor", testFeedRead)
 	t.Run("Should allow a named nonparticipant read without a cursor", testNonparticipantRead)
 	t.Run("Should include the wire envelope in the read budget [UT-018]", testReadWireLimit)
@@ -243,7 +262,13 @@ func TestReadAndDone(t *testing.T) {
 func testReadOversizeMessage(t *testing.T) {
 	t.Parallel()
 	c, id, _ := messageFixture(t, "api")
-	applySQL(t, c.db, `UPDATE messages SET text = ? WHERE swarm_id = ? AND seq = 1`, strings.Repeat("界", maxReadBytes/2), id)
+	applySQL(
+		t,
+		c.db,
+		`UPDATE messages SET text = ? WHERE swarm_id = ? AND seq = 1`,
+		strings.Repeat("界", maxReadBytes/2),
+		id,
+	)
 	second := requirePost(t, c, postInput{Text: "Following message", RequestID: "following"})
 	member := memberCall(c, "api")
 	page, err := read(t.Context(), member, readInput{Limit: new(1)})

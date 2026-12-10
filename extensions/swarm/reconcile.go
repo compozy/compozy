@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -18,6 +17,8 @@ type swarmCheck struct {
 	summary         *string
 	createdAt       time.Time
 	members         []memberCheck
+	epoch           int
+	stale           bool
 }
 
 type memberCheck struct {
@@ -34,14 +35,18 @@ func (p *provider) reconcileWorkspace(
 	if err != nil || db.readOnly {
 		return err
 	}
-	c := call{db: db, host: pacedHost{sessionHost: host, budget: &db.hostBudget, background: true}, workspace: workspace}
+	c := call{
+		db:        db,
+		host:      pacedHost{sessionHost: host, budget: &db.hostBudget, background: true},
+		workspace: workspace,
+	}
 	id := ""
 	if len(frames) > 0 && frames[0] != nil && frames[0].Annotation.Namespace == Name {
 		id = frames[0].Annotation.Key
 	}
 	var result error
 	if id == "" {
-		result = sweepFinishedSwarms(ctx, db, now)
+		result = errors.Join(sweepFinishedSwarms(ctx, db, now), backfillFinishedUsage(ctx, c))
 	}
 	swarms, err := loadSwarmChecks(ctx, db, id)
 	if err != nil {
@@ -86,7 +91,7 @@ func (p *provider) reconcileSwarm(
 	usage, usageErr := readSwarmUsage(ctx, c, s.id)
 	lead := catalog[s.lead]
 	stateErr := reconcileSwarmState(ctx, c, &s, lead, usage, usageErr)
-	if stateErr != nil || s.state == stateFinished {
+	if stateErr != nil || s.stale || s.state == stateFinished {
 		return stateErr
 	}
 	if s.summary != nil {
@@ -113,9 +118,14 @@ func reconcileSwarmState(
 	}
 	defer unlock()
 	var limit *int64
-	if err := c.db.QueryRowContext(ctx, "SELECT state, final_summary, limit_spend_tokens FROM swarms WHERE id = ?", s.id).
-		Scan(&s.state, &s.summary, &limit); err != nil {
+	var epoch int
+	if err := c.db.QueryRowContext(ctx, "SELECT state, final_summary, limit_spend_tokens, epoch FROM swarms WHERE id = ?", s.id).
+		Scan(&s.state, &s.summary, &limit, &epoch); err != nil {
 		return err
+	}
+	if epoch != s.epoch {
+		s.stale = true
+		return nil
 	}
 	if s.state == stateFinished || s.summary != nil {
 		return nil
@@ -123,10 +133,8 @@ func reconcileSwarmState(
 	if err := reconcileLead(ctx, c.db, s, lead); err != nil {
 		return err
 	}
-	if usageErr == nil {
-		if err := storeUsageSummary(ctx, c.db, s.id, usage); err != nil {
-			return err
-		}
+	if err := storeUsageSample(ctx, c.db, s.id, usage, usageErr, false); err != nil {
+		return errors.Join(usageErr, err)
 	}
 	if s.state == stateOpen && limit != nil {
 		if usageErr != nil {
@@ -387,31 +395,14 @@ func (p *provider) clearOrphanLead(ctx context.Context, c call, row contracts.An
 }
 
 func retireOrphan(ctx context.Context, c call, row, parent contracts.AnnotatedSessionSummary) error {
-	var exists, swarmExists bool
+	var exists, swarmExists, pending bool
 	err := c.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM members WHERE swarm_id = ?
 		AND ((session_id = ? AND (state <> 'add_failed' OR retire_step >= ?)) OR (name = ? AND state = 'adding'))),
-		EXISTS (SELECT 1 FROM swarms WHERE id = ?)`, row.Annotation.Key, row.ID, retireArchived,
-		row.Annotation.Name, row.Annotation.Key).Scan(&exists, &swarmExists)
-	if err != nil || exists || row.Archived && !swarmExists {
+		EXISTS (SELECT 1 FROM swarms WHERE id = ?),
+		EXISTS (SELECT 1 FROM orphan_checkout_cleanup WHERE session_id = ? AND disposition = '')`, row.Annotation.Key, row.ID, retireArchived,
+		row.Annotation.Name, row.Annotation.Key, row.ID).Scan(&exists, &swarmExists, &pending)
+	if err != nil || exists || row.Archived && !swarmExists && !pending {
 		return err
 	}
-	if !row.Archived {
-		var reply struct{}
-		if err := c.host.Request(ctx, sdk.HostAPIMethodSessionsStop, target(c, row.ID), &reply); err != nil && !isMissingWakeSession(err) {
-			return err
-		}
-		if err := archiveMemberSession(ctx, c, row.ID); err != nil && !isMissingWakeSession(err) {
-			return err
-		}
-	}
-	if parent.ID != "" && row.WorktreeID != "" && row.WorktreeID != parent.WorktreeID {
-		removed, err := removeRetiredCheckout(ctx, c, row.WorktreeID, parent.ID)
-		if !removed && !row.Archived {
-			code, _ := hostError(err)
-			slog.WarnContext(ctx, "Swarm kept an orphan member checkout", "session_id", row.ID,
-				"worktree_id", row.WorktreeID, "reason", firstNonempty(code, "worktree_removal_failed"))
-		}
-		return ctx.Err()
-	}
-	return nil
+	return reconcileOrphanCheckout(ctx, c, row, parent)
 }

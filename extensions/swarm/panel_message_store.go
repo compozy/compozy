@@ -50,8 +50,7 @@ func panelMessagePredicate(search string) string {
 		return panelMessageWhere + ` AND m.rowid IN (SELECT rowid FROM message_search
 			WHERE message_search MATCH ('"' || replace(?5, '"', '""') || '"'))`
 	default:
-		return panelMessageWhere + ` AND m.seq > (SELECT max(seq) - 2000 FROM messages WHERE swarm_id = ?1)
-			AND instr(lower(m.text), lower(?5)) > 0`
+		return panelMessageWhere + ` AND instr(lower(m.text), lower(?5)) > 0`
 	}
 }
 
@@ -113,6 +112,19 @@ func readPanelMessageCounts(
 	ctx context.Context, tx *sql.Tx, id, where string, scope []any, p *panelMessagePage,
 ) (bounds panelMessageBounds, err error) {
 	const unread = "m.seq > s.operator_read_seq AND m.author_kind <> 'operator'"
+	countQuery := `SELECT COUNT(*), COALESCE(MIN(m.seq), 0),
+		COALESCE(MAX(m.seq), 0), MIN(m.seq) FILTER (WHERE ` + unread + `)
+		FROM messages m JOIN swarms s ON m.swarm_id = s.id WHERE ` + where
+	search, _ := scope[4].(string)
+	if search != "" && utf8.RuneCountInString(search) < 3 {
+		bounds, err = countShortMessageSearch(ctx, tx, id, countQuery, scope, p)
+	} else {
+		err = tx.QueryRowContext(ctx, countQuery, scope...).
+			Scan(&p.window.Total, &bounds.first, &bounds.last, &p.unreadFrom)
+	}
+	if err != nil {
+		return bounds, err
+	}
 	err = tx.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MIN(m.seq), 0),
 		COALESCE(MAX(m.seq), 0), MIN(m.seq) FILTER (WHERE `+unread+`)
 		FROM messages m JOIN swarms s ON m.swarm_id = s.id WHERE `+where, scope...).
@@ -123,6 +135,40 @@ func readPanelMessageCounts(
 	err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages m JOIN swarms s ON m.swarm_id = s.id
 		WHERE m.swarm_id = ? AND `+unread, id).Scan(&p.unread)
 	return bounds, err
+}
+
+// A short substring cannot use the trigram index. Walk the swarm's primary
+// key in pages so every historical match participates in the result.
+func countShortMessageSearch(
+	ctx context.Context, tx *sql.Tx, swarmID, query string, scope []any, page *panelMessagePage,
+) (bounds panelMessageBounds, err error) {
+	for after := int64(0); ; {
+		var through *int64
+		err := tx.QueryRowContext(ctx, `SELECT MAX(seq) FROM
+			(SELECT seq FROM messages WHERE swarm_id = ? AND seq > ? ORDER BY seq LIMIT 512)`,
+			swarmID, after).Scan(&through)
+		if err != nil || through == nil {
+			return bounds, err
+		}
+		var count, first, last int64
+		var unread *int64
+		err = tx.QueryRowContext(ctx, query+` AND m.seq > ?10 AND m.seq <= ?11`,
+			append(scope, after, *through)...).Scan(&count, &first, &last, &unread)
+		if err != nil {
+			return bounds, err
+		}
+		if count != 0 {
+			if bounds.first == 0 {
+				bounds.first = first
+			}
+			if page.unreadFrom == nil {
+				page.unreadFrom = unread
+			}
+			bounds.last = last
+			page.window.Total += count
+		}
+		after = *through
+	}
 }
 
 func readPanelMessageItems(

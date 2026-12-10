@@ -28,6 +28,7 @@ type retireResult struct {
 	State    string             `json:"state"`
 	Worktree retirementWorktree `json:"worktree"`
 	Next     string             `json:"next,omitempty"`
+	Warnings []string           `json:"warnings,omitempty"`
 }
 
 type retirementWorktree struct {
@@ -144,8 +145,10 @@ func retire(ctx context.Context, c call, in retireInput) (retireResult, error) {
 	}
 }
 
+const cleanupUnsupported = "processes_unsupported"
+
 func (m lifecycleMember) retiredResult() retireResult {
-	result := retireResult{Name: m.name, State: stateRetired}
+	result := retireResult{Name: m.name, State: stateRetired, Warnings: cleanupWarnings(m.keptReason)}
 	if m.workspaceMode == checkoutOwn {
 		result.Worktree = retirementWorktree{Removed: m.step == retireRemoved, Path: m.path, KeptReason: m.keptReason}
 		result.Next = retireNextHint(result.Worktree, m.worktreeID)
@@ -263,7 +266,7 @@ func retireMember(ctx context.Context, c call, id string, m lifecycleMember, rea
 	}
 	return retireResult{
 			Name: m.name, State: stateRetired, Worktree: worktree,
-			Next: retireNextHint(worktree, m.worktreeID),
+			Next: retireNextHint(worktree, m.worktreeID), Warnings: cleanupWarnings(worktree.KeptReason),
 		},
 		recordRetirement(ctx, c.db, id, m, worktree)
 }
@@ -299,7 +302,11 @@ func advanceMemberRetirement(ctx context.Context, c call, id string, m *lifecycl
 		}
 		var err error
 		if step.method == sdk.HostAPIMethodSessionsArchive {
-			err = archiveMemberSession(ctx, c, m.sessionID)
+			var warning string
+			warning, err = archiveMemberSession(ctx, c, m.sessionID)
+			if warning != "" {
+				m.keptReason = warning
+			}
 		} else {
 			var reply struct{}
 			err = c.host.Request(ctx, step.method, target(c, m.sessionID), &reply)
@@ -312,22 +319,18 @@ func advanceMemberRetirement(ctx context.Context, c call, id string, m *lifecycl
 		default:
 			m.step = step.completed
 		}
-		if _, err := c.db.ExecContext(ctx, "UPDATE members SET retire_step = ? WHERE swarm_id = ? AND name = ?",
-			m.step, id, m.name); err != nil {
+		if _, err := c.db.ExecContext(ctx, `UPDATE members SET retire_step = ?, worktree_kept_reason = NULLIF(?, '')
+			WHERE swarm_id = ? AND name = ?`, m.step, m.keptReason, id, m.name); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func archiveMemberSession(ctx context.Context, c call, id string) error {
-	var result contracts.SessionStatus
-	return c.host.Request(ctx, sdk.HostAPIMethodSessionsArchive, contracts.SessionArchiveParams{
-		WorkspaceID: c.workspace, SessionID: id, Processes: "terminate",
-	}, &result)
-}
-
 func retireWorktree(ctx context.Context, c call, id string, m *lifecycleMember) (retirementWorktree, error) {
+	if m.keptReason == cleanupUnsupported {
+		return retirementWorktree{Path: m.path, KeptReason: m.keptReason}, nil
+	}
 	if m.workspaceMode != checkoutOwn || m.worktreeID == "" || m.path == "" {
 		return retirementWorktree{}, nil
 	}
@@ -406,6 +409,16 @@ func recordRetirement(
 			id, m.name).
 			Scan(&reason); err != nil {
 			return err
+		}
+		if worktree.KeptReason == cleanupUnsupported {
+			if err := appendSystemMessage(
+				ctx,
+				tx,
+				id,
+				"Retired "+m.name+". "+cleanupWarnings(worktree.KeptReason)[0],
+			); err != nil {
+				return err
+			}
 		}
 		if reason != "" {
 			if err := appendSystemMessage(ctx, tx, id, "Retired "+m.name+": "+reason); err != nil {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionprocess"
+	"github.com/compozy/compozy/internal/store"
 )
 
 type hostAPIArchiveProcesses interface {
@@ -41,15 +42,24 @@ func (h *HostAPIHandler) archiveAndTerminateProcesses(
 	if err := requireHostAPIPromptProfile(ctx, info); err != nil {
 		return nil, err
 	}
+	extension := hostAPIExtensionNameFromContext(ctx)
+	owned, err := h.hasExtensionChildReceipt(ctx, info, extension)
+	if err != nil {
+		return nil, err
+	}
+	if !owned || info.Lineage.Kind != store.LineageKindProvenance {
+		return nil, hostAPICodedError(CapabilityDeniedCode, "Process termination refused", "processes_not_owned",
+			errors.New("process termination requires a child session created by the calling extension"))
+	}
 	if h.archiveProcesses == nil {
-		return nil, unavailableRPCError(errors.New("session process termination is unavailable"))
+		return nil, processesUnsupported()
 	}
 	snapshot, err := h.archiveProcesses.Refresh(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if !snapshot.Supported {
-		return nil, unavailableRPCError(errors.New("session process termination is unsupported on this host"))
+		return nil, processesUnsupported()
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -76,4 +86,9 @@ func (h *HostAPIHandler) archiveAndTerminateProcesses(
 		}
 	}
 	return archived, nil
+}
+
+func processesUnsupported() error {
+	return hostAPICodedError(HostAPIInvalidParamsCode, "Process termination unsupported", "processes_unsupported",
+		errors.New("this host does not support session process inspection and termination"))
 }

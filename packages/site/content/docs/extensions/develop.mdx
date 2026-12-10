@@ -491,11 +491,17 @@ The Go SDK exposes `CreateChildSession`, `AnnotateSession`, and `ListAnnotatedSe
 ### Archive session processes
 
 Pass `processes: "terminate"` to `sessions/archive` to terminate process
-trees owned by a stopped session in the caller's workspace and profile.
-Omitting it or passing `"keep"` preserves the existing behavior. If cleanup
+trees owned by a stopped child the calling extension created in this
+workspace and profile. Provenance must identify the calling extension as
+the creator. Other targets return `processes_not_owned`. Hosts without process
+inspection return `processes_unsupported`. Omitting the option or passing
+`"keep"` preserves archive behavior and its existing permissions. If cleanup
 fails after the archive commits, retry the same request to finish cleanup.
 The Go SDK accepts `contracts.SessionArchiveParams` with
-`HostAPI.Request(ctx, sdk.HostAPIMethodSessionsArchive, ...)`. TypeScript
+`HostAPI.Request(ctx, sdk.HostAPIMethodSessionsArchive, ...)` or the generated
+`HostAPISessionsArchiveWithProcessesContract`. The original
+`HostAPISessionsArchiveContract` still accepts `SessionTargetParams` for the
+compatibility release. Migrate to the extended symbol before v0.9.0. TypeScript
 accepts the option as `host.sessions.archive({ workspace_id, session_id, processes: "terminate" })`.
 
 ### Paged collection results

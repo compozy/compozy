@@ -13,7 +13,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strconv"
 	"time"
 	"uuid"
 
@@ -33,7 +32,7 @@ const (
 	maxDecodePixels = 40_000_000
 )
 
-var captureSchema = `{"type":"array","maxItems":` + strconv.Itoa(maxCaptures) + `,"description":"Optional image captures attached to this message. ` +
+var captureSchema = `{"type":"array","description":"Optional image captures attached to this message. More than eight will be rejected from v0.9.0. ` +
 	`Swarm copies each image and builds a thumbnail so later working copy removal keeps them.",` +
 	`"items":{"type":"object","additionalProperties":false,"required":["path","caption","series"],` +
 	`"properties":{` +
@@ -41,9 +40,13 @@ var captureSchema = `{"type":"array","maxItems":` + strconv.Itoa(maxCaptures) + 
 	`(up to 10 MiB). A member in an own working copy may pass paths in that working copy or ` +
 	`the workspace root. The lead and operator must pass paths in the workspace root, or ` +
 	`Swarm rejects them with outside_root."},` +
-	`"caption":{"type":"string"` + schemaMaxLength(maxCaptionBytes) + `,"description":"Short caption (up to 500 bytes) shown in the feed ` +
+	`"caption":{"type":"string"` + schemaMaxLength(
+	maxCaptionBytes,
+) + `,"description":"Short caption (up to 500 bytes) shown in the feed ` +
 	`and Progress tab."},` +
-	`"series":{"type":"string"` + schemaMaxLength(maxSeriesBytes) + `,"description":"Series name (up to 64 bytes) that groups captures of the ` +
+	`"series":{"type":"string"` + schemaMaxLength(
+	maxSeriesBytes,
+) + `,"description":"Series name (up to 64 bytes) that groups captures of the ` +
 	`same screen in the Progress tab."}}}}`
 
 type captureInput struct {

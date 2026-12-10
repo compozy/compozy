@@ -36,6 +36,17 @@ describe("window manager document identity", () => {
     );
   });
 
+  it("Should reuse the identity handed off by the document being reloaded", () => {
+    vi.stubGlobal("navigator", {});
+    const first = windowManagerDocumentId();
+    window.dispatchEvent(new Event("pagehide"));
+    Reflect.deleteProperty(globalThis, WINDOW_MANAGER_CLIENT_ID_MEMORY_KEY);
+    expect(windowManagerDocumentId()).toBe(first);
+    Reflect.deleteProperty(globalThis, WINDOW_MANAGER_CLIENT_ID_MEMORY_KEY);
+    expect(windowManagerDocumentId()).not.toBe(first);
+    window.dispatchEvent(new Event("pagehide"));
+  });
+
   it("Should keep one fallback id when storage throws", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("storage disabled");

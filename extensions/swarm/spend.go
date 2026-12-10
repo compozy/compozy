@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"slices"
 	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -40,9 +39,17 @@ func readUsageBaseline(ctx context.Context, c call, sessionID string) (usageBase
 	return baseline, nil
 }
 
-func readUsageBaselines(ctx context.Context, db *swarmStore, id string) (baselines map[string]usageBaseline, err error) {
-	rows, err := db.QueryContext(ctx, `SELECT session_id, usage_baseline_tokens, usage_baseline_cost, usage_baseline_currency
-		FROM members WHERE swarm_id = ? AND session_id IS NOT NULL`, id)
+func readUsageBaselines(
+	ctx context.Context,
+	db *swarmStore,
+	id string,
+) (baselines map[string]usageBaseline, err error) {
+	rows, err := db.QueryContext(
+		ctx,
+		`SELECT session_id, usage_baseline_tokens, usage_baseline_cost, usage_baseline_currency
+		FROM members WHERE swarm_id = ? AND session_id IS NOT NULL`,
+		id,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -75,26 +82,12 @@ type storedUsage struct {
 	CostCurrency string   `json:"cost_currency"`
 }
 
-func storeUsageSummary(ctx context.Context, db *swarmStore, id string, summary usageCheck) error {
-	snapshot := storedUsage{TotalTokens: summary.totalTokens, Complete: summary.complete,
-		Cost: summary.cost, CostCurrency: summary.costCurrency}
-	for sessionID := range summary.reported {
-		snapshot.Reported = append(snapshot.Reported, sessionID)
-	}
-	slices.Sort(snapshot.Reported)
-	wire, err := json.Marshal(snapshot)
-	if err != nil {
-		return err
-	}
-	_, err = db.ExecContext(ctx, `UPDATE swarms SET usage_snapshot = ? WHERE id = ?`, string(wire), id)
-	return err
-}
-
 func loadStoredUsage(ctx context.Context, q rowQuery, r *statusResult, readOnly bool) error {
 	var summary usageCheck
 	var wire *string
 	if !readOnly {
-		if err := q.QueryRowContext(ctx, `SELECT usage_snapshot FROM swarms WHERE id = ?`, r.SwarmID).Scan(&wire); err != nil {
+		if err := q.QueryRowContext(ctx, `SELECT usage_snapshot FROM swarms WHERE id = ?`, r.SwarmID).
+			Scan(&wire); err != nil {
 			return err
 		}
 	}
@@ -202,11 +195,15 @@ func checkSpendLimit(ctx context.Context, c call, id string, known *usageCheck) 
 	if known == nil {
 		summary, err := readSwarmUsage(ctx, c, id)
 		if err != nil {
-			return errors.Join(err, noteIncompleteSpend(ctx, c.db, id))
+			return errors.Join(
+				err,
+				storeUsageSample(ctx, c.db, id, usageCheck{}, err, false),
+				noteIncompleteSpend(ctx, c.db, id),
+			)
 		}
 		known = &summary
 	}
-	saveErr := storeUsageSummary(ctx, c.db, id, *known)
+	saveErr := storeUsageSample(ctx, c.db, id, *known, nil, false)
 	paused, err := evaluateSpendLimit(ctx, c.db, id, *limit, *known)
 	if paused {
 		err = errors.Join(err, takeBackQueuedWakes(ctx, c, id))

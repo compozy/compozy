@@ -40,8 +40,8 @@ Raise the limit above current usage or set it to `null` before resuming.
 
 For operator examples and the limits of each setting, see the Swarm guide.
 
-Finished swarms expire after 30 days by default. Set
-`finished_retention_days: 0` to keep them indefinitely. Retention skips open
+Finished swarms are kept indefinitely by default. Set a positive
+`finished_retention_days` to enable cleanup after that many days. Retention skips open
 and paused swarms. Each swarm can reserve at most 256 member names over its
 lifetime, including retired members. If status, list, or the panel reports
 `read_only`, use Stop to stop members by their session annotations. Follow

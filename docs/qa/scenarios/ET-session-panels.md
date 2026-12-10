@@ -139,3 +139,13 @@ form and a block type that the host does not draw.
     displayed revision still admits the action on the first request.
 
 The integrated Swarm journey runs with S26.
+
+
+On the retained view, send a control event, then reload before the disconnect
+grace expires. Verify the first new event is accepted and the saved tab asks
+for the full tab payload. Pause a view DELETE, toggle the panel back open and
+release the DELETE. Verify the new view stays open. Rotate the credential
+while the panel remains open, trigger an event and verify that an event is
+accepted after automatic credential recovery. From All profiles, open the
+session of another profile and verify that the panel identifies the profile
+to switch to without sending a panel open with the active profile's token.

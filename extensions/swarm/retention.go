@@ -67,7 +67,7 @@ func removeFinishedSwarm(ctx context.Context, db *swarmStore, id string, cutoff 
 			return err
 		}
 		for _, table := range []string{"wake_notices", "provider_notice_events", "provider_notice_batches", "post_rates",
-			"outbox", "turn_spans", "captures", "messages", "members", "groups"} {
+			"outbox", "turn_spans", "captures", "messages", "panel_activity_counts", "members", "groups"} {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE swarm_id = ?", id); err != nil {
 				return err
 			}

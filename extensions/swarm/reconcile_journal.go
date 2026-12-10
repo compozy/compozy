@@ -12,7 +12,7 @@ import (
 )
 
 func loadSwarmChecks(ctx context.Context, db *swarmStore, id string) (checks []swarmCheck, err error) {
-	rows, err := db.QueryContext(ctx, `SELECT id, lead_session_id, state, expected_annotation_key, created_at
+	rows, err := db.QueryContext(ctx, `SELECT id, lead_session_id, state, expected_annotation_key, created_at, epoch
 		FROM swarms WHERE (? = '' OR id = ?) AND (state <> 'finished' OR EXISTS (
 			SELECT 1 FROM members WHERE swarm_id = swarms.id AND worktree_kept_reason IS NOT NULL)) ORDER BY rowid`, id, id)
 	if err != nil {
@@ -21,7 +21,7 @@ func loadSwarmChecks(ctx context.Context, db *swarmStore, id string) (checks []s
 	for rows.Next() {
 		var s swarmCheck
 		var created string
-		if err := rows.Scan(&s.id, &s.lead, &s.state, &s.expectedKey, &created); err != nil {
+		if err := rows.Scan(&s.id, &s.lead, &s.state, &s.expectedKey, &created, &s.epoch); err != nil {
 			return nil, errors.Join(err, rows.Close())
 		}
 		s.createdAt, err = time.Parse(time.RFC3339Nano, created)

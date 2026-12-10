@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	schemaHead   = 10
+	schemaHead   = 12
 	databaseName = "swarm.db"
 )
 
@@ -88,6 +88,9 @@ func (s *stores) open(ctx context.Context, workspace string) (*swarmStore, error
 	if !db.readOnly {
 		if err := recoverWakeReservations(ctx, db); err != nil {
 			return nil, errors.Join(err, db.Close())
+		}
+		if err := sweepAbandonedCaptureFiles(ctx, db); err != nil {
+			slog.WarnContext(ctx, "Could not sweep abandoned Swarm capture files", "error", err)
 		}
 	}
 	s.mu.Lock()
@@ -204,7 +207,14 @@ func inspectStoreError(ctx context.Context, path string, err error) (bool, error
 	if cause, ok := errors.AsType[*sqlite.Error](err); ok {
 		switch cause.Code() & 0xff {
 		case sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB:
-			slog.WarnContext(ctx, "Swarm database opened read-only after integrity check failure", "path", path, "error", err)
+			slog.WarnContext(
+				ctx,
+				"Swarm database opened read-only after integrity check failure",
+				"path",
+				path,
+				"error",
+				err,
+			)
 			return true, nil
 		}
 	}

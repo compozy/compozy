@@ -971,7 +971,11 @@ test("a copied tab claims its own window-manager identity without rotating the o
     expect(claims).toContain(copied);
     expect(claims).not.toContain(initial);
     expect(await browserClientId(page)).toBe(initial);
+    const registration = page.waitForRequest(
+      request => request.method() === "POST" && new URL(request.url()).pathname.endsWith("/clients")
+    );
     await page.reload({ waitUntil: "domcontentloaded" });
+    expect((await registration).postDataJSON().client_id).toBe(initial);
     await expect.poll(() => browserClientId(page)).toBe(initial);
   } finally {
     await duplicate.close();

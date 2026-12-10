@@ -26209,6 +26209,10 @@
           "first_frame": {
             "$ref": "#/components/schemas/ViewFrame"
           },
+          "last_event_seq": {
+            "format": "int64",
+            "type": "integer"
+          },
           "missing": {
             "items": {
               "type": "string"

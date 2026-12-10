@@ -192,6 +192,8 @@ func testWakeStartup(t *testing.T) {
 
 func TestWakeDelivery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should cancel an archived target once and clear the outstanding pointer", testArchivedWake)
+	t.Run("Should withdraw a recovered admission when the member read first", testReadDuringWakeReplay)
 	t.Run("Should resume while a durable wake is queued for an inactive session", testResumeWithInactiveQueuedWake)
 	t.Run("Should record admission and ignore a failure from an older attempt", testWakeAdmission)
 	t.Run("Should recover an uncertain send from the durable prompt receipt", testWakeReceipt)
@@ -253,6 +255,54 @@ func testCanceledPostWakes(t *testing.T) {
 		host.prompts[2].IdempotencyKey != host.prompts[1].IdempotencyKey ||
 		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'admitted'") != 2 {
 		t.Fatalf("recovered dispatch prompts = %#v", host.prompts)
+	}
+}
+
+func testArchivedWake(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api")
+	host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		return contracts.SessionPromptResult{}, hostFailure("session_archived", "")
+	}
+	got := requirePost(t, c, postInput{Text: "@api Archived", RequestID: "archived-target"})
+	if len(host.prompts) != 1 || !slices.Equal(got.NotWoken, []wakeOutcome{{"api", stateRetired}}) ||
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'canceled'") != 1 ||
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE outstanding_wake_id IS NOT NULL") != 0 {
+		t.Fatalf("archived target = %+v, attempts = %d", got, len(host.prompts))
+	}
+}
+
+func testReadDuringWakeReplay(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api")
+	setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, "idle"),
+		snapshot(id, "sess-api", roleMember, "api", "idle"))
+	if _, err := pause(t.Context(), c, controlInput{}); err != nil {
+		t.Fatal(err)
+	}
+	requirePost(t, c, postInput{Text: "@api Message", RequestID: "raced-replay"})
+	if err := reopenSwarm(t.Context(), c, id); err != nil {
+		t.Fatal(err)
+	}
+	host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if got, err := read(t.Context(), memberCall(c, "api"), readInput{}); err != nil || len(got.Messages) == 0 {
+			t.Fatalf("concurrent read = %+v, %v", got, err)
+		}
+		return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "unneeded"}, nil
+	}
+	var canceled string
+	host.onRequest = func(method sdk.HostAPIMethod, in, _ any) (bool, error) {
+		if method != cancelInputMethod {
+			return false, nil
+		}
+		canceled = in.(contracts.SessionInputTargetParams).QueueEntryID
+		return true, nil
+	}
+	c.invocation = ""
+	if err := recoverAbandonedWakes(t.Context(), c, id, nil); err != nil || canceled != "unneeded" ||
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'consumed' AND queue_entry_id = 'unneeded'") != 1 ||
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE outstanding_wake_id IS NOT NULL") != 0 {
+		t.Fatalf("unused wake delivery was retained: cancel %q, error %v", canceled, err)
 	}
 }
 
@@ -404,7 +454,11 @@ func testResumeWithInactiveQueuedWake(t *testing.T) {
 	}
 	resumed, err := resume(t.Context(), c, controlInput{})
 	if err != nil || resumed.State != stateOpen || len(host.prompts) != 1 ||
-		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'admitted' AND last_error = 'session_not_active'") != 1 {
+		number(
+			t,
+			c.db,
+			"SELECT COUNT(*) FROM outbox WHERE state = 'admitted' AND last_error = 'session_not_active'",
+		) != 1 {
 		t.Fatalf("resume discarded or duplicated an inactive queue entry: %+v, %v", resumed, err)
 	}
 }
@@ -497,7 +551,7 @@ func testWakeLost(t *testing.T) {
 
 func testWakeRefusal(t *testing.T) {
 	t.Parallel()
-	for _, code := range []string{"message_hop_limit", "message_rate_limited", "session_archived", "session_not_active", "session_prompt_idempotency_conflict"} {
+	for _, code := range []string{"message_hop_limit", "message_rate_limited", "session_not_active", "session_prompt_idempotency_conflict"} {
 		t.Run("Should settle "+code+" without retry", func(t *testing.T) {
 			t.Parallel()
 			c, id, host := messageFixture(t, "api")

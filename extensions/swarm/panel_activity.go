@@ -163,16 +163,23 @@ func activityParticipants(timeline *contracts.PanelBlock) map[string]struct{} {
 
 func populateActivityTimeline(
 	ctx context.Context, db *swarmStore, r *statusResult, timeline *contracts.PanelBlock, selection swarmPanelSelection,
-) error {
+) (err error) {
 	start, err := time.Parse(time.RFC3339Nano, r.createdAt)
 	if err != nil {
 		return err
 	}
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if closeErr := tx.Rollback(); closeErr != nil && !errors.Is(closeErr, sql.ErrTxDone) {
+			err = errors.Join(err, closeErr)
+		}
+	}()
 	var total int64
-	err = db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM turn_spans WHERE swarm_id = ? AND started_at IS NOT NULL)
-		+ (SELECT COUNT(*) FROM messages WHERE swarm_id = ? AND author_kind IN ('lead', 'member', 'helper'))`,
-		r.SwarmID, r.SwarmID).
-		Scan(&total)
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(items), 0) FROM panel_activity_counts WHERE swarm_id = ?`,
+		r.SwarmID).Scan(&total)
 	if err != nil {
 		return err
 	}
@@ -183,7 +190,7 @@ func populateActivityTimeline(
 	}
 	timeline.Window = historyWindow(total, window, activityWindowSize)
 	if timeline.Window != nil {
-		bounds, err = loadActivityWindow(ctx, db, r.SwarmID, timeline, bounds, selection.replay)
+		bounds, err = loadActivityWindow(ctx, tx, r.SwarmID, timeline, bounds, selection.replay)
 		if err != nil {
 			return err
 		}
@@ -197,29 +204,49 @@ func populateActivityTimeline(
 	return nil
 }
 
+func findActivityBuckets(ctx context.Context, db *sql.Tx, id string, first, last int64) (
+	start, end, offset int64, err error,
+) {
+	err = db.QueryRowContext(ctx, `WITH buckets AS (
+		SELECT bucket, items, SUM(items) OVER (ORDER BY bucket) AS total
+		FROM panel_activity_counts WHERE swarm_id = ?1 AND items > 0
+	)
+	SELECT MIN(bucket) FILTER (WHERE total >= ?2), MIN(bucket) FILTER (WHERE total >= ?3),
+		MAX(total-items) FILTER (WHERE total >= ?2 AND total-items < ?2) FROM buckets`,
+		id, first, last).Scan(&start, &end, &offset)
+	return start, end, first - offset - 1, err
+}
+
 func loadActivityWindow(
-	ctx context.Context, db *swarmStore, id string, block *contracts.PanelBlock,
+	ctx context.Context, db *sql.Tx, id string, block *contracts.PanelBlock,
 	bounds contracts.PanelRange, replay *panelPlayback,
 ) (_ contracts.PanelRange, err error) {
 	window := block.Window
+	firstBucket, lastBucket, offset, err := findActivityBuckets(ctx, db, id, window.First, window.Last)
+	if err != nil {
+		return bounds, err
+	}
 	const timelineRows = `SELECT lane, ref, started, ended, reason, is_mark FROM (
 		SELECT t.member_name AS lane, t.turn_id AS ref, t.started_at AS started,
 			COALESCE(t.ended_at, m.retired_at, s.finished_at) AS ended, COALESCE(t.end_reason, '') AS reason,
 			0 AS is_mark, julianday(t.started_at) AS at, 0 AS message_seq
 		FROM turn_spans t JOIN members m ON m.swarm_id = t.swarm_id AND m.name = t.member_name
-		JOIN swarms s ON s.id = t.swarm_id WHERE t.swarm_id = ? AND t.started_at IS NOT NULL
+		JOIN swarms s ON s.id = t.swarm_id WHERE t.swarm_id = ?1 AND t.started_at IS NOT NULL
+			AND julianday(t.started_at) >= julianday(?2, 'unixepoch') AND julianday(t.started_at) < julianday(?3, 'unixepoch')
 		UNION ALL
 		SELECT author_name, CAST(seq AS TEXT), time, time, '', 1, julianday(time), seq FROM messages
-		WHERE swarm_id = ? AND author_kind IN ('lead', 'member', 'helper')
-		) ORDER BY `
-	offset := window.First - 1
-	order := "at, is_mark, message_seq, lane, ref"
-	reverse := window.Total-window.Last < offset
-	if reverse {
-		offset = window.Total - window.Last
-		order = "at DESC, is_mark DESC, message_seq DESC, lane DESC, ref DESC"
-	}
-	rows, err := db.QueryContext(ctx, timelineRows+order+" LIMIT ? OFFSET ?", id, id, window.Last-window.First+1, offset)
+		WHERE swarm_id = ?1 AND author_kind IN ('lead', 'member', 'helper')
+			AND julianday(time) >= julianday(?2, 'unixepoch') AND julianday(time) < julianday(?3, 'unixepoch')
+		) ORDER BY at, is_mark, message_seq, lane, ref LIMIT ?4 OFFSET ?5`
+	rows, err := db.QueryContext(
+		ctx,
+		timelineRows,
+		id,
+		firstBucket*60,
+		(lastBucket+1)*60,
+		window.Last-window.First+1,
+		offset,
+	)
 	if err != nil {
 		return bounds, err
 	}
@@ -245,10 +272,6 @@ func loadActivityWindow(
 			span.To, span.Tone = replay.at, activityWorking
 		}
 		block.Spans = append(block.Spans, span)
-	}
-	if reverse {
-		slices.Reverse(block.Spans)
-		slices.Reverse(block.Marks)
 	}
 	if bounds.From == math.MaxInt64 {
 		bounds.From = bounds.To

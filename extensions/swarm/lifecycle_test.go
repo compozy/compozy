@@ -16,10 +16,14 @@ func TestLifecycle(t *testing.T) {
 	t.Parallel()
 	t.Run("Should fence open and paused swarms, stop working members and finish [UT-032]", testLifecycleTransitions)
 	t.Run("Should continue unfinished retirements and preserve the original summary [UT-032]", testFinishRetry)
-	t.Run("Should stop the whole roster before archiving and continue after a stop fails [UT-032]", testFinishStopFailure)
+	t.Run(
+		"Should stop the whole roster before archiving and continue after a stop fails [UT-032]",
+		testFinishStopFailure,
+	)
 	t.Run("Should stop an adding member and report missing catalog entries [UT-032]", testStopAdding)
 	t.Run("Should list kept checkouts in the final result and feed [UT-032]", testFinishKeptWorktrees)
 	t.Run("Should journal retirement and retain the exact safe-removal refusal [UT-033]", testRetireWorktree)
+	t.Run("Should archive with a warning and retain a checkout on an unsupported host", testRetireUnsupportedProcesses)
 	t.Run("Should treat a checkout already gone before retirement as removed [UT-033]", testRetireMissingWorktree)
 	t.Run("Should retire a missing session and protect the lead [UT-033]", testRetireMissing)
 	t.Run("Should retire a shared member without touching the inherited checkout [UT-033]", testRetireShared)
@@ -463,6 +467,38 @@ func testRetireWorktree(t *testing.T) {
 				t.Fatalf("retire replay = %#v, %v, methods = %v", again, err, calls)
 			}
 		})
+	}
+}
+
+func testRetireUnsupportedProcesses(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api")
+	applySQL(t, c.db, `UPDATE members SET worktree_id = 'wt-api', worktree_path = '/api',
+		workspace_mode = 'own' WHERE name = 'api'`)
+	var fallback int
+	host.onRequest = func(method sdk.HostAPIMethod, input, _ any) (bool, error) {
+		switch method {
+		case sdk.HostAPIMethodSessionsArchive:
+			if _, terminate := input.(contracts.SessionArchiveParams); terminate {
+				return true, hostFailure(cleanupUnsupported, "")
+			}
+			fallback++
+			return true, nil
+		case sdk.HostAPIMethodWorktreesRemove:
+			t.Fatal("retirement removed a checkout before verifying its processes")
+		}
+		return false, nil
+	}
+	in := retireInput{memberInput: memberInput{Name: "api"}}
+	for range 2 {
+		got, err := retire(t.Context(), c, in)
+		if err != nil || got.State != stateRetired || got.Worktree.Removed ||
+			got.Worktree.KeptReason != cleanupUnsupported || len(got.Warnings) != 1 {
+			t.Fatalf("unsupported retirement = %+v, %v", got, err)
+		}
+	}
+	if fallback != 1 {
+		t.Fatalf("plain archive calls = %d, want 1", fallback)
 	}
 }
 

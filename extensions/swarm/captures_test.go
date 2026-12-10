@@ -22,6 +22,7 @@ import (
 
 func TestMessageCaptures(t *testing.T) {
 	t.Parallel()
+	t.Run("Should accept legacy capture counts and collect abandoned files", testCaptureUpgradeCompatibility)
 	for _, reason := range []string{"outside_root", "not_image", "too_large", "storage_full", "not_found"} {
 		t.Run("Should reject "+reason+" without storing the message [UT-030]", func(t *testing.T) {
 			t.Parallel()
@@ -55,7 +56,10 @@ func TestMessageCaptures(t *testing.T) {
 	t.Run("Should retain an immutable copy and 480 pixel thumbnail for a done message [UT-030]",
 		testCaptureFromWorkingCopy)
 	t.Run("Should discard unreferenced blobs after a partial registration failure", testCaptureRegistrationFailure)
-	t.Run("Should let reads proceed during registration and release assets if the post can no longer commit", testCaptureCommitFence)
+	t.Run(
+		"Should let reads proceed during registration and release assets if the post can no longer commit",
+		testCaptureCommitFence,
+	)
 	t.Run("Should reject capture count and encoded caption and series overflows", testCaptureLimits)
 	t.Run("Should create a thumbnail from the first animated WebP frame", testAnimatedWebPCapture)
 }
@@ -113,12 +117,43 @@ func testCaptureLimits(t *testing.T) {
 	t.Parallel()
 	c, _, _ := messageFixture(t)
 	for _, inputs := range [][]captureInput{
-		make([]captureInput, maxCaptures+1),
 		{{Caption: string(bytes.Repeat([]byte("é"), maxCaptionBytes/2+1))}},
 		{{Series: string(bytes.Repeat([]byte("é"), maxSeriesBytes/2+1))}},
 	} {
 		_, err := post(t.Context(), c, postInput{Text: "Evidence", RequestID: "too-many-bytes", Captures: inputs})
 		wantCode(t, err, "capture_rejected")
+	}
+}
+
+func testCaptureUpgradeCompatibility(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t)
+	c.workspaceRoot = t.TempDir()
+	writeCapturePNG(t, filepath.Join(c.workspaceRoot, "keep.png"), 32, 32)
+	assets := newCaptureTestHost(t, &c, host)
+	input := postInput{Text: "Images", RequestID: "legacy-captures", Captures: make([]captureInput, maxCaptures+1)}
+	for i := range input.Captures {
+		input.Captures[i] = captureInput{Path: "keep.png"}
+	}
+	got := requirePost(t, c, input)
+	if len(got.Warnings) != 1 || number(t, c.db, "SELECT COUNT(*) FROM captures") != maxCaptures+1 {
+		t.Fatalf("legacy captures = %+v", got)
+	}
+	keep := assets.lastAsset
+	temporary := filepath.Join(c.db.dir, "crashed.png")
+	writeCapturePNG(t, temporary, 60, 40)
+	orphan, _, err := assets.scope.Register(temporary, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sweepAbandonedCaptureFiles(t.Context(), c.db); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := assets.scope.Read(orphan); !errors.Is(err, extensionassets.ErrNotFound) {
+		t.Fatalf("crashed capture was retained: %v", err)
+	}
+	if _, _, err := assets.scope.Read(keep); err != nil {
+		t.Fatalf("referenced capture was removed: %v", err)
 	}
 }
 

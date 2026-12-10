@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
@@ -74,6 +74,21 @@ export function usePanelHostView({
   const currentTab = currentTabOf(tabs, activeTab);
   const focusFeed = focusFeedOf(tree, currentTab);
   const focusRef = tree?.focus?.ref;
+
+  const syncedView = useRef<string | undefined>(undefined);
+  const syncRestoredTab = useEffectEvent((tab: string) =>
+    connection.sendEvent(PANEL_TAB_SELECT_HANDLER, [tab])
+  );
+  const viewSession = connection.viewSession;
+  const tabToRestore =
+    activeTab === currentTab?.id && activeTab !== tabs[0]?.id ? activeTab : undefined;
+  const canSelectTab = connection.state.handlers.includes(PANEL_TAB_SELECT_HANDLER);
+  useEffect(() => {
+    if (!viewSession || !tabToRestore || !canSelectTab || syncedView.current === viewSession)
+      return;
+    syncedView.current = viewSession;
+    syncRestoredTab(tabToRestore);
+  }, [canSelectTab, tabToRestore, viewSession]);
 
   const selectTab = (tab: string) => {
     setFeedCitation(undefined);

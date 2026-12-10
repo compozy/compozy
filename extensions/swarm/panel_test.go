@@ -48,6 +48,10 @@ func testPanelBoundedFeed(t *testing.T) {
 		!strings.HasSuffix(got.items[0].Text, "…") {
 		t.Fatalf("bounded old search result = %v, items = %d, error = %v", got.window, len(got.items), err)
 	}
+	short, err := readPanelMessages(t.Context(), c.db, id, panelMessageQuery{search: "un"})
+	if err != nil || short.window.Total != 1 || len(short.items) != 1 || *short.items[0].Number != 10 {
+		t.Fatalf("short query missed an older item: %v, %v", short.window, err)
+	}
 	raw, err := json.Marshal(got.items)
 	if err != nil || len(raw) > panelFeedBytes {
 		t.Fatalf("feed items use %d bytes: %v", len(raw), err)
@@ -117,7 +121,10 @@ func testPanelSharedRefresh(t *testing.T) {
 	reads, usageReads := 0, 0
 	host.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
 		reads++
-		return contracts.SessionsAnnotatedListResult{Sessions: []contracts.AnnotatedSessionSummary{lead}, Complete: true}, nil
+		return contracts.SessionsAnnotatedListResult{
+			Sessions: []contracts.AnnotatedSessionSummary{lead},
+			Complete: true,
+		}, nil
 	}
 	host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
 		if method == sdk.HostAPIMethodSessionsUsageSummary {

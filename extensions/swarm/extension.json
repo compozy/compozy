@@ -166,8 +166,7 @@
                         },
                         "captures": {
                             "type": "array",
-                            "maxItems": 8,
-                            "description": "Optional image captures attached to this message. Swarm copies each image and builds a thumbnail so later working copy removal keeps them.",
+                            "description": "Optional image captures attached to this message. More than eight will be rejected from v0.9.0. Swarm copies each image and builds a thumbnail so later working copy removal keeps them.",
                             "items": {
                                 "type": "object",
                                 "additionalProperties": false,
@@ -425,7 +424,7 @@
                 "handler": "post",
                 "input_schema": {
                     "type": "object",
-                    "additionalProperties": false,
+                    "additionalProperties": true,
                     "required": ["text"],
                     "properties": {
                         "text": {
@@ -448,8 +447,7 @@
                         },
                         "captures": {
                             "type": "array",
-                            "maxItems": 8,
-                            "description": "Optional image captures attached to this message. Swarm copies each image and builds a thumbnail so later working copy removal keeps them.",
+                            "description": "Optional image captures attached to this message. More than eight will be rejected from v0.9.0. Swarm copies each image and builds a thumbnail so later working copy removal keeps them.",
                             "items": {
                                 "type": "object",
                                 "additionalProperties": false,
@@ -499,7 +497,6 @@
                         "limit": {
                             "type": "integer",
                             "minimum": 1,
-                            "maximum": 100,
                             "description": "Maximum messages to return in one page. Defaults to 20, caps at 100, and may return fewer to stay under 256 KiB."
                         },
                         "author": {

@@ -57,6 +57,7 @@ func testSwarmProfileRecovery(t *testing.T) {
 		contract.CreateProfileRequest{Name: "swarm-recovery"}, &profile); err != nil {
 		t.Fatal(err)
 	}
+	runSwarmCLI(t, ctx, h, "extension", "disable", swarm.Name)
 	if err := h.Stop(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -84,9 +85,14 @@ func testSwarmProfileRecovery(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	testutil.Eventually(t, "non-default profile discards an expired start without a profile request", 45*time.Second, func() bool {
-		return swarmDBCount(t, db, "SELECT COUNT(*) FROM swarms WHERE id = 'sw_alt_abandoned'") == 0
-	})
+	testutil.Eventually(
+		t,
+		"non-default profile discards an expired start without a profile request",
+		45*time.Second,
+		func() bool {
+			return swarmDBCount(t, db, "SELECT COUNT(*) FROM swarms WHERE id = 'sw_alt_abandoned'") == 0
+		},
+	)
 }
 
 func testSwarmLeadRecovery(t *testing.T) {
@@ -146,7 +152,12 @@ func assertLeadStopRecovery(t *testing.T, ctx context.Context, h *e2etest.Runtim
 	}
 	db := openSwarmIntegrationDB(t, h)
 	testutil.Eventually(t, "archived lead pauses the swarm", 40*time.Second, func() bool {
-		return swarmDBCount(t, db, "SELECT COUNT(*) FROM swarms WHERE lead_session_id = ? AND state = 'paused' AND pause_cause = 'lead_archived'", lead) == 1
+		return swarmDBCount(
+			t,
+			db,
+			"SELECT COUNT(*) FROM swarms WHERE lead_session_id = ? AND state = 'paused' AND pause_cause = 'lead_archived'",
+			lead,
+		) == 1
 	})
 	item, err := h.GetSession(ctx, member)
 	if err != nil || item.ArchivedAt != nil {

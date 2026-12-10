@@ -24,6 +24,7 @@ type PanelOpenRequest struct {
 type PanelOpenResponse struct {
 	ViewSession  string                                  `json:"view_session"`
 	StreamToken  string                                  `json:"stream_token"`
+	LastEventSeq int64                                   `json:"last_event_seq,omitempty"`
 	Revision     string                                  `json:"revision"`
 	FirstFrame   cmdpalette.ViewFrame                    `json:"first_frame"`
 	Capabilities extensionprotocol.PanelHostCapabilities `json:"capabilities"`
@@ -94,8 +95,12 @@ func (s *Service) Open(
 		host = *result.PanelHost
 	}
 	response := PanelOpenResponse{
-		ViewSession: result.Token.ViewSession, StreamToken: result.Token.StreamToken,
-		Revision: result.FirstFrame.Revision, FirstFrame: result.FirstFrame, Capabilities: host,
+		ViewSession:  result.Token.ViewSession,
+		StreamToken:  result.Token.StreamToken,
+		LastEventSeq: result.LastEventSeq,
+		Revision:     result.FirstFrame.Revision,
+		FirstFrame:   result.FirstFrame,
+		Capabilities: host,
 	}
 	for _, required := range result.FirstFrame.Payload.Panel.Requires {
 		if !slices.Contains(host.Blocks, required) && !slices.Contains(host.Capabilities, required) {
