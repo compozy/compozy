@@ -3,9 +3,9 @@ export const a2uiCatalog = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   $id: "https://compozy.dev/a2ui/catalogs/ui/v1/catalog.json",
   protocolVersion: "1.0",
-  title: "Compozy UI Catalog",
+  title: "CompozyOS UI Catalog",
   description:
-    "The closed component catalog a Compozy surface may use. Every component maps to a native Compozy design-system primitive; no HTML, JavaScript, media URL, or arbitrary React is reachable from a surface.",
+    "The closed component catalog a CompozyOS surface may use. Every component maps to a native CompozyOS design-system primitive; no HTML, JavaScript, media URL, or arbitrary React is reachable from a surface.",
   catalogId: "compozy/ui/v1",
   instructions:
     'Surfaces are declarative cards rendered by the host. Rules: (1) exactly one component must have id \'root\'; (2) props live at the top level of the component object, bindings use {"@path": "/json/pointer"}; (3) Card takes one child, Row/Column/List take an array of child ids or a {componentId, path} template; (4) Button needs child + action.event and is the only way to send an action; (5) Text accepts simple markdown without HTML or links; (6) there is no media component and no remote URL prop; (7) use short surfaceId values matching [A-Za-z0-9_-]{1,64}; (8) keep surfaces small: 64 components, 8 levels of nesting, 128 KiB per surface; (9) update props with updateComponents and data with updateDataModel instead of recreating a surface; (10) call deleteSurface when the card is no longer useful.',
