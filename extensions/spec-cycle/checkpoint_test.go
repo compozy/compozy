@@ -44,7 +44,7 @@ func TestSpecCycleCheckpoints(t *testing.T) {
 		t.Parallel()
 		var checkpoint strings.Builder
 		for i := 1; i <= 2*maxParts+1; i++ {
-			checkpoint.WriteString(fmt.Sprintf("- S%d | sess-part | running\n", i))
+			fmt.Fprintf(&checkpoint, "- S%d | sess-part | running\n", i)
 		}
 		checkpoint.WriteString("- S1 | sess-part | blocked Choose an export format")
 		run := parseCheckpoint(checkpoint.String())
@@ -159,7 +159,6 @@ Location: internal/export.go:38-42
 			}
 		}
 	})
-
 }
 
 func TestSpecCycleIntegrationRecords(t *testing.T) {

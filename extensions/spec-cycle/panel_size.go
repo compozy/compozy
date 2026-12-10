@@ -71,8 +71,9 @@ func summarizeOversizePanel(tree *contracts.Panel) {
 				content = append(content, *block)
 			}
 		}
-		tree.Tabs[i].Blocks = append(content,
+		content = append(content,
 			panel.Empty(contracts.PanelBlock{Title: "Some details exceed the panel limit."}))
+		tree.Tabs[i].Blocks = content
 	}
 }
 
