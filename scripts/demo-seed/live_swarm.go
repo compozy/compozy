@@ -81,21 +81,8 @@ func pixMember(name, group, assignment, brief string) map[string]any {
 		swarmRequestID: "pix-add-" + name})
 }
 
-type pixImage struct {
-	file, caption string
-}
-
-func pixCapture(file, series, caption string, related ...pixImage) map[string]any {
-	images := append([]pixImage{{file, caption}}, related...)
-	captures := make([]map[string]string, 0, len(images))
-	for _, image := range images {
-		captures = append(captures, map[string]string{
-			"series": series, "caption": image.caption, "path": "captures/pix-" + image.file + ".png",
-		})
-	}
-	return swarmStep("post", "post-"+file, map[string]any{
-		fieldText: caption, swarmRequestID: "pix-" + file, "captures": captures,
-	})
+func pixCapture(file, series, caption string) map[string]string {
+	return map[string]string{"series": series, "caption": caption, "path": "captures/pix-" + file + ".png"}
 }
 
 func pixPost(id, kind, message string) map[string]any {
@@ -118,8 +105,12 @@ func pixEvidence(file, title, contains string) map[string]any {
 		"expect_output_contains": contains, fieldEmitOutput: true}
 }
 
-func pixDone(name, summary string) map[string]any {
-	return swarmStep("done", "done-"+name, map[string]any{fieldSummary: summary, swarmRequestID: "pix-done-" + name})
+func pixDone(name, summary string, captures ...map[string]string) map[string]any {
+	input := map[string]any{fieldSummary: summary, swarmRequestID: "pix-done-" + name}
+	if len(captures) > 0 {
+		input["captures"] = captures
+	}
+	return swarmStep("done", "done-"+name, input)
 }
 
 func pixDecision(compozyPath, name, prompt, summary string) map[string]any {
@@ -217,24 +208,20 @@ func pixInvestigationTurns() []map[string]any {
 			"inspect-routes",
 			trafficBrief,
 			pixEvidence("route-windows", "Inspect five-minute route windows", "09:15,Serra,2000,96,2410"),
-			pixCapture(
-				"route-incident",
-				pixRouteSeries,
-				"09:15 BRT · Serra timed out on 96 of 2,000 intents (4.8%). Costa timed out on four "+
-					"(0.2%).",
-			),
 			pixDone(pixTraffic, "Serra p95 rose to 2,410 ms. Keep its weight at zero. Costa stayed below the 1% stop "+
-				"line in all four windows."),
+				"line in all four windows.",
+				pixCapture(
+					"route-incident",
+					pixRouteSeries,
+					"09:15 BRT · Serra timed out on 96 of 2,000 intents (4.8%). Costa timed out on four "+
+						"(0.2%).",
+				),
+			),
 		),
 		pixTurn(
 			"audit-ledger",
 			ledgerBrief,
 			pixEvidence("ledger-exceptions", "Match callback IDs to bank receipts", "PX-2831,219.90,1,2"),
-			pixCapture(
-				pixLedger,
-				"Settlement reconciliation",
-				"PX-2814, PX-2819 and PX-2831 each have one bank debit and two journal rows.",
-			),
 			pixPost(
 				"ledger-block",
 				"blocked",
@@ -242,22 +229,30 @@ func pixInvestigationTurns() []map[string]any {
 					"Reconcile before reopening.",
 			),
 			pixDone(pixLedger, "No customer was charged twice in this sample. Reverse the three shadow entries and "+
-				"replay by payment intent."),
+				"replay by payment intent.",
+				pixCapture(
+					pixLedger,
+					"Settlement reconciliation",
+					"PX-2814, PX-2819 and PX-2831 each have one bank debit and two journal rows.",
+				),
+			),
 		),
 		pixTurn(
 			"inspect-mobile",
 			mobileBrief,
-			pixCapture(
-				"baseline",
-				pixCheckoutSeries,
-				"At a narrow viewport, order details push the copy action below the total.",
-				pixImage{
-					"revised",
-					"Keep the Pix reference and copy action together while a bank acknowledgement is pending.",
-				},
-			),
 			pixDone(pixMobile, "The revised checkout keeps the same payment reference visible. A second copy reuses "+
-				"the original intent."),
+				"the original intent.",
+				pixCapture(
+					"baseline",
+					pixCheckoutSeries,
+					"At a narrow viewport, order details push the copy action below the total.",
+				),
+				pixCapture(
+					"revised",
+					pixCheckoutSeries,
+					"Keep the Pix reference and copy action together while a bank acknowledgement is pending.",
+				),
+			),
 		),
 		pixTurn(
 			"record-risk",
@@ -330,16 +325,6 @@ func pixRecoveryTurns() []map[string]any {
 				"Read the rollout thresholds and owners",
 				"Costa timeout rate,below 1.0%,0.225%",
 			),
-			pixCapture(
-				"route-replay",
-				pixRouteSeries,
-				"Costa replay · 18 timeouts in 8,000 intents (0.225%). Worst five-minute p95: 510 ms.",
-			),
-			pixCapture(
-				"gates",
-				"Release decision",
-				"Candidate: 5% on Costa for 30 minutes. Serra stays at 0%. Halt intake on any breach.",
-			),
 			pixPost(
 				"gate-owner",
 				pixNote,
@@ -347,7 +332,18 @@ func pixRecoveryTurns() []map[string]any {
 					"duplicate debits and residual drift.",
 			),
 			pixDone(pixRelease, "The candidate meets all five gates. The operator must authorize the limited canary "+
-				"or hold both routes."),
+				"or hold both routes.",
+				pixCapture(
+					"route-replay",
+					pixRouteSeries,
+					"Costa replay · 18 timeouts in 8,000 intents (0.225%). Worst five-minute p95: 510 ms.",
+				),
+				pixCapture(
+					"gates",
+					"Release decision",
+					"Candidate: 5% on Costa for 30 minutes. Serra stays at 0%. Halt intake on any breach.",
+				),
+			),
 		),
 	}
 }
