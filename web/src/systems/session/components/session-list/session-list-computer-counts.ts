@@ -86,8 +86,10 @@ export function listMatchCount(
   if (multi?.multiComputerVisible) return sourcesMatchCount(multi.computerSources.sources);
   if (scoped) return sourcesMatchCount([scoped]);
   const listed = localMatchCount(view);
-  // The local list reads its pins apart from its rows.
-  return listed === undefined ? undefined : listed + (pinnedRead?.sessions.length ?? 0);
+  // The local list reads its pins apart from its rows, and a pin read that has not answered
+  // never reads as zero.
+  if (listed === undefined || pinnedRead?.loading || pinnedRead?.failed) return undefined;
+  return listed + (pinnedRead?.sessions.length ?? 0);
 }
 
 function localMatchCount(view: SessionListViewModel): number | undefined {
@@ -100,14 +102,19 @@ function localMatchCount(view: SessionListViewModel): number | undefined {
   if (pages.length > 0) {
     let total = 0;
     for (const page of pages) {
-      if (page.loading || page.failed || page.total === undefined) return undefined;
+      if (!answeredRead(page) || page.total === undefined) return undefined;
       total += page.total;
     }
     return total;
   }
   const catalog = view.catalog;
-  if (!catalog || catalog.loading || catalog.failed) return undefined;
+  if (!catalog || !answeredRead(catalog)) return undefined;
   return catalog.total;
+}
+
+/** A read answered the current filters: not loading, not failed, and not a previous read's rows. */
+function answeredRead(read: { loading: boolean; failed: boolean; placeholder: boolean }): boolean {
+  return !read.loading && !read.failed && !read.placeholder;
 }
 
 /** Every computer in view answered, and its facets name how many sessions match there. */

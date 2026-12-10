@@ -5429,6 +5429,30 @@ describe("SessionList breadth and Group by", () => {
     expect(listMatchCount(view, undefined, null, source("failed", 0))).toBeUndefined();
   });
 
+  // Invariant: the local list claims "no match" only from reads that answered the current
+  // filters. A previous search's rows and a pin read still loading or failed never read as zero.
+  it("Should wait for the current reads before the local Filter claims no match", () => {
+    const pins = (patch: Partial<NonNullable<SessionListViewModel["pinned"]>> = {}) => ({
+      sessions: [],
+      loading: false,
+      failed: false,
+      more: false,
+      retry: () => undefined,
+      ...patch,
+    });
+    const local = (catalog: Partial<NonNullable<SessionListViewModel["catalog"]>>) => ({
+      ...view,
+      groupBy: "none" as const,
+      partitions: undefined,
+      catalog: sessionListCatalogFixture({ total: 0, ...catalog }),
+    });
+
+    expect(listMatchCount(local({}), pins(), null, null)).toBe(0);
+    expect(listMatchCount(local({ placeholder: true }), pins(), null, null)).toBeUndefined();
+    expect(listMatchCount(local({}), pins({ loading: true }), null, null)).toBeUndefined();
+    expect(listMatchCount(local({}), pins({ failed: true }), null, null)).toBeUndefined();
+  });
+
   // The archive reads whole threads: a parent that is not archived holds its archived children as
   // a quiet context row, and the thread starts folded. A Filter opens the threads it matched into.
   it.each([

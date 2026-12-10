@@ -1,8 +1,7 @@
 /** The marks and values the session list's Filter facets draw in their menus and chips. */
 import { KindIcon, providerKindIconRegistry, type FilterOption } from "@compozy/ui";
 
-import { AgentMark } from "@/systems/agent/components/agent-mark";
-import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
+import { AgentMark, useAgentIdentityView } from "@/systems/agent";
 import { RuntimeModelFilter, runtimeModelFilterOptions } from "@/systems/runtime";
 
 import { useSessionListModelCatalog } from "../../hooks/use-session-list-filter-sources";
