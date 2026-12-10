@@ -1,6 +1,6 @@
 ## Goal tool projection follows the active prompt
 
-- **Native tools and hosted MCP.** The Goal work prompt claim invalidates the callable projection after the durable claim and before provider submission. Settlement and cancellation invalidate it again. `compozy__goal_report` is prompt-scoped; `compozy__goal_get` remains available while the Goal is visible until clear.
+- **Native tools and hosted MCP.** The Goal work prompt claim invalidates the callable projection after the durable claim and before provider submission. Settlement and cancellation invalidate it again. The provider rebind decision fingerprints the callable native views alongside the external advertised catalog, so a builtin such as `compozy__goal_report` entering the projection forces the cached provider to re-list without reloading on unchanged turns. `compozy__goal_report` is prompt-scoped; `compozy__goal_get` remains available while the Goal is visible until clear.
 - **Compatibility and isolation.** No schema, route, DTO, config key, hook, extension SDK, or native tool ID changes. Report calls still validate workspace, Run, prompt, control, and binding identity.
 - **Web, docs, official skill, and QA.** No Web change. The site and official skill describe the report tool lifecycle. `LP-goal-command-judge` records the live provider walk status.
 

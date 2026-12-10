@@ -96,3 +96,16 @@ remains visible until the Goal is cleared.
 
 Regression coverage checks the durable queued-to-prompting transition and the lifecycle invalidation
 ordering. A live provider walk with the `compozy__loops` toolset remains pending for this head.
+
+2026-12-10 provider rewalk (integrated candidate `2c5248d17`): a fresh isolated Codex
+`gpt-6.1-terra` Goal ran one work turn. The session searched for `compozy__goal_report` and
+`tool_info` reported it callable, but the provider said no callable reference was exposed and
+returned `blocked` without invoking it. The command judge returned success and the Run became
+`done`; that result does not establish report delivery. First-turn acceptance remains failed.
+
+2026-12-10 cause and fix: the provider rebind fingerprint hashed only the external advertised
+catalog, which excludes native builtins, so a callable `compozy__goal_report` never changed the
+reload decision and a caching provider kept its pre-claim tool list. The activation decision now
+fingerprints the callable native views (`AdvertisedCatalog.NativeDigest`) and requests a rebind
+only when that set changes, never on every turn. The provider-backed first-turn rewalk on a head
+that contains this fix is still pending.
