@@ -1,6 +1,7 @@
 package speccycle
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"time"
@@ -171,7 +172,7 @@ func (p *provider) refreshBadge(ctx context.Context, host hostAPI, key runKey) {
 		binding = attachment{}
 	}
 	data := snapshotFromCheckpoints(binding)
-	count := p.badgeCount(&data)
+	count := p.badgeCount(ctx, &data)
 	if previous, exists := p.badges[key]; exists && previous == count {
 		return
 	}
@@ -194,7 +195,7 @@ func (p *provider) refreshBadge(ctx context.Context, host hostAPI, key runKey) {
 	p.badges[key] = count
 }
 
-func (p *provider) badgeCount(data *snapshot) int {
+func (p *provider) badgeCount(ctx context.Context, data *snapshot) int {
 	if data.Run.Plan == planProposed {
 		return 1
 	}
@@ -208,14 +209,16 @@ func (p *provider) badgeCount(data *snapshot) int {
 		return blockers
 	}
 	head := data.Run.DeliveryHead
-	if head == "" || (data.Run.Delivery != "ready" && data.Run.Delivery != localDeliveryReady) {
+	if head == "" || (data.Run.Delivery != forgeDeliveryReady && data.Run.Delivery != localDeliveryReady) {
 		return 0
 	}
-	entry := p.forge.last(data.forgeKey())
-	data.PR = entry.pr
 	data.Git, data.Sessions = p.lastLiveFacts(data.Attachment)
-	if data.PR.State == "" {
-		data.PR = entry.lastKnown
+	if data.Run.Delivery == forgeDeliveryReady && data.Run.PR > 0 {
+		entry := p.forge.read(ctx, data.forgeKey(), cmp.Or(data.Git.Path, data.Attachment.Root))
+		data.PR = entry.pr
+		if data.PR.State == "" {
+			data.PR = entry.lastKnown
+		}
 	}
 	// The conductor's ready checkpoint is the local observation when no view has resolved Git yet.
 	if data.Git.Head == "" {

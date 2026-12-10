@@ -3,6 +3,7 @@ package speccycle
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -168,7 +169,7 @@ func TestSpecCyclePanelStates(t *testing.T) {
 		}, phase: "Shipping", block: "run_transit", text: "Pull request status is unavailable"},
 		{name: "Should show local merge authorization from a verified branch", setup: func(s *snapshot) {
 			setReadyDelivery(s)
-			s.Run.PR, s.Run.Delivery, s.PR = 0, "local-ready", forgePR{}
+			s.Run.PR, s.Run.Delivery, s.PR = 0, localDeliveryReady, forgePR{}
 		}, phase: "Ready to merge", block: "run_transit", text: "Local branch is ready for you to merge", badge: 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -226,6 +227,45 @@ func TestSpecCyclePanelActivity(t *testing.T) {
 			len(blocks[j].Entries) != 2 || blocks[j].Entries[0].Action != "started work" ||
 			blocks[j].Entries[1].Action != "finished a turn" {
 			t.Fatalf("activity blocks = %+v", blocks)
+		}
+	})
+	t.Run("Should refresh an unattached child's facts without a notice", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		p := &provider{dataRoot: t.TempDir(), profile: "default"}
+		binding := attachment{Session: "sess-owner", Workspace: "ws", Root: root, SpecDir: root}
+		if err := os.WriteFile(filepath.Join(root, "_slices.md"), []byte(twoPartPlan), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		const child = "sess-part"
+		writeCheckpoint(t, root, "- Owner: sess-owner\n- S2 | "+child+" | running")
+		start := time.Date(2026, time.December, 10, 17, 0, 0, 0, time.UTC)
+		host := &refreshHost{
+			events: map[string][]contracts.SessionEvent{child: {{Sequence: 1, Type: eventStart, Timestamp: start}}},
+			tokens: map[string]int64{child: 100},
+		}
+		cache := &snapshotCache{}
+		first := p.readSnapshot(t.Context(), host, binding, cache)
+		initial := first.Sessions[child]
+		if !initial.Working || initial.Tokens == nil || *initial.Tokens != 100 {
+			t.Fatalf("initial child facts = %+v", initial)
+		}
+		cache.facts = first.Sessions
+		host.events[child] = append(host.events[child], contracts.SessionEvent{
+			Sequence: 2, Type: eventDone, Timestamp: start.Add(time.Minute),
+		})
+		host.tokens[child] = 200
+		host.reads = nil
+		next := p.readSnapshot(t.Context(), host, binding, cache)
+		latest := next.Sessions[child]
+		if !slices.Equal(host.reads, []string{child}) || latest.Working || latest.Tokens == nil ||
+			*latest.Tokens != 200 {
+			t.Fatalf("status reads = %v, refreshed child facts = %+v", host.reads, latest)
+		}
+		tree, _ := buildPanel(&next, activityTab, 0)
+		log := panelTestBlock(t, &tree, activityTab, "activity_log")
+		if len(log.Entries) != 2 || log.Entries[1].Action != "finished a turn" {
+			t.Fatalf("refreshed activity log = %+v", log.Entries)
 		}
 	})
 	t.Run("Should draw working parts and the conductor through the snapshot read time", func(t *testing.T) {
@@ -376,7 +416,7 @@ func panelTestBlock(t *testing.T, tree *contracts.Panel, tabID, blockType string
 }
 
 func setReadyDelivery(s *snapshot) {
-	s.Run.PR, s.Run.Delivery, s.Run.DeliveryHead = 418, "ready", "head"
+	s.Run.PR, s.Run.Delivery, s.Run.DeliveryHead = 418, forgeDeliveryReady, "head"
 	s.Git = integrationFacts{Head: "head", Available: true, Landed: []landedPart{
 		{
 			ID:     "S1",

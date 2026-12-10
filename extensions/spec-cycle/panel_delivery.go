@@ -21,6 +21,7 @@ const (
 	deliveryReviewBotsPending = "review-bots-pending"
 	deliveryVerifying         = "verifying"
 	deliveryAwaitingPush      = "awaiting-push"
+	forgeDeliveryReady        = "ready"
 	localDeliveryReady        = "local-ready"
 )
 
@@ -108,7 +109,7 @@ func assessForgeDelivery(s *snapshot, result deliveryView, headReady bool) deliv
 		result.state, result.story = deliveryReviewBotsPending, "The pull request is waiting for review."
 	case qaPending:
 		result.state, result.story = deliveryQAInProgress, "The conductor is verifying the product journeys."
-	case headReady && s.Run.Delivery == "ready" && !s.PR.IsDraft:
+	case headReady && s.Run.Delivery == forgeDeliveryReady && !s.PR.IsDraft:
 		result.state, result.story = "ready-to-merge", "The pull request is ready for you to merge."
 		result.progress, result.ready = 0.9, true
 	case s.PR.ReviewDecision == "REVIEW_REQUIRED":

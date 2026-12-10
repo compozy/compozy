@@ -190,10 +190,18 @@ func (p *provider) readSessions(ctx context.Context, host hostAPI, s *snapshot, 
 		if _, exists := s.Sessions[item.ID]; exists {
 			return
 		}
-		if item.Role != conductorRole && !p.belongsToRun(s.Attachment, item.ID) {
-			return
+		cacheable := true
+		if item.Role != conductorRole {
+			binding, err := p.loadAttachment(s.Attachment.Workspace, item.ID)
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+				// Unattached sessions do not receive change notifications.
+				cacheable = false
+			case err != nil || binding.SpecDir != s.Attachment.SpecDir || binding.Root != s.Attachment.Root:
+				return
+			}
 		}
-		if cached, exists := cache.facts[item.ID]; exists && cached.Available && !cache.dirty[item.ID] {
+		if cached := cache.facts[item.ID]; cacheable && cached.Available && !cache.dirty[item.ID] {
 			cached.Label = item.Label
 			item = cached
 		} else {
@@ -213,11 +221,6 @@ func (p *provider) readSessions(ctx context.Context, host hostAPI, s *snapshot, 
 	if slices.ContainsFunc(slices.Collect(maps.Values(s.Sessions)), func(f sessionFacts) bool { return !f.Available }) {
 		s.Partial = append(s.Partial, "Session activity")
 	}
-}
-
-func (p *provider) belongsToRun(run attachment, child string) bool {
-	binding, err := p.loadAttachment(run.Workspace, child)
-	return errors.Is(err, fs.ErrNotExist) || err == nil && binding.SpecDir == run.SpecDir && binding.Root == run.Root
 }
 
 func readSession(ctx context.Context, host hostAPI, workspace string, item sessionFacts) sessionFacts {

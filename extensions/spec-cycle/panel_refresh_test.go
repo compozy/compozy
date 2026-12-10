@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ type refreshHost struct {
 	badges []int
 	reads  []string
 	events map[string][]contracts.SessionEvent
+	tokens map[string]int64
 }
 
 func (h *refreshHost) Request(_ context.Context, method sdk.HostAPIMethod, params, result any) error {
@@ -25,7 +27,11 @@ func (h *refreshHost) Request(_ context.Context, method sdk.HostAPIMethod, param
 		h.badges = append(h.badges, params.(contracts.PanelsBadgeParams).Count)
 	case sdk.HostAPIMethodSessionsStatus:
 		h.reads = append(h.reads, params.(contracts.SessionTargetParams).SessionID)
+		result.(*contracts.SessionStatus).State = "active"
 	case sdk.HostAPIMethodSessionsUsage:
+		if tokens, ok := h.tokens[params.(contracts.SessionTargetParams).SessionID]; ok {
+			result.(*contracts.SessionUsage).TotalTokens = new(tokens)
+		}
 	case sdk.HostAPIMethodSessionsEvents:
 		query := params.(contracts.SessionEventsParams)
 		events := h.events[query.SessionID]
@@ -42,7 +48,6 @@ func (h *refreshHost) Request(_ context.Context, method sdk.HostAPIMethod, param
 }
 
 func TestSpecCyclePanelRefresh(t *testing.T) {
-	t.Parallel()
 	t.Run("Should route a child notification solely to its bound run and read that child", func(t *testing.T) {
 		t.Parallel()
 		p := &provider{dataRoot: t.TempDir(), profile: "default", runs: make(map[runKey]*panelRun)}
@@ -56,6 +61,11 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 		}
 
 		host := &refreshHost{}
+		cache := &snapshotCache{binding: a.binding, facts: a.watched}
+		p.readSnapshot(t.Context(), host, a.binding, cache)
+		if len(host.reads) != 0 {
+			t.Fatalf("attached sessions were re-read without a notice: %v", host.reads)
+		}
 		p.sessionChanged(t.Context(), host, &sdk.SessionChangedNotification{
 			WorkspaceID: child.Workspace, SessionID: child.Session,
 			Annotation: contracts.SessionAnnotationPayload{Namespace: Name, Kind: builderRole},
@@ -63,7 +73,7 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 		if len(a.wake) != 1 || len(b.wake) != 0 || !a.dirty[child.Session] || len(b.dirty) != 0 {
 			t.Fatalf("run A dirtied %v, run B dirtied %v", a.dirty, b.dirty)
 		}
-		cache := &snapshotCache{binding: a.binding, facts: a.watched, dirty: p.takeDirtySessions(a)}
+		cache.dirty = p.takeDirtySessions(a)
 		observed := p.readSnapshot(t.Context(), host, a.binding, cache)
 		if !slices.Equal(host.reads, []string{child.Session}) || !observed.Sessions[child.Session].Available {
 			t.Fatalf("status reads = %v, sessions = %v", host.reads, observed.Sessions)
@@ -106,8 +116,13 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 		}
 	})
 
-	t.Run("Should use the last observed forge state for a closed view", func(t *testing.T) {
-		t.Parallel()
+	t.Run("Should refresh the merge badge from a ready checkpoint without a view", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("forge command fixture uses /bin/sh")
+		}
+		bin := t.TempDir()
+		t.Setenv("PATH", bin)
+		writeForgeReply(t, bin, forgeOpen)
 		root := t.TempDir()
 		p := &provider{dataRoot: t.TempDir(), profile: "default"}
 		binding := attachment{Session: "sess-one", Workspace: "ws", Root: root, SpecDir: root}
@@ -117,20 +132,48 @@ func TestSpecCyclePanelRefresh(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, "_slices.md"), []byte(twoPartPlan), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		writeCheckpoint(t, root, "- Owner: sess-one\n- PR: 418\n- Delivery: ready | head sha\n"+
-			"- S1 | sess-one | integrated a\n- S2 | sess-two | integrated sha")
+		const run = "- Owner: sess-one\n- PR: 418\n- S1 | sess-one | integrated a\n- S2 | sess-two | integrated sha\n"
 		key := forgeKey{root, 418}
-		p.forge.entries = map[forgeKey]forgeEntry{
-			key: {pr: forgePR{State: forgeOpen, HeadRefOid: "sha"}, until: time.Time{}},
-		}
 		host := &refreshHost{}
-		p.refreshBadge(t.Context(), host, runKey{binding.Workspace, binding.Session})
-		p.forge.entries[key] = forgeEntry{pr: forgePR{State: "MERGED", HeadRefOid: "sha"}}
-		p.refreshBadge(t.Context(), host, runKey{binding.Workspace, binding.Session})
-		if !slices.Equal(host.badges, []int{1, 0}) {
-			t.Fatalf("closed-view badges = %v", host.badges)
+		change := sdk.SessionChangedNotification{
+			WorkspaceID: binding.Workspace, SessionID: binding.Session,
+			Annotation: contracts.SessionAnnotationPayload{Namespace: Name, Kind: conductorRole},
+		}
+
+		writeCheckpoint(t, root, run)
+		p.sessionChanged(t.Context(), host, &change)
+		if !p.forge.last(key).until.IsZero() || !slices.Equal(host.badges, []int{0}) {
+			t.Fatalf("checkpoint before readiness fetched forge facts or raised a badge: %v", host.badges)
+		}
+
+		writeCheckpoint(t, root, run+"- Delivery: "+forgeDeliveryReady+" | head sha")
+		p.sessionChanged(t.Context(), host, &change)
+		if !slices.Equal(host.badges, []int{0, 1}) || len(host.reads) != 0 {
+			t.Fatalf("ready checkpoint badges = %v, session reads = %v", host.badges, host.reads)
+		}
+		entry := p.forge.last(key)
+		writeForgeReply(t, bin, "MERGED")
+		p.sessionChanged(t.Context(), host, &change)
+		if !slices.Equal(host.badges, []int{0, 1}) || !p.forge.last(key).until.Equal(entry.until) {
+			t.Fatalf("forge changed before cache expiry, badges = %v", host.badges)
+		}
+
+		entry.until = time.Time{}
+		p.forge.entries[key] = entry
+		p.sessionChanged(t.Context(), host, &change)
+		if !slices.Equal(host.badges, []int{0, 1, 0}) {
+			t.Fatalf("closed-view badges after cache expiry = %v", host.badges)
 		}
 	})
+}
+
+func writeForgeReply(t *testing.T, bin, state string) {
+	t.Helper()
+	script := "#!/bin/sh\n[ \"$1\" = pr ] && [ \"$2\" = view ] && [ \"$3\" = 418 ] || exit 1\n" +
+		fmt.Sprintf("printf '%%s\\n' '{\"state\":%q,\"headRefOid\":\"sha\"}'\n", state)
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func refreshFixtureRun(t *testing.T, p *provider, root, conductor string) *panelRun {
