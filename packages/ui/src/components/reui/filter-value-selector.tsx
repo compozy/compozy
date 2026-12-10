@@ -16,6 +16,7 @@ import { ScrollArea } from "../scroll-area";
 import { FilterInput } from "./filter-controls";
 import { FILTER_CHIP_SEGMENT_CLASS } from "./filter-layout";
 import type { FilterFieldConfig, FilterOption } from "./filter-types";
+import { isValuelessOperator } from "./hooks/filter-helpers";
 import type { FilterContextValue } from "./hooks/use-filter-context";
 import { useSelectOptionsPopover } from "./hooks/use-select-options-popover";
 
@@ -297,7 +298,7 @@ function FilterValueSelector<T = unknown>({
   operator,
   focusOnMount,
 }: FilterValueSelectorProps<T>) {
-  if (operator === "empty" || operator === "not_empty" || field.type === "toggle") return null;
+  if (isValuelessOperator(operator) || field.type === "toggle") return null;
 
   if (field.customRenderer) {
     return (

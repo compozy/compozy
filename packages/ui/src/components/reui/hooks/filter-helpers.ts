@@ -52,6 +52,10 @@ export const fieldOpensSubmenu = <T = unknown>(field: FilterFieldConfig<T> | und
   (field.type === "select" || field.type === "multiselect") &&
   (Boolean(field.options?.length) || field.optionsRenderer !== undefined);
 
+/** `empty` and `not_empty` match on presence alone: a chip with one of them shows no values. */
+export const isValuelessOperator = (operator: string): boolean =>
+  operator === "empty" || operator === "not_empty";
+
 export const createFilter = <T = unknown>(
   field: string,
   operator?: string,

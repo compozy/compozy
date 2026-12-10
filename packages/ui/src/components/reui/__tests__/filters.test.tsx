@@ -147,6 +147,70 @@ describe("Filters public surface", () => {
     expect(screen.getByTestId("model-values")).toHaveTextContent("codex/gpt,claude/opus");
   });
 
+  // A pick gives the chip values, so `is empty` / `is not empty` yield to the field's default:
+  // a chip that hides its values would make the pick invisible.
+  it("Should replace a valueless operator when the menu picks a value", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const onChange = vi.fn();
+    render(
+      <PickerFilters
+        filters={[{ id: "chip-model", field: "model", operator: "empty", values: [] }]}
+        onChange={onChange}
+      />
+    );
+
+    await openModelPicker(user);
+    await user.click(await screen.findByRole("button", { name: "Pick GPT" }));
+
+    expect(onChange).toHaveBeenCalledWith([
+      expect.objectContaining({ operator: "is_any_of", values: ["codex/gpt"] }),
+    ]);
+  });
+
+  // A single-select field with its own picker takes the select default, as its option list does.
+  it("Should give a custom select picker the select operator", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const onChange = vi.fn();
+    render(
+      <PickerFilters
+        fields={[{ ...PICKER_FIELD, type: "select" }]}
+        filters={[]}
+        onChange={onChange}
+      />
+    );
+
+    await openModelPicker(user);
+    await user.click(await screen.findByRole("button", { name: "Pick GPT" }));
+
+    expect(onChange).toHaveBeenCalledWith([
+      expect.objectContaining({ operator: "is", values: ["codex/gpt"] }),
+    ]);
+  });
+
+  // With one chip per field, a multi-select stays in the menu only where its submenu edits that
+  // chip. An empty one without a picker would add a second chip, so it leaves the menu.
+  it("Should hide a used multi-select that cannot edit its chip from the menu", async () => {
+    const user = userEvent.setup();
+    render(
+      <PickerFilters
+        fields={[
+          { key: "labels", label: "Labels", type: "multiselect", options: [] },
+          PICKER_FIELD,
+        ]}
+        filters={[
+          { id: "chip-labels", field: "labels", operator: "is_any_of", values: ["a"] },
+          { id: "chip-model", field: "model", operator: "is_any_of", values: ["codex/gpt"] },
+        ]}
+        onChange={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: "Add filter" }));
+
+    expect(await screen.findByRole("option", { name: "Model" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Labels" })).not.toBeInTheDocument();
+  });
+
   it("Should resolve FiltersWithSearch from @compozy/ui as a distinct searchable variant", () => {
     const onChange = vi.fn();
 
@@ -188,16 +252,18 @@ const PICKER_FIELD: FilterFieldConfig<string> = {
 };
 
 function PickerFilters({
+  fields = [PICKER_FIELD],
   filters,
   onChange,
 }: {
+  fields?: FilterFieldConfig<string>[];
   filters: Filter<string>[];
   onChange: (filters: Filter<string>[]) => void;
 }) {
   return (
     <FiltersWithSearch<string>
       allowMultiple={false}
-      fields={[PICKER_FIELD]}
+      fields={fields}
       filters={filters}
       onChange={onChange}
       showChips={false}

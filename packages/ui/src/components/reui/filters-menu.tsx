@@ -13,7 +13,7 @@ import {
 import { Input } from "../input";
 import { ScrollArea } from "../scroll-area";
 import type { Filter, FilterFieldConfig } from "./filter-types";
-import { createFilter, fieldOpensSubmenu } from "./hooks/filter-helpers";
+import { createFilter, fieldOpensSubmenu, isValuelessOperator } from "./hooks/filter-helpers";
 import type { FilterI18nConfig } from "./hooks/use-filter-context";
 import { useFilterContext } from "./hooks/use-filter-context";
 import { useFilterSubmenuContent } from "./hooks/use-filter-submenu-content";
@@ -207,7 +207,12 @@ function FiltersMenuFieldList<T = unknown>({
           ? filters.find(candidate => candidate.id === sessionFilterId)
           : null;
       const currentValues = sessionFilter?.values || [];
-      const operator = sessionFilter?.operator ?? field.defaultOperator ?? "is_any_of";
+      const defaultOperator = field.defaultOperator || (isMultiSelect ? "is_any_of" : "is");
+      // A pick gives the chip a value, so an operator without values yields to the default.
+      const operator =
+        sessionFilter && !isValuelessOperator(sessionFilter.operator)
+          ? sessionFilter.operator
+          : defaultOperator;
 
       // A multi-select field edits one filter while the menu stays open: the first value
       // creates it, later values update it, and the last removed value deletes it.
@@ -221,18 +226,14 @@ function FiltersMenuFieldList<T = unknown>({
           } else {
             onChange(
               filters.map(item =>
-                item.id === sessionFilter.id ? { ...item, values: nextValues } : item
+                item.id === sessionFilter.id ? { ...item, operator, values: nextValues } : item
               )
             );
           }
           return;
         }
         if (nextValues.length === 0) return;
-        const newFilter = createFilter<T>(
-          fieldKey,
-          field.defaultOperator || "is_any_of",
-          nextValues
-        );
+        const newFilter = createFilter<T>(fieldKey, defaultOperator, nextValues);
         onChange([...filters, newFilter]);
         setMenuState(state => ({
           sessionFilterIds: { ...state.sessionFilterIds, [fieldKey]: newFilter.id },
