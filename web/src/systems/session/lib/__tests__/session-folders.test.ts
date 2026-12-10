@@ -11,6 +11,8 @@
 // while the operator shows empty projects (#1085).
 // Annotated child sessions (US-018) fold under their parent by default with one predicate that
 // rows, the visible order and the cycle share; a stored choice wins and a search reveals them.
+// The same predicate folds archive threads by default, opens a context row's thread while a Filter
+// facet applies unless it was folded by hand, and folds subagents with their thread there.
 // Owning layer: unit (systems/session/lib)
 import { QueryClient } from "@tanstack/react-query";
 import { createDeferred } from "@/test/event-recorder";
@@ -94,6 +96,11 @@ function session(id: string, folderId?: string, parentId?: string): SessionPaylo
         }
       : {}),
   } as SessionPayload;
+}
+
+function subagent(id: string, parentId: string): SessionPayload {
+  const base = session(id, undefined, parentId);
+  return { ...base, lineage: { ...base.lineage!, spawn_role: "subagent" } };
 }
 
 function folder(id: string, name = id): SessionFolderPayload {
@@ -587,6 +594,46 @@ describe("annotated child fold [UT-042]", () => {
   });
 });
 
+describe("archive and Filter thread folds", () => {
+  const folds = (input: { archive?: boolean; contextOpen?: boolean; collapsed?: string[] }) =>
+    sessionThreadFolds({
+      collapsedThreadIds: input.collapsed ?? [],
+      openThreadIds: [],
+      subagentThreadIds: [],
+      foldAll: null,
+      filtering: false,
+      archive: input.archive,
+      contextOpen: input.contextOpen,
+    }).collapsedThreads;
+
+  it("Should fold archive threads, subagents included, until the operator opens one", () => {
+    const threads = buildSessionListThreads(
+      [session("root"), session("child", undefined, "root"), subagent("sub", "root")],
+      ""
+    );
+
+    expect(threadCollapsed(threads[0]!, folds({}))).toBe(false);
+    expect(threadVisibleOrder(threads, folds({}))).toEqual(["root", "child", "sub"]);
+    expect(threadCollapsed(threads[0]!, folds({ archive: true }))).toBe(true);
+    expect(threadVisibleOrder(threads, folds({ archive: true }))).toEqual(["root"]);
+  });
+
+  it("Should open a context row's thread while a Filter applies, unless folded by hand", () => {
+    const context = { ...session("parent"), listContext: true as const };
+    const threads = buildSessionListThreads([context, session("match", undefined, "parent")], "");
+
+    expect(threadCollapsed(threads[0]!, folds({ archive: true, contextOpen: true }))).toBe(false);
+    expect(
+      threadCollapsed(
+        threads[0]!,
+        folds({ archive: true, contextOpen: true, collapsed: ["parent"] })
+      )
+    ).toBe(true);
+    // Without a Filter the archive rule decides, context row or not.
+    expect(threadCollapsed(threads[0]!, folds({ archive: true }))).toBe(true);
+  });
+});
+
 describe("applySessionsMovedFirst", () => {
   const order = (sessions: readonly SessionPayload[]) =>
     sessions.map(entry => [entry.id, entry.folder_id ?? null]);
@@ -620,11 +667,6 @@ describe("applySessionsMovedFirst", () => {
 });
 
 describe("sessionBulkMove", () => {
-  const subagent = (id: string, parentId: string): SessionPayload => {
-    const base = session(id, undefined, parentId);
-    return { ...base, lineage: { ...base.lineage!, spawn_role: "subagent" } };
-  };
-
   it("Should move selected thread roots in on-screen order, hidden ones last in catalog order", () => {
     const catalog = [
       session("r1"),
