@@ -1,5 +1,11 @@
 package speccycle
 
+const (
+	buildingLabel = "Building"
+	reviewerLabel = "Reviewer"
+	successTone   = "success"
+)
+
 // Concept explanations that the host shows as a (?) beside each visualization title.
 // Live status never goes into these sentences.
 const (

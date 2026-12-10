@@ -48,8 +48,10 @@ func (c *integrationCache) read(ctx context.Context, root, specDir, worktree, br
 	head = strings.TrimSpace(head)
 	if c.root != root || c.specDir != specDir || c.worktree != worktree || c.branch != branch ||
 		c.facts.Head != head || !c.facts.Available {
-		*c = integrationCache{root: root, specDir: specDir, worktree: worktree, branch: branch,
-			facts: readIntegrationHistory(ctx, root, specDir, branch, head)}
+		*c = integrationCache{
+			root: root, specDir: specDir, worktree: worktree, branch: branch,
+			facts: readIntegrationHistory(ctx, root, specDir, branch, head),
+		}
 	}
 	result := c.facts
 	result.Conflicts = readIntegrationConflicts(ctx, result.Path, ref)
@@ -239,6 +241,7 @@ type forgeReview struct {
 type forgePR struct {
 	URL, State, HeadRefOid, ReviewDecision string
 	IsDraft                                bool
+	MergedAt                               time.Time
 	StatusCheckRollup                      []forgeCheck
 	LatestReviews                          []forgeReview
 }
@@ -277,7 +280,7 @@ func (c *forgeCache) read(ctx context.Context, key forgeKey, path string) forgeE
 	}
 	var pr forgePR
 	out, err := repositoryCommand(ctx, path, "gh", "pr", "view", strconv.Itoa(key.number),
-		"--json", "url,state,headRefOid,isDraft,reviewDecision,statusCheckRollup,latestReviews")
+		"--json", "url,state,headRefOid,isDraft,reviewDecision,statusCheckRollup,latestReviews,mergedAt")
 	if err != nil || json.Unmarshal([]byte(out), &pr) != nil {
 		pr = forgePR{}
 	}

@@ -2,6 +2,7 @@ package speccycle
 
 import (
 	"encoding/json"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,54 @@ import (
 
 func TestSpecCyclePanelStates(t *testing.T) {
 	t.Parallel()
+	t.Run("Should show short build plan labels alongside the full scopes", func(t *testing.T) {
+		t.Parallel()
+		data, err := os.ReadFile("testdata/panel-sample/billing-export/_slices.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		source := samplePanelSnapshot()
+		source.Plan, source.PlanComplete = parsePlan(string(data))
+		tree, _ := buildPanel(&source, "", 0)
+		dag := panelTestBlock(t, &tree, partsTab, "dag")
+		path := panelTestBlock(t, &tree, "overview", "critical_path")
+		want := []string{
+			"Export job schema", "Streaming CSV", "Audit ledger event", "HTTP export", "Async export queue",
+			"Export dialog", "Export history", "Billing settings", "CLI reference",
+		}
+		if !source.PlanComplete || len(dag.Nodes) != len(want) || len(path.Spans) != len(want) {
+			t.Fatalf("sample plan complete = %t, DAG nodes = %d, path spans = %d", source.PlanComplete,
+				len(dag.Nodes), len(path.Spans))
+		}
+		for i, short := range want {
+			part, node, span := source.Plan[i], dag.Nodes[i], path.Spans[i]
+			if node.ID != part.ID || node.Title != part.Title || node.ShortLabel != short {
+				t.Errorf(
+					"DAG node for %s = %+v, want full scope %q and short label %q",
+					part.ID,
+					node,
+					part.Title,
+					short,
+				)
+			}
+			if span.ID != part.ID || span.Label != part.Title || span.ShortLabel != short {
+				t.Errorf(
+					"path span for %s = %+v, want full scope %q and short label %q",
+					part.ID,
+					span,
+					part.Title,
+					short,
+				)
+			}
+		}
+		for _, lane := range path.Lanes {
+			if lane.ShortLabel != lane.Title || lane.ShortLabel == "" {
+				t.Errorf("path lane = %+v, want its layer name as the short label", lane)
+			}
+		}
+		assertDaemonPanelRead(t, &tree, false)
+	})
+
 	for _, test := range []struct {
 		name               string
 		setup              func(*snapshot)
@@ -21,14 +70,22 @@ func TestSpecCyclePanelStates(t *testing.T) {
 		badgeTab string
 		tabCount int
 	}{
-		{name: "Should show attaching state", setup: func(s *snapshot) { *s = snapshot{} },
-			phase: "Starting", block: "stage_track", text: "Waiting for the conductor to attach"},
-		{name: "Should show authoring state", setup: func(s *snapshot) { s.Plan, s.PlanComplete = nil, false },
-			phase: "Planning", block: "stage_track", text: "writing the spec"},
-		{name: "Should show proposed plan as an operator stop", setup: func(s *snapshot) { s.Run.Plan = "proposed" },
-			phase: "Waiting on you", block: "dag", text: "Review the build plan", badge: 1},
-		{name: "Should show build without intervention", setup: func(*snapshot) {},
-			phase: "Building", block: "critical_path", text: "being built"},
+		{
+			name: "Should show attaching state", setup: func(s *snapshot) { *s = snapshot{} },
+			phase: "Starting", block: "stage_track", text: "Waiting for the conductor to attach",
+		},
+		{
+			name: "Should show authoring state", setup: func(s *snapshot) { s.Plan, s.PlanComplete = nil, false },
+			phase: "Planning", block: "stage_track", text: "writing the spec",
+		},
+		{
+			name: "Should show proposed plan as an operator stop", setup: func(s *snapshot) { s.Run.Plan = "proposed" },
+			phase: "Waiting on you", block: "dag", text: "Review the build plan", badge: 1,
+		},
+		{
+			name: "Should show build without intervention", setup: func(*snapshot) {},
+			phase: "Building", block: "critical_path", text: "being built",
+		},
 		{name: "Should show a child decision as an operator stop", setup: func(s *snapshot) {
 			s.Run.Parts["S2"] = partRun{Session: "sess-part", State: "blocked", Reason: "Choose the export format."}
 		}, phase: "Waiting on you", block: "dag", text: "Choose the export format.", badge: 1},
@@ -51,8 +108,10 @@ func TestSpecCyclePanelStates(t *testing.T) {
 			setReadyDelivery(s)
 			s.PR.StatusCheckRollup[0].Conclusion, s.PR.StatusCheckRollup[0].Status = "", "IN_PROGRESS"
 		}, phase: "Shipping", block: "checks", text: "Checks are running"},
-		{name: "Should show merge authorization only for verified current work", setup: setReadyDelivery,
-			phase: "Ready to merge", block: "run_transit", text: "Pull request #418 is ready for you to merge", badge: 1},
+		{
+			name: "Should show merge authorization only for verified current work", setup: setReadyDelivery,
+			phase: "Ready to merge", block: "run_transit", text: "Pull request #418 is ready for you to merge", badge: 1,
+		},
 		{name: "Should expose the merge stop when human review is required", setup: func(s *snapshot) {
 			setReadyDelivery(s)
 			s.PR.ReviewDecision = "REVIEW_REQUIRED"
@@ -169,6 +228,101 @@ func TestSpecCyclePanelActivity(t *testing.T) {
 			t.Fatalf("activity blocks = %+v", blocks)
 		}
 	})
+	t.Run("Should draw working parts and the conductor through the snapshot read time", func(t *testing.T) {
+		t.Parallel()
+		source := samplePanelSnapshot()
+		start := time.Date(2026, time.December, 10, 17, 0, 0, 0, time.UTC)
+		firstPartStart, secondPartStart := start.Add(2*time.Minute), start.Add(4*time.Minute)
+		source.ReadAt = start.Add(20 * time.Minute)
+		source.Plan[0].Title = "Export dialog with format and range controls"
+		source.Plan[1].Title = "Async export queue runner and retry policy"
+		source.Run.Parts["S1"] = partRun{Session: "sess-dialog", State: running}
+		source.Run.Parts["S2"] = partRun{Session: "sess-queue", State: partRepairing}
+		source.Sessions["sess-owner"] = sessionFacts{
+			ID: "sess-owner", Role: conductorRole, Label: conductorLabel, Available: true, CreatedAt: start,
+			Events: []contracts.SessionEvent{
+				{Sequence: 1, Type: eventStart, Timestamp: start},
+				{Sequence: 2, Type: eventDone, Timestamp: start.Add(time.Minute)},
+			},
+		}
+		source.Sessions["sess-dialog"] = sessionFacts{
+			ID: "sess-dialog", Role: builderRole, Label: source.Plan[0].Title, Available: true,
+			CreatedAt: start.Add(time.Minute),
+			Events:    []contracts.SessionEvent{{Sequence: 1, Type: eventStart, Timestamp: firstPartStart}},
+		}
+		source.Sessions["sess-queue"] = sessionFacts{
+			ID:        "sess-queue",
+			Role:      builderRole,
+			Label:     source.Plan[1].Title,
+			Available: true,
+			CreatedAt: secondPartStart,
+		}
+		tree, _ := buildPanel(&source, activityTab, 0)
+		lanes := panelTestBlock(t, &tree, activityTab, "lanes")
+		wantRange := contracts.PanelRange{From: start.UnixMilli(), To: source.ReadAt.UnixMilli()}
+		if lanes.Range == nil || *lanes.Range != wantRange || lanes.Fallback == nil || lanes.Fallback.Range == nil ||
+			*lanes.Fallback.Range != wantRange || len(lanes.Spans) != 3 || len(lanes.Lanes) != 3 {
+			t.Fatalf("want three live lanes and range %+v, got %+v", wantRange, lanes)
+		}
+		for _, want := range []struct {
+			id, short, label string
+			start            time.Time
+		}{
+			{"sess-owner", conductorLabel, "Orchestrating", start},
+			{"sess-dialog", "Export dialog", source.Plan[0].Title, firstPartStart},
+			{"sess-queue", "Async export queue", source.Plan[1].Title, secondPartStart},
+		} {
+			i := slices.IndexFunc(lanes.Lanes, func(lane contracts.PanelNode) bool { return lane.ID == want.id })
+			if i < 0 || lanes.Lanes[i].ShortLabel != want.short ||
+				lanes.Lanes[i].Title != source.Sessions[want.id].Label {
+				t.Errorf("lane %s lacks short label %q or full scope: %+v", want.id, want.short, lanes.Lanes)
+			}
+			j := slices.IndexFunc(lanes.Spans, func(span contracts.PanelSpan) bool { return span.Lane == want.id })
+			if j < 0 {
+				t.Errorf("missing live span for %s", want.id)
+				continue
+			}
+			span := lanes.Spans[j]
+			if span.From != want.start.UnixMilli() || span.To != wantRange.To || span.Tone != running ||
+				span.Label != want.label {
+				t.Errorf("live span %s = %+v", want.id, span)
+			}
+		}
+		assertDaemonPanelRead(t, &tree, false)
+	})
+	t.Run("Should close the conductor span at merge time despite later reads", func(t *testing.T) {
+		t.Parallel()
+		source := samplePanelSnapshot()
+		start := time.Date(2026, time.December, 10, 17, 0, 0, 0, time.UTC)
+		setReadyDelivery(&source)
+		source.PR.State, source.PR.MergedAt = "MERGED", start.Add(70*time.Minute)
+		source.ReadAt = source.PR.MergedAt.Add(10 * time.Minute)
+		source.Sessions["sess-owner"] = sessionFacts{
+			ID:        "sess-owner",
+			Role:      conductorRole,
+			Label:     conductorLabel,
+			Available: true,
+			Working:   true,
+			CreatedAt: start,
+			Events: []contracts.SessionEvent{
+				{Sequence: 1, Type: eventStart, Timestamp: start},
+				{Sequence: 2, Type: eventDone, Timestamp: start.Add(time.Minute)},
+				{Sequence: 3, Type: eventStart, Timestamp: start.Add(2 * time.Minute)},
+			},
+		}
+		tree, _ := buildPanel(&source, activityTab, 0)
+		lanes := panelTestBlock(t, &tree, activityTab, "lanes")
+		wantRange := contracts.PanelRange{From: start.UnixMilli(), To: source.PR.MergedAt.UnixMilli()}
+		if len(lanes.Spans) != 1 || lanes.Range == nil || *lanes.Range != wantRange {
+			t.Fatalf("want one conductor span and range %+v, got %+v", wantRange, lanes)
+		}
+		span := lanes.Spans[0]
+		if span.Lane != "sess-owner" || span.Label != "Orchestrating" || span.From != wantRange.From ||
+			span.To != wantRange.To || span.Tone != done {
+			t.Errorf("merged conductor span = %+v", span)
+		}
+		assertDaemonPanelRead(t, &tree, false)
+	})
 }
 
 func TestSpecCyclePanelIntegration(t *testing.T) {
@@ -205,6 +359,22 @@ func samplePanelSnapshot() snapshot {
 	}
 }
 
+func panelTestBlock(t *testing.T, tree *contracts.Panel, tabID, blockType string) contracts.PanelBlock {
+	t.Helper()
+	for _, tab := range tree.Tabs {
+		if tab.ID != tabID {
+			continue
+		}
+		for _, block := range tab.Blocks {
+			if block.Type == blockType {
+				return block
+			}
+		}
+	}
+	t.Fatalf("panel has no %q block on the %q tab", blockType, tabID)
+	return contracts.PanelBlock{}
+}
+
 func setReadyDelivery(s *snapshot) {
 	s.Run.PR, s.Run.Delivery, s.Run.DeliveryHead = 418, "ready", "head"
 	s.Git = integrationFacts{Head: "head", Available: true, Landed: []landedPart{
@@ -223,7 +393,8 @@ func setReadyDelivery(s *snapshot) {
 			At:     time.Date(2026, time.December, 10, 18, 1, 0, 0, time.UTC),
 		},
 	}}
-	s.PR = forgePR{State: "OPEN", HeadRefOid: "head", URL: "https://github.com/org/project/pull/418",
+	s.PR = forgePR{
+		State: "OPEN", HeadRefOid: "head", URL: "https://github.com/org/project/pull/418",
 		StatusCheckRollup: []forgeCheck{{Name: "Verify", Conclusion: "SUCCESS"}},
 	}
 }

@@ -3649,6 +3649,7 @@ export interface PanelLink {
 export interface PanelNode {
   id: string;
   title: string;
+  short_label?: string;
   session_id?: string;
   subtitle?: string;
   group?: string;

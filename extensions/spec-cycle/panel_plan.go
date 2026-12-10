@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
@@ -26,7 +27,7 @@ func (m *panelModel) stageTrack() contracts.PanelBlock {
 		}
 		stage := contracts.PanelStage{ID: strings.ToLower(label), Label: label, Status: status}
 		if status == done {
-			segments = append(segments, contracts.PanelSegment{Label: label, Value: 1, Tone: "success"})
+			segments = append(segments, contracts.PanelSegment{Label: label, Value: 1, Tone: successTone})
 		}
 		if i == m.phase && len(m.parts) > 0 && (i == 2 || i == 3) {
 			stage.Progress = new(float64(m.landed) / float64(len(m.parts)))
@@ -42,12 +43,16 @@ func (m *panelModel) stageTrack() contracts.PanelBlock {
 			}
 		}
 		if len(reasons) > 0 {
-			loops = append(loops, contracts.PanelLoop{ID: from + "-fixes", From: from, To: "build",
-				Count: len(reasons), Label: "Fixes", Reasons: reasons})
+			loops = append(loops, contracts.PanelLoop{
+				ID: from + "-fixes", From: from, To: "build",
+				Count: len(reasons), Label: "Fixes", Reasons: reasons,
+			})
 		}
 	}
-	return panel.StageTrack(contracts.PanelBlock{Title: "Progress", Subtitle: progressHelp, Stages: stages, Loops: loops},
-		panel.Progress(contracts.PanelBlock{Title: "Progress", Total: float64(len(phases)), Segments: segments}))
+	return panel.StageTrack(
+		contracts.PanelBlock{Title: "Progress", Subtitle: progressHelp, Stages: stages, Loops: loops},
+		panel.Progress(contracts.PanelBlock{Title: "Progress", Total: float64(len(phases)), Segments: segments}),
+	)
 }
 
 func (m *panelModel) criticalPath() contracts.PanelBlock {
@@ -62,11 +67,12 @@ func (m *panelModel) criticalPath() contracts.PanelBlock {
 		if layers[part.Layer] == "" {
 			id := "layer-" + strconv.Itoa(len(lanes)+1)
 			layers[part.Layer] = id
-			lanes = append(lanes, contracts.PanelNode{ID: id, Title: layerLabel(part.Layer)})
+			label := layerLabel(part.Layer)
+			lanes = append(lanes, contracts.PanelNode{ID: id, Title: label, ShortLabel: shortLabel(label)})
 		}
 		span := contracts.PanelSpan{
 			ID: part.ID, Label: part.Title, Lane: layers[part.Layer], Status: part.status, Deps: part.Dependencies,
-			Detail: part.ID, DurationMS: part.elapsed(),
+			ShortLabel: shortLabel(part.Title), Detail: part.ID, DurationMS: part.elapsed(),
 		}
 		if part.repairs > 0 {
 			span.Rounds = new(part.repairs)
@@ -110,8 +116,13 @@ func (m *panelModel) dag() contracts.PanelBlock {
 	var edges []contracts.PanelEdge
 	for _, part := range m.parts {
 		node := contracts.PanelNode{
-			ID: part.ID, Title: part.Title, Group: layerLabel(part.Layer), Status: part.status, Critical: critical[part.ID],
-			Detail: partDetail(part),
+			ID:         part.ID,
+			Title:      part.Title,
+			Group:      layerLabel(part.Layer),
+			Status:     part.status,
+			Critical:   critical[part.ID],
+			ShortLabel: shortLabel(part.Title),
+			Detail:     partDetail(part),
 		}
 		if part.session.Available {
 			node.SessionID = part.session.ID
@@ -187,6 +198,29 @@ func partDetail(part partView) string {
 	return clip(strings.Join(values, " · "))
 }
 
+func shortLabel(scope string) string {
+	const limit = 18
+	words := strings.Fields(scope)
+	var count, characters int
+	for _, word := range words {
+		size := utf8.RuneCountInString(word)
+		if count > 0 && characters+count+size > limit {
+			break
+		}
+		characters += size
+		count++
+	}
+	for count > 1 {
+		word := strings.TrimRight(words[count-1], ",;:")
+		if !slices.Contains([]string{"and", "with", "for", "of", "the"}, strings.ToLower(word)) {
+			break
+		}
+		count--
+	}
+	label := strings.Join(words[:count], " ")
+	return cmp.Or(strings.TrimRight(label, ",;:"), label)
+}
+
 func (m *panelModel) budget() contracts.PanelBlock {
 	type roleUsage struct {
 		role, label, tone string
@@ -195,7 +229,7 @@ func (m *panelModel) budget() contracts.PanelBlock {
 		known             int
 	}
 	roles := []roleUsage{
-		{role: builderRole, label: "Building", tone: neutralTone},
+		{role: builderRole, label: buildingLabel, tone: neutralTone},
 		{role: reviewerRole, label: "Reviewing", tone: "info"},
 		{role: conductorRole, label: "Coordinating", tone: "muted"},
 	}
@@ -293,6 +327,8 @@ func compactCount(value float64) string {
 }
 
 func statusLabel(status string) string {
-	return map[string]string{queued: "Queued", waiting: "Waiting", running: "Working", attention: "Needs you",
-		done: "Done", failed: "Failed", checkPending: "Pending", checkPassed: "Passed", checkSkipped: "Skipped"}[status]
+	return map[string]string{
+		queued: "Queued", waiting: "Waiting", running: "Working", attention: "Needs you",
+		done: "Done", failed: "Failed", checkPending: "Pending", checkPassed: "Passed", checkSkipped: "Skipped",
+	}[status]
 }

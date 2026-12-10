@@ -22,7 +22,11 @@ type activityData struct {
 
 func (m *panelModel) activity(limit int, page *activityPage) (string, []contracts.PanelBlock, bool) {
 	var data activityData
-	data.addSessions(m.source)
+	var liveUntil int64
+	if m.state != failed && m.delivery.state != deliveryMerged && !m.source.ReadAt.IsZero() {
+		liveUntil = m.source.ReadAt.UnixMilli()
+	}
+	data.addSessions(m, liveUntil)
 	data.addTransitions(m)
 	var blocks []contracts.PanelBlock
 	if now := m.rightNow(); now.Type != "" {
@@ -33,7 +37,10 @@ func (m *panelModel) activity(limit int, page *activityPage) (string, []contract
 		return "There is no run activity to show yet.", blocks, false
 	}
 	if data.first > 0 {
-		blocks = append(blocks, data.timeline())
+		if liveUntil >= data.first {
+			data.last = liveUntil
+		}
+		blocks = append(blocks, data.timeline(m.source.Attachment.Session))
 	}
 	entries := recentActivity(data.entries, limit)
 	var more bool
@@ -52,11 +59,11 @@ func (m *panelModel) rightNow() contracts.PanelBlock {
 		if part.status != running && part.status != attention {
 			continue
 		}
-		row := contracts.PanelRow{ID: part.ID, Title: part.Title, Subtitle: "Building"}
+		row := contracts.PanelRow{ID: part.ID, Title: part.Title, Subtitle: buildingLabel}
 		switch {
 		case part.status == attention:
 			row.Subtitle, row.SecondaryState = "Waiting for your reply", statusLabel(attention)
-		case part.run.State == "repairing":
+		case part.run.State == partRepairing:
 			row.Subtitle = "Fixing what was sent back"
 		case part.run.State == integrating:
 			row.Subtitle = "Landing on the shared branch"
@@ -70,8 +77,10 @@ func (m *panelModel) rightNow() contracts.PanelBlock {
 		if reviewer.State == "complete" || reviewer.State == failed {
 			continue
 		}
-		row := contracts.PanelRow{ID: reviewer.Session, Title: fmt.Sprintf("Reviewer %d", i+1),
-			Subtitle: "Checking the combined changes"}
+		row := contracts.PanelRow{
+			ID: reviewer.Session, Title: fmt.Sprintf("%s %d", reviewerLabel, i+1),
+			Subtitle: "Checking the combined changes",
+		}
 		if session := m.source.Sessions[reviewer.Session]; session.Available {
 			row.SessionID = session.ID
 		}
@@ -84,24 +93,41 @@ func (m *panelModel) rightNow() contracts.PanelBlock {
 	return panel.List(contracts.PanelBlock{Title: "Right now", Subtitle: rightNowHelp, Groups: groups})
 }
 
-func (a *activityData) addSessions(source *snapshot) {
+func (a *activityData) addSessions(m *panelModel, liveUntil int64) {
+	source := m.source
 	sessions := slices.Collect(maps.Values(source.Sessions))
 	slices.SortFunc(sessions, func(a, b sessionFacts) int {
 		return cmp.Or(cmp.Compare(a.Role, b.Role), cmp.Compare(a.ID, b.ID))
 	})
+	workingParts := make(map[string]bool)
+	for _, part := range m.parts {
+		if part.status == running && part.session.Available {
+			workingParts[part.session.ID] = true
+		}
+	}
 	lead := source.Sessions[source.Attachment.Session]
 	for _, session := range sessions {
 		if !session.Available {
 			continue
 		}
-		a.lanes = append(a.lanes, contracts.PanelNode{ID: session.ID, Title: session.Label, SessionID: session.ID})
+		a.lanes = append(a.lanes, contracts.PanelNode{
+			ID: session.ID, Title: session.Label, ShortLabel: shortLabel(session.Label), SessionID: session.ID,
+		})
 		a.entries = append(a.entries, activityEntries(&session)...)
-		times := activitySpans(session)
-		for _, span := range times {
+		if session.Role == builderRole {
+			session.Working = workingParts[session.ID]
+		}
+		var spans []contracts.PanelSpan
+		if session.ID == lead.ID {
+			spans = conductorSpans(session, liveUntil, source.PR.MergedAt.UnixMilli())
+		} else {
+			spans = liveSessionSpans(session, liveUntil)
+		}
+		for _, span := range spans {
 			a.observe(span.From)
 			a.observe(span.To)
 		}
-		a.spans = append(a.spans, times...)
+		a.spans = append(a.spans, spans...)
 		if session.Role != conductorRole && lead.Available && !session.CreatedAt.IsZero() {
 			at := session.CreatedAt.UnixMilli()
 			a.observe(at)
@@ -115,6 +141,48 @@ func (a *activityData) addSessions(source *snapshot) {
 			})
 		}
 	}
+}
+
+func conductorSpans(session sessionFacts, liveUntil, mergedAt int64) []contracts.PanelSpan {
+	start := session.CreatedAt.UnixMilli()
+	if start <= 0 {
+		if i := slices.IndexFunc(session.Events, func(event contracts.SessionEvent) bool {
+			return event.Type == eventStart && event.Timestamp.UnixMilli() > 0
+		}); i >= 0 {
+			start = session.Events[i].Timestamp.UnixMilli()
+		}
+	}
+	end, tone := liveUntil, running
+	if mergedAt > 0 {
+		end, tone = mergedAt, done
+	}
+	if start <= 0 || end <= start {
+		return liveSessionSpans(session, 0)
+	}
+	span := activitySpan(&session, start, end, tone)
+	span.Label = "Orchestrating"
+	return []contracts.PanelSpan{span}
+}
+
+func liveSessionSpans(session sessionFacts, liveUntil int64) []contracts.PanelSpan {
+	session.Working = session.Working && liveUntil > 0
+	spans := activitySpans(session)
+	if !session.Working {
+		return spans
+	}
+	start := session.CreatedAt.UnixMilli()
+	if last := len(spans) - 1; last >= 0 {
+		if spans[last].Tone == running {
+			start = spans[last].From
+			spans = spans[:last]
+		} else {
+			start = max(start, spans[last].To)
+		}
+	}
+	if start > 0 && liveUntil > start {
+		spans = append(spans, activitySpan(&session, start, liveUntil, running))
+	}
+	return spans
 }
 
 func (a *activityData) addTransitions(m *panelModel) {
@@ -167,9 +235,21 @@ func (a *activityData) observe(at int64) {
 	a.last = max(a.last, at)
 }
 
-func (a *activityData) timeline() contracts.PanelBlock {
+func (a *activityData) timeline(conductor string) contracts.PanelBlock {
 	spans := a.spans
-	slices.SortFunc(spans, func(a, b contracts.PanelSpan) int { return cmp.Compare(b.From, a.From) })
+	priority := func(span contracts.PanelSpan) int {
+		switch {
+		case span.Lane == conductor:
+			return 2
+		case span.Tone == running:
+			return 1
+		default:
+			return 0
+		}
+	}
+	slices.SortFunc(spans, func(a, b contracts.PanelSpan) int {
+		return cmp.Or(cmp.Compare(priority(b), priority(a)), cmp.Compare(b.From, a.From))
+	})
 	bounds := &contracts.PanelRange{From: a.first, To: max(a.first+1, a.last)}
 	base := contracts.PanelBlock{
 		Title: "Timeline", Subtitle: timelineHelp, Lanes: a.lanes, Spans: spans[:min(len(spans), 120)],
@@ -280,8 +360,10 @@ func recentActivity(entries []contracts.PanelLogEntry, limit int) []contracts.Pa
 func activityFallback(entries []contracts.PanelLogEntry) contracts.PanelBlock {
 	rows := make([]contracts.PanelRow, 0, len(entries))
 	for _, entry := range entries {
-		rows = append(rows, contracts.PanelRow{ID: entry.ID, Title: entry.Actor + " " + entry.Action,
-			Subtitle: entry.Subject})
+		rows = append(rows, contracts.PanelRow{
+			ID: entry.ID, Title: entry.Actor + " " + entry.Action,
+			Subtitle: entry.Subject,
+		})
 	}
 	return listBlock("Activity log", rows)
 }

@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// PanelRange is a daemon API value.
+type PanelRange struct {
+	From int64 `json:"from"`
+	To   int64 `json:"to"`
+}
+
 // PanelReadResponse is a daemon API value.
 type PanelReadResponse struct {
 	Panel    string `json:"panel"`

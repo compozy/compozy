@@ -26759,6 +26759,9 @@
           "session_id": {
             "type": "string"
           },
+          "short_label": {
+            "type": "string"
+          },
           "status": {
             "type": "string"
           },

@@ -15,7 +15,8 @@ import (
 // request and the sessions. The panel reads them from git, gh and the host in a live run.
 type OfflineFacts struct {
 	// Session is the attached conductor session. It must match the Owner line of _run.md.
-	Session string `json:"session"`
+	Session string    `json:"session"`
+	ReadAt  time.Time `json:"read_at,omitzero"`
 	// Head is the integration head commit. Landed lists the parts from oldest to newest.
 	Head      string          `json:"head,omitempty"`
 	Landed    []OfflineCommit `json:"landed,omitempty"`
@@ -52,6 +53,7 @@ func RenderPanelOffline(root, specDir string, facts OfflineFacts) (contracts.Pan
 		return contracts.Panel{}, fmt.Errorf("spec folder %q is not attached", specDir)
 	}
 	source.readSpecAndFindings()
+	source.ReadAt = facts.ReadAt
 	source.Git = integrationFacts{Head: facts.Head, Conflicts: facts.Conflicts, Available: facts.Head != ""}
 	for _, commit := range facts.Landed {
 		source.Git.Landed = append(source.Git.Landed, landedPart{
@@ -102,7 +104,7 @@ func (s *snapshot) sessionRoles() map[string]sessionFacts {
 		add(sessionFacts{ID: s.Run.Parts[part.ID].Session, Role: builderRole, Label: part.Title})
 	}
 	for _, reviewer := range s.Run.Reviewers {
-		add(sessionFacts{ID: reviewer.Session, Role: reviewerRole, Label: "Reviewer"})
+		add(sessionFacts{ID: reviewer.Session, Role: reviewerRole, Label: reviewerLabel})
 	}
 	return roles
 }

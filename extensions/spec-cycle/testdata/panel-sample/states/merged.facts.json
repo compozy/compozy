@@ -68,6 +68,7 @@
     "pr": {
         "url": "https://github.com/acme/billing/pull/418",
         "state": "MERGED",
+        "mergedAt": "2026-12-10T18:00:00Z",
         "headRefOid": "f42a9109d2",
         "isDraft": false,
         "reviewDecision": "APPROVED",

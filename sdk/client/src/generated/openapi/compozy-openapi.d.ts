@@ -16424,6 +16424,7 @@ export interface components {
       meta?: string;
       owner?: string;
       session_id?: string;
+      short_label?: string;
       status?: string;
       subtitle?: string;
       title: string;

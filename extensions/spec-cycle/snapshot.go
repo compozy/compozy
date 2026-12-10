@@ -25,8 +25,10 @@ const (
 	failed    = "failed"
 )
 
-const sessionEventLimit = 24
-const conductorLabel = "Conductor"
+const (
+	sessionEventLimit = 24
+	conductorLabel    = "Conductor"
+)
 
 const (
 	eventStart    = "user_message"
@@ -54,6 +56,7 @@ type snapshot struct {
 	Git             integrationFacts
 	PR              forgePR
 	ForgeUntil      time.Time
+	ReadAt          time.Time
 	Sessions        map[string]sessionFacts
 	Findings        []locatedFinding
 	ReviewerHasFile map[string]bool
@@ -105,6 +108,7 @@ func (p *provider) readSnapshot(ctx context.Context, host hostAPI, binding attac
 		view.PR, view.ForgeUntil = entry.pr, entry.until
 	}
 	p.readSessions(ctx, host, &view, cache)
+	view.ReadAt = time.Now()
 	return view
 }
 
@@ -204,7 +208,7 @@ func (p *provider) readSessions(ctx context.Context, host hostAPI, s *snapshot, 
 		}
 	}
 	for _, reviewer := range s.Run.Reviewers {
-		add(sessionFacts{ID: reviewer.Session, Role: reviewerRole, Label: "Reviewer"})
+		add(sessionFacts{ID: reviewer.Session, Role: reviewerRole, Label: reviewerLabel})
 	}
 	if slices.ContainsFunc(slices.Collect(maps.Values(s.Sessions)), func(f sessionFacts) bool { return !f.Available }) {
 		s.Partial = append(s.Partial, "Session activity")

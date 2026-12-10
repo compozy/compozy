@@ -73,7 +73,11 @@ func (m *panelModel) integration() (string, []contracts.PanelBlock) {
 		blocks = append(blocks, matrix)
 	}
 	blocks = append(blocks, panel.BranchGraph(contracts.PanelBlock{
-		Title: "Landed changes", Subtitle: landedHelp, Branch: source.Run.Branch, Head: source.Git.Head, Commits: commits,
+		Title:    "Landed changes",
+		Subtitle: landedHelp,
+		Branch:   source.Run.Branch,
+		Head:     source.Git.Head,
+		Commits:  commits,
 	}, listBlock(integrationHistoryLabel, rows)))
 	return story, blocks
 }
@@ -172,7 +176,12 @@ func (m *panelModel) review() (string, []contracts.PanelBlock) {
 		blocks = append(blocks, m.noticeFor(reviewTab)...)
 	}
 	rich := panel.Findings(
-		contracts.PanelBlock{Title: "Reviewers and findings", Subtitle: findingsHelp, Actors: actors, Findings: findings},
+		contracts.PanelBlock{
+			Title:    "Reviewers and findings",
+			Subtitle: findingsHelp,
+			Actors:   actors,
+			Findings: findings,
+		},
 		listBlock("Findings", rows),
 	)
 	if len(findings) == 0 && !slices.ContainsFunc(m.source.Run.Reviewers, func(r reviewerRun) bool {
@@ -195,11 +204,12 @@ func (m *panelModel) reviewTrack(actors []contracts.PanelActor, activeRepair, op
 		reviewStatus = running
 	}
 	repairStatus, repairMeta := queued, ""
-	if activeRepair {
+	switch {
+	case activeRepair:
 		repairStatus = running
-	} else if len(reasons) > 0 && !openBlockers {
+	case len(reasons) > 0 && !openBlockers:
 		repairStatus = done
-	} else if reviewStatus == done && !openBlockers {
+	case reviewStatus == done && !openBlockers:
 		repairMeta = statusLabel(checkSkipped)
 	}
 	var loops []contracts.PanelLoop

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
 
@@ -88,7 +89,7 @@ func render(state, run string) (contracts.Panel, error) {
 	if err != nil {
 		return contracts.Panel{}, err
 	}
-	var facts speccycle.OfflineFacts
+	facts := speccycle.OfflineFacts{ReadAt: time.Date(2026, time.December, 10, 18, 9, 0, 0, time.UTC)}
 	if err := json.Unmarshal(raw, &facts); err != nil {
 		return contracts.Panel{}, err
 	}

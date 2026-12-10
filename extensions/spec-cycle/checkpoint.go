@@ -208,7 +208,7 @@ func (run *checkpoint) parseField(key, value string) {
 		if len(fields) == 2 {
 			run.Delivery, run.DeliveryHead = fields[0], strings.TrimPrefix(fields[1], "head ")
 		}
-	case "Reviewer":
+	case reviewerLabel:
 		run.parseReviewer(fields)
 	case "Repair":
 		run.parseRepair(fields)

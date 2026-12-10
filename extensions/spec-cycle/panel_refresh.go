@@ -208,7 +208,7 @@ func (p *provider) badgeCount(data *snapshot) int {
 		return blockers
 	}
 	head := data.Run.DeliveryHead
-	if head == "" || (data.Run.Delivery != "ready" && data.Run.Delivery != "local-ready") {
+	if head == "" || (data.Run.Delivery != "ready" && data.Run.Delivery != localDeliveryReady) {
 		return 0
 	}
 	entry := p.forge.last(data.forgeKey())

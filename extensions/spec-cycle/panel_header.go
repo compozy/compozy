@@ -42,7 +42,7 @@ func (m *panelModel) headerState() (string, string) {
 	case m.state == failed:
 		return "Stopped", "destructive"
 	case m.delivery.state == deliveryMerged:
-		return "Shipped", "success"
+		return "Shipped", successTone
 	case m.delivery.state == deliveryCIRed:
 		return "A check failed", "idle"
 	case m.delivery.ready:
@@ -60,7 +60,7 @@ func (m *panelModel) headerState() (string, string) {
 	case 5:
 		return "Shipping", neutralTone
 	}
-	return "Building", neutralTone
+	return buildingLabel, neutralTone
 }
 
 func (m *panelModel) progressFact() string {

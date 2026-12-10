@@ -21,6 +21,7 @@ const (
 	deliveryReviewBotsPending = "review-bots-pending"
 	deliveryVerifying         = "verifying"
 	deliveryAwaitingPush      = "awaiting-push"
+	localDeliveryReady        = "local-ready"
 )
 
 const forgeCheckCancelled = "CANCELLED" //nolint:misspell // GitHub's GraphQL enum spelling.
@@ -46,7 +47,7 @@ func assessDelivery(s *snapshot, landed, total int) deliveryView {
 		len(s.Git.Conflicts) == 0 && !openCheckpointOverlap(&s.Run) && !hasOutstandingWork(&s.Run)
 	if s.PR.State == "" {
 		result.state, result.story = deliveryNoForge, "Pull request status is unavailable."
-		if headReady && s.Run.Delivery == "local-ready" && s.Run.PR == 0 {
+		if headReady && s.Run.Delivery == localDeliveryReady && s.Run.PR == 0 {
 			result.ready, result.progress = true, 0.85
 			result.story = "Local checks and product journeys passed. Ready for you to merge the local branch."
 		}
@@ -237,7 +238,7 @@ func (m *panelModel) deliveryBlocks() (string, []contracts.PanelBlock) {
 				Items: d.checks,
 			}, checkList("Automated checks", d.checks)),
 		)
-	} else if m.source.Run.PR > 0 || m.source.Run.Delivery != "local-ready" {
+	} else if m.source.Run.PR > 0 || m.source.Run.Delivery != localDeliveryReady {
 		blocks = append(blocks, panel.Empty(contracts.PanelBlock{Title: "No checks yet"}))
 	}
 	var journeys []contracts.PanelItem
@@ -314,7 +315,7 @@ func (m *panelModel) mergedCard() contracts.PanelBlock {
 		body = "Automated checks: " + checkSummary(m.delivery.checks, "passed") + "."
 	}
 	return panel.Section(contracts.PanelBlock{
-		Tone: "success", Status: done, Label: "Shipped",
+		Tone: successTone, Status: done, Label: "Shipped",
 		Subtitle: fmt.Sprintf("Merged pull request #%d", m.source.Run.PR),
 		Blocks:   []contracts.PanelBlock{textBlock(body), tabLink(deliveryTab, "View delivery")},
 	})
