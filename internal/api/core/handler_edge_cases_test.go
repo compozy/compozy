@@ -1185,7 +1185,8 @@ func TestBaseHandlersListSessionsPageContract(t *testing.T) {
 			)
 			var payload contract.ErrorPayload
 			testutil.DecodeJSONResponse(t, response, &payload)
-			if response.Code != http.StatusInternalServerError || payload.Error != "internal server error" {
+			if response.Code != http.StatusInternalServerError ||
+				payload.Error != http.StatusText(http.StatusInternalServerError) {
 				t.Fatalf("%s: status=%d body=%s", route, response.Code, response.Body.String())
 			}
 		}

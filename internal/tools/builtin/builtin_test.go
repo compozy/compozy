@@ -151,23 +151,36 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		schema := compileNativeSchema(t, descriptor, descriptor.InputSchema, "input")
 		for _, tc := range []struct {
 			name, input string
-			valid       bool
+			matchesKind func(jsonschema.ErrorKind) bool
 		}{
-			{"accept the legacy agent selector", `{"agent":"reviewer"}`, true},
-			{"accept repeatable agents", `{"agents":["reviewer","coder"]}`, true},
-			{"reject both agent selectors", `{"agent":"","agents":["reviewer"]}`, false},
-			{"accept exact and provider-wide models", `{"model":["codex/*","claude/opus","openrouter/vendor/model"]}`, true},
-			{"reject a bare provider", `{"model":["codex"]}`, false},
-			{"reject a partial model wildcard", `{"model":["codex/gpt-*"]}`, false},
-			{"reject the aggregate project match parameter", `{"workspace":"ws-a","workspace_match":"is_not"}`, false},
+			{"Should accept the legacy agent selector", `{"agent":"reviewer"}`, nil},
+			{"Should accept repeatable agents", `{"agents":["reviewer","coder"]}`, nil},
+			{"Should reject both agent selectors", `{"agent":"","agents":["reviewer"]}`, validationErrorKindIsNot},
+			{"Should accept exact and provider-wide models", `{"model":["codex/*","claude/opus","openrouter/vendor/model"]}`, nil},
+			{"Should reject a bare provider", `{"model":["codex"]}`, validationErrorKindIsPattern},
+			{"Should reject a partial model wildcard", `{"model":["codex/gpt-*"]}`, validationErrorKindIsPattern},
+			{
+				"Should reject the aggregate project match parameter",
+				`{"workspace":"ws-a","workspace_match":"is_not"}`,
+				validationErrorKindIsAdditionalProperties,
+			},
 		} {
-			t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 				var input any
 				if err := json.Unmarshal([]byte(tc.input), &input); err != nil {
 					t.Fatal(err)
 				}
-				if err := schema.Validate(input); (err == nil) != tc.valid {
-					t.Fatalf("Validate(%s) = %v, valid = %t", tc.input, err, tc.valid)
+				err := schema.Validate(input)
+				if tc.matchesKind == nil {
+					if err != nil {
+						t.Fatalf("Validate(%s) = %v, want nil", tc.input, err)
+					}
+					return
+				}
+				validationErr, ok := errors.AsType[*jsonschema.ValidationError](err)
+				if !ok || !validationErrorContainsKind(validationErr, tc.matchesKind) {
+					t.Fatalf("Validate(%s) = %v, want the expected schema violation", tc.input, err)
 				}
 			})
 		}
@@ -2399,6 +2412,11 @@ func validationErrorKindIsRequired(errorKind jsonschema.ErrorKind) bool {
 
 func validationErrorKindIsMinLength(errorKind jsonschema.ErrorKind) bool {
 	_, ok := errorKind.(*jsonschemakind.MinLength)
+	return ok
+}
+
+func validationErrorKindIsPattern(errorKind jsonschema.ErrorKind) bool {
+	_, ok := errorKind.(*jsonschemakind.Pattern)
 	return ok
 }
 
