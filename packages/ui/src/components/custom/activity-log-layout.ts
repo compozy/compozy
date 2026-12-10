@@ -57,6 +57,8 @@ export function activityLaneX(lane: number): number {
 
 /**
  * Continuous fork-and-join rail layout ported from AffectUI `agent-activity-log-clean.tsx`.
+ * Entries without `thread` sit on the main rail (lane 0). A thread forks from the closest main
+ * entry above its first row and joins the first later main entry that lists it in `merges`.
  * Every side lane exits row `forkIdx` cleanly via a Bezier curve, carries vertically across
  * intermediate rows, and joins back into lane 0 at `joinIdx` with zero gaps or stubs.
  */
@@ -116,9 +118,13 @@ export function layoutActivityLog(entries: readonly ActivityLogEntry[]): Activit
     threadMeta.set(threadId, { lane, forkIdx, firstIdx, lastIdx, joinIdx });
   }
 
-  const mainIndices = entries.map((e, idx) => (e.thread ? -1 : idx)).filter(idx => idx >= 0);
-  const firstMain = mainIndices[0] ?? -1;
-  const lastMain = mainIndices[mainIndices.length - 1] ?? -1;
+  let firstMain = -1;
+  let lastMain = -1;
+  entries.forEach((entry, idx) => {
+    if (entry.thread) return;
+    if (firstMain < 0) firstMain = idx;
+    lastMain = idx;
+  });
 
   let maxLane = 0;
   const rows: PlacedActivityRow[] = entries.map((entry, idx) => {

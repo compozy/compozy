@@ -126,7 +126,7 @@ export const REVIEW_FINDINGS_OPEN: readonly FindingRecord[] = [
     repairStatus: "The conductor sent this back to Download endpoints for a fix · 5m ago",
     location: "internal/billing/export_routes.go:118",
     overlapKey: "internal/billing/export_routes.go:118",
-    specRef: "US-004 · ADR-001",
+    reference: "US-004 · ADR-001",
     timeLabel: "5m ago",
     evidence:
       "GET /billing/exports/exp_91a/download after 15m TTL returned HTTP 200 with 0 bytes because handler ignored ErrTokenExpired.",
@@ -142,7 +142,7 @@ export const REVIEW_FINDINGS_OPEN: readonly FindingRecord[] = [
     repairStatus: "The conductor sent this back to Download endpoints for a fix · 4m ago",
     location: "internal/billing/export_routes.go:118",
     overlapKey: "internal/billing/export_routes.go:118",
-    specRef: "US-004 · _tests.md",
+    reference: "US-004 · _tests.md",
     timeLabel: "4m ago",
     evidence:
       "Line 118 checks err != nil only for io.EOF; expired tokens skip audit.Emit(DownloadExpired) and fall through.",
@@ -158,7 +158,7 @@ export const REVIEW_FINDINGS_OPEN: readonly FindingRecord[] = [
     repairStatus: "The conductor sent this back to Background export queue for a fix · 11m ago",
     location: "internal/billing/export_runner.go:241",
     overlapKey: "internal/billing/export_runner.go:241",
-    specRef: "US-005",
+    reference: "US-005",
     timeLabel: "11m ago",
     evidence:
       "Audit insert ran outside the idempotency-key transaction; transient 504 triggered a second audit row.",
@@ -173,7 +173,7 @@ export const REVIEW_FINDINGS_OPEN: readonly FindingRecord[] = [
       "Fractional tax credits were rounded to two decimal places during round 1. Fixed and verified with four-decimal precision.",
     location: "internal/billing/parquet_writer.go:204",
     overlapKey: "internal/billing/parquet_writer.go:204",
-    specRef: "US-003 · OpenAPI",
+    reference: "US-003 · OpenAPI",
     timeLabel: "21m ago",
     evidence: "Fixed in round 2 (e91f4c2): schema now uses DECIMAL(18, 4) with regression test.",
   },
@@ -186,7 +186,7 @@ export const REVIEW_FINDINGS_OPEN: readonly FindingRecord[] = [
     summary:
       "Adding the workspace identifier alongside the export ID makes support lookups faster when someone accesses another workspace's export.",
     location: "internal/billing/export_perms.go:64",
-    specRef: "US-006",
+    reference: "US-006",
     timeLabel: "6m ago",
     evidence: "Improves support triage when operators debug cross-workspace export attempts.",
   },
@@ -199,7 +199,7 @@ export const REVIEW_FINDINGS_OPEN: readonly FindingRecord[] = [
     summary:
       "Deferred to a follow-up plan since this version covers uncompressed CSV and Parquet files.",
     location: "internal/billing/csv_writer.go:88",
-    specRef: "Out of scope for v1",
+    reference: "Out of scope for v1",
     timeLabel: "8m ago",
     evidence: "Deferred to follow-up spec; current spec requires uncompressed CSV and Parquet.",
   },
@@ -237,7 +237,7 @@ export const REVIEW_FINDINGS_VOLUME: readonly FindingRecord[] = [
     title,
     summary: "Spotted during the full review sweep across the 24-part enterprise export.",
     location: `internal/billing/export_part_${idx + 1}.go:${40 + idx * 12}`,
-    specRef: `US-00${(idx % 6) + 1}`,
+    reference: `US-00${(idx % 6) + 1}`,
     timeLabel: `${12 + idx}m ago`,
     evidence: "Observed during volume review sweep across 24 slices.",
   })),

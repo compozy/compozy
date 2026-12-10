@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 import { ArrowRight, Check } from "../../icons";
 import { cn } from "../../lib/utils";
-import { Button } from "../button";
+import { buttonVariants } from "../button-variants";
 import { StateGlyph } from "./state-glyph";
 
 export type RunTransitStatus = "running" | "waiting" | "done" | "failed";
@@ -14,6 +14,14 @@ export interface RunTransitEnd {
   code: string;
   /** Optional quiet sub-label underneath. */
   label?: string;
+}
+
+/** Read-only navigation target shown on the header row (for example a pull request page). */
+export interface RunTransitLink {
+  label: string;
+  href: string;
+  /** Opens the target in a new tab with `rel="noreferrer"`. */
+  external?: boolean;
 }
 
 export interface RunTransitProps {
@@ -26,19 +34,34 @@ export interface RunTransitProps {
   /** Progress from 0 to 1. */
   progress: number;
   status: RunTransitStatus;
-  /** Concise status pill between endpoints (for example `"Checks running"` or `"Merged"`). */
-  badge: string;
-  /** Optional button on the header row (for example `"Open PR"`). */
-  actionLabel?: string;
-  onAction?: () => void;
+  /** Concise status pill between endpoints. Defaults to a plain word for `status`. */
+  badge?: string;
+  /** Optional quiet caption under the bar (for example `"Updated 2m ago"`). */
+  meta?: string;
+  /** Optional navigation link on the header row. The component renders no mutating actions. */
+  link?: RunTransitLink;
   className?: string;
 }
 
 /**
  * Origin-to-destination progress bar ported from AffectUI `run-transit-clean.tsx` and
  * `decision-pipeline-clean.tsx`. Flat calm card surface (`bg-canvas-soft`), generous padding,
- * and semantic status strictly in one small glyph.
+ * and semantic status strictly in one small glyph. Read-only: `link` is the only control.
  */
+const STATUS_WORD: Record<RunTransitStatus, string> = {
+  running: "In progress",
+  waiting: "Waiting",
+  done: "Done",
+  failed: "Failed",
+};
+
+function RunTransitStatusMark({ status }: { status: RunTransitStatus }) {
+  if (status === "done") return <Check aria-hidden="true" className="size-3 text-fg-2" />;
+  if (status === "failed") return <StateGlyph size="sm" state="failed" still />;
+  if (status === "waiting") return <StateGlyph size="sm" state="attention" still />;
+  return <StateGlyph size="sm" state="running" />;
+}
+
 export function RunTransit({
   title = "Merge readiness",
   headerAccessory,
@@ -47,10 +70,11 @@ export function RunTransit({
   progress,
   status,
   badge,
-  actionLabel,
-  onAction,
+  meta,
+  link,
   className,
 }: RunTransitProps) {
+  const badgeText = badge ?? STATUS_WORD[status];
   const clamped =
     status === "done" ? 1 : Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
   const pct = Math.round(clamped * 100);
@@ -69,11 +93,17 @@ export function RunTransit({
           ) : null}
           {headerAccessory}
         </div>
-        {actionLabel && onAction ? (
-          <Button onClick={onAction} size="xs" type="button" variant="quiet">
-            <span>{actionLabel}</span>
+        {link ? (
+          <a
+            className={buttonVariants({ size: "xs", variant: "quiet" })}
+            data-slot="run-transit-link"
+            href={link.href}
+            rel={link.external ? "noreferrer" : undefined}
+            target={link.external ? "_blank" : undefined}
+          >
+            <span>{link.label}</span>
             <ArrowRight aria-hidden="true" className="size-3" />
-          </Button>
+          </a>
         ) : null}
       </div>
 
@@ -85,16 +115,8 @@ export function RunTransit({
           </div>
 
           <span className="inline-flex shrink-0 items-center gap-1.5 rounded-pill border border-line bg-canvas px-2.5 py-1 text-xs font-medium text-fg tabular-nums">
-            {status === "done" ? (
-              <Check aria-hidden="true" className="size-3 text-fg-2" />
-            ) : status === "failed" ? (
-              <StateGlyph size="sm" state="failed" still />
-            ) : status === "waiting" ? (
-              <StateGlyph size="sm" state="attention" still />
-            ) : (
-              <StateGlyph size="sm" state="running" />
-            )}
-            <span>{badge}</span>
+            <RunTransitStatusMark status={status} />
+            <span>{badgeText}</span>
           </span>
 
           <div className="flex min-w-0 flex-col gap-0.5 text-right">
@@ -104,7 +126,7 @@ export function RunTransit({
         </div>
 
         <div
-          aria-label={`${from.code} to ${to.code}: ${badge} (${pct}%)`}
+          aria-label={`${from.code} to ${to.code}: ${badgeText} (${pct}%)`}
           aria-valuemax={100}
           aria-valuemin={0}
           aria-valuenow={pct}
@@ -119,6 +141,8 @@ export function RunTransit({
             style={{ transform: `scaleX(${Math.max(clamped, clamped > 0 ? 0.04 : 0)})` }}
           />
         </div>
+
+        {meta ? <span className="text-xs text-subtle tabular-nums">{meta}</span> : null}
       </div>
     </section>
   );

@@ -7,7 +7,6 @@ import {
   HelpTip,
   MonoId,
   StateGlyph,
-  toast,
   type BranchGraphCommit,
   type ConflictMatrixColumn,
   type ConflictMatrixFile,
@@ -232,7 +231,7 @@ export function IntegrationScreen({ preset }: { preset: IntegrationPreset }) {
     authorAvatar: (
       <AgentAvatar
         appearance={{ avatar: "generated", seed: commit.sourceBranch ?? commit.id }}
-        label={commit.authorName}
+        label={commit.author ?? commit.title}
         quietIdle
         size={16}
         still
@@ -240,6 +239,10 @@ export function IntegrationScreen({ preset }: { preset: IntegrationPreset }) {
     ),
   }));
 
+  const matrixFiles = preset.files?.map(file => ({
+    ...file,
+    resolvedBy: resolved[file.path] ?? file.resolvedBy,
+  }));
   const overlap = findOverlappingFile(preset.files);
   const keptColumnId = overlap ? resolved[overlap.file.path] : undefined;
   const allResolved = Boolean(overlap && keptColumnId);
@@ -275,7 +278,7 @@ export function IntegrationScreen({ preset }: { preset: IntegrationPreset }) {
               {integrationStorySentence(preset.snapshot, preset.commits, overlap, allResolved)}
             </p>
 
-            {overlap && preset.columns && preset.files ? (
+            {overlap && preset.columns && matrixFiles ? (
               <div className="flex flex-col gap-5">
                 <ConductorConflictCard
                   columns={preset.columns}
@@ -285,7 +288,7 @@ export function IntegrationScreen({ preset }: { preset: IntegrationPreset }) {
                 />
                 <ConflictMatrix
                   columns={preset.columns}
-                  files={preset.files}
+                  files={matrixFiles}
                   headerAccessory={
                     <HelpTip label="About overlapping files">
                       Shows which parts touched the same files in parallel. Highlighted bars mark
@@ -293,7 +296,6 @@ export function IntegrationScreen({ preset }: { preset: IntegrationPreset }) {
                     </HelpTip>
                   }
                   hideFocusCard
-                  resolved={resolved}
                   title="Overlapping files"
                 />
               </div>
@@ -311,7 +313,6 @@ export function IntegrationScreen({ preset }: { preset: IntegrationPreset }) {
                 </HelpTip>
               }
               headSha={preset.snapshot.integrationHead}
-              onCopySha={sha => toast.success(`Copied ${sha}`)}
               title="Landed changes"
             />
 
@@ -345,11 +346,10 @@ export function IntegrationScreen({ preset }: { preset: IntegrationPreset }) {
                   ) : null}
                 </dl>
 
-                {!overlap && preset.columns && preset.files && preset.files.length > 0 ? (
+                {!overlap && preset.columns && matrixFiles && matrixFiles.length > 0 ? (
                   <ConflictMatrix
                     columns={preset.columns}
-                    files={preset.files}
-                    resolved={resolved}
+                    files={matrixFiles}
                     title="File overlap check"
                   />
                 ) : null}

@@ -84,12 +84,14 @@ export {
   type FindingDisposition,
   type FindingRecord,
   type FindingsActor,
+  type FindingsActorStatus,
   type FindingsPanelProps,
   type FindingSeverity,
 } from "../components/custom/findings-panel";
 export {
   RunTransit,
   type RunTransitEnd,
+  type RunTransitLink,
   type RunTransitProps,
   type RunTransitStatus,
 } from "../components/custom/run-transit";

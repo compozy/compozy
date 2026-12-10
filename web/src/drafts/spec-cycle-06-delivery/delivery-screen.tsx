@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { ChecksTrack, Disclosure, Empty, HelpTip, MonoId, RunTransit, toast } from "@compozy/ui";
+import { ChecksTrack, Disclosure, Empty, HelpTip, MonoId, RunTransit } from "@compozy/ui";
 import { GitPullRequest } from "@compozy/ui/icons";
 
 import type { DeliveryDataset } from "../spec-cycle-shared/fixtures/delivery";
@@ -119,7 +119,6 @@ export function DeliveryScreen({ preset }: { preset: DeliveryPreset }) {
             ) : (
               <>
                 <RunTransit
-                  actionLabel={delivery.prNumber ? `Open #${delivery.prNumber}` : undefined}
                   badge={isMerged ? "Merged" : delivery.transitBadge}
                   from={{ code: delivery.fromCode, label: delivery.fromLabel }}
                   headerAccessory={
@@ -128,9 +127,12 @@ export function DeliveryScreen({ preset }: { preset: DeliveryPreset }) {
                       checks, reviews, and product journeys pass.
                     </HelpTip>
                   }
-                  onAction={
+                  link={
                     delivery.prNumber
-                      ? () => toast(`Opened pull request #${delivery.prNumber}.`)
+                      ? {
+                          label: `Open #${delivery.prNumber}`,
+                          href: `#pull-request-${delivery.prNumber}`,
+                        }
                       : undefined
                   }
                   progress={isMerged ? 1 : delivery.transitProgress}

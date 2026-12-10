@@ -8,26 +8,31 @@ export interface BranchGraphCommit {
   sha?: string;
   /** Source branch head SHA before squash (for example `"77a4d2c"`). */
   sourceSha?: string;
-  /** Commit ID on the integration line that this slice branch forked from. */
+  /** Commit ID on the main line that this side branch forked from. */
   baseCommitId?: string;
   /** Optional commit ID that this branch conflicts with during squash. */
   conflictsWithId?: string;
-  /** Short slice or tag label (for example `"S4"`). */
+  /** Short tag label (for example `"S4"` or `"v1.2"`). */
   tag?: string;
-  /** Full trailer string (for example `"Spec-Slice: billing-export/S4"`). */
+  /** Full commit trailer (for example `"Co-authored-by: Ada"`). */
   trailer?: string;
-  /** Branch name that squashed into the main line (for example `"s4-api"`). */
+  /** Branch name that squashed into the main line (for example `"feat/api"`). */
   sourceBranch?: string;
   title: string;
-  authorName: string;
+  /** Plain author name, shown with the technical facts of the expanded commit. */
+  author?: string;
+  /** Optional 16 px avatar shown before `author`. */
   authorAvatar?: ReactNode;
   status: BranchCommitStatus;
   /** Formatted pinned relative time (for example `"8m ago"`). */
   timeLabel?: string;
+  /** Changed file count, with optional added and removed line counts. */
   files?: number;
   added?: number;
   removed?: number;
+  /** Technical note about the overlap with `conflictsWithId`, shown when expanded. */
   conflictSummary?: string;
+  /** Plain-language explanation shown first when expanded. */
   detail?: string;
 }
 
@@ -82,8 +87,8 @@ export function laneX(lane: number): number {
 
 /**
  * Computes a multi-lane fork-and-squash branch graph layout for newest-first commits.
- * Lane 0 is the integration spine (`feat/billing-export`); each slice branch receives its own
- * 18 px column forking out of `baseCommitId` and squashing back into lane 0.
+ * Lane 0 is the main line; each side branch receives its own 18 px column forking out of
+ * `baseCommitId` and squashing back into lane 0. At most 3 side lanes are drawn.
  */
 export function layoutBranchCommits(
   commits: readonly BranchGraphCommit[],

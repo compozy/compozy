@@ -145,7 +145,11 @@ export function BranchRowGutter({
   };
 
   return (
-    <div className="flex shrink-0 flex-col self-stretch" style={{ width: gutterWidth }}>
+    <div
+      aria-hidden="true"
+      className="flex shrink-0 flex-col self-stretch"
+      style={{ width: gutterWidth }}
+    >
       <div className="relative shrink-0" style={{ height: BRANCH_TOP_H }}>
         <svg
           aria-hidden="true"

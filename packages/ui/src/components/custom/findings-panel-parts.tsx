@@ -1,47 +1,19 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { KeyboardEvent } from "react";
 
 import { Check, ChevronRight } from "../../icons";
 import { cn } from "../../lib/utils";
 import { Disclosure } from "./disclosure";
+import {
+  agreementLabel,
+  type FindingDisposition,
+  type FindingRecord,
+  type FindingsActor,
+  type FindingSeverity,
+} from "./findings-panel-model";
 import { MonoId } from "./mono-id";
 import { StateGlyph } from "./state-glyph";
-
-export type FindingSeverity = "blocker" | "nit" | "deferred";
-export type FindingDisposition = "open" | "sent_back" | "fixed" | "verified";
-
-export interface FindingsActor {
-  id: string;
-  name: string;
-  role?: string;
-  avatar?: ReactNode;
-  step?: string;
-  done: number;
-  total: number;
-  status: "running" | "done" | "failed";
-}
-
-export interface FindingRecord {
-  id: string;
-  actorId: string;
-  severity: FindingSeverity;
-  disposition: FindingDisposition;
-  /** Plain-language title shown on the collapsed finding row. */
-  title: string;
-  /** Plain-language explanation shown first when expanded. */
-  summary?: string;
-  /** Optional read-only status line describing autonomous conductor repair progress. */
-  repairStatus?: string;
-  /** File and line span (shown inside collapsed `Technical details`). */
-  location?: string;
-  /** Normalized overlap key shared when multiple reviewers flag the same `file:line`. */
-  overlapKey?: string;
-  /** Technical HTTP/code evidence (shown inside collapsed `Technical details`). */
-  evidence?: string;
-  specRef?: string;
-  timeLabel?: string;
-}
 
 const DISPOSITION_LABEL: Record<FindingDisposition, string> = {
   open: "Open",
@@ -126,8 +98,8 @@ export function FindingActorRow({
 
 /**
  * Calm read-only finding row (>= 44 px): plain title and one quiet meta line on the surface.
- * Expanding shows: 1) plain explanation, 2) conductor repair status when applicable, and
- * 3) collapsed `Technical details` holding HTTP/code evidence, `file:line`, and spec references.
+ * Expanding shows: 1) plain explanation, 2) the repair status when present, and
+ * 3) collapsed `Technical details` holding evidence, the location and the reference.
  */
 export function FindingItemRow({
   finding,
@@ -145,15 +117,15 @@ export function FindingItemRow({
   agreedCount: number;
   showRedGlyph: boolean;
   expanded: boolean;
-  tabIndex: number;
+  tabIndex: 0 | -1;
   buttonRef: (el: HTMLButtonElement | null) => void;
   onToggle: () => void;
-  onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
   const isSettled = finding.disposition === "verified" || finding.disposition === "fixed";
   const plainExplanation = finding.summary ?? finding.evidence;
   const technicalEvidence = finding.summary ? finding.evidence : undefined;
-  const hasTechnical = Boolean(technicalEvidence || finding.location || finding.specRef);
+  const hasTechnical = Boolean(technicalEvidence || finding.location || finding.reference);
 
   return (
     <li className="flex flex-col" data-finding-id={finding.id}>
@@ -195,7 +167,7 @@ export function FindingItemRow({
             </span>
             {agreedCount > 1 ? (
               <span className="mt-0.5 shrink-0 whitespace-nowrap rounded-xs bg-surface-2 px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
-                Both agree
+                {agreementLabel(agreedCount)}
               </span>
             ) : null}
           </span>
@@ -232,7 +204,7 @@ export function FindingItemRow({
 
           {finding.repairStatus && !isSettled ? (
             <div className="flex items-center gap-2 text-xs text-fg-2">
-              <StateGlyph aria-hidden="true" size="sm" state="running" />
+              <StateGlyph size="sm" state="running" />
               <span>{finding.repairStatus}</span>
             </div>
           ) : null}
@@ -253,9 +225,9 @@ export function FindingItemRow({
                       value={finding.location}
                     />
                   ) : null}
-                  {finding.specRef ? (
+                  {finding.reference ? (
                     <span>
-                      Ref <MonoId className="text-fg-2" preserveCase value={finding.specRef} />
+                      Ref <MonoId className="text-fg-2" preserveCase value={finding.reference} />
                     </span>
                   ) : null}
                   {finding.timeLabel ? <span className="ml-auto">{finding.timeLabel}</span> : null}

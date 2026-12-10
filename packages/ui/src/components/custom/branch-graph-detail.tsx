@@ -1,12 +1,56 @@
 "use client";
 
-import { useState } from "react";
-
-import { Check, Copy, GitMerge } from "../../icons";
-import { Button } from "../button";
-import { MonoId } from "./mono-id";
+import { GitMerge } from "../../icons";
 import { VerticalRailsSvg } from "./branch-graph-gutter";
 import type { ActiveLaneSegment, BranchGraphCommit } from "./branch-graph-rail";
+import { MonoId } from "./mono-id";
+
+function changeSizeText(commit: BranchGraphCommit): string | null {
+  if (commit.files === undefined) return null;
+  const files = `${commit.files} ${commit.files === 1 ? "file" : "files"}`;
+  if (commit.added === undefined || commit.removed === undefined) return files;
+  return `${files} (+${commit.added} -${commit.removed})`;
+}
+
+/** Technical facts of one commit: tag, source branch, SHA pair, size, author and trailer. */
+function CommitFacts({ commit }: { commit: BranchGraphCommit }) {
+  const sizeText = changeSizeText(commit);
+  return (
+    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-xs">
+      {commit.tag ? (
+        <MonoId
+          className="rounded-xs bg-surface-2 px-1.5 py-0.5 font-medium text-fg-strong"
+          preserveCase
+          value={commit.tag}
+        />
+      ) : null}
+      {commit.sourceBranch ? (
+        <span className="inline-flex items-center gap-1">
+          <GitMerge aria-hidden="true" className="size-3 text-subtle" />
+          <MonoId className="text-fg" value={commit.sourceBranch} />
+        </span>
+      ) : null}
+      {commit.sha ? (
+        <span className="inline-flex items-center gap-1 font-mono text-subtle">
+          {commit.sourceSha ? (
+            <>
+              <MonoId value={commit.sourceSha} />
+              <span aria-hidden="true">→</span>
+            </>
+          ) : null}
+          <MonoId className="text-fg" copy copyLabel="Copy commit" value={commit.sha} />
+        </span>
+      ) : null}
+      {sizeText ? <span className="tabular-nums">{sizeText}</span> : null}
+      {commit.author ? (
+        <span className="inline-flex items-center gap-1.5 text-subtle">
+          {commit.authorAvatar}
+          {commit.author}
+        </span>
+      ) : null}
+    </div>
+  );
+}
 
 export function CommitExpandedDetail({
   commit,
@@ -14,22 +58,13 @@ export function CommitExpandedDetail({
   mainBelow,
   lanesBelow,
   highlightedId,
-  onCopySha,
 }: {
   commit: BranchGraphCommit;
   gutterWidth: number;
   mainBelow: "solid" | "dashed" | "none";
   lanesBelow: readonly ActiveLaneSegment[];
   highlightedId: string | null;
-  onCopySha?: (sha: string) => void;
 }) {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = (sha: string) => {
-    setCopied(true);
-    onCopySha?.(sha);
-  };
-
   return (
     <div className="relative flex" data-slot="branch-graph-detail">
       <div className="relative shrink-0 self-stretch" style={{ width: gutterWidth }}>
@@ -52,64 +87,14 @@ export function CommitExpandedDetail({
           </p>
         ) : null}
 
-        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-xs">
-          {commit.tag ? (
-            <MonoId
-              className="rounded-xs bg-surface-2 px-1.5 py-0.5 font-medium text-fg-strong"
-              preserveCase
-              value={commit.tag}
-            />
-          ) : null}
-          {commit.sourceBranch ? (
-            <span className="inline-flex items-center gap-1">
-              <GitMerge aria-hidden="true" className="size-3 text-subtle" />
-              <MonoId className="text-fg" value={commit.sourceBranch} />
-            </span>
-          ) : null}
-          {commit.sourceSha && commit.sha ? (
-            <span className="inline-flex items-center gap-1 font-mono text-subtle">
-              <MonoId value={commit.sourceSha} />
-              <span aria-hidden="true">→</span>
-              <MonoId className="text-fg" value={commit.sha} />
-            </span>
-          ) : null}
-          {commit.files !== undefined ? (
-            <span className="tabular-nums">
-              {commit.files} {commit.files === 1 ? "file" : "files"}
-              {commit.added !== undefined && commit.removed !== undefined
-                ? ` (+${commit.added} -${commit.removed})`
-                : ""}
-            </span>
-          ) : null}
-        </div>
+        <CommitFacts commit={commit} />
 
-        {commit.trailer || commit.sha ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-            {commit.trailer ? (
-              <MonoId
-                className="rounded-xs bg-surface-2 px-1.5 py-0.5 text-xs text-fg-2"
-                preserveCase
-                value={commit.trailer}
-              />
-            ) : (
-              <span />
-            )}
-            {commit.sha ? (
-              <Button
-                onClick={() => handleCopy(commit.sha!)}
-                size="xs"
-                type="button"
-                variant="quiet"
-              >
-                {copied ? (
-                  <Check aria-hidden="true" className="size-3" />
-                ) : (
-                  <Copy aria-hidden="true" className="size-3" />
-                )}
-                {copied ? "Copied" : "Copy commit"}
-              </Button>
-            ) : null}
-          </div>
+        {commit.trailer ? (
+          <MonoId
+            className="self-start rounded-xs bg-surface-2 px-1.5 py-0.5 text-xs text-fg-2"
+            preserveCase
+            value={commit.trailer}
+          />
         ) : null}
       </div>
     </div>
