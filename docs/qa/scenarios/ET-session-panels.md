@@ -122,4 +122,12 @@ form and a block type that the host does not draw.
     Verify the remote item shows a placeholder and makes no network request,
     and the missing asset shows the failure plate with Retry.
 
+13. Close a project session's panel and turn on **All projects**. Open the
+    session there, then open, close and reopen the panel. Verify the content
+    and selected tab return while **All projects** stays active. Repeat after
+    opening a session from a different project. Verify the daemon still
+    rejects a panel-open request that supplies a token issued for another
+    workspace or profile. When a formerly valid token has rotated, verify the
+    next panel open obtains fresh proof and succeeds without a manual retry.
+
 The integrated Swarm journey runs with S26.

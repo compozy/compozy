@@ -146,6 +146,7 @@ export function useDesktopChrome(
     projection: manager.projectionAtom,
     manager,
     coordinator: new RoutingCoordinator(manager, bridge.port, entries),
+    attachmentTokenFor: (workspaceId, profile) => manager.attachmentTokenFor(workspaceId, profile),
   }));
   // Every history change reaches the ledger as it happens, before the router reports its route.
   useEffect(() => connectRouterEntries(router, bridge, entries), [router, bridge, entries]);

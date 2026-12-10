@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import type { Locator, Page } from "@playwright/test";
 
 import { reloadDaemonServedPage } from "../fixtures/navigation";
+import { setGlobalScope } from "../fixtures/os-navigation";
 import type { BrowserRuntime, RuntimePaths, WorkspacePayload } from "../fixtures/runtime";
 import { runBrowserRuntimeCLIJSON } from "../fixtures/scenario-contracts";
 import { sessionClarifySelectors } from "../fixtures/selectors";
@@ -20,7 +21,8 @@ import { ensureProjectWorkspace } from "../fixtures/workspace";
 // region with Review. Review and the panel exclude each other without changing Review's diff mode.
 // The panel's size and root tab are per session: a second window and a reload show the same
 // state. A stopped extension process turns the panel into a crash band with Retry, and the
-// transcript still takes a prompt (E2E-004).
+// transcript still takes a prompt (E2E-004). All projects can reopen the panel, with the daemon
+// still rejecting an attachment issued for the global desktop as proof for the panel's project.
 // Owner: session window right region + panel host against a real daemon and a real Go extension.
 // Block rendering, store reducers and reconnect timing are owned by the Vitest suites.
 // Use the blank page fixture: the seeder restarts the daemon, so loading the app before seeding
@@ -484,6 +486,48 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
       expect((await storedRegion(page, sessionId))?.sizes.extension[panelId]).toBe(
         stored?.sizes.extension[panelId]
       );
+    });
+
+    await test.step("the project panel reopens from the All projects desktop", async () => {
+      await second.getByTestId(`session-panel-toggle-${panelId}`).click();
+      const globalRegistration = page.waitForResponse(
+        response =>
+          new URL(response.url()).pathname === "/api/workspaces/global/window-manager/clients" &&
+          response.request().method() === "POST" &&
+          response.status() === 201
+      );
+      await setGlobalScope(page, true);
+      const { attachment_token: globalToken } = await (await globalRegistration).json();
+      const wrongScope = await page.request.post(
+        runtime.url(`/api/workspaces/${workspace.id}/sessions/${sessionId}/panels/${panelId}/open`),
+        { data: { attachment_token: globalToken } }
+      );
+      expect(wrongScope.status()).toBe(401);
+      expect(await wrongScope.json()).toMatchObject({
+        error: { code: "attachment_token_invalid" },
+      });
+
+      await page.getByRole("menuitem", { name: "Session", exact: true }).click();
+      await page.getByTestId("os-menubar-command-shell.sessions.toggle").click();
+      const catalog = page.getByTestId("os-sessions-modal");
+      await catalog.getByTestId(`os-sessions-modal-session-${sessionId}`).first().click();
+      await expect(catalog).toBeHidden();
+      const globalToggle = page.getByTestId(`session-panel-toggle-${panelId}`);
+      const globalSlot = page.getByTestId("session-extension-panel-slot");
+      await globalToggle.click();
+      await expect(globalSlot.getByText("Details body")).toBeVisible();
+      await globalToggle.click();
+      await expect(globalSlot).toHaveCount(0);
+      await globalToggle.click();
+      await expect(globalSlot.getByText("Details body")).toBeVisible();
+      await expect(page.getByTestId("os-global-scope-toggle")).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+
+      await setGlobalScope(page, false);
+      await activateWindow(page, "e2e-panel-second");
+      await expectPanelOnDetails(second, share);
     });
 
     await test.step("a stopped extension process shows the crash band with Retry", async () => {

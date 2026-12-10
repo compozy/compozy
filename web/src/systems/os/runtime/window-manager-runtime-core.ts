@@ -197,6 +197,13 @@ export abstract class WindowManagerRuntimeCore {
     this.publish();
   }
 
+  attachmentTokenFor(workspaceId: string, profile: string): string | null {
+    if (this.binding?.workspaceId !== workspaceId || this.binding.profileId !== profile) {
+      return null;
+    }
+    return this.clientAttachmentToken;
+  }
+
   setClient(client: WindowManagerClientView | WindowManagerRegisteredClientView | null): void {
     // Neither held nor adopted outside the binding; a registration is never held, and one that
     // ends or starts drops what was held for the last.

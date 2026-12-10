@@ -7,13 +7,14 @@ import type { PanelBlockHost } from "../contexts/panel-block-context";
 import { FEED_RANGE_PAGE } from "../lib/panel-feed";
 import { PANEL_TAB_SELECT_HANDLER } from "../lib/panel-session";
 import type { PanelDescriptor, PanelTab, PanelTree } from "../types";
+import type { AcquirePanelAttachment } from "./use-panel-connection";
 import { usePanelFocusTab } from "./use-panel-focus-tab";
 import { usePanelHostSession } from "./use-panel-host-session";
 
 export interface PanelHostViewInput {
   scope: PanelScope;
   descriptor: PanelDescriptor;
-  attachmentToken: string;
+  acquireAttachment: AcquirePanelAttachment;
   activeTab?: string;
   onSelectTab: (tab: string) => void;
   eventSourceFactory?: (url: string) => StreamEventSource;
@@ -49,7 +50,7 @@ function focusFeedOf(tree: PanelTree | undefined, currentTab: PanelTab | undefin
 export function usePanelHostView({
   scope,
   descriptor,
-  attachmentToken,
+  acquireAttachment,
   activeTab,
   onSelectTab,
   eventSourceFactory,
@@ -61,7 +62,7 @@ export function usePanelHostView({
   const { connection, actions } = usePanelHostSession({
     scope,
     panelId: descriptor.id,
-    attachmentToken,
+    acquireAttachment,
     blocks,
     eventSourceFactory,
     healthy: descriptor.healthy,

@@ -153,7 +153,7 @@ export async function unregisterWindowManagerClient(
 ): Promise<void> {
   const response = await daemonFetch(
     `${apiBaseUrl}${managerUrl(workspaceId, profile, `/clients/${encodeURIComponent(clientId)}`)}`,
-    { method: "DELETE", signal }
+    { method: "DELETE", signal, keepalive: true }
   );
   if (response.status === 204) return;
   await requireSuccess(response, workspaceId);

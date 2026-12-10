@@ -8,6 +8,7 @@ import { SessionPanelHost } from "../components/session-panel-host";
 import { sessionPanelsOptions } from "../lib/query-options";
 import { PANEL_ATTENTION_TONE, type PanelDescriptor } from "../types";
 import { sessionRightRegionStore } from "../stores/right-region-store";
+import type { AcquirePanelAttachment } from "./use-panel-connection";
 import { useSessionRightRegion } from "./use-session-right-region";
 
 /** The toggle tooltip of a panel whose extension does not run now. */
@@ -19,8 +20,7 @@ export interface SessionPanelsHostInput {
   profile?: string;
   /** Panels need a local session with a project; other windows show none. */
   enabled: boolean;
-  /** This window's client attachment token; panel opens and events present it. */
-  attachmentToken: string;
+  acquireAttachment: AcquirePanelAttachment;
   /** The effective `session.panel.toggle` chord, for the toggle tooltips. */
   shortcut?: string;
 }
@@ -99,7 +99,7 @@ export function useSessionPanelsHost(input: SessionPanelsHostInput): SessionPane
           content: (
             <SessionPanelHost
               activeTab={region.value.tabs[open.id]}
-              attachmentToken={input.attachmentToken}
+              acquireAttachment={input.acquireAttachment}
               descriptor={open}
               key={open.id}
               onClose={() => region.close("extension", open.id)}
