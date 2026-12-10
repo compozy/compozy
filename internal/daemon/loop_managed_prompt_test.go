@@ -110,13 +110,12 @@ func managedGoalProjectionFixture() (looppkg.ActionSessionBinding, looppkg.Actio
 	return binding, request
 }
 
-// Invariant: goal_report availability follows Goal prompt state, so the epoch advances exactly once
-// per prompt transition (bind, settle, cancellation) and never while the prompt stays bound.
+// Invariant: preparation does not invalidate before claim; settlement and cancellation invalidate.
 // Owner: daemon managed Goal binder; canonical managed prompt suite.
 func TestLoopManagedPromptShouldInvalidateGoalToolProjection(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should advance the epoch before waking the queue on prompt bind", func(t *testing.T) {
+	t.Run("Should wake the queue without invalidating before claim", func(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t)
@@ -148,11 +147,8 @@ func TestLoopManagedPromptShouldInvalidateGoalToolProjection(t *testing.T) {
 				prompts.prepareRequest.QueueEntryID,
 			)
 		}
-		if invalidations != 1 {
-			t.Fatalf("projection invalidations = %d, want 1", invalidations)
-		}
-		if epochAtNotify != 1 {
-			t.Fatalf("epoch at managed-input wake = %d, want the advance to land first", epochAtNotify)
+		if invalidations != 0 || epochAtNotify != 0 {
+			t.Fatalf("invalidations = %d, epoch at wake = %d, want neither before claim", invalidations, epochAtNotify)
 		}
 		if inputs.notified != binding.SessionID {
 			t.Fatalf("notified session = %q, want %q", inputs.notified, binding.SessionID)

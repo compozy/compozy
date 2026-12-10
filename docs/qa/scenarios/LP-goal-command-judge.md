@@ -89,13 +89,10 @@ owns durable binding creation/retry. These checks do not establish live-provider
 
 ### Callable Goal tools inside the bound prompt
 
-2026-12-09 impact: the bound catalog-origin Goal session already recorded `compozy__goal_report` on
-turn 1, but other providers reported the tool as listed yet not callable because the session
-projection stayed on its session-start epoch. The managed binder now advances the tool projection
-epoch at prompt bind (before the managed-input wake), settle, and cancellation, so the callable list
-matches `compozy tool info` for both `compozy__goal_report` and `compozy__goal_get`.
+2026-12-09 impact: some providers reported `compozy__goal_report` as listed but not callable
+on the first Goal turn. The work-prompt claim now invalidates the projection after the durable claim
+and before provider submission; settlement and cancellation invalidate it again. `compozy__goal_get`
+remains visible until the Goal is cleared.
 
-Unit evidence: `TestLoopManagedPromptShouldInvalidateGoalToolProjection` covers the three
-transitions and their ordering, and `TestGoalToolProjectionShouldFollowBoundGoalPrompt` covers the
-projection matrix. A live provider walk of the first Goal turn with the `compozy__loops` toolset is
-still pending.
+Regression coverage checks the durable queued-to-prompting transition and the lifecycle invalidation
+ordering. A live provider walk with the `compozy__loops` toolset remains pending for this head.

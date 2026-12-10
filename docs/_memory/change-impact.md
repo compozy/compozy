@@ -1,20 +1,8 @@
-## Goal tool projection follows the bound prompt
+## Goal tool projection follows the active prompt
 
-- **Native tools and hosted MCP.** `compozy__goal_report` and `compozy__goal_get` now enter the
-  session's callable tool projection while a Goal prompt is bound and leave it when that prompt
-  settles or is cancelled. The managed Goal binder advances the daemon tool projection epoch inside
-  the prompt bind (after the prompt is durable, before the managed-input wake), on settle, and after
-  a cancellation drains the lease. Binding transitions keep advancing it in the Goal runtime
-  decorator. `compozy tool list` and `compozy tool info` are unchanged; the fix makes the hosted
-  callable list agree with them. No `compozy__*` ID, tool input, or report contract changes.
-- **Extensibility, config, and isolation.** No hook, extension SDK, config key, route, DTO, or
-  SQLite shape changes. Goal availability stays fail-closed: without a live bound prompt both tools
-  remain `goal_not_active`, and the report target still validates workspace, Run, prompt, control,
-  and binding identity before recording.
-- **Web, docs, official skill, and QA.** No Web change. `packages/site/content/docs/loops/goals.mdx`
-  and `skills/compozy/references/loops.md` state that the callable projection follows the prompt
-  bind, settle, and cancellation; `LP-goal-command-judge` gains the QA impact note and its live
-  rewalk remains pending.
+- **Native tools and hosted MCP.** The Goal work prompt claim invalidates the callable projection after the durable claim and before provider submission. Settlement and cancellation invalidate it again. `compozy__goal_report` is prompt-scoped; `compozy__goal_get` remains available while the Goal is visible until clear.
+- **Compatibility and isolation.** No schema, route, DTO, config key, hook, extension SDK, or native tool ID changes. Report calls still validate workspace, Run, prompt, control, and binding identity.
+- **Web, docs, official skill, and QA.** No Web change. The site and official skill describe the report tool lifecycle. `LP-goal-command-judge` records the live provider walk status.
 
 ## Loop execution substrate and Tasks removal (v0.9.0; `.compozy/tasks/loop-substrate/_spec.md`)
 

@@ -551,6 +551,27 @@ func TestReadManagedGoalPromptOutputShouldIgnoreOnlyCorrelatedAuxiliaryEvents(t 
 	})
 }
 
+func TestLoopGoalManagedLifecycleShouldInvalidateAfterClaim(t *testing.T) {
+	t.Run("Should invalidate after claim and before returning submission", func(t *testing.T) {
+		t.Parallel()
+		s, owner := newManagedLifecycleClaimStore()
+		s.claimed = goalpkg.ClaimedPrompt{Checkpoint: goalpkg.Checkpoint{Phase: "prompting"}, DispatchToken: "token"}
+		invalidations := 0
+		lifecycle := &loopGoalManagedInputLifecycle{store: s, now: time.Now, binder: &loopActionSessionBinder{
+			goalToolsChanged: func() {
+				if s.claimCalls != 1 || s.checkpoint.Phase != "prompting" {
+					t.Fatalf("claim calls = %d, phase = %q at invalidation", s.claimCalls, s.checkpoint.Phase)
+				}
+				invalidations++
+			},
+		}}
+		_, err := lifecycle.BeginSubmission(t.Context(), session.ManagedInputClaim{Owner: owner})
+		if err != nil || invalidations != 1 {
+			t.Fatalf("submission error=%v invalidations=%d", err, invalidations)
+		}
+	})
+}
+
 func TestLoopGoalManagedLifecycleShouldClassifyClaimCommitEvidence(t *testing.T) {
 	t.Run("Should defer a queued ticket before claim when preceding input registered a wait", func(t *testing.T) {
 		t.Parallel()
@@ -932,6 +953,9 @@ func (s *managedLifecycleClaimStore) ClaimPreparedWorkPrompt(
 	goalpkg.ClaimPreparedWorkPromptRequest,
 ) (goalpkg.ClaimedPrompt, error) {
 	s.claimCalls++
+	if s.claimErr == nil {
+		s.checkpoint.Phase = "prompting"
+	}
 	return s.claimed, s.claimErr
 }
 

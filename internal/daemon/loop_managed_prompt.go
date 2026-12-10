@@ -71,9 +71,6 @@ func (b *loopActionSessionBinder) PrepareActionPrompt(
 		rollbackReporter()
 		return looppkg.ActionPromptTicket{}, err
 	}
-	// Advance before waking the queue: the provider may read its callable tool list as soon as the
-	// notification lands, and the Goal prompt must already be part of that projection.
-	b.notifyGoalToolsChanged()
 	b.managedInputs.NotifyManagedInputReady(binding.SessionID)
 	return looppkg.ActionPromptTicket{
 		QueueEntryID: ticket.QueueEntryID,

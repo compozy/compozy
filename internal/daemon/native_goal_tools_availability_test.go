@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"testing"
+	"time"
 
 	core "github.com/compozy/compozy/internal/api/core"
 	looppkg "github.com/compozy/compozy/internal/loop"
@@ -12,18 +13,21 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
-// Invariant: the session tool projection exposes goal_report and goal_get exactly while a Goal
-// prompt is bound. The decision is cached per projection epoch, so the transition appears once the
-// epoch advances and never from a per-turn refresh. Owner: daemon native Goal availability.
+// Invariant: report follows the active prompt while goal_get remains visible until clear.
+// Owner: daemon native Goal availability.
 func TestGoalToolProjectionShouldFollowBoundGoalPrompt(t *testing.T) {
 	t.Parallel()
 
 	const (
-		workspaceID = "ws-goal-projection"
-		sessionID   = "sess-goal-projection"
+		workspaceID = "workspace-claim"
+		sessionID   = "session-claim"
 	)
 	epoch := mcppkg.NewProjectionEpoch()
-	bound := false
+	claimStore, owner := newManagedLifecycleClaimStore()
+	claimStore.claimed = goalpkg.ClaimedPrompt{Checkpoint: goalpkg.Checkpoint{Phase: "prompting"}, DispatchToken: "token"}
+	lifecycle := &loopGoalManagedInputLifecycle{store: claimStore, now: time.Now, binder: &loopActionSessionBinder{
+		goalToolsChanged: func() { epoch.Advance() },
+	}}
 	loopService := &nativeLoopServiceStub{
 		findGoalReportTargetFn: func(
 			_ context.Context,
@@ -34,12 +38,9 @@ func TestGoalToolProjectionShouldFollowBoundGoalPrompt(t *testing.T) {
 				t.Fatalf("report target scope = %s/%s, want %s/%s",
 					gotWorkspace, gotSession, workspaceID, sessionID)
 			}
-			return goalpkg.ToolReportTarget{PromptID: "prompt-goal-projection"}, bound, nil
+			return goalpkg.ToolReportTarget{PromptID: "prompt-goal-projection"}, claimStore.checkpoint.Phase == "prompting", nil
 		},
 		getSessionGoalFn: func(context.Context, string, string) (*session.GoalSnapshot, error) {
-			if !bound {
-				return nil, nil
-			}
 			return &session.GoalSnapshot{}, nil
 		},
 	}
@@ -66,34 +67,35 @@ func TestGoalToolProjectionShouldFollowBoundGoalPrompt(t *testing.T) {
 		}
 		return views
 	}
-	requireGoalTools := func(label string, want bool) {
+	requireGoalTools := func(label string, report bool) {
 		t.Helper()
 		views := list(label)
 		for _, id := range []toolspkg.ToolID{
 			toolspkg.ToolIDGoalGet,
 			toolspkg.ToolIDGoalReport,
 		} {
+			want := id == toolspkg.ToolIDGoalGet || report
 			if got := nativeToolViewByID(views, id) != nil; got != want {
 				t.Fatalf("%s projection contains %s = %t, want %t", label, id, got, want)
 			}
 		}
 	}
 
-	// Each phase advances the epoch first so the projection observes the transition that the binder
-	// owns; an unchanged epoch keeps serving the cached decision.
+	// A visible Goal survives prompt settlement; only report availability follows the claim.
 	requireGoalTools("without a bound prompt", false)
 	if decision := goalReportAvailabilityForTest(t, registry, scope); decision.Available {
 		t.Fatalf("goal_report availability outside the prompt = %#v, want unavailable", decision)
 	}
 
-	bound = true
-	epoch.Advance()
+	if _, err := lifecycle.BeginSubmission(t.Context(), session.ManagedInputClaim{Owner: owner}); err != nil {
+		t.Fatalf("BeginSubmission() error = %v", err)
+	}
 	requireGoalTools("with a bound prompt", true)
 	if decision := goalReportAvailabilityForTest(t, registry, scope); !decision.Available {
 		t.Fatalf("goal_report availability inside the prompt = %#v, want available", decision)
 	}
 
-	bound = false
+	claimStore.checkpoint.Phase = "judging"
 	epoch.Advance()
 	requireGoalTools("after the prompt settles", false)
 	if decision := goalReportAvailabilityForTest(t, registry, scope); decision.Available {
