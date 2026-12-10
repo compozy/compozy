@@ -154,7 +154,7 @@ func observeSessionCreateExecutor(observer sessionLifecycleObserver) hookspkg.Ex
 			_ hookspkg.RegisteredHook,
 			payload hookspkg.SessionLifecyclePayload,
 		) (hookspkg.SessionPostCreatePatch, error) {
-			session.ObserveSessionLifecycle(ctx, true, func() {
+			session.ObserveSessionLifecycle(ctx, true, func(*session.Session) {
 				observer.OnSessionCreated(ctx, sessionFromHookPayload(payload))
 			})
 			return hookspkg.SessionPostCreatePatch{}, nil
@@ -170,8 +170,13 @@ func observeSessionStopExecutor(observer sessionLifecycleObserver) hookspkg.Exec
 			_ hookspkg.RegisteredHook,
 			payload hookspkg.SessionLifecyclePayload,
 		) (hookspkg.SessionPostStopPatch, error) {
-			session.ObserveSessionLifecycle(ctx, false, func() {
-				observer.OnSessionStopped(ctx, sessionFromHookPayload(payload))
+			session.ObserveSessionLifecycle(ctx, false, func(stopped *session.Session) {
+				// The payload has no stop cause or reason. Observers such as the monitor bridge
+				// need them, for example to keep the monitors of a session a move stopped.
+				if stopped == nil {
+					stopped = sessionFromHookPayload(payload)
+				}
+				observer.OnSessionStopped(ctx, stopped)
 			})
 			return hookspkg.SessionPostStopPatch{}, nil
 		},

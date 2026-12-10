@@ -25,7 +25,6 @@ import (
 	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/worktree"
 )
@@ -127,13 +126,19 @@ func newMoveTestSource(t *testing.T, options ...Option) (*harness, *Session, *Mo
 
 func completedMoveSource(t *testing.T, service *MoveService, phase string) store.SessionMove {
 	t.Helper()
-	testutil.Eventually(t, "move journal settlement", 5*time.Second, func() bool {
+	deadline := time.Now().Add(5 * time.Second)
+	for {
 		row, err := service.Journal(t.Context(), moveTestID)
-		return err == nil && row.Phase == phase && row.RuntimeResume != "pending"
-	})
-	row, err := service.Journal(t.Context(), moveTestID)
-	requireMoveOK(t, err)
-	return row
+		if err == nil && row.Phase == phase && row.RuntimeResume != "pending" {
+			return row
+		}
+		if time.Now().After(deadline) {
+			// Name the settled journal state, so a failed run shows why the move stopped.
+			t.Fatalf("move journal did not settle in %s: phase=%q pending=%q resume=%q code=%q message=%q err=%v",
+				phase, row.Phase, row.PendingReason, row.RuntimeResume, row.ErrorCode, row.ErrorMessage, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func TestSessionMoveSource(t *testing.T) {
