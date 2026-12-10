@@ -405,9 +405,9 @@ func panelTestBlock(t *testing.T, tree *contracts.Panel, tabID, blockType string
 		if tab.ID != tabID {
 			continue
 		}
-		for _, block := range tab.Blocks {
-			if block.Type == blockType {
-				return block
+		for i := range tab.Blocks {
+			if tab.Blocks[i].Type == blockType {
+				return tab.Blocks[i]
 			}
 		}
 	}
