@@ -56,7 +56,20 @@ func writeSeedMarker(root string, workspaceKey string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("demo seed: create marker directory: %w", err)
 	}
-	if err := fileutil.AtomicWriteFile(path, raw, 0o600); err != nil {
+	directory, name, err := fileutil.OpenParentDirectory(path)
+	if err != nil {
+		return fmt.Errorf("demo seed: open marker directory: %w", err)
+	}
+	writeErr := directory.AtomicWriteFile(name, raw, 0o600, true)
+	closeErr := directory.Close()
+	if writeErr == nil && closeErr != nil {
+		return fmt.Errorf(
+			"demo seed: close published marker directory: %w: %w",
+			fileutil.ErrPublishedNotDurable,
+			closeErr,
+		)
+	}
+	if err := errors.Join(writeErr, closeErr); err != nil {
 		return fmt.Errorf("demo seed: write workspace marker: %w", err)
 	}
 	return nil

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/compozy/compozy/internal/fileutil"
 )
 
 //go:embed captures/pix-baseline.png
@@ -57,7 +59,7 @@ func finishProjectFiles(ctx context.Context, dir, key string) (err error) {
 	defer func() { err = errors.Join(err, root.Close()) }()
 	var created []string
 	defer func() {
-		if err != nil {
+		if err != nil && !errors.Is(err, fileutil.ErrPublishedNotDurable) {
 			for _, path := range created {
 				err = errors.Join(err, root.Remove(path))
 			}
