@@ -3281,7 +3281,6 @@ func TestBootArchivedWorkspaceIntegration(t *testing.T) {
 
 func TestBootRetainsCorruptSessionDatabaseIntegration(t *testing.T) {
 	t.Run("Should diagnose corruption and continue boot", func(t *testing.T) {
-		t.Parallel()
 		homePaths := integrationHomePaths(t)
 		cfg := testConfig(t, homePaths)
 		workspace := seedDaemonWorkspace(t, homePaths, filepath.Join(t.TempDir(), "corrupt-project"))
