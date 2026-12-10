@@ -72,7 +72,20 @@ type moveAdmissionLease struct {
 	active    atomic.Bool
 }
 
+// lockMoveAdmission holds the move admission of one session exclusively for a move transition.
 func (m *Manager) lockMoveAdmission(ctx context.Context, id string, immediate bool) (context.Context, func(), error) {
+	return m.admitMove(ctx, id, true, immediate)
+}
+
+// admitMove holds the move admission of one session. Session operations share it. Move
+// transitions take it exclusively. A context that already holds a conversation operation only
+// probes the gate, so the gate never waits inside the conversation lock order.
+func (m *Manager) admitMove(
+	ctx context.Context,
+	id string,
+	exclusive bool,
+	immediate bool,
+) (context.Context, func(), error) {
 	id = strings.TrimSpace(id)
 	parent, ok := ctx.Value(moveAdmissionContextKey{}).(*moveAdmissionLease)
 	if !ok {
@@ -83,11 +96,11 @@ func (m *Manager) lockMoveAdmission(ctx context.Context, id string, immediate bo
 			return ctx, func() {}, nil
 		}
 	}
-	acquire := m.lockConversationOperation
-	if immediate {
-		acquire = m.tryLockConversationOperation
+	if owners, held := ctx.Value(conversationOperationOwnersContextKey{}).(conversationOperationOwners); held &&
+		len(owners) != 0 {
+		immediate = true
 	}
-	_, unlock, err := acquire(ctx, moveAdmissionPrefix+id)
+	unlock, err := m.acquireMoveAdmission(ctx, moveAdmissionPrefix+id, exclusive, immediate)
 	if err != nil {
 		return ctx, nil, err
 	}
@@ -110,7 +123,7 @@ func (m *Manager) guardMove(ctx context.Context, id string, operation moveOperat
 	if err := checkMoveOperation(&move, operation); err != nil {
 		return ctx, nil, err
 	}
-	ctx, unlock, err := m.lockMoveAdmission(ctx, id, operation == moveQueuedTurn)
+	ctx, unlock, err := m.admitMove(ctx, id, false, operation == moveQueuedTurn)
 	if err != nil {
 		return ctx, nil, err
 	}
