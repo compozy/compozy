@@ -128,9 +128,11 @@ func TestDaemonSessionMoveReleaseCheckout(t *testing.T) {
 			t,
 			controller.uds(t, http.MethodGet, contract.AccountPath, nil),
 		)
-		devicePath := contract.RemoteDevicesPath + "/" + status.Device.ID
-		lab.target.uds(t, http.MethodPatch, devicePath, contract.RemoteDevicePatchRequest{
-			Scopes: new([]remoteproto.Scope{remoteproto.ScopeSessions, remoteproto.ScopeFilesR}),
+		devicePath := contract.AccountDevicesPath + "/" + status.Device.ID
+		lab.target.uds(t, http.MethodPatch, devicePath, remoteproto.AccountDevicePatch{
+			Scopes: map[remoteproto.ComputerID][]remoteproto.Scope{
+				lab.sourceID: {remoteproto.ScopeSessions, remoteproto.ScopeFilesR},
+			},
 		}).expect(t, http.StatusOK, "files:read")
 		lab.cloud.clock.Advance(3 * time.Second)
 		testutil.Eventually(t, "device can preview but cannot release with read scope", 8*time.Second, func() bool {
@@ -151,10 +153,10 @@ func TestDaemonSessionMoveReleaseCheckout(t *testing.T) {
 		controller.uds(t, http.MethodPost, bridgeAPI(lab.sourceID, remoteTool), contract.ToolInvokeRequest{Input: toolInput}).
 			expect(t, http.StatusForbidden, "remote_scope_denied")
 
-		lab.target.uds(t, http.MethodPatch, devicePath, contract.RemoteDevicePatchRequest{
-			Scopes: new(
-				[]remoteproto.Scope{remoteproto.ScopeSessions, remoteproto.ScopeFilesR, remoteproto.ScopeFilesW},
-			),
+		lab.target.uds(t, http.MethodPatch, devicePath, remoteproto.AccountDevicePatch{
+			Scopes: map[remoteproto.ComputerID][]remoteproto.Scope{
+				lab.sourceID: {remoteproto.ScopeSessions, remoteproto.ScopeFilesR, remoteproto.ScopeFilesW},
+			},
 		}).expect(t, http.StatusOK, "files:write")
 		lab.cloud.clock.Advance(3 * time.Second)
 		testutil.Eventually(t, "device can release after its scope changes", 8*time.Second, func() bool {
