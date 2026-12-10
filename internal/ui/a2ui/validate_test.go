@@ -255,6 +255,8 @@ func TestBudgets(t *testing.T) {
 		}
 		tooDeep = append(tooDeep, fmt.Sprintf(`{"id":"n%d","component":"Card","child":%s}`, index, child))
 	}
+	// The chain needs a root so the depth budget, not the root check, is exercised.
+	tooDeep[0] = strings.Replace(tooDeep[0], `"n0"`, `"root"`, 1)
 	tests := []struct {
 		name string
 		raw  string
