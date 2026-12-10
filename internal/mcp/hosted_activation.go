@@ -93,6 +93,7 @@ func (s *HostedService) BoundActivationCatalog(sessionID string) (tools.Advertis
 		Digest:        record.initialCatalog.Digest,
 		Servers:       maps.Clone(record.initialCatalog.Servers),
 		ServerDigests: maps.Clone(record.initialCatalog.ServerDigests),
+		NativeDigest:  record.initialCatalog.NativeDigest,
 	}, true
 }
 

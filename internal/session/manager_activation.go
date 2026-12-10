@@ -33,6 +33,7 @@ type reloadRecord struct {
 
 type activationState struct {
 	boundDigest        string
+	boundNativeDigest  string
 	boundServers       map[string]int
 	boundServerDigests map[string]string
 	servedDigest       string
@@ -153,6 +154,12 @@ func (m *Manager) needsActivationReload(ctx context.Context, s *Session) (bool, 
 	if !s.hostedReloadRequired() {
 		return served != "" && served != catalog.Digest, "served_stale"
 	}
+	// Native tools such as compozy__goal_report are excluded from the external
+	// catalog digest because they have no server entitlement. Compare them here so
+	// a builtin entering the projection still rebinds a caching provider.
+	if state.boundNativeDigest != catalog.NativeDigest {
+		return true, "native_fingerprint"
+	}
 	return state.boundDigest != activationFingerprint(catalog.Digest, mode, runtimeDigest), "fingerprint"
 }
 
@@ -191,12 +198,14 @@ func (m *Manager) commitActivation(s *Session, runtime *sessionStartRuntime) {
 	s.activation.runtimeDigest = runtime.activationDigest
 	s.activation.runtimeRequest = runtime.activationRequest
 	s.activation.boundDigest = ""
+	s.activation.boundNativeDigest = ""
 	s.activation.boundServers = nil
 	s.activation.boundServerDigests = nil
 	if runtime.activationCatalog != nil {
 		s.activation.boundDigest = activationFingerprint(
 			runtime.activationCatalog.Digest, runtime.activationMode, runtime.activationDigest,
 		)
+		s.activation.boundNativeDigest = runtime.activationCatalog.NativeDigest
 		s.activation.boundServers = maps.Clone(runtime.activationCatalog.Servers)
 		s.activation.boundServerDigests = maps.Clone(runtime.activationCatalog.ServerDigests)
 	}

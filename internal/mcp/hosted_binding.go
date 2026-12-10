@@ -81,6 +81,7 @@ func (s *HostedService) Bind(
 		active.initialCatalog = tools.AdvertisedCatalog{
 			Digest: projection.Catalog.Digest, Servers: maps.Clone(projection.Catalog.Servers),
 			ServerDigests: maps.Clone(projection.Catalog.ServerDigests),
+			NativeDigest:  projection.Catalog.NativeDigest,
 		}
 	}
 	s.mu.Unlock()

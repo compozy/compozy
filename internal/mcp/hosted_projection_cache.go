@@ -318,6 +318,7 @@ func cloneHostedProjectionResponse(response HostedProjectionResponse) HostedProj
 			Digest:        response.Catalog.Digest,
 			Servers:       maps.Clone(response.Catalog.Servers),
 			ServerDigests: maps.Clone(response.Catalog.ServerDigests),
+			NativeDigest:  response.Catalog.NativeDigest,
 		},
 		Tools:  cloneToolViews(response.Tools),
 		Digest: response.Digest,
