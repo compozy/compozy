@@ -150,16 +150,18 @@ func enrichWorkspaceBusyError(payload *contract.ErrorPayload, err error) {
 	}
 }
 
+func enrichShellConfigValidationError(payload *contract.ErrorPayload, err error) {
+	validation, ok := errors.AsType[compozyconfig.ValidationError](err)
+	if ok && validation.Code == "shell_config_invalid" {
+		payload.Code = validation.Code
+	}
+}
+
 func enrichOperationError(payload *contract.ErrorPayload, err error) {
 	if enrichAgentCommandError(payload, err) {
 		return
 	}
-	if validation, ok := errors.AsType[compozyconfig.ValidationError](
-		err,
-	); ok &&
-		validation.Code == "shell_config_invalid" {
-		payload.Code = validation.Code
-	}
+	enrichShellConfigValidationError(payload, err)
 	switch {
 	case errors.Is(err, session.ErrSessionNotFound), errors.Is(err, store.ErrSessionNotFound):
 		payload.Code = sessionNotFoundCode
@@ -226,7 +228,7 @@ func enrichAgentCommandError(payload *contract.ErrorPayload, err error) bool {
 	case errors.Is(err, session.ErrCommandAgentMismatch):
 		payload.Code = "command_agent_mismatch"
 	case errors.Is(err, session.ErrCommandIngressForbidden):
-		payload.Code = "forbidden"
+		payload.Code = terminalTransportForbidden
 	default:
 		return false
 	}

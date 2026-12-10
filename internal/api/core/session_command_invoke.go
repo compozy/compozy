@@ -47,7 +47,7 @@ func (h *BaseHandlers) InvokeSessionCommand(c *gin.Context) {
 		)
 		return
 	}
-	source := "http"
+	source := operatorViaHTTP
 	if strings.HasPrefix(c.Request.UserAgent(), operatorCLIUserAgent) {
 		source = operatorViaCLI
 	} else if strings.HasPrefix(c.GetHeader("X-Compozy-Client-ID"), "web-") {

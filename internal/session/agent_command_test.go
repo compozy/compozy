@@ -68,8 +68,8 @@ func TestResolveAgentCommandScope(t *testing.T) {
 			t.Fatal("run must stay outside the visible catalog")
 		}
 		_, err := resolveAgentCommandScope(catalog, descriptor, visible, "run", info)
-		var unavailable *CommandUnavailableError
-		if !errors.As(err, &unavailable) || unavailable.Name != "run" {
+		unavailable, ok := errors.AsType[*CommandUnavailableError](err)
+		if !ok || unavailable.Name != "run" {
 			t.Fatalf("scope error = %v, want command_unavailable", err)
 		}
 	})
@@ -124,9 +124,8 @@ func TestResolveAgentCommandScope(t *testing.T) {
 			UnavailableReason: "Wait for the current turn to finish.",
 		}
 		_, err := resolveAgentCommandScope(catalog, descriptor, true, "deploy", info)
-		var unavailable *CommandUnavailableError
-		if !errors.As(err, &unavailable) ||
-			unavailable.Reason != "Wait for the current turn to finish." {
+		unavailable, ok := errors.AsType[*CommandUnavailableError](err)
+		if !ok || unavailable.Reason != "Wait for the current turn to finish." {
 			t.Fatalf("scope error = %v, want unavailable with reason", err)
 		}
 	})
