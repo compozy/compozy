@@ -77,11 +77,25 @@ func (m *Manager) handleAsyncClarifyResume(
 	if err != nil {
 		return fmt.Errorf("session: prepare async resume turn: %w", err)
 	}
-	// Balance the setup critical-section counter. The turn itself stays owned
-	// via currentTurnID until the pump finalizer calls clearPromptState.
-	defer finishSetup()
 
-	rollback := m.asyncResumeRollback(sess, turnState, cancelExecution)
+	rollbackRun := m.asyncResumeRollback(sess, turnState, cancelExecution)
+	rolledBack := false
+	rollback := func(releaseBound bool) {
+		rolledBack = true
+		rollbackRun(releaseBound)
+	}
+	// Balance the setup critical-section counter. The turn itself stays owned
+	// via currentTurnID until the pump finalizer calls clearPromptState. On a
+	// rollback no pump finalizer runs, so after the setup counter is released we
+	// must kick the input queue ourselves: an enqueue that raced the synthetic
+	// setup slot saw IsPrompting and did not schedule a retry, which would leave
+	// its row queued until an unrelated event (#2220 Major).
+	defer func() {
+		finishSetup()
+		if rolledBack {
+			m.startNextQueuedInputPrompt(sess.ID)
+		}
+	}()
 
 	// Fence the sink to the process that currently owns the session. The
 	// elicitation callback's process can have been released or replaced while
@@ -100,6 +114,17 @@ func (m *Manager) handleAsyncClarifyResume(
 		return fmt.Errorf("session: bind async resume run: %w", err)
 	}
 
+	// Open the external sink before dispatching turn.start so a failed sink open
+	// can never leave extensions with a start and no matching end. The sink
+	// preserves admitted events for the pump drain (#2220 review).
+	source, finishSink, err := starter.BeginExternalTurn(
+		lifeCtx, turnState.turnID, turnState.runID, turnState.generation,
+	)
+	if err != nil {
+		rollback(boundRun)
+		return fmt.Errorf("session: open external turn sink: %w", err)
+	}
+
 	// Pair turn.start with the turn.end the pump dispatches at finalization, so
 	// extensions see a complete start/end pair for the resume turn id. Unlike a
 	// synchronous prompt, the async answer is already accepted and the provider
@@ -110,14 +135,6 @@ func (m *Manager) handleAsyncClarifyResume(
 	// turn.end dispatch is best-effort too.
 	if err := m.dispatchTurnStart(ctx, turnState); err != nil {
 		m.warnHookDispatch(ctx, sess, hookspkg.HookTurnStart, err)
-	}
-
-	source, finishSink, err := starter.BeginExternalTurn(
-		lifeCtx, turnState.turnID, turnState.runID, turnState.generation,
-	)
-	if err != nil {
-		rollback(boundRun)
-		return fmt.Errorf("session: open external turn sink: %w", err)
 	}
 
 	m.startAsyncResumePump(lifeCtx, sess, turnState, source, finishSink, cancelExecution)

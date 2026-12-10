@@ -23,9 +23,22 @@ func (p *AgentProcess) endPrompt(active *activePromptState) {
 
 	active.sendMu.Lock()
 	defer active.sendMu.Unlock()
-	if !active.closed {
-		active.closed = true
-		active.ingest.Close(nil)
+	active.closeAdmissionLocked()
+}
+
+// closeAdmissionLocked marks the sink closed and closes the ingest admission
+// gate. The caller must hold active.sendMu. Close(nil) keeps events already
+// admitted in the gate so the pump can still drain them; it only rejects new
+// admissions. Closing under the terminal commit lock closes the window in which
+// a producer could slip an event in after the terminal event was queued but
+// before the gate closed (#2220 review).
+func (a *activePromptState) closeAdmissionLocked() {
+	if a == nil || a.closed {
+		return
+	}
+	a.closed = true
+	if a.ingest != nil {
+		a.ingest.Close(nil)
 	}
 }
 

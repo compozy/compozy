@@ -201,6 +201,16 @@ func TestForwardIngestReleasesWhenAbandonedWithFullChannel(t *testing.T) {
 		if err != nil {
 			t.Fatalf("beginPromptForRun() error = %v", err)
 		}
+		// Own the forwarder from the moment the sink exists so an early assertion
+		// failure still releases and joins it instead of leaking a blocked goroutine.
+		t.Cleanup(func() {
+			active.abandonForwarder()
+			select {
+			case <-active.forwardDone:
+			case <-time.After(2 * time.Second):
+				t.Error("forwarder did not exit during cleanup after abandon")
+			}
+		})
 
 		// Non-text events are not coalesced by the ingest gate, so the forwarder
 		// really has a second event to block on once the one-slot buffer is full.
@@ -283,11 +293,13 @@ func TestForwardIngestDrainsTerminalAfterDetachWithSlowConsumer(t *testing.T) {
 				select {
 				case <-readerDone:
 				case <-time.After(2 * time.Second):
+					t.Error("slow-consumer reader did not exit within 2s of cleanup")
 				}
 			}
 			select {
 			case <-active.forwardDone:
 			case <-time.After(2 * time.Second):
+				t.Error("ingest forwarder did not exit within 2s of cleanup")
 			}
 		})
 

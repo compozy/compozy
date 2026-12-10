@@ -247,6 +247,9 @@ func (b *externalTurnBoundary) completeProcessExit() bool {
 			},
 		})
 	}
+	// Same terminal-commit lock ordering as complete(): close admission before
+	// releasing sendMu so a producer cannot queue behind the process-exit error.
+	active.closeAdmissionLocked()
 	active.sendMu.Unlock()
 
 	b.proc.endPrompt(active)
@@ -346,11 +349,16 @@ func (b *externalTurnBoundary) complete() bool {
 			b.proc.emitEventLocked(active, b.terminalDoneEvent(b.cfg.now()))
 		}
 	}
+	// Close admission while still holding sendMu, so no producer can admit an
+	// event after the terminal event is queued and before the gate closes. The
+	// gate preserves events already admitted for draining.
+	active.closeAdmissionLocked()
 	active.sendMu.Unlock()
 
 	// Detach outside sendMu because endPrompt takes it. Its promptMu ownership
 	// check only clears p.activePrompt when it still equals this sink, so a
-	// newer turn attached in between is left intact.
+	// newer turn attached in between is left intact. endPrompt's gate close is
+	// idempotent here (already closed above).
 	b.proc.endPrompt(active)
 	return true
 }

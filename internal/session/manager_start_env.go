@@ -90,7 +90,7 @@ func (m *Manager) startPermissionPolicy(
 	session *Session,
 	resolved compozyconfig.ResolvedAgent,
 ) *acp.StartPermissionPolicy {
-	return &acp.StartPermissionPolicy{
+	policy := &acp.StartPermissionPolicy{
 		Rules:   configuredPermissionRules(s.permissionRules),
 		Denials: session.permissionDenialsState(),
 		// Provider questions and tool approvals share one session operator.
@@ -101,10 +101,22 @@ func (m *Manager) startPermissionPolicy(
 			resolved.Name,
 			s.sessionType,
 		),
-		// Attach the resumed Codex turn's run/sink before the async clarify
-		// accept response is returned (#2170).
-		AsyncElicitationResolved: m.asyncElicitationResolved(s.sessionID),
 	}
+	// Attach the resumed Codex turn's run/sink before the async clarify accept
+	// response is returned (#2170). Only Codex launches register the callback:
+	// the ACP metadata already namespaces codex delivery, but a non-Codex adapter
+	// must not be able to claim a synthetic turn by emitting that metadata.
+	if isCodexResolvedProvider(resolved) {
+		policy.AsyncElicitationResolved = m.asyncElicitationResolved(s.sessionID)
+	}
+	return policy
+}
+
+// isCodexResolvedProvider reports whether the resolved agent runs the Codex
+// provider/runtime (builtin "codex" or a codex runtime provider).
+func isCodexResolvedProvider(resolved compozyconfig.ResolvedAgent) bool {
+	return strings.EqualFold(strings.TrimSpace(resolved.Provider), runtimeProviderCodex) ||
+		strings.EqualFold(strings.TrimSpace(resolved.RuntimeProvider), runtimeProviderCodex)
 }
 
 func startModelSelectionIsExplicit(s *sessionStartSpec, resolved compozyconfig.ResolvedAgent) bool {

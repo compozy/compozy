@@ -62,6 +62,7 @@ type resumeFakeStarter struct {
 	begun     []resumeBeginCall
 	err       error
 	events    chan acp.AgentEvent
+	closeOnce sync.Once
 	onFinish  func()
 	finishCnt int
 }
@@ -105,6 +106,18 @@ func (f *resumeFakeStarter) beginCount() int {
 	return len(f.begun)
 }
 
+// closeEvents closes the fake source exactly once, mirroring the real starter
+// whose source closes when the external-turn gate drains.
+func (f *resumeFakeStarter) closeEvents() {
+	f.mu.Lock()
+	events := f.events
+	f.mu.Unlock()
+	if events == nil {
+		return
+	}
+	f.closeOnce.Do(func() { close(events) })
+}
+
 func resumeTestSession(t *testing.T, h *harness) *Session {
 	t.Helper()
 	spec, err := h.manager.prepareCreateStart(t.Context(), &CreateOpts{
@@ -133,6 +146,17 @@ func TestHandleAsyncClarifyResumeBindsRunAndOccupiesTurn(t *testing.T) {
 	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "Sync now"); err != nil {
 		t.Fatalf("handleAsyncClarifyResume() error = %v", err)
 	}
+	// The fake source stays open until closed; release the parked pump and join
+	// its tracked task so an assertion failure below cannot leave a goroutine
+	// racing the session-stop cleanup.
+	t.Cleanup(func() {
+		starter.closeEvents()
+		drainCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := h.manager.WaitForPromptDrains(drainCtx); err != nil {
+			t.Errorf("async resume pump did not drain after source close: %v", err)
+		}
+	})
 
 	// The accepted answer must be carried into recovery so a transport failure
 	// restates it instead of sending an empty prompt (#2220 Major).
@@ -261,6 +285,81 @@ func TestHandleAsyncClarifyResumeSinkFailureReleasesRun(t *testing.T) {
 	}
 	if got := sess.CurrentTurnID(); got != "" {
 		t.Fatalf("currentTurnID = %q after sink failure, want cleared", got)
+	}
+}
+
+// TestHandleAsyncClarifyResumeRollbackKicksQueuedInput guards the Major review
+// finding: when a prompt was enqueued while the synthetic resume setup owned the
+// slot, the enqueue kick saw IsPrompting and skipped scheduling. A rollback
+// (here the sink fails) clears the turn and releases the setup counter but no
+// pump finalizer runs, so handle must kick the queue itself after release.
+func TestHandleAsyncClarifyResumeRollbackKicksQueuedInput(t *testing.T) {
+	t.Parallel()
+
+	database := openManagerInputQueueStore(t)
+	starter := &resumeFakeStarter{err: errors.New("sink busy")}
+	h := newHarness(t, WithSessionInputQueueStore(database))
+	registerManagerInputQueueWorkspace(t, database, h)
+	sess := resumeTestSession(t, h)
+	registerManagerInputQueueSession(t, database, h, sess)
+
+	if _, _, err := database.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+		ID: "queued-after-rollback", SessionID: sess.ID, Text: "next queued prompt", QueueCap: 2,
+		Now: time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("EnqueueSessionInput() error = %v", err)
+	}
+
+	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "answer"); err == nil {
+		t.Fatal("handleAsyncClarifyResume() with sink failure error = nil, want rollback")
+	}
+
+	waitForCondition(t, "queued input kicked after resume rollback", func() bool {
+		return len(managerPromptCalls(h)) >= 1
+	})
+}
+
+func TestIsCodexResolvedProvider(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		resolved compozyconfig.ResolvedAgent
+		want     bool
+	}{
+		{
+			name:     "Should match codex provider",
+			resolved: compozyconfig.ResolvedAgent{Provider: "codex"},
+			want:     true,
+		},
+		{
+			name:     "Should match codex runtime provider",
+			resolved: compozyconfig.ResolvedAgent{RuntimeProvider: "codex"},
+			want:     true,
+		},
+		{
+			name:     "Should match case-insensitively with whitespace",
+			resolved: compozyconfig.ResolvedAgent{Provider: "  Codex "},
+			want:     true,
+		},
+		{
+			name:     "Should reject claude provider",
+			resolved: compozyconfig.ResolvedAgent{Provider: "claude", RuntimeProvider: "anthropic"},
+			want:     false,
+		},
+		{
+			name:     "Should reject empty provider",
+			resolved: compozyconfig.ResolvedAgent{},
+			want:     false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := isCodexResolvedProvider(tc.resolved); got != tc.want {
+				t.Fatalf("isCodexResolvedProvider() = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -747,9 +846,19 @@ func TestPublishAsyncResumeTransitionCannotInterleave(t *testing.T) {
 
 	inside := make(chan struct{})
 	release := make(chan struct{})
+	workerDone := make(chan struct{})
 	var releaseOnce sync.Once
 	releaseBarrier := func() { releaseOnce.Do(func() { close(release) }) }
-	t.Cleanup(releaseBarrier)
+	// Join the worker on every exit path (including a t.Fatal while parked), so
+	// it cannot outlive the test and race session teardown.
+	t.Cleanup(func() {
+		releaseBarrier()
+		select {
+		case <-workerDone:
+		case <-time.After(2 * time.Second):
+			t.Error("publication worker did not exit after barrier release")
+		}
+	})
 	h.manager.asyncResumePublishBarrier = func() {
 		close(inside)
 		<-release
@@ -757,6 +866,7 @@ func TestPublishAsyncResumeTransitionCannotInterleave(t *testing.T) {
 
 	errCh := make(chan error, 1)
 	go func() {
+		defer close(workerDone)
 		errCh <- h.manager.publishAsyncResumeRunIfCurrent(sess, state)
 	}()
 
