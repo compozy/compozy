@@ -151,6 +151,9 @@ func enrichWorkspaceBusyError(payload *contract.ErrorPayload, err error) {
 }
 
 func enrichOperationError(payload *contract.ErrorPayload, err error) {
+	if enrichAgentCommandError(payload, err) {
+		return
+	}
 	if validation, ok := errors.AsType[compozyconfig.ValidationError](
 		err,
 	); ok &&
@@ -173,26 +176,6 @@ func enrichOperationError(payload *contract.ErrorPayload, err error) {
 		payload.Code = "session_archive_stop_failed"
 	case errors.Is(err, session.ErrCompactionUnsupported):
 		payload.Code = "compaction_unsupported"
-	case errors.Is(err, session.ErrInvalidCommand):
-		payload.Code = "invalid_command"
-	case errors.Is(err, session.ErrCommandNotAgentScoped):
-		payload.Code = "command_not_agent_scoped"
-	case errors.Is(err, session.ErrCommandUnavailable):
-		payload.Code = "command_unavailable"
-		if unavailable, ok := errors.AsType[*session.CommandUnavailableError](err); ok &&
-			strings.TrimSpace(unavailable.Reason) != "" {
-			payload.Details = map[string]string{"unavailable_reason": unavailable.Reason}
-		}
-	case errors.Is(err, session.ErrCommandNotAdvertised):
-		payload.Code = "command_not_advertised"
-	case errors.Is(err, session.ErrCommandCatalogRevisionMismatch):
-		payload.Code = "catalog_revision_mismatch"
-	case errors.Is(err, session.ErrCommandRewritten):
-		payload.Code = "command_rewritten"
-	case errors.Is(err, session.ErrCommandAgentMismatch):
-		payload.Code = "command_agent_mismatch"
-	case errors.Is(err, session.ErrCommandIngressForbidden):
-		payload.Code = "forbidden"
 	case errors.Is(err, session.ErrPromptInProgress):
 		payload.Code = "session_busy"
 	case errors.Is(err, settingspkg.ErrMCPServerNameTaken):
@@ -220,6 +203,34 @@ func enrichOperationError(payload *contract.ErrorPayload, err error) {
 	default:
 		payload.Code = cmp.Or(subagentActionErrorCode(err), payload.Code)
 	}
+}
+
+func enrichAgentCommandError(payload *contract.ErrorPayload, err error) bool {
+	switch {
+	case errors.Is(err, session.ErrInvalidCommand):
+		payload.Code = "invalid_command"
+	case errors.Is(err, session.ErrCommandNotAgentScoped):
+		payload.Code = "command_not_agent_scoped"
+	case errors.Is(err, session.ErrCommandUnavailable):
+		payload.Code = "command_unavailable"
+		if unavailable, ok := errors.AsType[*session.CommandUnavailableError](err); ok &&
+			strings.TrimSpace(unavailable.Reason) != "" {
+			payload.Details = map[string]string{"unavailable_reason": unavailable.Reason}
+		}
+	case errors.Is(err, session.ErrCommandNotAdvertised):
+		payload.Code = "command_not_advertised"
+	case errors.Is(err, session.ErrCommandCatalogRevisionMismatch):
+		payload.Code = "catalog_revision_mismatch"
+	case errors.Is(err, session.ErrCommandRewritten):
+		payload.Code = "command_rewritten"
+	case errors.Is(err, session.ErrCommandAgentMismatch):
+		payload.Code = "command_agent_mismatch"
+	case errors.Is(err, session.ErrCommandIngressForbidden):
+		payload.Code = "forbidden"
+	default:
+		return false
+	}
+	return true
 }
 
 func enrichWorktreeError(payload *contract.ErrorPayload, err error) {
