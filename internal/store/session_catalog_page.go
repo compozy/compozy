@@ -65,6 +65,7 @@ func (p SessionCatalogPosition) Validate() error {
 // active-session overlay belong to the session manager.
 type SessionCatalogPageQuery struct {
 	AnnotationFilter *SessionAnnotationFilter
+	Facets *SessionListFacets
 	// FacetOverlayIDs removes durable copies of live sessions while retaining their pending approvals.
 	FacetOverlayIDs    []string
 	DefaultBranches    map[string][]string
@@ -177,8 +178,10 @@ func (q SessionCatalogPageQuery) validateCursor() error {
 // SessionCatalogPage is one bounded durable-catalog result. Total is counted
 // before the keyset anchor and excludes IDs owned by the active overlay.
 type SessionCatalogPage struct {
-	Sessions []SessionInfo
-	Total    int
+	// OverlayMains identifies live candidates that are current always-on mains.
+	OverlayMains map[string]SessionCatalogMainOwner
+	Sessions     []SessionInfo
+	Total        int
 	// Working counts the rows in Total whose catalog badge is running, the facets' working
 	// notion. It is counted with Total, so a pinned-sort read or SkipTotal leaves it zero.
 	Working int
@@ -192,12 +195,17 @@ type SessionCatalogPage struct {
 	FolderMemberIDs map[string]struct{}
 }
 
+type SessionCatalogMainOwner struct {
+	ProfileID   string
+	WorkspaceID string
+}
+
 // SessionCatalogPager exposes the bounded catalog read used by public session lists.
 type SessionCatalogPager interface {
 	PageSessions(ctx context.Context, query SessionCatalogPageQuery) (SessionCatalogPage, error)
 }
 
-// SessionCatalogAncestorReader reads matching parents by exact ID outside the page cursor.
+// SessionCatalogAncestorReader reads scoped parents by exact ID outside the page cursor.
 type SessionCatalogAncestorReader interface {
 	SessionCatalogAncestors(ctx context.Context, query SessionCatalogPageQuery, ids []string) ([]SessionInfo, error)
 }

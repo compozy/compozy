@@ -2855,6 +2855,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionCatalogExcludeRootParameter(t, baseline)
 		addSessionCatalogFolderParameter(t, baseline)
 		addSessionCatalogAncestorsSchema(t, baseline)
+		addSessionCatalogListFacetParameters(baseline, current)
 		// #1926: the session list page counts its running sessions beside its total.
 		addSessionCatalogPageWorkingSchema(t, baseline)
 		addDaemonReadinessSchema(t, baseline, current)
@@ -5359,6 +5360,23 @@ func addSessionCatalogPinnedParameter(t *testing.T, baseline map[string]any) {
 			schema := parameter["schema"].(map[string]any)
 			schema["enum"] = append(schema["enum"].([]any), "pinned")
 		}
+	}
+}
+
+func addSessionCatalogListFacetParameters(baseline, current map[string]any) {
+	oldPaths := baseline["paths"].(map[string]any)
+	newPaths := current["paths"].(map[string]any)
+	for _, path := range []string{"/api/sessions", "/api/workspaces/{workspace_id}/sessions"} {
+		oldOperation := oldPaths[path].(map[string]any)["get"].(map[string]any)
+		newOperation := newPaths[path].(map[string]any)["get"].(map[string]any)
+		parameters := oldOperation["parameters"].([]any)
+		for index, parameter := range newOperation["parameters"].([]any) {
+			switch parameter.(map[string]any)["name"] {
+			case "kind", "kind_match", "agents", "agents_match", "model", "model_match", "workspace_match", "ancestor_scope":
+				parameters = slices.Insert(parameters, index, parameter)
+			}
+		}
+		oldOperation["parameters"] = parameters
 	}
 }
 

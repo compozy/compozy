@@ -85215,6 +85215,19 @@
             "style": "form"
           },
           {
+            "description": "Project match mode; requires workspace_ids",
+            "in": "query",
+            "name": "workspace_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Include metadata-only health for returned sessions",
             "in": "query",
             "name": "include_health",
@@ -85223,11 +85236,24 @@
             }
           },
           {
-            "description": "Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option.",
+            "description": "Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope.",
             "in": "query",
             "name": "include_ancestors",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "description": "With include_ancestors, matching applies the list filters; thread includes all authorized ancestors",
+            "in": "query",
+            "name": "ancestor_scope",
+            "schema": {
+              "default": "matching",
+              "enum": [
+                "matching",
+                "thread"
+              ],
+              "type": "string"
             }
           },
           {
@@ -85291,7 +85317,7 @@
             }
           },
           {
-            "description": "Filter by exact agent definition name",
+            "description": "Filter by exact agent definition name; cannot be combined with agents",
             "in": "query",
             "name": "agent",
             "schema": {
@@ -85311,6 +85337,90 @@
             "in": "query",
             "name": "annotation_key",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable session kinds; any selected value matches",
+            "explode": true,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "items": {
+                "enum": [
+                  "root",
+                  "child",
+                  "subagent",
+                  "always_on"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Session kind match mode",
+            "in": "query",
+            "name": "kind_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable exact agent definition names; cannot be combined with agent",
+            "explode": true,
+            "in": "query",
+            "name": "agents",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Agent match mode",
+            "in": "query",
+            "name": "agents_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable effective provider/model selectors; provider/* matches any model of that provider",
+            "explode": true,
+            "in": "query",
+            "name": "model",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Model match mode",
+            "in": "query",
+            "name": "model_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
               "type": "string"
             }
           },
@@ -106375,6 +106485,19 @@
             "style": "form"
           },
           {
+            "description": "Project match mode; requires workspace_ids",
+            "in": "query",
+            "name": "workspace_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Include metadata-only health for returned sessions",
             "in": "query",
             "name": "include_health",
@@ -106383,11 +106506,24 @@
             }
           },
           {
-            "description": "Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option.",
+            "description": "Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope.",
             "in": "query",
             "name": "include_ancestors",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "description": "With include_ancestors, matching applies the list filters; thread includes all authorized ancestors",
+            "in": "query",
+            "name": "ancestor_scope",
+            "schema": {
+              "default": "matching",
+              "enum": [
+                "matching",
+                "thread"
+              ],
+              "type": "string"
             }
           },
           {
@@ -106451,7 +106587,7 @@
             }
           },
           {
-            "description": "Filter by exact agent definition name",
+            "description": "Filter by exact agent definition name; cannot be combined with agents",
             "in": "query",
             "name": "agent",
             "schema": {
@@ -106471,6 +106607,90 @@
             "in": "query",
             "name": "annotation_key",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable session kinds; any selected value matches",
+            "explode": true,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "items": {
+                "enum": [
+                  "root",
+                  "child",
+                  "subagent",
+                  "always_on"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Session kind match mode",
+            "in": "query",
+            "name": "kind_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable exact agent definition names; cannot be combined with agent",
+            "explode": true,
+            "in": "query",
+            "name": "agents",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Agent match mode",
+            "in": "query",
+            "name": "agents_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable effective provider/model selectors; provider/* matches any model of that provider",
+            "explode": true,
+            "in": "query",
+            "name": "model",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Model match mode",
+            "in": "query",
+            "name": "model_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
               "type": "string"
             }
           },

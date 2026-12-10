@@ -95,6 +95,7 @@ func (g *SessionRepo) PageSessions(
 	}
 	singleQuery := query.SkipTotal &&
 		(query.Folder == "" || len(query.ExcludeIDs) == 0) &&
+		!needsCatalogOverlayMains(&query) &&
 		!sessionCatalogPinnedSort(query)
 	if singleQuery {
 		page.Sessions, err = querySessionCatalogRows(ctx, g.readDB, query, where, args)
@@ -113,6 +114,12 @@ func (g *SessionRepo) PageSessions(
 		joinCleanupError(&err, rollbackTx(tx, "session catalog page"))
 	}()
 
+	if needsCatalogOverlayMains(&query) {
+		page.OverlayMains, err = readCatalogOverlayMains(ctx, tx, query.ExcludeIDs)
+		if err != nil {
+			return store.SessionCatalogPage{}, err
+		}
+	}
 	if query.Folder != "" && len(query.ExcludeIDs) != 0 {
 		page.FolderMemberIDs, err = readSessionCatalogFolderOverlay(ctx, tx, query)
 		if err != nil {
@@ -312,7 +319,7 @@ func sessionCatalogPageFilters(
 	where, args = appendSessionAnnotationFilter(where, args, query.AnnotationFilter)
 	where, args = appendSessionExcludeRootFilter(where, args, query.ExcludeRootSessionID)
 	where, args = appendSessionCatalogFolderFilter(where, args, query)
-	where, args, err := appendSessionWorkspaceIDsFilter(where, args, query.WorkspaceIDs)
+	where, args, err := appendSessionCatalogListFacets(where, args, &query)
 	if err != nil {
 		return nil, nil, err
 	}

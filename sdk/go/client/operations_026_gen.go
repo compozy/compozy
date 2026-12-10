@@ -9,6 +9,46 @@ import (
 	"strings"
 )
 
+// ListSettingsProviders List settings-backed providers
+func (c *Client) ListSettingsProviders(ctx context.Context) (*SettingsProvidersResponse, error) {
+	path := "/api/settings/providers"
+	var out SettingsProvidersResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListSkillsParams carries the path, query, and header parameters.
+type ListSkillsParams struct {
+	Workspace *string `url:"workspace"`
+	Profile   *string `url:"profile"`
+	ForAgent  *string `url:"for_agent"`
+}
+
+// ListSkills List effective skills for the selected global, workspace, or agent scope
+func (c *Client) ListSkills(ctx context.Context, params ListSkillsParams) (*SkillsResponse, error) {
+	path := "/api/skills"
+	query := url.Values{}
+	if params.Workspace != nil {
+		query.Set("workspace", *params.Workspace)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.ForAgent != nil {
+		query.Set("for_agent", *params.ForAgent)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SkillsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListTerminalInputRequestsParams carries the path, query, and header parameters.
 type ListTerminalInputRequestsParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -279,8 +319,10 @@ func (c *Client) ListWindowManagerLayoutProfiles(ctx context.Context, params Lis
 type ListWorkspaceSessionsParams struct {
 	WorkspaceID               string    `url:"workspace_id"`
 	WorkspaceIds              *[]string `url:"workspace_ids"`
+	WorkspaceMatch            *string   `url:"workspace_match"`
 	IncludeHealth             *bool     `url:"include_health"`
 	IncludeAncestors          *bool     `url:"include_ancestors"`
+	AncestorScope             *string   `url:"ancestor_scope"`
 	SkipTotal                 *bool     `url:"skip_total"`
 	ExcludeInstanceMain       *bool     `url:"exclude_instance_main"`
 	ExcludeFinishedAutomation *bool     `url:"exclude_finished_automation"`
@@ -290,6 +332,12 @@ type ListWorkspaceSessionsParams struct {
 	Agent                     *string   `url:"agent"`
 	AnnotationNamespace       *string   `url:"annotation_namespace"`
 	AnnotationKey             *string   `url:"annotation_key"`
+	Kind                      *[]string `url:"kind"`
+	KindMatch                 *string   `url:"kind_match"`
+	Agents                    *[]string `url:"agents"`
+	AgentsMatch               *string   `url:"agents_match"`
+	Model                     *[]string `url:"model"`
+	ModelMatch                *string   `url:"model_match"`
 	Subagents                 *string   `url:"subagents"`
 	Children                  *string   `url:"children"`
 	Parent                    *string   `url:"parent"`
@@ -311,128 +359,4 @@ type ListWorkspaceSessionsParams struct {
 	Limit                     *int      `url:"limit"`
 	Profile                   *string   `url:"profile"`
 	AllProfiles               *bool     `url:"all_profiles"`
-}
-
-// ListWorkspaceSessions List sessions
-func (c *Client) ListWorkspaceSessions(ctx context.Context, params ListWorkspaceSessionsParams) (*SessionCatalogResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	query := url.Values{}
-	if params.WorkspaceIds != nil {
-		for _, value := range *params.WorkspaceIds {
-			query.Add("workspace_ids", value)
-		}
-	}
-	if params.IncludeHealth != nil {
-		query.Set("include_health", strconv.FormatBool(*params.IncludeHealth))
-	}
-	if params.IncludeAncestors != nil {
-		query.Set("include_ancestors", strconv.FormatBool(*params.IncludeAncestors))
-	}
-	if params.SkipTotal != nil {
-		query.Set("skip_total", strconv.FormatBool(*params.SkipTotal))
-	}
-	if params.ExcludeInstanceMain != nil {
-		query.Set("exclude_instance_main", strconv.FormatBool(*params.ExcludeInstanceMain))
-	}
-	if params.ExcludeFinishedAutomation != nil {
-		query.Set("exclude_finished_automation", strconv.FormatBool(*params.ExcludeFinishedAutomation))
-	}
-	if params.ExcludeAutomation != nil {
-		query.Set("exclude_automation", strconv.FormatBool(*params.ExcludeAutomation))
-	}
-	if params.State != nil {
-		query.Set("state", *params.State)
-	}
-	if params.Type != nil {
-		query.Set("type", *params.Type)
-	}
-	if params.Agent != nil {
-		query.Set("agent", *params.Agent)
-	}
-	if params.AnnotationNamespace != nil {
-		query.Set("annotation_namespace", *params.AnnotationNamespace)
-	}
-	if params.AnnotationKey != nil {
-		query.Set("annotation_key", *params.AnnotationKey)
-	}
-	if params.Subagents != nil {
-		query.Set("subagents", *params.Subagents)
-	}
-	if params.Children != nil {
-		query.Set("children", *params.Children)
-	}
-	if params.Parent != nil {
-		query.Set("parent", *params.Parent)
-	}
-	if params.Root != nil {
-		query.Set("root", *params.Root)
-	}
-	if params.ExcludeRoot != nil {
-		query.Set("exclude_root", *params.ExcludeRoot)
-	}
-	if params.Worktree != nil {
-		query.Set("worktree", *params.Worktree)
-	}
-	if params.Folder != nil {
-		query.Set("folder", *params.Folder)
-	}
-	if params.Q != nil {
-		query.Set("q", *params.Q)
-	}
-	if params.SearchFields != nil {
-		query.Set("search_fields", *params.SearchFields)
-	}
-	if params.Resumable != nil {
-		query.Set("resumable", strconv.FormatBool(*params.Resumable))
-	}
-	if params.Attention != nil {
-		query.Set("attention", strconv.FormatBool(*params.Attention))
-	}
-	if params.BoardColumn != nil {
-		for _, value := range *params.BoardColumn {
-			query.Add("board_column", value)
-		}
-	}
-	if params.Badge != nil {
-		query.Set("badge", *params.Badge)
-	}
-	if params.Archive != nil {
-		query.Set("archive", *params.Archive)
-	}
-	if params.Later != nil {
-		query.Set("later", *params.Later)
-	}
-	if params.Pinned != nil {
-		query.Set("pinned", *params.Pinned)
-	}
-	if params.Sort != nil {
-		query.Set("sort", *params.Sort)
-	}
-	if params.Cursor != nil {
-		query.Set("cursor", *params.Cursor)
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionCatalogResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListWorkspacesParams carries the path, query, and header parameters.
-type ListWorkspacesParams struct {
-	Archived          *bool `url:"archived"`
-	IncludeRepository *bool `url:"include_repository"`
 }

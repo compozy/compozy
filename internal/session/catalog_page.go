@@ -55,6 +55,7 @@ var (
 // ListQuery describes one public session catalog page.
 type ListQuery struct {
 	AnnotationFilter *store.SessionAnnotationFilter
+	Facets *store.SessionListFacets
 	// ExcludeInstanceMain hides InstanceMainIDs from pages and facets.
 	ExcludeInstanceMain bool
 	InstanceMainIDs     []string
@@ -94,8 +95,10 @@ type ListQuery struct {
 	Limit           int
 	SkipTotal       bool
 	SkipDecorations bool
-	// IncludeAncestors adds matching hierarchy context to a decorated page.
+	// IncludeAncestors adds hierarchy context to a decorated page.
 	IncludeAncestors bool
+	AncestorScope    AncestorScope
+	catalogMains     map[string]store.SessionCatalogMainOwner
 }
 
 // ListPage contains one bounded public session catalog result.
@@ -119,6 +122,7 @@ type ListPage struct {
 }
 
 type sessionListFingerprint struct {
+	Facets          *store.SessionListFacets   `json:"facets,omitempty"`
 	Columns         []string                   `json:"columns,omitempty"`
 	HideChildren    bool                       `json:"hide_children,omitempty"`
 	Subagents       string                     `json:"subagents,omitempty"`
@@ -316,6 +320,7 @@ func sessionCatalogPageQuery(
 ) store.SessionCatalogPageQuery {
 	query := store.SessionCatalogPageQuery{
 		AnnotationFilter:     normalized.AnnotationFilter,
+		Facets:               normalized.Facets,
 		Columns:              normalized.Columns,
 		HideChildren:         normalized.HideChildren,
 		Subagents:            normalized.Subagents,
@@ -384,6 +389,7 @@ func (m *Manager) activeSessionCatalogRowsFromInfos(
 
 func sessionListFingerprintForQuery(query ListQuery) (string, error) {
 	fingerprint, err := listcursor.Fingerprint(sessionListFingerprint{
+		Facets:          query.Facets,
 		Columns:         query.Columns,
 		HideChildren:    query.HideChildren,
 		Subagents:       query.Subagents,

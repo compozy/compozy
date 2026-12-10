@@ -26,7 +26,7 @@ func (m *Manager) decorateCatalogPage(
 	); err != nil {
 		return err
 	}
-	if filter.IncludeAncestors && filter.Sort != ListSortPinned {
+	if filter.IncludeAncestors && (filter.Sort != ListSortPinned || filter.AncestorScope == AncestorScopeThread) {
 		return m.addCatalogAncestors(ctx, filter, query, activeByID, activeMatches, page)
 	}
 	return nil
@@ -53,18 +53,23 @@ func (m *Manager) addCatalogAncestors(
 	if !ok {
 		return errors.New("session: catalog ancestor reader is required")
 	}
-	if filter.ExcludeInstanceMain {
+	thread := filter.AncestorScope == AncestorScopeThread
+	if thread {
+		filter = filter.threadAncestorQuery()
+		repositoryKeys, defaultBranches := query.RepositoryKeys, query.DefaultBranches
+		query = sessionCatalogPageQuery(filter, nil, nil)
+		query.RepositoryKeys, query.DefaultBranches = repositoryKeys, defaultBranches
+	} else if filter.ExcludeInstanceMain {
 		query.ExcludeIDs = filter.InstanceMainIDs
 	}
 	activeMatchesByID := make(map[string]*store.SessionInfo, len(activeMatches))
-	for index := range activeMatches {
-		row := &activeMatches[index]
-		activeMatchesByID[row.ID] = row
-	}
-	for range maxCatalogAncestorHops {
-		if len(ids) == 0 {
-			break
+	if !thread {
+		for index := range activeMatches {
+			row := &activeMatches[index]
+			activeMatchesByID[row.ID] = row
 		}
+	}
+	for hops := 0; len(ids) != 0 && (thread || hops < maxCatalogAncestorHops); hops++ {
 		durable, err := reader.SessionCatalogAncestors(ctx, query, ids)
 		if err != nil {
 			return fmt.Errorf("session: read catalog ancestors: %w", err)
@@ -74,7 +79,11 @@ func (m *Manager) addCatalogAncestors(
 			return live
 		})
 		for _, id := range ids {
-			if row := activeMatchesByID[id]; row != nil {
+			if thread {
+				if info := activeByID[id]; catalogRelationVisible(info, filter) && !isInternalVerificationSession(info) {
+					rows = append(rows, sessionCatalogInfoFromRuntime(info))
+				}
+			} else if row := activeMatchesByID[id]; row != nil {
 				rows = append(rows, *row)
 			}
 		}
@@ -94,6 +103,15 @@ func (m *Manager) addCatalogAncestors(
 		ids = missingCatalogParentIDs(frontier, seen)
 	}
 	return nil
+}
+
+func (query *ListQuery) threadAncestorQuery() ListQuery {
+	return ListQuery{
+		ReadScope:     query.ReadScope,
+		WorkspaceID:   query.WorkspaceID,
+		AllWorkspaces: query.AllWorkspaces,
+		Sort:          ListSortRecent,
+	}
 }
 
 func missingCatalogParentIDs(frontier []*Info, seen map[string]struct{}) []string {

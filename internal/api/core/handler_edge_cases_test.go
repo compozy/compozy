@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1133,6 +1134,58 @@ func TestBaseHandlersListSessionsPageContract(t *testing.T) {
 			if resp.Code != http.StatusBadRequest || payload.Code != "session_list_query_invalid" {
 				t.Fatalf("selector %s: status=%d body=%s", query, resp.Code, resp.Body.String())
 			}
+		}
+	})
+	t.Run("Should reject conflicting agents and invalid facet selectors", func(t *testing.T) {
+		t.Parallel()
+		fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		for _, tc := range []struct{ query, message string }{
+			{"agent=&agents=reviewer", "agent and agents cannot be combined"},
+			{"workspace_match=is", "workspace_match requires workspace_ids"},
+			{"kind=fork", "invalid kind"},
+			{"kind_match=not", "unsupported kind_match"},
+			{"model=codex", "invalid model"},
+			{"ancestor_scope=full", "unsupported ancestor_scope"},
+		} {
+			resp := performRequest(t, fixture.Engine, http.MethodGet, "/sessions?all_workspaces=true&"+tc.query, nil)
+			var payload contract.ErrorPayload
+			testutil.DecodeJSONResponse(t, resp, &payload)
+			if resp.Code != http.StatusBadRequest || payload.Code != "session_list_query_invalid" ||
+				!strings.Contains(payload.Error, tc.message) {
+				t.Fatalf("selector %s: status=%d body=%s", tc.query, resp.Code, resp.Body.String())
+			}
+		}
+	})
+	t.Run("Should forward repeatable facets and keep the active project scope for negation", func(t *testing.T) {
+		t.Parallel()
+		manager := &testutil.StubSessionManager{
+			ListPageFn: func(_ context.Context, query session.ListQuery) (session.ListPage, error) {
+				facets := query.Facets
+				if facets == nil || !slices.Equal(facets.Kinds, []string{"child", "root"}) ||
+					!slices.Equal(facets.Agents, []string{"reviewer"}) || !slices.Equal(facets.Models, []string{"codex/*"}) ||
+					facets.AgentsMatch != store.SessionFacetIsNot || facets.WorkspaceMatch != store.SessionFacetIsNot ||
+					!slices.Equal(query.WorkspaceIDs, []string{"ws-a"}) ||
+					!slices.Equal(facets.WorkspaceScopeIDs, []string{"@user", "ws-a"}) ||
+					!query.IncludeAncestors || query.AncestorScope != session.AncestorScopeThread {
+					t.Fatalf("query = %#v facets = %#v", query, facets)
+				}
+				return session.ListPage{Limit: 50}, nil
+			},
+		}
+		fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{
+			ListFn: func(context.Context) ([]workspacepkg.Workspace, error) {
+				return []workspacepkg.Workspace{{ID: "ws-a"}, {ID: "ws-b", ArchivedAt: new(time.Time{})}}, nil
+			},
+		})
+		resp := performRequest(t, fixture.Engine, http.MethodGet,
+			"/sessions?all_workspaces=true&kind=root&kind=child&agents=reviewer&agents_match=is_not"+
+				"&model=codex%2F%2A&workspace_ids=ws-a&workspace_match=is_not&include_ancestors=true&ancestor_scope=thread",
+			nil,
+		)
+		var payload contract.SessionCatalogResponse
+		testutil.DecodeJSONResponse(t, resp, &payload)
+		if resp.Code != http.StatusOK || payload.Page.Limit != 50 {
+			t.Fatalf("status=%d body=%s", resp.Code, resp.Body.String())
 		}
 	})
 	t.Run("Should pass board and child selectors to the catalog owner", func(t *testing.T) {

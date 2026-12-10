@@ -3335,11 +3335,11 @@
     "read_only": true,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "4065d11121989cd69716323759d17929b20e8215426f3b1fc5dd4a5b94d94d6c",
-    "output_schema_digest": "2367c88a1fc7f5f1ea1ad9f53fc174b7f7f71275b83d481bd0b3bd2481dafb4f",
+    "input_schema_digest": "cb9f7022504630211a4ec8e96a02a59acf68cbc3af279c847f9c6dea3c8f3ec3",
+    "output_schema_digest": "a5cd8aa9a71ffd03fc3305038705590059a248426b475cd9a0102da0a9fa5649",
     "result_contract": "compact_full",
-    "compact_output_schema_digest": "2367c88a1fc7f5f1ea1ad9f53fc174b7f7f71275b83d481bd0b3bd2481dafb4f",
-    "full_output_schema_digest": "fd6e7c776be17c5cbcbac4e217c591fae6c026cbe8b88d0514612174f9ebf668"
+    "compact_output_schema_digest": "a5cd8aa9a71ffd03fc3305038705590059a248426b475cd9a0102da0a9fa5649",
+    "full_output_schema_digest": "e5905727dd9a6df4f866c0591d2bc8764b9a09eca6f021c9fc6a900aadd0bdad"
   },
   {
     "tool_id": "compozy__session_mark_seen",

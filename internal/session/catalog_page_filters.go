@@ -49,6 +49,9 @@ func normalizeListQuery(query ListQuery) (ListQuery, error) {
 		return ListQuery{}, err
 	}
 	trimListQueryText(&query)
+	if err := query.NormalizeFacets(); err != nil {
+		return ListQuery{}, err
+	}
 	if err := normalizeListSearch(&query); err != nil {
 		return ListQuery{}, err
 	}
@@ -234,7 +237,7 @@ func sessionMatchesIdentityFilters(info *Info, query ListQuery) bool {
 	return query.AnnotationFilter.Matches(info.Annotation) && query.ReadScope.Matches(info.ProfileID) &&
 		(query.WorkspaceID == "" || strings.TrimSpace(info.WorkspaceID) == query.WorkspaceID ||
 			(query.WorkspaceID == workspaceaccess.UserSelector && info.WorkspaceID == "")) &&
-		sessionMatchesWorkspaceIDs(info.WorkspaceID, query.WorkspaceIDs) &&
+		query.MatchesWorkspaceFacet(info.WorkspaceID) && query.matchesSessionFacets(info) &&
 		(query.WorktreeID == "" || strings.TrimSpace(info.WorktreeID) == query.WorktreeID) &&
 		(query.State == "" || strings.TrimSpace(string(info.State)) == query.State) &&
 		(query.SessionType == "" || normalizeSessionType(info.Type) == query.SessionType) &&

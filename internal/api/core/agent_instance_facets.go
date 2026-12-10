@@ -133,8 +133,9 @@ func instanceMatchesSessionQuery(row *agentinstance.Instance, query session.List
 	}
 	instanceWorkspace := row.WorkspaceID
 	// Apply the catalog's User selector to main exclusions while preserving unflagged instance facets.
-	if query.ExcludeInstanceMain && instanceWorkspace == "" {
-		instanceWorkspace = userScopeWorkspaceRef
+	if query.ExcludeInstanceMain {
+		return query.MatchesWorkspaceFacet(instanceWorkspace) &&
+			(query.AgentName == "" || row.AgentName == query.AgentName)
 	}
 	if len(query.WorkspaceIDs) > 0 && !slices.Contains(query.WorkspaceIDs, instanceWorkspace) {
 		return false

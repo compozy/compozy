@@ -35,6 +35,10 @@ func (h *BaseHandlers) ListSessions(c *gin.Context) {
 		h.respondError(c, status, err)
 		return
 	}
+	if err := h.applySessionListFacets(c, &query); err != nil {
+		h.respondError(c, http.StatusBadRequest, err)
+		return
+	}
 	pager, ok := h.Sessions.(SessionPageManager)
 	if !ok {
 		h.respondError(c, http.StatusServiceUnavailable, errors.New("api: paged session catalog is required"))
@@ -188,6 +192,32 @@ func (h *BaseHandlers) parseSessionListQuery(c *gin.Context) (session.ListQuery,
 		},
 	}
 	return query, flags.includeHealth, nil
+}
+
+func (h *BaseHandlers) applySessionListFacets(c *gin.Context, query *session.ListQuery) error {
+	params := c.Request.URL.Query()
+	if params.Has("agent") && params.Has("agents") {
+		return fmt.Errorf("%w: agent and agents cannot be combined", session.ErrListQueryInvalid)
+	}
+	if params.Has("workspace_match") && !params.Has("workspace_ids") {
+		return fmt.Errorf("%w: workspace_match requires workspace_ids", session.ErrListQueryInvalid)
+	}
+	query.AncestorScope = session.AncestorScope(params.Get("ancestor_scope"))
+	query.Facets = &store.SessionListFacets{
+		Kinds: params["kind"], KindMatch: store.SessionFacetMatch(params.Get("kind_match")),
+		Agents: params["agents"], AgentsMatch: store.SessionFacetMatch(params.Get("agents_match")),
+		Models: params["model"], ModelMatch: store.SessionFacetMatch(params.Get("model_match")),
+		WorkspaceMatch: store.SessionFacetMatch(params.Get("workspace_match")),
+	}
+	if err := query.NormalizeFacets(); err != nil {
+		return err
+	}
+	if query.Facets != nil && query.Facets.WorkspaceMatch == store.SessionFacetIsNot {
+		var err error
+		query.Facets.WorkspaceScopeIDs, err = defaultActiveWorkspaceIDs(c.Request.Context(), h.Workspaces, nil)
+		return err
+	}
+	return nil
 }
 
 type sessionListFlags struct {

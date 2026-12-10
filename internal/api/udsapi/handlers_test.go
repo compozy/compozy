@@ -1512,6 +1512,27 @@ func TestListSessionsHandlerFiltersByWorkspace(t *testing.T) {
 	if response.Page.Total != 1 {
 		t.Fatalf("page total = %d, want workspace-scoped total 1", response.Page.Total)
 	}
+	t.Run("Should route thread context requests through the UDS catalog", func(t *testing.T) {
+		t.Parallel()
+		manager.ListPageFn = func(_ context.Context, query session.ListQuery) (session.ListPage, error) {
+			if query.WorkspaceID != "ws-workspace" || !query.IncludeAncestors ||
+				query.AncestorScope != session.AncestorScopeThread {
+				t.Fatalf("list query = %#v", query)
+			}
+			return session.ListPage{
+				Sessions: []*session.Info{infoA}, Ancestors: []*session.Info{newSessionInfo("parent")},
+				Total: 1, Limit: 50,
+			}, nil
+		}
+		recorder := performRequest(t, engine, http.MethodGet,
+			"/api/workspaces/alpha/sessions?include_ancestors=true&ancestor_scope=thread", nil,
+		)
+		var page contract.SessionCatalogResponse
+		decodeJSONResponse(t, recorder, &page)
+		if recorder.Code != http.StatusOK || len(page.Ancestors) != 1 || page.Ancestors[0].ID != "parent" {
+			t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body)
+		}
+	})
 }
 
 func TestHookEventsHandlerAvailableOnUDSRouter(t *testing.T) {

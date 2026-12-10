@@ -30388,13 +30388,21 @@ export type ListSessionsData = {
      */
     workspace_ids?: Array<string>;
     /**
+     * Project match mode; requires workspace_ids
+     */
+    workspace_match?: "is" | "is_not";
+    /**
      * Include metadata-only health for returned sessions
      */
     include_health?: boolean;
     /**
-     * Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option.
+     * Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope.
      */
     include_ancestors?: boolean;
+    /**
+     * With include_ancestors, matching applies the list filters; thread includes all authorized ancestors
+     */
+    ancestor_scope?: "matching" | "thread";
     /**
      * Omit the exact catalog count for a bounded cursor read
      */
@@ -30420,7 +30428,7 @@ export type ListSessionsData = {
      */
     type?: "user" | "system" | "coordinator" | "spawned";
     /**
-     * Filter by exact agent definition name
+     * Filter by exact agent definition name; cannot be combined with agents
      */
     agent?: string;
     /**
@@ -30431,6 +30439,30 @@ export type ListSessionsData = {
      * Filter by exact session annotation group key
      */
     annotation_key?: string;
+    /**
+     * Repeatable session kinds; any selected value matches
+     */
+    kind?: Array<"root" | "child" | "subagent" | "always_on">;
+    /**
+     * Session kind match mode
+     */
+    kind_match?: "is" | "is_not";
+    /**
+     * Repeatable exact agent definition names; cannot be combined with agent
+     */
+    agents?: Array<string>;
+    /**
+     * Agent match mode
+     */
+    agents_match?: "is" | "is_not";
+    /**
+     * Repeatable effective provider/model selectors; provider* matches any model of that provider
+     */
+    model?: Array<string>;
+    /**
+     * Model match mode
+     */
+    model_match?: "is" | "is_not";
     /**
      * Subagent session visibility (default include)
      */
@@ -41176,13 +41208,21 @@ export type ListWorkspaceSessionsData = {
      */
     workspace_ids?: Array<string>;
     /**
+     * Project match mode; requires workspace_ids
+     */
+    workspace_match?: "is" | "is_not";
+    /**
      * Include metadata-only health for returned sessions
      */
     include_health?: boolean;
     /**
-     * Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option.
+     * Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope.
      */
     include_ancestors?: boolean;
+    /**
+     * With include_ancestors, matching applies the list filters; thread includes all authorized ancestors
+     */
+    ancestor_scope?: "matching" | "thread";
     /**
      * Omit the exact catalog count for a bounded cursor read
      */
@@ -41208,7 +41248,7 @@ export type ListWorkspaceSessionsData = {
      */
     type?: "user" | "system" | "coordinator" | "spawned";
     /**
-     * Filter by exact agent definition name
+     * Filter by exact agent definition name; cannot be combined with agents
      */
     agent?: string;
     /**
@@ -41219,6 +41259,30 @@ export type ListWorkspaceSessionsData = {
      * Filter by exact session annotation group key
      */
     annotation_key?: string;
+    /**
+     * Repeatable session kinds; any selected value matches
+     */
+    kind?: Array<"root" | "child" | "subagent" | "always_on">;
+    /**
+     * Session kind match mode
+     */
+    kind_match?: "is" | "is_not";
+    /**
+     * Repeatable exact agent definition names; cannot be combined with agent
+     */
+    agents?: Array<string>;
+    /**
+     * Agent match mode
+     */
+    agents_match?: "is" | "is_not";
+    /**
+     * Repeatable effective provider/model selectors; provider* matches any model of that provider
+     */
+    model?: Array<string>;
+    /**
+     * Model match mode
+     */
+    model_match?: "is" | "is_not";
     /**
      * Subagent session visibility (default include)
      */
