@@ -9,6 +9,7 @@ import {
 
 import { useProfileReadScope } from "@/systems/profiles";
 import {
+  sessionMoveIsSealed,
   useSessionArchivePending,
   useSessionDeletedByOperator,
   useSessionDeletionPending,
@@ -120,7 +121,8 @@ function computerCanReportPresence(
  * True once the session this window showed unarchived turns archived, from any surface: the
  * catalog stream rereads the detail for a CLI or native-tool archive too. Only the transition
  * counts, so an archived session opened on purpose stays. A read in flight proves nothing: the
- * cache of a session archived earlier still says unarchived until its refetch lands.
+ * cache of a session archived earlier still says unarchived until its refetch lands. A copy that
+ * a move sealed and archived stays open (`_uiux.md` S5, S8).
  */
 function useSessionArchivedWhileOpen(
   sessionId: string | null,
@@ -133,7 +135,15 @@ function useSessionArchivedWhileOpen(
   const seenUnarchived = shown?.archived_at === null && !isFetching;
   const next = seenUnarchived || seenUnarchivedId === instanceKey ? instanceKey : null;
   if (next !== seenUnarchivedId) setSeenUnarchivedId(next);
-  return !archivePending && next !== null && shown !== undefined && shown.archived_at !== null;
+  // A move archives its sealed source copy: the window keeps it readable and follows the move.
+  const sealedByMove = shown !== undefined && sessionMoveIsSealed(shown.computer_move);
+  return (
+    !archivePending &&
+    next !== null &&
+    shown !== undefined &&
+    shown.archived_at !== null &&
+    !sealedByMove
+  );
 }
 
 function useRetireSessionWindow(
