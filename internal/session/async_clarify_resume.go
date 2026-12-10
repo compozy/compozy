@@ -39,26 +39,26 @@ func asyncLiveTurnID(starter externalTurnStarter) string {
 var errAsyncResumeLiveTurn = errors.New("session: async clarify answer joins a live turn")
 
 // prepareAsyncResumeAdmission resolves whether the answer needs a new external
-// turn and claims the exclusive setup slot. It returns errAsyncResumeLiveTurn
-// when a live sink already owns the answer's delivery. Otherwise it waits for
-// the idle turn's teardown and retries the claim if a queued prompt wins the
-// slot first (#2220 review Majors).
+// turn and claims the exclusive setup slot in one claim→wait→retry loop.
+//
+// Ordering each iteration: probe the ACP sink for a live steerable turn, then
+// take the atomic exclusive claim. A live sink yields errAsyncResumeLiveTurn so
+// the handler skips attachment and the answer steers into that turn. A busy
+// claim (originating turn tearing down, or a queued prompt B in setup/running)
+// waits for one slot-progress signal and re-evaluates; the wait re-probes the
+// sink, so a B that publishes in the gap is caught instead of blocking on B's
+// channel. Any non-busy claim error is returned. Caller cancellation bounds
+// the loop; there is no fixed give-up deadline (#2220 review Majors).
 func (m *Manager) prepareAsyncResumeAdmission(
 	ctx context.Context,
 	sess *Session,
 	starter externalTurnStarter,
 	answerText string,
 ) (*promptTurnDispatchState, context.Context, context.CancelFunc, func(), error) {
-	if asyncLiveTurnID(starter) != "" {
-		return nil, nil, nil, func() {}, errAsyncResumeLiveTurn
-	}
-	if err := waitForAsyncResumeSlot(ctx, sess, m.asyncResumeWaitEntered, starter); err != nil {
-		if errors.Is(err, errAsyncResumeLiveTurn) {
-			return nil, nil, nil, func() {}, errAsyncResumeLiveTurn
-		}
-		return nil, nil, nil, func() {}, fmt.Errorf("session: wait for async resume slot: %w", err)
-	}
 	for {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, nil, func() {}, err
+		}
 		if asyncLiveTurnID(starter) != "" {
 			return nil, nil, nil, func() {}, errAsyncResumeLiveTurn
 		}
@@ -69,13 +69,11 @@ func (m *Manager) prepareAsyncResumeAdmission(
 		if !errors.Is(prepErr, ErrPromptInProgress) {
 			return nil, nil, nil, func() {}, fmt.Errorf("session: prepare async resume turn: %w", prepErr)
 		}
-		// Another admission (usually a queued prompt B) owns setup or the turn.
-		// Wait for its setup counter to drain instead of giving up after a fixed
-		// window; once it publishes a sink the top-of-loop probe reuses it, and
-		// if it rolls back the next claim succeeds. Caller cancellation bounds
-		// the wait (#2220 review Major).
-		if err := waitForCompetingAdmission(ctx, sess); err != nil {
-			return nil, nil, nil, func() {}, fmt.Errorf("session: wait for competing prompt admission: %w", err)
+		if err := waitForAsyncResumeSlot(ctx, sess, m.asyncResumeWaitEntered, starter); err != nil {
+			if errors.Is(err, errAsyncResumeLiveTurn) {
+				return nil, nil, nil, func() {}, errAsyncResumeLiveTurn
+			}
+			return nil, nil, nil, func() {}, fmt.Errorf("session: wait for async resume slot: %w", err)
 		}
 	}
 }

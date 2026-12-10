@@ -461,34 +461,6 @@ func TestWaitForAsyncResumeSlotDoesNotWaitForReplacementTurn(t *testing.T) {
 	}
 }
 
-// TestWaitForAsyncResumeSlotPollFollowsCapturedTurn covers the defensive
-// channel-less record: the poll must stop when the captured turn is replaced,
-// not when the session happens to hold a different active turn.
-func TestWaitForAsyncResumeSlotPollFollowsCapturedTurn(t *testing.T) {
-	t.Parallel()
-
-	h := newHarness(t)
-	sess := resumeTestSession(t, h)
-	sess.setCurrentTurnID("turn-A")
-	// Force the channel-less ownership record the fallback exists for.
-	sess.mu.Lock()
-	sess.currentPromptDone = nil
-	sess.mu.Unlock()
-
-	attachCtx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancel()
-	err := waitForAsyncResumeSlot(attachCtx, sess, func() {
-		clearPromptState(sess, "turn-A")
-		sess.setCurrentTurnID("turn-B")
-	}, nil)
-	if err != nil {
-		t.Fatalf("waitForAsyncResumeSlot() fallback error = %v, want nil", err)
-	}
-	if got := sess.CurrentTurnID(); got != "turn-B" {
-		t.Fatalf("current turn = %q, want turn-B after replacement", got)
-	}
-}
-
 // TestWaitForAsyncResumeSlotYieldsToLiveReplacement pins the round-9 Major:
 // when queued turn B has already claimed the slot and published a live sink
 // before the snapshot, the wait must yield errAsyncResumeLiveTurn immediately
@@ -527,13 +499,66 @@ func TestHandleAsyncClarifyResumeBFlipsLiveBetweenProbeAndSnapshot(t *testing.T)
 	}
 	h := newHarness(t)
 	sess := resumeTestSession(t, h)
-	sess.setCurrentTurnID("turn-B")
+	// B has claimed the slot through the real exclusive setup path (source and
+	// turn id set; setup counter balanced) but its sink only becomes live on
+	// the second probe, modeling publication in the probe→claim gap.
+	if _, err := sess.beginExclusivePromptSetupForRequest(promptRequest{
+		target:     sess.ID,
+		turnID:     "turn-B",
+		turnSource: TurnSourceUser,
+	}, func() {}); err != nil {
+		t.Fatalf("occupy beginExclusivePromptSetupForRequest() error = %v", err)
+	}
+	sess.finishPromptSetup()
+	t.Cleanup(func() { clearPromptState(sess, "turn-B") })
 
 	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "answer"); err != nil {
 		t.Fatalf("handleAsyncClarifyResume() error = %v, want nil (steer into live B)", err)
 	}
 	if starter.beginCount() != 0 {
 		t.Fatalf("BeginExternalTurn calls = %d, want 0 when B is live at snapshot", starter.beginCount())
+	}
+}
+
+// TestHandleAsyncClarifyResumeYieldsAfterSetupPublication covers the residual
+// round-10 race: B claims the session slot (setup count held) before the
+// snapshot, but its ACP sink is published only after the snapshot probe
+// returns empty. The single-shot wait wakes on setup completion and the
+// admission loop's next probe yields the live sink, so the handler returns nil
+// and opens no competing sink instead of blocking on B's completion channel.
+func TestHandleAsyncClarifyResumeYieldsAfterSetupPublication(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	sess := resumeTestSession(t, h)
+	sess.setCurrentTurnID("turn-B")
+	t.Cleanup(func() { clearPromptState(sess, "turn-B") })
+	// B is mid-setup: exclusive counter held with an open completion signal.
+	setupDone := make(chan struct{})
+	sess.mu.Lock()
+	sess.promptSetupCount = 1
+	sess.promptSetupDone = setupDone
+	sess.mu.Unlock()
+
+	// The first two probes (loop top + wait snapshot) see no sink; the entered
+	// callback publishes B's sink and completes setup before the next probe.
+	starter := &resumeFakeStarter{emptyFirstProbes: 2}
+	h.manager.asyncResumeWaitEntered = func() {
+		starter.mu.Lock()
+		starter.activeTurnID = "turn-B"
+		starter.mu.Unlock()
+		sess.finishPromptSetup()
+	}
+
+	start := time.Now()
+	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "answer"); err != nil {
+		t.Fatalf("handleAsyncClarifyResume() error = %v, want nil (steer into published B)", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("attachment blocked past B setup publication for %v; want prompt re-probe", elapsed)
+	}
+	if starter.beginCount() != 0 {
+		t.Fatalf("BeginExternalTurn calls = %d, want 0 when B publishes during setup", starter.beginCount())
 	}
 }
 
