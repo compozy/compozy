@@ -73,6 +73,7 @@ const (
 	cliOutputListKey                  = "list"
 	cliOutputMessageKey               = "message"
 	cliOutputScopeKey                 = "scope"
+	cliOutputSourceKey                = "source"
 	cliOutputSessionIDKey             = "session_id"
 	cliOutputUpdatedAtKey             = "updated_at"
 	cliOutputSetupWebhookPathKey      = "webhook_path"

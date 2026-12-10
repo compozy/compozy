@@ -120,7 +120,7 @@ func (s *Service) branchDeletionRefusal(
 	}
 	ref := "refs/heads/" + branch
 	if _, _, err := s.runner.Run(ctx, root, "show-ref", "--verify", "--quiet", ref); err != nil {
-		if gitExitedWithCode(err, 1) {
+		if gitExitedWithStatusOne(err) {
 			return BranchKeptAbsent, "", nil
 		}
 		return "", "", fmt.Errorf("worktree: verify local branch: %w", err)
@@ -142,13 +142,13 @@ func (s *Service) protectedBranchReason(ctx context.Context, root, branch string
 	if err == nil && strings.TrimSpace(string(stdout)) == branch {
 		return BranchKeptRootCheckout, nil
 	}
-	if err != nil && !gitExitedWithCode(err, 1) {
+	if err != nil && !gitExitedWithStatusOne(err) {
 		return "", fmt.Errorf("worktree: inspect root branch: %w", err)
 	}
 	defaultBranch := defaultBaseBranch
 	stdout, _, err = s.runner.Run(ctx, root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
 	if err != nil {
-		if !gitExitedWithCode(err, 1) {
+		if !gitExitedWithStatusOne(err) {
 			return "", fmt.Errorf("worktree: inspect remote default branch: %w", err)
 		}
 		remotes, _, remoteErr := s.runner.Run(ctx, root, "remote")
@@ -169,12 +169,12 @@ func (s *Service) protectedBranchReason(ctx context.Context, root, branch string
 	return "", nil
 }
 
-func gitExitedWithCode(err error, code int) bool {
+func gitExitedWithStatusOne(err error) bool {
 	exit, ok := errors.AsType[interface {
 		error
 		ExitCode() int
 	}](err)
-	return ok && exit.ExitCode() == code
+	return ok && exit.ExitCode() == 1
 }
 
 // releaseStaleRegistration clears Git's administrative entry for this record's
