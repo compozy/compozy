@@ -1,9 +1,11 @@
 package speccycle
 
 import (
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -22,6 +24,32 @@ func TestSpecCycleCheckpoints(t *testing.T) {
 		if !complete || len(plan) != 2 || plan[1].Title != "Show exports" ||
 			!slices.Equal(plan[1].Dependencies, []string{"S1"}) || planWaves(plan)["S2"] != 2 {
 			t.Fatalf("plan = %+v, complete = %v", plan, complete)
+		}
+	})
+
+	t.Run("Should accept empty dependency spellings and mixed separators", func(t *testing.T) {
+		t.Parallel()
+		for _, token := range []string{"", "-", "—", "N/A", "None"} {
+			deps, valid := parsePlanDependencies(token)
+			if !valid || len(deps) != 0 {
+				t.Fatalf("dependency %q produced %v, valid = %v", token, deps, valid)
+			}
+		}
+		if deps, valid := parsePlanDependencies("S1; S2, `S3`"); !valid ||
+			!slices.Equal(deps, []string{"S1", "S2", "S3"}) {
+			t.Fatalf("dependencies = %v, valid = %v", deps, valid)
+		}
+	})
+	t.Run("Should apply amendments to existing parts at the cap", func(t *testing.T) {
+		t.Parallel()
+		var checkpoint strings.Builder
+		for i := 1; i <= 2*maxParts+1; i++ {
+			checkpoint.WriteString(fmt.Sprintf("- S%d | sess-part | running\n", i))
+		}
+		checkpoint.WriteString("- S1 | sess-part | blocked Choose an export format")
+		run := parseCheckpoint(checkpoint.String())
+		if len(run.Parts) != 2*maxParts || run.Parts["S1"].State != partBlocked {
+			t.Fatalf("parts = %d, S1 = %+v", len(run.Parts), run.Parts["S1"])
 		}
 	})
 
@@ -106,6 +134,32 @@ Location: internal/export.go:38-42
 			t.Fatalf("findings = %+v", all)
 		}
 	})
+	t.Run("Should parse bulleted details for each finding", func(t *testing.T) {
+		t.Parallel()
+		findings := parseFindings(`
+# Blockers
+- B1: Repeated entry
+  - Location: internal/export.go:7
+  - Summary: The entries repeat.
+  - Evidence: The IDs match.
+  - Requirement: US-001
+- B2: Missing entry
+  - Location: internal/export.go:10
+  - Summary: The export is incomplete.
+  - Evidence: An entry is absent.
+  - Requirement: US-002
+`, "sess-review")
+		if len(findings) != 2 {
+			t.Fatalf("findings = %+v", findings)
+		}
+		for i, finding := range findings {
+			if finding.value.Location == "" || finding.value.Summary == "" || finding.value.Evidence == "" ||
+				finding.value.Ref != fmt.Sprintf("US-%03d", i+1) {
+				t.Fatalf("finding = %+v", finding.value)
+			}
+		}
+	})
+
 }
 
 func TestSpecCycleIntegrationRecords(t *testing.T) {
@@ -149,10 +203,13 @@ func TestSpecCycleGitSource(t *testing.T) {
 			}
 		}
 		git("init", "-b", "feat/export")
-		git("commit", "--allow-empty", "-m", "Work for an older spec", "-m", "Spec-Slice: other/S1")
+		git("commit", "--allow-empty", "-m", "Work already in the base", "-m", "Spec-Slice: export/S2")
+		git("branch", "main")
+		git("config", "branch.feat/export.gh-merge-base", "main")
+		git("commit", "--allow-empty", "-m", "Work for another spec", "-m", "Spec-Slice: other/S1")
 		git("commit", "--allow-empty", "-m", "Save export records", "-m", "Spec-Slice: export/S1")
-		observed := readIntegration(t.Context(), attachment{Root: root, SpecDir: filepath.Join(root, "export")},
-			checkpoint{Branch: "feat/export"})
+		cache := &integrationCache{}
+		observed := cache.read(t.Context(), root, filepath.Join(root, "export"), "spec-export", "feat/export")
 		if !observed.Available || len(observed.Landed) != 1 || observed.Landed[0].SHA != observed.Head ||
 			observed.Landed[0].ID != "S1" {
 			t.Fatalf("integration = %+v", observed)

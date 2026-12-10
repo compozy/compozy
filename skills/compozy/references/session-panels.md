@@ -133,6 +133,8 @@ Rules that the daemon applies:
 - `critical_path` dependencies and `dag` edges must not make a cycle.
 - Times are Unix milliseconds. Durations are not negative. `progress` is a fraction from 0 to 1.
 - `dag` nodes and `run_transit` accept a `link` with a `label` and a same-origin path or an HTTPS URL. A link never invokes a tool.
+- `activity_log` entries run from oldest to newest within the selected window.
+- `branch_graph` lists in-progress parts first, then landed commits from newest to oldest.
 - Status values: `stage_track` uses `queued|running|attention|done|failed`. `critical_path` and `dag` add `waiting`. `activity_log` uses `done|running|attention|failed`. `branch_graph` uses `landed|integrating|conflict|failed`. `findings` actors use `running|done|failed`. Severity is `blocker|nit|deferred`. Disposition is `open|sent_back|fixed|verified`. `checks` uses `pending|running|passed|failed|skipped`. `run_transit` uses `waiting|running|done|failed`. `lanes` arcs use the kind `handoff|return`.
 
 Build them with the Go `sdk/go/panel` builders, which take the block and its
@@ -146,8 +148,8 @@ The bundled `spec-cycle` extension contributes the experimental panel
 `ext.spec-cycle.spec-cycle`, titled **Spec Cycle**. It activates on a session
 with the annotation namespace `spec-cycle` and kind `conductor`.
 
-- `ext__spec_cycle__attach` takes `{"spec_dir":"<absolute spec directory>"}`. The spec directory must exist inside the workspace root. A `spec_conductor`, `code_implementer` or `reviewer` session calls it for its own session only. The tool annotates the caller with the kind `conductor`, `implementer` or `reviewer`. It stores the spec directory for a conductor. A repeat call with the same directory is safe. A different directory or a different role fails.
-- `ext__spec_cycle__panel_read` is the read-only panel source. It takes `session_id`, optional `tab`, `after` and `limit` (0 to 200). The session must be an attached conductor. `tab` is `overview`, `parts`, `activity`, `integration`, `review` or `delivery`. `after` and `limit` page the Activity log: the default is 60 entries and the maximum is 120. `more: true` means more entries exist.
+- `ext__spec_cycle__attach` takes `{"spec_dir":"<absolute spec directory>"}`. The spec directory must exist inside the workspace root. A `spec_conductor`, `code_implementer` or `reviewer` session calls it for its own session only. The tool annotates the caller with the kind `conductor`, `implementer` or `reviewer`. It stores the spec directory for every role. Repeating the call is safe. If the session attaches to another spec directory, the last attach replaces its previous binding.
+- `ext__spec_cycle__panel_read` is the read-only panel source. It takes `session_id`, optional `tab`, `after` and `limit` (0 to 200). The session must be an attached conductor. `tab` is `overview`, `parts`, `activity`, `integration`, `review` or `delivery`. The live panel and headless Activity reads start with the newest window in chronological order. When `more` is true, pass the first entry's numeric `id` as `after` to read the preceding window in the same run. A legacy `after` timestamp filters its request to activity after that Unix millisecond. An omitted limit defaults to 60 entries in the source tool. The window contains at most 120 entries and may shrink to fit the response limit.
 - Prefer `compozy__session_panel_read` with the panel ID. It calls the source tool and adds the text rendering.
 
 The panel is read-only. It has links only. The operator answers the conductor
@@ -163,7 +165,7 @@ count with the attention tone:
 
 1. Plan acceptance: `_run.md` has `- Plan: proposed`.
 2. A blocked part: a slice line has the state `blocked <reason>`.
-3. Merge: `- Delivery: ready | head <SHA>` with an open, non-draft PR at that head. Every check and journey passed or was skipped, and no review is pending. Without a PR, `- Delivery: local-ready | head <SHA>` at the integration head.
+3. Merge: `- Delivery: ready | head <SHA>` with an open, non-draft PR at that head. Every check and journey passed or was skipped. Required human approval can be part of this stop. Requested changes and pending automated reviews stay with the conductor. Without a PR, `- Delivery: local-ready | head <SHA>` at the integration head.
 
 Overlaps, failed checks and open blocker findings show as "Handled by
 conductor". When `gh` cannot read the PR, Delivery has no checks and can show

@@ -158,7 +158,24 @@ func (v *treeValidator) block(block *extensionprotocol.PanelBlock, path string) 
 	return nil
 }
 
+func validateNodeLinks(block *extensionprotocol.PanelBlock, path string) error {
+	for _, group := range []struct {
+		field string
+		nodes []extensionprotocol.PanelNode
+	}{{"nodes", block.Nodes}, {"lanes", block.Lanes}, {"columns", block.Columns}} {
+		for i, node := range group.nodes {
+			if !validPanelLink(node.Link) {
+				return fmt.Errorf("%s.%s[%d].link: %s", path, group.field, i, panelLinkRequirement)
+			}
+		}
+	}
+	return nil
+}
+
 func validateBlockContent(block *extensionprotocol.PanelBlock, path string) error {
+	if err := validateNodeLinks(block, path); err != nil {
+		return err
+	}
 	if block.Attention != nil {
 		return fmt.Errorf("%s.attention: supplied by the host", path)
 	}

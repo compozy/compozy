@@ -29,13 +29,16 @@ type provider struct {
 	profile  string
 	mu       sync.Mutex
 	views    map[string]*panelView
+	runs     map[runKey]*panelRun
+	badgeMu  sync.Mutex
+	badges   map[runKey]int
 	attachMu sync.Mutex
 	forge    forgeCache
 }
 
 func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 	ext := sdk.NewExtension(sdk.ExtensionDefinition{
-		Name: Name, Version: "0.7.0",
+		Name: Name, Version: "0.7.0", MinCompozyVersion: "0.8.5",
 		Description: "Spec authoring and agent-led delivery in isolated worktrees.",
 		Resources: sdk.DescribeResources{
 			Skills: []sdk.DescribeResourcePath{{Path: "skills"}},
@@ -77,15 +80,15 @@ func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 		InputSchema: json.RawMessage(
 			`{"type":"object","properties":{"session_id":{"type":"string","minLength":1},"tab":{"type":"string"},` +
 				`"after":{"type":"integer","minimum":0,` +
-				`"description":"Only include activity after this Unix timestamp in milliseconds."},` +
+				`"description":"Activity continuation from the first entry ID, or a legacy Unix timestamp in milliseconds."},` +
 				`"limit":{"type":"integer","minimum":0,"maximum":200}},` +
 				`"required":["session_id"],"additionalProperties":false}`,
 		),
 	}, p.readTool); err != nil {
 		return nil, err
 	}
-	onSessionChanged := func(_ context.Context, _ sdk.ExtensionContext, frame sdk.SessionChangedNotification) error {
-		p.sessionChanged(&frame)
+	onSessionChanged := func(ctx context.Context, ext sdk.ExtensionContext, frame sdk.SessionChangedNotification) error {
+		p.sessionChanged(ctx, ext.Host, &frame)
 		return nil
 	}
 	if err := sdk.SessionSubscriber(ext, onSessionChanged); err != nil {
@@ -111,7 +114,7 @@ func Describe() (contracts.DescribePayload, error) {
 func RunProvider(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) error {
 	p := &provider{
 		dataRoot: os.Getenv("COMPOZY_EXTENSION_DATA_ROOT"), profile: os.Getenv("COMPOZY_EXTENSION_PROFILE_ID"),
-		views: make(map[string]*panelView),
+		views: make(map[string]*panelView), runs: make(map[runKey]*panelRun),
 	}
 	if p.dataRoot == "" || p.profile == "" {
 		return errors.New("spec-cycle: daemon extension data root and profile are required")

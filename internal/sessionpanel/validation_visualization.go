@@ -169,9 +169,6 @@ func validateDAG(block *protocol.PanelBlock, path string) error {
 		if !validGraphStatus(node.Status) {
 			return fmt.Errorf("%s.nodes[%d].status: invalid", path, i)
 		}
-		if !validPanelLink(node.Link) {
-			return fmt.Errorf("%s.nodes[%d].link: %s", path, i, panelLinkRequirement)
-		}
 	}
 	if len(block.Edges) > panelItemLimit {
 		return fmt.Errorf("%s.edges: exceeds %d items", path, panelItemLimit)

@@ -34,21 +34,39 @@ type integrationFacts struct {
 	Available  bool
 }
 
-func readIntegration(ctx context.Context, binding attachment, run checkpoint) integrationFacts {
-	if run.Branch == "" {
-		return integrationFacts{}
-	}
-	ref := "refs/heads/" + run.Branch
-	path := binding.Root
-	if out, err := repositoryCommand(ctx, binding.Root, "git", "worktree", "list", "--porcelain", "-z"); err == nil {
-		path = integrationPath(out, ref, path)
-	}
-	head, err := repositoryCommand(ctx, path, "git", "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
+type integrationCache struct {
+	root, specDir, worktree, branch string
+	facts                           integrationFacts
+}
+
+func (c *integrationCache) read(ctx context.Context, root, specDir, worktree, branch string) integrationFacts {
+	ref := "refs/heads/" + branch
+	head, err := repositoryCommand(ctx, root, "git", "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
 	if err != nil {
 		return integrationFacts{}
 	}
-	result := integrationFacts{Path: path, Head: strings.TrimSpace(head)}
-	trailer := specSliceTrailer + filepath.Base(binding.SpecDir) + "/"
+	head = strings.TrimSpace(head)
+	if c.root != root || c.specDir != specDir || c.worktree != worktree || c.branch != branch ||
+		c.facts.Head != head || !c.facts.Available {
+		*c = integrationCache{root: root, specDir: specDir, worktree: worktree, branch: branch,
+			facts: readIntegrationHistory(ctx, root, specDir, branch, head)}
+	}
+	result := c.facts
+	result.Conflicts = readIntegrationConflicts(ctx, result.Path, ref)
+	return result
+}
+
+func readIntegrationHistory(ctx context.Context, root, specDir, branch, head string) integrationFacts {
+	path := root
+	if out, err := repositoryCommand(ctx, root, "git", "worktree", "list", "--porcelain", "-z"); err == nil {
+		path = integrationPath(out, "refs/heads/"+branch, root)
+	}
+	result := integrationFacts{Path: path, Head: head}
+	base := integrationBase(ctx, path, branch)
+	if base == "" {
+		return result
+	}
+	trailer := specSliceTrailer + filepath.Base(specDir) + "/"
 	log, err := repositoryCommand(
 		ctx,
 		path,
@@ -60,14 +78,38 @@ func readIntegration(ctx context.Context, binding attachment, run checkpoint) in
 		"--no-show-signature",
 		"--format=%H%x00%ct%x00%an%x00%s%x00%(trailers:key=Spec-Slice,valueonly,separator=%x1f)%x00",
 		"--max-count=200",
-		ref,
+		head,
+		"--not",
+		base,
 		"--",
 	)
 	result.Available = err == nil
 	if result.Available {
 		result.Landed = parseIntegrationLog(log, strings.TrimPrefix(trailer, specSliceTrailer))
 	}
-	if path != binding.Root || currentBranch(ctx, path) == ref {
+	return result
+}
+
+func integrationBase(ctx context.Context, path, branch string) string {
+	configured, err := repositoryCommand(ctx, path, "git", "config", "--get", "branch."+branch+".gh-merge-base")
+	if err != nil {
+		configured = ""
+	}
+	for _, ref := range []string{strings.TrimSpace(configured), "refs/remotes/origin/HEAD", "main", "master"} {
+		if ref == "" {
+			continue
+		}
+		out, err := repositoryCommand(ctx, path, "git", "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
+		if sha := strings.TrimSpace(out); err == nil {
+			return sha
+		}
+	}
+	return ""
+}
+
+func readIntegrationConflicts(ctx context.Context, path, ref string) []string {
+	var conflicts []string
+	if currentBranch(ctx, path) == ref {
 		if out, err := repositoryCommand(
 			ctx,
 			path,
@@ -82,13 +124,13 @@ func readIntegration(ctx context.Context, binding attachment, run checkpoint) in
 			"--",
 		); err == nil {
 			for filename := range strings.SplitSeq(out, "\x00") {
-				if filename != "" && len(result.Conflicts) < maxParts {
-					result.Conflicts = append(result.Conflicts, clip(filename))
+				if filename != "" && len(conflicts) < maxParts {
+					conflicts = append(conflicts, clip(filename))
 				}
 			}
 		}
 	}
-	return result
+	return conflicts
 }
 
 func currentBranch(ctx context.Context, path string) string {
@@ -179,6 +221,8 @@ func repositoryCommand(ctx context.Context, dir, name string, args ...string) (o
 	return out.data.String(), err
 }
 
+const forgeOpen = "OPEN"
+
 type forgeCheck struct {
 	Name, Context, Status, State, Conclusion, WorkflowName string
 	StartedAt, CompletedAt                                 time.Time
@@ -205,45 +249,49 @@ type forgeKey struct {
 }
 
 type forgeEntry struct {
-	pr    forgePR
-	until time.Time
+	pr, lastKnown forgePR
+	until         time.Time
 }
 
 type forgeCache struct {
+	flight  sync.Mutex
 	mu      sync.Mutex
 	entries map[forgeKey]forgeEntry
 }
 
-func (c *forgeCache) read(ctx context.Context, dir string, number int) forgePR {
-	if dir == "" || number < 1 {
-		return forgePR{}
-	}
+func (c *forgeCache) last(key forgeKey) forgeEntry {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	key := forgeKey{dir, number}
-	if entry := c.entries[key]; time.Now().Before(entry.until) {
-		return entry.pr
+	return c.entries[key]
+}
+
+func (c *forgeCache) read(ctx context.Context, key forgeKey, path string) forgeEntry {
+	if path == "" || key.number < 1 {
+		return forgeEntry{}
 	}
-	if ctx.Err() != nil {
-		return forgePR{}
+	c.flight.Lock()
+	defer c.flight.Unlock()
+	entry := c.last(key)
+	if time.Now().Before(entry.until) || ctx.Err() != nil {
+		return entry
 	}
 	var pr forgePR
-	out, err := repositoryCommand(ctx, dir, "gh", "pr", "view", strconv.Itoa(number),
+	out, err := repositoryCommand(ctx, path, "gh", "pr", "view", strconv.Itoa(key.number),
 		"--json", "url,state,headRefOid,isDraft,reviewDecision,statusCheckRollup,latestReviews")
 	if err != nil || json.Unmarshal([]byte(out), &pr) != nil {
 		pr = forgePR{}
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.entries == nil {
 		c.entries = make(map[forgeKey]forgeEntry)
 	}
-	now := time.Now()
-	for key, entry := range c.entries {
-		if !now.Before(entry.until) {
-			delete(c.entries, key)
-		}
+	entry.pr, entry.until = pr, time.Now().Add(time.Minute)
+	if pr.State != "" {
+		entry.lastKnown = pr
 	}
-	c.entries[key] = forgeEntry{pr: pr, until: now.Add(time.Minute)}
-	return pr
+	c.entries[key] = entry
+	return entry
 }
 
 func httpsLink(label, raw string) *contracts.PanelLink {

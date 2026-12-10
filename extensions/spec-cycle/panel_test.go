@@ -50,10 +50,44 @@ func TestSpecCyclePanelStates(t *testing.T) {
 		}, phase: "Ship", block: "checks", text: "Checks are running"},
 		{name: "Should show merge authorization only for verified current work", setup: setReadyDelivery,
 			phase: "Ship", block: "run_transit", text: "Ready for you to merge", badge: 1},
+		{name: "Should expose the merge stop when human review is required", setup: func(s *snapshot) {
+			setReadyDelivery(s)
+			s.PR.ReviewDecision = "REVIEW_REQUIRED"
+		}, phase: "Ship", block: "run_transit", text: "Ready for you to merge", badge: 1},
+		{name: "Should keep a sent back landing blocked", setup: func(s *snapshot) {
+			setReadyDelivery(s)
+			s.Run.Parts["S2"] = partRun{State: partBlocked, Reason: "Choose the export format."}
+		}, phase: "Build", block: "branch_graph", text: "Choose the export format.", badge: 1},
+		{name: "Should keep merge authorization during partial plan parsing", setup: func(s *snapshot) {
+			setReadyDelivery(s)
+			s.PlanComplete = false
+		}, phase: "Ship", block: "run_transit", text: "Ready for you to merge", badge: 1},
+		{name: "Should keep merge authorization paused during outstanding repairs", setup: func(s *snapshot) {
+			setReadyDelivery(s)
+			s.Run.Parts["S2"] = partRun{State: partRepairing}
+		}, phase: "Ship", block: "run_transit", text: "verifying the work"},
 		{name: "Should clear merge attention when the integration head changes", setup: func(s *snapshot) {
 			setReadyDelivery(s)
 			s.Git.Head = "new-head"
 		}, phase: "Ship", block: "run_transit", text: "have not reached the pull request"},
+		{name: "Should leave requested changes with the conductor", setup: func(s *snapshot) {
+			setReadyDelivery(s)
+			s.PR.ReviewDecision = "CHANGES_REQUESTED"
+		}, phase: "Ship", block: "run_transit", text: "waiting for review"},
+		{name: "Should leave pending bots with the conductor", setup: func(s *snapshot) {
+			setReadyDelivery(s)
+			bot := forgeReview{State: "PENDING"}
+			bot.Author.Login = "reviewer[bot]"
+			s.PR.LatestReviews = []forgeReview{bot}
+		}, phase: "Ship", block: "checks", text: "Automated reviews"},
+		{name: "Should show ongoing verification of product journeys", setup: func(s *snapshot) {
+			setReadyDelivery(s)
+			s.Run.Journeys = []milestone{{Label: "Download an export", State: checkPending}}
+		}, phase: "Ship", block: "checks", text: "verifying the product journeys"},
+		{name: "Should show a closed pull request without attention", setup: func(s *snapshot) {
+			setReadyDelivery(s)
+			s.PR.State = "CLOSED"
+		}, phase: "Ship", block: "run_transit", text: "The pull request is closed"},
 		{name: "Should show a merged run without attention", setup: func(s *snapshot) {
 			setReadyDelivery(s)
 			s.PR.State = "MERGED"
@@ -75,6 +109,7 @@ func TestSpecCyclePanelStates(t *testing.T) {
 			if badge != test.badge || tree.Header.State.Word != test.phase || len(tree.Tabs) != len(tabs) {
 				t.Fatalf("phase = %q, tabs = %d, badge = %d", tree.Header.State.Word, len(tree.Tabs), badge)
 			}
+			assertDaemonPanelRead(t, &tree, false)
 			raw, err := json.Marshal(tree)
 			if err != nil {
 				t.Fatal(err)
@@ -103,7 +138,7 @@ func TestSpecCyclePanelActivity(t *testing.T) {
 				{Sequence: 2, Type: eventDone, Timestamp: start.Add(time.Minute)},
 			},
 		}
-		tree, _ := buildPanel(&source, activityTab, 1)
+		tree, _ := buildPanel(&source, activityTab, 2)
 		if len(tree.Tabs) != 1 || tree.Tabs[0].ID != activityTab {
 			t.Fatalf("filtered tabs = %+v", tree.Tabs)
 		}
@@ -111,9 +146,31 @@ func TestSpecCyclePanelActivity(t *testing.T) {
 		i := slices.IndexFunc(blocks, func(b contracts.PanelBlock) bool { return b.Type == "lanes" })
 		j := slices.IndexFunc(blocks, func(b contracts.PanelBlock) bool { return b.Type == "activity_log" })
 		if i < 0 || j < 0 || blocks[i].Fallback.Type != "timeline" || len(blocks[i].Spans) != 1 ||
-			len(blocks[j].Entries) != 1 || blocks[j].Entries[0].Action != "finished a turn" {
+			len(blocks[j].Entries) != 2 || blocks[j].Entries[0].Action != "started work" ||
+			blocks[j].Entries[1].Action != "finished a turn" {
 			t.Fatalf("activity blocks = %+v", blocks)
 		}
+	})
+}
+
+func TestSpecCyclePanelIntegration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should put current integration work first and newest landings next", func(t *testing.T) {
+		t.Parallel()
+		source := samplePanelSnapshot()
+		setReadyDelivery(&source)
+		source.Git.Head = "head-without-trailer"
+		source.Run.Parts["S1"] = partRun{State: integrating}
+		tree, _ := buildPanel(&source, integrationTab, 0)
+		block := tree.Tabs[0].Blocks[1]
+		var order []string
+		for _, commit := range block.Commits {
+			order = append(order, commit.ID)
+		}
+		if !slices.Equal(order, []string{"S1", "head", "s1"}) || block.Head != source.Git.Head {
+			t.Fatalf("commit order = %v, head = %q", order, block.Head)
+		}
+		assertDaemonPanelRead(t, &tree, false)
 	})
 }
 

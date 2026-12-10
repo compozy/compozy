@@ -25,7 +25,23 @@ func (m *panelModel) integration() (string, []contracts.PanelBlock) {
 	}
 	var commits []contracts.PanelCommit
 	var rows []contracts.PanelRow
-	for _, commit := range source.Git.Landed {
+	for _, part := range m.parts {
+		status := part.run.State
+		if status != integrating {
+			continue
+		}
+		if len(source.Git.Conflicts) > 0 {
+			status = "conflict"
+		}
+		commits = append(commits, contracts.PanelCommit{
+			ID: part.ID, Title: part.Title, Author: conductorLabel, Status: status, SourceSHA: part.run.Source,
+		})
+		rows = append(rows, contracts.PanelRow{ID: part.ID, Title: part.Title, Subtitle: "Combining"})
+	}
+	for _, commit := range slices.Backward(source.Git.Landed) {
+		if len(commits) == 200 {
+			break
+		}
 		run := source.Run.Parts[commit.ID]
 		title := commit.Title
 		for _, part := range m.parts {
@@ -45,22 +61,6 @@ func (m *panelModel) integration() (string, []contracts.PanelBlock) {
 			Trailer:   specSliceTrailer + filepath.Base(source.Attachment.SpecDir) + "/" + commit.ID,
 		})
 		rows = append(rows, contracts.PanelRow{ID: commit.SHA, Title: title, Subtitle: "Landed"})
-	}
-	for _, part := range m.parts {
-		status := part.run.State
-		if status != integrating || part.landed != nil {
-			continue
-		}
-		if len(source.Git.Conflicts) > 0 {
-			status = "conflict"
-		}
-		commits = append(commits, contracts.PanelCommit{
-			ID: part.ID, Title: part.Title, Author: conductorLabel, Status: status, SourceSHA: part.run.Source,
-		})
-		rows = append(rows, contracts.PanelRow{ID: part.ID, Title: part.Title, Subtitle: "Combining"})
-	}
-	if len(commits) > 200 {
-		commits, rows = commits[len(commits)-200:], rows[len(rows)-200:]
 	}
 	story := "See which parts landed on the integration branch and in what order."
 	blocks := []contracts.PanelBlock{

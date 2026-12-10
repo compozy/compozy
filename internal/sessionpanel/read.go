@@ -75,6 +75,20 @@ func (s *Service) Read(ctx context.Context, scope Scope, id string, query PanelR
 	return response, s.remember(key, revision, bindings)
 }
 
+// MeasureReadResponse measures the response envelope before optional host hydration.
+func MeasureReadResponse(panel string, treeJSON json.RawMessage, more bool) (int, error) {
+	var tree extensionprotocol.Panel
+	if err := json.Unmarshal(treeJSON, &tree); err != nil {
+		return 0, err
+	}
+	response := PanelReadResponse{
+		Panel: panel, Revision: "r_" + strings.Repeat("0", sha256.Size*2), Tree: &tree,
+		Text: renderText(&tree), More: more,
+	}
+	wire, err := json.Marshal(response)
+	return len(wire), err
+}
+
 func (s *Service) readSource(
 	ctx context.Context, scope Scope, item Contribution, query PanelReadQuery,
 ) (extensionprotocol.PanelSourceResult, error) {

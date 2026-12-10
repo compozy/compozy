@@ -39,7 +39,7 @@ Read `_run.md` before writing it. If another owner is named, use `session_status
 - PR: 418
 ```
 
-After establishing ownership, call `ext__spec_cycle__attach` with `{"spec_dir":"<absolute spec directory>"}` before dispatch or the plan gate. Repeating the call is safe. If the tool is unavailable, continue the run. The panel is read-only and the operator replies in the conductor chat.
+After establishing ownership, call `ext__spec_cycle__attach` with `{"spec_dir":"<absolute spec directory>"}` before dispatch or the plan gate. Repeating the call is safe. If you reuse the session for another spec, attach to that directory to replace the previous binding. If the tool is unavailable, continue the run. The panel is read-only and the operator replies in the conductor chat.
 
 Maintain one current record per slice, reviewer and product journey. Write the following lines only when supported by the run:
 

@@ -3,29 +3,25 @@ package speccycle
 import (
 	"context"
 	"log/slog"
-	"maps"
-	"slices"
 	"sync"
-	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
 )
 
-type panelView struct {
-	host               hostAPI
-	updates            sdk.PanelSession
+type runKey struct {
 	workspace, session string
-	cancel             context.CancelFunc
-	stopped            chan struct{}
-	wake               chan struct{}
+}
 
-	mu      sync.Mutex
-	hidden  bool
-	tree    contracts.Panel
-	watched map[string]sessionFacts
-	badge   int
+type panelView struct {
+	run     *panelRun
+	updates sdk.PanelSession
+
+	mu     sync.Mutex
+	hidden bool
+	closed bool
+	tree   contracts.Panel
 }
 
 func (p *provider) openPanel(ctx context.Context, req sdk.PanelOpenRequest) (contracts.Panel, error) {
@@ -34,24 +30,28 @@ func (p *provider) openPanel(ctx context.Context, req sdk.PanelOpenRequest) (con
 		session.Annotation.Namespace != Name || session.Annotation.Kind != conductorRole {
 		return contracts.Panel{}, sdk.NewInvalidParamsError("A spec conductor session is required", nil)
 	}
-	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	binding, err := p.loadAttachment(session.Workspace, session.ID)
-	data := snapshotFromFiles(binding)
-	if err != nil {
-		data.Partial = []string{"Spec attachment"}
-	}
-	tree, _ := buildPanel(&data, "", 0)
-	view := &panelView{
-		host: req.HostAPI, updates: req.Updates, workspace: session.Workspace, session: session.ID,
-		cancel: cancel, stopped: make(chan struct{}), wake: make(chan struct{}, 1),
-		tree: tree, watched: data.Sessions, badge: -1,
-	}
+	tree := panel.New(panel.Empty(contracts.PanelBlock{Title: "Loading spec cycle"}))
+	key := runKey{session.Workspace, session.ID}
+
 	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.runs == nil {
+		return contracts.Panel{}, sdk.NewInvalidParamsError("The Spec Cycle panel provider is stopping", nil)
+	}
+	run := p.runs[key]
+	if run == nil {
+		lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		run = &panelRun{
+			key: key, host: req.HostAPI, cancel: cancel, stopped: make(chan struct{}), wake: make(chan struct{}, 1),
+			views: make(map[*panelView]bool), dirty: make(map[string]bool),
+		}
+		p.runs[key] = run
+		go p.refreshRun(lifetime, run)
+	}
+	view := &panelView{run: run, updates: req.Updates, tree: tree}
+	run.views[view] = true
 	p.views[req.ViewSession] = view
-	p.mu.Unlock()
-	go p.refreshView(lifetime, view)
-	// Catch changes that arrived during the initial read before the view was registered.
-	view.schedule()
+	run.schedule()
 	return tree, nil
 }
 
@@ -60,127 +60,46 @@ func (p *provider) readTool(ctx context.Context, req sdk.ToolRequest[sdk.PanelRe
 	if req.TrustedWorkspace == nil || req.TrustedWorkspace.ID == "" || in.SessionID == "" ||
 		in.After < 0 || in.Limit < 0 || in.Limit > 200 || !validTab(in.Tab) {
 		return sdk.EmptyResult(), sdk.NewInvalidParamsError(
-			"Use a conductor session, a known tab, and a valid activity range",
-			nil,
+			"Use a conductor session, a known tab, and a valid activity range", nil,
 		)
 	}
-	workspace := req.TrustedWorkspace.ID
-	annotation, err := findAnnotation(ctx, req.Host, workspace, in.SessionID)
+	key := runKey{req.TrustedWorkspace.ID, in.SessionID}
+	annotation, err := findAnnotation(ctx, req.Host, key.workspace, key.session)
 	if err != nil {
 		return sdk.EmptyResult(), err
 	}
 	if annotation == nil || annotation.Kind != conductorRole {
 		return sdk.EmptyResult(), sdk.NewInvalidParamsError("An attached spec conductor session is required", nil)
 	}
-	data := p.loadSnapshot(ctx, req.Host, workspace, in.SessionID)
+	data := p.loadSnapshot(ctx, req.Host, key, nil)
 	model := derivePanel(&data)
-	tree, more := model.tree(in.Tab, in.Limit, in.After)
+	page := &activityPage{}
+	if in.Tab == "" || in.Tab == activityTab {
+		page, err = p.readActivityPage(ctx, req.Host, &model, in.Limit, in.After)
+		if err != nil {
+			return sdk.EmptyResult(), err
+		}
+	}
+	tree, more := model.tree(in.Tab, in.Limit, page)
 	return sdk.StructuredResult(contracts.PanelSourceResult{Tree: &tree, More: more})
 }
 
-func (p *provider) loadSnapshot(ctx context.Context, host hostAPI, workspace, session string) snapshot {
-	binding, err := p.loadAttachment(workspace, session)
-	if err != nil {
-		return snapshot{Title: panelTitle, Partial: []string{"Spec attachment"}}
-	}
-	return p.readSnapshot(ctx, host, binding)
-}
-
-func (v *panelView) schedule() {
-	select {
-	case v.wake <- struct{}{}:
-	default:
-	}
-}
-
-func (p *provider) sessionChanged(frame *sdk.SessionChangedNotification) {
-	p.mu.Lock()
-	views := slices.Collect(maps.Values(p.views))
-	p.mu.Unlock()
-	for _, view := range views {
-		if view.workspace != frame.WorkspaceID {
-			continue
-		}
-		view.mu.Lock()
-		_, watched := view.watched[frame.SessionID]
-		child := frame.Annotation.Kind == builderRole || frame.Annotation.Kind == reviewerRole
-		if !view.hidden && (view.session == frame.SessionID || watched || child) {
-			view.schedule()
-		}
-		view.mu.Unlock()
-	}
-}
-
-func (p *provider) refreshView(ctx context.Context, view *panelView) {
-	defer close(view.stopped)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-view.wake:
-		}
-		timer := time.NewTimer(400 * time.Millisecond)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-		select {
-		case <-view.wake: // Coalesce messages received during the debounce window.
-		default:
-		}
-		view.mu.Lock()
-		hidden := view.hidden
-		view.mu.Unlock()
-		if hidden {
-			continue
-		}
-		data := p.loadSnapshot(ctx, view.host, view.workspace, view.session)
-		next, badge := buildPanel(&data, "", 0)
-		view.apply(ctx, next, data.Sessions, badge)
-	}
-}
-
-func (v *panelView) apply(ctx context.Context, next contracts.Panel, watched map[string]sessionFacts, badge int) {
+func (v *panelView) apply(ctx context.Context, next *contracts.Panel) bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.hidden || ctx.Err() != nil {
-		return
+	if v.closed || v.hidden || ctx.Err() != nil {
+		return true
 	}
-	v.watched = watched
-	ops, err := panel.Diff(v.tree, next)
+	ops, err := panel.Diff(v.tree, *next)
 	if err == nil && len(ops) > 0 {
 		err = v.updates.Patch(ops...)
 	}
 	if err == nil {
-		v.tree = next
+		v.tree = *next
 	} else {
-		slog.DebugContext(ctx, "Could not update Spec Cycle panel", "session_id", v.session, "error", err)
+		slog.DebugContext(ctx, "Could not update Spec Cycle panel", "session_id", v.run.key.session, "error", err)
 	}
-	v.publishBadge(ctx, badge)
-}
-
-func (v *panelView) publishBadge(ctx context.Context, count int) {
-	if v.badge == count {
-		return
-	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	params := contracts.PanelsBadgeParams{
-		WorkspaceID: v.workspace, SessionID: v.session, Panel: Name, Count: count, Tone: neutralTone,
-	}
-	if count > 0 {
-		params.Tone = attention
-	}
-	if err := v.host.Request(
-		ctx,
-		sdk.HostAPIMethod(contracts.HostAPIMethodPanelsBadge),
-		params,
-		&contracts.EmptyResult{},
-	); err == nil {
-		v.badge = count
-	}
+	return err == nil
 }
 
 func (p *provider) panelEvent(_ context.Context, event sdk.PanelEvent) error {
@@ -192,14 +111,18 @@ func (p *provider) panelEvent(_ context.Context, event sdk.PanelEvent) error {
 	}
 	view.mu.Lock()
 	defer view.mu.Unlock()
+	if view.closed {
+		return nil
+	}
 	switch event.Name {
 	case "visibility":
 		if len(event.Args) == 1 {
 			if visible, ok := event.Args[0].(bool); ok {
 				view.hidden = !visible
-				if visible {
-					view.schedule()
-				}
+				p.mu.Lock()
+				view.run.views[view] = visible
+				view.run.schedule()
+				p.mu.Unlock()
 			}
 		}
 	case "resync":
@@ -213,22 +136,39 @@ func (p *provider) closePanel(_ context.Context, id string) error {
 	view := p.views[id]
 	delete(p.views, id)
 	p.mu.Unlock()
-	if view != nil {
-		view.cancel()
-		<-view.stopped
+	if view == nil {
+		return nil
+	}
+	view.mu.Lock()
+	view.closed = true
+	view.mu.Unlock()
+
+	p.mu.Lock()
+	run := view.run
+	delete(run.views, view)
+	last := len(run.views) == 0
+	if last && p.runs[run.key] == run {
+		delete(p.runs, run.key)
+	}
+	run.schedule()
+	p.mu.Unlock()
+	if last {
+		run.cancel()
+		<-run.stopped
 	}
 	return nil
 }
 
 func (p *provider) closeViews() {
 	p.mu.Lock()
-	views := p.views
-	p.views = make(map[string]*panelView)
+	runs := p.runs
+	p.runs = nil
+	p.views = nil
 	p.mu.Unlock()
-	for _, view := range views {
-		view.cancel()
+	for _, run := range runs {
+		run.cancel()
 	}
-	for _, view := range views {
-		<-view.stopped
+	for _, run := range runs {
+		<-run.stopped
 	}
 }

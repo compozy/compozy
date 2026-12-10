@@ -360,6 +360,9 @@ panelBlocks.dag({
 
 ### activity_log
 
+Emit entries in chronological order. If you show a recent window, select the newest
+entries first and order that window from oldest to newest.
+
 Shows a log of actions by actors.
 
 - `entries` (required): `id`, `action`, and optional `actor`, `subject`, `after`, `quote`, `at`,
@@ -401,6 +404,8 @@ panel.Lanes(rich, panel.Timeline(base))
 ```
 
 ### branch_graph
+
+Emit in-progress parts first, followed by landed commits from newest to oldest.
 
 Shows the commits on one branch and the source of each commit.
 

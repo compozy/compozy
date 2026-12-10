@@ -5,7 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 	"testing"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -53,6 +53,9 @@ func TestSpecCycleAttach(t *testing.T) {
 		host := &testHost{agent: "spec_conductor", failAnnotate: true}
 		if _, err := p.attach(t.Context(), host, workspace, "sess-one", "invocation", dir); err == nil {
 			t.Fatal("attach should reflect the failed annotation")
+		}
+		if _, err := p.loadAttachment(workspace.ID, "sess-one"); err != nil {
+			t.Fatalf("first attachment was not persisted: %v", err)
 		}
 		host.failAnnotate = false
 		first, err := p.attach(t.Context(), host, workspace, "sess-one", "invocation", dir)
@@ -107,6 +110,32 @@ func TestSpecCycleAttach(t *testing.T) {
 		}
 	})
 
+	t.Run("Should replace the persisted directory for each role", func(t *testing.T) {
+		t.Parallel()
+		for _, role := range []string{"spec_conductor", "code_implementer", "reviewer"} {
+			root := t.TempDir()
+			next := filepath.Join(root, "next")
+			if err := os.Mkdir(next, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			workspace := sdk.ExtensionToolWorkspaceScope{ID: "ws-one", Root: root}
+			p := &provider{dataRoot: t.TempDir(), profile: "default"}
+			host := &testHost{agent: role}
+			if _, err := p.attach(t.Context(), host, workspace, "sess-one", "invocation", root); err != nil {
+				t.Fatal(err)
+			}
+			attached, err := p.attach(t.Context(), host, workspace, "sess-one", "invocation", next)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reopened := &provider{dataRoot: p.dataRoot, profile: p.profile}
+			binding, err := reopened.loadAttachment(workspace.ID, "sess-one")
+			if err != nil || binding != attached || filepath.Base(binding.SpecDir) != "next" || host.annotations != 1 {
+				t.Fatalf("%s persisted %+v, annotations = %d, error = %v", role, binding, host.annotations, err)
+			}
+		}
+	})
+
 	t.Run("Should keep a readable partial tree after source failures", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
@@ -124,11 +153,11 @@ func TestSpecCycleAttach(t *testing.T) {
 		data := p.readSnapshot(
 			t.Context(),
 			&testHost{},
-			attachment{Session: "sess-one", Workspace: "ws", Root: root, SpecDir: root},
+			attachment{Session: "sess-one", Workspace: "ws", Root: root, SpecDir: root}, nil,
 		)
 		tree, count := buildPanel(&data, "", 0)
-		if len(tree.Tabs) != 6 || count != 0 || len(data.Partial) != 2 ||
-			!strings.Contains(strings.Join(data.Partial, ","), "Reviewer findings") {
+		if len(tree.Tabs) != 6 || count != 0 || !slices.Equal(data.Partial, []string{"Session activity"}) ||
+			data.ReviewerHasFile["sess-r"] {
 			t.Fatalf("partial sources = %v, tabs = %d, needs input = %d", data.Partial, len(tree.Tabs), count)
 		}
 	})

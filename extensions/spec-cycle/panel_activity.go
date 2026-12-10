@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
-	"time"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
@@ -22,11 +20,11 @@ type activityData struct {
 	first, last int64
 }
 
-func (m *panelModel) activity(limit int, after int64) (string, []contracts.PanelBlock, bool) {
+func (m *panelModel) activity(limit int, page *activityPage) (string, []contracts.PanelBlock, bool) {
 	var data activityData
 	data.addSessions(m.source)
 	data.addTransitions(m)
-	if data.first == 0 && len(data.entries) == 0 {
+	if data.first == 0 && len(data.entries) == 0 && page == nil {
 		return "There is no run activity to show yet.",
 			[]contracts.PanelBlock{panel.Empty(contracts.PanelBlock{Title: "No activity yet"})}, false
 	}
@@ -34,9 +32,13 @@ func (m *panelModel) activity(limit int, after int64) (string, []contracts.Panel
 	if data.first > 0 {
 		blocks = append(blocks, data.timeline())
 	}
-	rows, entries, more := logWindow(data.entries, limit, after)
+	entries := recentActivity(data.entries, limit)
+	var more bool
+	if page != nil {
+		entries, more = page.entries, page.more
+	}
 	blocks = append(blocks, panel.ActivityLog(contracts.PanelBlock{Title: "Activity log", Entries: entries},
-		listBlock("Activity log", rows)))
+		activityFallback(entries)))
 	return "Follow the work across sessions, from dispatch through integration.", blocks, more
 }
 
@@ -51,7 +53,7 @@ func (a *activityData) addSessions(source *snapshot) {
 			continue
 		}
 		a.lanes = append(a.lanes, contracts.PanelNode{ID: session.ID, Title: session.Label, SessionID: session.ID})
-		a.entries = append(a.entries, activityEntries(session)...)
+		a.entries = append(a.entries, activityEntries(&session)...)
 		times := activitySpans(session)
 		for _, span := range times {
 			a.observe(span.From)
@@ -80,7 +82,7 @@ func (a *activityData) addTransitions(m *panelModel) {
 			continue
 		}
 		at := part.landed.At.UnixMilli()
-		id := "landed-" + part.ID
+		id := "landed-" + part.landed.SHA
 		a.entries = append(a.entries, contracts.PanelLogEntry{
 			ID: id, Actor: conductorLabel, Action: "combined", Subject: part.Title, At: &at, Status: done,
 		})
@@ -138,12 +140,13 @@ func (a *activityData) timeline() contracts.PanelBlock {
 
 func activitySpans(session sessionFacts) []contracts.PanelSpan {
 	var spans []contracts.PanelSpan
-	var start int64
+	var start, last int64
 	for _, event := range session.Events {
 		at := event.Timestamp.UnixMilli()
 		if at <= 0 {
 			continue
 		}
+		last = max(last, at)
 		if event.Type == eventStart {
 			start = at
 			continue
@@ -151,75 +154,92 @@ func activitySpans(session sessionFacts) []contracts.PanelSpan {
 		if start == 0 || at < start {
 			continue
 		}
-		if event.Type == eventDone || event.Type == eventError || event.Type == eventQuiesced ||
-			event.Type == eventStop {
-			spans = append(
-				spans,
-				contracts.PanelSpan{Lane: session.ID, From: start, To: at, Label: session.Label, Detail: session.Model},
-			)
+		if tone := outcomeTone(event.Type); tone != "" {
+			spans = append(spans, activitySpan(&session, start, at, tone))
 			start = 0
 		}
 	}
 	if start > 0 && session.Working {
-		spans = append(spans, contracts.PanelSpan{
-			Lane:   session.ID,
-			From:   start,
-			To:     max(start, time.Now().UnixMilli()),
-			Label:  session.Label,
-			Detail: session.Model,
-		})
+		spans = append(spans, activitySpan(&session, start, last, running))
 	}
 	return spans
 }
 
-func activityEntries(session sessionFacts) []contracts.PanelLogEntry {
+func activitySpan(session *sessionFacts, from, to int64, tone string) contracts.PanelSpan {
+	return contracts.PanelSpan{
+		Lane: session.ID, From: from, To: to, Label: session.Label, Detail: session.Model, Tone: tone,
+	}
+}
+
+func outcomeTone(event string) string {
+	switch event {
+	case eventDone, eventQuiesced:
+		return done
+	case eventError:
+		return failed
+	case eventStop:
+		return stoppedTone
+	default:
+		return ""
+	}
+}
+
+func activityEntries(session *sessionFacts) []contracts.PanelLogEntry {
 	var entries []contracts.PanelLogEntry
-	for _, event := range session.Events {
-		if event.Timestamp.IsZero() {
-			continue
+	for i := range session.Events {
+		if entry, ok := activityEntry(session, &session.Events[i]); ok {
+			entries = append(entries, entry)
 		}
-		entry := contracts.PanelLogEntry{
-			ID: session.ID + "/" + strconv.FormatInt(event.Sequence, 10), Actor: session.Label,
-			At: new(event.Timestamp.UnixMilli()), Group: session.Role, Thread: session.ID,
-		}
-		switch event.Type {
-		case eventStart:
-			entry.Action, entry.Status = "started work", running
-		case eventDone:
-			entry.Action, entry.Status = "finished a turn", done
-		case eventError:
-			entry.Action, entry.Status = "hit a session error", failed
-		case eventStop:
-			entry.Action = "stopped"
-		default:
-			continue
-		}
-		entries = append(entries, entry)
 	}
 	return entries
 }
 
-func logWindow(
-	entries []contracts.PanelLogEntry,
-	limit int,
-	after int64,
-) ([]contracts.PanelRow, []contracts.PanelLogEntry, bool) {
-	entries = slices.DeleteFunc(entries, func(entry contracts.PanelLogEntry) bool { return *entry.At <= after })
-	slices.SortFunc(entries, func(a, b contracts.PanelLogEntry) int {
-		if after > 0 {
-			return cmp.Or(cmp.Compare(*a.At, *b.At), cmp.Compare(a.ID, b.ID))
-		}
-		return cmp.Or(cmp.Compare(*b.At, *a.At), cmp.Compare(a.ID, b.ID))
-	})
-	window := min(cmp.Or(limit, 60), 120)
-	more := len(entries) > window
-	entries = entries[:min(len(entries), window)]
-	var rows []contracts.PanelRow
-	for _, entry := range entries {
-		rows = append(
-			rows,
-			contracts.PanelRow{ID: entry.ID, Title: entry.Actor + " " + entry.Action, Subtitle: entry.Subject},
-		)
+func activityEntry(session *sessionFacts, event *contracts.SessionEvent) (contracts.PanelLogEntry, bool) {
+	if event.Timestamp.IsZero() {
+		return contracts.PanelLogEntry{}, false
 	}
-	return rows, entries, more
+	entry := contracts.PanelLogEntry{
+		ID: fmt.Sprintf("%s/%020d", session.ID, event.Sequence), Actor: session.Label,
+		At: new(event.Timestamp.UnixMilli()), Group: session.Role, Thread: session.ID,
+	}
+	switch event.Type {
+	case eventStart:
+		entry.Action, entry.Status = "started work", running
+	case eventDone:
+		entry.Action, entry.Status = "finished a turn", done
+	case eventError:
+		entry.Action, entry.Status = "hit a session error", failed
+	case eventStop:
+		entry.Action = "stopped"
+	default:
+		return contracts.PanelLogEntry{}, false
+	}
+	return entry, true
+}
+
+const (
+	maxPanelWindow = 120
+	stoppedTone    = "stopped"
+)
+
+func activityLimit(limit int) int {
+	return min(cmp.Or(limit, 60), maxPanelWindow)
+}
+
+func compareActivity(a, b contracts.PanelLogEntry) int {
+	return cmp.Or(cmp.Compare(*a.At, *b.At), cmp.Compare(a.ID, b.ID))
+}
+
+func recentActivity(entries []contracts.PanelLogEntry, limit int) []contracts.PanelLogEntry {
+	slices.SortFunc(entries, compareActivity)
+	return entries[max(0, len(entries)-activityLimit(limit)):]
+}
+
+func activityFallback(entries []contracts.PanelLogEntry) contracts.PanelBlock {
+	rows := make([]contracts.PanelRow, 0, len(entries))
+	for _, entry := range entries {
+		rows = append(rows, contracts.PanelRow{ID: entry.ID, Title: entry.Actor + " " + entry.Action,
+			Subtitle: entry.Subject})
+	}
+	return listBlock("Activity log", rows)
 }

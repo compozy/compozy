@@ -3,6 +3,7 @@ package speccycle
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -56,11 +57,11 @@ func validTab(tab string) bool { return tab == "" || slices.Contains(tabs, tab) 
 
 func buildPanel(source *snapshot, tab string, limit int) (contracts.Panel, int) {
 	model := derivePanel(source)
-	tree, _ := model.tree(tab, limit, 0)
+	tree, _ := model.tree(tab, limit, nil)
 	return tree, len(model.needs)
 }
 
-func (m *panelModel) tree(tab string, limit int, after int64) (contracts.Panel, bool) {
+func (m *panelModel) tree(tab string, limit int, page *activityPage) (contracts.Panel, bool) {
 	count := len(m.needs)
 	header := contracts.PanelBlock{
 		Title: cmp.Or(m.source.Title, panelTitle),
@@ -84,11 +85,12 @@ func (m *panelModel) tree(tab string, limit int, after int64) (contracts.Panel, 
 			continue
 		}
 		label := []string{"Overview", "Parts", "Activity", integrationLabel, reviewLabel, deliveryLabel}[i]
-		blocks, hasMore := m.tab(id, limit, after)
+		blocks, hasMore := m.tab(id, limit, page)
 		more = more || hasMore
 		content = append(content, panel.Tab(id, label, blocks...))
 	}
-	return panel.New(panel.Header(header), panel.Tabs(content...)), more
+	tree := panel.New(panel.Header(header), panel.Tabs(content...))
+	return fitPanel(tree, more, page != nil)
 }
 
 func derivePanel(source *snapshot) panelModel {
@@ -109,27 +111,57 @@ func derivePanel(source *snapshot) panelModel {
 		}
 		switch {
 		case source.Run.Plan == planProposed:
+		case run.State == partBlocked:
+			view.status = attention
+		case run.State == failed:
+			view.status = failed
+		case partWorkOutstanding(run.State):
+			view.status = running
 		case view.landed != nil || (!source.Git.Available && run.Integrated != ""):
 			view.status = done
 			model.landed++
-		case run.State == "blocked":
-			view.status = attention
-			model.needs = append(
-				model.needs,
-				needsInput(part.Title, run.Reason, sessionLink(session), details(textBlock(part.ID))),
-			)
-		case run.State == failed:
-			view.status = failed
-		case run.State == "repairing" || run.State == integrating || run.State == running || session.Working:
+		case session.Working:
 			view.status = running
 		case run.Session != "":
 			view.status = waiting
 		}
 		model.parts = append(model.parts, view)
 	}
+	if source.Run.Plan != planProposed {
+		model.needs = blockedPartStops(source)
+	}
 	model.delivery = assessDelivery(source, model.landed, len(model.parts))
 	model.deriveState()
 	return model
+}
+
+func blockedPartStops(source *snapshot) []contracts.PanelBlock {
+	var stops []contracts.PanelBlock
+	for _, id := range slices.Sorted(maps.Keys(source.Run.Parts)) {
+		part := source.Run.Parts[id]
+		if part.State != partBlocked {
+			continue
+		}
+		title := id
+		for _, planned := range source.Plan {
+			if planned.ID == id {
+				title = planned.Title
+				break
+			}
+		}
+		stops = append(stops, needsInput(title, part.Reason, sessionLink(source.Sessions[part.Session]),
+			details(textBlock(id))))
+	}
+	return stops
+}
+
+func partWorkOutstanding(state string) bool {
+	switch state {
+	case running, integrating, partRepairing, "dispatched":
+		return true
+	default:
+		return false
+	}
 }
 
 func (m *panelModel) deriveState() {
@@ -153,10 +185,6 @@ func (m *panelModel) deriveState() {
 			m.needs,
 			needsInput("Ready for you to merge", m.delivery.story, tabLink(deliveryTab, "View delivery")),
 		)
-	case len(m.parts) == 0 || !s.PlanComplete:
-		if s.Run.Plan == planAccepted || len(m.parts) > 0 {
-			m.phase, m.story = 1, "Some build plan details are unavailable."
-		}
 	case len(m.needs) > 0:
 		m.phase, m.state, m.story = 2, attention, "A part needs your input before work can continue."
 	case slices.ContainsFunc(m.parts, func(part partView) bool { return part.status == failed }):
@@ -167,10 +195,14 @@ func (m *panelModel) deriveState() {
 		m.phase, m.story = 4, "Reviewers are checking how the parts work together."
 	case m.hasOpenOverlap():
 		m.phase, m.story = 3, "The conductor is combining changes that touch the same files."
-	case m.landed == len(m.parts) || slices.ContainsFunc(m.parts, func(part partView) bool {
+	case len(m.parts) > 0 && m.landed == len(m.parts) || slices.ContainsFunc(m.parts, func(part partView) bool {
 		return part.run.State == integrating
 	}):
 		m.phase, m.story = 3, "The conductor is combining the finished parts."
+	case len(m.parts) == 0:
+		if s.Run.Plan == planAccepted {
+			m.phase, m.story = 1, "Some build plan details are unavailable."
+		}
 	default:
 		m.phase, m.story = 2, "The parts are being built and checked."
 	}
@@ -178,7 +210,11 @@ func (m *panelModel) deriveState() {
 }
 
 func (m *panelModel) hasOpenOverlap() bool {
-	return len(m.source.Git.Conflicts) > 0 || slices.ContainsFunc(m.source.Run.Overlaps, func(row overlap) bool {
+	return len(m.source.Git.Conflicts) > 0 || openCheckpointOverlap(&m.source.Run)
+}
+
+func openCheckpointOverlap(run *checkpoint) bool {
+	return slices.ContainsFunc(run.Overlaps, func(row overlap) bool {
 		return row.State == overlapOpen
 	})
 }
@@ -218,7 +254,7 @@ func (m *panelModel) deriveNotices() {
 	}
 }
 
-func (m *panelModel) tab(id string, limit int, after int64) ([]contracts.PanelBlock, bool) {
+func (m *panelModel) tab(id string, limit int, page *activityPage) ([]contracts.PanelBlock, bool) {
 	var story string
 	var more bool
 	var blocks []contracts.PanelBlock
@@ -235,7 +271,7 @@ func (m *panelModel) tab(id string, limit int, after int64) ([]contracts.PanelBl
 			blocks = append(blocks, m.needs...)
 		}
 	case activityTab:
-		story, blocks, more = m.activity(limit, after)
+		story, blocks, more = m.activity(limit, page)
 	case integrationTab:
 		story, blocks = m.integration()
 	case reviewTab:

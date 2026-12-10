@@ -60,19 +60,20 @@ func (p *provider) attach(
 	p.attachMu.Lock()
 	defer p.attachMu.Unlock()
 	binding := attachment{Session: session, Workspace: workspace.ID, Root: root, SpecDir: dir}
-	if role == conductorRole {
-		if err := p.saveAttachment(binding); err != nil {
-			return attachment{}, err
-		}
-	}
-
 	// The invocation authorizes annotating the caller only. Child sessions attach themselves.
 	existing, err := findAnnotation(ctx, host, workspace.ID, session)
-	if err != nil || (existing != nil && existing.Kind == role) {
-		return binding, err
+	if err != nil {
+		return attachment{}, err
+	}
+	if existing != nil && existing.Kind != role {
+		return attachment{}, sdk.NewInvalidParamsError("The session already has a different spec-cycle role", nil)
+	}
+	if err := p.saveAttachment(binding); err != nil {
+		return attachment{}, err
 	}
 	if existing != nil {
-		return attachment{}, sdk.NewInvalidParamsError("The session already has a different spec-cycle role", nil)
+		p.bindingChanged(binding)
+		return binding, nil
 	}
 	params := contracts.SessionsAnnotateParams{
 		InvocationID: invocation,
@@ -86,6 +87,7 @@ func (p *provider) attach(
 	); err != nil {
 		return attachment{}, err
 	}
+	p.bindingChanged(binding)
 	return binding, nil
 }
 
@@ -126,12 +128,10 @@ func (p *provider) loadAttachment(workspace, session string) (attachment, error)
 
 func (p *provider) saveAttachment(binding attachment) error {
 	existing, err := p.loadAttachment(binding.Workspace, binding.Session)
-	switch {
-	case err == nil && existing == binding:
+	if err == nil && existing == binding {
 		return nil
-	case err == nil:
-		return sdk.NewInvalidParamsError("This conductor is already attached to a different spec directory", nil)
-	case !errors.Is(err, os.ErrNotExist):
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	// Persist before publishing activation so Open can read the attachment immediately.

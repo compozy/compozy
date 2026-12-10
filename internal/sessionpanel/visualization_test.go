@@ -337,6 +337,26 @@ func TestPanelVisualizationBoundaries(t *testing.T) {
 		}}}
 		assertPanelValidationError(t, tree, "cycle detected")
 	})
+	t.Run("Should validate links on legacy and visualization nodes", func(t *testing.T) {
+		t.Parallel()
+		link := &protocol.PanelLink{Label: "Open", URL: "/\t/other.example"}
+		node := protocol.PanelNode{ID: "node", Title: "Node", Link: link}
+		for _, block := range []protocol.PanelBlock{
+			{Type: "graph", Nodes: []protocol.PanelNode{node}},
+			{Type: "timeline", Lanes: []protocol.PanelNode{node}},
+			{
+				Type: "critical_path", Fallback: &protocol.PanelBlock{Type: "list"},
+				Lanes: []protocol.PanelNode{node},
+			},
+			{
+				Type: "conflict_matrix", Fallback: &protocol.PanelBlock{Type: "list"},
+				Columns: []protocol.PanelNode{node},
+			},
+		} {
+			assertPanelValidationError(t, &protocol.Panel{Blocks: []protocol.PanelBlock{block}}, ".link")
+		}
+	})
+
 	t.Run("Should reject unsafe visualization navigation", func(t *testing.T) {
 		t.Parallel()
 		tree := &protocol.Panel{Blocks: []protocol.PanelBlock{{

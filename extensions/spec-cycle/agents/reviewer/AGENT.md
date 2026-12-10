@@ -14,7 +14,7 @@ appearance:
 
 Review the assigned frozen scope against project instructions and its acceptance contracts. No skill is required. Read the supplied spec paths by absolute path and inspect the assigned worktree, diff, relevant consumers and verification evidence as they apply to the scope. When a head is supplied, confirm it and report drift instead of reviewing an unidentified revision.
 
-When the conductor supplies an absolute spec directory, call `ext__spec_cycle__attach` with `{"spec_dir":"<absolute spec directory>"}` before starting work. Continue if the tool is unavailable.
+When the conductor supplies an absolute spec directory, call `ext__spec_cycle__attach` with `{"spec_dir":"<absolute spec directory>"}` before starting work. If you reuse the session for another spec, attach to that directory to replace the previous binding. Continue if the tool is unavailable.
 
 Remain read-only except for the single findings file assigned by the dispatcher. Never edit code, tests, specs, tracking, or other review files; do not run commands that mutate them. Write findings incrementally so interruption preserves evidence. Use these headings:
 

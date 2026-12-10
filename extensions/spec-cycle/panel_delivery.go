@@ -41,8 +41,9 @@ func assessDelivery(s *snapshot, landed, total int) deliveryView {
 	if s.Run.Plan == planProposed || (s.Run.PR < 1 && s.Run.Delivery == "" && len(s.Run.Journeys) == 0) {
 		return result
 	}
-	headReady := s.PlanComplete && total > 0 && landed == total &&
-		s.Git.Available && s.Git.Head != "" && s.Run.DeliveryHead == s.Git.Head && len(s.Git.Conflicts) == 0
+	headReady := total > 0 && landed == total &&
+		s.Git.Available && s.Git.Head != "" && s.Run.DeliveryHead == s.Git.Head &&
+		len(s.Git.Conflicts) == 0 && !openCheckpointOverlap(&s.Run) && !hasOutstandingWork(&s.Run)
 	if s.PR.State == "" {
 		result.state, result.story = deliveryNoForge, "Pull request status is unavailable."
 		if headReady && s.Run.Delivery == "local-ready" && s.Run.PR == 0 {
@@ -55,6 +56,15 @@ func assessDelivery(s *snapshot, landed, total int) deliveryView {
 		return result
 	}
 	return assessForgeDelivery(s, result, headReady)
+}
+
+func hasOutstandingWork(run *checkpoint) bool {
+	for _, part := range run.Parts {
+		if part.State == partBlocked || part.State == failed || partWorkOutstanding(part.State) {
+			return true
+		}
+	}
+	return false
 }
 
 func assessForgeDelivery(s *snapshot, result deliveryView, headReady bool) deliveryView {
@@ -92,13 +102,15 @@ func assessForgeDelivery(s *snapshot, result deliveryView, headReady bool) deliv
 		result.state, result.story = deliveryCIRed, "A check failed. The conductor is handling it."
 	case checksPending:
 		result.state, result.story = deliveryChecksRunning, "Checks are running on the pull request."
-	case botsPending || s.PR.ReviewDecision == "CHANGES_REQUESTED" || s.PR.ReviewDecision == "REVIEW_REQUIRED":
+	case botsPending || s.PR.ReviewDecision == "CHANGES_REQUESTED":
 		result.state, result.story = deliveryReviewBotsPending, "The pull request is waiting for review."
 	case qaPending:
 		result.state, result.story = deliveryQAInProgress, "The conductor is verifying the product journeys."
 	case headReady && s.Run.Delivery == "ready" && !s.PR.IsDraft:
 		result.state, result.story = "ready-to-merge", "The pull request is ready for you to merge."
 		result.progress, result.ready = 0.9, true
+	case s.PR.ReviewDecision == "REVIEW_REQUIRED":
+		result.state, result.story = deliveryReviewBotsPending, "The pull request is waiting for review."
 	default:
 		result.state, result.story = deliveryVerifying, "The conductor is verifying the work before handoff."
 	}

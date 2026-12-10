@@ -87,10 +87,10 @@ func (part partView) elapsed() *int64 {
 			end = event.Timestamp
 		}
 	}
-	if part.landed != nil {
+	if part.landed != nil && part.status == done {
 		end = part.landed.At
 	} else if part.session.Working {
-		end = time.Now()
+		return nil
 	}
 	if start.IsZero() || end.Before(start) || len(part.session.Events) >= sessionEventLimit {
 		return nil
@@ -168,8 +168,12 @@ func criticalChain(plan []partPlan) map[string]bool {
 
 func partDetail(part partView) string {
 	values := []string{part.ID}
+	integrationSHA := part.run.Integrated
+	if integrationSHA == "" && part.landed != nil {
+		integrationSHA = part.landed.SHA
+	}
 	for _, value := range []string{
-		part.Refs, part.run.Worktree, part.run.Source, part.run.Integrated, part.run.Reason,
+		part.Refs, part.run.Worktree, part.run.Source, integrationSHA, part.run.Reason,
 	} {
 		if value != "" {
 			values = append(values, value)

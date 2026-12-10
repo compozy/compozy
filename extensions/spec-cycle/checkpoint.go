@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const (
@@ -17,6 +18,9 @@ const (
 	checkPending         = "pending"
 	checkPassed          = "passed"
 	checkSkipped         = "skipped"
+	partBlocked          = "blocked"
+	partRepairing        = "repairing"
+	partIntegrated       = "integrated"
 	conductorNoticeTitle = "Handled by conductor"
 )
 
@@ -111,9 +115,9 @@ func parsePlanDependencies(value string) ([]string, bool) {
 	var dependencies []string
 	valid := true
 	for dep := range strings.FieldsFuncSeq(value, func(r rune) bool {
-		return r == ',' || r == ' ' || r == '`'
+		return r == ',' || r == ';' || r == '`' || unicode.IsSpace(r)
 	}) {
-		if dep == "none" || dep == "—" {
+		if slices.Contains([]string{"none", "-", "—", "n/a"}, strings.ToLower(dep)) {
 			continue
 		}
 		if !partID.MatchString(dep) || slices.Contains(dependencies, dep) {
@@ -163,7 +167,8 @@ func parseCheckpoint(data string) checkpoint {
 		first, _, _ := strings.Cut(line, "|")
 		if partID.MatchString(strings.TrimSpace(first)) {
 			fields := splitFields(line)
-			if len(fields) >= 2 && len(run.Parts) < 2*maxParts {
+			_, exists := run.Parts[fields[0]]
+			if len(fields) >= 2 && (exists || len(run.Parts) < 2*maxParts) {
 				run.Parts[fields[0]] = parsePartRun(fields[1:])
 			}
 			continue
@@ -262,9 +267,9 @@ func parsePartRun(fields []string) partRun {
 			item.Worktree = clip(value)
 		case "source":
 			item.Source = clip(value)
-		case "integrated":
-			item.Integrated, item.State = clip(value), "integrated"
-		case "dispatched", running, integrating, "blocked", failed, "repairing":
+		case partIntegrated:
+			item.Integrated, item.State = clip(value), partIntegrated
+		case "dispatched", running, integrating, partBlocked, failed, partRepairing:
 			item.State, item.Reason = kind, clip(value)
 		}
 	}

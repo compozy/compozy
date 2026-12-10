@@ -53,6 +53,7 @@ type snapshot struct {
 	Run             checkpoint
 	Git             integrationFacts
 	PR              forgePR
+	ForgeUntil      time.Time
 	Sessions        map[string]sessionFacts
 	Findings        []locatedFinding
 	ReviewerHasFile map[string]bool
@@ -61,63 +62,71 @@ type snapshot struct {
 	PlanComplete    bool
 }
 
-func snapshotFromFiles(binding attachment) snapshot {
-	view := snapshot{
-		Attachment: binding, Title: panelTitle,
-		Sessions: make(map[string]sessionFacts), ReviewerHasFile: make(map[string]bool),
+func snapshotFromCheckpoints(binding attachment) snapshot {
+	view := snapshot{Attachment: binding, Title: panelTitle}
+	if binding.SpecDir != "" {
+		view.Attached = true
+		view.Title = clip(strings.ReplaceAll(filepath.Base(binding.SpecDir), "-", " "))
+		view.readCheckpoints()
 	}
-	if binding.SpecDir == "" {
-		return view
-	}
-	view.Attached = true
-	view.Title = strings.ReplaceAll(filepath.Base(binding.SpecDir), "-", " ")
-	view.readFiles()
 	return view
 }
 
-func (p *provider) readSnapshot(ctx context.Context, host hostAPI, binding attachment) snapshot {
+func (p *provider) loadSnapshot(ctx context.Context, host hostAPI, key runKey, cache *snapshotCache) snapshot {
+	binding, err := p.loadAttachment(key.workspace, key.session)
+	if err != nil {
+		return snapshot{Title: panelTitle, Partial: []string{"Spec attachment"}}
+	}
+	return p.readSnapshot(ctx, host, binding, cache)
+}
+
+func (p *provider) readSnapshot(ctx context.Context, host hostAPI, binding attachment, cache *snapshotCache) snapshot {
 	ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
 	defer cancel()
-	view := snapshotFromFiles(binding)
+	view := snapshotFromCheckpoints(binding)
 	if !view.Attached {
 		return view
 	}
+	if cache == nil {
+		cache = &snapshotCache{}
+	}
+	if cache.binding != binding {
+		*cache = snapshotCache{binding: binding}
+	}
+	view.readSpecAndFindings()
 	if view.Run.Worktree != "" && view.Run.Branch != "" {
-		view.Git = readIntegration(ctx, binding, view.Run)
+		view.Git = cache.git.read(ctx, binding.Root, binding.SpecDir, view.Run.Worktree, view.Run.Branch)
 		if !view.Git.Available {
 			view.Partial = append(view.Partial, integrationHistoryLabel)
 		}
 	}
 	if view.Run.PR > 0 {
-		view.PR = p.forge.read(ctx, cmp.Or(view.Git.Path, binding.Root), view.Run.PR)
+		entry := p.forge.read(ctx, view.forgeKey(), cmp.Or(view.Git.Path, binding.Root))
+		view.PR, view.ForgeUntil = entry.pr, entry.until
 	}
-	view.readSessions(ctx, host)
+	p.readSessions(ctx, host, &view, cache)
 	return view
 }
 
-func (s *snapshot) readFiles() {
-	dir := s.Attachment.SpecDir
-	read := func(path string) (string, error) {
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(dir, path)
-		}
-		relative, err := filepath.Rel(s.Attachment.Root, path)
-		if err != nil || !filepath.IsLocal(relative) {
-			return "", fs.ErrPermission
-		}
-		const maxSpecFileBytes = 256 * 1024
-		data, _, err := fileutil.ReadRegularFile(filepath.Join(s.Attachment.Root, relative), maxSpecFileBytes)
-		return string(data), err
+func (s *snapshot) forgeKey() forgeKey {
+	return forgeKey{s.Attachment.Root, s.Run.PR}
+}
+
+func (s *snapshot) readFile(path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(s.Attachment.SpecDir, path)
 	}
-	if spec, err := read("_spec.md"); err == nil {
-		for line := range strings.SplitSeq(spec, "\n") {
-			if title, ok := strings.CutPrefix(strings.TrimSpace(line), "# "); ok && title != "" {
-				s.Title = clip(title)
-				break
-			}
-		}
+	relative, err := filepath.Rel(s.Attachment.Root, path)
+	if err != nil || !filepath.IsLocal(relative) {
+		return "", fs.ErrPermission
 	}
-	if plan, err := read("_slices.md"); err == nil {
+	const maxSpecFileBytes = 256 * 1024
+	data, _, err := fileutil.ReadRegularFile(filepath.Join(s.Attachment.Root, relative), maxSpecFileBytes)
+	return string(data), err
+}
+
+func (s *snapshot) readCheckpoints() {
+	if plan, err := s.readFile("_slices.md"); err == nil {
 		s.Plan, s.PlanComplete = parsePlan(plan)
 		if !s.PlanComplete {
 			s.Partial = append(s.Partial, "Build plan")
@@ -125,7 +134,7 @@ func (s *snapshot) readFiles() {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		s.Partial = append(s.Partial, "Build plan")
 	}
-	if run, err := read("_run.md"); err == nil {
+	if run, err := s.readFile("_run.md"); err == nil {
 		s.Run = parseCheckpoint(run)
 		// A previous conductor observes its own session after a takeover.
 		switch {
@@ -138,46 +147,77 @@ func (s *snapshot) readFiles() {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		s.Partial = append(s.Partial, "Run checkpoint")
 	}
+}
+
+func (s *snapshot) readSpecAndFindings() {
+	s.ReviewerHasFile = make(map[string]bool)
+	if spec, err := s.readFile("_spec.md"); err == nil {
+		for line := range strings.SplitSeq(spec, "\n") {
+			if title, ok := strings.CutPrefix(strings.TrimSpace(line), "# "); ok && title != "" {
+				s.Title = clip(title)
+				break
+			}
+		}
+	}
 	for _, reviewer := range s.Run.Reviewers {
 		if reviewer.Path == "" {
 			continue
 		}
-		data, err := read(reviewer.Path)
+		data, err := s.readFile(reviewer.Path)
 		if err != nil {
-			s.Partial = append(s.Partial, "Reviewer findings")
+			if !errors.Is(err, fs.ErrNotExist) {
+				s.Partial = append(s.Partial, "Reviewer findings")
+			}
 			continue
 		}
 		s.ReviewerHasFile[reviewer.Session] = true
 		s.Findings = append(s.Findings, parseFindings(data, reviewer.Session)...)
 	}
-	if len(s.Findings) > 120 {
-		s.Findings = s.Findings[:120]
+	if len(s.Findings) > maxPanelWindow {
+		s.Findings = s.Findings[:maxPanelWindow]
 		s.Partial = append(s.Partial, "Additional findings")
 	}
 	markAgreement(s.Findings)
 }
 
-func (s *snapshot) readSessions(ctx context.Context, host hostAPI) {
-	s.addSession(ctx, host, sessionFacts{ID: s.Attachment.Session, Role: conductorRole, Label: conductorLabel})
+func (p *provider) readSessions(ctx context.Context, host hostAPI, s *snapshot, cache *snapshotCache) {
+	s.Sessions = make(map[string]sessionFacts)
+	add := func(item sessionFacts) {
+		if _, exists := s.Sessions[item.ID]; exists {
+			return
+		}
+		if item.Role != conductorRole && !p.belongsToRun(s.Attachment, item.ID) {
+			return
+		}
+		if cached, exists := cache.facts[item.ID]; exists && cached.Available && !cache.dirty[item.ID] {
+			cached.Label = item.Label
+			item = cached
+		} else {
+			item = readSession(ctx, host, s.Attachment.Workspace, item)
+		}
+		s.Sessions[item.ID] = item
+	}
+	add(sessionFacts{ID: s.Attachment.Session, Role: conductorRole, Label: conductorLabel})
 	for _, part := range s.Plan {
 		if id := s.Run.Parts[part.ID].Session; id != "" {
-			s.addSession(ctx, host, sessionFacts{ID: id, Role: builderRole, Label: part.Title})
+			add(sessionFacts{ID: id, Role: builderRole, Label: part.Title})
 		}
 	}
 	for _, reviewer := range s.Run.Reviewers {
-		s.addSession(ctx, host, sessionFacts{ID: reviewer.Session, Role: reviewerRole, Label: "Reviewer"})
+		add(sessionFacts{ID: reviewer.Session, Role: reviewerRole, Label: "Reviewer"})
 	}
 	if slices.ContainsFunc(slices.Collect(maps.Values(s.Sessions)), func(f sessionFacts) bool { return !f.Available }) {
 		s.Partial = append(s.Partial, "Session activity")
 	}
 }
 
-func (s *snapshot) addSession(ctx context.Context, host hostAPI, item sessionFacts) {
-	if _, exists := s.Sessions[item.ID]; exists {
-		return
-	}
-	s.Sessions[item.ID] = item
-	target := contracts.SessionTargetParams{WorkspaceID: s.Attachment.Workspace, SessionID: item.ID}
+func (p *provider) belongsToRun(run attachment, child string) bool {
+	binding, err := p.loadAttachment(run.Workspace, child)
+	return errors.Is(err, fs.ErrNotExist) || err == nil && binding.SpecDir == run.SpecDir && binding.Root == run.Root
+}
+
+func readSession(ctx context.Context, host hostAPI, workspace string, item sessionFacts) sessionFacts {
+	target := contracts.SessionTargetParams{WorkspaceID: workspace, SessionID: item.ID}
 	eventParams := contracts.SessionEventsParams{
 		WorkspaceID: target.WorkspaceID, SessionID: target.SessionID, Forward: true, Limit: 1,
 		Types: []string{eventStart, eventDone, eventError, eventStop, eventQuiesced},
@@ -185,11 +225,11 @@ func (s *snapshot) addSession(ctx context.Context, host hostAPI, item sessionFac
 	// Forward reads enforce the instance profile even when the child has no annotation.
 	var events []contracts.SessionEvent
 	if err := host.Request(ctx, sdk.HostAPIMethodSessionsEvents, eventParams, &events); err != nil {
-		return
+		return item
 	}
 	var status contracts.SessionStatus
 	if err := host.Request(ctx, sdk.HostAPIMethodSessionsStatus, target, &status); err != nil {
-		return
+		return item
 	}
 	item.Available, item.CreatedAt = true, status.CreatedAt
 	if runtime := status.Runtime.Effective; runtime != nil {
@@ -207,10 +247,13 @@ func (s *snapshot) addSession(ctx context.Context, host hostAPI, item sessionFac
 			item.Events,
 			func(a, b contracts.SessionEvent) int { return cmp.Compare(a.Sequence, b.Sequence) },
 		)
+		for i := range item.Events {
+			item.Events[i].Data = nil
+		}
 		item.Working = len(item.Events) > 0 && item.Events[len(item.Events)-1].Type == eventStart &&
 			status.State == "active"
 	} else {
 		item.Events = nil
 	}
-	s.Sessions[item.ID] = item
+	return item
 }

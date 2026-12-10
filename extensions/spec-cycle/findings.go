@@ -54,6 +54,9 @@ func parseFindings(data, actor string) []locatedFinding {
 		if severity == "" {
 			continue
 		}
+		if current != nil && current.readDetail(strings.TrimPrefix(line, "- ")) {
+			continue
+		}
 		if match := findingLine.FindStringSubmatch(line); match != nil {
 			id := actor + "/" + match[1]
 			if !seen[id] && len(findings) < maxParts {
@@ -72,17 +75,14 @@ func parseFindings(data, actor string) []locatedFinding {
 			}
 			continue
 		}
-		if current != nil {
-			current.readDetail(strings.TrimPrefix(line, "- "))
-		}
 	}
 	return findings
 }
 
-func (f *locatedFinding) readDetail(line string) {
+func (f *locatedFinding) readDetail(line string) bool {
 	key, value, ok := strings.Cut(line, ": ")
 	if !ok {
-		return
+		return false
 	}
 	switch strings.ToLower(key) {
 	case "location":
@@ -99,7 +99,10 @@ func (f *locatedFinding) readDetail(line string) {
 		}
 	case "repair":
 		f.value.RepairStatus = clip(value)
+	default:
+		return false
 	}
+	return true
 }
 
 func (f *locatedFinding) setLocation(value string) {

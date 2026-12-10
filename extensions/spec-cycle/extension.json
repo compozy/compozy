@@ -4,7 +4,7 @@
     },
     "extension": {
         "description": "Spec authoring and agent-led delivery in isolated worktrees.",
-        "min_compozy_version": "0.3.0-beta.1",
+        "min_compozy_version": "0.8.5",
         "name": "spec-cycle",
         "version": "0.7.0"
     },
@@ -96,7 +96,7 @@
                         "after": {
                             "type": "integer",
                             "minimum": 0,
-                            "description": "Only include activity after this Unix timestamp in milliseconds."
+                            "description": "Activity continuation from the first entry ID, or a legacy Unix timestamp in milliseconds."
                         },
                         "limit": {
                             "type": "integer",
