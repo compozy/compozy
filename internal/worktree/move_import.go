@@ -161,6 +161,9 @@ func (s *Service) materializeMoveCheckout(
 	}
 	options := in.Create
 	options.ExistingBranch, options.DeferSetup = branch, true
+	if options.Name, err = s.availableMoveName(ctx, ws.ID, options.Name); err != nil {
+		return Worktree{}, err
+	}
 	item, err := s.prepareCreate(ctx, ws, options)
 	if err != nil {
 		return Worktree{}, err
@@ -208,6 +211,28 @@ func (s *Service) materializeMoveCheckout(
 		return Worktree{}, err
 	}
 	return *created, nil
+}
+
+// availableMoveName keeps the requested worktree name unless a registry row holds it.
+// A return to the origin computer finds the retained checkout under the same name.
+func (s *Service) availableMoveName(ctx context.Context, workspaceID, name string) (string, error) {
+	base := DeriveNames(name).Directory
+	if base == "" {
+		return name, nil
+	}
+	rows, err := s.store.List(ctx, workspaceID)
+	if err != nil {
+		return "", fmt.Errorf("worktree: list names: %w", err)
+	}
+	taken := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		taken[row.Name] = true
+	}
+	candidate := base
+	for suffix := 2; taken[candidate]; suffix++ {
+		candidate = fmt.Sprintf("%s-%d", base, suffix)
+	}
+	return candidate, nil
 }
 
 func (s *Service) restoreAndSetupMove(
