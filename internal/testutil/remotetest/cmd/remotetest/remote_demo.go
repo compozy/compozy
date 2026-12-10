@@ -59,7 +59,7 @@ func prepareRemoteDemo(f *fixture, db *remotetest.Database) scenarioManifest {
 	localProject, vmProject := registerApp(laptop), registerApp(vm)
 	localSession := cliJSON[contract.SessionPayload](f, laptop, cloudURL,
 		"session", "new", "--workspace", localProject.RootDir,
-		"--name", demoSessionTitle, "--agent", demoAgent, "--new-worktree", "prefix-search")
+		"--name", demoSessionTitle, "--agent", demoAgent, "--new-worktree")
 	worktree := moveWorktreePath(f, localProject.RootDir)
 	source := filepath.Join(worktree, demoSource)
 	base, err := os.ReadFile(source)

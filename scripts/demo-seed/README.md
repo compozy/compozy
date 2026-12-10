@@ -115,7 +115,7 @@ docker exec "$container" sh -c 'cd "$1" && cp incoming/terminal-sessions.md guid
 
 ### Continue work from Laptop
 
-1. Open **Add prefix search to Sidecar** on **Laptop**. Inspect the `search.js` change in the `prefix-search` worktree.
+1. Open **Add prefix search to Sidecar** on **Laptop**. Inspect the `search.js` change in the session worktree. The daemon generates its name.
 2. Read the conversation. The command `node search.js term` returns **Terminal sessions**.
 3. Select **Move → Continue on another computer…**. Choose **Cloud VM** and continue after the preflight.
 4. Open the destination copy. The agent reruns the search and reports the result in the conversation.
