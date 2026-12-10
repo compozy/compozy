@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -220,6 +221,21 @@ func TestAgentCommandRequestValidation(t *testing.T) {
 			t.Fatalf("normalize = (%q, %v), want compact", name, err)
 		}
 	})
+}
+
+func TestAgentCommandCatalogRevisionMismatch(t *testing.T) {
+	t.Parallel()
+	manager := &Manager{}
+	_, err := manager.dispatchAgentCommand(
+		context.Background(),
+		nil,
+		commandpkg.Catalog{Revision: "rev-current"},
+		"compact",
+		AgentCommandRequest{ExpectedCatalogRevision: "rev-stale"},
+	)
+	if !errors.Is(err, ErrCommandCatalogRevisionMismatch) {
+		t.Fatalf("dispatch error = %v, want catalog_revision_mismatch", err)
+	}
 }
 
 func TestAgentCommandMessageAndCompaction(t *testing.T) {
