@@ -260,16 +260,16 @@ describe("Together layout helpers (T-F6)", () => {
       },
     ];
     expect(selectNextTogetherComputer(entries)?.nextCursor).toBe("remote-cursor");
-    expect(mergeTogetherFlatRows(entries, "last_activity").map(row => row.session)).toEqual([
-      parent,
-      child,
-    ]);
+    // An ancestor the remote page sent only to hold its child is a context row; the child is not.
+    const rows = mergeTogetherFlatRows(entries, "last_activity").map(row => row.session);
+    expect(rows).toEqual([{ ...parent, listContext: true }, child]);
+    expect(rows[1]).not.toHaveProperty("listContext");
     const complete = entries.map(entry => ({ ...entry, hasMore: false, nextCursor: null }));
     const merged = mergeTogetherFlatRows(complete, "last_activity");
-    expect(merged.map(row => [row.computerId, row.session.id])).toEqual([
-      [remote.key, parent.id],
-      [remote.key, child.id],
-      [local.key, parent.id],
+    expect(merged.map(row => [row.computerId, row.session.id, row.session.listContext])).toEqual([
+      [remote.key, parent.id, true],
+      [remote.key, child.id, undefined],
+      [local.key, parent.id, undefined],
     ]);
 
     const parentOnRemotePage = [
