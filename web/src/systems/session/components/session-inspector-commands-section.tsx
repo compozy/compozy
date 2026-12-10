@@ -44,6 +44,94 @@ interface CommandRowProps {
   onSendAnyway: () => void;
 }
 
+function CommandRowDetails({
+  command,
+  args,
+  canRun,
+  pending,
+  onArgsChange,
+}: {
+  command: SessionCommandPayload;
+  args: string;
+  canRun: boolean;
+  pending: boolean;
+  onArgsChange: (value: string) => void;
+}) {
+  return (
+    <>
+      {command.description ? (
+        <p className="text-small-body text-muted-foreground">{command.description}</p>
+      ) : null}
+      {command.input_hint ? (
+        <Input
+          aria-label={`${command.canonical_token} arguments`}
+          disabled={!canRun || pending}
+          onChange={event => onArgsChange(event.target.value)}
+          placeholder={command.input_hint}
+          value={args}
+        />
+      ) : null}
+      {command.available ? null : (
+        <p className="text-small-body text-subtle">
+          {command.unavailable_reason?.trim() || "Not available right now."}
+        </p>
+      )}
+    </>
+  );
+}
+
+function CommandRowActions({
+  canRun,
+  pending,
+  receipt,
+  unadvertised,
+  onRun,
+  onSendAnyway,
+}: {
+  canRun: boolean;
+  pending: boolean;
+  receipt?: string;
+  unadvertised: boolean;
+  onRun: () => void;
+  onSendAnyway: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <Button
+        aria-busy={pending}
+        disabled={!canRun || pending}
+        onClick={onRun}
+        size="sm"
+        type="button"
+        variant="secondary"
+      >
+        {pending ? <Spinner aria-hidden="true" className="size-3" /> : null}
+        Run
+      </Button>
+      {unadvertised ? (
+        <Button
+          data-testid="session-command-send-anyway"
+          disabled={!canRun || pending}
+          onClick={onSendAnyway}
+          size="sm"
+          type="button"
+          variant="quiet"
+        >
+          Send anyway…
+        </Button>
+      ) : null}
+      {receipt ? (
+        <span
+          className="text-small-body text-muted-foreground"
+          data-testid="session-command-receipt"
+        >
+          {receipt}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function CommandRow({
   command,
   args,
@@ -69,57 +157,22 @@ function CommandRow({
           {LANE_LABEL[command.lane] ?? command.lane}
         </span>
       </div>
-      {command.description ? (
-        <p className="text-small-body text-muted-foreground">{command.description}</p>
-      ) : null}
-      {command.input_hint ? (
-        <Input
-          aria-label={`${command.canonical_token} arguments`}
-          disabled={!canRun || pending}
-          onChange={event => onArgsChange(event.target.value)}
-          placeholder={command.input_hint}
-          value={args}
-        />
-      ) : null}
-      {!command.available ? (
-        <p className="text-small-body text-subtle">
-          {command.unavailable_reason?.trim() || "Not available right now."}
-        </p>
-      ) : null}
+      <CommandRowDetails
+        args={args}
+        canRun={canRun}
+        command={command}
+        onArgsChange={onArgsChange}
+        pending={pending}
+      />
       {isAgentCommand ? (
-        <div className="flex items-center gap-2">
-          <Button
-            aria-busy={pending}
-            disabled={!canRun || pending}
-            onClick={onRun}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            {pending ? <Spinner aria-hidden="true" className="size-3" /> : null}
-            Run
-          </Button>
-          {unadvertised ? (
-            <Button
-              data-testid="session-command-send-anyway"
-              disabled={!canRun || pending}
-              onClick={onSendAnyway}
-              size="sm"
-              type="button"
-              variant="quiet"
-            >
-              Send anyway…
-            </Button>
-          ) : null}
-          {receipt ? (
-            <span
-              className="text-small-body text-muted-foreground"
-              data-testid="session-command-receipt"
-            >
-              {receipt}
-            </span>
-          ) : null}
-        </div>
+        <CommandRowActions
+          canRun={canRun}
+          onRun={onRun}
+          onSendAnyway={onSendAnyway}
+          pending={pending}
+          receipt={receipt}
+          unadvertised={unadvertised}
+        />
       ) : null}
       {error ? <FieldError data-testid="session-command-error">{error}</FieldError> : null}
     </li>
