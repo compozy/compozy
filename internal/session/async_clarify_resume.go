@@ -24,23 +24,24 @@ const (
 )
 
 // activeTurnProbe is implemented by the concrete ACP process to report its
-// current sink and whether terminal admission is already closed. Test fakes may
+// current sink and whether it is already terminal (admission closed or the
+// prompt RPC response received while trailing events drain). Test fakes may
 // implement it to simulate a live turn.
 type activeTurnProbe interface {
-	ActivePromptState() (turnID string, admissionClosed bool)
+	ActivePromptState() (turnID string, terminal bool)
 }
 
-// asyncLiveTurnID returns the starter's live, still-admitting prompt turn id,
-// or "" when there is no probe, no sink, or the published sink has already
-// closed admission (its terminal event committed and it is detaching), in which
+// asyncLiveTurnID returns the starter's live, still-steerable prompt turn id,
+// or "" when there is no probe, no sink, or the published sink is terminal
+// (admission closed, or finishing after the prompt RPC response), in which
 // case an answer must go through the idle/new-turn attachment path (#2220).
 func asyncLiveTurnID(starter externalTurnStarter) string {
 	probe, ok := starter.(activeTurnProbe)
 	if !ok {
 		return ""
 	}
-	id, closed := probe.ActivePromptState()
-	if closed {
+	id, terminal := probe.ActivePromptState()
+	if terminal {
 		return ""
 	}
 	return strings.TrimSpace(id)

@@ -49,10 +49,14 @@ func (p *AgentProcess) ActivePromptTurnID() string {
 	return id
 }
 
-// ActivePromptState reports the current sink's turn id and whether terminal
-// admission has already been closed (the terminal event committed but the sink
-// may not yet be detached). A closed sink is ending even if still published, so
-// an async answer must not assume it can steer into it (#2220 review).
+// ActivePromptState reports the current sink's turn id and whether it is no
+// longer a safe owner for a newly accepted async answer. The second value is
+// true when terminal admission has already closed (the terminal event
+// committed but the sink may not yet be detached) OR when runPrompt has
+// received the session/prompt response and is only draining trailing updates
+// (finishing): Driver.Steer rejects injections in that window too, and the
+// sink is detached immediately afterwards, so a continuation steered into it
+// would lose events and run binding (#2220 Greptile P1).
 func (p *AgentProcess) ActivePromptState() (string, bool) {
 	if p == nil {
 		return "", false
@@ -66,7 +70,8 @@ func (p *AgentProcess) ActivePromptState() (string, bool) {
 	active.sendMu.Lock()
 	closed := active.closed
 	active.sendMu.Unlock()
-	return active.turnID, closed
+	terminal := closed || active.finishing.Load()
+	return active.turnID, terminal
 }
 
 // StartExternalTurnStartupClock anchors the unarmed startup deadline for the

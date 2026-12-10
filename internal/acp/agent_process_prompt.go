@@ -20,14 +20,19 @@ type activePromptState struct {
 	cancelClarifications context.CancelFunc
 	steerMu              sync.Mutex
 	steerWG              sync.WaitGroup
-	finishing            bool
-	turnID               string
-	runID                string
-	generation           int64
-	events               chan AgentEvent
-	ingest               *IngestGate
-	activity             chan struct{}
-	detached             chan struct{}
+	// finishing is set once the session/prompt RPC response has returned while
+	// runPrompt drains steering and trailing notifications. It is the same
+	// boundary Driver.Steer uses to reject a turn that can no longer accept
+	// injections; the async-resume probe treats a finishing sink as terminal so
+	// an answer attaches a fresh turn instead of joining a detaching one.
+	finishing  atomic.Bool
+	turnID     string
+	runID      string
+	generation int64
+	events     chan AgentEvent
+	ingest     *IngestGate
+	activity   chan struct{}
+	detached   chan struct{}
 	// abandoned is closed only when the event consumer has permanently stopped
 	// reading (pump exited and its finish/teardown runs). Unlike detached, it
 	// is NOT closed by the boundary's terminal endPrompt while the pump is

@@ -45,7 +45,7 @@ func (d *Driver) runPrompt(ctx context.Context, proc *AgentProcess, active *acti
 	endPromptRPCSpan(ctx, span, active, req.Model, response.StopReason, err)
 	// Drain admitted steering before closing its owning turn's event stream.
 	active.steerMu.Lock()
-	active.finishing = true
+	active.finishing.Store(true)
 	active.steerMu.Unlock()
 	active.steerWG.Wait()
 

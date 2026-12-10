@@ -127,6 +127,43 @@ func TestAgentProcessBeginExternalTurnRejectsCanceledContext(t *testing.T) {
 	}
 }
 
+// TestActivePromptStateFlagsFinishingSinkTerminal locks the Greptile P1 on
+// #2220: runPrompt keeps the sink published and admitting after the
+// session/prompt RPC returns while it drains steers, waits for quiescence, and
+// emits the synthetic Done. Driver.Steer already treats that finishing window
+// as "turn no longer steerable"; the async-resume probe must classify the same
+// sink as terminal so an answer attaches a fresh external turn instead of
+// joining a sink that is about to detach and drop the continuation.
+func TestActivePromptStateFlagsFinishingSinkTerminal(t *testing.T) {
+	t.Parallel()
+
+	proc := newElicitationTestProcess(t)
+	active, err := proc.beginPromptState(
+		t.Context(), "turn-finishing", "run-finishing", 1, trace.SpanContext{},
+		defaultPromptBufSize, func() {},
+	)
+	if err != nil {
+		t.Fatalf("beginPromptState() error = %v", err)
+	}
+	t.Cleanup(func() {
+		proc.endPrompt(active)
+		<-active.forwardDone
+	})
+
+	if id, terminal := proc.ActivePromptState(); id != "turn-finishing" || terminal {
+		t.Fatalf("fresh sink state = (%q, %v), want (turn-finishing, false)", id, terminal)
+	}
+
+	// Mirror runPrompt's post-RPC marker (client_prompt.go).
+	active.steerMu.Lock()
+	active.finishing.Store(true)
+	active.steerMu.Unlock()
+
+	if id, terminal := proc.ActivePromptState(); id != "turn-finishing" || !terminal {
+		t.Fatalf("finishing sink state = (%q, %v), want (turn-finishing, true)", id, terminal)
+	}
+}
+
 // TestAgentProcessBeginExternalTurnRejectsIncompleteIdentity ensures the
 // external-turn sink carries a real run identity so the hosted MCP run gate
 // can bind it (the same invariant beginPromptForRun enforces).
