@@ -64,10 +64,7 @@ func (m *Manager) prepareAsyncResumeAdmission(
 	if asyncLiveTurnID(starter) != "" {
 		return nil, nil, nil, func() {}, errAsyncResumeLiveTurn
 	}
-	if m.asyncResumeWaitEntered != nil {
-		m.asyncResumeWaitEntered()
-	}
-	if err := waitForAsyncResumeSlot(ctx, sess); err != nil {
+	if err := waitForAsyncResumeSlot(ctx, sess, m.asyncResumeWaitEntered); err != nil {
 		return nil, nil, nil, func() {}, fmt.Errorf("session: wait for async resume slot: %w", err)
 	}
 	for {
@@ -453,7 +450,7 @@ func (s *Session) nativeACPProcess() *acp.AgentProcess {
 // turn.end hook is still finalizing; the elicitation handler would still send
 // Accept, so the adapter's steered turn would then have no sink and its events
 // would be dropped (#2220 review). Caller cancellation is the escape hatch.
-func waitForAsyncResumeSlot(ctx context.Context, sess *Session) error {
+func waitForAsyncResumeSlot(ctx context.Context, sess *Session, onWait func()) error {
 	if sess == nil {
 		return errors.New("session: session is required")
 	}
@@ -465,6 +462,9 @@ func waitForAsyncResumeSlot(ctx context.Context, sess *Session) error {
 	}
 	done := sess.currentPromptCompletion()
 	if done != nil {
+		if onWait != nil {
+			onWait()
+		}
 		select {
 		case <-done:
 			return nil
@@ -475,6 +475,9 @@ func waitForAsyncResumeSlot(ctx context.Context, sess *Session) error {
 	// Defensive fallback for an ownership record without a completion channel.
 	ticker := time.NewTicker(asyncResumeSlotPoll)
 	defer ticker.Stop()
+	if onWait != nil {
+		onWait()
+	}
 	for {
 		select {
 		case <-ctx.Done():

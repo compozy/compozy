@@ -501,6 +501,8 @@ func TestExternalTurnInvalidSessionInfoDoesNotRecordIdle(t *testing.T) {
 	}`)
 	if err := proc.handleSessionUpdate(raw); err == nil {
 		t.Fatal("numeric title update expected the handler decode to reject it, got nil")
+	} else if !strings.Contains(err.Error(), "acp: decode session notification:") {
+		t.Fatalf("handler error = %v, want the typed notification decode stage", err)
 	}
 	if boundary.idleSeen.Load() {
 		t.Fatal("boundary recorded idle for an update the typed decode rejected")

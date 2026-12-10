@@ -309,6 +309,11 @@ func TestHandleAsyncClarifyResumeClosedProbeStillAttaches(t *testing.T) {
 	}
 }
 
+// asyncResumeLegacyDeadline is the fixed one-second give-up bound the slot
+// wait used before it became event-driven. The slow-teardown test dwells past
+// it so reintroducing that timeout fails the test.
+const asyncResumeLegacyDeadline = time.Second
+
 // TestHandleAsyncClarifyResumeWaitsForSlowSlotTeardown locks the Major review
 // finding: a synchronous turn.end hook can hold CurrentTurnID past the old
 // one-second wait. Attachment must wait for clearPromptState (which closes
@@ -377,6 +382,19 @@ func TestHandleAsyncClarifyResumeWaitsForSlowSlotTeardown(t *testing.T) {
 	select {
 	case err := <-errCh:
 		t.Fatalf("attachment returned before teardown released the slot: %v", err)
+	default:
+	}
+
+	// Hold the slot past the wait's former one-second give-up deadline. The
+	// current wait is event-driven with no clock-based deadline, but this dwell
+	// kills the mutation that reintroduces a fixed short timeout: such a
+	// timeout would fire during the hold and surface on the next check. The
+	// entered signal above remains the synchronization; this sleep is only a
+	// mutation-killing window, not a readiness wait.
+	time.Sleep(asyncResumeLegacyDeadline + 100*time.Millisecond)
+	select {
+	case err := <-errCh:
+		t.Fatalf("attachment returned while the slot was still held past the old deadline: %v", err)
 	default:
 	}
 
