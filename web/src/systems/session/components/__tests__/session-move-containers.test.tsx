@@ -13,7 +13,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { use, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
 import { accountKeys } from "@/systems/account";
@@ -284,9 +284,17 @@ describe("Link this computer from the move dialog", () => {
     expect(startSessionMove).not.toHaveBeenCalled();
   });
 
-  it.each(["open", "expired"])(
-    "recovers an already enabled link after a missed sign-in event (%s)",
-    async event => {
+  it.each([
+    { event: "open", linkReady: true },
+    { event: "expired", linkReady: true },
+    { event: "open", linkReady: false },
+  ])(
+    "recovers a link after a missed sign-in event ($event, initially ready: $linkReady)",
+    async ({ event, linkReady }) => {
+      if (!linkReady) {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        onTestFinished(() => vi.useRealTimers());
+      }
       const stream = new EventTarget();
       vi.stubGlobal(
         "EventSource",
@@ -296,7 +304,9 @@ describe("Link this computer from the move dialog", () => {
           close = vi.fn();
         }
       );
+      let signedIn = false;
       let linked = false;
+      const readWhileLinking = vi.fn();
       const postLink = vi.fn(() =>
         Response.json({
           attempt_id: "att_fixture",
@@ -310,8 +320,12 @@ describe("Link this computer from the move dialog", () => {
         vi.fn(async (request: Request) => {
           switch (new URL(request.url).pathname) {
             case "/api/account":
-              return Response.json({ signed_in: linked, plan: "pro" });
+              return Response.json({ signed_in: signedIn, plan: "pro" });
             case "/api/remote":
+              if (signedIn && !linked) {
+                readWhileLinking();
+                return Response.json({ ...DEFAULT_REMOTE_STATUS, enabled: false });
+              }
               return Response.json(linked ? DEFAULT_REMOTE_STATUS : { enabled: false });
             case "/api/remote/link":
               return postLink();
@@ -321,7 +335,15 @@ describe("Link this computer from the move dialog", () => {
         })
       );
       answerPreflight(() => (linked ? preflight([devbox(PERSONAL)]) : unlinked));
-      const user = userEvent.setup();
+      const user = userEvent.setup(
+        linkReady
+          ? undefined
+          : {
+              advanceTimers: delay => {
+                vi.advanceTimersByTime(delay);
+              },
+            }
+      );
       render(
         <SessionMoveToComputerHost>
           <MoveHostLauncher />
@@ -335,7 +357,8 @@ describe("Link this computer from the move dialog", () => {
       expect(await screen.findByTestId("remote-link-activation")).toBeVisible();
 
       await act(async () => {
-        linked = true;
+        signedIn = true;
+        linked = linkReady;
         stream.dispatchEvent(
           event === "open"
             ? new Event("open")
@@ -344,7 +367,16 @@ describe("Link this computer from the move dialog", () => {
               })
         );
       });
+      if (!linkReady) {
+        await waitFor(() => expect(readWhileLinking).toHaveBeenCalled());
+        expect(screen.getByTestId("remote-link-activation")).toBeVisible();
+        await act(async () => {
+          linked = true;
+          await vi.advanceTimersByTimeAsync(1_000);
+        });
+      }
       expect(await screen.findByTestId("session-move-dialog")).toBeVisible();
+      expect(screen.queryByTestId("remote-link-activation")).not.toBeInTheDocument();
       expect(postLink).toHaveBeenCalledOnce();
     }
   );

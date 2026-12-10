@@ -33,6 +33,10 @@ import { useRemoteLink } from "./use-remote-link";
 
 const HOSTED_ROUTE_POLL_INTERVAL_MS = 1_500;
 
+function isUnlinkedRemoteHostError(error: unknown) {
+  return error instanceof RemoteHostApiError && error.code === "remote_not_linked";
+}
+
 export function useLocalRemoteControls({
   signedIn,
   currentDeviceId,
@@ -136,8 +140,6 @@ export function useLocalRemoteControls({
   const remoteLink = useRemoteLink({
     onError: err => reportRemoteError(err, "Could not link this computer."),
   });
-  const isUnlinked = (error: unknown) =>
-    error instanceof RemoteHostApiError && error.code === "remote_not_linked";
   const remotePatchMutation = useMutation({
     mutationFn: (body: Parameters<typeof patchRemoteStatus>[0]) => patchRemoteStatus(body),
     onSuccess: () => {
@@ -146,7 +148,7 @@ export function useLocalRemoteControls({
       void queryClient.invalidateQueries({ queryKey: accountKeys.status() });
     },
     onError: (err, body) => {
-      if (body.enabled === true && isUnlinked(err)) return;
+      if (body.enabled === true && isUnlinkedRemoteHostError(err)) return;
       reportRemoteError(err, "Failed to update remote access.");
     },
   });
@@ -301,7 +303,7 @@ export function useLocalRemoteControls({
         { enabled: next },
         {
           onError: error => {
-            if (next && isUnlinked(error)) remoteLink.start();
+            if (next && isUnlinkedRemoteHostError(error)) remoteLink.start();
           },
         }
       );

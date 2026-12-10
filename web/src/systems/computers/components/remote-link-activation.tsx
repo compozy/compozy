@@ -6,10 +6,12 @@ export function RemoteLinkActivation({
   onCancel,
   inSettings = false,
 }: {
-  activation: { url: string; code: string };
+  activation: { url: string; code: string } | null;
   onCancel?: () => void;
   inSettings?: boolean;
 }) {
+  if (!activation) return null;
+
   return (
     <div
       className={

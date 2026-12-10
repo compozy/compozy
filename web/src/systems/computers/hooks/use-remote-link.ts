@@ -18,6 +18,9 @@ import { fetchRemoteStatus, linkRemoteHost, RemoteHostApiError } from "../adapte
 import { computerRegistryKeys } from "../lib/query-keys";
 import type { RemoteLinkResponse } from "../types";
 
+const LINK_STATUS_INITIAL_DELAY_MS = 1_000;
+const LINK_STATUS_MAX_DELAY_MS = 4_000;
+
 interface RemoteLinkActivationDetails {
   attemptId: string;
   url: string;
@@ -64,26 +67,47 @@ function waitForLinkSignIn(
   signal.throwIfAborted();
   return new Promise<"signed_in" | "linked">((resolve, reject) => {
     let settled = false;
+    let signedIn = false;
+    let retryDelay = LINK_STATUS_INITIAL_DELAY_MS;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let statusRead: Promise<void> | undefined;
     const finish = (result: "signed_in" | "linked" | null, error?: unknown) => {
       if (settled) return;
       settled = true;
       close();
       clearTimeout(timer);
+      clearTimeout(retryTimer);
       signal.removeEventListener("abort", abort);
       if (result === null) reject(error);
       else resolve(result);
     };
     const abort = () => finish(null, signal.reason);
-    const reconcile = async () => {
-      try {
-        const [account, remote] = await Promise.all([
-          fetchAccountStatus(signal),
-          fetchRemoteStatus(signal),
-        ]);
-        if (account.signed_in && remote.computer_id && remote.enabled) finish("linked");
-      } catch {
-        // A later stream event or the final read can confirm the link.
-      }
+    const reconcile = () => {
+      clearTimeout(retryTimer);
+      statusRead ??= Promise.allSettled([fetchAccountStatus(signal), fetchRemoteStatus(signal)])
+        .then(([account, remote]) => {
+          if (settled) return;
+          if (account.status === "fulfilled") {
+            signedIn = account.value.signed_in;
+            if (
+              signedIn &&
+              remote.status === "fulfilled" &&
+              remote.value.computer_id &&
+              remote.value.enabled
+            ) {
+              finish("linked");
+              return;
+            }
+          }
+          if (signedIn && Date.now() + retryDelay < activation.expiresAt) {
+            retryTimer = setTimeout(() => void reconcile(), retryDelay);
+            retryDelay = Math.min(retryDelay * 2, LINK_STATUS_MAX_DELAY_MS);
+          }
+        })
+        .finally(() => {
+          statusRead = undefined;
+        });
+      return statusRead;
     };
     const expire = () => {
       void reconcile().then(() => finish(null, new Error("Sign-in timed out. Try again.")));

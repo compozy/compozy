@@ -90,59 +90,11 @@ export function ComputersSettingsPage() {
     );
   }
 
-  const connectedCount = view.computers.filter(
-    item => item.status === "connected" || item.status === "needs_attention"
-  ).length;
-  const needsProCount = view.computers.filter(item => item.status === "needs_pro").length;
-
   return (
     <>
       <SettingsPageFrame
         description="Run agents on other machines, share this computer with your devices, and see how each connection is routed."
-        meta={[
-          {
-            key: "connected",
-            content: (
-              <span data-testid="computers-connected-count">
-                <span className="font-medium text-muted-foreground">{connectedCount}</span>{" "}
-                {connectedCount === 1 ? "computer connected" : "computers connected"}
-              </span>
-            ),
-          },
-          ...(needsProCount > 0
-            ? [
-                {
-                  key: "needs-pro",
-                  content: (
-                    <span data-testid="computers-needs-pro-count">{needsProCount} need Pro</span>
-                  ),
-                },
-              ]
-            : []),
-          ...(view.account.signedIn &&
-          view.account.plan === "free" &&
-          view.account.remoteComputersLimit !== null
-            ? [
-                {
-                  key: "free-slot",
-                  content: (
-                    <span data-testid="computers-free-slot">
-                      {view.account.remoteComputersUsed} of {view.account.remoteComputersLimit}{" "}
-                      remote computers used
-                    </span>
-                  ),
-                },
-              ]
-            : []),
-          ...(view.local.remoteEnabled
-            ? [
-                {
-                  key: "remote-enabled",
-                  content: <span data-testid="computers-remote-on">Remote access on</span>,
-                },
-              ]
-            : []),
-        ]}
+        meta={computersSettingsMeta(view)}
         slug="computers"
         width="wide"
       >
@@ -171,13 +123,11 @@ export function ComputersSettingsPage() {
           onUpgrade={view.handleOpenUpgrade}
           pendingApprovals={view.localPendingApprovals}
           remoteLinkActivation={
-            view.remoteLinkActivation ? (
-              <RemoteLinkActivation
-                activation={view.remoteLinkActivation}
-                inSettings
-                onCancel={view.cancelRemoteLink}
-              />
-            ) : null
+            <RemoteLinkActivation
+              activation={view.remoteLinkActivation}
+              inSettings
+              onCancel={view.cancelRemoteLink}
+            />
           }
           remoteToggleDisabled={view.remoteToggleDisabled}
         />
@@ -308,6 +258,58 @@ export function ComputersSettingsPage() {
 }
 
 type ComputersSettingsView = ReturnType<typeof useComputersSettingsPage>;
+
+function computersSettingsMeta(
+  view: Pick<ComputersSettingsView, "account" | "computers" | "local">
+) {
+  const connectedCount = view.computers.filter(
+    item => item.status === "connected" || item.status === "needs_attention"
+  ).length;
+  const needsProCount = view.computers.filter(item => item.status === "needs_pro").length;
+
+  return [
+    {
+      key: "connected",
+      content: (
+        <span data-testid="computers-connected-count">
+          <span className="font-medium text-muted-foreground">{connectedCount}</span>{" "}
+          {connectedCount === 1 ? "computer connected" : "computers connected"}
+        </span>
+      ),
+    },
+    ...(needsProCount > 0
+      ? [
+          {
+            key: "needs-pro",
+            content: <span data-testid="computers-needs-pro-count">{needsProCount} need Pro</span>,
+          },
+        ]
+      : []),
+    ...(view.account.signedIn &&
+    view.account.plan === "free" &&
+    view.account.remoteComputersLimit !== null
+      ? [
+          {
+            key: "free-slot",
+            content: (
+              <span data-testid="computers-free-slot">
+                {view.account.remoteComputersUsed} of {view.account.remoteComputersLimit} remote
+                computers used
+              </span>
+            ),
+          },
+        ]
+      : []),
+    ...(view.local.remoteEnabled
+      ? [
+          {
+            key: "remote-enabled",
+            content: <span data-testid="computers-remote-on">Remote access on</span>,
+          },
+        ]
+      : []),
+  ];
+}
 
 /** Rename dialogs for added computers and for this computer, which both reach CompozyOS Cloud. */
 function ComputersRenameDialogs({ view }: { view: ComputersSettingsView }) {
