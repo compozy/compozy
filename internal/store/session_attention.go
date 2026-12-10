@@ -376,12 +376,14 @@ func ValidPendingInteractionStatus(status string) bool {
 
 func normalizePendingInteractionPayload(payload PendingInteractionPayload) PendingInteractionPayload {
 	result := PendingInteractionPayload{
-		Action:    diagnostics.RedactAndBound(payload.Action, PendingInteractionTitleMaxBytes),
-		Resource:  diagnostics.RedactAndBound(payload.Resource, PendingInteractionTitleMaxBytes),
-		Choices:   make([]string, 0, len(payload.Choices)),
-		Decisions: make([]string, 0, len(payload.Decisions)),
-		ToolID:    diagnostics.RedactAndBound(payload.ToolID, PendingInteractionTitleMaxBytes),
-		ToolKind:  diagnostics.RedactAndBound(payload.ToolKind, PendingInteractionTitleMaxBytes),
+		Action:      diagnostics.RedactAndBound(payload.Action, PendingInteractionTitleMaxBytes),
+		Resource:    diagnostics.RedactAndBound(payload.Resource, PendingInteractionTitleMaxBytes),
+		Choices:     make([]string, 0, len(payload.Choices)),
+		Decisions:   make([]string, 0, len(payload.Decisions)),
+		ChoicesOnly: payload.ChoicesOnly,
+		Multiple:    payload.Multiple,
+		ToolID:      diagnostics.RedactAndBound(payload.ToolID, PendingInteractionTitleMaxBytes),
+		ToolKind:    diagnostics.RedactAndBound(payload.ToolKind, PendingInteractionTitleMaxBytes),
 	}
 	for _, choice := range payload.Choices {
 		if normalized := diagnostics.RedactAndBound(choice, PendingInteractionChoiceMaxBytes); normalized != "" {

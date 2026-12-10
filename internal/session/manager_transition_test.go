@@ -1329,6 +1329,72 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		}
 	})
 
+	t.Run("Should resolve a rebuilt orphaned multi-select clarification with its choice set", func(t *testing.T) {
+		t.Parallel()
+
+		h, restarted, catalog, sessionID := newOrphanResolutionHarness(
+			t,
+			store.PendingInteractionKindClarify,
+			store.PendingInteractionPayload{
+				Choices:     []string{"Lint", "Unit", "E2E"},
+				ChoicesOnly: true,
+				Multiple:    true,
+			},
+		)
+		creator := createSession(t, h)
+		registerManagerInputQueueSession(t, catalog, h, creator)
+		ctx := WithActingSession(testutil.Context(t), creator.ID)
+		scope := toolspkg.Scope{
+			WorkspaceID: h.workspaceID,
+			SessionID:   sessionID,
+			AgentName:   "coder",
+			Operator:    true,
+		}
+		if _, err := restarted.ResolveOrphanedClarification(
+			ctx,
+			scope,
+			"request-orphan",
+			toolspkg.ClarifyAnswerRequest{Text: "manual"},
+		); !errors.Is(err, toolspkg.ErrClarifyInvalid) {
+			t.Fatalf("ResolveOrphanedClarification(text) error = %v, want choices-only refusal", err)
+		}
+		choice := 1
+		if _, err := restarted.ResolveOrphanedClarification(
+			ctx,
+			scope,
+			"request-orphan",
+			toolspkg.ClarifyAnswerRequest{ChoiceIndex: &choice},
+		); !errors.Is(err, toolspkg.ErrClarifyInvalid) {
+			t.Fatalf("ResolveOrphanedClarification(choice_index) error = %v, want multiple refusal", err)
+		}
+
+		result, err := restarted.ResolveOrphanedClarification(
+			ctx,
+			scope,
+			"request-orphan",
+			toolspkg.ClarifyAnswerRequest{ChoiceIndices: []int{2, 0}},
+		)
+		if err != nil {
+			t.Fatalf("ResolveOrphanedClarification(choice set) error = %v", err)
+		}
+		if result.Outcome != store.PendingInteractionOutcomeResolvedAfterRestart ||
+			!slices.Equal(result.ChoiceIndices, []int{2, 0}) || result.ResolvedAnswer != "Lint, E2E" {
+			t.Fatalf("ResolveOrphanedClarification(choice set) = %#v", result)
+		}
+		assertOrphanResolutionQueue(t, catalog, sessionID, "Response: Lint, E2E")
+		resolved, err := catalog.ListPendingInteractions(
+			ctx,
+			sessionID,
+			[]string{store.PendingInteractionStatusResolved},
+		)
+		if err != nil {
+			t.Fatalf("ListPendingInteractions() error = %v", err)
+		}
+		if len(resolved) != 1 || !resolved[0].Payload.Multiple || !resolved[0].Payload.ChoicesOnly {
+			t.Fatalf("resolved interaction payload = %#v, want durable multiple/choices-only flags", resolved)
+		}
+	})
+
 	for _, tc := range []struct {
 		name, status string
 	}{
