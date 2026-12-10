@@ -25,7 +25,8 @@ export function useSubagentContextSessions(
   sessions: readonly SessionPayload[],
   revealed: SessionPayload | null | undefined,
   searching: boolean,
-  archiveShelf = false
+  archiveShelf = false,
+  filtering = false
 ): readonly SessionPayload[] {
   const queryClient = useQueryClient();
   const loaded = new Map<string, SessionPayload>();
@@ -39,6 +40,7 @@ export function useSubagentContextSessions(
       revealed,
       searching,
       archiveShelf,
+      filtering,
     });
     let resolved = false;
     for (const request of pending) {
@@ -67,7 +69,15 @@ export function useSubagentContextSessions(
       sessionDetailOptions(request.workspaceId, request.sessionId, request.computerId)
     ),
   });
-  return withSubagentContext({ sessions, loaded, deleted, revealed, searching, archiveShelf });
+  return withSubagentContext({
+    sessions,
+    loaded,
+    deleted,
+    revealed,
+    searching,
+    archiveShelf,
+    filtering,
+  });
 }
 
 /**
@@ -77,13 +87,20 @@ export function useSubagentContextSessions(
  */
 export function useSessionListContextThreads(
   sessions: readonly SessionPayload[],
-  options: { search: string; shelf: SessionListShelf; revealed?: SessionPayload | null }
+  options: {
+    search: string;
+    shelf: SessionListShelf;
+    /** Facets narrow the list: its subagent rows are matches that stay rows. */
+    filtering?: boolean;
+    revealed?: SessionPayload | null;
+  }
 ) {
   const listed = useSubagentContextSessions(
     sessions,
     options.revealed ?? null,
     options.search.trim() !== "",
-    options.shelf === "archive"
+    options.shelf === "archive",
+    options.filtering === true
   );
   return { listed, threads: buildSessionListThreads(listed, "") };
 }

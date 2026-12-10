@@ -168,7 +168,7 @@ export function SessionListTogetherFlatBody({
   const mergedSessions = merged.map(row => row.session);
   const writable = new Set(sources.flatMap(source => (source.canOperate ? [source.key] : [])));
   const selectable = merged.flatMap(row => (writable.has(row.computerId) ? [row.session] : []));
-  const contextInput = { search: view.search ?? "", shelf: view.shelf };
+  const contextInput = { search: view.search ?? "", shelf: view.shelf, filtering: view.filtering };
   const { threads: selectionThreads } = useSessionListContextThreads(selectable, contextInput);
   const { threads } = useSessionListContextThreads(mergedSessions, contextInput);
   const groupSelection = use(SessionListGroupSelectionContext);

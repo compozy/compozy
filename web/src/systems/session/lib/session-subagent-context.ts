@@ -22,6 +22,9 @@ import { sessionComputerOf, sessionRowKey, sessionRowKeyFor } from "./session-ro
  *   is on the page stays out: that parent's subagent list already shows it. A
  *   context parent the catalog read as an ancestor is active, and its subagent
  *   list hides archived rows, so the child stays a row.
+ * - Filter: a subagent the catalog matched nests like a search match, and it
+ *   always stays a row. Its parent's subagent list reads every subagent without
+ *   the facets, so that list can never stand in for the match.
  * - Deleted ancestor: when a hop's detail read answers not found, the rows
  *   below it stay visible; the outermost one leads its thread and the sidebar
  *   labels it `Subagent of a deleted session` (COPY.md), the one case where a
@@ -37,6 +40,8 @@ export interface SubagentContextInput {
   searching: boolean;
   /** The Archived shelf lists archived subagent sessions; they nest like search matches. */
   archiveShelf?: boolean;
+  /** Facets narrow the page: its subagent rows are matches, and they nest like search matches. */
+  filtering?: boolean;
 }
 
 type AncestorWalk =
@@ -59,7 +64,7 @@ function parentIdOf(session: SessionPayload): string {
 function walkAncestors(
   start: SessionPayload,
   onPage: ReadonlySet<string>,
-  { loaded, deleted, searching, archiveShelf }: SubagentContextInput
+  { loaded, deleted, ...input }: SubagentContextInput
 ): AncestorWalk {
   const chain: SessionPayload[] = [];
   const computerId = sessionComputerOf(start);
@@ -76,15 +81,21 @@ function walkAncestors(
     visited.add(key);
     chain.push(parent);
     if (!isSubagentSession(parent)) {
-      return searching || archiveShelf ? { kind: "context-root", chain } : { kind: "none" };
+      return matchesSubagents(input) ? { kind: "context-root", chain } : { kind: "none" };
     }
     current = parent;
   }
 }
 
-function subagentTargets({ sessions, revealed, searching, archiveShelf }: SubagentContextInput) {
+/** The page's subagent rows are matches that must nest: a search, the archive or a Filter. */
+function matchesSubagents(input: Omit<SubagentContextInput, "sessions" | "loaded">): boolean {
+  return input.searching || input.archiveShelf === true || input.filtering === true;
+}
+
+function subagentTargets(input: SubagentContextInput) {
+  const { sessions, revealed } = input;
   const onPage = new Set(sessions.map(session => sessionRowKeyFor(session)));
-  const matches = searching || archiveShelf ? sessions.filter(isSubagentSession) : [];
+  const matches = matchesSubagents(input) ? sessions.filter(isSubagentSession) : [];
   const viewed =
     revealed && isSubagentSession(revealed) && !onPage.has(sessionRowKeyFor(revealed))
       ? [revealed]
@@ -151,6 +162,7 @@ export function withSubagentContext(input: SubagentContextInput): readonly Sessi
       walk.chain.length === 0 &&
       input.archiveShelf &&
       !input.searching &&
+      !input.filtering &&
       onPage.has(targetKey) &&
       !anchors.has(targetKey) &&
       !contextRows.has(walk.anchorId)

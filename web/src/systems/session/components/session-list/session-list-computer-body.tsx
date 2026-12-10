@@ -127,6 +127,7 @@ function SessionListComputerLiveBody({
   const { listed, threads } = useSessionListContextThreads(listedSessions, {
     search,
     shelf: computerView.shelf,
+    filtering: computerView.filtering,
   });
   const folders = useSessionListFolderLayout(computerView, threads, filtering);
   const grouped = computerView.groupBy !== "none";

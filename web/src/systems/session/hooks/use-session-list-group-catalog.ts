@@ -43,12 +43,16 @@ export function useSessionListGroupCatalog(
 /** A pair group's page and its threads, its subagents placed in their thread's context. */
 export function useSessionListGroupThreads(
   group: CatalogScope & Pick<SessionListGroupSpec, "total">,
-  view: CatalogView & Pick<SessionListViewModel, "search">,
+  view: CatalogView & Pick<SessionListViewModel, "search" | "filtering">,
   folders: SessionFoldersState
 ) {
   const search = view.search ?? "";
   const { catalog, partitions } = useSessionListGroupCatalog(group, view, folders, search);
-  const { threads } = useSessionListContextThreads(catalog.sessions, { search, shelf: view.shelf });
+  const { threads } = useSessionListContextThreads(catalog.sessions, {
+    search,
+    shelf: view.shelf,
+    filtering: view.filtering,
+  });
   return { catalog, partitions, threads };
 }
 

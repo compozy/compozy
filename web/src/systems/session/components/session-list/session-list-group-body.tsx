@@ -115,6 +115,7 @@ function SessionListOfflineGroupBody({
   const { threads } = useSessionListContextThreads(rows, {
     search: view.search ?? "",
     shelf: view.shelf,
+    filtering: view.filtering,
   });
   if (rows.length === 0) return null;
   return (

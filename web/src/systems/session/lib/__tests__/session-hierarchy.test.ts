@@ -394,6 +394,26 @@ describe("subagent context", () => {
     expect(buildSessionTree(listed).roots.map(session => session.id)).toEqual(["active"]);
   });
 
+  // Invariant: a Filter's matched subagent stays a row under its matched parent. The parent's
+  // subagent list reads every subagent without the facets, so it cannot stand in for the match.
+  it.each([
+    { shelf: "the Archived shelf", archiveShelf: true },
+    { shelf: "the active list", archiveShelf: false },
+  ])(
+    "Should keep a filtered subagent match under its matched parent on $shelf",
+    ({ archiveShelf }) => {
+      const parent = { ...treeSession("parent"), archived_at: "2026-10-08T13:00:00Z" };
+      const match = { ...subagent("match", "parent"), archived_at: "2026-10-08T13:00:00Z" };
+      const page = sessionCatalogPageRows({ sessions: [parent, match], ancestors: [] });
+      const input = { sessions: page, searching: false, archiveShelf, filtering: true };
+
+      expect(subagentContextRequests({ ...input, loaded: new Map() })).toEqual([]);
+      const listed = withSubagentContext({ ...input, loaded: new Map() });
+      expect(ids(listed)).toEqual(["parent", "match"]);
+      expect(buildSessionTree(listed).roots.map(session => session.id)).toEqual(["parent"]);
+    }
+  );
+
   // Invariant: a subagent row whose own subagents are on the shelf stays a session row, since
   // only its branch shows them; the deepest row is the duplicate that leaves.
   it("Should keep a middle subagent row on the Archived shelf for its own subagents", () => {
