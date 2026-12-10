@@ -303,7 +303,7 @@ Register the matching renderer with `extension.component(id, handler)` in TypeSc
 `github.com/compozy/compozy/sdk/go/transcript` to return a v1 block. Bind a tool with
 `resultComponent` (TypeScript) or `ResultComponent` (Go), then populate its structured result
 with props that satisfy the component's schema. Describe raises the compatibility floor to
-0.9.0 for transcript declarations. Live components additionally require `view.provider` and
+0.8.5 for transcript declarations. Live components additionally require `view.provider` and
 a TypeScript extension.
 
 After a bound hosted tool succeeds, CompozyOS passes its structured result to the renderer.

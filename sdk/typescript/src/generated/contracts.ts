@@ -7163,7 +7163,7 @@ export interface HostAPIMethodMap {
   };
 }
 
-export const TRANSCRIPT_COMPONENTS_FLOOR = "0.9.0";
+export const TRANSCRIPT_COMPONENTS_FLOOR = "0.8.5";
 
 export const REQUIRED_METHODS_BY_PROVIDE = {
   "forge.provider": ["forge/capabilities", "forge/pr_create", "forge/status"],
