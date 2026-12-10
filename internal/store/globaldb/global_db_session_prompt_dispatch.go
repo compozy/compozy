@@ -139,22 +139,32 @@ func (g *SessionRepo) CommitSessionPromptDispatch(
 	idempotencyKey string,
 	now time.Time,
 ) error {
+	_, err := g.CommitSessionPromptDispatchWithToolGrants(
+		ctx, workspaceID, sessionID, idempotencyKey, now, store.PromptToolGrantPlan{},
+	)
+	return err
+}
+
+func (g *SessionRepo) CommitSessionPromptDispatchWithToolGrants(
+	ctx context.Context, workspaceID, sessionID, idempotencyKey string, now time.Time,
+	plan store.PromptToolGrantPlan,
+) (result *store.SessionToolGrantResult, err error) {
 	if err := g.checkReady(ctx, "commit session prompt dispatch"); err != nil {
-		return err
+		return nil, err
 	}
-	workspaceID, sessionID, idempotencyKey, now, err := normalizePromptAdmissionScope(
+	workspaceID, sessionID, idempotencyKey, now, err = normalizePromptAdmissionScope(
 		workspaceID,
 		sessionID,
 		idempotencyKey,
 		now,
 	)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var budgetBlocked bool
 	var pauseTrip *store.InstancePauseTrip
 	err = g.withImmediateTransaction(ctx, "commit session prompt dispatch", func(exec globalSQLExecutor) error {
-		budgetBlocked, pauseTrip = false, nil
+		budgetBlocked, pauseTrip, result = false, nil, nil
 		queries := sqlcgen.New(exec)
 		admission, lookupErr := queries.GetSessionPromptAdmissionByIdempotencyKey(ctx,
 			sqlcgen.GetSessionPromptAdmissionByIdempotencyKeyParams{
@@ -192,13 +202,16 @@ func (g *SessionRepo) CommitSessionPromptDispatch(
 		if affected != 1 {
 			return promptAdmissionCASFailure(ctx, exec, workspaceID, sessionID, idempotencyKey)
 		}
-		return nil
+		if admission.HumanIngress != 0 && admission.AppIngress == 0 {
+			result, commitErr = writePromptToolGrants(ctx, queries, sessionID, admission.ID, now, plan)
+		}
+		return commitErr
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if budgetBlocked {
-		return &store.DailyBudgetTurnBlockedError{PausedInstance: pauseTrip}
+		return nil, &store.DailyBudgetTurnBlockedError{PausedInstance: pauseTrip}
 	}
-	return nil
+	return result, nil
 }

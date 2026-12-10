@@ -40,6 +40,7 @@ func (n *daemonNativeTools) sessionStop(
 	if err := n.prepareSessionProcessPolicy(ctx, req.ToolID, input.Processes); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	ctx = session.WithActingSession(ctx, scope.SessionID)
 	detail := "native session_stop requested by " + strings.TrimSpace(scope.SessionID)
 	if input.Wait == nil {
 		if input.Processes == contract.SessionProcessesTerminate {

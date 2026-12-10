@@ -7,6 +7,25 @@ import (
 	"time"
 )
 
+type ClientID string
+
+type CmdPaletteAction struct {
+	Kind string         `json:"kind"`
+	Tool string         `json:"tool,omitempty"`
+	View string         `json:"view,omitempty"`
+	App  string         `json:"app,omitempty"`
+	URL  string         `json:"url,omitempty"`
+	Args map[string]any `json:"args,omitempty"`
+}
+
+type CmdPaletteArgument struct {
+	Name        string   `json:"name"`
+	Type        string   `json:"type"`
+	Placeholder string   `json:"placeholder,omitempty"`
+	Required    bool     `json:"required,omitempty"`
+	Options     []string `json:"options,omitempty"`
+}
+
 type CmdPaletteCommand struct {
 	ID              string                     `json:"id"`
 	Title           string                     `json:"title"`
@@ -202,41 +221,4 @@ type ContextPreCompactPayload struct {
 	Status          string    `json:"status,omitempty"`
 	Summary         string    `json:"summary,omitempty"`
 	Error           string    `json:"error,omitempty"`
-}
-
-type ControlPatch struct {
-	Deny       bool   `json:"deny,omitempty"`
-	DenyReason string `json:"deny_reason,omitempty"`
-}
-
-type CoordinatorContext struct {
-	ProfileID            string `json:"profile_id,omitempty"`
-	WorkspaceID          string `json:"workspace_id,omitempty"`
-	Workspace            string `json:"workspace,omitempty"`
-	AgentName            string `json:"agent_name,omitempty"`
-	CoordinatorSessionID string `json:"coordinator_session_id,omitempty"`
-	TaskID               string `json:"task_id,omitempty"`
-	RunID                string `json:"run_id,omitempty"`
-	WorkflowID           string `json:"workflow_id,omitempty"`
-	Provider             string `json:"provider,omitempty"`
-	Model                string `json:"model,omitempty"`
-}
-
-type CoordinatorLifecyclePayload struct {
-	Event                HookEvent `json:"event"`
-	Timestamp            time.Time `json:"timestamp"`
-	ProfileID            string    `json:"profile_id,omitempty"`
-	WorkspaceID          string    `json:"workspace_id,omitempty"`
-	Workspace            string    `json:"workspace,omitempty"`
-	AgentName            string    `json:"agent_name,omitempty"`
-	CoordinatorSessionID string    `json:"coordinator_session_id,omitempty"`
-	TaskID               string    `json:"task_id,omitempty"`
-	RunID                string    `json:"run_id,omitempty"`
-	WorkflowID           string    `json:"workflow_id,omitempty"`
-	Provider             string    `json:"provider,omitempty"`
-	Model                string    `json:"model,omitempty"`
-	DecisionKind         string    `json:"decision_kind,omitempty"`
-	Decision             string    `json:"decision,omitempty"`
-	StopReason           string    `json:"stop_reason,omitempty"`
-	Error                string    `json:"error,omitempty"`
 }

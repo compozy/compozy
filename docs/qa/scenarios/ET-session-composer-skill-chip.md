@@ -24,3 +24,8 @@ QA execution 2026-08-26: production E2E-010 reproduced and fixed the homonym-lab
 The picker now renders the bare `commit-hygiene` winner and its `agents:commit-hygiene` collision as
 distinct rows while preserving the `agents` origin. Focused catalog projection tests and the rebuilt
 browser flow passed; the screenshot is committed under `docs/qa/evidence/2026-08-25-skill-sources/`.
+
+QA impact 2026-12-09 (session tool grants): send `/swarm` on an agent whose allow-list omits the
+swarm tools. Confirm that the first lead turn can call them. Repeat in a session with a restricted
+tool ceiling and confirm that the transcript shows one restriction notice. Revoke the lead grant
+and verify that a fresh slash command can grant access again.

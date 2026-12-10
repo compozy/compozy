@@ -3,6 +3,7 @@ package contract
 import (
 	apicontract "github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cmdpalette"
+	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/subprocess"
@@ -125,6 +126,9 @@ type HookContractSpec struct {
 }
 
 var sdkRootTypes = []NamedType{
+	{Name: "Panel", Value: extensionprotocol.Panel{}},
+	{Name: "PanelSourceResult", Value: PanelSourceResult{}},
+	{Name: "SessionPanelManifest", Value: extensionprotocol.SessionPanelManifest{}},
 	{Name: "ViewOpenRequest", Value: cmdpalette.ViewOpenRequest{}},
 	{Name: "ViewEvent", Value: cmdpalette.ViewEvent{}},
 	{Name: "EffectResult", Value: cmdpalette.EffectResult{}},
@@ -194,6 +198,7 @@ var sdkRootTypes = []NamedType{
 	{Name: "ToolResult", Value: tools.ToolResult{}},
 	{Name: "ExtensionToolRuntimeDescriptor", Value: tools.ExtensionToolRuntimeDescriptor{}},
 	{Name: "ExtensionProvideToolsResponse", Value: tools.ExtensionProvideToolsResponse{}},
+	{Name: "ToolCaller", Value: tools.ToolCaller{}},
 	{Name: "ExtensionToolCallRequest", Value: tools.ExtensionToolCallRequest{}},
 	{Name: "ExtensionToolCallResponse", Value: tools.ExtensionToolCallResponse{}},
 	{Name: "ModelSourceListParams", Value: ModelSourceListParams{}},

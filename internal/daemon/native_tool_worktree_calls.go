@@ -88,7 +88,7 @@ func (n *daemonNativeTools) worktreeInspect(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeWorktreeToolError(req.ToolID, err)
 	}
-	payload := core.WorktreeInspectionPayload(*inspection)
+	payload := core.WorktreeInspectionPayload(inspection)
 	return structuredResult(payload, inspection.Worktree.ID)
 }
 
@@ -142,7 +142,7 @@ func (n *daemonNativeTools) worktreeCreate(
 			}
 		}
 	}
-	payload := core.WorktreePayloadFromInspection(worktree.Inspection{
+	payload := core.WorktreePayloadFromInspection(&worktree.Inspection{
 		Worktree: *item, AgentActivity: worktree.AgentActivityIdle,
 	})
 	return structuredResult(map[string]any{worktreeKey: payload}, item.ID)

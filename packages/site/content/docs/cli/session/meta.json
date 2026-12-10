@@ -51,11 +51,13 @@
         "goal",
         "input",
         "mcp",
+        "panel",
         "processes",
         "runtime",
         "side",
         "soul",
         "subagents",
+        "tool-grant",
         "worktree"
     ]
 }

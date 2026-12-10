@@ -1,0 +1,668 @@
+{
+    "capabilities": {
+        "provides": ["session.subscriber", "tool.provider", "view.provider"]
+    },
+    "extension": {
+        "description": "Coordinate named member sessions around one objective.",
+        "min_compozy_version": "0.3.0-beta.1",
+        "name": "swarm",
+        "version": "0.1.0"
+    },
+    "permissions": {
+        "requires": [
+            "assets/register",
+            "panels/badge",
+            "sessions/annotate",
+            "sessions/archive",
+            "sessions/children/create",
+            "sessions/events",
+            "sessions/inputs/cancel",
+            "sessions/list",
+            "sessions/prompt",
+            "sessions/prompt/status",
+            "sessions/runtime/set",
+            "sessions/status",
+            "sessions/stop",
+            "sessions/usage/summary",
+            "view/patch",
+            "worktrees/get",
+            "worktrees/remove"
+        ]
+    },
+    "resources": {
+        "agents": [
+            {
+                "path": "agents"
+            }
+        ],
+        "session_panels": [
+            {
+                "id": "swarm",
+                "kind": "blocks",
+                "title": "Swarm",
+                "icon": "network",
+                "activation": {
+                    "annotation": {
+                        "namespace": "swarm",
+                        "kinds": ["lead", "member"]
+                    }
+                },
+                "program": true,
+                "source": {
+                    "tool": "ext__swarm__panel_read"
+                },
+                "default_size": "45%"
+            }
+        ],
+        "skills": [
+            {
+                "path": "skills/swarm/SKILL.md"
+            }
+        ],
+        "tools": {
+            "add": {
+                "backend": {
+                    "handler": "add",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Add a member with a brief and a working copy.",
+                "handler": "add",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "assignment", "brief", "workspace", "request_id"],
+                    "properties": {
+                        "name": {
+                            "type": "string"
+                        },
+                        "assignment": {
+                            "type": "string"
+                        },
+                        "brief": {
+                            "type": "string"
+                        },
+                        "group": {
+                            "type": "string"
+                        },
+                        "workspace": {
+                            "type": "string",
+                            "enum": ["own", "shared"]
+                        },
+                        "runtime": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["provider"],
+                            "properties": {
+                                "provider": {
+                                    "type": "string"
+                                },
+                                "model": {
+                                    "type": "string"
+                                },
+                                "reasoning_effort": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "agent": {
+                            "type": "string"
+                        },
+                        "request_id": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "done": {
+                "backend": {
+                    "handler": "done",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Report a finished assignment and wake the lead.",
+                "handler": "done",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["summary", "request_id"],
+                    "properties": {
+                        "summary": {
+                            "type": "string"
+                        },
+                        "request_id": {
+                            "type": "string"
+                        },
+                        "captures": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": ["path", "caption", "series"],
+                                "properties": {
+                                    "path": {
+                                        "type": "string"
+                                    },
+                                    "caption": {
+                                        "type": "string"
+                                    },
+                                    "series": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "finish": {
+                "backend": {
+                    "handler": "finish",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Retire the swarm members and record a final summary.",
+                "handler": "finish",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["summary"],
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string"
+                        },
+                        "summary": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "limits": {
+                "backend": {
+                    "handler": "limits",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Read or change the current swarm's limits.",
+                "handler": "limits",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string"
+                        },
+                        "live_members": {
+                            "type": "integer"
+                        },
+                        "spend_tokens": {
+                            "type": ["integer", "null"]
+                        },
+                        "helpers": {
+                            "type": "boolean"
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "list": {
+                "backend": {
+                    "handler": "list",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "List swarms in the current workspace and profile.",
+                "handler": "list",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "state": {
+                            "type": "string",
+                            "enum": ["open", "paused", "finished"]
+                        },
+                        "swarm_id": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": true,
+                "risk": "read",
+                "visibility": "model"
+            },
+            "panel_read": {
+                "backend": {
+                    "handler": "panel_read",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Read the Swarm panel for a session.",
+                "handler": "panel_read",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["session_id"],
+                    "properties": {
+                        "session_id": {
+                            "type": "string"
+                        },
+                        "tab": {
+                            "type": "string"
+                        },
+                        "after": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "limit": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 200
+                        },
+                        "swarm_id": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": true,
+                "risk": "read",
+                "visibility": "model"
+            },
+            "pause": {
+                "backend": {
+                    "handler": "pause",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Hold swarm wakes and let running turns finish.",
+                "handler": "pause",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "plan": {
+                "backend": {
+                    "handler": "plan",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Set the title, objective line, and groups of your swarm.",
+                "handler": "plan",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "title": {
+                            "type": "string"
+                        },
+                        "objective_line": {
+                            "type": "string"
+                        },
+                        "groups": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": ["name", "title"],
+                                "properties": {
+                                    "name": {
+                                        "type": "string"
+                                    },
+                                    "title": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "post": {
+                "backend": {
+                    "handler": "post",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Post a message and wake the swarm members it addresses.",
+                "handler": "post",
+                "input_schema": {
+                    "type": "object",
+                    "required": ["text"],
+                    "properties": {
+                        "text": {
+                            "type": "string"
+                        },
+                        "kind": {
+                            "type": "string",
+                            "enum": ["note", "blocked", "error"]
+                        },
+                        "request_id": {
+                            "type": "string",
+                            "description": "Required unless called by an operator on a session."
+                        },
+                        "swarm_id": {
+                            "type": "string"
+                        },
+                        "captures": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": ["path", "caption", "series"],
+                                "properties": {
+                                    "path": {
+                                        "type": "string"
+                                    },
+                                    "caption": {
+                                        "type": "string"
+                                    },
+                                    "series": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "read": {
+                "backend": {
+                    "handler": "read",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Read swarm messages and advance your participant cursor.",
+                "handler": "read",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "after": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "limit": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "author": {
+                            "type": "string"
+                        },
+                        "kind": {
+                            "type": "string"
+                        },
+                        "mentions_me": {
+                            "type": "boolean"
+                        },
+                        "seq": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "advance": {
+                            "type": "boolean"
+                        },
+                        "swarm_id": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "resume": {
+                "backend": {
+                    "handler": "resume",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Open the swarm and deliver held wakes.",
+                "handler": "resume",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "retire": {
+                "backend": {
+                    "handler": "retire",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Stop and archive a member and safely remove its landed working copy.",
+                "handler": "retire",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name"],
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string"
+                        },
+                        "name": {
+                            "type": "string"
+                        },
+                        "reason": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "set_runtime": {
+                "backend": {
+                    "handler": "set_runtime",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Save the runtime for a member's next turn.",
+                "handler": "set_runtime",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "runtime"],
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string"
+                        },
+                        "name": {
+                            "type": "string"
+                        },
+                        "runtime": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["provider"],
+                            "properties": {
+                                "provider": {
+                                    "type": "string"
+                                },
+                                "model": {
+                                    "type": "string"
+                                },
+                                "reasoning_effort": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "settings": {
+                "backend": {
+                    "handler": "settings",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Read or update defaults for new swarms.",
+                "handler": "settings",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "get": {
+                            "type": "boolean"
+                        },
+                        "set": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "default_live_members": {
+                                    "type": "integer"
+                                },
+                                "default_spend_tokens": {
+                                    "type": ["integer", "null"]
+                                },
+                                "helpers": {
+                                    "type": "boolean"
+                                },
+                                "stall_minutes": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "start": {
+                "backend": {
+                    "handler": "start",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Start a swarm from your session.",
+                "handler": "start",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["objective", "request_id"],
+                    "properties": {
+                        "objective": {
+                            "type": "string"
+                        },
+                        "title": {
+                            "type": "string"
+                        },
+                        "request_id": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "status": {
+                "backend": {
+                    "handler": "status",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Read the swarm roster, state, usage, and limits.",
+                "handler": "status",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": true,
+                "risk": "read",
+                "visibility": "model"
+            },
+            "stop": {
+                "backend": {
+                    "handler": "stop",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Pause the swarm and stop its running member turns.",
+                "handler": "stop",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            },
+            "stop_member": {
+                "backend": {
+                    "handler": "stop_member",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": true,
+                "description": "Stop a member's current turn while keeping it in the swarm.",
+                "handler": "stop_member",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name"],
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string"
+                        },
+                        "name": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "model"
+            }
+        }
+    },
+    "subprocess": {
+        "command": "{{compozy_executable}}",
+        "args": ["__internal", "extension-provider", "swarm"]
+    }
+}

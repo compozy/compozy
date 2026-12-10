@@ -818,6 +818,9 @@ import type {
   InvokeCmdPaletteCommandData,
   InvokeCmdPaletteCommandErrors,
   InvokeCmdPaletteCommandResponses,
+  InvokeSessionPanelActionData,
+  InvokeSessionPanelActionErrors,
+  InvokeSessionPanelActionResponses,
   InvokeToolData,
   InvokeToolErrors,
   InvokeToolResponses,
@@ -1055,6 +1058,9 @@ import type {
   ListSessionMonitorsData,
   ListSessionMonitorsErrors,
   ListSessionMonitorsResponses,
+  ListSessionPanelsData,
+  ListSessionPanelsErrors,
+  ListSessionPanelsResponses,
   ListSessionPendingInteractionsData,
   ListSessionPendingInteractionsErrors,
   ListSessionPendingInteractionsResponses,
@@ -1070,6 +1076,9 @@ import type {
   ListSessionSubagentsData,
   ListSessionSubagentsErrors,
   ListSessionSubagentsResponses,
+  ListSessionToolGrantsData,
+  ListSessionToolGrantsErrors,
+  ListSessionToolGrantsResponses,
   ListSessionToolsData,
   ListSessionToolsErrors,
   ListSessionToolsResponses,
@@ -1169,6 +1178,9 @@ import type {
   OpenSessionComponentLiveData,
   OpenSessionComponentLiveErrors,
   OpenSessionComponentLiveResponses,
+  OpenSessionPanelData,
+  OpenSessionPanelErrors,
+  OpenSessionPanelResponses,
   OpenSessionSideData,
   OpenSessionSideErrors,
   OpenSessionSideResponses,
@@ -1298,6 +1310,9 @@ import type {
   QueryTerminalJournalData,
   QueryTerminalJournalErrors,
   QueryTerminalJournalResponses,
+  ReadExtensionAssetData,
+  ReadExtensionAssetErrors,
+  ReadExtensionAssetResponses,
   ReadFileBytesData,
   ReadFileBytesErrors,
   ReadFileBytesResponses,
@@ -1316,6 +1331,9 @@ import type {
   ReadSessionFileContentData,
   ReadSessionFileContentErrors,
   ReadSessionFileContentResponses,
+  ReadSessionPanelData,
+  ReadSessionPanelErrors,
+  ReadSessionPanelResponses,
   ReadTerminalData,
   ReadTerminalErrors,
   ReadTerminalResponses,
@@ -1505,6 +1523,9 @@ import type {
   RevokeRemoteDeviceData,
   RevokeRemoteDeviceErrors,
   RevokeRemoteDeviceResponses,
+  RevokeSessionToolGrantData,
+  RevokeSessionToolGrantErrors,
+  RevokeSessionToolGrantResponses,
   RevokeToolApprovalGrantData,
   RevokeToolApprovalGrantErrors,
   RevokeToolApprovalGrantResponses,
@@ -9598,6 +9619,26 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Read a registered extension image
+   *
+   * @stability experimental
+   */
+  public readExtensionAsset<ThrowOnError extends boolean = true>(
+    options: Options<ReadExtensionAssetData, ThrowOnError>
+  ): RequestResult<ReadExtensionAssetResponses, ReadExtensionAssetErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ReadExtensionAssetResponses,
+      ReadExtensionAssetErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/extensions/{extension}/assets/{asset}",
+      ...options,
+    });
+  }
+
+  /**
    * List session folders in manual order
    */
   public listSessionFolders<ThrowOnError extends boolean = true>(
@@ -10550,6 +10591,99 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * List session panels
+   *
+   * @stability experimental
+   */
+  public listSessionPanels<ThrowOnError extends boolean = true>(
+    options: Options<ListSessionPanelsData, ThrowOnError>
+  ): RequestResult<ListSessionPanelsResponses, ListSessionPanelsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ListSessionPanelsResponses,
+      ListSessionPanelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels",
+      ...options,
+    });
+  }
+
+  /**
+   * Read a session panel as data
+   *
+   * @stability experimental
+   */
+  public readSessionPanel<ThrowOnError extends boolean = true>(
+    options: Options<ReadSessionPanelData, ThrowOnError>
+  ): RequestResult<ReadSessionPanelResponses, ReadSessionPanelErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ReadSessionPanelResponses,
+      ReadSessionPanelErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}",
+      ...options,
+    });
+  }
+
+  /**
+   * Run a session panel action
+   *
+   * @stability experimental
+   */
+  public invokeSessionPanelAction<ThrowOnError extends boolean = true>(
+    options: Options<InvokeSessionPanelActionData, ThrowOnError>
+  ): RequestResult<
+    InvokeSessionPanelActionResponses,
+    InvokeSessionPanelActionErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      InvokeSessionPanelActionResponses,
+      InvokeSessionPanelActionErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/actions",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Open a live session panel
+   *
+   * @stability experimental
+   */
+  public openSessionPanel<ThrowOnError extends boolean = true>(
+    options: Options<OpenSessionPanelData, ThrowOnError>
+  ): RequestResult<OpenSessionPanelResponses, OpenSessionPanelErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      OpenSessionPanelResponses,
+      OpenSessionPanelErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/open",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Make an adopted child session top-level, or take over a stopped spawned worker
    */
   public clearSessionParent<ThrowOnError extends boolean = true>(
@@ -11119,6 +11253,52 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/subagents",
+      ...options,
+    });
+  }
+
+  /**
+   * List session tool grants
+   */
+  public listSessionToolGrants<ThrowOnError extends boolean = true>(
+    options: Options<ListSessionToolGrantsData, ThrowOnError>
+  ): RequestResult<
+    ListSessionToolGrantsResponses,
+    ListSessionToolGrantsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListSessionToolGrantsResponses,
+      ListSessionToolGrantsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants",
+      ...options,
+    });
+  }
+
+  /**
+   * Revoke a session tool grant
+   */
+  public revokeSessionToolGrant<ThrowOnError extends boolean = true>(
+    options: Options<RevokeSessionToolGrantData, ThrowOnError>
+  ): RequestResult<
+    RevokeSessionToolGrantResponses,
+    RevokeSessionToolGrantErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      RevokeSessionToolGrantResponses,
+      RevokeSessionToolGrantErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/tool-grants/{grant}",
       ...options,
     });
   }

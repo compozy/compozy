@@ -43,7 +43,7 @@ func (t *transport) handleRequest(envelope rpcEnvelope) {
 		return
 	}
 
-	requestCtx, cancel := context.WithCancel(t.process.lifecycleCtx)
+	requestCtx, cancel := context.WithCancel(context.WithValue(t.process.lifecycleCtx, inboundRequestIDKey{}, id.key))
 	token := t.inboundSeq.Add(1)
 	t.inboundMu.Lock()
 	previous := t.inbound[id.key]
@@ -75,6 +75,16 @@ func (t *transport) handleRequest(envelope rpcEnvelope) {
 		}
 		t.sendResultOrFail(id.raw, result, "subprocess: send result")
 	})
+}
+
+type inboundRequestIDKey struct{}
+
+// InboundRequestID returns the normalized JSON-RPC request identity for a handler call.
+func InboundRequestID(ctx context.Context) string {
+	if id, ok := ctx.Value(inboundRequestIDKey{}).(string); ok {
+		return id
+	}
+	return ""
 }
 
 func (t *transport) rejectRequestForProcessState(id rpcID) bool {

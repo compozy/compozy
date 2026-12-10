@@ -35,6 +35,10 @@ func Operations() []OperationSpec {
 	ops = append(ops, terminalOperations()...)
 	ops = append(ops, catalogAggregateOperations()...)
 	ops = append(ops, cmdPaletteOperations()...)
+	ops = append(ops, sessionPanelOperations()...)
+	ops = append(ops, extensionAssetOperation())
+	ops = append(ops, sessionToolGrantOperations()...)
+
 	ops = applyToolArtifactContract(ops)
 	ops = applyAgentIdentityContract(ops)
 	ops = applySessionProfileContract(ops)

@@ -177,6 +177,13 @@ func (m *Manager) persistAcceptedStart(ctx context.Context, spec *sessionStartSp
 			return err
 		}
 	}
+	if spec.annotation != nil {
+		session.persistMu.Lock()
+		defer session.persistMu.Unlock()
+		return m.persistSessionLifecycleStateWithAnnotation(
+			ctx, session, true, spec.annotation, spec.annotationIntent, spec.childToolGrant,
+		)
+	}
 	return m.persistSessionLifecycleState(ctx, session, true)
 }
 

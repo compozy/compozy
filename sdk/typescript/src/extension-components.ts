@@ -1,4 +1,6 @@
 import { InvalidParamsError } from "./errors.js";
+import { registerProvideSurface } from "./extension-provide-surface.js";
+import type { Extension } from "./extension.js";
 import type { ComponentContext, TranscriptConfig } from "./generated/contracts.js";
 import { isRequestRecord, requestRecord, requiredString } from "./protocol-params.js";
 import { block } from "./transcript/index.js";
@@ -15,14 +17,21 @@ export type ComponentHandler<Props> = (
 export class ExtensionComponents {
   private readonly handlers = new Map<string, ComponentHandler<unknown>>();
 
-  register<Props>(id: string, handler: ComponentHandler<Props>, bind: () => void): void {
+  register<Props>(extension: Extension, id: string, handler: ComponentHandler<Props>): void {
     if (!/^[a-z][a-z0-9_]{0,63}$/.test(id)) {
       throw new Error("component id must be a lowercase identifier, ≤ 64 chars");
     }
     if (this.handlers.has(id)) {
       throw new Error(`component already registered: ${id}`);
     }
-    if (this.handlers.size === 0) bind();
+    if (this.handlers.size === 0) {
+      extension[registerProvideSurface](TRANSCRIPT_COMPONENT_PROVIDER, [
+        {
+          method: COMPONENT_RENDER_METHOD,
+          handler: (_context, params) => this.render(params),
+        },
+      ]);
+    }
     this.handlers.set(id, handler as ComponentHandler<unknown>);
   }
 

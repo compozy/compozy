@@ -16,6 +16,7 @@ export type HostAPIMethod =
   | "agents/soul/put"
   | "agents/soul/rollback"
   | "agents/soul/validate"
+  | "assets/register"
   | "automation/jobs"
   | "automation/jobs/create"
   | "automation/jobs/delete"
@@ -41,10 +42,13 @@ export type HostAPIMethod =
   | "models/refresh"
   | "models/status"
   | "observe/health"
+  | "panels/badge"
   | "resources/get"
   | "resources/list"
   | "resources/snapshot"
+  | "sessions/annotate"
   | "sessions/archive"
+  | "sessions/children/create"
   | "sessions/create"
   | "sessions/events"
   | "sessions/health/get"
@@ -54,6 +58,7 @@ export type HostAPIMethod =
   | "sessions/inputs/replace"
   | "sessions/list"
   | "sessions/prompt"
+  | "sessions/prompt/status"
   | "sessions/read"
   | "sessions/runtime/clear"
   | "sessions/runtime/set"
@@ -63,9 +68,12 @@ export type HostAPIMethod =
   | "sessions/stop"
   | "sessions/unarchive"
   | "sessions/usage"
+  | "sessions/usage/summary"
   | "sessions/verdict"
   | "skills/list"
-  | "view/patch";
+  | "view/patch"
+  | "worktrees/get"
+  | "worktrees/remove";
 
 export interface AcceptedCapabilities {
   provides: string[];
@@ -735,6 +743,17 @@ export interface ArtifactRef {
   mime_type?: string;
   bytes?: number;
   sha256?: string;
+}
+
+export interface AssetsRegisterParams {
+  workspace_id: string;
+  path: string;
+  thumb_path?: string;
+}
+
+export interface AssetsRegisterResult {
+  asset: string;
+  thumb_asset?: string;
 }
 
 export interface AuthoredContextObservationPatch {
@@ -1476,6 +1495,30 @@ export interface DescribeResourcePath {
   profile?: string;
 }
 
+export interface PanelAnnotationMatch {
+  namespace: string;
+  kinds: string[];
+}
+
+export interface PanelActivation {
+  annotation: PanelAnnotationMatch;
+}
+
+export interface PanelSource {
+  tool: string;
+}
+
+export interface SessionPanelManifest {
+  id: string;
+  kind?: string;
+  title: string;
+  icon: string;
+  activation?: PanelActivation;
+  program?: boolean;
+  source: PanelSource;
+  default_size?: string;
+}
+
 export interface TranscriptComponent {
   id: string;
   name: string;
@@ -1496,8 +1539,9 @@ export interface DescribeResources {
   agents?: DescribeResourcePath[];
   automation?: DescribeResourcePath[];
   layouts?: DescribeResourcePath[];
-  transcript?: TranscriptConfig;
+  session_panels?: SessionPanelManifest[];
   cmd_palette?: CmdPaletteConfig;
+  transcript?: TranscriptConfig;
 }
 
 export interface DescribeSubprocess {
@@ -1703,6 +1747,11 @@ export interface ExtensionProvideToolsResponse {
   tools: ExtensionToolRuntimeDescriptor[];
 }
 
+export interface ToolCaller {
+  kind: string;
+  session_id?: string;
+}
+
 export interface ExtensionToolWorkspaceScope {
   id: string;
   root: string;
@@ -1713,6 +1762,8 @@ export interface ExtensionToolCallRequest {
   handler: string;
   session_id?: string;
   invocation_id?: string;
+  caller?: ToolCaller;
+  subject_session_id?: string;
   trusted_workspace?: ExtensionToolWorkspaceScope;
   input: JSONValue;
 }
@@ -3455,6 +3506,260 @@ export interface ObserveHealth {
   version: string;
 }
 
+export interface PanelState {
+  word: string;
+  tone: string;
+}
+
+export interface PanelConfirmation {
+  title: string;
+  body: string;
+  action_label: string;
+}
+
+export interface PanelAction {
+  id: string;
+  label: string;
+  tool: string;
+  input: Record<string, JSONValue>;
+  fields?: string[];
+  confirm?: PanelConfirmation;
+  tone?: string;
+}
+
+export interface PanelTab {
+  id: string;
+  title: string;
+  badge?: number;
+  blocks: PanelBlock[];
+}
+
+export interface PanelMetric {
+  label: string;
+  value: JSONValue;
+  hint?: string;
+}
+
+export interface PanelSegment {
+  value: number;
+  tone: string;
+  label: string;
+}
+
+export interface PanelRowSession {
+  available: boolean;
+  state?: string;
+  provider?: string;
+  model?: string;
+  worktree_id?: string;
+  last_activity?: string;
+}
+
+export interface PanelRow {
+  id: string;
+  title: string;
+  subtitle?: string;
+  tags?: string[];
+  session_id?: string;
+  secondary_state?: string;
+  children?: PanelRow[];
+  actions?: PanelAction[];
+  detail?: PanelBlock[];
+  session?: PanelRowSession;
+}
+
+export interface PanelRowGroup {
+  title: string;
+  count: number;
+  collapsed?: boolean;
+  rows: PanelRow[];
+}
+
+export interface PanelWindow {
+  first: number;
+  last: number;
+  total: number;
+  has_earlier: boolean;
+}
+
+export interface PanelSpan {
+  type?: string;
+  text?: string;
+  name?: string;
+  ref?: string;
+  id?: string;
+  url?: string;
+  lane?: string;
+  from?: number;
+  to?: number;
+  tone?: string;
+}
+
+export interface PanelMedia {
+  asset: string;
+  caption?: string;
+  meta?: string;
+  ref?: string;
+  time?: string;
+}
+
+export interface PanelItem {
+  key?: string;
+  number?: number;
+  author?: string;
+  kind?: string;
+  time?: string;
+  spans?: PanelSpan[];
+  media?: PanelMedia[];
+  id?: string;
+  text?: string;
+  since?: string;
+  actions?: PanelAction[];
+}
+
+export interface PanelFilter {
+  id: string;
+  label: string;
+}
+
+export interface PanelNode {
+  id: string;
+  title: string;
+  session_id?: string;
+}
+
+export interface PanelMark {
+  lane: string;
+  at: number;
+  ref: string;
+}
+
+export interface PanelRange {
+  from: number;
+  to: number;
+}
+
+export interface PanelEdge {
+  from: string;
+  to: string;
+  weight: number;
+}
+
+export interface PanelMediaSeries {
+  id: string;
+  title: string;
+  items: PanelMedia[];
+  originals?: string[];
+}
+
+export interface PanelField {
+  id: string;
+  type: string;
+  label: string;
+  required?: boolean;
+  options?: string[];
+  default?: JSONValue;
+}
+
+export interface PanelSubmit {
+  action: PanelAction;
+  field?: string;
+}
+
+export interface PanelAttentionItem {
+  session_id: string;
+  interaction_id: string;
+  kind: string;
+  text?: string;
+  choices?: string[];
+}
+
+export interface PanelAttention {
+  pending?: PanelAttentionItem[];
+  unavailable_sessions?: number;
+}
+
+export interface PanelBlock {
+  type?: string;
+  id?: string;
+  fallback?: PanelBlock;
+  title?: string;
+  subtitle?: string;
+  state?: PanelState;
+  actions?: PanelAction[];
+  menu?: PanelAction[];
+  tool?: string;
+  input?: Record<string, JSONValue>;
+  confirm?: PanelConfirmation;
+  action?: PanelAction;
+  tabs?: PanelTab[];
+  blocks?: PanelBlock[];
+  collapsed?: boolean;
+  tone?: string;
+  text?: string;
+  hint?: string;
+  primary?: PanelBlock[];
+  secondary?: PanelBlock[];
+  metrics?: PanelMetric[];
+  segments?: PanelSegment[];
+  total?: number;
+  label?: string;
+  groups?: PanelRowGroup[];
+  roster?: boolean;
+  window?: PanelWindow;
+  items?: PanelItem[];
+  unread_from?: number;
+  filters?: PanelFilter[];
+  search?: boolean;
+  rail?: boolean;
+  lanes?: PanelNode[];
+  spans?: PanelSpan[];
+  marks?: PanelMark[];
+  range?: PanelRange;
+  replay?: boolean;
+  playhead?: number;
+  nodes?: PanelNode[];
+  edges?: PanelEdge[];
+  table_label?: string;
+  series?: PanelMediaSeries[];
+  before?: PanelMedia;
+  after?: PanelMedia;
+  fields?: PanelField[];
+  submit?: PanelSubmit;
+  placeholder?: string;
+  mentions?: string[];
+  sessions?: string[];
+  attention?: PanelAttention;
+}
+
+export interface PanelFocus {
+  tab: string;
+  ref: number;
+}
+
+export interface Panel {
+  protocol_version?: number;
+  requires?: string[];
+  header?: PanelBlock;
+  tabs?: PanelTab[];
+  blocks?: PanelBlock[];
+  focus?: PanelFocus;
+}
+
+export interface PanelSourceResult {
+  tree?: Panel;
+  more: boolean;
+}
+
+export interface PanelsBadgeParams {
+  workspace_id: string;
+  session_id: string;
+  panel: string;
+  count: number;
+  tone: string;
+  open_once?: boolean;
+}
+
 export interface PayloadBase {
   event: HookEvent;
   timestamp: ISODateTime;
@@ -3850,6 +4155,119 @@ export interface SessionAttentionChangedPayload {
 
 export type SessionAttentionObservationPatch = Record<string, never>;
 
+export interface SessionAnnotationPayload {
+  namespace: string;
+  key: string;
+  kind: string;
+  name: string;
+  fold: boolean;
+}
+
+export type SessionRuntimeStatus = string;
+
+export type SessionRuntimeTransition = string;
+
+export type SessionRuntimeRecoveryReason = "runtime_exit" | "provider_auth";
+
+export interface SessionRuntimeRecoveryPayload {
+  reason?: SessionRuntimeRecoveryReason;
+  attempt: number;
+  max_attempts: number;
+  generation: number;
+  started_at: ISODateTime;
+  last_attempt_at: ISODateTime;
+  next_attempt_at?: ISODateTime;
+  last_error?: string;
+}
+
+export type Speed = string;
+
+export interface AgentACPOptionSelection {
+  id: string;
+  value_id?: string;
+  bool_value?: boolean;
+}
+
+export interface PromptRuntimeSelectionPayload {
+  provider: string;
+  model?: string;
+  reasoning_effort?: ReasoningEffort;
+  speed?: Speed;
+  acp_options?: AgentACPOptionSelection[];
+}
+
+export type ResolutionStatus = string;
+
+export type ResolutionReason = string;
+
+export interface Resolution {
+  requested: Speed;
+  status: ResolutionStatus;
+  reason?: ResolutionReason;
+}
+
+export interface RuntimeSelectionPayload {
+  provider: string;
+  model?: string;
+  reasoning_effort?: ReasoningEffort;
+  speed?: Speed;
+  acp_options?: AgentACPOptionSelection[];
+  speed_resolution?: Resolution;
+}
+
+export interface ACPCapsPayload {
+  supports_load_session: boolean;
+  supports_fork_session: boolean;
+  supports_resume_session: boolean;
+  prompt_image: boolean;
+  prompt_audio: boolean;
+  prompt_embedded_context: boolean;
+  supported_modes?: string[];
+  config_options?: SessionConfigOptionPayload[];
+}
+
+export interface SessionRuntimePayload {
+  status: SessionRuntimeStatus;
+  transition?: SessionRuntimeTransition;
+  failure?: string;
+  generation?: number;
+  recovery?: SessionRuntimeRecoveryPayload;
+  selected?: PromptRuntimeSelectionPayload;
+  selection_revision: number;
+  effective?: RuntimeSelectionPayload;
+  requested?: PromptRuntimeSelectionPayload;
+  last_known?: RuntimeSelectionPayload;
+  acp_session_id?: string;
+  acp_caps?: ACPCapsPayload;
+}
+
+export interface ExtensionSessionTurn {
+  id: string;
+  state: string;
+}
+
+export interface SessionChangePending {
+  questions: number;
+  approvals: number;
+}
+
+export interface SessionChangedNotification {
+  session_id: string;
+  workspace_id?: string;
+  revision: number;
+  annotation: SessionAnnotationPayload;
+  runtime: SessionRuntimePayload;
+  activity: string;
+  turn?: ExtensionSessionTurn;
+  stopped_by?: string;
+  stop_seq: number;
+  released: boolean;
+  archived: boolean;
+  deleted: boolean;
+  pending: SessionChangePending;
+  last_provider_error?: string;
+}
+
 export interface SessionContext {
   lineage_kind?: string;
   parent_session_id?: string;
@@ -3884,6 +4302,8 @@ export interface SessionCreateResult {
 }
 
 export interface SessionEvent {
+  sequence?: number;
+  turn_id?: string;
   type: string;
   timestamp: ISODateTime;
   data?: JSONValue;
@@ -3893,10 +4313,13 @@ export interface SessionEventsParams {
   workspace_id: string;
   session_id: string;
   type?: string;
+  types?: string[];
   agent_name?: string;
   turn_id?: string;
   limit?: number;
   offset?: number;
+  forward?: boolean;
+  top_level_only?: boolean;
   since?: ISODateTime;
 }
 
@@ -3948,22 +4371,6 @@ export type SteerDeliveryMode =
 export type PromptMode = string;
 
 export type PromptDelivery = string;
-
-export type Speed = string;
-
-export interface AgentACPOptionSelection {
-  id: string;
-  value_id?: string;
-  bool_value?: boolean;
-}
-
-export interface PromptRuntimeSelectionPayload {
-  provider: string;
-  model?: string;
-  reasoning_effort?: ReasoningEffort;
-  speed?: Speed;
-  acp_options?: AgentACPOptionSelection[];
-}
 
 export interface SessionInput {
   steer_delivery?: SteerDeliveryMode;
@@ -4278,6 +4685,26 @@ export interface SessionPromptResult {
   canceled_queued_entries?: number;
 }
 
+export interface SessionPromptStatusParams {
+  workspace_id: string;
+  session_id: string;
+  idempotency_key: string;
+}
+
+export type PromptAdmissionState =
+  | "unknown"
+  | "queued"
+  | "running"
+  | "completed"
+  | "failed"
+  | "canceled";
+
+export interface SessionPromptStatusResult {
+  state: PromptAdmissionState;
+  turn_id?: string;
+  queue_entry_id?: string;
+}
+
 export interface SessionReadParams {
   workspace_id?: string;
   session_id: string;
@@ -4413,68 +4840,6 @@ export interface SessionSoulRefreshParams {
 export interface SessionSoulRefreshRequest {
   expected_digest: string;
   idempotency_key?: string;
-}
-
-export type SessionRuntimeStatus = string;
-
-export type SessionRuntimeTransition = string;
-
-export type SessionRuntimeRecoveryReason = "runtime_exit" | "provider_auth";
-
-export interface SessionRuntimeRecoveryPayload {
-  reason?: SessionRuntimeRecoveryReason;
-  attempt: number;
-  max_attempts: number;
-  generation: number;
-  started_at: ISODateTime;
-  last_attempt_at: ISODateTime;
-  next_attempt_at?: ISODateTime;
-  last_error?: string;
-}
-
-export type ResolutionStatus = string;
-
-export type ResolutionReason = string;
-
-export interface Resolution {
-  requested: Speed;
-  status: ResolutionStatus;
-  reason?: ResolutionReason;
-}
-
-export interface RuntimeSelectionPayload {
-  provider: string;
-  model?: string;
-  reasoning_effort?: ReasoningEffort;
-  speed?: Speed;
-  acp_options?: AgentACPOptionSelection[];
-  speed_resolution?: Resolution;
-}
-
-export interface ACPCapsPayload {
-  supports_load_session: boolean;
-  supports_fork_session: boolean;
-  supports_resume_session: boolean;
-  prompt_image: boolean;
-  prompt_audio: boolean;
-  prompt_embedded_context: boolean;
-  supported_modes?: string[];
-  config_options?: SessionConfigOptionPayload[];
-}
-
-export interface SessionRuntimePayload {
-  status: SessionRuntimeStatus;
-  transition?: SessionRuntimeTransition;
-  failure?: string;
-  generation?: number;
-  recovery?: SessionRuntimeRecoveryPayload;
-  selected?: PromptRuntimeSelectionPayload;
-  selection_revision: number;
-  effective?: RuntimeSelectionPayload;
-  requested?: PromptRuntimeSelectionPayload;
-  last_known?: RuntimeSelectionPayload;
-  acp_session_id?: string;
-  acp_caps?: ACPCapsPayload;
 }
 
 export type StopReason =
@@ -4637,6 +5002,9 @@ export interface SessionStatusResponse {
 }
 
 export interface SessionSummary {
+  turn?: ExtensionSessionTurn;
+  stopped_by?: string;
+  stop_seq: number;
   id: string;
   name?: string;
   agent: string;
@@ -4665,15 +5033,109 @@ export interface SessionUsage {
   turn_count: number;
 }
 
+export interface SessionsAnnotateParams {
+  require_child_eligible?: boolean;
+  invocation_id: string;
+  workspace_id?: string;
+  session_id?: string;
+  annotation?: SessionAnnotationPayload;
+  clear?: boolean;
+  expect_key: string | null;
+}
+
+export interface SessionsAnnotateResult {
+  session_id: string;
+  annotation: SessionAnnotationPayload | null;
+}
+
+export interface SessionAnnotationPending {
+  questions: number;
+  approvals: number;
+}
+
+export interface AnnotatedSessionSummary {
+  turn?: ExtensionSessionTurn;
+  stopped_by?: string;
+  stop_seq: number;
+  id: string;
+  name?: string;
+  agent: string;
+  runtime: SessionRuntimePayload;
+  workspace?: string;
+  state: State;
+  archived_at?: ISODateTime;
+  created_at: ISODateTime;
+  annotation: SessionAnnotationPayload;
+  activity: string;
+  archived: boolean;
+  released: boolean;
+  pending: SessionAnnotationPending;
+  created_by_extension?: boolean;
+  parent_session_id?: string;
+  worktree_id?: string;
+  last_provider_error?: string;
+}
+
+export interface SessionsAnnotatedListResult {
+  sessions: AnnotatedSessionSummary[];
+  complete: boolean;
+  next_cursor?: string;
+}
+
+export interface SessionChildWorktree {
+  id: string;
+  name: string;
+  branch: string;
+  base: string;
+}
+
+export interface SessionsChildCreateParams {
+  invocation_id: string;
+  agent: string;
+  name?: string;
+  runtime?: PromptRuntimeSelectionPayload;
+  worktree?: SessionChildWorktree;
+  annotation: SessionAnnotationPayload;
+  grant_own_tools?: boolean;
+}
+
+export interface SessionChildWorktreeInfo {
+  id: string;
+  path: string;
+  branch: string;
+  base_commit: string;
+}
+
+export interface SessionsChildCreateResult {
+  session_id: string;
+  created: boolean;
+  parent_session_id: string;
+  worktree?: SessionChildWorktreeInfo;
+  uncommitted_in_caller: number;
+  grant?: string;
+}
+
 export interface SessionsCreateParams {
   agent: string;
   workspace?: string;
 }
 
+export interface SessionAnnotationFilter {
+  namespace: string;
+  key?: string;
+}
+
 export interface SessionsListParams {
   workspace?: string;
   archive?: string;
+  annotation?: SessionAnnotationFilter;
+  cursor?: string;
+  limit?: number;
 }
+
+export type PromptWait = "turn" | "admission";
+
+export type PromptWhenBusy = "queue";
 
 export interface SessionsPromptParams {
   workspace_id: string;
@@ -4684,6 +5146,25 @@ export interface SessionsPromptParams {
   mode?: PromptMode;
   expected_turn_id?: string;
   runtime?: PromptRuntimeSelectionPayload;
+  invocation_id?: string;
+  wait?: PromptWait;
+  refuse_if_stopped_by?: string[];
+  when_busy?: PromptWhenBusy;
+}
+
+export interface SessionsUsageSummaryParams {
+  workspace_id: string;
+  annotation: SessionAnnotationFilter;
+}
+
+export interface SessionUsageRow {
+  session_id: string;
+  usage: SessionUsage;
+}
+
+export interface SessionsUsageSummaryResult {
+  sessions: SessionUsageRow[];
+  complete: boolean;
 }
 
 export interface SessionsVerdictParams {
@@ -5813,6 +6294,7 @@ export interface GridBody {
 }
 
 export interface ViewPayload {
+  panel?: Panel;
   view: string;
   chrome?: ViewChrome;
   sections?: Section[];
@@ -5834,6 +6316,17 @@ export interface ViewPatch {
   from: string;
   to: string;
   ops: PatchOp[];
+}
+
+export type ViewCollectionOp = string;
+
+export interface ViewCollection {
+  from: string;
+  block: string;
+  op: ViewCollectionOp;
+  items: JSONValue[];
+  first_seq?: number;
+  last_seq?: number;
 }
 
 export interface ToastEffect {
@@ -5872,10 +6365,33 @@ export interface ViewFrame {
   in_reply_to?: number;
   generation: number;
   payload?: ViewPayload;
-  block?: TranscriptBlock;
   patch?: ViewPatch;
+  collection?: ViewCollection;
+  resync?: boolean;
   effects?: Effect[];
   handlers: string[];
+  block?: TranscriptBlock;
+}
+
+export interface PanelAnnotation {
+  namespace: string;
+  key: string;
+  kind: string;
+  name: string;
+  fold: boolean;
+}
+
+export interface PanelSessionContext {
+  id: string;
+  workspace: string;
+  profile_id: string;
+  annotation: PanelAnnotation;
+}
+
+export interface PanelHostCapabilities {
+  protocol_version: number;
+  blocks: string[];
+  capabilities: string[];
 }
 
 export type WorkspaceID = string;
@@ -5885,12 +6401,15 @@ export type ClientID = string;
 export type ViewSurface = string;
 
 export interface ViewOpenRequest {
+  session?: PanelSessionContext;
+  host?: PanelHostCapabilities;
   view_session: string;
   view: string;
   profile_lens: ProfileLens;
   workspace: WorkspaceID;
   client: ClientID;
   args?: Record<string, JSONValue>;
+  capabilities?: string[];
   surface?: ViewSurface;
   component?: string;
   props?: JSONValue;
@@ -6117,6 +6636,35 @@ export interface WorktreePreRemovePayload {
   deny_reason?: string;
 }
 
+export interface WorktreesGetParams {
+  workspace_id: string;
+  worktree_id: string;
+}
+
+export interface WorktreesGetResult {
+  id: string;
+  path: string;
+  branch: string;
+  base_commit: string;
+  ahead: number;
+  changed_files: number;
+  exists_on_remote: boolean;
+}
+
+export interface WorktreeLandedIn {
+  session_id: string;
+}
+
+export interface WorktreesRemoveParams {
+  workspace_id: string;
+  worktree_id: string;
+  landed_in?: WorktreeLandedIn;
+}
+
+export interface WorktreesRemoveResult {
+  removed: boolean;
+}
+
 export interface HookPayloadByEvent {
   "agent.instance.created": AgentInstancePayload;
   "agent.instance.paused": AgentInstancePayload;
@@ -6324,15 +6872,35 @@ export interface HookPatchByEvent {
 export interface HostAPIMethodMap {
   "sessions/list": {
     params: SessionsListParams | undefined;
-    result: SessionSummary[];
+    result: SessionSummary[] | SessionsAnnotatedListResult;
   };
   "sessions/create": {
     params: SessionsCreateParams;
     result: SessionCreateResult;
   };
+  "sessions/children/create": {
+    params: SessionsChildCreateParams;
+    result: SessionsChildCreateResult;
+  };
+  "sessions/annotate": {
+    params: SessionsAnnotateParams;
+    result: SessionsAnnotateResult;
+  };
   "sessions/prompt": {
     params: SessionsPromptParams;
     result: SessionPromptResult;
+  };
+  "sessions/prompt/status": {
+    params: SessionPromptStatusParams;
+    result: SessionPromptStatusResult;
+  };
+  "worktrees/get": {
+    params: WorktreesGetParams;
+    result: WorktreesGetResult;
+  };
+  "worktrees/remove": {
+    params: WorktreesRemoveParams;
+    result: WorktreesRemoveResult;
   };
   "sessions/runtime/set": {
     params: SessionRuntimeSetParams;
@@ -6401,6 +6969,10 @@ export interface HostAPIMethodMap {
   "sessions/usage": {
     params: SessionTargetParams;
     result: SessionUsage;
+  };
+  "sessions/usage/summary": {
+    params: SessionsUsageSummaryParams;
+    result: SessionsUsageSummaryResult;
   };
   "observe/health": {
     params: undefined;
@@ -6485,6 +7057,14 @@ export interface HostAPIMethodMap {
   "agents/heartbeat/wake": {
     params: AgentHeartbeatWakeParams;
     result: HeartbeatWakeResponse;
+  };
+  "assets/register": {
+    params: AssetsRegisterParams;
+    result: AssetsRegisterResult;
+  };
+  "panels/badge": {
+    params: PanelsBadgeParams;
+    result: EmptyResult;
   };
   "view/patch": {
     params: ViewFrame;
@@ -6587,6 +7167,7 @@ export const REQUIRED_METHODS_BY_PROVIDE = {
   "heartbeat.source": ["heartbeat/source_poll"],
   "loop.watch_source": ["watch/poll"],
   "model.source": ["models/list"],
+  "session.subscriber": ["sessions/changed"],
   "tool.provider": ["provide_tools", "tools/call"],
   "transcript.component_provider": ["component/render"],
   "view.provider": ["view/close", "view/event", "view/open"],
@@ -6608,6 +7189,10 @@ export const PUBLIC_PROVIDE_CONFORMANCE_FIXTURES: readonly ProvideConformanceFix
     required_methods: REQUIRED_METHODS_BY_PROVIDE["loop.watch_source"],
   },
   { provide: "model.source", required_methods: REQUIRED_METHODS_BY_PROVIDE["model.source"] },
+  {
+    provide: "session.subscriber",
+    required_methods: REQUIRED_METHODS_BY_PROVIDE["session.subscriber"],
+  },
   { provide: "tool.provider", required_methods: REQUIRED_METHODS_BY_PROVIDE["tool.provider"] },
   {
     provide: "transcript.component_provider",

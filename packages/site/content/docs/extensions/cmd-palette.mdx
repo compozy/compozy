@@ -111,7 +111,7 @@ rejected at validation time, so opening a declarative view never starts an appro
 ## Programmable views
 
 A programmable view sets `program: true` instead of `source`. It is backed by the public
-`view.provider` provide surface and is TypeScript-only in this release. Start from the complete
+`view.provider` provide surface. For a TypeScript program, start from the complete
 template:
 
 ```bash
@@ -181,8 +181,23 @@ The runtime rejects stale generations, duplicate effects, oversized frames, and 
 failing. A short failure keeps the last safe frame visible with a retry state; repeated failures
 open the circuit instead of replaying unsafe work.
 
-Building a programmable view with the Go SDK fails with
-`views[<index>].program: view programs require a TypeScript extension this release`.
+The view-session open request accepts optional client `capabilities`, which the daemon forwards
+to `view/open`. Custom clients and providers can use the following transport features.
+
+- With `resync`, a stalled subscriber receives the newest frame with `resync: true` when the
+  queue overflows. A reconnect whose replay is an incremental frame also receives the marker.
+  Keep the last usable payload and send a `resync` event with its revision and the next event
+  sequence. The provider supplies a full payload. Clients that omit the capability keep the
+  close-on-overflow behavior.
+- With `collection`, an incremental frame can carry a `collection` in place of a patch. Set
+  `block` to the target block, `from` to the base revision, and `op` to `append`, `prepend`,
+  `replace_range`, or `reset`. Supply an `items` array with up to 200 items. A range replacement
+  requires inclusive `first_seq` and `last_seq` bounds. The frame must fit within 256 KiB.
+- A `resync` client can send `visibility` with one boolean argument so the provider can pause
+  updates while the view is hidden. Both control events use the view session's attachment token.
+
+Go extensions can implement the same `view/open`, `view/event` and `view/close` service methods.
+For the dedicated panel API, see [Session Panels](/docs/extensions/session-panels).
 
 ## Default shortcuts
 

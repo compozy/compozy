@@ -4,6 +4,42 @@ package contracts
 
 import "time"
 
+type FireLimitConfig struct {
+	Max    int    `json:"max"`
+	Window string `json:"window"`
+}
+
+type ForgeCapabilitiesRequest struct {
+	RemoteURLs []string `json:"remote_urls"`
+}
+
+type ForgeCapabilitiesResponse struct {
+	SupportsPRDiscovery bool       `json:"supports_pr_discovery,omitempty"`
+	Served              bool       `json:"served"`
+	Available           bool       `json:"available"`
+	Winner              string     `json:"winner,omitempty"`
+	Provider            string     `json:"provider,omitempty"`
+	ServedRemote        string     `json:"served_remote,omitempty"`
+	RequestNoun         string     `json:"request_noun,omitempty"`
+	OpenActionLabel     string     `json:"open_action_label,omitempty"`
+	ViewActionLabel     string     `json:"view_action_label,omitempty"`
+	SupportsDraft       bool       `json:"supports_draft,omitempty"`
+	CompareURLTemplate  string     `json:"compare_url_template,omitempty"`
+	TemplatePaths       []string   `json:"template_paths,omitempty"`
+	CredentialSource    string     `json:"credential_source,omitempty"`
+	DefaultBranch       string     `json:"default_branch,omitempty"`
+	Cause               string     `json:"cause,omitempty"`
+	RetryAfter          *time.Time `json:"retry_after,omitempty"`
+}
+
+type ForgeChecks struct {
+	State       string   `json:"state"`
+	Passed      int      `json:"passed"`
+	Failed      int      `json:"failed"`
+	Pending     int      `json:"pending"`
+	FailedNames []string `json:"failed_names"`
+}
+
 type ForgePRCandidate struct {
 	HeadRepository string `json:"head_repository,omitempty"`
 	Number         int    `json:"number"`
@@ -159,40 +195,4 @@ type HeartbeatAuthorityPayload struct {
 type HeartbeatConfigProvenancePayload struct {
 	Digest string                       `json:"digest"`
 	Subset HeartbeatConfigSubsetPayload `json:"subset"`
-}
-
-type HeartbeatConfigSubsetPayload struct {
-	Enabled                      bool   `json:"enabled"`
-	MaxBodyBytes                 int64  `json:"max_body_bytes"`
-	ContextProjectionBytes       int64  `json:"context_projection_bytes"`
-	MinInterval                  string `json:"min_interval"`
-	DefaultInterval              string `json:"default_interval"`
-	WakeCooldown                 string `json:"wake_cooldown"`
-	MaxWakesPerCycle             int    `json:"max_wakes_per_cycle"`
-	ActiveSessionOnly            bool   `json:"active_session_only"`
-	AllowActiveHoursPreferences  bool   `json:"allow_active_hours_preferences"`
-	WakeEventRetention           string `json:"wake_event_retention"`
-	SessionHealthStaleAfter      string `json:"session_health_stale_after"`
-	SessionHealthHookMinInterval string `json:"session_health_hook_min_interval"`
-}
-
-type HeartbeatContextProjectionPayload struct {
-	Sources []Ref    `json:"sources,omitempty"`
-	Include []string `json:"include,omitzero"`
-}
-
-type HeartbeatDeleteRequest struct {
-	WorkspaceID    string `json:"workspace_id,omitempty"`
-	AgentName      string `json:"agent_name"`
-	ExpectedDigest string `json:"expected_digest"`
-}
-
-type HeartbeatFrontmatterPayload struct {
-	Actions     []ActionDecl                           `json:"actions"`
-	CheckIns    CheckInsPolicy                         `json:"check_ins"`
-	Version     int                                    `json:"version"`
-	Enabled     bool                                   `json:"enabled"`
-	Summary     string                                 `json:"summary,omitempty"`
-	Preferences HeartbeatFrontmatterPreferencesPayload `json:"preferences"`
-	Context     HeartbeatContextProjectionPayload      `json:"context"`
 }

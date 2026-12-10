@@ -160,3 +160,11 @@ export {
   type ActionResultBannerProps,
   type ActionResultBannerTone,
 } from "../components/custom/action-result-banner";
+export { VirtualList, type VirtualListProps } from "../components/custom/virtual-list";
+export {
+  useVirtualList,
+  type UseVirtualListOptions,
+  type VirtualListAlign,
+  type VirtualListController,
+  type VirtualListInitialScroll,
+} from "../components/custom/hooks/use-virtual-list";

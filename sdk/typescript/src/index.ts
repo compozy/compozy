@@ -1,6 +1,13 @@
 export { Extension } from "./extension.js";
 export { HostAPI } from "./host-api.js";
 export {
+  registerSessionSubscriber,
+  SESSION_CHANGED_METHOD,
+  SESSION_SUBSCRIBER_CAPABILITY,
+} from "./session-subscriber.js";
+export type { SessionChangedContext, SessionChangedHandler } from "./session-subscriber.js";
+export type { SessionChangedNotification } from "./types.js";
+export {
   DEFAULT_MAX_MESSAGE_BYTES,
   JSON_RPC_CANCEL_METHOD,
   JSON_RPC_VERSION,
@@ -53,7 +60,7 @@ export type {
   ExtensionToolContext,
   ExtensionToolHandler,
   ExtensionToolOptions,
-} from "./extension.js";
+} from "./extension-contract.js";
 export type {
   ExtensionWatchSourceContext,
   ExtensionWatchSourceHandler,
@@ -267,6 +274,11 @@ export type {
   SessionPreStopPatch,
   SessionPreStopPayload,
   SessionPromptResult,
+  SessionPromptStatusParams,
+  SessionPromptStatusResult,
+  PromptAdmissionState,
+  PromptWait,
+  PromptWhenBusy,
   SessionReadMessage,
   SessionReadParams,
   SessionReadResult,
@@ -277,9 +289,29 @@ export type {
   SessionStatusResponse,
   SessionSummary,
   SessionTargetParams,
+  SessionUsage,
+  SessionUsageRow,
+  AnnotatedSessionSummary,
+  SessionAnnotationFilter,
+  SessionAnnotationPending,
+  SessionAnnotationPayload,
+  SessionChildWorktree,
+  SessionChildWorktreeInfo,
+  SessionsAnnotatedListResult,
+  SessionsAnnotateParams,
+  SessionsAnnotateResult,
+  SessionsChildCreateParams,
+  SessionsChildCreateResult,
   SessionsCreateParams,
   SessionsListParams,
   SessionsPromptParams,
+  SessionsUsageSummaryParams,
+  SessionsUsageSummaryResult,
+  WorktreeLandedIn,
+  WorktreesGetParams,
+  WorktreesGetResult,
+  WorktreesRemoveParams,
+  WorktreesRemoveResult,
   ShutdownRequest,
   ShutdownResponse,
   SkillSummary,
@@ -288,6 +320,7 @@ export type {
   SubprocessConfig,
   Tool,
   ToolContent,
+  ToolCaller,
   ToolID,
   ToolCallPatch,
   ToolCallRef,
@@ -313,6 +346,8 @@ export type {
   TurnStartPatch,
   TurnStartPayload,
   ViewCloseRequest,
+  ViewCollection,
+  ViewCollectionOp,
   ViewBadge,
   ViewChrome,
   ViewEvent,
@@ -324,3 +359,11 @@ export type {
 export type { State as SessionState } from "./types.js";
 
 export * from "./heartbeat-source.js";
+export * from "./panel-blocks.js";
+export type {
+  PanelEvent,
+  PanelHandlers,
+  PanelOpenRequest,
+  PanelReadRequest,
+  PanelSession,
+} from "./session-panel.js";

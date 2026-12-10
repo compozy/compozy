@@ -1556,7 +1556,7 @@ bottom_center = 42
 			CmdPalette: paletteEvents,
 		})
 		shortcuts := map[string]windowmanager.ShortcutBinding{
-			"palette.open": {"meta+alt+KeyP"},
+			"palette.open": {"meta+alt+KeyQ"},
 		}
 		if _, err := service.UpdateSection(t.Context(), SectionUpdateRequest{
 			Section:                SectionWindowManager,

@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/compozy/compozy/internal/sessionpanel"
+
 	"github.com/compozy/compozy/internal/apptoken"
 	"github.com/compozy/compozy/internal/ingress"
 	authproviders "github.com/compozy/compozy/internal/providers"
@@ -60,6 +62,7 @@ type handlerConfig struct {
 	toolApprovals         core.ToolApprovalIssuer
 	approvalGrants        core.ToolApprovalGrantService
 	approvalCoordinator   toolspkg.ApprovalCoordinator
+	sessionPanels         *sessionpanel.Service
 	cmdPalette            cmdpalette.Registry
 	clarify               toolspkg.ClarifyBroker
 	settings              core.SettingsService
@@ -223,6 +226,7 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		ApprovalGrants:         cfg.approvalGrants,
 		ApprovalCoordinator:    cfg.approvalCoordinator,
 		CmdPalette:             cfg.cmdPalette,
+		SessionPanels:          cfg.sessionPanels,
 		Clarify:                cfg.clarify,
 		OnProviderAuthSuccess:  cfg.onProviderAuthSuccess,
 		ProviderAuthVerdicts:   cfg.providerAuthVerdicts,

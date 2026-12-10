@@ -91,6 +91,7 @@ func (l hostedMCPLauncherAdapter) Launch(
 	}
 	return l.service.Launch(ctx, mcppkg.HostedLaunchRequest{
 		EagerTools:  req.EagerTools,
+		Automation:  req.Automation,
 		SessionID:   req.SessionID,
 		ProfileID:   req.ProfileID,
 		WorkspaceID: req.WorkspaceID,

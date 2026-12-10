@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,11 +26,18 @@ func (s *Service) OpenSession(
 	if err != nil {
 		return ViewSessionOpenResult{}, err
 	}
+	if request.Panel != nil {
+		existing, release, err := s.reservePanelOpen(ctx, request)
+		if err != nil || release == nil {
+			return existing, err
+		}
+		defer release()
+	}
 	session := newViewSession(ctx, &request, descriptor)
-	token := SessionToken{ViewSession: session.id, StreamToken: session.streamToken}
+	var liveToken string
 	if session.isTranscript() {
-		token.LiveToken = "vlt_" + uuid.NewV4().String()
-		session.liveTokenHash = sha256.Sum256([]byte(token.LiveToken))
+		liveToken = "vlt_" + uuid.NewV4().String()
+		session.liveTokenHash = sha256.Sum256([]byte(liveToken))
 		if err := s.reserveLiveView(session); err != nil {
 			session.cancel()
 			return ViewSessionOpenResult{}, err
@@ -41,13 +49,18 @@ func (s *Service) OpenSession(
 		s.discardOpeningLiveView(session)
 		return ViewSessionOpenResult{}, err
 	}
-	firstFrame, err := s.commitViewOpen(session, &validated, generation)
+	result, err := s.commitViewOpen(session, &validated, generation)
 	if err != nil {
 		s.discardOpeningLiveView(session)
-		return ViewSessionOpenResult{}, s.failViewSessionOpen(ctx, session, "open_interrupted", err)
+		reason := "open_interrupted"
+		if session.panel != nil {
+			reason = "invalid_panel_frame"
+		}
+		return ViewSessionOpenResult{}, s.failViewSessionOpen(ctx, session, reason, err)
 	}
 	s.emitViewSessionEvent(ctx, EventViewSessionOpened, session)
-	return ViewSessionOpenResult{ProfileLens: request.ProfileLens, Token: token, FirstFrame: firstFrame}, nil
+	result.Token.LiveToken = liveToken
+	return result, nil
 }
 
 func (s *Service) resolveProgramTarget(
@@ -62,9 +75,16 @@ func (s *Service) resolveProgramTarget(
 	}
 	request.Client = client
 	request.Owner.Kind = ViewOwnerPaletteClient
-	descriptor, err := s.ResolveView(ctx, request.ProfileLens, request.Workspace, request.View)
-	if err != nil {
-		return ViewDescriptor{}, err
+	var descriptor ViewDescriptor
+	if request.Panel != nil {
+		descriptor = ViewDescriptor{
+			ID: request.View, Extension: request.Panel.Extension, Program: true, Kind: ViewKindPanel,
+		}
+	} else {
+		descriptor, err = s.ResolveView(ctx, request.ProfileLens, request.Workspace, request.View)
+		if err != nil {
+			return ViewDescriptor{}, err
+		}
 	}
 	if !descriptor.Program || descriptor.Extension == "" {
 		return ViewDescriptor{}, viewValidationError("view", "view %q is not programmable", descriptor.ID)
@@ -72,21 +92,26 @@ func (s *Service) resolveProgramTarget(
 	return descriptor, nil
 }
 
-func (s *Service) commitViewOpen(session *viewSession, frame *ViewFrame, generation uint64) (ViewFrame, error) {
+func (s *Service) commitViewOpen(
+	session *viewSession, frame *ViewFrame, generation uint64,
+) (ViewSessionOpenResult, error) {
 	s.viewSessionMu.Lock()
 	defer s.viewSessionMu.Unlock()
 	if session.isTranscript() && s.viewSessions[session.id] != session {
-		return ViewFrame{}, ErrViewSessionGone
+		return ViewSessionOpenResult{}, ErrViewSessionGone
 	}
 	if session.isTranscript() {
 		if err := applyTranscriptFrameLocked(session, frame); err != nil {
-			return ViewFrame{}, err
+			return ViewSessionOpenResult{}, err
 		}
+	}
+	if err := s.acceptBoundPanelFrameLocked(session, *frame); err != nil {
+		return ViewSessionOpenResult{}, err
 	}
 	session.instanceGeneration = generation
 	s.viewSessions[session.id] = session
 	s.acceptViewFrameLocked(session, *frame)
-	return cloneViewFrame(session.lastFrame), nil
+	return viewSessionOpenResult(session, session.lastFrame), nil
 }
 
 func (s *Service) validateViewSessionOpen(ctx context.Context, request *ViewSessionOpenRequest) error {
@@ -107,12 +132,7 @@ func (s *Service) validateViewSessionOpen(ctx context.Context, request *ViewSess
 	}
 	switch request.Surface {
 	case ViewSurfaceTranscript:
-		if request.Owner.Kind != ViewOwnerTranscriptBlock || request.Owner.SessionID == "" ||
-			request.Owner.BlockID == "" || request.View == "" || request.Extension == "" ||
-			request.ProfileLens.IsAggregate() {
-			return ErrViewSessionForbidden
-		}
-		return nil
+		return validateTranscriptViewOpen(request)
 	case "", ViewSurfacePalette:
 		if request.Owner != (ViewSessionOwner{}) && request.Owner != (ViewSessionOwner{Kind: ViewOwnerPaletteClient}) {
 			return ErrViewSessionForbidden
@@ -122,6 +142,15 @@ func (s *Service) validateViewSessionOpen(ctx context.Context, request *ViewSess
 	}
 	if s.clients == nil || strings.TrimSpace(request.AttachmentToken) == "" {
 		return ErrClientUnauthorized
+	}
+	return nil
+}
+
+func validateTranscriptViewOpen(request *ViewSessionOpenRequest) error {
+	if request.Panel != nil || request.Owner.Kind != ViewOwnerTranscriptBlock || request.Owner.SessionID == "" ||
+		request.Owner.BlockID == "" || request.View == "" || request.Extension == "" ||
+		request.ProfileLens.IsAggregate() {
+		return ErrViewSessionForbidden
 	}
 	return nil
 }
@@ -138,9 +167,12 @@ func newViewSession(
 		workspace:   request.Workspace, client: request.Client, view: descriptor.ID,
 		extension: descriptor.Extension, owner: request.Owner, footer: request.Footer,
 		kind: descriptor.Kind, ctx: sessionCtx, cancel: cancel,
+		resync:        slices.Contains(request.Capabilities, ViewCapabilityResync),
+		collection:    slices.Contains(request.Capabilities, ViewCapabilityCollection),
+		hiddenTimeout: request.HiddenTimeout, panel: request.Panel,
 		handlers: make(map[string]uint64), coalescibleHandlers: make(map[string]struct{}),
 		ackedEffects:        make(map[string]struct{}),
-		subscribers:         make(map[uint64]chan ViewFrame),
+		subscribers:         make(map[uint64]*viewFrameSubscriber),
 		rejectedGenerations: make(map[uint64]struct{}),
 		actions:             make(map[uint64]viewEventFlight),
 	}
@@ -149,19 +181,30 @@ func newViewSession(
 func (s *Service) openInitialViewFrame(
 	ctx context.Context, request *ViewSessionOpenRequest, session *viewSession,
 ) (ViewFrame, uint64, error) {
-	openCtx, cancel := context.WithTimeout(session.ctx, defaultViewOpenBudget)
+	lifetime := session.ctx
+	if request.Panel != nil {
+		lifetime = ctx
+	}
+	openCtx, cancel := context.WithTimeout(lifetime, defaultViewOpenBudget)
 	defer cancel()
 	wire := ViewOpenRequest{
 		ViewSession: session.id, View: session.view, ProfileLens: session.profileLens,
-		Workspace: session.workspace, Client: session.client, Args: cloneAnyMap(request.Args),
+		Workspace: session.providerWorkspace(), Client: session.client, Args: cloneAnyMap(request.Args),
+		Capabilities: slices.Clone(request.Capabilities),
+	}
+	if request.Panel != nil {
+		wire.Session, wire.Host = &request.Panel.Session, &request.Panel.Host
 	}
 	if session.isTranscript() {
 		wire.Surface, wire.Component, wire.Props = ViewSurfaceTranscript, request.View, request.Props
 		wire.BlockID, wire.SessionID = session.owner.BlockID, session.owner.SessionID
 	}
-	frame, generation, err := s.viewPrograms.OpenProgram(openCtx, session.extension, wire)
+	frame, generation, err := s.requestInitialViewFrame(openCtx, session, wire)
 	if err != nil {
 		return ViewFrame{}, 0, s.failViewSessionOpen(ctx, session, "open_failed", err)
+	}
+	if request.Panel != nil && ctx.Err() != nil {
+		return ViewFrame{}, 0, s.failViewSessionOpen(ctx, session, "open_canceled", ctx.Err())
 	}
 	validated, err := validateFrameForSession(session, &frame)
 	if err == nil {
@@ -180,6 +223,12 @@ func validateInitialViewFrame(session *viewSession, frame *ViewFrame) error {
 	if session.isTranscript() && frame.Block == nil {
 		return errors.New("transcript view: first frame requires a block")
 	}
+	if session.panel != nil && frame.Payload == nil {
+		return viewValidationError("payload.panel", "the initial panel frame requires a full tree")
+	}
+	if frame.Collection != nil {
+		return viewValidationError("collection", "requires an existing revision")
+	}
 	return nil
 }
 
@@ -190,8 +239,11 @@ func (s *Service) failViewSessionOpen(
 	cause error,
 ) error {
 	session.cancel()
+	if session.staticPanel() {
+		return cause
+	}
 	cleanupErr := s.closeViewProgram(
-		ctx, session.profileLens, session.workspace, session.extension, ViewCloseRequest{
+		ctx, session.profileLens, session.providerWorkspace(), session.extension, ViewCloseRequest{
 			ViewSession: session.id,
 			ProfileLens: session.profileLens,
 			Reason:      reason,

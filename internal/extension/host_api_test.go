@@ -497,6 +497,7 @@ func TestVerdictAndUsageWorkspaceBindings(t *testing.T) {
 	}{
 		{protocol.HostAPIMethodSessionsVerdict, HostAPIWorkspaceBindingPath, "workspace"},
 		{protocol.HostAPIMethodSessionsUsage, HostAPIWorkspaceBindingID, "workspace_id"},
+		{protocol.HostAPIMethodSessionsUsageSummary, HostAPIWorkspaceBindingID, "workspace_id"},
 	} {
 		t.Run(string(tc.method), func(t *testing.T) {
 			t.Parallel()
@@ -3438,6 +3439,8 @@ type hostAPITestEnvConfig struct {
 	hooks       *hookspkg.Hooks
 	loopStarter automationpkg.LoopStarter
 	hostedMCP   session.HostedMCPLauncher
+	sessionOpts []session.Option
+	promptQueue bool
 }
 
 type hostAPITestEnvOption func(*hostAPITestEnvConfig)
@@ -3599,6 +3602,7 @@ Review the workspace changes carefully.
 
 	sessionOptions := []session.Option{
 		session.WithHomePaths(homePaths),
+		session.WithProfileNameResolver(profileManager),
 		session.WithRuntimeMCPReader(runtimemcp.Reader{DigestKey: []byte("session-runtime-mcp-test-key")}),
 		session.WithDriver(driver),
 		session.WithHostedMCPLauncher(cfg.hostedMCP),
@@ -3612,7 +3616,10 @@ Review the workspace changes carefully.
 		session.WithSessionIDGenerator(sequentialSessionIDGenerator("sess")),
 		session.WithTurnIDGenerator(sequentialSessionIDGenerator("turn")),
 	}
-	sessions, err := session.NewManager(sessionOptions...)
+	if cfg.promptQueue {
+		sessionOptions = append(sessionOptions, session.WithSessionInputQueueStore(registry))
+	}
+	sessions, err := session.NewManager(append(sessionOptions, cfg.sessionOpts...)...)
 	if err != nil {
 		t.Fatalf("session.NewManager() error = %v", err)
 	}
@@ -4222,13 +4229,15 @@ func normalizeHostAPIPath(path string) string {
 }
 
 type hostAPIFakeDriver struct {
-	mu        sync.Mutex
-	now       time.Time
-	processes map[*session.AgentProcess]*hostAPIFakeProcess
-	usage     *acp.TokenUsage
-	promptLog []acp.PromptRequest
-	prompts   []acp.PromptRequest
-	startSeq  atomic.Int64
+	mu         sync.Mutex
+	now        time.Time
+	processes  map[*session.AgentProcess]*hostAPIFakeProcess
+	usage      *acp.TokenUsage
+	promptLog  []acp.PromptRequest
+	promptHook func(context.Context, acp.PromptRequest) (<-chan acp.AgentEvent, error)
+	canLoad    bool
+	prompts    []acp.PromptRequest
+	startSeq   atomic.Int64
 }
 
 type hostAPIFakeProcess struct {
@@ -4245,6 +4254,10 @@ func newHostAPIFakeDriver(now time.Time) *hostAPIFakeDriver {
 
 func (d *hostAPIFakeDriver) Start(_ context.Context, opts acp.StartOpts) (*session.AgentProcess, error) {
 	seq := d.startSeq.Add(1)
+	acpSessionID := fmt.Sprintf("acp-%d", seq)
+	if d.canLoad && opts.ResumeSessionID != "" {
+		acpSessionID = opts.ResumeSessionID
+	}
 	procState := &hostAPIFakeProcess{ch: make(chan struct{})}
 	proc := session.NewAgentProcess(session.AgentProcessOptions{
 		PID:       int(seq),
@@ -4252,7 +4265,8 @@ func (d *hostAPIFakeDriver) Start(_ context.Context, opts acp.StartOpts) (*sessi
 		Command:   opts.Command,
 		Cwd:       opts.Cwd,
 		ToolHost:  opts.ToolHost,
-		SessionID: fmt.Sprintf("acp-%d", seq),
+		SessionID: acpSessionID,
+		Caps:      acp.Caps{SupportsLoadSession: d.canLoad},
 		StartedAt: d.now.Add(time.Duration(seq) * time.Millisecond),
 		Done:      procState.ch,
 		Wait: func() error {
@@ -4268,7 +4282,7 @@ func (d *hostAPIFakeDriver) Start(_ context.Context, opts acp.StartOpts) (*sessi
 }
 
 func (d *hostAPIFakeDriver) Prompt(
-	_ context.Context,
+	ctx context.Context,
 	_ *session.AgentProcess,
 	req acp.PromptRequest,
 ) (<-chan acp.AgentEvent, error) {
@@ -4280,6 +4294,9 @@ func (d *hostAPIFakeDriver) Prompt(
 	d.prompts = append(d.prompts, req)
 	d.mu.Unlock()
 
+	if d.promptHook != nil {
+		return d.promptHook(ctx, req)
+	}
 	events := make(chan acp.AgentEvent, 3)
 	go func() {
 		defer close(events)

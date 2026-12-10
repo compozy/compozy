@@ -368,3 +368,8 @@ is still `agent_crashed` with a process failure and crash bundle. Focused verifi
 `TestAgentExitClassification` and the daemon-shutdown branch of
 `TestPromptFatalProcessFailureStopsSessionAndPreservesReadOnlyHistory` in `internal/session`.
 A live logout/shutdown walk on Linux has not been repeated.
+
+After one verified stop from an agent session, read the session resource and confirm
+`stopped_by: agent_session` with `stop_seq` incremented once. Resume it and verify the
+same stop facts are visible. Stop it from the operator’s CLI and check that the actor
+changes to `human` and the sequence advances again.

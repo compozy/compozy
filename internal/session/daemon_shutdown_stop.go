@@ -63,7 +63,7 @@ func (m *Manager) interruptStartForDaemonShutdown(
 		return false
 	}
 	session := accepted.session
-	writeMeta, _, err := session.prepareStop(m.now(), stop.cause, stop.detail)
+	writeMeta, _, err := session.prepareStopWithIdleGuard(m.now(), stop.cause, stop.detail, false, stopActorDaemon)
 	if err != nil {
 		m.sessionLogger(session).Warn(
 			"session: start failure during daemon shutdown could not settle as interrupted",

@@ -105,6 +105,7 @@ type HostedService struct {
 // HostedLaunchRequest describes one session-bound MCP launch.
 type HostedLaunchRequest struct {
 	EagerTools  bool
+	Automation  bool
 	SessionID   string
 	ProfileID   string
 	WorkspaceID string
@@ -166,6 +167,7 @@ type hostedLaunchRecord struct {
 	profileID        string
 	workspaceID      string
 	agentName        string
+	automation       bool
 	nonceHash        string
 	expiresAt        time.Time
 	armed            bool
@@ -194,6 +196,7 @@ type hostedBindRecord struct {
 	profileID         string
 	workspaceID       string
 	agentName         string
+	automation        bool
 	expectedBin       string
 	peer              PeerInfo
 	createdAt         time.Time
@@ -277,6 +280,7 @@ func (s *HostedService) Launch(ctx context.Context, req HostedLaunchRequest) (co
 		profileID:     strings.TrimSpace(req.ProfileID),
 		workspaceID:   strings.TrimSpace(req.WorkspaceID),
 		agentName:     strings.TrimSpace(req.AgentName),
+		automation:    req.Automation,
 		nonceHash:     tokenHash(nonce),
 		expectedBin:   s.expectedBinary,
 		createdAt:     now,

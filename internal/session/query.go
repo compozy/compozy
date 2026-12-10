@@ -144,6 +144,9 @@ func (m *Manager) Status(ctx context.Context, id string) (*Info, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := m.overlaySessionAnnotations(ctx, []*Info{info}); err != nil {
+		return nil, err
+	}
 	if err := m.overlayPinnedAt(ctx, []*Info{info}); err != nil {
 		return nil, err
 	}

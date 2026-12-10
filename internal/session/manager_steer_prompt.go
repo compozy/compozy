@@ -37,6 +37,9 @@ func (m *Manager) SteerPrompt(ctx context.Context, id string, opts SteerPromptOp
 	if err := req.validatePromptAdmissionIdentity(); err != nil {
 		return SendPromptResult{}, err
 	}
+	if err := m.preparePromptToolGrants(ctx, &req); err != nil {
+		return SendPromptResult{}, err
+	}
 	session, err := m.lookupPromptSession(ctx, req.target)
 	if err != nil {
 		return SendPromptResult{}, err

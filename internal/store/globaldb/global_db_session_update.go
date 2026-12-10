@@ -26,6 +26,10 @@ func buildUpdateSessionStateStatement(update store.SessionStateUpdate, updatedAt
 	if err != nil {
 		return "", nil, err
 	}
+	if update.StopFactsSet {
+		assignments = append(assignments, "stop_actor = ?", "stop_seq = ?")
+		args = append(args, store.NullableString(update.StopActor), update.StopSeq)
+	}
 	if update.StopReasonSet {
 		assignments = append(
 			assignments,

@@ -290,8 +290,9 @@ type CmdPaletteViewSessionEventRequest struct {
 
 // CmdPaletteViewSessionOpenRequest is a daemon API value.
 type CmdPaletteViewSessionOpenRequest struct {
-	Workspace string         `json:"workspace"`
-	Args      map[string]any `json:"args,omitempty"`
+	Workspace    string         `json:"workspace"`
+	Args         map[string]any `json:"args,omitempty"`
+	Capabilities []string       `json:"capabilities,omitempty"`
 }
 
 // CmdPaletteViewSessionOpenResponse is a daemon API value.

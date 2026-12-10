@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -53,6 +54,8 @@ type Extension struct {
 	heartbeatHandlers    map[string]registeredHeartbeatSource
 	watchHandlers        map[string]registeredWatchSource
 	forgeProvider        bool
+	panels               map[string]PanelHandlers
+	panelSessions        map[string]*panelSessionState
 	readyCallbacks       []func(context.Context, *HostAPI, ExtensionSession) error
 	readyLifecycle       *readyCallbackLifecycle
 	readyCallbacksClosed bool
@@ -157,6 +160,9 @@ func (e *Extension) Handle(method string, handler ExtensionHandler) error {
 	if e.forgeProvider && isForgeProviderMethod(cleanMethod) {
 		return NewInvalidParamsError(cleanMethod+" is reserved by ForgeProvider", nil)
 	}
+	if len(e.panels) > 0 && slices.Contains(panelMethods[:], cleanMethod) {
+		return NewInvalidParamsError(cleanMethod+" is reserved by SessionPanel", nil)
+	}
 	e.handlers[cleanMethod] = handler
 	e.transport.Handle(cleanMethod, e.dispatch)
 	return nil
@@ -207,6 +213,8 @@ func Tool[TInput any](
 			TrustedWorkspace: req.trustedWorkspace,
 			SessionID:        req.sessionID,
 			InvocationID:     req.invocationID,
+			Caller:           req.caller,
+			SubjectSessionID: req.subjectSessionID,
 		})
 	})
 }

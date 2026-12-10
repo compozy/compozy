@@ -91,6 +91,9 @@ func (m *Manager) resume(ctx context.Context, id string, mode resumeMode) (resum
 	if err != nil {
 		return nil, err
 	}
+	if err := checkPromptStopActor(ctx, State(meta.State), meta.StopActor, meta.PendingStopActor); err != nil {
+		return nil, err
+	}
 	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, target); err != nil {
 		return nil, err
 	}
@@ -122,6 +125,9 @@ func (m *Manager) resumeSession(ctx context.Context, target string, mode resumeM
 
 	meta, err := m.reconcileInactiveSession(ctx, target)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkPromptStopActor(ctx, State(meta.State), meta.StopActor, meta.PendingStopActor); err != nil {
 		return nil, err
 	}
 	if mode == resumeUnboundAfterShutdown {

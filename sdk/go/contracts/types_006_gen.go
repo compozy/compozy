@@ -7,6 +7,43 @@ import (
 	"time"
 )
 
+type ControlPatch struct {
+	Deny       bool   `json:"deny,omitempty"`
+	DenyReason string `json:"deny_reason,omitempty"`
+}
+
+type CoordinatorContext struct {
+	ProfileID            string `json:"profile_id,omitempty"`
+	WorkspaceID          string `json:"workspace_id,omitempty"`
+	Workspace            string `json:"workspace,omitempty"`
+	AgentName            string `json:"agent_name,omitempty"`
+	CoordinatorSessionID string `json:"coordinator_session_id,omitempty"`
+	TaskID               string `json:"task_id,omitempty"`
+	RunID                string `json:"run_id,omitempty"`
+	WorkflowID           string `json:"workflow_id,omitempty"`
+	Provider             string `json:"provider,omitempty"`
+	Model                string `json:"model,omitempty"`
+}
+
+type CoordinatorLifecyclePayload struct {
+	Event                HookEvent `json:"event"`
+	Timestamp            time.Time `json:"timestamp"`
+	ProfileID            string    `json:"profile_id,omitempty"`
+	WorkspaceID          string    `json:"workspace_id,omitempty"`
+	Workspace            string    `json:"workspace,omitempty"`
+	AgentName            string    `json:"agent_name,omitempty"`
+	CoordinatorSessionID string    `json:"coordinator_session_id,omitempty"`
+	TaskID               string    `json:"task_id,omitempty"`
+	RunID                string    `json:"run_id,omitempty"`
+	WorkflowID           string    `json:"workflow_id,omitempty"`
+	Provider             string    `json:"provider,omitempty"`
+	Model                string    `json:"model,omitempty"`
+	DecisionKind         string    `json:"decision_kind,omitempty"`
+	Decision             string    `json:"decision,omitempty"`
+	StopReason           string    `json:"stop_reason,omitempty"`
+	Error                string    `json:"error,omitempty"`
+}
+
 type CoordinatorPreSpawnPayload struct {
 	Event                HookEvent `json:"event"`
 	Timestamp            time.Time `json:"timestamp"`
@@ -108,13 +145,14 @@ type DescribeResourcePath struct {
 }
 
 type DescribeResources struct {
-	Skills     []DescribeResourcePath `json:"skills,omitempty"`
-	Loops      []DescribeResourcePath `json:"loops,omitempty"`
-	Agents     []DescribeResourcePath `json:"agents,omitempty"`
-	Automation []DescribeResourcePath `json:"automation,omitempty"`
-	Layouts    []DescribeResourcePath `json:"layouts,omitempty"`
-	Transcript *TranscriptConfig      `json:"transcript,omitempty"`
-	CmdPalette CmdPaletteConfig       `json:"cmd_palette,omitzero"`
+	Skills        []DescribeResourcePath `json:"skills,omitempty"`
+	Loops         []DescribeResourcePath `json:"loops,omitempty"`
+	Agents        []DescribeResourcePath `json:"agents,omitempty"`
+	Automation    []DescribeResourcePath `json:"automation,omitempty"`
+	Layouts       []DescribeResourcePath `json:"layouts,omitempty"`
+	SessionPanels []SessionPanelManifest `json:"session_panels,omitempty"`
+	CmdPalette    CmdPaletteConfig       `json:"cmd_palette,omitzero"`
+	Transcript    *TranscriptConfig      `json:"transcript,omitempty"`
 }
 
 type DescribeSDKInfo struct {
@@ -175,13 +213,3 @@ type EffectResult struct {
 }
 
 type Effort string
-
-type EmptyResult struct{}
-
-type EmptyState struct {
-	Title string `json:"title"`
-	Hint  string `json:"hint,omitempty"`
-	Icon  string `json:"icon,omitempty"`
-}
-
-type ErrorCode string

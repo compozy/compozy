@@ -206,6 +206,13 @@ func TestAppAccessPolicy(t *testing.T) {
 			"waitForSession",
 		},
 		AppAccessDenied: {
+			"listSessionPanels",
+			"readSessionPanel",
+			"openSessionPanel",
+			"invokeSessionPanelAction",
+			"readExtensionAsset",
+			"listSessionToolGrants",
+			"revokeSessionToolGrant",
 			"openSessionComponentLive",
 			"streamSessionComponentLive",
 			"admitSessionComponentLiveEvent",

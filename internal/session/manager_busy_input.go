@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/compozy/compozy/internal/acp"
-
 	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
@@ -25,6 +23,9 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 	}
 	if ctx == nil {
 		return SendPromptResult{}, errors.New("session: prompt context is required")
+	}
+	if len(opts.RefuseIfStoppedBy) != 0 {
+		ctx = context.WithValue(ctx, promptStopActorsKey{}, opts.RefuseIfStoppedBy)
 	}
 	defer m.trackPromptAdmission(id)()
 	defer func() {
@@ -59,6 +60,13 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 	if preparation.request.hasPromptAdmissionIdentity() {
 		return m.submitAdmittedPromptByTarget(ctx, preparation)
 	}
+	return m.submitPromptWithoutAdmission(ctx, &preparation)
+}
+
+func (m *Manager) submitPromptWithoutAdmission(
+	ctx context.Context,
+	preparation *sendPromptPreparation,
+) (SendPromptResult, error) {
 	session, err := m.lookupPromptRequestSession(ctx, preparation.request)
 	if err != nil {
 		return SendPromptResult{}, err
@@ -80,7 +88,7 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 	if err != nil {
 		return SendPromptResult{}, err
 	}
-	return m.submitPreparedPrompt(ctx, session, preparation)
+	return m.submitPreparedPrompt(ctx, session, *preparation)
 }
 
 func normalizePromptRuntimeSelectionFromMeta(
@@ -156,6 +164,9 @@ func (m *Manager) prepareSendPrompt(
 		return sendPromptPreparation{}, nil, err
 	}
 	mode, err := m.normalizeBusyInputMode(opts.Mode)
+	if opts.WhenBusyQueue {
+		mode, err = BusyInputModeQueue, nil
+	}
 	if err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
@@ -166,23 +177,9 @@ func (m *Manager) prepareSendPrompt(
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
-	req.meta.Origin = acp.ClonePromptOriginMeta(opts.Origin)
-	req.notifyOnComplete = opts.NotifyOnComplete
-	if req.meta.Origin == nil && opts.NotifyOnComplete {
-		return sendPromptPreparation{}, nil, errors.New("session: notify_on_complete requires origin")
-	}
-	if req.meta.Origin != nil {
-		req.meta.Origin.NotifyOnComplete = opts.NotifyOnComplete
-		if req.meta.Origin.Hop > acp.MaxSessionMessageHops {
-			return sendPromptPreparation{}, nil, ErrSessionMessageHopLimit
-		}
-		if err := req.meta.Origin.Validate(); err != nil {
-			return sendPromptPreparation{}, nil, err
-		}
-		if req.meta.Origin.IsSessionMessage() {
-			req.supersede = opts.Supersede
-			mode = agentBusyInputMode(mode)
-		}
+	mode, err = prepareSendPromptOrigin(&req, opts, mode)
+	if err != nil {
+		return sendPromptPreparation{}, nil, err
 	}
 	req.messageID = strings.TrimSpace(opts.MessageID)
 	req.idempotencyKey = strings.TrimSpace(opts.IdempotencyKey)
@@ -201,25 +198,38 @@ func (m *Manager) prepareSendPrompt(
 	if err := req.validatePromptAdmissionIdentity(); err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
+	if err := m.preparePromptToolGrants(ctx, &req); err != nil {
+		return sendPromptPreparation{}, nil, err
+	}
 	if req.meta.Origin != nil && !req.hasPromptAdmissionIdentity() {
 		return sendPromptPreparation{}, nil, errors.New("session: session message requires admission identity")
 	}
 	if req.hasPromptAdmissionIdentity() {
 		return sendPromptPreparation{request: req, mode: mode}, nil, nil
 	}
+	return m.preparePromptWithoutAdmission(ctx, &req, mode, opts)
+}
+
+func (m *Manager) preparePromptWithoutAdmission(
+	ctx context.Context,
+	req *promptRequest,
+	mode BusyInputMode,
+	opts SendPromptOpts,
+) (sendPromptPreparation, *SendPromptResult, error) {
 	if err := m.refuseReplacedSession(ctx, req.target, false); err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
-	rejectIfBusy, goalResult, err := m.applyGoalCommand(ctx, &req, opts)
+	rejectIfBusy, goalResult, err := m.applyGoalCommand(ctx, req, opts)
 	if err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
 	return sendPromptPreparation{
-		request:      req,
+		request:      *req,
 		mode:         mode,
 		rejectIfBusy: rejectIfBusy,
 	}, goalResult, nil
 }
+
 func (m *Manager) submitPreparedPrompt(
 	ctx context.Context,
 	session *Session,

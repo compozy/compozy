@@ -76,6 +76,8 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 			'stopped',
 			NULL,
 			'acp-123',
+			'daemon',
+			3,
 			'timeout',
 			0,
 			0,
@@ -110,6 +112,7 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 			0,
 			NULL,
 			NULL,
+			NULL, NULL, NULL, NULL, NULL, NULL,
 			?,
 			?,
 			false`,
@@ -123,6 +126,9 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 		info, err := scanSessionInfo(row)
 		if err != nil {
 			t.Fatalf("scanSessionInfo() error = %v", err)
+		}
+		if info.StopActor != "daemon" || info.StopSeq != 3 {
+			t.Fatalf("stop facts = %q, %d", info.StopActor, info.StopSeq)
 		}
 		if got, want := info.StopReason, store.StopTimeout; got != want {
 			t.Fatalf("info.StopReason = %q, want %q", got, want)
@@ -344,6 +350,8 @@ func TestScanSessionInfoHandlesNullStopReason(t *testing.T) {
 			NULL,
 			NULL,
 			NULL,
+			0,
+			NULL,
 			false,
 			false,
 			NULL,
@@ -377,6 +385,7 @@ func TestScanSessionInfoHandlesNullStopReason(t *testing.T) {
 			0,
 			NULL,
 			NULL,
+			NULL, NULL, NULL, NULL, NULL, NULL,
 			?,
 			?,
 			false`,
@@ -473,6 +482,8 @@ func TestScanSessionInfoRejectsStallStateWithoutReason(t *testing.T) {
 			NULL,
 			NULL,
 			0,
+			NULL,
+			0,
 			0,
 			NULL,
 			NULL,
@@ -505,6 +516,7 @@ func TestScanSessionInfoRejectsStallStateWithoutReason(t *testing.T) {
 			0,
 			NULL,
 			NULL,
+			NULL, NULL, NULL, NULL, NULL, NULL,
 			?,
 			?,
 			false`,

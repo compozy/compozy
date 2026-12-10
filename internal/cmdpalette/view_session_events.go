@@ -36,16 +36,12 @@ func (s *Service) AdmitEvent(ctx context.Context, token SessionToken, event View
 	}
 
 	s.viewSessionMu.Lock()
-	current := s.viewSessions[session.id]
-	if current != session {
-		s.viewSessionMu.Unlock()
-		return ErrViewSessionGone
-	}
-	if err := validateViewEventAdmissionLocked(session, &event); err != nil {
+	control, err := s.checkViewEventLocked(session, event)
+	if err != nil {
 		s.viewSessionMu.Unlock()
 		return err
 	}
-	if !s.handlerAcceptsEventLocked(session, event.Handler) {
+	if control == "" && !s.handlerAcceptsEventLocked(session, event.Handler) {
 		session.lastSeq = event.Seq
 		s.viewSessionMu.Unlock()
 		return nil
@@ -56,14 +52,39 @@ func (s *Service) AdmitEvent(ctx context.Context, token SessionToken, event View
 		return ErrViewBusy
 	}
 	s.ackEffectsLocked(session, event.AckEffects)
+	if session.staticPanel() {
+		session.lastSeq = event.Seq
+		s.applyViewControlEventLocked(session, control, event)
+		if control == ViewEventResync {
+			s.deliverViewFrameLocked(session, session.lastFrame)
+		}
+		s.viewSessionMu.Unlock()
+		return nil
+	}
 	if !coalescible && len(session.actions) >= maxViewActionFlights {
 		s.viewSessionMu.Unlock()
 		return ErrViewBusy
 	}
+	flightCtx := s.startViewEventFlightLocked(session, &event, control, coalescible)
+	extension := session.extension
+	s.viewSessionMu.Unlock()
+
+	go s.watchViewEventDeadline(flightCtx, session, event.Generation)
+	go s.runViewEvent(flightCtx, session, extension, event, coalescible)
+	return nil
+}
+
+func (s *Service) startViewEventFlightLocked(
+	session *viewSession, event *ViewEvent, control string, coalescible bool,
+) context.Context {
 	session.lastSeq = event.Seq
 	session.nextGeneration++
 	event.Generation = session.nextGeneration
+	s.applyViewControlEventLocked(session, control, *event)
 	event.ViewSession = session.id
+	if session.panel != nil {
+		event.Revision = session.currentRevision
+	}
 	event.Args = append([]any(nil), event.Args...)
 	flightCtx, cancel := context.WithCancel(session.ctx)
 	flight := viewEventFlight{seq: event.Seq, generation: event.Generation, cancel: cancel}
@@ -76,22 +97,24 @@ func (s *Service) AdmitEvent(ctx context.Context, token SessionToken, event View
 	} else {
 		session.actions[event.Generation] = flight
 	}
-	extension := session.extension
-	s.viewSessionMu.Unlock()
-
-	go s.watchViewEventDeadline(flightCtx, session, event.Generation)
-	go s.runViewEvent(flightCtx, session, extension, event, coalescible)
-	return nil
+	return flightCtx
 }
 
-func validateViewEventAdmissionLocked(session *viewSession, event *ViewEvent) error {
+func (s *Service) checkViewEventLocked(session *viewSession, event ViewEvent) (string, error) {
+	if s.viewSessions[session.id] != session {
+		return "", ErrViewSessionGone
+	}
 	if event.Seq <= session.lastSeq {
-		return ErrViewEventSeqNotIncreasing
+		return "", ErrViewEventSeqNotIncreasing
 	}
-	if event.Revision != session.currentRevision {
-		return ErrViewEventRevisionStale
+	control := session.controlEvent(event.Handler)
+	if control == "" && event.Revision != session.clientRevision() {
+		return "", ErrViewEventRevisionStale
 	}
-	return nil
+	if control == ViewEventVisibility && !validViewVisibility(event.Args) {
+		return "", ErrViewEventInvalid
+	}
+	return control, nil
 }
 
 func (s *Service) watchViewEventDeadline(
@@ -169,38 +192,68 @@ func (s *Service) PublishFrame(ctx context.Context, token SessionToken, frame Vi
 	if validated.ViewSession != session.id {
 		return ErrViewSessionForbidden
 	}
+	for {
+		delay, err := s.tryPublishViewFrame(ctx, session, validated)
+		if err != nil || delay == 0 {
+			return err
+		}
+		if err := waitForPanelFrame(ctx, session.ctx, delay); err != nil {
+			return err
+		}
+	}
+}
 
+func (s *Service) tryPublishViewFrame(
+	ctx context.Context,
+	session *viewSession,
+	frame ViewFrame,
+) (time.Duration, error) {
 	s.viewSessionMu.Lock()
 	defer s.viewSessionMu.Unlock()
 	if s.viewSessions[session.id] != session {
-		return ErrViewSessionGone
+		return 0, ErrViewSessionGone
 	}
-	if err := validateViewFrameCausalityLocked(session, validated); err != nil {
-		return err
+	if err := ctx.Err(); session.panel != nil && err != nil {
+		return 0, err
 	}
-	if validated.Patch != nil {
-		if strings.TrimSpace(validated.Patch.ViewID) != session.view {
-			return fmt.Errorf(
+	if err := validateViewFrameCausalityLocked(session, frame); err != nil {
+		return 0, err
+	}
+	if err := validateViewCollectionRevision(session, frame.Collection); err != nil {
+		return 0, err
+	}
+	if session.resyncGeneration != 0 && frame.Generation >= session.resyncGeneration && frame.Payload == nil {
+		return 0, viewValidationError("payload", "the next frame after resync requires a full payload")
+	}
+	if frame.Patch != nil {
+		if strings.TrimSpace(frame.Patch.ViewID) != session.view {
+			return 0, fmt.Errorf(
 				"cmd palette view: patch view %q does not match session %q",
-				validated.Patch.ViewID,
+				frame.Patch.ViewID,
 				session.view,
 			)
 		}
-		if validated.Patch.From != session.currentRevision {
-			return fmt.Errorf(
+		if frame.Patch.From != session.currentRevision {
+			return 0, fmt.Errorf(
 				"cmd palette view: patch revision %q does not match %q",
-				validated.Patch.From,
+				frame.Patch.From,
 				session.currentRevision,
 			)
 		}
 	}
+	if delay := session.panelFrameDelayLocked(frame); delay > 0 {
+		return delay, nil
+	}
+	if err := s.acceptBoundPanelFrameLocked(session, frame); err != nil {
+		return 0, err
+	}
 	if session.isTranscript() {
-		if err := applyTranscriptFrameLocked(session, &validated); err != nil {
-			return err
+		if err := applyTranscriptFrameLocked(session, &frame); err != nil {
+			return 0, err
 		}
 	}
-	s.acceptViewFrameLocked(session, validated)
-	return nil
+	s.acceptViewFrameLocked(session, frame)
+	return 0, nil
 }
 
 // AckEffects fences acknowledged effect ids from every replay path.
@@ -229,7 +282,7 @@ func (s *Service) runViewEvent(
 	coalescible bool,
 ) {
 	frame, err := s.viewPrograms.HandleProgramEvent(
-		ctx, session.profileLens, session.workspace, extension, event,
+		ctx, session.profileLens, session.providerWorkspace(), extension, event,
 	)
 	if session.isTranscript() && errors.Is(err, context.DeadlineExceeded) {
 		s.missViewEvent(session, event.Generation)
@@ -330,17 +383,13 @@ func (s *Service) acceptViewFrameLocked(session *viewSession, frame ViewFrame) {
 	}
 	frame.Effects = unackedViewEffects(frame.Effects, session.ackedEffects)
 	session.currentRevision = frame.Revision
+	if frame.Payload != nil && frame.Generation >= session.resyncGeneration {
+		session.resyncGeneration = 0
+	}
 	session.lastAcceptedGeneration = frame.Generation
 	pruneRejectedGenerationsLocked(session)
 	session.lastFrame = cloneViewFrame(frame)
-	for id, subscriber := range session.subscribers {
-		select {
-		case subscriber <- cloneViewFrame(frame):
-		default:
-			close(subscriber)
-			delete(session.subscribers, id)
-		}
-	}
+	s.deliverViewFrameLocked(session, frame)
 	s.armLiveIdleLocked(session)
 }
 

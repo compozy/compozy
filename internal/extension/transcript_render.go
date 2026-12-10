@@ -108,7 +108,7 @@ func (m *Manager) callComponentRenderer(
 	defer release()
 
 	const method = extensionprotocol.ExtensionServiceMethodComponentRender
-	process, name, err := m.extensionServiceProcessForRuntime(runtimeKey, method)
+	process, resolved, err := m.extensionServiceProcessForRuntime(runtimeKey, method)
 	if err != nil {
 		return snapshot, err
 	}
@@ -130,7 +130,7 @@ func (m *Manager) callComponentRenderer(
 		Block json.RawMessage `json:"block"`
 	}
 	if err := process.Call(ctx, string(method), request, &response); err != nil {
-		return snapshot, fmt.Errorf("extension: render component via %q: %w", name, err)
+		return snapshot, fmt.Errorf("extension: render component via %q: %w", resolved.Name, err)
 	}
 	snapshot.Block, err = transcriptblock.Decode(response.Block, transcriptblock.Options{})
 	snapshot.Block.Footer = ""

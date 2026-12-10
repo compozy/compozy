@@ -1,0 +1,245 @@
+package extensionpkg
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"github.com/compozy/compozy/internal/store"
+
+	"github.com/compozy/compozy/internal/acp"
+	apicontract "github.com/compozy/compozy/internal/api/contract"
+	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
+	"github.com/compozy/compozy/internal/session"
+	toolspkg "github.com/compozy/compozy/internal/tools"
+)
+
+func (h *HostAPIHandler) handleSessionsPrompt(ctx context.Context, raw json.RawMessage) (any, error) {
+	var params hostAPISessionPromptParams
+	if err := decodeHostAPIParams(raw, &params); err != nil {
+		return nil, err
+	}
+	if err := validateHostAPIPrompt(params); err != nil {
+		return nil, invalidParamsRPCError(err)
+	}
+	info, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	origin, err := h.hostAPIPromptOrigin(ctx, info, params)
+	if err != nil {
+		return nil, hostAPIPromptRPCError(err)
+	}
+	submission, err := h.submitPrompt(ctx, info.ID, hostAPIPromptRequest{
+		Message:           params.Message,
+		MessageID:         params.MessageID,
+		IdempotencyKey:    params.IdempotencyKey,
+		Mode:              session.BusyInputMode(strings.TrimSpace(string(params.Mode))),
+		ExpectedTurnID:    params.ExpectedTurnID,
+		Runtime:           hostAPIPromptRuntimeSelection(params.Runtime),
+		Origin:            origin,
+		AdmissionOnly:     params.Wait == extensioncontract.PromptWaitAdmission,
+		RefuseIfStoppedBy: params.RefuseIfStoppedBy,
+		WhenBusyQueue:     params.WhenBusy == extensioncontract.PromptWhenBusyQueue,
+	})
+	if err != nil {
+		return nil, hostAPIPromptRPCError(err)
+	}
+	return hostAPISessionPromptResultFromSubmission(submission), nil
+}
+
+func validateHostAPIPrompt(params hostAPISessionPromptParams) error {
+	for _, field := range []struct{ name, value string }{
+		{"session_id", params.SessionID},
+		{"message", params.Message},
+		{"message_id", params.MessageID},
+		{"idempotency_key", params.IdempotencyKey},
+	} {
+		if strings.TrimSpace(field.value) == "" {
+			return errors.New(field.name + " is required")
+		}
+	}
+	for _, actor := range params.RefuseIfStoppedBy {
+		if !session.ValidStopActor(actor) {
+			return errors.New("refuse_if_stopped_by contains an invalid stop actor")
+		}
+	}
+	mode := session.BusyInputMode(strings.TrimSpace(string(params.Mode)))
+	if (mode == session.BusyInputModeSteer || mode == session.BusyInputModeInterrupt) &&
+		strings.TrimSpace(params.ExpectedTurnID) == "" {
+		return errors.New("expected_turn_id is required for steer and interrupt mode")
+	}
+	switch {
+	case params.Wait != "" && params.Wait != extensioncontract.PromptWaitTurn &&
+		params.Wait != extensioncontract.PromptWaitAdmission:
+		return errors.New("wait must be turn or admission")
+	case params.WhenBusy != "" && params.WhenBusy != extensioncontract.PromptWhenBusyQueue:
+		return errors.New("when_busy must be queue")
+	case params.WhenBusy != "" && mode != "":
+		return errors.New("mode and when_busy are mutually exclusive")
+	}
+	return nil
+}
+
+var errHostAPIInvocationNotFound = errors.New("extension: active tool invocation not found")
+
+// ErrPromptAdmissionStatusUnsupported indicates that the session manager cannot read prompt receipts.
+var ErrPromptAdmissionStatusUnsupported = errors.New("extension: session manager does not support prompt status")
+
+// HostAPIPromptOriginManager builds or recovers the origin of an invocation's prompt.
+type HostAPIPromptOriginManager interface {
+	SessionMessageOrigin(context.Context, session.MessageOriginRequest) (*acp.PromptOriginMeta, error)
+	PromptAdmissionReplayOrigin(context.Context, string, string, string, string) (bool, *acp.PromptOriginMeta, error)
+}
+
+// HostAPIPromptAdmissionStatusManager reads a prompt's durable admission status.
+type HostAPIPromptAdmissionStatusManager interface {
+	PromptAdmissionStatus(context.Context, string, string, string) (session.PromptAdmissionStatus, error)
+}
+
+var (
+	_ HostAPIPromptOriginManager          = (*session.Manager)(nil)
+	_ HostAPIPromptAdmissionStatusManager = (*session.Manager)(nil)
+)
+
+func (h *HostAPIHandler) hostAPIPromptOrigin(
+	ctx context.Context, target *session.Info, params hostAPISessionPromptParams,
+) (*acp.PromptOriginMeta, error) {
+	if params.InvocationID == "" {
+		return nil, nil
+	}
+	invocation, ok := h.activeToolInvocation(ctx, params.InvocationID)
+	if !ok {
+		return nil, errHostAPIInvocationNotFound
+	}
+	if err := requireHostAPIPromptProfile(ctx, target); err != nil {
+		return nil, err
+	}
+	if invocation.sessionID == "" {
+		return &acp.PromptOriginMeta{Kind: acp.PromptOriginKindOperator}, nil
+	}
+	manager, ok := h.sessions.(HostAPIPromptOriginManager)
+	if !ok {
+		return nil, errors.New("extension: session manager does not support prompt origins")
+	}
+	sender, err := h.sessions.Status(ctx, invocation.sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireHostAPIPromptProfile(ctx, sender); err != nil {
+		return nil, err
+	}
+	found, origin, err := manager.PromptAdmissionReplayOrigin(ctx, target.WorkspaceID, target.ID,
+		strings.TrimSpace(params.MessageID), strings.TrimSpace(params.IdempotencyKey))
+	if err != nil {
+		return nil, err
+	}
+	if found && origin != nil && origin.SessionID == sender.ID {
+		return origin, nil
+	}
+	return manager.SessionMessageOrigin(ctx, session.MessageOriginRequest{
+		SenderSessionID: sender.ID, AgentName: sender.AgentName, TargetSessionID: target.ID,
+	})
+}
+
+func hostAPIPromptRPCError(err error) error {
+	switch {
+	case errors.Is(err, session.ErrSessionStoppedByActor):
+		return hostAPICodedError(HostAPIInvalidParamsCode, "Invalid params", "session_stopped", err)
+	case errors.Is(err, errHostAPIInvocationNotFound):
+		return hostAPICodedError(HostAPINotFoundCode, "Not found", "invocation_not_found", err)
+	case errors.Is(err, session.ErrSessionMessageHopLimit):
+		return hostAPICodedError(HostAPIInvalidParamsCode, "Invalid params",
+			string(toolspkg.ErrorCodeSessionMessageHopLimit), err)
+	case errors.Is(err, session.ErrSessionMessageRateLimited):
+		return hostAPICodedError(HostAPIRateLimitedCode, "Rate limited",
+			string(toolspkg.ErrorCodeSessionMessageRateLimited), err)
+	case errors.Is(err, session.ErrSessionMessageSelfTarget):
+		return invalidParamsRPCError(err)
+	default:
+		return err
+	}
+}
+
+func (h *HostAPIHandler) handleSessionsPromptStatus(ctx context.Context, raw json.RawMessage) (any, error) {
+	var params extensioncontract.SessionPromptStatusParams
+	if err := decodeHostAPIParams(raw, &params); err != nil {
+		return nil, err
+	}
+	key := strings.TrimSpace(params.IdempotencyKey)
+	if key == "" {
+		return nil, invalidParamsRPCError(errors.New("idempotency_key is required"))
+	}
+	info, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireHostAPIPromptProfile(ctx, info); err != nil {
+		return nil, err
+	}
+	manager, ok := h.sessions.(HostAPIPromptAdmissionStatusManager)
+	if !ok {
+		return nil, unavailableRPCError(ErrPromptAdmissionStatusUnsupported)
+	}
+	result, err := manager.PromptAdmissionStatus(ctx, info.WorkspaceID, info.ID, key)
+	if errors.Is(err, ErrPromptAdmissionStatusUnsupported) {
+		return nil, unavailableRPCError(err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return extensioncontract.SessionPromptStatusResult(result), nil
+}
+
+func requireHostAPIPromptProfile(ctx context.Context, info *session.Info) error {
+	if cmp.Or(strings.TrimSpace(info.ProfileID), store.DefaultProfileID) != hostAPIProfileID(ctx) {
+		return notFoundRPCError("session", info.ID, session.ErrSessionNotFound)
+	}
+	return nil
+}
+
+func hostAPIPromptRuntimeSelection(
+	payload *apicontract.PromptRuntimeSelectionPayload,
+) *session.RuntimeSelection {
+	return apicontract.PromptRuntimeSelectionFromPayload(payload)
+}
+
+func hostAPISessionPromptResultFromSubmission(
+	submission hostAPIPromptSubmission,
+) hostAPISessionPromptResult {
+	admission := submission.Admission
+	turnID := strings.TrimSpace(submission.TurnID)
+	if turnID == "" {
+		turnID = admission.Outcome().TurnID
+	}
+
+	result := hostAPISessionPromptResult{
+		Disposition:           admission.Outcome().Disposition,
+		SteerDelivery:         admission.SteerDelivery,
+		EntryID:               admission.QueueEntryID,
+		Status:                strings.TrimSpace(admission.Status),
+		Mode:                  apicontract.PromptMode(admission.Mode),
+		Delivery:              apicontract.PromptDelivery(admission.Delivery),
+		MessageID:             admission.MessageID,
+		IdempotencyKey:        admission.IdempotencyKey,
+		Replayed:              admission.Replayed,
+		TurnID:                turnID,
+		QueueEntryID:          strings.TrimSpace(admission.QueueEntryID),
+		QueuePosition:         admission.QueuePosition,
+		QueueGeneration:       admission.QueueGeneration,
+		PreviousTurnID:        strings.TrimSpace(admission.PreviousTurnID),
+		CanceledQueuedEntries: admission.CanceledQueuedEntries,
+	}
+	if admission.EstimatedSendAt != nil {
+		result.EstimatedSendAt = new(admission.EstimatedSendAt.UTC())
+	}
+	return result
+}
+
+func hostAPISessionPromptResultFromAdmission(
+	admission session.SendPromptResult,
+) hostAPISessionPromptResult {
+	return hostAPISessionPromptResultFromSubmission(hostAPIPromptSubmission{Admission: admission})
+}

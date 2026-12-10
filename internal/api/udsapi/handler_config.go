@@ -4,6 +4,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/compozy/compozy/internal/sessionpanel"
+
 	authproviders "github.com/compozy/compozy/internal/providers"
 
 	"github.com/compozy/compozy/internal/agentmemory"
@@ -51,6 +53,7 @@ type handlerConfig struct {
 	toolApprovals         core.ToolApprovalIssuer
 	approvalGrants        core.ToolApprovalGrantService
 	approvalCoordinator   toolspkg.ApprovalCoordinator
+	sessionPanels         *sessionpanel.Service
 	cmdPalette            cmdpalette.Registry
 	clarify               toolspkg.ClarifyBroker
 	settings              core.SettingsService

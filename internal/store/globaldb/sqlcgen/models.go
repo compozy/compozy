@@ -2241,6 +2241,14 @@ type Session struct {
 	FailureSeenAt            sql.NullString `json:"failure_seen_at"`
 	PinnedAt                 sql.NullString `json:"pinned_at"`
 	PinPosition              sql.NullInt64  `json:"pin_position"`
+	AnnotationNamespace      sql.NullString `json:"annotation_namespace"`
+	AnnotationKey            sql.NullString `json:"annotation_key"`
+	AnnotationKind           sql.NullString `json:"annotation_kind"`
+	AnnotationName           sql.NullString `json:"annotation_name"`
+	AnnotationFold           bool           `json:"annotation_fold"`
+	AnnotationIntent         sql.NullString `json:"annotation_intent"`
+	StopActor                sql.NullString `json:"stop_actor"`
+	StopSeq                  int64          `json:"stop_seq"`
 }
 
 type SessionCreationProfile struct {
@@ -2584,6 +2592,17 @@ type SessionSubagentWake struct {
 	UpdatedAt       string `json:"updated_at"`
 }
 
+type SessionToolGrant struct {
+	ID          string         `json:"id"`
+	SessionID   string         `json:"session_id"`
+	Publisher   string         `json:"publisher"`
+	ToolPattern string         `json:"tool_pattern"`
+	Source      string         `json:"source"`
+	ReceiptID   string         `json:"receipt_id"`
+	CreatedAt   string         `json:"created_at"`
+	RevokedAt   sql.NullString `json:"revoked_at"`
+}
+
 type SessionWorkLink struct {
 	SessionID    string        `json:"session_id"`
 	WorkspaceID  string        `json:"workspace_id"`
@@ -2829,6 +2848,7 @@ type Worktree struct {
 	CreatedAt           string `json:"created_at"`
 	UpdatedAt           string `json:"updated_at"`
 	RemovalMode         string `json:"removal_mode"`
+	ExtensionOwner      string `json:"extension_owner"`
 }
 
 type WorktreeExitOp struct {

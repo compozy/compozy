@@ -822,3 +822,26 @@ func TestSideChatKeymap(t *testing.T) {
 		}
 	})
 }
+
+func TestSessionPanelKeymap(t *testing.T) {
+	t.Parallel()
+	t.Run("Should toggle the session panel with either platform chord without a default conflict", func(t *testing.T) {
+		t.Parallel()
+		// IT-022
+		defaults := DefaultKeymap()
+		want := ShortcutBinding{"meta+alt+KeyP", "control+alt+KeyP"}
+		if !slices.Equal(defaults["session.panel.toggle"], want) {
+			t.Fatalf("panel chords=%v", defaults["session.panel.toggle"])
+		}
+		for action, chords := range defaults {
+			if action == "session.panel.toggle" {
+				continue
+			}
+			for _, chord := range chords {
+				if slices.Contains(want, chord) {
+					t.Fatalf("panel chord conflicts with %s", action)
+				}
+			}
+		}
+	})
+}

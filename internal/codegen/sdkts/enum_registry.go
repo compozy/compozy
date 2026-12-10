@@ -17,6 +17,15 @@ import (
 const enumUnknownValue = "unknown"
 
 var enumValuesRegistry = map[reflect.Type][]string{
+	reflect.TypeFor[extensioncontract.PromptWait](): {
+		string(extensioncontract.PromptWaitTurn), string(extensioncontract.PromptWaitAdmission),
+	},
+	reflect.TypeFor[extensioncontract.PromptWhenBusy](): {string(extensioncontract.PromptWhenBusyQueue)},
+	reflect.TypeFor[session.PromptAdmissionState](): {
+		string(session.PromptAdmissionUnknown), string(session.PromptAdmissionQueued),
+		string(session.PromptAdmissionRunning), string(session.PromptAdmissionCompleted),
+		string(session.PromptAdmissionFailed), string(session.PromptAdmissionCanceled),
+	},
 	reflect.TypeFor[apicontract.ExtensionComponentStatus](): apicontract.ExtensionComponentStatusValues(),
 	reflect.TypeFor[transcriptblock.NodeType]():             transcriptblock.NodeTypeValues(),
 	reflect.TypeFor[transcriptblock.ActionKind]():           transcriptblock.ActionKindValues(),

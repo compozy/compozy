@@ -146,6 +146,38 @@ promote also require fresh `text`, `message_id`, and `idempotency_key`; promote 
 `expected_turn_id`. Read the list again after an action instead of maintaining a private queue or
 assuming an input was delivered from its position alone.
 
+### Prompt a session from a tool
+
+Declare `sessions/prompt` with `session.write` and `sessions/prompt/status` with
+`session.read` when an extension submits a prompt and tracks its admission. Pass the current
+tool request's `invocation_id` to have the daemon stamp the origin. Agent session origins
+carry a sender header and follow the daemon's hop and pair limits. A session-less invocation
+carries operator origin. Use the stamped `caller.kind` to identify a human tool caller and
+`subject_session_id` to identify a session the human selected.
+
+Set `wait: "admission"` to return after acceptance or queueing. Set `when_busy: "queue"` to
+deliver after the current turn. Send this field without `mode`. Read
+`sessions/prompt/status` with the workspace, session, and idempotency key after an uncertain
+delivery. Reuse the message identity and idempotency key when repeating the same admission.
+Pass `refuse_if_stopped_by: ["human"]` when a wake must respect an operator stop. The host
+returns `session_stopped` before starting a turn if the last stop actor matches.
+
+Declare `session.subscriber` and implement `sessions/changed` to receive the latest snapshot
+for sessions annotated with your extension’s namespace. Compare `stop_seq` and `stopped_by`
+even after a session resumes. Repair missed notices with `sessions/list` and include archives.
+
+Declare `sessions/usage/summary` with `session.read` to read usage for a group.
+Pass `workspace_id` and `annotation: { namespace, key }` with your extension's
+namespace and the exact group key. Each matching session in the acting profile
+returns `{ session_id, usage }` with the existing `sessions/usage` shape, including
+archived sessions. Check `complete` before treating the sum as final. It is false
+when any session has no reported total tokens.
+
+Use `worktrees/get` with `session.read` to inspect a working copy your extension created.
+Use `worktrees/remove` with `session.write` for guarded removal, and pass
+`landed_in: { "session_id": "sess-…" }` when removal requires the commits to be present in
+another session’s checkout.
+
 ### Loop execution inspection and result pages
 
 Declare `loops/executions/list`, `loops/executions/get`, and `loops/executions/result` with
@@ -173,6 +205,20 @@ Use `sessions/archive` and `sessions/unarchive` with `session.write` to control 
 without deleting history. Only stopped sessions can be archived. `sessions/list` excludes archived
 rows by default and accepts `archive` as `exclude`, `only`, or `include`. Archived sessions remain
 available through direct read methods, but must be unarchived before a prompt or resume operation.
+
+### Extension-owned child sessions
+
+Declare `sessions/children/create` and call it with the active tool invocation ID. The host uses
+the invocation's session as the child parent. Supply your extension name as the annotation
+namespace and reuse the same annotation tuple and creation intent on retries. A parent with an
+enforced session policy, spawn budget, or instance ceiling cannot use this method. For a separate
+checkout, reuse the same worktree ID and pass `base: "caller_head"` to pin the caller's commit.
+
+Use `sessions/annotate` with the invocation ID and `expect_key` to update the caller's annotation.
+Set `require_child_eligible: true` to apply the child-session eligibility checks before changing the annotation.
+Read your extension's annotations through `sessions/list` with `annotation: { namespace, key? }`
+in the matching workspace. Follow `next_cursor` until `complete` is true. Pass `archive: "include"`
+if the reader needs archived sessions.
 
 ### Session conversation excerpt
 
@@ -303,11 +349,17 @@ the live catalog.
 
 For a programmable view, start with `view-provider-ts`, declare `program: true`, and map view IDs to
 React components with `registerReactViews` from `@compozy/extension-react`. This registers the
-TypeScript-only `view.provider` surface (`view/open`, `view/event`, `view/close`). Add `view/patch`
-to `permissions.requires` only when the provider pushes frames between user events. Each attached
-client owns an isolated session; handler `AbortSignal`s are canceled when work is superseded or the
-session closes. Go builds reject programs with `views[<index>].program: view programs require a
-TypeScript extension this release`.
+`view.provider` surface (`view/open`, `view/event`, `view/close`). Add `view/patch`
+to `permissions.requires` when the provider pushes frames. Each attached client owns an isolated
+session. The SDK cancels handler `AbortSignal`s when work is superseded or the session closes.
+Go extensions can implement the same service methods. For the dedicated Go and TypeScript panel
+APIs, see [Session Panels](session-panels.md).
+
+The shared view-session transport forwards optional client capabilities to `view/open`. A custom
+client declaring `resync` can request a full payload after a marked SSE frame and send
+`visibility` with a boolean argument. A client declaring `collection` can receive revision-fenced
+collection frames. The [transport reference](https://compozy.com/docs/extensions/cmd-palette)
+describes the fields and limits.
 
 Default shortcuts never override core or operator bindings. A conflict stays dormant and Settings
 reports the owner. Enabled unhealthy extensions keep their palette entries visible but unavailable

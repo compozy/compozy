@@ -298,6 +298,10 @@ func Document() (*openapi3.T, error) {
 		return nil, fmt.Errorf("register window-manager component schemas: %w", err)
 	}
 
+	if err := registerSessionPanelSchemas(doc.Components.Schemas); err != nil {
+		return nil, fmt.Errorf("register session panel schemas: %w", err)
+	}
+
 	operations := Operations()
 	if err := validateOperationRegistry(operations); err != nil {
 		return nil, fmt.Errorf("validate operation registry: %w", err)

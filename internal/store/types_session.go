@@ -63,6 +63,9 @@ type SessionAttachState struct {
 }
 
 type SessionInfo struct {
+	ChildToolGrant           *ChildToolGrant `json:"-"`
+	Annotation               *SessionAnnotation
+	AnnotationIntent         string `json:"-"`
 	InstanceID               string
 	InitiatorKind            string
 	InitiatorID              string
@@ -91,6 +94,8 @@ type SessionInfo struct {
 	Lineage                *SessionLineage
 	State                  string
 	ACPSessionID           *string
+	StopActor              string
+	StopSeq                int64
 	StopReason             StopReason
 	StopEscalated          bool
 	StopVerificationFailed bool
@@ -213,6 +218,7 @@ func (s *SessionInfo) validateUnscannedFields() error {
 // SessionListQuery filters session index queries through one explicit profile or
 // the AllProfiles aggregate.
 type SessionListQuery struct {
+	AnnotationFilter *SessionAnnotationFilter
 	// ExcludeReplaced omits predecessor rows from the public catalog.
 	ExcludeReplaced bool
 	IDs             []string
@@ -331,6 +337,9 @@ type SessionStateUpdate struct {
 	SelectedRuntimeSet       bool
 	SelectedRuntime          *SessionRuntimeSelection
 	RuntimeSelectionRevision int64
+	StopFactsSet             bool
+	StopActor                string
+	StopSeq                  int64
 	StopReasonSet            bool
 	StopReason               *string
 	StopEscalated            bool

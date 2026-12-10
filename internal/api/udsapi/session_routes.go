@@ -1,8 +1,12 @@
 package udsapi
 
-import "github.com/gin-gonic/gin"
+import (
+	core "github.com/compozy/compozy/internal/api/core"
+	"github.com/gin-gonic/gin"
+)
 
 func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
+	core.RegisterExtensionAssetRoutes(api, handlers.BaseHandlers)
 	registerSessionProcessRoutes(api, handlers)
 	sessions := api.Group("/sessions")
 	{
@@ -24,6 +28,8 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 	registerSessionLayoutRoutes(api, handlers)
 	workspaceSessions := api.Group("/workspaces/:workspace_id/sessions")
 	workspaceSessions.GET("", handlers.ListSessions)
+	core.RegisterSessionPanelRoutes(workspaceSessions, handlers.BaseHandlers)
+	core.RegisterSessionToolGrantRoutes(workspaceSessions, handlers.BaseHandlers)
 	registerSessionLinkRoutes(workspaceSessions, handlers)
 	{
 		workspaceSessions.GET("/:session_id/subagents", handlers.ListSessionSubagents)
@@ -62,10 +68,14 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 		workspaceSessions.GET("/:session_id/recap", handlers.SessionRecap)
 		workspaceSessions.GET("/:session_id/usage", handlers.SessionUsage)
 		workspaceSessions.GET("/:session_id/usage/turns", handlers.SessionUsageTurns)
-		workspaceSessions.POST("/:session_id/approve", handlers.approveSession)
-		workspaceSessions.GET("/:session_id/clarifications", handlers.ListSessionClarifications)
-		workspaceSessions.POST("/:session_id/clarifications/:request_id/answer", handlers.AnswerSessionClarification)
+		registerSessionDecisionRoutes(workspaceSessions, handlers)
 	}
+}
+
+func registerSessionDecisionRoutes(sessions gin.IRouter, handlers *Handlers) {
+	sessions.POST("/:session_id/approve", handlers.approveSession)
+	sessions.GET("/:session_id/clarifications", handlers.ListSessionClarifications)
+	sessions.POST("/:session_id/clarifications/:request_id/answer", handlers.AnswerSessionClarification)
 }
 
 func registerSubagentRoutes(api gin.IRouter, handlers *Handlers) {

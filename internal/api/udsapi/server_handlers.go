@@ -111,6 +111,7 @@ func configureCoreSessionHandlers(cfg *handlerConfig, base *core.BaseHandlerConf
 
 func withHandlerServices(cfg *handlerConfig, base *core.BaseHandlerConfig) *core.BaseHandlerConfig {
 	base.SessionChanges = cfg.sessionChanges
+	base.SessionPanels = cfg.sessionPanels
 	base.TelemetryStatus = cfg.telemetryStatus
 	base.Ingress = cfg.ingress
 	base.MigrationNotices = cfg.migrationNotices

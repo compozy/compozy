@@ -131,4 +131,23 @@ if (typeof window !== "undefined") {
   if (typeof document !== "undefined" && typeof document.elementFromPoint !== "function") {
     document.elementFromPoint = () => null;
   }
+  // jsdom has no AnimationEvent. Without it, React listens for `webkitAnimationEnd` instead
+  // of `animationend`, so `onAnimationEnd` never runs for a dispatched `animationend`. React
+  // reads this once when react-dom loads, which happens after this setup file.
+  if (typeof window.AnimationEvent === "undefined") {
+    class AnimationEventPolyfill extends Event implements AnimationEvent {
+      readonly animationName: string;
+      readonly elapsedTime: number;
+      readonly pseudoElement: string;
+
+      constructor(type: string, init: AnimationEventInit = {}) {
+        super(type, init);
+        this.animationName = init.animationName ?? "";
+        this.elapsedTime = init.elapsedTime ?? 0;
+        this.pseudoElement = init.pseudoElement ?? "";
+      }
+    }
+    window.AnimationEvent = AnimationEventPolyfill;
+    globalThis.AnimationEvent = AnimationEventPolyfill;
+  }
 }

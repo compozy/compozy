@@ -8,10 +8,17 @@ import (
 )
 
 func validateViewFrame(kind ViewKind, frame ViewFrame) (ViewFrame, error) {
-	if frame.Block != nil || (frame.Payload == nil) == (frame.Patch == nil) {
-		return ViewFrame{}, errors.New("cmd palette view: frame requires exactly one of payload or patch")
+	if err := validateViewFrameBody(frame); err != nil {
+		return ViewFrame{}, err
 	}
-	if frame.Payload != nil {
+	if kind == ViewKindPanel {
+		if err := panelViewPayload(frame); err != nil {
+			return ViewFrame{}, err
+		}
+	} else if frame.Payload != nil && frame.Payload.Panel != nil {
+		return ViewFrame{}, viewValidationError("payload.panel", "requires a panel session")
+	}
+	if frame.Payload != nil && kind != ViewKindPanel {
 		payload, err := ValidateViewPayload(kind, *frame.Payload, nil, nil)
 		if err != nil {
 			return ViewFrame{}, err
@@ -25,6 +32,9 @@ func validateViewFrame(kind ViewKind, frame ViewFrame) (ViewFrame, error) {
 }
 
 func validateFrameEnvelope(frame *ViewFrame) (ViewFrame, error) {
+	if frame.Resync {
+		return ViewFrame{}, viewValidationError("resync", "is set by the host")
+	}
 	if strings.TrimSpace(frame.ViewSession) == "" {
 		return ViewFrame{}, errors.New("cmd palette view: frame view_session is required")
 	}
@@ -64,6 +74,22 @@ func validateFrameEnvelope(frame *ViewFrame) (ViewFrame, error) {
 	return validated, nil
 }
 
+func validateViewFrameBody(frame ViewFrame) error {
+	if frame.Block != nil {
+		return viewValidationError("block", "requires a transcript view")
+	}
+	if frame.Collection != nil {
+		if frame.Payload != nil || frame.Patch != nil {
+			return viewValidationError("collection", "cannot accompany a payload or patch")
+		}
+		return validateViewCollection(frame)
+	}
+	if (frame.Payload == nil) == (frame.Patch == nil) {
+		return errors.New("cmd palette view: frame requires exactly one of payload or patch")
+	}
+	return nil
+}
+
 func validateViewEffect(effect Effect) error {
 	if effect.ID == "" {
 		return errors.New("id is required")
@@ -99,12 +125,16 @@ func cloneViewFrame(frame ViewFrame) ViewFrame {
 	cloned.Effects = cloneViewEffects(frame.Effects)
 	if frame.Payload != nil {
 		payload := cloneViewPayload(*frame.Payload)
+		payload.Panel = cloneViewPanelTree(frame.Payload.Panel)
 		cloned.Payload = &payload
 	}
 	if frame.Patch != nil {
 		patch := *frame.Patch
 		patch.Ops = clonePatchOps(frame.Patch.Ops)
 		cloned.Patch = &patch
+	}
+	if frame.Collection != nil {
+		cloned.Collection = cloneViewCollection(*frame.Collection)
 	}
 	return cloned
 }

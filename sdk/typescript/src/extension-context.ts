@@ -19,8 +19,20 @@ export function makeExtensionContext(
     throw new InternalError("request id is required");
   }
   return {
-    request,
+    ...makeExtensionNotificationContext(request, signal, host, session, stderr),
     requestId: request.id,
+  };
+}
+
+export function makeExtensionNotificationContext(
+  request: JSONRPCRequestEnvelope,
+  signal: AbortSignal,
+  host: HostAPI,
+  session: ExtensionSession,
+  stderr: NodeJS.WritableStream
+): Omit<ExtensionContext, "requestId"> {
+  return {
+    request,
     host,
     session,
     signal,
