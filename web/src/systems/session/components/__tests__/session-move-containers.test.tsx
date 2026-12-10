@@ -9,7 +9,7 @@
 // `SessionMoveComposerSlot`) over the move and session adapters, the controller's I/O boundary.
 // Canonical suite: this file. Pure views live in session-move-views.test.tsx and read models in
 // lib/__tests__/session-move.test.ts.
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { use, type ReactNode } from "react";
@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import { UIProvider } from "@compozy/ui";
 import { accountKeys } from "@/systems/account";
-import { computerRegistryKeys } from "@/systems/computers";
+import { computerRegistryKeys, remoteStatusOptions, useRemoteLink } from "@/systems/computers";
 import { DEFAULT_REMOTE_STATUS } from "@/systems/computers/mocks/handlers";
 import { profilesListOptions } from "@/systems/profiles";
 import { defaultProfileFixture } from "@/systems/profiles/mocks";
@@ -164,6 +164,8 @@ function startBody() {
 }
 
 beforeEach(() => {
+  // A failed assertion can leave queued responses for the next case or retry.
+  vi.resetAllMocks();
   // Registry, account and remote-status reads are not under test: they fail fast.
   vi.stubGlobal(
     "fetch",
@@ -180,7 +182,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.clearAllMocks();
 });
 
 function MoveHostLauncher() {
@@ -285,6 +286,63 @@ describe("Link this computer from the move dialog", () => {
       expect(navigate).not.toHaveBeenCalled();
     }
   );
+
+  it("releases a completed link while the remote status refresh is still pending", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const refresh = createDeferred<Response>();
+    const nextLink = createDeferred<Response>();
+    const postLink = vi
+      .fn<() => Response | Promise<Response>>()
+      .mockReturnValueOnce(Response.json(DEFAULT_REMOTE_STATUS))
+      .mockReturnValueOnce(nextLink.promise);
+    const readStatus = vi
+      .fn<(request: Request) => Response | Promise<Response>>()
+      .mockImplementationOnce(() => refresh.promise)
+      .mockImplementation(() => Response.json(DEFAULT_REMOTE_STATUS));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) => {
+        const path = new URL(request.url).pathname;
+        if (path === "/api/remote/link") return postLink();
+        if (path === "/api/remote") return readStatus(request);
+        throw new Error("offline in this suite");
+      })
+    );
+
+    const client = newQueryClient();
+    const status = remoteStatusOptions();
+    client.setQueryData(status.queryKey, { ...DEFAULT_REMOTE_STATUS, enabled: false });
+    const onLinked = vi.fn();
+    const { result } = renderHook(
+      () => {
+        useQuery(status);
+        return useRemoteLink({ onLinked });
+      },
+      { wrapper: providers(client) }
+    );
+    act(() => result.current.start());
+    await waitFor(() => expect(readStatus).toHaveBeenCalledOnce());
+    expect(onLinked).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    await waitFor(() => expect(result.current.pending).toBe(false));
+    expect(onLinked).toHaveBeenCalledOnce();
+    expect(client.getQueryState(status.queryKey)?.fetchStatus).toBe("fetching");
+    expect(readStatus.mock.calls[0]?.[0].signal.aborted).toBe(false);
+
+    act(() => result.current.start());
+    await waitFor(() => expect(postLink).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      refresh.resolve(Response.json(DEFAULT_REMOTE_STATUS));
+      nextLink.resolve(Response.json(DEFAULT_REMOTE_STATUS));
+    });
+    await waitFor(() => expect(onLinked).toHaveBeenCalledTimes(2));
+  });
 
   it("retries a failed follow-up preflight without linking again", async () => {
     const postLink = vi.fn(() => Response.json({ computer_id: "cmp_controller", enabled: true }));
@@ -627,10 +685,10 @@ it("keeps the agent proposal refused until a failed background preflight is retr
   });
   expect(await card.findByText("Fixture could not read preflight")).toBeVisible();
   expect(card.queryByRole("button", { name: "Link this computer" })).not.toBeInTheDocument();
-  expect(card.queryByTestId("session-move-request-confirm")).not.toBeInTheDocument();
+  expect(card.getByTestId("session-move-request-confirm")).toBeDisabled();
   await user.click(card.getByRole("button", { name: "Try again" }));
 
-  expect(await card.findByTestId("session-move-request-confirm")).toBeEnabled();
+  await waitFor(() => expect(card.getByTestId("session-move-request-confirm")).toBeEnabled());
   expect(previewSessionMove).toHaveBeenCalledTimes(3);
   expect(startSessionMove).not.toHaveBeenCalled();
 });

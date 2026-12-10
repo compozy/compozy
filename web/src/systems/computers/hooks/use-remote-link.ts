@@ -143,6 +143,17 @@ function waitForLinkSignIn(
   });
 }
 
+function waitForRemoteStatusRefresh(refresh: Promise<void>) {
+  return new Promise<void>(resolve => {
+    const finish = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, LINK_STATUS_READ_TIMEOUT_MS);
+    void refresh.then(finish, finish);
+  });
+}
+
 function requireEnabledLink(result: RemoteLinkResponse) {
   if (!result.computer_id || !result.enabled) {
     throw new Error("Could not turn on remote access.");
@@ -233,7 +244,7 @@ export function useRemoteLink(
       const refresh = queryClient.invalidateQueries({
         queryKey: computerRegistryKeys.remoteStatus(),
       });
-      if (!error) await refresh;
+      if (!error) await waitForRemoteStatusRefresh(refresh);
       if (active.current === operation) active.current = null;
     },
   });
