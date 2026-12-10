@@ -23,15 +23,24 @@ func invokeSessionCommandOperationSpec() OperationSpec {
 				Description: "Command accepted",
 				Body:        contract.SessionCommandInvokeResponse{},
 			},
-			{Status: 400, Description: "invalid_command, or session_not_promptable for a stopped session", Body: contract.ErrorPayload{}},
+			{
+				Status:      400,
+				Description: "invalid_command, or session_not_promptable for a stopped session",
+				Body:        contract.ErrorPayload{},
+			},
 			{Status: 403, Description: "Operator human ingress required", Body: contract.ErrorPayload{}},
 			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
 			{
-				Status:      409,
-				Description: "session_busy, command_not_advertised, catalog_revision_mismatch, command_unavailable, or command_rewritten",
+				Status: 409,
+				Description: "session_busy, command_not_advertised, catalog_revision_mismatch, " +
+					"command_unavailable, or command_rewritten",
+				Body: contract.ErrorPayload{},
+			},
+			{
+				Status:      422,
+				Description: "command_not_agent_scoped or command_agent_mismatch",
 				Body:        contract.ErrorPayload{},
 			},
-			{Status: 422, Description: "command_not_agent_scoped or command_agent_mismatch", Body: contract.ErrorPayload{}},
 			{Status: 503, Description: "Command catalog unavailable", Body: contract.ErrorPayload{}},
 			{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 		},
