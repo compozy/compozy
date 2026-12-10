@@ -58,6 +58,20 @@ export function listComputerCounts(
 }
 
 /**
+ * Whether the Filter matches nothing on every computer in view. Server totals decide: a match the
+ * list has not loaded still counts. The Pinned shelf lists pins alone and never says so.
+ */
+export function filterMatchesNothing(
+  view: SessionListViewModel,
+  pinnedRead: SessionListViewModel["pinned"],
+  multi: ReturnType<typeof useSessionListComputers> | null,
+  scoped: ComputerSessionsSource | null
+): boolean {
+  if (!view.filtering || view.shelf === "pinned") return false;
+  return listMatchCount(view, pinnedRead, multi, scoped) === 0;
+}
+
+/**
  * How many sessions match the list's filters, from server totals only. A match in a collapsed
  * folder, a group's unread page or another computer still counts, so the list never claims "no
  * match" from the rows it loaded. `undefined` until every read answers: no read ever reads as zero.

@@ -276,6 +276,48 @@ function listReadAxes(
 }
 
 /**
+ * The list's Filter where it reads. Project is a facet only where the list spans projects; a
+ * remote computer names its projects with its own ids, so the local ids never narrow it.
+ */
+function listFilterReads(
+  sidebar: Pick<ReturnType<typeof useSessionSidebarState>, "filters" | "shelf">,
+  breadth: { allProjects: boolean; remote: boolean },
+  remoteSearch: string,
+  worktreeId: string | undefined
+) {
+  const listFilters = effectiveSessionListFilters(sidebar.filters, {
+    allProjects: breadth.allProjects && !breadth.remote,
+  });
+  return {
+    listFilters,
+    showAutomation: listFilters.automation,
+    filterParams: sessionListFacetParams(listFilters),
+    groupFilters: sessionListGroupFiltersFor(remoteSearch, worktreeId, sidebar.shelf, listFilters),
+  };
+}
+
+/** The session folders of the one pair a flat, writable list reads. */
+function sessionFoldersInput(
+  axes: {
+    pair: SessionListPair | null;
+    remote: boolean;
+    enabled: boolean;
+    flat: boolean;
+    readOnly: boolean;
+    computerId: ComputerId;
+  },
+  destinationProfile: string
+) {
+  const { pair, remote, enabled, flat, readOnly, computerId } = axes;
+  return {
+    workspaceId: pair?.workspaceId ?? null,
+    profile: pair?.profile ?? (remote ? "" : destinationProfile),
+    enabled: enabled && flat && pair !== null && !readOnly,
+    computerId,
+  };
+}
+
+/**
  * View model behind every session list: the topbar breadth and profile lens,
  * the window's order and grouping (shared with its Kanban), and either one flat catalog or
  * facets-driven groups (ADR-004).
@@ -312,20 +354,14 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
   } = listReadAxes(options, localWorkspaces, dataScope, profile, preferences);
 
   const shelf = sidebar.shelf;
-  // Project is a facet only where the list spans projects; a remote computer names its projects
-  // with its own ids, so the local ids never narrow it.
-  const listFilters = effectiveSessionListFilters(sidebar.filters, {
-    allProjects: breadth.allProjects && !remote,
-  });
-  const showAutomation = listFilters.automation;
-  const filterParams = sessionListFacetParams(listFilters);
-  const listed = sessionListShelfReadsRows(enabled, shelf);
-  const groupFilters = sessionListGroupFiltersFor(
+  const { listFilters, showAutomation, filterParams, groupFilters } = listFilterReads(
+    sidebar,
+    { allProjects: breadth.allProjects, remote },
     remoteSearch,
-    options.worktreeId,
-    shelf,
-    listFilters
+    options.worktreeId
   );
+  const listed = sessionListShelfReadsRows(enabled, shelf);
+  const remoteComputerId = remote ? computerId : undefined;
   const grouping = useSessionListGroups({
     groupBy,
     scope,
@@ -364,18 +400,15 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     enabled: enabled && !readOnly,
     computerId,
   });
-  const folders = useSessionFolders({
-    workspaceId: pair?.workspaceId ?? null,
-    profile: pair?.profile ?? (remote ? "" : profile.destination),
-    enabled: enabled && flat && pair !== null && !readOnly,
-    computerId,
-  });
+  const folders = useSessionFolders(
+    sessionFoldersInput({ pair, remote, enabled, flat, readOnly, computerId }, profile.destination)
+  );
   const { catalog, partitions } = useSessionListContainerCatalog(
     {
       scope,
       pair,
       lens,
-      computerId: remote ? computerId : undefined,
+      computerId: remoteComputerId,
       matchedWorkspaceIds: options.matchedWorkspaceIds,
     },
     { groupFilters, sort: preferences.sort, shelf },
@@ -415,7 +448,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     grouping.loading,
     pending
   );
-  const groupFolds = useSessionGroupFolds(scope, groupBy, remote ? computerId : undefined);
+  const groupFolds = useSessionGroupFolds(scope, groupBy, remoteComputerId);
 
   return buildSessionListViewModel({
     options,

@@ -22,6 +22,20 @@ import type { FilterFieldConfig, FilterOperator } from "./filter-types";
 import { useFilterContext, type FilterI18nConfig } from "./hooks/use-filter-context";
 import { useFilterInput } from "./hooks/use-filter-input";
 
+const INPUT_GROUP_SIZE_CLASS = {
+  xs: "h-(--height-pill-group-segment-sm)!",
+  sm: "h-button-sm!",
+  default: "h-(--height-pill-group-segment-md)!",
+  lg: "h-button-lg!",
+} as const;
+
+const INPUT_SIZE_CLASS = {
+  xs: "h-(--height-pill-group-segment-sm)! text-micro",
+  sm: "h-button-sm! text-form-label",
+  default: "h-(--height-pill-group-segment-md)!",
+  lg: "h-button-lg!",
+} as const;
+
 function FilterInput<T = unknown>({
   field,
   focusOnMount,
@@ -48,57 +62,50 @@ function FilterInput<T = unknown>({
     onKeyDown,
     pattern: props.pattern,
   });
+  const errorId = `${field?.key || "input"}-error`;
+  const error = isValid ? null : validationMessage || null;
 
   return (
-    <InputGroup
-      className={cn(
-        "w-36",
-        context.size === "xs" && "h-(--height-pill-group-segment-sm)!",
-        context.size === "sm" && "h-button-sm!",
-        context.size === "default" && "h-(--height-pill-group-segment-md)!",
-        context.size === "lg" && "h-button-lg!",
-        className
-      )}
-    >
-      {field?.prefix ? (
-        <InputGroupAddon>
-          <InputGroupText>{field.prefix}</InputGroupText>
-        </InputGroupAddon>
-      ) : null}
+    <InputGroup className={cn("w-36", INPUT_GROUP_SIZE_CLASS[context.size], className)}>
+      <FilterInputText text={field?.prefix} />
       <InputGroupInput
         ref={focusInputOnMount}
         aria-invalid={!isValid}
-        aria-describedby={
-          !isValid && validationMessage ? `${field?.key || "input"}-error` : undefined
-        }
+        aria-describedby={error ? errorId : undefined}
         onBlur={validateFilterInputOnBlur}
         onKeyDown={handleKeyDown}
-        className={cn(
-          context.size === "xs" && "h-(--height-pill-group-segment-sm)! text-micro",
-          context.size === "sm" && "h-button-sm! text-form-label",
-          context.size === "default" && "h-(--height-pill-group-segment-md)!",
-          context.size === "lg" && "h-button-lg!"
-        )}
+        className={INPUT_SIZE_CLASS[context.size]}
         {...props}
       />
-      {!isValid && validationMessage ? (
-        <InputGroupAddon align="inline-end">
-          <Tooltip>
-            <TooltipTrigger render={<InputGroupButton size="icon-xs" />}>
-              <AlertCircleIcon className="size-3 text-destructive" />
-            </TooltipTrigger>
-            <TooltipContent>
-              <p id={`${field?.key || "input"}-error`}>{validationMessage}</p>
-            </TooltipContent>
-          </Tooltip>
-        </InputGroupAddon>
-      ) : null}
-      {field?.suffix ? (
-        <InputGroupAddon align="inline-end">
-          <InputGroupText>{field.suffix}</InputGroupText>
-        </InputGroupAddon>
-      ) : null}
+      {error ? <FilterInputError id={errorId} message={error} /> : null}
+      <FilterInputText align="inline-end" text={field?.suffix} />
     </InputGroup>
+  );
+}
+
+/** A filter input's prefix or suffix; nothing renders without text. */
+function FilterInputText({ text, align }: { text: React.ReactNode; align?: "inline-end" }) {
+  if (!text) return null;
+  return (
+    <InputGroupAddon align={align}>
+      <InputGroupText>{text}</InputGroupText>
+    </InputGroupAddon>
+  );
+}
+
+/** The validation message of a filter input, behind an alert icon. */
+function FilterInputError({ id, message }: { id: string; message: React.ReactNode }) {
+  return (
+    <InputGroupAddon align="inline-end">
+      <Tooltip>
+        <TooltipTrigger render={<InputGroupButton size="icon-xs" />}>
+          <AlertCircleIcon className="size-3 text-destructive" />
+        </TooltipTrigger>
+        <TooltipContent>
+          <p id={id}>{message}</p>
+        </TooltipContent>
+      </Tooltip>
+    </InputGroupAddon>
   );
 }
 

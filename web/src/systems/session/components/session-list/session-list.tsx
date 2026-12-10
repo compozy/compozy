@@ -24,27 +24,23 @@ import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
 import { sessionListPinnedToggleCount } from "../../lib/session-list-pinned";
 import { buildSessionListThreads, countThreadSessions } from "../../lib/session-list-threads";
 import { SESSION_LIST_NEW_FOLDER_MULTI_COMPUTER_NOTE } from "../../lib/session-list-view-helpers";
-import { DEFAULT_SESSION_LIST_FILTERS } from "../../lib/session-list-filter";
 import { SessionListLookContext } from "../../lib/session-list-look";
 import { sessionThreadFolds } from "../../lib/session-sidebar-scope";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import type { SessionListTarget, SessionPayload } from "../../types";
 import { AlwaysOnListTop } from "../always-on/always-on-list-top";
-import { ArchivedCleanup } from "./archived-cleanup";
 import { SessionListLocalDialogs } from "./session-list-local-dialogs";
-import { SessionListMultiComputerBody, SessionListSingleBody } from "./session-list-body";
 import { SessionListControls } from "./session-list-controls";
-import { SessionListFilterChipsRow, SessionListFilterEmpty } from "./session-list-filter";
-import { listComputerCounts, listMatchCount } from "./session-list-computer-counts";
+import { SessionListFilterChipsRow } from "./session-list-filter";
+import { SessionListFooter, SessionListMain } from "./session-list-main";
+import { filterMatchesNothing, listComputerCounts } from "./session-list-computer-counts";
 import { SessionListPinned } from "./session-list-pinned";
 import {
   SessionListOfflineNotice,
   SessionListScopeRemovedNotice,
 } from "./session-list-scope-notice";
-import { SessionListSelectionFolders } from "./session-list-selection-folders";
 import { SessionListStatus } from "./session-list-status";
 import { SessionListSubagentActionsHost } from "./session-list-subagent-actions";
-import { SessionListTotals } from "./session-list-totals";
 
 export interface SessionListProps {
   sessions: readonly SessionPayload[];
@@ -225,11 +221,7 @@ function SessionListCore({
   } = listComputerControls(multi, view);
 
   const pinnedShelf = view.shelf === "pinned";
-  // Server totals decide, on every computer in view: a match the list has not loaded still counts.
-  const facetsMatchNothing =
-    view.filtering &&
-    !pinnedShelf &&
-    listMatchCount(view, pinnedRead, multi, scopedRemoteSource) === 0;
+  const facetsMatchNothing = filterMatchesNothing(view, pinnedRead, multi, scopedRemoteSource);
   const pinnedSection = (
     <SessionListPinned
       view={view}
@@ -270,11 +262,7 @@ function SessionListCore({
     openProjectFolder: () => setProjectFolderDialog({ kind: "create" }),
   });
 
-  const { effectiveTotals, effectiveLaterCount } = listComputerCounts(
-    view,
-    multi,
-    scopedRemoteSource
-  );
+  const { effectiveLaterCount } = listComputerCounts(view, multi, scopedRemoteSource);
 
   return (
     <SessionMenuOpenContext value={onSelectSession}>
@@ -325,65 +313,33 @@ function SessionListCore({
               />
             ) : null}
             <SessionListStatus disconnected={disconnected} view={view} />
-            {facetsMatchNothing ? (
-              <SessionListFilterEmpty
-                onClear={() => view.setListFilters(DEFAULT_SESSION_LIST_FILTERS)}
-                testIdPrefix={testIdPrefix}
-              />
-            ) : pinnedShelf ? (
-              // The Pinned shelf lists the pins alone, on every computer in scope (#2136).
-              <div
-                className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pt-0.5"
-                data-session-list-scroll
-              >
-                {pinnedSection}
-              </div>
-            ) : isRemoteOrMulti && multi ? (
-              <SessionListMultiComputerBody
-                bulk={bulk}
-                collapsedThreads={collapsedThreads}
-                computersLayout={computersLayout}
-                currentSessionId={currentSessionId}
-                filtering={filtering}
-                groupSelection={groupSelection}
-                localLens={multi.localLens}
-                onNewSession={onNewSession}
-                onOpenComputerDetails={onOpenComputerDetails}
-                onProjectFolderDialog={setProjectFolderDialog}
-                onSelectSession={onSelectSession}
-                onThreadBranchChange={onThreadBranchChange}
-                pinnedSection={pinnedSection}
-                projectFolderDialog={scopedRemoteSource ? projectFolderDialog : undefined}
-                scope={multi.dataScope}
-                scopedSource={scopedRemoteSource}
-                search={activeSearch}
-                sessionActions={sessionActions}
-                sources={multi.computerSources.sources}
-                subagentThreads={subagentThreads}
-                testIdPrefix={testIdPrefix}
-                view={view}
-              />
-            ) : (
-              <SessionListSingleBody
-                bulk={bulk}
-                collapsedThreads={collapsedThreads}
-                currentSessionId={currentSessionId}
-                filtering={filtering}
-                folders={folders}
-                groupSelection={groupSelection}
-                normalizedFilter={normalizedFilter}
-                onNewSession={onNewSession}
-                onProjectFolderDialog={setProjectFolderDialog}
-                onSelectSession={onSelectSession}
-                onThreadBranchChange={onThreadBranchChange}
-                pinnedSection={pinnedSection}
-                sessionActions={sessionActions}
-                subagentThreads={subagentThreads}
-                testIdPrefix={testIdPrefix}
-                threads={threads}
-                view={view}
-              />
-            )}
+            <SessionListMain
+              body={{
+                bulk,
+                collapsedThreads,
+                currentSessionId,
+                filtering,
+                folders,
+                groupSelection,
+                normalizedFilter,
+                onNewSession,
+                onProjectFolderDialog: setProjectFolderDialog,
+                onSelectSession,
+                onThreadBranchChange,
+                pinnedSection,
+                sessionActions,
+                subagentThreads,
+                testIdPrefix,
+                threads,
+                view,
+              }}
+              computers={{ isRemoteOrMulti, scopedRemoteSource, computersLayout }}
+              filterMatchesNothing={facetsMatchNothing}
+              multi={multi}
+              onOpenComputerDetails={onOpenComputerDetails}
+              projectFolderDialog={projectFolderDialog}
+              search={activeSearch}
+            />
             <SessionListLocalDialogs
               folders={folders}
               projectFolderDialog={projectFolderDialog}
@@ -391,17 +347,13 @@ function SessionListCore({
               scopedRemoteSource={scopedRemoteSource}
               setProjectFolderDialog={setProjectFolderDialog}
             />
-            <SessionListTotals
-              totals={effectiveTotals}
-              uncountedNames={
-                multiComputerVisible ? multi!.computerSources.uncountedNames : undefined
-              }
+            <SessionListFooter
+              bulk={bulk}
+              multi={multi}
+              scopedRemoteSource={scopedRemoteSource}
               testIdPrefix={testIdPrefix}
+              view={view}
             />
-            {!isRemoteOrMulti ? <ArchivedCleanup view={view} testIdPrefix={testIdPrefix} /> : null}
-            {bulk.folderMove ? (
-              <SessionListSelectionFolders folders={bulk.folderMove} active={bulk.active} />
-            ) : null}
           </div>
         </SessionListSubagentActionsHost>
       </SessionListLookContext>

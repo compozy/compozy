@@ -170,49 +170,66 @@ function SessionRowMarks({
  * row navigates, while the checkbox, branch toggle, and actions sit above it as siblings.
  */
 export function SessionListRowView(props: SessionListRowViewProps) {
-  const { session, showActions = true, wrapRow, selection, computerId } = props;
-  const effectiveComputerId = computerId ?? sessionComputerOf(session);
+  const { session, wrapRow } = props;
+  const effectiveComputerId = props.computerId ?? sessionComputerOf(session);
   const rowKey = sessionRowKey({ computerId: effectiveComputerId, sessionId: session.id });
-  const selected = selection?.selectedIds.has(rowKey) ?? false;
   const computer = lookupSessionComputer(
     useContext(SessionListComputerContext),
     session.id,
     effectiveComputerId
   );
-  const offline = computer?.offline === true;
-  const canAct = showActions && !offline && computer?.canOperate !== false;
+  const frame = sessionRowFrame(props, rowKey, computer);
   const row = (
     <SessionRowDragFrame
-      className={cn(
-        SESSION_ROW_FRAME,
-        "group/session-row transition-colors hover:bg-surface-2 has-[[data-slot=session-row-target]:focus-visible]:shadow-focus-ring",
-        (selected || props.current) && "bg-selected",
-        (offline || props.contextRow) && "opacity-70"
-      )}
+      className={frame.className}
       data-computer-id={rowDataComputerId(computer, effectiveComputerId)}
-      data-computer-offline={offline ? "true" : undefined}
+      data-computer-offline={frame.offline ? "true" : undefined}
       data-slot="session-list-row"
-      drag={canAct ? props.drag : undefined}
+      drag={frame.canAct ? props.drag : undefined}
       dropEdge={props.dropEdge ?? null}
       dragging={props.dragging ?? false}
       dropTestId={`${props.testIdPrefix}-drop-${props.dropEdge}-${session.id}`}
-      onContextMenu={() => {
-        if (canAct && selection?.mode && !selected) selection.selectOnly(rowKey);
-      }}
+      onContextMenu={frame.onContextMenu}
     >
       <SessionListRowBody
         {...props}
         session={withSessionComputer(session, effectiveComputerId)}
         computer={computer}
         rowKey={rowKey}
-        selected={selected}
-        selection={canAct ? selection : undefined}
-        showActions={canAct}
+        selected={frame.selected}
+        selection={frame.canAct ? props.selection : undefined}
+        showActions={frame.canAct}
       />
     </SessionRowDragFrame>
   );
-  if (!canAct || !wrapRow) return row;
+  if (!frame.canAct || !wrapRow) return row;
   return wrapRow(row);
+}
+
+/** What the row frame reads: selection, whether the row can act, and its look. */
+function sessionRowFrame(
+  props: SessionListRowViewProps,
+  rowKey: string,
+  computer: SessionRowComputerInfo | undefined
+) {
+  const { selection, showActions = true } = props;
+  const selected = selection?.selectedIds.has(rowKey) ?? false;
+  const offline = computer?.offline === true;
+  const canAct = showActions && !offline && computer?.canOperate !== false;
+  return {
+    selected,
+    offline,
+    canAct,
+    className: cn(
+      SESSION_ROW_FRAME,
+      "group/session-row transition-colors hover:bg-surface-2 has-[[data-slot=session-row-target]:focus-visible]:shadow-focus-ring",
+      (selected || props.current) && "bg-selected",
+      (offline || props.contextRow) && "opacity-70"
+    ),
+    onContextMenu: () => {
+      if (canAct && selection?.mode && !selected) selection.selectOnly(rowKey);
+    },
+  };
 }
 
 interface SessionListRowBodyProps extends SessionListRowViewProps {
