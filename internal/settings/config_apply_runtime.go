@@ -14,14 +14,13 @@ func (s *service) persistRuntimeApply(
 	ctx context.Context,
 	state *activeSnapshot,
 	desiredHash string,
-	nextActiveHash string,
-	nextActiveConfig *compozyconfig.Config,
+	projection *activeProjection,
 	configLifecycle lifecycle.Lifecycle,
 	noChanges bool,
 	writeTarget WriteTargetKind,
 	writePath string,
 ) (ApplyRecord, runtimeApplyPlan, error) {
-	plan := newRuntimeApplyPlan(state, nextActiveHash, configLifecycle, noChanges)
+	plan := newRuntimeApplyPlan(state, projection.viewHash, configLifecycle, noChanges)
 	if !noChanges && plan.status == lifecycle.StatusBlocked &&
 		writeTarget != "" && writeTarget != WriteTargetGlobalConfig {
 		// The scoped file was already written. Retain its restart requirement even if
@@ -43,7 +42,7 @@ func (s *service) persistRuntimeApply(
 	}
 	if plan.applied && !noChanges {
 		plan.partialFailures = s.reconcileRuntimeConfig(
-			ctx, nextActiveConfig, configLifecycle, plan.generation,
+			ctx, &projection.view, configLifecycle, plan.generation,
 		)
 		if len(plan.partialFailures) > 0 {
 			plan.status = lifecycle.StatusFailed
@@ -69,7 +68,7 @@ func (s *service) persistRuntimeApply(
 		return ApplyRecord{}, runtimeApplyPlan{}, err
 	}
 	if plan.applied && !noChanges {
-		s.advanceActiveConfig(nextActiveConfig, nextActiveHash, plan.generation)
+		s.advanceActiveConfig(projection, plan.generation)
 	}
 	return record, plan, nil
 }

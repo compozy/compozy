@@ -10,16 +10,24 @@ Owner: profile-runtime, branch `spec/profile-runtime`.
   `profile use|list|create|delete` are unchanged.
 - **Config / compatibility / isolation:** layer precedence stays global → profile → workspace →
   workspace profile. The remembered profile is read per request, so `profile use` applies to the
-  next read without a restart or reload; the `default` profile and a failed profile lookup keep
-  the global-only config. A profile config edit remains a restart-required apply, as before.
-  No SQLite shape, secret, or workspace-boundary change.
+  next read without a restart or reload; an absent, default, or archived selection uses the
+  global-only config, while resolver or storage errors propagate to the caller. Switching the
+  profile rebuilds only the read view and its generation; it never promotes unrelated pending
+  global settings into the active base. Reload compares the candidate read view with the last
+  reconciled snapshot and the global layers separately, while pending-restart detection compares
+  the global layer and the read view separately, so a profile overlay cannot mask a blocked global
+  change. A profile config edit remains a restart-required apply until the next boot, even if the
+  read view already shows the new value. No SQLite shape, secret, or workspace-boundary change.
 - **Web / Docs / official skill:** `/docs/profiles/selection` documents that the remembered
   profile is also a config layer for effective runtime reads. QA scenarios are unchanged because
   the observable surfaces and payloads keep their shapes.
 - **Tests:** `internal/settings/config_apply_state_test.go` covers the profile layer, default,
-  no-profile and hash/generation behavior; `internal/api/core/agent_handlers_test.go` covers the
-  global, `--profile` and workspace reads; `agent_conversions_test.go` pins config-get parity;
-  `internal/cli/config_display_test.go` guards the CLI profile-scope read.
+  no-profile, hash/generation, lookup-error recovery, reload after a switch, partial applies
+  re-projecting only the allowed field over the active global base, a managed profile edit staying
+  pending until boot, and a profile overlay not masking a pending global field;
+  `internal/api/core/agent_handlers_test.go` covers the global, `--profile` and workspace reads;
+  `agent_conversions_test.go` pins config-get parity; `internal/cli/config_display_test.go` guards
+  the CLI profile-scope read.
 
 ## Continue on another computer (session-machine-handoff) — 2026-12-09
 

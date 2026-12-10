@@ -19,26 +19,21 @@ func (s *service) recordProviderModelsMutationApply(
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	desiredHash, desiredConfig, err := s.currentDesiredConfigHash(ctx)
+	desired, err := s.desiredStateForProfile(state.profileName)
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	nextActiveConfig, err := projectProviderModelsActiveConfig(&state.config, &desiredConfig, providerID)
-	if err != nil {
-		return ApplyResult{}, err
-	}
-	nextActiveHash, err := hashConfigSnapshot(&nextActiveConfig)
-	if err != nil {
-		return ApplyResult{}, err
-	}
-	return s.recordProjectedMutationApply(
-		ctx,
-		result,
+	projection, err := s.projectedActiveProjection(
 		&state,
-		desiredHash,
-		nextActiveHash,
-		&nextActiveConfig,
+		&desired,
+		func(active, desiredConfig *compozyconfig.Config) (compozyconfig.Config, error) {
+			return projectProviderModelsActiveConfig(active, desiredConfig, providerID)
+		},
 	)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	return s.recordProjectedMutationApply(ctx, result, &state, desired.viewHash, &projection)
 }
 
 // recordProjectedMutationApply records and applies only the selected active projection,
@@ -48,8 +43,7 @@ func (s *service) recordProjectedMutationApply(
 	result MutationResult,
 	state *activeSnapshot,
 	desiredHash string,
-	nextActiveHash string,
-	nextActiveConfig *compozyconfig.Config,
+	projection *activeProjection,
 ) (ApplyResult, error) {
 	correlatedCtx, err := s.withSkillSourceEventCorrelation(ctx, result)
 	if err != nil {
@@ -60,14 +54,13 @@ func (s *service) recordProjectedMutationApply(
 	noChanges := mutationResultHasNoChanges(result)
 	// A Layouts retry must compare its scoped active projection, not only the file diff.
 	if result.Section == SectionWindowManager && result.Scope == ScopeUser {
-		noChanges = noChanges && nextActiveHash == state.hash
+		noChanges = noChanges && projection.viewHash == state.hash
 	}
 	record, plan, err := s.persistRuntimeApply(
 		ctx,
 		state,
 		desiredHash,
-		nextActiveHash,
-		nextActiveConfig,
+		projection,
 		configLifecycle,
 		noChanges,
 		result.WriteTarget,

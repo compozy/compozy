@@ -22,6 +22,29 @@ var profileOverlayDeniedPaths = [][]string{
 	mcpStatusProbeTimeoutSegments,
 }
 
+// ApplyProfileLayer layers one active profile's config and MCP sidecar declarations onto an
+// already-loaded daemon config snapshot, then normalizes paths. It never rereads the global
+// config file, so a caller rebuilding a read view cannot pick up pending global writes.
+func ApplyProfileLayer(home HomePaths, profileName string, cfg *Config) error {
+	if cfg == nil {
+		return errors.New("config: destination config is required")
+	}
+	if err := ValidateResourceProfileName(profileName); err != nil {
+		return err
+	}
+	if err := applyProfileConfigOverlayFile(
+		profileConfigFile(home, profileName),
+		cfg,
+		RoleFieldSourceProfile,
+	); err != nil {
+		return err
+	}
+	if err := ApplyConfigMCPSidecarFile(profileMCPJSONFile(home, profileName), cfg); err != nil {
+		return err
+	}
+	return normalizeConfigPaths(cfg)
+}
+
 func applyProfileConfigOverlayFile(path string, dst *Config, source string) error {
 	if dst == nil {
 		return errors.New("config: destination config is required")

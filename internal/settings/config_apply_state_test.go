@@ -6,8 +6,10 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/config/lifecycle"
 )
 
 // activeProfileStub answers the installation-wide profile a config read must layer.
@@ -202,6 +204,60 @@ agent = "pv2-agent"
 	})
 }
 
+func TestReloadAfterProfileSwitchReconcilesReadView(t *testing.T) {
+	t.Parallel()
+
+	// Invariant: a profile switch only rebuilds the read view; a later reload reconciles the new
+	// view against the last reconciled snapshot instead of skipping the switched profile.
+	// Owner: Settings config-apply state; canonical suite: config_apply_state_test.go.
+	t.Run("Should apply the switched profile view on reload", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := t.Context()
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		writeFile(t, filepath.Join(homePaths.ProfilesDir, "pv2", compozyconfig.ConfigName), `
+[skills]
+disabled_skills = ["beta"]
+`)
+		db, err := openSettingsTestGlobalDB(ctx, t, homePaths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		resolver := &activeProfileStub{name: "pv1"}
+		svc := testService(t, homePaths, Dependencies{
+			ActiveProfileResolver: resolver,
+			ApplyRecords:          NewConfigApplyRecordRepository(db.DB(), nil),
+		})
+		if _, err := svc.ActiveConfig(ctx); err != nil {
+			t.Fatalf("ActiveConfig(initial) error = %v", err)
+		}
+		resolver.setName("pv2")
+		switched, err := svc.ActiveConfig(ctx)
+		if err != nil {
+			t.Fatalf("ActiveConfig(pv2) error = %v", err)
+		}
+		if got := switched.Skills.DisabledSkills; len(got) != 1 || got[0] != "beta" {
+			t.Fatalf("switched disabled skills = %#v, want the pv2 layer", got)
+		}
+		reload, err := svc.Reload(ctx)
+		if err != nil {
+			t.Fatalf("Reload() error = %v", err)
+		}
+		if !reload.Applied || reload.RestartRequired || reload.Record.Status != lifecycle.StatusApplied {
+			t.Fatalf("Reload() = %#v, want the switched view applied", reload)
+		}
+		if required, err := svc.HasPendingConfigRestart(ctx); err != nil || required {
+			t.Fatalf("pending after reload = %t, error = %v, want false", required, err)
+		}
+	})
+}
+
 func TestDesiredConfigHashCoversActiveProfile(t *testing.T) {
 	t.Parallel()
 
@@ -263,6 +319,366 @@ disabled_skills = ["beta"]
 		if got, want := active.Skills.DisabledSkills, afterConfig.Skills.DisabledSkills; len(got) != len(want) ||
 			len(got) != 1 || got[0] != want[0] {
 			t.Fatalf("active disabled skills = %#v, want the reloaded profile value %#v", got, want)
+		}
+	})
+}
+
+// The active global base survives profile overlays and pending restart-required writes.
+func TestProfileSwitchPreservesPendingGlobalProviderCommand(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name    string
+		profile string
+	}{
+		{name: "Should retain the active global command after switching profiles"},
+		{name: "Should uncover the active global command after a profile override", profile: "[providers.codex]\ncommand = \"profile-command\"\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := WithMutationSource(t.Context(), "cli")
+			svc, homePaths, _, _ := providerModelCurationTestService(t)
+			resolver := &activeProfileStub{name: "pv1"}
+			svc.(*service).activeProfileResolver = resolver
+			writeFile(t, filepath.Join(homePaths.ProfilesDir, "pv1", compozyconfig.ConfigName), tc.profile)
+
+			global, err := compozyconfig.LoadForHome(homePaths)
+			if err != nil {
+				t.Fatalf("LoadForHome() error = %v", err)
+			}
+			provider, err := global.ResolveProvider("codex")
+			if err != nil {
+				t.Fatalf("ResolveProvider(global) error = %v", err)
+			}
+			if _, err := svc.ActiveConfig(ctx); err != nil {
+				t.Fatalf("ActiveConfig(initial) error = %v", err)
+			}
+			result, err := svc.ApplyCollectionItem(ctx, CollectionItemPutRequest{
+				Collection: CollectionProviders,
+				Name:       "codex",
+				Provider:   &ProviderSettings{Command: "codex-pending-restart"},
+			})
+			if err != nil {
+				t.Fatalf("ApplyCollectionItem() error = %v", err)
+			}
+			if result.Applied || !result.RestartRequired || result.Record.Status != lifecycle.StatusBlocked {
+				t.Fatalf("command apply = %#v, want blocked restart-required result", result)
+			}
+			resolver.setName(compozyconfig.DefaultProfileDirName)
+			active, err := svc.ActiveConfig(ctx)
+			if err != nil {
+				t.Fatalf("ActiveConfig(after switch) error = %v", err)
+			}
+			activeProvider, err := active.ResolveProvider("codex")
+			if err != nil {
+				t.Fatalf("ResolveProvider(active) error = %v", err)
+			}
+			if activeProvider.Command != provider.Command {
+				t.Fatalf("active command = %q, want %q", activeProvider.Command, provider.Command)
+			}
+			pending, err := svc.HasPendingConfigRestart(ctx)
+			if err != nil || !pending {
+				t.Fatalf("HasPendingConfigRestart() = %v, %v, want true", pending, err)
+			}
+		})
+	}
+}
+
+func TestProfileSwitchPreservesPendingGlobalRestartThroughReload(t *testing.T) {
+	t.Parallel()
+
+	// Invariant: switching the active profile only rebuilds the read view; a later reload keeps
+	// the pending global restart blocked instead of promoting it.
+	// Owner: Settings config-apply state; canonical suite: config_apply_state_test.go.
+	t.Run("Should keep the pending global restart blocked after a switch", func(t *testing.T) {
+		t.Parallel()
+		ctx := WithMutationSource(t.Context(), "cli")
+		svc, homePaths, _, _ := providerModelCurationTestService(t)
+		resolver := &activeProfileStub{name: "pv1"}
+		svc.(*service).activeProfileResolver = resolver
+		writeFile(t, filepath.Join(homePaths.ProfilesDir, "pv1", compozyconfig.ConfigName), `
+[defaults]
+agent = "profile-agent"
+`)
+		global, err := compozyconfig.LoadForHome(homePaths)
+		if err != nil {
+			t.Fatalf("LoadForHome() error = %v", err)
+		}
+		provider, err := global.ResolveProvider("codex")
+		if err != nil {
+			t.Fatalf("ResolveProvider(global) error = %v", err)
+		}
+		if _, err := svc.ActiveConfig(ctx); err != nil {
+			t.Fatalf("ActiveConfig(initial) error = %v", err)
+		}
+		if _, err := svc.ApplyCollectionItem(ctx, CollectionItemPutRequest{
+			Collection: CollectionProviders,
+			Name:       "codex",
+			Provider:   &ProviderSettings{Command: "codex-pending-restart"},
+		}); err != nil {
+			t.Fatalf("ApplyCollectionItem() error = %v", err)
+		}
+
+		resolver.setName(compozyconfig.DefaultProfileDirName)
+		reload, err := svc.Reload(ctx)
+		if err != nil {
+			t.Fatalf("Reload() error = %v", err)
+		}
+		if reload.Applied || !reload.RestartRequired || reload.Record.Status != lifecycle.StatusBlocked {
+			t.Fatalf("Reload() = %#v, want blocked restart-required result", reload)
+		}
+		active, err := svc.ActiveConfig(ctx)
+		if err != nil {
+			t.Fatalf("ActiveConfig(after reload) error = %v", err)
+		}
+		activeProvider, err := active.ResolveProvider("codex")
+		if err != nil {
+			t.Fatalf("ResolveProvider(active) error = %v", err)
+		}
+		if activeProvider.Command != provider.Command {
+			t.Fatalf("active command = %q, want %q", activeProvider.Command, provider.Command)
+		}
+		if pending, err := svc.HasPendingConfigRestart(ctx); err != nil || !pending {
+			t.Fatalf("HasPendingConfigRestart() = %v, %v, want true", pending, err)
+		}
+	})
+}
+
+func TestPartialApplyProjectsOnlyAllowedChangeOverGlobalBase(t *testing.T) {
+	t.Parallel()
+
+	// Invariant: a live partial apply while a profile is active and a global restart is pending
+	// updates only the projected field and never promotes the unrelated pending global change.
+	// Owner: Settings config-apply state; canonical suite: config_apply_state_test.go.
+	t.Run("Should preserve the pending command while applying model curation live", func(t *testing.T) {
+		t.Parallel()
+		ctx := WithMutationSource(t.Context(), "cli")
+		svc, homePaths, _, _ := providerModelCurationTestService(t)
+		resolver := &activeProfileStub{name: "pv1"}
+		svc.(*service).activeProfileResolver = resolver
+		writeFile(t, filepath.Join(homePaths.ProfilesDir, "pv1", compozyconfig.ConfigName), `
+[defaults]
+agent = "profile-agent"
+`)
+		initial, err := svc.ActiveConfig(ctx)
+		if err != nil {
+			t.Fatalf("ActiveConfig(initial) error = %v", err)
+		}
+		initialProvider, err := initial.ResolveProvider("codex")
+		if err != nil {
+			t.Fatalf("ResolveProvider(initial) error = %v", err)
+		}
+		pending, err := svc.ApplyCollectionItem(ctx, CollectionItemPutRequest{
+			Collection: CollectionProviders,
+			Name:       "codex",
+			Provider:   &ProviderSettings{Command: "codex-pending-restart"},
+		})
+		if err != nil {
+			t.Fatalf("ApplyCollectionItem(pending command) error = %v", err)
+		}
+		if pending.Applied || !pending.RestartRequired {
+			t.Fatalf("pending command apply = %#v, want blocked restart-required result", pending)
+		}
+
+		hidden := true
+		curated, err := svc.ApplyProviderModelCuration(ctx, ProviderModelCurationRequest{
+			ProviderID: "codex",
+			ModelID:    "gpt-5.6-sol",
+			Hidden:     &hidden,
+		})
+		if err != nil {
+			t.Fatalf("ApplyProviderModelCuration() error = %v", err)
+		}
+		if !curated.Apply.Applied || curated.Apply.RestartRequired {
+			t.Fatalf("curation apply = %#v, want live applied result", curated.Apply)
+		}
+		active, err := svc.ActiveConfig(ctx)
+		if err != nil {
+			t.Fatalf("ActiveConfig(after curation) error = %v", err)
+		}
+		activeProvider, err := active.ResolveProvider("codex")
+		if err != nil {
+			t.Fatalf("ResolveProvider(active) error = %v", err)
+		}
+		if activeProvider.Command != initialProvider.Command {
+			t.Fatalf("active command = %q, want the prior command %q",
+				activeProvider.Command, initialProvider.Command)
+		}
+		if active.Defaults.Agent != "profile-agent" {
+			t.Fatalf("active agent = %q, want the profile overlay reapplied after the partial apply",
+				active.Defaults.Agent)
+		}
+		assertProviderModelHidden(t, activeProvider.Models, "gpt-5.6-sol")
+		if pending, err := svc.HasPendingConfigRestart(ctx); err != nil || !pending {
+			t.Fatalf("HasPendingConfigRestart() = %v, %v, want the command still pending", pending, err)
+		}
+
+		reload, err := svc.Reload(ctx)
+		if err != nil {
+			t.Fatalf("Reload() error = %v", err)
+		}
+		if reload.Applied || !reload.RestartRequired || reload.Record.Status != lifecycle.StatusBlocked {
+			t.Fatalf("Reload() = %#v, want the pending command blocked", reload)
+		}
+	})
+}
+
+func TestProfileEditRemainsPendingAcrossOtherProfileSwitches(t *testing.T) {
+	t.Parallel()
+
+	// Invariant: a managed profile edit keeps its restart requirement until a new runtime starts,
+	// even when the read view already shows the new content after switching away and back.
+	// Owner: Settings config-apply state; canonical suite: config_apply_state_test.go.
+	t.Run("Should keep the profile edit pending until boot", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		writeFile(t, filepath.Join(homePaths.ProfilesDir, "pv1", compozyconfig.ConfigName), `
+[skills]
+poll_interval = "30m"
+`)
+		db, err := openSettingsTestGlobalDB(ctx, t, homePaths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		resolver := &activeProfileStub{name: "pv1"}
+		deps := Dependencies{
+			ActiveProfileResolver: resolver,
+			ApplyRecords:          NewConfigApplyRecordRepository(db.DB(), nil),
+		}
+		svc := testService(t, homePaths, deps)
+		initial, err := svc.ActiveConfig(ctx)
+		if err != nil {
+			t.Fatalf("ActiveConfig(initial) error = %v", err)
+		}
+		skills := initial.Skills
+		skills.PollInterval += time.Second
+		pending, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			Section: SectionSkills, Scope: ScopeProfile, ProfileName: "pv1",
+			Skills: &skills,
+		})
+		if err != nil {
+			t.Fatalf("ApplySection(profile edit) error = %v", err)
+		}
+		if pending.Record.WriteTarget != WriteTargetProfileConfig || !pending.RestartRequired {
+			t.Fatalf("profile edit = %#v, want a blocked profile restart", pending)
+		}
+		if required, err := svc.HasPendingConfigRestart(ctx); err != nil || !required {
+			t.Fatalf("profile edit pending = %t, error = %v, want true", required, err)
+		}
+
+		for range 2 {
+			resolver.setName(compozyconfig.DefaultProfileDirName)
+			if _, err := svc.ActiveConfig(ctx); err != nil {
+				t.Fatalf("ActiveConfig(default) error = %v", err)
+			}
+			resolver.setName("pv1")
+			active, err := svc.ActiveConfig(ctx)
+			if err != nil {
+				t.Fatalf("ActiveConfig(pv1) error = %v", err)
+			}
+			if active.Skills.PollInterval != skills.PollInterval {
+				t.Fatalf("profile poll interval = %v, want the edited %v",
+					active.Skills.PollInterval, skills.PollInterval)
+			}
+			if required, err := svc.HasPendingConfigRestart(ctx); err != nil || !required {
+				t.Fatalf("profile edit pending after switch = %t, error = %v, want true", required, err)
+			}
+		}
+
+		restarted := testService(t, homePaths, deps)
+		if required, err := restarted.HasPendingConfigRestart(ctx); err != nil || required {
+			t.Fatalf("boot pending = %t, error = %v, want false", required, err)
+		}
+		active, err := restarted.ActiveConfig(ctx)
+		if err != nil {
+			t.Fatalf("ActiveConfig(after boot) error = %v", err)
+		}
+		if active.Skills.PollInterval != skills.PollInterval {
+			t.Fatalf("boot poll interval = %v, want %v", active.Skills.PollInterval, skills.PollInterval)
+		}
+	})
+}
+
+func TestProfileOverlayDoesNotMaskPendingGlobalField(t *testing.T) {
+	t.Parallel()
+
+	// Invariant: pending restart detection compares the global layers separately, so a profile
+	// overlay that supplies the same field cannot hide a pending global restart-required write.
+	// Owner: Settings config-apply state; canonical suite: config_apply_state_test.go.
+	t.Run("Should report a pending global command masked by the profile overlay", func(t *testing.T) {
+		t.Parallel()
+		ctx := WithMutationSource(t.Context(), "cli")
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig()+`
+
+[providers.codex]
+command = "codex-base"
+`)
+		writeFile(t, filepath.Join(homePaths.ProfilesDir, "pv1", compozyconfig.ConfigName), `
+[providers.codex]
+command = "profile-command"
+`)
+		db, err := openSettingsTestGlobalDB(ctx, t, homePaths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		resolver := &activeProfileStub{name: "pv1"}
+		svc := testService(t, homePaths, Dependencies{
+			ActiveProfileResolver: resolver,
+			ApplyRecords:          NewConfigApplyRecordRepository(db.DB(), nil),
+		})
+		initial, err := svc.ActiveConfig(ctx)
+		if err != nil {
+			t.Fatalf("ActiveConfig(initial) error = %v", err)
+		}
+		initialProvider, err := initial.ResolveProvider("codex")
+		if err != nil {
+			t.Fatalf("ResolveProvider(initial) error = %v", err)
+		}
+		if initialProvider.Command != "profile-command" {
+			t.Fatalf("initial command = %q, want the profile overlay", initialProvider.Command)
+		}
+		if _, err := svc.ApplyCollectionItem(ctx, CollectionItemPutRequest{
+			Collection: CollectionProviders,
+			Name:       "codex",
+			Provider:   &ProviderSettings{Command: "codex-pending-restart"},
+		}); err != nil {
+			t.Fatalf("ApplyCollectionItem(pending command) error = %v", err)
+		}
+
+		active, err := svc.ActiveConfig(ctx)
+		if err != nil {
+			t.Fatalf("ActiveConfig(after pending) error = %v", err)
+		}
+		activeProvider, err := active.ResolveProvider("codex")
+		if err != nil {
+			t.Fatalf("ResolveProvider(active) error = %v", err)
+		}
+		if activeProvider.Command != "profile-command" {
+			t.Fatalf("active command = %q, want the overlay to keep masking the global field",
+				activeProvider.Command)
+		}
+		if pending, err := svc.HasPendingConfigRestart(ctx); err != nil || !pending {
+			t.Fatalf("HasPendingConfigRestart() = %v, %v, want the masked global command pending", pending, err)
+		}
+		reload, err := svc.Reload(ctx)
+		if err != nil {
+			t.Fatalf("Reload() error = %v", err)
+		}
+		if reload.Applied || !reload.RestartRequired || reload.Record.Status != lifecycle.StatusBlocked {
+			t.Fatalf("Reload() = %#v, want the masked global restart blocked", reload)
 		}
 	})
 }
