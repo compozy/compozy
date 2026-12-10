@@ -15,6 +15,7 @@ import {
   StackedProgress,
   StageTrack,
   TickMeter,
+  type LaneChartSpan,
 } from "@compozy/ui";
 
 import { RUNNING_ACTIVITY } from "../spec-cycle-shared/fixtures/activity";
@@ -26,6 +27,7 @@ import {
 } from "../spec-cycle-shared/fixtures/integration";
 import { REVIEW_ACTORS_ACTIVE, REVIEW_FINDINGS_OPEN } from "../spec-cycle-shared/fixtures/review";
 import { RUNNING_SPEC, sliceStateToCriticalStatus } from "../spec-cycle-shared/fixtures/snapshots";
+import { SimpleFallbackList } from "./simple-fallback-list";
 
 export type CatalogFilter =
   | "all"
@@ -51,21 +53,19 @@ export interface BlockCatalogEntry {
   renderFallback: () => ReactNode;
 }
 
-function SimpleFallbackList({
-  rows,
-}: {
-  rows: readonly { id: string; label: string; value: string }[];
-}) {
-  return (
-    <ul className="m-0 flex list-none flex-col divide-y divide-line-soft rounded-lg border border-line bg-canvas p-0 text-meta">
-      {rows.map(row => (
-        <li className="flex min-h-10 items-center justify-between gap-2 px-3 py-2" key={row.id}>
-          <span className="truncate text-fg">{row.label}</span>
-          <span className="shrink-0 text-xs text-subtle tabular-nums">{row.value}</span>
-        </li>
-      ))}
-    </ul>
-  );
+const CATALOG_LANE_IDS = new Set(["conductor", "s1", "s2"]);
+
+const CATALOG_LANES = RUNNING_ACTIVITY.lanes
+  .slice(0, 3)
+  .map(l => ({ id: l.id, title: l.title.replace(/^S\d+\s+/i, "") }));
+
+const CATALOG_LANE_SPANS: LaneChartSpan[] = [];
+for (const s of RUNNING_ACTIVITY.spans) {
+  if (!CATALOG_LANE_IDS.has(s.lane)) continue;
+  CATALOG_LANE_SPANS.push({
+    ...s,
+    label: s.label.replace(/^S\d+\s+/i, "").replace(/\bslices\b/gi, "parts"),
+  });
 }
 
 export const BLOCK_CATALOG_ENTRIES: readonly BlockCatalogEntry[] = [
@@ -298,32 +298,18 @@ export const BLOCK_CATALOG_ENTRIES: readonly BlockCatalogEntry[] = [
       <LaneChart
         arcs={RUNNING_ACTIVITY.arcs.slice(0, 2)}
         axisCaption="3 lanes"
-        lanes={RUNNING_ACTIVITY.lanes
-          .slice(0, 3)
-          .map(l => ({ id: l.id, title: l.title.replace(/^S\d+\s+/i, "") }))}
+        lanes={CATALOG_LANES}
         milestones={RUNNING_ACTIVITY.milestones.slice(0, 2)}
         range={RUNNING_ACTIVITY.range}
-        spans={RUNNING_ACTIVITY.spans
-          .filter(s => ["conductor", "s1", "s2"].includes(s.lane))
-          .map(s => ({
-            ...s,
-            label: s.label.replace(/^S\d+\s+/i, "").replace(/\bslices\b/gi, "parts"),
-          }))}
+        spans={CATALOG_LANE_SPANS}
       />
     ),
     renderFallback: () => (
       <LaneChart
         axisCaption="3 lanes"
-        lanes={RUNNING_ACTIVITY.lanes
-          .slice(0, 3)
-          .map(l => ({ id: l.id, title: l.title.replace(/^S\d+\s+/i, "") }))}
+        lanes={CATALOG_LANES}
         range={RUNNING_ACTIVITY.range}
-        spans={RUNNING_ACTIVITY.spans
-          .filter(s => ["conductor", "s1", "s2"].includes(s.lane))
-          .map(s => ({
-            ...s,
-            label: s.label.replace(/^S\d+\s+/i, "").replace(/\bslices\b/gi, "parts"),
-          }))}
+        spans={CATALOG_LANE_SPANS}
       />
     ),
   },

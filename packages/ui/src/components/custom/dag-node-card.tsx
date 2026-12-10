@@ -30,6 +30,19 @@ export interface DagNodeCardProps {
   className?: string;
 }
 
+const STATUS_WORD: Record<DagNodeStatus, string> = {
+  done: "Done",
+  running: "Running",
+  waiting: "Waiting",
+  attention: "Needs you",
+  failed: "Failed",
+  queued: "Up next",
+};
+
+function returnsLabel(count: number): string {
+  return `Sent back for ${count} ${count === 1 ? "fix" : "fixes"}`;
+}
+
 const STATUS_TO_GLYPH: Record<DagNodeStatus, StateGlyphState> = {
   done: "done",
   running: "running",
@@ -89,7 +102,12 @@ export function DagNodeCard({
       ) : null}
 
       <div className="flex min-w-0 items-center gap-1.5">
-        <StateGlyph size="sm" state={glyph} still={status !== "running"} />
+        <StateGlyph
+          label={STATUS_WORD[status]}
+          size="sm"
+          state={glyph}
+          still={status !== "running"}
+        />
         {code ? (
           <span className="shrink-0 font-mono text-mono-id font-medium text-fg-strong">{code}</span>
         ) : null}
@@ -107,12 +125,13 @@ export function DagNodeCard({
         </span>
         {returns > 0 ? (
           <span
-            aria-label={`${returns} ${returns === 1 ? "fix" : "fixes"}`}
             className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-pill bg-surface-2 px-1 py-0.5 text-micro text-muted-foreground tabular-nums"
-            title={`Sent back for ${returns} ${returns === 1 ? "fix" : "fixes"}`}
+            data-slot="dag-node-card-returns"
+            title={returnsLabel(returns)}
           >
             <RotateCcw aria-hidden="true" className="size-2.5" />
-            {returns}
+            <span aria-hidden="true">{returns}</span>
+            <span className="sr-only">{returnsLabel(returns)}</span>
           </span>
         ) : null}
       </div>

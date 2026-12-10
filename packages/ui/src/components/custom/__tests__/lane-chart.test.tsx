@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   LaneChart,
+  type LaneChartArc,
   type LaneChartLane,
   type LaneChartMark,
   type LaneChartSpan,
@@ -27,6 +28,20 @@ const MARKS: readonly LaneChartMark[] = [
 ];
 
 const RANGE = { from: at(0), to: at(60) };
+
+const ARCS: readonly LaneChartArc[] = [
+  { id: "a1", fromLane: "build", toLane: "review", at: at(5), label: "Ready for review" },
+  { id: "a2", fromLane: "review", toLane: "build", at: at(12), kind: "return" },
+  {
+    id: "a3",
+    fromLane: "review",
+    toLane: "build",
+    at: at(55),
+    label: "Late return",
+    kind: "return",
+  },
+  { id: "a4", fromLane: "build", toLane: "nowhere", at: at(6), label: "Lost" },
+];
 
 describe("LaneChart", () => {
   it("Should draw each lane with its spans and marks up to the cursor", () => {
@@ -109,5 +124,43 @@ describe("LaneChart", () => {
 
     expect(screen.getByText("Running")).toBeInTheDocument();
     expect(screen.getByText("Failed")).toBeInTheDocument();
+  });
+
+  it("Should draw cross-lane arcs up to the cursor and skip unknown lanes", () => {
+    render(<LaneChart arcs={ARCS} cursor={0.5} lanes={LANES} range={RANGE} spans={SPANS} />);
+
+    expect(
+      screen.getByRole("button", { name: /^Ready for review: Build to Review at / })
+    ).toHaveAttribute("data-arc-kind", "handoff");
+    expect(screen.getByRole("button", { name: /^Sent back: Review to Build at / })).toHaveAttribute(
+      "data-arc-kind",
+      "return"
+    );
+    expect(screen.queryByRole("button", { name: /^Late return/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Lost/ })).not.toBeInTheDocument();
+  });
+
+  it("Should open the detail of an arc on click", async () => {
+    const user = userEvent.setup();
+    render(<LaneChart arcs={ARCS} lanes={LANES} range={RANGE} spans={SPANS} />);
+
+    const arc = screen.getByRole("button", { name: /^Sent back: Review to Build at / });
+    await user.click(arc);
+
+    expect(arc).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("status")).toHaveTextContent("Review to Build · Sent back");
+  });
+
+  it("Should show milestones as marks with their short code", () => {
+    render(
+      <LaneChart
+        lanes={LANES}
+        milestones={[{ id: "ms1", lane: "build", at: at(11), label: "Landed", code: "e12f94b" }]}
+        range={RANGE}
+        spans={SPANS}
+      />
+    );
+
+    expect(screen.getByRole("button", { name: "Landed (e12f94b)" })).toBeInTheDocument();
   });
 });

@@ -4,14 +4,13 @@ import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
 import {
-  CRITICAL_PATH_HEADER_H,
-  CRITICAL_PATH_VIEW_W,
   computeCriticalPath,
   type CriticalPathLane,
   type CriticalPathSpan,
   type PlacedCriticalSpan,
 } from "./critical-path-layout";
 import { CriticalSpanBar, CriticalSpanInspector } from "./critical-path-parts";
+import { CRITICAL_PATH_HEADER_H, CRITICAL_PATH_VIEW_W } from "./critical-path-routing";
 
 export type {
   CriticalPathLane,

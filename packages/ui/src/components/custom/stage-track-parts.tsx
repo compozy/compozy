@@ -1,11 +1,15 @@
 "use client";
 
+import type { KeyboardEvent } from "react";
+
 import { Check } from "../../icons";
 import { cn } from "../../lib/utils";
 import { StateGlyph, type StateGlyphState } from "./state-glyph";
-import type { StageTrackStage, StageTrackStatus } from "./stage-track-geometry";
-
-export { StageArcStrip, StageTrackDetail, type StageArcStripProps } from "./stage-track-arcs";
+import {
+  STAGE_STATUS_LABEL,
+  type StageTrackStage,
+  type StageTrackStatus,
+} from "./stage-track-geometry";
 
 const STATUS_TO_GLYPH: Record<StageTrackStatus, StateGlyphState> = {
   queued: "queued",
@@ -13,14 +17,6 @@ const STATUS_TO_GLYPH: Record<StageTrackStatus, StateGlyphState> = {
   attention: "attention",
   done: "done",
   failed: "failed",
-};
-
-export const STAGE_STATUS_LABEL: Record<StageTrackStatus, string> = {
-  queued: "Up next",
-  running: "In progress",
-  attention: "Needs your input",
-  done: "Done",
-  failed: "Needs attention",
 };
 
 /**
@@ -145,7 +141,7 @@ export interface StageNodeButtonProps {
   buttonRef: (el: HTMLButtonElement | null) => void;
   onSelect: () => void;
   onHoverChange: (hovered: boolean) => void;
-  onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }
 
 /** One stage node on the continuous roadmap rail: circular health badge + readable label. */

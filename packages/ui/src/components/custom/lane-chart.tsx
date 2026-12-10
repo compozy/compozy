@@ -15,7 +15,6 @@ import {
 import {
   LaneChartArcsOverlay,
   type LaneChartArc,
-  type LaneChartArcKind,
   type LaneChartMilestone,
 } from "./lane-chart-arcs";
 import {
@@ -69,6 +68,10 @@ export interface LaneChartProps {
   legend?: readonly LaneChartLegendItem[];
   className?: string;
 }
+
+const NO_MARKS: readonly LaneChartMark[] = [];
+const NO_ARCS: readonly LaneChartArc[] = [];
+const NO_MILESTONES: readonly LaneChartMilestone[] = [];
 
 const LEGEND_SWATCH_CLASS: Record<LaneChartSpanTone, string> = {
   done: "border-line-strong bg-surface-2",
@@ -163,9 +166,9 @@ function Legend({ items }: { items: readonly LaneChartLegendItem[] }) {
 export function LaneChart({
   lanes,
   spans,
-  marks = [],
-  arcs = [],
-  milestones = [],
+  marks = NO_MARKS,
+  arcs = NO_ARCS,
+  milestones = NO_MILESTONES,
   range,
   cursor = 1,
   onCursorChange,

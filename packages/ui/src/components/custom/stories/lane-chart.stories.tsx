@@ -7,8 +7,10 @@ import { RotateCcw } from "../../../icons";
 import { AgentAvatar } from "../agent-avatar";
 import {
   LaneChart,
+  type LaneChartArc,
   type LaneChartLane,
   type LaneChartMark,
+  type LaneChartMilestone,
   type LaneChartSpan,
 } from "../lane-chart";
 
@@ -35,6 +37,16 @@ const MARKS: readonly LaneChartMark[] = [
   { id: "m1", lane: "plan", at: at(4), label: "Plan posted" },
   { id: "m2", lane: "web", at: at(8), label: "Approval asked", tone: "attention" },
   { id: "m3", lane: "qa", at: at(13), label: "Smoke report", tone: "failed" },
+];
+
+const ARCS: readonly LaneChartArc[] = [
+  { id: "h1", fromLane: "plan", toLane: "api", at: at(2), label: "Started API work" },
+  { id: "h2", fromLane: "plan", toLane: "web", at: at(3) },
+  { id: "r1", fromLane: "qa", toLane: "web", at: at(13), kind: "return", label: "Smoke failed" },
+];
+
+const MILESTONES: readonly LaneChartMilestone[] = [
+  { id: "c1", lane: "api", at: at(12), label: "Landed schema", code: "e12f94b" },
 ];
 
 const LEGEND = [
@@ -128,4 +140,26 @@ export const Scrubber: Story = {
     await userEvent.keyboard("{End}");
     await expect(canvas.getByRole("button", { name: "Web worker: Table view" })).toBeVisible();
   },
+};
+
+export const HandoffsAndReturns: Story = {
+  tags: ["play-fn"],
+  args: { arcs: ARCS, milestones: MILESTONES, legend: LEGEND },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Arcs link lanes at one moment. Returns draw dashed. Milestones render as neutral marks with their short code. Click an arc handle for its detail.",
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: /^Smoke failed: QA runner to Web/ }));
+    await expect(canvas.getByRole("status")).toHaveTextContent("QA runner to Web worker");
+  },
+};
+
+export const Empty: Story = {
+  args: { lanes: [], spans: [], marks: [], axisCaption: "No lanes yet" },
 };

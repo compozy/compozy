@@ -131,7 +131,10 @@ export function TickMeter({
   ariaLabel = "Usage breakdown",
   className,
 }: TickMeterProps) {
-  const [focusedId, setFocusedId] = useState<string | null>(null);
+  // Hover and focus preview one part. A click pins it until the next click.
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [pinnedId, setPinnedId] = useState<string | null>(null);
+  const focusedId = previewId ?? pinnedId;
   const reduced = useReducedMotionConfig() === true;
 
   if (!complete) {
@@ -251,22 +254,23 @@ export function TickMeter({
           {visibleSegments.map((segment, index) => {
             const tone = resolveSegmentTone(segment, index);
             const active = focusedId === segment.id;
+            const pinned = pinnedId === segment.id;
             const dimmed = focusedId !== null && !active;
             const share = formatSharePercent(segment.value, allocation.usedTotal);
             return (
               <li className="min-w-0" key={segment.id}>
                 <button
-                  aria-pressed={active}
+                  aria-pressed={pinned}
                   className={cn(
                     "group relative flex w-full min-w-0 flex-col pl-2.5 text-left outline-none",
                     "rounded-xs transition-colors duration-fast ease-out focus-visible:shadow-focus-ring",
                     dimmed ? "text-subtle" : "text-fg"
                   )}
-                  onBlur={() => setFocusedId(null)}
-                  onClick={() => setFocusedId(prev => (prev === segment.id ? null : segment.id))}
-                  onFocus={() => setFocusedId(segment.id)}
-                  onMouseEnter={() => setFocusedId(segment.id)}
-                  onMouseLeave={() => setFocusedId(null)}
+                  onBlur={() => setPreviewId(null)}
+                  onClick={() => setPinnedId(prev => (prev === segment.id ? null : segment.id))}
+                  onFocus={() => setPreviewId(segment.id)}
+                  onMouseEnter={() => setPreviewId(segment.id)}
+                  onMouseLeave={() => setPreviewId(null)}
                   type="button"
                 >
                   <span

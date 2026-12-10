@@ -1,17 +1,18 @@
 "use client";
 
+import type { KeyboardEvent } from "react";
+
 import { ArrowRight, X } from "../../icons";
 import { cn } from "../../lib/utils";
 import { Button } from "../button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
 import { StateGlyph, type StateGlyphState } from "./state-glyph";
+import type { CriticalPathSpanStatus, PlacedCriticalSpan } from "./critical-path-layout";
 import {
   CRITICAL_PATH_BAR_H,
   CRITICAL_PATH_ROW_H,
   formatCompactDuration,
-  type CriticalPathSpanStatus,
-  type PlacedCriticalSpan,
-} from "./critical-path-layout";
+} from "./critical-path-routing";
 
 const STATUS_TO_GLYPH: Record<CriticalPathSpanStatus, StateGlyphState> = {
   done: "done",
@@ -55,7 +56,7 @@ export interface CriticalSpanBarProps {
   buttonRef: (el: HTMLButtonElement | null) => void;
   onSelect: () => void;
   onHoverChange: (hovered: boolean) => void;
-  onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }
 
 export function CriticalSpanBar({

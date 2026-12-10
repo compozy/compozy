@@ -5,11 +5,11 @@ import { cn } from "../../lib/utils";
 import { Button } from "../button";
 import {
   STAGE_ARC_VIEW_W,
+  STAGE_STATUS_LABEL,
   type StageArcGeometry,
   type StageTrackLoop,
   type StageTrackStage,
 } from "./stage-track-geometry";
-import { STAGE_STATUS_LABEL } from "./stage-track-parts";
 
 function keyedReasons(loopId: string, reasons: readonly string[]): { key: string; text: string }[] {
   const seen = new Map<string, number>();

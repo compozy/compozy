@@ -2,23 +2,11 @@ import type { ReactNode } from "react";
 
 import {
   buildCriticalEdges,
-  CRITICAL_PATH_BAR_H,
   CRITICAL_PATH_HEADER_H,
   CRITICAL_PATH_ROW_H,
-  CRITICAL_PATH_VIEW_W,
-  formatCompactDuration,
   packLaneSubRows,
   type CriticalConnectorEdge,
 } from "./critical-path-routing";
-
-export {
-  CRITICAL_PATH_BAR_H,
-  CRITICAL_PATH_HEADER_H,
-  CRITICAL_PATH_ROW_H,
-  CRITICAL_PATH_VIEW_W,
-  formatCompactDuration,
-  type CriticalConnectorEdge,
-};
 
 export type CriticalPathSpanStatus =
   | "done"
@@ -43,9 +31,12 @@ export interface CriticalPathSpan {
   label: string;
   lane: string;
   status: CriticalPathSpanStatus;
-  /** Weight along the horizontal axis in ms (real elapsed time or nominal unstarted slot). */
-  durationMs: number;
-  /** True when duration is a nominal DAG slot rather than measured runtime. */
+  /**
+   * Measured elapsed time in ms. Omit it for unstarted work: the span then takes a
+   * nominal slot and shows no duration.
+   */
+  durationMs?: number;
+  /** True when `durationMs` is a nominal slot rather than measured runtime. */
   estimatedSlot?: boolean;
   /** Upstream span IDs that must finish before this span starts. */
   deps?: readonly string[];
@@ -58,8 +49,11 @@ export interface CriticalPathSpan {
   rounds?: number;
 }
 
+/** A span after layout normalization: it always carries a positive axis weight. */
+export type NormalizedCriticalSpan = CriticalPathSpan & { durationMs: number };
+
 export interface PlacedCriticalSpan {
-  span: CriticalPathSpan;
+  span: NormalizedCriticalSpan;
   laneId: string;
   row: number;
   topPx: number;
@@ -95,6 +89,9 @@ export interface CriticalPathLayout {
   bottleneck: PlacedCriticalSpan | null;
 }
 
+/** Axis weight of a span without a measured duration. */
+const NOMINAL_SLOT_MS = 60_000;
+
 /**
  * Pure topological scheduler and critical-chain solver ported from AffectUI
  * `critical-path-clean.tsx`. Uses character-fitted bars so short titles never truncate,
@@ -106,13 +103,17 @@ export function computeCriticalPath(
   criticalOnly: boolean,
   focusedSpanId: string | null = null
 ): CriticalPathLayout {
-  const byId = new Map<string, CriticalPathSpan>();
-  const spans: CriticalPathSpan[] = [];
+  const byId = new Map<string, NormalizedCriticalSpan>();
+  const spans: NormalizedCriticalSpan[] = [];
   for (const span of spansInput) {
     if (byId.has(span.id)) continue;
-    const durationMs =
-      Number.isFinite(span.durationMs) && span.durationMs > 0 ? span.durationMs : 60_000;
-    const normalized = { ...span, durationMs };
+    const duration = span.durationMs;
+    const measured = typeof duration === "number" && Number.isFinite(duration) && duration > 0;
+    const normalized: NormalizedCriticalSpan = {
+      ...span,
+      durationMs: measured ? duration : NOMINAL_SLOT_MS,
+      estimatedSlot: span.estimatedSlot === true || !measured,
+    };
     byId.set(span.id, normalized);
     spans.push(normalized);
   }

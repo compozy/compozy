@@ -16,11 +16,22 @@ export interface LaneChartArc {
   id: string;
   fromLane: string;
   toLane: string;
-  /** ISO 8601 timestamp when the handoff or send back occurred. */
+  /** ISO 8601 timestamp when the handoff or return occurred. */
   at: string;
-  label: string;
+  /** Short name of the connector. Defaults to a plain word for its `kind`. */
+  label?: string;
+  /** `handoff` (default) passes work forward. `return` sends work back. */
   kind?: LaneChartArcKind;
   detail?: string;
+}
+
+const ARC_KIND_LABEL: Record<LaneChartArcKind, string> = {
+  handoff: "Handoff",
+  return: "Sent back",
+};
+
+function arcLabel(arc: LaneChartArc): string {
+  return arc.label ?? ARC_KIND_LABEL[arc.kind ?? "handoff"];
 }
 
 export interface LaneChartMilestone {
@@ -123,12 +134,13 @@ export function LaneChartArcsOverlay({
         const fromName = laneTitle.get(arc.fromLane) ?? arc.fromLane;
         const toName = laneTitle.get(arc.toLane) ?? arc.toLane;
         const isReturn = arc.kind === "return";
+        const label = arcLabel(arc);
         return (
           <Tooltip key={`dot-${arc.id}`}>
             <TooltipTrigger
               render={
                 <button
-                  aria-label={`${arc.label}: ${fromName} to ${toName} at ${formatLaneClock(atMs)}`}
+                  aria-label={`${label}: ${fromName} to ${toName} at ${formatLaneClock(atMs)}`}
                   aria-pressed={selected}
                   className={cn(
                     "pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 rounded-pill border px-1.5 py-0.5 text-micro leading-none outline-none",
@@ -145,8 +157,8 @@ export function LaneChartArcsOverlay({
                     onInspect({
                       id: arc.id,
                       laneTitle: `${fromName} to ${toName}`,
-                      label: arc.label,
-                      detail: `${arc.detail ?? arc.label} · ${formatLaneClock(atMs)}`,
+                      label,
+                      detail: `${arc.detail ?? label} · ${formatLaneClock(atMs)}`,
                     })
                   }
                   style={{ left: laneAxisCssAt(pt, breaks.length), top: midY }}
@@ -158,7 +170,7 @@ export function LaneChartArcsOverlay({
             </TooltipTrigger>
             <TooltipContent className="max-w-64 whitespace-normal">
               <div className="flex flex-col gap-0.5">
-                <span className="font-medium text-fg-strong">{arc.label}</span>
+                <span className="font-medium text-fg-strong">{label}</span>
                 <span className="text-micro text-muted-foreground">
                   {fromName} to {toName} · {formatLaneClock(atMs)}
                 </span>

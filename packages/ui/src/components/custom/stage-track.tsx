@@ -8,12 +8,8 @@ import {
   type StageTrackLoop,
   type StageTrackStage,
 } from "./stage-track-geometry";
-import {
-  StageArcStrip,
-  StageNodeButton,
-  StageProgressRail,
-  StageTrackDetail,
-} from "./stage-track-parts";
+import { StageArcStrip, StageTrackDetail } from "./stage-track-arcs";
+import { StageNodeButton, StageProgressRail } from "./stage-track-parts";
 
 export type { StageTrackLoop, StageTrackStage, StageTrackStatus } from "./stage-track-geometry";
 

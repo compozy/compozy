@@ -1,5 +1,14 @@
 export type StageTrackStatus = "queued" | "running" | "attention" | "done" | "failed";
 
+/** Plain status words shared by the node accessible names and the detail card. */
+export const STAGE_STATUS_LABEL: Record<StageTrackStatus, string> = {
+  queued: "Up next",
+  running: "In progress",
+  attention: "Needs your input",
+  done: "Done",
+  failed: "Needs attention",
+};
+
 export interface StageTrackStage {
   id: string;
   label: string;

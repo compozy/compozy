@@ -165,9 +165,10 @@ export function buildActivityHistoryEntries(
   dataset: ActivityDataset,
   cursorMs: number
 ): ActivityLogEntry[] {
-  const entries = dataset.events
-    .filter(ev => Date.parse(ev.at) <= cursorMs)
-    .map(ev => toHistoryEntry(ev, snapshot));
+  const entries: ActivityLogEntry[] = [];
+  for (const ev of dataset.events) {
+    if (Date.parse(ev.at) <= cursorMs) entries.push(toHistoryEntry(ev, snapshot));
+  }
 
   if (entries.length > 0 && entries[0]?.thread) {
     entries.unshift({

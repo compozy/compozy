@@ -86,6 +86,19 @@ function findUnobstructedVerticalX(
   return mid;
 }
 
+function successorsOf(placed: readonly RoutableSpanBox[], id: string): RoutableSpanBox[] {
+  const next: RoutableSpanBox[] = [];
+  for (const box of placed) {
+    for (const predId of box.preds) {
+      if (predId === id) {
+        next.push(box);
+        break;
+      }
+    }
+  }
+  return next;
+}
+
 /**
  * Builds clean, non-crossing connectors between consecutive critical-chain spans and direct
  * neighbors of the focused span. Uses straight horizontal links on the same row, short
@@ -154,10 +167,8 @@ export function buildCriticalEdges(
         const pred = byId.get(predId);
         if (pred) addCurve(pred, focused, pred.isCritical && focused.isCritical);
       }
-      for (const candidate of placed) {
-        if (candidate.preds.includes(focused.id)) {
-          addCurve(focused, candidate, focused.isCritical && candidate.isCritical);
-        }
+      for (const next of successorsOf(placed, focused.id)) {
+        addCurve(focused, next, focused.isCritical && next.isCritical);
       }
     }
   }
@@ -236,6 +247,7 @@ export function packLaneSubRows<T extends PackableLaneSpan>(
       )
     );
 
+    const spanPreds = new Set(preds.get(span.id) ?? []);
     let chosenRow = -1;
     let chosenStart = desiredStart;
     for (let r = 0; r < subRows.length; r += 1) {
@@ -249,7 +261,7 @@ export function packLaneSubRows<T extends PackableLaneSpan>(
       }
       if (
         last &&
-        (preds.get(span.id) ?? []).includes(last.span.id) &&
+        spanPreds.has(last.span.id) &&
         lastEnd + CRITICAL_PATH_GAP_PCT + widthPct <= 100
       ) {
         chosenRow = r;
