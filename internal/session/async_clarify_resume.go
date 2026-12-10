@@ -5,22 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
-)
-
-// asyncResumeSlotPoll is the fallback polling interval used only when a
-// session owns the slot without a completion channel.
-const asyncResumeSlotPoll = 20 * time.Millisecond
-
-// asyncResumeAdmissionRetry is the short yield used when no setup counter is
-// held but the slot is briefly busy; asyncResumeAdmissionSafety bounds a single
-// event wait so state is re-evaluated periodically without giving up.
-const (
-	asyncResumeAdmissionRetry  = 20 * time.Millisecond
-	asyncResumeAdmissionSafety = time.Second
 )
 
 // activeTurnProbe is implemented by the concrete ACP process to report its
@@ -85,35 +72,8 @@ func (m *Manager) prepareAsyncResumeAdmission(
 		// if it rolls back the next claim succeeds. Caller cancellation bounds
 		// the wait (#2220 review Major).
 		if err := waitForCompetingAdmission(ctx, sess); err != nil {
-			return nil, nil, nil, func() {}, err
+			return nil, nil, nil, func() {}, fmt.Errorf("session: wait for competing prompt admission: %w", err)
 		}
-	}
-}
-
-// waitForCompetingAdmission blocks until the session's exclusive setup counter
-// reaches zero (the competing claim finished setup and either published its sink
-// or rolled back). When no setup is held it yields briefly so the competing
-// claim can publish; a safety tick re-evaluates state without giving up.
-func waitForCompetingAdmission(ctx context.Context, sess *Session) error {
-	sess.mu.RLock()
-	count := sess.promptSetupCount
-	done := sess.promptSetupDone
-	sess.mu.RUnlock()
-	if count == 0 || done == nil {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(asyncResumeAdmissionRetry):
-			return nil
-		}
-	}
-	select {
-	case <-done:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(asyncResumeAdmissionSafety):
-		return nil
 	}
 }
 
@@ -243,6 +203,13 @@ func (m *Manager) handleAsyncClarifyResume(
 	}
 
 	m.startAsyncResumePump(lifeCtx, sess, turnState, source, finishSink, cancelExecution)
+	// A stop that landed while the blocking turn.start hook ran cancels the
+	// execution context. The pump still drains and pairs cleanup, but report the
+	// cancellation so the elicitation hook logs it instead of returning pure
+	// success for an attachment the operator already stopped (#2220 review).
+	if err := lifeCtx.Err(); err != nil {
+		return fmt.Errorf("session: async resume attachment canceled before accept: %w", err)
+	}
 	return nil
 }
 
@@ -438,55 +405,4 @@ func (s *Session) nativeACPProcess() *acp.AgentProcess {
 		return nil
 	}
 	return native
-}
-
-// waitForAsyncResumeSlot waits for the originating prompt turn to release the
-// session turn ownership. The ACP process slot is checked implicitly by
-// BeginExternalTurn, which rejects a second active sink; the session ownership
-// is the authoritative admission gate for beginExclusivePromptSetupForRequest.
-//
-// The wait is event-driven on currentPromptDone, which clearPromptState closes
-// only after the terminal turn.end hooks have run and CurrentTurnID is cleared.
-// A fixed short deadline here could give up while a legitimate synchronous
-// turn.end hook is still finalizing; the elicitation handler would still send
-// Accept, so the adapter's steered turn would then have no sink and its events
-// would be dropped (#2220 review). Caller cancellation is the escape hatch.
-func waitForAsyncResumeSlot(ctx context.Context, sess *Session, onWait func()) error {
-	if sess == nil {
-		return errors.New("session: session is required")
-	}
-	if ctx == nil {
-		return errors.New("session: context is required")
-	}
-	if sess.CurrentTurnID() == "" {
-		return nil
-	}
-	done := sess.currentPromptCompletion()
-	if done != nil {
-		if onWait != nil {
-			onWait()
-		}
-		select {
-		case <-done:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	// Defensive fallback for an ownership record without a completion channel.
-	ticker := time.NewTicker(asyncResumeSlotPoll)
-	defer ticker.Stop()
-	if onWait != nil {
-		onWait()
-	}
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ticker.C:
-			if sess.CurrentTurnID() == "" {
-				return nil
-			}
-		}
-	}
 }

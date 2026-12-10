@@ -298,7 +298,9 @@ func TestHandleAsyncClarifyResumeClosedProbeStillAttaches(t *testing.T) {
 		starter.closeEvents()
 		drainCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		_ = h.manager.WaitForPromptDrains(drainCtx)
+		if err := h.manager.WaitForPromptDrains(drainCtx); err != nil {
+			t.Errorf("async resume pump did not drain after closed-probe source close: %v", err)
+		}
 	})
 
 	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "answer"); err != nil {
@@ -412,6 +414,68 @@ func TestHandleAsyncClarifyResumeWaitsForSlowSlotTeardown(t *testing.T) {
 	}
 	if starter.beginCount() != 1 {
 		t.Fatalf("BeginExternalTurn calls = %d, want 1 after teardown", starter.beginCount())
+	}
+}
+
+// TestWaitForAsyncResumeSlotDoesNotWaitForReplacementTurn locks the CR Major
+// snapshot race: the turn id and completion channel must be captured as one
+// pair. If A clears and queued B claims the slot while the waiter arms, the
+// waiter must return on A's closed channel and leave B's channel untouched;
+// reading id and channel through separate locks could instead bind the wait to
+// B and withhold Accept until B ends (#2220 review).
+func TestWaitForAsyncResumeSlotDoesNotWaitForReplacementTurn(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	sess := resumeTestSession(t, h)
+	sess.setCurrentTurnID("turn-A")
+
+	attachCtx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+
+	var waited bool
+	err := waitForAsyncResumeSlot(attachCtx, sess, func() {
+		waited = true
+		// Interleave the A->B reclaim exactly while the wait is arming.
+		clearPromptState(sess, "turn-A")
+		sess.setCurrentTurnID("turn-B")
+	})
+	if err != nil {
+		t.Fatalf("waitForAsyncResumeSlot() error = %v, want nil after A released", err)
+	}
+	if !waited {
+		t.Fatal("onWait signal was not invoked for the occupied slot")
+	}
+	if got := sess.CurrentTurnID(); got != "turn-B" {
+		t.Fatalf("current turn = %q, want still turn-B (waiter must not wait on B)", got)
+	}
+}
+
+// TestWaitForAsyncResumeSlotPollFollowsCapturedTurn covers the defensive
+// channel-less record: the poll must stop when the captured turn is replaced,
+// not when the session happens to hold a different active turn.
+func TestWaitForAsyncResumeSlotPollFollowsCapturedTurn(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	sess := resumeTestSession(t, h)
+	sess.setCurrentTurnID("turn-A")
+	// Force the channel-less ownership record the fallback exists for.
+	sess.mu.Lock()
+	sess.currentPromptDone = nil
+	sess.mu.Unlock()
+
+	attachCtx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	err := waitForAsyncResumeSlot(attachCtx, sess, func() {
+		clearPromptState(sess, "turn-A")
+		sess.setCurrentTurnID("turn-B")
+	})
+	if err != nil {
+		t.Fatalf("waitForAsyncResumeSlot() fallback error = %v, want nil", err)
+	}
+	if got := sess.CurrentTurnID(); got != "turn-B" {
+		t.Fatalf("current turn = %q, want turn-B after replacement", got)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"go.opentelemetry.io/otel/trace"
@@ -31,6 +32,11 @@ const externalTurnEventBuffer = defaultPromptBufSize
 // turn's channel. The caller owns consumption and must invoke the returned
 // finish once the terminal event has been processed (or on abandonment).
 // Finish is idempotent, tears the sink down, and closes the channel.
+//
+// The startup deadline is unarmed until the caller invokes
+// StartExternalTurnStartupClock after any pre-Accept turn.start hook: callers
+// that only wait for a terminal event without arming the clock rely on the
+// idle/fallback windows instead of the explicit no-start timeout.
 func (p *AgentProcess) BeginExternalTurn(
 	ctx context.Context,
 	turnID string,
@@ -116,7 +122,16 @@ func (p *AgentProcess) beginExternalTurn(
 		return nil, nil, fmt.Errorf("acp: begin external turn: %w", err)
 	}
 	promptCtx, cancel := context.WithCancel(ctx)
-	active, err := p.beginPromptForRun(
+	runID = strings.TrimSpace(runID)
+	if runID == "" || generation <= 0 {
+		cancel()
+		return nil, nil, errors.New("acp: prompt run identity is incomplete")
+	}
+	// Install the boundary inside the publish critical section so a progress
+	// event cannot reach the sink in the window before the detector exists
+	// (#2220 review). The constructor is lock-free.
+	var boundary *externalTurnBoundary
+	active, err := p.beginPromptStateWithPrepare(
 		promptCtx,
 		turnID,
 		runID,
@@ -124,13 +139,29 @@ func (p *AgentProcess) beginExternalTurn(
 		trace.SpanContextFromContext(ctx),
 		externalTurnEventBuffer,
 		cancel,
+		func(a *activePromptState) {
+			boundary = newExternalTurnBoundary(p, a, cfg)
+			a.externalBoundary.Store(boundary)
+		},
 	)
 	if err != nil {
 		cancel()
 		return nil, nil, fmt.Errorf("acp: begin external turn: %w", err)
 	}
-	boundary := newExternalTurnBoundary(p, active, cfg)
-	active.externalBoundary.Store(boundary)
+	// The pre-call context check can race with cancellation while waiting for
+	// promptMu. The shared initializer keeps canceled-context sinks alive for
+	// async delivery, so enforce the external-turn contract here: release the
+	// just-published sink and report cancellation instead of returning an empty
+	// stream that the session would attach a pump to (#2220 review). The
+	// boundary goroutine has not started, so only join the ingest forwarder.
+	if err := ctx.Err(); err != nil {
+		p.endPrompt(active)
+		cancel()
+		if active.forwardDone != nil {
+			<-active.forwardDone
+		}
+		return nil, nil, fmt.Errorf("acp: begin external turn: %w", err)
+	}
 	go boundary.run(promptCtx)
 	var finishOnce sync.Once
 	finish := func() {

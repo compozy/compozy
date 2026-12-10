@@ -376,9 +376,10 @@ func TestExternalTurnBoundaryFallbackWaitsForToolPairing(t *testing.T) {
 	}
 	defer finish()
 
-	if !proc.emitPromptEvent(AgentEvent{Type: EventTypeAgentMessage, TurnID: "resume-fb-tool"}) {
-		t.Fatal("arm event not routed")
-	}
+	// Make the open tool call the FIRST progress event: its admission both arms
+	// the boundary and creates the open-tool projection in one critical section,
+	// so under -race preemption the short fallback cannot settle in the gap
+	// between a separate arming message and the tool projection (#2220 review).
 	if !proc.emitPromptEvent(AgentEvent{Type: EventTypeToolCall, ToolCallID: "tool-fb", TurnID: "resume-fb-tool"}) {
 		t.Fatal("open tool call not routed")
 	}
@@ -623,9 +624,13 @@ func TestExternalTurnCompleteFencesTerminalEventToOwnSink(t *testing.T) {
 	defer finishB()
 
 	// Advance A's clock and run its stale commit now. A is already closed by
-	// finishA, so the fenced commit must not emit anywhere.
+	// finishA, so the fenced commit must not emit anywhere. Assert the commit
+	// is actually reached: a false return would make the stream assertions
+	// vacuous (neither stream receives Done).
 	clock = base.Add(100 * time.Millisecond)
-	boundaryA.complete()
+	if !boundaryA.complete() {
+		t.Fatal("boundaryA.complete() = false after the idle settle window, want the fenced commit to run")
+	}
 
 	// B must not receive A's terminal event.
 	select {

@@ -210,8 +210,21 @@ func TestExternalTurnCancelClosesProducerForDrain(t *testing.T) {
 
 		proc := newElicitationTestProcess(t)
 		ctx, cancel := context.WithCancel(t.Context())
+		// Freeze the boundary clock and stretch the fallback so the autonomous
+		// quiet completion cannot close the source before cancellation. Without
+		// this, a 40ms fallback racing the emit/cancel could close the stream and
+		// the test would pass even if cancellation never closed the producer.
+		base := time.Unix(1_700_000_000, 0)
+		clock := base
+		cfg := externalBoundaryConfig{
+			settle:   40 * time.Millisecond,
+			fallback: time.Hour,
+			startup:  time.Minute,
+			tick:     5 * time.Millisecond,
+			now:      func() time.Time { return clock },
+		}
 		source, finish, err := proc.beginExternalTurn(
-			ctx, "turn-cancel", "run-cancel", 1, fastBoundaryConfig(time.Now),
+			ctx, "turn-cancel", "run-cancel", 1, cfg,
 		)
 		if err != nil {
 			cancel()
@@ -238,6 +251,10 @@ func TestExternalTurnCancelClosesProducerForDrain(t *testing.T) {
 						t.Fatal("source closed before the buffered event was drained")
 					}
 					return
+				}
+				if ev.Type == EventTypeDone {
+					t.Fatal("boundary emitted a terminal Done on cancellation; this test must close " +
+						"via the canceled producer gate, not autonomous completion")
 				}
 				if ev.Type == EventTypePlan {
 					gotEvent = true
@@ -270,6 +287,10 @@ func TestForwardIngestReleasesWhenAbandonedWithFullChannel(t *testing.T) {
 		// Own the forwarder from the moment the sink exists so an early assertion
 		// failure still releases and joins it instead of leaking a blocked goroutine.
 		t.Cleanup(func() {
+			// Close the ingest gate too: on an early failure before the body's
+			// endPrompt, a forwarder parked in ingest.Next is only released by the
+			// gate close, not by closing abandoned (which frees the send path).
+			proc.endPrompt(active)
 			active.abandonForwarder()
 			select {
 			case <-active.forwardDone:

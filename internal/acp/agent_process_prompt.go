@@ -112,6 +112,24 @@ func (p *AgentProcess) beginPromptState(
 	bufferSize int,
 	cancel context.CancelFunc,
 ) (*activePromptState, error) {
+	return p.beginPromptStateWithPrepare(ctx, turnID, runID, generation, traceCtx, bufferSize, cancel, nil)
+}
+
+// beginPromptStateWithPrepare is beginPromptState with a hook that runs while
+// promptMu is held, after the sink is constructed but before it is published
+// as p.activePrompt. External turns use it to install their boundary before
+// any event can be routed to the sink, closing the publish/install ordering
+// window (#2220 review).
+func (p *AgentProcess) beginPromptStateWithPrepare(
+	ctx context.Context,
+	turnID string,
+	runID string,
+	generation int64,
+	traceCtx trace.SpanContext,
+	bufferSize int,
+	cancel context.CancelFunc,
+	prepare func(*activePromptState),
+) (*activePromptState, error) {
 	p.promptMu.Lock()
 	defer p.promptMu.Unlock()
 	if p.triagePolicyErr != nil {
@@ -141,6 +159,9 @@ func (p *AgentProcess) beginPromptState(
 		cancel:               cancel,
 		seenToolCalls:        make(map[string]toolCallProjection),
 		pendingToolResultIDs: make(map[string]struct{}),
+	}
+	if prepare != nil {
+		prepare(active)
 	}
 	p.activePrompt = active
 	go p.forwardIngestEvents(context.WithoutCancel(ctx), active)
