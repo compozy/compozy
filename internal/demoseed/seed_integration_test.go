@@ -84,6 +84,31 @@ func TestSeed(t *testing.T) {
 		}
 	})
 
+	t.Run("Should roll back only the captures created by a failed write", func(t *testing.T) {
+		t.Parallel()
+
+		root := t.TempDir()
+		captures := filepath.Join(root, "captures")
+		if err := os.Mkdir(captures, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		revised := filepath.Join(captures, "pix-revised.png")
+		if err := os.WriteFile(revised, []byte("operator file"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := finishProjectFiles(t.Context(), root, workspaceKeyCheckout)
+		if !errors.Is(err, os.ErrExist) {
+			t.Fatalf("finishProjectFiles() error = %v, want an existing destination", err)
+		}
+		if _, err := os.Stat(filepath.Join(captures, "pix-baseline.png")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("Stat(baseline) error = %v, want the partial batch removed", err)
+		}
+		raw, err := os.ReadFile(revised)
+		if err != nil || string(raw) != "operator file" {
+			t.Fatalf("ReadFile(revised) = %q, %v, want the original content", raw, err)
+		}
+	})
+
 	for _, fixture := range []struct{ key, file string }{
 		{workspaceKeyRisk, riskAlertsFeed},
 		{workspaceKeyCheckout, "captures/pix-baseline.png"},

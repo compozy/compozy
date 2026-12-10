@@ -24,7 +24,7 @@ func TestLiveConfig(t *testing.T) {
 		if err := os.WriteFile(paths.ConfigFile, []byte("[defaults]\nprovider = \"claude\"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := configureRecordingHome(paths, 47931); err != nil {
+		if err := configureRecordingHome(t.Context(), paths, 47931, 32); err != nil {
 			t.Fatal(err)
 		}
 		raw, err := os.ReadFile(paths.ConfigFile)
@@ -37,7 +37,9 @@ func TestLiveConfig(t *testing.T) {
 		}
 		http, _ := lookupTable(values, "http")
 		defaults, _ := lookupTable(values, "defaults")
-		if http["port"] != int64(47931) || defaults["provider"] != "claude" {
+		alwaysOn, _ := lookupTable(values, "agents", "always_on")
+		if http["port"] != int64(47931) || defaults["provider"] != "claude" ||
+			alwaysOn["max_active_instances"] != int64(32) {
 			t.Fatalf("recording config = %v, want port 47931 and the existing provider", values)
 		}
 	})

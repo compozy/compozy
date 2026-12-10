@@ -8,7 +8,7 @@ Writes the Northstar Pay scenario into a CompozyOS home: six projects, a team of
 make demo-seed DEMO_HOME=/tmp/northstar DEMO_PORT=47931
 ```
 
-This seeds the home, sets the port, turns on Group by project, raises the always-on limit, and starts the daemon.
+This seeds the home, sets the port, turns on Group by project, sets the always-on limit to `DEMO_MAX_ACTIVE` (default `40`), and starts the daemon.
 
 To run the steps by hand, stop any daemon on that home first:
 
@@ -41,7 +41,7 @@ Or run `make demo-live DEMO_HOME=/tmp/northstar`. Open the app on the home's por
 | risk-engine       | Rerun the October backtest by partition                | Working                                            |
 | platform-infra    | Rehearse the queue cutover again                       | Working                                            |
 
-Permission and clarify asks time out, so the driver sends them again when they end.
+Live mode holds clarification questions until the operator answers them. It restores the previous timeout on exit. The driver repeats expired permission requests.
 
 A live restart archives the sessions the previous run created, and only those. `--live` refuses a home the seed did not write, and only one run can hold a home at a time. While it runs, the home's `config.toml` points Claude and Codex at the mock. Ctrl-C stops the daemon and restores the file.
 

@@ -1,7 +1,9 @@
 package demoseed
 
 import (
+	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -46,19 +48,41 @@ func projectFilePaths(workspaceKey string) []string {
 	return paths
 }
 
-func writeProjectFiles(state *scenario) error {
-	for _, file := range projectFiles() {
-		record, err := state.recordFor(file.workspaceKey)
+// finishProjectFiles commits each project's files and ownership marker together.
+func finishProjectFiles(ctx context.Context, dir, key string) (err error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("demo seed: open project directory: %w", err)
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	var created []string
+	defer func() {
 		if err != nil {
+			for _, path := range created {
+				err = errors.Join(err, root.Remove(path))
+			}
+		}
+	}()
+	for _, file := range projectFiles() {
+		if file.workspaceKey != key {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		path := filepath.Join(record.RootDir, filepath.FromSlash(file.path))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		path := filepath.FromSlash(file.path)
+		if err := root.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return fmt.Errorf("demo seed: create project folder: %w", err)
 		}
-		if err := os.WriteFile(path, []byte(file.content), 0o600); err != nil {
-			return fmt.Errorf("demo seed: write project file %q: %w", file.path, err)
+		dst, err := root.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return fmt.Errorf("demo seed: create project file %q: %w", path, err)
+		}
+		created = append(created, path)
+		_, writeErr := dst.WriteString(file.content)
+		if err := errors.Join(writeErr, dst.Close()); err != nil {
+			return fmt.Errorf("demo seed: write project file %q: %w", path, err)
 		}
 	}
-	return nil
+	return writeSeedMarker(dir, key)
 }

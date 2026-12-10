@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -124,10 +125,13 @@ func writeConfigAtomically(path string, content []byte) error {
 }
 
 // configureRecordingHome sets the recording defaults before the daemon starts.
-func configureRecordingHome(paths config.HomePaths, port int) error {
+func configureRecordingHome(ctx context.Context, paths config.HomePaths, port, maxActive int) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	target, err := config.ResolveConfigWriteTarget(paths, "", config.WriteScopeUser, "")
 	if err != nil {
-		return err
+		return fmt.Errorf("demo seed: resolve recording configuration: %w", err)
 	}
 	_, err = config.EditConfigOverlay(paths, "", target, func(editor *config.OverlayEditor) error {
 		if err := editor.SetValue([]string{"http", "port"}, port); err != nil {
@@ -136,7 +140,10 @@ func configureRecordingHome(paths config.HomePaths, port int) error {
 		if err := editor.SetValue([]string{"shell", "sessions", "group_by"}, "project"); err != nil {
 			return err
 		}
-		return editor.SetValue([]string{"agents", "always_on", "max_active_instances"}, 40)
+		return editor.SetValue([]string{"agents", "always_on", "max_active_instances"}, maxActive)
 	})
-	return err
+	if err != nil {
+		return fmt.Errorf("demo seed: configure recording home: %w", err)
+	}
+	return nil
 }

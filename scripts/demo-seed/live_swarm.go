@@ -22,8 +22,8 @@ func pixTurn(name, match string, steps ...map[string]any) map[string]any {
 }
 
 func pixMember(name, group, assignment, brief string) map[string]any {
-	return swarmStep("add", "add-"+name, map[string]any{"name": name, "group": group,
-		"assignment": assignment, "brief": brief, "workspace": "shared", "agent": agentCheckout,
+	return swarmStep("add", "add-"+name, map[string]any{fieldName: name, "group": group,
+		"assignment": assignment, "brief": brief, "workspace": "shared", fieldAgent: agentCheckout,
 		swarmRequestID: "pix-add-" + name})
 }
 
@@ -43,11 +43,11 @@ func pixSwarmTurns() []map[string]any {
 			textStep("I'll split the review between checkout design and payment reliability."),
 			swarmStep("start", "start-pix", map[string]any{"objective": pixObjective, swarmRequestID: "pix-review"}),
 			swarmStep("plan", "plan-pix", map[string]any{
-				"title":          "Pix checkout review",
+				fieldTitle:       "Pix checkout review",
 				"objective_line": "Review the checkout layout and replay results before the Brazil canary.",
 				"groups": []map[string]string{
-					{"name": "design", "title": "Checkout design"},
-					{"name": "payments", "title": "Payment reliability"},
+					{fieldName: "design", fieldTitle: "Checkout design"},
+					{fieldName: "payments", fieldTitle: "Payment reliability"},
 				},
 			}),
 			pixMember("layout", "design", "Compare checkout layouts", layoutBrief),
@@ -69,7 +69,7 @@ func pixSwarmTurns() []map[string]any {
 				"done",
 				"layout-done",
 				map[string]any{
-					"summary":      "Both layouts are in Progress. The operator reviewed the canary choice.",
+					fieldSummary:   "Both layouts are in Progress. The operator reviewed the canary choice.",
 					swarmRequestID: "pix-layout-done",
 				},
 			),
@@ -81,7 +81,7 @@ func pixSwarmTurns() []map[string]any {
 				"done",
 				"replay-done",
 				map[string]any{
-					"summary":      "Brazil replay sample: 10,214 authorizations, zero duplicates and no settlement drift.",
+					fieldSummary:   "Brazil replay sample: 10,214 authorizations, zero duplicates and no settlement drift.",
 					swarmRequestID: "pix-replay-done",
 				},
 			),
@@ -89,11 +89,13 @@ func pixSwarmTurns() []map[string]any {
 		pixTurn(
 			"finish-pix",
 			pixFinish,
+			swarmStep("retire", "retire-layout", map[string]any{fieldName: "layout"}),
+			swarmStep("retire", "retire-replay", map[string]any{fieldName: "replay"}),
 			swarmStep(
 				"finish",
 				"finish-pix",
 				map[string]any{
-					"summary": "Pix review closed. Replay results and both checkout captures are available in the feed.",
+					fieldSummary: "Pix review closed. Replay results and both checkout captures are available in the feed.",
 				},
 			),
 		),

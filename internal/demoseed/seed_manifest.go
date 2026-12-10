@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/compozy/compozy/internal/fileutil"
 )
 
 const (
@@ -53,7 +55,7 @@ func writeSeedMarker(root string, workspaceKey string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("demo seed: create marker directory: %w", err)
 	}
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
+	if err := fileutil.AtomicWriteFile(path, raw, 0o600); err != nil {
 		return fmt.Errorf("demo seed: write workspace marker: %w", err)
 	}
 	return nil
@@ -87,15 +89,20 @@ func seedManifestPaths(root string) ([]string, error) {
 	return paths, nil
 }
 
-// validateSeedManifest reports a path cleanup could not remove, before anything is deleted.
-func validateSeedManifest(root string, marker seedMarker) error {
+// visitSeedManifest checks each entry before cleanup, then removes only verified files on the cleanup pass.
+func visitSeedManifest(dir string, marker seedMarker, remove bool) (err error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("demo seed: open workspace root: %w", err)
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
 	for _, relative := range marker.Manifest {
 		clean := filepath.Clean(filepath.FromSlash(relative))
 		if clean == "." || filepath.IsAbs(clean) || clean == ".." ||
 			strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 			return fmt.Errorf("demo seed: marker contains unsafe path %q", relative)
 		}
-		info, err := os.Lstat(filepath.Join(root, clean))
+		info, err := root.Lstat(clean)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -105,30 +112,10 @@ func validateSeedManifest(root string, marker seedMarker) error {
 		if info.IsDir() {
 			return fmt.Errorf("demo seed: fixture manifest path %q unexpectedly became a directory", relative)
 		}
-	}
-	return nil
-}
-
-func cleanSeedManifest(root string, marker seedMarker) error {
-	for _, relative := range marker.Manifest {
-		clean := filepath.Clean(filepath.FromSlash(relative))
-		if clean == "." || filepath.IsAbs(clean) || clean == ".." ||
-			strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-			return fmt.Errorf("demo seed: marker contains unsafe path %q", relative)
-		}
-		path := filepath.Join(root, clean)
-		info, err := os.Lstat(path)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("demo seed: inspect prior fixture %q: %w", path, err)
-		}
-		if info.IsDir() {
-			return fmt.Errorf("demo seed: fixture manifest path %q unexpectedly became a directory", path)
-		}
-		if err := os.Remove(path); err != nil {
-			return fmt.Errorf("demo seed: remove prior fixture %q: %w", path, err)
+		if remove {
+			if err := root.Remove(clean); err != nil {
+				return fmt.Errorf("demo seed: remove prior fixture %q: %w", relative, err)
+			}
 		}
 	}
 	return nil

@@ -21,6 +21,10 @@ const (
 	agentPlatform = "platform-engineer"
 	keySPEI       = "spei"
 
+	projectCheckout = "checkout-web"
+	fieldAgent      = "agent"
+	fieldTitle      = "title"
+	fieldSummary    = "summary"
 	projectPayments = "payments-platform"
 	fieldToolID     = "tool_id"
 	fieldName       = "name"
@@ -43,7 +47,7 @@ type liveScenario struct {
 type liveTask struct{ title, agent, task string }
 
 var liveScenarios = []liveScenario{
-	{key: "pix-swarm", project: "checkout-web", agent: agentCheckout, name: "Review the Pix checkout",
+	{key: "pix-swarm", project: projectCheckout, agent: agentCheckout, name: "Review the Pix checkout",
 		prompt: "/swarm " + pixObjective, behavior: liveSwarm},
 	{
 		key: "cutover", project: projectPayments, agent: agentCheckout,
@@ -107,14 +111,14 @@ var liveScenarios = []liveScenario{
 		behavior: liveAsk,
 	},
 	{
-		key: "qr", project: "checkout-web", agent: agentCheckout,
+		key: "qr", project: projectCheckout, agent: agentCheckout,
 		name:     "Pick the Pix QR layout for small screens",
 		prompt:   "The Pix QR code starts below the fold at 360 pixels. Fix the layout.",
 		opening:  "There are two reasonable layouts, and the choice changes what buyers see first.",
 		behavior: liveClarify,
 	},
 	{
-		key: "tokens", project: "checkout-web", agent: agentCheckout,
+		key: "tokens", project: projectCheckout, agent: agentCheckout,
 		name:     "Migrate the installment selector to the new tokens",
 		prompt:   "Migrate the installment selector to the new design tokens.",
 		opening:  "Replacing the hard-coded colors and checking the visual diffs.",
@@ -161,9 +165,14 @@ func scenarioTurnSteps(scenario liveScenario) []map[string]any {
 		return append(steps, holdStep())
 	case liveAsk:
 		return append(steps, map[string]any{
-			fieldKind: "permission", fieldToolCallID: "live-permission-" + scenario.key,
-			"title": "Edit config/checkout/rollout.yaml", "tool_kind": "edit", "path": "config/checkout/rollout.yaml",
-			"status": "pending", "expect_decision": "allow-once", "emit_decision": true,
+			fieldKind:         "permission",
+			fieldToolCallID:   "live-permission-" + scenario.key,
+			fieldTitle:        "Edit config/checkout/rollout.yaml",
+			"tool_kind":       "edit",
+			"path":            "config/checkout/rollout.yaml",
+			"status":          "pending",
+			"expect_decision": "allow-once",
+			"emit_decision":   true,
 		}, textStep("Done. Mexico is at 0% and Brazil stays at 25%."))
 	case liveClarify:
 		return append(steps, map[string]any{
@@ -188,7 +197,7 @@ func scenarioTurnSteps(scenario liveScenario) []map[string]any {
 				fieldKind: stepNativeTool, fieldToolID: "compozy__subagent_delegate",
 				fieldToolCallID: "live-delegate-" + scenario.key + "-" + string(rune('a'+index)),
 				fieldRawInput: map[string]any{
-					"title": task.title, "task": task.task, "target": map[string]any{"agent": task.agent},
+					fieldTitle: task.title, "task": task.task, "target": map[string]any{fieldAgent: task.agent},
 				},
 			})
 		}
