@@ -223,11 +223,6 @@ func resolveAgentCommandScope(
 		// advertised" would invite an allow_unadvertised retry that can never work.
 		return false, fmt.Errorf("%w: /%s (withheld)", ErrCommandNotAgentScoped, name)
 	}
-	// An unlisted name may be an unavailable skill the catalog withheld. It is
-	// never an agent command, so the explicit opt-in cannot send it either.
-	if catalog.IsWithheld(name) {
-		return false, fmt.Errorf("%w: /%s (skill)", ErrCommandNotAgentScoped, name)
-	}
 	// An unlisted name is simply not advertised: the explicit opt-in may send
 	// it as literal text, exactly like an unannounced agent command.
 	return false, nil
