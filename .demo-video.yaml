@@ -21,10 +21,11 @@ state: |
   Use a dedicated CompozyOS home. Run make demo-seed, then make demo-live with the same DEMO_HOME.
   The Northstar Pay seed includes six projects, always-on agents, session folders, subagents,
   pull requests, worktrees, automations, telemetry, and read-only Loop history.
-  For Swarm, select checkout-web and open "Review the Pix checkout". The lead coordinates
-  layout and replay. Compare the two checkout captures in Progress, then answer layout in Overview.
-  Send a mention in Messages. Pause and resume the swarm, then send "Close the Pix review."
-  to the lead. See scripts/demo-seed/README.md for the full recording sequence.
+  For Swarm, open "Brazil Pix incident · canary decision" in checkout-web. Inspect the three
+  investigation groups, ledger discrepancy and mobile checkout comparison. Answer risk in Overview.
+  Send "Run the isolated replay." to the lead. Inspect six assignments, the handoff graph and the
+  Costa release gate. Send "Authorize Costa at 5%." or "Hold both routes." to record the decision.
+  See scripts/demo-seed/README.md for the full recording sequence.
 
 publish:
   pr:

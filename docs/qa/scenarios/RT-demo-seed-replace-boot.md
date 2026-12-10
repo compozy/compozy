@@ -31,7 +31,8 @@ Historical migration-prefix repositories have no telemetry store: workspace regi
 work before the telemetry schema exists. `TestGlobalDBSessionPromptAdmissionMigration` owns that
 upgrade fixture path; current-schema replacement retains the telemetry ownership checks above.
 
-The Pix recording uses the live companion after the offline seed. Follow the
-[Swarm recording sequence](../../../scripts/demo-seed/README.md#record-the-pix-checkout-swarm).
-Verify that both captures open after replacement, the operator can answer the question,
-and the finished feed retains the final summary.
+The Brazil Pix incident uses the live companion after the offline seed. Follow the
+[Swarm recording sequence](../../../scripts/demo-seed/README.md#record-the-brazil-pix-incident).
+Verify the four CSV inputs, the six captures and the four initial specialist assignments.
+Answer the risk question and start the isolated replay. Verify that replay and release join the existing team.
+Record each release outcome in a separate run. Check that the finished feed retains the selected outcome and all evidence.

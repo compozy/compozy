@@ -47,7 +47,7 @@ type liveScenario struct {
 type liveTask struct{ title, agent, task string }
 
 var liveScenarios = []liveScenario{
-	{key: "pix-swarm", project: projectCheckout, agent: agentCheckout, name: "Review the Pix checkout",
+	{key: "pix-swarm", project: projectCheckout, agent: agentCheckout, name: pixSession,
 		prompt: "/swarm " + pixObjective, behavior: liveSwarm},
 	{
 		key: "cutover", project: projectPayments, agent: agentCheckout,

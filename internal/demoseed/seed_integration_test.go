@@ -180,7 +180,8 @@ func TestSeed(t *testing.T) {
 			t.Fatalf("Seed(replace) error = %v", err)
 		}
 		checkout := filepath.Join(homeDir, "workspaces", "northstar-pay", workspaceKeyCheckout)
-		for _, name := range []string{"pix-baseline.png", "pix-revised.png"} {
+		for _, name := range []string{"pix-baseline.png", "pix-revised.png", "pix-route-incident.png",
+			"pix-route-replay.png", "pix-ledger.png", "pix-gates.png"} {
 			raw, err := os.ReadFile(filepath.Join(checkout, "captures", name))
 			if err != nil {
 				t.Fatalf("ReadFile(%s) error = %v", name, err)

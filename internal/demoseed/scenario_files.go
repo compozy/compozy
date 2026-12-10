@@ -17,6 +17,33 @@ var pixBaseline string
 //go:embed captures/pix-revised.png
 var pixRevised string
 
+//go:embed captures/pix-route-incident.png
+var routeIncident string
+
+//go:embed captures/pix-route-replay.png
+var routeReplay string
+
+//go:embed captures/pix-ledger.png
+var ledgerCapture string
+
+//go:embed captures/pix-gates.png
+var gateCapture string
+
+//go:embed evidence/route-windows.csv
+var routeWindows string
+
+//go:embed evidence/ledger-exceptions.csv
+var ledgerExceptions string
+
+//go:embed evidence/replay-cohorts.csv
+var replayCohorts string
+
+//go:embed evidence/replay-pix.mjs
+var pixReplayScript string
+
+//go:embed evidence/rollout-gates.csv
+var rolloutGates string
+
 // projectFile is a seed-owned file used by the demo agents.
 type projectFile struct{ workspaceKey, path, content string }
 
@@ -24,6 +51,15 @@ func projectFiles() []projectFile {
 	return []projectFile{
 		{workspaceKeyCheckout, "captures/pix-baseline.png", pixBaseline},
 		{workspaceKeyCheckout, "captures/pix-revised.png", pixRevised},
+		{workspaceKeyCheckout, "captures/pix-route-incident.png", routeIncident},
+		{workspaceKeyCheckout, "captures/pix-route-replay.png", routeReplay},
+		{workspaceKeyCheckout, "captures/pix-ledger.png", ledgerCapture},
+		{workspaceKeyCheckout, "captures/pix-gates.png", gateCapture},
+		{workspaceKeyCheckout, "evidence/route-windows.csv", routeWindows},
+		{workspaceKeyCheckout, "evidence/ledger-exceptions.csv", ledgerExceptions},
+		{workspaceKeyCheckout, "evidence/replay-cohorts.csv", replayCohorts},
+		{workspaceKeyCheckout, "evidence/rollout-gates.csv", rolloutGates},
+		{workspaceKeyCheckout, "evidence/replay-pix.mjs", pixReplayScript},
 		{
 			workspaceKeyLaunch,
 			riskAlertsFeed,

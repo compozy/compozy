@@ -30,7 +30,7 @@ Or run `make demo-live DEMO_HOME=/tmp/northstar`. Open the app on the home's por
 
 | Project           | Session                                                | State                                              |
 | ----------------- | ------------------------------------------------------ | -------------------------------------------------- |
-| checkout-web      | Review the Pix checkout                                | Swarm with two assignments and a layout decision   |
+| checkout-web      | Brazil Pix incident · canary decision                  | Swarm investigation with a pending risk question   |
 | payments-platform | Cut settlement reads over to ledger v2                 | Waiting on three running subagents with live cards |
 | payments-platform | Ship the Mexico partial-refund fix                     | Waiting, with two running child sessions           |
 | payments-platform | Investigate the rc-2026.11.3 settlement-replay failure | Working                                            |
@@ -47,19 +47,37 @@ A live restart archives the sessions the previous run created, and only those. `
 
 Flags: `--compozy` (default `bin/compozy`), `--mock-driver` (default `bin/acpmock-driver`), `--web-dist` (default `web/dist`).
 
-## Record the Pix checkout Swarm
+## Record the Brazil Pix incident
+
+Northstar Pay suspended its Brazil canary after a timeout spike. Six specialists help the operator decide whether to reopen one route.
+The initial team covers traffic, ledger reconciliation, mobile checkout and risk. Replay and release engineering join after triage.
+
+The checkout project contains four synthetic CSV files under `evidence/` and six images under `captures/`.
+The mock reads the evidence through a session terminal. The replay member runs `bun evidence/replay-pix.mjs` against the cohort and ledger files. The bundled extension stores the roster, messages, mentions, decisions and captures.
+
+| Evidence                | Finding                                                                                                         |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `route-windows.csv`     | At 09:15 BRT, Serra recorded 96 timeouts in 2,000 intents. Costa recorded four.                                 |
+| `ledger-exceptions.csv` | Three repeated webhooks added R$422.40 to the internal journal. Each bank receipt shows one debit.              |
+| `replay-cohorts.csv`    | The replay covers 8,000 intents and 8,080 callbacks. It includes duplicate callbacks and late acknowledgements. |
+| `rollout-gates.csv`     | The candidate routes 5% through Costa for 30 minutes. It keeps Serra at zero.                                   |
 
 1. Run `make demo-seed`, then `make demo-live` with the same `DEMO_HOME`.
-2. Open the Web app on `DEMO_PORT` (default `2124`). Select the `checkout-web` project.
-3. Open **Review the Pix checkout**. The lead assigns the layout comparison and the Brazil replay review.
-4. Open **Members** to see both assignments. Open **Activity** to see their turns and mentions.
-5. Open **Progress** and select **Compare**. Move the divider to compare both checkout captures.
-6. In **Overview**, answer the layout question. In **Messages**, send `@layout Use the revised checkout for the Brazil canary.`
-7. Pause the swarm, then resume it. Send `Close the Pix review.` in the lead transcript.
-8. Open **Messages** to read the final summary. The finished swarm retains its feed and captures.
+2. Open the Web app on `DEMO_PORT`. In **checkout-web**, select **Brazil Pix incident · canary decision**.
+3. Open **Members** to inspect the first four assignments. In **Messages**, select **ledger** to see the discrepancy.
+4. Open **Progress**. Inspect the route windows, the three bank receipts and the two mobile checkout captures.
+5. In **Overview**, answer the risk member's question about the replay cohort.
+6. In **Messages**, send `@ledger Keep PX-2814 as the witness for the late-ack replay.` if you selected late acknowledgement.
+7. Send `Run the isolated replay.` in the lead transcript. The lead adds replay and release engineering.
+8. Inspect the handoffs in **Activity**. Select **replay** in **Messages** to read the three cohort results.
+9. In **Progress**, compare both route samples and inspect the release gate. Confirm the five thresholds and rollback owners.
+10. Send `Authorize Costa at 5%.` or `Hold both routes.` in the lead transcript.
+11. Open **Messages**. The final receipt records your decision. The finished swarm retains the feed and all six captures.
 
-To film the start, create a fresh Checkout Engineer session in `checkout-web` while live mode runs.
-Send `/swarm Review the Pix checkout before the Brazil canary.` in that session.
+For a new run, create a Checkout Engineer session in `checkout-web` while live mode runs. Send the following prompt.
 
-The mock provider scripts the dialogue and replay sample. The bundled Swarm extension creates the members,
-stores the messages and captures, and handles operator actions.
+```text
+/swarm Investigate the Brazil Pix incident and decide whether to reopen the canary.
+```
+
+Both outcomes record a decision in the demo workspace. The fixture uses synthetic payment evidence and has no connection to a payment processor.
