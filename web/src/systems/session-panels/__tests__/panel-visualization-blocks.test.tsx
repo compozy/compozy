@@ -73,7 +73,7 @@ const SHORT_BUDGET_BLOCK: PanelBlock = {
   ...VISUALIZATION_FIXTURES.budget_meter,
   total: 80,
   limit: 100,
-  segments: [{ id: "build", label: "Building", value: 20 }],
+  segments: [{ id: "build", label: "Building", value: 20, tone: "strong" }],
 };
 
 const RECORDED_FILE: PanelFileEdits = {
