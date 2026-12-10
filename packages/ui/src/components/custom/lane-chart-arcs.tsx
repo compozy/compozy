@@ -4,11 +4,8 @@ import { cn } from "../../lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
 import { formatLaneClock, laneAxisCssAt, type LaneAxisBreak } from "./lane-chart-axis";
 import { groupLaneArcs, type LaneArcGroup, type LaneChartArc } from "./lane-chart-arc-groups";
-import {
-  laneChartShortTitle,
-  type LaneChartInspection,
-  type LaneChartLane,
-} from "./lane-chart-lane";
+import type { LaneChartInspection, LaneChartLane } from "./lane-chart-lane";
+import { laneChartShortTitle } from "./lane-chart-model";
 
 export type { LaneChartArc, LaneChartArcKind } from "./lane-chart-arc-groups";
 

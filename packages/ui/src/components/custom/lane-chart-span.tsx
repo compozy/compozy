@@ -3,6 +3,7 @@
 import { cn } from "../../lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
 import { StateGlyph, type StateGlyphState } from "./state-glyph";
+import { LANE_SPAN_SURFACE } from "./lane-chart-model";
 import {
   formatLaneClock,
   laneAxisCssAt,
@@ -33,20 +34,6 @@ export interface LaneChartInspection {
   label: string;
   detail: string;
 }
-
-/**
- * Fill and border of each tone, shared by the bars and the legend swatches so a swatch always
- * reads like its bar. Active work is the strongest neutral fill, done work a clear mid fill, and
- * needs-you an outline with no fill; only the small glyph carries amber or red.
- */
-export const LANE_SPAN_SURFACE: Record<LaneChartSpanTone, string> = {
-  done: "border-line-strong bg-viz-other/50",
-  running: "border-fg-2 bg-viz-bar",
-  waiting:
-    "border-dashed border-line-strong bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0_4px,transparent_4px_8px)]",
-  attention: "border-fg-2 bg-transparent",
-  failed: "border-destructive bg-surface-2",
-};
 
 const LANE_SPAN_INK: Record<LaneChartSpanTone, string> = {
   done: "text-fg-2",
@@ -145,7 +132,12 @@ export function LaneChartSpanBar({
             data-slot="lane-chart-span"
             data-tone={span.tone}
             onClick={() =>
-              onInspect({ id: span.id, laneTitle, label: title, detail: `${detail} · ${timeRange}` })
+              onInspect({
+                id: span.id,
+                laneTitle,
+                label: title,
+                detail: `${detail} · ${timeRange}`,
+              })
             }
             style={box}
             type="button"

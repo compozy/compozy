@@ -12,6 +12,7 @@ import {
   placeOnLaneAxis,
   type LaneAxisBreak,
 } from "./lane-chart-axis";
+import { laneChartShortTitle } from "./lane-chart-model";
 import { LaneChartSpanBar, type LaneChartInspection, type LaneChartSpan } from "./lane-chart-span";
 
 export type { LaneChartInspection, LaneChartSpan, LaneChartSpanTone } from "./lane-chart-span";
@@ -54,11 +55,6 @@ export interface LaneChartLaneRowProps {
   cursorMs: number;
   inspectedId: string | null;
   onInspect: (item: LaneChartInspection) => void;
-}
-
-/** The lane's face name: `shortTitle` when present, else the full title. */
-export function laneChartShortTitle(lane: LaneChartLane): string {
-  return lane.shortTitle?.trim() || lane.title;
 }
 
 /**

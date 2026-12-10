@@ -23,7 +23,8 @@ import {
   type LaneChartLane,
   type LaneChartMark,
 } from "./lane-chart-lane";
-import { LANE_SPAN_SURFACE, type LaneChartSpan, type LaneChartSpanTone } from "./lane-chart-span";
+import { LANE_SPAN_SURFACE } from "./lane-chart-model";
+import type { LaneChartSpan, LaneChartSpanTone } from "./lane-chart-span";
 
 export type { LaneChartArc, LaneChartArcKind, LaneChartMilestone } from "./lane-chart-arcs";
 export type {
