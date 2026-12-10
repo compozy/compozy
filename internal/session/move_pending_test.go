@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"sync"
 	"sync/atomic"
@@ -357,9 +356,10 @@ func TestPendingSessionMoveWriterConfirmation(t *testing.T) {
 		requireMoveOK(t, err)
 		requireMoveEqual(t, store.MoveExporting, replay.Phase)
 		requireMoveEqual(t, int32(2), stopped.Load())
-		var original MoveAdmission
-		requireMoveOK(t, json.Unmarshal([]byte(replay.AdmittedJSON), &original))
-		requireMoveEqual(t, input.Admission, original)
+		// The journal keeps the canonical admission bytes. JSON v2 writes a nil list as [].
+		admitted, _, err := moveJSON(input.Admission)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, string(admitted), replay.AdmittedJSON)
 	})
 }
 
