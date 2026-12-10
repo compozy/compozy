@@ -108960,7 +108960,7 @@
                 }
               }
             },
-            "description": "invalid_command"
+            "description": "invalid_command, or session_not_promptable for a stopped session"
           },
           "403": {
             "content": {
@@ -109000,7 +109000,7 @@
                 }
               }
             },
-            "description": "command_not_agent_scoped"
+            "description": "command_not_agent_scoped or command_agent_mismatch"
           },
           "500": {
             "content": {
