@@ -150,3 +150,14 @@ export function useSessionCommands(
     catalog: query.data,
   };
 }
+
+/** The raw daemon projection, for surfaces that need lane, availability, and revision. */
+export function useSessionCommandCatalog(
+  workspaceId: string,
+  sessionId: string,
+  options: { enabled?: boolean } = {}
+) {
+  return useQuery(
+    sessionCommandsOptions(workspaceId, sessionId, options.enabled, useCurrentComputerId())
+  );
+}

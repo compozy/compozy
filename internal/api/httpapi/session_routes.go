@@ -39,6 +39,7 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	workspaceSessions.GET("/:session_id/goal", handlers.GetSessionGoal)
 	workspaceSessions.POST("/:session_id/goal", handlers.MutateSessionGoal)
 	workspaceSessions.GET("/:session_id/commands", handlers.GetSessionCommands)
+	workspaceSessions.POST("/:session_id/commands/:name/invoke", handlers.InvokeSessionCommand)
 	registerSessionFileRoutes(api, path, handlers)
 	workspaceSessions.POST("/:session_id/soul/refresh", handlers.RefreshSessionSoul)
 	workspaceSessions.GET("/:session_id/health", handlers.GetSessionHealth)

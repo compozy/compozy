@@ -1,9 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Button, FieldError, Spinner } from "@compozy/ui";
 
 import { useCompactSession } from "../hooks/use-compact-session";
+import { useInvokeSessionCommand } from "../hooks/use-invoke-session-command";
 import {
   canCompactNow,
+  canSendCompactionFallback,
   describeCompactionFailure,
   resolveCompactionCommand,
 } from "../lib/session-compaction";
@@ -15,17 +17,22 @@ interface SessionContextCompactViewProps {
   disabled: boolean;
   /** The inline sentence for the last refused or failed request. */
   error: string | null;
+  label: string;
   onCompact: () => void;
   /** The request is in flight. */
   pending: boolean;
+  /** The accepted receipt; a fallback says "Sent (not advertised)". */
+  receipt?: string;
 }
 
 /** The Compact now button and its inline refusal, as one action row of the context rail. */
 function SessionContextCompactView({
   disabled,
   error,
+  label,
   onCompact,
   pending,
+  receipt,
 }: SessionContextCompactViewProps) {
   return (
     <div className="flex flex-col items-start gap-1.5">
@@ -39,8 +46,16 @@ function SessionContextCompactView({
         variant="secondary"
       >
         {pending ? <Spinner aria-hidden="true" className="size-3" /> : null}
-        Compact now
+        {label}
       </Button>
+      {receipt ? (
+        <span
+          className="text-small-body text-muted-foreground"
+          data-testid="session-context-compact-receipt"
+        >
+          {receipt}
+        </span>
+      ) : null}
       {error ? <FieldError data-testid="session-context-compact-error">{error}</FieldError> : null}
     </div>
   );
@@ -65,6 +80,7 @@ function SessionContextCompactControl({
     <SessionContextCompactView
       disabled={!canCompactNow(session)}
       error={error ? describeCompactionFailure(error) : null}
+      label="Compact now"
       onCompact={() => mutate()}
       pending={isPending}
     />
@@ -72,14 +88,58 @@ function SessionContextCompactControl({
 }
 
 /**
- * Asks the agent to compact its own context. Offered only when the session
- * advertises a compaction command and has a workspace to address the request
- * to; it is the agent's command, so nothing here decides what compaction means.
+ * The advertised fallback: the agent never announced `compact`/`compress`, so
+ * the operator explicitly sends `/compact` as an unadvertised command. The
+ * receipt says "Sent (not advertised)" because acceptance is not compaction.
+ */
+function SessionContextCompactFallback({
+  session,
+  workspaceId,
+}: {
+  session: SessionPayload;
+  workspaceId: string;
+}) {
+  const invoke = useInvokeSessionCommand(workspaceId, session.id);
+  const [receipt, setReceipt] = useState<string>();
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <SessionContextCompactView
+      disabled={!canSendCompactionFallback(session)}
+      error={error}
+      label="Send /compact anyway"
+      onCompact={() => {
+        setError(null);
+        invoke.mutate(
+          {
+            name: "compact",
+            request: { args: "", allow_unadvertised: true },
+          },
+          {
+            onSuccess: result => {
+              setReceipt(result.advertised ? "Accepted" : "Sent (not advertised)");
+            },
+            onError: failure => setError(failure.message),
+          }
+        );
+      }}
+      pending={invoke.isPending}
+      receipt={receipt}
+    />
+  );
+}
+
+/**
+ * Asks the agent to compact its own context. An advertised command goes through
+ * the dedicated compaction path; without one the operator may still send the
+ * literal, marked as not advertised. Nothing here decides what compaction means.
  */
 export function SessionContextCompactAction({ session }: { session: SessionPayload }) {
   const workspaceId = session.workspace_id?.trim();
-  if (!workspaceId || resolveCompactionCommand(session.available_commands) === null) return null;
-  return (
+  if (!workspaceId) return null;
+  return resolveCompactionCommand(session.available_commands) === null ? (
+    <SessionContextCompactFallback key={session.id} session={session} workspaceId={workspaceId} />
+  ) : (
     <SessionContextCompactControl key={session.id} session={session} workspaceId={workspaceId} />
   );
 }

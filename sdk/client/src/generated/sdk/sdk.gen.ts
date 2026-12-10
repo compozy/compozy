@@ -899,6 +899,9 @@ import type {
   InvokeCmdPaletteCommandData,
   InvokeCmdPaletteCommandErrors,
   InvokeCmdPaletteCommandResponses,
+  InvokeSessionCommandData,
+  InvokeSessionCommandErrors,
+  InvokeSessionCommandResponses,
   InvokeToolData,
   InvokeToolErrors,
   InvokeToolResponses,
@@ -9865,6 +9868,33 @@ export class sessions extends HeyApiClient {
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/commands",
       ...options,
+    });
+  }
+
+  /**
+   * Invoke one advertised agent command in a session
+   */
+  public invokeSessionCommand<ThrowOnError extends boolean = true>(
+    options: Options<InvokeSessionCommandData, ThrowOnError>
+  ): RequestResult<
+    InvokeSessionCommandResponses,
+    InvokeSessionCommandErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      InvokeSessionCommandResponses,
+      InvokeSessionCommandErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/commands/{name}/invoke",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 

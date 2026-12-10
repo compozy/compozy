@@ -219,7 +219,12 @@ export function SessionWindowContent({
 }) {
   const { computerId, onOpenWorktreeContext, onResolveMissingWorktree } =
     useSessionWindowWorktreeDialogs();
-  const { derive, sideChat } = useSessionWindowDerivedSessions({ windowId, session, workspaceId });
+  const { derive, sideChat, submitInterceptor } = useSessionWindowDerivedSessions({
+    windowId,
+    session,
+    workspaceId,
+    agentName,
+  });
   const page = useSessionWindowController({
     windowId,
     sessionId,
@@ -244,6 +249,8 @@ export function SessionWindowContent({
     clearDialog,
     commandCatalog,
     commandCatalogStatus,
+    sessionCommandCatalog,
+    sessionCommandCatalogLoading,
     refreshCommandCatalog,
     promptRuntimeSnapshot,
     worktreeBinding,
@@ -302,6 +309,8 @@ export function SessionWindowContent({
                     },
                     context: sessionContext.context,
                     session,
+                    commands: sessionCommandCatalog,
+                    commandsLoading: sessionCommandCatalogLoading,
                     onOpenSubagent: openSubagent,
                     turns: sessionUsageTurns.data,
                     turnsUnavailable: sessionUsageTurns.isError,
@@ -397,7 +406,7 @@ export function SessionWindowContent({
                             environmentControl.current?.openFork();
                             return true;
                           }}
-                          submitInterceptor={sideChat.submitInterceptor}
+                          submitInterceptor={submitInterceptor}
                           promptImageCapability={promptImageCapability}
                           promptEmbeddedContextCapability={promptEmbeddedContextCapability}
                           subagentNavigation={{

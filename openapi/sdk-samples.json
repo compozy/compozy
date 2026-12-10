@@ -2080,6 +2080,13 @@
             "resource": "cmdPalette",
             "app_access": "denied"
         },
+        "invokeSessionCommand": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.invokeSessionCommand({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\", \"name\": \"name\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.InvokeSessionCommand(ctx, client.InvokeSessionCommandParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\", Name: \"name\"}, client.SessionCommandInvokeRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "denied"
+        },
         "invokeTool": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.tools.invokeTool({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.InvokeTool(ctx, client.InvokeToolParams{ID: \"id\"}, client.ToolInvokeRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",

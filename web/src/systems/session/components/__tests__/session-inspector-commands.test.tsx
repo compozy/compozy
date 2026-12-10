@@ -1,0 +1,150 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { expectFetchRequest, mockJsonResponse } from "@/test/fetch-test-utils";
+
+import { deriveSourceSessionFixture } from "../../mocks/derive-fixtures";
+import type { SessionCommandsResponse, SessionPayload } from "../../types";
+import { SessionInspector } from "../session-inspector";
+
+const session: SessionPayload = {
+  ...deriveSourceSessionFixture,
+  workspace_id: "ws_alpha",
+  available_commands: [{ name: "compact", description: "Compact the conversation" }],
+};
+
+function catalog(commands: SessionCommandsResponse["commands"]): SessionCommandsResponse {
+  return { commands, revision: "rev-0123456789abcdef" };
+}
+
+function renderInspector(commands: SessionCommandsResponse) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <SessionInspector session={session} commands={commands} />
+    </QueryClientProvider>
+  );
+}
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn());
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("SessionInspector commands", () => {
+  it("lists the daemon catalog with lane, availability, reason, and revision", () => {
+    renderInspector(
+      catalog([
+        {
+          id: "builtin:worktree",
+          canonical_token: "/worktree",
+          display_name: "/worktree",
+          description: "Create a worktree",
+          lane: "builtin",
+          source: { kind: "builtin", scope: "session" },
+          placements: ["standalone"],
+          available: false,
+          unavailable_reason: "Wait for the current turn to finish.",
+        },
+        {
+          id: "agent:compact",
+          canonical_token: "/compact",
+          display_name: "/compact",
+          description: "Compact the conversation",
+          lane: "agent",
+          source: { kind: "acp", scope: "session" },
+          placements: ["standalone"],
+          available: true,
+        },
+      ])
+    );
+
+    expect(screen.getByTestId("session-inspector-command-/worktree")).toHaveTextContent(
+      "Wait for the current turn to finish."
+    );
+    expect(screen.getByTestId("session-inspector-command-/compact")).toHaveTextContent(
+      "Compact the conversation"
+    );
+    expect(screen.queryByRole("button", { name: "Run" })).toBeInTheDocument();
+    expect(screen.getByTestId("session-inspector-commands")).toHaveTextContent(
+      "Catalog revision rev-01234567"
+    );
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it("runs an agent command and shows the accepted receipt", async () => {
+    mockJsonResponse(
+      {
+        session_id: session.id,
+        turn_id: "turn-9",
+        kind: "agent_command",
+        resolved_command: "compact",
+        advertised: true,
+        status: "accepted",
+      },
+      { status: 202 }
+    );
+    renderInspector(
+      catalog([
+        {
+          id: "agent:compact",
+          canonical_token: "/compact",
+          display_name: "/compact",
+          description: "Compact the conversation",
+          lane: "agent",
+          source: { kind: "acp", scope: "session" },
+          placements: ["standalone"],
+          available: true,
+        },
+      ])
+    );
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Run" }));
+
+    await expectFetchRequest({
+      body: { args: "", expected_catalog_revision: "rev-0123456789abcdef" },
+      method: "POST",
+      path: `/api/workspaces/ws_alpha/sessions/${session.id}/commands/compact/invoke`,
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("session-command-receipt")).toHaveTextContent(
+        "Accepted · turn turn-9"
+      )
+    );
+  });
+
+  it("states a daemon refusal without an optimistic receipt", async () => {
+    mockJsonResponse(
+      { code: "command_not_advertised", error: "session: command is not advertised" },
+      { status: 409 }
+    );
+    renderInspector(
+      catalog([
+        {
+          id: "agent:deploy",
+          canonical_token: "/deploy",
+          display_name: "/deploy",
+          description: "Deploy",
+          lane: "agent",
+          source: { kind: "acp", scope: "session" },
+          placements: ["standalone"],
+          available: true,
+        },
+      ])
+    );
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Run" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("session-command-error")).toHaveTextContent(
+        "command is not advertised"
+      )
+    );
+    expect(screen.queryByTestId("session-command-receipt")).not.toBeInTheDocument();
+  });
+});

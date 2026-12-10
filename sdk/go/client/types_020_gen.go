@@ -119,6 +119,26 @@ type SessionChildrenPayload struct {
 	Done     int `json:"done"`
 }
 
+// SessionCommandInvokeRequest is a daemon API value.
+type SessionCommandInvokeRequest struct {
+	Args                    string `json:"args,omitempty"`
+	AllowUnadvertised       bool   `json:"allow_unadvertised,omitempty"`
+	ExpectedCatalogRevision string `json:"expected_catalog_revision,omitempty"`
+	MessageID               string `json:"message_id,omitempty"`
+	IdempotencyKey          string `json:"idempotency_key,omitempty"`
+}
+
+// SessionCommandInvokeResponse is a daemon API value.
+type SessionCommandInvokeResponse struct {
+	SessionID       string `json:"session_id"`
+	TurnID          string `json:"turn_id"`
+	Kind            string `json:"kind"`
+	ResolvedCommand string `json:"resolved_command"`
+	Advertised      bool   `json:"advertised"`
+	Status          string `json:"status"`
+	Replayed        bool   `json:"replayed,omitempty"`
+}
+
 // SessionCommandPayload is a daemon API value.
 type SessionCommandPayload struct {
 	ID                string               `json:"id"`
@@ -428,21 +448,3 @@ type SessionFailureHealthPayload struct {
 	CrashBundlePath string      `json:"crash_bundle_path,omitempty"`
 	UpdatedAt       time.Time   `json:"updated_at"`
 }
-
-// SessionFailurePayload is a daemon API value.
-type SessionFailurePayload struct {
-	Kind            FailureKind       `json:"kind"`
-	ReasonCode      FailureReasonCode `json:"reason_code,omitempty"`
-	Summary         string            `json:"summary,omitempty"`
-	CrashBundlePath string            `json:"crash_bundle_path,omitempty"`
-}
-
-// SessionFileEntryPayload is a daemon API value.
-type SessionFileEntryPayload struct {
-	Path string          `json:"path"`
-	Name string          `json:"name"`
-	Kind SessionFileKind `json:"kind"`
-}
-
-// SessionFileKind is a daemon API value.
-type SessionFileKind string

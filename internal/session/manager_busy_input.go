@@ -252,6 +252,9 @@ func (m *Manager) submitBusyPreparedPrompt(
 	req promptRequest,
 	preparation sendPromptPreparation,
 ) (SendPromptResult, error) {
+	if req.rejectIfBusy {
+		return SendPromptResult{}, ErrPromptInProgress
+	}
 	if preparation.rejectIfBusy {
 		return goalDraftBusyResult(), nil
 	}

@@ -20,6 +20,12 @@ type CompactionRequestResult struct {
 	Command   string
 }
 
+// CompactionRequestOpts carries the durable admission identity of one compaction.
+type CompactionRequestOpts struct {
+	MessageID      string
+	IdempotencyKey string
+}
+
 const sessionCompactionRequestedEvent = "session.compaction.requested"
 
 type compactionRequestedByKey struct{}
@@ -41,6 +47,16 @@ func WithOperatorCompaction(ctx context.Context) context.Context {
 func (m *Manager) RequestCompaction(
 	ctx context.Context,
 	sessionID string,
+) (CompactionRequestResult, <-chan acp.AgentEvent, error) {
+	return m.RequestCompactionWithOpts(ctx, sessionID, CompactionRequestOpts{})
+}
+
+// RequestCompactionWithOpts admits the advertised native command with an optional
+// durable identity, so a retried command invoke replays the same turn.
+func (m *Manager) RequestCompactionWithOpts(
+	ctx context.Context,
+	sessionID string,
+	opts CompactionRequestOpts,
 ) (CompactionRequestResult, <-chan acp.AgentEvent, error) {
 	if ctx == nil {
 		return CompactionRequestResult{}, nil, errors.New("session: prompt context is required")
@@ -80,10 +96,34 @@ func (m *Manager) RequestCompaction(
 		return CompactionRequestResult{}, nil, err
 	}
 	req.resumeStopped = false
+	req.rejectIfBusy = true
+	req.messageID = strings.TrimSpace(opts.MessageID)
+	req.idempotencyKey = strings.TrimSpace(opts.IdempotencyKey)
+	if err := req.validatePromptAdmissionIdentity(); err != nil {
+		return CompactionRequestResult{}, nil, err
+	}
 	if operator, ok := ctx.Value(operatorCompactionKey{}).(bool); ok && operator {
 		req.humanIngress = true
 	} else {
 		m.attachDaemonLocalBudgetAdmission(ctx, &req)
+	}
+	if req.hasPromptAdmissionIdentity() {
+		result, err := m.submitAdmittedPromptByTarget(ctx, sendPromptPreparation{
+			request: req,
+			mode:    BusyInputModeSteer,
+		})
+		if err != nil {
+			return CompactionRequestResult{}, nil, err
+		}
+		turnID := strings.TrimSpace(result.NewTurnID)
+		if turnID == "" {
+			turnID = req.turnID
+		}
+		return CompactionRequestResult{
+			SessionID: target,
+			PromptID:  turnID,
+			Command:   command,
+		}, result.Events, nil
 	}
 	events, err := m.submitPromptRequest(ctx, req)
 	if err != nil {

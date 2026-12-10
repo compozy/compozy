@@ -7218,3 +7218,14 @@ Owner: [#1887](https://github.com/compozy/compozy/issues/1887).
   `compozy computer rename local`; peers and the hosted browser read the Cloud name. The official
   `computers.md` reference, the controller, remote-host, and account security docs, the glossary
   Device entry, `RT-computers-rename`, and a release-note fragment describe the behavior.
+
+## Session ACP command invocation — 2026-12-09
+
+Owner: branch `spec/acp-commands`.
+
+- **CLI / HTTP / UDS:** new `POST /api/workspaces/{workspace_id}/sessions/{session_id}/commands/{name}/invoke` on HTTP and UDS returns a 202 `{session_id, turn_id, kind, resolved_command, advertised, status, replayed?}` receipt. New error codes: `invalid_command`, `command_not_agent_scoped`, `command_unavailable`, `command_not_advertised`, `catalog_revision_mismatch`, `command_rewritten`, `command_agent_mismatch`, plus existing `session_busy` and `session_not_promptable`. The route is app-access denied: only authenticated human operator ingress is accepted. Existing `GET /commands`, `/prompt`, and `/compact` keep their shapes.
+- **Native tools / config:** no native tool ID or config key changes; the Web, HTTP, and UDS surface carries the command receipt. Builtins (`/side`, `/goal`, `/worktree`, `/run`) and skills never reach the new endpoint.
+- **Runtime semantics:** the received command is forced to ACP `agent_command` delivery (no system prompt or sections, including the first turn). The command path uses reject-if-busy instead of the /prompt steer default and refuses a stopped session without auto-resume. Advertised `compact`/`compress` route through `RequestCompaction` with operator provenance; an unadvertised compaction is sent only with `allow_unadvertised=true` and never fabricates `compaction_unsupported`. A pre-submit hook that rewrites the text returns `command_rewritten`; a denying hook still blocks.
+- **Idempotency:** `message_id` and `idempotency_key` must be provided together and reuse the durable prompt admission store; a replay returns the same turn with `replayed: true`. `expected_catalog_revision` guards a stale catalog read.
+- **Web:** the session inspector lists the daemon command catalog with lane, availability, reason, and revision, and can run agent commands; it shows a typed accepted receipt. The context rail offers Compact now when advertised and Send /compact anyway (receipt "Sent (not advertised)") when not. The composer claims whole-message `@agent:"command args"`, suppresses the mention picker, and rejects a different agent with `command_agent_mismatch`.
+- **Docs / QA:** update `ET-session-compact-now`, `ET-session-command-catalog-parity`, and journey `J-use-session-slash-commands`. Automated owners: `internal/command/lookup_test.go`, `internal/session/agent_command*_test.go`, `internal/api/core/session_command_invoke_test.go`, the session adapter suite, and the mention-model parser suite.

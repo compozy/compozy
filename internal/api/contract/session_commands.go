@@ -38,3 +38,23 @@ type SessionSkillInvocationPayload struct {
 	Start     int                  `json:"start"`
 	End       int                  `json:"end"`
 }
+
+// SessionCommandInvokeRequest carries one operator command invocation.
+type SessionCommandInvokeRequest struct {
+	Args                    string `json:"args,omitempty"`
+	AllowUnadvertised       bool   `json:"allow_unadvertised,omitempty"`
+	ExpectedCatalogRevision string `json:"expected_catalog_revision,omitempty"`
+	MessageID               string `json:"message_id,omitempty"`
+	IdempotencyKey          string `json:"idempotency_key,omitempty"`
+}
+
+// SessionCommandInvokeResponse is the typed receipt for one accepted command.
+type SessionCommandInvokeResponse struct {
+	SessionID       string `json:"session_id"`
+	TurnID          string `json:"turn_id"`
+	Kind            string `json:"kind"`
+	ResolvedCommand string `json:"resolved_command"`
+	Advertised      bool   `json:"advertised"`
+	Status          string `json:"status"`
+	Replayed        bool   `json:"replayed,omitempty"`
+}

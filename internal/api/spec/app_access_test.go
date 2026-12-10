@@ -512,6 +512,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"inspectWorktree",
 			"installExtension",
 			"invokeCmdPaletteCommand",
+			"invokeSessionCommand",
 			"invokeTool",
 			"listAgentHeartbeatHistory",
 			"listAgentSoulHistory",

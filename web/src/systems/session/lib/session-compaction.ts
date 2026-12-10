@@ -47,6 +47,15 @@ export function canCompactNow(session: SessionPayload): boolean {
   );
 }
 
+/**
+ * The literal fallback is admissible whenever the session can take a turn, even
+ * though the agent never announced a compaction command. The endpoint still owns
+ * the verdict and reports the send as "not advertised".
+ */
+export function canSendCompactionFallback(session: SessionPayload): boolean {
+  return session.state === "active" && !hasActivePrompt(session);
+}
+
 /** The inline sentence for a failed request: the daemon's message for a refusal, otherwise a generic line. */
 export function describeCompactionFailure(error: unknown): string {
   if (

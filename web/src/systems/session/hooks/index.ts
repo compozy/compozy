@@ -135,6 +135,11 @@ export {
   type SessionPromptActionParams,
 } from "./use-session-prompt-actions";
 export { useCompactSession } from "./use-compact-session";
+export { useAgentCommandInterceptor } from "./use-agent-command-interceptor";
+export {
+  useInvokeSessionCommand,
+  type InvokeSessionCommandVariables,
+} from "./use-invoke-session-command";
 export { useSessionRewind, type SessionRewindVariables } from "./use-session-rewind";
 export {
   useSessionLifecycleActions,
@@ -166,6 +171,7 @@ export { useSteerProvenance } from "./use-steer-provenance";
 export { useSessionTurnOutcomes } from "./use-session-turn-outcomes";
 export { useSessionGoalHeader } from "./use-session-goal-header";
 export { findSessionCommand } from "./use-session-commands";
+export { useSessionCommandCatalog } from "./use-session-commands";
 export { useSessionFirstPrompt } from "./use-session-first-prompt";
 export { useSessionPromptStaging } from "./use-session-prompt-staging";
 export type { SessionPromptStaging } from "./use-session-prompt-staging";

@@ -14,7 +14,9 @@ import {
   detectMentionTrigger,
   emphasizeMatch,
   fileMentionItem,
+  isAgentCommandPrefix,
   mentionDirectiveFormatter,
+  parseAgentCommandMessage,
   parseMentionDirectiveId,
   pathMentionToken,
   sessionMentionItem,
@@ -54,6 +56,44 @@ describe("detectMentionTrigger", () => {
     ["plain text", 10],
   ])("Should stay closed for %j", (text, cursor) => {
     expect(detectMentionTrigger(text, cursor)).toBeNull();
+  });
+});
+
+describe("agent command syntax", () => {
+  it.each([
+    ['@opencode:"compact"', { agent: "opencode", name: "compact", args: "" }],
+    [
+      '@opencode:"compact keep decisions"',
+      { agent: "opencode", name: "compact", args: "keep decisions" },
+    ],
+    ['  @coder_2:"deploy --force"  ', { agent: "coder_2", name: "deploy", args: "--force" }],
+  ])("Should parse %j as one whole-message command", (text, expected) => {
+    expect(parseAgentCommandMessage(text)).toEqual(expected);
+  });
+
+  it.each([
+    ['@opencode:"compact" trailing', "trailing text"],
+    ['@opencode:"compact', "unterminated quote"],
+    ['@opencode:"compact\nsecond"', "newline"],
+    ["@opencode:compact", "missing quotes"],
+    ['@OpenCode:"compact"', "non-canonical slug"],
+    ['@opencode:""', "empty body"],
+    ['@opencode:"Compact"', "non-canonical command"],
+    ['@opencode:"a b" and more', "trailing text after args"],
+  ])("Should leave %j as prompt text (%s)", text => {
+    expect(parseAgentCommandMessage(text)).toBeNull();
+  });
+
+  it("Should suppress the picker once the command prefix is complete", () => {
+    const text = '@opencode:"compact';
+    expect(isAgentCommandPrefix(text, 0)).toBe(true);
+    expect(detectMentionTrigger(text, text.length)).toBeNull();
+  });
+
+  it("Should keep the picker for an ordinary agent mention prefix", () => {
+    const text = "@open";
+    expect(isAgentCommandPrefix(text, 0)).toBe(false);
+    expect(detectMentionTrigger(text, text.length)).toEqual({ offset: 0, query: "open" });
   });
 });
 
