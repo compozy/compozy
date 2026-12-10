@@ -7,7 +7,13 @@ export function SessionSurfaceScopeProvider({
   sessionId,
   workspaceId,
   children,
-}: SessionSurfaceScope & { children: ReactNode }) {
-  const value = useMemo(() => ({ sessionId, workspaceId }), [sessionId, workspaceId]);
+}: Omit<SessionSurfaceScope, "workspaceId"> & {
+  workspaceId?: string | null;
+  children: ReactNode;
+}) {
+  const value = useMemo(
+    () => ({ sessionId, workspaceId: workspaceId ?? "" }),
+    [sessionId, workspaceId]
+  );
   return <SurfaceScopeContext value={value}>{children}</SurfaceScopeContext>;
 }

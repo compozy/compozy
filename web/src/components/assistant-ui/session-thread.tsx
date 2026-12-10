@@ -319,7 +319,7 @@ export function SessionThread({
     <SubagentNavigationContext value={subagentNavigation}>
       <SubagentOriginContext value={subagentOrigin}>
         <SessionSubagentsProvider workspaceId={workspaceId ?? ""} sessionId={sessionId}>
-          <SessionSurfaceScopeProvider sessionId={sessionId} workspaceId={workspaceId ?? ""}>
+          <SessionSurfaceScopeProvider sessionId={sessionId} workspaceId={workspaceId}>
             {content}
           </SessionSurfaceScopeProvider>
         </SessionSubagentsProvider>
