@@ -66,6 +66,13 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDSessionUnlink.String(),
 			toolspkg.ToolIDSessionReparent.String(),
 			toolspkg.ToolIDSessionMoveToProfile.String(),
+			toolspkg.ToolIDSessionComputerMoveStart.String(),
+			toolspkg.ToolIDSessionComputerMoveStatus.String(),
+			toolspkg.ToolIDSessionComputerMoveReleaseCheckout.String(),
+			toolspkg.ToolIDSessionComputerMoveCancel.String(),
+			toolspkg.ToolIDSessionComputerMovePropose.String(),
+			toolspkg.ToolIDSessionComputerMoveConfirm.String(),
+
 			toolspkg.ToolIDSessionFolderList.String(),
 			toolspkg.ToolIDSessionFolderCreate.String(),
 			toolspkg.ToolIDSessionFolderRename.String(),

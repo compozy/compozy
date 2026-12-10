@@ -26,6 +26,10 @@ const successorSessionIDKey = "successor_session_id"
 func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 	message = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(message))
 	payload := contract.ErrorPayload{Error: message}
+	if code := session.MoveErrorCode(err); code != "" {
+		payload.Code = code
+		return payload
+	}
 	if replaced, ok := errors.AsType[*store.SessionReplacedError](err); ok {
 		payload.Code = "session_replaced"
 		payload.Details = map[string]string{successorSessionIDKey: replaced.SuccessorID}
@@ -83,17 +87,7 @@ func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 	if code := IngressErrorCode(err); code != "" {
 		payload.Code = code
 	}
-	if code := WorktreeErrorCode(err); code != "" {
-		payload.Code = code
-	}
-	enrichWorktreeError(&payload, err)
-	if code := SessionProfileMoveErrorCode(err); code != "" {
-		payload.Code = code
-	}
-	if reason, ok := errors.AsType[*looppkg.ReasonError](err); ok {
-		payload.Code = string(reason.Code)
-		payload.Details = lifecycleReasonDetails(reason.Meta)
-	}
+	enrichRelatedOperationErrors(&payload, err)
 	enrichProviderEnabledError(&payload, err)
 	payload.Diagnostic = errorDiagnosticItem(message, err)
 	enrichSessionInputError(&payload, err)
@@ -117,6 +111,20 @@ func enrichSessionLifecycleError(payload *contract.ErrorPayload, err error) {
 }
 
 // enrichDerivedError names derive refusals; side refusals also carry their fixed message.
+func enrichRelatedOperationErrors(payload *contract.ErrorPayload, err error) {
+	if code := WorktreeErrorCode(err); code != "" {
+		payload.Code = code
+	}
+	enrichWorktreeError(payload, err)
+	if code := SessionProfileMoveErrorCode(err); code != "" {
+		payload.Code = code
+	}
+	if reason, ok := errors.AsType[*looppkg.ReasonError](err); ok {
+		payload.Code = string(reason.Code)
+		payload.Details = lifecycleReasonDetails(reason.Meta)
+	}
+}
+
 func enrichDerivedError(payload *contract.ErrorPayload, err error) {
 	if code := DeriveErrorCode(err); code != "" {
 		payload.Code = code

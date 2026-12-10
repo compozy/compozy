@@ -154,7 +154,7 @@ func pickQueueState(status string) string {
 	case "canceled":
 		return "cancelled" //nolint:misspell // projected wire enum
 	default:
-		return "failed"
+		return pickStateFailed
 	}
 }
 
@@ -165,6 +165,7 @@ const (
 	instanceStateActive    = "active"
 	pickActorAutoAccept    = "auto_accept"
 	pickActorOperator      = "operator"
+	pickStateFailed        = "failed"
 	inputStatusQueued      = "queued"
 	autoAcceptStatusNone   = "none"
 )

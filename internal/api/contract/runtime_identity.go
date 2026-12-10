@@ -5,6 +5,7 @@ import "time"
 // RuntimeIdentityPayload is the bounded daemon identity used by local liveness clients.
 type RuntimeIdentityPayload struct {
 	SchemaVersion string                `json:"schema_version"`
+	Capabilities  []string              `json:"capabilities,omitempty"`
 	Daemon        DaemonIdentityPayload `json:"daemon"`
 }
 

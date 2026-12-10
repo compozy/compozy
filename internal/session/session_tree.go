@@ -88,6 +88,11 @@ func (m *Manager) ArchiveWithChildren(
 		return nil, errors.New("session: archive context is required")
 	}
 	sessionID = strings.TrimSpace(sessionID)
+	ctx, releaseMove, err := m.guardMove(ctx, sessionID, moveWrite)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
 	treeStore, err := m.sessionTreeStore()
 	if err != nil {
 		return nil, err
@@ -144,6 +149,7 @@ func (m *Manager) ArchiveWithChildren(
 	}
 	// The archive is committed, so a failed watch release does not fail it.
 	for _, member := range slices.Concat([]*Info{tree.Root}, tree.Descendants) {
+		m.recordExpiredMoveRequest(ctx, member)
 		if err := m.releaseArchivedSessionWatches(ctx, member.ID); err != nil {
 			m.logger.Warn("session: release watches of archived member", "session_id", member.ID, "error", err)
 		}
@@ -231,6 +237,11 @@ func (m *Manager) deleteWithChildren(
 	if err != nil {
 		return nil, err
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, sessionID, moveDelete)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
 	treeStore, err := m.sessionTreeStore()
 	if err != nil {
 		return nil, err
@@ -366,15 +377,10 @@ func (m *Manager) stopDeleteTree(
 			if _, active := m.Get(id); !active {
 				continue
 			}
-			stopCtx, unlock, err := m.lockUnreplacedSession(ctx, id)
+			err := m.stopUnreplacedDeleteTreeSession(ctx, id)
 			if _, replaced := errors.AsType[*store.SessionReplacedError](err); replaced && id != sessionID {
 				continue
 			}
-			if err != nil {
-				return stopAccepted, err
-			}
-			err = m.stopWithDeleteReceipt(stopCtx, id, CauseUserRequested, "session deleted")
-			unlock()
 			if errors.Is(err, ErrSessionNotFound) {
 				continue
 			}
@@ -401,6 +407,20 @@ func (m *Manager) stopDeleteTree(
 		}
 	}
 	return stopAccepted, fmt.Errorf("session: delete %q: the session tree kept growing", sessionID)
+}
+
+func (m *Manager) stopUnreplacedDeleteTreeSession(ctx context.Context, id string) error {
+	ctx, releaseMove, err := m.guardMove(ctx, id, moveDelete)
+	if err != nil {
+		return err
+	}
+	defer releaseMove()
+	ctx, unlock, err := m.lockUnreplacedSession(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return m.stopWithDeleteReceipt(ctx, id, CauseUserRequested, "session deleted")
 }
 
 func readDeleteTreeDescendants(

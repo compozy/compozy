@@ -98,6 +98,10 @@ func splitComputerInput(req CallRequest) (CallRequest, error) {
 			http.StatusForbidden,
 		)
 	}
+	// For the local proposal tool, computer is a suggestion in the card input.
+	if req.ToolID == ToolIDSessionComputerMovePropose {
+		return req, nil
+	}
 	raw, ok := args[computerArgument]
 	if !ok {
 		return req, nil

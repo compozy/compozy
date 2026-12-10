@@ -3475,6 +3475,415 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/session-moves": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List session moves without driving them */
+    get: operations["listComputerMoves"];
+    put?: never;
+    /** Start a session move to another computer */
+    post: operations["startComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/add-project": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, settings:write, files:write */
+    post: operations["addPeerComputerMoveProject"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/check-target": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, files:write */
+    post: operations["checkComputerMoveTarget"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/inspect": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate */
+    post: operations["inspectComputerMoveSource"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/list-open": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Computer move peer operation. Required scopes: sessions:operate */
+    get: operations["listPeerComputerMoves"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/requests/{request_id}/dismiss": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate */
+    post: operations["dismissPeerComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Computer move peer operation. Required scopes: sessions:operate */
+    get: operations["getPeerComputerMove"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/abort": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, files:write */
+    post: operations["abortPeerComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/activate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, files:write */
+    post: operations["activatePeerComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/admit": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write */
+    post: operations["admitPeerComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/chain-location": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Computer move peer operation. Required scopes: sessions:operate */
+    get: operations["getPeerComputerMoveChainLocation"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/complete": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, files:write */
+    post: operations["completePeerComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/decide": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write */
+    post: operations["decidePeerComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/export": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, files:write */
+    post: operations["exportPeerComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/payload": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Computer move peer operation. Required scopes: sessions:operate, files:read */
+    get: operations["getPeerComputerMovePayload"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/prepare": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, files:write */
+    post: operations["preparePeerComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/progress": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate */
+    post: operations["reportPeerComputerMoveProgress"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/peer/{move_id}/reconfirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Computer move peer operation. Required scopes: sessions:operate, terminal:operate, files:write */
+    post: operations["reconfirmPeerComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/preflight": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Inspect a session and its move targets */
+    post: operations["preflightComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/requests/{request_id}/dismiss": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Dismiss an agent move proposal */
+    post: operations["dismissComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/resolve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Resolve the current location of a moved session */
+    get: operations["resolveComputerMoveChain"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/{move_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read a computer move without driving it */
+    get: operations["getComputerMove"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/{move_id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancel a session move before commitment */
+    post: operations["cancelComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-moves/{move_id}/confirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confirm a changed writer list */
+    post: operations["confirmComputerMove"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sessions": {
     parameters: {
       query?: never;
@@ -3828,6 +4237,40 @@ export interface paths {
     put?: never;
     /** Refresh a session pull request */
     post: operations["refreshSessionPullRequest"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/release-checkout": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Release a retained worktree after review */
+    post: operations["releaseCheckout"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/{session_id}/release-checkout/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Preview release of a retained worktree */
+    get: operations["previewReleaseCheckout"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -8804,6 +9247,19 @@ export interface components {
       name?: string;
       ref: string;
     };
+    AddProjectRequest: {
+      controller_computer_id: string;
+      origin_url: string;
+      profile_id?: string;
+      protocol: string;
+      repository_key: string;
+    };
+    AdmitRequest: {
+      admission: components["schemas"]["MoveAdmission"];
+      controller_computer_id: string;
+      protocol: string;
+      source: components["schemas"]["MoveIdentity"];
+    };
     AdoptWorktreeRequest: {
       path: string;
     };
@@ -10028,6 +10484,9 @@ export interface components {
         | "after_turn"
         | "interrupt_fallback";
     };
+    CancelComputerMoveResponse: {
+      phase: string;
+    };
     CancelWorktreeExitActionRequest: {
       op_id: string;
     };
@@ -10035,6 +10494,9 @@ export interface components {
       category?: string;
       keywords?: string[];
       use_when?: string;
+    };
+    ChainLocation: {
+      next?: components["schemas"]["ComputerMoveParty"] | null;
     };
     Change: {
       approval?: components["schemas"]["ApprovalResult"] | null;
@@ -10140,6 +10602,23 @@ export interface components {
       allow_writes?: string[];
       max_tool_calls?: number | null;
       max_write_calls?: number | null;
+    };
+    CheckTargetRequest: {
+      account_id: string;
+      branch: string;
+      chain_root?: components["schemas"]["MoveIdentity"];
+      controller_computer_id: string;
+      head?: string;
+      known_candidates: string[];
+      move_id: string;
+      origin_url?: string;
+      profile_id: string;
+      protocol: string;
+      repository_key: string;
+      session: components["schemas"]["MoveSessionSummary"];
+      source: components["schemas"]["MoveIdentity"];
+      source_signing_kid: string;
+      target: components["schemas"]["MoveComputer"];
     };
     Chip: {
       count?: number | null;
@@ -10326,6 +10805,16 @@ export interface components {
       required: boolean;
       type: string;
     };
+    CompleteRequest: {
+      /** Format: int64 */
+      attempt: number;
+      computer_id: string;
+      controller_computer_id: string;
+      move_id: string;
+      prepared_receipt_digest: string;
+      protocol: string;
+      session_id: string;
+    };
     Computer: {
       account_id: string;
       /** Format: date-time */
@@ -10372,6 +10861,227 @@ export interface components {
     ComputerListResponse: {
       computers: components["schemas"]["Computer"][];
       local: components["schemas"]["LocalComputer"];
+    };
+    ComputerMoveBranch: {
+      name: string;
+      state: string;
+      target_name: string;
+    };
+    ComputerMoveCapture: {
+      branch: string;
+      /** Format: int64 */
+      estimated_bytes: number;
+      /** Format: int64 */
+      ignored_bytes: number;
+      ignored_bytes_partial: boolean;
+      ignored_entries: number;
+      ignored_regenerable_present: string[];
+      runs_in_workspace_root: boolean;
+      staged_files: number;
+      unpushed_commits: number;
+      unstaged_files: number;
+    };
+    ComputerMoveErrorPayload: {
+      code: string;
+      message: string;
+      stopped_writers?: components["schemas"]["ComputerMoveWriterPayload"][];
+    };
+    ComputerMoveListResponse: {
+      moves: components["schemas"]["ComputerMoveStatusResponse"][];
+    };
+    ComputerMoveLocation: {
+      hops: number;
+      last_seen: boolean;
+      location: components["schemas"]["ComputerMoveParty"];
+    };
+    ComputerMoveLocationPayload: {
+      computer_id: string;
+      computer_name: string;
+      session_id: string;
+    };
+    ComputerMoveMonitor: {
+      id: string;
+      kind: string;
+      recreate_on_target: boolean;
+    };
+    ComputerMoveMonitorResult: {
+      cancelled: string[];
+      recreated: string[];
+    };
+    ComputerMoveParty: {
+      computer_id: string;
+      computer_name: string;
+      profile?: string;
+      session_id: string;
+    };
+    ComputerMovePayload: {
+      /** Format: date-time */
+      deadline_at?: string | null;
+      error?: components["schemas"]["ComputerMoveErrorPayload"] | null;
+      /** Format: int64 */
+      generation: number;
+      move_id: string;
+      pending_reason?: string;
+      phase: string;
+      prepare_step?: string;
+      /** Format: date-time */
+      retained_until?: string | null;
+      role: string;
+      source: components["schemas"]["ComputerMoveLocationPayload"];
+      target: components["schemas"]["ComputerMoveLocationPayload"];
+      /** Format: date-time */
+      updated_at: string;
+      worktree?: components["schemas"]["ComputerMoveWorktreePayload"] | null;
+      writers?: components["schemas"]["ComputerMoveWritersPayload"] | null;
+    };
+    ComputerMovePhaseEntry: {
+      /** Format: date-time */
+      at: string;
+      /** Format: int64 */
+      attempt: number;
+      error?: string;
+      phase: string;
+    };
+    ComputerMovePreflightResponse: {
+      capture?: components["schemas"]["ComputerMoveCapture"] | null;
+      eligible: boolean;
+      monitors: components["schemas"]["ComputerMoveMonitor"][];
+      refusal: components["schemas"]["ComputerMoveRefusal"] | null;
+      source_name?: string;
+      targets: components["schemas"]["ComputerMovePreflightTarget"][];
+      title?: string;
+      writers: components["schemas"]["ComputerMoveWriterPayload"][];
+    };
+    ComputerMovePreflightTarget: {
+      branch?: components["schemas"]["ComputerMoveBranch"] | null;
+      computer_id: string;
+      computer_name: string;
+      eligible: boolean;
+      fetch?: string;
+      profile?: components["schemas"]["ComputerMoveProfile"] | null;
+      project?: components["schemas"]["ComputerMoveProject"] | null;
+      refusal?: components["schemas"]["ComputerMoveRefusal"] | null;
+      release_preview?: components["schemas"]["ReleaseCheckoutPreview"] | null;
+      runtime?: components["schemas"]["ComputerMoveRuntime"] | null;
+      setup_timeout?: string;
+      status: string;
+    };
+    ComputerMoveProfile: {
+      id: string;
+      name: string;
+    };
+    ComputerMoveProgress: {
+      /** Format: int64 */
+      attempt: number;
+      /** Format: int64 */
+      bytes_done: number;
+      /** Format: int64 */
+      bytes_total: number;
+      move_id: string;
+      phase: string;
+      prepare_step: string;
+    };
+    ComputerMoveProject: {
+      path: string;
+      workspace_id: string;
+    };
+    ComputerMoveRefusal: {
+      can_add_project?: boolean;
+      code: string;
+      computer?: string;
+      message: string;
+      origin_url?: string;
+      scope?: string;
+      status?: string;
+      superseded_by?: string;
+      writers?: components["schemas"]["ComputerMoveWriterPayload"][];
+      /** Format: int64 */
+      writers_revision?: number;
+    };
+    ComputerMoveReleaseInput: {
+      preview_digest: string;
+      worktree_id: string;
+    };
+    ComputerMoveRequestComputerPayload: {
+      id: string;
+      name: string;
+      status: string;
+    };
+    ComputerMoveRequestPayload: {
+      computer?: components["schemas"]["ComputerMoveRequestComputerPayload"] | null;
+      continuation_prompt: string;
+      /** Format: date-time */
+      created_at: string;
+      move_id?: string;
+      reason: string;
+      request_id: string;
+      status: string;
+    };
+    ComputerMoveRuntime: {
+      fallback: boolean;
+      model: string;
+      provider: string;
+    };
+    ComputerMoveSetup: {
+      state: string;
+    };
+    ComputerMoveSourceInput: {
+      computer: string;
+      session_id: string;
+    };
+    ComputerMoveStatusResponse: {
+      /** Format: int64 */
+      attempt: number;
+      branch?: string;
+      /** Format: int64 */
+      bytes: number;
+      controller: string;
+      /** Format: date-time */
+      deadline_at?: string;
+      error?: components["schemas"]["ComputerMoveRefusal"] | null;
+      /** Format: date-time */
+      last_attempt_at?: string;
+      monitors?: components["schemas"]["ComputerMoveMonitorResult"] | null;
+      move_id: string;
+      /** Format: date-time */
+      next_attempt_at?: string;
+      pending_reason?: string;
+      phase: string;
+      phase_history: components["schemas"]["ComputerMovePhaseEntry"][];
+      progress: components["schemas"]["ComputerMoveProgress"];
+      /** Format: date-time */
+      retained_until?: string;
+      runtime?: components["schemas"]["ComputerMoveRuntime"] | null;
+      setup?: components["schemas"]["ComputerMoveSetup"] | null;
+      source: components["schemas"]["ComputerMoveParty"];
+      source_worktree?: components["schemas"]["ComputerMoveWorktreePayload"] | null;
+      staged_files: number;
+      stopped: components["schemas"]["ComputerMoveWriterPayload"][];
+      target: components["schemas"]["ComputerMoveParty"];
+      target_branch?: string;
+      unpushed_commits: number;
+      unstaged_files: number;
+      writers?: components["schemas"]["ComputerMoveWritersPayload"] | null;
+    };
+    ComputerMoveTargetInput: {
+      computer: string;
+      profile?: string;
+    };
+    ComputerMoveWorktreePayload: {
+      disposition: string;
+      reason?: string;
+    };
+    ComputerMoveWriterPayload: {
+      command?: string;
+      id: string;
+      kind: string;
+      name: string;
+    };
+    ComputerMoveWritersPayload: {
+      confirmed: components["schemas"]["ComputerMoveWriterPayload"][];
+      current: components["schemas"]["ComputerMoveWriterPayload"][];
+      /** Format: int64 */
+      revision: number;
     };
     ComputerPlacementRequest: {
       project_computer_id?: string;
@@ -10498,6 +11208,11 @@ export interface components {
       status: string;
       validated: boolean;
       validation_error?: string;
+    };
+    ConfirmComputerMoveRequest: {
+      confirmed_writers: string[];
+      /** Format: int64 */
+      writers_revision: number;
     };
     Confirmation: {
       body?: string;
@@ -10961,6 +11676,24 @@ export interface components {
       user_home_dir: string;
       version?: string;
     };
+    DecideRequest: {
+      controller_computer_id: string;
+      decision: string;
+      error_code?: string;
+      error_message?: string;
+      prepared_receipt?: components["schemas"]["MovePreparedReceipt"];
+      protocol: string;
+    };
+    DecisionDelivery: {
+      controller_computer_id: string;
+      protocol: string;
+      token: string;
+    };
+    DecisionResponse: {
+      decision: string;
+      kid: string;
+      token: string;
+    };
     DeleteAgentResponse: {
       name: string;
       /** @enum {string} */
@@ -11037,6 +11770,18 @@ export interface components {
       selectable: boolean;
       stale: boolean;
       unavailable: boolean;
+    };
+    DismissComputerMoveRequest: {
+      computer?: string;
+      session_id?: string;
+    };
+    DismissComputerMoveResponse: {
+      status: string;
+    };
+    DismissRequest: {
+      controller_computer_id: string;
+      protocol: string;
+      session_id?: string;
     };
     DoctorPayload: {
       /** Format: int64 */
@@ -11184,6 +11929,21 @@ export interface components {
       retryable?: boolean;
       unknown_keys?: string[];
     };
+    ErrorResponse: {
+      code: string;
+      computer?: string;
+      details?: {
+        [key: string]: string;
+      };
+      error: string;
+      preview?: components["schemas"]["ReleaseCheckoutPreview"] | null;
+      scope?: string;
+      status?: string;
+      superseded_by?: string;
+      writers?: components["schemas"]["ComputerMoveWriterPayload"][];
+      /** Format: int64 */
+      writers_revision?: number;
+    };
     Event: {
       data: components["schemas"]["Change"];
       event: string;
@@ -11262,6 +12022,13 @@ export interface components {
     ExecutionPolicy: {
       retry_safe: boolean;
       single_flight: boolean;
+    };
+    ExportRequest: {
+      /** Format: int64 */
+      attempt: number;
+      controller_computer_id: string;
+      protocol: string;
+      self_contained: boolean;
     };
     ExtensionCommandGroupPayload: {
       extension: string;
@@ -13060,6 +13827,15 @@ export interface components {
       /** @enum {string} */
       kind: "skill" | "loop" | "worktree" | "session" | "workspace" | "secret";
     };
+    InspectRequest: {
+      controller_computer_id: string;
+      protocol: string;
+      request_id?: string;
+      session_id: string;
+    };
+    Inspection: {
+      source_signing_kid: string;
+    };
     InstallExtensionRequest: {
       allow_unverified?: boolean;
       asset?: string;
@@ -13154,6 +13930,10 @@ export interface components {
     JobsResponse: {
       jobs: components["schemas"]["JobPayload"][];
       page: components["schemas"]["CountedCursorPagePayload"];
+    };
+    Journal: {
+      facts: components["schemas"]["ComputerMoveStatusResponse"];
+      row: components["schemas"]["SessionMove"];
     };
     KindDescriptor: {
       description?: string;
@@ -14789,8 +15569,128 @@ export interface components {
       source_kind: string;
       stale: boolean;
     };
+    MoveActivationReceipt: {
+      /** Format: int64 */
+      attempt: number;
+      computer_id: string;
+      move_id: string;
+      prepared_receipt_digest: string;
+      session_id: string;
+    };
+    MoveAdmission: {
+      add_project?: boolean;
+      confirmed_writers: components["schemas"]["MoveWriter"][];
+      continuation_prompt: string;
+      known_commits: string[];
+      policy_digest: string;
+      prompt_origin: string;
+      protocol: string;
+      release_retained?: components["schemas"]["MoveReleaseRetained"] | null;
+      request_id?: string;
+      runtime: components["schemas"]["MoveRuntime"];
+      /** Format: int64 */
+      setup_allowance_ms: number;
+      target: components["schemas"]["MoveTarget"];
+      target_branch: string;
+    };
+    MoveComputer: {
+      computer_id: string;
+      computer_name?: string;
+    };
+    MoveGit: {
+      branch: string;
+      head: string;
+      index: string;
+      prerequisites: string[];
+      self_contained: boolean;
+      staged: number;
+      target_branch: string;
+      unpushed_commits: number;
+      unstaged: number;
+      worktree: string;
+    };
+    MoveIdentity: {
+      computer_id: string;
+      computer_name?: string;
+      session_id?: string;
+    };
+    MoveManifest: {
+      account_id: string;
+      /** Format: int64 */
+      attempt: number;
+      chain_root: components["schemas"]["MoveIdentity"];
+      continuation_prompt: string;
+      /** Format: int64 */
+      generation: number;
+      git: components["schemas"]["MoveGit"];
+      monitors: components["schemas"]["MoveMonitor"][];
+      move_id: string;
+      origin_url: string;
+      parts: components["schemas"]["MovePart"][];
+      policy_digest: string;
+      protocol: string;
+      release_retained?: components["schemas"]["MoveReleaseRetained"] | null;
+      repository_key: string;
+      session: components["schemas"]["MoveSessionSummary"];
+      /** Format: int64 */
+      setup_allowance_ms: number;
+      source: components["schemas"]["MoveIdentity"];
+      source_signing_kid: string;
+      stopped_writers: components["schemas"]["MoveWriter"][];
+      target: components["schemas"]["MoveTarget"];
+    };
+    MoveMonitor: {
+      branch?: string;
+      id?: string;
+      kind: string;
+      number?: number;
+      repository?: string;
+      summary?: string;
+      undelivered?: boolean;
+    };
+    MovePart: {
+      /** Format: int64 */
+      bytes: number;
+      file_name?: string;
+      items?: number;
+      name: string;
+      omitted_count?: number;
+      sha256: string;
+    };
+    MovePreparedReceipt: {
+      /** Format: int64 */
+      attempt: number;
+      computer_id: string;
+      manifest_digest: string;
+      move_id: string;
+      policy_digest: string;
+      profile_id: string;
+      session_id: string;
+      source_signing_kid: string;
+    };
+    MoveReleaseRetained: {
+      preview_digest: string;
+      worktree_id: string;
+    };
+    MoveRuntime: {
+      fallback?: boolean;
+      model: string;
+      provider: string;
+      reasoning_effort?: string;
+      requested_model?: string;
+      /** @enum {string} */
+      speed?: "normal" | "fast";
+    };
     MoveSessionRequest: {
       folder_id?: string;
+    };
+    MoveSessionSummary: {
+      agent_name: string;
+      folder?: string;
+      permission_mode?: string;
+      permission_policy: components["schemas"]["SessionPermissionPolicy"];
+      runtime: components["schemas"]["MoveRuntime"];
+      title: string;
     };
     MoveSessionToLaterRequest: {
       reason?: string;
@@ -14806,9 +15706,29 @@ export interface components {
       session: components["schemas"]["SessionPayload"];
       worktree_id?: string;
     };
+    MoveTarget: {
+      computer_id: string;
+      computer_name?: string;
+      profile_id: string;
+      workspace_id: string;
+      workspace_path: string;
+    };
+    MoveTargetInspection: {
+      missing_project?: boolean;
+      release_preview?: components["schemas"]["ReleasePreview"] | null;
+    };
     MoveWorkspaceRequest: {
       folder_id?: string;
       workspace_id: string;
+    };
+    MoveWriter: {
+      command?: string;
+      id: string;
+      kind: string;
+      name: string;
+      pid?: number;
+      /** Format: date-time */
+      started_at?: string;
     };
     NewSessionWorktreeRequest: {
       name?: string;
@@ -15620,6 +16540,13 @@ export interface components {
       scope: string;
       workspace_id?: string;
     };
+    ProgressRequest: {
+      /** Format: int64 */
+      attempt: number;
+      controller_computer_id: string;
+      protocol: string;
+      step: string;
+    };
     PromoteSessionInputRequest: {
       expected_turn_id?: string;
       idempotency_key: string;
@@ -16025,6 +16952,13 @@ export interface components {
       /** Format: int64 */
       transcript_cursor: number;
     };
+    ReconfirmRequest: {
+      confirmed_writers: string[];
+      controller_computer_id: string;
+      protocol: string;
+      /** Format: int64 */
+      writers_revision: number;
+    };
     Redaction: {
       /** Format: int64 */
       bytes?: number;
@@ -16122,6 +17056,43 @@ export interface components {
       script?: string;
       with?: unknown;
     };
+    ReleaseCheckoutDifference: {
+      change: string;
+      path: string;
+    };
+    ReleaseCheckoutIgnored: {
+      /** Format: int64 */
+      bytes: number;
+      bytes_partial?: boolean;
+      count: number;
+      entries: components["schemas"]["ReleaseCheckoutIgnoredEntry"][];
+      regenerable_present: string[];
+    };
+    ReleaseCheckoutIgnoredEntry: {
+      /** Format: int64 */
+      bytes: number;
+      path: string;
+    };
+    ReleaseCheckoutPreview: {
+      /** Format: int64 */
+      bytes: number;
+      bytes_partial?: boolean;
+      differing_count: number;
+      differing_files: components["schemas"]["ReleaseCheckoutDifference"][];
+      ignored: components["schemas"]["ReleaseCheckoutIgnored"];
+      path: string;
+      preview_digest: string;
+      worktree_id: string;
+    };
+    ReleaseCheckoutRequest: {
+      preview_digest: string;
+    };
+    ReleaseCheckoutResponse: {
+      differing_files: string[];
+      path: string;
+      removed: boolean;
+    };
+    ReleasePreview: unknown;
     ReloadExtensionRequest: {
       generation_hash: string;
     };
@@ -16644,6 +17615,7 @@ export interface components {
       worker?: components["schemas"]["RuntimeSpec"];
     };
     RuntimeIdentityPayload: {
+      capabilities?: string[];
       daemon: components["schemas"]["DaemonIdentityPayload"];
       schema_version: string;
     };
@@ -17370,10 +18342,12 @@ export interface components {
       session: components["schemas"]["SessionPayload"];
     };
     SessionDerivationPayload: {
+      copy_omitted_count?: number | null;
       first_prompt: string;
+      forked_from_moved?: boolean;
       inherited_message_count?: number | null;
       /** @enum {string} */
-      kind: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side";
+      kind: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side" | "move";
       native_fork_error?: string;
       native_state?: string;
       replace_source?: boolean;
@@ -17405,8 +18379,12 @@ export interface components {
       unknown_keys?: string[];
     };
     SessionDerivePreviewResponse: {
+      branch?: string;
+      code_source?: string;
       cut?: components["schemas"]["SessionDeriveCutPayload"] | null;
+      forked_from_moved?: boolean;
       message_count: number;
+      move_note?: string;
       native_fork_possible: boolean;
       native_fork_refusal_reason?: string;
       omitted_count: number;
@@ -17415,6 +18393,7 @@ export interface components {
       source_turn_in_progress: boolean;
       transcript: components["schemas"]["SessionTranscriptFences"];
       truncated: boolean;
+      uncommitted_unavailable?: boolean | null;
     };
     SessionDeriveResponse: {
       derived: components["schemas"]["SessionDerivedPayload"];
@@ -17422,9 +18401,12 @@ export interface components {
     };
     SessionDerivedPayload: {
       acp_session_id?: string;
+      branch?: string;
       child_deleted?: boolean;
       child_session_id: string;
+      code_source?: string;
       first_prompt: string;
+      forked_from_moved?: boolean;
       kind: string;
       native_fork_error?: string;
       native_state?: string;
@@ -17439,6 +18421,7 @@ export interface components {
       source_turn_in_progress: boolean;
       through_turn_id: string;
       truncated: boolean;
+      uncommitted_unavailable?: boolean | null;
     };
     SessionEnvBindingPayload: {
       ref: string;
@@ -17484,7 +18467,8 @@ export interface components {
         | "error"
         | "agent_crashed"
         | "hook_stopped"
-        | "shutdown";
+        | "shutdown"
+        | "session_move";
       task_id?: string;
       /** Format: date-time */
       timestamp: string;
@@ -17754,7 +18738,7 @@ export interface components {
     SessionLineagePayload: {
       auto_stop_on_parent: boolean;
       /** @enum {string} */
-      kind?: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side";
+      kind?: "" | "provenance" | "spawn" | "continue" | "fork" | "recovery" | "side" | "move";
       notify_creator: boolean;
       origin_agent_name?: string;
       origin_message_id?: string;
@@ -17841,6 +18825,7 @@ export interface components {
     SessionMonitorsResponse: {
       monitors: components["schemas"]["SessionMonitorPayload"][];
     };
+    SessionMove: unknown;
     SessionOwner: {
       session_id: string;
       workspace_id: string;
@@ -17884,6 +18869,8 @@ export interface components {
       branch?: string;
       busy_input?: components["schemas"]["BusyInputState"] | null;
       children?: components["schemas"]["SessionChildrenPayload"] | null;
+      computer_move?: components["schemas"]["ComputerMovePayload"] | null;
+      computer_move_request?: components["schemas"]["ComputerMoveRequestPayload"] | null;
       /** Format: date-time */
       created_at: string;
       derivation?: components["schemas"]["SessionDerivationPayload"] | null;
@@ -17939,7 +18926,8 @@ export interface components {
         | "error"
         | "agent_crashed"
         | "hook_stopped"
-        | "shutdown";
+        | "shutdown"
+        | "session_move";
       /** Format: int64 */
       stop_seq?: number | null;
       stopped_by?: string;
@@ -17961,6 +18949,17 @@ export interface components {
       workspace_path?: string;
       worktree_binding?: components["schemas"]["WorktreeBindingAvailability"] | null;
       worktree_id?: string;
+    };
+    SessionPermissionPolicy: {
+      ancestor_mcp_ceiling?: string[] | null;
+      materialized_mcp_servers?: boolean;
+      materialized_tools?: boolean;
+      mcp_servers: string[];
+      mcp_servers_mode?: string;
+      skills: string[];
+      tools: string[];
+      tools_mode?: string;
+      workspace_paths: string[];
     };
     SessionPresenceRequest: {
       lease_id?: string;
@@ -20382,6 +21381,21 @@ export interface components {
         [key: string]: unknown;
       };
       kind: string;
+    };
+    StartComputerMoveRequest: {
+      add_project?: boolean;
+      confirmed_writers?: string[];
+      idempotency_key?: string;
+      message?: string;
+      release_retained?: components["schemas"]["ComputerMoveReleaseInput"] | null;
+      request_id?: string;
+      source: components["schemas"]["ComputerMoveSourceInput"];
+      target: components["schemas"]["ComputerMoveTargetInput"];
+    };
+    StartComputerMoveResponse: {
+      move_id: string;
+      phase: string;
+      status_url: string;
     };
     StatusPayload: {
       automation: components["schemas"]["AutomationHealthPayload"];
@@ -42788,6 +43802,2906 @@ export interface operations {
       };
     };
   };
+  listComputerMoves: {
+    parameters: {
+      query?: {
+        /** @description Restrict the list to open moves */
+        state?: "open";
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ComputerMoveListResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  startComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StartComputerMoveRequest"];
+      };
+    };
+    responses: {
+      /** @description Accepted */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StartComputerMoveResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  addPeerComputerMoveProject: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AddProjectRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ComputerMoveProject"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  checkComputerMoveTarget: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CheckTargetRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MoveTargetInspection"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  inspectComputerMoveSource: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InspectRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Inspection"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  listPeerComputerMoves: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Journal"][];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  dismissPeerComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move proposal id */
+        request_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DismissRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DismissComputerMoveResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  getPeerComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Journal"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  abortPeerComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DecisionDelivery"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  activatePeerComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DecisionDelivery"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MoveActivationReceipt"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  admitPeerComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AdmitRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Journal"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  getPeerComputerMoveChainLocation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChainLocation"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  completePeerComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CompleteRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  decidePeerComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DecideRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DecisionResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  exportPeerComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ExportRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MoveManifest"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  getPeerComputerMovePayload: {
+    parameters: {
+      query: {
+        /** @description Exported transfer attempt */
+        attempt: number;
+      };
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "multipart/mixed": string;
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  preparePeerComputerMove: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Controller computer id */
+        "X-Compozy-Move-Controller": string;
+      };
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description Ordered multipart stream containing the manifest and its payload parts */
+    requestBody: {
+      content: {
+        "multipart/mixed": string;
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MovePreparedReceipt"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  reportPeerComputerMoveProgress: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProgressRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  reconfirmPeerComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReconfirmRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Journal"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  preflightComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StartComputerMoveRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ComputerMovePreflightResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  dismissComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move proposal id */
+        request_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DismissComputerMoveRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DismissComputerMoveResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  resolveComputerMoveChain: {
+    parameters: {
+      query: {
+        /** @description Holding computer name or id */
+        computer?: string;
+        /** @description Session id at the start of the chain */
+        session_id: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ComputerMoveLocation"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  getComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ComputerMoveStatusResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  cancelComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CancelComputerMoveResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  confirmComputerMove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer move id */
+        move_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfirmComputerMoveRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ComputerMoveStatusResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
   listSessions: {
     parameters: {
       query?: {
@@ -44342,6 +48256,237 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SessionPullRequestErrorPayload"];
+        };
+      };
+    };
+  };
+  releaseCheckout: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Moved session id on the holding computer */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReleaseCheckoutRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReleaseCheckoutResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  previewReleaseCheckout: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Moved session id on the holding computer */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReleaseCheckoutPreview"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
     };

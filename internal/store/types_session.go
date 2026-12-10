@@ -32,6 +32,7 @@ const (
 	StopAgentCrashed   StopReason = "agent_crashed"
 	StopHookStopped    StopReason = "hook_stopped"
 	StopShutdown       StopReason = "shutdown"
+	StopSessionMove    StopReason = "session_move"
 )
 
 // ValidStopReason reports whether r is a supported stop reason enum member.
@@ -47,7 +48,8 @@ func ValidStopReason(r StopReason) bool {
 		StopError,
 		StopAgentCrashed,
 		StopHookStopped,
-		StopShutdown:
+		StopShutdown,
+		StopSessionMove:
 		return true
 	default:
 		return false

@@ -80,8 +80,10 @@ type ReplyWatchPayload struct {
 }
 
 type SessionPayload struct {
-	Annotation *SessionAnnotationPayload `json:"annotation,omitempty"`
-	Annotated  *SessionAnnotatedPayload  `json:"annotated,omitempty"`
+	ComputerMove        *ComputerMovePayload        `json:"computer_move,omitempty"`
+	ComputerMoveRequest *ComputerMoveRequestPayload `json:"computer_move_request,omitempty"`
+	Annotation          *SessionAnnotationPayload   `json:"annotation,omitempty"`
+	Annotated           *SessionAnnotatedPayload    `json:"annotated,omitempty"`
 	// SupportsSourceReplacement advertises the Continue request's replace_source option.
 	SupportsSourceReplacement bool `json:"supports_source_replacement,omitempty"`
 	// ReplacedBySessionID names the current successor at the end of the replacement chain.

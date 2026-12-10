@@ -846,6 +846,7 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					"agent_crashed",
 					"hook_stopped",
 					"shutdown",
+					"session_move",
 				)
 			},
 		},
@@ -2899,6 +2900,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		// Loop execution substrate adds the 9 loop.execution.* lifecycle hook events and cuts over Task surfaces.
 		addLoopExecutionHookEvents(t, baseline)
 		applyLoopSubstrateSpecCutover(t, baseline, current)
+		addSessionComputerMoveSchemas(t, baseline, newComponents)
 		assertAlwaysOnHardeningFields(t, current)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
@@ -7125,6 +7127,93 @@ func addDaemonOSAndSettingsRevisionSchemas(t *testing.T, baseline, components ma
 			},
 		},
 	}
+}
+
+func addSessionComputerMoveSchemas(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	targets := []struct {
+		component string
+		signature []string
+		fields    []string
+		size      int
+	}{
+		{"RuntimeIdentityPayload", []string{"daemon", "schema_version"}, []string{"capabilities"}, 2},
+		{
+			"SessionPayload",
+			[]string{"agent_name", "attachable", "runtime", "state"},
+			[]string{"computer_move", "computer_move_request"},
+			0,
+		},
+		{
+			"SessionDerivationPayload",
+			[]string{"kind", "source_session_id", "seed", "first_prompt", "inherited_message_count"},
+			[]string{"copy_omitted_count", "forked_from_moved"},
+			0,
+		},
+		{
+			"SessionDerivePreviewResponse",
+			[]string{"cut", "message_count", "native_fork_possible", "source_message_count"},
+			[]string{"branch", "code_source", "forked_from_moved", "move_note", "uncommitted_unavailable"},
+			0,
+		},
+		{
+			"SessionDerivedPayload",
+			[]string{"child_session_id", "first_prompt", "replayed", "source_session_id"},
+			[]string{"branch", "code_source", "forked_from_moved", "uncommitted_unavailable"},
+			0,
+		},
+	}
+	for _, target := range targets {
+		source := components[target.component].(map[string]any)["properties"].(map[string]any)
+		if addSchemaPropertiesBySignature(
+			baseline,
+			target.signature,
+			target.size,
+			target.fields,
+			source,
+			components,
+		) == 0 {
+			t.Fatalf("approved %s %v: no historical schemas found", target.component, target.fields)
+		}
+	}
+	stops := []any{
+		"completed", "owner_released", "user_canceled", "max_iterations", "loop_detected", "timeout",
+		"budget_exceeded", "error", "agent_crashed", "hook_stopped", "shutdown",
+	}
+	lineage := []any{"", "provenance", "spawn", "continue", "fork", "recovery", "side"}
+	for _, change := range []struct {
+		field  string
+		values []any
+		add    string
+	}{
+		{"stop_reason", stops, "session_move"},
+		{"kind", lineage, "move"},
+	} {
+		if addSessionMoveEnumMember(baseline, change.field, change.values, change.add) == 0 {
+			t.Fatalf("approved %s enum addition: no historical schemas found", change.add)
+		}
+	}
+}
+
+func addSessionMoveEnumMember(value any, field string, values []any, member string) int {
+	count := 0
+	switch node := value.(type) {
+	case []any:
+		for _, child := range node {
+			count += addSessionMoveEnumMember(child, field, values, member)
+		}
+	case map[string]any:
+		for _, child := range node {
+			count += addSessionMoveEnumMember(child, field, values, member)
+		}
+		properties, _ := node["properties"].(map[string]any)
+		property, _ := properties[field].(map[string]any)
+		if reflect.DeepEqual(property["enum"], values) {
+			property["enum"] = append(slices.Clone(values), member)
+			count++
+		}
+	}
+	return count
 }
 
 func addSchemaPropertiesBySignature(

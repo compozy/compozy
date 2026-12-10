@@ -265,6 +265,7 @@ func (m *Manager) submitAdmittedDirectPrompt(
 			return err
 		}
 		committed = true
+		m.onMoveDurableInput(ctx, admission, true)
 		return nil
 	}
 	var grant *store.SessionToolGrantResult
@@ -354,6 +355,7 @@ func (m *Manager) enqueueAdmittedBusyPrompt(
 		}
 		return SendPromptResult{}, err
 	}
+	m.onMoveDurableInput(ctx, admission, created)
 	if created {
 		m.observeQueuedToolGrants(ctx, session, &admission, admissionReq.ToolGrantPlan)
 		m.queuedTurnLinks.remember(ctx, entry.ID)
@@ -370,7 +372,7 @@ func (m *Manager) enqueueAdmittedBusyPrompt(
 	}
 	// Pair the durable enqueue with the turn-end selector kick. Whichever side
 	// observes the session idle after the enqueue owns dispatch.
-	m.startNextQueuedInputPrompt(session.ID)
+	m.startNextQueuedInputPromptWithContext(ctx, session.ID)
 	if created && entry.OriginClass == store.SessionInputOriginClassAgent {
 		m.schedulePromoteLongTurnQueuedInputs(session)
 	}

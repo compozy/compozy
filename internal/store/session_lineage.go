@@ -24,6 +24,7 @@ const (
 	// LineageKindRecovery marks a parented session created to recover the parent.
 	LineageKindRecovery LineageKind = "recovery"
 	LineageKindSide     LineageKind = "side"
+	LineageKindMove     LineageKind = "move"
 )
 
 // LineageKindValues returns every persisted lineage kind in canonical order.
@@ -36,6 +37,7 @@ func LineageKindValues() []string {
 		string(LineageKindFork),
 		string(LineageKindRecovery),
 		string(LineageKindSide),
+		string(LineageKindMove),
 	}
 }
 
@@ -43,7 +45,7 @@ func LineageKindValues() []string {
 func (k LineageKind) Valid() bool {
 	switch k {
 	case LineageKindRoot, LineageKindProvenance, LineageKindSpawn,
-		LineageKindContinue, LineageKindFork, LineageKindRecovery, LineageKindSide:
+		LineageKindContinue, LineageKindFork, LineageKindRecovery, LineageKindSide, LineageKindMove:
 		return true
 	default:
 		return false
@@ -225,6 +227,10 @@ func validateSessionLineageKind(lineage *SessionLineage) error {
 	}
 	hasParent := lineage.ParentSessionID != ""
 	switch lineage.Kind {
+	case LineageKindMove:
+		if hasParent {
+			return fmt.Errorf("store: moved session lineage cannot have a local parent")
+		}
 	case LineageKindRoot:
 		if hasParent {
 			return fmt.Errorf("store: parented session lineage requires a kind")

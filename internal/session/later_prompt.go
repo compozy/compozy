@@ -39,6 +39,7 @@ func (m *Manager) enqueueAdmittedOfflinePrompt(
 	if err != nil {
 		return SendPromptResult{}, err
 	}
+	m.onMoveDurableInput(ctx, admission, created)
 	result, err := sendPromptResultFromAdmission(admission)
 	if err != nil {
 		return SendPromptResult{}, err

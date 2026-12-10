@@ -34,6 +34,7 @@ type deriveSpec struct {
 	key             string
 	fingerprint     string
 	fences          DeriveFences
+	preview         bool
 	replaceSource   bool
 	// relocation places the child in another profile and checkout; only the
 	// move-to-profile owner sets it, after archiving the source itself.
@@ -121,6 +122,11 @@ func (m *Manager) deriveSession(ctx context.Context, spec deriveSpec) (_ DeriveR
 	if err := validateDeriveSpec(spec); err != nil {
 		return DeriveResult{}, err
 	}
+	ctx, releaseMove, err := m.guardDeriveMove(ctx, spec)
+	if err != nil {
+		return DeriveResult{}, err
+	}
+	defer releaseMove()
 	defer m.trackSessionStartAdmission()()
 	if err := m.checkSessionCreationAdmission(ctx); err != nil {
 		return DeriveResult{}, err
@@ -129,11 +135,10 @@ func (m *Manager) deriveSession(ctx context.Context, spec deriveSpec) (_ DeriveR
 	if err != nil {
 		return DeriveResult{}, err
 	}
-	fingerprint, err := deriveRequestFingerprint(spec)
+	spec.fingerprint, err = deriveRequestFingerprint(spec)
 	if err != nil {
 		return DeriveResult{}, err
 	}
-	spec.fingerprint = fingerprint
 	unlock, err := m.lockDeriveAdmission(ctx, spec.workspaceID, spec.key)
 	if err != nil {
 		return DeriveResult{}, err
@@ -156,6 +161,33 @@ func (m *Manager) deriveSession(ctx context.Context, spec deriveSpec) (_ DeriveR
 		return DeriveResult{}, err
 	}
 	defer endReservation()
+
+	return m.commitDerivedSession(ctx, spec, derivations, snapshot.sealedMove, &prepared, release, &timing)
+}
+
+func (m *Manager) commitDerivedSession(
+	ctx context.Context,
+	spec deriveSpec,
+	derivations store.SessionDerivationStore,
+	sealedMove *store.SessionMove,
+	prepared *preparedDerive,
+	release func(),
+	timing *deriveTiming,
+) (_ DeriveResult, retErr error) {
+	var childCommitted bool
+	if sealedMove != nil {
+		rollback, err := m.prepareMovedForkCheckout(ctx, sealedMove, prepared)
+		if err != nil {
+			return DeriveResult{}, err
+		}
+		defer func() {
+			if !childCommitted {
+				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
+				defer cancel()
+				retErr = errors.Join(retErr, rollback(cleanup))
+			}
+		}()
+	}
 	if err := ctx.Err(); err != nil {
 		return DeriveResult{}, err
 	}
@@ -171,25 +203,16 @@ func (m *Manager) deriveSession(ctx context.Context, spec deriveSpec) (_ DeriveR
 		return result, replayErr
 	}
 	if err != nil {
-		if errors.Is(err, store.ErrSessionArchived) {
-			err = ErrDeriveSourceArchived
-		}
-		if errors.Is(err, store.ErrSessionNotFound) {
-			err = ErrSessionNotFound
-		}
-		if errors.Is(err, store.ErrSessionNotReplaceable) {
-			err = deriveErr(ErrSessionNotDerivable, "The source session cannot be replaced.")
-		}
+		err = deriveCreateError(err)
 		result := m.committedDeriveFailure(ctx, derivations, spec)
+		childCommitted = result.ChildSessionID == prepared.receipt.ChildSessionID
 		release()
 		m.settleDerivedReplacement(ctx, spec, result.ChildSessionID)
-		if blocked, ok := errors.AsType[*store.SessionReplacementBlockedError](err); ok {
-			err = deriveErr(errors.Join(ErrDeriveSourceBusy, blocked), "%s", blocked.Error())
-		}
 		return result, err
 	}
+	childCommitted = true
 	release()
-	return m.finishDerivedChild(ctx, spec, child, &prepared)
+	return m.finishDerivedChild(ctx, spec, child, prepared)
 }
 
 func (m *Manager) finishDerivedChild(
@@ -330,12 +353,7 @@ func (m *Manager) validateDeriveSource(ctx context.Context, spec deriveSpec, sna
 		return fmt.Errorf("%w: %s", ErrSessionNotFound, spec.sourceID)
 	}
 	meta := &snapshot.meta
-	if spec.relocation != nil && meta.ProfileID != spec.profileID {
-		return fmt.Errorf("%w: %s", ErrSessionNotFound, spec.sourceID)
-	}
-	if strings.TrimSpace(meta.WorkspaceID) != spec.workspaceID ||
-		(spec.sourceProfileID != "" && meta.ProfileID != spec.sourceProfileID) ||
-		(spec.workspaceID == "" && meta.ProfileID != spec.profileID) {
+	if !matchesDeriveSourceScope(spec, meta) {
 		return fmt.Errorf("%w: %s", ErrSessionNotFound, spec.sourceID)
 	}
 	lineage := store.NormalizeSessionLineage(meta.ID, meta.Lineage)
@@ -357,7 +375,7 @@ func (m *Manager) validateDeriveSource(ctx context.Context, spec deriveSpec, sna
 		if !errors.Is(err, ErrSessionArchived) {
 			return err
 		}
-		if spec.relocation == nil {
+		if spec.relocation == nil && snapshot.sealedMove == nil {
 			return deriveErr(ErrDeriveSourceArchived, "session %s is archived; unarchive it first", spec.sourceID)
 		}
 	}
@@ -366,6 +384,40 @@ func (m *Manager) validateDeriveSource(ctx context.Context, spec deriveSpec, sna
 	}
 
 	return nil
+}
+
+func matchesDeriveSourceScope(spec deriveSpec, meta *store.SessionMeta) bool {
+	if strings.TrimSpace(meta.WorkspaceID) != spec.workspaceID {
+		return false
+	}
+	if spec.sourceProfileID != "" && meta.ProfileID != spec.sourceProfileID {
+		return false
+	}
+	return (spec.relocation == nil && spec.workspaceID != "") || meta.ProfileID == spec.profileID
+}
+
+func (m *Manager) guardDeriveMove(ctx context.Context, spec deriveSpec) (context.Context, func(), error) {
+	operation := moveWrite
+	if spec.kind == store.LineageKindFork {
+		operation = moveFork
+	}
+	return m.guardMove(ctx, spec.sourceID, operation)
+}
+
+func deriveCreateError(err error) error {
+	switch {
+	case errors.Is(err, store.ErrSessionArchived):
+		return ErrDeriveSourceArchived
+	case errors.Is(err, store.ErrSessionNotFound):
+		return ErrSessionNotFound
+	case errors.Is(err, store.ErrSessionNotReplaceable):
+		return deriveErr(ErrSessionNotDerivable, "The source session cannot be replaced.")
+	default:
+		if blocked, ok := errors.AsType[*store.SessionReplacementBlockedError](err); ok {
+			return deriveErr(errors.Join(ErrDeriveSourceBusy, blocked), "%s", blocked.Error())
+		}
+		return err
+	}
 }
 
 func validateDeriveTranscript(fences DeriveFences, snapshot *deriveSnapshot) error {

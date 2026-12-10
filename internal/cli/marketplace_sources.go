@@ -25,7 +25,7 @@ func newMarketplaceSourcesCommand(deps commandDeps) *cobra.Command {
 
 func newMarketplaceSourcesListCommand(deps commandDeps) *cobra.Command {
 	list := &cobra.Command{
-		Use:   "list",
+		Use:   agentListKey,
 		Short: "List configured sources and diagnostics",
 		Long:  "List configured sources and diagnostics.\n\nStability: experimental.",
 		Args:  cobra.NoArgs,

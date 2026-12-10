@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -182,15 +184,15 @@ func (r *RealGitRunner) run(
 	onOutput GitOutputHandler,
 	args ...string,
 ) ([]byte, []byte, error) {
-	return r.runCommand(ctx, dir, "", "", onOutput, 0, args...)
+	return r.runCommand(ctx, dir, "", "", onOutput, 0, nil, args...)
 }
 
 func (r *RealGitRunner) RunWithIndex(ctx context.Context, dir, index string, args ...string) ([]byte, []byte, error) {
-	return r.runCommand(ctx, dir, index, "", nil, 0, args...)
+	return r.runCommand(ctx, dir, index, "", nil, 0, nil, args...)
 }
 
 func (r *RealGitRunner) RunWithInput(ctx context.Context, dir, input string, args ...string) ([]byte, []byte, error) {
-	return r.runCommand(ctx, dir, "", input, nil, 0, args...)
+	return r.runCommand(ctx, dir, "", input, nil, 0, nil, args...)
 }
 
 func (r *RealGitRunner) RunWithTimeout(
@@ -199,7 +201,7 @@ func (r *RealGitRunner) RunWithTimeout(
 	timeout time.Duration,
 	args ...string,
 ) ([]byte, []byte, error) {
-	return r.runCommand(ctx, dir, "", "", nil, timeout, args...)
+	return r.runCommand(ctx, dir, "", "", nil, timeout, nil, args...)
 }
 
 func (r *RealGitRunner) runCommand(
@@ -207,6 +209,7 @@ func (r *RealGitRunner) runCommand(
 	dir, index, input string,
 	onOutput GitOutputHandler,
 	timeout time.Duration,
+	options *moveGitOptions,
 	args ...string,
 ) ([]byte, []byte, error) {
 	if r == nil || strings.TrimSpace(r.executable) == "" {
@@ -232,8 +235,10 @@ func (r *RealGitRunner) runCommand(
 	}
 	stdout := &gitOutputWriter{stream: GitOutputStdout, onOutput: serializedOutput}
 	stderr := &gitOutputWriter{stream: GitOutputStderr, onOutput: serializedOutput}
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	if options != nil {
+		options.configureCommand(cmd)
+	}
 	if err := cmd.Start(); err != nil {
 		return nil, nil, fmt.Errorf(
 			"worktree: start git %q: %w",
@@ -249,7 +254,6 @@ func (r *RealGitRunner) runCommand(
 			fmt.Errorf("worktree: register git process group: %w", err), killErr, waitErr,
 		)
 	}
-
 	waitCh := make(chan error, 1)
 	go func() { waitCh <- cmd.Wait() }()
 	timer := time.NewTimer(r.commandTimeout(timeout))
@@ -326,6 +330,27 @@ func gitCommandError(args []string, stderr string, cause error) error {
 	return fmt.Errorf("worktree: git %q: %s: %w", command, detail, cause)
 }
 
+type moveGitOptions struct {
+	input      io.Reader
+	output     io.Writer
+	index      string
+	objects    string
+	alternates string
+	protocols  string
+	timeout    time.Duration
+}
+
+type moveGitRunner interface {
+	runMoveGit(context.Context, string, moveGitOptions, ...string) error
+}
+
+func (r *RealGitRunner) runMoveGit(ctx context.Context, dir string, options moveGitOptions, args ...string) error {
+	_, _, err := r.runCommand(ctx, dir, options.index, "", nil, options.timeout, &options, args...)
+	return err
+}
+
+var _ moveGitRunner = (*RealGitRunner)(nil)
+
 var _ GitRunner = (*RealGitRunner)(nil)
 var _ StreamingGitRunner = (*RealGitRunner)(nil)
 
@@ -334,3 +359,21 @@ var _ GitIndexRunner = (*RealGitRunner)(nil)
 var _ GitInputRunner = (*RealGitRunner)(nil)
 
 var _ GitTimeoutRunner = (*RealGitRunner)(nil)
+
+func (options *moveGitOptions) configureCommand(cmd *exec.Cmd) {
+	if options.input != nil {
+		cmd.Stdin = options.input
+	}
+	if options.output != nil {
+		cmd.Stdout = options.output
+	}
+	if options.protocols != "" {
+		cmd.Env = append(cmd.Env, "GIT_ALLOW_PROTOCOL="+options.protocols)
+	}
+	if options.objects != "" {
+		cmd.Env = append(cmd.Env,
+			"GIT_OBJECT_DIRECTORY="+options.objects,
+			"GIT_ALTERNATE_OBJECT_DIRECTORIES="+options.alternates,
+		)
+	}
+}

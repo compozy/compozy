@@ -15,6 +15,8 @@ func classifyStopReason(cause StopCause, waitErr error, detail string) (store.St
 	trimmedDetail := strings.TrimSpace(detail)
 
 	switch cause {
+	case CauseMove:
+		return store.StopSessionMove, trimmedDetail
 	case CauseShutdown:
 		if trimmedDetail == "" {
 			trimmedDetail = stopDetailDaemonShutdown
@@ -82,6 +84,14 @@ func (m *Manager) RequestStopWithCause(ctx context.Context, id string, cause Sto
 	if cause == CauseNone {
 		cause = CauseUserRequested
 	}
+	if cause == CauseUserRequested || cause == CauseNone {
+		moveCtx, releaseMove, err := m.guardUserMoveStop(ctx, id)
+		if err != nil {
+			return err
+		}
+		defer releaseMove()
+		ctx = moveCtx
+	}
 	_, err := m.requestSessionStop(ctx, id, cause, detail)
 	if err != nil {
 		return err
@@ -102,6 +112,14 @@ func (m *Manager) RequestStopWithCause(ctx context.Context, id string, cause Sto
 
 // StopWithCause waits for the same operation used by asynchronous stop requests.
 func (m *Manager) StopWithCause(ctx context.Context, id string, cause StopCause, detail string) error {
+	if cause == CauseUserRequested || cause == CauseNone {
+		moveCtx, releaseMove, err := m.guardUserMoveStop(ctx, id)
+		if err != nil {
+			return err
+		}
+		defer releaseMove()
+		ctx = moveCtx
+	}
 	_, err := m.stopWithCauseReceipt(ctx, id, cause, detail)
 	return err
 }

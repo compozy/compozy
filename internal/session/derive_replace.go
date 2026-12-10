@@ -115,8 +115,13 @@ func (m *Manager) refuseReplacedSession(ctx context.Context, id string, deleting
 	return &store.SessionReplacedError{SuccessorID: successor, Delete: deleting}
 }
 
-// MutateSessionAttachment serializes attachment writes with conversation replacement.
+// MutateSessionAttachment serializes attachment writes with replacement and computer moves.
 func (m *Manager) MutateSessionAttachment(ctx context.Context, id string, mutate func(context.Context) error) error {
+	ctx, releaseMove, err := m.guardMove(ctx, id, moveWrite)
+	if err != nil {
+		return err
+	}
+	defer releaseMove()
 	ctx, unlock, err := m.lockUnreplacedSession(ctx, id)
 	if err != nil {
 		return err

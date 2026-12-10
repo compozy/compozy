@@ -327,8 +327,18 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"GET /api/sessions/finished-summary",
 			"GET /api/sessions/history-cleanup",
 			"GET /api/sessions/catalog-stream",
+			"GET /api/session-moves",
+			"GET /api/session-moves/:move_id",
+			"GET /api/session-moves/resolve",
+			"POST /api/session-moves",
+			"POST /api/session-moves/preflight",
+			"POST /api/session-moves/:move_id/cancel",
+			"POST /api/session-moves/:move_id/confirm",
+			"POST /api/session-moves/requests/:request_id/dismiss",
 			"GET /api/sessions/:session_id",
 			"GET /api/sessions/:session_id/owner",
+			"GET /api/sessions/:session_id/release-checkout/preview",
+			"POST /api/sessions/:session_id/release-checkout",
 			"GET /api/workspaces/:workspace_id/sessions",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/subagents",
 			"GET /api/workspaces/:workspace_id/sessions/:session_id/monitors",
@@ -3621,4 +3631,33 @@ type testRouteRemoteHost struct{ core.RemoteHostService }
 
 func (testRouteRemoteHost) Link(_ context.Context, _ string) (remotehost.LinkResult, error) {
 	return remotehost.LinkResult{ComputerID: remoteproto.ComputerID("cmp_fixture")}, nil
+}
+
+// UT-091 and UT-097. The local socket mounts the same controller operations as HTTP.
+func TestComputerMoveUDSRouteParity(t *testing.T) {
+	t.Run("Should mount every public computer move operation on UDS", func(t *testing.T) {
+		t.Parallel()
+		router := newTestRouter(t, newTestHandlers(t, &stubSessionManager{}, stubObserver{}, newTestHomePaths(t)))
+		moves := map[string]bool{
+			"POST /api/session-moves": false, "POST /api/session-moves/preflight": false,
+			"GET /api/session-moves": false, "GET /api/session-moves/:move_id": false,
+			"POST /api/session-moves/:move_id/cancel":                false,
+			"POST /api/session-moves/:move_id/confirm":               false,
+			"POST /api/session-moves/requests/:request_id/dismiss":   false,
+			"GET /api/session-moves/resolve":                         false,
+			"GET /api/sessions/:session_id/release-checkout/preview": false,
+			"POST /api/sessions/:session_id/release-checkout":        false,
+		}
+		for _, route := range router.Routes() {
+			key := route.Method + " " + route.Path
+			if _, exists := moves[key]; exists {
+				moves[key] = true
+			}
+		}
+		for route, registered := range moves {
+			if !registered {
+				t.Errorf("missing UDS route %s", route)
+			}
+		}
+	})
 }

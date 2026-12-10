@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/remoteproto"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gin-gonic/gin"
@@ -141,6 +142,18 @@ func (h *BaseHandlers) CreateToolApproval(c *gin.Context) {
 
 // InvokeTool dispatches a concrete tool invocation through the registry.
 func (h *BaseHandlers) InvokeTool(c *gin.Context) {
+	switch toolspkg.ToolID(strings.TrimSpace(c.Param("id"))) {
+	case toolspkg.ToolIDSessionComputerMoveStart,
+		toolspkg.ToolIDSessionComputerMoveCancel,
+		toolspkg.ToolIDSessionComputerMoveConfirm:
+		if !h.moveOperator(c) {
+			return
+		}
+	case toolspkg.ToolIDSessionComputerMoveReleaseCheckout:
+		if !h.releaseCheckoutPrincipal(c, remoteproto.ScopeFilesW) {
+			return
+		}
+	}
 	if h.Tools == nil {
 		h.respondError(c, http.StatusServiceUnavailable, errors.New("tool registry is not configured"))
 		return

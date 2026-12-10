@@ -5,8 +5,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json/v2"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,6 +64,12 @@ type scenarioManifest struct {
 	EdgePort           int              `json:"edge_port,omitempty"`
 	HostedURL          string           `json:"hosted_url,omitempty"`
 	StripeURL          string           `json:"stripe_url,omitempty"`
+	// Session move fixtures: the source session's managed worktree and its project on the target.
+	SourceComputer string `json:"source_computer,omitempty"`
+	SourceWorktree string `json:"source_worktree,omitempty"`
+	TargetProject  string `json:"target_project,omitempty"`
+	// BarrierDir holds the session move fixture barriers: the E2E test creates their files.
+	BarrierDir string `json:"barrier_dir,omitempty"`
 }
 
 type computerTarget struct {
@@ -74,7 +83,8 @@ func prepareScenario(f *fixture, repo, name string) scenarioManifest {
 	f.Helper()
 	if name != sshAdd && name != accountAdd && name != revokeDevice && name != remoteSession &&
 		name != browserPurchase && name != hostedPurchase && name != hostedBrowser && name != freeUpgrade &&
-		name != signInFirstRun && name != signInSignOut && name != accountDeletePro && name != gatewayUpgrade {
+		name != signInFirstRun && name != signInSignOut && name != accountDeletePro && name != gatewayUpgrade &&
+		name != sessionMove {
 		f.Fatalf("unknown remotetest scenario %q", name)
 	}
 	const pgEnv = "COMPOZY_CLOUD_TEST_POSTGRES"
@@ -118,6 +128,9 @@ func prepareScenario(f *fixture, repo, name string) scenarioManifest {
 	if name == accountDeletePro {
 		return prepareAccountDeletePro(f, db)
 	}
+	if name == sessionMove {
+		return prepareSessionMove(f, db)
+	}
 	cloudURL := startCloud(f, db, listenHost, nil).Server.URL
 	controller := prepareDaemon(f, false)
 	mock := filepath.Join(f.TempDir(), "echo.json")
@@ -141,6 +154,15 @@ func prepareScenario(f *fixture, repo, name string) scenarioManifest {
 
 func startCloud(
 	f *fixture, db *remotetest.Database, host string, configure func(*cloud.Config, *remotetest.IdentityProvider),
+) *remotetest.Replica {
+	f.Helper()
+	return startCloudWith(f, db, host, configure, nil)
+}
+
+// startCloudWith wraps selected cloud endpoints, such as the account computer directory.
+func startCloudWith(
+	f *fixture, db *remotetest.Database, host string, configure func(*cloud.Config, *remotetest.IdentityProvider),
+	wrap func(*cloud.App) http.Handler,
 ) *remotetest.Replica {
 	f.Helper()
 	hostname := host
@@ -170,7 +192,56 @@ func startCloud(
 	if configure != nil {
 		configure(&cfg, idp)
 	}
+	if wrap != nil {
+		return remotetest.StartLocalReplicaOnWithHandler(f, host, cfg, nil, wrap)
+	}
 	return remotetest.StartLocalReplicaOn(f, host, cfg, nil)
+}
+
+// moveDirectoryHandler adds each account computer's public link key to `GET /v1/computers`. The
+// Cloud rollout of signing keys is external, as in the S4 multi-daemon suite.
+func moveDirectoryHandler(app *cloud.App) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodGet || req.URL.Path != "/v1/computers" {
+			app.ServeHTTP(w, req)
+			return
+		}
+		response := httptest.NewRecorder()
+		app.ServeHTTP(response, req)
+		for name, values := range response.Header() {
+			for _, value := range values {
+				w.Header().Add(name, value)
+			}
+		}
+		if response.Code != http.StatusOK {
+			w.WriteHeader(response.Code)
+			_, _ = io.Copy(w, response.Body)
+			return
+		}
+		var list struct {
+			Computers []remoteproto.AccountComputer `json:"computers"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &list); err != nil {
+			http.Error(w, "decode account computers", http.StatusInternalServerError)
+			return
+		}
+		for i := range list.Computers {
+			computer := &list.Computers[i]
+			pc, err := app.Store.ControlComputer(req.Context(), computer.ID)
+			if err != nil {
+				http.Error(w, "load account computer", http.StatusInternalServerError)
+				return
+			}
+			kid, err := pc.Key.Thumbprint()
+			if err != nil {
+				http.Error(w, "read signing key id", http.StatusInternalServerError)
+				return
+			}
+			computer.SigningJWK, computer.SigningKID = &pc.Key, kid
+		}
+		w.Header().Del("Content-Length")
+		_ = json.MarshalWrite(w, list)
+	})
 }
 
 func prepareSSH(

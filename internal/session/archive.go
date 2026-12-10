@@ -24,13 +24,18 @@ var (
 // Archive hides stopped sessions and stops settled subagents whose child sessions are idle.
 func (m *Manager) Archive(ctx context.Context, workspaceID string, sessionID string) (*Info, error) {
 	sessionID = strings.TrimSpace(sessionID)
+	ctx, releaseMove, err := m.guardMove(ctx, sessionID, moveWrite)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
 	var info *Info
 	attempt := func() error {
 		var err error
 		info, err = m.setArchived(ctx, workspaceID, sessionID, true)
 		return err
 	}
-	err := m.archiveStoppingSideMembers(ctx, sessionID, func() error {
+	err = m.archiveStoppingSideMembers(ctx, sessionID, func() error {
 		return m.archiveIdleSubagent(ctx, workspaceID, sessionID, attempt)
 	})
 	return info, err
@@ -125,6 +130,11 @@ func (m *Manager) Unarchive(ctx context.Context, workspaceID string, sessionID s
 	if ctx == nil {
 		return m.setArchived(ctx, workspaceID, sessionID, false)
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, sessionID, moveWrite)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
 	lockedCtx, unlock, err := m.lockProfileMove(ctx, sessionID)
 	if err != nil {
 		return nil, err
@@ -184,6 +194,9 @@ func (m *Manager) setArchived(
 		}
 	}
 	info := sessionInfoFromCatalog(&stored)
+	if archived {
+		m.recordExpiredMoveRequest(ctx, info)
+	}
 	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, info))
 	m.publishSideFamily(ctx, workspaceID, sessionID)
 	m.publishSubagentChildFields(ctx, info)
@@ -233,6 +246,12 @@ func (m *Manager) archiveIdleSubagent(
 }
 
 func archiveStoreError(sessionID string, err error) error {
+	if move, ok := errors.AsType[*store.SessionArchiveMoveBlock](err); ok {
+		return checkMoveOperation(&store.SessionMove{
+			MoveID: move.MoveID, Role: move.Role, Phase: move.Phase,
+			TargetComputerID: move.TargetComputerID, TargetComputerName: move.TargetComputerName,
+		}, moveWrite)
+	}
 	switch {
 	case errors.Is(err, store.ErrSessionArchiveRequiresStopped):
 		return newArchiveRequiresStoppedError(sessionID, err)

@@ -296,6 +296,19 @@ func (m *Manager) currentTurnEndNotifier() TurnEndNotifier {
 
 // List returns active in-memory sessions in stable order.
 func (m *Manager) List() []*Info {
+	ctx := m.fallbackLifecycleContext()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	visible, err := m.projectSessionMoves(ctx, m.activeSessionInfos(), true)
+	if err != nil {
+		m.logger.Warn("session: read active session move visibility", "error", err)
+		return nil
+	}
+	return visible
+}
+
+func (m *Manager) activeSessionInfos() []*Info {
 	sessions := m.activeSessions()
 
 	infos := make([]*Info, 0, len(sessions))

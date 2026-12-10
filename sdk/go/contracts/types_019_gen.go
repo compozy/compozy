@@ -88,6 +88,7 @@ type SessionCreateResult struct {
 }
 
 type SessionDerivationPayload struct {
+	ForkedFromMoved       bool        `json:"forked_from_moved,omitzero"`
 	Kind                  LineageKind `json:"kind"`
 	SourceSessionID       string      `json:"source_session_id"`
 	ReplaceSource         bool        `json:"replace_source,omitempty"`
@@ -98,6 +99,7 @@ type SessionDerivationPayload struct {
 	InheritedMessageCount *int        `json:"inherited_message_count,omitzero"`
 	ReplayMessageCount    *int        `json:"replay_message_count,omitzero"`
 	ReplayOmittedCount    *int        `json:"replay_omitted_count,omitzero"`
+	CopyOmittedCount      *int        `json:"copy_omitted_count,omitzero"`
 }
 
 type SessionEvent struct {

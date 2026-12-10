@@ -3,7 +3,6 @@ package globaldb
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/store/telemetrydb"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -38,7 +36,7 @@ func TestSkillReviewRepo(t *testing.T) {
 		if seedErr == nil {
 			// The prefix already records telemetry relocation; seed its required destination exactly as the
 			// other post-relocation migration fixtures do.
-			seedErr = bindSkillReviewMigrationTelemetry(ctx, prefix, path)
+			seedErr = bindGlobalMigrationFixtureTelemetry(ctx, prefix, path)
 		}
 		if err := errors.Join(seedErr, prefix.Close()); err != nil {
 			t.Fatal(err)
@@ -283,7 +281,7 @@ func TestSkillReviewRepo(t *testing.T) {
  ('inst-old',?,'coder','','paused','manual','','{}',0,0,'human','operator','2026-11-01T00:00:00Z','2026-11-02T00:00:00Z')`,
 			store.DefaultProfileID)
 		if seedErr == nil {
-			seedErr = bindSkillReviewMigrationTelemetry(ctx, prefix, path)
+			seedErr = bindGlobalMigrationFixtureTelemetry(ctx, prefix, path)
 		}
 		if err := errors.Join(seedErr, prefix.Close()); err != nil {
 			t.Fatal(err)
@@ -459,12 +457,4 @@ func TestSkillReviewRepo(t *testing.T) {
 				}
 			}
 		})
-}
-
-func bindSkillReviewMigrationTelemetry(ctx context.Context, db *sql.DB, path string) error {
-	telemetry, err := telemetrydb.Open(ctx, telemetrydb.Path(path))
-	if err != nil {
-		return err
-	}
-	return errors.Join(bindTelemetryDestination(ctx, db, telemetry.DB()), telemetry.Close(ctx))
 }

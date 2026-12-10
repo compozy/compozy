@@ -22,6 +22,11 @@ func (s *daemonLoopAPIService) startSessionGoal(
 	runtime *looppkg.RuntimeSpec,
 	actor actorpkg.Context,
 ) (session.GoalDispatchDecision, error) {
+	ctx, releaseMove, err := session.GuardMoveWrite(ctx, s.sessionStatus, sessionID)
+	if err != nil {
+		return session.GoalDispatchDecision{}, err
+	}
+	defer releaseMove()
 	contract, err := session.ParseGoalObjective(objective)
 	if err != nil {
 		return s.commandErrorDecision(ctx, workspaceID, sessionID, err)

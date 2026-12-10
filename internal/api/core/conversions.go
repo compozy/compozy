@@ -33,6 +33,8 @@ func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.Sessio
 	ref := workref.NewPath(info.WorkspaceID, info.Workspace)
 	badge := session.BadgeForInfo(info)
 	payload := contract.SessionPayload{
+		ComputerMove:              computerMovePayload(info.ComputerMove),
+		ComputerMoveRequest:       computerMoveRequestPayload(info.ComputerMoveRequest),
 		SupportsSourceReplacement: true,
 		ReplacedBySessionID:       info.ReplacedBySessionID,
 		EffectiveWorkspaceAccess:  info.EffectiveWorkspaceAccess,

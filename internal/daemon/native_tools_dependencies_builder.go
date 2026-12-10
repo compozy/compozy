@@ -48,6 +48,7 @@ func (d *Daemon) nativeToolsDeps(
 		Remote:          state.deps.Remote,
 		Account:         state.deps.Account,
 		Computers:       func() core.ComputersService { return state.deps.Computers },
+		MoveCoordinator: state.moveCoordinator,
 		HomePaths:       d.homePaths,
 		Observer:        state.observer,
 		HookBindings:    state.hookBindings,

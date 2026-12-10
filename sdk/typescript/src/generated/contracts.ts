@@ -4852,7 +4852,8 @@ export type StopReason =
   | "error"
   | "agent_crashed"
   | "hook_stopped"
-  | "shutdown";
+  | "shutdown"
+  | "session_move";
 
 export interface SessionStatus {
   session_id: string;
@@ -4964,6 +4965,7 @@ export interface SessionLineagePayload {
 }
 
 export interface SessionDerivationPayload {
+  forked_from_moved?: boolean;
   kind: LineageKind;
   source_session_id: string;
   replace_source?: boolean;
@@ -4974,6 +4976,7 @@ export interface SessionDerivationPayload {
   inherited_message_count?: number;
   replay_message_count?: number;
   replay_omitted_count?: number;
+  copy_omitted_count?: number;
 }
 
 export interface SessionStatusResponse {

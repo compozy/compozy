@@ -9,7 +9,8 @@ import type { SessionOriginView } from "../lib/session-origin";
  * surfaces that render a transcript without its session.
  */
 export interface SessionOriginContextValue {
-  origin: SessionOriginView;
+  /** Null for a moved copy: the move divider in the transcript says where it came from. */
+  origin: SessionOriginView | null;
   onOpenSource?: (sessionId: string) => void;
   /** The collapsed inherited conversation above the divider; absent when nothing was carried. */
   inherited?: SessionInheritedView | null;

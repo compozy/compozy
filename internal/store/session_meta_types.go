@@ -92,7 +92,7 @@ type SessionMeta struct {
 	// RestartBoundary snapshots the last dispatched turn without adding transcript events.
 	// Older metadata omits it and is recovered from the existing prompt history.
 	RestartBoundary *SessionRestartCheckpoint `json:"restart_boundary,omitzero"`
-	// Derivation and ImportedContext are present only on continued or forked children.
+	// Derivation and ImportedContext describe sessions created by continue, fork, or move.
 	Derivation      *SessionDerivation      `json:"derivation,omitzero"`
 	ImportedContext *SessionImportedContext `json:"imported_context,omitzero"`
 

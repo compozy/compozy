@@ -346,7 +346,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 		)
 		assertSessionFilesUnchangedForTest(t, paths.SessionsDir, sessionsBefore1A)
 
-		// Bucket 1B: sourceVersion == 190 with preexisting bound telemetry.db -> 239.
+		// Bucket 1B: sourceVersion == 190 with preexisting bound telemetry.db.
 		paths1B := testUpgradeHomePaths(t)
 		seedGlobalPrefixAt(t, paths1B.DatabaseFile, "00190_freeze_telemetry_export.sql")
 		seedGlobalTelemetryAt(t, paths1B.DatabaseFile, 190)
@@ -377,7 +377,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 			WithDaemonUpgradeAuthority(paths1B),
 		)
 		if err != nil {
-			t.Fatalf("OpenGlobalDB(Bucket 1B 190->239) error = %v", err)
+			t.Fatalf("OpenGlobalDB(Bucket 1B from 190) error = %v", err)
 		}
 		defer closeGlobalDBForTest(t, db1B)
 
@@ -444,7 +444,9 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 			directErr := store.Apply(ctx, directDB, MigrationStream())
 			closeUpgradeFixtureDB(t, directDB)
 			if directErr == nil {
-				t.Fatal("direct store.Apply(00239) on DB with parked Tasks and zero task_runs succeeded, want guard error")
+				t.Fatal(
+					"direct store.Apply(00239) on DB with parked Tasks and zero task_runs succeeded, want guard error",
+				)
 			}
 
 			// Copy-then-swap upgrade via OpenGlobalDB succeeds and archives + retires the parked task.
@@ -517,8 +519,11 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 			if quarantined != 1 ||
 				!strings.Contains(quarantineJSON, upgradeQuarantineReasonUnclassified) ||
 				!strings.Contains(quarantineJSON, "invalid_terminal_command") {
-				t.Fatalf("step_stopping control = (quarantined=%d, %q), want upgrade_unclassified/invalid_terminal_command",
-					quarantined, quarantineJSON)
+				t.Fatalf(
+					"step_stopping control = (quarantined=%d, %q), want upgrade_unclassified/invalid_terminal_command",
+					quarantined,
+					quarantineJSON,
+				)
 			}
 
 			// Verbatim raw row preserved in archived_task_run_terminal_commands.
@@ -1807,7 +1812,13 @@ func assertRestoredTelemetryIdentityBinding(
 	}
 	matched, err := liveCoreReferencesTelemetryIdentity(ctx, coreBackupPath, identity)
 	if err != nil || !matched {
-		t.Fatalf("liveCoreReferencesTelemetryIdentity(%q, %q) = %t, %v; want true", coreBackupPath, identity, matched, err)
+		t.Fatalf(
+			"liveCoreReferencesTelemetryIdentity(%q, %q) = %t, %v; want true",
+			coreBackupPath,
+			identity,
+			matched,
+			err,
+		)
 	}
 }
 

@@ -76,7 +76,7 @@ func isRetiredMemoryPath(path []string) bool {
 		if path[0] == "roles" && slices.Contains(retiredRoles, path[1]) {
 			return true
 		}
-		if path[0] == "session" && path[1] == "compaction" {
+		if path[0] == sessionConfigKey && path[1] == "compaction" {
 			return true
 		}
 	}

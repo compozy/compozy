@@ -68,13 +68,20 @@ export function SessionInheritedConversation({
               {inherited.agentLine}
             </p>
           ) : null}
-          <InheritedRange
-            followPredecessors={inherited.replacement === true}
-            inherited={inherited}
-            messageComponents={messageComponents}
-            seen={[inherited.sessionId]}
-            sourceSessionId={sourceSessionId}
-          />
+          {inherited.notCopiedLine ? (
+            <p className={META_CLASS} data-testid="session-inherited-not-copied">
+              {inherited.notCopiedLine}
+            </p>
+          ) : null}
+          {inherited.nothingCopied ? null : (
+            <InheritedRange
+              followPredecessors={inherited.replacement === true}
+              inherited={inherited}
+              messageComponents={messageComponents}
+              seen={[inherited.sessionId]}
+              sourceSessionId={sourceSessionId}
+            />
+          )}
         </div>
       ) : null}
     </section>

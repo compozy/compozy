@@ -1042,7 +1042,8 @@ export type SessionEventPayload = {
     | "error"
     | "agent_crashed"
     | "hook_stopped"
-    | "shutdown";
+    | "shutdown"
+    | "session_move";
   task_id?: string;
   timestamp: string;
   turn_id: string;

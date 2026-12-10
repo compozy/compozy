@@ -40,6 +40,7 @@ func (m *Manager) stageAdmittedSteerPrompt(
 	if created {
 		m.observeQueuedToolGrants(ctx, session, &admission, admissionReq.ToolGrantPlan)
 	}
+	m.onMoveDurableInput(ctx, admission, created)
 	if err := m.activateSteeringInput(ctx, session, &entry); err != nil {
 		activationErr := m.cleanupInterruptingInputActivationFailure(ctx, &entry, err)
 		indeterminate := m.promptDispatchIndeterminate(ctx, admission, activationErr)
@@ -82,6 +83,7 @@ func (m *Manager) interruptAdmittedPrompt(
 	if created {
 		m.observeQueuedToolGrants(ctx, session, &admission, admissionReq.ToolGrantPlan)
 	}
+	m.onMoveDurableInput(ctx, admission, created)
 	m.queuedTurnLinks.remember(ctx, entry.ID)
 	if err := m.ensureInterruptingInputActivated(ctx, session, &entry); err != nil {
 		activationErr := m.cleanupInterruptingInputActivationFailure(ctx, &entry, err)

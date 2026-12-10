@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+// AgentDiagnosticPayload is a daemon API value.
+type AgentDiagnosticPayload struct {
+	Path      string `json:"path"`
+	ErrorKind string `json:"error_kind"`
+	Message   string `json:"message"`
+}
+
+// AgentDraftRuntime is a daemon API value.
+type AgentDraftRuntime struct {
+	Provider        string `json:"provider"`
+	Model           string `json:"model,omitempty"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+}
+
 // AgentEffectiveRuntimePayload is a daemon API value.
 type AgentEffectiveRuntimePayload struct {
 	SessionEnvStatus         []SettingsProviderCredentialStatusPayload `json:"session_env_status,omitempty"`
@@ -429,20 +443,4 @@ type AgentMemoryReplaceRequest struct {
 type AgentMemoryRevision struct {
 	ID     string `json:"id"`
 	Digest string `json:"digest"`
-}
-
-// AgentMemoryRollbackRequest is a daemon API value.
-type AgentMemoryRollbackRequest struct {
-	Revision string `json:"revision"`
-}
-
-// AgentMemorySearchRequest is a daemon API value.
-type AgentMemorySearchRequest struct {
-	Query           string `json:"query"`
-	IncludeSessions bool   `json:"include_sessions,omitempty"`
-}
-
-// AgentMemorySearchResponse is a daemon API value.
-type AgentMemorySearchResponse struct {
-	Results []AgentMemorySearchResult `json:"results"`
 }

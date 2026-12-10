@@ -212,7 +212,7 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 	}
 
 	var placements map[string]store.SessionPlacement
-	if !normalized.SkipDecorations || normalized.Sort == ListSortManual || normalized.Folder != "" {
+	if catalogPageNeedsPlacement(normalized) {
 		placements, err = m.sessionCatalogPlacements(ctx, durable.Sessions, activeMatches)
 		if err != nil {
 			return ListPage{}, err
@@ -233,7 +233,10 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 		page.Working = new(durable.Working + working)
 		page.NeedsYou = new(durable.NeedsYou + needsYou)
 	}
-	page.Sessions = projectSessionCatalogPage(candidates, activeByID)
+	page.Sessions, err = m.projectSessionMoves(ctx, projectSessionCatalogPage(candidates, activeByID), false)
+	if err != nil {
+		return ListPage{}, err
+	}
 	if !normalized.SkipDecorations {
 		page.Placements = pageSessionPlacements(candidates, placements)
 		if err := m.decorateCatalogPage(ctx, normalized, durableQuery, activeByID, activeMatches, &page); err != nil {
@@ -445,4 +448,8 @@ func normalizeSubagentListFilter(value string) (string, error) {
 	default:
 		return "", fmt.Errorf("%w: unsupported subagents %q", ErrListQueryInvalid, value)
 	}
+}
+
+func catalogPageNeedsPlacement(query ListQuery) bool {
+	return !query.SkipDecorations || query.Sort == ListSortManual || query.Folder != ""
 }
