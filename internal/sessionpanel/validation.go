@@ -151,6 +151,9 @@ func (v *treeValidator) block(block *extensionprotocol.PanelBlock, path string) 
 }
 
 func validateBlockContent(block *extensionprotocol.PanelBlock, path string) error {
+	if block.Attention != nil {
+		return fmt.Errorf("%s.attention: supplied by the host", path)
+	}
 	if len(block.Items) > 200 || len(block.Sessions) > 200 {
 		return fmt.Errorf("%s: window exceeds 200 items or session bindings", path)
 	}

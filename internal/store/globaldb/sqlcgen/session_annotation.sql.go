@@ -34,7 +34,7 @@ type CompareAndSetSessionAnnotationParams struct {
 	Key            sql.NullString `json:"key"`
 	Kind           sql.NullString `json:"kind"`
 	Name           sql.NullString `json:"name"`
-	Fold           sql.NullBool   `json:"fold"`
+	Fold           bool           `json:"fold"`
 	SessionID      string         `json:"session_id"`
 	WorkspaceID    string         `json:"workspace_id"`
 	ProfileID      string         `json:"profile_id"`
@@ -76,7 +76,7 @@ type ListSessionAnnotationsByIDsRow struct {
 	AnnotationKey       sql.NullString `json:"annotation_key"`
 	AnnotationKind      sql.NullString `json:"annotation_kind"`
 	AnnotationName      sql.NullString `json:"annotation_name"`
-	AnnotationFold      sql.NullBool   `json:"annotation_fold"`
+	AnnotationFold      bool           `json:"annotation_fold"`
 }
 
 func (q *Queries) ListSessionAnnotationsByIDs(ctx context.Context, sessionIds []string) ([]ListSessionAnnotationsByIDsRow, error) {

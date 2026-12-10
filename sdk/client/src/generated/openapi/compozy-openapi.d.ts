@@ -14968,6 +14968,17 @@ export interface components {
     PanelActionResponse: {
       result: components["schemas"]["ToolResult"];
     };
+    PanelAttention: {
+      pending?: components["schemas"]["PanelAttentionItem"][];
+      unavailable_sessions?: number;
+    };
+    PanelAttentionItem: {
+      choices?: string[];
+      interaction_id: string;
+      kind: string;
+      session_id: string;
+      text?: string;
+    };
     PanelBadge: {
       count: number;
       open_once?: boolean;
@@ -14977,6 +14988,7 @@ export interface components {
       action?: components["schemas"]["PanelAction"] | null;
       actions?: components["schemas"]["PanelAction"][];
       after?: components["schemas"]["PanelMedia"] | null;
+      attention?: components["schemas"]["PanelAttention"] | null;
       before?: components["schemas"]["PanelMedia"] | null;
       blocks?: components["schemas"]["PanelBlock"][];
       collapsed?: boolean;

@@ -20,9 +20,17 @@ type landingSessionReader interface {
 }
 
 // RemoveForExtension applies the guarded removal rules without force or a branch override.
-func (s *Service) RemoveForExtension(ctx context.Context, workspaceID, id, landedIn string) error {
-	_, err := s.remove(ctx, workspaceID, id, removalMode{guarded: true, landedIn: landedIn})
+func (s *Service) RemoveForExtension(ctx context.Context, target *Worktree, landedIn string) error {
+	_, err := s.remove(ctx, target.WorkspaceID, target.ID, removalMode{
+		guarded: true, landedIn: landedIn, extensionTarget: target,
+	})
 	return err
+}
+
+func (m removalMode) matchesExtensionTarget(item *Worktree) bool {
+	target := m.extensionTarget
+	return target == nil || (item.ID == target.ID && item.ProfileID == target.ProfileID &&
+		item.ExtensionOwner == target.ExtensionOwner && item.CreatedAt.Equal(target.CreatedAt))
 }
 
 func (s *Service) fenceRemoval(ctx context.Context, item Worktree, mode removalMode) (bool, error) {

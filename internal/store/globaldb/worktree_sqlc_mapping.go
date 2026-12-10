@@ -36,6 +36,7 @@ func worktreeFromSQLC(row sqlcgen.Worktree) (*worktree.Worktree, error) {
 		CreateRollbackError: row.CreateRollbackError,
 		BaseRef:             row.BaseRef, CreatedBranch: row.CreatedBranch != 0,
 		RunNamespace: row.RunNamespace, CreatedHead: row.CreatedHead, RunID: row.RunID,
+		ExtensionOwner:     row.ExtensionOwner,
 		RemovalLandedIn:    landedIn,
 		RemovalGuarded:     guarded,
 		RemovalKeepsBranch: row.RemovalMode == worktreeRemovalKeepBranch,

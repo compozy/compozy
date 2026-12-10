@@ -2617,6 +2617,8 @@ export type {
   PanelAction,
   PanelActionRequest,
   PanelActionResponse,
+  PanelAttention,
+  PanelAttentionItem,
   PanelBadge,
   PanelBlock,
   PanelConfirmation,

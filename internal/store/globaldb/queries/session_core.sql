@@ -95,7 +95,7 @@ INSERT INTO sessions (
   sqlc.arg(stall_reason), sqlc.arg(activity_json), sqlc.arg(transcript_epoch),
   sqlc.narg(soul_snapshot_id), sqlc.arg(soul_digest), sqlc.arg(parent_soul_digest),
   sqlc.narg(annotation_namespace), sqlc.narg(annotation_key), sqlc.narg(annotation_kind),
-  sqlc.narg(annotation_name), sqlc.narg(annotation_fold), sqlc.narg(annotation_intent),
+  sqlc.narg(annotation_name), sqlc.arg(annotation_fold), sqlc.narg(annotation_intent),
   sqlc.arg(created_at), sqlc.arg(updated_at)
 WHERE sqlc.narg(worktree_id) IS NULL
    OR EXISTS (

@@ -134,6 +134,7 @@ func (s *Service) adoptChildUnderLock(
 
 func childCheckoutMatches(item Worktree, options CreateOptions) bool {
 	return item.ID == options.ID && item.ProfileID == options.ProfileID && item.Origin == OriginManual &&
+		item.ExtensionOwner == options.ExtensionOwner &&
 		item.Name == DeriveNames(options.Name).Directory && item.Branch == options.Branch &&
 		item.BaseRef == options.BaseRef && item.CreatedBranch
 }
@@ -162,7 +163,13 @@ func (s *Service) UndoChildCreation(ctx context.Context, created *Worktree) erro
 	if err != nil {
 		return err
 	}
-	return s.undoChildUnderLock(ctx, workspace, commonDir, current, created)
+	if err := s.undoChildUnderLock(ctx, workspace, commonDir, current, created); err != nil {
+		s.logger.WarnContext(ctx, "Child checkout rollback did not complete",
+			"worktree_id", current.ID, "path", diagnostics.RedactAndBound(current.Path, setupDiagnosticLimit),
+			logErrorKey, diagnostics.RedactAndBound(err.Error(), setupDiagnosticLimit))
+		return err
+	}
+	return nil
 }
 
 func (s *Service) undoChildUnderLock(
@@ -185,9 +192,23 @@ func (s *Service) undoChildUnderLock(
 	if presence != interruptedCheckoutUsable {
 		return errCheckoutReplaced
 	}
-	_, sha, err := s.resolveBaseRef(ctx, current.Path, "HEAD")
-	if err != nil || sha != current.CreatedHead {
-		return errors.Join(err, ErrUnpushedRequiresForce)
+	head, dirty, err := s.ChildCheckoutBase(ctx, current.Path, CallerHeadBase)
+	if err != nil {
+		return errors.Join(ErrStatusUnreadable, err)
+	}
+	if dirty != 0 {
+		return ErrDirtyRequiresForce
+	}
+	if head != current.CreatedHead {
+		return ErrUnpushedRequiresForce
+	}
+	// Keep the ready record until Git accepts the removal. A refusal must never
+	// put a populated checkout on the interrupted-create rollback path.
+	if err := s.removeCreatedCheckout(ctx, workspace.Root, commonDir, current.Path, 0); err != nil {
+		return err
+	}
+	if err := s.rollbackCreatedBranch(ctx, workspace.Root, *current); err != nil {
+		return err
 	}
 	changed, err := s.store.CompareAndSwapState(ctx, current.WorkspaceID, current.ID,
 		StateReady, StatePending, s.now().UTC())
@@ -196,10 +217,6 @@ func (s *Service) undoChildUnderLock(
 	}
 	if !changed {
 		return ErrOperationInProgress
-	}
-	current.State = StatePending
-	if err := s.rollbackCreate(ctx, workspace, commonDir, *current); err != nil {
-		return errors.Join(err, s.recordCreateFailure(ctx, *current, errors.New("child session was not accepted"), err))
 	}
 	if err := s.store.DeletePending(ctx, current.WorkspaceID, current.ID); err != nil {
 		return err

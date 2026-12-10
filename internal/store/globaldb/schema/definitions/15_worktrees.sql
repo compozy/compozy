@@ -84,3 +84,6 @@ CREATE TABLE worktree_exit_ops (
 CREATE UNIQUE INDEX idx_worktree_exit_ops_active
 		ON worktree_exit_ops(worktree_id)
 		WHERE state = 'running';
+
+-- Child checkouts record their owner before logical session acceptance.
+ALTER TABLE worktrees ADD COLUMN extension_owner TEXT NOT NULL DEFAULT '';

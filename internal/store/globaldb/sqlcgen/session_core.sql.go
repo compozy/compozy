@@ -563,7 +563,7 @@ type UpsertSessionParams struct {
 	AnnotationKey            sql.NullString `json:"annotation_key"`
 	AnnotationKind           sql.NullString `json:"annotation_kind"`
 	AnnotationName           sql.NullString `json:"annotation_name"`
-	AnnotationFold           sql.NullBool   `json:"annotation_fold"`
+	AnnotationFold           bool           `json:"annotation_fold"`
 	AnnotationIntent         sql.NullString `json:"annotation_intent"`
 	CreatedAt                string         `json:"created_at"`
 	UpdatedAt                string         `json:"updated_at"`

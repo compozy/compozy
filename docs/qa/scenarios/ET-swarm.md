@@ -86,6 +86,10 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     two images with the pointer and arrow keys, and check the size notice.
     Verify the single capture has no Compare control. Open **Full size**,
     step to the earlier image, and follow its message number into **Messages**.
+14. With a child-create fixture, write a staged change in a new checkout and
+    fail session acceptance. Verify the checkout and change remain and the
+    host reports the path. After clearing the change, verify that the owner
+    can remove the abandoned checkout by ID and a different extension cannot.
 
 S26 owns the integrated walk and evidence. E2E-002 in
 `web/e2e/__tests__/session-panels.spec.ts` automates step 8 and the Pause,

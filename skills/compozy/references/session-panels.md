@@ -20,6 +20,8 @@ Set `id`, `title`, `icon`, `activation.annotation.namespace`,
 read-only tool published by the extension. The daemon sends the input
 `{session_id, tab, after, limit}` and the tool returns `{tree, more}`. The host
 fills session facts for bound list rows in the same workspace and profile.
+For an `attention` block, the host includes pending question and approval summaries and
+choices for accessible sessions in the structured tree and the rendered text.
 Use a lowercase Lucide token such as `network` or `list`. Hosts resolve unknown
 tokens to `puzzle`. The supported manifest kind is `blocks`.
 
@@ -51,6 +53,7 @@ or composer fields and confirm the host's confirmation prompt. The daemon
 uses the binding from the requested revision and attributes the invocation to
 the operator, with the panel's session as the subject. On `action_stale`,
 refresh the panel before asking the operator to repeat the action.
+If a request disconnects, retry with the same idempotency key for the action's result.
 
 The web session window shows a head toggle for each listed panel and opens one
 panel at a time in the right region (a drawer below 900 px of window width). It

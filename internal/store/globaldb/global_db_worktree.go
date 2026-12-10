@@ -38,7 +38,8 @@ func (g *WorktreeRepo) Insert(ctx context.Context, item worktree.Worktree) error
 				SetupState: string(item.SetupState), SetupError: item.SetupError, BaseRef: item.BaseRef,
 				CreatedBranch: boolToInt64(item.CreatedBranch), RunNamespace: item.RunNamespace,
 				CreatedHead: item.CreatedHead, RunID: item.RunID,
-				CreatedAt: store.FormatTimestamp(item.CreatedAt), UpdatedAt: store.FormatTimestamp(item.UpdatedAt),
+				ExtensionOwner: item.ExtensionOwner,
+				CreatedAt:      store.FormatTimestamp(item.CreatedAt), UpdatedAt: store.FormatTimestamp(item.UpdatedAt),
 			})
 		},
 	)

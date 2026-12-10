@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/subprocess"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func (h *HostAPIHandler) handleSessionsAnnotate(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -96,10 +97,57 @@ func (h *HostAPIHandler) sessionAnnotationTarget(
 	if err := requireInvocationWorkspace(ctx, info); err != nil {
 		return nil, err
 	}
+	if err := h.requireAnnotationRepairOwner(ctx, info, params.ExpectKey); err != nil {
+		return nil, err
+	}
 	if !params.Clear && info.ArchivedAt != nil {
 		return nil, invalidParamsRPCError(errors.New("cannot repair an annotation on an archived session"))
 	}
 	return info, nil
+}
+
+func (h *HostAPIHandler) requireAnnotationRepairOwner(ctx context.Context, info *session.Info, key *string) error {
+	owner := hostAPIExtensionNameFromContext(ctx)
+	ownsAnnotation := info.Annotation != nil && info.Annotation.Namespace == owner
+	// Requiring the old key keeps the ownership check true at the compare-and-set.
+	if ownsAnnotation && key != nil {
+		return nil
+	}
+	created, err := h.extensionCreatedAnnotationTarget(ctx, info, owner)
+	if err != nil {
+		return err
+	}
+	if created {
+		return nil
+	}
+	if ownsAnnotation {
+		return annotationConflictRPCError()
+	}
+	return childSessionRPCError(
+		CapabilityDeniedCode, "capability_denied", "Session was not created or annotated by this extension",
+	)
+}
+
+func (h *HostAPIHandler) extensionCreatedAnnotationTarget(
+	ctx context.Context, info *session.Info, owner string,
+) (bool, error) {
+	if info.InitiatorKind == string(workspaceaccess.ActorExtension) && info.InitiatorID == owner {
+		return true, nil
+	}
+	if info.Lineage == nil || info.Lineage.ParentSessionID == "" || h.children.store == nil {
+		return false, nil
+	}
+	rows, err := h.children.store.ListSessions(ctx, store.SessionListQuery{
+		ID: info.ID, WorkspaceID: info.WorkspaceID, ReadScope: store.ReadScope{ProfileID: hostAPIProfileID(ctx)},
+		Archive: store.SessionArchiveInclude,
+	})
+	if err != nil || len(rows) != 1 {
+		return false, err
+	}
+	var receipt childCreationReceipt
+	err = json.Unmarshal([]byte(rows[0].AnnotationIntent), &receipt)
+	return err == nil && receipt.Owner == owner && receipt.Intent.ParentID == info.Lineage.ParentSessionID &&
+		receipt.Intent.Agent != "", nil
 }
 
 func sessionAnnotationExpectedKey(raw json.RawMessage, key *string) (string, error) {

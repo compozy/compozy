@@ -123,6 +123,21 @@ type PanelBlock struct {
 	Placeholder string                     `json:"placeholder,omitempty"`
 	Mentions    []string                   `json:"mentions,omitempty"`
 	Sessions    []string                   `json:"sessions,omitempty"`
+	Attention   *PanelAttention            `json:"attention,omitempty"`
+}
+
+// PanelAttention is filled by the daemon on headless reads.
+type PanelAttention struct {
+	Pending             []PanelAttentionItem `json:"pending,omitempty"`
+	UnavailableSessions int                  `json:"unavailable_sessions,omitzero"`
+}
+
+type PanelAttentionItem struct {
+	SessionID     string   `json:"session_id"`
+	InteractionID string   `json:"interaction_id"`
+	Kind          string   `json:"kind"`
+	Text          string   `json:"text,omitempty"`
+	Choices       []string `json:"choices,omitempty"`
 }
 
 type PanelTab struct {

@@ -51,6 +51,19 @@ type PanelAnnotationMatch struct {
 	Kinds     []string `json:"kinds"`
 }
 
+type PanelAttention struct {
+	Pending             []PanelAttentionItem `json:"pending,omitempty"`
+	UnavailableSessions int                  `json:"unavailable_sessions,omitzero"`
+}
+
+type PanelAttentionItem struct {
+	SessionID     string   `json:"session_id"`
+	InteractionID string   `json:"interaction_id"`
+	Kind          string   `json:"kind"`
+	Text          string   `json:"text,omitempty"`
+	Choices       []string `json:"choices,omitempty"`
+}
+
 type PanelBlock struct {
 	Type        string                     `json:"type,omitempty"`
 	ID          string                     `json:"id,omitempty"`
@@ -101,6 +114,7 @@ type PanelBlock struct {
 	Placeholder string                     `json:"placeholder,omitempty"`
 	Mentions    []string                   `json:"mentions,omitempty"`
 	Sessions    []string                   `json:"sessions,omitempty"`
+	Attention   *PanelAttention            `json:"attention,omitempty"`
 }
 
 type PanelConfirmation struct {
@@ -190,24 +204,4 @@ type PanelNode struct {
 type PanelRange struct {
 	From int64 `json:"from"`
 	To   int64 `json:"to"`
-}
-
-type PanelRow struct {
-	ID             string           `json:"id"`
-	Title          string           `json:"title"`
-	Subtitle       string           `json:"subtitle,omitempty"`
-	Tags           []string         `json:"tags,omitempty"`
-	SessionID      string           `json:"session_id,omitempty"`
-	SecondaryState string           `json:"secondary_state,omitempty"`
-	Children       []PanelRow       `json:"children,omitempty"`
-	Actions        []PanelAction    `json:"actions,omitempty"`
-	Detail         []PanelBlock     `json:"detail,omitempty"`
-	Session        *PanelRowSession `json:"session,omitempty"`
-}
-
-type PanelRowGroup struct {
-	Title     string     `json:"title"`
-	Count     int        `json:"count"`
-	Collapsed bool       `json:"collapsed,omitzero"`
-	Rows      []PanelRow `json:"rows"`
 }

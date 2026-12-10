@@ -17,7 +17,7 @@ var _ store.SessionAnnotationReader = (*SessionRepo)(nil)
 
 type sessionAnnotationColumns struct {
 	namespace, key, kind, name sql.NullString
-	fold                       sql.NullBool
+	fold                       bool
 }
 
 func annotationColumns(a *store.SessionAnnotation) sessionAnnotationColumns {
@@ -29,7 +29,7 @@ func annotationColumns(a *store.SessionAnnotation) sessionAnnotationColumns {
 		key:       sql.NullString{String: a.Key, Valid: true},
 		kind:      sql.NullString{String: a.Kind, Valid: true},
 		name:      sql.NullString{String: a.Name, Valid: true},
-		fold:      sql.NullBool{Bool: a.Fold, Valid: true},
+		fold:      a.Fold,
 	}
 }
 
@@ -38,7 +38,7 @@ func (c sessionAnnotationColumns) value() *store.SessionAnnotation {
 		return nil
 	}
 	return &store.SessionAnnotation{
-		Namespace: c.namespace.String, Key: c.key.String, Kind: c.kind.String, Name: c.name.String, Fold: c.fold.Bool,
+		Namespace: c.namespace.String, Key: c.key.String, Kind: c.kind.String, Name: c.name.String, Fold: c.fold,
 	}
 }
 
@@ -104,7 +104,7 @@ func (g *SessionRepo) SessionAnnotationsByIDs(
 		for _, row := range rows {
 			value := store.SessionAnnotation{
 				Namespace: row.AnnotationNamespace.String, Key: row.AnnotationKey.String,
-				Kind: row.AnnotationKind.String, Name: row.AnnotationName.String, Fold: row.AnnotationFold.Bool,
+				Kind: row.AnnotationKind.String, Name: row.AnnotationName.String, Fold: row.AnnotationFold,
 			}
 			result[row.ID] = store.SessionAnnotationEntry{
 				WorkspaceID: row.WorkspaceID, ProfileID: row.ProfileID, Annotation: value,

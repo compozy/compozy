@@ -2245,7 +2245,7 @@ type Session struct {
 	AnnotationKey            sql.NullString `json:"annotation_key"`
 	AnnotationKind           sql.NullString `json:"annotation_kind"`
 	AnnotationName           sql.NullString `json:"annotation_name"`
-	AnnotationFold           sql.NullBool   `json:"annotation_fold"`
+	AnnotationFold           bool           `json:"annotation_fold"`
 	AnnotationIntent         sql.NullString `json:"annotation_intent"`
 	StopActor                sql.NullString `json:"stop_actor"`
 	StopSeq                  int64          `json:"stop_seq"`
@@ -2848,6 +2848,7 @@ type Worktree struct {
 	CreatedAt           string `json:"created_at"`
 	UpdatedAt           string `json:"updated_at"`
 	RemovalMode         string `json:"removal_mode"`
+	ExtensionOwner      string `json:"extension_owner"`
 }
 
 type WorktreeExitOp struct {

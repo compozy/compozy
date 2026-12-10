@@ -472,7 +472,7 @@ func sideMigrationRows(ctx context.Context, t *testing.T, db *sql.DB, table stri
 // IT-004 verifies the storage upgrade against the previous production migration prefix.
 func TestGlobalDBSessionAnnotationMigration(t *testing.T) {
 	t.Parallel()
-	t.Run("Should add nullable annotations without rebuilding or rewriting session rows", func(t *testing.T) {
+	t.Run("Should default annotation folding to false on existing session rows without a rebuild", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		ctx := globalMigrationTestContext(t)
@@ -541,7 +541,7 @@ func assertSessionAnnotationUpgrade(t *testing.T, db *GlobalDB, rootPage int) {
 	var rows, unannotated int
 	if err := db.db.QueryRowContext(ctx, `SELECT COUNT(*), SUM(
 		annotation_namespace IS NULL AND annotation_key IS NULL AND annotation_kind IS NULL AND
-		annotation_name IS NULL AND annotation_fold IS NULL AND annotation_intent IS NULL
+		annotation_name IS NULL AND annotation_fold = 0 AND annotation_intent IS NULL
 	) FROM sessions`).Scan(&rows, &unannotated); err != nil || rows != 2 || unannotated != 2 {
 		t.Fatalf("upgraded session rows = %d, unannotated = %d, error = %v", rows, unannotated, err)
 	}

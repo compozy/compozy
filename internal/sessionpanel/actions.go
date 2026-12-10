@@ -3,6 +3,7 @@ package sessionpanel
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -18,6 +19,7 @@ const (
 	minRevisionAge  = time.Minute
 	idleRetention   = 5 * time.Minute
 	recentRevisions = 8
+	actionTimeout   = 2 * time.Minute
 )
 
 type PanelActionRequest struct {
@@ -105,34 +107,43 @@ func (s *Service) Action(
 	if err != nil {
 		return PanelActionResponse{}, err
 	}
-	call, tool, input, err := s.beginAction(key, item, request)
+	callKey := actionCallKey{key.storageKey(), request.IdempotencyKey}
+	call, tool, input, err := s.beginAction(callKey, item, request)
 	if err != nil {
 		return PanelActionResponse{}, err
 	}
-	if tool == "" {
-		select {
-		case <-call.done:
-			return call.result, call.err
-		case <-ctx.Done():
-			return PanelActionResponse{}, ctx.Err()
-		}
+	if tool != "" {
+		go s.runAction(context.WithoutCancel(ctx), scope, callKey, call, tool, input)
 	}
+	select {
+	case <-call.done:
+		return call.result, call.err
+	case <-ctx.Done():
+		return PanelActionResponse{}, ctx.Err()
+	}
+}
+
+func (s *Service) runAction(
+	ctx context.Context, scope Scope, key actionCallKey, call *actionCall, tool string, input json.RawMessage,
+) {
+	ctx, cancel := context.WithTimeout(ctx, actionTimeout)
+	defer cancel()
 	result, err := s.call(ctx, scope, tool, input, true)
 	s.mu.Lock()
 	call.result, call.err, call.finished = PanelActionResponse{Result: result}, err, s.now()
+	if errors.Is(err, context.Canceled) {
+		delete(s.calls, key)
+	}
 	close(call.done)
 	s.mu.Unlock()
-	return call.result, call.err
 }
 
 func (s *Service) beginAction(
-	key panelKey, item Contribution, request PanelActionRequest,
+	callKey actionCallKey, item Contribution, request PanelActionRequest,
 ) (*actionCall, string, json.RawMessage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pruneLocked(s.now())
-	key = key.storageKey()
-	callKey := actionCallKey{key, request.IdempotencyKey}
 	if existing := s.calls[callKey]; existing != nil {
 		return existing, "", nil, nil
 	}
@@ -140,7 +151,7 @@ func (s *Service) beginAction(
 		return nil, "", nil, unavailable(item.Extension)
 	}
 	var bound binding
-	for _, entry := range s.history[key] {
+	for _, entry := range s.history[callKey.panelKey] {
 		if entry.id == request.Revision {
 			bound = entry.bindings[request.ActionID]
 			break

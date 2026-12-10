@@ -144,7 +144,12 @@ inside an event callback so the host can correlate it with the triggering event.
 
 A panel action identifies a tool owned by the extension. Bind the input in the tree and declare
 which values a form or composer may add. CompozyOS handles confirmation and invokes a tool against
-the revision the operator saw. Use registered asset IDs in media blocks.
+the revision the operator saw. The action continues if the request disconnects. Retry with the same
+idempotency key to retrieve the result. Use registered asset IDs in media blocks.
+
+In a headless read, the host fills `attention` blocks with scoped pending question and approval
+summaries, including their choices, in `attention.pending` and the text rendering. Unavailable
+session bindings contribute only to a count.
 
 ## TypeScript and React SDKs
 

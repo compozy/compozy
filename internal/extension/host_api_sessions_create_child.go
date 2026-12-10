@@ -32,6 +32,7 @@ type childCreationIntent struct {
 }
 
 type childCreationReceipt struct {
+	Owner  string                                      `json:"owner,omitempty"`
 	Intent childCreationIntent                         `json:"intent"`
 	Result extensioncontract.SessionsChildCreateResult `json:"result"`
 }
@@ -249,6 +250,7 @@ func (h *HostAPIHandler) provisionChildCheckout(
 	}
 	checkout, created, err := h.children.worktrees.CreateOrAdoptChild(ctx, workspaceID, worktree.CreateOptions{
 		ID: request.ID, Name: request.Name, Branch: request.Branch, BaseRef: base, ProfileID: hostAPIProfileID(ctx),
+		ExtensionOwner: hostAPIExtensionNameFromContext(ctx),
 	})
 	return checkout, created, changed, childCheckoutRefusal(err)
 }
@@ -269,7 +271,8 @@ func (h *HostAPIHandler) undoFailedChildCheckout(ctx context.Context, checkout *
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), childCheckoutUndoTimeout)
 	defer cancel()
 	if err := h.children.worktrees.UndoChildCreation(cleanupCtx, checkout); err != nil {
-		return errors.Join(cause, fmt.Errorf("extension: undo child checkout %q: %w", checkout.ID, err))
+		return errors.Join(cause, fmt.Errorf("extension: could not roll back child checkout %q at %q: %w",
+			checkout.ID, checkout.Path, err))
 	}
 	return cause
 }
@@ -279,7 +282,7 @@ func childAcceptanceOptions(
 	intent childCreationIntent, opts *session.CreateOpts, result *extensioncontract.SessionsChildCreateResult,
 ) (*session.CreateAcceptedOpts, error) {
 	accepted := &session.CreateAcceptedOpts{Session: *opts, Annotation: annotation}
-	receipt := childCreationReceipt{Intent: intent, Result: *result}
+	receipt := childCreationReceipt{Owner: annotation.Namespace, Intent: intent, Result: *result}
 	if params.GrantOwnTools {
 		receipt.Result.Grant = "skipped"
 	}

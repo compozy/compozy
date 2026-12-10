@@ -2,7 +2,7 @@ ALTER TABLE sessions ADD COLUMN annotation_namespace TEXT;
 ALTER TABLE sessions ADD COLUMN annotation_key TEXT;
 ALTER TABLE sessions ADD COLUMN annotation_kind TEXT;
 ALTER TABLE sessions ADD COLUMN annotation_name TEXT;
-ALTER TABLE sessions ADD COLUMN annotation_fold BOOLEAN;
+ALTER TABLE sessions ADD COLUMN annotation_fold BOOLEAN NOT NULL DEFAULT 0;
 ALTER TABLE sessions ADD COLUMN annotation_intent TEXT;
 
 CREATE UNIQUE INDEX idx_sessions_annotation_identity

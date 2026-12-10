@@ -77,6 +77,7 @@ type Worktree struct {
 	RunNamespace        string
 	CreatedHead         string
 	RunID               string
+	ExtensionOwner      string
 	// RemovalKeepsBranch marks a removing row whose removal keeps its branch, so an
 	// interrupted removal finishes in the same mode after a daemon restart.
 	RemovalKeepsBranch bool

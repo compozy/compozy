@@ -25,6 +25,8 @@ can use to exercise unavailable bound rows.
 2. Read the panel with `tab`, `after` and `limit`. Compare the first and next
    collection windows and their text rendering. Check that the daemon fills
    the local member's live facts. A foreign bound row appears unavailable.
+   Read an Overview with a local question, a local approval and an unavailable binding.
+   Verify the local text and choices in both the structured read and the text output.
 3. Open with a valid client attachment token. Verify the daemon-stamped session,
    the first frame and revision, and the stream token. Try an incorrect token,
    an incompatible protocol version, and a target in a different workspace.
@@ -36,6 +38,8 @@ can use to exercise unavailable bound rows.
    input, human caller and session subject in the provider. Retry with the same
    idempotency key and verify the first result is reused. Try an undeclared
    field, a stale revision and a request without confirmation.
+   Disconnect during an admitted action, then retry with the same key. Verify
+   that one tool call completes and the retry returns its result.
 6. Stop the extension provider. Verify that the panel lists as unhealthy and a
    read or open returns `extension_unavailable`. Run the missing-panel CLI read
    and verify `panel_not_found` with exit code 1.

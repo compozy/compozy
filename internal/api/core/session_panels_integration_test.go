@@ -157,7 +157,14 @@ func panelTransportEngine(t *testing.T, fixture *panelTransportFixture) *gin.Eng
 	})
 	handlers := newCmdPaletteHandlers(service, nil)
 	handlers.Sessions = &testutil.StubSessionManager{StatusFn: fixture.status}
-	handlers.SessionPanels = sessionpanel.New(fixture.status, fixture.contributions, service.OpenSession, fixture, nil)
+	handlers.SessionPanels = sessionpanel.New(
+		fixture.status,
+		fixture.contributions,
+		service.OpenSession,
+		fixture,
+		nil,
+		nil,
+	)
 
 	engine := gin.New()
 	core.RegisterSessionPanelRoutes(engine.Group("/api/workspaces/:workspace_id/sessions"), handlers)

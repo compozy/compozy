@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+// ProviderModelCurationRequest is a daemon API value.
+type ProviderModelCurationRequest struct {
+	ModelID                string  `json:"model_id"`
+	Hidden                 *bool   `json:"hidden,omitzero"`
+	Featured               *bool   `json:"featured,omitzero"`
+	Deprecated             *bool   `json:"deprecated,omitzero"`
+	DefaultReasoningEffort *Effort `json:"default_effort,omitzero"`
+	DefaultSpeed           *Speed  `json:"default_speed,omitzero"`
+}
+
 // ProviderModelCurationResponse is a daemon API value.
 type ProviderModelCurationResponse struct {
 	Model        ProviderModelPayload  `json:"model"`
@@ -433,11 +443,4 @@ type RemoteStatusResponse struct {
 type RemoveComputerResponse struct {
 	Removed   bool   `json:"removed"`
 	Uninstall string `json:"uninstall"`
-}
-
-// RemoveDiscoveredWorktreeRequest is a daemon API value.
-type RemoveDiscoveredWorktreeRequest struct {
-	Path        string `json:"path"`
-	Force       bool   `json:"force,omitempty"`
-	ExpectStale bool   `json:"expect_stale,omitempty"`
 }

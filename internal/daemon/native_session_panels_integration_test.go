@@ -34,7 +34,7 @@ func TestNativeSessionPanels(t *testing.T) {
 						}},
 					},
 				}}, nil
-			}, nil, nativePanelToolFixture{}, nil)
+			}, nil, nativePanelToolFixture{}, nil, nil)
 		native := &daemonNativeTools{deps: &daemonNativeToolsDeps{
 			Sessions: sessions, SessionPanels: func() *sessionpanel.Service { return service },
 			Workspaces: &nativeCmdPaletteWorkspaceStub{resolved: map[string]string{"workspace": "workspace"}},

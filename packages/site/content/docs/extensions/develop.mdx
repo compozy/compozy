@@ -457,8 +457,9 @@ Omit `worktree` to share the parent's checkout. To create a separate checkout, s
 a Git ref. The response contains the worktree ID, path, branch, base commit, and the count of
 uncommitted files in the caller's checkout. Child creation skips the worktree bootstrap copy list
 and leaves the caller's changes in place.
-A failed session accept rolls back a checkout created by that call. A checkout left by a
-previous interrupted call can be adopted when its ID, name, branch, and base match.
+A failed session acceptance rolls back a clean checkout created by that call. If Git cannot
+verify or remove the checkout safely, the host reports its path for recovery. A retry can
+adopt a checkout left by the same extension when its ID, name, branch, and base match.
 
 Retry with the same annotation namespace, key, and name and the same parent, agent, worktree ID,
 and worktree name. The host returns the original receipt with `created: false`. A different
@@ -470,6 +471,10 @@ instance ceiling. An invalid explicit runtime returns `runtime_unavailable`.
 Declare `sessions/annotate` to update the invocation's own session. Supply `expect_key: null` for
 an unannotated session, or pass the current key from your namespace. Send `annotation` to set the
 value, or `clear: true` to remove it. A key or ownership mismatch returns `annotation_conflict`.
+
+For repair without a live invocation, a bound extension instance can pass `workspace_id`
+and `session_id` for a session it created. It can also re-key or clear an existing annotation
+in its namespace by supplying the current key. Other repair targets return `capability_denied`.
 
 Set `require_child_eligible: true` to apply the child-session eligibility checks before changing the annotation.
 
@@ -587,6 +592,8 @@ Declare `worktrees/remove` with `session.write` to remove the checkout. Pass
 `landed_in: { "session_id": "sess-…" }` to require the checkout’s HEAD to be an ancestor
 of the target session checkout’s HEAD. Unlanded changes return `worktree_unmerged`.
 Active or unarchived bound sessions, dirty files, and unpushed commits can also refuse removal.
+The host records ownership when it creates a child checkout. If session acceptance never
+finishes, the owning extension can request the same guarded removal by the checkout ID.
 Use `GetWorktree` and `RemoveWorktree` in Go or `host.worktrees.get` and
 `host.worktrees.remove` in TypeScript.
 

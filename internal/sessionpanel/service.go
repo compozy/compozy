@@ -96,6 +96,7 @@ type Service struct {
 	openView      func(context.Context, cmdpalette.ViewSessionOpenRequest) (cmdpalette.ViewSessionOpenResult, error)
 	tools         toolspkg.Registry
 	now           func() time.Time
+	pending       pendingInteractionReader
 
 	mu      sync.Mutex
 	badges  map[panelKey]PanelBadge
@@ -109,12 +110,13 @@ func New(
 	openView func(context.Context, cmdpalette.ViewSessionOpenRequest) (cmdpalette.ViewSessionOpenResult, error),
 	tools toolspkg.Registry,
 	now func() time.Time,
+	pending pendingInteractionReader,
 ) *Service {
 	if now == nil {
 		now = time.Now
 	}
 	return &Service{
-		status: status, contributions: contributions, openView: openView, tools: tools, now: now,
+		status: status, contributions: contributions, openView: openView, tools: tools, now: now, pending: pending,
 		badges: make(map[panelKey]PanelBadge), history: make(map[panelKey][]revision),
 		calls: make(map[actionCallKey]*actionCall),
 	}

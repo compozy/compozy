@@ -15,7 +15,7 @@ import (
 type hostAPIWorktreeService interface {
 	Get(context.Context, string, string) (*worktree.Worktree, error)
 	ExtensionFacts(context.Context, *worktree.Worktree) (int, int, bool, error)
-	RemoveForExtension(context.Context, string, string, string) error
+	RemoveForExtension(context.Context, *worktree.Worktree, string) error
 }
 
 type hostAPIWorktreeSessionReader interface {
@@ -65,7 +65,7 @@ func (h *HostAPIHandler) handleWorktreesRemove(ctx context.Context, raw json.Raw
 			return nil, invalidParamsRPCError(errors.New("landed_in.session_id is required"))
 		}
 	}
-	if err := h.managedWorktrees.RemoveForExtension(ctx, item.WorkspaceID, item.ID, landedIn); err != nil {
+	if err := h.managedWorktrees.RemoveForExtension(ctx, item, landedIn); err != nil {
 		return nil, worktreeRPCError(err)
 	}
 	return contract.WorktreesRemoveResult{Removed: true}, nil
@@ -80,10 +80,26 @@ func (h *HostAPIHandler) requireOwnedWorktree(ctx context.Context, workspaceID, 
 	if id == "" {
 		return nil, invalidParamsRPCError(errors.New("worktree_id is required"))
 	}
-	if h.managedWorktrees == nil || h.worktreeSessions == nil {
+	if h.managedWorktrees == nil {
 		return nil, unavailableRPCError(errors.New("extension: managed worktrees are unavailable"))
 	}
 	profileID, owner := hostAPIProfileID(ctx), hostAPIExtensionNameFromContext(ctx)
+	item, err := h.managedWorktrees.Get(ctx, workspaceID, id)
+	if err != nil {
+		return nil, worktreeRPCError(err)
+	}
+	if item.ID != id || item.ProfileID != profileID {
+		return nil, worktreeRPCError(worktree.ErrNotFound)
+	}
+	if item.ExtensionOwner != "" {
+		if item.ExtensionOwner != owner {
+			return nil, worktreeRPCError(worktree.ErrNotFound)
+		}
+		return item, nil
+	}
+	if h.worktreeSessions == nil {
+		return nil, worktreeRPCError(worktree.ErrNotFound)
+	}
 	rows, err := h.worktreeSessions.ListSessions(ctx, store.SessionListQuery{
 		WorkspaceID: workspaceID, ReadScope: store.ReadScope{ProfileID: profileID},
 		Archive: store.SessionArchiveInclude, AnnotationFilter: &store.SessionAnnotationFilter{Namespace: owner},
@@ -92,13 +108,6 @@ func (h *HostAPIHandler) requireOwnedWorktree(ctx context.Context, workspaceID, 
 		return nil, err
 	}
 	if !extensionCreatedWorktree(rows, owner, id) {
-		return nil, worktreeRPCError(worktree.ErrNotFound)
-	}
-	item, err := h.managedWorktrees.Get(ctx, workspaceID, id)
-	if err != nil {
-		return nil, worktreeRPCError(err)
-	}
-	if item.ID != id || item.ProfileID != profileID {
 		return nil, worktreeRPCError(worktree.ErrNotFound)
 	}
 	return item, nil

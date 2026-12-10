@@ -79,6 +79,8 @@ export type {
   Pagination,
   Panel,
   PanelAction,
+  PanelAttention,
+  PanelAttentionItem,
   PanelBlock,
   PanelConfirmation,
   PanelEdge,

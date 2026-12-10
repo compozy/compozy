@@ -4,7 +4,7 @@ SET annotation_namespace = sqlc.narg(namespace),
     annotation_key = sqlc.narg(key),
     annotation_kind = sqlc.narg(kind),
     annotation_name = sqlc.narg(name),
-    annotation_fold = sqlc.narg(fold),
+    annotation_fold = sqlc.arg(fold),
     annotation_intent = CASE
         WHEN annotation_key IS sqlc.narg(key) AND annotation_name IS sqlc.narg(name) THEN annotation_intent
         ELSE NULL

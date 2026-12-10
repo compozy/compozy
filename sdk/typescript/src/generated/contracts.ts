@@ -3582,6 +3582,19 @@ export interface PanelSubmit {
   field?: string;
 }
 
+export interface PanelAttentionItem {
+  session_id: string;
+  interaction_id: string;
+  kind: string;
+  text?: string;
+  choices?: string[];
+}
+
+export interface PanelAttention {
+  pending?: PanelAttentionItem[];
+  unavailable_sessions?: number;
+}
+
 export interface PanelBlock {
   type?: string;
   id?: string;
@@ -3632,6 +3645,7 @@ export interface PanelBlock {
   placeholder?: string;
   mentions?: string[];
   sessions?: string[];
+  attention?: PanelAttention;
 }
 
 export interface PanelFocus {

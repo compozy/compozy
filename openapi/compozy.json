@@ -23325,6 +23325,48 @@
         ],
         "type": "object"
       },
+      "PanelAttention": {
+        "properties": {
+          "pending": {
+            "items": {
+              "$ref": "#/components/schemas/PanelAttentionItem"
+            },
+            "type": "array"
+          },
+          "unavailable_sessions": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "PanelAttentionItem": {
+        "properties": {
+          "choices": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "interaction_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "interaction_id",
+          "kind",
+          "session_id"
+        ],
+        "type": "object"
+      },
       "PanelBadge": {
         "properties": {
           "count": {
@@ -23368,6 +23410,19 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PanelMedia"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "attention": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelAttention"
               },
               {
                 "enum": [

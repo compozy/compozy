@@ -25,6 +25,7 @@ type CreateOptions struct {
 	Origin            Origin
 	RunID             string
 	RunNamespace      string
+	ExtensionOwner    string
 	skipBootstrapCopy bool
 }
 
@@ -297,7 +298,8 @@ func (s *Service) prepareCreate(
 		ID:        id, WorkspaceID: workspace.ID, Name: names.Directory, Branch: branch, Path: path,
 		State: StatePending, Origin: origin, SetupState: SetupNone, BaseRef: strings.TrimSpace(options.BaseRef),
 		RunID: strings.TrimSpace(options.RunID), RunNamespace: strings.TrimSpace(options.RunNamespace),
-		CreatedAt: now, UpdatedAt: now,
+		ExtensionOwner: options.ExtensionOwner,
+		CreatedAt:      now, UpdatedAt: now,
 	}, nil
 }
 

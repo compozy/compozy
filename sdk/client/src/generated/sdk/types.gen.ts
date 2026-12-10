@@ -6464,6 +6464,19 @@ export type PanelActionResponse = {
   result: ToolResult;
 };
 
+export type PanelAttention = {
+  pending?: Array<PanelAttentionItem>;
+  unavailable_sessions?: number;
+};
+
+export type PanelAttentionItem = {
+  choices?: Array<string>;
+  interaction_id: string;
+  kind: string;
+  session_id: string;
+  text?: string;
+};
+
 export type PanelBadge = {
   count: number;
   open_once?: boolean;
@@ -6474,6 +6487,7 @@ export type PanelBlock = {
   action?: PanelAction | null;
   actions?: Array<PanelAction>;
   after?: PanelMedia | null;
+  attention?: PanelAttention | null;
   before?: PanelMedia | null;
   blocks?: Array<PanelBlock>;
   collapsed?: boolean;

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/cmdpalette"
@@ -193,7 +194,7 @@ func TestPanelProjection(t *testing.T) {
 			fixtureContribution("swarm", "first"),
 		}
 		service := New(func(context.Context, string) (*session.Info, error) { return info, nil },
-			func(string, cmdpalette.ProfileLens) ([]Contribution, error) { return items, nil }, nil, nil, nil)
+			func(string, cmdpalette.ProfileLens) ([]Contribution, error) { return items, nil }, nil, nil, nil, nil)
 		if err := service.Badge(t.Context(), scope, "swarm", protocol.PanelBadgeParams{
 			Panel: "first", Count: 2, Tone: "attention",
 		}); err != nil {
@@ -226,6 +227,69 @@ func TestPanelProjection(t *testing.T) {
 			t.Fatalf("unannotated List() = %+v, %v", result, err)
 		}
 	})
+
+	t.Run("Should read scoped attention summaries and render citations once [UT-028]", func(t *testing.T) {
+		t.Parallel()
+		scope := fixtureScope()
+		registry := &actionFixtureRegistry{result: json.RawMessage(`{"tree":{"blocks":[
+			{"type":"attention","sessions":["member","foreign","missing","member"],
+			 "items":[{"id":"notice","text":"Read the report"}]},
+			{"type":"text","spans":[{"type":"cite","ref":"12","text":"#12"},
+			 {"type":"text","text":" and "},{"type":"cite","ref":"34"}]}
+		]}}`)}
+		item := fixtureContribution("swarm", "main")
+		item.Manifest.Source.Tool = "ext__swarm__read"
+		var reads []string
+		service := New(func(_ context.Context, id string) (*session.Info, error) {
+			info := fixtureSession(scope)
+			info.ID = id
+			switch id {
+			case "foreign":
+				info.ProfileID = "another-profile"
+			case "missing":
+				return nil, session.ErrSessionNotFound
+			}
+			return info, nil
+		}, func(string, cmdpalette.ProfileLens) ([]Contribution, error) {
+			return []Contribution{item}, nil
+		}, nil, registry, nil, func(_ context.Context, id string, _ []string) ([]store.PendingInteraction, error) {
+			reads = append(reads, id)
+			return []store.PendingInteraction{
+				{
+					SessionID:     id,
+					InteractionID: "permission",
+					Kind:          store.PendingInteractionKindPermission,
+					Title:         "Approve the deploy",
+					Payload:       store.PendingInteractionPayload{Decisions: []string{"allow", "deny"}},
+					CreatedAt:     time.Unix(20, 0),
+				},
+				{
+					SessionID:     id,
+					InteractionID: "question",
+					Kind:          store.PendingInteractionKindClarify,
+					Title:         "Choose a region",
+					Payload:       store.PendingInteractionPayload{Choices: []string{"East", "West"}},
+					CreatedAt:     time.Unix(10, 0),
+				},
+			}, nil
+		})
+		result, err := service.Read(t.Context(), scope, "ext.swarm.main", PanelReadQuery{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		attention := result.Tree.Blocks[0].Attention
+		if !slices.Equal(reads, []string{"member"}) || attention == nil || attention.UnavailableSessions != 2 ||
+			len(attention.Pending) != 2 || attention.Pending[0].InteractionID != "question" ||
+			!slices.Equal(attention.Pending[0].Choices, []string{"East", "West"}) ||
+			!slices.Equal(attention.Pending[1].Choices, []string{"allow", "deny"}) {
+			t.Fatalf("attention = %+v, pending reads = %v", attention, reads)
+		}
+		expected := "Choose a region\nChoices: East, West\nApprove the deploy\nChoices: allow, deny\n" +
+			"Read the report\n2 sessions are unavailable.\n#12 and #34"
+		if result.Text != expected {
+			t.Fatalf("Read() text = %q, want %q", result.Text, expected)
+		}
+	})
 }
 
 func TestPanelActions(t *testing.T) {
@@ -235,16 +299,19 @@ func TestPanelActions(t *testing.T) {
 		scope := fixtureScope()
 		now := time.Unix(1000, 0)
 		var inputs []string
-		registry := &actionFixtureRegistry{call: func(scope toolspkg.Scope, req toolspkg.CallRequest) {
-			if !scope.Operator || scope.ActorKind != "human" || req.SessionID != "session" {
-				t.Fatalf("call scope = %+v, request = %+v", scope, req)
-			}
-			inputs = append(inputs, string(req.Input))
-		}}
+		registry := &actionFixtureRegistry{
+			call: func(_ context.Context, scope toolspkg.Scope, req toolspkg.CallRequest) error {
+				if !scope.Operator || scope.ActorKind != "human" || req.SessionID != "session" {
+					t.Errorf("call scope = %+v, request = %+v", scope, req)
+				}
+				inputs = append(inputs, string(req.Input))
+				return nil
+			},
+		}
 		service := New(func(context.Context, string) (*session.Info, error) { return fixtureSession(scope), nil },
 			func(string, cmdpalette.ProfileLens) ([]Contribution, error) {
 				return []Contribution{fixtureContribution("swarm", "main")}, nil
-			}, nil, registry, func() time.Time { return now })
+			}, nil, registry, func() time.Time { return now }, nil)
 		key := panelKey{scope, "ext.swarm.main"}
 		for i := range 2 {
 			rememberAction(t, service, key, i)
@@ -272,6 +339,84 @@ func TestPanelActions(t *testing.T) {
 			t.Fatalf("evicted revision error = %v", err)
 		}
 	})
+
+	t.Run("Should finish a disconnected action and reuse its result [UT-065]", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			started := make(chan context.Context, 1)
+			release := make(chan struct{})
+			registry := &actionFixtureRegistry{
+				call: func(ctx context.Context, _ toolspkg.Scope, _ toolspkg.CallRequest) error {
+					started <- ctx
+					select {
+					case <-release:
+						return nil
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				},
+			}
+			service, key := actionTestService(t, registry)
+			req := PanelActionRequest{Revision: "r0", ActionID: "run", IdempotencyKey: "once"}
+			requestCtx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			first := make(chan error, 1)
+			go func() {
+				_, err := service.Action(requestCtx, key.Scope, key.panel, req)
+				first <- err
+			}()
+			execution := <-started
+			cancel()
+			synctest.Wait()
+			select {
+			case err := <-first:
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("disconnected request returned %v", err)
+				}
+			default:
+				t.Error("disconnected request is still waiting for the action")
+			}
+			if _, bounded := execution.Deadline(); !bounded || execution.Err() != nil {
+				t.Errorf("execution needs a live, bounded context after disconnect: %v", execution.Err())
+			}
+			close(release)
+			result, err := service.Action(t.Context(), key.Scope, key.panel, req)
+			if err != nil || string(result.Result.Structured) != `{"ok":true}` || len(started) != 0 {
+				t.Fatalf("retry = %+v, %v, new calls = %d", result, err, len(started))
+			}
+		})
+	})
+
+	t.Run("Should retry a canceled tool outcome under the same key [UT-065]", func(t *testing.T) {
+		t.Parallel()
+		attempts := 0
+		registry := &actionFixtureRegistry{call: func(context.Context, toolspkg.Scope, toolspkg.CallRequest) error {
+			attempts++
+			if attempts == 1 {
+				return fmt.Errorf("tool interrupted: %w", context.Canceled)
+			}
+			return nil
+		}}
+		service, key := actionTestService(t, registry)
+		req := PanelActionRequest{Revision: "r0", ActionID: "run", IdempotencyKey: "retry"}
+		if _, err := service.Action(t.Context(), key.Scope, key.panel, req); !errors.Is(err, context.Canceled) {
+			t.Fatalf("first action error = %v", err)
+		}
+		if _, err := service.Action(t.Context(), key.Scope, key.panel, req); err != nil || attempts != 2 {
+			t.Fatalf("retry error = %v, attempts = %d", err, attempts)
+		}
+	})
+}
+
+func actionTestService(t *testing.T, registry toolspkg.Registry) (*Service, panelKey) {
+	t.Helper()
+	key := panelKey{fixtureScope(), "ext.swarm.main"}
+	service := New(func(context.Context, string) (*session.Info, error) { return fixtureSession(key.Scope), nil },
+		func(string, cmdpalette.ProfileLens) ([]Contribution, error) {
+			return []Contribution{fixtureContribution("swarm", "main")}, nil
+		}, nil, registry, nil, nil)
+	rememberAction(t, service, key, 0)
+	return service, key
 }
 
 func rememberAction(t *testing.T, service *Service, key panelKey, number int) {
@@ -289,14 +434,23 @@ func rememberAction(t *testing.T, service *Service, key panelKey, number int) {
 
 type actionFixtureRegistry struct {
 	toolspkg.Registry
-	call func(toolspkg.Scope, toolspkg.CallRequest)
+	call   func(context.Context, toolspkg.Scope, toolspkg.CallRequest) error
+	result json.RawMessage
 }
 
 func (r *actionFixtureRegistry) Call(
-	_ context.Context, scope toolspkg.Scope, request toolspkg.CallRequest,
+	ctx context.Context, scope toolspkg.Scope, request toolspkg.CallRequest,
 ) (toolspkg.ToolResult, error) {
-	r.call(scope, request)
-	return toolspkg.ToolResult{Structured: json.RawMessage(`{"ok":true}`)}, nil
+	if r.call != nil {
+		if err := r.call(ctx, scope, request); err != nil {
+			return toolspkg.ToolResult{}, err
+		}
+	}
+	result := r.result
+	if result == nil {
+		result = json.RawMessage(`{"ok":true}`)
+	}
+	return toolspkg.ToolResult{Structured: result}, nil
 }
 
 func fixtureScope() Scope {

@@ -232,6 +232,21 @@ type PanelActionResponse struct {
 	Result ToolResult `json:"result"`
 }
 
+// PanelAttention is a daemon API value.
+type PanelAttention struct {
+	Pending             []PanelAttentionItem `json:"pending,omitempty"`
+	UnavailableSessions int                  `json:"unavailable_sessions,omitzero"`
+}
+
+// PanelAttentionItem is a daemon API value.
+type PanelAttentionItem struct {
+	SessionID     string   `json:"session_id"`
+	InteractionID string   `json:"interaction_id"`
+	Kind          string   `json:"kind"`
+	Text          string   `json:"text,omitempty"`
+	Choices       []string `json:"choices,omitempty"`
+}
+
 // PanelBadge is a daemon API value.
 type PanelBadge struct {
 	Count    int    `json:"count"`
@@ -290,6 +305,7 @@ type PanelBlock struct {
 	Placeholder string                     `json:"placeholder,omitempty"`
 	Mentions    []string                   `json:"mentions,omitempty"`
 	Sessions    []string                   `json:"sessions,omitempty"`
+	Attention   *PanelAttention            `json:"attention,omitempty"`
 }
 
 // PanelConfirmation is a daemon API value.
@@ -426,13 +442,4 @@ type PanelOpenResponse struct {
 type PanelRange struct {
 	From int64 `json:"from"`
 	To   int64 `json:"to"`
-}
-
-// PanelReadResponse is a daemon API value.
-type PanelReadResponse struct {
-	Panel    string `json:"panel"`
-	Revision string `json:"revision"`
-	Tree     *Panel `json:"tree"`
-	Text     string `json:"text"`
-	More     bool   `json:"more"`
 }

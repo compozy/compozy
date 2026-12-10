@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// RemoveDiscoveredWorktreeRequest is a daemon API value.
+type RemoveDiscoveredWorktreeRequest struct {
+	Path        string `json:"path"`
+	Force       bool   `json:"force,omitempty"`
+	ExpectStale bool   `json:"expect_stale,omitempty"`
+}
+
 // RemoveWorktreesRequest is a daemon API value.
 type RemoveWorktreesRequest struct {
 	Targets      []WorktreeRemovalTarget `json:"targets"`

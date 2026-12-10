@@ -40,10 +40,11 @@ type HookPreRemovePayload struct {
 // unpushed commits; keepBranch removes only the checkout, so its branch keeps any
 // unpushed commits and is never reclaimed. Only force deletes uncommitted files.
 type removalMode struct {
-	force      bool
-	keepBranch bool
-	guarded    bool
-	landedIn   string
+	force           bool
+	keepBranch      bool
+	guarded         bool
+	landedIn        string
+	extensionTarget *Worktree
 }
 
 func (s *Service) Remove(
@@ -69,7 +70,7 @@ func (s *Service) remove(
 	id string,
 	mode removalMode,
 ) (*RemovalRefusal, error) {
-	item, err := s.Resolve(ctx, workspaceID, id)
+	item, err := s.resolveRemovalTarget(ctx, workspaceID, id, mode)
 	if err != nil {
 		return nil, fmt.Errorf("worktree: read removal target: %w", err)
 	}
@@ -89,7 +90,7 @@ func (s *Service) remove(
 	}
 	defer releaseUsage()
 
-	item, err = s.Resolve(ctx, workspaceID, item.ID)
+	item, err = s.resolveRemovalTarget(ctx, workspaceID, item.ID, mode)
 	if err != nil {
 		return nil, fmt.Errorf("worktree: reread removal target: %w", err)
 	}
@@ -204,38 +205,6 @@ func (s *Service) removeFenced(ctx context.Context, item Worktree, mode removalM
 	staged, irreversible, removalRefusal, err = s.completeFencedRemoval(completionCtx, workspace, item, commonDir, mode)
 	restoreReady = !irreversible
 	return removalRefusal, err
-}
-
-func (s *Service) readFencedRemovalTarget(ctx context.Context, item Worktree) (Worktree, error) {
-	current, err := s.Resolve(ctx, item.WorkspaceID, item.ID)
-	if err != nil {
-		return Worktree{}, err
-	}
-	if current.State != StateRemoving {
-		return Worktree{}, ErrNotReady
-	}
-	return *current, nil
-}
-
-func (s *Service) requireFencedRemovalTarget(
-	ctx context.Context,
-	item Worktree,
-	final bool,
-) (Worktree, error) {
-	current, err := s.readFencedRemovalTarget(ctx, item)
-	if err == nil {
-		return current, nil
-	}
-	if final {
-		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrNotReady) {
-			return Worktree{}, ErrNotReady
-		}
-		return Worktree{}, fmt.Errorf("worktree: final removal target read: %w", err)
-	}
-	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrNotReady) {
-		return Worktree{}, err
-	}
-	return Worktree{}, fmt.Errorf("worktree: reread fenced removal target: %w", err)
 }
 
 func (s *Service) runFencedRemoval(

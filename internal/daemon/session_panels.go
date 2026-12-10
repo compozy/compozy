@@ -3,10 +3,12 @@ package daemon
 import (
 	"context"
 
+	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/cmdpalette"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/sessionpanel"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -17,6 +19,10 @@ type sessionPanelRuntime interface {
 func (d *Daemon) configureSessionPanels(state *bootState, views *cmdpalette.Service) {
 	if state.sessions == nil || state.toolRegistry == nil {
 		return
+	}
+	var pending func(context.Context, string, []string) ([]store.PendingInteraction, error)
+	if reader, ok := state.sessions.(core.SessionAttentionManager); ok {
+		pending = reader.PendingInteractions
 	}
 	state.deps.SessionPanels = sessionpanel.New(
 		state.sessions.Status,
@@ -41,7 +47,7 @@ func (d *Daemon) configureSessionPanels(state *bootState, views *cmdpalette.Serv
 			}
 			return result, nil
 		},
-		views.OpenSession, state.toolRegistry, d.now,
+		views.OpenSession, state.toolRegistry, d.now, pending,
 	)
 }
 

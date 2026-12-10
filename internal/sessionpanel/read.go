@@ -1,6 +1,7 @@
 package sessionpanel
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -61,6 +62,7 @@ func (s *Service) Read(ctx context.Context, scope Scope, id string, query PanelR
 	}
 	revision := fmt.Sprintf("r_%x", sha256.Sum256(wire))
 	s.fillRows(ctx, scope, source.Tree)
+	s.fillAttention(ctx, scope, source.Tree)
 	response := PanelReadResponse{Panel: id, Revision: revision, Tree: source.Tree, More: source.More}
 	response.Text = renderText(source.Tree)
 	wire, err = json.Marshal(response)
@@ -162,6 +164,7 @@ func renderText(tree *extensionprotocol.Panel) string {
 		}
 		line(block.Text)
 		renderBlockLabels(block, line)
+		renderAttention(block.Attention, line)
 
 		for _, group := range block.Groups {
 			line(group.Title)
@@ -184,6 +187,7 @@ func renderText(tree *extensionprotocol.Panel) string {
 				line(media.Caption)
 			}
 		}
+		renderUnavailableAttention(block.Attention, line)
 		return true
 	})
 	return strings.TrimSpace(text.String())
@@ -228,12 +232,14 @@ func renderBlockLabels(block *extensionprotocol.PanelBlock, line func(string)) {
 func renderSpans(spans []extensionprotocol.PanelSpan) string {
 	var text strings.Builder
 	for _, span := range spans {
+		if span.Type == "cite" {
+			text.WriteString(cmp.Or(span.Text, "#"+span.Ref))
+			continue
+		}
 		text.WriteString(span.Text)
 		switch span.Type {
 		case "mention":
 			text.WriteString("@" + span.Name)
-		case "cite":
-			text.WriteString(span.Ref)
 		case "session":
 			text.WriteString(span.ID)
 		}

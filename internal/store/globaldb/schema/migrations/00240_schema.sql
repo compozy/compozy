@@ -8,7 +8,7 @@ ALTER TABLE `sessions` ADD COLUMN `annotation_kind` text NULL;
 -- add column "annotation_name" to table: "sessions"
 ALTER TABLE `sessions` ADD COLUMN `annotation_name` text NULL;
 -- add column "annotation_fold" to table: "sessions"
-ALTER TABLE `sessions` ADD COLUMN `annotation_fold` boolean NULL;
+ALTER TABLE `sessions` ADD COLUMN `annotation_fold` boolean NOT NULL DEFAULT 0;
 -- add column "annotation_intent" to table: "sessions"
 ALTER TABLE `sessions` ADD COLUMN `annotation_intent` text NULL;
 -- create index "idx_sessions_annotation_identity" to table: "sessions"
