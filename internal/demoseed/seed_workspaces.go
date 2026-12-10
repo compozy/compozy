@@ -118,10 +118,10 @@ func validateWorkspaceConflicts(ctx context.Context, db *globaldb.GlobalDB, stat
 		if marker.WorkspaceKey != story.Key {
 			return fmt.Errorf("demo seed: workspace marker key %q does not match %q", marker.WorkspaceKey, story.Key)
 		}
-		if err := visitSeedManifest(root, marker, false); err != nil {
+		if err := visitSeedManifest(ctx, root, marker, false); err != nil {
 			return err
 		}
-		if err := refuseUnownedFiles(root, story.Key, marker); err != nil {
+		if err := refuseUnownedFiles(ctx, root, story.Key, marker); err != nil {
 			return err
 		}
 	}
@@ -129,13 +129,16 @@ func validateWorkspaceConflicts(ctx context.Context, db *globaldb.GlobalDB, stat
 }
 
 // refuseUnownedFiles stops a replace before it would overwrite a file the seed never wrote.
-func refuseUnownedFiles(dir string, workspaceKey string, marker seedMarker) (err error) {
+func refuseUnownedFiles(ctx context.Context, dir string, workspaceKey string, marker seedMarker) (err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return fmt.Errorf("demo seed: open project directory: %w", err)
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	for _, path := range projectFilePaths(workspaceKey) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if slices.Contains(marker.Manifest, path) {
 			continue
 		}
@@ -179,7 +182,7 @@ func prepareWorkspaceState(
 				story.Key,
 			)
 		}
-		if err := visitSeedManifest(workspaceRoot, marker, true); err != nil {
+		if err := visitSeedManifest(ctx, workspaceRoot, marker, true); err != nil {
 			return err
 		}
 		return nil
@@ -201,7 +204,7 @@ func prepareWorkspaceState(
 			return err
 		}
 	}
-	if err := visitSeedManifest(workspaceRoot, marker, true); err != nil {
+	if err := visitSeedManifest(ctx, workspaceRoot, marker, true); err != nil {
 		return err
 	}
 	// Loop runs are workspace-scoped but not workspace-owned, so they outlive the

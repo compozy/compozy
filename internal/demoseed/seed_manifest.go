@@ -1,6 +1,7 @@
 package demoseed
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -90,13 +91,16 @@ func seedManifestPaths(root string) ([]string, error) {
 }
 
 // visitSeedManifest checks each entry before cleanup, then removes only verified files on the cleanup pass.
-func visitSeedManifest(dir string, marker seedMarker, remove bool) (err error) {
+func visitSeedManifest(ctx context.Context, dir string, marker seedMarker, remove bool) (err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return fmt.Errorf("demo seed: open workspace root: %w", err)
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	for _, relative := range marker.Manifest {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		clean := filepath.Clean(filepath.FromSlash(relative))
 		if clean == "." || filepath.IsAbs(clean) || clean == ".." ||
 			strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
@@ -112,10 +116,14 @@ func visitSeedManifest(dir string, marker seedMarker, remove bool) (err error) {
 		if info.IsDir() {
 			return fmt.Errorf("demo seed: fixture manifest path %q unexpectedly became a directory", relative)
 		}
-		if remove {
-			if err := root.Remove(clean); err != nil {
-				return fmt.Errorf("demo seed: remove prior fixture %q: %w", relative, err)
-			}
+		if !remove {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := root.Remove(clean); err != nil {
+			return fmt.Errorf("demo seed: remove prior fixture %q: %w", relative, err)
 		}
 	}
 	return nil
