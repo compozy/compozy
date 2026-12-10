@@ -392,7 +392,9 @@ describe("Link this computer from the move dialog", () => {
 
   it("settles expiry and cancels the attempt when status reads stall", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const stream = signInEvents();
     const earlyRead = createDeferred<Response>();
     const finalRead = createDeferred<Response>();
