@@ -119,6 +119,7 @@ func RunHostedProxy(ctx context.Context, client HostedProxyClient, opts HostedPr
 	defer hostedServerToolFingerprints.Delete(mcpServer)
 	catalog := newHostedProxyCatalog(opts)
 	mcpServer.AddReceivingMiddleware(catalog.middleware(client, bind.BindID))
+	mcpServer.AddReceivingMiddleware(catalog.callMiddleware(mcpServer, client, bind.BindID))
 	mcpServer.AddReceivingMiddleware(privateToolListCacheMiddleware())
 	mcpServer.AddReceivingMiddleware(hostedProviderProtocolVersionMiddleware())
 	catalog.apply(mcpServer, client, bind.BindID, HostedProjectionResponse{Tools: bind.Tools, Catalog: bind.Catalog})

@@ -663,7 +663,9 @@ func assertSwarmGrantRevokeSurfaces(t *testing.T, h *e2etest.RuntimeHarness, pat
 
 func testSwarmGrantRestrictedSpawn(t *testing.T) {
 	t.Parallel()
-	_, manager, workspace := newSubagentDaemonIntegration(t)
+	// The swarm skill is offered only while its provider runs as `compozy __internal extension-provider swarm`.
+	// The test binary cannot serve that command, so this daemon needs a real compozy executable.
+	_, manager, workspace := newSubagentDaemonWithExecutable(t, nil, e2etest.BuildCompozyBinary(t))
 	swarmSkills := []string{"swarm"}
 	parent, caller := startSubagentIntegrationParent(t, manager, workspace,
 		store.SessionPermissionPolicy{Skills: swarmSkills})
