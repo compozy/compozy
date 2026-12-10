@@ -156,6 +156,9 @@ func (p *AgentProcess) beginExternalTurn(
 	// boundary goroutine has not started, so only join the ingest forwarder.
 	if err := ctx.Err(); err != nil {
 		p.endPrompt(active)
+		// No caller receives the source in this error path, so release a
+		// forwarder blocked on a full channel before joining it.
+		active.abandonForwarder()
 		cancel()
 		if active.forwardDone != nil {
 			<-active.forwardDone
