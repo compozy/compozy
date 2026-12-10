@@ -56,3 +56,53 @@ export function listComputerCounts(
     effectiveLaterCount: scoped?.laterCount ?? view.laterCount,
   };
 }
+
+/**
+ * How many sessions match the list's filters, from server totals only. A match in a collapsed
+ * folder, a group's unread page or another computer still counts, so the list never claims "no
+ * match" from the rows it loaded. `undefined` until every read answers: no read ever reads as zero.
+ */
+export function listMatchCount(
+  view: SessionListViewModel,
+  pinnedRead: SessionListViewModel["pinned"],
+  multi: ReturnType<typeof useSessionListComputers> | null,
+  scoped: ComputerSessionsSource | null
+): number | undefined {
+  // Each computer's facets count its pins too.
+  if (multi?.multiComputerVisible) return sourcesMatchCount(multi.computerSources.sources);
+  if (scoped) return sourcesMatchCount([scoped]);
+  const listed = localMatchCount(view);
+  // The local list reads its pins apart from its rows.
+  return listed === undefined ? undefined : listed + (pinnedRead?.sessions.length ?? 0);
+}
+
+function localMatchCount(view: SessionListViewModel): number | undefined {
+  if (view.groupBy !== "none") {
+    if (view.groupsLoading || view.groupsError) return undefined;
+    return view.groups.reduce((sum, group) => sum + group.total, 0);
+  }
+  // Every folder partition reads its total, a collapsed one its count alone.
+  const pages = view.partitions ? [...view.partitions.values()] : [];
+  if (pages.length > 0) {
+    let total = 0;
+    for (const page of pages) {
+      if (page.loading || page.failed || page.total === undefined) return undefined;
+      total += page.total;
+    }
+    return total;
+  }
+  const catalog = view.catalog;
+  if (!catalog || catalog.loading || catalog.failed) return undefined;
+  return catalog.total;
+}
+
+/** Every computer in view answered, and its facets name how many sessions match there. */
+function sourcesMatchCount(sources: readonly ComputerSessionsSource[]): number | undefined {
+  let total = 0;
+  for (const source of sources) {
+    const all = source.read === "ok" ? source.facets?.facets.all : undefined;
+    if (all === undefined) return undefined;
+    total += all;
+  }
+  return total;
+}

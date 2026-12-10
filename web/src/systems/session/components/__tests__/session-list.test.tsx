@@ -74,6 +74,8 @@ import { sessionRowKey } from "../../lib/session-row-ref";
 import { subagentViewFromPayload } from "../../lib/subagent-payload";
 import { SessionListSubagentBranch } from "../session-list/session-list-subagent-branch";
 import { SessionListSubagentActionsHost } from "../session-list/session-list-subagent-actions";
+import { listMatchCount } from "../session-list/session-list-computer-counts";
+import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import { formatLaterReturn } from "../../lib/session-later";
 import { DEFAULT_SESSION_LIST_FILTERS } from "../../lib/session-list-filter";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
@@ -4226,6 +4228,33 @@ describe("SessionList folders and manual order", () => {
     expect(within(beta).queryByRole("img")).not.toBeInTheDocument();
   });
 
+  // Invariant: "no match" comes from server totals, never loaded rows. A match in a collapsed
+  // folder (its partition reads a count only) keeps the folder that reveals it.
+  it("Should keep a collapsed folder that holds the only match out of the Filter empty state", () => {
+    const page = (total: number, countOnly: boolean) => ({
+      ...sessionListCatalogFixture({ total }),
+      countOnly,
+      showNavigation: false,
+    });
+    renderList({
+      sessions: [],
+      view: {
+        ...view,
+        filtering: true,
+        sort: "manual",
+        layout: fakeLayout(),
+        partitions: new Map([
+          ["@root", page(0, false)],
+          ["fa", page(1, true)],
+        ]),
+        folderOf: new Map(),
+      },
+    });
+
+    expect(screen.queryByTestId("session-sidebar-filter-empty")).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-folder-fa-toggle")).toBeInTheDocument();
+  });
+
   // Invariant (#1926): a collapsed folder's leading column follows the rows' precedence,
   // needs you over running, named for both, as project folders and groups do.
   it("Should lead a collapsed folder with needs-you over running, named for both", async () => {
@@ -5357,12 +5386,47 @@ describe("SessionList breadth and Group by", () => {
       ...DEFAULT_SESSION_LIST_FILTERS,
       type: { match: "is" as const, values: ["subagent"] },
     };
-    renderList({ sessions: [], view: { ...view, listFilters, setListFilters, filtering: true } });
+    renderList({
+      sessions: [],
+      view: {
+        ...view,
+        listFilters,
+        setListFilters,
+        filtering: true,
+        catalog: sessionListCatalogFixture({ total: 0 }),
+      },
+    });
 
     const empty = await screen.findByTestId("session-sidebar-filter-empty");
     expect(empty).toHaveTextContent("No sessions match these filters");
     await user.click(within(empty).getByRole("button", { name: "Clear filters" }));
     expect(setListFilters).toHaveBeenCalledWith(DEFAULT_SESSION_LIST_FILTERS);
+  });
+
+  // Invariant: a list over remote computers claims "no match" only once every computer in view
+  // answered zero; a computer still connecting or failed never reads as zero.
+  it("Should count every computer in view before the Filter claims no match", () => {
+    const source = (read: string, all?: number) =>
+      ({
+        read,
+        facets: all === undefined ? undefined : { facets: { all } },
+      }) as unknown as ComputerSessionsSource;
+    const multi = (sources: ComputerSessionsSource[]) =>
+      ({ multiComputerVisible: true, computerSources: { sources } }) as unknown as Parameters<
+        typeof listMatchCount
+      >[2];
+
+    expect(listMatchCount(view, undefined, multi([source("ok", 0), source("ok", 0)]), null)).toBe(
+      0
+    );
+    expect(listMatchCount(view, undefined, multi([source("ok", 0), source("ok", 2)]), null)).toBe(
+      2
+    );
+    expect(
+      listMatchCount(view, undefined, multi([source("ok", 0), source("connecting")]), null)
+    ).toBeUndefined();
+    expect(listMatchCount(view, undefined, null, source("ok", 0))).toBe(0);
+    expect(listMatchCount(view, undefined, null, source("failed", 0))).toBeUndefined();
   });
 
   // The archive reads whole threads: a parent that is not archived holds its archived children as

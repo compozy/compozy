@@ -35,7 +35,7 @@ import { SessionListLocalDialogs } from "./session-list-local-dialogs";
 import { SessionListMultiComputerBody, SessionListSingleBody } from "./session-list-body";
 import { SessionListControls } from "./session-list-controls";
 import { SessionListFilterChipsRow, SessionListFilterEmpty } from "./session-list-filter";
-import { listComputerCounts } from "./session-list-computer-counts";
+import { listComputerCounts, listMatchCount } from "./session-list-computer-counts";
 import { SessionListPinned } from "./session-list-pinned";
 import {
   SessionListOfflineNotice,
@@ -225,8 +225,11 @@ function SessionListCore({
   } = listComputerControls(multi, view);
 
   const pinnedShelf = view.shelf === "pinned";
+  // Server totals decide, on every computer in view: a match the list has not loaded still counts.
   const facetsMatchNothing =
-    view.filtering && !pinnedShelf && !isRemoteOrMulti && visibleCount === 0 && !listLoading(view);
+    view.filtering &&
+    !pinnedShelf &&
+    listMatchCount(view, pinnedRead, multi, scopedRemoteSource) === 0;
   const pinnedSection = (
     <SessionListPinned
       view={view}
@@ -432,11 +435,6 @@ function openToolbarSession(
 ) {
   if (computerId) open({ computerId });
   else open();
-}
-
-/** Whether the list still waits on its first page, so an empty read is not yet an answer. */
-function listLoading(view: SessionListViewModel): boolean {
-  return view.groupBy === "none" ? view.catalog?.loading === true : view.groupsLoading;
 }
 
 function sessionListVisibleCount(
