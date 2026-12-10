@@ -6,7 +6,7 @@
 import { useId, useState, type KeyboardEvent } from "react";
 
 import { runtimeModelKey } from "./model-key";
-import type { RailFilter, RuntimeGroupModel } from "./runtime-list-model";
+import { activeRowIndex, type RailFilter, type RuntimeGroupModel } from "./runtime-list-model";
 import {
   runtimeAnyModelFilterValue,
   runtimeModelFilterList,
@@ -43,8 +43,11 @@ export function useRuntimeModelFilter({
 }: RuntimeModelFilterArgs) {
   const [query, setQuery] = useState("");
   const [rail, setRail] = useState<RailFilter>(initialRail);
-  // The highlighted model, by value: a toggle pins or unpins rows and shifts every index.
-  const [highlightValue, setHighlightValue] = useState<string | null>(null);
+  // The highlighted row, by occurrence: a toggle pins or unpins rows and shifts every index, and a
+  // pinned model and its group row are two rows the arrows step through.
+  const [activeRow, setActiveRow] = useState<Pick<RuntimeGroupModel, "cursor" | "key"> | null>(
+    null
+  );
   const baseId = useId();
   const favorites = useRuntimeFavorites(
     new Set(models.map(model => runtimeModelKey(model.provider, model.id)))
@@ -59,13 +62,10 @@ export function useRuntimeModelFilter({
     selected,
   });
   const providerRail = rail !== "all" && rail !== "fav" && !list.searching ? rail : null;
-  const highlight =
-    highlightValue === null
-      ? -1
-      : list.flatRows.findIndex(row => valueOfModel(row.model) === highlightValue);
+  const highlight = activeRowIndex(list.flatRows, activeRow);
   const setHighlight = (index: number) => {
     const row = list.flatRows[index];
-    setHighlightValue(row ? valueOfModel(row.model) : null);
+    setActiveRow(row ? { cursor: row.cursor, key: row.key } : null);
   };
   const toggle = (value: string) => onChange(toggledRuntimeModelFilterValue(values, value));
 
@@ -83,11 +83,11 @@ export function useRuntimeModelFilter({
     toggleModel: (provider: string, id: string) => toggle(runtimeModelFilterValue(provider, id)),
     changeQuery: (next: string) => {
       setQuery(next);
-      setHighlightValue(null);
+      setActiveRow(null);
     },
     changeRail: (next: RailFilter) => {
       setRail(next);
-      setHighlightValue(null);
+      setActiveRow(null);
     },
     setHighlight,
     toggleFavorite: (row: RuntimeGroupModel) =>

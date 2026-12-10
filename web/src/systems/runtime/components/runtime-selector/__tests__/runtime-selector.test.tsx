@@ -2061,6 +2061,11 @@ describe("RuntimeSelector listbox semantics", () => {
 // Compound provider·model identity (two providers sharing a model id)
 // ---------------------------------------------------------------------------
 
+/** Every rendered row of one Codex model: a pinned occurrence first, then its group row. */
+function occurrencesOf(id: string): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>(`[data-provider="codex"][data-model="${id}"]`)];
+}
+
 function rowFor(provider: string, id: string): HTMLElement {
   const el = document.querySelector<HTMLElement>(
     `[data-provider="${provider}"][data-model="${id}"]`
@@ -3183,8 +3188,8 @@ describe("RuntimeModelFilter multi-select", () => {
     expect(onChange).toHaveBeenLastCalledWith(["codex/codex-locked"]);
   });
 
-  // A pick pins its row on top and shifts every index: the highlight follows the model, so a
-  // second Enter removes the same model instead of picking its neighbor.
+  // A pick pins its row on top and shifts every index: the highlight stays on the row it was on,
+  // so a second Enter removes the same model instead of picking its neighbor.
   it("Should keep the highlighted model when a pick pins it", async () => {
     const keyed = [
       model("alpha", { name: "Alpha" }),
@@ -3201,11 +3206,35 @@ describe("RuntimeModelFilter multi-select", () => {
     );
     fireEvent.keyDown(search, { key: "Enter" });
     expect(onChange).toHaveBeenLastCalledWith(["codex/beta"]);
-    await waitFor(() =>
-      expect(rowFor("codex", "beta")).toHaveAttribute("data-highlighted", "true")
-    );
+    // Beta now shows pinned on top and in its group; the group row keeps the highlight.
+    await waitFor(() => expect(occurrencesOf("beta")).toHaveLength(2));
+    const [pinned, grouped] = occurrencesOf("beta");
+    expect(grouped).toHaveAttribute("data-highlighted", "true");
+    expect(pinned).toHaveAttribute("data-highlighted", "false");
     fireEvent.keyDown(search, { key: "Enter" });
     expect(onChange).toHaveBeenLastCalledWith([]);
+  });
+
+  // A selected model shows twice, pinned on top and in its group: the arrows step through each
+  // row once, so every group row stays reachable.
+  it("Should step from a pinned selected row through every group row", async () => {
+    const keyed = [
+      model("alpha", { name: "Alpha" }),
+      model("beta", { name: "Beta" }),
+      model("gamma", { name: "Gamma" }),
+    ];
+    renderFilter(["codex/alpha"], keyed);
+    const search = screen.getByTestId("runtime-selector-search");
+    const [pinnedAlpha, groupAlpha] = occurrencesOf("alpha");
+    const order = [pinnedAlpha!, groupAlpha!, rowFor("codex", "beta"), rowFor("codex", "gamma")];
+
+    for (const expected of [...order, order[0]!]) {
+      fireEvent.keyDown(search, { key: "ArrowDown" });
+      await waitFor(() => expect(expected).toHaveAttribute("data-highlighted", "true"));
+      for (const other of order) {
+        if (other !== expected) expect(other).toHaveAttribute("data-highlighted", "false");
+      }
+    }
   });
 
   // From no highlight, ArrowUp reaches the last row, as ArrowDown reaches the first.
