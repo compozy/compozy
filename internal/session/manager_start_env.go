@@ -9,6 +9,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/providerenv"
+	"github.com/compozy/compozy/internal/providerexec"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -113,10 +114,16 @@ func (m *Manager) startPermissionPolicy(
 }
 
 // isCodexResolvedProvider reports whether the resolved agent runs the Codex
-// provider/runtime (builtin "codex" or a codex runtime provider).
+// provider/runtime (builtin "codex" or a codex runtime provider) or launches
+// the codex-acp bridge under a custom provider name. The async clarification
+// metadata is emitted by codex-acp regardless of the configured provider label,
+// so the launch command is the authoritative identity for renamed providers.
 func isCodexResolvedProvider(resolved compozyconfig.ResolvedAgent) bool {
-	return strings.EqualFold(strings.TrimSpace(resolved.Provider), runtimeProviderCodex) ||
-		strings.EqualFold(strings.TrimSpace(resolved.RuntimeProvider), runtimeProviderCodex)
+	if strings.EqualFold(strings.TrimSpace(resolved.Provider), runtimeProviderCodex) ||
+		strings.EqualFold(strings.TrimSpace(resolved.RuntimeProvider), runtimeProviderCodex) {
+		return true
+	}
+	return providerexec.IsCodexAgentBridge(resolved.Command)
 }
 
 func startModelSelectionIsExplicit(s *sessionStartSpec, resolved compozyconfig.ResolvedAgent) bool {

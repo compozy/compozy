@@ -352,6 +352,27 @@ func TestIsCodexResolvedProvider(t *testing.T) {
 			resolved: compozyconfig.ResolvedAgent{},
 			want:     false,
 		},
+		{
+			name: "Should match a custom-named provider launching the codex-acp executable",
+			resolved: compozyconfig.ResolvedAgent{
+				Provider: "my-codex", Command: "codex-acp",
+			},
+			want: true,
+		},
+		{
+			name: "Should match a custom-named provider launching codex-acp by path",
+			resolved: compozyconfig.ResolvedAgent{
+				RuntimeProvider: "my-codex", Command: "/usr/local/bin/codex-acp",
+			},
+			want: true,
+		},
+		{
+			name: "Should not match a custom provider launching another bridge",
+			resolved: compozyconfig.ResolvedAgent{
+				Provider: "my-agent", Command: "claude-agent-acp",
+			},
+			want: false,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
