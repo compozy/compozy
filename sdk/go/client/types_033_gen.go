@@ -195,11 +195,19 @@ type ViewPayload struct {
 // Visibility is a daemon API value.
 type Visibility string
 
+// VoiceLocalModelResponse is a daemon API value.
+type VoiceLocalModelResponse struct {
+	State           string `json:"state"`
+	DownloadedBytes int64  `json:"downloaded_bytes"`
+	TotalBytes      int64  `json:"total_bytes"`
+	Error           string `json:"error,omitempty"`
+}
+
 // VoiceStatusResponse is a daemon API value.
 type VoiceStatusResponse struct {
-	Enabled  bool  `json:"enabled"`
-	MaxBytes int64 `json:"max_bytes"`
-	Live     bool  `json:"live"`
+	Enabled  bool   `json:"enabled"`
+	MaxBytes int64  `json:"max_bytes"`
+	Language string `json:"language,omitempty"`
 }
 
 // VoiceTranscriptionResponse is a daemon API value.
@@ -432,16 +440,3 @@ type WindowManagerResult struct {
 // WindowManagerRevision is a daemon API value.
 // WindowManagerRevision preserves its custom JSON wire representation.
 type WindowManagerRevision = json.RawMessage
-
-// WindowManagerSnapshot is a daemon API value.
-type WindowManagerSnapshot struct {
-	Version          uint32                         `json:"version"`
-	WorkspaceID      WindowmanagerWorkspaceID       `json:"workspace_id"`
-	Revision         WindowManagerRevision          `json:"revision"`
-	Desktops         []WindowManagerDesktop         `json:"desktops"`
-	Windows          map[string]WindowManagerWindow `json:"windows"`
-	Migration        *MigrationStatus               `json:"migration,omitzero"`
-	ClosedEntryCount int                            `json:"closed_entry_count"`
-	Overrides        WorkspaceConfig                `json:"overrides"`
-	UpdatedAt        time.Time                      `json:"updated_at"`
-}

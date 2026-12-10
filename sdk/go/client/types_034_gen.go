@@ -4,6 +4,19 @@ package client
 
 import "time"
 
+// WindowManagerSnapshot is a daemon API value.
+type WindowManagerSnapshot struct {
+	Version          uint32                         `json:"version"`
+	WorkspaceID      WindowmanagerWorkspaceID       `json:"workspace_id"`
+	Revision         WindowManagerRevision          `json:"revision"`
+	Desktops         []WindowManagerDesktop         `json:"desktops"`
+	Windows          map[string]WindowManagerWindow `json:"windows"`
+	Migration        *MigrationStatus               `json:"migration,omitzero"`
+	ClosedEntryCount int                            `json:"closed_entry_count"`
+	Overrides        WorkspaceConfig                `json:"overrides"`
+	UpdatedAt        time.Time                      `json:"updated_at"`
+}
+
 // WindowManagerTab is a daemon API value.
 type WindowManagerTab struct {
 	ID     TabID                   `json:"id"`
@@ -434,11 +447,4 @@ type WorktreeStatusPayload struct {
 	Behind      *int       `json:"behind"`
 	ReadError   string     `json:"read_error,omitempty"`
 	RefreshedAt *time.Time `json:"refreshed_at"`
-}
-
-// WorktreeStatusResponse is a daemon API value.
-type WorktreeStatusResponse struct {
-	WorktreeID string                      `json:"worktree_id"`
-	Status     WorktreeStatusPayload       `json:"status"`
-	Forge      *WorktreeForgeStatusPayload `json:"forge"`
 }

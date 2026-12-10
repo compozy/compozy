@@ -18,7 +18,7 @@ func TestSessionVoiceConfigDefaultsAndValidation(t *testing.T) {
 			t.Fatalf("DefaultSessionVoiceConfig().Enabled() = true, want false")
 		}
 		if cfg.Model != DefaultSessionVoiceModel || cfg.Timeout != DefaultSessionVoiceTimeout ||
-			cfg.MaxBytes != DefaultSessionVoiceMaxBytes || !cfg.Live {
+			cfg.MaxBytes != DefaultSessionVoiceMaxBytes {
 			t.Fatalf("DefaultSessionVoiceConfig() = %#v", cfg)
 		}
 		if err := cfg.Validate(); err != nil {
@@ -119,7 +119,6 @@ model = "large-v3-turbo"
 language = "pt"
 timeout = "45s"
 max_bytes = 1048576
-live = false
 `)
 		if err := ApplyConfigOverlayFile(overlayPath, &cfg); err != nil {
 			t.Fatalf("ApplyConfigOverlayFile() error = %v", err)
@@ -131,7 +130,6 @@ live = false
 			Language: "pt",
 			Timeout:  45 * time.Second,
 			MaxBytes: 1 << 20,
-			Live:     false,
 		}
 		if got != want {
 			t.Fatalf("Session.Voice = %#v, want %#v", got, want)

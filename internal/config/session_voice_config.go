@@ -29,8 +29,6 @@ type SessionVoiceConfig struct {
 	Language string        `toml:"language"`
 	Timeout  time.Duration `toml:"timeout"`
 	MaxBytes int64         `toml:"max_bytes"`
-	// Live re-sends the current part for interim text; each re-send is a billable request.
-	Live bool `toml:"live"`
 }
 
 // DefaultSessionVoiceConfig returns dictation disabled with bounded request defaults.
@@ -39,7 +37,6 @@ func DefaultSessionVoiceConfig() SessionVoiceConfig {
 		Model:    DefaultSessionVoiceModel,
 		Timeout:  DefaultSessionVoiceTimeout,
 		MaxBytes: DefaultSessionVoiceMaxBytes,
-		Live:     true,
 	}
 }
 

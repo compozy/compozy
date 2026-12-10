@@ -1,6 +1,6 @@
 // Invariant: long dictation is cut into parts at pauses, before Whisper's 30 s window, and the
 // parts are transcribed one at a time in recording order while recording continues. The result
-// joins the final transcripts in order. A part that fails keeps its audio: it is tried again when
+// joins the final transcripts in order, and the draft only ever shows final text. A part that fails keeps its audio: it is tried again when
 // the endpoint answers another part, at finish and on retry, and only a reset drops it. A reset
 // also ignores whatever was still in flight.
 // Owning layer: the pure part rules and queue behind the composer dictation hook.
@@ -15,7 +15,6 @@ import {
   newPart,
   partWorthSending,
   shouldCutPart,
-  shownText,
 } from "../voice-dictation-parts";
 import { VoicePartQueue, type VoicePartQueueResult } from "../voice-part-queue";
 
@@ -54,14 +53,9 @@ describe("voice dictation parts", () => {
     expect(shouldCutPart(PART_MAX_MS, 0)).toBe(true);
   });
 
-  it("Should show interim text until a part's final transcript arrives", () => {
-    const parts = [
-      { final: "primeira parte.", interim: "primeira" },
-      { final: "", interim: "silêncio" },
-      { final: null, interim: "segunda em curso" },
-    ];
-    expect(shownText(parts)).toBe("primeira parte. segunda em curso");
-    expect(finalText(parts)).toBe("primeira parte.");
+  it("Should join only the final transcripts that arrived, in recording order", () => {
+    const parts = [{ final: "primeira parte." }, { final: "" }, { final: null }, { final: "fim" }];
+    expect(finalText(parts)).toBe("primeira parte. fim");
   });
 });
 
@@ -76,6 +70,12 @@ describe("voice dictation part filter", () => {
   it("Should send a short last part when it holds speech", () => {
     expect(partWorthSending(partAt(1, true, true), 10, 10_500)).toBe(true);
     expect(partWorthSending(partAt(1, true, false), 10, 10_500)).toBe(false);
+  });
+
+  it("Should drop a tail too short for a word even when it made a sound", () => {
+    // A 0.2 s tail with a click came back from Whisper as "Thank you." in an operator walk.
+    expect(partWorthSending(partAt(1, true, true), 10, 10_200)).toBe(false);
+    expect(partWorthSending(partAt(0, true, true), 10, 10_200)).toBe(true);
   });
 
   it("Should skip only parts that never rose above silence", () => {
@@ -102,7 +102,6 @@ describe("VoicePartQueue", () => {
     queue.add(first, new Blob(["a"]));
     queue.add(second, new Blob(["b"]));
     expect(transcribe).toHaveBeenCalledTimes(1);
-    expect(queue.busy).toBe(true);
 
     pending[0]!.resolve(" um ");
     await flush();
@@ -114,7 +113,6 @@ describe("VoicePartQueue", () => {
     pending[1]!.resolve("dois");
     await flush();
     expect(done).toHaveBeenCalledWith({ text: "um dois", error: null, failed: 0 });
-    expect(queue.busy).toBe(false);
   });
 
   it("Should finish at once when nothing is left to transcribe", () => {
@@ -209,15 +207,12 @@ describe("VoicePartQueue", () => {
     expect(queue.text()).toBe("first second");
   });
 
-  it("Should ignore interim and final text from a dictation that was reset", async () => {
+  it("Should ignore final text from a dictation that was reset", async () => {
     const pending = deferred();
     const { queue, progress, done } = queueWith(() => pending.promise);
-    const index = queue.open();
-    const token = queue.token();
-    queue.add(index, new Blob(["a"]));
+    queue.add(queue.open(), new Blob(["a"]));
     queue.reset();
 
-    queue.setInterim(index, "atrasado", token);
     pending.resolve("atrasado");
     await flush();
     queue.finish();

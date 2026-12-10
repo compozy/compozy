@@ -1,13 +1,15 @@
 import { useAui } from "@assistant-ui/react";
-import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { notifyUser } from "@/lib/user-feedback";
-import { voiceStatusOptions } from "../lib/session-voice-query-options";
+import { prepareLocalEngine } from "../lib/voice-local-engine";
+import { microphoneName } from "../lib/voice-microphone";
 import { useAudioLevel } from "./use-audio-level";
+import { type Microphones, useMicrophones } from "./use-microphones";
 import { useRecordingElapsed } from "./use-recording-elapsed";
 import { DISCARD_UNDO_MS, useVoiceDictation, type VoiceDictation } from "./use-voice-dictation";
+import { useVoiceEngine, type VoiceEngine } from "./use-voice-engine";
 
 /** Appends dictated text after the draft, separated by one space, and leaves it unsent. */
 export function appendToDraft(current: string, dictated: string): string {
@@ -20,6 +22,11 @@ export interface SessionVoiceButtonState extends VoiceDictation {
   elapsedMs: number;
   /** Recent microphone loudness, 0 to 1, oldest first. */
   levels: readonly number[];
+  /** The system's name for the microphone being recorded; empty when unknown or idle. */
+  microphone: string;
+  microphones: Microphones;
+  /** How speech becomes text, and the setup dialog of the on-device model. */
+  engine: VoiceEngine;
 }
 
 /** Typing targets keep plain letters; shortcuts without a modifier only apply outside them. */
@@ -39,21 +46,27 @@ function ownsShortcut(target: EventTarget | null): boolean {
 interface DictationDraft {
   /** The draft when recording started; dictated text is appended after it. */
   base: string;
-  /** What this dictation last wrote, or null before any interim text. */
+  /** What this dictation last wrote, or null before its first finished part. */
   written: string | null;
+  /** The dictated text already in the draft, so an edited draft does not get it twice. */
+  shown: string;
 }
 
 /**
- * Wires dictation to the composer: the daemon's voice status decides whether the control
- * exists, interim text streams into the draft while recording, the final transcript replaces
- * it, and Esc discards the recording along with its interim text (Undo brings both back).
- * Once the operator edits the draft mid-recording, dictation stops rewriting it and appends the
- * final text instead. While recording, Enter finishes instead of sending and P pauses.
+ * Wires dictation to the composer: the control exists when the daemon has a speech-to-text
+ * endpoint or this browser can run the on-device model, each finished part's text joins the draft while recording, the final transcript
+ * completes it, and Esc discards the recording along with that text (Undo brings both back).
+ * Once the operator edits the draft mid-recording, dictation stops rewriting it and appends only
+ * the text it has not shown yet. While recording, Enter finishes instead of sending and P pauses.
  */
 export function useSessionVoiceButton(): SessionVoiceButtonState {
   const aui = useAui();
   const computerId = useCurrentComputerId();
-  const status = useQuery(voiceStatusOptions(computerId));
+  const startRef = useRef<() => void>(() => undefined);
+  const engine = useVoiceEngine(
+    computerId,
+    useCallback(() => startRef.current(), [])
+  );
   const draftRef = useRef<DictationDraft | null>(null);
 
   const readDraft = useCallback(() => aui.composer.getState().text, [aui]);
@@ -65,20 +78,26 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
   }, [readDraft]);
 
   const dictation = useVoiceDictation({
-    computerId,
-    maxBytes: status.data?.maxBytes ?? 0,
-    live: status.data?.live ?? false,
-    onPartial: text => {
+    transcribe: engine.transcribe,
+    maxBytes: engine.maxBytes,
+    onProgress: text => {
       const draft = draftRef.current;
       if (draft === null || !ownsDraft()) return;
       draft.written = appendToDraft(draft.base, text);
+      draft.shown = text;
       aui.composer.setText(draft.written);
     },
     onText: text => {
       const draft = draftRef.current;
-      const next = draft !== null && ownsDraft() ? draft.base : readDraft();
-      aui.composer.setText(appendToDraft(next, text));
+      const owned = ownsDraft();
       draftRef.current = null;
+      if (draft !== null && owned) {
+        aui.composer.setText(appendToDraft(draft.base, text));
+        return;
+      }
+      const shown = draft?.shown ?? "";
+      const rest = shown !== "" && text.startsWith(shown) ? text.slice(shown.length).trim() : text;
+      if (rest !== "") aui.composer.setText(appendToDraft(readDraft(), rest));
     },
     onError: message => {
       draftRef.current = null;
@@ -99,12 +118,25 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
     resume,
     undoCancel,
     retry,
+    switchMicrophone,
   } = dictation;
+  const microphones = useMicrophones(phase === "recording" || phase === "paused", switchMicrophone);
 
+  const { kind: engineKind, ready: engineReady, offer: offerModel } = engine;
   const start = useCallback(() => {
-    draftRef.current = { base: readDraft(), written: null };
+    // The on-device model is downloaded only after the operator agrees to it.
+    if (engineKind === "local" && !engineReady) {
+      offerModel();
+      return;
+    }
+    // Loading starts with the recording, so the first part rarely waits for it.
+    if (engineKind === "local") void prepareLocalEngine().catch(() => undefined);
+    draftRef.current = { base: readDraft(), written: null, shown: "" };
     startDictation();
-  }, [readDraft, startDictation]);
+  }, [engineKind, engineReady, offerModel, readDraft, startDictation]);
+  useEffect(() => {
+    startRef.current = start;
+  }, [start]);
 
   const cancel = useCallback(() => {
     const draft = draftRef.current;
@@ -125,7 +157,7 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
         onClick: () => {
           if (!undoCancel()) return;
           draftRef.current = draft;
-          // Put the interim text back only if nobody touched the draft since the discard.
+          // Put the dictated text back only if nobody touched the draft since the discard.
           if (owned && readDraft() === draft.base) aui.composer.setText(shown);
         },
       },
@@ -174,8 +206,11 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
     ...dictation,
     start,
     cancel,
-    enabled: status.data?.enabled === true,
+    enabled: engine.kind !== "none",
     elapsedMs,
     levels,
+    microphone: microphoneName(dictation.stream),
+    microphones,
+    engine,
   };
 }

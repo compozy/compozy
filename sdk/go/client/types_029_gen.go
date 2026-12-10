@@ -64,7 +64,6 @@ type SettingsVoicePayload struct {
 	Language string `json:"language"`
 	Timeout  string `json:"timeout"`
 	MaxBytes int64  `json:"max_bytes"`
-	Live     *bool  `json:"live,omitempty"`
 }
 
 // SettingsWindowBindingAction is a daemon API value.

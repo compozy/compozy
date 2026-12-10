@@ -93,30 +93,20 @@ export function shouldCutPart(partMs: number, quietMs: number): boolean {
   return partMs >= PART_TARGET_MS && quietMs >= PAUSE_CUT_MS;
 }
 
-/** One part's text: the final transcript once it arrives, the latest interim text until then. */
+/** One part's text: null until its final transcript arrives. */
 export interface PartText {
   final: string | null;
-  interim: string;
 }
 
-function joinTexts(parts: readonly PartText[], pick: (part: PartText) => string): string {
+/** The final transcripts that arrived so far, in recording order. */
+export function finalText(parts: readonly PartText[]): string {
   let joined = "";
   for (const part of parts) {
-    const text = pick(part);
+    const text = part.final ?? "";
     if (text === "") continue;
     joined = joined === "" ? text : `${joined} ${text}`;
   }
   return joined;
-}
-
-/** What the draft shows while recording: finished parts plus interim text for the rest. */
-export function shownText(parts: readonly PartText[]): string {
-  return joinTexts(parts, part => part.final ?? part.interim);
-}
-
-/** The dictation's result: final transcripts only, in recording order. */
-export function finalText(parts: readonly PartText[]): string {
-  return joinTexts(parts, part => part.final ?? "");
 }
 
 /** A fresh part on `recorder`, starting at `startedAtMs` of recorded time. */
@@ -142,9 +132,18 @@ export function newPart(
   };
 }
 
-/** A part is skipped only when it is empty or never rose above silence; speech is always sent. */
+/** Shorter tails after a cut are never sent: they start in a pause and hold no whole word. */
+export const MIN_TAIL_MS = 500;
+
+/**
+ * A part is skipped when it is empty, never rose above silence, or is a tail too short for a word;
+ * Whisper turns such a tail (a click, a breath) into "Thank you.". Other speech is always sent.
+ */
 export function partWorthSending(part: Part, size: number, endedAtMs: number): boolean {
   const silent = part.heard && !part.voiced;
-  const sliver = endedAtMs - part.startedAtMs < MIN_RECORDING_MS && part.index > 0;
-  return size > 0 && !silent && !(sliver && !part.voiced);
+  const ms = endedAtMs - part.startedAtMs;
+  const tail = part.index > 0;
+  const crumb = tail && ms < MIN_TAIL_MS;
+  const sliver = tail && ms < MIN_RECORDING_MS && !part.voiced;
+  return size > 0 && !silent && !crumb && !sliver;
 }

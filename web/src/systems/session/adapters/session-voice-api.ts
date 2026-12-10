@@ -9,8 +9,17 @@ import type { ComputerId } from "@/lib/computer-scope";
 export interface VoiceStatus {
   enabled: boolean;
   maxBytes: number;
-  /** Re-send the recording while capturing to show interim text. */
-  live: boolean;
+  /** `session.voice.language`; empty lets the on-device engine use the browser language. */
+  language: string;
+}
+
+export type VoiceLocalModelState = "absent" | "downloading" | "ready" | "failed";
+
+export interface VoiceLocalModel {
+  state: VoiceLocalModelState;
+  downloadedBytes: number;
+  totalBytes: number;
+  error: string;
 }
 
 export class VoiceTranscriptionError extends Error {
@@ -35,7 +44,74 @@ export async function fetchVoiceStatus(
     );
   }
   const payload = requireResponseData(data, response, "Couldn't read dictation status");
-  return { enabled: payload.enabled, maxBytes: payload.max_bytes, live: payload.live };
+  return {
+    enabled: payload.enabled,
+    maxBytes: payload.max_bytes,
+    language: payload.language ?? "",
+  };
+}
+
+const localModelStates: readonly VoiceLocalModelState[] = [
+  "absent",
+  "downloading",
+  "ready",
+  "failed",
+];
+
+function toLocalModel(payload: {
+  state: string;
+  downloaded_bytes: number;
+  total_bytes: number;
+  error?: string;
+}): VoiceLocalModel {
+  const state = localModelStates.find(known => known === payload.state) ?? "failed";
+  return {
+    state,
+    downloadedBytes: payload.downloaded_bytes,
+    totalBytes: payload.total_bytes,
+    error: payload.error ?? "",
+  };
+}
+
+/**
+ * The on-device model always lives on the daemon serving this page, whichever computer the
+ * session runs on, because the browser loads it from there.
+ */
+export async function fetchVoiceLocalModel(signal?: AbortSignal): Promise<VoiceLocalModel> {
+  const { data, error, response } = await apiClientFor(undefined).GET("/api/voice/local-model", {
+    signal,
+  });
+  if (apiRequestFailed(response, error)) {
+    throw new VoiceTranscriptionError(
+      defaultApiErrorMessage("Couldn't read the dictation model", response, error),
+      response.status
+    );
+  }
+  return toLocalModel(requireResponseData(data, response, "Couldn't read the dictation model"));
+}
+
+/** Starts the download the operator agreed to; the daemon verifies every file before keeping it. */
+export async function downloadVoiceLocalModel(): Promise<VoiceLocalModel> {
+  const { data, error, response } = await apiClientFor(undefined).POST("/api/voice/local-model");
+  if (apiRequestFailed(response, error)) {
+    throw new VoiceTranscriptionError(
+      defaultApiErrorMessage("Couldn't download the dictation model", response, error),
+      response.status
+    );
+  }
+  return toLocalModel(requireResponseData(data, response, "Couldn't download the dictation model"));
+}
+
+/** Stops a running download and deletes the model from the daemon. */
+export async function removeVoiceLocalModel(): Promise<VoiceLocalModel> {
+  const { data, error, response } = await apiClientFor(undefined).DELETE("/api/voice/local-model");
+  if (apiRequestFailed(response, error)) {
+    throw new VoiceTranscriptionError(
+      defaultApiErrorMessage("Couldn't remove the dictation model", response, error),
+      response.status
+    );
+  }
+  return toLocalModel(requireResponseData(data, response, "Couldn't remove the dictation model"));
 }
 
 const recordingExtensions: Record<string, string> = {

@@ -403,6 +403,16 @@ func (c *Client) GetVaultSecretMetadata(ctx context.Context, params GetVaultSecr
 	return &out, nil
 }
 
+// GetVoiceLocalModel Report the on-device dictation model download
+func (c *Client) GetVoiceLocalModel(ctx context.Context) (*VoiceLocalModelResponse, error) {
+	path := "/api/voice/local-model"
+	var out VoiceLocalModelResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetVoiceStatus Report whether composer dictation is configured
 func (c *Client) GetVoiceStatus(ctx context.Context) (*VoiceStatusResponse, error) {
 	path := "/api/voice"
@@ -435,10 +445,4 @@ func (c *Client) GetWindowManagerMigration(ctx context.Context, params GetWindow
 		return nil, err
 	}
 	return &out, nil
-}
-
-// GetWindowManagerSnapshotParams carries the path, query, and header parameters.
-type GetWindowManagerSnapshotParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
 }

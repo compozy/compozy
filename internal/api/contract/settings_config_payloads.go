@@ -43,8 +43,6 @@ type SettingsVoicePayload struct {
 	Language string `json:"language"`
 	Timeout  string `json:"timeout"`
 	MaxBytes int64  `json:"max_bytes"`
-	// Live mirrors session.voice.live; omitted on update keeps the default (on).
-	Live *bool `json:"live,omitempty"`
 }
 
 // SettingsDesktopPayload projects the [desktop] block read by the desktop app.

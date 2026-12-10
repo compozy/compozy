@@ -209,6 +209,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"waitForSession",
 		},
 		AppAccessDenied: {
+			"getVoiceLocalModel", "downloadVoiceLocalModel", "removeVoiceLocalModel", "readVoiceLocalModelFile",
 			"confirmComputerMove",
 			"dismissComputerMove",
 			"previewReleaseCheckout",

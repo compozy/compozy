@@ -8,9 +8,6 @@ export const RECORDING_BITS_PER_SECOND = 32_000;
 
 export const CHUNK_MS = 1_000;
 
-/** Live mode re-sends the current part at most this often, one request at a time. */
-export const LIVE_PARTIAL_INTERVAL_MS = 2_500;
-
 /** Recording pauses on its own at this length; the operator can still finish or discard it. */
 export const MAX_RECORDING_MS = 1_800_000;
 

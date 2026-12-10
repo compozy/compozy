@@ -410,6 +410,16 @@ func (c *Client) DownloadTerminalRecording(ctx context.Context, params DownloadT
 	return &out, nil
 }
 
+// DownloadVoiceLocalModel Start downloading the on-device dictation model, verified against pinned digests
+func (c *Client) DownloadVoiceLocalModel(ctx context.Context) (*VoiceLocalModelResponse, error) {
+	path := "/api/voice/local-model"
+	var out VoiceLocalModelResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // DraftAgentInstructionsParams carries the path, query, and header parameters.
 type DraftAgentInstructionsParams struct {
 	Profile *string `url:"profile"`
@@ -427,16 +437,6 @@ func (c *Client) DraftAgentInstructions(ctx context.Context, params DraftAgentIn
 	}
 	var out DraftAgentInstructionsResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DrainDaemon Stop admitting new work
-func (c *Client) DrainDaemon(ctx context.Context) (*DrainStatusResponse, error) {
-	path := "/api/drain"
-	var out DrainStatusResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil

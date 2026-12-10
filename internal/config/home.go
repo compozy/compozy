@@ -30,6 +30,8 @@ const (
 	ToolArtifactsDirName = "tool-artifacts"
 	// SessionAttachmentsDirName is the directory used for persisted session attachments.
 	SessionAttachmentsDirName = "session-attachments"
+	// VoiceModelsDirName is the directory holding the downloaded on-device dictation model.
+	VoiceModelsDirName = "voice-models"
 	// RestartsDirName is the directory used for persisted daemon restart operations.
 	RestartsDirName = "restarts"
 	// UpgradeDirName is the directory used for staging in-place SQLite upgrades.
@@ -82,6 +84,7 @@ type HomePaths struct {
 	SessionsDir           string
 	ToolArtifactsDir      string
 	SessionAttachmentsDir string
+	VoiceModelsDir        string
 	RestartsDir           string
 	UpgradeDir            string
 	BackupsDir            string
@@ -253,6 +256,7 @@ func ResolveHomePathsFrom(homeDir string) (HomePaths, error) {
 		SessionsDir:           filepath.Join(root, SessionsDirName),
 		ToolArtifactsDir:      filepath.Join(root, ToolArtifactsDirName),
 		SessionAttachmentsDir: filepath.Join(root, SessionAttachmentsDirName),
+		VoiceModelsDir:        filepath.Join(root, VoiceModelsDirName),
 		RestartsDir:           filepath.Join(root, RestartsDirName),
 		UpgradeDir:            filepath.Join(root, UpgradeDirName),
 		BackupsDir:            filepath.Join(root, BackupsDirName),

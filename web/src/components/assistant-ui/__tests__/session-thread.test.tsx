@@ -41,6 +41,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { OverlayContainerContext, toast } from "@compozy/ui";
 
 import { MAX_RECORDING_MS } from "@/systems/session/lib/voice-dictation-support";
+import { MICROPHONE_STORAGE_KEY } from "@/systems/session/lib/voice-microphone";
 import { useThinkingGuardElapsed } from "../hooks/use-thinking-guard-elapsed";
 import { useSessionComposerState } from "../hooks/use-session-composer-state";
 import { threadScrollLogic, threadScrollMode } from "../hooks/thread-scroll-store";
@@ -356,7 +357,7 @@ function createFetchMock(options?: {
   beforeAttachmentUpload?: () => Promise<void>;
   /** Dictation stays off unless a test serves a transcript. */
   voiceTranscript?: string;
-  /** Live dictation: transcripts served in order, the last one repeating. */
+  /** Dictation in parts: one transcript per request in order, the last one repeating. */
   voiceTranscripts?: string[];
   /** While it returns true, the speech-to-text endpoint answers 502. */
   voiceDown?: () => boolean;
@@ -366,11 +367,9 @@ function createFetchMock(options?: {
     const pathname = getPathname(input);
 
     if (pathname === "/api/voice") {
-      const live = options?.voiceTranscripts !== undefined;
       return jsonResponse({
-        enabled: options?.voiceTranscript !== undefined || live,
+        enabled: options?.voiceTranscript !== undefined || options?.voiceTranscripts !== undefined,
         max_bytes: 1 << 20,
-        live,
       });
     }
 
@@ -8779,7 +8778,7 @@ describe("SessionThread composer dictation", () => {
   });
 });
 
-describe("SessionThread composer live dictation", () => {
+describe("SessionThread composer dictation in parts", () => {
   const trackStop = vi.fn();
   let recorder: { emitChunk: () => void } | null = null;
 
@@ -8820,7 +8819,7 @@ describe("SessionThread composer live dictation", () => {
     ).length;
   }
 
-  /** Lets the live interval elapse, then delivers one recorded chunk. */
+  /** Lets recorded time pass, then delivers one recorded chunk. */
   function speakFor(ms: number) {
     act(() => {
       vi.setSystemTime(Date.now() + ms);
@@ -8828,7 +8827,7 @@ describe("SessionThread composer live dictation", () => {
     });
   }
 
-  async function startLiveDictation(transcripts: string[]) {
+  async function startDictation(transcripts: string[]) {
     const fetchMock = createFetchMock({ voiceTranscripts: transcripts });
     vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
@@ -8866,64 +8865,44 @@ describe("SessionThread composer live dictation", () => {
     });
   });
 
-  it("Should stream interim text into the draft and replace it with the final transcript", async () => {
-    const { fetchMock, user } = await startLiveDictation(["adicione um", "adicione um botão"]);
+  it("Should leave the draft alone until a part is finished, then add only its final text", async () => {
+    const { fetchMock, user } = await startDictation(["adicione um botão"]);
     expect(screen.getByTestId("composer-voice-level").children).toHaveLength(24);
 
-    speakFor(1_000);
+    speakFor(3_000);
     expect(transcriptionCalls(fetchMock)).toBe(0);
-    speakFor(2_000);
-    await waitFor(() =>
-      expect(requireComposerAui().composer.getState().text).toBe("Por favor, adicione um")
-    );
-    expect(screen.getByTestId("composer-voice-done")).toBeInTheDocument();
+    expect(requireComposerAui().composer.getState().text).toBe("Por favor,");
 
     await user.click(screen.getByTestId("composer-voice-done"));
     await waitFor(() =>
       expect(requireComposerAui().composer.getState().text).toBe("Por favor, adicione um botão")
     );
-    expect(transcriptionCalls(fetchMock)).toBe(2);
+    expect(transcriptionCalls(fetchMock)).toBe(1);
     expect(trackStop).toHaveBeenCalled();
   });
 
-  it("Should remove interim text when Escape discards the recording", async () => {
-    const { fetchMock, user } = await startLiveDictation(["texto provisório"]);
+  it("Should discard the recording on Escape without transcribing it", async () => {
+    const { fetchMock, user } = await startDictation(["nunca inserido"]);
     speakFor(3_000);
-    await waitFor(() =>
-      expect(requireComposerAui().composer.getState().text).toBe("Por favor, texto provisório")
-    );
 
     await user.keyboard("{Escape}");
     expect(await screen.findByTestId("composer-voice-button")).toBeInTheDocument();
     expect(requireComposerAui().composer.getState().text).toBe("Por favor,");
-    expect(transcriptionCalls(fetchMock)).toBe(1);
+    expect(transcriptionCalls(fetchMock)).toBe(0);
   });
 
-  it("Should pause without sending interim requests and resume where it stopped", async () => {
-    const { fetchMock, user } = await startLiveDictation([
-      "antes da pausa",
-      "antes da pausa completo",
-      "antes da pausa completo e depois",
-    ]);
+  it("Should pause without sending anything and resume where it stopped", async () => {
+    const { fetchMock, user } = await startDictation(["antes e depois da pausa"]);
     speakFor(3_000);
-    await waitFor(() =>
-      expect(requireComposerAui().composer.getState().text).toBe("Por favor, antes da pausa")
-    );
 
     await user.click(screen.getByTestId("composer-voice-pause"));
-    // Pausing flushes one last interim result covering everything said so far.
-    await waitFor(() =>
-      expect(requireComposerAui().composer.getState().text).toBe(
-        "Por favor, antes da pausa completo"
-      )
-    );
     expect(screen.getByTestId("composer-voice-resume")).toBeInTheDocument();
     expect(screen.getByTestId("composer-voice-elapsed")).toHaveTextContent("0:03");
     expect(screen.getByTestId("composer-voice-level")).toHaveAttribute("data-frozen", "true");
 
-    // Time spent paused neither counts on the clock nor triggers interim requests.
+    // Time spent paused neither counts on the clock nor sends a request.
     act(() => vi.setSystemTime(Date.now() + 60_000));
-    expect(transcriptionCalls(fetchMock)).toBe(2);
+    expect(transcriptionCalls(fetchMock)).toBe(0);
 
     await user.click(screen.getByTestId("composer-voice-resume"));
     expect(screen.getByTestId("composer-voice-pause")).toBeInTheDocument();
@@ -8933,15 +8912,14 @@ describe("SessionThread composer live dictation", () => {
     await user.click(screen.getByTestId("composer-voice-done"));
     await waitFor(() =>
       expect(requireComposerAui().composer.getState().text).toBe(
-        "Por favor, antes da pausa completo e depois"
+        "Por favor, antes e depois da pausa"
       )
     );
-    // One interim after resuming, then the final request.
-    expect(transcriptionCalls(fetchMock)).toBe(4);
+    expect(transcriptionCalls(fetchMock)).toBe(1);
   });
 
   it("Should finish on Enter and pause on P without sending the prompt", async () => {
-    const { fetchMock, user } = await startLiveDictation(["ditado final"]);
+    const { fetchMock, user } = await startDictation(["ditado final"]);
     speakFor(1_500);
     (document.activeElement as HTMLElement | null)?.blur();
 
@@ -8959,12 +8937,12 @@ describe("SessionThread composer live dictation", () => {
     );
   });
 
-  it("Should bring a discarded recording and its interim text back with Undo", async () => {
+  it("Should bring a discarded recording and its finished text back with Undo", async () => {
     const info = vi.spyOn(toast, "info").mockReturnValue("toast");
-    const { fetchMock, user } = await startLiveDictation(["texto provisório", "texto recuperado"]);
-    speakFor(3_000);
+    const { fetchMock, user } = await startDictation(["parte um", "parte dois"]);
+    speakFor(29_000);
     await waitFor(() =>
-      expect(requireComposerAui().composer.getState().text).toBe("Por favor, texto provisório")
+      expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um")
     );
 
     await user.click(screen.getByTestId("composer-voice-cancel"));
@@ -8977,19 +8955,21 @@ describe("SessionThread composer live dictation", () => {
 
     act(() => undo.onClick());
     expect(await screen.findByTestId("composer-voice-resume")).toBeInTheDocument();
-    expect(requireComposerAui().composer.getState().text).toBe("Por favor, texto provisório");
+    expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um");
     expect(trackStop).not.toHaveBeenCalled();
 
+    await user.click(screen.getByTestId("composer-voice-resume"));
+    speakFor(3_000);
     await user.click(screen.getByTestId("composer-voice-done"));
     await waitFor(() =>
-      expect(requireComposerAui().composer.getState().text).toBe("Por favor, texto recuperado")
+      expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um parte dois")
     );
     expect(transcriptionCalls(fetchMock)).toBe(2);
   });
 
-  it("Should keep an edit made mid-recording and append the final transcript after it", async () => {
-    const { user } = await startLiveDictation(["primeira parte", "texto final"]);
-    speakFor(3_000);
+  it("Should keep an edit made mid-recording and append the rest after it", async () => {
+    const { user } = await startDictation(["primeira parte", "texto final"]);
+    speakFor(29_000);
     await waitFor(() =>
       expect(requireComposerAui().composer.getState().text).toBe("Por favor, primeira parte")
     );
@@ -9004,43 +8984,93 @@ describe("SessionThread composer live dictation", () => {
     );
   });
 
-  it("Should transcribe a long dictation in parts while recording continues", async () => {
-    const { fetchMock, user } = await startLiveDictation([
-      "parte um",
-      "parte um completa",
-      "parte dois",
-      "parte dois final",
-    ]);
+  it("Should transcribe a long dictation in parts without rewriting text already shown", async () => {
+    const { fetchMock, user } = await startDictation(["parte um", "parte dois"]);
     const firstPart = recorder;
 
     // Past the part ceiling the level check hands the part to transcription and keeps recording.
     speakFor(29_000);
     await waitFor(() => expect(recorder).not.toBe(firstPart));
     await waitFor(() =>
-      expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um completa")
+      expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um")
     );
     expect(screen.getByTestId("composer-voice-pause")).toBeInTheDocument();
 
+    // The part being recorded is never sent early, so the draft stays as it was.
     speakFor(3_000);
-    await waitFor(() =>
-      expect(requireComposerAui().composer.getState().text).toBe(
-        "Por favor, parte um completa parte dois"
-      )
-    );
+    expect(transcriptionCalls(fetchMock)).toBe(1);
+    expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um");
 
-    // Finishing sends only the last part; the first one is already transcribed.
+    // Finishing sends only the last part and appends its text after the first.
     await user.click(screen.getByTestId("composer-voice-done"));
     await waitFor(() =>
-      expect(requireComposerAui().composer.getState().text).toBe(
-        "Por favor, parte um completa parte dois final"
-      )
+      expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um parte dois")
     );
-    expect(transcriptionCalls(fetchMock)).toBe(4);
+    expect(transcriptionCalls(fetchMock)).toBe(2);
     expect(trackStop).toHaveBeenCalled();
   });
 
+  it("Should switch microphones mid-dictation, keeping what the first one recorded", async () => {
+    const laptopStop = vi.fn();
+    const headsetStop = vi.fn();
+    const streamOf = (label: string, stop: () => void) =>
+      ({ getTracks: () => [{ label, stop, onended: null }] }) as unknown as MediaStream;
+    const getUserMedia = vi.fn(async (constraints?: MediaStreamConstraints) => {
+      const audio = constraints?.audio as MediaTrackConstraints;
+      return audio.deviceId === undefined
+        ? streamOf("Laptop Microphone", laptopStop)
+        : streamOf("Headset Microphone", headsetStop);
+    });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia,
+        enumerateDevices: vi.fn(async () => [
+          { kind: "audioinput", deviceId: "laptop", label: "Laptop Microphone" },
+          { kind: "audioinput", deviceId: "headset", label: "Headset Microphone" },
+        ]),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+    try {
+      const { fetchMock, user } = await startDictation(["parte um", "parte dois"]);
+      const firstPart = recorder;
+      speakFor(3_000);
+
+      const picker = screen.getByTestId("composer-voice-microphone");
+      expect(picker).toHaveAccessibleName("Microphone: Laptop Microphone");
+      await user.click(picker);
+      await user.click(await screen.findByRole("menuitemradio", { name: "Headset Microphone" }));
+
+      // The part recorded so far is cut and transcribed; recording goes on from the headset.
+      await waitFor(() => expect(recorder).not.toBe(firstPart));
+      expect(getUserMedia).toHaveBeenLastCalledWith({
+        audio: { echoCancellation: true, noiseSuppression: true, deviceId: { exact: "headset" } },
+      });
+      await waitFor(() =>
+        expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um")
+      );
+      expect(laptopStop).toHaveBeenCalled();
+      expect(screen.getByTestId("composer-voice-microphone")).toHaveAccessibleName(
+        "Microphone: Headset Microphone"
+      );
+      expect(window.localStorage.getItem(MICROPHONE_STORAGE_KEY)).toBe("headset");
+
+      speakFor(3_000);
+      await user.click(screen.getByTestId("composer-voice-done"));
+      await waitFor(() =>
+        expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um parte dois")
+      );
+      expect(transcriptionCalls(fetchMock)).toBe(2);
+      expect(headsetStop).toHaveBeenCalled();
+    } finally {
+      window.localStorage.removeItem(MICROPHONE_STORAGE_KEY);
+    }
+  });
+
   it("Should transcribe everything at the time limit and wait, paused, to be finished", async () => {
-    const { fetchMock, user } = await startLiveDictation(["tudo até o limite"]);
+    const { fetchMock, user } = await startDictation(["tudo até o limite"]);
     const firstPart = recorder;
 
     speakFor(MAX_RECORDING_MS);

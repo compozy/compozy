@@ -1,4 +1,4 @@
-import { finalText, type PartText, partWorthSending, shownText } from "./voice-dictation-parts";
+import { finalText, type PartText, partWorthSending } from "./voice-dictation-parts";
 import type { Part } from "./voice-dictation-types";
 
 interface PartJob {
@@ -18,7 +18,7 @@ export interface VoicePartQueueResult {
 
 export interface VoicePartQueueHooks {
   transcribe: (recording: Blob, signal: AbortSignal) => Promise<string>;
-  /** A part's text changed; `shown` is what the draft should display now. */
+  /** A part's final text arrived; `shown` is every final text so far, for the draft. */
   onProgress: (shown: string) => void;
   onDone: (result: VoicePartQueueResult) => void;
 }
@@ -45,28 +45,16 @@ export class VoicePartQueue {
 
   constructor(private readonly hooks: VoicePartQueueHooks) {}
 
-  /** True while a part's request is in flight; interim requests wait for it. */
-  get busy(): boolean {
-    return this.running;
-  }
-
   /** Opens a slot for a new part and returns its index. */
   open(): number {
-    const index = this.texts.push({ final: null, interim: "" }) - 1;
+    const index = this.texts.push({ final: null }) - 1;
     this.unsettled.add(index);
     return index;
   }
 
-  /** A token that `setInterim` checks, so interim text from a dropped dictation is ignored. */
+  /** A token that `addPart` checks, so a part from a dropped dictation is ignored. */
   token(): number {
     return this.generation;
-  }
-
-  setInterim(index: number, text: string, token: number): void {
-    const part = this.texts[index];
-    if (token !== this.generation || part === undefined || part.final !== null) return;
-    part.interim = text;
-    this.hooks.onProgress(shownText(this.texts));
   }
 
   /** The part is not worth a request (silent or too short); it adds no text. */
@@ -159,6 +147,7 @@ export class VoicePartQueue {
       const abort = new AbortController();
       this.abort = abort;
       try {
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one part at a time is the point: parts finish in recording order and a local endpoint transcribes one request at a time.
         const text = await this.hooks.transcribe(job.recording, abort.signal);
         if (generation !== this.generation) return;
         const part = this.texts[job.index];
@@ -174,7 +163,7 @@ export class VoicePartQueue {
       } finally {
         if (this.abort === abort) this.abort = null;
       }
-      this.hooks.onProgress(shownText(this.texts));
+      this.hooks.onProgress(finalText(this.texts));
     }
     this.running = false;
     this.completeIfSettled();

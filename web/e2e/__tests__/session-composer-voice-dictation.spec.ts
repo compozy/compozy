@@ -77,7 +77,7 @@ async function openSession(page: Page, runtime: BrowserRuntime) {
   return win;
 }
 
-test("E2E-VOICE-001: live dictation streams text into the draft, and Esc discards it", async ({
+test("E2E-VOICE-001: dictation adds only final text to the draft, and Esc discards it", async ({
   appPage,
   browserArtifacts,
   runtime,
@@ -101,27 +101,27 @@ test("E2E-VOICE-001: live dictation streams text into the draft, and Esc discard
   const stop = win.getByTestId("composer-voice-done");
   await expect(stop).toBeVisible();
   await expect(win.getByTestId("composer-voice-level")).toBeVisible();
-  // Live mode re-sends the recording every few seconds: interim text lands while recording.
-  await expect(input).toHaveText(`Rascunho: ${TRANSCRIPT}`, { timeout: 15_000 });
-  await expect(stop).toBeVisible();
-  await browserArtifacts.captureScreenshot("voice-dictation-live-interim", appPage);
+  // A part shorter than the cut length is never sent early: the draft waits for final text.
+  await appPage.waitForTimeout(3_000);
+  expect(speechToText.requests).toHaveLength(0);
+  await expect(input).toHaveText("Rascunho:");
+  await browserArtifacts.captureScreenshot("voice-dictation-recording", appPage);
   await stop.click();
 
   await expect(mic).toBeVisible();
   await expect(input).toHaveText(`Rascunho: ${TRANSCRIPT}`);
-  expect(speechToText.requests.length).toBeGreaterThanOrEqual(2);
-  for (const request of speechToText.requests) {
-    expect(request.contentType).toContain("multipart/form-data");
-    expect(request.bytes).toBeGreaterThan(1_000);
-  }
+  expect(speechToText.requests).toHaveLength(1);
+  expect(speechToText.requests[0]?.contentType).toContain("multipart/form-data");
+  expect(speechToText.requests[0]?.bytes ?? 0).toBeGreaterThan(1_000);
   await browserArtifacts.captureScreenshot("voice-dictation-transcript-in-draft", appPage);
 
   await mic.click();
   await expect(stop).toBeVisible();
-  await expect(input).toHaveText(`Rascunho: ${TRANSCRIPT} ${TRANSCRIPT}`, { timeout: 15_000 });
+  await appPage.waitForTimeout(2_000);
   await appPage.keyboard.press("Escape");
   await expect(mic).toBeVisible();
   await expect(input).toHaveText(`Rascunho: ${TRANSCRIPT}`);
+  expect(speechToText.requests).toHaveLength(1);
   expect(promptRequests).toEqual([]);
 });
 
@@ -136,17 +136,16 @@ test("E2E-VOICE-002: General settings edits [session.voice]", async ({ appPage, 
   );
 
   await appPage.getByTestId("settings-page-general-voice-language-select").selectOption("pt");
-  await appPage.getByTestId("settings-page-general-voice-live-switch").click();
   await appPage.getByTestId("settings-page-general-save").click();
 
   await expect
     .poll(async () => {
       const general = await runtime.requestJSON<{
-        config: { voice?: { language: string; live?: boolean } };
+        config: { voice?: { language: string } };
       }>("/api/settings/general");
       return general.config.voice;
     })
-    .toMatchObject({ language: "pt", live: false });
+    .toMatchObject({ language: "pt" });
 });
 
 test("E2E-VOICE-003: pause holds the recording without requests, and Enter finishes it", async ({
@@ -168,26 +167,24 @@ test("E2E-VOICE-003: pause holds the recording without requests, and Enter finis
 
   await mic.click();
   await expect(win.getByTestId("composer-voice-recording")).toBeVisible();
-  await expect(input).toHaveText(TRANSCRIPT, { timeout: 15_000 });
+  await appPage.waitForTimeout(2_000);
 
-  // The real MediaRecorder pauses; the meter freezes and no interim request leaves while paused.
+  // The real MediaRecorder pauses; the meter freezes and nothing is sent while paused.
   await win.getByTestId("composer-voice-pause").click();
   const resume = win.getByTestId("composer-voice-resume");
   await expect(resume).toBeVisible();
   await expect(win.getByTestId("composer-voice-level")).toHaveAttribute("data-frozen", "true");
   await browserArtifacts.captureScreenshot("voice-dictation-paused", appPage);
-  // Pausing flushes at most one interim request; unpaused, six seconds would send two or more.
-  const atPause = speechToText.requests.length;
   await appPage.waitForTimeout(6_000);
-  expect(speechToText.requests.length - atPause).toBeLessThanOrEqual(1);
+  expect(speechToText.requests).toHaveLength(0);
 
   await resume.click();
   await expect(win.getByTestId("composer-voice-pause")).toBeVisible();
+  await appPage.waitForTimeout(1_500);
   await appPage.keyboard.press("Enter");
 
   await expect(mic).toBeVisible();
   await expect(input).toHaveText(TRANSCRIPT);
-  const finalUpload = speechToText.requests.at(-1);
-  expect(finalUpload?.bytes ?? 0).toBeGreaterThan(speechToText.requests[0]?.bytes ?? 0);
+  expect(speechToText.requests).toHaveLength(1);
   expect(promptRequests).toEqual([]);
 });

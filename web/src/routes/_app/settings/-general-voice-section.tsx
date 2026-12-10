@@ -1,7 +1,8 @@
 import type { Dispatch, SetStateAction } from "react";
 
+import { useVoiceLocalModelSetting } from "@/systems/session/hooks/use-voice-local-model-setting";
 import { SettingRow, SettingsGroup, type SettingsGeneralSection } from "@/systems/settings";
-import { Input, NativeSelect, NativeSelectOption, Switch } from "@compozy/ui";
+import { Button, Input, NativeSelect, NativeSelectOption } from "@compozy/ui";
 
 type GeneralConfig = SettingsGeneralSection["config"];
 type VoiceConfig = NonNullable<GeneralConfig["voice"]>;
@@ -13,7 +14,6 @@ const DEFAULT_VOICE: VoiceConfig = {
   language: "",
   timeout: "2m0s",
   max_bytes: 26_214_400,
-  live: true,
 };
 
 /**
@@ -53,12 +53,12 @@ export function VoiceDictationSection({ draft, setDraft, disabled = false }: Voi
   return (
     <SettingsGroup
       data-testid="settings-page-general-voice"
-      description="The microphone in the composer sends recordings to a speech-to-text service you run, such as a local whisper.cpp server. No agent or model tokens are used."
+      description="Without an endpoint, the composer microphone runs Whisper in this browser after a one-time download you approve. With one, recordings go to a speech-to-text service you run, such as a local whisper.cpp server. No agent or model tokens are used."
       title="Voice dictation"
     >
       <SettingRow
         data-testid="settings-page-general-voice-endpoint"
-        help="Applies after CompozyOS restarts. Leave empty to hide the microphone."
+        help="Applies after CompozyOS restarts. Leave empty to transcribe on this device."
         description="OpenAI-compatible /v1/audio/transcriptions URL."
         label="Speech-to-text endpoint"
         control={
@@ -75,7 +75,7 @@ export function VoiceDictationSection({ draft, setDraft, disabled = false }: Voi
       <SettingRow
         data-testid="settings-page-general-voice-language"
         help="Applies after CompozyOS restarts."
-        description="Pick one language only if you always dictate in it; other speech would be written in that language."
+        description="Pick one language only if you always dictate in it; other speech would be written in that language. On this device, automatic uses the browser language."
         label="Dictation language"
         control={
           <NativeSelect
@@ -94,21 +94,6 @@ export function VoiceDictationSection({ draft, setDraft, disabled = false }: Voi
         }
       />
       <SettingRow
-        data-testid="settings-page-general-voice-live"
-        help="Applies after CompozyOS restarts."
-        description="Re-sends the part being recorded every few seconds while you speak. Each re-send is a full transcription, so turn this off for a service that bills per request."
-        label="Show text while you speak"
-        control={
-          <Switch
-            aria-label="Show text while you speak"
-            checked={voice.live !== false}
-            data-testid="settings-page-general-voice-live-switch"
-            disabled={disabled}
-            onCheckedChange={checked => update({ live: checked === true })}
-          />
-        }
-      />
-      <SettingRow
         data-testid="settings-page-general-voice-model"
         help="Applies after CompozyOS restarts."
         description="Sent as the model field. Local servers usually ignore it."
@@ -124,6 +109,44 @@ export function VoiceDictationSection({ draft, setDraft, disabled = false }: Voi
           />
         }
       />
+      <LocalModelRow />
     </SettingsGroup>
+  );
+}
+
+function megabytes(bytes: number): string {
+  return `${Math.round(bytes / 1_000_000).toLocaleString()} MB`;
+}
+
+/** The on-device model lives on this daemon; removing it frees the disk until the next dictation. */
+function LocalModelRow() {
+  const { model, remove, removing } = useVoiceLocalModelSetting();
+  if (model === undefined || model.state === "absent") return null;
+  const label =
+    model.state === "ready"
+      ? `Downloaded, ${megabytes(model.totalBytes)}`
+      : model.state === "downloading"
+        ? `Downloading, ${megabytes(model.downloadedBytes)} of ${megabytes(model.totalBytes)}`
+        : "Download failed";
+  return (
+    <SettingRow
+      data-testid="settings-page-general-voice-local-model"
+      description="Whisper large-v3 turbo, used for dictation when no endpoint is set."
+      label="On-device model"
+      control={
+        <div className="flex items-center gap-3">
+          <span className="text-sm text-muted-foreground tabular-nums">{label}</span>
+          <Button
+            data-testid="settings-page-general-voice-local-model-remove"
+            disabled={removing}
+            onClick={remove}
+            size="sm"
+            variant="outline"
+          >
+            Remove
+          </Button>
+        </div>
+      }
+    />
   );
 }

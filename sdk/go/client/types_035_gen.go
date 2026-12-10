@@ -2,6 +2,13 @@
 
 package client
 
+// WorktreeStatusResponse is a daemon API value.
+type WorktreeStatusResponse struct {
+	WorktreeID string                      `json:"worktree_id"`
+	Status     WorktreeStatusPayload       `json:"status"`
+	Forge      *WorktreeForgeStatusPayload `json:"forge"`
+}
+
 // WorktreesResponse is a daemon API value.
 type WorktreesResponse struct {
 	Worktrees  []WorktreePayload           `json:"worktrees"`

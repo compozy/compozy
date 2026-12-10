@@ -1,5 +1,3 @@
-import type { ComputerId } from "@/lib/computer-scope";
-
 export type VoiceDictationPhase =
   | "idle"
   | "requesting"
@@ -10,12 +8,12 @@ export type VoiceDictationPhase =
   | "failed";
 
 export interface VoiceDictationOptions {
-  computerId?: ComputerId;
+  /** Turns one recorded part into text: the configured endpoint or the on-device model. */
+  transcribe: (recording: Blob, signal: AbortSignal) => Promise<string>;
   maxBytes: number;
-  /** Report the text so far through `onPartial` while recording. */
-  live?: boolean;
   onText: (text: string) => void;
-  onPartial?: (text: string) => void;
+  /** Final text of the parts transcribed so far, reported while recording continues. */
+  onProgress?: (text: string) => void;
   onError: (message: string) => void;
   /** Non-error state changes worth telling the operator about. */
   onNotice?: (message: string) => void;
@@ -50,6 +48,8 @@ export interface VoiceDictation {
   retry: () => void;
   /** In the `failed` phase, keeps the text transcribed so far and drops the failed parts. */
   keepTranscribed: () => void;
+  /** Remembers the microphone and, mid-recording, moves to it after cutting the part so far. */
+  switchMicrophone: (id: string) => void;
 }
 
 /** One standalone recording inside the dictation; see `voice-dictation-parts`. */
@@ -73,6 +73,8 @@ export interface Part {
   replaced: boolean;
   /** Recorded time when a newer part took over. */
   endedAtMs: number;
+  /** Frees what only this part still records from, such as a microphone switched away from. */
+  release?: () => void;
 }
 
 export interface PendingDiscard {

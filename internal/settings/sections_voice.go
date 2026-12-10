@@ -28,9 +28,6 @@ func diffVoiceSettings(current compozyconfig.SessionVoiceConfig, desired *compoz
 	if current.MaxBytes != desired.MaxBytes {
 		changed = append(changed, prefix+"max_bytes")
 	}
-	if current.Live != desired.Live {
-		changed = append(changed, prefix+"live")
-	}
 	return changed
 }
 
@@ -50,6 +47,5 @@ func applyVoiceSettings(editor *compozyconfig.OverlayEditor, voice compozyconfig
 		{path: path("model"), value: voice.Model},
 		{path: path("timeout"), value: voice.Timeout.String()},
 		{path: path("max_bytes"), value: voice.MaxBytes},
-		{path: path("live"), value: voice.Live},
 	})
 }

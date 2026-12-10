@@ -41,7 +41,7 @@ func (h *BaseHandlers) GetVoiceStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, contract.VoiceStatusResponse{
 		Enabled:  cfg.Enabled(),
 		MaxBytes: cfg.MaxBytes,
-		Live:     cfg.Live,
+		Language: strings.TrimSpace(cfg.Language),
 	})
 }
 
@@ -61,6 +61,7 @@ func (h *BaseHandlers) TranscribeVoice(c *gin.Context) {
 		cfg.Endpoint,
 		voice.WithModel(cfg.Model),
 		voice.WithLanguage(cfg.Language),
+		voice.WithPrompt(voice.DefaultPrompt),
 		voice.WithTimeout(cfg.Timeout),
 	)
 	if err != nil {

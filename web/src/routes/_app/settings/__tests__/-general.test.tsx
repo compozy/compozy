@@ -696,12 +696,8 @@ describe("GeneralSettingsPage", () => {
       language: "pt",
       timeout: "2m0s",
       max_bytes: 26_214_400,
-      live: true,
     });
     expect(nextDraft.permissions).toEqual(envelope.config.permissions);
-
-    fireEvent.click(screen.getByRole("switch", { name: "Show text while you speak" }));
-    expect(nextDraft.voice?.live).toBe(false);
   });
 
   it("renders the queue follow-up value and locks the control while saving", () => {

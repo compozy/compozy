@@ -403,6 +403,9 @@ import type {
   DownloadTerminalRecordingData,
   DownloadTerminalRecordingErrors,
   DownloadTerminalRecordingResponses,
+  DownloadVoiceLocalModelData,
+  DownloadVoiceLocalModelErrors,
+  DownloadVoiceLocalModelResponses,
   DraftAgentInstructionsData,
   DraftAgentInstructionsErrors,
   DraftAgentInstructionsResponses,
@@ -833,6 +836,9 @@ import type {
   GetVaultSecretMetadataData,
   GetVaultSecretMetadataErrors,
   GetVaultSecretMetadataResponses,
+  GetVoiceLocalModelData,
+  GetVoiceLocalModelErrors,
+  GetVoiceLocalModelResponses,
   GetVoiceStatusData,
   GetVoiceStatusResponses,
   GetWindowManagerMigrationData,
@@ -1408,6 +1414,9 @@ import type {
   ReadToolArtifactData,
   ReadToolArtifactErrors,
   ReadToolArtifactResponses,
+  ReadVoiceLocalModelFileData,
+  ReadVoiceLocalModelFileErrors,
+  ReadVoiceLocalModelFileResponses,
   ReadWorktreeFileBytesData,
   ReadWorktreeFileBytesErrors,
   ReadWorktreeFileBytesResponses,
@@ -1480,6 +1489,9 @@ import type {
   RemoveSessionWorkLinkData,
   RemoveSessionWorkLinkErrors,
   RemoveSessionWorkLinkResponses,
+  RemoveVoiceLocalModelData,
+  RemoveVoiceLocalModelErrors,
+  RemoveVoiceLocalModelResponses,
   RemoveWorktreeData,
   RemoveWorktreeErrors,
   RemoveWorktreeResponses,
@@ -10406,6 +10418,93 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/voice",
+      ...options,
+    });
+  }
+
+  /**
+   * Stop the download and delete the on-device dictation model
+   */
+  public removeVoiceLocalModel<ThrowOnError extends boolean = true>(
+    options?: Options<RemoveVoiceLocalModelData, ThrowOnError>
+  ): RequestResult<
+    RemoveVoiceLocalModelResponses,
+    RemoveVoiceLocalModelErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).delete<
+      RemoveVoiceLocalModelResponses,
+      RemoveVoiceLocalModelErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/voice/local-model",
+      ...options,
+    });
+  }
+
+  /**
+   * Report the on-device dictation model download
+   */
+  public getVoiceLocalModel<ThrowOnError extends boolean = true>(
+    options?: Options<GetVoiceLocalModelData, ThrowOnError>
+  ): RequestResult<GetVoiceLocalModelResponses, GetVoiceLocalModelErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetVoiceLocalModelResponses,
+      GetVoiceLocalModelErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/voice/local-model",
+      ...options,
+    });
+  }
+
+  /**
+   * Start downloading the on-device dictation model, verified against pinned digests
+   */
+  public downloadVoiceLocalModel<ThrowOnError extends boolean = true>(
+    options?: Options<DownloadVoiceLocalModelData, ThrowOnError>
+  ): RequestResult<
+    DownloadVoiceLocalModelResponses,
+    DownloadVoiceLocalModelErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).post<
+      DownloadVoiceLocalModelResponses,
+      DownloadVoiceLocalModelErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/voice/local-model",
+      ...options,
+    });
+  }
+
+  /**
+   * Serve one verified file of the on-device dictation model
+   */
+  public readVoiceLocalModelFile<ThrowOnError extends boolean = true>(
+    options: Options<ReadVoiceLocalModelFileData, ThrowOnError>
+  ): RequestResult<
+    ReadVoiceLocalModelFileResponses,
+    ReadVoiceLocalModelFileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ReadVoiceLocalModelFileResponses,
+      ReadVoiceLocalModelFileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/voice/local-model/files/{file}",
       ...options,
     });
   }

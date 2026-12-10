@@ -172,22 +172,25 @@ desktop app launches. There is no CLI verb or native tool that opens a file in t
 
 ## Session Voice
 
-`session.voice.endpoint` (empty, dictation off), `session.voice.model` (`whisper-1`),
+`session.voice.endpoint` (empty: dictation runs Whisper in the browser), `session.voice.model` (`whisper-1`),
 `session.voice.language` (empty, auto-detect), `session.voice.timeout` (2m, at most 5m),
-`session.voice.max_bytes` (25 MiB), and `session.voice.live` (true) configure composer dictation. The
-daemon forwards each recording to the OpenAI-compatible transcription endpoint and returns only text;
-it stores nothing and runs no model itself. The composer cuts a recording into parts of under 30
+and `session.voice.max_bytes` (25 MiB) configure composer dictation. The
+daemon forwards each recording to the OpenAI-compatible transcription endpoint and returns only text,
+storing nothing. Without an endpoint, a browser with WebGPU runs Whisper large-v3 turbo itself: after
+the operator agrees, the daemon downloads the model and runtime (about 590 MB) into
+`~/.compozy/voice-models/`, verifies each file against a pinned SHA-256 digest and serves them to the
+page (`/api/voice/local-model`, refused to app tokens); audio never leaves the browser. The composer cuts a recording into parts of under 30
 seconds at pauses and transcribes each while recording continues. At the 30 minute limit it
 transcribes everything recorded and waits, paused, for the operator to finish; a part that fails keeps
-its audio and the dictation stays open for Retry instead of finishing without it. With `live` on, it
-also re-sends the current part every 2.5 seconds to show interim text, so a metered endpoint bills
-each re-send; leave `language` empty for operators who dictate in several languages, since a fixed
-language makes Whisper write other speech in it. All six paths are restart-required.
+its audio and the dictation stays open for Retry instead of finishing without it. Each finished part's
+final text joins the draft while recording; the part in progress is never sent early, so shown text
+never changes. Leave `language` empty for operators who dictate in several languages, since a fixed
+language makes Whisper write other speech in it. All five paths are restart-required.
 `session.voice.endpoint` is an operator-only trust root, because it receives microphone audio: agents
-read it but `compozy__config_set` refuses to change it. The other five are agent-mutable. Change them
+read it but `compozy__config_set` refuses to change it. The other four are agent-mutable. Change them
 with `compozy config set`, `compozy__config_set`, or Settings → General → Voice dictation, restart the
 daemon, then confirm with a structured read. `timeout` accepts up to 5 minutes and `max_bytes` 256 KiB
-to 1 GiB. Through a remote computer, the bridge waits up to that 5 minute cap for a transcription
+to 100 MiB. Through a remote computer, the bridge waits up to that 5 minute cap for a transcription
 reply, unlike other bridged routes.
 
 ## Session Attachments

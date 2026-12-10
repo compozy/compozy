@@ -8,7 +8,6 @@ type sessionVoiceOverlay struct {
 	Language *string        `toml:"language"`
 	Timeout  *time.Duration `toml:"timeout"`
 	MaxBytes *int64         `toml:"max_bytes"`
-	Live     *bool          `toml:"live"`
 }
 
 func (o sessionVoiceOverlay) Apply(dst *SessionVoiceConfig) {
@@ -26,8 +25,5 @@ func (o sessionVoiceOverlay) Apply(dst *SessionVoiceConfig) {
 	}
 	if o.MaxBytes != nil {
 		dst.MaxBytes = *o.MaxBytes
-	}
-	if o.Live != nil {
-		dst.Live = *o.Live
 	}
 }

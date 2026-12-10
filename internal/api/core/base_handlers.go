@@ -238,6 +238,7 @@ type BaseHandlers struct {
 	windowManagerPingInterval time.Duration
 	terminalStreams           *terminalStreamLifecycle
 	terminalCatalog           *terminalCatalog
+	voiceModel                voiceModelHolder
 }
 
 // NewBaseHandlers builds a shared handler set with transport-specific defaults applied.

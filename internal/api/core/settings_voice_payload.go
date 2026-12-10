@@ -16,7 +16,6 @@ func settingsVoicePayload(value compozyconfig.SessionVoiceConfig) *contract.Sett
 		Language: value.Language,
 		Timeout:  value.Timeout.String(),
 		MaxBytes: value.MaxBytes,
-		Live:     new(value.Live),
 	}
 }
 
@@ -37,9 +36,6 @@ func voiceSettingsFromPayload(payload *contract.SettingsVoicePayload) (*compozyc
 			return nil, NewSettingsValidationError(fmt.Errorf("general.config.voice.timeout: %w", err))
 		}
 		voice.Timeout = timeout
-	}
-	if payload.Live != nil {
-		voice.Live = *payload.Live
 	}
 	if payload.MaxBytes != 0 {
 		voice.MaxBytes = payload.MaxBytes

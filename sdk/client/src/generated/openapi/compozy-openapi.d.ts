@@ -5574,6 +5574,42 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/voice/local-model": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Report the on-device dictation model download */
+    get: operations["getVoiceLocalModel"];
+    put?: never;
+    /** Start downloading the on-device dictation model, verified against pinned digests */
+    post: operations["downloadVoiceLocalModel"];
+    /** Stop the download and delete the on-device dictation model */
+    delete: operations["removeVoiceLocalModel"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/voice/local-model/files/{file}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Serve one verified file of the on-device dictation model */
+    get: operations["readVoiceLocalModelFile"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/voice/transcriptions": {
     parameters: {
       query?: never;
@@ -21181,7 +21217,6 @@ export interface components {
     SettingsVoicePayload: {
       endpoint: string;
       language: string;
-      live?: boolean | null;
       /** Format: int64 */
       max_bytes: number;
       model: string;
@@ -23468,9 +23503,17 @@ export interface components {
       sections?: components["schemas"]["Section"][];
       view: string;
     };
+    VoiceLocalModelResponse: {
+      /** Format: int64 */
+      downloaded_bytes: number;
+      error?: string;
+      state: string;
+      /** Format: int64 */
+      total_bytes: number;
+    };
     VoiceStatusResponse: {
       enabled: boolean;
-      live: boolean;
+      language?: string;
       /** Format: int64 */
       max_bytes: number;
     };
@@ -54758,6 +54801,143 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["VoiceStatusResponse"];
+        };
+      };
+    };
+  };
+  getVoiceLocalModel: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Download state */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VoiceLocalModelResponse"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  downloadVoiceLocalModel: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Download running or already complete */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VoiceLocalModelResponse"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  removeVoiceLocalModel: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Model removed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VoiceLocalModelResponse"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  readVoiceLocalModelFile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Manifest file name; its slashes are path segments */
+        file: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description File bytes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Not a model file */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Model not downloaded */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
         };
       };
     };

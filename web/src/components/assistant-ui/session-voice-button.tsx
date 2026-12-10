@@ -9,6 +9,9 @@ import {
   type VoiceDictationPhase,
 } from "@/systems/session/hooks/use-voice-dictation";
 
+import { MicrophoneMenu, type MicrophoneMenuProps } from "./session-voice-microphone-menu";
+import { VoiceModelDialog } from "./session-voice-model-dialog";
+
 /** The timer turns into a countdown this close to the recording limit. */
 const LIMIT_WARNING_MS = 30_000;
 
@@ -55,6 +58,8 @@ export interface SessionVoiceButtonViewProps {
   failedParts?: number;
   onRetry?: () => void;
   onKeepTranscribed?: () => void;
+  /** Names the microphone in use and lets the operator switch it while recording. */
+  microphone?: MicrophoneMenuProps;
 }
 
 const PHASE_ANNOUNCEMENT: Partial<Record<VoiceDictationPhase, string>> = {
@@ -94,6 +99,153 @@ function RecordingClock({ elapsedMs }: { elapsedMs: number }) {
   );
 }
 
+/** The pill while recording or paused: discard, status and level, pause or resume, finish. */
+function RecordingPill({
+  paused,
+  announcement,
+  elapsedMs,
+  levels,
+  atLimit,
+  onStop,
+  onPause,
+  onResume,
+  onCancel,
+  microphone,
+}: {
+  paused: boolean;
+  announcement: ReactNode;
+  elapsedMs: number;
+  levels: readonly number[];
+  atLimit: boolean;
+  onStop?: () => void;
+  onPause?: () => void;
+  onResume?: () => void;
+  onCancel?: () => void;
+  microphone?: MicrophoneMenuProps;
+}) {
+  const status = paused ? (
+    <Pause aria-hidden="true" className="size-3 text-subtle" />
+  ) : (
+    <span
+      aria-hidden="true"
+      className="size-2 rounded-full bg-destructive motion-safe:animate-pulse"
+      data-testid="composer-voice-recording-dot"
+    />
+  );
+  return (
+    <DictationPill testId="composer-voice-recording">
+      {announcement}
+      <InputGroupButton
+        size="tool-icon"
+        className="rounded-full"
+        aria-label="Discard recording"
+        title="Discard (Esc)"
+        data-testid="composer-voice-cancel"
+        onClick={onCancel}
+      >
+        <X aria-hidden="true" />
+      </InputGroupButton>
+      {microphone ? <MicrophoneMenu status={status} microphone={microphone} /> : status}
+      {levels.length > 0 ? <RecordingLevelMeter levels={levels} frozen={paused} /> : null}
+      <RecordingClock elapsedMs={elapsedMs} />
+      {paused ? (
+        <InputGroupButton
+          size="tool-icon"
+          className="rounded-full"
+          aria-label="Resume recording"
+          title={
+            atLimit
+              ? `The recording reached its ${MAX_RECORDING_MS / 60_000} minute limit`
+              : "Resume (P)"
+          }
+          data-testid="composer-voice-resume"
+          disabled={atLimit}
+          onClick={onResume}
+        >
+          <Mic aria-hidden="true" />
+        </InputGroupButton>
+      ) : (
+        <InputGroupButton
+          size="tool-icon"
+          className="rounded-full"
+          aria-label="Pause recording"
+          title="Pause (P)"
+          data-testid="composer-voice-pause"
+          onClick={onPause}
+        >
+          <Pause aria-hidden="true" />
+        </InputGroupButton>
+      )}
+      <InputGroupButton
+        size="tool-icon"
+        className="rounded-full text-brand-strong hover:text-brand-strong"
+        aria-label="Finish and transcribe"
+        title="Done (Enter)"
+        data-testid="composer-voice-done"
+        onClick={onStop}
+      >
+        <Check aria-hidden="true" />
+      </InputGroupButton>
+    </DictationPill>
+  );
+}
+
+/** The pill after parts failed: discard, how many failed, keep what was transcribed, retry. */
+function FailedPill({
+  failedParts,
+  announcement,
+  onCancel,
+  onRetry,
+  onKeepTranscribed,
+}: {
+  failedParts: number;
+  announcement: ReactNode;
+  onCancel?: () => void;
+  onRetry?: () => void;
+  onKeepTranscribed?: () => void;
+}) {
+  const parts = failedParts === 1 ? "1 part" : `${failedParts} parts`;
+  return (
+    <DictationPill testId="composer-voice-failed">
+      {announcement}
+      <InputGroupButton
+        size="tool-icon"
+        className="rounded-full"
+        aria-label="Discard dictation"
+        title="Discard (Esc)"
+        data-testid="composer-voice-cancel"
+        onClick={onCancel}
+      >
+        <X aria-hidden="true" />
+      </InputGroupButton>
+      <TriangleAlert aria-hidden="true" className="size-3 text-warning" />
+      <span className="text-small-body text-fg-2" data-testid="composer-voice-failed-parts">
+        {parts} not transcribed
+      </span>
+      <InputGroupButton
+        size="tool-icon"
+        className="rounded-full"
+        aria-label="Keep the text transcribed so far"
+        title="Keep the text transcribed so far and drop the rest"
+        data-testid="composer-voice-keep"
+        onClick={onKeepTranscribed}
+      >
+        <TextCursorInput aria-hidden="true" />
+      </InputGroupButton>
+      <InputGroupButton
+        size="tool-icon"
+        className="rounded-full text-brand-strong hover:text-brand-strong"
+        aria-label="Retry transcription"
+        title="Retry (Enter)"
+        data-testid="composer-voice-retry"
+        onClick={onRetry}
+      >
+        <RotateCw aria-hidden="true" />
+      </InputGroupButton>
+    </DictationPill>
+  );
+}
+
 /**
  * The dictation control. Idle it is a mic; once started it becomes one outlined pill: discard on
  * the far left, the recording status and level in the middle, pause or resume, and the primary
@@ -113,6 +265,7 @@ export function SessionVoiceButtonView({
   failedParts = 0,
   onRetry,
   onKeepTranscribed,
+  microphone,
 }: SessionVoiceButtonViewProps) {
   const announcement = (
     <span aria-live="polite" className="sr-only">
@@ -120,112 +273,30 @@ export function SessionVoiceButtonView({
     </span>
   );
   if (phase === "recording" || phase === "paused") {
-    const paused = phase === "paused";
     return (
-      <DictationPill testId="composer-voice-recording">
-        {announcement}
-        <InputGroupButton
-          size="tool-icon"
-          className="rounded-full"
-          aria-label="Discard recording"
-          title="Discard (Esc)"
-          data-testid="composer-voice-cancel"
-          onClick={onCancel}
-        >
-          <X aria-hidden="true" />
-        </InputGroupButton>
-        {paused ? (
-          <Pause aria-hidden="true" className="size-3 text-subtle" />
-        ) : (
-          <span
-            aria-hidden="true"
-            className="size-2 rounded-full bg-destructive motion-safe:animate-pulse"
-            data-testid="composer-voice-recording-dot"
-          />
-        )}
-        {levels.length > 0 ? <RecordingLevelMeter levels={levels} frozen={paused} /> : null}
-        <RecordingClock elapsedMs={elapsedMs} />
-        {paused ? (
-          <InputGroupButton
-            size="tool-icon"
-            className="rounded-full"
-            aria-label="Resume recording"
-            title={
-              atLimit
-                ? `The recording reached its ${MAX_RECORDING_MS / 60_000} minute limit`
-                : "Resume (P)"
-            }
-            data-testid="composer-voice-resume"
-            disabled={atLimit}
-            onClick={onResume}
-          >
-            <Mic aria-hidden="true" />
-          </InputGroupButton>
-        ) : (
-          <InputGroupButton
-            size="tool-icon"
-            className="rounded-full"
-            aria-label="Pause recording"
-            title="Pause (P)"
-            data-testid="composer-voice-pause"
-            onClick={onPause}
-          >
-            <Pause aria-hidden="true" />
-          </InputGroupButton>
-        )}
-        <InputGroupButton
-          size="tool-icon"
-          className="rounded-full text-brand-strong hover:text-brand-strong"
-          aria-label="Finish and transcribe"
-          title="Done (Enter)"
-          data-testid="composer-voice-done"
-          onClick={onStop}
-        >
-          <Check aria-hidden="true" />
-        </InputGroupButton>
-      </DictationPill>
+      <RecordingPill
+        paused={phase === "paused"}
+        announcement={announcement}
+        elapsedMs={elapsedMs}
+        levels={levels}
+        atLimit={atLimit}
+        onStop={onStop}
+        onPause={onPause}
+        onResume={onResume}
+        onCancel={onCancel}
+        microphone={microphone}
+      />
     );
   }
   if (phase === "failed") {
-    const parts = failedParts === 1 ? "1 part" : `${failedParts} parts`;
     return (
-      <DictationPill testId="composer-voice-failed">
-        {announcement}
-        <InputGroupButton
-          size="tool-icon"
-          className="rounded-full"
-          aria-label="Discard dictation"
-          title="Discard (Esc)"
-          data-testid="composer-voice-cancel"
-          onClick={onCancel}
-        >
-          <X aria-hidden="true" />
-        </InputGroupButton>
-        <TriangleAlert aria-hidden="true" className="size-3 text-warning" />
-        <span className="text-small-body text-fg-2" data-testid="composer-voice-failed-parts">
-          {parts} not transcribed
-        </span>
-        <InputGroupButton
-          size="tool-icon"
-          className="rounded-full"
-          aria-label="Keep the text transcribed so far"
-          title="Keep the text transcribed so far and drop the rest"
-          data-testid="composer-voice-keep"
-          onClick={onKeepTranscribed}
-        >
-          <TextCursorInput aria-hidden="true" />
-        </InputGroupButton>
-        <InputGroupButton
-          size="tool-icon"
-          className="rounded-full text-brand-strong hover:text-brand-strong"
-          aria-label="Retry transcription"
-          title="Retry (Enter)"
-          data-testid="composer-voice-retry"
-          onClick={onRetry}
-        >
-          <RotateCw aria-hidden="true" />
-        </InputGroupButton>
-      </DictationPill>
+      <FailedPill
+        failedParts={failedParts}
+        announcement={announcement}
+        onCancel={onCancel}
+        onRetry={onRetry}
+        onKeepTranscribed={onKeepTranscribed}
+      />
     );
   }
   if (phase === "transcribing") {
@@ -294,21 +365,31 @@ export function SessionVoiceButtonView({
 export function SessionVoiceButton({ disabled = false }: { disabled?: boolean }) {
   const voice = useSessionVoiceButton();
   if (voice.phase === "idle" && (!voice.enabled || disabled)) return null;
+  const { step, model, error, accept, close } = voice.engine;
   return (
-    <SessionVoiceButtonView
-      phase={voice.phase}
-      elapsedMs={voice.elapsedMs}
-      levels={voice.levels}
-      atLimit={voice.atLimit}
-      disabled={disabled}
-      onStart={voice.start}
-      onStop={voice.stop}
-      onPause={voice.pause}
-      onResume={voice.resume}
-      onCancel={voice.cancel}
-      failedParts={voice.failedParts}
-      onRetry={voice.retry}
-      onKeepTranscribed={voice.keepTranscribed}
-    />
+    <>
+      <SessionVoiceButtonView
+        phase={voice.phase}
+        elapsedMs={voice.elapsedMs}
+        levels={voice.levels}
+        atLimit={voice.atLimit}
+        disabled={disabled}
+        onStart={voice.start}
+        onStop={voice.stop}
+        onPause={voice.pause}
+        onResume={voice.resume}
+        onCancel={voice.cancel}
+        failedParts={voice.failedParts}
+        onRetry={voice.retry}
+        onKeepTranscribed={voice.keepTranscribed}
+        microphone={{
+          name: voice.microphone,
+          options: voice.microphones.options,
+          selectedId: voice.microphones.selectedId,
+          onSelect: voice.microphones.select,
+        }}
+      />
+      <VoiceModelDialog step={step} model={model} error={error} accept={accept} close={close} />
+    </>
   );
 }
