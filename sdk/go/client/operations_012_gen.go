@@ -11,6 +11,39 @@ import (
 	"strings"
 )
 
+// GetLoopInputDefaultParams carries the path, query, and header parameters.
+type GetLoopInputDefaultParams struct {
+	WorkspaceID string `url:"workspace_id"`
+	Name        string `url:"name"`
+	Key         string `url:"key"`
+	Scope       string `url:"scope"`
+}
+
+// GetLoopInputDefault Get one scoped Loop input default
+func (c *Client) GetLoopInputDefault(ctx context.Context, params GetLoopInputDefaultParams) (*LoopInputDefaultResponse, error) {
+	path := "/api/workspaces/{workspace_id}/loops/{name}/input-defaults/{key}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	path = strings.ReplaceAll(path, "{key}", url.PathEscape(params.Key))
+	query := url.Values{}
+	query.Set("scope", params.Scope)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoopInputDefaultResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetLoopInputDefaultsParams carries the path, query, and header parameters.
+type GetLoopInputDefaultsParams struct {
+	WorkspaceID string `url:"workspace_id"`
+	Name        string `url:"name"`
+	Scope       string `url:"scope"`
+}
+
 // GetLoopInputDefaults Get one scoped Loop input-default table
 func (c *Client) GetLoopInputDefaults(ctx context.Context, params GetLoopInputDefaultsParams) (*LoopInputDefaultsResponse, error) {
 	path := "/api/workspaces/{workspace_id}/loops/{name}/input-defaults"
@@ -407,44 +440,4 @@ func (c *Client) GetPeerComputerMoveChainLocation(ctx context.Context, params Ge
 type GetPeerComputerMovePayloadParams struct {
 	MoveID  string `url:"move_id"`
 	Attempt int    `url:"attempt"`
-}
-
-// GetPeerComputerMovePayload Computer move peer operation. Required scopes: sessions:operate, files:read Experimental: pin the exact SDK version.
-func (c *Client) GetPeerComputerMovePayload(ctx context.Context, params GetPeerComputerMovePayloadParams) (*[]byte, error) {
-	path := "/api/session-moves/peer/{move_id}/payload"
-	path = strings.ReplaceAll(path, "{move_id}", url.PathEscape(params.MoveID))
-	query := url.Values{}
-	query.Set("attempt", strconv.Itoa(params.Attempt))
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out []byte
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "multipart/mixed"); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetPendingToolApprovalParams carries the path, query, and header parameters.
-type GetPendingToolApprovalParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// GetPendingToolApproval Get one pending tool approval lifecycle
-func (c *Client) GetPendingToolApproval(ctx context.Context, params GetPendingToolApprovalParams) (*ToolApprovalStatusResponse, error) {
-	path := "/api/tools/approvals/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ToolApprovalStatusResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

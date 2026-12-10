@@ -11,6 +11,12 @@ import {
   type ExtensionWatchSourceHandler,
   type ExtensionWatchSourceOptions,
 } from "./watch-source.js";
+import {
+  COMPONENT_RENDER_METHOD,
+  ExtensionComponents,
+  TRANSCRIPT_COMPONENT_PROVIDER,
+  type ComponentHandler,
+} from "./extension-components.js";
 import { HostAPI } from "./host-api.js";
 import type {
   ExtensionDefinition,
@@ -72,6 +78,7 @@ export class Extension {
   private readonly stderr: NodeJS.WritableStream;
   private readonly sdkVersion: string;
   private readonly describeProcess: NonNullable<ExtensionOptions["describeProcess"]>;
+  private readonly components = new ExtensionComponents();
   private readonly handlers = new Map<string, ExtensionHandler>();
   private readonly toolHandlers = new Map<string, RegisteredTool>();
   private readonly heartbeatSources = new ExtensionHeartbeatSources();
@@ -82,7 +89,6 @@ export class Extension {
     makeContext: request => this.makeContext(request),
   });
   private readonly readyCallbacks = new Set<ReadyCallback>();
-  private readonly transportBindings = new Set<string>();
   private readonly requestSignals = new Map<string, AbortSignal>();
   private readonly provideSurfaces = new ExtensionProvideSurfaces({
     handlers: this.handlers,
@@ -97,10 +103,7 @@ export class Extension {
       }
     },
     bindMethod: method => this.bindMethod(method),
-    unbindMethod: method => {
-      this.transport.unhandle(method);
-      this.transportBindings.delete(method);
-    },
+    unbindMethod: method => this.transport.unhandle(method),
   });
   private readonly host: HostAPI;
   private initialized = false;
@@ -135,7 +138,6 @@ export class Extension {
       throw new Error("transport may only be swapped before start()");
     }
     this.transport = transport;
-    this.transportBindings.clear();
     this.bindTransportHandlers();
     return this;
   }
@@ -175,6 +177,19 @@ export class Extension {
   ): this {
     this.ensureRegistrationOpen();
     this.provideSurfaces.register(this.definition, capability, registrations);
+    return this;
+  }
+
+  public component<Props>(id: string, handler: ComponentHandler<Props>): this {
+    this.ensureRegistrationOpen();
+    this.components.register(id, handler, () =>
+      this[registerProvideSurface](TRANSCRIPT_COMPONENT_PROVIDER, [
+        {
+          method: COMPONENT_RENDER_METHOD,
+          handler: (_context, params) => this.components.render(params),
+        },
+      ])
+    );
     return this;
   }
 
@@ -305,18 +320,10 @@ export class Extension {
   }
 
   private bindMethod(method: string): void {
-    if (this.transportBindings.has(method)) {
-      this.transport.handle(
-        method,
-        async (params, request, signal) => await this.dispatch(method, params, request, signal)
-      );
-      return;
-    }
     this.transport.handle(
       method,
       async (params, request, signal) => await this.dispatch(method, params, request, signal)
     );
-    this.transportBindings.add(method);
   }
 
   private async dispatch(

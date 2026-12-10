@@ -108,6 +108,7 @@ var (
 		"session.stop.cooperative_grace":                           ConfigValueDuration,
 		"daemon.shutdown_grace":                                    ConfigValueDuration,
 		"session.restart.auto_continue":                            ConfigValueBool,
+		"session.component_catalog":                                ConfigValueBool,
 		"session.restart.max_attempts":                             ConfigValueInt,
 		"session.restart.window":                                   ConfigValueDuration,
 		"session.auth_recovery.enabled":                            ConfigValueBool,

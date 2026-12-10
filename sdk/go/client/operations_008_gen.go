@@ -10,6 +10,48 @@ import (
 	"strings"
 )
 
+// DrainScheduler Pause the scheduler and wait for active Loop execution claims to drain
+func (c *Client) DrainScheduler(ctx context.Context, body SchedulerDrainRequest) (*SchedulerDrainResponse, error) {
+	path := "/api/scheduler/drain"
+	var out SchedulerDrainResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DuplicateAgentParams carries the path, query, and header parameters.
+type DuplicateAgentParams struct {
+	Name    string  `url:"name"`
+	Profile *string `url:"profile"`
+}
+
+// DuplicateAgent Duplicate one effective authored agent definition server-side
+func (c *Client) DuplicateAgent(ctx context.Context, params DuplicateAgentParams, body DuplicateAgentRequest) (*AgentResponse, error) {
+	path := "/api/agents/{name}/duplicate"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// EnableSkillParams carries the path, query, and header parameters.
+type EnableSkillParams struct {
+	Name      string  `url:"name"`
+	Workspace *string `url:"workspace"`
+	Profile   *string `url:"profile"`
+	ForAgent  *string `url:"for_agent"`
+}
+
 // EnableSkill Enable one skill
 func (c *Client) EnableSkill(ctx context.Context, params EnableSkillParams) (*SkillActionResponse, error) {
 	path := "/api/skills/{name}/enable"
@@ -398,50 +440,4 @@ func (c *Client) GetAccount(ctx context.Context, params GetAccountParams) (*Acco
 // GetAccountApprovalParams carries the path, query, and header parameters.
 type GetAccountApprovalParams struct {
 	ID string `url:"id"`
-}
-
-// GetAccountApproval Read an approval and its applied result
-func (c *Client) GetAccountApproval(ctx context.Context, params GetAccountApprovalParams) (*AccountApproval, error) {
-	path := "/api/account/approvals/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	var out AccountApproval
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetAgentParams carries the path, query, and header parameters.
-type GetAgentParams struct {
-	Name      string  `url:"name"`
-	Workspace *string `url:"workspace"`
-	Profile   *string `url:"profile"`
-}
-
-// GetAgent Get one agent definition by name, optionally resolved for a workspace
-func (c *Client) GetAgent(ctx context.Context, params GetAgentParams) (*AgentResponse, error) {
-	path := "/api/agents/{name}"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetAgentActivityParams carries the path, query, and header parameters.
-type GetAgentActivityParams struct {
-	Name    string  `url:"name"`
-	Days    *int    `url:"days"`
-	Profile *string `url:"profile"`
 }

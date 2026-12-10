@@ -4,6 +4,13 @@ package client
 
 import "time"
 
+// ComputerMoveBranch is a daemon API value.
+type ComputerMoveBranch struct {
+	Name       string `json:"name"`
+	TargetName string `json:"target_name"`
+	State      string `json:"state"`
+}
+
 // ComputerMoveCapture is a daemon API value.
 type ComputerMoveCapture struct {
 	Branch                    string   `json:"branch"`
@@ -419,28 +426,4 @@ type ContinueSessionRequest struct {
 	ExpectedEpoch       *int64                         `json:"expected_epoch,omitzero"`
 	ExpectedGeneration  *int64                         `json:"expected_generation,omitzero"`
 	ExpectedMaxSequence *int64                         `json:"expected_max_sequence,omitzero"`
-}
-
-// Contract is a daemon API value.
-type Contract struct {
-	Goal             string             `json:"goal"`
-	DefinitionOfDone string             `json:"definition_of_done"`
-	Constraints      []string           `json:"constraints,omitempty"`
-	Boundaries       []string           `json:"boundaries,omitempty"`
-	StopWhen         StopWhenSpec       `json:"stop_when,omitzero"`
-	Verification     []GateCriterion    `json:"verification,omitempty"`
-	IterationCap     int                `json:"iteration_cap"`
-	NoProgress       NoProgress         `json:"no_progress"`
-	Budget           Budget             `json:"budget"`
-	RuntimeDefaults  *RuntimeDefaults   `json:"runtime_defaults,omitzero"`
-	RuntimeRules     []RuntimeRule      `json:"runtime_rules,omitempty"`
-	TerminalStates   []DslTerminalState `json:"terminal_states,omitempty"`
-	OnResult         map[string]any     `json:"on_result,omitempty"`
-	OnDone           []EffectSpec       `json:"on_done,omitempty"`
-	OnNoOp           []EffectSpec       `json:"on_noop,omitempty"`
-	OnBlocked        []EffectSpec       `json:"on_blocked,omitempty"`
-	OnFailed         []EffectSpec       `json:"on_failed,omitempty"`
-	OnExhausted      []EffectSpec       `json:"on_exhausted,omitempty"`
-	OnStalled        []EffectSpec       `json:"on_stalled,omitempty"`
-	OnCanceled       []EffectSpec       `json:"on_canceled,omitempty"`
 }

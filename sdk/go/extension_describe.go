@@ -28,30 +28,7 @@ func (e *Extension) Describe() (contracts.DescribePayload, error) {
 		return contracts.DescribePayload{}, NewInvalidParamsError("subprocess command is required", nil)
 	}
 
-	tools := make([]contracts.ExtensionToolRuntimeDescriptor, 0, len(e.toolHandlers))
-	for _, registered := range e.toolHandlers {
-		descriptor := registered.descriptor
-		tools = append(tools, contracts.ExtensionToolRuntimeDescriptor{
-			Profile:             descriptor.Profile,
-			ID:                  contracts.ToolID(descriptor.ID),
-			Handler:             descriptor.Handler,
-			Description:         descriptor.Description,
-			FriendlyVerb:        descriptor.FriendlyVerb,
-			Preview:             descriptor.Preview,
-			InputSchema:         cloneRawMessage(descriptor.InputSchema),
-			OutputSchema:        cloneRawMessage(descriptor.OutputSchema),
-			InputSchemaDigest:   descriptor.InputSchemaDigest,
-			OutputSchemaDigest:  descriptor.OutputSchemaDigest,
-			ReadOnly:            descriptor.ReadOnly,
-			Risk:                contracts.RiskClass(descriptor.Risk),
-			RequiresInteraction: descriptor.RequiresInteraction,
-			Capabilities:        slices.Clone(descriptor.Capabilities),
-			Command:             cloneSDKCommandSpec(descriptor.Command),
-		})
-	}
-	slices.SortFunc(tools, func(left, right contracts.ExtensionToolRuntimeDescriptor) int {
-		return strings.Compare(left.Handler, right.Handler)
-	})
+	tools := e.describeToolsLocked()
 
 	permissions := make([]string, 0, len(e.definition.Permissions.Requires))
 	for _, method := range e.definition.Permissions.Requires {
@@ -75,6 +52,7 @@ func (e *Extension) Describe() (contracts.DescribePayload, error) {
 			Automation: normalizeDescribeResourcePaths(e.definition.Resources.Automation),
 			Layouts:    normalizeDescribeResourcePaths(e.definition.Resources.Layouts),
 			CmdPalette: cloneCmdPaletteConfig(e.definition.Resources.CmdPalette),
+			Transcript: cloneTranscriptConfig(e.definition.Resources.Transcript),
 		},
 		Subprocess: contracts.DescribeSubprocess{
 			Command: strings.TrimSpace(e.definition.Subprocess.Command),
@@ -88,12 +66,44 @@ func (e *Extension) Describe() (contracts.DescribePayload, error) {
 		WatchSourceKinds:     e.watchSourceKindsLocked(),
 		CmdPaletteViews:      cmdPaletteViewIDs(e.definition.Resources.CmdPalette),
 		SDK: contracts.DescribeSDKInfo{
-			Name:              SDKName,
-			Version:           e.sdkVersion,
-			ProtocolVersion:   ProtocolVersion,
-			MinCompozyVersion: describeInputsFloor(e.describeMinCompozyVersion(), inputs),
+			Name:            SDKName,
+			Version:         e.sdkVersion,
+			ProtocolVersion: ProtocolVersion,
+			MinCompozyVersion: describeTranscriptFloor(
+				describeInputsFloor(e.describeMinCompozyVersion(), inputs), e.definition.Resources.Transcript,
+			),
 		},
 	}, nil
+}
+
+// describeToolsLocked returns the registered tool descriptors sorted by handler. The caller holds e.mu.
+func (e *Extension) describeToolsLocked() []contracts.ExtensionToolRuntimeDescriptor {
+	tools := make([]contracts.ExtensionToolRuntimeDescriptor, 0, len(e.toolHandlers))
+	for _, registered := range e.toolHandlers {
+		descriptor := registered.descriptor
+		tools = append(tools, contracts.ExtensionToolRuntimeDescriptor{
+			Profile:             descriptor.Profile,
+			ID:                  contracts.ToolID(descriptor.ID),
+			Handler:             descriptor.Handler,
+			Description:         descriptor.Description,
+			FriendlyVerb:        descriptor.FriendlyVerb,
+			Preview:             descriptor.Preview,
+			InputSchema:         cloneRawMessage(descriptor.InputSchema),
+			OutputSchema:        cloneRawMessage(descriptor.OutputSchema),
+			ResultComponent:     descriptor.ResultComponent,
+			InputSchemaDigest:   descriptor.InputSchemaDigest,
+			OutputSchemaDigest:  descriptor.OutputSchemaDigest,
+			ReadOnly:            descriptor.ReadOnly,
+			Risk:                contracts.RiskClass(descriptor.Risk),
+			RequiresInteraction: descriptor.RequiresInteraction,
+			Capabilities:        slices.Clone(descriptor.Capabilities),
+			Command:             cloneSDKCommandSpec(descriptor.Command),
+		})
+	}
+	slices.SortFunc(tools, func(left, right contracts.ExtensionToolRuntimeDescriptor) int {
+		return strings.Compare(left.Handler, right.Handler)
+	})
+	return tools
 }
 
 // describeInputsFloor raises floor to InputsMinCompozyVersion when inputs are emitted, since released
@@ -108,7 +118,11 @@ func describeInputsFloor(floor string, inputs []Input) string {
 // versionCoreLess orders two versions by their numeric major.minor.patch cores; under SemVer a
 // prerelease of the same core precedes the release, and build metadata never affects the order.
 func versionCoreLess(left, right string) bool {
-	l, r := versionCore(left), versionCore(right)
+	l, leftValid := versionCore(left)
+	r, rightValid := versionCore(right)
+	if !leftValid || !rightValid {
+		return false
+	}
 	for i := range l {
 		if l[i] != r[i] {
 			return l[i] < r[i]
@@ -119,7 +133,11 @@ func versionCoreLess(left, right string) bool {
 
 // versionBase strips the v prefix and build metadata, keeping the core and any prerelease tag.
 func versionBase(version string) string {
-	base, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(version), "v"), "+")
+	version = strings.TrimSpace(version)
+	if strings.HasPrefix(version, "v") || strings.HasPrefix(version, "V") {
+		version = version[1:]
+	}
+	base, _, _ := strings.Cut(version, "+")
 	return base
 }
 
@@ -127,15 +145,21 @@ func versionPrerelease(version string) bool {
 	return strings.Contains(versionBase(version), "-")
 }
 
-func versionCore(version string) [3]int {
+func versionCore(version string) ([3]int, bool) {
 	var core [3]int
 	base, _, _ := strings.Cut(versionBase(version), "-")
-	for i, part := range strings.SplitN(base, ".", 3) {
-		if n, err := strconv.Atoi(part); err == nil {
-			core[i] = n
-		}
+	parts := strings.Split(base, ".")
+	if len(parts) != len(core) {
+		return core, false
 	}
-	return core
+	for i, part := range parts {
+		n, err := strconv.Atoi(part)
+		if err != nil || n < 0 || strconv.Itoa(n) != part {
+			return core, false
+		}
+		core[i] = n
+	}
+	return core, true
 }
 
 func normalizeDescribeInputs(inputs []Input) []Input {

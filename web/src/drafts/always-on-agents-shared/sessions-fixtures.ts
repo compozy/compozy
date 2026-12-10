@@ -13,10 +13,13 @@ import { SESSIONS_BOARD_SESSIONS } from "@/systems/session/mocks/sessions-board-
 export const BOARD_SESSIONS = Object.values(SESSIONS_BOARD_SESSIONS).flat();
 
 /** What the real list's footer counts: the daemon's facets, here the rows on show. */
-export function railTotals(ids: readonly string[]) {
+export function railTotals(
+  ids: readonly string[],
+  resolveSession: (id: string) => { badge: Parameters<typeof sessionBadgeSignal>[0] } = boardSession
+) {
   const totals = { needsYou: 0, working: 0, idle: 0 };
   for (const id of ids) {
-    const { attention, state } = sessionBadgeSignal(boardSession(id).badge);
+    const { attention, state } = sessionBadgeSignal(resolveSession(id).badge);
     if (attention === "needs-you") totals.needsYou += 1;
     else if (state === "running") totals.working += 1;
     else totals.idle += 1;

@@ -2,10 +2,44 @@
 
 package contracts
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+type Job struct {
+	GrantCeiling  string          `json:"grant_ceiling"`
+	ID            string          `json:"id"`
+	ProfileID     string          `json:"profile_id"`
+	Scope         Scope           `json:"scope"`
+	Name          string          `json:"name"`
+	TargetKind    TargetKind      `json:"target_kind"`
+	AgentName     string          `json:"agent_name"`
+	WorkspaceID   string          `json:"workspace_id,omitempty"`
+	Prompt        string          `json:"prompt"`
+	Schedule      *ScheduleSpec   `json:"schedule,omitempty"`
+	Task          *JobTaskConfig  `json:"task,omitempty"`
+	RetiredTarget bool            `json:"retired_target,omitempty"`
+	LoopTarget    *LoopTarget     `json:"loop_target,omitempty"`
+	Enabled       bool            `json:"enabled"`
+	Retry         RetryConfig     `json:"retry"`
+	FireLimit     FireLimitConfig `json:"fire_limit"`
+	Source        JobSource       `json:"source"`
+	CreatedAt     time.Time       `json:"created_at"`
+	UpdatedAt     time.Time       `json:"updated_at"`
+}
+
+type JobSource string
+
+type JobTaskConfig struct {
+	Title       string            `json:"title,omitempty"`
+	Description string            `json:"description,omitempty"`
+	Owner       *JobTaskOwnership `json:"owner,omitempty"`
+}
+
+type JobTaskOwnership struct {
+	Kind string `json:"kind,omitempty"`
+	Ref  string `json:"ref,omitempty"`
+}
+
+type LineageKind string
 
 type ListLogsParams struct {
 	WorkspaceID   string    `json:"workspace_id"`
@@ -309,56 +343,4 @@ type LoopExecutionResponse struct {
 	ClaimTokenHash      *string             `json:"claim_token_hash"`
 	LeaseUntil          *time.Time          `json:"lease_until"`
 	WorktreeID          *string             `json:"worktree_id"`
-}
-
-type LoopExecutionResultParams struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	RunID       string `json:"run_id"`
-	ExecutionID string `json:"execution_id"`
-	Offset      int64  `json:"offset,omitempty"`
-	Limit       int64  `json:"limit,omitempty"`
-}
-
-type LoopExecutionResultResponse struct {
-	DataBase64 string `json:"data_base64"`
-	Offset     int64  `json:"offset"`
-	NextOffset int64  `json:"next_offset"`
-	EOF        bool   `json:"eof"`
-	TotalBytes int64  `json:"total_bytes"`
-}
-
-type LoopExecutionStatus string
-
-type LoopExecutionTerminalPayload struct {
-	Event           HookEvent       `json:"event"`
-	Timestamp       time.Time       `json:"timestamp"`
-	ProfileID       string          `json:"profile_id"`
-	WorkspaceID     string          `json:"workspace_id"`
-	ExecutionID     string          `json:"execution_id"`
-	LoopRunID       string          `json:"loop_run_id"`
-	LoopName        string          `json:"loop_name"`
-	NodeID          string          `json:"node_id"`
-	Kind            string          `json:"kind"`
-	Attempt         int64           `json:"attempt"`
-	SessionID       string          `json:"session_id"`
-	AgentName       string          `json:"agent_name,omitempty"`
-	Status          string          `json:"status"`
-	TokensUsed      int64           `json:"tokens_used"`
-	ActorKind       string          `json:"actor_kind"`
-	ActorID         string          `json:"actor_id"`
-	OriginKind      string          `json:"origin_kind"`
-	OriginRef       string          `json:"origin_ref"`
-	Error           string          `json:"error,omitempty"`
-	FailureMetadata json.RawMessage `json:"failure_metadata,omitempty"`
-}
-
-type LoopExecutionsParams struct {
-	WorkspaceID string              `json:"workspace_id,omitempty"`
-	RunID       string              `json:"run_id,omitempty"`
-	NodeID      string              `json:"node_id,omitempty"`
-	Kind        []LoopExecutionKind `json:"kind,omitempty"`
-	Status      LoopExecutionStatus `json:"status,omitempty"`
-	EndedSince  *time.Time          `json:"ended_since,omitempty"`
-	Cursor      string              `json:"cursor,omitempty"`
-	Limit       int                 `json:"limit,omitempty"`
 }

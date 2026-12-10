@@ -17,6 +17,8 @@ func Operations() []OperationSpec {
 	ops = append(ops, agentDefinitionMutationOperations()...)
 	ops = append(ops, agentCatalogOperations()...)
 	ops = append(ops, sessionTranscriptOperations()...)
+	ops = append(ops, sessionComponentOperations()...)
+	ops = append(ops, sessionComponentLiveOperations()...)
 	ops = append(ops, sessionNavigationOperations()...)
 	ops = append(ops, attentionNotificationOperations()...)
 	ops = append(ops, authoredContextOperations()...)

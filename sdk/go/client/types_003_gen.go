@@ -4,6 +4,17 @@ package client
 
 import "time"
 
+// AgentMemoryRollbackRequest is a daemon API value.
+type AgentMemoryRollbackRequest struct {
+	Revision string `json:"revision"`
+}
+
+// AgentMemorySearchRequest is a daemon API value.
+type AgentMemorySearchRequest struct {
+	Query           string `json:"query"`
+	IncludeSessions bool   `json:"include_sessions,omitempty"`
+}
+
 // AgentMemorySearchResponse is a daemon API value.
 type AgentMemorySearchResponse struct {
 	Results []AgentMemorySearchResult `json:"results"`
@@ -433,10 +444,4 @@ type AgentWorkspacePayload struct {
 // AgentsResponse is a daemon API value.
 type AgentsResponse struct {
 	Agents []AgentPayload `json:"agents"`
-}
-
-// AppTokenIssuedResponse is a daemon API value.
-type AppTokenIssuedResponse struct {
-	AppToken AppTokenPayload `json:"app_token"`
-	Token    string          `json:"token"`
 }

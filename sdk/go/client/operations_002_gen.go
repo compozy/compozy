@@ -9,6 +9,34 @@ import (
 	"strings"
 )
 
+// AnswerSessionClarification Answer a live session clarification
+func (c *Client) AnswerSessionClarification(ctx context.Context, params AnswerSessionClarificationParams, body ClarificationAnswerRequest) (*ClarifyAnswer, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/clarifications/{request_id}/answer"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{request_id}", url.PathEscape(params.RequestID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ClarifyAnswer
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AnswerTerminalInputRequestParams carries the path, query, and header parameters.
+type AnswerTerminalInputRequestParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	RequestID   string  `url:"request_id"`
+	Profile     *string `url:"profile"`
+}
+
 // AnswerTerminalInputRequest Answer one terminal input request
 func (c *Client) AnswerTerminalInputRequest(ctx context.Context, params AnswerTerminalInputRequestParams, body TerminalAnswerInputRequest) (*TerminalInputAnswerResponse, error) {
 	path := "/api/workspaces/{workspace_id}/terminals/{id}/input-requests/{request_id}/answer"
@@ -404,30 +432,4 @@ type BindSessionWorktreeParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	SessionID   string  `url:"session_id"`
 	Profile     *string `url:"profile"`
-}
-
-// BindSessionWorktree Bind an idle existing session to a ready worktree in place
-func (c *Client) BindSessionWorktree(ctx context.Context, params BindSessionWorktreeParams, body BindSessionWorktreeRequest) (*SessionResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/worktree"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionResponse
-	if err := c.doContent(ctx, "PUT", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowseDirectoryParams carries the path, query, and header parameters.
-type BrowseDirectoryParams struct {
-	Path       *string `url:"path"`
-	ShowHidden *bool   `url:"show_hidden"`
-	DirsOnly   *bool   `url:"dirs_only"`
 }

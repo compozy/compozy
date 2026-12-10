@@ -189,7 +189,7 @@ func extensionScaffoldBundle(result *extensionpkg.ScaffoldResult) outputBundle {
 }
 
 func extensionBuildBundle(result *extensionpkg.BuildResult) outputBundle {
-	return singleExtensionAuthoringBundle(
+	bundle := singleExtensionAuthoringBundle(
 		result,
 		"Extension bundle built",
 		[]keyValue{
@@ -200,13 +200,18 @@ func extensionBuildBundle(result *extensionpkg.BuildResult) outputBundle {
 		},
 		"extension_build",
 		[]string{automationNameKey, "generation_hash", "generation_dir", "manifest_path"},
-		[]string{
-			result.Manifest.Name,
-			result.GenerationHash,
-			result.GenerationDir,
-			result.ManifestPath,
-		},
+		[]string{result.Manifest.Name, result.GenerationHash, result.GenerationDir, result.ManifestPath},
 	)
+	render := bundle.human
+	bundle.human = func() (string, error) {
+		components, err := extensionpkg.DescribeTranscriptComponents(result.Manifest, "")
+		if err != nil {
+			return "", err
+		}
+		body, err := render()
+		return appendTranscriptComponentSummary(body, components), err
+	}
+	return bundle
 }
 
 func extensionValidationBundle(report *extensionpkg.ValidationReport) outputBundle {
@@ -250,7 +255,7 @@ func extensionValidationBundle(report *extensionpkg.ValidationReport) outputBund
 			Value: issue.Message,
 		})
 	}
-	return singleExtensionAuthoringBundle(
+	bundle := singleExtensionAuthoringBundle(
 		report,
 		"Extension bundle validation",
 		rows,
@@ -258,6 +263,14 @@ func extensionValidationBundle(report *extensionpkg.ValidationReport) outputBund
 		[]string{automationStatusKey, cliIssuesKey, "consent_areas"},
 		[]string{status, strconv.Itoa(len(report.Issues)), strings.Join(consent, ",")},
 	)
+	if report.Manifest != nil && len(report.Manifest.TranscriptComponents) > 0 {
+		render := bundle.human
+		bundle.human = func() (string, error) {
+			body, err := render()
+			return appendTranscriptComponentSummary(body, report.Manifest.TranscriptComponents), err
+		}
+	}
+	return bundle
 }
 
 func extensionPortableValidationHuman(report *extensionpkg.ValidationReport) string {

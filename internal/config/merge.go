@@ -82,16 +82,17 @@ type limitsOverlay struct {
 }
 
 type sessionOverlay struct {
-	Restart      sessionRestartOverlay      `toml:"restart"`
-	AuthRecovery sessionAuthRecoveryOverlay `toml:"auth_recovery"`
-	Stop         sessionStopOverlay         `toml:"stop"`
-	Limits       sessionLimitsOverlay       `toml:"limits"`
-	Supervision  sessionSupervisionOverlay  `toml:"supervision"`
-	BusyInput    sessionBusyInputOverlay    `toml:"busy_input"`
-	Messaging    sessionMessagingOverlay    `toml:"messaging"`
-	Attachments  sessionAttachmentsOverlay  `toml:"attachments"`
-	Move         sessionMoveOverlay         `toml:"move"`
-	Derive       sessionDeriveOverlay       `toml:"derive"`
+	ComponentCatalog *bool                      `toml:"component_catalog"`
+	Restart          sessionRestartOverlay      `toml:"restart"`
+	AuthRecovery     sessionAuthRecoveryOverlay `toml:"auth_recovery"`
+	Stop             sessionStopOverlay         `toml:"stop"`
+	Limits           sessionLimitsOverlay       `toml:"limits"`
+	Supervision      sessionSupervisionOverlay  `toml:"supervision"`
+	BusyInput        sessionBusyInputOverlay    `toml:"busy_input"`
+	Messaging        sessionMessagingOverlay    `toml:"messaging"`
+	Attachments      sessionAttachmentsOverlay  `toml:"attachments"`
+	Move             sessionMoveOverlay         `toml:"move"`
+	Derive           sessionDeriveOverlay       `toml:"derive"`
 }
 
 type sessionStopOverlay struct {

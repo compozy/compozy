@@ -37,6 +37,7 @@ func (d *Daemon) nativeToolsDeps(
 		WorkspaceResolver:       state.workspaceResolver,
 		ModelCatalog:            state.deps.ModelCatalog,
 		ProviderUsage:           state.deps.ProviderUsage,
+		ComponentActions:        state.transcriptComponents,
 		MarketplaceCatalog:      state.deps.MarketplaceCatalog,
 		Settings:                func() core.SettingsService { return state.deps.Settings },
 

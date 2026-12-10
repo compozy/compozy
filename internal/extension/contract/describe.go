@@ -86,6 +86,7 @@ type DescribeResources struct {
 	Agents     []DescribeResourcePath `json:"agents,omitempty"`
 	Automation []DescribeResourcePath `json:"automation,omitempty"`
 	Layouts    []DescribeResourcePath `json:"layouts,omitempty"`
+	Transcript *TranscriptConfig      `json:"transcript,omitempty"`
 	CmdPalette CmdPaletteConfig       `json:"cmd_palette,omitzero"`
 }
 

@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// ChainLocation is a daemon API value.
+type ChainLocation struct {
+	Next *ComputerMoveParty `json:"next,omitempty"`
+}
+
 // Change is a daemon API value.
 type Change struct {
 	Kind          string          `json:"kind,omitempty"`
@@ -182,6 +187,11 @@ type ClientID string
 // ClientKind is a daemon API value.
 type ClientKind string
 
+// CloseSessionComponentLiveResponse is a daemon API value.
+type CloseSessionComponentLiveResponse struct {
+	Closed bool `json:"closed"`
+}
+
 // CmdPaletteCatalogChangedEvent is a daemon API value.
 type CmdPaletteCatalogChangedEvent struct {
 	ProfileLens     ProfileLens `json:"profile_lens"`
@@ -336,6 +346,9 @@ type CmdPaletteViewSessionOpenResponse struct {
 	FirstFrame  ViewFrame   `json:"first_frame"`
 }
 
+// CmdpaletteActionKind is a daemon API value.
+type CmdpaletteActionKind string
+
 // CommandFlag is a daemon API value.
 type CommandFlag struct {
 	Name       string          `json:"name"`
@@ -429,11 +442,4 @@ type ComputerID string
 type ComputerListResponse struct {
 	Computers []Computer    `json:"computers"`
 	Local     LocalComputer `json:"local"`
-}
-
-// ComputerMoveBranch is a daemon API value.
-type ComputerMoveBranch struct {
-	Name       string `json:"name"`
-	TargetName string `json:"target_name"`
-	State      string `json:"state"`
 }

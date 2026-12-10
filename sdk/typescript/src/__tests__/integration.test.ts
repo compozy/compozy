@@ -108,6 +108,7 @@ describe("SDK integration", () => {
       "loop.watch_source",
       "model.source",
       "tool.provider",
+      "transcript.component_provider",
       "view.provider",
     ]);
 

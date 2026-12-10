@@ -16,6 +16,8 @@ export const VIEW_PROVIDER_CAPABILITY = "view.provider";
 export const VIEW_OPEN_METHOD = "view/open";
 export const VIEW_EVENT_METHOD = "view/event";
 export const VIEW_CLOSE_METHOD = "view/close";
+/** The `view/open` surface of a live transcript component. */
+export const TRANSCRIPT_VIEW_SURFACE = "transcript";
 
 export interface ViewProviderHandlers {
   open: (context: ExtensionContext, request: ViewOpenRequest) => Promise<ViewFrame> | ViewFrame;
@@ -96,14 +98,52 @@ function parseOpenRequest(params: unknown): ViewOpenRequest {
   if (args !== undefined && !isRequestRecord(args)) {
     throw new InvalidParamsError(`${VIEW_OPEN_METHOD} args must be an object`);
   }
-  return {
+  const request: ViewOpenRequest = {
     view_session: requiredString(VIEW_OPEN_METHOD, record, "view_session"),
     view: requiredString(VIEW_OPEN_METHOD, record, "view"),
     profile_lens: parseProfileLens(VIEW_OPEN_METHOD, record),
-    workspace: requiredString(VIEW_OPEN_METHOD, record, "workspace"),
-    client: requiredString(VIEW_OPEN_METHOD, record, "client"),
+    workspace: "",
+    client: "",
     ...(args === undefined ? {} : { args: args as NonNullable<ViewOpenRequest["args"]> }),
   };
+  if (record.surface === TRANSCRIPT_VIEW_SURFACE) {
+    return parseTranscriptOpenRequest(record, request);
+  }
+  request.workspace = requiredString(VIEW_OPEN_METHOD, record, "workspace");
+  request.client = requiredString(VIEW_OPEN_METHOD, record, "client");
+  return request;
+}
+
+/**
+ * A live transcript component has no palette client, and a User-scope session has no workspace.
+ * Both arrive empty. The component, its props, the block, and the agent session are required.
+ */
+function parseTranscriptOpenRequest(
+  record: Record<string, unknown>,
+  request: ViewOpenRequest
+): ViewOpenRequest {
+  if (!isRequestRecord(record.props)) {
+    throw new InvalidParamsError(`${VIEW_OPEN_METHOD} props must be an object`);
+  }
+  return {
+    ...request,
+    workspace: optionalString(VIEW_OPEN_METHOD, record, "workspace"),
+    client: optionalString(VIEW_OPEN_METHOD, record, "client"),
+    surface: TRANSCRIPT_VIEW_SURFACE,
+    component: requiredString(VIEW_OPEN_METHOD, record, "component"),
+    props: record.props as NonNullable<ViewOpenRequest["props"]>,
+    block_id: requiredString(VIEW_OPEN_METHOD, record, "block_id"),
+    session_id: requiredString(VIEW_OPEN_METHOD, record, "session_id"),
+  };
+}
+
+function optionalString(method: string, record: Record<string, unknown>, field: string): string {
+  const value = record[field];
+  if (value === undefined) return "";
+  if (typeof value !== "string") {
+    throw new InvalidParamsError(`${method} ${field} must be a string`);
+  }
+  return value;
 }
 
 function parseProfileLens(method: string, record: Record<string, unknown>): ProfileLens {
@@ -162,8 +202,9 @@ function validateFrame(frame: ViewFrame, viewSession: string): void {
   if (!Number.isSafeInteger(frame.generation) || frame.generation < 0) {
     throw new InvalidParamsError("view frame generation must be a non-negative integer");
   }
-  if ((frame.payload === undefined) === (frame.patch === undefined)) {
-    throw new InvalidParamsError("view frame must include exactly one of payload or patch");
+  const bodies = [frame.payload, frame.block, frame.patch].filter(body => body !== undefined);
+  if (bodies.length !== 1) {
+    throw new InvalidParamsError("view frame must include exactly one of payload, block, or patch");
   }
   if (!Array.isArray(frame.handlers)) {
     throw new InvalidParamsError("view frame handlers are required");

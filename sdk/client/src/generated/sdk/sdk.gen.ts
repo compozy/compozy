@@ -46,6 +46,9 @@ import type {
   AdmitPeerComputerMoveData,
   AdmitPeerComputerMoveErrors,
   AdmitPeerComputerMoveResponses,
+  AdmitSessionComponentLiveEventData,
+  AdmitSessionComponentLiveEventErrors,
+  AdmitSessionComponentLiveEventResponses,
   AdoptAgentInstanceData,
   AdoptAgentInstanceErrors,
   AdoptAgentInstanceResponses,
@@ -205,6 +208,9 @@ import type {
   CloseCmdPaletteViewSessionData,
   CloseCmdPaletteViewSessionErrors,
   CloseCmdPaletteViewSessionResponses,
+  CloseSessionComponentLiveData,
+  CloseSessionComponentLiveErrors,
+  CloseSessionComponentLiveResponses,
   CompactSessionData,
   CompactSessionErrors,
   CompactSessionResponses,
@@ -695,6 +701,12 @@ import type {
   GetSessionCommandsData,
   GetSessionCommandsErrors,
   GetSessionCommandsResponses,
+  GetSessionComponentActionsData,
+  GetSessionComponentActionsErrors,
+  GetSessionComponentActionsResponses,
+  GetSessionComponentLibraryData,
+  GetSessionComponentLibraryErrors,
+  GetSessionComponentLibraryResponses,
   GetSessionData,
   GetSessionErrors,
   GetSessionGoalData,
@@ -956,6 +968,9 @@ import type {
   ListExtensionCommandsData,
   ListExtensionCommandsErrors,
   ListExtensionCommandsResponses,
+  ListExtensionComponentsData,
+  ListExtensionComponentsErrors,
+  ListExtensionComponentsResponses,
   ListExtensionEnablementData,
   ListExtensionEnablementErrors,
   ListExtensionEnablementResponses,
@@ -1208,6 +1223,9 @@ import type {
   OpenCmdPaletteViewSessionData,
   OpenCmdPaletteViewSessionErrors,
   OpenCmdPaletteViewSessionResponses,
+  OpenSessionComponentLiveData,
+  OpenSessionComponentLiveErrors,
+  OpenSessionComponentLiveResponses,
   OpenSessionSideData,
   OpenSessionSideErrors,
   OpenSessionSideResponses,
@@ -1463,6 +1481,9 @@ import type {
   RenameWorkspaceFolderData,
   RenameWorkspaceFolderErrors,
   RenameWorkspaceFolderResponses,
+  RenderExtensionComponentData,
+  RenderExtensionComponentErrors,
+  RenderExtensionComponentResponses,
   ReorderSessionFoldersData,
   ReorderSessionFoldersErrors,
   ReorderSessionFoldersResponses,
@@ -1511,6 +1532,9 @@ import type {
   ResolvePendingToolApprovalData,
   ResolvePendingToolApprovalErrors,
   ResolvePendingToolApprovalResponses,
+  ResolveSessionComponentData,
+  ResolveSessionComponentErrors,
+  ResolveSessionComponentResponses,
   ResolveWorkspaceData,
   ResolveWorkspaceErrors,
   ResolveWorkspaceResponses,
@@ -1577,6 +1601,9 @@ import type {
   RunLoopData,
   RunLoopErrors,
   RunLoopResponses,
+  RunSessionComponentActionData,
+  RunSessionComponentActionErrors,
+  RunSessionComponentActionResponses,
   RunWorktreeExitActionData,
   RunWorktreeExitActionErrors,
   RunWorktreeExitActionResponses,
@@ -5210,6 +5237,60 @@ export class extensions extends HeyApiClient {
       responseStyle: "data",
       url: "/api/extensions/commands",
       ...options,
+    });
+  }
+
+  /**
+   * List transcript component declarations and their status
+   *
+   * @stability experimental
+   */
+  public listExtensionComponents<ThrowOnError extends boolean = true>(
+    options?: Options<ListExtensionComponentsData, ThrowOnError>
+  ): RequestResult<
+    ListExtensionComponentsResponses,
+    ListExtensionComponentsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListExtensionComponentsResponses,
+      ListExtensionComponentsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/extensions/components",
+      ...options,
+    });
+  }
+
+  /**
+   * Preview a transcript component without saving it
+   *
+   * @stability experimental
+   */
+  public renderExtensionComponent<ThrowOnError extends boolean = true>(
+    options: Options<RenderExtensionComponentData, ThrowOnError>
+  ): RequestResult<
+    RenderExtensionComponentResponses,
+    RenderExtensionComponentErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RenderExtensionComponentResponses,
+      RenderExtensionComponentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/extensions/components/render",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 
@@ -9848,6 +9929,193 @@ export class sessions extends HeyApiClient {
       responseStyle: "data",
       url: "/api/sessions/{session_id}",
       ...options,
+    });
+  }
+
+  /**
+   * Get the OpenUI library for the session's workspace and profile
+   *
+   * @stability experimental
+   */
+  public getSessionComponentLibrary<ThrowOnError extends boolean = true>(
+    options: Options<GetSessionComponentLibraryData, ThrowOnError>
+  ): RequestResult<
+    GetSessionComponentLibraryResponses,
+    GetSessionComponentLibraryErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetSessionComponentLibraryResponses,
+      GetSessionComponentLibraryErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/library",
+      ...options,
+    });
+  }
+
+  /**
+   * Resolve and persist one OpenUI extension node
+   *
+   * @stability experimental
+   */
+  public resolveSessionComponent<ThrowOnError extends boolean = true>(
+    options: Options<ResolveSessionComponentData, ThrowOnError>
+  ): RequestResult<
+    ResolveSessionComponentResponses,
+    ResolveSessionComponentErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ResolveSessionComponentResponses,
+      ResolveSessionComponentErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/resolve",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List the snapshot action ids currently available to the operator
+   *
+   * @stability experimental
+   */
+  public getSessionComponentActions<ThrowOnError extends boolean = true>(
+    options: Options<GetSessionComponentActionsData, ThrowOnError>
+  ): RequestResult<
+    GetSessionComponentActionsResponses,
+    GetSessionComponentActionsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetSessionComponentActionsResponses,
+      GetSessionComponentActionsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/{block_id}/actions",
+      ...options,
+    });
+  }
+
+  /**
+   * Run an action by its persisted component reference
+   *
+   * @stability experimental
+   */
+  public runSessionComponentAction<ThrowOnError extends boolean = true>(
+    options: Options<RunSessionComponentActionData, ThrowOnError>
+  ): RequestResult<
+    RunSessionComponentActionResponses,
+    RunSessionComponentActionErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RunSessionComponentActionResponses,
+      RunSessionComponentActionErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/{block_id}/actions/{action_id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Open a live transcript component
+   *
+   * @stability experimental
+   */
+  public openSessionComponentLive<ThrowOnError extends boolean = true>(
+    options: Options<OpenSessionComponentLiveData, ThrowOnError>
+  ): RequestResult<
+    OpenSessionComponentLiveResponses,
+    OpenSessionComponentLiveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      OpenSessionComponentLiveResponses,
+      OpenSessionComponentLiveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/{block_id}/live",
+      ...options,
+    });
+  }
+
+  /**
+   * Close a live transcript component
+   *
+   * @stability experimental
+   */
+  public closeSessionComponentLive<ThrowOnError extends boolean = true>(
+    options: Options<CloseSessionComponentLiveData, ThrowOnError>
+  ): RequestResult<
+    CloseSessionComponentLiveResponses,
+    CloseSessionComponentLiveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).delete<
+      CloseSessionComponentLiveResponses,
+      CloseSessionComponentLiveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}",
+      ...options,
+    });
+  }
+
+  /**
+   * Dispatch a live component handler
+   *
+   * @stability experimental
+   */
+  public admitSessionComponentLiveEvent<ThrowOnError extends boolean = true>(
+    options: Options<AdmitSessionComponentLiveEventData, ThrowOnError>
+  ): RequestResult<
+    AdmitSessionComponentLiveEventResponses,
+    AdmitSessionComponentLiveEventErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AdmitSessionComponentLiveEventResponses,
+      AdmitSessionComponentLiveEventErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/events",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 

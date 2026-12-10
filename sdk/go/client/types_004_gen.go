@@ -4,6 +4,12 @@ package client
 
 import "time"
 
+// AppTokenIssuedResponse is a daemon API value.
+type AppTokenIssuedResponse struct {
+	AppToken AppTokenPayload `json:"app_token"`
+	Token    string          `json:"token"`
+}
+
 // AppTokenPayload is a daemon API value.
 type AppTokenPayload struct {
 	ID         string     `json:"id"`
@@ -326,6 +332,13 @@ type BindingsConfig struct {
 	BottomCenter string `json:"bottom_center"`
 }
 
+// Block is a daemon API value.
+type Block struct {
+	Block  string `json:"block"`
+	Root   Node   `json:"root"`
+	Footer string `json:"footer,omitempty"`
+}
+
 // Blocker is a daemon API value.
 type Blocker struct {
 	Kind         string     `json:"kind"`
@@ -431,9 +444,4 @@ type CatalogMeta struct {
 	UseWhen  string   `json:"use_when,omitempty"`
 	Keywords []string `json:"keywords,omitempty"`
 	Category string   `json:"category,omitempty"`
-}
-
-// ChainLocation is a daemon API value.
-type ChainLocation struct {
-	Next *ComputerMoveParty `json:"next,omitempty"`
 }

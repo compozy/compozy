@@ -34,6 +34,7 @@ type RuntimeDeps struct {
 	SessionMonitors     core.SessionMonitorService
 	MoveCoordinator     *sessionmove.Coordinator
 	SessionProcesses    core.SessionProcessService
+	SessionComponents   core.SessionComponentService
 	Config              compozyconfig.Config
 	AgentProbeConfig    *agentProbeConfigState
 	HomePaths           compozyconfig.HomePaths

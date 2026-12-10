@@ -110,6 +110,22 @@ func TestBuildBundle(t *testing.T) {
 		}
 	})
 
+	t.Run("Should reject live transcript components built with Go [UT-022]", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		writeGoBuildFixture(t, dir)
+		payload := validDescribePayload()
+		payload.SDK.MinCompozyVersion = transcriptComponentsFloor
+		payload.Provides = []string{"transcript.component_provider", "view.provider"}
+		payload.Resources.Transcript = transcriptTestManifest().Resources.Transcript
+		payload.Resources.Transcript.Components[0].Live = true
+		got, err := buildBundle(t.Context(), BuildRequest{SourceDir: dir}, newBuildTestRunner(&payload))
+		const want = "resources.transcript.components[0].live: live components require a TypeScript extension this release"
+		if got != nil || err == nil || err.Error() != want {
+			t.Fatalf("buildBundle(live Go) = %#v, %v; want %s", got, err, want)
+		}
+	})
+
 	t.Run("Should publish a resource-only generation without running commands", func(t *testing.T) {
 		t.Parallel()
 
@@ -1124,6 +1140,8 @@ func TestScaffoldExtension(t *testing.T) {
 		ScaffoldTemplateLoopWatchSourceGo,
 		ScaffoldTemplateToolProviderGo,
 		ScaffoldTemplateToolProviderTS,
+		ScaffoldTemplateTranscriptComponentGo,
+		ScaffoldTemplateTranscriptComponentTS,
 		ScaffoldTemplateViewProviderTS,
 	}
 	if templates := ScaffoldTemplates(); !slices.Equal(templates, expectedTemplates) {

@@ -2,7 +2,8 @@
 // daemon's typed facts about agent-to-agent messages. Every surface reads these
 // view models, never the raw payloads, so the shapes in `_dx.md` change here
 // only:
-// - `metadata.custom.origin` on a user message (`PromptOriginMeta`, S1);
+// - `metadata.custom.origin` on a user message (`PromptOriginMeta`, S1), including the
+//   `component` origin of a message a card sent (transcript components S5);
 // - `metadata.custom.synthetic` with kind `session_reply` on a system message (S2);
 // - `metadata.custom.synthetic` with kind `monitor` on a system message (monitor wake);
 // - the `data-compozy-session-message` part beside a `compozy__session_prompt` call (S3);
@@ -20,6 +21,7 @@ import { isRecord, stringField } from "./timeline-message-parts";
 export const SESSION_MESSAGE_PART_NAME = "data-compozy-session-message";
 export const SESSION_PROMPT_TOOL_NAME = "compozy__session_prompt";
 const ORIGIN_KIND_SESSION = "session";
+const ORIGIN_KIND_COMPONENT = "component";
 const SYNTHETIC_KIND_SESSION_REPLY = "session_reply";
 const SYNTHETIC_KIND_MONITOR = "monitor";
 const MONITOR_REASON_PREFIX = "monitor_";
@@ -150,6 +152,27 @@ function originPayloadFromRecord(value: unknown): PromptOriginPayload | null {
 /** The sender of a user message (S1); `null` for the operator's own prompts. */
 export function sessionMessageOrigin(metadata: unknown): SessionMessageOrigin | null {
   return sessionMessageOriginFromPayload(originPayloadFromRecord(customMetadata(metadata)?.origin));
+}
+
+/** The component that sent an operator message through a `prompt_session` action. */
+export interface ComponentMessageOrigin {
+  /** `component:<component_id>`. */
+  provenance: string;
+  /** The component title when the operator sent the message, for the "via" label. */
+  titleAtSend: string;
+}
+
+/**
+ * The component origin of a user message (`origin.kind: "component"`); `null` for every other
+ * message. The daemon stamps it when the operator confirms a card's `prompt_session` action.
+ */
+export function componentMessageOrigin(metadata: unknown): ComponentMessageOrigin | null {
+  const origin = customMetadata(metadata)?.origin;
+  if (!isRecord(origin) || origin.kind !== ORIGIN_KIND_COMPONENT) return null;
+  const provenance = trimmedOrNull(stringField(origin, "provenance"));
+  const titleAtSend = trimmedOrNull(stringField(origin, "title_at_send"));
+  if (!provenance) return null;
+  return { provenance, titleAtSend: titleAtSend ?? provenance.replace(/^component:/u, "") };
 }
 
 /** The sender of a queued input (S4); `null` for operator and other-actor entries. */

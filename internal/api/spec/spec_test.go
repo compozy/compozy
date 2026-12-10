@@ -2657,6 +2657,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		baseline := readSchemaBaseline(t)
 		correctLegacySessionStreamSchemas(t, baseline)
 		applyApprovedAdditiveSchemaChanges(t, baseline)
+		addExtensionTranscriptComponentSchemas(t, baseline)
 		// #1867: side is appended to the existing lineage/derivation vocabulary.
 		if addSideChatLineageKind(baseline) == 0 {
 			t.Fatal("approved side lineage addition: no historical lineage schemas found")
@@ -2767,6 +2768,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		}
 		oldComponents := baseline["components"].(map[string]any)["schemas"].(map[string]any)
 		newComponents := current["components"].(map[string]any)["schemas"].(map[string]any)
+		addTranscriptViewBlockField(t, baseline, newComponents)
 		removeRetiredGatewaySchemas(t, baseline)
 		addMCPHotActivationSchemas(t, baseline, current)
 		addMarketplacePluginCatalogSchemas(baseline)
@@ -3446,6 +3448,9 @@ func addNativeReadPagingSchemas(t *testing.T, baseline map[string]any) {
 
 func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	t.Helper()
+	if addComponentPromptOriginSchema(baseline) == 0 {
+		t.Fatal("approved component origin variant: no historical prompt origin schemas found")
+	}
 	addRuntimeRestartSchemas(baseline)
 	artifactRead := baseline["paths"].(map[string]any)["/api/workspaces/{workspace_id}/tool-artifacts/{artifact_id}"].(map[string]any)["get"].(map[string]any)
 	parameters := artifactRead["parameters"].([]any)

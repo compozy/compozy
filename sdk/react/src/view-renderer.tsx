@@ -3,6 +3,8 @@ import { createElement } from "react";
 import type { ReactElement } from "react";
 import { LegacyRoot } from "react-reconciler/constants.js";
 
+import { PALETTE_FRAME_FORMAT } from "./frame-format.js";
+import type { ViewFrameFormat } from "./frame-format.js";
 import { HandlerRegistry } from "./handler-registry.js";
 import type { HandlerRegistryOptions } from "./handler-registry.js";
 import type { HostContainer } from "./host-types.js";
@@ -10,7 +12,6 @@ import { flushViewWork, runViewSync, updateViewContainer, viewReconciler } from 
 import type { ViewRoot } from "./reconciler.js";
 import { ViewRuntimeContext } from "./runtime-context.js";
 import type { ViewRuntime } from "./runtime-context.js";
-import { serializeView } from "./serializer.js";
 
 const CONTROLLED_HANDLER_PROPERTIES = new Set([
   "onSearchTextChange",
@@ -25,6 +26,8 @@ export interface ViewRendererOptions extends HandlerRegistryOptions {
   signal: AbortSignal;
   publish: (frame: ViewFrame) => Promise<void> | void;
   scheduleFrame?: (callback: () => void) => void;
+  /** The frame document. Defaults to the palette view payload. */
+  format?: ViewFrameFormat;
 }
 
 interface ViewStackEntry {
@@ -229,8 +232,9 @@ export class ViewRenderer {
   ): ViewFrame | undefined {
     const active = this.stack.at(-1);
     if (!active) throw new Error("view session is closed");
-    const serialized = serializeView(active.container.children, this.handlers);
-    const payloadJSON = JSON.stringify(serialized.payload);
+    const format = this.options.format ?? PALETTE_FRAME_FORMAT;
+    const serialized = format.serialize(active.container.children, this.handlers);
+    const payloadJSON = JSON.stringify(serialized.document);
     const effects = this.effects.splice(0);
     if (!forcePayload && payloadJSON === this.previousPayloadJSON && effects.length === 0) {
       return undefined;
@@ -245,9 +249,7 @@ export class ViewRenderer {
           from: previousRevision,
           to: revision,
           ops:
-            payloadJSON === this.previousPayloadJSON
-              ? []
-              : [{ op: "replace", path: "", value: serialized.payload as never }],
+            payloadJSON === this.previousPayloadJSON ? [] : [format.replace(serialized.document)],
         };
     this.previousPayloadJSON = payloadJSON;
     return {
@@ -255,7 +257,7 @@ export class ViewRenderer {
       revision,
       ...(inReplyTo > 0 ? { in_reply_to: inReplyTo } : {}),
       generation,
-      ...(forcePayload ? { payload: serialized.payload } : { patch: patch! }),
+      ...(forcePayload ? format.full(serialized.document) : { patch: patch! }),
       ...(effects.length > 0 ? { effects } : {}),
       handlers: serialized.handlers,
     };

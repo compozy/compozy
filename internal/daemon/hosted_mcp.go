@@ -45,12 +45,14 @@ func (d *Daemon) buildHostedMCPService(state *bootState) (*mcppkg.HostedService,
 		return nil, fmt.Errorf("daemon: resolve hosted MCP executable: %w", err)
 	}
 	return mcppkg.NewHostedService(&mcppkg.HostedConfig{
-		Enabled:        true,
-		BindNonceTTL:   state.cfg.Tools.HostedMCP.BindNonceTTL(),
-		ExpectedBinary: executable,
-		HomePaths:      d.homePaths,
-		Logger:         state.logger,
-		Now:            d.now,
+		Enabled:           true,
+		ComponentRenderer: hostedComponentRenderer{state: state},
+		ActiveTurnID:      state.hostedComponentTurnID,
+		BindNonceTTL:      state.cfg.Tools.HostedMCP.BindNonceTTL(),
+		ExpectedBinary:    executable,
+		HomePaths:         d.homePaths,
+		Logger:            state.logger,
+		Now:               d.now,
 		Registry: func() toolspkg.Registry {
 			if state == nil {
 				return nil

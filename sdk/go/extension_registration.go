@@ -108,6 +108,7 @@ func (e *Extension) registerTool(
 		Preview:             strings.TrimSpace(options.Preview),
 		InputSchema:         cloneRawMessage(inputSchema),
 		OutputSchema:        cloneRawMessage(outputSchema),
+		ResultComponent:     strings.TrimSpace(options.ResultComponent),
 		InputSchemaDigest:   inputDigest,
 		OutputSchemaDigest:  outputDigest,
 		ReadOnly:            options.ReadOnly,

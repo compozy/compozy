@@ -253,6 +253,12 @@ type assignedProjectionResolver struct {
 	boundary    bool
 }
 
+func (r assignedProjectionResolver) ComponentClaimEntryIdentity(
+	ctx context.Context, _ string,
+) (transcript.EntryIdentity, bool, error) {
+	return r.EntryIdentity(ctx, r.assignedKey)
+}
+
 func (r assignedProjectionResolver) EntryIdentity(
 	_ context.Context,
 	key string,

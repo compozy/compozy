@@ -27,6 +27,7 @@ type handlerConfig struct {
 	subagents             session.SubagentService
 	sessionMonitors       core.SessionMonitorService
 	sessionProcesses      core.SessionProcessService
+	sessionComponents     core.SessionComponentService
 	sessionCatalog        core.SessionCatalog
 	skillExposureStore    store.SkillExposureRepository
 	skillExposureEvents   store.EventSummaryStore

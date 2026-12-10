@@ -4,6 +4,51 @@ package contracts
 
 import "time"
 
+type HookDecl struct {
+	Name         string            `json:"name"`
+	ProfileID    string            `json:"profile_id,omitempty"`
+	Event        HookEvent         `json:"event"`
+	Mode         HookMode          `json:"mode,omitempty"`
+	Matcher      HookMatcher       `json:"matcher"`
+	ExecutorKind HookExecutorKind  `json:"executor_kind,omitempty"`
+	Command      string            `json:"command,omitempty"`
+	Args         []string          `json:"args,omitempty"`
+	Env          map[string]string `json:"env,omitempty"`
+	SecretEnv    map[string]string `json:"secret_env,omitempty"`
+	Metadata     map[string]string `json:"metadata,omitempty"`
+	Timeout      time.Duration     `json:"timeout,omitempty"`
+	Enabled      *bool             `json:"enabled,omitempty"`
+	Priority     int32             `json:"priority,omitempty"`
+	Source       HookSource        `json:"source"`
+	Required     bool              `json:"required,omitempty"`
+}
+
+type HookEventFamily string
+
+type HookExecutorKind string
+
+type HookMatcher struct {
+	AgentName        string           `json:"agent_name,omitempty"`
+	AgentType        string           `json:"agent_type,omitempty"`
+	WorkspaceID      string           `json:"workspace_id,omitempty"`
+	WorktreeID       string           `json:"worktree_id,omitempty"`
+	WorkspaceRoot    string           `json:"workspace_root,omitempty"`
+	SessionType      string           `json:"session_type,omitempty"`
+	InputClass       string           `json:"input_class,omitempty"`
+	ACPEventType     string           `json:"acp_event_type,omitempty"`
+	TurnID           string           `json:"turn_id,omitempty"`
+	ToolID           string           `json:"tool_id,omitempty"`
+	ToolName         string           `json:"tool_name,omitempty"`
+	ToolReadOnly     *bool            `json:"tool_read_only,omitempty"`
+	DecisionClass    string           `json:"decision_class,omitempty"`
+	MessageRole      string           `json:"message_role,omitempty"`
+	MessageDeltaType string           `json:"message_delta_type,omitempty"`
+	Trigger          string           `json:"compaction_trigger,omitempty"`
+	Autonomy         *AutonomyMatcher `json:"autonomy,omitempty"`
+}
+
+type HookMode string
+
 type HookRunOutcome string
 
 type HookSkillSource uint8
@@ -156,40 +201,3 @@ const (
 	IssueSeverityWarn    IssueSeverity = "warn"
 	IssueSeverityInfo    IssueSeverity = "info"
 )
-
-type Job struct {
-	GrantCeiling  string          `json:"grant_ceiling"`
-	ID            string          `json:"id"`
-	ProfileID     string          `json:"profile_id"`
-	Scope         Scope           `json:"scope"`
-	Name          string          `json:"name"`
-	TargetKind    TargetKind      `json:"target_kind"`
-	AgentName     string          `json:"agent_name"`
-	WorkspaceID   string          `json:"workspace_id,omitempty"`
-	Prompt        string          `json:"prompt"`
-	Schedule      *ScheduleSpec   `json:"schedule,omitempty"`
-	Task          *JobTaskConfig  `json:"task,omitempty"`
-	RetiredTarget bool            `json:"retired_target,omitempty"`
-	LoopTarget    *LoopTarget     `json:"loop_target,omitempty"`
-	Enabled       bool            `json:"enabled"`
-	Retry         RetryConfig     `json:"retry"`
-	FireLimit     FireLimitConfig `json:"fire_limit"`
-	Source        JobSource       `json:"source"`
-	CreatedAt     time.Time       `json:"created_at"`
-	UpdatedAt     time.Time       `json:"updated_at"`
-}
-
-type JobSource string
-
-type JobTaskConfig struct {
-	Title       string            `json:"title,omitempty"`
-	Description string            `json:"description,omitempty"`
-	Owner       *JobTaskOwnership `json:"owner,omitempty"`
-}
-
-type JobTaskOwnership struct {
-	Kind string `json:"kind,omitempty"`
-	Ref  string `json:"ref,omitempty"`
-}
-
-type LineageKind string

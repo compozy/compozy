@@ -47,15 +47,10 @@ func (d *Daemon) bootCmdPalette(
 		now: d.now,
 	}
 	eventRecorder := &cmdPaletteEventRecorder{writer: state.registry, logger: state.logger}
-	coordinator, err := toolspkg.NewApprovalCoordinator(approvalStore, executor)
+	coordinator, err := bootComponentApprovalCoordinator(ctx, state, cleanup, approvalStore, executor)
 	if err != nil {
-		return fmt.Errorf("daemon: create tool approval coordinator: %w", err)
+		return err
 	}
-	if err := coordinator.Recover(ctx); err != nil {
-		closeErr := coordinator.Close()
-		return errors.Join(fmt.Errorf("daemon: recover tool approvals: %w", err), closeErr)
-	}
-	cleanup.add(func(context.Context) error { return coordinator.Close() })
 	executor.approvals = coordinator
 	var registry *cmdpalette.Service
 	bindings := &cmdPaletteBindingsResolver{
@@ -88,8 +83,27 @@ func (d *Daemon) bootCmdPalette(
 		return fmt.Errorf("daemon: create command palette registry: %w", err)
 	}
 	state.cmdPalette = registry
+	registerTranscriptLiveSessionObserver(state, registry)
 	state.approvalCoordinator = coordinator
 	state.deps.CmdPalette = registry
 	state.deps.ApprovalCoordinator = coordinator
 	return nil
+}
+
+func bootComponentApprovalCoordinator(
+	ctx context.Context, state *bootState, cleanup *bootCleanup,
+	approvalStore toolspkg.ApprovalPendingStore, executor *cmdPaletteActionExecutor,
+) (toolspkg.ApprovalCoordinator, error) {
+	coordinator, err := toolspkg.NewApprovalCoordinator(approvalStore, transcriptApprovalDispatcher{
+		components: state.transcriptComponents, palette: executor,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("daemon: create tool approval coordinator: %w", err)
+	}
+	if err := coordinator.Recover(ctx); err != nil {
+		closeErr := coordinator.Close()
+		return nil, errors.Join(fmt.Errorf("daemon: recover tool approvals: %w", err), closeErr)
+	}
+	cleanup.add(func(context.Context) error { return coordinator.Close() })
+	return coordinator, nil
 }

@@ -76,6 +76,9 @@ func (s *Service) emitViewSessionEvent(ctx context.Context, name EventName, sess
 	if session == nil {
 		return
 	}
+	if session.isTranscript() {
+		s.logTranscriptViewLifecycle(ctx, name, session)
+	}
 	s.emit(ctx, Event{
 		Name: name, ProfileLens: session.profileLens,
 		WorkspaceID: session.workspace, ViewID: session.view,

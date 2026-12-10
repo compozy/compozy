@@ -25,6 +25,7 @@ import {
   parseSessionMoveArrival,
   sessionMoveArrivalBubbleText,
 } from "@/systems/session/lib/session-move-arrival";
+import { ComponentMessageVia, componentMessageOrigin } from "@/systems/session";
 
 import {
   agentMentionDirectives,
@@ -155,6 +156,7 @@ export function UserMessage() {
   // identity — never by position, text, or the rendered (possibly uniquified) id.
   const steer = useSteerProvenance().forMessage(message);
   const superseded = steer?.kind === "superseded";
+  const component = componentMessageOrigin(message.metadata);
   return (
     <MessagePrimitive.Root
       className={cn(
@@ -184,6 +186,7 @@ export function UserMessage() {
             <UserMessageParts />
           </UserMessageBubble>
         ) : null}
+        {component ? <ComponentMessageVia origin={component} /> : null}
         {steer ? (
           <SessionUserSteerMeta
             kind={steer.kind}

@@ -3003,3 +3003,197 @@ ref = "deps/acme-local"
 		}
 	})
 }
+
+// The manifest boundary owns component identity, binding, positional args, and compatibility.
+func TestManifestTranscriptComponents(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, field, reason string
+		mutate              func(*Manifest)
+	}{
+		{"Should reject an unknown bound component [UT-012]", "tools.get_issue.result_component", `unknown component "issue_cardd"`, func(m *Manifest) {
+			m.Resources.Tools["get_issue"] = ToolConfig{ResultComponent: "issue_cardd"}
+		}},
+		{"Should require the transcript capability [UT-013]", transcriptComponentsPath, `requires capabilities.provides "transcript.component_provider"`, func(m *Manifest) {
+			m.Capabilities.Provides = nil
+		}},
+		{"Should require the view capability for live components [UT-014]", transcriptComponentsPath + "[0].live", `requires capabilities.provides "view.provider"`, func(m *Manifest) {
+			m.Resources.Transcript.Components[0].Live = true
+		}},
+		{"Should reject a lowercase OpenUI name [UT-015]", transcriptComponentsPath + "[0].name", "must be PascalCase, ≤ 48 chars", func(m *Manifest) {
+			m.Resources.Transcript.Components[0].Name = "issue_card"
+		}},
+		{"Should reject separators in an OpenUI name [UT-015]", transcriptComponentsPath + "[0].name", "must be PascalCase, ≤ 48 chars", func(m *Manifest) {
+			m.Resources.Transcript.Components[0].Name = "Issue_Card"
+		}},
+		{"Should reject a duplicate OpenUI name [UT-015]", transcriptComponentsPath + "[1].name", `duplicate name "IssueCard"`, func(m *Manifest) {
+			second := m.Resources.Transcript.Components[0]
+			second.ID = "another"
+			m.Resources.Transcript.Components = append(m.Resources.Transcript.Components, second)
+		}},
+		{"Should reject an extension without a canonical segment [UT-015]", "name", "cannot form an OpenUI name for transcript components", func(m *Manifest) {
+			m.Name = "---"
+		}},
+		{"Should require an object props schema [UT-015]", transcriptComponentsPath + "[0].props_schema", "must be a JSON Schema object", func(m *Manifest) {
+			m.Resources.Transcript.Components[0].PropsSchema = json.RawMessage(`{"type":"string"}`)
+		}},
+		{"Should require an argument to name a schema property [UT-045]", transcriptComponentsPath + "[0].args", `"titel" is not a props_schema property`, func(m *Manifest) {
+			m.Resources.Transcript.Components[0].Args = []string{"titel"}
+		}},
+		{"Should require the full required schema prefix [UT-045]", transcriptComponentsPath + "[0].args", `required property "id" missing`, func(m *Manifest) {
+			m.Resources.Transcript.Components[0].Args = []string{"title"}
+		}},
+		{"Should reject integer-index positional arguments [UT-045]", transcriptComponentsPath + "[0].args", `"2" is not a valid argument name (expected ` + transcriptArgPattern.String() + ")", func(m *Manifest) {
+			m.Resources.Transcript.Components[0].PropsSchema = json.RawMessage(`{"type":"object","properties":{"1":{"type":"string"},"2":{"type":"string"}}}`)
+			m.Resources.Transcript.Components[0].Args = []string{"2", "1"}
+		}},
+		{"Should reject a version floor below the feature release [UT-047]", manifestMinCompozyVersionKey, "transcript components require min_compozy_version " + transcriptComponentsFloor + " or newer", func(m *Manifest) {
+			m.MinCompozyVersion = "0.8.4"
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := transcriptTestManifest()
+			tc.mutate(m)
+			err := validateManifestTranscript(m)
+			validation, ok := errors.AsType[*ManifestValidationError](err)
+			if !ok || validation.Field != tc.field || validation.Message != tc.reason {
+				t.Fatalf("validateManifestTranscript() = %v, want %s: %s", err, tc.field, tc.reason)
+			}
+		})
+	}
+
+	t.Run("Should allow 64 components at the feature floor [UT-016, UT-047]", func(t *testing.T) {
+		t.Parallel()
+		m := transcriptTestManifest()
+		prototype := m.Resources.Transcript.Components[0]
+		for i := 1; i < 64; i++ {
+			component := prototype
+			component.ID = fmt.Sprintf("issue_%d", i)
+			component.Name = fmt.Sprintf("IssueCard%d", i)
+			m.Resources.Transcript.Components = append(m.Resources.Transcript.Components, component)
+		}
+		if err := validateManifestTranscript(m); err != nil {
+			t.Fatalf("validateManifestTranscript(64) = %v", err)
+		}
+		m.Resources.Transcript.Components = append(m.Resources.Transcript.Components, prototype)
+		err := validateManifestTranscript(m)
+		failure, ok := errors.AsType[*ManifestValidationError](err)
+		if !ok || failure.Field != transcriptComponentsPath || failure.Message != "at most 64 components" {
+			t.Fatalf("validateManifestTranscript(65) = %v", err)
+		}
+	})
+
+	t.Run("Should allow absent or empty args for tool-only components [UT-045]", func(t *testing.T) {
+		t.Parallel()
+		m := transcriptTestManifest()
+		m.Resources.Transcript.Components[0].PropsSchema = json.RawMessage(
+			`{"type":"object","required":["1"],"properties":{"1":{"type":"string"},"2":{"type":"string"}}}`,
+		)
+		for _, args := range [][]string{nil, {}} {
+			m.Resources.Transcript.Components[0].Args = args
+			if err := validateManifestTranscript(m); err != nil {
+				t.Fatalf("validateManifestTranscript(tool-only %v) = %v", args, err)
+			}
+		}
+	})
+
+	t.Run("Should keep the legacy floor for a manifest without a transcript declaration [UT-047]", func(t *testing.T) {
+		t.Parallel()
+		m := transcriptTestManifest()
+		m.Resources.Transcript = nil
+		m.Resources.Tools = nil
+		m.MinCompozyVersion = "0.1.0"
+		if err := validateManifestTranscript(m); err != nil {
+			t.Fatalf("validateManifestTranscript(no transcript) = %v", err)
+		}
+	})
+}
+
+func transcriptTestManifest() *Manifest {
+	return &Manifest{
+		Name:              "linear",
+		Version:           "0.1.0",
+		MinCompozyVersion: transcriptComponentsFloor,
+		Capabilities: CapabilitiesConfig{
+			Provides: []string{extensionprotocol.CapabilityProvideTranscriptComponentProvider},
+		},
+		Resources: ResourcesConfig{
+			Tools: map[string]ToolConfig{"get_issue": {ResultComponent: "issue_card"}},
+			Transcript: &TranscriptConfig{Components: []TranscriptComponent{
+				{
+					ID:    "issue_card",
+					Name:  "IssueCard",
+					Title: "Issue",
+					Args:  []string{"id", "title"},
+					PropsSchema: json.RawMessage(
+						`{"type":"object","required":["id"],"properties":{"title":{"type":"string"},"id":{"type":"string"}}}`,
+					),
+				},
+			}},
+		},
+	}
+}
+
+func TestTranscriptManifestTOMLRoundTrip(t *testing.T) {
+	withDaemonVersion(t, transcriptComponentsFloor)
+	t.Run("Should preserve explicit argument order across TOML and describe [UT-046]", func(t *testing.T) {
+		raw := `name = "linear"
+version = "0.1.0"
+min_compozy_version = "` + transcriptComponentsFloor + `"
+
+[subprocess]
+command = "node"
+[capabilities]
+provides = ["tool.provider", "transcript.component_provider"]
+
+[resources.tools.get_issue]
+result_component = "issue_card"
+input_schema = { type = "object" }
+
+[resources.tools.get_issue.backend]
+kind = "extension_host"
+handler = "get_issue"
+
+[[resources.transcript.components]]
+id = "issue_card"
+name = "IssueCard"
+title = "Issue"
+args = ["id", "title", "status", "assignee"]
+
+[resources.transcript.components.props_schema]
+type = "object"
+required = ["id"]
+properties.assignee = { type = "string" }
+properties.title = { type = "string" }
+properties.id = { type = "string" }
+properties.status = { type = "string" }
+`
+		manifest, err := loadManifestTOMLContent("extension.toml", []byte(raw))
+		if err != nil {
+			t.Fatalf("load TOML: %v", err)
+		}
+		encoded, err := encodeManifestTOML(manifest)
+		if err != nil {
+			t.Fatalf("encode TOML: %v", err)
+		}
+		result, err := loadManifestTOMLContent("extension.toml", encoded)
+		if err != nil {
+			t.Fatalf("reload TOML: %v", err)
+		}
+		config := result.Resources.Transcript
+		if config == nil || len(config.Components) != 1 {
+			t.Fatalf("round-trip transcript = %#v", config)
+		}
+		want := []string{"id", "title", "status", "assignee"}
+		if !slices.Equal(config.Components[0].Args, want) ||
+			result.Resources.Tools["get_issue"].ResultComponent != "issue_card" {
+			t.Fatalf(
+				"round-trip args = %v and tool = %#v",
+				config.Components[0].Args,
+				result.Resources.Tools["get_issue"],
+			)
+		}
+	})
+}

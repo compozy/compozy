@@ -12,4 +12,6 @@ const (
 	sessionWriteConversationRewindBaselineRefresh
 	sessionWriteConversationRewind
 	sessionWriteClear
+	sessionWriteComponentClaim
+	sessionWriteComponentFinalize
 )
