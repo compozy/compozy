@@ -44,12 +44,16 @@ for (const row of readRows("replay-cohorts.csv")) {
   console.log(`${row.cohort}: ${intents} intents, ${intents * copies} callbacks`);
 }
 
+let duplicateDebits = 0;
 let driftCents = 0;
 let reversalCents = 0;
 for (const row of readRows("ledger-exceptions.csv")) {
   const amountCents = Math.round(Number(row.amount_brl) * 100);
   const entries = Number(row.ledger_entries);
   const debits = Number(row.provider_debits);
+  if (!Number.isSafeInteger(debits) || debits < 1)
+    throw new Error(`Invalid bank debit count for ${row.intent}`);
+  duplicateDebits += debits - 1;
   driftCents += (entries - debits) * amountCents;
   if (row.repair === "reverse_shadow_entry" && entries === debits + 1) reversalCents += amountCents;
 }
@@ -61,4 +65,5 @@ console.log(
   `Suppressed ${excessEntries} repeated postings. Reversed BRL ${(reversalCents / 100).toFixed(2)} in shadow entries.`
 );
 console.log(`Residual drift: BRL ${(residual / 100).toFixed(2)}.`);
-if (journal.size !== receipts.size || residual !== 0) process.exitCode = 1;
+console.log(`Duplicate provider debits in the bank receipts: ${duplicateDebits}.`);
+if (journal.size !== receipts.size || residual !== 0 || duplicateDebits !== 0) process.exitCode = 1;

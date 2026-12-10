@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 	"runtime"
+	"slices"
 )
 
 const (
@@ -45,6 +46,33 @@ func pixTurn(name, match string, steps ...map[string]any) map[string]any {
 		fieldMatch: map[string]any{"raw_user_text_contains": match},
 		fieldSteps: steps,
 	}
+}
+
+type pixAssignment struct{ name, group, title, brief string }
+
+var pixTriageTeam = []pixAssignment{
+	{pixTraffic, pixOps, "Isolate the failing route", trafficBrief},
+	{pixLedger, pixPayments, "Reconcile callback retries", ledgerBrief},
+	{pixMobile, pixUX, "Review the checkout recovery path", mobileBrief},
+	{pixRisk, pixOps, "Set the release stop conditions", riskBrief},
+}
+
+var pixRecoveryTeam = []pixAssignment{
+	{pixReplayMember, pixPayments, "Prove callbacks are idempotent", replayBrief},
+	{pixRelease, pixOps, "Evaluate the 5% rollout gate", releaseBrief},
+}
+
+func pixStaffedTurn(
+	name, match string,
+	before []map[string]any,
+	team []pixAssignment,
+	after ...map[string]any,
+) map[string]any {
+	steps := before
+	for _, member := range team {
+		steps = append(steps, pixMember(member.name, member.group, member.title, member.brief))
+	}
+	return pixTurn(name, match, append(steps, after...)...)
 }
 
 func pixMember(name, group, assignment, brief string) map[string]any {
@@ -95,34 +123,56 @@ func pixDone(name, summary string) map[string]any {
 }
 
 func pixDecision(name, prompt, summary string) map[string]any {
-	steps := []map[string]any{pixRead(name), pixPost("decision-"+name, pixNote, summary)}
-	for _, member := range []string{pixTraffic, pixLedger, pixMobile, pixRisk, pixReplayMember, pixRelease} {
-		steps = append(steps, swarmStep("retire", "retire-"+member, map[string]any{fieldName: member}))
+	team := slices.Concat(pixTriageTeam, pixRecoveryTeam)
+	args := []string{"evidence/decision-ready.mjs"}
+	for _, member := range team {
+		args = append(args, member.name)
+	}
+	steps := []map[string]any{
+		{
+			fieldKind:          stepCommand,
+			fieldToolCallID:    "verify-assignments",
+			fieldTitle:         "Check outstanding Swarm assignments",
+			fieldCommand:       "bun",
+			"args":             args,
+			"expect_exit_code": 0,
+			"emit_output":      true,
+		},
+		pixRead(name),
+		pixPost("decision-"+name, pixNote, summary),
+	}
+	for _, member := range team {
+		steps = append(steps, swarmStep("retire", "retire-"+member.name, map[string]any{fieldName: member.name}))
 	}
 	steps = append(steps, swarmStep("finish", "finish-"+name, map[string]any{fieldSummary: summary}), textStep(summary))
-	return pixTurn("close-"+name, prompt, steps...)
+	return map[string]any{
+		fieldName:  "close-" + name,
+		fieldMatch: map[string]string{"turn_source": "user", "user_text": prompt},
+		fieldSteps: steps,
+	}
 }
 
 func pixSwarmTurns() []map[string]any {
 	turns := []map[string]any{
-		pixTurn(
+		pixStaffedTurn(
 			"triage-pix",
-			pixObjective,
-			swarmStep("start", "start-pix", map[string]any{"objective": pixObjective, swarmRequestID: "pix-incident"}),
-			swarmStep("plan", "plan-pix", map[string]any{
-				fieldTitle: "Brazil Pix · incident review",
-				"objective_line": "Trace the timeout spike, reconcile the journal, and decide whether Costa can reopen " +
-					"at 5%.",
-				"groups": []map[string]string{
-					{fieldName: pixOps, fieldTitle: "Incident response"},
-					{fieldName: pixPayments, fieldTitle: "Payment integrity"},
-					{fieldName: pixUX, fieldTitle: "Checkout experience"},
-				},
-			}),
-			pixMember(pixTraffic, pixOps, "Isolate the failing route", trafficBrief),
-			pixMember(pixLedger, pixPayments, "Reconcile callback retries", ledgerBrief),
-			pixMember(pixMobile, pixUX, "Review the checkout recovery path", mobileBrief),
-			pixMember(pixRisk, pixOps, "Set the release stop conditions", riskBrief),
+			pixObjective, []map[string]any{
+				swarmStep(
+					"start",
+					"start-pix",
+					map[string]any{"objective": pixObjective, swarmRequestID: "pix-incident"},
+				),
+				swarmStep("plan", "plan-pix", map[string]any{
+					fieldTitle: "Brazil Pix · incident review",
+					"objective_line": "Trace the timeout spike, reconcile the journal, and decide whether Costa can reopen " +
+						"at 5%.",
+					"groups": []map[string]string{
+						{fieldName: pixOps, fieldTitle: "Incident response"},
+						{fieldName: pixPayments, fieldTitle: "Payment integrity"},
+						{fieldName: pixUX, fieldTitle: "Checkout experience"},
+					},
+				}),
+			}, pixTriageTeam,
 			pixPost(
 				"triage-order",
 				pixNote,
@@ -227,17 +277,16 @@ func pixInvestigationTurns() []map[string]any {
 
 func pixRecoveryTurns() []map[string]any {
 	return []map[string]any{
-		pixTurn(
+		pixStaffedTurn(
 			"open-replay",
-			pixReplay,
-			pixRead("triage"),
-			pixPost(
-				"isolate",
-				pixNote,
-				"Replay scope: reconcile the three shadow entries, exclude Serra and route every window through Costa.",
-			),
-			pixMember(pixReplayMember, pixPayments, "Prove callbacks are idempotent", replayBrief),
-			pixMember(pixRelease, pixOps, "Evaluate the 5% rollout gate", releaseBrief),
+			pixReplay, []map[string]any{
+				pixRead("triage"),
+				pixPost(
+					"isolate",
+					pixNote,
+					"Replay scope: reconcile the three shadow entries, exclude Serra and route every window through Costa.",
+				),
+			}, pixRecoveryTeam,
 			textStep(
 				"Inspect the release gate in Progress. Reply “"+pixApprove+"” or “"+pixHold+"”",
 			),

@@ -71,7 +71,7 @@ The mock reads the evidence through a session terminal. The replay member runs `
 7. Send `Run the isolated replay.` in the lead transcript. The lead adds replay and release engineering.
 8. Inspect the handoffs in **Activity**. Select **replay** in **Messages** to read the three cohort results.
 9. In **Progress**, compare both route samples and inspect the release gate. Confirm the five thresholds and rollback owners.
-10. Send `Authorize Costa at 5%.` or `Hold both routes.` in the lead transcript.
+10. After all six assignments finish, send `Authorize Costa at 5%.` or `Hold both routes.` in the lead transcript.
 11. Open **Messages**. The final receipt records your decision. The finished swarm retains the feed and all six captures.
 
 For a new run, create a Checkout Engineer session in `checkout-web` while live mode runs. Send the following prompt.

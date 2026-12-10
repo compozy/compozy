@@ -38,6 +38,9 @@ var ledgerExceptions string
 //go:embed evidence/replay-cohorts.csv
 var replayCohorts string
 
+//go:embed evidence/decision-ready.mjs
+var pixDecisionScript string
+
 //go:embed evidence/replay-pix.mjs
 var pixReplayScript string
 
@@ -60,6 +63,7 @@ func projectFiles() []projectFile {
 		{workspaceKeyCheckout, "evidence/replay-cohorts.csv", replayCohorts},
 		{workspaceKeyCheckout, "evidence/rollout-gates.csv", rolloutGates},
 		{workspaceKeyCheckout, "evidence/replay-pix.mjs", pixReplayScript},
+		{workspaceKeyCheckout, "evidence/decision-ready.mjs", pixDecisionScript},
 		{
 			workspaceKeyLaunch,
 			riskAlertsFeed,
