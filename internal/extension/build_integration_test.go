@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/cmdpalette"
-	"github.com/compozy/compozy/internal/extensionprotocol"
+	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcriptblock"

@@ -613,6 +613,7 @@ func TestGlobalDBSessionToolGrantMigration(t *testing.T) {
 		}
 		now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 		id := registerInputQueueMigrationPrefixSession(t, prior, now)
+		seedUpgradeFixtureTelemetryDB(t, prior, path, nil)
 		if err := prior.Close(); err != nil {
 			t.Fatal(err)
 		}

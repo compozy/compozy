@@ -295,13 +295,14 @@ func readAPIErrorBody(statusCode int, status string, body []byte) error {
 			parseWindowManagerAPIError,
 			parseWorktreeRemovalAPIError,
 			parseGoalCommandAPIError,
+			// The terminal parser also accepts generic nested error envelopes.
+			parseSessionPanelAPIError,
 			parseTerminalAPIError,
 			parseSessionDeriveAPIError,
 			parseProviderModelRefreshAPIError,
 			parseLoopExecutionAPIError,
 			parseLoopInputValidationAPIError,
 			parseDaemonAPIError,
-			parseSessionPanelAPIError,
 			parseToolAPIError,
 		} {
 			if ok, err := parse(statusCode, status, body); ok {

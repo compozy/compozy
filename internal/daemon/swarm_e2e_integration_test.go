@@ -60,7 +60,7 @@ func TestDaemonSwarmStartAddAndRestore(t *testing.T) {
 				t.Fatal(err)
 			}
 			swarmID, memberID := assertSwarmFeed(t, ctx, h, lead.ID)
-			child, err := h.GetUserSession(ctx, memberID)
+			child, err := h.GetSession(ctx, memberID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -159,9 +159,15 @@ func configureSwarmCheckoutFixture(
 								`{"objective":"Audit the billing workspace","request_id":"start"}`,
 							),
 						},
-						{Kind: acpmock.StepKindNativeToolCall, ToolID: "ext__swarm__add", ToolCallID: "add",
-							RawInput: json.RawMessage(`{"name":"api","assignment":"Check invoices","workspace":"` + checkout + `",
-								"brief":"` + swarmIntegrationBrief + `","request_id":"add"}`)},
+						{
+							Kind:       acpmock.StepKindNativeToolCall,
+							ToolID:     "ext__swarm__add",
+							ToolCallID: "add",
+							RawInput: json.RawMessage(
+								`{"name":"api","assignment":"Check invoices","workspace":"` + checkout + `",
+								"brief":"` + swarmIntegrationBrief + `","request_id":"add"}`,
+							),
+						},
 						{Kind: acpmock.StepKindAssistant, Text: "Lead finished provisioning."},
 					},
 				},
@@ -197,7 +203,7 @@ func TestDaemonSwarmRetire(t *testing.T) {
 		})
 		configureSwarmCheckoutFixture(t, ctx, h, driver, "own")
 		lead, member := startIntegrationSwarm(t, ctx, h)
-		child, err := h.GetUserSession(ctx, member)
+		child, err := h.GetSession(ctx, member)
 		if err != nil || child.WorktreeID == "" {
 			t.Fatalf("member checkout = %#v, %v", child, err)
 		}
@@ -267,7 +273,7 @@ func invokeSwarmControl(
 
 func assertArchivedSwarmMember(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, member string) {
 	t.Helper()
-	item, err := h.GetUserSession(ctx, member)
+	item, err := h.GetSession(ctx, member)
 	if err != nil || item.ArchivedAt == nil || item.State != session.StateStopped {
 		t.Fatalf("retired member = %#v, %v", item, err)
 	}

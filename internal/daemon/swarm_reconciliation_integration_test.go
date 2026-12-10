@@ -59,7 +59,7 @@ func testSwarmLeadRecovery(t *testing.T) {
 		VALUES ('sw_repair', ?, ?, 'Repair', 'Repair', 'starting', 'repair', 8, 1, 5)`, h.WorkspaceID, repairLead.ID)
 	runSwarmCLI(t, ctx, h, "extension", "enable", swarm.Name)
 	awaitSwarmState(t, h, repairLead.ID, "open")
-	current, err := h.GetUserSession(ctx, repairLead.ID)
+	current, err := h.GetSession(ctx, repairLead.ID)
 	if err != nil || current.ArchivedAt != nil || current.State == session.StateStopped ||
 		current.Annotation == nil || current.Annotation.Key != "sw_repair" {
 		t.Fatalf("repaired lead = %+v, %v", current, err)
@@ -70,7 +70,7 @@ func assertLeadStopRecovery(t *testing.T, ctx context.Context, h *e2etest.Runtim
 	t.Helper()
 	var stopped swarmRecoveryStatus
 	invokeSwarmControl(t, ctx, h, lead, "stop", "{}", &stopped)
-	info, err := h.GetUserSession(ctx, lead)
+	info, err := h.GetSession(ctx, lead)
 	if err != nil || info.StoppedBy == "human" {
 		t.Fatalf("swarm stop acted on lead: %+v, %v", info, err)
 	}
@@ -185,7 +185,7 @@ func testSwarmDisableRecovery(t *testing.T) {
 
 func assertDisabledSwarm(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, id, member string) {
 	t.Helper()
-	info, err := h.GetUserSession(ctx, member)
+	info, err := h.GetSession(ctx, member)
 	if err != nil || info.ArchivedAt != nil || info.State == session.StateStopped {
 		t.Fatalf("disabled extension changed the member session: %+v, %v", info, err)
 	}

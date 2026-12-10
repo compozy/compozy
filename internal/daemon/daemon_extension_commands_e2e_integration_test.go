@@ -497,13 +497,17 @@ func TestDaemonSwarmSessionToolGrants(t *testing.T) {
 				},
 				{
 					FixturePath:  mockFixturePath(t, "swarm_tool_grants_fixture.json"),
-					FixtureAgent: agent, AgentName: "swarm-skill-reader", Tools: []string{toolspkg.ToolIDSkillView.String()},
+					FixtureAgent: agent,
+					AgentName:    "swarm-skill-reader",
+					Tools:        []string{toolspkg.ToolIDSkillView.String()},
 				},
 			},
 		})
 		assertAgentSkillLoadLeavesToolGrantsEmpty(t, h)
 		ctx := t.Context()
-		created, err := h.CreateSession(ctx, compozycontract.CreateSessionRequest{AgentName: agent, Name: "grant lead"})
+		created, err := h.CreateSession(ctx, compozycontract.CreateSessionRequest{
+			AgentName: agent, Name: "grant lead", Workspace: h.WorkspaceID,
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -640,7 +644,17 @@ func assertSwarmGrantRevokeSurfaces(t *testing.T, h *e2etest.RuntimeHarness, pat
 	if cli != httpResult || native != httpResult {
 		t.Fatalf("idempotent revoke results: HTTP %+v; CLI %+v; native %+v", httpResult, cli, native)
 	}
-	_, stderr, err := h.CLI.RunInDir(ctx, h.WorkspaceRoot, "session", "tool-grant", "revoke", id, "unknown", "-o", "json")
+	_, stderr, err := h.CLI.RunInDir(
+		ctx,
+		h.WorkspaceRoot,
+		"session",
+		"tool-grant",
+		"revoke",
+		id,
+		"unknown",
+		"-o",
+		"json",
+	)
 	if exit, ok := errors.AsType[*execabs.ExitError](err); !ok || exit.ExitCode() != 1 ||
 		!strings.Contains(stderr, compozycontract.SessionToolGrantNotFoundCode) {
 		t.Fatalf("unknown grant error = %v; stderr=%s", err, stderr)
@@ -650,10 +664,12 @@ func assertSwarmGrantRevokeSurfaces(t *testing.T, h *e2etest.RuntimeHarness, pat
 func testSwarmGrantRestrictedSpawn(t *testing.T) {
 	t.Parallel()
 	_, manager, workspace := newSubagentDaemonIntegration(t)
-	parent, caller := startSubagentIntegrationParent(t, manager, workspace)
+	swarmSkills := []string{"swarm"}
+	parent, caller := startSubagentIntegrationParent(t, manager, workspace,
+		store.SessionPermissionPolicy{Skills: swarmSkills})
 	child, err := manager.Spawn(t.Context(), &session.SpawnOpts{
 		ParentSessionID: parent.ID, ParentTurnID: caller.TurnID, AgentName: "subagent-test", SpawnRole: "subagent",
-		PermissionPolicy: store.SessionPermissionPolicy{ToolsMode: store.PermissionList, Skills: []string{"swarm"}},
+		PermissionPolicy: store.SessionPermissionPolicy{ToolsMode: store.PermissionList, Skills: swarmSkills},
 		Subagent:         &hookspkg.SubagentSpawnPayload{Title: "Restricted lead", Role: "general", TaskChars: 1},
 	})
 	if err != nil {
@@ -696,7 +712,7 @@ func assertAgentSkillLoadLeavesToolGrantsEmpty(t *testing.T, h *e2etest.RuntimeH
 	t.Helper()
 	ctx := t.Context()
 	reader, err := h.CreateSession(ctx, compozycontract.CreateSessionRequest{
-		AgentName: "swarm-skill-reader", Name: "Read the swarm skill",
+		AgentName: "swarm-skill-reader", Name: "Read the swarm skill", Workspace: h.WorkspaceID,
 	})
 	if err != nil {
 		t.Fatal(err)
