@@ -40,6 +40,26 @@ func (p *AgentProcess) BeginExternalTurn(
 	return p.beginExternalTurn(ctx, turnID, runID, generation, defaultExternalBoundaryConfig())
 }
 
+// StartExternalTurnStartupClock anchors the unarmed startup deadline for the
+// active external sink of turnID. The session calls it once the pre-Accept
+// turn.start hook has completed, so the hook's duration does not consume the
+// adapter's start budget. A no-op when the turn no longer owns the process or
+// has no boundary.
+func (p *AgentProcess) StartExternalTurnStartupClock(turnID string) {
+	if p == nil {
+		return
+	}
+	p.promptMu.RLock()
+	active := p.activePrompt
+	p.promptMu.RUnlock()
+	if active == nil || active.turnID != turnID {
+		return
+	}
+	if boundary := active.externalBoundary.Load(); boundary != nil {
+		boundary.startStartupClock()
+	}
+}
+
 // beginExternalTurn is BeginExternalTurn with tunable boundary timing; tests
 // use it to keep the terminal-boundary cases fast and deterministic.
 func (p *AgentProcess) beginExternalTurn(

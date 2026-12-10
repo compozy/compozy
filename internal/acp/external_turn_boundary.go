@@ -95,9 +95,14 @@ type externalTurnBoundary struct {
 	// startup deadline. Ignored/stale updates renew lastActivityNano for the
 	// armed quiet window but must not push out the "never started" timeout.
 	attachedAtNano atomic.Int64
-	armed          atomic.Bool
-	idleSeen       atomic.Bool
-	finished       atomic.Bool
+	// startupClockStarted gates the unarmed startup deadline. It stays false
+	// until the host finishes the pre-Accept turn.start hook and calls
+	// startStartupClock, so a slow synchronous hook cannot consume the startup
+	// budget or close the sink before the adapter is signaled (#2220 review).
+	startupClockStarted atomic.Bool
+	armed               atomic.Bool
+	idleSeen            atomic.Bool
+	finished            atomic.Bool
 }
 
 func newExternalTurnBoundary(
@@ -110,6 +115,18 @@ func newExternalTurnBoundary(
 	b.lastActivityNano.Store(cfg.now().UnixNano())
 	b.attachedAtNano.Store(cfg.now().UnixNano())
 	return b
+}
+
+// startStartupClock opens the unarmed startup-deadline window and anchors it at
+// the current time. The host calls this only after the pre-Accept turn.start
+// hook has finished: the sink must exist before the hook, but a slow hook is
+// not part of the adapter's start budget and must not trip the timeout.
+func (b *externalTurnBoundary) startStartupClock() {
+	if b == nil {
+		return
+	}
+	b.attachedAtNano.Store(b.cfg.now().UnixNano())
+	b.startupClockStarted.Store(true)
 }
 
 // noteEvent records an admitted event for the quiet window and the idle state
@@ -298,7 +315,8 @@ func (b *externalTurnBoundary) settleReason(now time.Time, openTools int) extern
 	if b.idleSeen.Load() && b.armed.Load() && quiet >= b.cfg.settle {
 		return settleIdle
 	}
-	if !b.armed.Load() && now.Sub(time.Unix(0, b.attachedAtNano.Load())) >= b.cfg.startup {
+	if b.startupClockStarted.Load() && !b.armed.Load() &&
+		now.Sub(time.Unix(0, b.attachedAtNano.Load())) >= b.cfg.startup {
 		// Nothing ever started (steer failed or was dropped): release the slot
 		// instead of pinning it until session teardown. The deadline is anchored
 		// at attachment, not the last ignored update, so stale idle/metadata

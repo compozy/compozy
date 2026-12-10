@@ -140,7 +140,9 @@ func TestExternalTurnBoundaryEvaluate(t *testing.T) {
 
 	newBoundary := func(tools map[string]toolCallProjection) *externalTurnBoundary {
 		active := &activePromptState{seenToolCalls: tools}
-		return newExternalTurnBoundary(nil, active, cfg)
+		b := newExternalTurnBoundary(nil, active, cfg)
+		b.startStartupClock()
+		return b
 	}
 
 	t.Run("no idle and short quiet does not complete", func(t *testing.T) {
@@ -448,6 +450,7 @@ func newManualBoundary(
 
 	boundary := newExternalTurnBoundary(proc, active, cfg)
 	active.externalBoundary.Store(boundary)
+	boundary.startStartupClock()
 
 	return proc, active, boundary, active.events
 }
@@ -655,6 +658,35 @@ func TestExternalTurnBoundaryFailsWhenProcessExits(t *testing.T) {
 	t.Fatal("timed out waiting for process-exit error after proc.Done closed")
 }
 
+// TestExternalTurnStartupClockWaitsForExplicitStart locks the review fix: the
+// unarmed startup deadline must not run while the host is still inside the
+// pre-Accept turn.start hook. The clock starts only when the host calls
+// startStartupClock after the hook finishes.
+func TestExternalTurnStartupClockWaitsForExplicitStart(t *testing.T) {
+	t.Parallel()
+
+	base := time.Unix(1_700_000_000, 0)
+	clock := base
+	cfg := externalBoundaryConfig{
+		startup: 100 * time.Millisecond,
+		now:     func() time.Time { return clock },
+	}
+	b := newExternalTurnBoundary(nil, &activePromptState{}, cfg)
+
+	// Even well past the startup window, an unstarted clock must not fire.
+	clock = base.Add(time.Hour)
+	if b.evaluate(clock) {
+		t.Fatal("evaluate() = true before the startup clock starts, want false")
+	}
+
+	// Starting anchors the deadline at the current clock.
+	b.startStartupClock()
+	clock = base.Add(time.Hour + 150*time.Millisecond)
+	if !b.evaluate(clock) {
+		t.Fatal("evaluate() = false after the started startup deadline, want true")
+	}
+}
+
 // TestExternalTurnStartupTimeoutReportsErrorNotCleanDone locks the :228 quick
 // win: an unarmed attachment that reaches the startup deadline must emit a
 // timeout-classified error, not a clean end_turn Done with no failure evidence.
@@ -715,6 +747,7 @@ func TestExternalTurnStartupDeadlineIgnoresStaleUpdates(t *testing.T) {
 		now:      func() time.Time { return clock },
 	}
 	boundary := newExternalTurnBoundary(nil, &activePromptState{}, cfg)
+	boundary.startStartupClock()
 
 	// Non-progress metadata/status events renew activity but never arm.
 	for i := range 20 {

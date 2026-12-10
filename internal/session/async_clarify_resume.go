@@ -11,12 +11,9 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 )
 
-// asyncResumeSlotWait bounds how long the async-clarify hook waits for the
-// originating prompt turn's teardown to release the session/ACP turn slots.
-// Teardown is pumped from the terminal event and normally finishes within
-// milliseconds; the wait only covers scheduling lag between the provider's
-// turn-end and the operator's answer.
-const asyncResumeSlotWait = time.Second
+// asyncResumeSlotPoll is the fallback polling interval used only when a
+// session owns the slot without a completion channel.
+const asyncResumeSlotPoll = 20 * time.Millisecond
 
 // externalTurnStarter is the ACP process capability needed to open the
 // adapter-owned resume turn's event sink without sending a session/prompt.
@@ -135,6 +132,13 @@ func (m *Manager) handleAsyncClarifyResume(
 	// turn.end dispatch is best-effort too.
 	if err := m.dispatchTurnStart(ctx, turnState); err != nil {
 		m.warnHookDispatch(ctx, sess, hookspkg.HookTurnStart, err)
+	}
+	// The sink existed before the hook for start/end pairing, but the adapter
+	// is only signaled by the Accept written after this handler returns. Start
+	// the unarmed startup deadline now so a slow turn.start hook does not
+	// consume the budget or close the sink prematurely (#2220 review).
+	if proc, ok := starter.(*acp.AgentProcess); ok {
+		proc.StartExternalTurnStartupClock(turnState.turnID)
 	}
 
 	m.startAsyncResumePump(lifeCtx, sess, turnState, source, finishSink, cancelExecution)
@@ -335,26 +339,47 @@ func (s *Session) nativeACPProcess() *acp.AgentProcess {
 	return native
 }
 
-// waitForAsyncResumeSlot waits for the originating prompt turn to clear the
+// waitForAsyncResumeSlot waits for the originating prompt turn to release the
 // session turn ownership. The ACP process slot is checked implicitly by
 // BeginExternalTurn, which rejects a second active sink; the session ownership
 // is the authoritative admission gate for beginExclusivePromptSetupForRequest.
+//
+// The wait is event-driven on currentPromptDone, which clearPromptState closes
+// only after the terminal turn.end hooks have run and CurrentTurnID is cleared.
+// A fixed short deadline here could give up while a legitimate synchronous
+// turn.end hook is still finalizing; the elicitation handler would still send
+// Accept, so the adapter's steered turn would then have no sink and its events
+// would be dropped (#2220 review). Caller cancellation is the escape hatch.
 func waitForAsyncResumeSlot(ctx context.Context, sess *Session) error {
 	if sess == nil {
 		return errors.New("session: session is required")
 	}
-	deadline := time.Now().Add(asyncResumeSlotWait)
-	for {
-		if sess.CurrentTurnID() == "" {
+	if ctx == nil {
+		return errors.New("session: context is required")
+	}
+	if sess.CurrentTurnID() == "" {
+		return nil
+	}
+	done := sess.currentPromptCompletion()
+	if done != nil {
+		select {
+		case <-done:
 			return nil
+		case <-ctx.Done():
+			return ctx.Err()
 		}
-		if !time.Now().Before(deadline) {
-			return errors.New("session: previous prompt turn still owns the slot; skip async clarify resume attachment")
-		}
+	}
+	// Defensive fallback for an ownership record without a completion channel.
+	ticker := time.NewTicker(asyncResumeSlotPoll)
+	defer ticker.Stop()
+	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(20 * time.Millisecond):
+		case <-ticker.C:
+			if sess.CurrentTurnID() == "" {
+				return nil
+			}
 		}
 	}
 }

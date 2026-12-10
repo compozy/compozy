@@ -200,7 +200,7 @@ func TestHandleAsyncClarifyResumeBindsRunAndOccupiesTurn(t *testing.T) {
 	}
 }
 
-func TestHandleAsyncClarifyResumeBusySlotSkips(t *testing.T) {
+func TestHandleAsyncClarifyResumeBusySlotCanceledAborts(t *testing.T) {
 	t.Parallel()
 
 	hosted := &resumeFakeHostedMCP{}
@@ -209,7 +209,8 @@ func TestHandleAsyncClarifyResumeBusySlotSkips(t *testing.T) {
 	sess := resumeTestSession(t, h)
 
 	// Simulate the originating prompt turn teardown still owning the slot:
-	// the setup critical section is balanced, but currentTurnID remains set.
+	// the setup critical section is balanced, but currentTurnID remains set and
+	// its completion channel is open.
 	if _, err := sess.beginExclusivePromptSetupForRequest(promptRequest{
 		target:     sess.ID,
 		turnID:     "occupy-turn",
@@ -220,12 +221,13 @@ func TestHandleAsyncClarifyResumeBusySlotSkips(t *testing.T) {
 	sess.finishPromptSetup()
 	t.Cleanup(func() { clearPromptState(sess, "occupy-turn") })
 
-	err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "")
-	if err == nil {
-		t.Fatal("handleAsyncClarifyResume() on a busy slot error = nil, want skip")
-	}
-	if !strings.Contains(err.Error(), "still owns the slot") {
-		t.Fatalf("busy-slot error = %q, want the slot-ownership rejection", err.Error())
+	// The wait is event-driven on teardown, so a caller cancellation is what
+	// aborts it; a short wall-clock deadline must no longer give up.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := h.manager.handleAsyncClarifyResume(ctx, sess.ID, starter, "")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("handleAsyncClarifyResume() with canceled ctx error = %v, want context.Canceled", err)
 	}
 	hosted.mu.Lock()
 	bindCount := len(hosted.binds)
@@ -235,6 +237,70 @@ func TestHandleAsyncClarifyResumeBusySlotSkips(t *testing.T) {
 	}
 	if starter.beginCount() != 0 {
 		t.Fatalf("BeginExternalTurn calls while slot busy = %d, want 0", starter.beginCount())
+	}
+}
+
+// TestHandleAsyncClarifyResumeWaitsForSlowSlotTeardown locks the Major review
+// finding: a synchronous turn.end hook can hold CurrentTurnID past the old
+// one-second wait. Attachment must wait for clearPromptState (which closes
+// currentPromptDone after hooks) instead of permanently skipping while the
+// elicitation still returns Accept and the adapter steers an untracked turn.
+func TestHandleAsyncClarifyResumeWaitsForSlowSlotTeardown(t *testing.T) {
+	t.Parallel()
+
+	hosted := &resumeFakeHostedMCP{}
+	starter := &resumeFakeStarter{}
+	h := newHarness(t, WithHostedMCPLauncher(hosted))
+	sess := resumeTestSession(t, h)
+
+	if _, err := sess.beginExclusivePromptSetupForRequest(promptRequest{
+		target:     sess.ID,
+		turnID:     "occupy-turn",
+		turnSource: TurnSourceUser,
+	}, func() {}); err != nil {
+		t.Fatalf("occupy beginExclusivePromptSetupForRequest() error = %v", err)
+	}
+	sess.finishPromptSetup()
+	t.Cleanup(func() { clearPromptState(sess, "occupy-turn") })
+
+	// Release the parked pump after the fake slot teardown completes.
+	t.Cleanup(func() {
+		starter.closeEvents()
+		drainCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := h.manager.WaitForPromptDrains(drainCtx); err != nil {
+			t.Errorf("async resume pump did not drain after source close: %v", err)
+		}
+	})
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "Sync now")
+	}()
+
+	// Hold the slot longer than the removed one-second deadline to prove the
+	// handler keeps waiting instead of skipping.
+	time.Sleep(1100 * time.Millisecond)
+	select {
+	case err := <-errCh:
+		t.Fatalf("attachment returned before teardown released the slot: %v", err)
+	default:
+	}
+
+	// Finish the originating turn's teardown: clearPromptState closes the
+	// completion channel the handler is waiting on.
+	clearPromptState(sess, "occupy-turn")
+
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Fatalf("handleAsyncClarifyResume() after teardown error = %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("attachment did not proceed after slot teardown")
+	}
+	if starter.beginCount() != 1 {
+		t.Fatalf("BeginExternalTurn calls = %d, want 1 after teardown", starter.beginCount())
 	}
 }
 
