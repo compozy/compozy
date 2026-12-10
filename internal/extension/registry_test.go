@@ -178,6 +178,36 @@ func TestRegistryConditionalDisableFencesOlderLifecycle(t *testing.T) {
 			t.Fatal("DisableIfLifecycleToken(replacement) disabled = false, want true")
 		}
 	})
+
+	t.Run("Should isolate a failed profile from the default runtime", func(t *testing.T) {
+		env := newRegistryTestEnv(t)
+		dir, manifest, checksum := createRegistryTestExtension(t, "profile-crash", registryManifestOptions{})
+		if err := env.registry.Install(manifest, dir, checksum); err != nil {
+			t.Fatal(err)
+		}
+		info, err := env.registry.Get(manifest.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		profile := insertActiveRegistryProfile(t, env, "crashed")
+		stale, err := env.registry.DisableProfileIfLifecycleToken(manifest.Name, profile, "stale")
+		if err != nil || stale {
+			t.Fatalf("stale profile runtime changed registry: %v, %v", stale, err)
+		}
+		disabled, err := env.registry.DisableProfileIfLifecycleToken(manifest.Name, profile, info.lifecycleToken)
+		if err != nil || !disabled {
+			t.Fatalf("failed to persist profile crash: %v, %v", disabled, err)
+		}
+		enabled, err := env.registry.IsEnabledForProfile(manifest.Name, profile)
+		if err != nil || enabled {
+			t.Fatalf("crashed profile is still enabled: %v, %v", enabled, err)
+		}
+		base, err := env.registry.Get(manifest.Name)
+		if err != nil || !base.Enabled || base.lifecycleToken != info.lifecycleToken {
+			t.Fatalf("profile crash changed the default runtime: %+v, %v", base, err)
+		}
+	})
+
 }
 
 // Invariant: format and recorded ingestion diagnostics round-trip on the row

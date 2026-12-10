@@ -89,7 +89,6 @@ func validateAdd(in addInput) error {
 	if strings.TrimSpace(in.Brief) == "" {
 		return invalid("brief", "provide an assignment brief")
 	}
-	const maxBrief = 128 * 1024
 	if len(in.Brief) > maxBrief {
 		return tooLarge("brief", "bytes", maxBrief, len(in.Brief))
 	}
@@ -102,15 +101,18 @@ func validateAdd(in addInput) error {
 	return nil
 }
 
+const maxBrief = 128 * 1024
+
 func checkCapacity(ctx context.Context, tx *sql.Tx, a actor) (int, error) {
 	var state string
-	var epoch, limit, live, adding int
+	var epoch, limit, live, adding, lifetime int
 	var helpers bool
 	err := tx.QueryRowContext(ctx, `SELECT s.state, s.epoch, s.limit_live_members, s.helpers_enabled,
 		COUNT(*) FILTER (WHERE m.kind <> 'lead' AND m.state = 'live'),
-		COUNT(*) FILTER (WHERE m.kind <> 'lead' AND m.state = 'adding')
+		COUNT(*) FILTER (WHERE m.kind <> 'lead' AND m.state = 'adding'),
+		COUNT(*) FILTER (WHERE m.kind <> 'lead')
 		FROM swarms s JOIN members m ON m.swarm_id = s.id WHERE s.id = ? GROUP BY s.id`, a.swarmID).
-		Scan(&state, &epoch, &limit, &helpers, &live, &adding)
+		Scan(&state, &epoch, &limit, &helpers, &live, &adding, &lifetime)
 	if err != nil {
 		return 0, err
 	}
@@ -123,6 +125,9 @@ func checkCapacity(ctx context.Context, tx *sql.Tx, a actor) (int, error) {
 	if live+adding >= limit {
 		return 0, failure("limit_live_members", "The swarm has no free member slots.",
 			details{fieldLimit: limit, "live": live, "adding": adding})
+	}
+	if lifetime >= maxLifetimeMembers {
+		return 0, failure("limit_lifetime_members", "The swarm reached its lifetime member limit.", details{fieldLimit: maxLifetimeMembers})
 	}
 	return epoch, nil
 }

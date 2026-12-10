@@ -39,18 +39,21 @@ func (p *provider) reconcileWorkspace(
 	if len(frames) > 0 && frames[0] != nil && frames[0].Annotation.Namespace == Name {
 		id = frames[0].Annotation.Key
 	}
+	var result error
+	if id == "" {
+		result = sweepFinishedSwarms(ctx, db, now)
+	}
 	swarms, err := loadSwarmChecks(ctx, db, id)
 	if err != nil {
-		return err
+		return errors.Join(result, err)
 	}
 	catalog, err := annotatedSessions(ctx, c, id)
 	if err != nil {
-		return err
+		return errors.Join(result, err)
 	}
 	for _, frame := range frames {
 		observePushedStop(catalog, frame)
 	}
-	var result error
 	for _, s := range swarms {
 		result = errors.Join(result, p.reconcileSwarm(ctx, c, s, catalog, now))
 		if ctx.Err() != nil {
@@ -83,12 +86,12 @@ func (p *provider) reconcileSwarm(
 	usage, usageErr := readSwarmUsage(ctx, c, s.id)
 	lead := catalog[s.lead]
 	stateErr := reconcileSwarmState(ctx, c, &s, lead, usage, usageErr)
-	if s.summary != nil {
-		_, err := finishSwarm(ctx, c, s.id, *s.summary)
-		return errors.Join(stateErr, err)
-	}
 	if stateErr != nil || s.state == stateFinished {
 		return stateErr
+	}
+	if s.summary != nil {
+		_, err := finishSwarm(ctx, c, s.id, *s.summary)
+		return err
 	}
 	var fenceErr error
 	if s.state == statePaused {
@@ -201,8 +204,8 @@ func (p *provider) reconcileOpenRoster(
 		}
 		result = errors.Join(result, reconcileMember(ctx, c, s.id, m, row))
 	}
-	wakeErr := errors.Join(recoverAbandonedWakes(ctx, c, s.id), refreshWakeStatuses(ctx, c, s.id, ""))
-	return errors.Join(result, wakeErr, reconcileNotices(ctx, c, s.id, now))
+	wakeErr := errors.Join(recoverAbandonedWakes(ctx, c, s.id, catalog), refreshWakeStatuses(ctx, c, s.id, ""))
+	return errors.Join(result, wakeErr, reconcileNotices(ctx, c, s.id, now, !catalog[s.lead].Later))
 }
 
 func reconcileMember(
@@ -384,22 +387,21 @@ func (p *provider) clearOrphanLead(ctx context.Context, c call, row contracts.An
 }
 
 func retireOrphan(ctx context.Context, c call, row, parent contracts.AnnotatedSessionSummary) error {
-	var exists bool
+	var exists, swarmExists bool
 	err := c.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM members WHERE swarm_id = ?
-		AND ((session_id = ? AND (state <> 'add_failed' OR retire_step >= ?)) OR (name = ? AND state = 'adding')))`,
-		row.Annotation.Key, row.ID, retireArchived, row.Annotation.Name).Scan(&exists)
-	if err != nil || exists {
+		AND ((session_id = ? AND (state <> 'add_failed' OR retire_step >= ?)) OR (name = ? AND state = 'adding'))),
+		EXISTS (SELECT 1 FROM swarms WHERE id = ?)`, row.Annotation.Key, row.ID, retireArchived,
+		row.Annotation.Name, row.Annotation.Key).Scan(&exists, &swarmExists)
+	if err != nil || exists || row.Archived && !swarmExists {
 		return err
 	}
 	if !row.Archived {
-		for _, method := range []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsStop, sdk.HostAPIMethodSessionsArchive} {
-			var reply struct{}
-			if err := c.host.Request(ctx, method, target(c, row.ID), &reply); err != nil {
-				if isMissingWakeSession(err) {
-					break
-				}
-				return err
-			}
+		var reply struct{}
+		if err := c.host.Request(ctx, sdk.HostAPIMethodSessionsStop, target(c, row.ID), &reply); err != nil && !isMissingWakeSession(err) {
+			return err
+		}
+		if err := archiveMemberSession(ctx, c, row.ID); err != nil && !isMissingWakeSession(err) {
+			return err
 		}
 	}
 	if parent.ID != "" && row.WorktreeID != "" && row.WorktreeID != parent.WorktreeID {

@@ -66,8 +66,9 @@
                     "handler": "add",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
+                "concurrency_safe": false,
                 "description": "Add a member or helper with a public brief and working copy, then admit its first prompt.",
+                "destructive": false,
                 "handler": "add",
                 "input_schema": {
                     "type": "object",
@@ -84,6 +85,7 @@
                         },
                         "brief": {
                             "type": "string",
+                            "maxLength": 131072,
                             "description": "Self-contained assignment instructions, up to 131,072 bytes. Swarm posts this brief publicly on the feed and sends it as the member's first prompt."
                         },
                         "group": {
@@ -111,6 +113,16 @@
                                 },
                                 "reasoning_effort": {
                                     "type": "string",
+                                    "enum": [
+                                        "none",
+                                        "minimal",
+                                        "low",
+                                        "medium",
+                                        "high",
+                                        "xhigh",
+                                        "max",
+                                        "ultra"
+                                    ],
                                     "description": "Optional reasoning effort level supported by the provider and model."
                                 }
                             }
@@ -134,8 +146,9 @@
                     "handler": "done",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
+                "concurrency_safe": false,
                 "description": "Report a finished assignment with working copy branch stats and wake the lead. End your turn after you call this tool.",
+                "destructive": false,
                 "handler": "done",
                 "input_schema": {
                     "type": "object",
@@ -144,6 +157,7 @@
                     "properties": {
                         "summary": {
                             "type": "string",
+                            "maxLength": 32768,
                             "description": "Concise completion report, up to 32,768 bytes, with outcome, changed paths, key signatures, commits, and check results."
                         },
                         "request_id": {
@@ -187,8 +201,9 @@
                     "handler": "finish",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
+                "concurrency_safe": false,
                 "description": "Close the swarm, retire remaining members, record the final summary, and leave the feed read-only.",
+                "destructive": true,
                 "handler": "finish",
                 "input_schema": {
                     "type": "object",
@@ -201,12 +216,13 @@
                         },
                         "summary": {
                             "type": "string",
+                            "maxLength": 32768,
                             "description": "Final summary recorded in the feed and panel, up to 32,768 bytes."
                         }
                     }
                 },
                 "read_only": false,
-                "risk": "mutating",
+                "risk": "destructive",
                 "visibility": "model"
             },
             "limits": {
@@ -214,8 +230,9 @@
                     "handler": "limits",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
+                "concurrency_safe": false,
                 "description": "Read or change live-member, token-spend, or helper limits for this open or paused swarm.",
+                "destructive": false,
                 "handler": "limits",
                 "input_schema": {
                     "type": "object",
@@ -227,11 +244,14 @@
                         },
                         "live_members": {
                             "type": "integer",
+                            "minimum": 1,
+                            "maximum": 64,
                             "description": "New maximum live and adding members for this swarm, from 1 to 64 and at least the current occupied count."
                         },
                         "spend_tokens": {
                             "type": ["integer", "null"],
-                            "description": "New total-token cap for this swarm as a positive integer, or null to clear the cap. Swarm pauses when known usage reaches this cap."
+                            "minimum": 1,
+                            "description": "New token cap for this swarm as a positive integer, or null to clear the cap. Swarm pauses when known usage reaches this cap."
                         },
                         "helpers": {
                             "type": "boolean",
@@ -250,6 +270,7 @@
                 },
                 "concurrency_safe": true,
                 "description": "List swarms in the current workspace and profile, newest first.",
+                "destructive": false,
                 "handler": "list",
                 "input_schema": {
                     "type": "object",
@@ -263,6 +284,16 @@
                         "swarm_id": {
                             "type": "string",
                             "description": "Optional swarm ID to return one specific swarm."
+                        },
+                        "limit": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100,
+                            "description": "Number of swarms per page. Defaults to 50."
+                        },
+                        "cursor": {
+                            "type": "string",
+                            "description": "Pass next_cursor from the previous page."
                         }
                     }
                 },
@@ -277,6 +308,7 @@
                 },
                 "concurrency_safe": true,
                 "description": "Read the Swarm panel data tree for a lead or member session.",
+                "destructive": false,
                 "handler": "panel_read",
                 "input_schema": {
                     "type": "object",
@@ -317,8 +349,9 @@
                     "handler": "pause",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
+                "concurrency_safe": false,
                 "description": "Pause the swarm, hold new and queued swarm wakes, and let running turns finish.",
+                "destructive": false,
                 "handler": "pause",
                 "input_schema": {
                     "type": "object",
@@ -339,8 +372,9 @@
                     "handler": "plan",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
+                "concurrency_safe": false,
                 "description": "Set the title, objective line, or assignment groups of your open swarm.",
+                "destructive": false,
                 "handler": "plan",
                 "input_schema": {
                     "type": "object",
@@ -356,6 +390,7 @@
                         },
                         "groups": {
                             "type": "array",
+                            "maxItems": 8,
                             "description": "Optional replacement list of up to 8 assignment groups. Omitting a prior group clears that group from its members.",
                             "items": {
                                 "type": "object",
@@ -384,15 +419,18 @@
                     "handler": "post",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
+                "concurrency_safe": false,
                 "description": "Post a numbered message to the feed and wake each addressed member or group.",
+                "destructive": false,
                 "handler": "post",
                 "input_schema": {
                     "type": "object",
+                    "additionalProperties": false,
                     "required": ["text"],
                     "properties": {
                         "text": {
                             "type": "string",
+                            "maxLength": 32768,
                             "description": "Message body, up to 32,768 bytes. Use @name, @group, or @all (lead or operator only) to wake targets. Use @operator to flag the message for the operator. It wakes no session. Use #seq to cite earlier messages."
                         },
                         "kind": {
@@ -445,8 +483,9 @@
                     "handler": "read",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
+                "concurrency_safe": false,
                 "description": "Read feed messages oldest first. Call without arguments to read unread messages and advance your participant cursor.",
+                "destructive": false,
                 "handler": "read",
                 "input_schema": {
                     "type": "object",
@@ -460,6 +499,7 @@
                         "limit": {
                             "type": "integer",
                             "minimum": 1,
+                            "maximum": 100,
                             "description": "Maximum messages to return in one page. Defaults to 20, caps at 100, and may return fewer to stay under 256 KiB."
                         },
                         "author": {
@@ -498,8 +538,9 @@
                     "handler": "resume",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
+                "concurrency_safe": false,
                 "description": "Reopen a paused swarm and deliver its held wakes.",
+                "destructive": false,
                 "handler": "resume",
                 "input_schema": {
                     "type": "object",
@@ -520,8 +561,9 @@
                     "handler": "retire",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
+                "concurrency_safe": false,
                 "description": "Permanently stop and archive a member and its helpers. Remove its own working copy only when clean and merged into the landing checkout.",
+                "destructive": true,
                 "handler": "retire",
                 "input_schema": {
                     "type": "object",
@@ -538,12 +580,13 @@
                         },
                         "reason": {
                             "type": "string",
+                            "maxLength": 32768,
                             "description": "Optional short retirement reason recorded as a system message in the feed, up to 32,768 bytes."
                         }
                     }
                 },
                 "read_only": false,
-                "risk": "mutating",
+                "risk": "destructive",
                 "visibility": "model"
             },
             "set_runtime": {
@@ -551,8 +594,9 @@
                     "handler": "set_runtime",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
+                "concurrency_safe": false,
                 "description": "Save a new runtime for a live member's next turn without retiring it.",
+                "destructive": false,
                 "handler": "set_runtime",
                 "input_schema": {
                     "type": "object",
@@ -583,6 +627,16 @@
                                 },
                                 "reasoning_effort": {
                                     "type": "string",
+                                    "enum": [
+                                        "none",
+                                        "minimal",
+                                        "low",
+                                        "medium",
+                                        "high",
+                                        "xhigh",
+                                        "max",
+                                        "ultra"
+                                    ],
                                     "description": "Optional reasoning effort level supported by the provider and model."
                                 }
                             }
@@ -598,8 +652,9 @@
                     "handler": "settings",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
+                "concurrency_safe": false,
                 "description": "Operator only. Read or change defaults for future swarms in this workspace and profile.",
+                "destructive": false,
                 "handler": "settings",
                 "input_schema": {
                     "type": "object",
@@ -616,11 +671,14 @@
                             "properties": {
                                 "default_live_members": {
                                     "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 64,
                                     "description": "Default maximum live and adding members per swarm, from 1 to 64."
                                 },
                                 "default_spend_tokens": {
                                     "type": ["integer", "null"],
-                                    "description": "Optional default total-token cap per swarm as a positive integer, or null to clear the cap."
+                                    "minimum": 1,
+                                    "description": "Optional default token cap per swarm. Unset by default. Pass null to clear the cap."
                                 },
                                 "helpers": {
                                     "type": "boolean",
@@ -628,7 +686,15 @@
                                 },
                                 "stall_minutes": {
                                     "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 60,
                                     "description": "Quiet minutes before the lead receives a stall notice and a second interval marks status stalled, from 1 to 60."
+                                },
+                                "finished_retention_days": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 3650,
+                                    "description": "Days to keep finished swarms. Defaults to 30. Use 0 to disable expiry."
                                 }
                             }
                         }
@@ -643,8 +709,9 @@
                     "handler": "start",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
+                "concurrency_safe": false,
                 "description": "Start a swarm from your session, or return the open or paused swarm your session already leads.",
+                "destructive": false,
                 "handler": "start",
                 "input_schema": {
                     "type": "object",
@@ -653,6 +720,7 @@
                     "properties": {
                         "objective": {
                             "type": "string",
+                            "maxLength": 8192,
                             "description": "Operator objective for the swarm, up to 8,192 bytes. Preserve the operator's wording."
                         },
                         "title": {
@@ -676,6 +744,7 @@
                 },
                 "concurrency_safe": true,
                 "description": "Read the swarm roster, member activity, assignment progress, wake counts, token usage, kept working copies, and limits.",
+                "destructive": false,
                 "handler": "status",
                 "input_schema": {
                     "type": "object",
@@ -696,8 +765,9 @@
                     "handler": "stop",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
+                "concurrency_safe": false,
                 "description": "Pause the swarm, hold wakes, and stop all running member turns.",
+                "destructive": true,
                 "handler": "stop",
                 "input_schema": {
                     "type": "object",
@@ -710,7 +780,7 @@
                     }
                 },
                 "read_only": false,
-                "risk": "mutating",
+                "risk": "destructive",
                 "visibility": "model"
             },
             "stop_member": {
@@ -718,8 +788,9 @@
                     "handler": "stop_member",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
+                "concurrency_safe": false,
                 "description": "Stop one live member's current turn while keeping it in the swarm.",
+                "destructive": false,
                 "handler": "stop_member",
                 "input_schema": {
                     "type": "object",

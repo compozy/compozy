@@ -17,11 +17,12 @@ import (
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/pressly/goose/v3"
-	_ "modernc.org/sqlite" // Register the SQLite driver for database/sql.
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const (
-	schemaHead   = 8
+	schemaHead   = 10
 	databaseName = "swarm.db"
 )
 
@@ -177,13 +178,13 @@ func inspectStore(ctx context.Context, path string) (readOnly bool, err error) {
 	if err := db.QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'schema_version'
 	)`).Scan(&versionTable); err != nil {
-		return false, fmt.Errorf("read swarm schema: %w", err)
+		return inspectStoreError(ctx, path, fmt.Errorf("read swarm schema: %w", err))
 	}
 	if versionTable {
 		var version int
 		err := db.QueryRowContext(ctx, "SELECT COALESCE(MAX(version_id), 0) FROM schema_version").Scan(&version)
 		if err != nil {
-			return false, fmt.Errorf("read swarm schema version: %w", err)
+			return inspectStoreError(ctx, path, fmt.Errorf("read swarm schema version: %w", err))
 		}
 		if version > schemaHead {
 			return false, fmt.Errorf("%w: found %d, supported %d", errSchemaAhead, version, schemaHead)
@@ -191,12 +192,23 @@ func inspectStore(ctx context.Context, path string) (readOnly bool, err error) {
 	}
 	var integrity string
 	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity); err != nil {
-		return false, fmt.Errorf("check swarm database integrity: %w", err)
+		return inspectStoreError(ctx, path, fmt.Errorf("check swarm database integrity: %w", err))
 	}
 	if integrity != "ok" {
 		slog.WarnContext(ctx, "Swarm database opened read-only after integrity check failure", "path", path)
 	}
 	return integrity != "ok", nil
+}
+
+func inspectStoreError(ctx context.Context, path string, err error) (bool, error) {
+	if cause, ok := errors.AsType[*sqlite.Error](err); ok {
+		switch cause.Code() & 0xff {
+		case sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB:
+			slog.WarnContext(ctx, "Swarm database opened read-only after integrity check failure", "path", path, "error", err)
+			return true, nil
+		}
+	}
+	return false, err
 }
 
 func migrateStore(ctx context.Context, db *sql.DB) error {

@@ -213,9 +213,13 @@ type stopResult struct {
 	State    string   `json:"state"`
 	Stopped  []string `json:"stopped"`
 	Warnings []string `json:"warnings,omitempty"`
+	ReadOnly bool     `json:"read_only,omitempty"`
 }
 
 func stop(ctx context.Context, c call, in controlInput) (stopResult, error) {
+	if c.db.readOnly {
+		return stopReadOnlySwarm(ctx, c, in)
+	}
 	a, err := controlActor(ctx, c, in, false)
 	if err != nil {
 		return stopResult{}, err
@@ -243,7 +247,7 @@ func prepareSwarmStop(ctx context.Context, db *swarmStore, id string) ([]lifecyc
 	if err := recordSwarmPause(ctx, db, id, "stop", nil); err != nil {
 		return nil, err
 	}
-	return lifecycleMembers(ctx, db, id, "", stateAdding)
+	return lifecycleMembers(ctx, db, id, "", stateAdding, stateRetiring)
 }
 
 func stopWorkingMembers(ctx context.Context, c call, id string, members []lifecycleMember) (stopResult, error) {
@@ -255,6 +259,12 @@ func stopWorkingMembers(ctx context.Context, c call, id string, members []lifecy
 	if err != nil {
 		return result, err
 	}
+	return stopCatalogMembers(ctx, c, result, members, catalog)
+}
+
+func stopCatalogMembers(ctx context.Context, c call, result stopResult, members []lifecycleMember,
+	catalog map[string]contracts.AnnotatedSessionSummary,
+) (stopResult, error) {
 	var available []lifecycleMember
 	for _, m := range members {
 		if m.sessionID == "" {
@@ -391,7 +401,7 @@ func finishSwarm(ctx context.Context, c call, id, summary string) (finishResult,
 		return finishResult{}, err
 	}
 	fenceErr := takeBackQueuedWakes(ctx, c, id)
-	members, err := lifecycleMembers(ctx, c.db, id, "", stateRetiring)
+	members, err := lifecycleMembers(ctx, c.db, id, "", stateRetiring, stateRetiring)
 	if err != nil {
 		return finishResult{}, err
 	}

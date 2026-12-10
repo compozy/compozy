@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
@@ -99,12 +100,15 @@ func (h *HostAPIHandler) handleSessionsArchiveState(
 	raw json.RawMessage,
 	archived bool,
 ) (any, error) {
-	var params hostAPISessionTargetParams
+	var params extensioncontract.SessionArchiveParams
 	if err := decodeHostAPIParams(raw, &params); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(params.SessionID) == "" {
 		return nil, invalidParamsRPCError(errors.New("session_id is required"))
+	}
+	if params.Processes != "" && (!archived || params.Processes != "keep" && params.Processes != "terminate") {
+		return nil, invalidParamsRPCError(errors.New("processes must be keep or terminate when archiving"))
 	}
 	info, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID)
 	if err != nil {
@@ -114,7 +118,9 @@ func (h *HostAPIHandler) handleSessionsArchiveState(
 	if !ok {
 		return nil, errors.New("extension: session archive manager is not configured")
 	}
-	if archived {
+	if archived && params.Processes == "terminate" {
+		info, err = h.archiveAndTerminateProcesses(ctx, manager, info)
+	} else if archived {
 		info, err = manager.Archive(ctx, info.WorkspaceID, info.ID)
 	} else {
 		info, err = manager.Unarchive(ctx, info.WorkspaceID, info.ID)

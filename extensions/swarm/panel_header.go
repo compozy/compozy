@@ -61,6 +61,8 @@ func panelHeader(r statusResult, count int, history []contracts.PanelFilter) con
 
 func panelSwarmState(r statusResult) *contracts.PanelState {
 	switch {
+	case r.ReadOnly:
+		return &contracts.PanelState{Word: "Read-only", Tone: "attention"}
 	case r.State == stateFinished:
 		return &contracts.PanelState{Word: panelLabelFinished, Tone: "success"}
 	case r.State == statePaused:
@@ -135,7 +137,17 @@ func wakeDeliveryLabel(count int) string {
 }
 
 func withPanelControls(header *contracts.PanelBlock, r statusResult) {
+	if r.ReadOnly {
+		header.Subtitle = readOnlySwarmNotice
+		if r.SwarmID != "" && r.State != stateFinished {
+			header.Menu = []contracts.PanelAction{stopPanelAction(r)}
+		}
+		return
+	}
 	if r.finalSummary != "" {
+		stop := stopPanelAction(r)
+		stop.Label = "Stop sessions"
+		header.Menu = []contracts.PanelAction{stop}
 		return
 	}
 	toggle := "pause"

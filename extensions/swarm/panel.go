@@ -14,14 +14,20 @@ import (
 	"github.com/compozy/compozy/sdk/go/panel"
 )
 
-const overviewTab = "overview"
+const (
+	overviewTab          = "overview"
+	panelHistoryPageSize = 24
+	panelHistoryOlder    = "history:older"
+	panelHistoryNewer    = "history:newer"
+)
 
 type panelReadInput struct {
 	sdk.PanelReadRequest
-	SwarmID   string `json:"swarm_id,omitempty"`
-	messages  panelMessageQuery
-	member    string
-	selection swarmPanelSelection
+	SwarmID       string `json:"swarm_id,omitempty"`
+	messages      panelMessageQuery
+	member        string
+	selection     swarmPanelSelection
+	historyOffset int
 }
 
 func swarmPanelManifest() contracts.SessionPanelManifest {
@@ -41,6 +47,10 @@ func panelRead(ctx context.Context, c call, input panelReadInput) (contracts.Pan
 	if input.After < 0 || input.Limit < 0 || input.Limit > panelFeedLimit {
 		return contracts.PanelSourceResult{}, invalid("range", "use a nonnegative cursor and a limit up to 200")
 	}
+	if c.db.readOnly {
+		id, _ := selectPanelSwarm(ctx, c.db, input.SessionID, input.SwarmID)
+		return contracts.PanelSourceResult{Tree: new(readOnlyPanel(id))}, nil
+	}
 	if err := authorizePanelRead(ctx, c, &input); err != nil {
 		return contracts.PanelSourceResult{}, err
 	}
@@ -49,6 +59,11 @@ func panelRead(ctx context.Context, c call, input panelReadInput) (contracts.Pan
 	}
 	tree, page, err := newPanelRefresh().render(ctx, c, input, panelReadTreeBudget)
 	return contracts.PanelSourceResult{Tree: &tree, More: page.more && messagesBlock(tree) != nil}, err
+}
+
+func readOnlyPanel(id string) contracts.Panel {
+	state := readOnlySwarmStatus(id)
+	return panel.New(panelHeader(state, 0, nil), panel.Text(contracts.PanelBlock{Text: readOnlySwarmNotice}))
 }
 
 func authorizePanelRead(ctx context.Context, c call, in *panelReadInput) error {
@@ -85,7 +100,7 @@ func renderSwarmPanel(ctx context.Context, c call, in panelReadInput) (contracts
 func (refresh *panelRefresh) render(
 	ctx context.Context, c call, in panelReadInput, byteBudget int,
 ) (contracts.Panel, panelMessagePage, error) {
-	source, history, err := refresh.base(ctx, c, in.SessionID, in.SwarmID)
+	source, history, err := refresh.base(ctx, c, in.SessionID, in.SwarmID, in.historyOffset)
 	if err != nil {
 		return contracts.Panel{}, panelMessagePage{}, err
 	}
@@ -158,15 +173,23 @@ func selectPanelSwarm(ctx context.Context, db *swarmStore, sessionID, requested 
 	return id, err
 }
 
-func panelHistory(ctx context.Context, db *swarmStore, sessionID string) (options []contracts.PanelFilter, err error) {
+func panelHistory(ctx context.Context, db *swarmStore, sessionID string, offset int) (options []contracts.PanelFilter, err error) {
 	rows, err := db.QueryContext(ctx, `SELECT id, title, COALESCE(finished_at, '') FROM swarms
 		WHERE lead_session_id = ? AND state <> 'starting'
-		ORDER BY state = 'finished', created_at DESC, rowid DESC`, sessionID)
+		ORDER BY state = 'finished', created_at DESC, rowid DESC LIMIT ? OFFSET ?`, sessionID, panelHistoryPageSize+1, offset)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
+	if offset > 0 {
+		options = append(options, contracts.PanelFilter{ID: panelHistoryNewer, Label: "Newer swarms"})
+	}
+	var count int
 	for rows.Next() {
+		if count == panelHistoryPageSize {
+			options = append(options, contracts.PanelFilter{ID: panelHistoryOlder, Label: "Older swarms"})
+			break
+		}
 		var option contracts.PanelFilter
 		var finished string
 		if err := rows.Scan(&option.ID, &option.Label, &finished); err != nil {
@@ -176,6 +199,7 @@ func panelHistory(ctx context.Context, db *swarmStore, sessionID string) (option
 			option.Label += " · " + finished[:len("2006-01-02")]
 		}
 		options = append(options, option)
+		count++
 	}
 	if len(options) < 2 {
 		options = nil

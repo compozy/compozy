@@ -164,6 +164,12 @@ type SessionAnnotationPending struct {
 	Approvals int `json:"approvals"`
 }
 
+type SessionArchiveParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	SessionID   string `json:"session_id"`
+	Processes   string `json:"processes,omitempty"`
+}
+
 type SessionAttentionChangedPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -190,8 +196,3 @@ type SessionAttentionChangedPayload struct {
 }
 
 type SessionAttentionObservationPatch struct{}
-
-type SessionChangePending struct {
-	Questions int `json:"questions"`
-	Approvals int `json:"approvals"`
-}

@@ -83,7 +83,11 @@ func (h *HostAPIHandler) handleSessionsInputsCancel(ctx context.Context, raw jso
 	if err := validateHostAPISessionInputTarget(params.WorkspaceID, params.SessionID, params.QueueEntryID); err != nil {
 		return nil, err
 	}
-	if _, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID); err != nil {
+	info, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireHostAPIPromptProfile(ctx, info); err != nil {
 		return nil, err
 	}
 	manager, err := h.pendingInputManager()

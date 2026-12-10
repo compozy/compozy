@@ -4128,6 +4128,12 @@ export interface Run {
   metadata?: Record<string, JSONValue>;
 }
 
+export interface SessionArchiveParams {
+  workspace_id: string;
+  session_id: string;
+  processes?: string;
+}
+
 export interface SessionAttentionChangedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
@@ -5071,6 +5077,7 @@ export interface AnnotatedSessionSummary {
   annotation: SessionAnnotationPayload;
   activity: string;
   archived: boolean;
+  later?: boolean;
   released: boolean;
   pending: SessionAnnotationPending;
   created_by_extension?: boolean;
@@ -6934,7 +6941,7 @@ export interface HostAPIMethodMap {
     result: EmptyResult;
   };
   "sessions/archive": {
-    params: SessionTargetParams;
+    params: SessionArchiveParams;
     result: SessionStatus;
   };
   "sessions/unarchive": {

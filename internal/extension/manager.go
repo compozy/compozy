@@ -222,24 +222,25 @@ type Manager struct {
 	lifecycleMu    sync.Mutex
 	mu             sync.RWMutex
 
-	registry           *Registry
-	capChecker         *CapabilityChecker
-	lifecycleEventSink LifecycleEventSink
-	sourceSessions     resources.SourceSessionManager
-	workspaceResolver  workspacepkg.RuntimeResolver
-	homePaths          compozyconfig.HomePaths
-	processRegistry    *toolruntime.Registry
-	logger             *slog.Logger
-	now                func() time.Time
-	getenv             func(string) string
-	compozyExecutable  func() (string, error)
-	secretResolver     SecretRefResolver
-	envBindings        EnvBindingStore
-	inputRows          InputRowReader
-	profileNames       ProfileNameResolver
-	launch             processLauncher
-	toolCallTracker    ExtensionToolCallTracker
-	hostMethods        map[string]subprocess.HandlerFunc
+	registry               *Registry
+	capChecker             *CapabilityChecker
+	lifecycleEventSink     LifecycleEventSink
+	sourceSessions         resources.SourceSessionManager
+	workspaceResolver      workspacepkg.RuntimeResolver
+	homePaths              compozyconfig.HomePaths
+	processRegistry        *toolruntime.Registry
+	logger                 *slog.Logger
+	now                    func() time.Time
+	getenv                 func(string) string
+	compozyExecutable      func() (string, error)
+	secretResolver         SecretRefResolver
+	envBindings            EnvBindingStore
+	inputRows              InputRowReader
+	profileNames           ProfileNameResolver
+	startupProfileRuntimes func(context.Context) ([]InstanceKey, error)
+	launch                 processLauncher
+	toolCallTracker        ExtensionToolCallTracker
+	hostMethods            map[string]subprocess.HandlerFunc
 
 	protocolVersion           string
 	supportedProtocolVersions []string

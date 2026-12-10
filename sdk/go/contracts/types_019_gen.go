@@ -4,6 +4,11 @@ package contracts
 
 import "time"
 
+type SessionChangePending struct {
+	Questions int `json:"questions"`
+	Approvals int `json:"approvals"`
+}
+
 type SessionChangedNotification struct {
 	SessionID         string                   `json:"session_id"`
 	WorkspaceID       string                   `json:"workspace_id,omitempty"`
@@ -237,8 +242,4 @@ type SessionInputReplaceParams struct {
 	Text           string `json:"text"`
 	MessageID      string `json:"message_id"`
 	IdempotencyKey string `json:"idempotency_key"`
-}
-
-type SessionInputResult struct {
-	Input SessionInput `json:"input"`
 }

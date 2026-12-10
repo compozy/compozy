@@ -34,6 +34,7 @@ import (
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/runtimemcp"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sessionprocess"
 	skillspkg "github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -1029,6 +1030,87 @@ func TestHostAPIHandlerSessionsArchiveRoundTrip(t *testing.T) {
 			t.Fatalf("sessions/unarchive result = %#v, want archive marker cleared", restored)
 		}
 	})
+
+	t.Run("Should terminate archived session processes within the owning profile and workspace", func(t *testing.T) {
+		t.Parallel()
+		env := newHostAPITestEnv(t)
+		env.grant("ext-archive", []string{"sessions/archive"}, []string{"session.write"})
+		sess := env.createSession(t)
+		if err := env.sessions.Stop(t.Context(), sess.ID); err != nil {
+			t.Fatal(err)
+		}
+		terminations := 0
+		env.handler.archiveProcesses = hostAPIArchiveProcessFixture{terminate: func(
+			id string, scope sessionprocess.Scope, allowed func(sessionprocess.Owner) bool,
+		) {
+			terminations++
+			owner := sessionprocess.Owner{SessionID: sess.ID, WorkspaceID: env.workspaceID, ProfileID: store.DefaultProfileID}
+			foreignProfile, foreignWorkspace := owner, owner
+			foreignProfile.ProfileID = "other"
+			foreignWorkspace.WorkspaceID = "other"
+			if id != sess.ID || scope != sessionprocess.AllIncludingTools ||
+				!allowed(owner) || allowed(foreignProfile) || allowed(foreignWorkspace) {
+				t.Fatalf("unexpected process cleanup scope: id=%q, scope=%v", id, scope)
+			}
+		}}
+		input := map[string]string{"workspace_id": env.workspaceID, "session_id": sess.ID}
+		if _, err := env.call(t, "ext-archive", "sessions/archive", input); err != nil || terminations != 0 {
+			t.Fatalf("legacy archive ran cleanup: calls=%d, error=%v", terminations, err)
+		}
+		input["processes"] = "terminate"
+		for range 2 {
+			result, err := env.call(t, "ext-archive", "sessions/archive", input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var archived hostAPISessionStatus
+			decodeResult(t, result, &archived)
+			if archived.ArchivedAt == nil {
+				t.Fatal("cleanup lost the archived state")
+			}
+		}
+		if terminations != 2 {
+			t.Fatalf("retry must finish process cleanup even if the session is already archived: %d calls", terminations)
+		}
+	})
+
+	t.Run("Should publish stable session conflict codes", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			err  error
+			code string
+		}{
+			{session.ErrSessionArchived, "session_archived"},
+			{session.ErrSessionInLater, "session_in_later"},
+			{session.ErrSessionNotActive, "session_not_active"},
+			{session.ErrSessionArchiveRequiresStopped, "session_archive_requires_stopped"},
+			{store.ErrSessionPromptIdempotencyConflict, "session_prompt_idempotency_conflict"},
+		} {
+			err := normalizeHostAPIRPCError("sessions/archive", tc.err)
+			rpc, ok := errors.AsType[*subprocess.RPCError](err)
+			var data map[string]any
+			if !ok || json.Unmarshal(rpc.Data, &data) != nil || data["code"] != tc.code {
+				t.Errorf("%v normalized to %v with data %v, want %q", tc.err, err, data, tc.code)
+			}
+		}
+	})
+
+}
+
+type hostAPIArchiveProcessFixture struct {
+	terminate func(string, sessionprocess.Scope, func(sessionprocess.Owner) bool)
+}
+
+func (f hostAPIArchiveProcessFixture) Refresh(context.Context) (sessionprocess.Snapshot, error) {
+	return sessionprocess.Snapshot{Supported: true}, nil
+}
+
+func (f hostAPIArchiveProcessFixture) Terminate(
+	_ context.Context, id string, _ []sessionprocess.Identity, scope sessionprocess.Scope,
+	allowed func(sessionprocess.Owner) bool,
+) ([]sessionprocess.Result, error) {
+	f.terminate(id, scope, allowed)
+	return []sessionprocess.Result{{Outcome: "terminated"}}, nil
 }
 
 func TestHostAPIHandlerSessionsStatusReturnsAuthorizedState(t *testing.T) {

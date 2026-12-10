@@ -22,6 +22,8 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should group members by urgency and nest helpers in the same state", testPanelRosterUrgency)
 	t.Run("Should combine feed filters and persist the operator read cursor", testPanelMessageFilters)
 	t.Run("Should select earlier swarms as read-only history [UT-067]", testPanelHistory)
+	t.Run("Should bound feed items and find older indexed messages", testPanelBoundedFeed)
+	t.Run("Should page the lead history selector", testPanelHistoryPages)
 	t.Run("Should replay stored turns and count mentions [UT-055]", testPanelActivity)
 	t.Run("Should project capture series in time order [UT-055]", testPanelProgress)
 	t.Run("Should navigate history beyond the panel wire cap [UT-055]", testPanelHistoryWindows)
@@ -29,6 +31,47 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should keep selected and overview details within the overall byte budget", testPanelBudget)
 	t.Run("Should share source reads across views during one workspace refresh", testPanelSharedRefresh)
 	t.Run("Should send a full tree after an uncertain patch", testPanelPatchRecovery)
+}
+
+func testPanelBoundedFeed(t *testing.T) {
+	t.Parallel()
+	p, c, _ := newTestSwarm(t)
+	id := startTestSwarm(t, p, c).SwarmID
+	applySQL(t, c.db, `WITH RECURSIVE history(n) AS (VALUES(10) UNION ALL SELECT n+1 FROM history WHERE n < 2200)
+		INSERT INTO messages (swarm_id, seq, time, author_name, author_kind, kind, text)
+		SELECT ?, n, '2026-12-10T12:00:00Z', 'lead', 'lead', 'note', 'ordinary history' FROM history`, id)
+	applySQL(t, c.db, `UPDATE messages SET text = ? WHERE swarm_id = ? AND seq = 10`,
+		"unique indexed phrase "+strings.Repeat("世", 48*1024), id)
+	q := panelMessageQuery{search: "INDEXED phrase"}
+	got, err := readPanelMessages(t.Context(), c.db, id, q)
+	if err != nil || got.window.Total != 1 || len(got.items) != 1 || *got.items[0].Number != 10 ||
+		!strings.HasSuffix(got.items[0].Text, "…") {
+		t.Fatalf("bounded old search result = %v, items = %d, error = %v", got.window, len(got.items), err)
+	}
+	raw, err := json.Marshal(got.items)
+	if err != nil || len(raw) > panelFeedBytes {
+		t.Fatalf("feed items use %d bytes: %v", len(raw), err)
+	}
+}
+
+func testPanelHistoryPages(t *testing.T) {
+	t.Parallel()
+	p, c, _ := newTestSwarm(t)
+	startTestSwarm(t, p, c)
+	applySQL(t, c.db, `WITH RECURSIVE history(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM history WHERE n < ?)
+		INSERT INTO swarms (id, workspace_id, lead_session_id, objective, title, state,
+			request_id, limit_live_members, helpers_enabled, stall_minutes)
+		SELECT 'sw-past-' || n, ?, ?, 'Past objective', 'Past title', 'finished', 'past-' || n, 8, 1, 5 FROM history`,
+		panelHistoryPageSize, c.workspace, c.caller.SessionID)
+	first, err := panelHistory(t.Context(), c.db, c.caller.SessionID, 0)
+	if err != nil || len(first) != panelHistoryPageSize+1 || first[len(first)-1].ID != panelHistoryOlder {
+		t.Fatalf("first history page = %v, %v", first, err)
+	}
+	second, err := panelHistory(t.Context(), c.db, c.caller.SessionID, panelHistoryPageSize)
+	if err != nil || len(second) != 2 || second[0].ID != panelHistoryNewer ||
+		slices.ContainsFunc(first, func(item contracts.PanelFilter) bool { return item.ID == second[1].ID }) {
+		t.Fatalf("second history page = %v, %v", second, err)
+	}
 }
 
 func testPanelBudget(t *testing.T) {

@@ -63,6 +63,7 @@ func (d *Daemon) extensionManagerDeps(
 		HeartbeatStatus:   state.deps.HeartbeatStatus,
 		HeartbeatWake:     state.deps.HeartbeatWake,
 		SessionHealth:     state.deps.SessionHealth,
+		SessionProcesses:  sessionProcessService(state),
 		WakeEvents:        state.deps.WakeEvents,
 		CmdPalette:        cmdPaletteViews,
 		PanelBadge:        sessionPanelBadgeWriter(state),

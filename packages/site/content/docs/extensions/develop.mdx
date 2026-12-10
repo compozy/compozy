@@ -488,6 +488,16 @@ The Go SDK exposes `CreateChildSession`, `AnnotateSession`, and `ListAnnotatedSe
 `HostAPI`. The TypeScript equivalents are `host.sessions.createChild`,
 `host.sessions.annotate`, and `host.sessions.listAnnotated`.
 
+### Archive session processes
+
+Pass `processes: "terminate"` to `sessions/archive` to terminate process
+trees owned by a stopped session in the caller's workspace and profile.
+Omitting it or passing `"keep"` preserves the existing behavior. If cleanup
+fails after the archive commits, retry the same request to finish cleanup.
+The Go SDK accepts `contracts.SessionArchiveParams` with
+`HostAPI.Request(ctx, sdk.HostAPIMethodSessionsArchive, ...)`. TypeScript
+accepts the option as `host.sessions.archive({ workspace_id, session_id, processes: "terminate" })`.
+
 ### Paged collection results
 
 These methods return bounded envelopes, not bare arrays. Continue with the cursor from the envelope

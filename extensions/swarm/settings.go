@@ -7,13 +7,20 @@ import (
 	"errors"
 )
 
-const maxLiveMembers = 64
+const (
+	maxLiveMembers       = 64
+	maxLifetimeMembers   = 256
+	maxStallMinutes      = 60
+	defaultRetentionDays = 30
+	maxRetentionDays     = 3650
+)
 
 type settings struct {
-	LiveMembers  int    `json:"default_live_members"`
-	SpendTokens  *int64 `json:"default_spend_tokens"`
-	Helpers      bool   `json:"helpers"`
-	StallMinutes int    `json:"stall_minutes"`
+	LiveMembers           int    `json:"default_live_members"`
+	SpendTokens           *int64 `json:"default_spend_tokens"`
+	Helpers               bool   `json:"helpers"`
+	StallMinutes          int    `json:"stall_minutes"`
+	FinishedRetentionDays int    `json:"finished_retention_days"`
 }
 
 type settingsInput struct {
@@ -22,10 +29,11 @@ type settingsInput struct {
 }
 
 type settingsUpdate struct {
-	LiveMembers  *int            `json:"default_live_members,omitempty"`
-	SpendTokens  json.RawMessage `json:"default_spend_tokens,omitempty"`
-	Helpers      *bool           `json:"helpers,omitempty"`
-	StallMinutes *int            `json:"stall_minutes,omitempty"`
+	LiveMembers           *int            `json:"default_live_members,omitempty"`
+	SpendTokens           json.RawMessage `json:"default_spend_tokens,omitempty"`
+	Helpers               *bool           `json:"helpers,omitempty"`
+	StallMinutes          *int            `json:"stall_minutes,omitempty"`
+	FinishedRetentionDays *int            `json:"finished_retention_days,omitempty"`
 }
 
 type settingsResult struct {
@@ -37,7 +45,7 @@ func (s settings) limits() limits {
 }
 
 func readSettings(ctx context.Context, q rowQuery) (settings, error) {
-	value := settings{LiveMembers: 8, Helpers: true, StallMinutes: 5}
+	value := settings{LiveMembers: 8, Helpers: true, StallMinutes: 5, FinishedRetentionDays: defaultRetentionDays}
 	var raw []byte
 	err := q.QueryRowContext(ctx, "SELECT value FROM settings WHERE key = 'defaults'").Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -90,10 +98,16 @@ func (u settingsUpdate) apply(s *settings) error {
 		s.LiveMembers = *u.LiveMembers
 	}
 	if u.StallMinutes != nil {
-		if *u.StallMinutes < 1 || *u.StallMinutes > 60 {
+		if *u.StallMinutes < 1 || *u.StallMinutes > maxStallMinutes {
 			return invalid("stall_minutes", "use an integer from 1 to 60")
 		}
 		s.StallMinutes = *u.StallMinutes
+	}
+	if u.FinishedRetentionDays != nil {
+		if *u.FinishedRetentionDays < 0 || *u.FinishedRetentionDays > maxRetentionDays {
+			return invalid("finished_retention_days", "use an integer from 0 to 3650")
+		}
+		s.FinishedRetentionDays = *u.FinishedRetentionDays
 	}
 	if u.Helpers != nil {
 		s.Helpers = *u.Helpers

@@ -113,6 +113,11 @@ Consent areas cover the cataloged Host API methods:
 | `soul:read`        | `agents/soul/get`, `agents/soul/history`, `agents/soul/validate`                                                                                                                                                              |
 | `soul:write`       | `agents/soul/delete`, `agents/soul/put`, `agents/soul/rollback`, `sessions/soul/refresh`                                                                                                                                      |
 
+On `sessions/archive`, `processes: "terminate"` also terminates process trees
+owned by the stopped session in the calling profile and workspace. Omit
+`processes` or pass `"keep"` to preserve the existing archive behavior. A caller
+can retry cleanup if archive succeeded before process termination failed.
+
 `sessions:verdict` (`session.verdict`) is separate from `sessions:write` (`session.write`): it permits spending tokens on isolated verdict sessions.
 
 Read and write are separate areas everywhere, so a read-only reviewer extension never requests a

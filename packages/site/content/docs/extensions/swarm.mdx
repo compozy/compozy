@@ -101,12 +101,18 @@ Status includes member activity, assignment counts, stalled state, outstanding
 and lost wakes, and kept working copies. A lost wake leaves its message in the
 feed. Send a new mention when the member should act on it.
 
-Use the workspace and profile where the swarm started. Select a lead or member with `--session` to read its swarm without entering the swarm ID.
+Use the workspace and profile where the swarm started. Agents in that scope
+can also inspect a swarm they haven't joined by supplying `swarm_id`. Select a
+lead or member with `--session` to infer the ID. List returns the newest 50
+swarms by default. Pass `next_cursor` as `cursor` to continue. If an oversized
+message returns `truncated: true`, supply its sequence number as `after` to
+continue reading the feed.
 
 Compare `usage.total_tokens` with `limits.spend_tokens` in the status result.
-Usage includes reported tokens from the lead and members, including archived
-members. When a session has no reported total, `usage.complete` is false and
-`usage.missing_members` names the affected roster entries.
+Usage reflects tokens reported since the lead and each member joined, including
+archived members. Status reads the latest saved usage. When a session has no
+reported total, `usage.complete` is false, `usage.missing_members` names the
+affected roster entries, and the feed records an incomplete-usage notice.
 
 ## Control an active swarm
 
@@ -118,38 +124,44 @@ compozy tool invoke ext__swarm__finish --session <lead-id> --input '{"summary":"
 ```
 
 Pause holds new wakes and takes back queued swarm wakes. Running turns can
-finish and other queued inputs stay in place. Resume delivers the held wakes.
+finish and other queued inputs stay in place. Resume delivers held wakes.
+If an interrupted Resume still reports `held_wakes`, run it again.
 Use `ext__swarm__stop` to pause and stop running member turns, or
 `ext__swarm__stop_member` with a member name to stop one turn.
 
-Retire stops and archives the member and its helpers. It removes a clean `own`
+Retire stops and archives the member and its helpers and terminates their remaining session-owned processes. It removes a clean `own`
 working copy only when its HEAD is merged into the lead's landing checkout (or
 the parent member's working copy for a helper). A cherry-pick or squash keeps
 the working copy, and repeating `ext__swarm__retire` does not retry removal. The
 result includes the path, reason, and `next` guidance naming
 `compozy__worktree_remove` (`ref`) or `compozy worktree remove <ref>` for a kept
-working copy. Finish retires the remaining members and leaves the feed readable.
+working copy. Git can also delete the merged branch created for a removed
+checkout. Finish retires the remaining members and keeps the feed readable
+through the configured retention period.
 
 Use `ext__swarm__set_runtime` with the member's name and runtime selection to
 save its runtime for upcoming turns. Use `ext__swarm__limits` to change the
 live-member limit, spend limit, or whether members can add helpers in the current swarm.
-Set `spend_tokens` to a positive integer to cap known usage. At or above the
+The spend limit is unset by default. Set `spend_tokens` to a positive integer
+for a soft limit on known usage since joining. At or above the
 limit, the swarm pauses with cause `spend_limit` and records a system message
 in the feed. Swarm checks usage every 30 seconds and when you change the spend
-limit. Running turns can finish. Raise the limit above current usage or set it
+limit. Running turns can finish and usage may go above the limit. Raise the limit above current usage or set it
 to `null`, then resume.
 
 ## Recover a swarm
 
 Stopping the lead session pauses the swarm and holds queued Swarm wakes.
 Prompting the lead again lets it work. Use `ext__swarm__resume` to reopen the
-swarm. Archiving or deleting the lead finishes the swarm and retires the
-members. A session archived outside Swarm stays retired in its swarm even
-if you later unarchive it.
+swarm. Archiving the lead pauses the swarm with `lead_archived`. Unarchive the
+lead, then resume. If the lead leaves the catalog, the swarm pauses and keeps
+its roster and feed until you recover the lead or explicitly finish the
+swarm. A member archived outside Swarm stays retired even after unarchive.
 
 When CompozyOS restarts or Swarm is re-enabled, Swarm restores the roster,
-feed and read cursors. It recovers prompts the daemon already admitted and
-reports unsent reservations as lost to the lead. Disabling Swarm leaves its
+feed and read cursors. It recovers prompts the daemon already admitted and can safely replay
+abandoned reservations. If delivery fails and the wake becomes `lost`, the
+message stays readable. Post a new mention if the target needs to act. Disabling Swarm leaves its
 sessions and saved state available. Swarm wakes and notices resume after
 you enable the extension.
 
@@ -165,19 +177,39 @@ compozy tool invoke ext__swarm__settings --input '{"get":true}' -o json
 compozy tool invoke ext__swarm__settings --input '{"set":{"default_live_members":4,"helpers":false}}' -o json
 ```
 
-| Setting                | Default | Accepted values                     |
-| ---------------------- | ------- | ----------------------------------- |
-| `default_live_members` | 8       | 1–64, including members being added |
-| `default_spend_tokens` | None    | Positive integer or `null` to clear |
-| `helpers`              | On      | `true` or `false`                   |
-| `stall_minutes`        | 5       | 1–60 minutes                        |
+| Setting                   | Default | Accepted values                     |
+| ------------------------- | ------- | ----------------------------------- |
+| `default_live_members`    | 8       | 1–64, including members being added |
+| `default_spend_tokens`    | None    | Positive integer or `null` to clear |
+| `helpers`                 | On      | `true` or `false`                   |
+| `stall_minutes`           | 5       | 1–60 minutes                        |
+| `finished_retention_days` | 30      | 0 to keep forever, or 1–3,650 days  |
 
-Settings apply to new swarms in this workspace and profile. Swarm state lives in CompozyOS user data. Restoring the built-in extension preserves that data.
+Defaults apply to new swarms in this workspace and profile. The retention
+setting applies to finished swarms in this scope. Existing history gets one
+full retention interval after upgrade. A swarm can reserve up to 256 member
+names over its lifetime. Retention preserves open and paused swarms and any
+captures still used by another swarm. Restoring the built-in extension
+preserves saved state.
+
+## Recover a read-only Swarm store
+
+An integrity check failure can make a workspace's Swarm store read-only.
+Status, List, and the panel report the condition. Use **Stop** to stop member
+turns from the session catalog while the store is read-only.
+
+Before repairing the store, stop CompozyOS and quarantine a copy of the
+affected workspace and profile's extension data directory. Include
+`swarm.db` and its `-wal` and `-shm` files if present, along with the assets
+directory. Preserve that copy. Restore a consistent backup, or recover the
+SQLite data from a copy and validate it before replacing the active store.
+Restart CompozyOS to retry the integrity check. If repeated extension crashes
+disabled Swarm, review its logs and re-enable the extension after recovery.
 
 ## Attach evidence
 
 Pass `captures: [{ path, caption, series }]` to `ext__swarm__post` or
-`ext__swarm__done`. Use a file in your working copy or the workspace. Swarm
+`ext__swarm__done`. Use a file in your working copy or the workspace. Each message supports up to eight captures, 500 bytes per caption, and 64 bytes per series name. Swarm
 keeps a copy and a thumbnail with the message, so removing the working copy
 does not remove the capture. Use the same series name for successive captures
 of the same screen.

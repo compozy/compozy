@@ -160,8 +160,8 @@ func TestManagerBusyInputQueue(t *testing.T) {
 		})
 	})
 
-	// Invariant: persisted stopped queues remain readable without acquiring a runtime;
-	// prompt mutations still require a promptable session. Owner: session manager queue suite.
+	// Invariant: stopped queues can be read and canceled without acquiring a runtime;
+	// replacement still requires a promptable session. Owner: session manager queue suite.
 	t.Run("Should read a stopped session queue without making it promptable", func(t *testing.T) {
 		t.Parallel()
 		database := openManagerInputQueueStore(t)
@@ -178,6 +178,19 @@ func TestManagerBusyInputQueue(t *testing.T) {
 		}
 		if _, active := h.manager.Get(sess.ID); active {
 			t.Fatal("queue read rebound the stopped runtime")
+		}
+		entry, _, err := database.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+			ID: "queued-while-stopped", SessionID: sess.ID, Text: "leave queued", QueueCap: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		canceled, err := h.manager.CancelQueuedPrompt(t.Context(), sess.ID, entry.ID)
+		if err != nil || canceled.Status != store.SessionPromptResultStatusCanceled {
+			t.Fatalf("stopped queue cancellation = %+v, %v", canceled, err)
+		}
+		if _, active := h.manager.Get(sess.ID); active {
+			t.Fatal("queue cancellation rebound the stopped runtime")
 		}
 		if _, err := h.manager.ReplacePendingInput(
 			t.Context(), sess.ID, "missing", ReplacePendingInputOpts{Text: "replacement"},

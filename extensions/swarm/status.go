@@ -20,6 +20,8 @@ type statusInput struct {
 type listInput struct {
 	State   string `json:"state,omitempty"`
 	SwarmID string `json:"swarm_id,omitempty"`
+	Limit   int    `json:"limit,omitempty"`
+	Cursor  string `json:"cursor,omitempty"`
 }
 
 type counts struct {
@@ -36,6 +38,7 @@ type swarmSummary struct {
 	State         string `json:"state"`
 	LeadSessionID string `json:"lead_session_id"`
 	Counts        counts `json:"counts"`
+	ReadOnly      bool   `json:"read_only,omitempty"`
 }
 
 type statusResult struct {
@@ -59,7 +62,9 @@ type statusResult struct {
 }
 
 type listResult struct {
-	Swarms []swarmSummary `json:"swarms"`
+	Swarms     []swarmSummary `json:"swarms"`
+	ReadOnly   bool           `json:"read_only,omitempty"`
+	NextCursor string         `json:"next_cursor,omitempty"`
 }
 
 type assignment struct {
@@ -126,19 +131,32 @@ type memberSummary struct {
 func status(ctx context.Context, c call, input statusInput) (statusResult, error) {
 	a, err := c.actor(ctx)
 	if err != nil {
+		if c.db.readOnly {
+			return readOnlySwarmStatus(input.SwarmID), nil
+		}
 		return statusResult{}, err
 	}
 	id, err := resolveSwarm(a, input.SwarmID)
 	if err != nil {
+		if c.db.readOnly {
+			return readOnlySwarmStatus(input.SwarmID), nil
+		}
 		return statusResult{}, err
 	}
 	r, err := readStatus(ctx, c.db, id)
 	if err != nil {
+		if c.db.readOnly {
+			return readOnlySwarmStatus(id), nil
+		}
 		return statusResult{}, err
 	}
 	r.applySessionActivity(nil)
 	r.Counts.NeedsOperator = operatorAttention(r).count
 	return r, nil
+}
+
+func readOnlySwarmStatus(id string) statusResult {
+	return statusResult{swarmSummary: swarmSummary{SwarmID: id, Title: "Swarm", State: "read_only", ReadOnly: true}}
 }
 
 func (r *statusResult) applySessionActivity(catalog map[string]contracts.AnnotatedSessionSummary) {
@@ -229,18 +247,24 @@ func list(ctx context.Context, c call, input listInput) (result listResult, err 
 	if input.State != "" && input.State != stateOpen && input.State != statePaused && input.State != stateFinished {
 		return result, invalid("state", "use open, paused, or finished")
 	}
-	entries, err := listSwarms(ctx, c.db, input)
+	limit, cursor, err := decodeSwarmListQuery(input)
 	if err != nil {
 		return result, err
 	}
-	if input.SwarmID != "" && len(entries) == 0 && input.State == "" {
+	entries, next, err := listSwarms(ctx, c.db, input, limit, cursor)
+	if c.db.readOnly {
+		if entries == nil {
+			entries = []swarmSummary{}
+		}
+		return listResult{Swarms: entries, ReadOnly: true, NextCursor: next}, nil
+	}
+	if err != nil {
+		return result, err
+	}
+	if input.SwarmID != "" && len(entries) == 0 && input.State == "" && input.Cursor == "" {
 		return result, swarmNotFound()
 	}
 	if input.State != stateFinished && len(entries) > 0 {
-		catalog, err := annotatedSessions(ctx, c, input.SwarmID)
-		if err != nil {
-			return result, err
-		}
 		for i := range entries {
 			if entries[i].State == stateFinished {
 				continue
@@ -249,13 +273,14 @@ func list(ctx context.Context, c call, input listInput) (result listResult, err 
 			if err != nil {
 				return result, err
 			}
-			r.applySessionActivity(catalog)
+			r.applySessionActivity(nil)
 			r.Counts.NeedsOperator = operatorAttention(r).count
 			entries[i].Counts = r.Counts
 		}
 	}
 
 	result.Swarms = entries
+	result.NextCursor = next
 	return result, nil
 }
 

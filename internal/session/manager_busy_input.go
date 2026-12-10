@@ -308,21 +308,33 @@ func (m *Manager) CancelQueuedPrompt(ctx context.Context, id string, queueEntryI
 	}
 	defer releaseMove()
 	session, err := m.lookupPromptSession(ctx, id)
+	if err != nil && !errors.Is(err, ErrSessionNotActive) {
+		return SendPromptResult{}, err
+	}
+	target := id
+	if session == nil {
+		info, err := m.Status(ctx, id)
+		if err != nil {
+			return SendPromptResult{}, err
+		}
+		target = info.ID
+	} else {
+		target = session.ID
+	}
+	entry, err := m.inputQueue.Cancel(ctx, target, queueEntryID)
 	if err != nil {
 		return SendPromptResult{}, err
 	}
-	entry, err := m.inputQueue.Cancel(ctx, session.ID, queueEntryID)
-	if err != nil {
-		return SendPromptResult{}, err
+	if session != nil {
+		m.emitTranscriptMarker(
+			ctx,
+			session,
+			session.CurrentTurnID(),
+			transcript.MarkerPromptDropped,
+			"Queued input canceled by operator.",
+			queueEntryEvidence(entry.ID, entry.SessionGeneration, entry.Status, entry.Mode, 0),
+		)
 	}
-	m.emitTranscriptMarker(
-		ctx,
-		session,
-		session.CurrentTurnID(),
-		transcript.MarkerPromptDropped,
-		"Queued input canceled by operator.",
-		queueEntryEvidence(entry.ID, entry.SessionGeneration, entry.Status, entry.Mode, 0),
-	)
 	m.publishSubagentWakeCanceled(ctx, &entry)
 	if service := m.ReplyWatches(); service != nil {
 		service.OnQueueEntryTerminal(ctx, &entry)

@@ -74,6 +74,8 @@ func (p *provider) start(ctx context.Context, c call, in startInput) (startResul
 	return intent.startResult, nil
 }
 
+const maxObjectiveBytes = 8 * 1024
+
 func validateStart(in startInput) error {
 	if err := requireRequestID(in.RequestID); err != nil {
 		return err
@@ -81,8 +83,8 @@ func validateStart(in startInput) error {
 	if strings.TrimSpace(in.Objective) == "" {
 		return invalid("objective", "provide the operator objective")
 	}
-	if len(in.Objective) > 8*1024 {
-		return tooLarge("objective", "bytes", 8*1024, len(in.Objective))
+	if len(in.Objective) > maxObjectiveBytes {
+		return tooLarge("objective", "bytes", maxObjectiveBytes, len(in.Objective))
 	}
 	if utf8.RuneCountInString(in.Title) > 80 {
 		return invalid("title", "use up to 80 characters")

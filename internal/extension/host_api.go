@@ -135,6 +135,7 @@ type HostAPIHandler struct {
 	workspaceRateScopes map[string]struct{}
 	clarifyBroker       toolspkg.ClarifyBroker
 	toolInvocations     hostAPIToolInvocations
+	archiveProcesses    hostAPIArchiveProcesses
 	verdictMu           sync.Mutex
 	verdictActive       map[string]int
 	// verdictPolicy validates and narrows the requested verdict runtime against

@@ -98,11 +98,11 @@ func liveControlTarget(ctx context.Context, db *swarmStore, a actor, name string
 }
 
 func lifecycleMembers(
-	ctx context.Context, db *swarmStore, id, parent, secondState string,
+	ctx context.Context, db *swarmStore, id, parent, secondState, thirdState string,
 ) (members []lifecycleMember, err error) {
 	rows, err := db.QueryContext(ctx, lifecycleSelect+` WHERE m.swarm_id = ? AND m.kind <> 'lead'
-		AND m.state IN ('live', ?) AND (? = '' OR (m.kind = 'helper' AND m.added_by = ?))
-		ORDER BY m.kind <> 'helper', m.rowid`, id, secondState, parent, parent)
+		AND m.state IN ('live', ?, ?) AND (? = '' OR (m.kind = 'helper' AND m.added_by = ?))
+		ORDER BY m.kind <> 'helper', m.rowid`, id, secondState, thirdState, parent, parent)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +206,7 @@ func retireNextHint(wt retirementWorktree, worktreeID string) string {
 }
 
 func retireMembers(ctx context.Context, c call, id, parent string) error {
-	members, err := lifecycleMembers(ctx, c.db, id, parent, stateRetiring)
+	members, err := lifecycleMembers(ctx, c.db, id, parent, stateRetiring, stateRetiring)
 	if err != nil {
 		return err
 	}
@@ -297,8 +297,13 @@ func advanceMemberRetirement(ctx context.Context, c call, id string, m *lifecycl
 		if m.step >= step.completed || step.completed > through {
 			continue
 		}
-		var reply struct{}
-		err := c.host.Request(ctx, step.method, target(c, m.sessionID), &reply)
+		var err error
+		if step.method == sdk.HostAPIMethodSessionsArchive {
+			err = archiveMemberSession(ctx, c, m.sessionID)
+		} else {
+			var reply struct{}
+			err = c.host.Request(ctx, step.method, target(c, m.sessionID), &reply)
+		}
 		switch {
 		case isMissingWakeSession(err):
 			m.step = retireArchived
@@ -313,6 +318,13 @@ func advanceMemberRetirement(ctx context.Context, c call, id string, m *lifecycl
 		}
 	}
 	return nil
+}
+
+func archiveMemberSession(ctx context.Context, c call, id string) error {
+	var result contracts.SessionStatus
+	return c.host.Request(ctx, sdk.HostAPIMethodSessionsArchive, contracts.SessionArchiveParams{
+		WorkspaceID: c.workspace, SessionID: id, Processes: "terminate",
+	}, &result)
 }
 
 func retireWorktree(ctx context.Context, c call, id string, m *lifecycleMember) (retirementWorktree, error) {

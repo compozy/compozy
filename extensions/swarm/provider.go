@@ -136,6 +136,10 @@ func register[I, O any](
 	if readOnly {
 		risk = sdk.RiskRead
 	}
+	switch name {
+	case "finish", "retire", "stop":
+		risk = sdk.RiskDestructive
+	}
 	opts := sdk.ToolOptions{
 		ID: sdk.ToolID("ext__swarm__" + name), Description: description,
 		ReadOnly: readOnly, Risk: risk, InputSchema: schema,

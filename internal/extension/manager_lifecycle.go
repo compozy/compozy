@@ -84,8 +84,30 @@ func (m *Manager) startLocked(ctx context.Context, targets []string, profileID s
 			m.startDevLinkOnBoot(ctx, links[i])
 		}
 	}
+	errs = append(errs, m.startProfileRuntimesOnBoot(ctx))
 
 	return errors.Join(ctx.Err(), errors.Join(errs...))
+}
+
+func (m *Manager) startProfileRuntimesOnBoot(ctx context.Context) error {
+	if m.startupProfileRuntimes == nil {
+		return nil
+	}
+	keys, result := m.startupProfileRuntimes(ctx)
+	for _, key := range keys {
+		enabled, err := m.registry.IsEnabledForProfileContext(ctx, key.Name, key.ProfileID)
+		if err != nil {
+			result = errors.Join(result, err)
+			continue
+		}
+		if !enabled {
+			continue
+		}
+		if _, err := m.ensureProfileRuntime(ctx, key); err != nil {
+			result = errors.Join(result, fmt.Errorf("extension: resume profile runtime %q: %w", key.runtimeID(), err))
+		}
+	}
+	return result
 }
 
 func (m *Manager) prepareStart(ctx context.Context) error {

@@ -202,17 +202,24 @@ func loadActivityWindow(
 	bounds contracts.PanelRange, replay *panelPlayback,
 ) (_ contracts.PanelRange, err error) {
 	window := block.Window
-	rows, err := db.QueryContext(ctx, `SELECT lane, ref, started, ended, reason, is_mark FROM (
+	const timelineRows = `SELECT lane, ref, started, ended, reason, is_mark FROM (
 		SELECT t.member_name AS lane, t.turn_id AS ref, t.started_at AS started,
 			COALESCE(t.ended_at, m.retired_at, s.finished_at) AS ended, COALESCE(t.end_reason, '') AS reason,
-			0 AS is_mark
+			0 AS is_mark, julianday(t.started_at) AS at, 0 AS message_seq
 		FROM turn_spans t JOIN members m ON m.swarm_id = t.swarm_id AND m.name = t.member_name
 		JOIN swarms s ON s.id = t.swarm_id WHERE t.swarm_id = ? AND t.started_at IS NOT NULL
 		UNION ALL
-		SELECT author_name, CAST(seq AS TEXT), time, time, '', 1 FROM messages
+		SELECT author_name, CAST(seq AS TEXT), time, time, '', 1, julianday(time), seq FROM messages
 		WHERE swarm_id = ? AND author_kind IN ('lead', 'member', 'helper')
-		) ORDER BY julianday(started), is_mark, CASE WHEN is_mark THEN CAST(ref AS INTEGER) END, lane, ref LIMIT ? OFFSET ?`,
-		id, id, window.Last-window.First+1, window.First-1)
+		) ORDER BY `
+	offset := window.First - 1
+	order := "at, is_mark, message_seq, lane, ref"
+	reverse := window.Total-window.Last < offset
+	if reverse {
+		offset = window.Total - window.Last
+		order = "at DESC, is_mark DESC, message_seq DESC, lane DESC, ref DESC"
+	}
+	rows, err := db.QueryContext(ctx, timelineRows+order+" LIMIT ? OFFSET ?", id, id, window.Last-window.First+1, offset)
 	if err != nil {
 		return bounds, err
 	}
@@ -238,6 +245,10 @@ func loadActivityWindow(
 			span.To, span.Tone = replay.at, activityWorking
 		}
 		block.Spans = append(block.Spans, span)
+	}
+	if reverse {
+		slices.Reverse(block.Spans)
+		slices.Reverse(block.Marks)
 	}
 	if bounds.From == math.MaxInt64 {
 		bounds.From = bounds.To

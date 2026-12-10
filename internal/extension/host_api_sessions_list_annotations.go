@@ -97,6 +97,7 @@ func annotatedSessionSummary(info *session.Info) extensioncontract.AnnotatedSess
 		SessionSummary: hostAPISummary(info),
 		Annotation:     *apicontract.SessionAnnotationPayloadFromStore(info.Annotation),
 		Archived:       info.ArchivedAt != nil, Released: isReleasedSession(info),
+		Later:    info.Later != nil,
 		Activity: activity,
 		CreatedByExtension: info.InitiatorKind == string(workspaceaccess.ActorExtension) &&
 			info.InitiatorID == info.Annotation.Namespace,

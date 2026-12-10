@@ -190,7 +190,7 @@ func wakeOutcomeReason(ctx context.Context, q rowQuery, id int64) (string, error
 	case wakeRefused, wakeLost, wakeCanceled:
 		return reason, err
 	case wakeHeld:
-		return statePaused, err
+		return firstNonempty(reason, statePaused), err
 	default:
 		return "", err
 	}

@@ -26,21 +26,26 @@ type panelRefreshSource struct {
 type panelRefresh struct {
 	selections map[panelSwarmSelection]string
 	sources    map[string]panelRefreshSource
-	history    map[string][]contracts.PanelFilter
+	history    map[panelHistoryPage][]contracts.PanelFilter
 	catalog    map[string]contracts.AnnotatedSessionSummary
 	background bool
+}
+
+type panelHistoryPage struct {
+	session string
+	offset  int
 }
 
 func newPanelRefresh() *panelRefresh {
 	return &panelRefresh{
 		selections: make(map[panelSwarmSelection]string),
 		sources:    make(map[string]panelRefreshSource),
-		history:    make(map[string][]contracts.PanelFilter),
+		history:    make(map[panelHistoryPage][]contracts.PanelFilter),
 	}
 }
 
 func (r *panelRefresh) base(
-	ctx context.Context, c call, sessionID, requestedSwarm string,
+	ctx context.Context, c call, sessionID, requestedSwarm string, historyOffset int,
 ) (panelRefreshSource, []contracts.PanelFilter, error) {
 	key := panelSwarmSelection{session: sessionID, swarm: requestedSwarm}
 	id, ok := r.selections[key]
@@ -61,14 +66,15 @@ func (r *panelRefresh) base(
 		source = loaded
 		r.sources[id] = source
 	}
-	history, ok := r.history[sessionID]
+	page := panelHistoryPage{session: sessionID, offset: historyOffset}
+	history, ok := r.history[page]
 	if !ok {
-		loaded, err := panelHistory(ctx, c.db, sessionID)
+		loaded, err := panelHistory(ctx, c.db, sessionID, historyOffset)
 		if err != nil {
 			return panelRefreshSource{}, nil, err
 		}
 		history = loaded
-		r.history[sessionID] = history
+		r.history[page] = history
 	}
 	return source, history, nil
 }

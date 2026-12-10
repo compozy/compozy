@@ -35,7 +35,7 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
 5. Start another swarm. Stop its lead with normal session controls. Verify
    the swarm pauses and holds a member mention. Prompt the lead and confirm
    the swarm stays paused until an explicit resume. Archive the lead and
-   verify the swarm finishes and archives its remaining members.
+   verify the swarm remains paused and its members stay available.
 6. Start a new swarm and note its roster, latest message and read cursors.
    Disable Swarm and verify that the member sessions remain available and
    the command disappears. Re-enable the extension, verify the same swarm
@@ -135,6 +135,31 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     counts usage from the moment each session joined. If one provider gives
     no usage data, verify Status reports incomplete usage and the feed warns
     once. Wakes pause when known usage reaches the limit.
+
+23. Finish one swarm, leave another open, and pause a third in a disposable
+    profile. Advance the retention clock past the setting. Verify only the
+    finished swarm expires, its unshared captures are removed, and shared
+    captures stay readable. Page through the list and try adding a new
+    member when the lifetime cap has been reached.
+24. Simulate a failed integrity check in a disposable Swarm store. Verify
+    status, list, and the panel report read-only. Use Stop and confirm it
+    stops annotated members without trying to update the damaged store.
+25. Restart with a Swarm store owned by a non-default profile. Verify its
+    pending recovery runs before calling any tools in that profile and that
+    disabling the extension for that profile leaves the default profile active.
+26. Search for an old message using a phrase, then select older and newer
+    pages in the lead's history selector. Verify a large first feed item
+    remains selectable within the frame budget. When Finish is interrupted,
+    verify **Stop sessions** can still stop a member in retirement.
+27. Queue a wake for a stopped or Later session and resume the swarm.
+    Verify Resume completes without duplicating the queued wake. Verify a
+    different member's stable refusal still reaches the lead. Stop an
+    idle-released member as the operator and confirm another member's
+    mention leaves it stopped.
+28. Open a session-owned terminal from a member, record its process and
+    retire the member after landing its work. Verify the process stops
+    before the checkout is removed and the merged Swarm branch disappears.
+    Repeat with an unmerged checkout and verify the checkout and branch stay.
 
 S26 owns the integrated walk and evidence. E2E-002 in
 `web/e2e/__tests__/session-panels.spec.ts` automates step 8 and the Pause,

@@ -189,6 +189,44 @@ func (r *Registry) DisableIfLifecycleToken(
 	return true, nil
 }
 
+// DisableProfileIfLifecycleToken records a crashed profile without rotating the shared
+// installation token used by healthy runtimes in the other profiles.
+func (r *Registry) DisableProfileIfLifecycleToken(name, profileID, expectedToken string) (bool, error) {
+	if profileID == "" || profileID == store.DefaultProfileID {
+		return r.DisableIfLifecycleToken(name, expectedToken)
+	}
+	if err := r.checkReady("conditionally disable extension profile"); err != nil {
+		return false, err
+	}
+	name, err := normalizeExtensionName(name)
+	if err != nil {
+		return false, err
+	}
+	profileID, err = normalizeExtensionProfileID(profileID)
+	if err != nil {
+		return false, err
+	}
+	disabled := false
+	if err := store.ExecuteWrite(registryContext(), r.db, func(ctx context.Context, tx *store.WriteTx) error {
+		result, err := tx.ExecContext(ctx, `INSERT INTO extension_profile_enablement (extension_name, profile_id, enabled)
+			SELECT name, ?, 0 FROM extensions WHERE name = ? AND lifecycle_token = ?
+			ON CONFLICT(extension_name, profile_id) DO UPDATE SET enabled = 0`,
+			profileID, name, strings.TrimSpace(expectedToken))
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		disabled = count > 0
+		return err
+	}); err != nil {
+		return false, fmt.Errorf("extension: conditionally disable %q for profile: %w", name, err)
+	}
+	if disabled {
+		r.invalidateEnabledBundledNames()
+	}
+	return disabled, nil
+}
+
 func normalizeExtensionProfileID(profileID string) (string, error) {
 	trimmed := strings.TrimSpace(profileID)
 	if trimmed == "" {

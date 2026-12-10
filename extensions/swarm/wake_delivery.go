@@ -97,8 +97,11 @@ func admittedTurnID(result contracts.SessionPromptResult) string {
 
 func rejectedWake(err error, code string) (wakeSettlement, bool) {
 	switch code {
-	case "message_hop_limit", "message_rate_limited":
+	case "message_hop_limit", "message_rate_limited", "session_not_active",
+		"session_archive_requires_stopped", "session_prompt_idempotency_conflict":
 		return wakeSettlement{state: wakeRefused, reason: code}, true
+	case "session_in_later":
+		return wakeSettlement{state: wakeHeld, reason: code}, true
 	case "session_stopped":
 		return wakeSettlement{state: wakeRefused, reason: wakeRefusalStopped}, true
 	}
@@ -109,6 +112,9 @@ func rejectedWake(err error, code string) (wakeSettlement, bool) {
 }
 
 func isMissingWakeSession(err error) bool {
+	if code, _ := hostError(err); code == "session_archived" {
+		return true
+	}
 	rpc, ok := errors.AsType[*sdk.RPCError](err)
 	if !ok || rpc.Code != sdk.HostAPINotFoundCode {
 		return false

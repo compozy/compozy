@@ -192,6 +192,7 @@ func testWakeStartup(t *testing.T) {
 
 func TestWakeDelivery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should resume while a durable wake is queued for an inactive session", testResumeWithInactiveQueuedWake)
 	t.Run("Should record admission and ignore a failure from an older attempt", testWakeAdmission)
 	t.Run("Should recover an uncertain send from the durable prompt receipt", testWakeReceipt)
 	t.Run("Should lose a wake after three sends with no admission", testWakeLost)
@@ -245,7 +246,7 @@ func testCanceledPostWakes(t *testing.T) {
 		t.Fatalf("dispatch after cancellation = %v, prompts = %v", err, host.prompts)
 	}
 	c.invocation = ""
-	if err := recoverAbandonedWakes(t.Context(), c, id); err != nil {
+	if err := recoverAbandonedWakes(t.Context(), c, id, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(host.prompts) != 3 || host.prompts[2].InvocationID != "" ||
@@ -382,6 +383,32 @@ func testQueuedWakeFence(t *testing.T) {
 	}
 }
 
+func testResumeWithInactiveQueuedWake(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api")
+	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "q-" + p.SessionID}, nil
+	}
+	host.onPromptStatus = func(p contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		return contracts.SessionPromptStatusResult{State: "queued", QueueEntryID: "q-" + p.SessionID}, nil
+	}
+	host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+		if method == cancelInputMethod {
+			return true, hostFailure("session_not_active", "")
+		}
+		return false, nil
+	}
+	requirePost(t, c, postInput{Text: "@api Keep this queued request", RequestID: "inactive-queued"})
+	if _, err := pause(t.Context(), c, controlInput{}); err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := resume(t.Context(), c, controlInput{})
+	if err != nil || resumed.State != stateOpen || len(host.prompts) != 1 ||
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'admitted' AND last_error = 'session_not_active'") != 1 {
+		t.Fatalf("resume discarded or duplicated an inactive queue entry: %+v, %v", resumed, err)
+	}
+}
+
 func insertUnrelatedWakeInput(t *testing.T, c call) {
 	t.Helper()
 	// First assignment prompts are tracked separately from message wakes.
@@ -470,7 +497,7 @@ func testWakeLost(t *testing.T) {
 
 func testWakeRefusal(t *testing.T) {
 	t.Parallel()
-	for _, code := range []string{"message_hop_limit", "message_rate_limited"} {
+	for _, code := range []string{"message_hop_limit", "message_rate_limited", "session_archived", "session_not_active", "session_prompt_idempotency_conflict"} {
 		t.Run("Should settle "+code+" without retry", func(t *testing.T) {
 			t.Parallel()
 			c, id, host := messageFixture(t, "api")

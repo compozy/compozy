@@ -232,7 +232,7 @@ func (m *Manager) disableOwnedInstance(identity managedInstanceIdentity, reason 
 	runExtensionRedactionCleanups(cleanups)
 
 	if identity.key.IsGlobal() && m.registry != nil {
-		_, err := m.registry.DisableIfLifecycleToken(identity.key.Name, identity.lifecycleToken)
+		_, err := m.registry.DisableProfileIfLifecycleToken(identity.key.Name, identity.key.ProfileID, identity.lifecycleToken)
 		if err != nil {
 			reason = errors.Join(reason, err)
 			safeReason = safeExtensionFailure(reason)

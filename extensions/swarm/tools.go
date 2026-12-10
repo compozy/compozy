@@ -3,6 +3,7 @@ package swarm
 import (
 	"encoding/json"
 	"errors"
+	"strconv"
 
 	sdk "github.com/compozy/compozy/sdk/go"
 )
@@ -14,9 +15,16 @@ const (
 	runtimeProps = `"properties":{` +
 		`"provider":{"type":"string","description":"Provider name (for example claude, codex, or agy)."},` +
 		`"model":{"type":"string","description":"Optional model identifier supported by the provider."},` +
-		`"reasoning_effort":{"type":"string","description":"Optional reasoning effort level supported ` +
+		`"reasoning_effort":{"type":"string","enum":["none","minimal","low","medium","high","xhigh","max","ultra"],` +
+		`"description":"Optional reasoning effort level supported ` +
 		`by the provider and model."}}`
 )
+
+func schemaMaxLength(limit int) string { return `,"maxLength":` + strconv.Itoa(limit) }
+
+func schemaBounds(minimum, maximum int) string {
+	return `,"minimum":` + strconv.Itoa(minimum) + `,"maximum":` + strconv.Itoa(maximum)
+}
 
 func runtimeSchema(description string) string {
 	return schemaObjectStart + `"required":["provider"],"description":"` + description + `",` + runtimeProps + `}`
@@ -36,7 +44,7 @@ func registerCoreTools(ext *sdk.Extension, p *provider) error {
 		register(ext, p, "start",
 			"Start a swarm from your session, or return the open or paused swarm your session already leads.",
 			json.RawMessage(schemaObjectStart+`"required":["objective","request_id"],"properties":{`+
-				`"objective":{"type":"string","description":"Operator objective for the swarm, up to `+
+				`"objective":{"type":"string"`+schemaMaxLength(maxObjectiveBytes)+`,"description":"Operator objective for the swarm, up to `+
 				`8,192 bytes. Preserve the operator's wording."},`+
 				`"title":{"type":"string","description":"Optional short swarm title for the UI, up to `+
 				`80 characters. Defaults to the first 60 characters of objective."},`+
@@ -50,7 +58,7 @@ func registerCoreTools(ext *sdk.Extension, p *provider) error {
 				`An empty string resets to the default title from objective."},`+
 				`"objective_line":{"type":"string","description":"Optional one-line objective summary `+
 				`shown in the Swarm panel, up to 160 characters."},`+
-				`"groups":{"type":"array","description":"Optional replacement list of up to 8 assignment `+
+				`"groups":{"type":"array","maxItems":`+strconv.Itoa(maxGroups)+`,"description":"Optional replacement list of up to 8 assignment `+
 				`groups. Omitting a prior group clears that group from its members.",`+
 				`"items":{"type":"object","additionalProperties":false,"required":["name","title"],`+
 				`"properties":{`+
@@ -69,7 +77,7 @@ func registerCoreTools(ext *sdk.Extension, p *provider) error {
 				`lead, operator, everyone, system) and prior names stay unavailable."},`+
 				`"assignment":{"type":"string","description":"Short one-line label for the member's task `+
 				`shown in status and the panel, 1 to 120 characters."},`+
-				`"brief":{"type":"string","description":"Self-contained assignment instructions, up to `+
+				`"brief":{"type":"string"`+schemaMaxLength(maxBrief)+`,"description":"Self-contained assignment instructions, up to `+
 				`131,072 bytes. Swarm posts this brief publicly on the feed and sends it as the member's `+
 				`first prompt."},`+
 				`"group":{"type":"string","description":"Optional group name from ext__swarm__plan so `+
@@ -92,8 +100,8 @@ func registerFeedTools(ext *sdk.Extension, p *provider) error {
 	return errors.Join(
 		register(ext, p, "post",
 			"Post a numbered message to the feed and wake each addressed member or group.",
-			json.RawMessage(`{"type":"object","required":["text"],"properties":{`+
-				`"text":{"type":"string","description":"Message body, up to 32,768 bytes. Use @name, `+
+			json.RawMessage(schemaObjectStart+`"required":["text"],"properties":{`+
+				`"text":{"type":"string"`+schemaMaxLength(maxMessageBytes)+`,"description":"Message body, up to 32,768 bytes. Use @name, `+
 				`@group, or @all (lead or operator only) to wake targets. Use @operator to flag the `+
 				`message for the operator. It wakes no session. Use #seq to cite earlier messages."},`+
 				`"kind":{"type":"string","enum":["note","blocked","error"],"description":"Message kind. `+
@@ -112,7 +120,7 @@ func registerFeedTools(ext *sdk.Extension, p *provider) error {
 				`"after":{"type":"integer","minimum":0,"description":"Return messages with sequence `+
 				`numbers strictly greater than this value. Defaults to your read cursor, or 0 for `+
 				`nonparticipants."},`+
-				`"limit":{"type":"integer","minimum":1,"description":"Maximum messages to return in one `+
+				`"limit":{"type":"integer"`+schemaBounds(1, maxReadLimit)+`,"description":"Maximum messages to return in one `+
 				`page. Defaults to 20, caps at 100, and may return fewer to stay under 256 KiB."},`+
 				`"author":{"type":"string","description":"Optional filter for one exact author roster `+
 				`name, such as lead, operator, or a member name."},`+
@@ -133,7 +141,7 @@ func registerFeedTools(ext *sdk.Extension, p *provider) error {
 			"Report a finished assignment with working copy branch stats and wake the lead. "+
 				"End your turn after you call this tool.",
 			json.RawMessage(schemaObjectStart+`"required":["summary","request_id"],"properties":{`+
-				`"summary":{"type":"string","description":"Concise completion report, up to 32,768 bytes, `+
+				`"summary":{"type":"string"`+schemaMaxLength(maxMessageBytes)+`,"description":"Concise completion report, up to 32,768 bytes, `+
 				`with outcome, changed paths, key signatures, commits, and check results."},`+
 				`"request_id":{"type":"string","description":"Unique idempotency key for this completion `+
 				`report. Reuse the same value on retry."},`+
@@ -157,8 +165,9 @@ func registerInspectTools(ext *sdk.Extension, p *provider) error {
 			json.RawMessage(schemaObjectStart+`"properties":{`+
 				`"state":{"type":"string","enum":["open","paused","finished"],"description":"Optional `+
 				`filter for one swarm state: open, paused, or finished."},`+
-				`"swarm_id":{"type":"string","description":"Optional swarm ID to return one specific `+
-				`swarm."}}}`),
+				`"swarm_id":{"type":"string","description":"Optional swarm ID to return one specific swarm."},`+
+				`"limit":{"type":"integer"`+schemaBounds(1, maxSwarmListLimit)+`,"description":"Number of swarms per page. Defaults to 50."},`+
+				`"cursor":{"type":"string","description":"Pass next_cursor from the previous page."}}}`),
 			true, list),
 		register(ext, p, "settings",
 			"Operator only. Read or change defaults for future swarms in this workspace and profile.",
@@ -167,14 +176,15 @@ func registerInspectTools(ext *sdk.Extension, p *provider) error {
 				`changing them. Do not combine get with set."},`+
 				`"set":{"type":"object","additionalProperties":false,"description":"New default values `+
 				`for future swarms. Existing swarms keep their current limits.","properties":{`+
-				`"default_live_members":{"type":"integer","description":"Default maximum live and adding `+
+				`"default_live_members":{"type":"integer"`+schemaBounds(1, maxLiveMembers)+`,"description":"Default maximum live and adding `+
 				`members per swarm, from 1 to 64."},`+
-				`"default_spend_tokens":{"type":["integer","null"],"description":"Optional default `+
-				`total-token cap per swarm as a positive integer, or null to clear the cap."},`+
+				`"default_spend_tokens":{"type":["integer","null"],"minimum":1,"description":"Optional default `+
+				`token cap per swarm. Unset by default. Pass null to clear the cap."},`+
 				`"helpers":{"type":"boolean","description":"Set true to let members in future swarms add `+
 				`helpers by default."},`+
-				`"stall_minutes":{"type":"integer","description":"Quiet minutes before the lead receives `+
-				`a stall notice and a second interval marks status stalled, from 1 to 60."}}}}}`),
+				`"stall_minutes":{"type":"integer"`+schemaBounds(1, maxStallMinutes)+`,"description":"Quiet minutes before the lead receives `+
+				`a stall notice and a second interval marks status stalled, from 1 to 60."},`+
+				`"finished_retention_days":{"type":"integer"`+schemaBounds(0, maxRetentionDays)+`,"description":"Days to keep finished swarms. Defaults to 30. Use 0 to disable expiry."}}}}}`),
 			false, configure),
 		register(ext, p, "panel_read",
 			"Read the Swarm panel data tree for a lead or member session.",
@@ -185,7 +195,7 @@ func registerInspectTools(ext *sdk.Extension, p *provider) error {
 				`overview, messages, members, activity, or progress."},`+
 				`"after":{"type":"integer","minimum":0,"description":"Optional nonnegative message `+
 				`sequence cursor for paging the messages tab."},`+
-				`"limit":{"type":"integer","minimum":1,"maximum":200,"description":"Optional page size `+
+				`"limit":{"type":"integer"`+schemaBounds(1, panelFeedLimit)+`,"description":"Optional page size `+
 				`for the messages tab, from 1 to 200 (defaults to 50)."},`+
 				`"swarm_id":{"type":"string","description":"Optional for the operator or the lead reading `+
 				`its own session to select an earlier swarm of session_id. Required for other callers `+
@@ -207,7 +217,7 @@ func registerLifecycleTools(ext *sdk.Extension, p *provider) error {
 			member(
 				"Roster name of the member or helper to retire. Cannot target lead "+
 					"(use ext__swarm__finish to close the swarm).",
-				`,"reason":{"type":"string","description":"Optional short retirement reason recorded `+
+				`,"reason":{"type":"string"`+schemaMaxLength(maxMessageBytes)+`,"description":"Optional short retirement reason recorded `+
 					`as a system message in the feed, up to 32,768 bytes."}`,
 			),
 			false, retire),
@@ -235,15 +245,15 @@ func registerLifecycleTools(ext *sdk.Extension, p *provider) error {
 		register(ext, p, "finish",
 			"Close the swarm, retire remaining members, record the final summary, and leave the feed read-only.",
 			json.RawMessage(schemaObjectStart+`"required":["summary"],"properties":{`+
-				operatorSwarmID+`,"summary":{"type":"string","description":"Final summary recorded in `+
+				operatorSwarmID+`,"summary":{"type":"string"`+schemaMaxLength(maxMessageBytes)+`,"description":"Final summary recorded in `+
 				`the feed and panel, up to 32,768 bytes."}}}`),
 			false, finish),
 		register(ext, p, "limits",
 			"Read or change live-member, token-spend, or helper limits for this open or paused swarm.",
 			json.RawMessage(schemaObjectStart+`"properties":{`+operatorSwarmID+`,`+
-				`"live_members":{"type":"integer","description":"New maximum live and adding members `+
+				`"live_members":{"type":"integer"`+schemaBounds(1, maxLiveMembers)+`,"description":"New maximum live and adding members `+
 				`for this swarm, from 1 to 64 and at least the current occupied count."},`+
-				`"spend_tokens":{"type":["integer","null"],"description":"New total-token cap for this `+
+				`"spend_tokens":{"type":["integer","null"],"minimum":1,"description":"New token cap for this `+
 				`swarm as a positive integer, or null to clear the cap. Swarm pauses when known usage `+
 				`reaches this cap."},`+
 				`"helpers":{"type":"boolean","description":"Set true to let live members in this swarm `+

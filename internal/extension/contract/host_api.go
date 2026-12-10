@@ -190,6 +190,13 @@ type SessionTargetParams struct {
 	SessionID   string `json:"session_id"`
 }
 
+// SessionArchiveParams archives a stopped session and optionally terminates its owned processes.
+type SessionArchiveParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	SessionID   string `json:"session_id"`
+	Processes   string `json:"processes,omitempty"`
+}
+
 // SessionReadParams identifies one session within the extension's workspace.
 type SessionReadParams struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`

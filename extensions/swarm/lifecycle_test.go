@@ -309,7 +309,7 @@ func testFinishRetry(t *testing.T) {
 	stops := make(map[string]int)
 	archives := make(map[string]int)
 	h.onRequest = func(method sdk.HostAPIMethod, in, _ any) (bool, error) {
-		sessionID := in.(contracts.SessionTargetParams).SessionID
+		sessionID := lifecycleTargetID(t, in)
 		if method == sdk.HostAPIMethodSessionsStop {
 			stops[sessionID]++
 			return true, nil
@@ -356,7 +356,7 @@ func testFinishStopFailure(t *testing.T) {
 		if method != sdk.HostAPIMethodSessionsArchive && method != sdk.HostAPIMethodSessionsStop {
 			return false, nil
 		}
-		id := in.(contracts.SessionTargetParams).SessionID
+		id := lifecycleTargetID(t, in)
 		if method == sdk.HostAPIMethodSessionsArchive {
 			if len(stops) < 2 {
 				t.Error("archive started before the roster was stopped")

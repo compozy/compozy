@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+type SessionInputResult struct {
+	Input SessionInput `json:"input"`
+}
+
 type SessionInputTargetParams struct {
 	WorkspaceID  string `json:"workspace_id"`
 	SessionID    string `json:"session_id"`
@@ -321,9 +325,4 @@ type SessionQueueSummaryPayload struct {
 type SessionReadMessage struct {
 	Role string `json:"role"`
 	Text string `json:"text"`
-}
-
-type SessionReadParams struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	SessionID   string `json:"session_id"`
 }

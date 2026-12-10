@@ -475,7 +475,7 @@ func testReconcileExternalCascade(t *testing.T) {
 				default:
 					return false, nil
 				}
-				if args.(contracts.SessionTargetParams).SessionID != "sess-helper" {
+				if lifecycleTargetID(t, args) != "sess-helper" {
 					t.Fatalf("unexpected lifecycle call %s: %#v", method, args)
 				}
 				if method == sdk.HostAPIMethodSessionsArchive && archives == 1 {

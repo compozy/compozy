@@ -124,6 +124,15 @@ func cancelSwarmInput(ctx context.Context, c call, w wake, entryID string) error
 	if err == nil {
 		return holdCanceledWake(ctx, c.db, w)
 	}
+	if isMissingWakeSession(err) {
+		_, err = settleWake(ctx, c.db, w, wakeSettlement{state: wakeCanceled, reason: stateRetired})
+		return err
+	}
+	if code, _ := hostError(err); code == "session_not_active" || code == "session_in_later" {
+		_, err := c.db.ExecContext(ctx, `UPDATE outbox SET last_error = ?
+			WHERE id = ? AND idempotency_key = ? AND last_error = ?`, code, w.id, w.key, pauseCancelPending)
+		return err
+	}
 	// The queue can promote the entry between the status read and cancellation.
 	current, checkErr := promptStatus(ctx, c, w)
 	switch {

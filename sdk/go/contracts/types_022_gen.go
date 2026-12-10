@@ -4,6 +4,12 @@ package contracts
 
 import "time"
 
+type SessionsAnnotatedListResult struct {
+	Sessions   []AnnotatedSessionSummary `json:"sessions"`
+	Complete   bool                      `json:"complete"`
+	NextCursor string                    `json:"next_cursor,omitempty"`
+}
+
 type SessionsChildCreateParams struct {
 	InvocationID  string                         `json:"invocation_id"`
 	Agent         string                         `json:"agent"`
@@ -223,8 +229,4 @@ type SpawnLifecyclePayload struct {
 	StopReason        string         `json:"stop_reason,omitempty"`
 	ReapReason        string         `json:"reap_reason,omitempty"`
 	Error             string         `json:"error,omitempty"`
-}
-
-type SpawnObservationPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
 }

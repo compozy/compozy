@@ -24,11 +24,13 @@ If a member added you, that member replaces the lead in these reporting rules. Y
 ## Feed and posting
 
 - On a wake for unread messages, call `ext__swarm__read` without arguments while `more` is true.
-- Pass `seq` to read one cited message without moving your cursor. Ignore your own posts.
+- Pass `seq` to read a cited message without moving your cursor. If a message has `truncated: true`, pass its number as `after` to continue. Ignore your own posts.
 - Cite earlier messages by `#seq`. Do not quote or paste their text.
 - No greetings or acknowledgments (`hello`, `ready`). Your first post is a claim, question, checkpoint, blocker, or result.
 - Keep posts at most 1,500 characters. State outcome, changed paths, commit in `own`, key signatures, and authorized check results (pass/fail counts or cited evidence). Verifiers list defects with file and line citations. Attach `captures` when your brief asks. Never paste diffs, whole files, raw logs, or a bare `done`.
-- Pass a unique `request_id` on `ext__swarm__post` and `ext__swarm__done`, and reuse it on retry.
+- Pass a unique `request_id` on `ext__swarm__post` and `ext__swarm__done`, and reuse it on retry. If a mention returns `not_woken: lost` and still needs action, post a fresh mention with a new request ID.
+
+Agents in the same workspace and profile can read the feed and status. Keep private data out of posts, assignment briefs, and captures. The lead handles paused work. Archiving the lead pauses the swarm until the lead is restored and resumes it.
 
 ## Addressing and trust
 

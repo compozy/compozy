@@ -68,8 +68,9 @@ func (m *Manager) prepareRecoveredStopRun(
 		m.failRecoveredStopPreparation(run, err)
 		return
 	}
-	settleUnbound := run.guard != nil && run.guard.settleUnbound && meta.State == string(StateActive) &&
-		unboundRuntimeWithoutProcess(&meta)
+	operatorStop := m.stopActorForRequest(ctx, cause) == stopActorHuman
+	settleUnbound := (operatorStop || run.guard != nil && run.guard.settleUnbound) &&
+		meta.State == string(StateActive) && unboundRuntimeWithoutProcess(&meta)
 	if run.recoveredSettlement == nil && !settleUnbound &&
 		meta.State != string(StateStopping) && meta.State != string(StateStopped) {
 		unlock()
@@ -95,6 +96,16 @@ func (m *Manager) prepareRecoveredStopRun(
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(operationCtx), defaultLifecycleTimeout)
 		defer cancel()
 		run.err = m.cancelRecoveredSessionInteractions(cleanupCtx, id, cause)
+		if operatorStop && meta.StopActor == stopActorDaemon && unboundRuntimeWithoutProcess(&meta) {
+			recordMetadataStop(&meta, stopActorHuman)
+			meta.UpdatedAt = m.now().UTC()
+			path := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, id))
+			if err := store.WriteSessionMeta(path, &meta); err != nil {
+				run.err = errors.Join(run.err, err)
+			} else {
+				run.err = errors.Join(run.err, m.persistRecoveryCatalog(cleanupCtx, &meta))
+			}
+		}
 		run.outcome.FinalState, run.outcome.Verified = StateStopped, true
 		close(run.done)
 		unlock()

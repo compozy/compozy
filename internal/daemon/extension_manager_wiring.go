@@ -1,6 +1,9 @@
 package daemon
 
 import (
+	"context"
+
+	"github.com/compozy/compozy/extensions/swarm"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 	"github.com/compozy/compozy/internal/resources"
@@ -73,7 +76,17 @@ func buildExtensionManagerOptions(
 		opts = append(opts, extensionpkg.WithInputRowReader(deps.InputRows))
 	}
 	if deps.Profiles != nil {
-		opts = append(opts, extensionpkg.WithProfileNameResolver(deps.Profiles))
+		opts = append(opts, extensionpkg.WithProfileNameResolver(deps.Profiles),
+			extensionpkg.WithStartupProfileRuntimes(func(ctx context.Context) ([]extensionpkg.InstanceKey, error) {
+				profiles, err := swarm.ProfilesWithStoredSwarms(ctx, deps.HomePaths)
+				keys := make([]extensionpkg.InstanceKey, 0, len(profiles))
+				for _, profile := range profiles {
+					if _, err := deps.Profiles.ProfileName(ctx, profile); err == nil {
+						keys = append(keys, extensionpkg.ProfileInstanceKey(swarm.Name, profile, ""))
+					}
+				}
+				return keys, err
+			}))
 	}
 	for method, handler := range hostAPI.MethodHandlers() {
 		opts = append(opts, extensionpkg.WithHostMethodHandler(method, handler))

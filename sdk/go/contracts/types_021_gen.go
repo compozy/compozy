@@ -4,6 +4,11 @@ package contracts
 
 import "time"
 
+type SessionReadParams struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	SessionID   string `json:"session_id"`
+}
+
 type SessionReadResult struct {
 	SessionID    string               `json:"session_id"`
 	Title        string               `json:"title"`
@@ -258,10 +263,4 @@ type SessionsAnnotateParams struct {
 type SessionsAnnotateResult struct {
 	SessionID  string                    `json:"session_id"`
 	Annotation *SessionAnnotationPayload `json:"annotation"`
-}
-
-type SessionsAnnotatedListResult struct {
-	Sessions   []AnnotatedSessionSummary `json:"sessions"`
-	Complete   bool                      `json:"complete"`
-	NextCursor string                    `json:"next_cursor,omitempty"`
 }

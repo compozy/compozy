@@ -123,6 +123,11 @@ func WithProfileNameResolver(resolver ProfileNameResolver) Option {
 	}
 }
 
+// WithStartupProfileRuntimes names profiles with durable extension work to resume at boot.
+func WithStartupProfileRuntimes(resolve func(context.Context) ([]InstanceKey, error)) Option {
+	return func(m *Manager) { m.startupProfileRuntimes = resolve }
+}
+
 // WithHostMethodHandler registers one Host API method handler for launched extensions.
 func WithHostMethodHandler(method string, handler subprocess.HandlerFunc) Option {
 	return func(manager *Manager) {

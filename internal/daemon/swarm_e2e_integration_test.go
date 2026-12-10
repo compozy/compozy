@@ -19,6 +19,7 @@ import (
 	"github.com/compozy/compozy/extensions/swarm"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionpanel"
 	"github.com/compozy/compozy/internal/store"
@@ -201,21 +202,33 @@ func TestDaemonSwarmRetire(t *testing.T) {
 				},
 			},
 		})
-		configureSwarmCheckoutFixture(t, ctx, h, driver, "own")
+		const terminalPrompt = "Start a member-owned terminal"
+		configureSwarmCheckoutFixture(t, ctx, h, driver, "own", acpmock.TurnFixture{
+			Name: "member-terminal", Match: acpmock.TurnMatch{UserText: terminalPrompt},
+			Steps: []acpmock.Step{{
+				Kind: acpmock.StepKindNativeToolCall, ToolID: "compozy__terminal_exec", ToolCallID: "member-terminal",
+				RawInput: json.RawMessage(`{"command":"sleep","args":["180"],"yield_ms":100,"visible":true}`),
+			}},
+		})
 		lead, member := startIntegrationSwarm(t, ctx, h)
 		child, err := h.GetSession(ctx, member)
 		if err != nil || child.WorktreeID == "" {
 			t.Fatalf("member checkout = %#v, %v", child, err)
 		}
 		db := openSwarmIntegrationDB(t, h)
-		var path string
-		if err := db.QueryRowContext(ctx, "SELECT worktree_path FROM members WHERE session_id = ?", member).
-			Scan(&path); err != nil {
+		var path, branch string
+		if err := db.QueryRowContext(ctx, "SELECT worktree_path, branch FROM members WHERE session_id = ?", member).
+			Scan(&path, &branch); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("member checkout was not created: %v", err)
 		}
+		if branch == "" || strings.TrimSpace(runWorktreeE2EGit(t, ctx, h.WorkspaceRoot, "branch", "--list", branch)) == "" {
+			t.Fatalf("expected a local branch for the new member: %q", branch)
+		}
+		sendSwarmFixturePrompt(t, ctx, h, member, terminalPrompt)
+		owned := waitForSwarmMemberProcess(t, ctx, h, member)
 		var result struct {
 			State    string `json:"state"`
 			Worktree struct {
@@ -227,10 +240,40 @@ func TestDaemonSwarmRetire(t *testing.T) {
 			t.Fatalf("retire result = %#v", result)
 		}
 		assertArchivedSwarmMember(t, ctx, h, member)
+		observed, err := procutil.InspectProcess(owned.PID)
+		if !errors.Is(err, procutil.ErrProcessIdentityGone) &&
+			(err != nil || (!observed.Zombie && observed.StartedAt.Equal(owned.StartedAt))) {
+			t.Fatalf("retired member still owns a live process: %+v, %v", observed, err)
+		}
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("retired member checkout at %s still present or cannot be read: %v", path, err)
 		}
+		if remaining := runWorktreeE2EGit(t, ctx, h.WorkspaceRoot, "branch", "--list", branch); remaining != "" {
+			t.Fatalf("landed Swarm branch is still present: %s", remaining)
+		}
 	})
+}
+
+func waitForSwarmMemberProcess(
+	t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, member string,
+) contract.SessionProcessPayload {
+	t.Helper()
+	var owned contract.SessionProcessPayload
+	path := swarmSessionPath(h, member) + "/processes"
+	testutil.Eventually(t, "member terminal is attributed to the Swarm session", 20*time.Second, func() bool {
+		var listed contract.SessionProcessesResponse
+		if err := h.HTTPJSON(ctx, http.MethodGet, path, nil, &listed); err != nil {
+			return false
+		}
+		for _, item := range listed.Items {
+			if item.TerminalID != "" && filepath.Base(item.Argv0) == "sleep" {
+				owned = item
+				return true
+			}
+		}
+		return false
+	})
+	return owned
 }
 
 func startIntegrationSwarm(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness) (string, string) {

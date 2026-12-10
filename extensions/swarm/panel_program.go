@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -48,6 +49,9 @@ func (p *provider) openPanel(ctx context.Context, req sdk.PanelOpenRequest) (con
 }
 
 func (p *provider) openScopedPanel(ctx context.Context, c call, req sdk.PanelOpenRequest) (contracts.Panel, error) {
+	if c.db.readOnly {
+		return readOnlyPanel(req.Session.Annotation.Key), nil
+	}
 	view := &swarmPanelView{
 		scope:   c,
 		input:   panelReadInput{SessionID: req.Session.ID, Tab: overviewTab},
@@ -120,11 +124,23 @@ func (v *swarmPanelView) selectHistory(ctx context.Context, event sdk.PanelEvent
 		return invalid("swarm_id", "select a swarm from the history menu")
 	}
 	input := v.input
+	if id == panelHistoryOlder || id == panelHistoryNewer {
+		header := v.tree.Header
+		if header == nil || !slices.ContainsFunc(header.Filters, func(filter contracts.PanelFilter) bool { return filter.ID == id }) {
+			return nil
+		}
+		if id == panelHistoryOlder {
+			input.historyOffset += panelHistoryPageSize
+		} else {
+			input.historyOffset = max(0, input.historyOffset-panelHistoryPageSize)
+		}
+		return v.updateInput(ctx, input, event.Updates)
+	}
 	input.SwarmID = id
 	input.selection = swarmPanelSelection{}
 	input.messages, input.member = panelMessageQuery{}, ""
 	// The first option follows the session's latest swarm as new swarms start.
-	if header := v.tree.Header; header != nil && len(header.Filters) > 0 && header.Filters[0].ID == id {
+	if header := v.tree.Header; input.historyOffset == 0 && header != nil && len(header.Filters) > 0 && header.Filters[0].ID == id {
 		input.SwarmID = ""
 	}
 	if err := v.update(ctx, input, event.Updates); err != nil {

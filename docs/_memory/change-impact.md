@@ -7520,3 +7520,37 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
 - **QA:** `ET-swarm` (S8, steps through S25) and `ET-session-panels` (S14, web host S19–S22). Browser
   coverage: E2E-003 (S9), E2E-004 (S19) and E2E-002 (S26). The integrated live walk of both scenarios
   is pending.
+
+
+## Swarm panel attachment and lifecycle recovery — #2239
+
+- **Web, HTTP and SDK:** Panel open accepts the optional shared desktop
+  partition header alongside the existing attachment token. Without it,
+  older callers use the session workspace. A panel still reads its session
+  and extension data from the original workspace and profile. All projects
+  uses its own attachment. Browser Retry reads current credentials and
+  recovers a rotated attachment. Go and TypeScript generated clients
+  expose the optional header. Obsolete panel views expire and provider reload
+  closes its views across desktop partitions.
+- **Native tools and CLI:** Bundled extension logs are readable by an
+  operator in the owning profile when workspace logs are absent. Agents
+  receive an explicit refusal for the shared profile-wide log. Swarm list
+  adds limits and a cursor. Status returns a persisted read-only snapshot.
+  Post and Done schemas publish the actual capture bounds. Stop, Retire
+  and Finish publish their destructive risk. The same workspace and profile
+  may read a swarm without joining it.
+- **Host API and extension SDK:** `sessions/archive` accepts optional
+  `processes: "terminate"` with unchanged behavior when omitted. Session
+  errors retain their JSON-RPC shape and add stable session codes.
+  Annotation results expose whether a session is in Later. Bundled Swarm
+  uses independent profile/workspace rate budgets and respects structured
+  backpressure. No new hook or daemon configuration key.
+- **User state:** Additive Swarm migrations 00007 through 00010 preserve
+  message history, read cursors and existing swarms. They add per-member
+  usage baselines, snapshots, retention and capture cleanup, and search
+  indexes. Finished swarms get a full retention interval after upgrade.
+- **Docs and QA:** The bundled Swarm skill and member agent, official CompozyOS
+  skill, Swarm guide and extension SDK documentation cover archive and
+  resume, wake recovery, usage limits, retention and read-only recovery.
+  ET-swarm and ET-session-panels, plus the palette, browser identity and
+  extension logs scenarios, own the affected QA journeys.
