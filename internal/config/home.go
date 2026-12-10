@@ -84,7 +84,6 @@ type HomePaths struct {
 	SessionsDir           string
 	ToolArtifactsDir      string
 	SessionAttachmentsDir string
-	VoiceModelsDir        string
 	RestartsDir           string
 	UpgradeDir            string
 	BackupsDir            string
@@ -256,7 +255,6 @@ func ResolveHomePathsFrom(homeDir string) (HomePaths, error) {
 		SessionsDir:           filepath.Join(root, SessionsDirName),
 		ToolArtifactsDir:      filepath.Join(root, ToolArtifactsDirName),
 		SessionAttachmentsDir: filepath.Join(root, SessionAttachmentsDirName),
-		VoiceModelsDir:        filepath.Join(root, VoiceModelsDirName),
 		RestartsDir:           filepath.Join(root, RestartsDirName),
 		UpgradeDir:            filepath.Join(root, UpgradeDirName),
 		BackupsDir:            filepath.Join(root, BackupsDirName),

@@ -4,10 +4,12 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/voice/localmodel"
 	"github.com/gin-gonic/gin"
 )
@@ -22,8 +24,10 @@ type voiceModelHolder struct {
 
 func (h *BaseHandlers) voiceModelStore() *localmodel.Store {
 	h.voiceModel.once.Do(func() {
-		if dir := strings.TrimSpace(h.HomePaths.VoiceModelsDir); dir != "" {
-			h.voiceModel.store = localmodel.NewStore(dir)
+		// Derived here instead of stored in HomePaths: one more field makes that struct too large
+		// to pass by value (gocritic hugeParam in its callers).
+		if home := strings.TrimSpace(h.HomePaths.HomeDir); home != "" {
+			h.voiceModel.store = localmodel.NewStore(filepath.Join(home, config.VoiceModelsDirName))
 		}
 	})
 	return h.voiceModel.store

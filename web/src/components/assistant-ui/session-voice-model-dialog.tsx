@@ -35,7 +35,7 @@ export function VoiceModelDialog({ step, model, error, accept, close }: VoiceMod
         <DialogHeader>
           <DialogTitle>Set up dictation on this device</DialogTitle>
           <DialogDescription>
-            Dictation runs Whisper on this computer&apos;s graphics card. Compozy downloads the
+            Dictation runs Whisper on this computer&apos;s graphics card. CompozyOS downloads the
             speech model once ({megabytes(total)}) and checks every file before keeping it. Your
             voice never leaves this device.
           </DialogDescription>

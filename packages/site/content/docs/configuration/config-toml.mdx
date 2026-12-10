@@ -1356,13 +1356,13 @@ timeout = "2m"
 max_bytes = 26214400
 ```
 
-| Field       | Type     | Default     | Description                                                                           |
-| ----------- | -------- | ----------- | ------------------------------------------------------------------------------------- |
-| `endpoint`  | string   | empty (off) | Absolute `http`/`https` transcription URL. No embedded credentials.                   |
-| `model`     | string   | `whisper-1` | Sent as the `model` field. Local servers usually ignore it.                           |
-| `language`  | string   | empty       | ISO-639-1 code such as `pt` or `en`. Empty: see the notes below.                       |
-| `timeout`   | duration | `2m`        | Deadline for one transcription request (one part of a recording). At most `5m`.       |
-| `max_bytes` | integer  | `26214400`  | Largest upload accepted, 256 KiB to 100 MiB. The composer cuts a part before it.      |
+| Field       | Type     | Default     | Description                                                                      |
+| ----------- | -------- | ----------- | -------------------------------------------------------------------------------- |
+| `endpoint`  | string   | empty (off) | Absolute `http`/`https` transcription URL. No embedded credentials.              |
+| `model`     | string   | `whisper-1` | Sent as the `model` field. Local servers usually ignore it.                      |
+| `language`  | string   | empty       | ISO-639-1 code such as `pt` or `en`. Empty: see the notes below.                 |
+| `timeout`   | duration | `2m`        | Deadline for one transcription request (one part of a recording). At most `5m`.  |
+| `max_bytes` | integer  | `26214400`  | Largest upload accepted, 256 KiB to 100 MiB. The composer cuts a part before it. |
 
 All `session.voice.*` paths are `restart-required`. `endpoint` is an operator-only trust root, since it
 receives microphone audio: agents can read it but cannot change it. The other keys are agent-mutable.
