@@ -1001,9 +1001,22 @@ func TestGoalClaimShouldReloadCachedProvider(t *testing.T) {
 	active.hostedMCPRequiresReload = true
 	active.mu.Unlock()
 	launcher.mu.Lock()
-	launcher.catalog = tools.NewAdvertisedCatalog([]tools.ToolView{{Descriptor: tools.Descriptor{ID: tools.ToolIDGoalReport, Source: tools.SourceRef{Kind: tools.SourceBuiltin}}}})
+	launcher.catalog = tools.NewAdvertisedCatalog(
+		[]tools.ToolView{
+			{
+				Descriptor: tools.Descriptor{
+					ID:     tools.ToolIDGoalReport,
+					Source: tools.SourceRef{Kind: tools.SourceBuiltin},
+				},
+			},
+		},
+	)
 	launcher.mu.Unlock()
-	if changed, reason := h.manager.needsActivationReload(t.Context(), active); !changed || reason != "native_fingerprint" {
+	if changed, reason := h.manager.needsActivationReload(
+		t.Context(),
+		active,
+	); !changed ||
+		reason != "native_fingerprint" {
 		t.Fatalf("claim made goal_report callable but reload decision = %v, %q", changed, reason)
 	}
 	// After the provider is rebound to that projection, later turns keep the same native set.

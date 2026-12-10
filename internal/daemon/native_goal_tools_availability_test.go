@@ -24,7 +24,10 @@ func TestGoalToolProjectionShouldFollowBoundGoalPrompt(t *testing.T) {
 	)
 	epoch := mcppkg.NewProjectionEpoch()
 	claimStore, owner := newManagedLifecycleClaimStore()
-	claimStore.claimed = goalpkg.ClaimedPrompt{Checkpoint: goalpkg.Checkpoint{Phase: "prompting"}, DispatchToken: "token"}
+	claimStore.claimed = goalpkg.ClaimedPrompt{
+		Checkpoint:    goalpkg.Checkpoint{Phase: "prompting"},
+		DispatchToken: "token",
+	}
 	lifecycle := &loopGoalManagedInputLifecycle{store: claimStore, now: time.Now, binder: &loopActionSessionBinder{
 		goalToolsChanged: func() { epoch.Advance() },
 	}}
@@ -38,7 +41,9 @@ func TestGoalToolProjectionShouldFollowBoundGoalPrompt(t *testing.T) {
 				t.Fatalf("report target scope = %s/%s, want %s/%s",
 					gotWorkspace, gotSession, workspaceID, sessionID)
 			}
-			return goalpkg.ToolReportTarget{PromptID: "prompt-goal-projection"}, claimStore.checkpoint.Phase == "prompting", nil
+			return goalpkg.ToolReportTarget{
+				PromptID: "prompt-goal-projection",
+			}, claimStore.checkpoint.Phase == "prompting", nil
 		},
 		getSessionGoalFn: func(context.Context, string, string) (*session.GoalSnapshot, error) {
 			return &session.GoalSnapshot{}, nil
