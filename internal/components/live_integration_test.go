@@ -189,6 +189,8 @@ func newLiveActionHarness(t *testing.T, secret string) *actionHarness {
 					!slices.Contains(bindings.BoundEnvKeys, liveSecretEnv) {
 					t.Fatalf("bind live fixture secret: %v", err)
 				}
+				// The default-profile dev process reads its bound environment at launch.
+				reloadLiveFixture(t, h, generation.GenerationHash)
 			}
 		},
 	)
@@ -262,15 +264,13 @@ func assertLiveSecretStream(t *testing.T, client *http.Client, stream string, af
 	}
 }
 
-func reloadLiveActionFixture(t *testing.T, f *actionHarness) {
+func reloadLiveFixture(t *testing.T, h *e2e.RuntimeHarness, generationHash string) {
 	t.Helper()
-	origin := filepath.Join(f.h.WorkspaceRoot, liveFixtureDir)
-	generation := e2e.BuildTranscriptComponentLiveFixture(t, origin, "0.1.1", f.counter)
 	var response contract.ExtensionResponse
-	endpoint := "/api/extensions/" + e2e.TranscriptFixtureName + "/reload?workspace=" + url.QueryEscape(f.h.WorkspaceID)
-	if err := f.h.UDSJSON(t.Context(), http.MethodPost, endpoint,
-		contract.ReloadExtensionRequest{GenerationHash: generation.GenerationHash}, &response,
-	); err != nil || response.Extension.GenerationHash != generation.GenerationHash {
+	endpoint := "/api/extensions/" + e2e.TranscriptFixtureName + "/reload?workspace=" + url.QueryEscape(h.WorkspaceID)
+	if err := h.UDSJSON(t.Context(), http.MethodPost, endpoint,
+		contract.ReloadExtensionRequest{GenerationHash: generationHash}, &response,
+	); err != nil || response.Extension.GenerationHash != generationHash {
 		t.Fatalf("reload live fixture: %v", err)
 	}
 }
@@ -296,7 +296,9 @@ func assertLiveReload(t *testing.T, f *actionHarness, path, token string) {
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("reconnect live SSE status = %d", res.StatusCode)
 	}
-	reloadLiveActionFixture(t, f)
+	origin := filepath.Join(f.h.WorkspaceRoot, liveFixtureDir)
+	generation := e2e.BuildTranscriptComponentLiveFixture(t, origin, "0.1.1", f.counter)
+	reloadLiveFixture(t, f.h, generation.GenerationHash)
 	var replay contract.SessionComponentLiveFrame
 	var closure contract.SessionComponentLiveClosedEvent
 	err = sse.Decode(ctx, res.Body, func(event sse.Event) error {

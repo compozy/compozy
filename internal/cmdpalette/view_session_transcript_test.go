@@ -503,6 +503,30 @@ func TestRedactTranscriptBlock(t *testing.T) {
 		}
 	})
 
+	t.Run("Should redact a bound secret that matches the children key without losing child nodes", func(t *testing.T) {
+		t.Parallel()
+		const keySecret = "children"
+		t.Cleanup(redact.RegisterDynamicSecret(keySecret))
+		const prefix = "Initial protected value: "
+		input := card(node(transcriptblock.NodeCard, `{"title":"Live issue"}`,
+			node(transcriptblock.NodeBadge, `{"label":"Ready","tone":"success"}`),
+			node(transcriptblock.NodeText, `{"content":"`+prefix+keySecret+`"}`),
+		))
+		safe, changed, err := RedactTranscriptBlock(input, redact.RegisteredSecretSnapshot())
+		if err != nil || !changed {
+			t.Fatalf("RedactTranscriptBlock() changed = %v, error = %v, want a redacted block", changed, err)
+		}
+		children := safe.Root.Children
+		if safe.Root.Type != transcriptblock.NodeCard || len(children) != 2 ||
+			children[0].Type != transcriptblock.NodeBadge || children[1].Type != transcriptblock.NodeText {
+			t.Fatalf("redacted block lost its card or child nodes: %+v", safe.Root)
+		}
+		want := `{"content":"` + prefix + redact.Marker + `"}`
+		if got := string(children[1].Props); got != want {
+			t.Fatalf("redacted text props = %s, want %s", got, want)
+		}
+	})
+
 	t.Run("Should return a block without secrets unchanged", func(t *testing.T) {
 		t.Parallel()
 		input := card(node(transcriptblock.NodeCard, `{"title":"Issue"}`,
