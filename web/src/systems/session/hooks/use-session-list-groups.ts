@@ -6,6 +6,7 @@ import { useProfiles, type ProfileOwner, type ProfileScopeParams } from "@/syste
 import { breadthQuery, sessionCatalogBreadthParams, type DataScope } from "@/systems/workspace";
 
 import { sessionFacetsOptions } from "../lib/session-catalog-options";
+import { computerReadFilters } from "../lib/session-list-filter";
 import type { SessionListFilters } from "../types";
 import { sessionListShelfFilters, type SessionListShelf } from "../lib/session-list-shelf";
 import {
@@ -220,7 +221,8 @@ export function sessionListFacetFilters({
     ...(worktreeId ? { worktree: worktreeId } : {}),
     ...shelfFilters,
     ...(hideAutomation && !search?.trim() ? { exclude_automation: true } : {}),
-    ...filterParams,
+    // A local Project names local workspaces: a remote read keeps its own breadth.
+    ...(filterParams ? computerReadFilters(filterParams, !isRemoteComputerId(computerId)) : {}),
     ...lens,
   };
 }
