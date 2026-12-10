@@ -16,6 +16,8 @@ func TestLifecycle(t *testing.T) {
 	t.Parallel()
 	t.Run("Should fence open and paused swarms, stop working members and finish [UT-032]", testLifecycleTransitions)
 	t.Run("Should continue unfinished retirements and preserve the original summary [UT-032]", testFinishRetry)
+	t.Run("Should stop the whole roster before archiving and continue after a stop fails [UT-032]", testFinishStopFailure)
+	t.Run("Should stop an adding member and report missing catalog entries [UT-032]", testStopAdding)
 	t.Run("Should list kept checkouts in the final result and feed [UT-032]", testFinishKeptWorktrees)
 	t.Run("Should journal retirement and retain the exact safe-removal refusal [UT-033]", testRetireWorktree)
 	t.Run("Should retire a missing session and protect the lead [UT-033]", testRetireMissing)
@@ -266,7 +268,7 @@ func testFinishRetry(t *testing.T) {
 	}
 	_, err := finish(t.Context(), c, finishInput{Summary: "First summary"})
 	if !errors.Is(err, errInterrupted) ||
-		number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'retired'") != 2 {
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'retired'") != 3 {
 		t.Fatalf("interrupted finish = %v", err)
 	}
 	_, err = resume(t.Context(), c, controlInput{})
@@ -288,6 +290,53 @@ func testFinishRetry(t *testing.T) {
 	if number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text LIKE '%First summary%'") != 1 ||
 		number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text LIKE '%Changed on retry%'") != 0 {
 		t.Fatal("finish duplicated or replaced its summary")
+	}
+}
+
+func testFinishStopFailure(t *testing.T) {
+	t.Parallel()
+	c, _, h := messageFixture(t, "api", "docs")
+	var stops []string
+	var archived []string
+	h.onRequest = func(method sdk.HostAPIMethod, in, _ any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsArchive && method != sdk.HostAPIMethodSessionsStop {
+			return false, nil
+		}
+		id := in.(contracts.SessionTargetParams).SessionID
+		if method == sdk.HostAPIMethodSessionsArchive {
+			if len(stops) < 2 {
+				t.Fatal("archive started before the roster was stopped")
+			}
+			archived = append(archived, id)
+			return true, nil
+		}
+		stops = append(stops, id)
+		if len(stops) == 1 {
+			return true, errInterrupted
+		}
+		return true, nil
+	}
+	input := finishInput{Summary: "Ready."}
+	_, err := finish(t.Context(), c, input)
+	if !errors.Is(err, errInterrupted) || !slices.Equal(archived, []string{"sess-docs"}) ||
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE name = 'api' AND state = 'retiring'") != 1 {
+		t.Fatalf("finish fault = %v, archives = %v", err, archived)
+	}
+	got, err := finish(t.Context(), c, input)
+	if err != nil || got.State != stateFinished || !slices.Equal(stops, []string{"sess-api", "sess-docs", "sess-api"}) {
+		t.Fatalf("finish retry = %#v, stops = %v, error = %v", got, stops, err)
+	}
+}
+
+func testStopAdding(t *testing.T) {
+	t.Parallel()
+	c, id, h := messageFixture(t, "starting", "missing")
+	applySQL(t, c.db, "UPDATE members SET state = 'adding' WHERE name = 'starting'")
+	setTestActivities(h, id, map[string]string{"starting": activityWorking})
+	got, err := stop(t.Context(), c, controlInput{})
+	if err != nil || !slices.Equal(got.Stopped, []string{"starting"}) || len(got.Warnings) != 1 ||
+		!strings.Contains(got.Warnings[0], "missing") {
+		t.Fatalf("stop during add = %#v, %v", got, err)
 	}
 }
 

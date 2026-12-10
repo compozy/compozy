@@ -210,12 +210,17 @@ func retireMembers(ctx context.Context, c call, id, parent string) error {
 	if err != nil {
 		return err
 	}
+	return retireRoster(ctx, c, id, members)
+}
+
+func retireRoster(ctx context.Context, c call, id string, members []lifecycleMember) error {
+	var result error
 	for _, m := range members {
 		if _, err := retireMember(ctx, c, id, m, ""); err != nil {
-			return err
+			result = errors.Join(result, fmt.Errorf("retire %s: %w", m.name, err))
 		}
 	}
-	return nil
+	return result
 }
 
 func retireMember(ctx context.Context, c call, id string, m lifecycleMember, reason string) (retireResult, error) {
@@ -232,7 +237,7 @@ func retireMember(ctx context.Context, c call, id string, m lifecycleMember, rea
 			return retireResult{}, err
 		}
 	}
-	if err := stopAndArchiveMember(ctx, c, id, &m); err != nil {
+	if err := advanceMemberRetirement(ctx, c, id, &m, retireArchived); err != nil {
 		return retireResult{}, err
 	}
 	if m.kind == roleMember {
@@ -251,7 +256,7 @@ func retireMember(ctx context.Context, c call, id string, m lifecycleMember, rea
 		recordRetirement(ctx, c.db, id, m, worktree)
 }
 
-func stopAndArchiveMember(ctx context.Context, c call, id string, m *lifecycleMember) error {
+func advanceMemberRetirement(ctx context.Context, c call, id string, m *lifecycleMember, through int) error {
 	if m.sessionID == "" {
 		return nil
 	}
@@ -263,7 +268,7 @@ func stopAndArchiveMember(ctx context.Context, c call, id string, m *lifecycleMe
 		{retireArchived, sdk.HostAPIMethodSessionsArchive},
 	}
 	for _, step := range steps {
-		if m.step >= step.completed {
+		if m.step >= step.completed || step.completed > through {
 			continue
 		}
 		var reply struct{}

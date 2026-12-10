@@ -108,8 +108,17 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     next successful update sends a full tree.
 16. Move a lead out of the original workspace or profile and verify the
     swarm pauses with its roster intact. Verify the message explains the
-    absent lead. Confirm a genuine archive or deletion still finishes the
-    swarm.
+    absent lead. Archive a lead and verify `lead_archived`, with no member
+    or working copy removed. Unarchive it and resume the same swarm.
+    Confirm that a scoped deletion of the lead still finishes the swarm.
+17. Interrupt a wake batch after its message commits. Verify each delivered
+    wake still has its receipt and the next reconciliation releases abandoned
+    reservations and notifies the lead. Post a new mention to retry a lost wake.
+18. Start stopping a roster while a member is admitting its first turn.
+    Verify Stop includes that member. When a member is missing from the
+    catalog, verify Stop returns a warning. If one member fails to stop
+    during Finish, verify the remaining members stop and retire and that
+    the failed member remains visible as retiring until a retry succeeds.
 
 S26 owns the integrated walk and evidence. E2E-002 in
 `web/e2e/__tests__/session-panels.spec.ts` automates step 8 and the Pause,

@@ -173,12 +173,17 @@ func dispatchMessage(
 	if err != nil {
 		return postResult{}, worktreeReport{}, err
 	}
+	deliveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeBatchTimeout)
+	defer cancel()
 	for _, id := range reserved {
-		if err := deliverWake(ctx, c, id, promptPending); err != nil {
+		if deliveryCtx.Err() != nil {
+			break
+		}
+		if err := deliverWake(deliveryCtx, c, id, promptPending); err != nil {
 			slog.WarnContext(ctx, "Swarm wake dispatch interrupted", "wake_id", id, "error", err)
 		}
 	}
-	if err := sendWakeNotice(ctx, c, a.swarmID, now); err != nil {
+	if err := sendWakeNotice(deliveryCtx, c, a.swarmID, now); err != nil {
 		slog.WarnContext(ctx, "Swarm lead notice interrupted", "swarm_id", a.swarmID, "error", err)
 	}
 	result, err := readPostOutcome(ctx, c.db, receipt)

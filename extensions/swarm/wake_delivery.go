@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	maxWakeAttempts = 3
-	wakeHostTimeout = 5 * time.Second
+	maxWakeAttempts  = 3
+	wakeHostTimeout  = 5 * time.Second
+	wakeBatchTimeout = 30 * time.Second
 )
 
 const (

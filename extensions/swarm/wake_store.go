@@ -169,6 +169,30 @@ func recoverWakeReservations(ctx context.Context, db *swarmStore) error {
 	})
 }
 
+// The lifecycle gate excludes active dispatch and resume loops. Their invocation
+// authority cannot be recreated by the reconciler, so release the reservation and notify.
+func settleAbandonedWakes(ctx context.Context, db *swarmStore, id string, nowMS int64) error {
+	return db.write(ctx, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `UPDATE outbox SET state = 'lost', last_error = 'lost',
+			settled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+			WHERE swarm_id = ? AND state IN ('pending', 'held') AND reason IN ('mention', 'report')
+			AND EXISTS (SELECT 1 FROM swarms WHERE id = outbox.swarm_id AND state = 'open')`, id)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil || count == 0 {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE members SET outstanding_wake_id = NULL
+			WHERE swarm_id = ? AND outstanding_wake_id IN
+			(SELECT id FROM outbox WHERE swarm_id = ? AND state = 'lost')`, id, id); err != nil {
+			return err
+		}
+		return scheduleWakeNotice(ctx, tx, id, nowMS)
+	})
+}
+
 func wakeOutcomeReason(ctx context.Context, q rowQuery, id int64) (string, error) {
 	var state, reason string
 	err := q.QueryRowContext(ctx, "SELECT state, COALESCE(last_error, '') FROM outbox WHERE id = ?", id).

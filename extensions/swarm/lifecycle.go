@@ -4,10 +4,16 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
+)
+
+const (
+	leadArchivedCause    = "lead_archived"
+	leadUnavailableCause = "lead_unavailable"
 )
 
 type controlInput struct {
@@ -69,8 +75,9 @@ func pauseSwarm(ctx context.Context, c call, id, cause string, summary *string) 
 		update, err := tx.ExecContext(ctx, `UPDATE swarms SET state = 'paused', epoch = epoch + 1, pause_cause = ?,
 			quiet_since_ms = NULL, last_stall_notice_at = NULL, stalled_since = NULL,
 			final_summary = COALESCE(final_summary, ?) WHERE id = ? AND
-			(state = 'open' OR (? = 'stop' AND final_summary IS NULL) OR (? IS NOT NULL AND final_summary IS NULL))`,
-			cause, summary, id, cause, summary)
+			(state = 'open' OR (? = 'stop' AND final_summary IS NULL) OR (? IS NOT NULL AND final_summary IS NULL)
+				OR (? = 'lead_archived' AND COALESCE(pause_cause, '') <> 'lead_archived' AND final_summary IS NULL))`,
+			cause, summary, id, cause, summary, cause)
 		if err != nil {
 			return err
 		}
@@ -78,8 +85,7 @@ func pauseSwarm(ctx context.Context, c call, id, cause string, summary *string) 
 			return err
 		}
 		if summary != nil {
-			_, err := tx.ExecContext(ctx, `UPDATE members SET finish_member = 1,
-				state = CASE WHEN state = 'adding' THEN 'retiring' ELSE state END
+			_, err := tx.ExecContext(ctx, `UPDATE members SET finish_member = 1, state = 'retiring'
 				WHERE swarm_id = ? AND kind <> 'lead' AND
 					(state IN ('live', 'retiring') OR (state = 'adding' AND session_id IS NOT NULL))`, id)
 			if err != nil {
@@ -109,8 +115,10 @@ func recordPause(ctx context.Context, tx *sql.Tx, id, cause string, update sql.R
 		message = "Swarm paused."
 	case "operator_stopped":
 		message = "Swarm paused because the lead session stopped."
-	case "lead_unavailable":
+	case leadUnavailableCause:
 		message = "Swarm paused because the lead session is unavailable in this workspace."
+	case leadArchivedCause:
+		message = "Swarm paused because the lead session was archived. Unarchive it before resuming."
 	case "stop":
 		message = "Swarm paused and is stopping its running member turns."
 	default:
@@ -146,11 +154,12 @@ func resume(ctx context.Context, c call, in controlInput) (pauseResult, error) {
 }
 
 func reopenSwarm(ctx context.Context, c call, id string) error {
-	var state string
+	var state, cause, leadSession string
 	var summary *string
 	var limit *int64
-	err := c.db.QueryRowContext(ctx, "SELECT state, final_summary, limit_spend_tokens FROM swarms WHERE id = ?", id).
-		Scan(&state, &summary, &limit)
+	err := c.db.QueryRowContext(ctx, `SELECT state, final_summary, limit_spend_tokens,
+		COALESCE(pause_cause, ''), lead_session_id FROM swarms WHERE id = ?`, id).
+		Scan(&state, &summary, &limit, &cause, &leadSession)
 	if errors.Is(err, sql.ErrNoRows) || state == stateStarting {
 		return swarmNotFound()
 	}
@@ -159,6 +168,16 @@ func reopenSwarm(ctx context.Context, c call, id string) error {
 	}
 	if (state != statePaused && state != stateOpen) || summary != nil {
 		return invalidState(state)
+	}
+	if cause == leadArchivedCause || cause == leadUnavailableCause {
+		catalog, err := annotatedSessions(ctx, c, id)
+		if err != nil {
+			return err
+		}
+		lead := catalog[leadSession]
+		if lead.Archived || !isSwarmLead(id, lead.Annotation) {
+			return invalidState(cause)
+		}
 	}
 	if err := allowSpendResume(ctx, c, id, state, limit); err != nil || state == stateOpen {
 		return err
@@ -176,8 +195,9 @@ func reopenSwarm(ctx context.Context, c call, id string) error {
 }
 
 type stopResult struct {
-	State   string   `json:"state"`
-	Stopped []string `json:"stopped"`
+	State    string   `json:"state"`
+	Stopped  []string `json:"stopped"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 func stop(ctx context.Context, c call, in controlInput) (stopResult, error) {
@@ -193,7 +213,7 @@ func stop(ctx context.Context, c call, in controlInput) (stopResult, error) {
 	if err := pauseSwarm(ctx, c, a.swarmID, "stop", nil); err != nil {
 		return stopResult{}, err
 	}
-	members, err := lifecycleMembers(ctx, c.db, a.swarmID, "", stateLive)
+	members, err := lifecycleMembers(ctx, c.db, a.swarmID, "", stateAdding)
 	if err != nil || len(members) == 0 {
 		return stopResult{State: statePaused, Stopped: []string{}}, err
 	}
@@ -208,7 +228,15 @@ func stopWorkingMembers(ctx context.Context, c call, id string, members []lifecy
 	}
 	var stopErr error
 	for _, m := range members {
-		stopped, err := stopWorkingMember(ctx, c, m, catalog[m.sessionID])
+		if m.sessionID == "" {
+			continue
+		}
+		row, found := catalog[m.sessionID]
+		if !found {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("Could not find %s in the swarm session catalog.", m.name))
+			continue
+		}
+		stopped, err := stopWorkingMember(ctx, c, m, row)
 		stopErr = errors.Join(stopErr, err)
 		if stopped.Stopped {
 			result.Stopped = append(result.Stopped, m.name)
@@ -297,7 +325,20 @@ func finishSwarm(ctx context.Context, c call, id, summary string) (finishResult,
 	if err := pauseSwarm(ctx, c, id, "finish", &summary); err != nil {
 		return finishResult{}, err
 	}
-	if err := retireMembers(ctx, c, id, ""); err != nil {
+	members, err := lifecycleMembers(ctx, c.db, id, "", stateRetiring)
+	if err != nil {
+		return finishResult{}, err
+	}
+	var stopErr error
+	ready := members[:0]
+	for _, m := range members {
+		if err := advanceMemberRetirement(ctx, c, id, &m, retireStopped); err != nil {
+			stopErr = errors.Join(stopErr, fmt.Errorf("stop %s: %w", m.name, err))
+			continue
+		}
+		ready = append(ready, m)
+	}
+	if err := errors.Join(stopErr, retireRoster(ctx, c, id, ready)); err != nil {
 		return finishResult{}, err
 	}
 	return completeFinish(ctx, c.db, id)

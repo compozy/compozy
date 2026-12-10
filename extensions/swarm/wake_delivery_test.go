@@ -1,7 +1,9 @@
 package swarm
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -196,6 +198,47 @@ func TestWakeDelivery(t *testing.T) {
 	t.Run("Should hold a paused wake and deliver through the same path on resume", testHeldWake)
 	t.Run("Should guard member wakes against operator stops [UT-021]", testOperatorStopWake)
 	t.Run("Should take back only queued swarm wakes and resume under a new key [UT-062]", testQueuedWakeFence)
+	t.Run("Should settle the committed batch after a caller cancels", testCanceledPostWakes)
+	t.Run("Should release abandoned pending and held reservations and notify the lead", testAbandonedWakes)
+}
+
+func testCanceledPostWakes(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api", "docs")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	host.onPrompt = func(_ contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		cancel()
+		return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
+	}
+	_, err := post(ctx, c, postInput{Text: "@api @docs Continue", RequestID: "cancel-batch"})
+	if !errors.Is(err, context.Canceled) || len(host.prompts) != 2 ||
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'admitted'") != 2 {
+		t.Fatalf("dispatch after cancellation = %v, prompts = %v", err, host.prompts)
+	}
+}
+
+func testAbandonedWakes(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api", "docs")
+	p := &provider{stores: &stores{opened: map[string]*swarmStore{c.workspace: c.db}}}
+	setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, "idle"),
+		snapshot(id, "sess-api", roleMember, "api", "idle"), snapshot(id, "sess-docs", roleMember, "docs", "idle"))
+	if _, err := pause(t.Context(), c, controlInput{}); err != nil {
+		t.Fatal(err)
+	}
+	requirePost(t, c, postInput{Text: "@api @docs Continue", RequestID: "held-batch"})
+	if err := reopenSwarm(t.Context(), c, id); err != nil {
+		t.Fatal(err)
+	}
+	applySQL(t, c.db, "UPDATE outbox SET state = 'pending' WHERE target_name = 'api'")
+	requireReconciliation(t, p, c, time.Now())
+	if number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'lost'") != 2 ||
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE outstanding_wake_id IS NOT NULL") != 0 ||
+		len(host.prompts) != 1 || host.prompts[0].SessionID != "sess-lead" ||
+		!strings.Contains(host.prompts[0].Message, "Wake to docs: lost") {
+		t.Fatalf("abandoned reservations were not released and reported: %v", host.prompts)
+	}
 }
 
 func testOperatorStopWake(t *testing.T) {

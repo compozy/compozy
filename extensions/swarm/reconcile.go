@@ -100,20 +100,27 @@ func reconcileLead(
 	ctx context.Context, c call, s *swarmCheck, lead contracts.AnnotatedSessionSummary,
 	frame *sdk.SessionChangedNotification,
 ) error {
-	removed := frame != nil && frame.WorkspaceID == c.workspace && frame.SessionID == s.lead &&
-		isSwarmLead(s.id, frame.Annotation) && (frame.Deleted || frame.Archived)
-	if s.summary != nil || lead.Archived || removed {
-		summary := "The lead session was archived or deleted."
+	removed := lead.ID == "" && frame != nil && frame.WorkspaceID == c.workspace && frame.SessionID == s.lead &&
+		isSwarmLead(s.id, frame.Annotation) && frame.Deleted
+	if s.summary != nil || removed {
+		summary := "The lead session was deleted."
 		if _, err := finishSwarm(ctx, c, s.id, summary); err != nil {
 			return err
 		}
 		s.state = stateFinished
 		return nil
 	}
+	if lead.Archived {
+		if err := pauseSwarm(ctx, c, s.id, leadArchivedCause, nil); err != nil {
+			return err
+		}
+		s.state = statePaused
+		return nil
+	}
 	// A scoped catalog cannot distinguish a moved lead from a missing one. Preserve the
 	// roster until the operator can recover the lead or deliberately finish the swarm.
 	if !isSwarmLead(s.id, lead.Annotation) && s.state == stateOpen {
-		return pauseSwarm(ctx, c, s.id, "lead_unavailable", nil)
+		return pauseSwarm(ctx, c, s.id, leadUnavailableCause, nil)
 	}
 	if s.state == stateOpen && lead.StoppedBy == stopActorHuman && lead.StopSeq > leadStopSequence(*s) {
 		if err := pauseSwarm(ctx, c, s.id, "operator_stopped", nil); err != nil {
@@ -138,6 +145,7 @@ func leadStopSequence(s swarmCheck) int64 {
 func (p *provider) reconcileOpenRoster(
 	ctx context.Context, c call, s swarmCheck, catalog map[string]contracts.AnnotatedSessionSummary, now time.Time,
 ) error {
+	wakeErr := settleAbandonedWakes(ctx, c.db, s.id, now.UnixMilli())
 	byName := make(map[string]contracts.AnnotatedSessionSummary)
 	for _, row := range catalog {
 		if row.Annotation.Key == s.id && row.Annotation.Kind == roleMember && row.CreatedByExtension {
@@ -159,11 +167,8 @@ func (p *provider) reconcileOpenRoster(
 		}
 		result = errors.Join(result, reconcileMember(ctx, c, s.id, m, row))
 	}
-	wakeErr := refreshWakeStatuses(ctx, c, s.id, "")
-	if err := errors.Join(result, wakeErr); err != nil {
-		return err
-	}
-	return reconcileNotices(ctx, c, s.id, now)
+	wakeErr = errors.Join(wakeErr, refreshWakeStatuses(ctx, c, s.id, ""))
+	return errors.Join(result, wakeErr, reconcileNotices(ctx, c, s.id, now))
 }
 
 func reconcileMember(

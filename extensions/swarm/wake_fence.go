@@ -143,6 +143,8 @@ func holdCanceledWake(ctx context.Context, db *swarmStore, w wake) error {
 }
 
 func deliverHeldWakes(ctx context.Context, c call, id string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeBatchTimeout)
+	defer cancel()
 	ids, err := heldWakeIDs(ctx, c.db, id)
 	if err != nil {
 		return err

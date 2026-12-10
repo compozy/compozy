@@ -16,7 +16,7 @@ import (
 // existing Host API fake to inject complete and incomplete session snapshots.
 func TestReconcileSwarm(t *testing.T) {
 	t.Parallel()
-	t.Run("Should latch an operator stop across a resumed turn and finish after lead archive", testReconcileLead)
+	t.Run("Should latch an operator stop and preserve the roster through lead archive and unarchive", testReconcileLead)
 	t.Run("Should preserve members when the lead leaves the catalog and finish on confirmed deletion", testMissingLead)
 	t.Run("Should ignore an extension stop and retire externally archived members", testReconcileMember)
 	t.Run("Should recover or expire journal entries and repair orphan annotations", testReconcileJournal)
@@ -89,9 +89,20 @@ func testReconcileLead(t *testing.T) {
 	lead.Archived = true
 	setReconcileCatalog(t, host, lead, member)
 	requireReconciliation(t, p, c, time.Now())
-	assertReconcileState(t, c.db, id, stateFinished)
-	if !slices.Contains(host.retired, sdk.HostAPIMethodSessionsArchive) {
-		t.Fatalf("member archive request missing: %v", host.retired)
+	got, err = readStatus(t.Context(), c.db, id)
+	if err != nil || got.State != statePaused || got.PauseCause != leadArchivedCause || len(host.retired) != 0 {
+		t.Fatalf("lead archive = %+v, %v, host calls = %v", got, err, host.retired)
+	}
+	_, err = resume(t.Context(), c, controlInput{})
+	wantCode(t, err, codeSwarmState)
+	lead.Archived = false
+	setReconcileCatalog(t, host, lead, member)
+	if _, err := resume(t.Context(), c, controlInput{}); err != nil {
+		t.Fatal(err)
+	}
+	assertReconcileState(t, c.db, id, stateOpen)
+	if number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'live'") != 2 || len(host.retired) != 0 {
+		t.Fatalf("unarchive changed roster: host calls %v", host.retired)
 	}
 }
 
