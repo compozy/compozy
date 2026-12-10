@@ -6,7 +6,7 @@ ALTER TABLE sessions ADD COLUMN annotation_fold BOOLEAN NOT NULL DEFAULT 0;
 ALTER TABLE sessions ADD COLUMN annotation_intent TEXT;
 
 CREATE UNIQUE INDEX idx_sessions_annotation_identity
-    ON sessions (workspace_id, annotation_namespace, annotation_key, annotation_name)
+    ON sessions (workspace_id, profile_id, annotation_namespace, annotation_key, annotation_name)
     WHERE annotation_namespace IS NOT NULL;
 
 CREATE INDEX idx_sessions_annotation_group ON sessions (annotation_namespace, annotation_key);
