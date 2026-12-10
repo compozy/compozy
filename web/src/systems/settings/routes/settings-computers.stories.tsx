@@ -10,6 +10,7 @@ import {
 } from "@/storybook/route-story-meta";
 import { accountStatusStoryFixture } from "@/systems/account/mocks/handlers";
 import { DEFAULT_COMPUTERS_LIST, DEFAULT_REMOTE_STATUS } from "@/systems/computers/mocks/handlers";
+import { REMOTE_LINK_ACTIVATION_FIXTURE } from "@/systems/computers/mocks/remote-link-activation";
 
 const meta: Meta<typeof StorybookRouteCanvas> = {
   title: "systems/settings/routes/SettingsComputers",
@@ -119,8 +120,8 @@ export const RemoteLinkActivation: Story = {
         http.post("/api/remote/link", () =>
           HttpResponse.json({
             attempt_id: "att_story_link",
-            verification_uri: "https://cloud.compozy.com/activate",
-            user_code: "QHXT-WLMP",
+            verification_uri: REMOTE_LINK_ACTIVATION_FIXTURE.url,
+            user_code: REMOTE_LINK_ACTIVATION_FIXTURE.code,
             expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
           })
         ),

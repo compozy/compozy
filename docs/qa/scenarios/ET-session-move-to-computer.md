@@ -97,6 +97,9 @@ Walk:
     the turn ends. **Move to devbox** runs the move with the agent's continuation prompt as the first
     prompt. A second card dismissed with **Dismiss** leaves a `Dismissed` receipt. The agent's own
     attempts at `_start`, `_confirm`, `_cancel`, and `_release_checkout` return `move_operator_only`.
+    Repeat with a cached link refusal. Return a 503 during a background preflight.
+    Confirm the proposal shows the error and **Try again**.
+    Select **Try again**. Confirm the proposal becomes actionable after preflight succeeds.
 13. Hosted route: open the laptop's session list from a phone browser on the hosted route. The move
     status line and moved banner show, and no start, confirm, cancel, or release action is offered.
 14. Profile isolation: move to devbox with **Profile on devbox** set to a non-default profile. The
@@ -108,3 +111,5 @@ Walk:
     parent after the fork or continue stay on the laptop.
 16. Replace the agent on devbox and move the replacement to another computer. The original
     attachment still opens from **Earlier conversation** on the new computer while devbox is offline.
+17. On a signed-out fixture, delay the initial link response and select **Not now**.
+    Release the response. Confirm the move dialog stays closed and Cloud rejects the returned code.

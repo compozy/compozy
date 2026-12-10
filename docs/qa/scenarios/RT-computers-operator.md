@@ -33,14 +33,16 @@ overlaps: RT-sessions-by-computer-states; ET-web-sessions-by-computer-list; ET-w
     Repeat with a new unlinked fixture and select **Cancel**.
     Before you request another code, confirm that Cloud rejects the cancelled code.
     Repeat by closing Settings. Confirm that Cloud rejects that code, too.
-    Drop and restore the sign-in event stream during browser verification.
-    Confirm that Settings reads the completed link and shows **Remote access** as on.
+    Drop the sign-in event stream during browser verification. Delay the daemon's link completion.
+    Restore the stream. Confirm the app resumes the matching link and **Remote access** turns on.
+    Repeat with an expired code and stalled status reads. Confirm the timeout appears and permits a new attempt.
 15. Return one 503 for the Cloud computer list. Verify the next read succeeds and the banner stays hidden.
     Return 503 for both the read and retry. Verify the banner appears.
     Restore Cloud access and select **Try again**. Verify the banner clears and offers no **Status** link.
 
 16. In a release-gated fixture, expire the account session before the remote link request reaches the daemon.
     Confirm that the app opens sign-in. Sign in to the same account.
+    Fail the first account status read after sign-in. Let the retry succeed.
     Confirm that the app returns to Settings → Computers with **Remote access** on.
 17. With remote access off, unlink this computer from another device.
     Before scheduled revalidation, turn on **Remote access**.

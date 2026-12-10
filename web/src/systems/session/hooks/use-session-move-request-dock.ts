@@ -67,20 +67,24 @@ export function useSessionMoveRequestDock(input: {
   const live = sessionMoveRequestStatus(request, session.computer_move);
   const reason = dialog.accessReason;
   let status: SessionMoveRequestStatus = live;
-  if (reason || dialog.sessionRefusal) status = "refused";
-  else if (live === "proposed" && confirming) status = "confirming";
+  if (reason || dialog.sessionRefusal || (live === "proposed" && dialog.preflightError)) {
+    status = "refused";
+  } else if (live === "proposed" && confirming) status = "confirming";
   const refusal = reason ? ACCESS_ACTION[reason] : null;
   return {
     status,
     dialog,
-    error: refusal?.error ?? dialog.sessionRefusal?.message ?? dialog.error,
+    error:
+      dialog.preflightError ?? refusal?.error ?? dialog.sessionRefusal?.message ?? dialog.error,
     errorTone: refusal ? ("brand" as const) : ("destructive" as const),
     errorAction: refusal
       ? {
           label: refusal.label,
           onAction: reason === "upgrade" ? access.upgrade : access.openComputers,
         }
-      : null,
+      : dialog.retryPreflight
+        ? { label: "Try again", onAction: dialog.retryPreflight }
+        : null,
     onConfirm: () => {
       if (status === "writers-changed") dialog.confirmWriters();
       else if (status === "confirming") dialog.submit();

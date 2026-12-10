@@ -3,6 +3,7 @@ package remotehost
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/compozy/compozy/internal/cloudclient"
@@ -122,10 +123,10 @@ func (h *Host) startLinkedHostLocked(ctx context.Context, cfg config.RemoteConfi
 	identity := h.identity
 	keys, keyErr := loadHostKeys(h.account, identity, h.opts.Now())
 	if keyErr != nil {
-		return keyErr
+		return fmt.Errorf("load computer keys for revalidation: %w", keyErr)
 	}
 	if checkErr := h.reconcileLinkLocked(ctx, identity, h.checkLink(ctx, identity, keys)); checkErr != nil {
-		return checkErr
+		return fmt.Errorf("revalidate computer before enabling remote access: %w", checkErr)
 	}
 	if h.identity.ComputerID == "" {
 		return ErrNotLinked

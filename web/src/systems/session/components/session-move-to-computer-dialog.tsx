@@ -81,11 +81,8 @@ function MoveDialogContent({
   const { model, phase, progress } = dialog;
   const hold = model.releaseHold;
   const { label, submit } = moveDialogSubmit(dialog);
-  const retryPreflight = dialog.sessionPreflightFailed
-    ? () => void dialog.refreshPreflight({ cancelRefetch: false })
-    : undefined;
   const refusal = dialog.preflightError
-    ? { message: dialog.preflightError, actionLabel: "Try again", onAction: retryPreflight }
+    ? { message: dialog.preflightError, actionLabel: "Try again", onAction: dialog.retryPreflight }
     : dialog.sessionRefusal;
   return (
     <SessionMoveToComputerDialogView

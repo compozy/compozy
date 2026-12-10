@@ -12,14 +12,13 @@ export function continueAfterSignIn(client: QueryClient, continuation: SignInCon
   continuations.set(client, continuation);
 }
 
+export function hasSignInContinuation(client: QueryClient, redirect: string) {
+  return continuations.get(client)?.redirect === redirect;
+}
+
 export async function resumeAfterSignIn(client: QueryClient, redirect: string, email?: string) {
   const continuation = continuations.get(client);
+  if (continuation?.redirect !== redirect) return;
   continuations.delete(client);
-  if (
-    continuation &&
-    continuation.redirect === redirect &&
-    continuation.email === email?.toLowerCase()
-  ) {
-    await continuation.run();
-  }
+  if (continuation.email === email?.toLowerCase()) await continuation.run();
 }

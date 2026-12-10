@@ -17,6 +17,7 @@ import {
   type AccountStatusPayload,
 } from "../../adapters/account-api";
 import { accountKeys } from "../../lib/query-keys";
+import { continueAfterSignIn } from "../../lib/sign-in-continuation";
 import {
   COMPOZY_PRIVACY_URL,
   COMPOZY_SUPPORT_MAILTO,
@@ -476,6 +477,41 @@ describe("U0 SignInScreen states and legal/help links (UT-120, UT-138)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    { email: "original@example.test", shouldResume: true },
+    { email: "different@example.test", shouldResume: false },
+  ])(
+    "retries the account read before resuming an action (same account: $shouldResume)",
+    async ({ email, shouldResume }) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const redirect = "/settings/computers";
+      const run = vi.fn().mockResolvedValue(undefined);
+      continueAfterSignIn(client, { redirect, email: "original@example.test", run });
+      mocks.fetchAccountStatus
+        .mockResolvedValueOnce(makeStatus())
+        .mockRejectedValueOnce(new Error("Account status is temporarily unavailable"))
+        .mockResolvedValue(
+          makeStatus({ state: "signed_in", signed_in: true, source: "session", email })
+        );
+
+      render(
+        <QueryClientProvider client={client}>
+          <LiveSignInHarness redirectTo={redirect} />
+        </QueryClientProvider>
+      );
+      await waitFor(() => expect(client.getQueryData(accountKeys.status())).toEqual(makeStatus()));
+      await act(async () => {
+        streamHandlers?.onState?.({ state: "signed_in", signed_out_reason: null });
+      });
+
+      await waitFor(() =>
+        expect(mocks.navigate).toHaveBeenCalledWith({ href: redirect, replace: true })
+      );
+      expect(run).toHaveBeenCalledTimes(shouldResume ? 1 : 0);
+      expect(client.getQueryData(accountKeys.status())).toMatchObject({ signed_in: true, email });
+    }
+  );
 
   // Regression test for AST-010: completing sign-in on /sign-in must cancel and remove all prior
   // account- and computer-scoped queries and seed only the newly confirmed account status.

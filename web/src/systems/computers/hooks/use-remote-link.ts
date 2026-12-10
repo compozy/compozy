@@ -18,8 +18,8 @@ import { fetchRemoteStatus, linkRemoteHost, RemoteHostApiError } from "../adapte
 import { computerRegistryKeys } from "../lib/query-keys";
 import type { RemoteLinkResponse } from "../types";
 
-const LINK_STATUS_INITIAL_DELAY_MS = 1_000;
-const LINK_STATUS_MAX_DELAY_MS = 4_000;
+const LINK_STATUS_READ_TIMEOUT_MS = 2_000;
+const LINK_CANCEL_TIMEOUT_MS = 5_000;
 
 interface RemoteLinkActivationDetails {
   attemptId: string;
@@ -36,7 +36,10 @@ interface RemoteLinkOperation {
 
 function cancelLinkSignIn(operation: RemoteLinkOperation) {
   if (!operation.attemptId) return Promise.resolve();
-  operation.cancelling ??= cancelAccountLogin(operation.attemptId)
+  operation.cancelling ??= cancelAccountLogin(
+    operation.attemptId,
+    AbortSignal.timeout(LINK_CANCEL_TIMEOUT_MS)
+  )
     .then(() => {
       operation.attemptId = undefined;
       operation.controller.abort();
@@ -59,6 +62,14 @@ function linkActivation(
   return { attemptId, url, code: result.user_code, expiresAt };
 }
 
+async function readLinkedHost(signal: AbortSignal) {
+  const [account, remote] = await Promise.all([
+    fetchAccountStatus(signal),
+    fetchRemoteStatus(signal),
+  ]);
+  return account.signed_in && Boolean(remote.computer_id) && remote.enabled;
+}
+
 function waitForLinkSignIn(
   activation: RemoteLinkActivationDetails,
   operation: RemoteLinkOperation
@@ -67,56 +78,58 @@ function waitForLinkSignIn(
   signal.throwIfAborted();
   return new Promise<"signed_in" | "linked">((resolve, reject) => {
     let settled = false;
+    let statusRead: AbortController | undefined;
+    let statusTimer: ReturnType<typeof setTimeout> | undefined;
     let signedIn = false;
-    let retryDelay = LINK_STATUS_INITIAL_DELAY_MS;
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    let statusRead: Promise<void> | undefined;
+    let expiring = false;
     const finish = (result: "signed_in" | "linked" | null, error?: unknown) => {
       if (settled) return;
       settled = true;
       close();
       clearTimeout(timer);
-      clearTimeout(retryTimer);
+      clearTimeout(statusTimer);
+      statusRead?.abort();
       signal.removeEventListener("abort", abort);
       if (result === null) reject(error);
       else resolve(result);
     };
     const abort = () => finish(null, signal.reason);
+    const completeRead = (read: AbortController, linked: boolean) => {
+      if (settled || statusRead !== read) return;
+      statusRead = undefined;
+      clearTimeout(statusTimer);
+      read.abort();
+      if (linked) finish("linked");
+      else if (signedIn) finish("signed_in");
+      else if (expiring) finish(null, new Error("Sign-in timed out. Try again."));
+    };
     const reconcile = () => {
-      clearTimeout(retryTimer);
-      statusRead ??= Promise.allSettled([fetchAccountStatus(signal), fetchRemoteStatus(signal)])
-        .then(([account, remote]) => {
-          if (settled) return;
-          if (account.status === "fulfilled") {
-            signedIn = account.value.signed_in;
-            if (
-              signedIn &&
-              remote.status === "fulfilled" &&
-              remote.value.computer_id &&
-              remote.value.enabled
-            ) {
-              finish("linked");
-              return;
-            }
-          }
-          if (signedIn && Date.now() + retryDelay < activation.expiresAt) {
-            retryTimer = setTimeout(() => void reconcile(), retryDelay);
-            retryDelay = Math.min(retryDelay * 2, LINK_STATUS_MAX_DELAY_MS);
-          }
-        })
-        .finally(() => {
-          statusRead = undefined;
-        });
-      return statusRead;
+      clearTimeout(statusTimer);
+      statusRead?.abort();
+      const read = new AbortController();
+      statusRead = read;
+      statusTimer = setTimeout(() => completeRead(read, false), LINK_STATUS_READ_TIMEOUT_MS);
+      void readLinkedHost(read.signal).then(
+        linked => completeRead(read, linked),
+        () => completeRead(read, false)
+      );
     };
     const expire = () => {
-      void reconcile().then(() => finish(null, new Error("Sign-in timed out. Try again.")));
+      if (settled || expiring) return;
+      expiring = true;
+      // Give the final read its own deadline even if the reconnect read is still pending.
+      reconcile();
     };
     const close = openAccountSignInStream({
-      onOpen: () => void reconcile(),
+      onOpen: () => {
+        if (!settled && !statusRead && !expiring) reconcile();
+      },
       onProgress: ({ attempt_id, state, code }) => {
         if (attempt_id !== activation.attemptId) return;
-        if (state === "signed_in") finish("signed_in");
+        if (state === "signed_in") {
+          signedIn = true;
+          if (!statusRead) finish("signed_in");
+        }
         if (state === "cancelled" && operation.cancelling) return;
         if (state === "expired") expire();
         if (state === "failed" || state === "cancelled") {
@@ -212,12 +225,15 @@ export function useRemoteLink(
         }
       }
     },
-    onSettled: async (_data, _error, operation) => {
+    onSettled: async (_data, error, operation) => {
       setActivation(null);
       void queryClient.invalidateQueries({ queryKey: accountKeys.status() });
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.list() });
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.available() });
-      await queryClient.invalidateQueries({ queryKey: computerRegistryKeys.remoteStatus() });
+      const refresh = queryClient.invalidateQueries({
+        queryKey: computerRegistryKeys.remoteStatus(),
+      });
+      if (!error) await refresh;
       if (active.current === operation) active.current = null;
     },
   });
@@ -244,7 +260,10 @@ export function useRemoteLink(
     cancel: async () => {
       const operation = active.current;
       if (!operation) return true;
-      if (!operation.attemptId) return false;
+      if (!operation.attemptId) {
+        operation.controller.abort();
+        return true;
+      }
       try {
         await cancelLinkSignIn(operation);
         setCancelError(null);
