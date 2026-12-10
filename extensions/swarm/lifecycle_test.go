@@ -3,6 +3,7 @@ package swarm
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -313,6 +314,9 @@ func testFinishRetry(t *testing.T) {
 	stops := make(map[string]int)
 	archives := make(map[string]int)
 	h.onRequest = func(method sdk.HostAPIMethod, in, _ any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsArchive && method != sdk.HostAPIMethodSessionsStop {
+			return false, nil
+		}
 		sessionID := lifecycleTargetID(t, in)
 		if method == sdk.HostAPIMethodSessionsStop {
 			stops[sessionID]++
@@ -463,7 +467,7 @@ func testRetireWorktree(t *testing.T) {
 			again, err := retire(t.Context(), c, retireInput{Name: "api"})
 			methods := []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsStop, sdk.HostAPIMethodSessionsArchive,
 				sdk.HostAPIMethodWorktreesGet, sdk.HostAPIMethodWorktreesRemove}
-			if err != nil || again != r || !slices.Equal(calls, methods) {
+			if err != nil || !reflect.DeepEqual(again, r) || !slices.Equal(calls, methods) {
 				t.Fatalf("retire replay = %#v, %v, methods = %v", again, err, calls)
 			}
 		})

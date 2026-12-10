@@ -16,7 +16,6 @@ import (
 )
 
 const reconcileInterval = 30 * time.Second
-const backgroundDebounce = 200 * time.Millisecond
 
 type backgroundSwarm struct {
 	workspace, swarm string
@@ -71,7 +70,7 @@ func (p *provider) queueSessionChange(frame *sdk.SessionChangedNotification) {
 func (p *provider) runReconciliation(ctx context.Context, host *sdk.HostAPI) error {
 	ticker := time.NewTicker(reconcileInterval)
 	defer ticker.Stop()
-	queued := time.NewTicker(backgroundDebounce)
+	queued := time.NewTicker(p.stores.limits().frameDebounce)
 	defer queued.Stop()
 	p.reconcileStoredWorkspaces(ctx, host)
 	for {

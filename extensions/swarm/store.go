@@ -18,11 +18,10 @@ import (
 	"github.com/compozy/compozy/internal/config"
 	"github.com/pressly/goose/v3"
 	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const (
-	schemaHead   = 12
+	schemaHead   = 15
 	databaseName = "swarm.db"
 )
 
@@ -32,6 +31,7 @@ var errSchemaAhead = errors.New("swarm database schema_ahead")
 var migrations embed.FS
 
 type stores struct {
+	options  *runtimeOptions
 	paths    config.HomePaths
 	profile  string
 	mu       sync.Mutex
@@ -43,6 +43,7 @@ type stores struct {
 
 type swarmStore struct {
 	*sql.DB
+	options     *runtimeOptions
 	readOnly    bool
 	dir         string
 	gates       swarmLocks
@@ -51,6 +52,7 @@ type swarmStore struct {
 	assets      swarmLocks
 	hostBudget  hostRequestBudget
 	panelUsage  panelUsageCache
+	panelSearch panelSearchCache
 }
 
 // lockLifecycle fences host prompt admission against lifecycle transitions. Keep it
@@ -81,7 +83,7 @@ func (s *stores) open(ctx context.Context, workspace string) (*swarmStore, error
 	if err != nil {
 		return nil, err
 	}
-	db, err := openStore(ctx, dir)
+	db, err := openStore(ctx, dir, s.limits())
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +124,7 @@ func (s *stores) close() error {
 	return err
 }
 
-func openStore(ctx context.Context, dir string) (*swarmStore, error) {
+func openStore(ctx context.Context, dir string, options ...runtimeOptions) (*swarmStore, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create swarm data directory: %w", err)
 	}
@@ -140,7 +142,13 @@ func openStore(ctx context.Context, dir string) (*swarmStore, error) {
 			return nil, errors.Join(err, db.Close())
 		}
 	}
-	return &swarmStore{DB: db, readOnly: readOnly, dir: dir}, nil
+	var policy runtimeOptions
+	if len(options) > 0 {
+		policy = options[0]
+	}
+	policy = policy.resolved()
+	return &swarmStore{DB: db, readOnly: readOnly, dir: dir, options: &policy,
+		hostBudget: hostRequestBudget{policy: policy.host}}, nil
 }
 
 func openSQLite(path string, readOnly bool) (*sql.DB, error) {
@@ -204,9 +212,15 @@ func inspectStore(ctx context.Context, path string) (readOnly bool, err error) {
 }
 
 func inspectStoreError(ctx context.Context, path string, err error) (bool, error) {
+	// SQLite encodes the stable primary result code in the low byte.
+	const (
+		primaryCodeMask = 0xff
+		sqliteCorrupt   = 11 // SQLITE_CORRUPT
+		sqliteNotADB    = 26 // SQLITE_NOTADB
+	)
 	if cause, ok := errors.AsType[*sqlite.Error](err); ok {
-		switch cause.Code() & 0xff {
-		case sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB:
+		switch cause.Code() & primaryCodeMask {
+		case sqliteCorrupt, sqliteNotADB:
 			slog.WarnContext(
 				ctx,
 				"Swarm database opened read-only after integrity check failure",

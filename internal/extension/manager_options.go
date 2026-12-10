@@ -124,7 +124,7 @@ func WithProfileNameResolver(resolver ProfileNameResolver) Option {
 }
 
 // WithStartupProfileRuntimes names profiles with durable extension work to resume at boot.
-func WithStartupProfileRuntimes(resolve func(context.Context) ([]InstanceKey, error)) Option {
+func WithStartupProfileRuntimes(resolve func(context.Context) ([]InstanceKey, map[InstanceKey]error, error)) Option {
 	return func(m *Manager) { m.startupProfileRuntimes = resolve }
 }
 

@@ -82,6 +82,7 @@ CREATE TABLE extension_profile_enablement (
 	extension_name TEXT NOT NULL,
 	profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
 	enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+	lifecycle_token TEXT NOT NULL DEFAULT '',
 	PRIMARY KEY (extension_name, profile_id)
 );
 

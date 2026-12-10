@@ -35,6 +35,7 @@ func (d *Daemon) extensionManagerDeps(
 	if reader, ok := any(state.registry).(execution.Reader); ok {
 		loopExecutions = reader
 	}
+	archiveCaptures, _ := state.registry.(extensionpkg.HostAPIArchiveCaptureStore)
 	return extensionManagerDeps{
 		Registry:    extRegistry,
 		HomePaths:   d.homePaths,
@@ -64,6 +65,7 @@ func (d *Daemon) extensionManagerDeps(
 		HeartbeatWake:     state.deps.HeartbeatWake,
 		SessionHealth:     state.deps.SessionHealth,
 		SessionProcesses:  sessionProcessService(state),
+		ArchiveCaptures:   archiveCaptures,
 		WakeEvents:        state.deps.WakeEvents,
 		CmdPalette:        cmdPaletteViews,
 		PanelBadge:        sessionPanelBadgeWriter(state),

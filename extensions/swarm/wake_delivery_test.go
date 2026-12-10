@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
-	extensionpkg "github.com/compozy/compozy/internal/extension"
+	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
@@ -152,7 +152,7 @@ func testWakeStartup(t *testing.T) {
 	applySQL(t, db, `INSERT INTO members (swarm_id,name,kind,state,session_id)
 		VALUES (?,'api','member','live','sess-api')`, id)
 	err = db.write(t.Context(), func(tx *sql.Tx) error {
-		_, err := reserveWake(t.Context(), tx, actor{swarmID: id, role: roleLead}, stateOpen, "api", "mention")
+		_, err := reserveWake(t.Context(), tx, actor{swarmID: id, role: roleLead}, stateOpen, "api", "mention", 0)
 		return err
 	})
 	if err != nil {
@@ -194,6 +194,7 @@ func TestWakeDelivery(t *testing.T) {
 	t.Parallel()
 	t.Run("Should cancel an archived target once and clear the outstanding pointer", testArchivedWake)
 	t.Run("Should withdraw a recovered admission when the member read first", testReadDuringWakeReplay)
+	t.Run("Should retain newer unread mentions before and during queued wake withdrawal", testCoalescedWakeCoverage)
 	t.Run("Should resume while a durable wake is queued for an inactive session", testResumeWithInactiveQueuedWake)
 	t.Run("Should record admission and ignore a failure from an older attempt", testWakeAdmission)
 	t.Run("Should recover an uncertain send from the durable prompt receipt", testWakeReceipt)
@@ -214,7 +215,7 @@ func testHostBackpressure(t *testing.T) {
 	c.host = pacedHost{sessionHost: host, budget: &c.db.hostBudget}
 	host.onPrompt = func(params contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
 		if len(host.prompts) == 1 {
-			return contracts.SessionPromptResult{}, sdk.NewRPCError(extensionpkg.HostAPIRateLimitedCode,
+			return contracts.SessionPromptResult{}, sdk.NewRPCError(extensioncontract.HostAPIRateLimitedCode,
 				"Rate limited", details{"retry_after_ms": 1})
 		}
 		return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
@@ -303,6 +304,59 @@ func testReadDuringWakeReplay(t *testing.T) {
 		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'consumed' AND queue_entry_id = 'unneeded'") != 1 ||
 		number(t, c.db, "SELECT COUNT(*) FROM members WHERE outstanding_wake_id IS NOT NULL") != 0 {
 		t.Fatalf("unused wake delivery was retained: cancel %q, error %v", canceled, err)
+	}
+}
+
+func testCoalescedWakeCoverage(t *testing.T) {
+	t.Helper()
+	for _, when := range []string{"before withdrawal", "during withdrawal"} {
+		t.Run("Should retain the mention "+when, func(t *testing.T) {
+			c, _, host := messageFixture(t, "api")
+			host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+				return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "old-input"}, nil
+			}
+			requirePost(t, c, postInput{Text: "@api First message", RequestID: "first"})
+			id := number(t, c.db, "SELECT outstanding_wake_id FROM members WHERE name = 'api'")
+			w, err := loadWake(t.Context(), c.db, int64(id))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := read(t.Context(), memberCall(c, "api"), readInput{}); err != nil || len(got.Messages) == 0 {
+				t.Fatalf("read before coalescing = %+v, %v", got, err)
+			}
+			postAgain := func() {
+				requirePost(t, c, postInput{Text: "@api Second message", RequestID: "second"})
+			}
+			canceled := 0
+			host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+				if method == cancelInputMethod {
+					canceled++
+					if when == "during withdrawal" {
+						postAgain()
+					}
+					return true, nil
+				}
+				return false, nil
+			}
+			if when == "before withdrawal" {
+				postAgain()
+			}
+			withdrawn, err := withdrawReadWake(t.Context(), c, w, "old-input")
+			if err != nil {
+				t.Fatal(err)
+			}
+			next := number(t, c.db, `SELECT COALESCE(outstanding_wake_id, 0) FROM members WHERE name = 'api'`)
+			if when == "before withdrawal" {
+				if withdrawn || canceled != 0 || next != id {
+					t.Fatalf("usable queued wake was withdrawn: %v, %d, %d", withdrawn, canceled, next)
+				}
+			} else if !withdrawn || canceled != 1 || next == id || next == 0 ||
+				number(t, c.db, `SELECT COUNT(*) FROM outbox WHERE id = ? AND state = 'pending'
+					AND origin = 'extension' AND covered_seq =
+						(SELECT seq FROM messages WHERE request_id = 'second')`, next) != 1 {
+				t.Fatalf("withdrawal did not reserve the newer wake: %v, %d, %d", withdrawn, canceled, next)
+			}
+		})
 	}
 }
 

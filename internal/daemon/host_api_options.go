@@ -45,6 +45,7 @@ func buildHostAPIOptions(
 		extensionpkg.WithHostAPIHeartbeatWake(deps.HeartbeatWake),
 		extensionpkg.WithHostAPISessionHealth(deps.SessionHealth),
 		extensionpkg.WithHostAPIArchiveProcesses(deps.SessionProcesses),
+		extensionpkg.WithHostAPIArchiveCaptureStore(deps.ArchiveCaptures),
 		extensionpkg.WithHostAPIHeartbeatWakeEvents(deps.WakeEvents),
 		extensionpkg.WithHostAPIClarify(deps.Clarify),
 		extensionpkg.WithHostAPIViewService(deps.CmdPalette),

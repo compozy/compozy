@@ -15,7 +15,7 @@ const (
 	runtimeProps = `"properties":{` +
 		`"provider":{"type":"string","description":"Provider name (for example claude, codex, or agy)."},` +
 		`"model":{"type":"string","description":"Optional model identifier supported by the provider."},` +
-		`"reasoning_effort":{"type":"string","enum":["none","minimal","low","medium","high","xhigh","max","ultra"],` +
+		`"reasoning_effort":{"type":"string",` +
 		`"description":"Optional reasoning effort level supported ` +
 		`by the provider and model."}}`
 )
@@ -184,7 +184,7 @@ func registerInspectTools(ext *sdk.Extension, p *provider) error {
 				`helpers by default."},`+
 				`"stall_minutes":{"type":"integer"`+schemaBounds(1, maxStallMinutes)+`,"description":"Quiet minutes before the lead receives `+
 				`a stall notice and a second interval marks status stalled, from 1 to 60."},`+
-				`"finished_retention_days":{"type":"integer"`+schemaBounds(0, maxRetentionDays)+`,"description":"Days to keep finished swarms. Defaults to 30. Use 0 to disable expiry."}}}}}`),
+				`"finished_retention_days":{"type":"integer"`+schemaBounds(0, maxRetentionDays)+`,"description":"Days to keep finished swarms. Retention is off by default (0). Set a positive limit to enable expiry."}}}}}`),
 			false, configure),
 		register(ext, p, "panel_read",
 			"Read the Swarm panel data tree for a lead or member session.",

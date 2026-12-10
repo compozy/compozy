@@ -328,7 +328,7 @@ func advanceMemberRetirement(ctx context.Context, c call, id string, m *lifecycl
 }
 
 func retireWorktree(ctx context.Context, c call, id string, m *lifecycleMember) (retirementWorktree, error) {
-	if m.keptReason == cleanupUnsupported {
+	if incompleteProcessCleanup(m.keptReason) {
 		return retirementWorktree{Path: m.path, KeptReason: m.keptReason}, nil
 	}
 	if m.workspaceMode != checkoutOwn || m.worktreeID == "" || m.path == "" {
@@ -410,7 +410,7 @@ func recordRetirement(
 			Scan(&reason); err != nil {
 			return err
 		}
-		if worktree.KeptReason == cleanupUnsupported {
+		if incompleteProcessCleanup(worktree.KeptReason) {
 			if err := appendSystemMessage(
 				ctx,
 				tx,

@@ -36,13 +36,15 @@ status. The lead gets one notice after the first interval.
 
 The soft spend limit is unset by default. Usage measures tokens reported since
 each participant joined. When known usage reaches `spend_tokens`, the swarm pauses with cause `spend_limit`.
-Raise the limit above current usage or set it to `null` before resuming.
+Raise the limit above current usage or set it to `null` before resuming. Finished
+history remains marked incomplete when provider receipts or membership dates
+are missing.
 
 For operator examples and the limits of each setting, see the Swarm guide.
 
 Finished swarms are kept indefinitely by default. Set a positive
 `finished_retention_days` to enable cleanup after that many days. Retention skips open
-and paused swarms. Each swarm can reserve at most 256 member names over its
+and paused swarms. Set the period to zero to stop future cleanup. Each swarm can reserve at most 256 member names over its
 lifetime, including retired members. If status, list, or the panel reports
 `read_only`, use Stop to stop members by their session annotations. Follow
 the Swarm database recovery instructions before changing any data files.
@@ -54,6 +56,10 @@ Pass `captures: [{ path, caption, series }]` to `ext__swarm__post` or
 keeps a copy and a thumbnail with the message, so removing the working copy
 does not remove the capture. Use the same series name for successive captures
 of the same screen.
+
+Use up to eight captures, 500 bytes per caption and 64 bytes per series name.
+This release preserves larger legacy values and returns a warning. These
+limits are scheduled to take effect in v0.9.0.
 
 Captures support PNG, JPEG, WebP and GIF, up to 10 MiB each. A swarm can store
 up to 1 GiB of captures and thumbnails. If the tool returns

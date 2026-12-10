@@ -22,7 +22,7 @@ func Codegen() error {
 	}
 	// Bundled manifest generators compile their providers against the Go SDK.
 	if err := runCommandInDir(ctx, ".", "go", "run", "./cmd/compozy-codegen", "sdk-contracts-go"); err != nil {
-		return err
+		return fmt.Errorf("generate Go SDK contracts: %w", err)
 	}
 	if err := runCommandInDir(ctx, ".", "go", "generate", "./extensions/swarm"); err != nil {
 		return err

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -220,7 +221,7 @@ func journalChildAttempt(ctx context.Context, db *swarmStore, m *addIntent) erro
 func recordChild(ctx context.Context, c call, m *addIntent) error {
 	baseline, err := readUsageBaseline(ctx, c, m.SessionID)
 	if err != nil {
-		return err
+		return fmt.Errorf("record usage baseline for Swarm child %s: %w", m.SessionID, err)
 	}
 	var path, base string
 	id, branch := m.worktreeID, m.branch

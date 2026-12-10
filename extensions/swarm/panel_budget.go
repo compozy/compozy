@@ -26,10 +26,7 @@ func limitSwarmPanel(tree contracts.Panel, limit int, selected string) (contract
 		ID: panelSizeNoticeID, Text: "Some Swarm details exceed the panel size limit.",
 	})
 	tree.Tabs = slices.Clone(tree.Tabs)
-	if tree.Header != nil {
-		header := *tree.Header
-		header.Filters = nil
-		tree.Header = &header
+	if len(tree.Blocks) > 0 {
 		tree.Blocks = []contracts.PanelBlock{notice}
 		fits, err = panelFitsBudget(tree, limit)
 		if fits || err != nil {
@@ -49,6 +46,15 @@ func limitSwarmPanel(tree contracts.Panel, limit int, selected string) (contract
 		if tree.Focus != nil && tree.Focus.Tab == tab {
 			tree.Focus = nil
 		}
+		fits, err = panelFitsBudget(tree, limit)
+		if fits || err != nil {
+			return tree, err
+		}
+	}
+	if tree.Header != nil && len(tree.Header.Filters) > 0 {
+		header := *tree.Header
+		header.Filters = nil
+		tree.Header = &header
 		fits, err = panelFitsBudget(tree, limit)
 		if fits || err != nil {
 			return tree, err

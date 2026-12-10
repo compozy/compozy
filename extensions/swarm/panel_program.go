@@ -3,9 +3,11 @@ package swarm
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"sync"
+	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
@@ -131,9 +133,9 @@ func (v *swarmPanelView) selectHistory(ctx context.Context, event sdk.PanelEvent
 			return nil
 		}
 		if id == panelHistoryOlder {
-			input.historyOffset += panelHistoryPageSize
+			input.historyOffset += v.scope.db.limits().panelHistoryPage
 		} else {
-			input.historyOffset = max(0, input.historyOffset-panelHistoryPageSize)
+			input.historyOffset = max(0, input.historyOffset-v.scope.db.limits().panelHistoryPage)
 		}
 		return v.updateInput(ctx, input, event.Updates)
 	}
@@ -162,25 +164,29 @@ func (v *swarmPanelView) update(ctx context.Context, input panelReadInput, updat
 	if err != nil {
 		return err
 	}
-	return v.patchTree(next, updates)
+	return v.patchTree(ctx, next, updates)
 }
 
-func (v *swarmPanelView) patchTree(next contracts.Panel, updates sdk.PanelSession) error {
+func (v *swarmPanelView) patchTree(ctx context.Context, next contracts.Panel, updates sdk.PanelSession) error {
 	if v.needsReset {
-		return v.resetTree(next, updates)
+		return v.resetTree(ctx, next, updates)
 	}
 	ops, err := panel.Diff(v.tree, next)
 	if err != nil || len(ops) == 0 {
 		return err
 	}
-	fits, err := panelFitsBudget(ops, panelFrameBudget)
+	fits, err := panelFitsBudget(ops, v.scope.db.limits().panelFrameBytes)
 	if err != nil {
 		return err
 	}
 	if !fits {
-		return v.resetTree(next, updates)
+		return v.resetTree(ctx, next, updates)
 	}
-	if err := updates.Patch(ops...); err != nil {
+	if err := retryPanelUpdate(
+		ctx,
+		v.scope.db.limits().host.attempts,
+		func() error { return updates.Patch(ops...) },
+	); err != nil {
 		v.needsReset = true
 		return err
 	}
@@ -188,10 +194,14 @@ func (v *swarmPanelView) patchTree(next contracts.Panel, updates sdk.PanelSessio
 	return nil
 }
 
-func (v *swarmPanelView) resetTree(next contracts.Panel, updates sdk.PanelSession) error {
-	if err := updates.Reset(next); err != nil {
+func (v *swarmPanelView) resetTree(ctx context.Context, next contracts.Panel, updates sdk.PanelSession) error {
+	if err := retryPanelUpdate(
+		ctx,
+		v.scope.db.limits().host.attempts,
+		func() error { return updates.Reset(next) },
+	); err != nil {
 		v.needsReset = true
-		return err
+		return fmt.Errorf("reset Swarm panel tree: %w", err)
 	}
 	v.tree = next
 	v.needsReset = false
@@ -223,9 +233,9 @@ func (p *provider) refreshPanelViews(
 				host.background = true
 				scope.host = host
 			}
-			next, _, err := refresh.render(ctx, scope, view.input, panelLiveTreeBudget)
+			next, _, err := refresh.render(ctx, scope, view.input, scope.db.limits().panelLiveBytes)
 			if err == nil {
-				err = view.patchTree(next, view.updates)
+				err = view.patchTree(ctx, next, view.updates)
 			}
 			if err != nil {
 				slog.WarnContext(ctx, "Could not update Swarm panel", "session_id", view.input.SessionID, "error", err)
@@ -237,4 +247,19 @@ func (p *provider) refreshPanelViews(
 
 func (p *provider) queuePanelRefresh(workspace string) {
 	p.background.refresh(workspace)
+}
+
+func retryPanelUpdate(ctx context.Context, attempts int, publish func() error) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	for attempt := 1; ; attempt++ {
+		err := publish()
+		delay, refused := hostBackpressure(err)
+		if !refused || attempt == attempts {
+			return err
+		}
+		if waitErr := waitForHostBudget(ctx, delay); waitErr != nil {
+			return errors.Join(err, waitErr)
+		}
+	}
 }

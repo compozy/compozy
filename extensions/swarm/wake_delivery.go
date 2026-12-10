@@ -13,9 +13,8 @@ import (
 )
 
 const (
-	maxWakeAttempts  = 3
-	wakeHostTimeout  = 5 * time.Second
-	wakeBatchTimeout = 30 * time.Second
+	maxWakeAttempts = 3
+	wakeHostTimeout = 5 * time.Second
 )
 
 const (
@@ -51,6 +50,9 @@ func sendClaimedWake(ctx context.Context, c call, w wake) (bool, error) {
 	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeHostTimeout)
 	defer cancel()
 	updated, err := settleWake(settleCtx, c.db, w, result)
+	if err != nil {
+		return false, errors.Join(err, lookupErr)
+	}
 	var handled bool
 	if updated && (result.state == promptPending || result.state == promptAdmitted) {
 		w.state = result.state
@@ -214,6 +216,10 @@ func refreshWakeStatus(ctx context.Context, c call, w wake) error {
 		}
 		result = admissionSettlement(status)
 		result.state = wakeConsumed
+		if status.State == promptStateCompleted ||
+			status.State == promptStateCanceled && w.lastError == readCancelPending {
+			result.replayAfter = w.firstUnread
+		}
 	case status.State == promptStateUnknown:
 		if w.state != promptSending || w.lastError != wakeUncertain {
 			return nil

@@ -28,10 +28,11 @@ type wake struct {
 type wakeSettlement struct {
 	state, reason                string
 	disposition, turnID, queueID string
+	replayAfter                  int
 }
 
 func reserveWake(
-	ctx context.Context, tx *sql.Tx, source actor, swarmState, target, reason string,
+	ctx context.Context, tx *sql.Tx, source actor, swarmState, target, reason string, covered int,
 ) (int64, error) {
 	state := promptPending
 	if swarmState == statePaused {
@@ -39,12 +40,12 @@ func reserveWake(
 	}
 	var id int64
 	err := tx.QueryRowContext(ctx, `INSERT INTO outbox
-		(swarm_id, target_name, first_unread_seq, reason, origin, state, idempotency_key, refuse_human_stop)
-		SELECT ?, m.name, MIN(f.seq), ?, 'invocation', ?, 'reserving:' || ? || ':' || m.name, ?
+		(swarm_id, target_name, first_unread_seq, reason, origin, state, idempotency_key, refuse_human_stop, covered_seq)
+		SELECT ?, m.name, MIN(f.seq), ?, 'invocation', ?, 'reserving:' || ? || ':' || m.name, ?, MAX(MIN(f.seq), ?)
 		FROM members m JOIN messages f ON f.swarm_id = m.swarm_id AND f.seq > m.read_seq
 		WHERE m.swarm_id = ? AND m.name = ? GROUP BY m.name RETURNING id`,
 		source.swarmID, reason, state, source.swarmID, source.role == roleMember || source.role == roleHelper,
-		source.swarmID, target).Scan(&id)
+		covered, source.swarmID, target).Scan(&id)
 	if err != nil {
 		return 0, err
 	}
@@ -128,6 +129,9 @@ func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettleme
 			_, err = tx.ExecContext(ctx,
 				"UPDATE members SET outstanding_wake_id = NULL WHERE swarm_id = ? AND outstanding_wake_id = ?",
 				w.swarmID, w.id)
+			if err == nil && result.replayAfter > 0 {
+				err = reserveUnreadSuccessor(ctx, tx, w, result.replayAfter)
+			}
 		}
 		return err
 	})
@@ -139,7 +143,7 @@ func consumeReadWake(ctx context.Context, q feedQuery, a actor, through int) err
 	err := q.QueryRowContext(ctx, `UPDATE outbox SET state = 'consumed',
 		settled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 		WHERE id = (SELECT outstanding_wake_id FROM members WHERE swarm_id = ? AND name = ?)
-			AND first_unread_seq <= ?
+			AND MAX(first_unread_seq, covered_seq) <= ?
 			AND (state IN ('pending','held') OR (state = 'admitted' AND COALESCE(queue_entry_id, '') = ''))
 		RETURNING id`, a.swarmID, a.name, through).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {

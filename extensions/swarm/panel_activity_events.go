@@ -119,7 +119,7 @@ func (v *swarmPanelView) replayActivity(ctx context.Context, event sdk.PanelEven
 	next := v.tree
 	next.Tabs = slices.Clone(v.tree.Tabs)
 	next.Tabs[index] = tab
-	if err := v.patchTree(next, event.Updates); err != nil {
+	if err := v.patchTree(ctx, next, event.Updates); err != nil {
 		return err
 	}
 	v.input = input

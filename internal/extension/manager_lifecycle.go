@@ -93,7 +93,7 @@ func (m *Manager) startProfileRuntimesOnBoot(ctx context.Context, targets []stri
 	if m.startupProfileRuntimes == nil {
 		return nil
 	}
-	keys, result := m.startupProfileRuntimes(ctx)
+	keys, failures, result := m.startupProfileRuntimes(ctx)
 	if result != nil && len(targets) > 0 {
 		m.logger.WarnContext(
 			ctx,
@@ -102,6 +102,19 @@ func (m *Manager) startProfileRuntimesOnBoot(ctx context.Context, targets []stri
 			safeExtensionFailure(result),
 		)
 		result = nil
+	}
+	for key, failure := range failures {
+		if len(targets) == 0 ||
+			slices.Contains(targets, key.Name) &&
+				(profileID == "" || key.ProfileID == "" || profileID == key.ProfileID) {
+			result = errors.Join(
+				result,
+				fmt.Errorf("extension: discover profile runtime %q: %w", key.runtimeID(), failure),
+			)
+		} else {
+			m.logger.WarnContext(ctx, "Could not discover extension profile runtime", "instance", key.runtimeID(),
+				"error", safeExtensionFailure(failure))
+		}
 	}
 	for _, key := range keys {
 		enabled, err := m.registry.IsEnabledForProfileContext(ctx, key.Name, key.ProfileID)

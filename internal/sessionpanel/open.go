@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/cmdpalette"
@@ -16,6 +17,7 @@ import (
 
 type PanelOpenRequest struct {
 	AttachmentToken string   `json:"attachment_token"`
+	HostID          string   `json:"host_id,omitempty"`
 	ProtocolVersion int      `json:"protocol_version,omitzero"`
 	Capabilities    []string `json:"capabilities,omitempty"`
 	Blocks          []string `json:"blocks,omitempty"`
@@ -49,10 +51,14 @@ func (s *Service) Open(
 	if request.ProtocolVersion != 0 && request.ProtocolVersion != ProtocolVersion {
 		return PanelOpenResponse{}, protocolMismatch(request.ProtocolVersion)
 	}
+	hostID := strings.TrimSpace(request.HostID)
+	if len(hostID) > 128 {
+		return PanelOpenResponse{}, invalidInput("host_id exceeds 128 bytes")
+	}
 	host := HostCapabilities(request.Blocks, request.Capabilities)
 	annotation := info.Annotation
 	bound := &cmdpalette.BoundPanelView{
-		Extension: item.Extension, Host: host,
+		Extension: item.Extension, Host: host, HostID: hostID,
 		Session: extensionprotocol.PanelSessionContext{
 			ID: info.ID, Workspace: scope.Workspace, ProfileID: string(scope.Profile.ID),
 			Annotation: extensionprotocol.PanelAnnotation{

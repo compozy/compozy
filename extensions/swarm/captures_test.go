@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -60,7 +61,7 @@ func TestMessageCaptures(t *testing.T) {
 		"Should let reads proceed during registration and release assets if the post can no longer commit",
 		testCaptureCommitFence,
 	)
-	t.Run("Should reject capture count and encoded caption and series overflows", testCaptureLimits)
+	t.Run("Should preserve legacy encoded caption and series with upgrade warnings", testCaptureLimits)
 	t.Run("Should create a thumbnail from the first animated WebP frame", testAnimatedWebPCapture)
 }
 
@@ -84,10 +85,16 @@ func testCaptureCommitFence(t *testing.T) {
 		}
 	}
 	result := make(chan error, 1)
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		_, err := post(ctx, c, postInput{Text: "Evidence", RequestID: "fenced-capture",
 			Captures: []captureInput{{Path: "capture.png"}}})
 		result <- err
+	}()
+	defer func() {
+		cancel()
+		<-done
 	}()
 	select {
 	case <-arrived:
@@ -115,13 +122,20 @@ func testCaptureCommitFence(t *testing.T) {
 
 func testCaptureLimits(t *testing.T) {
 	t.Parallel()
-	c, _, _ := messageFixture(t)
-	for _, inputs := range [][]captureInput{
-		{{Caption: string(bytes.Repeat([]byte("é"), maxCaptionBytes/2+1))}},
-		{{Series: string(bytes.Repeat([]byte("é"), maxSeriesBytes/2+1))}},
-	} {
-		_, err := post(t.Context(), c, postInput{Text: "Evidence", RequestID: "too-many-bytes", Captures: inputs})
-		wantCode(t, err, "capture_rejected")
+	c, _, host := messageFixture(t)
+	c.workspaceRoot = t.TempDir()
+	writeCapturePNG(t, filepath.Join(c.workspaceRoot, "metadata.png"), 24, 24)
+	newCaptureTestHost(t, &c, host)
+	caption := string(bytes.Repeat([]byte("é"), maxCaptionBytes/2+1))
+	series := string(bytes.Repeat([]byte("é"), maxSeriesBytes/2+1))
+	result := requirePost(t, c, postInput{Text: "Evidence", RequestID: "large-metadata", Captures: []captureInput{
+		{Path: "metadata.png", Caption: caption, Series: series},
+	}})
+	var gotCaption, gotSeries string
+	err := c.db.QueryRowContext(t.Context(), "SELECT caption, series FROM captures WHERE seq = ?", result.Seq).
+		Scan(&gotCaption, &gotSeries)
+	if err != nil || len(result.Warnings) != 2 || gotCaption != caption || gotSeries != series {
+		t.Fatalf("legacy capture metadata was lost: warnings=%v err=%v", result.Warnings, err)
 	}
 }
 
@@ -146,8 +160,28 @@ func testCaptureUpgradeCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const stageID = "22d7717d-c037-431e-8cde-35a996dc3767"
+	captureStage := filepath.Join(c.db.dir, "captures", ".capture-"+stageID)
+	if err := os.MkdirAll(captureStage, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	assetStage := filepath.Join(c.db.dir, "assets", ".asset-"+stageID)
+	unrelated := filepath.Join(c.db.dir, "assets", ".asset-other")
+	for _, path := range []string{assetStage, unrelated} {
+		if err := os.WriteFile(path, []byte("partial"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := sweepAbandonedCaptureFiles(t.Context(), c.db); err != nil {
 		t.Fatal(err)
+	}
+	for _, path := range []string{assetStage, captureStage} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("owned staging path remained: %v", err)
+		}
+	}
+	if _, err := os.Stat(unrelated); err != nil {
+		t.Fatalf("unowned path was removed: %v", err)
 	}
 	if _, _, err := assets.scope.Read(orphan); !errors.Is(err, extensionassets.ErrNotFound) {
 		t.Fatalf("crashed capture was retained: %v", err)
@@ -337,7 +371,7 @@ func (h *captureTestHost) Request(ctx context.Context, method sdk.HostAPIMethod,
 	h.registrations++
 	if h.beforeRegister != nil {
 		if err := h.beforeRegister(ctx); err != nil {
-			return err
+			return fmt.Errorf("wait for fixture capture registration: %w", err)
 		}
 	}
 	if h.registrations == h.failAt {

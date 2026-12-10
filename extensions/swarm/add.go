@@ -68,7 +68,7 @@ func (p *provider) add(ctx context.Context, c call, in addInput) (addResult, err
 	defer cancel()
 	unlock, err := p.intents.lock(ctx, "add\x00"+c.workspace+"\x00"+c.caller.SessionID+"\x00"+in.RequestID)
 	if err != nil {
-		return addResult{}, err
+		return addResult{}, fmt.Errorf("reserve Swarm add request: %w", err)
 	}
 	defer unlock()
 	var intent addIntent

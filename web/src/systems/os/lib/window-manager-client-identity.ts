@@ -4,6 +4,11 @@ export const WINDOW_MANAGER_CLIENT_ID_MEMORY_KEY = "compozy.window-manager.clien
 const reloadClientKey = `${WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY}.reload`;
 
 let clientIdClaim: Promise<string> | undefined;
+let claimedClientId: string | undefined;
+
+export function claimedWindowManagerClientId(): string | undefined {
+  return claimedClientId;
+}
 
 function randomClientId(): string {
   const cryptoApi = globalThis.crypto;
@@ -63,7 +68,10 @@ export function windowManagerDocumentId(): string {
     const stored = window.sessionStorage.getItem(WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY);
     const handoff = window.sessionStorage.getItem(reloadClientKey);
     window.sessionStorage.removeItem(reloadClientKey);
-    if (stored && handoff === stored) next = stored;
+    const navigation = window.performance.getEntriesByType?.("navigation")[0] as
+      | PerformanceNavigationTiming
+      | undefined;
+    if (stored && handoff === stored && navigation?.type === "reload") next = stored;
     const client = next;
     const handOff = (event: PageTransitionEvent) => {
       if (event.persisted) return;
@@ -92,7 +100,8 @@ export function claimWindowManagerClientId(): Promise<string> {
         { ifAvailable: true },
         lock => {
           if (!lock) return claim(randomClientId());
-          resolve(persistClientId(clientId));
+          claimedClientId = persistClientId(clientId);
+          resolve(claimedClientId);
           // The browser releases locks when a document is destroyed. Release on a real page
           // exit too so a reload can retain this tab's ID.
           return new Promise<void>(release => {
@@ -105,6 +114,9 @@ export function claimWindowManagerClientId(): Promise<string> {
           });
         }
       );
-    void claim(initial).catch(() => resolve(persistClientId(randomClientId())));
+    void claim(initial).catch(() => {
+      claimedClientId = persistClientId(randomClientId());
+      resolve(claimedClientId);
+    });
   }));
 }

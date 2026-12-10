@@ -5,7 +5,7 @@ import type { StreamEventSource } from "@/lib/ticketed-event-source";
 import { extensionAssetUrl, type PanelScope } from "../adapters/session-panels-api";
 import type { PanelBlockHost } from "../contexts/panel-block-context";
 import { FEED_RANGE_PAGE } from "../lib/panel-feed";
-import { PANEL_TAB_SELECT_HANDLER } from "../lib/panel-session";
+import { panelReconnectDelay, PANEL_TAB_SELECT_HANDLER } from "../lib/panel-session";
 import type { PanelDescriptor, PanelTab, PanelTree } from "../types";
 import type { PanelAttachmentSource } from "./use-panel-connection";
 import { usePanelFocusTab } from "./use-panel-focus-tab";
@@ -76,21 +76,47 @@ export function usePanelHostView({
   const focusRef = tree?.focus?.ref;
 
   const syncedView = useRef<string | undefined>(undefined);
+  const selectedView = useRef<string | undefined>(undefined);
   const syncRestoredTab = useEffectEvent((tab: string) =>
-    connection.sendEvent(PANEL_TAB_SELECT_HANDLER, [tab])
+    connection.trySendEvent(PANEL_TAB_SELECT_HANDLER, [tab])
   );
   const viewSession = connection.viewSession;
   const tabToRestore =
     activeTab === currentTab?.id && activeTab !== tabs[0]?.id ? activeTab : undefined;
   const canSelectTab = connection.state.handlers.includes(PANEL_TAB_SELECT_HANDLER);
   useEffect(() => {
-    if (!viewSession || !tabToRestore || !canSelectTab || syncedView.current === viewSession)
+    if (
+      !viewSession ||
+      !canSelectTab ||
+      syncedView.current === viewSession ||
+      selectedView.current === viewSession
+    )
       return;
-    syncedView.current = viewSession;
-    syncRestoredTab(tabToRestore);
+    if (!tabToRestore) {
+      syncedView.current = viewSession;
+      return;
+    }
+    let disposed = false;
+    let retry: number | undefined;
+    const send = async (canRetry: boolean) => {
+      if (selectedView.current === viewSession) return;
+      const accepted = await syncRestoredTab(tabToRestore);
+      if (disposed || selectedView.current === viewSession) return;
+      if (accepted) {
+        syncedView.current = viewSession;
+      } else if (canRetry) {
+        retry = window.setTimeout(() => void send(false), panelReconnectDelay(0));
+      }
+    };
+    void send(true);
+    return () => {
+      disposed = true;
+      window.clearTimeout(retry);
+    };
   }, [canSelectTab, tabToRestore, viewSession]);
 
   const selectTab = (tab: string) => {
+    selectedView.current = viewSession;
     setFeedCitation(undefined);
     onSelectTab(tab);
     connection.sendEvent(PANEL_TAB_SELECT_HANDLER, [tab]);

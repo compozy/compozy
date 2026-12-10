@@ -190,11 +190,22 @@ func TestRegistryConditionalDisableFencesOlderLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		profile := insertActiveRegistryProfile(t, env, "crashed")
-		stale, err := env.registry.DisableProfileIfLifecycleToken(manifest.Name, profile, "stale")
+		token, err := env.registry.profileLifecycleToken(t.Context(), manifest.Name, profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := env.registry.Enable(manifest.Name); err != nil {
+			t.Fatal(err)
+		}
+		base, err := env.registry.Get(manifest.Name)
+		if err != nil || base.lifecycleToken == info.lifecycleToken {
+			t.Fatalf("default lifecycle did not rotate: %+v, %v", base, err)
+		}
+		stale, err := env.registry.DisableProfileIfLifecycleToken(t.Context(), manifest.Name, profile, "stale")
 		if err != nil || stale {
 			t.Fatalf("stale profile runtime changed registry: %v, %v", stale, err)
 		}
-		disabled, err := env.registry.DisableProfileIfLifecycleToken(manifest.Name, profile, info.lifecycleToken)
+		disabled, err := env.registry.DisableProfileIfLifecycleToken(t.Context(), manifest.Name, profile, token)
 		if err != nil || !disabled {
 			t.Fatalf("failed to persist profile crash: %v, %v", disabled, err)
 		}
@@ -202,9 +213,21 @@ func TestRegistryConditionalDisableFencesOlderLifecycle(t *testing.T) {
 		if err != nil || enabled {
 			t.Fatalf("crashed profile is still enabled: %v, %v", enabled, err)
 		}
-		base, err := env.registry.Get(manifest.Name)
-		if err != nil || !base.Enabled || base.lifecycleToken != info.lifecycleToken {
-			t.Fatalf("profile crash changed the default runtime: %+v, %v", base, err)
+		after, err := env.registry.Get(manifest.Name)
+		if err != nil || !after.Enabled || after.lifecycleToken != base.lifecycleToken {
+			t.Fatalf("profile crash changed the default runtime: %+v, %v", after, err)
+		}
+		if err := env.registry.SetEnabledForProfile(manifest.Name, profile, true); err != nil {
+			t.Fatal(err)
+		}
+		if disabled, err := env.registry.DisableProfileIfLifecycleToken(
+			t.Context(),
+			manifest.Name,
+			profile,
+			token,
+		); err != nil ||
+			disabled {
+			t.Fatalf("old instance disabled a reenabled profile: %v, %v", disabled, err)
 		}
 	})
 

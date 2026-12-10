@@ -195,7 +195,9 @@ func (h *HostAPIHandler) handleSessionsStop(ctx context.Context, raw json.RawMes
 	if _, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID); err != nil {
 		return nil, err
 	}
-	h.captureProcessesBeforeStop(ctx)
+	if err := h.captureProcessesBeforeStop(ctx, params.SessionID); err != nil {
+		return nil, err
+	}
 	if err := h.sessions.Stop(
 		session.WithExtensionStopActor(ctx, hostAPIExtensionNameFromContext(ctx)),
 		params.SessionID,

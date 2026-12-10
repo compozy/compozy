@@ -600,14 +600,23 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
         candidate =>
           isVisibility(candidate) && candidate.url().includes(issued) && candidate.status() === 403
       );
+      const hostId = reopened.request().postDataJSON().host_id;
       const repaired = page.waitForResponse(
-        candidate => isPanelOpen(candidate) && candidate.status() === 201
+        candidate =>
+          isPanelOpen(candidate) &&
+          candidate.status() === 201 &&
+          candidate.request().postDataJSON().host_id === hostId
       );
-      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-      expect(await (await refusedEvent).json()).toMatchObject({
-        error: { code: "session_forbidden" },
+      const recoveredStream = page.waitForResponse(async candidate => {
+        const path = new URL(candidate.url()).pathname;
+        if (candidate.status() !== 200 || !path.endsWith("/stream")) return false;
+        const { view_session: view } = await (await repaired).json();
+        return path === `/api/cmd-palette/view-sessions/${view}/stream`;
       });
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      expect(await (await refusedEvent).json()).toMatchObject({ error: "session_forbidden" });
       const fresh = (await (await repaired).json()).view_session;
+      await recoveredStream;
       const accepted = page.waitForResponse(
         candidate =>
           isVisibility(candidate) && candidate.url().includes(fresh) && candidate.status() === 202

@@ -217,12 +217,18 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 		catalog := &recordingExtensionPaletteCatalog{}
 		views := &recordingExtensionViewSessions{}
 		sink := extensionPaletteLifecycleEventSink{notifier: &extensionPaletteNotifier{
+			profileName: func(_ context.Context, id string) (string, error) {
+				if id != string(profile.ID) {
+					t.Fatalf("profile resolution = %s", id)
+				}
+				return profile.Name, nil
+			},
 			catalog: func() cmdpalette.Registry { return catalog },
 			views:   func() cmdpalette.ViewSessionService { return views },
 		}}
 		if err := sink.RecordExtensionLifecycleEvent(t.Context(), extensionpkg.LifecycleEvent{
 			Type: eventspkg.ExtensionCrashLoopBackoff, ExtensionName: "notes", WorkspaceID: "ws-a",
-			ProfileID: string(profile.ID), ProfileName: profile.Name,
+			ProfileID: string(profile.ID),
 		}); err != nil {
 			t.Fatalf("RecordExtensionLifecycleEvent(crash) error = %v", err)
 		}

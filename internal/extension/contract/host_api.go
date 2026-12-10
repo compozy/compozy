@@ -14,6 +14,9 @@ import (
 // HostAPIMethod identifies one extension -> Compozy Host API request.
 type HostAPIMethod = extensionprotocol.HostAPIMethod
 
+// HostAPIRateLimitedCode is the JSON-RPC error code for Host API backpressure.
+const HostAPIRateLimitedCode = -32002
+
 // NamedType links a generated TypeScript export name to a Go type.
 type NamedType struct {
 	Name  string

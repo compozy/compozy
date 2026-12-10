@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"image"
 	_ "image/gif"  // register the GIF decoder
 	_ "image/jpeg" // register the JPEG decoder
@@ -13,7 +14,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"time"
 	"uuid"
 
 	"github.com/compozy/compozy/internal/extensionassets"
@@ -40,14 +40,8 @@ var captureSchema = `{"type":"array","description":"Optional image captures atta
 	`(up to 10 MiB). A member in an own working copy may pass paths in that working copy or ` +
 	`the workspace root. The lead and operator must pass paths in the workspace root, or ` +
 	`Swarm rejects them with outside_root."},` +
-	`"caption":{"type":"string"` + schemaMaxLength(
-	maxCaptionBytes,
-) + `,"description":"Short caption (up to 500 bytes) shown in the feed ` +
-	`and Progress tab."},` +
-	`"series":{"type":"string"` + schemaMaxLength(
-	maxSeriesBytes,
-) + `,"description":"Series name (up to 64 bytes) that groups captures of the ` +
-	`same screen in the Progress tab."}}}}`
+	`"caption":{"type":"string","description":"Short caption shown in the feed and Progress tab. Captions longer than 500 bytes will be rejected from v0.9.0."},` +
+	`"series":{"type":"string","description":"Groups captures of the same screen in the Progress tab. Names longer than 64 bytes will be rejected from v0.9.0."}}}}`
 
 type captureInput struct {
 	Path    string `json:"path"`
@@ -90,7 +84,7 @@ func prepareCaptures(
 	// rollback, and retention without holding the SQLite connection or the lifecycle gate.
 	unlock, err := c.db.assets.lock(ctx, "captures")
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("lock Swarm capture publication: %w", err)
 	}
 	ownedByRelease := false
 	defer func() {
@@ -127,7 +121,7 @@ func prepareCaptures(
 		defer unlock()
 		var cleanupErr error
 		if !committed {
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.db.limits().captureRollbackTimeout)
 			cleanupErr = discardCaptureAssets(cleanup, c.db, root, registered)
 			cancel()
 		}
@@ -189,7 +183,7 @@ func registerCaptures(ctx context.Context, c call, staged []stagedCapture, regis
 			}
 		}
 		if err != nil {
-			return err
+			return fmt.Errorf("register capture %s and its thumbnail: %w", item.ID, err)
 		}
 		if result.Asset == "" || result.ThumbAsset == "" {
 			return errors.New("host did not register both capture assets")
@@ -207,7 +201,7 @@ func storeCaptures(ctx context.Context, tx *sql.Tx, a actor, seq int, staged []s
 			item.ID, a.swarmID, seq, a.name, item.Series, item.Caption, item.media,
 			item.Bytes, item.Width, item.Height, item.asset, item.thumbAsset, item.thumbnailBytes)
 		if err != nil {
-			return err
+			return fmt.Errorf("persist capture %s: %w", item.ID, err)
 		}
 	}
 	return nil

@@ -18,9 +18,10 @@ type cmdPaletteCatalogNotifier interface {
 }
 
 type extensionPaletteNotifier struct {
-	catalog    func() cmdpalette.Registry
-	views      func() cmdpalette.ViewSessionService
-	workspaces func(context.Context) ([]workspacepkg.Workspace, error)
+	catalog     func() cmdpalette.Registry
+	views       func() cmdpalette.ViewSessionService
+	workspaces  func(context.Context) ([]workspacepkg.Workspace, error)
+	profileName func(context.Context, string) (string, error)
 }
 
 func newExtensionPaletteNotifier(state *bootState) *extensionPaletteNotifier {
@@ -28,6 +29,12 @@ func newExtensionPaletteNotifier(state *bootState) *extensionPaletteNotifier {
 		return nil
 	}
 	return &extensionPaletteNotifier{
+		profileName: func(ctx context.Context, id string) (string, error) {
+			if state.profiles == nil {
+				return "", errors.New("daemon: extension palette profile resolver is unavailable")
+			}
+			return state.profiles.ProfileName(ctx, id)
+		},
 		catalog: func() cmdpalette.Registry { return state.cmdPalette },
 		views: func() cmdpalette.ViewSessionService {
 			service, ok := state.cmdPalette.(cmdpalette.ViewSessionService)
@@ -200,8 +207,19 @@ func (s extensionPaletteLifecycleEventSink) RecordExtensionLifecycleEvent(
 	if profileID == "" {
 		profileID = store.DefaultProfileID
 	}
+	if s.notifier == nil {
+		return nil
+	}
+	profileName := event.ProfileName
+	if profileName == "" && s.notifier.profileName != nil {
+		var err error
+		profileName, err = s.notifier.profileName(ctx, profileID)
+		if err != nil {
+			return fmt.Errorf("resolve profile for extension crash catalog: %w", err)
+		}
+	}
 	return s.notifier.NotifyExtensionProfileChanged(ctx, event.WorkspaceID, event.ExtensionName,
-		cmdpalette.ScopedProfileLens(cmdpalette.ProfileLensID(profileID), event.ProfileName))
+		cmdpalette.ScopedProfileLens(cmdpalette.ProfileLensID(profileID), profileName))
 }
 
 func extensionLifecycleChangesPalette(eventType string) bool {

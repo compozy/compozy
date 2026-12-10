@@ -208,6 +208,11 @@ func testPanelReopenExtendsIdleAndResumesEvents(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		program := &panelViewProgramStub{viewProgramProviderStub: newViewProgramProviderStub()}
 		service, client, stream := openTestPanel(t, program, "global")
+		defer func() {
+			if err := service.CloseSession(context.WithoutCancel(t.Context()), client, "test_complete"); err != nil {
+				t.Errorf("close reopened view: %v", err)
+			}
+		}()
 		service.viewSessionMu.Lock()
 		view := service.viewSessions[client.ViewSession]
 		view.lastSeq = 7
@@ -233,6 +238,60 @@ func testPanelReopenExtendsIdleAndResumesEvents(t *testing.T) {
 			t.Fatalf("first event after reload = %v", err)
 		}
 	})
+}
+
+// Invariant: two mounted hosts for one panel can each start their event
+// sequence and closing one does not close the other host's transport.
+func testIndependentPanelHosts(t *testing.T) {
+	t.Helper()
+	program := &panelViewProgramStub{viewProgramProviderStub: newViewProgramProviderStub()}
+	service, _, legacy := openTestPanel(t, program, "global")
+	panel := *service.viewSessions[legacy.ViewSession].panel
+	open := func(hostID string) (SessionToken, SessionToken) {
+		t.Helper()
+		bound := panel
+		bound.HostID = hostID
+		result, err := service.OpenSession(t.Context(), ViewSessionOpenRequest{
+			ProfileLens: testProfileLens, Workspace: "global", Client: "client-a",
+			AttachmentToken: "token-a", View: "swarm", Panel: &bound,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return SessionToken{ViewSession: result.Token.ViewSession, AttachmentToken: "token-a"}, result.Token
+	}
+	first, _ := open("split-left")
+	second, stream := open("split-right")
+	defer func() {
+		if err := service.CloseSession(context.WithoutCancel(t.Context()), second, "test_complete"); err != nil {
+			t.Error(err)
+		}
+	}()
+	if first.ViewSession == second.ViewSession {
+		t.Fatal("two panel hosts replayed a shared view")
+	}
+	for _, token := range []SessionToken{first, second} {
+		if err := service.AdmitEvent(t.Context(), token, ViewEvent{
+			Handler: ViewEventVisibility, Args: []any{true}, Seq: 1, Revision: "vr_1",
+		}); err != nil {
+			t.Fatalf("host could not send its first event: %v", err)
+		}
+	}
+	_, frames, unsubscribe, err := service.SubscribeSessionFrames(t.Context(), stream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsubscribe()
+	if err := service.CloseSession(t.Context(), first, "host_unmounted"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case _, ok := <-frames:
+		if !ok {
+			t.Fatal("closing one panel host closed the other stream")
+		}
+	default:
+	}
 }
 
 func assertCanceledPanelFrame(

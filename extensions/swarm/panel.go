@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"math"
 	"slices"
 	"strings"
@@ -48,7 +49,11 @@ func panelRead(ctx context.Context, c call, input panelReadInput) (contracts.Pan
 		return contracts.PanelSourceResult{}, invalid("range", "use a nonnegative cursor and a limit up to 200")
 	}
 	if c.db.readOnly {
-		id, _ := selectPanelSwarm(ctx, c.db, input.SessionID, input.SwarmID)
+		id, err := selectPanelSwarm(ctx, c.db, input.SessionID, input.SwarmID)
+		if err != nil {
+			slog.WarnContext(ctx, "Could not select Swarm history from the read-only store", "error", err)
+			id = input.SwarmID
+		}
 		return contracts.PanelSourceResult{Tree: new(readOnlyPanel(id))}, nil
 	}
 	if err := authorizePanelRead(ctx, c, &input); err != nil {
@@ -57,7 +62,7 @@ func panelRead(ctx context.Context, c call, input panelReadInput) (contracts.Pan
 	if input.Tab == messagesTab && input.After < math.MaxInt64 {
 		input.messages = panelMessageQuery{first: input.After + 1, limit: cmp.Or(input.Limit, 50)}
 	}
-	tree, page, err := newPanelRefresh().render(ctx, c, input, panelReadTreeBudget)
+	tree, page, err := newPanelRefresh().render(ctx, c, input, c.db.limits().panelReadBytes)
 	return contracts.PanelSourceResult{Tree: &tree, More: page.more && messagesBlock(tree) != nil}, err
 }
 
@@ -94,7 +99,7 @@ func authorizePanelRead(ctx context.Context, c call, in *panelReadInput) error {
 }
 
 func renderSwarmPanel(ctx context.Context, c call, in panelReadInput) (contracts.Panel, panelMessagePage, error) {
-	return newPanelRefresh().render(ctx, c, in, panelLiveTreeBudget)
+	return newPanelRefresh().render(ctx, c, in, c.db.limits().panelLiveBytes)
 }
 
 func (refresh *panelRefresh) render(
@@ -179,9 +184,10 @@ func panelHistory(
 	sessionID string,
 	offset int,
 ) (options []contracts.PanelFilter, err error) {
+	pageSize := db.limits().panelHistoryPage
 	rows, err := db.QueryContext(ctx, `SELECT id, title, COALESCE(finished_at, '') FROM swarms
 		WHERE lead_session_id = ? AND state <> 'starting'
-		ORDER BY state = 'finished', created_at DESC, rowid DESC LIMIT ? OFFSET ?`, sessionID, panelHistoryPageSize+1, offset)
+		ORDER BY state = 'finished', created_at DESC, rowid DESC LIMIT ? OFFSET ?`, sessionID, pageSize+1, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +197,7 @@ func panelHistory(
 	}
 	var count int
 	for rows.Next() {
-		if count == panelHistoryPageSize {
+		if count == pageSize {
 			options = append(options, contracts.PanelFilter{ID: panelHistoryOlder, Label: "Older swarms"})
 			break
 		}
@@ -206,7 +212,7 @@ func panelHistory(
 		options = append(options, option)
 		count++
 	}
-	if len(options) < 2 {
+	if offset == 0 && len(options) < 2 {
 		options = nil
 	}
 	return options, rows.Err()

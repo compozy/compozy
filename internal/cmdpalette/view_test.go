@@ -496,6 +496,7 @@ func TestViewProgramSessions(t *testing.T) {
 		t.Parallel()
 		testPanelViewIdle(t)
 	})
+	t.Run("Should isolate events and close between mounted panel hosts", testIndependentPanelHosts)
 	t.Run(
 		"Should renew a replayed panel and resume its host event sequence",
 		testPanelReopenExtendsIdleAndResumesEvents,

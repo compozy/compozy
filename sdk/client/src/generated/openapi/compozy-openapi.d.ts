@@ -16272,6 +16272,7 @@ export interface components {
       attachment_token: string;
       blocks?: string[];
       capabilities?: string[];
+      host_id?: string;
       protocol_version?: number;
     };
     PanelOpenResponse: {
@@ -22192,6 +22193,7 @@ export interface components {
         | "attention_requires_action"
         | "compaction_unsupported"
         | "daemon_starting"
+        | "extension_logs_scope_unavailable"
         | "generation_fenced"
         | "input_request_already_answered"
         | "input_request_limit_reached"
@@ -22415,6 +22417,7 @@ export interface components {
         | "attention_requires_action"
         | "compaction_unsupported"
         | "daemon_starting"
+        | "extension_logs_scope_unavailable"
         | "generation_fenced"
         | "input_request_already_answered"
         | "input_request_limit_reached"

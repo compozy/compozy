@@ -170,7 +170,7 @@ func populateActivityTimeline(
 	}
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return err
+		return fmt.Errorf("begin Swarm timeline read: %w", err)
 	}
 	defer func() {
 		if closeErr := tx.Rollback(); closeErr != nil && !errors.Is(closeErr, sql.ErrTxDone) {
@@ -178,10 +178,10 @@ func populateActivityTimeline(
 		}
 	}()
 	var total int64
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(items), 0) FROM panel_activity_counts WHERE swarm_id = ?`,
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(items), 0) FROM panel_activity_checkpoints WHERE swarm_id = ?`,
 		r.SwarmID).Scan(&total)
 	if err != nil {
-		return err
+		return fmt.Errorf("count Swarm timeline entries: %w", err)
 	}
 	bounds := contracts.PanelRange{From: start.UnixMilli(), To: start.UnixMilli()}
 	window := selection.activityWindow
@@ -207,14 +207,28 @@ func populateActivityTimeline(
 func findActivityBuckets(ctx context.Context, db *sql.Tx, id string, first, last int64) (
 	start, end, offset int64, err error,
 ) {
+	var firstWeek, lastWeek, beforeWeek int64
+	err = db.QueryRowContext(ctx, `WITH checkpoints AS (
+		SELECT week, items, SUM(items) OVER (ORDER BY week) AS total
+		FROM panel_activity_checkpoints WHERE swarm_id = ?1 AND items > 0
+	)
+	SELECT MIN(week) FILTER (WHERE total >= ?2), MIN(week) FILTER (WHERE total >= ?3),
+		MAX(total-items) FILTER (WHERE total >= ?2 AND total-items < ?2) FROM checkpoints`,
+		id, first, last).Scan(&firstWeek, &lastWeek, &beforeWeek)
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("seek Swarm timeline checkpoint: %w", err)
+	}
 	err = db.QueryRowContext(ctx, `WITH buckets AS (
-		SELECT bucket, items, SUM(items) OVER (ORDER BY bucket) AS total
-		FROM panel_activity_counts WHERE swarm_id = ?1 AND items > 0
+		SELECT bucket, items, ?4 + SUM(items) OVER (ORDER BY bucket) AS total
+		FROM panel_activity_counts WHERE swarm_id = ?1 AND bucket >= ?5 AND bucket < ?6 AND items > 0
 	)
 	SELECT MIN(bucket) FILTER (WHERE total >= ?2), MIN(bucket) FILTER (WHERE total >= ?3),
 		MAX(total-items) FILTER (WHERE total >= ?2 AND total-items < ?2) FROM buckets`,
-		id, first, last).Scan(&start, &end, &offset)
-	return start, end, first - offset - 1, err
+		id, first, last, beforeWeek, firstWeek*10080, (lastWeek+1)*10080).Scan(&start, &end, &offset)
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("seek Swarm timeline minute: %w", err)
+	}
+	return start, end, first - offset - 1, nil
 }
 
 func loadActivityWindow(

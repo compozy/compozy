@@ -5162,9 +5162,16 @@ export interface SessionsPromptParams {
   when_busy?: PromptWhenBusy;
 }
 
+export interface SessionUsageWindow {
+  session_id: string;
+  from: string;
+  to: string;
+}
+
 export interface SessionsUsageSummaryParams {
   workspace_id: string;
   annotation: SessionAnnotationFilter;
+  windows?: SessionUsageWindow[];
 }
 
 export interface SessionUsageRow {

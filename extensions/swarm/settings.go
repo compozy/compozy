@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 )
 
 const (
@@ -84,7 +85,7 @@ func configure(ctx context.Context, c call, input settingsInput) (settingsResult
 				ctx,
 				"UPDATE swarm_retention_state SET started_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
 			); err != nil {
-				return err
+				return fmt.Errorf("record Swarm retention grace period: %w", err)
 			}
 		}
 		data, err := json.Marshal(value)

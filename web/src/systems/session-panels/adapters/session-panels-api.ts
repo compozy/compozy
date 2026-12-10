@@ -164,7 +164,12 @@ export async function sendPanelViewEvent(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throw sessionPanelError(response, error, "The panel didn't accept the event.");
+    const fallback = "The panel didn't accept the event.";
+    if (isRecord(error) && typeof error.error === "string") {
+      const message = typeof error.message === "string" ? error.message : fallback;
+      throw new SessionPanelApiError(message, response?.status ?? 0, error.error);
+    }
+    throw sessionPanelError(response, error, fallback);
   }
 }
 

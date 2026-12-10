@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   claimWindowManagerClientId,
+  claimedWindowManagerClientId,
   windowManagerDocumentId,
   WINDOW_MANAGER_CLIENT_ID_MEMORY_KEY,
   WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY,
@@ -38,12 +39,24 @@ describe("window manager document identity", () => {
 
   it("Should reuse the identity handed off by the document being reloaded", () => {
     vi.stubGlobal("navigator", {});
+    const navigation = vi
+      .spyOn(window.performance, "getEntriesByType")
+      .mockReturnValue([{ type: "navigate" } as PerformanceNavigationTiming]);
     const first = windowManagerDocumentId();
     window.dispatchEvent(new Event("pagehide"));
-    Reflect.deleteProperty(globalThis, WINDOW_MANAGER_CLIENT_ID_MEMORY_KEY);
-    expect(windowManagerDocumentId()).toBe(first);
+    const handoffKey = `${WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY}.reload`;
+    expect(window.sessionStorage.getItem(handoffKey)).toBe(first);
+
     Reflect.deleteProperty(globalThis, WINDOW_MANAGER_CLIENT_ID_MEMORY_KEY);
     expect(windowManagerDocumentId()).not.toBe(first);
+    window.dispatchEvent(new Event("pagehide"));
+
+    window.sessionStorage.setItem(WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY, first);
+    window.sessionStorage.setItem(handoffKey, first);
+    navigation.mockReturnValue([{ type: "reload" } as PerformanceNavigationTiming]);
+    Reflect.deleteProperty(globalThis, WINDOW_MANAGER_CLIENT_ID_MEMORY_KEY);
+    expect(windowManagerDocumentId()).toBe(first);
+    expect(window.sessionStorage.getItem(handoffKey)).toBeNull();
     window.dispatchEvent(new Event("pagehide"));
   });
 
@@ -71,6 +84,7 @@ describe("window manager document identity", () => {
 
     const identity = await claimWindowManagerClientId();
     expect(identity).toBe("web-different");
+    expect(claimedWindowManagerClientId()).toBe(identity);
     expect(window.sessionStorage.getItem(WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY)).toBe(identity);
     expect(request).toHaveBeenCalledTimes(2);
     window.dispatchEvent(new Event("pagehide"));

@@ -80,6 +80,47 @@ func TestRecordTokenUsageReceiptsAreIdempotentAcrossReplays(t *testing.T) {
 			t.Fatal("replay in another profile was accepted")
 		}
 	})
+	t.Run("Should aggregate only receipts inside a session and profile time window", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		from := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+		to := from.Add(time.Hour)
+		const id = "session-historical-usage"
+		if _, err := db.db.ExecContext(ctx, `INSERT INTO sessions (id, profile_id, scope, agent_name, workspace_id,
+			session_type, state, created_at, updated_at) VALUES (?, ?, 'global', 'writer', '', 'user', 'stopped', ?, ?)`,
+			id, store.DefaultProfileID, store.FormatTimestamp(from), store.FormatTimestamp(from)); err != nil {
+			t.Fatal(err)
+		}
+		for i, row := range []struct {
+			at    time.Time
+			count int64
+		}{
+			{from.Add(-time.Minute), 5}, {from, 10}, {to.Add(-time.Minute), 11}, {to, 20},
+		} {
+			if _, err := db.RecordTokenUsageOnce(ctx, store.TokenStatsUpdate{
+				SessionID: id, TurnID: fmt.Sprintf("history-%d", i), AgentName: "writer",
+				TotalTokens: &row.count, CostStatus: "unknown", CostSource: "none", UpdatedAt: row.at,
+			}, store.TokenUsageDailyUpdate{
+				ProfileID: store.DefaultProfileID, Day: store.LocalDay(row.at), AgentName: "writer",
+				TotalTokens: &row.count, CostStatus: "unknown", CostSource: "none", UpdatedAt: row.at,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		q := store.TokenStatsQuery{SessionID: id, ProfileID: store.DefaultProfileID, From: from, To: to}
+		got, err := db.ListTokenStats(ctx, q)
+		if err != nil || len(got) != 1 || got[0].TurnCount != 2 || !got[0].ReceiptCoverageComplete ||
+			got[0].TotalTokens == nil || *got[0].TotalTokens != 21 {
+			t.Fatalf("bounded usage = %+v, %v", got, err)
+		}
+		q.ProfileID = "other-profile"
+		got, err = db.ListTokenStats(ctx, q)
+		if err != nil || len(got) != 0 {
+			t.Fatalf("another profile saw session usage: %+v, %v", got, err)
+		}
+	})
+
 }
 
 func TestTokenUsageReceiptSurvivesDatabaseReopen(t *testing.T) {

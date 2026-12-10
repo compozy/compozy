@@ -26192,6 +26192,9 @@
             },
             "type": "array"
           },
+          "host_id": {
+            "type": "string"
+          },
           "protocol_version": {
             "type": "integer"
           }
@@ -47005,6 +47008,7 @@
               "attention_requires_action",
               "compaction_unsupported",
               "daemon_starting",
+              "extension_logs_scope_unavailable",
               "generation_fenced",
               "input_request_already_answered",
               "input_request_limit_reached",
@@ -47407,6 +47411,7 @@
               "attention_requires_action",
               "compaction_unsupported",
               "daemon_starting",
+              "extension_logs_scope_unavailable",
               "generation_fenced",
               "input_request_already_answered",
               "input_request_limit_reached",

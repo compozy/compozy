@@ -45,9 +45,6 @@ func (p *provider) reconcileWorkspace(
 		id = frames[0].Annotation.Key
 	}
 	var result error
-	if id == "" {
-		result = errors.Join(sweepFinishedSwarms(ctx, db, now), backfillFinishedUsage(ctx, c))
-	}
 	swarms, err := loadSwarmChecks(ctx, db, id)
 	if err != nil {
 		return errors.Join(result, err)
@@ -65,7 +62,16 @@ func (p *provider) reconcileWorkspace(
 			return errors.Join(result, ctx.Err())
 		}
 	}
-	return errors.Join(result, p.repairOrphans(ctx, c, catalog))
+	if id == "" {
+		result = errors.Join(result, replayOrphanCheckouts(ctx, c, catalog))
+	}
+	result = errors.Join(result, p.repairOrphans(ctx, c, catalog))
+	if id == "" {
+		historyCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		defer cancel()
+		result = errors.Join(result, sweepFinishedSwarms(historyCtx, db, now), backfillFinishedUsage(historyCtx, c))
+	}
+	return result
 }
 
 func observePushedStop(catalog map[string]contracts.AnnotatedSessionSummary, frame *sdk.SessionChangedNotification) {
@@ -91,7 +97,13 @@ func (p *provider) reconcileSwarm(
 	usage, usageErr := readSwarmUsage(ctx, c, s.id)
 	lead := catalog[s.lead]
 	stateErr := reconcileSwarmState(ctx, c, &s, lead, usage, usageErr)
-	if stateErr != nil || s.stale || s.state == stateFinished {
+	if s.stale || s.state == stateFinished {
+		return stateErr
+	}
+	if stateErr != nil {
+		if s.state == statePaused {
+			return errors.Join(stateErr, takeBackQueuedWakes(ctx, c, s.id))
+		}
 		return stateErr
 	}
 	if s.summary != nil {
@@ -131,6 +143,10 @@ func reconcileSwarmState(
 		return nil
 	}
 	if err := reconcileLead(ctx, c.db, s, lead); err != nil {
+		return err
+	}
+	newer, err := storedUsageIsNewer(ctx, c.db, s.id, usage)
+	if err != nil || newer {
 		return err
 	}
 	if err := storeUsageSample(ctx, c.db, s.id, usage, usageErr, false); err != nil {
@@ -283,7 +299,9 @@ func reconcileKeptWorktrees(
 			_, err = c.db.ExecContext(ctx, `UPDATE members SET worktree_id = NULL, worktree_kept_reason = NULL,
 				retire_step = ? WHERE swarm_id = ? AND name = ? AND worktree_id = ?`, retireRemoved, id, wt.Name, wt.worktreeID)
 		}
-		result = errors.Join(result, err)
+		if err != nil {
+			result = errors.Join(result, fmt.Errorf("reconcile retained Swarm worktree %s: %w", wt.worktreeID, err))
+		}
 	}
 	return result
 }
@@ -401,7 +419,7 @@ func retireOrphan(ctx context.Context, c call, row, parent contracts.AnnotatedSe
 		EXISTS (SELECT 1 FROM swarms WHERE id = ?),
 		EXISTS (SELECT 1 FROM orphan_checkout_cleanup WHERE session_id = ? AND disposition = '')`, row.Annotation.Key, row.ID, retireArchived,
 		row.Annotation.Name, row.Annotation.Key, row.ID).Scan(&exists, &swarmExists, &pending)
-	if err != nil || exists || row.Archived && !swarmExists && !pending {
+	if err != nil || exists || pending || row.Archived && !swarmExists {
 		return err
 	}
 	return reconcileOrphanCheckout(ctx, c, row, parent)

@@ -6,8 +6,10 @@ import (
 	jsonv1 "encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
@@ -45,13 +47,17 @@ func panelMessagePredicate(search string) string {
 	switch {
 	case search == "":
 		return panelMessageWhere
-	case utf8.RuneCountInString(search) >= 3:
+	case usesTrigramSearch(search):
 		// Quote the search as a literal trigram phrase rather than accepting FTS syntax.
 		return panelMessageWhere + ` AND m.rowid IN (SELECT rowid FROM message_search
 			WHERE message_search MATCH ('"' || replace(?5, '"', '""') || '"'))`
 	default:
 		return panelMessageWhere + ` AND instr(lower(m.text), lower(?5)) > 0`
 	}
+}
+
+func usesTrigramSearch(search string) bool {
+	return utf8.RuneCountInString(search) >= 3 && !strings.ContainsRune(search, 0)
 }
 
 func panelMessageArgs(id string, q panelMessageQuery) []any {
@@ -92,7 +98,7 @@ func readPanelMessages(
 	}()
 	scope := panelMessageArgs(id, q)
 	where := panelMessagePredicate(q.search)
-	info, err := readPanelMessageCounts(ctx, tx, id, where, scope, &p)
+	info, err := readPanelMessageCounts(ctx, db, tx, id, where, scope, &p)
 	if err != nil {
 		return p, err
 	}
@@ -109,15 +115,15 @@ func readPanelMessages(
 type panelMessageBounds struct{ first, last int64 }
 
 func readPanelMessageCounts(
-	ctx context.Context, tx *sql.Tx, id, where string, scope []any, p *panelMessagePage,
+	ctx context.Context, db *swarmStore, tx *sql.Tx, id, where string, scope []any, p *panelMessagePage,
 ) (bounds panelMessageBounds, err error) {
 	const unread = "m.seq > s.operator_read_seq AND m.author_kind <> 'operator'"
 	countQuery := `SELECT COUNT(*), COALESCE(MIN(m.seq), 0),
 		COALESCE(MAX(m.seq), 0), MIN(m.seq) FILTER (WHERE ` + unread + `)
 		FROM messages m JOIN swarms s ON m.swarm_id = s.id WHERE ` + where
 	search, _ := scope[4].(string)
-	if search != "" && utf8.RuneCountInString(search) < 3 {
-		bounds, err = countShortMessageSearch(ctx, tx, id, countQuery, scope, p)
+	if search != "" && !usesTrigramSearch(search) {
+		bounds, err = db.panelSearch.count(ctx, tx, id, countQuery, scope, p)
 	} else {
 		err = tx.QueryRowContext(ctx, countQuery, scope...).
 			Scan(&p.window.Total, &bounds.first, &bounds.last, &p.unreadFrom)
@@ -125,15 +131,53 @@ func readPanelMessageCounts(
 	if err != nil {
 		return bounds, err
 	}
-	err = tx.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MIN(m.seq), 0),
-		COALESCE(MAX(m.seq), 0), MIN(m.seq) FILTER (WHERE `+unread+`)
-		FROM messages m JOIN swarms s ON m.swarm_id = s.id WHERE `+where, scope...).
-		Scan(&p.window.Total, &bounds.first, &bounds.last, &p.unreadFrom)
-	if err != nil {
-		return bounds, err
-	}
 	err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages m JOIN swarms s ON m.swarm_id = s.id
 		WHERE m.swarm_id = ? AND `+unread, id).Scan(&p.unread)
+	return bounds, err
+}
+
+type panelSearchKey struct {
+	scope       string
+	lastSeq     int64
+	readThrough int64
+}
+
+type panelSearchCount struct {
+	bounds     panelMessageBounds
+	total      int64
+	unreadFrom *int64
+}
+
+type panelSearchCache struct {
+	mu     sync.Mutex
+	counts map[panelSearchKey]panelSearchCount
+}
+
+func (c *panelSearchCache) count(
+	ctx context.Context, tx *sql.Tx, id, query string, scope []any, page *panelMessagePage,
+) (panelMessageBounds, error) {
+	key := panelSearchKey{scope: string(panelJSON(scope))}
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT MAX(seq) FROM messages WHERE swarm_id = ?1), 0),
+		operator_read_seq FROM swarms WHERE id = ?1`, id).Scan(&key.lastSeq, &key.readThrough)
+	if err != nil {
+		return panelMessageBounds{}, err
+	}
+	c.mu.Lock()
+	cached, found := c.counts[key]
+	c.mu.Unlock()
+	if found {
+		page.window.Total, page.unreadFrom = cached.total, cached.unreadFrom
+		return cached.bounds, nil
+	}
+	bounds, err := countShortMessageSearch(ctx, tx, id, query, scope, page)
+	if err == nil {
+		c.mu.Lock()
+		if c.counts == nil || len(c.counts) >= 64 {
+			c.counts = make(map[panelSearchKey]panelSearchCount)
+		}
+		c.counts[key] = panelSearchCount{bounds: bounds, total: page.window.Total, unreadFrom: page.unreadFrom}
+		c.mu.Unlock()
+	}
 	return bounds, err
 }
 
@@ -147,15 +191,18 @@ func countShortMessageSearch(
 		err := tx.QueryRowContext(ctx, `SELECT MAX(seq) FROM
 			(SELECT seq FROM messages WHERE swarm_id = ? AND seq > ? ORDER BY seq LIMIT 512)`,
 			swarmID, after).Scan(&through)
-		if err != nil || through == nil {
-			return bounds, err
+		if err != nil {
+			return bounds, fmt.Errorf("seek short search page: %w", err)
+		}
+		if through == nil {
+			return bounds, nil
 		}
 		var count, first, last int64
 		var unread *int64
 		err = tx.QueryRowContext(ctx, query+` AND m.seq > ?10 AND m.seq <= ?11`,
 			append(scope, after, *through)...).Scan(&count, &first, &last, &unread)
 		if err != nil {
-			return bounds, err
+			return bounds, fmt.Errorf("count matches on short search page: %w", err)
 		}
 		if count != 0 {
 			if bounds.first == 0 {

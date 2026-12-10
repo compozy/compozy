@@ -502,7 +502,9 @@ The Go SDK accepts `contracts.SessionArchiveParams` with
 `HostAPISessionsArchiveWithProcessesContract`. The original
 `HostAPISessionsArchiveContract` still accepts `SessionTargetParams` for the
 compatibility release. Migrate to the extended symbol before v0.9.0. TypeScript
-accepts the option as `host.sessions.archive({ workspace_id, session_id, processes: "terminate" })`.
+accepts the option as `host.sessions.archive({ workspace_id, session_id, processes: "terminate" })`. A failed ownership capture before Stop returns
+`processes_capture_incomplete` on a later termination request. The extension
+can still request plain archive and surface the cleanup warning.
 
 ### Paged collection results
 
@@ -595,6 +597,13 @@ exact group key. The host returns one `{ session_id, usage }` row per match in t
 acting profile, including archived sessions. Each row uses the same usage fields
 as `sessions/usage`. A row without reported total tokens leaves `total_tokens`
 absent and sets the summary's `complete` flag to false. A reported zero is complete.
+
+To read historical usage, include `windows: [{ session_id, from, to }]`. The
+timestamps are RFC 3339. The host reads completed turn receipts from `from`
+inclusive to `to` exclusive for matching sessions in the acting workspace and
+profile. The bounded response reports tokens and turns. It omits unavailable
+rows and sets `complete: false` when receipt coverage is incomplete. Omitting
+`windows` keeps the lifetime summary.
 
 Use `SessionUsageSummary` in Go or `host.sessions.usageSummary` in TypeScript.
 

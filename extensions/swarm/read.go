@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"log/slog"
 	"math"
 	"unicode/utf8"
 
@@ -73,13 +74,19 @@ func read(ctx context.Context, c call, in readInput) (readResult, error) {
 	if err != nil {
 		return readResult{}, err
 	}
-	defer unlock()
 	var result readResult
 	err = c.db.write(ctx, func(tx *sql.Tx) error {
 		var err error
 		result, err = readFeed(ctx, tx, a, in, true)
 		return err
 	})
+	unlock()
+	if err == nil && c.host != nil && len(result.Messages) > 0 {
+		if err := reconcileReadAdmission(ctx, c, a); err != nil {
+			// The read is already committed. Reconcile again from its durable cursor.
+			slog.WarnContext(ctx, "Could not settle a Swarm wake after reading", "swarm_id", a.swarmID, "error", err)
+		}
+	}
 	return result, err
 }
 

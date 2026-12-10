@@ -92,7 +92,7 @@ func post(ctx context.Context, c call, in postInput) (postResult, error) {
 		body: in.Text, kind: kind, requestID: in.RequestID, captures: in.Captures,
 	}, time.Now())
 	if err == nil {
-		result.Warnings = captureCompatibilityWarnings(result.Warnings, len(in.Captures))
+		result.Warnings = captureCompatibilityWarnings(result.Warnings, in.Captures)
 		if in.ignoredFields {
 			result.Warnings = append(
 				result.Warnings,
@@ -113,7 +113,7 @@ func done(ctx context.Context, c call, in doneInput) (doneResult, error) {
 	return doneResult{
 		Seq: result.Seq, Assignment: stateFinished, worktreeReport: worktree,
 		Woken: result.Woken, Next: doneNextHint,
-		Warnings: captureCompatibilityWarnings(nil, len(in.Captures)),
+		Warnings: captureCompatibilityWarnings(nil, in.Captures),
 	}, nil
 }
 
@@ -196,7 +196,7 @@ func dispatchMessage(
 	if err != nil {
 		return postResult{}, worktreeReport{}, err
 	}
-	deliveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeBatchTimeout)
+	deliveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.db.limits().wakeBatch)
 	defer cancel()
 	for _, id := range reserved {
 		if deliveryCtx.Err() != nil {
@@ -223,14 +223,6 @@ func validateMessage(draft messageDraft) error {
 		return invalid(field, "provide a message")
 	case len(draft.body) > maxMessageBytes:
 		return tooLarge(field, "bytes", maxMessageBytes, len(draft.body))
-	}
-	for _, item := range draft.captures {
-		if len(item.Caption) > maxCaptionBytes {
-			return captureRejected("caption_too_long", maxCaptionBytes)
-		}
-		if len(item.Series) > maxSeriesBytes {
-			return captureRejected("series_too_long", maxSeriesBytes)
-		}
 	}
 	return requireRequestID(draft.requestID)
 }

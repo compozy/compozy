@@ -250,6 +250,12 @@ type SessionUsageRow struct {
 	Usage     SessionUsage `json:"usage"`
 }
 
+type SessionUsageWindow struct {
+	SessionID string `json:"session_id"`
+	From      string `json:"from"`
+	To        string `json:"to"`
+}
+
 type SessionsAnnotateParams struct {
 	RequireChildEligible bool                      `json:"require_child_eligible,omitempty"`
 	InvocationID         string                    `json:"invocation_id"`
@@ -258,9 +264,4 @@ type SessionsAnnotateParams struct {
 	Annotation           *SessionAnnotationPayload `json:"annotation,omitempty"`
 	Clear                bool                      `json:"clear,omitempty"`
 	ExpectKey            *string                   `json:"expect_key"`
-}
-
-type SessionsAnnotateResult struct {
-	SessionID  string                    `json:"session_id"`
-	Annotation *SessionAnnotationPayload `json:"annotation"`
 }

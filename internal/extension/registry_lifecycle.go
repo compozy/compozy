@@ -52,7 +52,7 @@ func (r *Registry) IsEnabledForProfileContext(ctx context.Context, name, profile
 	return enabled, nil
 }
 
-// SetEnabledForProfile persists only disabled exceptions; enabling removes the row.
+// SetEnabledForProfile updates enablement and fences previous profile runtimes.
 func (r *Registry) SetEnabledForProfile(name string, profileID string, enabled bool) error {
 	if err := r.checkReady("update extension enabled state"); err != nil {
 		return err
@@ -68,7 +68,7 @@ func (r *Registry) SetEnabledForProfile(name string, profileID string, enabled b
 	}
 	rotateLifecycle := enabled && profileID == store.DefaultProfileID
 	nextLifecycleToken := ""
-	if rotateLifecycle {
+	if rotateLifecycle || profileID != store.DefaultProfileID {
 		nextLifecycleToken, err = store.NewID("extstate")
 		if err != nil {
 			return fmt.Errorf("extension: generate lifecycle token for %q: %w", trimmedName, err)
@@ -101,7 +101,12 @@ func (r *Registry) SetEnabledForProfile(name string, profileID string, enabled b
 		}
 
 		var updateErr error
-		if enabled {
+		if profileID != store.DefaultProfileID {
+			_, updateErr = tx.ExecContext(ctx, `INSERT INTO extension_profile_enablement
+				(extension_name, profile_id, enabled, lifecycle_token) VALUES (?, ?, ?, ?)
+				ON CONFLICT (extension_name, profile_id) DO UPDATE SET enabled = excluded.enabled,
+				lifecycle_token = excluded.lifecycle_token`, trimmedName, profileID, enabled, nextLifecycleToken)
+		} else if enabled {
 			_, updateErr = tx.ExecContext(
 				ctx,
 				`DELETE FROM extension_profile_enablement WHERE extension_name = ? AND profile_id = ?`,
@@ -135,6 +140,10 @@ func (r *Registry) DisableIfLifecycleToken(
 	name string,
 	expectedToken string,
 ) (bool, error) {
+	return r.disableIfLifecycleToken(registryContext(), name, expectedToken)
+}
+
+func (r *Registry) disableIfLifecycleToken(ctx context.Context, name, expectedToken string) (bool, error) {
 	if err := r.checkReady("conditionally disable extension"); err != nil {
 		return false, err
 	}
@@ -147,7 +156,6 @@ func (r *Registry) DisableIfLifecycleToken(
 		return false, fmt.Errorf("extension: generate lifecycle token for %q: %w", trimmedName, err)
 	}
 	disabled := false
-	ctx := registryContext()
 	if err := store.ExecuteWrite(ctx, r.db, func(ctx context.Context, tx *store.WriteTx) error {
 		disabled = false
 		result, err := tx.ExecContext(
@@ -189,11 +197,27 @@ func (r *Registry) DisableIfLifecycleToken(
 	return true, nil
 }
 
+// The installation component fences replacements, including packages whose
+// profile-specific enablement has never been changed.
+const profileLifecycleExpression = `COALESCE(NULLIF(e.installation_token, ''), e.installed_at) || ':' || COALESCE(p.lifecycle_token, '')`
+
+func (r *Registry) profileLifecycleToken(ctx context.Context, name, profileID string) (string, error) {
+	var token string
+	err := r.readDB.QueryRowContext(ctx, `SELECT `+profileLifecycleExpression+`
+		FROM extensions e LEFT JOIN extension_profile_enablement p
+			ON p.extension_name = e.name AND p.profile_id = ?
+		WHERE e.name = ? AND COALESCE(p.enabled, 1) = 1`, profileID, name).Scan(&token)
+	return token, err
+}
+
 // DisableProfileIfLifecycleToken records a crashed profile without rotating the shared
 // installation token used by healthy runtimes in the other profiles.
-func (r *Registry) DisableProfileIfLifecycleToken(name, profileID, expectedToken string) (bool, error) {
+func (r *Registry) DisableProfileIfLifecycleToken(
+	ctx context.Context,
+	name, profileID, expectedToken string,
+) (bool, error) {
 	if profileID == "" || profileID == store.DefaultProfileID {
-		return r.DisableIfLifecycleToken(name, expectedToken)
+		return r.disableIfLifecycleToken(ctx, name, expectedToken)
 	}
 	if err := r.checkReady("conditionally disable extension profile"); err != nil {
 		return false, err
@@ -206,16 +230,20 @@ func (r *Registry) DisableProfileIfLifecycleToken(name, profileID, expectedToken
 	if err != nil {
 		return false, err
 	}
+	nextToken, err := store.NewID("extstate")
+	if err != nil {
+		return false, err
+	}
 	disabled := false
-	if err := store.ExecuteWrite(registryContext(), r.db, func(ctx context.Context, tx *store.WriteTx) error {
+	if err := store.ExecuteWrite(ctx, r.db, func(ctx context.Context, tx *store.WriteTx) error {
 		result, err := tx.ExecContext(
 			ctx,
-			`INSERT INTO extension_profile_enablement (extension_name, profile_id, enabled)
-			SELECT name, ?, 0 FROM extensions WHERE name = ? AND lifecycle_token = ?
-			ON CONFLICT(extension_name, profile_id) DO UPDATE SET enabled = 0`,
-			profileID,
-			name,
-			strings.TrimSpace(expectedToken),
+			`INSERT INTO extension_profile_enablement (extension_name, profile_id, enabled, lifecycle_token)
+			SELECT e.name, ?1, 0, ?2 FROM extensions e LEFT JOIN extension_profile_enablement p
+				ON p.extension_name = e.name AND p.profile_id = ?1
+			WHERE e.name = ?3 AND COALESCE(p.enabled, 1) = 1 AND `+profileLifecycleExpression+` = ?4
+			ON CONFLICT(extension_name, profile_id) DO UPDATE SET enabled = 0, lifecycle_token = excluded.lifecycle_token`,
+			profileID, nextToken, name, strings.TrimSpace(expectedToken),
 		)
 		if err != nil {
 			return err

@@ -190,8 +190,14 @@ setting applies to finished swarms in this scope. Finished history is kept
 indefinitely by default. Set `finished_retention_days` to a positive value
 to opt in. Existing history gets a full retention interval from opt-in. A swarm can reserve up to 256 member
 names over its lifetime. Retention preserves open and paused swarms and any
-captures still used by another swarm. Restoring the built-in extension
+captures still used by another swarm. Set the retention period to zero to stop
+future cleanup, or increase it to retain older history. Restoring the built-in extension
 preserves saved state.
+
+Finished history reports incomplete usage when participation dates or
+provider receipts are missing. Recovery retries incomplete samples and uses
+only receipts within the member's participation period, up to the swarm's
+finish time.
 
 ## Recover a read-only Swarm store
 
@@ -225,10 +231,12 @@ remove it from the request and post the message again.
 
 During the compatibility release, `post` ignores unknown fields and includes
 a warning. `read` caps requests above 100 messages per page and includes a
-warning. Posts and completion reports with more than eight captures also
-include a warning. Update these inputs before v0.9.0, when strict limits are
-scheduled to take effect. Per-capture validation still applies.
+warning. Posts and completion reports preserve existing capture metadata and
+warn when a request includes more than eight captures, a caption over 500
+bytes, or a series name over 64 bytes. Update these inputs before v0.9.0,
+when strict limits are scheduled to take effect. Per-image validation still
+applies.
 
-On hosts that cannot inspect session processes, Retire and Finish report a
+If the host cannot verify ownership of every process, Retire and Finish report a
 cleanup warning and preserve working copies. Stop any remaining member
 processes before removing the working copy.

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionprocess"
 	"github.com/compozy/compozy/internal/store"
@@ -23,17 +24,51 @@ func WithHostAPIArchiveProcesses(processes hostAPIArchiveProcesses) HostAPIOptio
 	return func(h *HostAPIHandler) { h.archiveProcesses = processes }
 }
 
-func (h *HostAPIHandler) captureProcessesBeforeStop(ctx context.Context) {
+// WithHostAPIArchiveCleanupTimeout overrides the detached cleanup budget.
+func WithHostAPIArchiveCleanupTimeout(timeout time.Duration) HostAPIOption {
+	return func(h *HostAPIHandler) {
+		if timeout > 0 {
+			h.archiveCleanupTimeout = timeout
+		}
+	}
+}
+
+// HostAPIArchiveCaptureStore persists process ownership uncertainty across restarts.
+type HostAPIArchiveCaptureStore interface {
+	MarkExtensionArchiveCaptureFailed(context.Context, string) error
+	ExtensionArchiveCaptureFailed(context.Context, string) (bool, error)
+}
+
+// WithHostAPIArchiveCaptureStore wires durable pre-stop capture receipts.
+func WithHostAPIArchiveCaptureStore(store HostAPIArchiveCaptureStore) HostAPIOption {
+	return func(h *HostAPIHandler) { h.archiveCaptureStore = store }
+}
+
+func (h *HostAPIHandler) captureProcessesBeforeStop(ctx context.Context, sessionID string) error {
 	if h.archiveProcesses == nil {
-		return
+		return nil
 	}
 	capture, cancel := context.WithTimeout(ctx, sessionprocess.CaptureTimeout)
 	defer cancel()
-	// Record ownership while the agent is still a live ancestor. Stop keeps
-	// processes resumable, and a subsequent archive may ask to terminate them.
+	// Stop removes a live ancestor. Persist failed attribution before
+	// crossing that boundary so a later archive can report uncertainty.
 	if _, err := h.archiveProcesses.Refresh(capture); err != nil {
-		slog.WarnContext(ctx, "Could not capture session process ownership before stop", "error", err)
+		slog.WarnContext(
+			ctx,
+			"Could not capture session process ownership before stop",
+			"session_id",
+			sessionID,
+			"error",
+			err,
+		)
+		if h.archiveCaptureStore == nil {
+			return fmt.Errorf("record process capture failure for %s: %w", sessionID, err)
+		}
+		if err := h.archiveCaptureStore.MarkExtensionArchiveCaptureFailed(ctx, sessionID); err != nil {
+			return fmt.Errorf("record process capture failure for %s: %w", sessionID, err)
+		}
 	}
+	return nil
 }
 
 func (h *HostAPIHandler) archiveAndTerminateProcesses(
@@ -45,7 +80,7 @@ func (h *HostAPIHandler) archiveAndTerminateProcesses(
 	extension := hostAPIExtensionNameFromContext(ctx)
 	owned, err := h.hasExtensionChildReceipt(ctx, info, extension)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("verify process cleanup ownership for %s: %w", info.ID, err)
 	}
 	if !owned || info.Lineage.Kind != store.LineageKindProvenance {
 		return nil, hostAPICodedError(CapabilityDeniedCode, "Process termination refused", "processes_not_owned",
@@ -54,9 +89,19 @@ func (h *HostAPIHandler) archiveAndTerminateProcesses(
 	if h.archiveProcesses == nil {
 		return nil, processesUnsupported()
 	}
+	if h.archiveCaptureStore != nil {
+		failed, err := h.archiveCaptureStore.ExtensionArchiveCaptureFailed(ctx, info.ID)
+		if err != nil {
+			return nil, fmt.Errorf("check process capture receipt for %s: %w", info.ID, err)
+		}
+		if failed {
+			return nil, hostAPICodedError(HostAPIInvalidParamsCode, "Process capture incomplete",
+				"processes_capture_incomplete", errors.New("process ownership could not be verified before stop"))
+		}
+	}
 	snapshot, err := h.archiveProcesses.Refresh(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("capture process identities for %s: %w", info.ID, err)
 	}
 	if !snapshot.Supported {
 		return nil, processesUnsupported()
@@ -64,26 +109,43 @@ func (h *HostAPIHandler) archiveAndTerminateProcesses(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	matches := func(o sessionprocess.Owner) bool {
+		return o.SessionID == info.ID && o.ProfileID == info.ProfileID && o.WorkspaceID == info.WorkspaceID
+	}
+	identities := make([]sessionprocess.Identity, 0, len(snapshot.Processes))
+	for _, process := range snapshot.Processes {
+		if matches(process.Owner) {
+			identities = append(identities, sessionprocess.Identity{PID: process.PID, StartedAt: process.StartedAt})
+		}
+	}
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), h.archiveCleanupTimeout)
 	defer cancel()
 	archived, err := manager.Archive(cleanup, info.WorkspaceID, info.ID)
 	if err != nil && !errors.Is(err, session.ErrSessionArchived) {
-		return nil, err
+		return nil, fmt.Errorf("archive session %s before process cleanup: %w", info.ID, err)
 	}
 	if archived == nil {
 		archived = info
 	}
-	results, err := h.archiveProcesses.Terminate(cleanup, info.ID, nil, sessionprocess.AllIncludingTools,
-		func(o sessionprocess.Owner) bool {
-			return o.ProfileID == info.ProfileID && o.WorkspaceID == info.WorkspaceID
-		})
+	if len(identities) == 0 {
+		return archived, nil
+	}
+	results, err := h.archiveProcesses.Terminate(cleanup, info.ID, identities, sessionprocess.Captured, matches)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("terminate captured processes for %s: %w", info.ID, err)
 	}
 	for _, result := range results {
-		if result.Outcome != "terminated" && result.Outcome != "already_exited" {
-			return nil, fmt.Errorf("process %d termination is %s", result.PID, result.Outcome)
+		switch result.Outcome {
+		case "terminated", "already_exited":
+			continue
+		case "unproven":
+			current, err := procutil.InspectProcess(result.PID)
+			if errors.Is(err, procutil.ErrProcessIdentityGone) ||
+				(err == nil && (current.Zombie || !current.StartedAt.Equal(result.StartedAt))) {
+				continue
+			}
 		}
+		return nil, fmt.Errorf("process %d termination is %s", result.PID, result.Outcome)
 	}
 	return archived, nil
 }

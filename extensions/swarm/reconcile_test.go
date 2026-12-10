@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -71,7 +72,16 @@ func testFinishedUsageRecovery(t *testing.T) {
 	if err := storeUsageSample(t.Context(), c.db, id, sample, nil, false); err != nil {
 		t.Fatal(err)
 	}
-	applySQL(t, c.db, "UPDATE swarms SET state = 'finished' WHERE id = ?", id)
+	stale := sample
+	stale.started = time.Now().Add(-time.Hour)
+	stale.totalTokens = 10
+	if err := storeUsageSample(t.Context(), c.db, id, stale, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := status(t.Context(), c, statusInput{}); err != nil || got.Usage.TotalTokens != 30 {
+		t.Fatalf("superseded host sample replaced saved usage: %+v, %v", got.Usage, err)
+	}
+	applySQL(t, c.db, "UPDATE swarms SET state = 'finished', finished_at = '2030-01-01T00:00:00.000Z' WHERE id = ?", id)
 	h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
 		if method == sdk.HostAPIMethodSessionsUsageSummary {
 			return true, errInterrupted
@@ -86,14 +96,41 @@ func testFinishedUsageRecovery(t *testing.T) {
 		number(t, c.db, "SELECT usage_finalized FROM swarms") != 0 {
 		t.Fatalf("failed final sample = %+v, %v", got.Usage, err)
 	}
-	h.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
-		return method == sdk.HostAPIMethodSessionsUsageSummary, nil
+	h.onRequest = func(method sdk.HostAPIMethod, in, _ any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsUsageSummary {
+			return false, nil
+		}
+		params := in.(contracts.SessionsUsageSummaryParams)
+		if len(params.Windows) != 1 || params.Windows[0].SessionID != "sess-lead" ||
+			params.Windows[0].To != "2030-01-01T00:00:00Z" || params.Windows[0].From == "" {
+			t.Fatalf("history requested unbounded lifetime usage: %+v", params)
+		}
+		return true, nil
 	}
 	if err := backfillFinishedUsage(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
-	if number(t, c.db, "SELECT usage_finalized FROM swarms") != 1 {
-		t.Fatal("backfill did not checkpoint incomplete historical usage")
+	if number(t, c.db, "SELECT usage_finalized FROM swarms") != 0 {
+		t.Fatal("missing historical receipt prevented a later retry")
+	}
+	h.onRequest = func(method sdk.HostAPIMethod, _, out any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsUsageSummary {
+			return false, nil
+		}
+		*out.(*contracts.SessionsUsageSummaryResult) = contracts.SessionsUsageSummaryResult{
+			Complete: true, Sessions: []contracts.SessionUsageRow{
+				{SessionID: "sess-lead", Usage: contracts.SessionUsage{TotalTokens: new(int64(40))}},
+			},
+		}
+		return true, nil
+	}
+	if err := backfillFinishedUsage(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	got, err = status(t.Context(), c, statusInput{})
+	if err != nil || !got.Usage.Complete || got.Usage.TotalTokens != 40 ||
+		number(t, c.db, "SELECT usage_finalized FROM swarms") != 1 {
+		t.Fatalf("recovered final usage = %+v, %v", got.Usage, err)
 	}
 }
 
@@ -218,7 +255,8 @@ func testReconcileHostDoesNotFencePost(t *testing.T) {
 	p, c, id, host := reconciliationFixture(t)
 	setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, "idle"))
 	started, release := make(chan struct{}), make(chan struct{})
-	defer close(release)
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
 		if method != sdk.HostAPIMethodSessionsUsageSummary {
 			return false, nil
@@ -231,6 +269,12 @@ func testReconcileHostDoesNotFencePost(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- p.reconcileWorkspace(ctx, c.workspace, host, time.Now(), nil) }()
+	defer func() {
+		unblock()
+		if err := <-done; err != nil {
+			t.Errorf("reconciliation did not finish: %v", err)
+		}
+	}()
 	select {
 	case <-started:
 	case <-ctx.Done():
@@ -341,6 +385,13 @@ func testReconcileOrphanCheckout(t *testing.T) {
 		removals[0].LandedIn == nil ||
 		removals[0].LandedIn.SessionID != lead.ID {
 		t.Fatalf("orphan checkout removals = %+v", removals)
+	}
+	applySQL(t, c.db, `INSERT INTO orphan_checkout_cleanup (session_id, workspace_id, worktree_id, landing_session_id)
+		VALUES ('sess-no-longer-visible', ?, 'wt-keep', ?)`, c.workspace, lead.ID)
+	requireReconciliation(t, p, c, time.Now())
+	if len(removals) != 2 || number(t, c.db, `SELECT COUNT(*) FROM orphan_checkout_cleanup
+		WHERE session_id = 'sess-no-longer-visible' AND disposition = 'ownership_unverified'`) != 1 {
+		t.Fatal("an absent catalog member did not receive a safe checkout disposition")
 	}
 }
 

@@ -1246,6 +1246,24 @@ func TestManagerSelectedReloadStopFailures(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should retain discovery failures only for the selected profile reload", func(t *testing.T) {
+		t.Parallel()
+		selected := ProfileInstanceKey("swarm", "profile-selected", "")
+		unrelated := ProfileInstanceKey("swarm", "profile-unrelated", "")
+		chosenErr := errors.New("selected profile store unavailable")
+		otherErr := errors.New("unrelated profile store unavailable")
+		m := NewManager(
+			nil,
+			WithStartupProfileRuntimes(func(context.Context) ([]InstanceKey, map[InstanceKey]error, error) {
+				return nil, map[InstanceKey]error{selected: chosenErr, unrelated: otherErr}, nil
+			}),
+		)
+		err := m.startProfileRuntimesOnBoot(t.Context(), []string{"swarm"}, selected.ProfileID)
+		if !errors.Is(err, chosenErr) || errors.Is(err, otherErr) {
+			t.Fatalf("selected profile discovery failures = %v", err)
+		}
+	})
+
 }
 
 func TestManagerStartRejectsIncompatibleManifest(t *testing.T) {

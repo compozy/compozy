@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -202,14 +203,7 @@ func TestDaemonSwarmRetire(t *testing.T) {
 				},
 			},
 		})
-		const terminalPrompt = "Start a member-owned terminal"
-		configureSwarmCheckoutFixture(t, ctx, h, driver, "own", acpmock.TurnFixture{
-			Name: "member-terminal", Match: acpmock.TurnMatch{UserText: terminalPrompt},
-			Steps: []acpmock.Step{{
-				Kind: acpmock.StepKindNativeToolCall, ToolID: "compozy__terminal_exec", ToolCallID: "member-terminal",
-				RawInput: json.RawMessage(`{"command":"sleep","args":["180"],"yield_ms":100,"visible":true}`),
-			}},
-		})
+		configureSwarmCheckoutFixture(t, ctx, h, driver, "own")
 		lead, member := startIntegrationSwarm(t, ctx, h)
 		child, err := h.GetSession(ctx, member)
 		if err != nil || child.WorktreeID == "" {
@@ -228,8 +222,8 @@ func TestDaemonSwarmRetire(t *testing.T) {
 			strings.TrimSpace(runWorktreeE2EGit(t, ctx, h.WorkspaceRoot, "branch", "--list", branch)) == "" {
 			t.Fatalf("expected a local branch for the new member: %q", branch)
 		}
-		sendSwarmFixturePrompt(t, ctx, h, member, terminalPrompt)
-		owned := waitForSwarmMemberProcess(t, ctx, h, member)
+		pid := startSwarmMemberProcess(ctx, t, h, member)
+		owned := waitForSwarmMemberProcess(ctx, t, h, member, pid)
 		var result struct {
 			State    string `json:"state"`
 			Worktree struct {
@@ -255,19 +249,44 @@ func TestDaemonSwarmRetire(t *testing.T) {
 	})
 }
 
+// Model the long-lived process a member leaves behind. Use the same scope
+// markers the daemon passes to a provider process, then assert the real
+// scanner observes exactly this PID before trying to retire the member.
+func startSwarmMemberProcess(ctx context.Context, t *testing.T, h *e2etest.RuntimeHarness, member string) int {
+	t.Helper()
+	cmd := exec.CommandContext(ctx, "sleep", "180")
+	cmd.Env = append(os.Environ(), "COMPOZY_HOME="+h.HomePaths.HomeDir, "COMPOZY_SESSION_ID="+member,
+		"COMPOZY_PROFILE_ID="+store.DefaultProfileID, "COMPOZY_WORKSPACE_ID="+h.WorkspaceID)
+	procutil.ConfigureCommandProcessGroup(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			t.Errorf("stop Swarm member process fixture: %v", err)
+		}
+		if err := cmd.Wait(); err != nil {
+			if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+				t.Errorf("wait for Swarm member process fixture: %v", err)
+			}
+		}
+	})
+	return cmd.Process.Pid
+}
+
 func waitForSwarmMemberProcess(
-	t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, member string,
+	ctx context.Context, t *testing.T, h *e2etest.RuntimeHarness, member string, pid int,
 ) contract.SessionProcessPayload {
 	t.Helper()
 	var owned contract.SessionProcessPayload
 	path := swarmSessionPath(h, member) + "/processes"
-	testutil.Eventually(t, "member terminal is attributed to the Swarm session", 20*time.Second, func() bool {
+	testutil.Eventually(t, "member process is attributed to the Swarm session", 20*time.Second, func() bool {
 		var listed contract.SessionProcessesResponse
 		if err := h.HTTPJSON(ctx, http.MethodGet, path, nil, &listed); err != nil {
 			return false
 		}
 		for _, item := range listed.Items {
-			if item.TerminalID != "" && filepath.Base(item.Argv0) == "sleep" {
+			if item.PID == pid {
 				owned = item
 				return true
 			}

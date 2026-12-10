@@ -30,6 +30,7 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/loop/execution"
 	observepkg "github.com/compozy/compozy/internal/observe"
+	"github.com/compozy/compozy/internal/procutil"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/runtimemcp"
@@ -1085,23 +1086,32 @@ func TestHostAPIHandlerSessionsArchiveRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 		terminations := 0
-		processFixture := hostAPIArchiveProcessFixture{terminate: func(
-			id string, scope sessionprocess.Scope, allowed func(sessionprocess.Owner) bool,
-		) {
-			terminations++
-			owner := sessionprocess.Owner{
-				SessionID:   sess.ID,
-				WorkspaceID: env.workspaceID,
-				ProfileID:   store.DefaultProfileID,
-			}
-			foreignProfile, foreignWorkspace := owner, owner
-			foreignProfile.ProfileID = "other"
-			foreignWorkspace.WorkspaceID = "other"
-			if id != sess.ID || scope != sessionprocess.AllIncludingTools ||
-				!allowed(owner) || allowed(foreignProfile) || allowed(foreignWorkspace) {
-				t.Fatalf("unexpected process cleanup scope: id=%q, scope=%v", id, scope)
-			}
-		}}
+		owner := sessionprocess.Owner{
+			SessionID:   sess.ID,
+			WorkspaceID: env.workspaceID,
+			ProfileID:   store.DefaultProfileID,
+		}
+		captured := sessionprocess.Identity{PID: 3001, StartedAt: time.Now().UTC()}
+		processFixture := hostAPIArchiveProcessFixture{
+			processes: []sessionprocess.Process{
+				{
+					Owner:          owner,
+					ScannedProcess: procutil.ScannedProcess{PID: captured.PID, StartedAt: captured.StartedAt},
+				},
+				{Owner: sessionprocess.Owner{SessionID: "another-session", WorkspaceID: env.workspaceID,
+					ProfileID: store.DefaultProfileID}, ScannedProcess: procutil.ScannedProcess{PID: 3002}},
+			},
+			terminate: func(id string, targets []sessionprocess.Identity, scope sessionprocess.Scope, allowed func(sessionprocess.Owner) bool) {
+				terminations++
+				foreignProfile, foreignWorkspace := owner, owner
+				foreignProfile.ProfileID = "other"
+				foreignWorkspace.WorkspaceID = "other"
+				if id != sess.ID || scope != sessionprocess.Captured || len(targets) != 1 || targets[0] != captured ||
+					!allowed(owner) || allowed(foreignProfile) || allowed(foreignWorkspace) {
+					t.Fatalf("unexpected process cleanup scope: id=%q, scope=%v targets=%v", id, scope, targets)
+				}
+			},
+		}
 		input := map[string]string{"workspace_id": env.workspaceID, "session_id": sess.ID}
 		env.handler.archiveProcesses = hostAPIArchiveProcessFixture{unsupported: true}
 		input["processes"] = "terminate"
@@ -1135,6 +1145,17 @@ func TestHostAPIHandlerSessionsArchiveRoundTrip(t *testing.T) {
 				terminations,
 			)
 		}
+		env.handler.archiveCaptureStore = env.registry
+		env.handler.archiveProcesses = hostAPIArchiveProcessFixture{refreshErr: errors.New("capture failed")}
+		if err := env.handler.captureProcessesBeforeStop(t.Context(), sess.ID); err != nil {
+			t.Fatal(err)
+		}
+		env.handler.archiveProcesses = processFixture
+		_, failed := env.call(t, "ext-archive", "sessions/archive", input)
+		if rpc, ok := errors.AsType[*subprocess.RPCError](failed); !ok ||
+			!bytes.Contains(rpc.Data, []byte("processes_capture_incomplete")) || terminations != 2 {
+			t.Fatalf("cleanup uncertainty was lost: calls=%d, err=%v", terminations, failed)
+		}
 	})
 
 	t.Run("Should publish stable session conflict codes", func(t *testing.T) {
@@ -1163,21 +1184,23 @@ func TestHostAPIHandlerSessionsArchiveRoundTrip(t *testing.T) {
 type hostAPIArchiveProcessFixture struct {
 	unsupported bool
 	refresh     func()
-	terminate   func(string, sessionprocess.Scope, func(sessionprocess.Owner) bool)
+	refreshErr  error
+	processes   []sessionprocess.Process
+	terminate   func(string, []sessionprocess.Identity, sessionprocess.Scope, func(sessionprocess.Owner) bool)
 }
 
 func (f hostAPIArchiveProcessFixture) Refresh(context.Context) (sessionprocess.Snapshot, error) {
 	if f.refresh != nil {
 		f.refresh()
 	}
-	return sessionprocess.Snapshot{Supported: !f.unsupported}, nil
+	return sessionprocess.Snapshot{Supported: !f.unsupported, Processes: f.processes}, f.refreshErr
 }
 
 func (f hostAPIArchiveProcessFixture) Terminate(
-	_ context.Context, id string, _ []sessionprocess.Identity, scope sessionprocess.Scope,
+	_ context.Context, id string, targets []sessionprocess.Identity, scope sessionprocess.Scope,
 	allowed func(sessionprocess.Owner) bool,
 ) ([]sessionprocess.Result, error) {
-	f.terminate(id, scope, allowed)
+	f.terminate(id, targets, scope, allowed)
 	return []sessionprocess.Result{{Outcome: "terminated"}}, nil
 }
 

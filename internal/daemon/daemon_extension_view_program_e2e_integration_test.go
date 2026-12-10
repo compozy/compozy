@@ -71,10 +71,10 @@ func TestDaemonE2EExtensionViewProgramFixture(t *testing.T) {
 			windowmanager.GlobalDesktopWorkspaceID, windowmanager.UserDesktopWorkspaceID,
 		} {
 			workspace := string(partition)
-			client := registerViewProgramClientInWorkspace(t, ctx, harness, workspace, "view-client-"+workspace)
+			client := registerViewProgramClientInWorkspace(ctx, t, harness, workspace, "view-client-"+workspace)
 			reserved = append(
 				reserved,
-				openViewProgramInWorkspace(t, ctx, harness, workspace, client.AttachmentToken, nil),
+				openViewProgramInWorkspace(ctx, t, harness, workspace, client.AttachmentToken, nil),
 			)
 		}
 		if openedA.ViewSession == openedB.ViewSession || openedA.StreamToken == openedB.StreamToken {
@@ -186,11 +186,11 @@ func registerViewProgramClient(
 	clientID string,
 ) compozycontract.WindowManagerClientView {
 	t.Helper()
-	return registerViewProgramClientInWorkspace(t, ctx, harness, harness.WorkspaceID, clientID)
+	return registerViewProgramClientInWorkspace(ctx, t, harness, harness.WorkspaceID, clientID)
 }
 
 func registerViewProgramClientInWorkspace(
-	t *testing.T, ctx context.Context, harness *e2etest.RuntimeHarness, workspace, clientID string,
+	ctx context.Context, t *testing.T, harness *e2etest.RuntimeHarness, workspace, clientID string,
 ) compozycontract.WindowManagerClientView {
 	t.Helper()
 	path := "/api/workspaces/" + url.PathEscape(workspace) + "/window-manager/clients"
@@ -216,11 +216,11 @@ func openViewProgram(
 	args map[string]any,
 ) compozycontract.CmdPaletteViewSessionOpenResponse {
 	t.Helper()
-	return openViewProgramInWorkspace(t, ctx, harness, harness.WorkspaceID, token, args)
+	return openViewProgramInWorkspace(ctx, t, harness, harness.WorkspaceID, token, args)
 }
 
 func openViewProgramInWorkspace(
-	t *testing.T, ctx context.Context, harness *e2etest.RuntimeHarness, workspace, token string, args map[string]any,
+	ctx context.Context, t *testing.T, harness *e2etest.RuntimeHarness, workspace, token string, args map[string]any,
 ) compozycontract.CmdPaletteViewSessionOpenResponse {
 	t.Helper()
 	var opened compozycontract.CmdPaletteViewSessionOpenResponse

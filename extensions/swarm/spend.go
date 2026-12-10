@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"time"
 
@@ -30,7 +31,7 @@ func readUsageBaseline(ctx context.Context, c call, sessionID string) (usageBase
 	defer cancel()
 	var usage contracts.SessionUsage
 	if err := c.host.Request(ctx, sdk.HostAPIMethodSessionsUsage, target(c, sessionID), &usage); err != nil {
-		return usageBaseline{}, err
+		return usageBaseline{}, fmt.Errorf("read session %s usage baseline: %w", sessionID, err)
 	}
 	baseline := usageBaseline{cost: usage.TotalCost, currency: usage.CostCurrency}
 	if usage.TotalTokens != nil {
@@ -67,6 +68,7 @@ func readUsageBaselines(
 }
 
 type usageCheck struct {
+	started      time.Time
 	totalTokens  int64
 	complete     bool
 	reported     map[string]contracts.SessionUsage
@@ -107,6 +109,7 @@ func loadStoredUsage(ctx context.Context, q rowQuery, r *statusResult, readOnly 
 }
 
 func readSwarmUsage(ctx context.Context, c call, id string) (usageCheck, error) {
+	started := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, usageHostTimeout)
 	defer cancel()
 	var summary contracts.SessionsUsageSummaryResult
@@ -114,13 +117,14 @@ func readSwarmUsage(ctx context.Context, c call, id string) (usageCheck, error) 
 		WorkspaceID: c.workspace, Annotation: contracts.SessionAnnotationFilter{Namespace: Name, Key: id},
 	}, &summary)
 	if err != nil {
-		return usageCheck{}, err
+		return usageCheck{started: started}, err
 	}
 	baselines, err := readUsageBaselines(ctx, c.db, id)
 	if err != nil {
-		return usageCheck{}, err
+		return usageCheck{started: started}, err
 	}
 	result := usageCheck{
+		started:  started,
 		complete: true,
 		reported: make(map[string]contracts.SessionUsage, len(baselines)),
 	}
@@ -197,7 +201,7 @@ func checkSpendLimit(ctx context.Context, c call, id string, known *usageCheck) 
 		if err != nil {
 			return errors.Join(
 				err,
-				storeUsageSample(ctx, c.db, id, usageCheck{}, err, false),
+				storeUsageSample(ctx, c.db, id, summary, err, false),
 				noteIncompleteSpend(ctx, c.db, id),
 			)
 		}

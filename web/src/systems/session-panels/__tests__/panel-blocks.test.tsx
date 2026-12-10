@@ -636,11 +636,11 @@ function renderHost(
     first_frame: fullFrame("r1", tree),
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const element = (proof: PanelAttachmentSource) => (
+  const element = (proof: PanelAttachmentSource, tab = activeTab) => (
     <UIProvider>
       <QueryClientProvider client={client}>
         <SessionPanelHost
-          activeTab={activeTab}
+          activeTab={tab}
           attachment={proof}
           descriptor={FIXTURE_PANEL}
           eventSourceFactory={quietEventSource}
@@ -655,6 +655,7 @@ function renderHost(
   return {
     ...host,
     replaceAttachment: (proof: PanelAttachmentSource) => host.rerender(element(proof)),
+    showTab: (tab: string) => host.rerender(element(attachment, tab)),
   };
 }
 
@@ -699,6 +700,7 @@ describe("panel presentation hints [UT-044]", () => {
       await screen.findByTestId("panel-list-row-alpha");
       first.unmount();
       renderHost(hintedTree(false), "people");
+      await act(async () => {});
       expect(open).toHaveBeenCalledTimes(1);
     } finally {
       finishClose();
@@ -717,6 +719,30 @@ describe("panel presentation hints [UT-044]", () => {
         expect.objectContaining({ handler: "tab.select", args: ["log"], seq: 13 })
       )
     );
+  });
+
+  it("Should retry a restored tab when its first event is refused by the transport", async () => {
+    const send = vi.mocked(sendPanelViewEvent);
+    send.mockClear();
+    send.mockRejectedValueOnce(new Error("connection reset"));
+    renderHost(hintedTree(false), "log");
+    await waitFor(() => {
+      expect(send.mock.calls.filter(([, , event]) => event.handler === "tab.select")).toHaveLength(
+        2
+      );
+    });
+  });
+
+  it("Should send one event when a user selects another tab", async () => {
+    const send = vi.mocked(sendPanelViewEvent);
+    send.mockClear();
+    const host = renderHost(hintedTree(false), "people");
+    const messages = await screen.findByRole("tab", { name: "Log" });
+    await act(async () => {});
+    fireEvent.click(messages);
+    host.showTab("log");
+    await act(async () => {});
+    expect(send.mock.calls.filter(([, , event]) => event.handler === "tab.select")).toHaveLength(1);
   });
 
   it("Should draw the roster and the position rail for another extension from the hints", async () => {

@@ -107,14 +107,22 @@ func Describe() (contracts.DescribePayload, error) {
 	return ext.Describe()
 }
 
-func RunProvider(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) (err error) {
+func RunProvider(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) error {
+	return runProviderWithOptions(ctx, stdin, stdout, stderr, runtimeOptions{})
+}
+
+func runProviderWithOptions(
+	ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, options runtimeOptions,
+) (err error) {
+	options = options.resolved()
 	root, profile := os.Getenv("COMPOZY_EXTENSION_DATA_ROOT"), os.Getenv("COMPOZY_EXTENSION_PROFILE_ID")
 	if root == "" || profile == "" {
 		return errors.New("swarm: daemon extension data root and profile are required")
 	}
 	p := &provider{
 		stores: &stores{
-			paths: config.HomePaths{ExtensionDataRoot: root}, profile: profile, opened: make(map[string]*swarmStore),
+			options: &options,
+			paths:   config.HomePaths{ExtensionDataRoot: root}, profile: profile, opened: make(map[string]*swarmStore),
 		},
 	}
 	defer func() { err = errors.Join(err, p.stores.close()) }()

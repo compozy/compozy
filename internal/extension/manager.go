@@ -162,6 +162,7 @@ type Extension struct {
 }
 
 type managedExtension struct {
+	profileLifecycleToken string
 	key                   InstanceKey
 	info                  ExtensionInfo
 	rootDir               string
@@ -237,7 +238,7 @@ type Manager struct {
 	envBindings            EnvBindingStore
 	inputRows              InputRowReader
 	profileNames           ProfileNameResolver
-	startupProfileRuntimes func(context.Context) ([]InstanceKey, error)
+	startupProfileRuntimes func(context.Context) ([]InstanceKey, map[InstanceKey]error, error)
 	launch                 processLauncher
 	toolCallTracker        ExtensionToolCallTracker
 	hostMethods            map[string]subprocess.HandlerFunc

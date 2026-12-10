@@ -164,6 +164,29 @@ func testFinishedRetention(t *testing.T) {
 		number(t, c.db, "SELECT COUNT(*) FROM swarms") != 2 {
 		t.Fatalf("retention expired migrated history during its grace period: %v", err)
 	}
+	// Expiry may be revoked after candidate discovery, while cleanup waits
+	// for the capture lock. Revalidate the policy in the delete transaction.
+	for _, days := range []int{365, 0} {
+		cutoff := now.AddDate(0, 0, -30)
+		ids, err := expiredSwarmIDs(t.Context(), c.db, cutoff)
+		if err != nil || len(ids) != 1 || ids[0] != old {
+			t.Fatalf("expected an expiry candidate before changing the policy: %v, %v", ids, err)
+		}
+		if _, err := configure(t.Context(), operator, settingsInput{
+			Set: &settingsUpdate{FinishedRetentionDays: &days},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := removeFinishedSwarm(t.Context(), c.db, old, now); err != nil ||
+			number(t, c.db, "SELECT COUNT(*) FROM swarms WHERE id = ?", old) != 1 {
+			t.Fatalf("stale expiry decision deleted history with policy %d: %v", days, err)
+		}
+	}
+	if _, err := configure(t.Context(), operator, settingsInput{
+		Set: &settingsUpdate{FinishedRetentionDays: new(30)},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	applySQL(t, c.db, "UPDATE swarm_retention_state SET started_at = ?", expired)
 	if err := sweepFinishedSwarms(t.Context(), c.db, now); err != nil {
 		t.Fatal(err)

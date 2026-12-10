@@ -61,7 +61,7 @@ func recordPost(
 			return postReceipt{}, nil, err
 		}
 	}
-	targets, reserved, err := reserveMessageWakes(ctx, tx, a, state, refs.targets, report)
+	targets, reserved, err := reserveMessageWakes(ctx, tx, a, state, refs.targets, report, seq)
 	if err != nil {
 		return postReceipt{}, nil, err
 	}
@@ -182,7 +182,7 @@ func messageRoster(ctx context.Context, tx *sql.Tx, id string) (roster []wakeTar
 }
 
 func reserveMessageWakes(
-	ctx context.Context, tx *sql.Tx, a actor, swarmState string, targets []wakeTarget, report bool,
+	ctx context.Context, tx *sql.Tx, a actor, swarmState string, targets []wakeTarget, report bool, seq int,
 ) ([]postTarget, []int64, error) {
 	var reserved []int64
 	results := make([]postTarget, 0, len(targets))
@@ -193,6 +193,10 @@ func reserveMessageWakes(
 		case target.state != stateLive || target.sessionID == "":
 			item.Reason = stateRetired
 		case target.outstanding != 0:
+			if _, err := tx.ExecContext(ctx, `UPDATE outbox SET covered_seq = MAX(covered_seq, ?)
+				WHERE id = ? AND reason IN ('mention', 'report')`, seq, target.outstanding); err != nil {
+				return nil, nil, err
+			}
 			if target.outstandingState == wakeHeld {
 				item.Reason = statePaused
 			}
@@ -203,7 +207,7 @@ func reserveMessageWakes(
 			if report && target.name == roleLead {
 				reason = wakeReasonReport
 			}
-			wakeID, err := reserveWake(ctx, tx, a, swarmState, target.name, reason)
+			wakeID, err := reserveWake(ctx, tx, a, swarmState, target.name, reason, seq)
 			if err != nil {
 				return nil, nil, err
 			}

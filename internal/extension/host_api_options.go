@@ -144,6 +144,13 @@ func WithHostAPIRateLimit(limit int, burst int) HostAPIOption {
 	}
 }
 
+// WithHostAPIBucketMaintenance overrides the idle lifetime and sweep cadence.
+func WithHostAPIBucketMaintenance(idle, sweep time.Duration) HostAPIOption {
+	return func(handler *HostAPIHandler) {
+		handler.rateMaintenance = hostAPIRateMaintenance{idle: idle, sweep: sweep}.resolved()
+	}
+}
+
 // WithHostAPIWorkspaceRateScopes gives named extensions a separate Host API budget
 // for each registered workspace and profile they serve.
 func WithHostAPIWorkspaceRateScopes(names ...string) HostAPIOption {
@@ -196,6 +203,8 @@ func NewHostAPIHandler(
 		defaultViewHostAPIBurst,
 		handler.now,
 	)
+	handler.limiter.maintenance = handler.rateMaintenance.resolved()
+	handler.viewLimiter.maintenance = handler.rateMaintenance.resolved()
 	handler.methods = hostAPIMethodHandlers(handler)
 
 	return handler
@@ -222,6 +231,9 @@ func newHostAPIHandlerDefaults(
 func normalizeHostAPIHandlerDefaults(handler *HostAPIHandler) {
 	if handler == nil {
 		return
+	}
+	if handler.archiveCleanupTimeout <= 0 {
+		handler.archiveCleanupTimeout = 2 * time.Minute
 	}
 	if handler.now == nil {
 		handler.now = func() time.Time {

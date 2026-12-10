@@ -13,6 +13,7 @@ import (
 
 // BoundPanelView supplies daemon-resolved context and validation to the shared transport.
 type BoundPanelView struct {
+	HostID    string
 	Extension string
 	Session   extensionprotocol.PanelSessionContext
 	Host      extensionprotocol.PanelHostCapabilities
@@ -160,6 +161,7 @@ func (s *Service) requestInitialViewFrame(
 }
 
 type panelOpenKey struct {
+	hostID    string
 	profile   ProfileLensID
 	workspace WorkspaceID
 	client    ClientID
@@ -171,6 +173,7 @@ func (s *Service) reservePanelOpen(
 	ctx context.Context, request ViewSessionOpenRequest,
 ) (ViewSessionOpenResult, func(), error) {
 	key := panelOpenKey{
+		request.Panel.HostID,
 		request.ProfileLens.ID,
 		request.Workspace,
 		request.Client,
@@ -217,7 +220,7 @@ func (s *Service) reservePanelOpen(
 func (s *Service) panelForClientLocked(key panelOpenKey) *viewSession {
 	for _, session := range s.viewSessions {
 		if session.panel != nil && session.client == key.client && session.workspace == key.workspace &&
-			session.profileLens.ID == key.profile && session.panel.Session.ID == key.session && session.view == key.panel {
+			session.profileLens.ID == key.profile && session.panel.Session.ID == key.session && session.view == key.panel && session.panel.HostID == key.hostID {
 			return session
 		}
 	}

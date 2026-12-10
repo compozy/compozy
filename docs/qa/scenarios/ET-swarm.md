@@ -115,7 +115,9 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
 17. Interrupt a wake batch after its message commits. Verify each delivered
     wake still has its receipt and the next reconciliation retries the abandoned
     reservations with that same identity. Verify the lead is notified when
-    delivery remains lost. Post a new mention to retry a lost wake.
+    delivery remains lost. Post a new mention to retry a lost wake. Read a
+    message while its wake is queued, then post a second mention. Verify
+    that the queued wake or a successor still covers the unread mention.
 18. Start stopping a roster while a member is admitting its first turn.
     Verify Stop includes that member. When a member is missing from the
     catalog, verify Stop returns a warning. If one member fails to stop
@@ -134,13 +136,16 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
 22. Start a swarm from a lead with earlier token usage. Verify the limit
     counts usage from the moment each session joined. If one provider gives
     no usage data, verify Status reports incomplete usage and the feed warns
-    once. Wakes pause when known usage reaches the limit.
+    once. Wakes pause when known usage reaches the limit. Finish the swarm,
+    use the lead session for unrelated work, and verify those later tokens
+    are excluded when rebuilding finished history.
 
 23. Finish one swarm, leave another open, and pause a third in a disposable
     profile. Verify finished history survives with default settings. Set
     `finished_retention_days` and advance the clock past the grace period.
-    Verify only the
-    finished swarm expires, its unshared captures are removed, and shared
+    Verify that disabling retention or increasing its duration after a
+    sweep finds a candidate preserves that history. Re-enable the original
+    period and let the grace period elapse. Verify only the finished swarm expires, its unshared captures are removed, and shared
     captures stay readable. Page through the list and try adding a new
     member when the lifetime cap has been reached.
 24. Simulate a failed integrity check in a disposable Swarm store. Verify

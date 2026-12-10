@@ -7,23 +7,41 @@ import (
 	"sync"
 	"time"
 
-	extensionpkg "github.com/compozy/compozy/internal/extension"
+	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
 // Keep slack below the daemon's 10 requests per second and 20-request burst.
 // A smaller additional budget for reconciliation leaves capacity for interactive work.
-const (
-	hostRequestInterval       = time.Second / 9
-	hostRequestBurst          = 16
-	backgroundRequestInterval = 250 * time.Millisecond
-	backgroundRequestBurst    = 4
-	maxHostRequestAttempts    = 3
-)
+type hostPacingOptions struct {
+	interval           time.Duration
+	burst              int
+	backgroundInterval time.Duration
+	backgroundBurst    int
+	attempts           int
+}
+
+func defaultHostPacing() hostPacingOptions {
+	return hostPacingOptions{
+		interval: time.Second / 9, burst: 16, backgroundInterval: 250 * time.Millisecond,
+		backgroundBurst: 4, attempts: 3,
+	}
+}
+
+func (o hostPacingOptions) resolved() hostPacingOptions {
+	defaults := defaultHostPacing()
+	o.interval = positiveOption(o.interval, defaults.interval)
+	o.burst = positiveOption(o.burst, defaults.burst)
+	o.backgroundInterval = positiveOption(o.backgroundInterval, defaults.backgroundInterval)
+	o.backgroundBurst = positiveOption(o.backgroundBurst, defaults.backgroundBurst)
+	o.attempts = positiveOption(o.attempts, defaults.attempts)
+	return o
+}
 
 type hostRequestBudget struct {
 	all, background hostRequestBucket
+	policy          hostPacingOptions
 }
 
 type hostRequestBucket struct {
@@ -76,18 +94,19 @@ type pacedHost struct {
 }
 
 func runPacedHostRequest[T any](ctx context.Context, h pacedHost, request func() (T, error)) (value T, err error) {
-	for attempt := 0; attempt < maxHostRequestAttempts; attempt++ {
+	policy := h.budget.policy.resolved()
+	for attempt := 0; attempt < policy.attempts; attempt++ {
 		if h.background {
-			if err := h.budget.background.wait(ctx, backgroundRequestInterval, backgroundRequestBurst); err != nil {
+			if err := h.budget.background.wait(ctx, policy.backgroundInterval, policy.backgroundBurst); err != nil {
 				return value, err
 			}
 		}
-		if err := h.budget.all.wait(ctx, hostRequestInterval, hostRequestBurst); err != nil {
+		if err := h.budget.all.wait(ctx, policy.interval, policy.burst); err != nil {
 			return value, err
 		}
 		value, err = request()
 		delay, retry := hostBackpressure(err)
-		if !retry || attempt == maxHostRequestAttempts-1 {
+		if !retry || attempt == policy.attempts-1 {
 			return value, err
 		}
 		if waitErr := waitForHostBudget(ctx, delay); waitErr != nil {
@@ -99,7 +118,7 @@ func runPacedHostRequest[T any](ctx context.Context, h pacedHost, request func()
 
 func hostBackpressure(err error) (time.Duration, bool) {
 	rpc, ok := errors.AsType[*sdk.RPCError](err)
-	if !ok || rpc.Code != extensionpkg.HostAPIRateLimitedCode {
+	if !ok || rpc.Code != extensioncontract.HostAPIRateLimitedCode {
 		return 0, false
 	}
 	var data struct {

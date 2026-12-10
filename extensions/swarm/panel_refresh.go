@@ -2,6 +2,7 @@ package swarm
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -52,7 +53,7 @@ func (r *panelRefresh) base(
 	if !ok {
 		resolved, err := selectPanelSwarm(ctx, c.db, sessionID, requestedSwarm)
 		if err != nil {
-			return panelRefreshSource{}, nil, err
+			return panelRefreshSource{}, nil, fmt.Errorf("select Swarm panel history: %w", err)
 		}
 		id = resolved
 		r.selections[key] = id
@@ -61,7 +62,7 @@ func (r *panelRefresh) base(
 	if !ok {
 		loaded, err := r.loadSource(ctx, c, id)
 		if err != nil {
-			return panelRefreshSource{}, nil, err
+			return panelRefreshSource{}, nil, fmt.Errorf("read Swarm panel source: %w", err)
 		}
 		source = loaded
 		r.sources[id] = source
@@ -71,7 +72,7 @@ func (r *panelRefresh) base(
 	if !ok {
 		loaded, err := panelHistory(ctx, c.db, sessionID, historyOffset)
 		if err != nil {
-			return panelRefreshSource{}, nil, err
+			return panelRefreshSource{}, nil, fmt.Errorf("page recent swarms: %w", err)
 		}
 		history = loaded
 		r.history[page] = history

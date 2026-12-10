@@ -74,13 +74,29 @@ const (
 	defaultViewHostAPIBurst     = 120
 )
 
+type hostAPIRateMaintenance struct {
+	idle  time.Duration
+	sweep time.Duration
+}
+
+func (m hostAPIRateMaintenance) resolved() hostAPIRateMaintenance {
+	if m.idle <= 0 {
+		m.idle = 10 * time.Minute
+	}
+	if m.sweep <= 0 {
+		m.sweep = time.Minute
+	}
+	return m
+}
+
 type hostAPIRateLimiter struct {
-	mu        sync.Mutex
-	now       func() time.Time
-	limit     int
-	burst     int
-	entries   map[string]hostAPIRateState
-	nextSweep time.Time
+	maintenance hostAPIRateMaintenance
+	mu          sync.Mutex
+	now         func() time.Time
+	limit       int
+	burst       int
+	entries     map[string]hostAPIRateState
+	nextSweep   time.Time
 }
 
 type hostAPIRateState struct {
@@ -93,10 +109,11 @@ func newHostAPIRateLimiter(limit int, burst int, now func() time.Time) *hostAPIR
 		now = func() time.Time { return time.Now().UTC() }
 	}
 	return &hostAPIRateLimiter{
-		now:     now,
-		limit:   limit,
-		burst:   burst,
-		entries: make(map[string]hostAPIRateState),
+		maintenance: hostAPIRateMaintenance{}.resolved(),
+		now:         now,
+		limit:       limit,
+		burst:       burst,
+		entries:     make(map[string]hostAPIRateState),
 	}
 }
 
@@ -115,13 +132,13 @@ func (l *hostAPIRateLimiter) Allow(extName string, method string) error {
 	defer l.mu.Unlock()
 
 	if !now.Before(l.nextSweep) {
-		idle := max(10*time.Minute, time.Duration(float64(l.burst)/float64(l.limit)*float64(time.Second)))
+		idle := max(l.maintenance.idle, time.Duration(float64(l.burst)/float64(l.limit)*float64(time.Second)))
 		for bucket, state := range l.entries {
 			if now.Sub(state.updatedAt) >= idle {
 				delete(l.entries, bucket)
 			}
 		}
-		l.nextSweep = now.Add(time.Minute)
+		l.nextSweep = now.Add(l.maintenance.sweep)
 	}
 	state := l.entries[key]
 	if state.updatedAt.IsZero() {

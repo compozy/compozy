@@ -3,15 +3,16 @@ import { useEffect, useState } from "react";
 import {
   canClaimWindowManagerClientId,
   claimWindowManagerClientId,
+  claimedWindowManagerClientId,
   windowManagerDocumentId,
 } from "../lib/window-manager-client-identity";
 
 export function useWindowManagerDocumentClientId(): string | undefined {
   const [clientId, setClientId] = useState(() =>
-    canClaimWindowManagerClientId() ? undefined : windowManagerDocumentId()
+    canClaimWindowManagerClientId() ? claimedWindowManagerClientId() : windowManagerDocumentId()
   );
   useEffect(() => {
-    if (!canClaimWindowManagerClientId()) return;
+    if (!canClaimWindowManagerClientId() || clientId !== undefined) return;
     let disposed = false;
     void claimWindowManagerClientId().then(id => {
       if (!disposed) setClientId(id);
@@ -19,6 +20,6 @@ export function useWindowManagerDocumentClientId(): string | undefined {
     return () => {
       disposed = true;
     };
-  }, []);
+  }, [clientId]);
   return clientId;
 }

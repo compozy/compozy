@@ -176,8 +176,8 @@ func testPanelHistoryWindows(t *testing.T) {
 	const historyCount = 2500
 	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i < ?)
 		INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, ended_at)
-		SELECT ?, 'lead', printf('turn-%d', i), strftime('%Y-%m-%dT%H:%M:%SZ', '2026-12-09', '+'||i||' seconds'),
-			strftime('%Y-%m-%dT%H:%M:%SZ', '2026-12-09', '+'||(i+1)||' seconds') FROM n`, historyCount, id)
+		SELECT ?, 'lead', printf('turn-%d', i), strftime('%Y-%m-%dT%H:%M:%SZ', '2026-12-09', '+'||i||' hours'),
+			strftime('%Y-%m-%dT%H:%M:%SZ', '2026-12-09', '+'||(i+1)||' hours') FROM n`, historyCount, id)
 	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i < ?)
 		INSERT INTO captures (id, swarm_id, seq, author_name, series, caption, content_type, bytes, width, height,
 			asset_id, thumb_asset_id, created_at)

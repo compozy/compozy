@@ -6,11 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
+	"sync"
 
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
-	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -287,7 +286,7 @@ func stopCatalogMembers(ctx context.Context, c call, result stopResult, members 
 		available = append(available, m)
 	}
 	var stopErr error
-	for _, outcome := range stopMemberBatch(ctx, available, func(ctx context.Context, m lifecycleMember) (stopMemberResult, error) {
+	for _, outcome := range stopMemberBatch(ctx, c.db.limits(), available, func(ctx context.Context, m lifecycleMember) (stopMemberResult, error) {
 		return stopWorkingMember(ctx, c, m, catalog[m.sessionID])
 	}) {
 		stopErr = errors.Join(stopErr, outcome.err)
@@ -305,26 +304,27 @@ type stopOutcome[T any] struct {
 
 func stopMemberBatch[T any](
 	ctx context.Context,
+	options runtimeOptions,
 	members []lifecycleMember,
 	stop func(context.Context, lifecycleMember) (T, error),
 ) []stopOutcome[T] {
-	const parallelStops, memberStopTimeout = 8, 25 * time.Second
 	results := make([]stopOutcome[T], len(members))
-	var workers errgroup.Group
-	workers.SetLimit(parallelStops)
+	var workers sync.WaitGroup
+	slots := make(chan struct{}, options.stopWorkers)
 	for i, member := range members {
-		workers.Go(func() error {
-			stopCtx, cancel := context.WithTimeout(ctx, memberStopTimeout)
+		slots <- struct{}{}
+		workers.Go(func() {
+			defer func() { <-slots }()
+			stopCtx, cancel := context.WithTimeout(ctx, options.stopTimeout)
 			defer cancel()
 			value, err := stop(stopCtx, member)
 			if err != nil {
 				err = fmt.Errorf("stop %s: %w", member.name, err)
 			}
 			results[i] = stopOutcome[T]{value: value, err: err}
-			return nil
 		})
 	}
-	_ = workers.Wait() // Worker errors belong to the corresponding member outcome.
+	workers.Wait()
 	return results
 }
 
@@ -421,7 +421,7 @@ func finishSwarm(ctx context.Context, c call, id, summary string) (finishResult,
 	}
 	var stopErr error
 	ready := members[:0]
-	for _, outcome := range stopMemberBatch(ctx, members, func(ctx context.Context, m lifecycleMember) (lifecycleMember, error) {
+	for _, outcome := range stopMemberBatch(ctx, c.db.limits(), members, func(ctx context.Context, m lifecycleMember) (lifecycleMember, error) {
 		return stopMemberForFinish(ctx, c, id, m)
 	}) {
 		if outcome.err != nil {

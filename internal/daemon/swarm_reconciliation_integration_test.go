@@ -68,8 +68,15 @@ func testSwarmProfileRecovery(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	stageProfileSwarmRecovery(t, h, store.DefaultProfileID, "VACUUM INTO ?", filepath.Join(dir, "swarm.db"))
-	stageProfileSwarmRecovery(t, h, profile.ID, `INSERT INTO swarms
+	stageProfileSwarmRecovery(
+		t.Context(),
+		t,
+		h,
+		store.DefaultProfileID,
+		"VACUUM INTO ?",
+		filepath.Join(dir, "swarm.db"),
+	)
+	stageProfileSwarmRecovery(t.Context(), t, h, profile.ID, `INSERT INTO swarms
 		(id, workspace_id, lead_session_id, objective, title, state, request_id,
 		 limit_live_members, helpers_enabled, stall_minutes, created_at)
 		VALUES ('sw_alt_abandoned', ?, 'sess_nonexistent', 'Repair', 'Repair', 'starting',
@@ -313,10 +320,16 @@ func stagePendingSwarmWake(t *testing.T, h *e2etest.RuntimeHarness, id string) {
 // a disposable profile and the restart path recovers via the real Host API.
 func stageSwarmRecovery(t *testing.T, h *e2etest.RuntimeHarness, query string, args ...any) {
 	t.Helper()
-	stageProfileSwarmRecovery(t, h, store.DefaultProfileID, query, args...)
+	stageProfileSwarmRecovery(t.Context(), t, h, store.DefaultProfileID, query, args...)
 }
 
-func stageProfileSwarmRecovery(t *testing.T, h *e2etest.RuntimeHarness, profile, query string, args ...any) {
+func stageProfileSwarmRecovery(
+	ctx context.Context,
+	t *testing.T,
+	h *e2etest.RuntimeHarness,
+	profile, query string,
+	args ...any,
+) {
 	t.Helper()
 	dir, err := h.HomePaths.ExtensionDataPath(swarm.Name, h.WorkspaceID, profile)
 	if err != nil {
@@ -327,7 +340,7 @@ func stageProfileSwarmRecovery(t *testing.T, h *e2etest.RuntimeHarness, profile,
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, writeErr := db.ExecContext(t.Context(), query, args...)
+	_, writeErr := db.ExecContext(ctx, query, args...)
 	closeErr := db.Close()
 	if writeErr != nil || closeErr != nil {
 		t.Fatalf("stage offline fixture: write=%v, close=%v", writeErr, closeErr)

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
@@ -30,6 +31,7 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should replay lanes and graph across a member's retirement [UT-055]", testPanelReplayRetirement)
 	t.Run("Should keep selected and overview details within the overall byte budget", testPanelBudget)
 	t.Run("Should share source reads across views during one workspace refresh", testPanelSharedRefresh)
+	t.Run("Should retry the same foreground patch after a definitive rate refusal", testPanelPatchBackpressure)
 	t.Run("Should send a full tree after an uncertain patch", testPanelPatchRecovery)
 }
 
@@ -51,6 +53,18 @@ func testPanelBoundedFeed(t *testing.T) {
 	short, err := readPanelMessages(t.Context(), c.db, id, panelMessageQuery{search: "un"})
 	if err != nil || short.window.Total != 1 || len(short.items) != 1 || *short.items[0].Number != 10 {
 		t.Fatalf("short query missed an older item: %v, %v", short.window, err)
+	}
+	applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text)
+		VALUES (?, 2201, 'lead', 'lead', 'note', 'urgent uncertainty')`, id)
+	updated, err := readPanelMessages(t.Context(), c.db, id, panelMessageQuery{search: "un"})
+	if err != nil || updated.window.Total != 2 {
+		t.Fatalf("short query did not include the newly appended match: %v, %v", updated.window, err)
+	}
+	applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text)
+		VALUES (?, 2202, 'lead', 'lead', 'note', ?)`, id, "literal\x00boundary")
+	nul, err := readPanelMessages(t.Context(), c.db, id, panelMessageQuery{search: "l\x00b"})
+	if err != nil || nul.window.Total != 1 || len(nul.items) != 1 || *nul.items[0].Number != 2202 {
+		t.Fatalf("literal NUL search = %+v, %v", nul.window, err)
 	}
 	raw, err := json.Marshal(got.items)
 	if err != nil || len(raw) > panelFeedBytes {
@@ -76,6 +90,11 @@ func testPanelHistoryPages(t *testing.T) {
 		slices.ContainsFunc(first, func(item contracts.PanelFilter) bool { return item.ID == second[1].ID }) {
 		t.Fatalf("second history page = %v, %v", second, err)
 	}
+	empty, err := panelHistory(t.Context(), c.db, c.caller.SessionID, 2*panelHistoryPageSize)
+	if err != nil || len(empty) != 1 || empty[0].ID != panelHistoryNewer {
+		t.Fatalf("an empty older page hid the return control: %v, %v", empty, err)
+	}
+
 }
 
 func testPanelBudget(t *testing.T) {
@@ -154,17 +173,33 @@ func testPanelPatchRecovery(t *testing.T) {
 	next := panel.New(panel.Text(contracts.PanelBlock{Text: "updated"}))
 	view := swarmPanelView{tree: initial}
 	updates := &panelTestUpdates{patchErr: errInterrupted}
-	if err := view.patchTree(next, updates); !errors.Is(err, errInterrupted) {
+	if err := view.patchTree(t.Context(), next, updates); !errors.Is(err, errInterrupted) {
 		t.Fatalf("ambiguous patch error = %v", err)
 	}
 	if !reflect.DeepEqual(view.tree, initial) {
 		t.Fatal("the failed patch committed the new local tree")
 	}
-	if err := view.patchTree(next, updates); err != nil {
+	if err := view.patchTree(t.Context(), next, updates); err != nil {
 		t.Fatal(err)
 	}
 	if updates.patchCalls != 1 || !reflect.DeepEqual(updates.reset, next) || !reflect.DeepEqual(view.tree, next) {
 		t.Fatalf("patch recovery sent %d incremental patches and reset %+v", updates.patchCalls, updates.reset)
+	}
+}
+
+func testPanelPatchBackpressure(t *testing.T) {
+	t.Parallel()
+	initial := panel.New(panel.Text(contracts.PanelBlock{Text: "initial"}))
+	next := panel.New(panel.Text(contracts.PanelBlock{Text: "filtered results"}))
+	view := swarmPanelView{tree: initial}
+	updates := &panelTestUpdates{patchOnce: sdk.NewRPCError(extensioncontract.HostAPIRateLimitedCode,
+		"Rate limited", details{"retry_after_ms": 1})}
+	if err := view.patchTree(t.Context(), next, updates); err != nil {
+		t.Fatal(err)
+	}
+	if updates.patchCalls != 2 || !reflect.DeepEqual(updates.firstPatch, updates.patch) ||
+		!reflect.DeepEqual(view.tree, next) || view.needsReset {
+		t.Fatalf("foreground patch did not recover in order: calls=%d reset=%v", updates.patchCalls, view.needsReset)
 	}
 }
 
@@ -511,6 +546,8 @@ type panelTestUpdates struct {
 	patch      []contracts.PatchOp
 	patchCalls int
 	patchErr   error
+	patchOnce  error
+	firstPatch []contracts.PatchOp
 	reset      contracts.Panel
 }
 
@@ -526,6 +563,12 @@ func (u *panelTestUpdates) Reset(tree contracts.Panel) error {
 
 func (u *panelTestUpdates) Patch(ops ...contracts.PatchOp) error {
 	u.patchCalls++
+	if u.patchOnce != nil {
+		err := u.patchOnce
+		u.patchOnce = nil
+		u.firstPatch = slices.Clone(ops)
+		return err
+	}
 	u.patch = append(u.patch, ops...)
 	return u.patchErr
 }

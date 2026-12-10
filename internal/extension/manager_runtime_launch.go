@@ -31,6 +31,21 @@ func (m *Manager) launchStartupRuntime(
 	grant EffectiveGrant,
 	transaction *extensionStartupTransaction,
 ) (launchedRuntime, *hostAPIResourceSession, error) {
+	key := ext.instanceKey()
+	if key.IsGlobal() && key.IsProfileScoped() && m.registry != nil {
+		m.mu.RLock()
+		current := ext.profileLifecycleToken
+		m.mu.RUnlock()
+		if current == "" {
+			token, err := m.registry.profileLifecycleToken(ctx, key.Name, key.ProfileID)
+			if err != nil {
+				return launchedRuntime{}, nil, fmt.Errorf("extension: read profile lifecycle token: %w", err)
+			}
+			m.mu.Lock()
+			ext.profileLifecycleToken = token
+			m.mu.Unlock()
+		}
+	}
 	launchCfg, runtime, healthInterval, cleanups, err := m.launchConfigFor(ctx, ext)
 	if err != nil {
 		return launchedRuntime{}, nil, err

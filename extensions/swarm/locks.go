@@ -2,6 +2,7 @@ package swarm
 
 import (
 	"context"
+	"fmt"
 	"sync"
 )
 
@@ -44,12 +45,12 @@ func (l *swarmLocks) lock(ctx context.Context, key string) (func(), error) {
 		if err := ctx.Err(); err != nil {
 			<-entry.gate
 			drop()
-			return nil, err
+			return nil, fmt.Errorf("acquire Swarm lock %q: %w", key, err)
 		}
 		return func() { <-entry.gate; drop() }, nil
 	case <-ctx.Done():
 		drop()
-		return nil, ctx.Err()
+		return nil, fmt.Errorf("acquire Swarm lock %q: %w", key, ctx.Err())
 	}
 }
 

@@ -7198,6 +7198,7 @@ export type PanelOpenRequest = {
   attachment_token: string;
   blocks?: Array<string>;
   capabilities?: Array<string>;
+  host_id?: string;
   protocol_version?: number;
 };
 
@@ -13058,6 +13059,7 @@ export type ToolCallEventPayload = {
     | "attention_requires_action"
     | "compaction_unsupported"
     | "daemon_starting"
+    | "extension_logs_scope_unavailable"
     | "generation_fenced"
     | "input_request_already_answered"
     | "input_request_limit_reached"
@@ -13276,6 +13278,7 @@ export type ToolErrorPayload = {
     | "attention_requires_action"
     | "compaction_unsupported"
     | "daemon_starting"
+    | "extension_logs_scope_unavailable"
     | "generation_fenced"
     | "input_request_already_answered"
     | "input_request_limit_reached"

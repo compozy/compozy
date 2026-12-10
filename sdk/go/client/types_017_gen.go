@@ -261,6 +261,7 @@ type PanelNode struct {
 // PanelOpenRequest is a daemon API value.
 type PanelOpenRequest struct {
 	AttachmentToken string   `json:"attachment_token"`
+	HostID          string   `json:"host_id,omitempty"`
 	ProtocolVersion int      `json:"protocol_version,omitzero"`
 	Capabilities    []string `json:"capabilities,omitempty"`
 	Blocks          []string `json:"blocks,omitempty"`

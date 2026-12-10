@@ -153,6 +153,10 @@ func (g *ObserveRepo) ListTokenStats(
 		return nil, err
 	}
 
+	if !query.From.IsZero() {
+		return g.listTokenReceiptStats(ctx, query)
+	}
+
 	// dynamic-sql: optional session/agent filters and the caller limit change the statement shape.
 	sqlQuery := `SELECT id, session_id, agent_name, input_tokens, output_tokens, total_tokens,
  cache_read_tokens, cache_write_tokens, total_cost, cost_currency, cost_status, cost_source,
