@@ -19,21 +19,36 @@ type sessionListFacetFlags struct {
 
 func (f *sessionListFacetFlags) registerFacets(cmd *cobra.Command) {
 	flags := cmd.Flags()
-	flags.StringArrayVar(&f.kinds, "kind", nil, "Filter by session kind (root|child|subagent|always_on), repeatable")
+	flags.StringArrayVar(
+		&f.kinds,
+		cliKindKey,
+		nil,
+		"Filter by session kind (root|child|subagent|always_on), repeatable",
+	)
 	flags.StringVar(&f.kindMatch, "kind-match", "", "Session kind match mode (is|is_not)")
-	flags.StringArrayVar(&f.agents, "agents", nil, "Filter by exact agent definition name, repeatable")
+	flags.StringArrayVar(&f.agents, cliAgentsKey, nil, "Filter by exact agent definition name, repeatable")
 	flags.StringVar(&f.agentsMatch, "agents-match", "", "Agent match mode (is|is_not)")
-	flags.StringArrayVar(&f.models, "model", nil, "Filter by provider/model or provider/*, repeatable")
+	flags.StringArrayVar(&f.models, agentModelKey, nil, "Filter by provider/model or provider/*, repeatable")
 	flags.StringVar(&f.modelMatch, "model-match", "", "Model match mode (is|is_not)")
-	flags.StringArrayVar(&f.workspaceIDs, "workspace-ids", nil, "Filter by project ID or @user with --all-workspaces, repeatable")
+	flags.StringArrayVar(
+		&f.workspaceIDs,
+		"workspace-ids",
+		nil,
+		"Filter by project ID or @user with --all-workspaces, repeatable",
+	)
 	flags.StringVar(&f.workspaceMatch, "workspace-match", "", "Project match mode (is|is_not)")
 	flags.BoolVar(&f.includeAncestors, "include-ancestors", false, "Include thread ancestors outside the page")
-	flags.StringVar(&f.ancestorScope, "ancestor-scope", "", "Ancestor visibility with --include-ancestors (matching|thread)")
+	flags.StringVar(
+		&f.ancestorScope,
+		"ancestor-scope",
+		"",
+		"Ancestor visibility with --include-ancestors (matching|thread)",
+	)
 }
 
 func (f *sessionListFlags) validateFacets(cmd *cobra.Command) error {
 	switch {
-	case cmd.Flags().Changed("agent") && cmd.Flags().Changed("agents"):
+	case cmd.Flags().Changed("agent") && cmd.Flags().Changed(cliAgentsKey):
 		return errors.New("cli: --agent and --agents are mutually exclusive")
 	case cmd.Flags().Changed("workspace-match") && len(trimNonEmptyStrings(f.workspaceIDs)) == 0:
 		return errors.New("cli: --workspace-match requires --workspace-ids")
@@ -76,9 +91,9 @@ func appendSessionListFacetValues(values url.Values, query *SessionListQuery) {
 			values []string
 			match  store.SessionFacetMatch
 		}{
-			{"kind", facets.Kinds, facets.KindMatch},
-			{"agents", facets.Agents, facets.AgentsMatch},
-			{"model", facets.Models, facets.ModelMatch},
+			{cliKindKey, facets.Kinds, facets.KindMatch},
+			{cliAgentsKey, facets.Agents, facets.AgentsMatch},
+			{agentModelKey, facets.Models, facets.ModelMatch},
 		} {
 			for _, value := range facet.values {
 				values.Add(facet.name, value)
@@ -95,7 +110,16 @@ func sessionListAncestorBundle(page SessionListPage, headers []string, row func(
 		empty := func() (string, error) { return "", nil }
 		return outputBundle{human: empty, toon: empty}
 	}
-	bundle := listBundle(nil, page.Ancestors, "Ancestors", headers, "ancestors", sessionListToonFields(), row, sessionListToonRow)
+	bundle := listBundle(
+		nil,
+		page.Ancestors,
+		"Ancestors",
+		headers,
+		"ancestors",
+		sessionListToonFields(),
+		row,
+		sessionListToonRow,
+	)
 	toon := bundle.toon
 	bundle.toon = func() (string, error) {
 		content, err := toon()

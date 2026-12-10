@@ -3,6 +3,7 @@ package spec
 import "github.com/compozy/compozy/internal/api/contract"
 
 const (
+	sessionCatalogKindParam                = "kind"
 	agentIdentityDeniedDescription         = "Agent identity is denied"
 	sessionAttentionUnavailableDescription = "Session attention is unavailable"
 	finishedAutomationParamDescription     = "Exclude settled automation-run sessions; " +
@@ -99,8 +100,11 @@ func sessionCatalogListParameters() []ParameterSpec {
 		workspaceIDsQueryParam("Project IDs or @user; repeatable, requires all_workspaces"),
 		sessionMatchQueryParam("workspace_match", "Project match mode; requires workspace_ids"),
 		boolQueryParam("include_health", "Include metadata-only health for returned sessions"),
-		boolQueryParam("include_ancestors", "Include ancestors outside the ranked page without changing the total or cursor. "+
-			"Pinned order ignores this option with the default matching scope."),
+		boolQueryParam(
+			"include_ancestors",
+			"Include ancestors outside the ranked page without changing the total or cursor. "+
+				"Pinned order ignores this option with the default matching scope.",
+		),
 		sessionAncestorScopeQueryParam(),
 		boolQueryParam("skip_total", "Omit the exact catalog count for a bounded cursor read"),
 		boolQueryParam("exclude_instance_main", "Exclude always-on main sessions from the page and its total"),
@@ -117,7 +121,12 @@ func sessionCatalogListParameters() []ParameterSpec {
 		queryParam("annotation_key", "Filter by exact session annotation group key", false),
 	}
 	params = append(params, sessionCatalogKindAgentModelParameters()...)
-	params = append(params,
+	params = append(params, sessionCatalogRowParameters()...)
+	return withProfileScope(params...)
+}
+
+func sessionCatalogRowParameters() []ParameterSpec {
+	return []ParameterSpec{
 		enumQueryParam(
 			"subagents",
 			"Subagent session visibility (default include)",
@@ -146,7 +155,7 @@ func sessionCatalogListParameters() []ParameterSpec {
 		),
 		boolQueryParam("resumable", "Only list sessions eligible for explicit attach"),
 		boolQueryParam("attention", "Only list sessions in the needs-you attention class"),
-		ParameterSpec{
+		{
 			Name:        "board_column",
 			In:          specParameterInQuery,
 			Kind:        specArrayKind,
@@ -176,14 +185,13 @@ func sessionCatalogListParameters() []ParameterSpec {
 		),
 		queryParam("cursor", "Opaque next_cursor from the previous page", false),
 		intQueryParam("limit", "Sessions per page (1-100)"),
-	)
-	return withProfileScope(params...)
+	}
 }
 
 func sessionCatalogKindAgentModelParameters() []ParameterSpec {
 	return []ParameterSpec{
 		{
-			Name: "kind", In: specParameterInQuery, Kind: specArrayKind,
+			Name: sessionCatalogKindParam, In: specParameterInQuery, Kind: specArrayKind,
 			Enum:        []string{"root", "child", "subagent", "always_on"},
 			Description: "Repeatable session kinds; any selected value matches",
 		},

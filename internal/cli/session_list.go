@@ -252,16 +252,8 @@ func validateSessionListFlags(cmd *cobra.Command, flags sessionListFlags) ([]ses
 	default:
 		return nil, errors.New("cli: --subagents must be include, exclude, or only")
 	}
-	if flags.archived && flags.includeArchived {
-		return nil, errors.New("cli: --archived and --include-archived are mutually exclusive")
-	}
-	if flags.later && flags.includeLater {
-		return nil, errors.New("cli: --later and --include-later are mutually exclusive")
-	}
-	switch strings.TrimSpace(flags.pinned) {
-	case "", string(session.PinnedOnly), string(session.PinnedExclude), string(session.PinnedInclude):
-	default:
-		return nil, errors.New("cli: --pinned must be only, exclude, or include")
+	if err := validateSessionListShelfFlags(&flags); err != nil {
+		return nil, err
 	}
 	if flags.allWorkspaces && cmd.Flags().Changed(workspaceSkillSource) {
 		return nil, errors.New("cli: --all-workspaces and --workspace are mutually exclusive")
@@ -280,6 +272,21 @@ func validateSessionListFlags(cmd *cobra.Command, flags sessionListFlags) ([]ses
 		return nil, errors.New("cli: --summary cannot be combined with session row filters")
 	}
 	return badges, nil
+}
+
+func validateSessionListShelfFlags(flags *sessionListFlags) error {
+	if flags.archived && flags.includeArchived {
+		return errors.New("cli: --archived and --include-archived are mutually exclusive")
+	}
+	if flags.later && flags.includeLater {
+		return errors.New("cli: --later and --include-later are mutually exclusive")
+	}
+	switch strings.TrimSpace(flags.pinned) {
+	case "", string(session.PinnedOnly), string(session.PinnedExclude), string(session.PinnedInclude):
+		return nil
+	default:
+		return errors.New("cli: --pinned must be only, exclude, or include")
+	}
 }
 
 func sessionListHasRowFilters(flags sessionListFlags) bool {

@@ -5372,7 +5372,14 @@ func addSessionCatalogListFacetParameters(baseline, current map[string]any) {
 		parameters := oldOperation["parameters"].([]any)
 		for index, parameter := range newOperation["parameters"].([]any) {
 			switch parameter.(map[string]any)["name"] {
-			case "kind", "kind_match", "agents", "agents_match", "model", "model_match", "workspace_match", "ancestor_scope":
+			case "kind",
+				"kind_match",
+				"agents",
+				"agents_match",
+				"model",
+				"model_match",
+				"workspace_match",
+				"ancestor_scope":
 				parameters = slices.Insert(parameters, index, parameter)
 			}
 		}

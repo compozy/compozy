@@ -65,18 +65,7 @@ func normalizeListQuery(query ListQuery) (ListQuery, error) {
 	} else if query.Sort == "" {
 		query.Sort = ListSortRecent
 	}
-	if query.Archive == "" {
-		query.Archive = ArchiveExclude
-	}
-	if err := query.Archive.Validate(); err != nil {
-		return ListQuery{}, fmt.Errorf("%w: %w", ErrListQueryInvalid, err)
-	}
-	later, err := normalizeLaterFilter(query.Later)
-	if err != nil {
-		return ListQuery{}, err
-	}
-	query.Later = later
-	if err := normalizePinnedFilter(&query); err != nil {
+	if err := normalizeListShelves(&query); err != nil {
 		return ListQuery{}, err
 	}
 	scopeAutomationExclusions(&query)
@@ -96,6 +85,21 @@ func normalizeListQuery(query ListQuery) (ListQuery, error) {
 		return ListQuery{}, err
 	}
 	return query, nil
+}
+
+func normalizeListShelves(query *ListQuery) error {
+	if query.Archive == "" {
+		query.Archive = ArchiveExclude
+	}
+	if err := query.Archive.Validate(); err != nil {
+		return fmt.Errorf("%w: %w", ErrListQueryInvalid, err)
+	}
+	later, err := normalizeLaterFilter(query.Later)
+	if err != nil {
+		return err
+	}
+	query.Later = later
+	return normalizePinnedFilter(query)
 }
 
 func trimListQueryText(query *ListQuery) {

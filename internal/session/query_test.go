@@ -495,7 +495,8 @@ VALUES ('instance', ?, 'operator', 'ws-read-01', 'active', 'human', 'operator', 
 		durableMain := base
 		durableMain.Facets = &store.SessionListFacets{Kinds: []string{"always_on"}}
 		mainPage, err := manager.ListPage(t.Context(), durableMain)
-		if err != nil || mainPage.Total != 1 || !slices.Equal(sessionListFixtureIDs(mainPage.Sessions), []string{"main-codex"}) {
+		if err != nil || mainPage.Total != 1 ||
+			!slices.Equal(sessionListFixtureIDs(mainPage.Sessions), []string{"main-codex"}) {
 			t.Fatalf("durable always-on mains = %+v, %v", mainPage, err)
 		}
 		manager.sessions["live-child"] = &Session{
@@ -540,7 +541,14 @@ VALUES ('instance', ?, 'operator', 'ws-read-01', 'active', 'human', 'operator', 
 				if pageErr != nil || countErr != nil || !slices.Equal(ids, tc.want) || page.Total != len(tc.want) ||
 					counts.Facets.All != page.Total || len(counts.ByWorkspace) != 1 ||
 					counts.ByWorkspace[0].WorkspaceID != tc.workspace || counts.ByWorkspace[0].Facets.All != page.Total {
-					t.Fatalf("page ids=%v total=%d err=%v; facets=%+v err=%v", ids, page.Total, pageErr, counts, countErr)
+					t.Fatalf(
+						"page ids=%v total=%d err=%v; facets=%+v err=%v",
+						ids,
+						page.Total,
+						pageErr,
+						counts,
+						countErr,
+					)
 				}
 			})
 		}
@@ -586,8 +594,15 @@ VALUES ('instance', ?, 'operator', 'ws-read-01', 'active', 'human', 'operator', 
 				query := base
 				query.Facets, query.WorkspaceIDs = &tc.facets, tc.workspaces
 				page, err := manager.ListPage(t.Context(), query)
-				if err != nil || page.Total != len(tc.want) || !slices.Equal(sessionListFixtureIDs(page.Sessions), tc.want) {
-					t.Fatalf("ids=%v total=%d err=%v, want %v", sessionListFixtureIDs(page.Sessions), page.Total, err, tc.want)
+				if err != nil || page.Total != len(tc.want) ||
+					!slices.Equal(sessionListFixtureIDs(page.Sessions), tc.want) {
+					t.Fatalf(
+						"ids=%v total=%d err=%v, want %v",
+						sessionListFixtureIDs(page.Sessions),
+						page.Total,
+						err,
+						tc.want,
+					)
 				}
 			})
 		}

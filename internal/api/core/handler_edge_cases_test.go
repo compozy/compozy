@@ -1138,7 +1138,12 @@ func TestBaseHandlersListSessionsPageContract(t *testing.T) {
 	})
 	t.Run("Should reject conflicting agents and invalid facet selectors", func(t *testing.T) {
 		t.Parallel()
-		fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{},
+		)
 		for _, tc := range []struct{ query, message string }{
 			{"agent=&agents=reviewer", "agent and agents cannot be combined"},
 			{"workspace_match=is", "workspace_match requires workspace_ids"},
@@ -1162,7 +1167,10 @@ func TestBaseHandlersListSessionsPageContract(t *testing.T) {
 			ListPageFn: func(_ context.Context, query session.ListQuery) (session.ListPage, error) {
 				facets := query.Facets
 				if facets == nil || !slices.Equal(facets.Kinds, []string{"child", "root"}) ||
-					!slices.Equal(facets.Agents, []string{"reviewer"}) || !slices.Equal(facets.Models, []string{"codex/*"}) ||
+					!slices.Equal(
+						facets.Agents,
+						[]string{"reviewer"},
+					) || !slices.Equal(facets.Models, []string{"codex/*"}) ||
 					facets.AgentsMatch != store.SessionFacetIsNot || facets.WorkspaceMatch != store.SessionFacetIsNot ||
 					!slices.Equal(query.WorkspaceIDs, []string{"ws-a"}) ||
 					!slices.Equal(facets.WorkspaceScopeIDs, []string{"@user", "ws-a"}) ||

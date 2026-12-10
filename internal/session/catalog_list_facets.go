@@ -13,6 +13,7 @@ type AncestorScope string
 const (
 	AncestorScopeMatching AncestorScope = "matching"
 	AncestorScopeThread   AncestorScope = "thread"
+	workspaceFacetName                  = "workspace"
 )
 
 func (query *ListQuery) NormalizeFacets() error {
@@ -40,13 +41,13 @@ func (query *ListQuery) NormalizeFacets() error {
 	}{
 		{"kind", &facets.Kinds, &facets.KindMatch, validSessionKind},
 		{"agents", &facets.Agents, &facets.AgentsMatch, nil},
-		{"model", &facets.Models, &facets.ModelMatch, validSessionModelSelector},
-		{"workspace", &query.WorkspaceIDs, &facets.WorkspaceMatch, nil},
+		{sessionModelConfigKey, &facets.Models, &facets.ModelMatch, validSessionModelSelector},
+		{workspaceFacetName, &query.WorkspaceIDs, &facets.WorkspaceMatch, nil},
 	} {
 		if err := normalizeSessionFacetMatch(facet.name, *facet.values, facet.match); err != nil {
 			return err
 		}
-		if facet.name == "workspace" || len(*facet.values) == 0 {
+		if facet.name == workspaceFacetName || len(*facet.values) == 0 {
 			continue
 		}
 		values := slices.Clone(*facet.values)
@@ -87,7 +88,7 @@ func normalizeSessionFacetMatch(name string, values []string, target *store.Sess
 	default:
 		return fmt.Errorf("%w: unsupported %s_match %q", ErrListQueryInvalid, name, match)
 	}
-	if name == "workspace" && match != "" && len(values) == 0 {
+	if name == workspaceFacetName && match != "" && len(values) == 0 {
 		return fmt.Errorf("%w: workspace_match requires workspace_ids", ErrListQueryInvalid)
 	}
 	*target = ""

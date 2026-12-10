@@ -57,19 +57,9 @@ func (n *daemonNativeTools) sessionList(
 	if input.Agent != nil && input.Agents != nil {
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, errors.New("agent and agents cannot be combined"))
 	}
-	workspaceRef := nativeCallerWorkspaceInput(input.Workspace, scope)
-	if workspaceRef == "" && scope.Operator {
-		workspaceRef = workspaceaccess.UserSelector
-	}
-	workspaceID := ""
-	if workspaceRef == workspaceaccess.UserSelector {
-		workspaceID = workspaceaccess.UserSelector
-	} else if workspaceRef != "" {
-		resolvedWorkspaceID, err := n.workspaceID(ctx, workspaceRef)
-		if err != nil {
-			return toolspkg.ToolResult{}, err
-		}
-		workspaceID = resolvedWorkspaceID
+	workspaceID, err := n.sessionListWorkspaceID(ctx, input.Workspace, scope)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
 	}
 	pager, ok := n.deps.Sessions.(core.SessionPageManager)
 	if !ok {
@@ -127,6 +117,21 @@ func (n *daemonNativeTools) sessionList(
 		return toolspkg.ToolResult{}, err
 	}
 	return n.sessionListPayload(ctx, req, input.IncludeHealth, page)
+}
+
+func (n *daemonNativeTools) sessionListWorkspaceID(
+	ctx context.Context,
+	workspace string,
+	scope toolspkg.Scope,
+) (string, error) {
+	ref := nativeCallerWorkspaceInput(workspace, scope)
+	if ref == "" && scope.Operator {
+		return workspaceaccess.UserSelector, nil
+	}
+	if ref == "" || ref == workspaceaccess.UserSelector {
+		return ref, nil
+	}
+	return n.workspaceID(ctx, ref)
 }
 
 func (n *daemonNativeTools) sessionListPayload(

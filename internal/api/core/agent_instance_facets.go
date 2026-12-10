@@ -2,7 +2,9 @@ package core
 
 import (
 	"cmp"
+	"context"
 	"errors"
+	"maps"
 	"slices"
 
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -25,18 +27,10 @@ func (h *BaseHandlers) instanceFacets(
 	if h.AgentInstances == nil {
 		return instanceFacetData{}, nil
 	}
-	profiles := []string{query.ReadScope.ProfileID}
-	if query.ReadScope.AllProfiles {
-		owners, err := h.profileOwnerIdentities(c.Request.Context())
-		if err != nil {
-			return instanceFacetData{}, err
-		}
-		profiles = nil
-		for id := range owners {
-			profiles = append(profiles, id)
-		}
+	profiles, err := h.sessionFacetProfiles(c.Request.Context(), query.ReadScope)
+	if err != nil {
+		return instanceFacetData{}, err
 	}
-	slices.Sort(profiles)
 	actor, ok := h.instanceActor(c)
 	if !ok {
 		return instanceFacetData{}, agentinstance.ErrForbidden
@@ -82,6 +76,17 @@ func (h *BaseHandlers) instanceFacets(
 		}
 	}
 	return result, nil
+}
+
+func (h *BaseHandlers) sessionFacetProfiles(ctx context.Context, scope store.ReadScope) ([]string, error) {
+	if !scope.AllProfiles {
+		return []string{scope.ProfileID}, nil
+	}
+	owners, err := h.profileOwnerIdentities(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Sorted(maps.Keys(owners)), nil
 }
 
 func addInstanceFacets(response *contract.SessionCatalogFacetsResponse, rows []contract.AgentInstancePayload) {

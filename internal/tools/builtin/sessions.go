@@ -283,9 +283,15 @@ const sessionListInputSchema = `{
 		"agent":{"type":"string"},
 		"kind":{"type":"array","items":{"type":"string","enum":["root","child","subagent","always_on"]}},
 		"kind_match":{"type":"string","enum":["is","is_not"]},
-		"agents":{"type":"array","items":{"type":"string","minLength":1},"description":"Exact agent names; cannot be combined with agent."},
+		"agents":{
+			"type":"array","items":{"type":"string","minLength":1},
+			"description":"Exact agent names; cannot be combined with agent."
+		},
 		"agents_match":{"type":"string","enum":["is","is_not"]},
-		"model":{"type":"array","items":{"type":"string","minLength":1},"description":"Effective provider/model selectors; provider/* matches any model of that provider."},
+		"model":{
+			"type":"array","items":{"type":"string","minLength":1},
+			"description":"Effective provider/model selectors; provider/* matches any model of that provider."
+		},
 		"model_match":{"type":"string","enum":["is","is_not"]},
 		"include_ancestors":{"type":"boolean"},
 		"ancestor_scope":{"type":"string","enum":["matching","thread"]},
