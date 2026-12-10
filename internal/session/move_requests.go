@@ -206,7 +206,7 @@ func (m *Manager) recordMoveRequestReceipt(
 		summary = "Dismissed"
 	case "dismissed_by_input":
 		summary = "Dismissed: you sent a message"
-	case "failed":
+	case store.MoveFailed:
 		summary = fmt.Sprintf("Move to %s failed: %s", computer, request.ErrorCode)
 	case sessionStateExpired:
 		summary = "Expired"

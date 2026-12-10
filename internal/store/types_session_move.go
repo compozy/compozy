@@ -27,6 +27,7 @@ const (
 	MovePrepared        = "prepared"
 	MoveActive          = "active"
 	MoveAbortUnverified = "abort_unverified"
+	MoveFailed          = "failed"
 )
 
 type SessionMove struct {

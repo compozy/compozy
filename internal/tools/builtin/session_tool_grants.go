@@ -12,7 +12,7 @@ func sessionToolGrantDescriptors() []toolspkg.Descriptor {
 		"List a session's active and revoked tool grants. Requires operator access.",
 		`{"type":"object","required":["session_id"],"properties":{
 			"session_id":{"type":"string","minLength":1}},"additionalProperties":false}`,
-		toolspkg.RiskRead, true, false, false, nil, []string{"session", "tools"}, []string{"list tool grants"},
+		toolspkg.RiskRead, true, false, false, nil, []string{descriptorKeywordSession, "tools"}, []string{"list tool grants"},
 	)
 	list.OutputSchema = json.RawMessage(`{"type":"object","required":["grants"],"properties":{
 		"grants":{"type":"array","items":` + sessionToolGrantRowSchema + `}
@@ -24,7 +24,7 @@ func sessionToolGrantDescriptors() []toolspkg.Descriptor {
 			"session_id":{"type":"string","minLength":1},"grant_id":{"type":"string","minLength":1}
 		},"additionalProperties":false}`,
 		toolspkg.RiskMutating, false, false, false, nil,
-		[]string{"session", "tools"}, []string{"revoke tool grant"},
+		[]string{descriptorKeywordSession, "tools"}, []string{"revoke tool grant"},
 	)
 	revoke.OutputSchema = json.RawMessage(`{"type":"object","required":["id","revoked_at"],"properties":{
 		"id":{"type":"string"},"revoked_at":{"type":"string","format":"date-time"}

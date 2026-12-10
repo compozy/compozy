@@ -158,6 +158,13 @@ func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {
 		udsapi.WithRolesStatusProvider(deps.Roles),
 		udsapi.WithSkillsRegistry(deps.SkillsRegistry),
 		udsapi.WithSkillResourceSyncer(deps.SkillResources),
+	}
+	options = append(options, udsRuntimeOptions(deps)...)
+	return append(options, udsRemoteAccessOptions(deps)...)
+}
+
+func udsRuntimeOptions(deps *RuntimeDeps) []udsapi.Option {
+	return []udsapi.Option{
 		udsapi.WithRuntimeMemorySnapshotSource(deps.RuntimeMemory),
 		udsapi.WithHostLoadSnapshotSource(deps.HostLoad),
 		udsapi.WithTelemetryStatus(deps.TelemetryStatus),
@@ -167,7 +174,6 @@ func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {
 		udsapi.WithMCPHostAPI(deps.MCPHostAPI),
 		udsapi.WithOpenAPIDocument(runtimeOpenAPIDocument),
 	}
-	return append(options, udsRemoteAccessOptions(deps)...)
 }
 
 func httpRemoteAccessOptions(deps *RuntimeDeps) []httpapi.Option {

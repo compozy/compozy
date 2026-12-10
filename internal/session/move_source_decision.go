@@ -285,7 +285,7 @@ func (s *MoveService) finishSourceAbort(ctx context.Context, row *store.SessionM
 				return err
 			}
 			s.manager.logger.Warn("session move runtime resume failed", "move_id", row.MoveID, "error", err)
-			row.RuntimeResume = "failed"
+			row.RuntimeResume = store.MoveFailed
 			s.env.CancelMonitors(row.SessionID)
 		} else {
 			row.RuntimeResume = "resumed"

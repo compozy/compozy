@@ -10,7 +10,7 @@ func sessionComputerMoveDescriptors() []toolspkg.Descriptor {
 	) toolspkg.Descriptor {
 		return nativeDescriptor(id, name, title, description, schema, risk, risk == toolspkg.RiskRead,
 			risk == toolspkg.RiskDestructive, false, []toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
-			[]string{"session", "computer", moveToolVerb}, nil)
+			[]string{descriptorKeywordSession, "computer", moveToolVerb}, nil)
 	}
 	return []toolspkg.Descriptor{
 		descriptor(
