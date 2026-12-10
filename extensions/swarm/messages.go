@@ -20,6 +20,7 @@ const (
 	kindBlocked     = "blocked"
 	kindError       = "error"
 	kindDone        = "done"
+	doneNextHint    = "End your turn now. Wait for new instructions. Do not poll the feed."
 )
 
 type postInput struct {
@@ -48,6 +49,7 @@ type doneResult struct {
 	Assignment string `json:"assignment"`
 	worktreeReport
 	Woken []string `json:"woken"`
+	Next  string   `json:"next,omitempty"`
 }
 
 type worktreeReport struct {
@@ -96,7 +98,10 @@ func done(ctx context.Context, c call, in doneInput) (doneResult, error) {
 	if err != nil {
 		return doneResult{}, err
 	}
-	return doneResult{Seq: result.Seq, Assignment: stateFinished, worktreeReport: worktree, Woken: result.Woken}, nil
+	return doneResult{
+		Seq: result.Seq, Assignment: stateFinished, worktreeReport: worktree,
+		Woken: result.Woken, Next: doneNextHint,
+	}, nil
 }
 
 func sendMessage(

@@ -173,7 +173,8 @@ func testRetireShared(t *testing.T) {
 		worktree_path = '/lead' WHERE name = 'api'`)
 	for range 2 {
 		result, err := retire(t.Context(), c, retireInput{Name: "api"})
-		if err != nil || result.State != stateRetired || result.Worktree != (retirementWorktree{}) {
+		if err != nil || result.State != stateRetired || result.Worktree != (retirementWorktree{}) ||
+			result.Next != "" {
 			t.Fatalf("shared retirement = %#v, %v", result, err)
 		}
 	}
@@ -292,8 +293,15 @@ func testFinishRetry(t *testing.T) {
 
 func testRetireWorktree(t *testing.T) {
 	t.Parallel()
+	unmergedHint := retireNextHint(retirementWorktree{Path: "/current", KeptReason: "worktree_unmerged"}, "wt-api")
+	unpushedHint := retireNextHint(
+		retirementWorktree{Path: "/current", KeptReason: "worktree_unpushed_requires_force"}, "wt-api",
+	)
+	if unmergedHint == "" || unpushedHint == "" || unmergedHint == unpushedHint {
+		t.Fatalf("distinct unmerged/unpushed hints required: unmerged=%q unpushed=%q", unmergedHint, unpushedHint)
+	}
 	for _, code := range []string{"", "worktree_dirty_requires_force", "worktree_unpushed_requires_force",
-		"worktree_unmerged", "worktree_status_unreadable"} {
+		"worktree_unmerged", "worktree_session_active", "worktree_status_unreadable"} {
 		t.Run("Should settle removal outcome "+firstNonempty(code, "removed"), func(t *testing.T) {
 			t.Parallel()
 			c, _, h := messageFixture(t, "api")
@@ -328,6 +336,21 @@ func testRetireWorktree(t *testing.T) {
 			}
 			if err != nil || r.State != stateRetired || r.Worktree != want {
 				t.Fatalf("retire = %#v, %v, want worktree %#v", r, err, want)
+			}
+			if code == "" {
+				if r.Next != "" {
+					t.Fatalf("removed worktree returned next hint %q", r.Next)
+				}
+			} else {
+				for _, wantToken := range []string{"/current", "wt-api", "ext__swarm__retire", "compozy__worktree_remove"} {
+					if !strings.Contains(r.Next, wantToken) {
+						t.Fatalf("kept worktree hint for %q missing %q: %q", code, wantToken, r.Next)
+					}
+				}
+				if (code == "worktree_session_active" || code == "worktree_status_unreadable") &&
+					!strings.Contains(r.Next, code) {
+					t.Fatalf("kept worktree hint for %q missing reason code: %q", code, r.Next)
+				}
 			}
 			again, err := retire(t.Context(), c, retireInput{Name: "api"})
 			methods := []sdk.HostAPIMethod{sdk.HostAPIMethodSessionsStop, sdk.HostAPIMethodSessionsArchive,

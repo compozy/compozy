@@ -7,91 +7,247 @@ import (
 	sdk "github.com/compozy/compozy/sdk/go"
 )
 
-const runtimeSchema = `{
-	"type":"object","additionalProperties":false,"required":["provider"],
-	"properties":{"provider":{"type":"string"},"model":{"type":"string"},"reasoning_effort":{"type":"string"}}
-}`
+const (
+	schemaObjectStart = `{"type":"object","additionalProperties":false,`
+	operatorSwarmID   = `"swarm_id":{"type":"string","description":"Required when an operator calls ` +
+		`without a selected participant session. The runtime infers it from a participant session."}`
+	runtimeProps = `"properties":{` +
+		`"provider":{"type":"string","description":"Provider name (for example claude, codex, or agy)."},` +
+		`"model":{"type":"string","description":"Optional model identifier supported by the provider."},` +
+		`"reasoning_effort":{"type":"string","description":"Optional reasoning effort level supported ` +
+		`by the provider and model."}}`
+)
+
+func runtimeSchema(description string) string {
+	return schemaObjectStart + `"required":["provider"],"description":"` + description + `",` + runtimeProps + `}`
+}
 
 func registerTools(ext *sdk.Extension, p *provider) error {
 	return errors.Join(
-		register(ext, p, "start", "Start a swarm from your session.", json.RawMessage(`{
-			"type":"object","additionalProperties":false,"required":["objective","request_id"],
-			"properties":{"objective":{"type":"string"},"title":{"type":"string"},"request_id":{"type":"string"}}
-		}`), false, p.start),
-		register(ext, p, "plan", "Set the title, objective line, and groups of your swarm.", json.RawMessage(`{
-			"type":"object","additionalProperties":false,
-			"properties":{"title":{"type":"string"},"objective_line":{"type":"string"},
-				"groups":{"type":"array","items":{"type":"object","additionalProperties":false,
-					"required":["name","title"],"properties":{"name":{"type":"string"},"title":{"type":"string"}}}}}
-		}`), false, plan),
-		register(ext, p, "add", "Add a member with a brief and a working copy.", json.RawMessage(`{
-			"type":"object","additionalProperties":false,"required":["name","assignment","brief","workspace","request_id"],
-			"properties":{"name":{"type":"string"},"assignment":{"type":"string"},"brief":{"type":"string"},
-				"group":{"type":"string"},"workspace":{"type":"string","enum":["own","shared"]},
-				"runtime":`+runtimeSchema+`,"agent":{"type":"string"},"request_id":{"type":"string"}}
-		}`), false, p.add),
-		register(ext, p, "post", "Post a message and wake the swarm members it addresses.", json.RawMessage(`{
-			"type":"object","required":["text"],
-			"properties":{"text":{"type":"string"},"kind":{"type":"string","enum":["note","blocked","error"]},
-				"request_id":{"type":"string","description":"Required unless called by an operator on a session."},
-				"swarm_id":{"type":"string"},"captures":`+captureSchema+`}
-		}`), false, post),
-		register(ext, p, "read", "Read swarm messages and advance your participant cursor.", json.RawMessage(`{
-			"type":"object","additionalProperties":false,
-			"properties":{"after":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1},
-				"author":{"type":"string"},"kind":{"type":"string"},"mentions_me":{"type":"boolean"},
-				"seq":{"type":"integer","minimum":1},"advance":{"type":"boolean"},"swarm_id":{"type":"string"}}
-		}`), false, read),
-		register(ext, p, "done", "Report a finished assignment and wake the lead.", json.RawMessage(`{
-			"type":"object","additionalProperties":false,"required":["summary","request_id"],
-			"properties":{"summary":{"type":"string"},"request_id":{"type":"string"},"captures":`+captureSchema+`}
-		}`), false, done),
-		register(ext, p, "status", "Read the swarm roster, state, usage, and limits.", json.RawMessage(`{
-			"type":"object","additionalProperties":false,"properties":{"swarm_id":{"type":"string"}}
-		}`), true, status),
-		register(ext, p, "list", "List swarms in the current workspace and profile.", json.RawMessage(`{
-			"type":"object","additionalProperties":false,
-			"properties":{"state":{"type":"string","enum":["open","paused","finished"]},"swarm_id":{"type":"string"}}
-		}`), true, list),
-		register(ext, p, "settings", "Read or update defaults for new swarms.", json.RawMessage(`{
-			"type":"object","additionalProperties":false,"properties":{
-				"get":{"type":"boolean"},"set":{"type":"object","additionalProperties":false,"properties":{
-					"default_live_members":{"type":"integer"},"default_spend_tokens":{"type":["integer","null"]},
-					"helpers":{"type":"boolean"},"stall_minutes":{"type":"integer"}}}}
-		}`), false, configure),
-		register(ext, p, "panel_read", "Read the Swarm panel for a session.", json.RawMessage(`{
-			"type":"object","additionalProperties":false,"required":["session_id"],
-			"properties":{"session_id":{"type":"string"},"tab":{"type":"string"},
-				"after":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":200},
-				"swarm_id":{"type":"string"}}
-		}`), true, panelRead),
+		registerCoreTools(ext, p),
+		registerFeedTools(ext, p),
+		registerInspectTools(ext, p),
 		registerLifecycleTools(ext, p),
 	)
 }
 
-func registerLifecycleTools(ext *sdk.Extension, p *provider) error {
-	const swarmID = `"swarm_id":{"type":"string"}`
-	const name = `"name":{"type":"string"}`
-	const schemaStart = `{"type":"object","additionalProperties":false,`
-	control := json.RawMessage(schemaStart + `"properties":{` + swarmID + `}}`)
-	const member = schemaStart + `"required":["name"],"properties":{` + swarmID + `,` + name
+func registerCoreTools(ext *sdk.Extension, p *provider) error {
 	return errors.Join(
-		register(ext, p, "retire", "Stop and archive a member and safely remove its landed working copy.",
-			json.RawMessage(member+`,"reason":{"type":"string"}}}`), false, retire),
-		register(ext, p, "stop_member", "Stop a member's current turn while keeping it in the swarm.",
-			json.RawMessage(member+`}}`), false, stopMember),
-		register(ext, p, "set_runtime", "Save the runtime for a member's next turn.",
-			json.RawMessage(schemaStart+`"required":["name","runtime"],"properties":{`+
-				swarmID+`,`+name+`,"runtime":`+runtimeSchema+`}}`), false, setRuntime),
-		register(ext, p, "pause", "Hold swarm wakes and let running turns finish.", control, false, pause),
-		register(ext, p, "resume", "Open the swarm and deliver held wakes.", control, false, resume),
-		register(ext, p, "stop", "Pause the swarm and stop its running member turns.", control, false, stop),
-		register(ext, p, "finish", "Retire the swarm members and record a final summary.",
-			json.RawMessage(schemaStart+`"required":["summary"],"properties":{`+
-				swarmID+`,"summary":{"type":"string"}}}`), false, finish),
-		register(ext, p, "limits", "Read or change the current swarm's limits.",
-			json.RawMessage(schemaStart+`"properties":{`+swarmID+`,
-				"live_members":{"type":"integer"},"spend_tokens":{"type":["integer","null"]},
-				"helpers":{"type":"boolean"}}}`), false, changeLimits),
+		register(ext, p, "start",
+			"Start a swarm from your session, or return the open or paused swarm your session already leads.",
+			json.RawMessage(schemaObjectStart+`"required":["objective","request_id"],"properties":{`+
+				`"objective":{"type":"string","description":"Operator objective for the swarm, up to `+
+				`8,192 bytes. Preserve the operator's wording."},`+
+				`"title":{"type":"string","description":"Optional short swarm title for the UI, up to `+
+				`80 characters. Defaults to the first 60 characters of objective."},`+
+				`"request_id":{"type":"string","description":"Unique idempotency key for this call. `+
+				`Reuse the same value when you retry an interrupted call."}}}`),
+			false, p.start),
+		register(ext, p, "plan",
+			"Set the title, objective line, or assignment groups of your open swarm.",
+			json.RawMessage(schemaObjectStart+`"properties":{`+
+				`"title":{"type":"string","description":"Optional short swarm title, up to 80 characters. `+
+				`An empty string resets to the default title from objective."},`+
+				`"objective_line":{"type":"string","description":"Optional one-line objective summary `+
+				`shown in the Swarm panel, up to 160 characters."},`+
+				`"groups":{"type":"array","description":"Optional replacement list of up to 8 assignment `+
+				`groups. Omitting a prior group clears that group from its members.",`+
+				`"items":{"type":"object","additionalProperties":false,"required":["name","title"],`+
+				`"properties":{`+
+				`"name":{"type":"string","description":"Group mention name (@name). Use 1 to 32 lowercase `+
+				`letters, digits, or hyphens, starting with a letter. Reserved names (all, lead, `+
+				`operator, everyone, system) and member names stay unavailable."},`+
+				`"title":{"type":"string","description":"Human-readable group heading shown in the `+
+				`Swarm panel."}}}}}}`),
+			false, plan),
+		register(ext, p, "add",
+			"Add a member or helper with a public brief and working copy, then admit its first prompt.",
+			json.RawMessage(schemaObjectStart+
+				`"required":["name","assignment","brief","workspace","request_id"],"properties":{`+
+				`"name":{"type":"string","description":"Unique roster name for @mentions. Use 1 to 32 `+
+				`lowercase letters, digits, or hyphens, starting with a letter. Reserved names (all, `+
+				`lead, operator, everyone, system) and prior names stay unavailable."},`+
+				`"assignment":{"type":"string","description":"Short one-line label for the member's task `+
+				`shown in status and the panel, 1 to 120 characters."},`+
+				`"brief":{"type":"string","description":"Self-contained assignment instructions, up to `+
+				`131,072 bytes. Swarm posts this brief publicly on the feed and sends it as the member's `+
+				`first prompt."},`+
+				`"group":{"type":"string","description":"Optional group name from ext__swarm__plan so `+
+				`@group wakes this member and groups it in the panel."},`+
+				`"workspace":{"type":"string","enum":["own","shared"],"description":"Working copy mode. `+
+				`Choose own for a separate Git working copy from the caller's current commit, which `+
+				`retire removes only after its HEAD merges into the landing checkout. Choose shared to `+
+				`use the caller's checkout directly."},`+
+				`"runtime":`+runtimeSchema("Optional runtime override for this member. Omit to inherit "+
+				"the caller's effective runtime unless the operator asks for another or quota requires it.")+`,`+
+				`"agent":{"type":"string","description":"Optional agent definition name for the child `+
+				`session. Defaults to swarm-member."},`+
+				`"request_id":{"type":"string","description":"Unique idempotency key for this member. `+
+				`Reuse the same value when you retry an interrupted call."}}}`),
+			false, p.add),
+	)
+}
+
+func registerFeedTools(ext *sdk.Extension, p *provider) error {
+	return errors.Join(
+		register(ext, p, "post",
+			"Post a numbered message to the feed and wake each addressed member or group.",
+			json.RawMessage(`{"type":"object","required":["text"],"properties":{`+
+				`"text":{"type":"string","description":"Message body, up to 32,768 bytes. Use @name, `+
+				`@group, or @all (lead or operator only) to wake targets. Use @operator to flag the `+
+				`message for the operator. It wakes no session. Use #seq to cite earlier messages."},`+
+				`"kind":{"type":"string","enum":["note","blocked","error"],"description":"Message kind. `+
+				`Defaults to note (wakes explicit @mentions only). Both blocked and error from a member `+
+				`or helper also wake the lead automatically."},`+
+				`"request_id":{"type":"string","description":"Unique idempotency key for this post. `+
+				`Reuse the same value on retry. Omit only when an operator calls this tool on a session."},`+
+				`"swarm_id":{"type":"string","description":"Required when an operator posts without a `+
+				`selected participant session. Participants always post to their own swarm."},`+
+				`"captures":`+captureSchema+`}}`),
+			false, post),
+		register(ext, p, "read",
+			"Read feed messages oldest first. Call without arguments to read unread messages and "+
+				"advance your participant cursor.",
+			json.RawMessage(schemaObjectStart+`"properties":{`+
+				`"after":{"type":"integer","minimum":0,"description":"Return messages with sequence `+
+				`numbers strictly greater than this value. Defaults to your read cursor, or 0 for `+
+				`nonparticipants."},`+
+				`"limit":{"type":"integer","minimum":1,"description":"Maximum messages to return in one `+
+				`page. Defaults to 20, caps at 100, and may return fewer to stay under 256 KiB."},`+
+				`"author":{"type":"string","description":"Optional filter for one exact author roster `+
+				`name, such as lead, operator, or a member name."},`+
+				`"kind":{"type":"string","description":"Optional filter for one feed message kind: brief, `+
+				`note, blocked, done, error, or system."},`+
+				`"mentions_me":{"type":"boolean","description":"Set true to return only messages that `+
+				`mention your roster name. Filtered reads leave your read cursor unchanged by default."},`+
+				`"seq":{"type":"integer","minimum":1,"description":"Read one exact message by sequence `+
+				`number, ignoring after, limit, and filters. Never moves your read cursor."},`+
+				`"advance":{"type":"boolean","description":"Override whether to move your read cursor to `+
+				`the last returned message. Defaults to true for unfiltered reads and false for filtered `+
+				`reads. Setting seq disables cursor updates."},`+
+				`"swarm_id":{"type":"string","description":"Required when calling from outside a `+
+				`participant session without a selected participant. The runtime infers it for `+
+				`participants. Outside reads never move any cursor."}}}`),
+			false, read),
+		register(ext, p, "done",
+			"Report a finished assignment with working copy branch stats and wake the lead. "+
+				"End your turn after you call this tool.",
+			json.RawMessage(schemaObjectStart+`"required":["summary","request_id"],"properties":{`+
+				`"summary":{"type":"string","description":"Concise completion report, up to 32,768 bytes, `+
+				`with outcome, changed paths, key signatures, commits, and check results."},`+
+				`"request_id":{"type":"string","description":"Unique idempotency key for this completion `+
+				`report. Reuse the same value on retry."},`+
+				`"captures":`+captureSchema+`}}`),
+			false, done),
+	)
+}
+
+func registerInspectTools(ext *sdk.Extension, p *provider) error {
+	return errors.Join(
+		register(ext, p, "status",
+			"Read the swarm roster, member activity, assignment progress, wake counts, token usage, "+
+				"kept working copies, and limits.",
+			json.RawMessage(schemaObjectStart+`"properties":{`+
+				`"swarm_id":{"type":"string","description":"Required when calling from outside a `+
+				`participant session without a selected participant. The runtime infers it for `+
+				`participants."}}}`),
+			true, status),
+		register(ext, p, "list",
+			"List swarms in the current workspace and profile, newest first.",
+			json.RawMessage(schemaObjectStart+`"properties":{`+
+				`"state":{"type":"string","enum":["open","paused","finished"],"description":"Optional `+
+				`filter for one swarm state: open, paused, or finished."},`+
+				`"swarm_id":{"type":"string","description":"Optional swarm ID to return one specific `+
+				`swarm."}}}`),
+			true, list),
+		register(ext, p, "settings",
+			"Operator only. Read or change defaults for future swarms in this workspace and profile.",
+			json.RawMessage(schemaObjectStart+`"properties":{`+
+				`"get":{"type":"boolean","description":"Set true to read current defaults without `+
+				`changing them. Do not combine get with set."},`+
+				`"set":{"type":"object","additionalProperties":false,"description":"New default values `+
+				`for future swarms. Existing swarms keep their current limits.","properties":{`+
+				`"default_live_members":{"type":"integer","description":"Default maximum live and adding `+
+				`members per swarm, from 1 to 64."},`+
+				`"default_spend_tokens":{"type":["integer","null"],"description":"Optional default `+
+				`total-token cap per swarm as a positive integer, or null to clear the cap."},`+
+				`"helpers":{"type":"boolean","description":"Set true to let members in future swarms add `+
+				`helpers by default."},`+
+				`"stall_minutes":{"type":"integer","description":"Quiet minutes before the lead receives `+
+				`a stall notice and a second interval marks status stalled, from 1 to 60."}}}}}`),
+			false, configure),
+		register(ext, p, "panel_read",
+			"Read the Swarm panel data tree for a lead or member session.",
+			json.RawMessage(schemaObjectStart+`"required":["session_id"],"properties":{`+
+				`"session_id":{"type":"string","description":"Lead or member session ID belonging to the `+
+				`swarm whose Swarm panel to read."},`+
+				`"tab":{"type":"string","description":"Optional panel tab to read or page, such as `+
+				`overview, messages, members, activity, or progress."},`+
+				`"after":{"type":"integer","minimum":0,"description":"Optional nonnegative message `+
+				`sequence cursor for paging the messages tab."},`+
+				`"limit":{"type":"integer","minimum":1,"maximum":200,"description":"Optional page size `+
+				`for the messages tab, from 1 to 200 (defaults to 50)."},`+
+				`"swarm_id":{"type":"string","description":"Optional for the operator or the lead reading `+
+				`its own session to select an earlier swarm of session_id. Required for other callers `+
+				`outside the swarm."}}}`),
+			true, panelRead),
+	)
+}
+
+func registerLifecycleTools(ext *sdk.Extension, p *provider) error {
+	control := json.RawMessage(schemaObjectStart + `"properties":{` + operatorSwarmID + `}}`)
+	member := func(nameDesc, extra string) json.RawMessage {
+		return json.RawMessage(schemaObjectStart + `"required":["name"],"properties":{` +
+			operatorSwarmID + `,"name":{"type":"string","description":"` + nameDesc + `"}` + extra + `}}`)
+	}
+	return errors.Join(
+		register(ext, p, "retire",
+			"Permanently stop and archive a member and its helpers. "+
+				"Remove its own working copy only when clean and merged into the landing checkout.",
+			member(
+				"Roster name of the member or helper to retire. Cannot target lead "+
+					"(use ext__swarm__finish to close the swarm).",
+				`,"reason":{"type":"string","description":"Optional short retirement reason recorded `+
+					`as a system message in the feed, up to 32,768 bytes."}`,
+			),
+			false, retire),
+		register(ext, p, "stop_member",
+			"Stop one live member's current turn while keeping it in the swarm.",
+			member("Roster name of the live member or helper whose running turn to stop.", ""),
+			false, stopMember),
+		register(ext, p, "set_runtime",
+			"Save a new runtime for a live member's next turn without retiring it.",
+			json.RawMessage(schemaObjectStart+`"required":["name","runtime"],"properties":{`+
+				operatorSwarmID+`,"name":{"type":"string","description":"Roster name of the live member `+
+				`or helper whose next-turn runtime to change."},`+
+				`"runtime":`+runtimeSchema("Runtime selection for the member's next turn. "+
+				"Pass a valid provider name.")+`}}`),
+			false, setRuntime),
+		register(ext, p, "pause",
+			"Pause the swarm, hold new and queued swarm wakes, and let running turns finish.",
+			control, false, pause),
+		register(ext, p, "resume",
+			"Reopen a paused swarm and deliver its held wakes.",
+			control, false, resume),
+		register(ext, p, "stop",
+			"Pause the swarm, hold wakes, and stop all running member turns.",
+			control, false, stop),
+		register(ext, p, "finish",
+			"Close the swarm, retire remaining members, record the final summary, and leave the feed read-only.",
+			json.RawMessage(schemaObjectStart+`"required":["summary"],"properties":{`+
+				operatorSwarmID+`,"summary":{"type":"string","description":"Final summary recorded in `+
+				`the feed and panel, up to 32,768 bytes."}}}`),
+			false, finish),
+		register(ext, p, "limits",
+			"Read or change live-member, token-spend, or helper limits for this open or paused swarm.",
+			json.RawMessage(schemaObjectStart+`"properties":{`+operatorSwarmID+`,`+
+				`"live_members":{"type":"integer","description":"New maximum live and adding members `+
+				`for this swarm, from 1 to 64 and at least the current occupied count."},`+
+				`"spend_tokens":{"type":["integer","null"],"description":"New total-token cap for this `+
+				`swarm as a positive integer, or null to clear the cap. Swarm pauses when known usage `+
+				`reaches this cap."},`+
+				`"helpers":{"type":"boolean","description":"Set true to let live members in this swarm `+
+				`add helpers, or false to disable helpers."}}}`),
+			false, changeLimits),
 	)
 }

@@ -26,9 +26,18 @@ const (
 	captureNotImage = "not_image"
 	thumbnailEdge   = 480
 	maxDecodePixels = 40_000_000
-	captureSchema   = `{"type":"array","items":{"type":"object","additionalProperties":false,
-		"required":["path","caption","series"],"properties":{
-			"path":{"type":"string"},"caption":{"type":"string"},"series":{"type":"string"}}}}`
+	captureSchema   = `{"type":"array","description":"Optional image captures attached to this message. ` +
+		`Swarm copies each image and builds a thumbnail so later working copy removal keeps them.",` +
+		`"items":{"type":"object","additionalProperties":false,"required":["path","caption","series"],` +
+		`"properties":{` +
+		`"path":{"type":"string","description":"File path to a PNG, JPEG, WebP, or GIF image ` +
+		`(up to 10 MiB). A member in an own working copy may pass paths in that working copy or ` +
+		`the workspace root. The lead and operator must pass paths in the workspace root, or ` +
+		`Swarm rejects them with outside_root."},` +
+		`"caption":{"type":"string","description":"Short caption shown with the capture in the feed ` +
+		`and Progress tab."},` +
+		`"series":{"type":"string","description":"Series name that groups successive captures of the ` +
+		`same screen in the Progress tab."}}}}`
 )
 
 type captureInput struct {

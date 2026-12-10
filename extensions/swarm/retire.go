@@ -27,6 +27,7 @@ type retireResult struct {
 	Name     string             `json:"name"`
 	State    string             `json:"state"`
 	Worktree retirementWorktree `json:"worktree"`
+	Next     string             `json:"next,omitempty"`
 }
 
 type retirementWorktree struct {
@@ -147,8 +148,61 @@ func (m lifecycleMember) retiredResult() retireResult {
 	result := retireResult{Name: m.name, State: stateRetired}
 	if m.workspaceMode == checkoutOwn {
 		result.Worktree = retirementWorktree{Removed: m.step == retireRemoved, Path: m.path, KeptReason: m.keptReason}
+		result.Next = retireNextHint(result.Worktree, m.worktreeID)
 	}
 	return result
+}
+
+func retireNextHint(wt retirementWorktree, worktreeID string) string {
+	if wt.KeptReason == "" {
+		return ""
+	}
+	location := "the working copy"
+	if wt.Path != "" {
+		location = "the working copy at " + wt.Path
+	}
+	removeCmd := "compozy__worktree_remove (with the worktree ID as ref) or compozy worktree remove <ref>"
+	if worktreeID != "" {
+		removeCmd = fmt.Sprintf(
+			"compozy__worktree_remove (ref: %q) or compozy worktree remove %s",
+			worktreeID, worktreeID,
+		)
+	}
+	const noRetry = "Retrying ext__swarm__retire does not remove it."
+	switch wt.KeptReason {
+	case "worktree_dirty_requires_force":
+		return fmt.Sprintf(
+			"Swarm kept %s because it has uncommitted changes. "+
+				"Commit and merge the needed changes, or discard them. %s Then remove it with %s.",
+			location, noRetry, removeCmd,
+		)
+	case "worktree_unmerged":
+		return fmt.Sprintf(
+			"Swarm kept %s because the landing checkout history does not contain its HEAD. "+
+				"Merge its branch, or check that its changes landed by cherry-pick or squash. "+
+				"%s Then remove it with %s.",
+			location, noRetry, removeCmd,
+		)
+	case "worktree_unpushed_requires_force":
+		return fmt.Sprintf(
+			"Swarm kept %s because it has commits that no other branch keeps. "+
+				"Land or preserve those commits first. %s Then remove it with %s.",
+			location, noRetry, removeCmd,
+		)
+	case "worktree_session_active", "worktree_session_bound":
+		return fmt.Sprintf(
+			"Swarm kept %s (%s) because another session still uses it. "+
+				"Keep the working copy until that session finishes and unbinds or archives. "+
+				"%s After that, remove it with %s.",
+			location, wt.KeptReason, noRetry, removeCmd,
+		)
+	default:
+		return fmt.Sprintf(
+			"Swarm kept %s (%s). Keep the working copy and resolve %s first. "+
+				"%s After you resolve it, remove it with %s.",
+			location, wt.KeptReason, wt.KeptReason, noRetry, removeCmd,
+		)
+	}
 }
 
 func retireMembers(ctx context.Context, c call, id, parent string) error {
@@ -190,7 +244,10 @@ func retireMember(ctx context.Context, c call, id string, m lifecycleMember, rea
 	if err != nil {
 		return retireResult{}, err
 	}
-	return retireResult{Name: m.name, State: stateRetired, Worktree: worktree},
+	return retireResult{
+			Name: m.name, State: stateRetired, Worktree: worktree,
+			Next: retireNextHint(worktree, m.worktreeID),
+		},
 		recordRetirement(ctx, c.db, id, m, worktree)
 }
 

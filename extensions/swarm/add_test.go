@@ -55,7 +55,8 @@ func TestAddSaga(t *testing.T) {
 			}
 			input.Brief = "Changed on retry."
 			result, err := freshProvider().add(t.Context(), c, input)
-			if err != nil || result.SessionID != "sess-api" || result.BriefSeq != 2 {
+			if err != nil || result.SessionID != "sess-api" || result.BriefSeq != 2 ||
+				!strings.Contains(result.Next, "#2") || !strings.Contains(result.Next, "api") {
 				t.Fatalf("add = %#v, %v", result, err)
 			}
 			if len(h.children) != 1 || len(h.prompts) != 1 ||
@@ -108,8 +109,19 @@ func TestAddInputs(t *testing.T) {
 		swarm := startTestSwarm(t, p, c)
 		result, err := p.add(t.Context(), c, addTestInput("api"))
 		if err != nil || result.Worktree == nil || result.Worktree.BaseCommit != "abc" || result.Grant != "applied" ||
-			result.Uncommitted != 2 {
+			result.Uncommitted != 2 || result.Next == "" ||
+			!strings.Contains(result.Next, "#2") || !strings.Contains(result.Next, "api") {
 			t.Fatalf("own result = %#v, %v", result, err)
+		}
+		replay, err := p.add(t.Context(), c, addTestInput("api"))
+		if err != nil || replay.Next == "" || replay.Next == result.Next ||
+			!strings.Contains(replay.Next, "#2") || !strings.Contains(replay.Next, "api") ||
+			!strings.Contains(replay.Next, "ext__swarm__read") {
+			t.Fatalf("own replay = %#v, %v", replay, err)
+		}
+		secondReplay, err := p.add(t.Context(), c, addTestInput("api"))
+		if err != nil || secondReplay.Next != replay.Next {
+			t.Fatalf("own second replay = %#v, %v", secondReplay, err)
 		}
 		params := h.creates[0]
 		short := swarm.SwarmID[3:]
@@ -263,8 +275,22 @@ func TestAddHelpers(t *testing.T) {
 		if _, err := changeLimits(ctx, c, limitsInput{LiveMembers: new(2), Helpers: new(true)}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := p.add(ctx, api, helper); err != nil {
+		addedHelper, err := p.add(ctx, api, helper)
+		if err != nil {
 			t.Fatal(err)
+		}
+		briefRef := fmt.Sprintf("#%d", addedHelper.BriefSeq)
+		if addedHelper.Next == "" || !strings.Contains(addedHelper.Next, briefRef) ||
+			!strings.Contains(addedHelper.Next, "@api") || !strings.Contains(addedHelper.Next, "worker") ||
+			!strings.Contains(addedHelper.Next, "ext__swarm__done") {
+			t.Fatalf("helper next hint = %q", addedHelper.Next)
+		}
+		replayHelper, err := p.add(ctx, api, helper)
+		if err != nil || replayHelper.Next == "" || replayHelper.Next == addedHelper.Next ||
+			!strings.Contains(replayHelper.Next, briefRef) || !strings.Contains(replayHelper.Next, "worker") ||
+			!strings.Contains(replayHelper.Next, "ext__swarm__read") ||
+			!strings.Contains(replayHelper.Next, "ext__swarm__done") {
+			t.Fatalf("helper replay = %#v, %v", replayHelper, err)
 		}
 		roster, err := readStatus(ctx, c.db, id)
 		if err != nil || len(roster.Members) != 3 || roster.Members[2].Kind != roleHelper ||

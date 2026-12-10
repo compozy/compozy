@@ -335,11 +335,16 @@ func testDoneReport(t *testing.T) {
 	wantCode(t, err, "forbidden")
 	api := memberCall(c, "api")
 	first, err := done(t.Context(), api, doneInput{Summary: "finished", RequestID: "first"})
-	if err != nil || first.Assignment != stateFinished || !slices.Equal(first.Woken, []string{roleLead}) {
+	if err != nil || first.Assignment != stateFinished || !slices.Equal(first.Woken, []string{roleLead}) ||
+		first.Next == "" {
 		t.Fatalf("done = %#v, %v", first, err)
 	}
+	replay, err := done(t.Context(), api, doneInput{Summary: "finished", RequestID: "first"})
+	if err != nil || replay.Seq != first.Seq || replay.Next != first.Next {
+		t.Fatalf("done replay = %#v, %v", replay, err)
+	}
 	second, err := done(t.Context(), api, doneInput{Summary: "revised", RequestID: "second"})
-	if err != nil || first.Seq == second.Seq ||
+	if err != nil || first.Seq == second.Seq || second.Next == "" ||
 		number(t, c.db, "SELECT done_summary_seq FROM members WHERE name = 'api'") != second.Seq {
 		t.Fatalf("revised done = %#v, %v", second, err)
 	}
