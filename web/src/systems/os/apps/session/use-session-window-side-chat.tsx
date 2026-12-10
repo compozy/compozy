@@ -1,6 +1,6 @@
 import { toast } from "@compozy/ui";
 import { useSelector, useStore } from "@xstate/store-react";
-import { use, useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent } from "react";
 
 import type { SessionComposerSubmitInterceptor } from "@/components/assistant-ui/session-composer";
 import {
@@ -11,8 +11,9 @@ import {
   type SessionPayload,
   sideChatHostRefusal,
   type SessionSideView,
-  SessionSideToggle,
+  SessionPanelToggle,
   SIDE_CHAT_COPY,
+  SIDE_CHAT_PANEL_TOGGLE,
   sessionWindowDrawerLogic,
   sideMainStatus,
   subscribeSessionSideToggle,
@@ -21,36 +22,7 @@ import {
   useSessionTransportState,
 } from "@/systems/session";
 
-import { OsShellContext } from "../../contexts/os-shell-context";
-import { shortcutActionLabel } from "../../lib/window-manager-shortcuts";
-
-const noSubscription = () => () => undefined;
-const noShortcut = () => null;
-
-/**
- * The effective `session.side.toggle` chord for the toggle's tooltip, from the keymap; null
- * outside the OS shell (a standalone route, a test).
- */
-function useSideToggleShortcut(): string | null {
-  const projection = use(OsShellContext)?.projection;
-  return useSyncExternalStore(
-    projection
-      ? onChange => {
-          const subscription = projection.subscribe(onChange);
-          return () => subscription.unsubscribe();
-        }
-      : noSubscription,
-    projection
-      ? () =>
-          shortcutActionLabel(
-            projection.get().windowManagerConfig?.effectiveShortcuts,
-            "session.side.toggle",
-            typeof navigator === "undefined" ? "" : navigator.platform
-          )
-      : noShortcut,
-    noShortcut
-  );
-}
+import { useShortcutActionLabel } from "./hooks/use-shortcut-action-label";
 
 /**
  * One session window's side chats (`_uiux.md` Component plan): the window's single drawer store
@@ -77,7 +49,7 @@ export function useSessionWindowSideChat({
     onRefused: message => toast.error(message),
   });
   const transport = useSessionTransportState();
-  const shortcut = useSideToggleShortcut();
+  const shortcut = useShortcutActionLabel("session.side.toggle");
   // Truthful UI: while the main stream reconnects the chip shows nothing, never a stale state.
   const mainStatus = sideMainStatus(
     session,
@@ -161,7 +133,8 @@ export function useSessionWindowSideChat({
     onCommandAction,
     /** The head toggle; absent where the session can't hold side chats. */
     control: supported ? (
-      <SessionSideToggle
+      <SessionPanelToggle
+        {...SIDE_CHAT_PANEL_TOGGLE}
         attention={list.attention}
         count={list.sides.length}
         onToggle={toggle}

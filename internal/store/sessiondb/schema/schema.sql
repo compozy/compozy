@@ -192,3 +192,30 @@ CREATE INDEX idx_transcript_entries_visible_start
 		ON transcript_entries(start_sequence) WHERE message_json IS NOT NULL;
 
 CREATE INDEX idx_usage_timestamp ON token_usage(timestamp);
+
+CREATE TABLE component_blocks (
+		block_id TEXT PRIMARY KEY NOT NULL,
+		dedupe_key TEXT NOT NULL UNIQUE,
+		origin TEXT NOT NULL,
+		component_id TEXT NOT NULL,
+		title TEXT NOT NULL,
+		extension TEXT NOT NULL,
+		extension_version TEXT NOT NULL,
+		tool_call_id TEXT NOT NULL DEFAULT '',
+		hosted_call_id TEXT NOT NULL DEFAULT '',
+		turn_id TEXT NOT NULL DEFAULT '',
+		openui_name TEXT NOT NULL DEFAULT '',
+		fence_index INTEGER NOT NULL DEFAULT 0,
+		node_path TEXT NOT NULL DEFAULT '',
+		entry_key TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL CHECK(status IN ('pending', 'ok', 'error')),
+		claim_owner TEXT NOT NULL DEFAULT '',
+		error_code TEXT NOT NULL DEFAULT '',
+		live INTEGER NOT NULL DEFAULT 0,
+		props_json TEXT NOT NULL,
+		block_json TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL
+	);
+
+CREATE INDEX idx_component_blocks_pending ON component_blocks(claim_owner)
+		WHERE status = 'pending';

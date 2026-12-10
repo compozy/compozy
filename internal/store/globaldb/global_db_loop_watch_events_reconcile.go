@@ -8,11 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 const (
@@ -24,6 +25,7 @@ const (
 	watchEventsRecoverySessionID = "loop-watch-events-recovery"
 	watchEventsDaemonAgentName   = "daemon"
 	watchEventsGapReason         = "watch_events_gap"
+	watchEventsGapScanBatchSize  = 200
 
 	watchEventsContentWorkspaceIDKey = "workspace_id"
 	watchEventsContentIdempotencyKey = "idempotency_key"
@@ -35,29 +37,52 @@ const (
 // cursor gaps and enqueues idempotent coordinator wakes.
 func (g *LoopRepo) EnqueueWatchEventsGapWakes(
 	ctx context.Context,
-	origin taskpkg.Origin,
+	origin actor.Origin,
 	now time.Time,
-) ([]taskpkg.Run, error) {
+) ([]execution.Execution, error) {
 	normalizedOrigin, now, err := g.normalizeWatchEventsGapScan(ctx, origin, now)
 	if err != nil {
 		return nil, err
 	}
-	parked, err := g.watchEvents.ListParkedWatchEventSubscriptions(ctx)
-	if err != nil {
-		return nil, err
+	var (
+		enqueued []execution.Execution
+		cursor   looppkg.ParkedWatchEventScanCursor
+		scanErr  error
+	)
+	for {
+		batch, listErr := g.watchEvents.ListParkedWatchEventSubscriptionsPage(ctx, cursor, watchEventsGapScanBatchSize)
+		if listErr != nil {
+			return enqueued, errors.Join(scanErr, listErr)
+		}
+		if len(batch) == 0 {
+			return enqueued, scanErr
+		}
+		for i := range batch {
+			sub := batch[i]
+			cursor = parkedWatchEventScanCursor(sub)
+			execs, wakeErr := g.enqueueWatchEventsGapWakeForSubscription(ctx, sub, normalizedOrigin, now)
+			enqueued = append(enqueued, execs...)
+			if wakeErr != nil {
+				scanErr = errors.Join(scanErr, fmt.Errorf(
+					"store: recover parked watch-events subscription %q/%q: %w", sub.LoopRunID, sub.NodeID, wakeErr,
+				))
+			}
+		}
+		if len(batch) < watchEventsGapScanBatchSize {
+			return enqueued, scanErr
+		}
 	}
-	return g.enqueueWatchEventsGapWakesForSubscriptions(ctx, parked, normalizedOrigin, now)
 }
 
 // EnqueueWatchEventsGapWakesPage checks one bounded page of parked
 // subscriptions and returns the durable cursor for the next scheduler cycle.
 func (g *LoopRepo) EnqueueWatchEventsGapWakesPage(
 	ctx context.Context,
-	origin taskpkg.Origin,
+	origin actor.Origin,
 	now time.Time,
 	after looppkg.ParkedWatchEventScanCursor,
 	limit int,
-) ([]taskpkg.Run, looppkg.ParkedWatchEventScanCursor, error) {
+) ([]execution.Execution, looppkg.ParkedWatchEventScanCursor, error) {
 	normalizedOrigin, now, err := g.normalizeWatchEventsGapScan(ctx, origin, now)
 	if err != nil {
 		return nil, after, err
@@ -74,16 +99,12 @@ func (g *LoopRepo) EnqueueWatchEventsGapWakesPage(
 		}
 	}
 
-	enqueued := make([]taskpkg.Run, 0)
+	enqueued := make([]execution.Execution, 0)
 	var scanErr error
-	for _, subscription := range parked {
-		runs, enqueueErr := g.enqueueWatchEventsGapWakesForSubscriptions(
-			ctx,
-			[]looppkg.ParkedWatchEventSubscription{subscription},
-			normalizedOrigin,
-			now,
-		)
-		enqueued = append(enqueued, runs...)
+	for i := range parked {
+		subscription := parked[i]
+		execs, enqueueErr := g.enqueueWatchEventsGapWakeForSubscription(ctx, subscription, normalizedOrigin, now)
+		enqueued = append(enqueued, execs...)
 		after = parkedWatchEventScanCursor(subscription)
 		if enqueueErr != nil {
 			scanErr = errors.Join(
@@ -102,84 +123,63 @@ func (g *LoopRepo) EnqueueWatchEventsGapWakesPage(
 
 func (g *LoopRepo) normalizeWatchEventsGapScan(
 	ctx context.Context,
-	origin taskpkg.Origin,
+	origin actor.Origin,
 	now time.Time,
-) (taskpkg.Origin, time.Time, error) {
+) (actor.Origin, time.Time, error) {
 	if err := g.checkReady(ctx, "enqueue watch-events gap wakes"); err != nil {
-		return taskpkg.Origin{}, time.Time{}, err
+		return actor.Origin{}, time.Time{}, err
 	}
 	normalizedOrigin, err := normalizeLoopCoordinatorReconcileOrigin(origin)
 	if err != nil {
-		return taskpkg.Origin{}, time.Time{}, err
+		return actor.Origin{}, time.Time{}, err
 	}
 	return normalizedOrigin, g.normalizeLoopCoordinatorReconcileTime(now), nil
 }
 
-func (g *LoopRepo) enqueueWatchEventsGapWakesForSubscriptions(
+func (g *LoopRepo) enqueueWatchEventsGapWakeForSubscription(
 	ctx context.Context,
-	parked []looppkg.ParkedWatchEventSubscription,
-	origin taskpkg.Origin,
+	subscription looppkg.ParkedWatchEventSubscription,
+	origin actor.Origin,
 	now time.Time,
-) ([]taskpkg.Run, error) {
-	enqueued := make([]taskpkg.Run, 0)
-	for _, subscription := range parked {
-		hasGap, err := g.parkedWatchEventSubscriptionHasGap(ctx, subscription)
-		if err != nil {
-			return enqueued, err
+) ([]execution.Execution, error) {
+	if _, retiredFound := looppkg.DetectRetiredWatchSubscriptions(subscription.Subscriptions); retiredFound {
+		return nil, nil
+	}
+	hasGap, err := g.parkedWatchEventSubscriptionHasGap(ctx, subscription)
+	if err != nil || !hasGap {
+		return nil, err
+	}
+	if err := g.writeWatchEventsGapEvent(
+		ctx, subscription, nil, watchEventsMatchedEvent, string(eventspkg.OutcomeInfo), now, nil,
+	); err != nil {
+		return nil, err
+	}
+	created, added, wakeErr := g.EnqueueLoopCoordinatorWake(
+		ctx,
+		subscription.LoopRunID,
+		watchEventsCoordinatorWakeKey(subscription.LoopRunID, subscription.NodeID),
+		origin,
+		now,
+	)
+	if err := normalizeWatchEventsGapWakeError(wakeErr); err != nil {
+		if writeErr := g.writeWatchEventsGapEvent(
+			ctx, subscription, nil, watchEventsWakeErrorEvent,
+			string(eventspkg.OutcomeFailure), now, err,
+		); writeErr != nil {
+			return nil, errors.Join(err, writeErr)
 		}
-		if !hasGap {
-			continue
-		}
-		if err := g.writeWatchEventsGapEvent(
-			ctx,
-			subscription,
-			taskpkg.Run{},
-			watchEventsMatchedEvent,
-			string(eventspkg.OutcomeInfo),
-			now,
-			nil,
-		); err != nil {
-			return enqueued, err
-		}
-		run, added, wakeErr := g.EnqueueLoopCoordinatorWake(
-			ctx,
-			subscription.LoopRunID,
-			watchEventsCoordinatorWakeKey(subscription.LoopRunID, subscription.NodeID),
-			origin,
-			now,
-		)
-		if err := normalizeWatchEventsGapWakeError(wakeErr); err != nil {
-			if writeErr := g.writeWatchEventsGapEvent(
-				ctx,
-				subscription,
-				taskpkg.Run{},
-				watchEventsWakeErrorEvent,
-				string(eventspkg.OutcomeFailure),
-				now,
-				err,
-			); writeErr != nil {
-				return enqueued, errors.Join(err, writeErr)
-			}
-			return enqueued, err
-		}
-		if added {
-			enqueued = append(enqueued, run)
-		}
-		eventType := watchEventsWakeEnqueuedEvent
-		if !added {
-			eventType = watchEventsWakeCoalescedEvent
-		}
-		if err := g.writeWatchEventsGapEvent(
-			ctx,
-			subscription,
-			run,
-			eventType,
-			string(eventspkg.OutcomeInfo),
-			now,
-			wakeErr,
-		); err != nil {
-			return enqueued, err
-		}
+		return nil, err
+	}
+	var enqueued []execution.Execution
+	eventType := watchEventsWakeCoalescedEvent
+	if added {
+		enqueued = []execution.Execution{created}
+		eventType = watchEventsWakeEnqueuedEvent
+	}
+	if err := g.writeWatchEventsGapEvent(
+		ctx, subscription, &created, eventType, string(eventspkg.OutcomeInfo), now, wakeErr,
+	); err != nil {
+		return enqueued, err
 	}
 	return enqueued, nil
 }
@@ -229,9 +229,7 @@ func watchEventsGapQuery(
 		contract, ok := subscription.Contracts[hooks.HookEvent(strings.TrimSpace(ref.Kind))]
 		if !ok {
 			return looppkg.WatchEventsQuery{}, fmt.Errorf(
-				"%w: watch-events kind is unsupported: %q",
-				looppkg.ErrValidation,
-				ref.Kind,
+				"%w: watch-events kind is unsupported: %q", looppkg.ErrValidation, ref.Kind,
 			)
 		}
 		matchedCursor := false
@@ -244,14 +242,11 @@ func watchEventsGapQuery(
 		}
 		if !matchedCursor {
 			return looppkg.WatchEventsQuery{}, fmt.Errorf(
-				"%w: watch-events cursor for stream %q is required",
-				looppkg.ErrValidation,
-				contract.Stream,
+				"%w: watch-events cursor for stream %q is required", looppkg.ErrValidation, contract.Stream,
 			)
 		}
 		for _, ledgerType := range contract.LedgerTypes {
-			trimmed := strings.TrimSpace(ledgerType)
-			if trimmed != "" {
+			if trimmed := strings.TrimSpace(ledgerType); trimmed != "" {
 				kindSet[trimmed] = struct{}{}
 			}
 		}
@@ -272,7 +267,7 @@ func watchEventsGapQuery(
 func (g *LoopRepo) writeWatchEventsGapEvent(
 	ctx context.Context,
 	subscription looppkg.ParkedWatchEventSubscription,
-	run taskpkg.Run,
+	created *execution.Execution,
 	eventType string,
 	outcome string,
 	now time.Time,
@@ -282,6 +277,10 @@ func (g *LoopRepo) writeWatchEventsGapEvent(
 	if profileID == "" {
 		return fmt.Errorf("store: watch-events loop owner %q has no profile", subscription.LoopRunID)
 	}
+	createdID := ""
+	if created != nil {
+		createdID = strings.TrimSpace(created.ID)
+	}
 	content, err := json.Marshal(map[string]any{
 		columnLoopRunID:                  strings.TrimSpace(subscription.LoopRunID),
 		columnLoopName:                   strings.TrimSpace(subscription.LoopName),
@@ -289,7 +288,7 @@ func (g *LoopRepo) writeWatchEventsGapEvent(
 		watchEventsContentWorkspaceIDKey: strings.TrimSpace(subscription.WorkspaceID),
 		loopRunEventPayloadKeyGeneration: subscription.Generation,
 		watchEventsContentIdempotencyKey: watchEventsCoordinatorWakeKey(subscription.LoopRunID, subscription.NodeID),
-		watchEventsContentRunIDKey:       strings.TrimSpace(run.ID),
+		watchEventsContentRunIDKey:       createdID,
 		watchEventsContentErrorKey:       watchEventsErrorString(cause),
 	})
 	if err != nil {
@@ -302,9 +301,9 @@ func (g *LoopRepo) writeWatchEventsGapEvent(
 		Type:            eventType,
 		AgentName:       watchEventsDaemonAgentName,
 		Outcome:         outcome,
-		RunID:           strings.TrimSpace(run.ID),
+		RunID:           createdID,
 		SchedulerReason: watchEventsGapReason,
-		ActorKind:       string(taskpkg.ActorKindDaemon),
+		ActorKind:       string(actor.KindDaemon),
 		ActorID:         watchEventsRecoverySessionID,
 		Summary:         watchEventsGapSummary(eventType, subscription),
 		Timestamp:       now.UTC(),
@@ -338,7 +337,7 @@ func normalizeWatchEventsGapWakeError(err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, taskpkg.ErrInvalidStatusTransition), errors.Is(err, taskpkg.ErrConflict):
+	case errors.Is(err, execution.ErrInvalidStatusTransition), errors.Is(err, execution.ErrConflict):
 		return nil
 	default:
 		return err

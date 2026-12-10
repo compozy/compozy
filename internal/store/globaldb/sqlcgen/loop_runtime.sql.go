@@ -62,6 +62,7 @@ const compareAndSwapLoopRunStatus = `-- name: CompareAndSwapLoopRunStatus :execr
 UPDATE loop_runs
 SET status = ?1,
     pause_requested = CASE WHEN ?2 THEN 0 ELSE pause_requested END,
+    pause_reason = CASE WHEN ?1 != 'paused' THEN NULL ELSE pause_reason END,
     control_actor_kind = CASE WHEN ?2 THEN NULL ELSE control_actor_kind END,
     control_actor_id = CASE WHEN ?2 THEN NULL ELSE control_actor_id END,
     control_requested_at = CASE WHEN ?2 THEN NULL ELSE control_requested_at END,
@@ -93,30 +94,17 @@ func (q *Queries) CompareAndSwapLoopRunStatus(ctx context.Context, arg CompareAn
 	return result.RowsAffected()
 }
 
-const getLastCoordinatorRunIDForLoopRun = `-- name: GetLastCoordinatorRunIDForLoopRun :one
-SELECT id FROM task_runs
-WHERE loop_run_id = ?1 AND run_kind = 'coordinator'
+const getLastCoordinatorExecutionIDForLoopRun = `-- name: GetLastCoordinatorExecutionIDForLoopRun :one
+SELECT id FROM loop_executions
+WHERE loop_run_id = ?1 AND kind = 'coordinator'
 ORDER BY queued_at DESC, id DESC LIMIT 1
 `
 
-func (q *Queries) GetLastCoordinatorRunIDForLoopRun(ctx context.Context, loopRunID sql.NullString) (string, error) {
-	row := q.db.QueryRowContext(ctx, getLastCoordinatorRunIDForLoopRun, loopRunID)
+func (q *Queries) GetLastCoordinatorExecutionIDForLoopRun(ctx context.Context, loopRunID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getLastCoordinatorExecutionIDForLoopRun, loopRunID)
 	var id string
 	err := row.Scan(&id)
 	return id, err
-}
-
-const getLastCoordinatorTaskIDForLoopRun = `-- name: GetLastCoordinatorTaskIDForLoopRun :one
-SELECT task_id FROM task_runs
-WHERE loop_run_id = ?1 AND run_kind = 'coordinator'
-ORDER BY queued_at DESC, id DESC LIMIT 1
-`
-
-func (q *Queries) GetLastCoordinatorTaskIDForLoopRun(ctx context.Context, loopRunID sql.NullString) (string, error) {
-	row := q.db.QueryRowContext(ctx, getLastCoordinatorTaskIDForLoopRun, loopRunID)
-	var task_id string
-	err := row.Scan(&task_id)
-	return task_id, err
 }
 
 const getLastLoopTokenTick = `-- name: GetLastLoopTokenTick :one
@@ -230,19 +218,19 @@ const getLoopGenerationOutputStatus = `-- name: GetLoopGenerationOutputStatus :o
 SELECT output.status FROM loop_generation_outputs AS output
 JOIN loop_runs AS run ON run.id = output.loop_run_id
 WHERE output.loop_run_id = ?1
-  AND output.task_run_id = ?2
+  AND output.execution_id = ?2
   AND run.workspace_id = ?3
 ORDER BY output.generation DESC LIMIT 1
 `
 
 type GetLoopGenerationOutputStatusParams struct {
 	LoopRunID   string         `json:"loop_run_id"`
-	TaskRunID   sql.NullString `json:"task_run_id"`
+	ExecutionID sql.NullString `json:"execution_id"`
 	WorkspaceID string         `json:"workspace_id"`
 }
 
 func (q *Queries) GetLoopGenerationOutputStatus(ctx context.Context, arg GetLoopGenerationOutputStatusParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, getLoopGenerationOutputStatus, arg.LoopRunID, arg.TaskRunID, arg.WorkspaceID)
+	row := q.db.QueryRowContext(ctx, getLoopGenerationOutputStatus, arg.LoopRunID, arg.ExecutionID, arg.WorkspaceID)
 	var status string
 	err := row.Scan(&status)
 	return status, err
@@ -414,9 +402,9 @@ SELECT lr.loop_name, COUNT(*) AS runs,
        SUM(CASE WHEN lr.status = 'done' THEN 1 ELSE 0 END) AS succeeded,
        SUM(CASE WHEN lr.status IN ('failed', 'blocked', 'exhausted', 'stalled') THEN 1 ELSE 0 END) AS failed
 FROM requested_names AS requested
-JOIN loop_runs AS lr INDEXED BY idx_loop_runs_catalog
+JOIN loop_runs AS lr INDEXED BY idx_loop_runs_profile_catalog
   ON lr.workspace_id = ?1 AND lr.loop_name = requested.loop_name
-WHERE (lr.workspace_id <> '' OR lr.profile_id = ?2)
+WHERE lr.profile_id = ?2
  AND lr.created_at >= ?3
 GROUP BY lr.loop_name
 `
@@ -473,9 +461,9 @@ WITH requested_names(loop_name) AS (
   SELECT DISTINCT CAST(value AS TEXT) FROM json_each(?1)
 ), latest_ids(id) AS (
   SELECT (
-    SELECT candidate.id FROM loop_runs AS candidate INDEXED BY idx_loop_runs_catalog
+    SELECT candidate.id FROM loop_runs AS candidate INDEXED BY idx_loop_runs_profile_catalog
     WHERE candidate.workspace_id = ?2
- AND (candidate.workspace_id <> '' OR candidate.profile_id = ?3)
+      AND candidate.profile_id = ?3
       AND candidate.loop_name = requested.loop_name
     ORDER BY candidate.created_at DESC, candidate.id DESC LIMIT 1
   )
@@ -654,12 +642,12 @@ func (q *Queries) ListLoopGateVerdicts(ctx context.Context, arg ListLoopGateVerd
 const listLoopGenerationOutputs = `-- name: ListLoopGenerationOutputs :many
 SELECT output.generation, output.node_id, output.item_index, output.output_id, output.artifact_name,
        output.status, output.output_ref,
-       output.task_run_id, output.child_loop_run_id, output.resolved_runtime_json,
+       output.execution_id, output.child_loop_run_id, output.resolved_runtime_json,
        output.attempt, output.next_attempt_at, output.first_scheduled_at, output.epoch,
        COALESCE(run_link.session_id, '') AS session_id
 FROM loop_generation_outputs AS output
 JOIN loop_runs AS run ON run.id = output.loop_run_id
-LEFT JOIN task_runs AS run_link ON run_link.id = output.task_run_id
+LEFT JOIN loop_executions AS run_link ON run_link.id = output.execution_id
 WHERE output.loop_run_id = ?1
   AND output.generation = ?2
   AND run.workspace_id = ?3
@@ -680,7 +668,7 @@ type ListLoopGenerationOutputsRow struct {
 	ArtifactName        sql.NullString `json:"artifact_name"`
 	Status              string         `json:"status"`
 	OutputRef           sql.NullString `json:"output_ref"`
-	TaskRunID           sql.NullString `json:"task_run_id"`
+	ExecutionID         sql.NullString `json:"execution_id"`
 	ChildLoopRunID      sql.NullString `json:"child_loop_run_id"`
 	ResolvedRuntimeJson sql.NullString `json:"resolved_runtime_json"`
 	Attempt             int64          `json:"attempt"`
@@ -707,7 +695,7 @@ func (q *Queries) ListLoopGenerationOutputs(ctx context.Context, arg ListLoopGen
 			&i.ArtifactName,
 			&i.Status,
 			&i.OutputRef,
-			&i.TaskRunID,
+			&i.ExecutionID,
 			&i.ChildLoopRunID,
 			&i.ResolvedRuntimeJson,
 			&i.Attempt,
@@ -781,14 +769,14 @@ func (q *Queries) ListLoopGenerations(ctx context.Context, arg ListLoopGeneratio
 const listLoopRosterOutputs = `-- name: ListLoopRosterOutputs :many
 SELECT output.generation, output.node_id, output.item_index, output.output_id, output.artifact_name,
        output.status, output.output_ref,
-       output.task_run_id, output.child_loop_run_id, output.resolved_runtime_json,
+       output.execution_id, output.child_loop_run_id, output.resolved_runtime_json,
        output.attempt, output.next_attempt_at, output.first_scheduled_at, output.epoch,
-	   COALESCE(run_link.session_id, '') AS session_id,
-	   COALESCE(run_link.status, '') AS task_run_status,
-	   COALESCE(run_link.tokens_used, 0) AS task_run_tokens_used
+       COALESCE(run_link.session_id, '') AS session_id,
+       COALESCE(run_link.status, '') AS execution_status,
+       COALESCE(run_link.tokens_used, 0) AS execution_tokens_used
 FROM loop_generation_outputs AS output
 JOIN loop_runs AS run ON run.id = output.loop_run_id
-LEFT JOIN task_runs AS run_link ON run_link.id = output.task_run_id
+LEFT JOIN loop_executions AS run_link ON run_link.id = output.execution_id
 WHERE output.loop_run_id = ?1
   AND run.workspace_id = ?2
 ORDER BY output.generation ASC, output.node_id ASC, output.item_index ASC
@@ -807,7 +795,7 @@ type ListLoopRosterOutputsRow struct {
 	ArtifactName        sql.NullString `json:"artifact_name"`
 	Status              string         `json:"status"`
 	OutputRef           sql.NullString `json:"output_ref"`
-	TaskRunID           sql.NullString `json:"task_run_id"`
+	ExecutionID         sql.NullString `json:"execution_id"`
 	ChildLoopRunID      sql.NullString `json:"child_loop_run_id"`
 	ResolvedRuntimeJson sql.NullString `json:"resolved_runtime_json"`
 	Attempt             int64          `json:"attempt"`
@@ -815,8 +803,8 @@ type ListLoopRosterOutputsRow struct {
 	FirstScheduledAt    sql.NullTime   `json:"first_scheduled_at"`
 	Epoch               int64          `json:"epoch"`
 	SessionID           string         `json:"session_id"`
-	TaskRunStatus       string         `json:"task_run_status"`
-	TaskRunTokensUsed   int64          `json:"task_run_tokens_used"`
+	ExecutionStatus     string         `json:"execution_status"`
+	ExecutionTokensUsed int64          `json:"execution_tokens_used"`
 }
 
 func (q *Queries) ListLoopRosterOutputs(ctx context.Context, arg ListLoopRosterOutputsParams) ([]ListLoopRosterOutputsRow, error) {
@@ -836,7 +824,7 @@ func (q *Queries) ListLoopRosterOutputs(ctx context.Context, arg ListLoopRosterO
 			&i.ArtifactName,
 			&i.Status,
 			&i.OutputRef,
-			&i.TaskRunID,
+			&i.ExecutionID,
 			&i.ChildLoopRunID,
 			&i.ResolvedRuntimeJson,
 			&i.Attempt,
@@ -844,8 +832,8 @@ func (q *Queries) ListLoopRosterOutputs(ctx context.Context, arg ListLoopRosterO
 			&i.FirstScheduledAt,
 			&i.Epoch,
 			&i.SessionID,
-			&i.TaskRunStatus,
-			&i.TaskRunTokensUsed,
+			&i.ExecutionStatus,
+			&i.ExecutionTokensUsed,
 		); err != nil {
 			return nil, err
 		}
@@ -909,8 +897,8 @@ FROM loop_runs lr
 WHERE lr.status = 'running'
   AND lr.historical = 0
   AND NOT EXISTS (
-    SELECT 1 FROM task_runs tr
-    WHERE tr.loop_run_id = lr.id AND tr.run_kind = 'coordinator'
+    SELECT 1 FROM loop_executions tr
+    WHERE tr.loop_run_id = lr.id AND tr.kind = 'coordinator'
       AND tr.status IN ('queued', 'claimed', 'starting', 'running')
   )
 ORDER BY lr.created_at ASC, lr.id ASC
@@ -951,13 +939,13 @@ WHERE q.status = 'queued'
   AND q.historical = 0
   AND NOT EXISTS (
     SELECT 1 FROM loop_runs active
-    WHERE active.workspace_id = q.workspace_id AND (q.workspace_id <> '' OR active.profile_id = q.profile_id) AND active.loop_name = q.loop_name
+    WHERE active.workspace_id = q.workspace_id AND active.profile_id = q.profile_id AND active.loop_name = q.loop_name
       AND active.historical = 0
       AND active.status IN ('running', 'watching', 'needs-approval', 'paused')
   )
   AND NOT EXISTS (
     SELECT 1 FROM loop_runs older
-    WHERE older.workspace_id = q.workspace_id AND (q.workspace_id <> '' OR older.profile_id = q.profile_id) AND older.loop_name = q.loop_name
+    WHERE older.workspace_id = q.workspace_id AND older.profile_id = q.profile_id AND older.loop_name = q.loop_name
       AND older.historical = 0
       AND older.status = 'queued'
       AND (older.created_at < q.created_at OR (older.created_at = q.created_at AND older.id < q.id))
@@ -1065,19 +1053,19 @@ const oldestQueuedLoopRunReadyForPromotion = `-- name: OldestQueuedLoopRunReadyF
 SELECT q.id, q.workspace_id, q.loop_name, q.generation
 FROM loop_runs q
 WHERE q.workspace_id = ?1
- AND (q.workspace_id <> '' OR q.profile_id = ?2)
+  AND q.profile_id = ?2
   AND q.loop_name = ?3
   AND q.historical = 0
   AND q.status = 'queued'
   AND NOT EXISTS (
     SELECT 1 FROM loop_runs active
-    WHERE active.workspace_id = q.workspace_id AND (q.workspace_id <> '' OR active.profile_id = q.profile_id) AND active.loop_name = q.loop_name
+    WHERE active.workspace_id = q.workspace_id AND active.profile_id = q.profile_id AND active.loop_name = q.loop_name
       AND active.historical = 0
       AND active.status IN ('running', 'watching', 'needs-approval', 'paused')
   )
   AND NOT EXISTS (
     SELECT 1 FROM loop_runs older
-    WHERE older.workspace_id = q.workspace_id AND (q.workspace_id <> '' OR older.profile_id = q.profile_id) AND older.loop_name = q.loop_name
+    WHERE older.workspace_id = q.workspace_id AND older.profile_id = q.profile_id AND older.loop_name = q.loop_name
       AND older.historical = 0
       AND older.status = 'queued'
       AND (older.created_at < q.created_at OR (older.created_at = q.created_at AND older.id < q.id))
@@ -1142,7 +1130,7 @@ func (q *Queries) ProjectLoopPauseToGoalCheckpoints(ctx context.Context, arg Pro
 
 const rearmLoopApprovalGate = `-- name: RearmLoopApprovalGate :execrows
 UPDATE loop_generation_outputs
-SET status = 'pending', output_ref = NULL, task_run_id = NULL,
+SET status = 'pending', output_ref = NULL, execution_id = NULL,
     next_attempt_at = NULL, epoch = epoch + 1
 WHERE loop_run_id = ?1
   AND generation = ?2

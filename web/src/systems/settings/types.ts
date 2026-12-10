@@ -1,3 +1,4 @@
+import type { components } from "@compozy/client";
 import type { LucideIcon } from "@compozy/ui/icons";
 
 import type { OperationQuery, OperationRequestBody, OperationResponse } from "@/lib/api-contract";
@@ -35,7 +36,7 @@ export type SettingsHooksExtensionsInstalled = NonNullable<
 export type SettingsRolesSection = OperationResponse<"getSettingsRoles", 200>;
 export type SettingsRolesConfig = SettingsRolesSection["config"];
 export type RoleName = keyof SettingsRolesConfig;
-export type RoleFallbackEntry = SettingsRolesConfig["coordinator"]["fallback_chain"][number];
+export type RoleFallbackEntry = SettingsRolesConfig[RoleName]["fallback_chain"][number];
 
 export type RolesStatusResponse = OperationResponse<"listRoles", 200>;
 export type RoleStatus = RolesStatusResponse["roles"][number];
@@ -115,6 +116,9 @@ export type SettingsHookRequest = OperationRequestBody<"putSettingsHook">;
 export type SettingsHookListFilter = NonNullable<OperationQuery<"listSettingsHooks">>;
 export type SettingsHookPutFilter = NonNullable<OperationQuery<"putSettingsHook">>;
 export type SettingsHookDeleteFilter = NonNullable<OperationQuery<"deleteSettingsHook">>;
+export type HookCatalogResponse = OperationResponse<"getHookCatalog", 200>;
+export type HookCatalogEntry = HookCatalogResponse["hooks"][number];
+export type HookCatalogFilter = NonNullable<OperationQuery<"getHookCatalog">>;
 
 export type SettingsMCPServerDetail = OperationResponse<"getSettingsMCPServer", 200>;
 export type SettingsMCPServerGetFilter = NonNullable<OperationQuery<"getSettingsMCPServer">>;
@@ -124,6 +128,10 @@ export type SettingsMCPServerRequest = OperationRequestBody<"putSettingsMCPServe
 export type SettingsMCPServerListFilter = NonNullable<OperationQuery<"listSettingsMCPServers">>;
 export type SettingsMCPServerPutFilter = NonNullable<OperationQuery<"putSettingsMCPServer">>;
 export type SettingsMCPServerDeleteFilter = NonNullable<OperationQuery<"deleteSettingsMCPServer">>;
+/** One ended MCP sign-in, as the bell item and its live notice carry it (#2141). */
+export type MCPAuthNoticePayload = components["schemas"]["MCPAuthNoticePayload"];
+/** The exact definition an ended sign-in belongs to: name, owner and credential scope. */
+export type MCPAuthNoticeTarget = components["schemas"]["MCPAuthNoticeTarget"];
 
 // Project-file consent (spec mcp-extension-hot-activation, S1): Allow binds the definition digest the
 // operator saw, so a file changed in between is refused instead of approved.

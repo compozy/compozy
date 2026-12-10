@@ -82,15 +82,17 @@ type limitsOverlay struct {
 }
 
 type sessionOverlay struct {
-	Restart      sessionRestartOverlay      `toml:"restart"`
-	AuthRecovery sessionAuthRecoveryOverlay `toml:"auth_recovery"`
-	Stop         sessionStopOverlay         `toml:"stop"`
-	Limits       sessionLimitsOverlay       `toml:"limits"`
-	Supervision  sessionSupervisionOverlay  `toml:"supervision"`
-	BusyInput    sessionBusyInputOverlay    `toml:"busy_input"`
-	Messaging    sessionMessagingOverlay    `toml:"messaging"`
-	Attachments  sessionAttachmentsOverlay  `toml:"attachments"`
-	Derive       sessionDeriveOverlay       `toml:"derive"`
+	ComponentCatalog *bool                      `toml:"component_catalog"`
+	Restart          sessionRestartOverlay      `toml:"restart"`
+	AuthRecovery     sessionAuthRecoveryOverlay `toml:"auth_recovery"`
+	Stop             sessionStopOverlay         `toml:"stop"`
+	Limits           sessionLimitsOverlay       `toml:"limits"`
+	Supervision      sessionSupervisionOverlay  `toml:"supervision"`
+	BusyInput        sessionBusyInputOverlay    `toml:"busy_input"`
+	Messaging        sessionMessagingOverlay    `toml:"messaging"`
+	Attachments      sessionAttachmentsOverlay  `toml:"attachments"`
+	Move             sessionMoveOverlay         `toml:"move"`
+	Derive           sessionDeriveOverlay       `toml:"derive"`
 }
 
 type sessionStopOverlay struct {
@@ -225,19 +227,6 @@ type extensionsRateLimitOverlay struct {
 	Requests *int           `toml:"requests"`
 	Window   *time.Duration `toml:"window"`
 	Queue    *int           `toml:"queue"`
-}
-
-type autonomyOverlay struct {
-	BlockRecurrenceLimit *int             `toml:"block_recurrence_limit"`
-	Scheduler            schedulerOverlay `toml:"scheduler"`
-}
-
-type schedulerOverlay struct {
-	FanOutAfter         *int           `toml:"fan_out_after"`
-	SpawnAfter          *int           `toml:"spawn_after"`
-	EventAfter          *int           `toml:"event_after"`
-	NeedsAttentionAfter *int           `toml:"needs_attention_after"`
-	MinQueuedAge        *time.Duration `toml:"min_queued_age"`
 }
 
 type hooksOverlay struct {

@@ -7,13 +7,13 @@ export interface RoleFieldError {
   message: string;
 }
 
-/** Stable id for a scalar role field control (`coordinator.ttl`). */
+/** Stable id for a scalar role field control (`auto_title.agent`). */
 export function roleFieldId(role: RoleName, field: string): string {
   return `${role}.${field}`;
 }
 
 /**
- * Stable id for one fallback route (`coordinator.fallback.0`). A route is a single
+ * Stable id for one fallback route (`auto_title.fallback.0`). A route is a single
  * decision made through one runtime selector, so it carries a single id.
  */
 export function fallbackFieldId(role: RoleName, index: number): string {
@@ -33,24 +33,6 @@ export function roleFromFieldId(id: string): string {
  */
 export function collectRoleValidationErrors(config: SettingsRolesConfig): RoleFieldError[] {
   const errors: RoleFieldError[] = [];
-  const numericFields = [
-    ["coordinator", "max_children", config.coordinator.max_children],
-    [
-      "coordinator",
-      "max_active_sessions_per_workspace",
-      config.coordinator.max_active_sessions_per_workspace,
-    ],
-  ] as const;
-  for (const [role, field, value] of numericFields) {
-    const id = roleFieldId(role, field);
-    if (!Number.isSafeInteger(value)) {
-      errors.push({ id, message: "Enter a safely representable whole number." });
-      continue;
-    }
-    if (value < 1) {
-      errors.push({ id, message: "Value must be 1 or greater." });
-    }
-  }
   for (const role of ROLE_ORDER) {
     config[role].fallback_chain.forEach((entry, index) => {
       const id = fallbackFieldId(role, index);

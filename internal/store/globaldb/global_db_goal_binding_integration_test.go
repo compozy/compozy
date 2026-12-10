@@ -12,11 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/loop/goal"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
@@ -238,7 +239,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 			}
 			if _, err := globalDB.CreateCheckpoint(ctx, goal.CreateCheckpointRequest{Checkpoint: goal.Checkpoint{
 				Key: checkpointKey, ControlEpoch: 1, Phase: "idle", Status: "active", TurnLimit: 3,
-				TaskRunID: "task-goal-binding-allocate", ContextState: "unknown", ContextNudgeRatio: 0.8,
+				ExecutionID: "exec-goal-binding-allocate", ContextState: "unknown", ContextNudgeRatio: 0.8,
 				UpdatedAt: now.Add(2 * time.Second),
 			}}); err != nil {
 				t.Fatalf("CreateCheckpoint() error = %v", err)
@@ -253,7 +254,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 				ExpectedControlEpoch:    1,
 				ExpectedCheckpointPhase: "idle",
 				TargetBindingEpoch:      tc.targetEpoch,
-				ExpectedTaskRunID:       "task-goal-binding-allocate",
+				ExpectedExecutionID:     "exec-goal-binding-allocate",
 				IdentityHandle:          handle,
 				CreationProfile:         profile,
 				CreationOptions:         creationOptions,
@@ -365,10 +366,10 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 			t.Fatalf("GetSessionBindingAttempt() error = %v", err)
 		}
 		enqueue := func(cause looppkg.SessionCleanupCause, createdAt time.Time, target goal.SessionBinding) error {
-			return globalDB.withTaskImmediateTransaction(
+			return globalDB.LoopRepo.withImmediateTransaction(
 				ctx,
 				"enqueue replayed Goal cleanup",
-				func(exec taskSQLExecutor) error {
+				func(exec globalSQLExecutor) error {
 					return enqueueGoalSessionCleanupWithExecutor(ctx, exec, target, cause, createdAt)
 				},
 			)
@@ -419,10 +420,10 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		seedActiveGoalBindingForTest(t, globalDB, loopRunID, workspaceID, handle, 1, sessionID, now)
 
 		enqueue := func(sourceID string) error {
-			return globalDB.withTaskImmediateTransaction(
+			return globalDB.LoopRepo.withImmediateTransaction(
 				ctx,
 				"enqueue normalized Goal cleanup",
-				func(exec taskSQLExecutor) error {
+				func(exec globalSQLExecutor) error {
 					return enqueueLoopSessionCleanupWithExecutor(ctx, exec, looppkg.SessionCleanupObligation{
 						CleanupID: loopSessionCleanupID(
 							loopRunID,
@@ -461,7 +462,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		t.Parallel()
 		const workspaceID = "ws-run-agent-create-failure"
 		const loopRunID = "loop-run-create-failure"
-		const taskRunID = "task-run-create-failure"
+		const executionID = "exec-run-create-failure"
 		const handle = "action:create-failure"
 		const sessionID = "session-create-failure"
 		db := openLoopTestGlobalDB(t, workspaceID)
@@ -469,7 +470,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		now := time.Now().UTC()
 		insertGoalSchemaLoopRun(t, db, loopRunID, workspaceID, "catalog", nil)
 		seedRunAgentCellForTest(t, db, runAgentCellFixture{
-			WorkspaceID: workspaceID, LoopRunID: loopRunID, TaskID: "task-create-failure", TaskRunID: taskRunID,
+			WorkspaceID: workspaceID, LoopRunID: loopRunID, ExecutionID: executionID,
 			Handle: handle, Generation: 1, Attempt: 1, Epoch: 0,
 		})
 		seedActiveGoalBindingForTest(t, db, loopRunID, workspaceID, handle, 1, sessionID, now)
@@ -481,16 +482,16 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		worker, err := db.GetTaskRun(ctx, taskRunID)
+		worker, err := db.GetExecution(ctx, executionID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		worker.Status = taskpkg.TaskRunStatusFailed
-		if err := db.withTaskImmediateTransaction(
+		worker.Status = execution.StatusFailed
+		if err := db.LoopExecutionRepo.withImmediateTransaction(
 			ctx,
 			"settle failed run-agent binding",
-			func(exec taskSQLExecutor) error {
-				return closeTerminalRunAgentBinding(ctx, exec, worker, now.Add(time.Second))
+			func(exec globalSQLExecutor) error {
+				return closeTerminalRunAgentBinding(ctx, exec, &worker, now.Add(time.Second))
 			},
 		); err != nil {
 			t.Fatal(err)
@@ -522,8 +523,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		const (
 			workspaceID = "ws-run-agent-completion"
 			loopRunID   = "run-agent-completion"
-			taskID      = "task-run-agent-completion"
-			taskRunID   = "taskrun-run-agent-completion"
+			executionID = "exec-run-agent-completion"
 			handle      = "action:run-agent-completion"
 			sessionID   = "session-run-agent-completion"
 		)
@@ -540,11 +540,10 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		); err != nil {
 			t.Fatalf("insert run-agent generation error = %v", err)
 		}
-		seedRunAgentCellForTest(t, globalDB, runAgentCellFixture{
+		worker := seedRunAgentCellForTest(t, globalDB, runAgentCellFixture{
 			WorkspaceID:  workspaceID,
 			LoopRunID:    loopRunID,
-			TaskID:       taskID,
-			TaskRunID:    taskRunID,
+			ExecutionID:  executionID,
 			Handle:       handle,
 			Generation:   1,
 			Attempt:      1,
@@ -553,26 +552,12 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		})
 		seedActiveGoalBindingForTest(t, globalDB, loopRunID, workspaceID, handle, 5, sessionID, now)
 
-		leaseOwner := taskpkg.ActorIdentity{Kind: taskpkg.ActorKindDaemon, Ref: "loop-action-runtime"}
-		claim, err := globalDB.ClaimNextRun(ctx, taskpkg.ClaimCriteria{
-			RunID: taskRunID, Scope: taskpkg.ScopeWorkspace, WorkspaceID: workspaceID,
-			RunKind: taskpkg.RunKindWorker, ClaimedBy: &leaseOwner,
-			LeaseDuration: time.Minute, Now: now.Add(time.Second),
-		})
-		if err != nil {
-			t.Fatalf("ClaimNextRun() error = %v", err)
-		}
-		actor := taskpkg.ActorContext{
-			Actor:     leaseOwner,
-			Origin:    taskpkg.Origin{Kind: taskpkg.OriginKindDaemon, Ref: "daemon.loop-action"},
-			Authority: taskpkg.Authority{Read: true, Write: true},
-		}
-		if _, err := globalDB.CompleteRunLease(ctx, taskpkg.LeaseCompletion{
-			Actor: actor, RunID: claim.Run.ID, ClaimToken: claim.ClaimToken,
-			Result: taskpkg.RunResult{Value: json.RawMessage(`{"summary":"done"}`)},
-			Now:    now.Add(2 * time.Second),
-		}); err != nil {
-			t.Fatalf("CompleteRunLease() error = %v", err)
+		execSvc, fence, actorCtx := claimRunAgentExecutionForTest(ctx, t, globalDB, &worker, now.Add(time.Second))
+		if _, err := execSvc.Complete(ctx, fence, execution.Completion{
+			Result: json.RawMessage(`{"summary":"done"}`),
+			At:     now.Add(2 * time.Second),
+		}, actorCtx); err != nil {
+			t.Fatalf("Complete() error = %v", err)
 		}
 
 		binding, err := globalDB.GetSessionBindingAttempt(ctx, goal.BindingKey{
@@ -602,8 +587,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		const (
 			workspaceID = "ws-run-agent-borrowed"
 			loopRunID   = "run-agent-borrowed"
-			taskID      = "task-run-agent-borrowed"
-			taskRunID   = "taskrun-run-agent-borrowed"
+			executionID = "exec-run-agent-borrowed"
 			handle      = "action:run-agent-borrowed"
 			sessionID   = "session-run-agent-borrowed"
 		)
@@ -620,11 +604,10 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		); err != nil {
 			t.Fatalf("insert run-agent generation error = %v", err)
 		}
-		seedRunAgentCellForTest(t, globalDB, runAgentCellFixture{
+		worker := seedRunAgentCellForTest(t, globalDB, runAgentCellFixture{
 			WorkspaceID:  workspaceID,
 			LoopRunID:    loopRunID,
-			TaskID:       taskID,
-			TaskRunID:    taskRunID,
+			ExecutionID:  executionID,
 			Handle:       handle,
 			Generation:   1,
 			Attempt:      1,
@@ -643,34 +626,20 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 			now,
 		)
 
-		leaseOwner := taskpkg.ActorIdentity{Kind: taskpkg.ActorKindDaemon, Ref: "loop-action-runtime"}
-		claim, err := globalDB.ClaimNextRun(ctx, taskpkg.ClaimCriteria{
-			RunID: taskRunID, Scope: taskpkg.ScopeWorkspace, WorkspaceID: workspaceID,
-			RunKind: taskpkg.RunKindWorker, ClaimedBy: &leaseOwner,
-			LeaseDuration: time.Minute, Now: now.Add(time.Second),
-		})
-		if err != nil {
-			t.Fatalf("ClaimNextRun() error = %v", err)
-		}
-		actor := taskpkg.ActorContext{
-			Actor:     leaseOwner,
-			Origin:    taskpkg.Origin{Kind: taskpkg.OriginKindDaemon, Ref: "daemon.loop-action"},
-			Authority: taskpkg.Authority{Read: true, Write: true},
-		}
-		if _, err := globalDB.CompleteRunLease(ctx, taskpkg.LeaseCompletion{
-			Actor: actor, RunID: claim.Run.ID, ClaimToken: claim.ClaimToken,
-			Result: taskpkg.RunResult{Value: json.RawMessage(`{"summary":"done"}`)},
-			Now:    now.Add(2 * time.Second),
-		}); err != nil {
-			t.Fatalf("CompleteRunLease() error = %v", err)
+		execSvc, fence, actorCtx := claimRunAgentExecutionForTest(ctx, t, globalDB, &worker, now.Add(time.Second))
+		if _, err := execSvc.Complete(ctx, fence, execution.Completion{
+			Result: json.RawMessage(`{"summary":"done"}`),
+			At:     now.Add(2 * time.Second),
+		}, actorCtx); err != nil {
+			t.Fatalf("Complete() error = %v", err)
 		}
 
-		settled, err := globalDB.GetTaskRun(ctx, taskRunID)
+		settled, err := globalDB.GetExecution(ctx, executionID)
 		if err != nil {
-			t.Fatalf("GetTaskRun() error = %v", err)
+			t.Fatalf("GetExecution() error = %v", err)
 		}
-		if settled.Status != taskpkg.TaskRunStatusCompleted {
-			t.Fatalf("task run status = %q, want %q", settled.Status, taskpkg.TaskRunStatusCompleted)
+		if settled.Status != execution.StatusCompleted {
+			t.Fatalf("execution status = %q, want %q", settled.Status, execution.StatusCompleted)
 		}
 		binding, err := globalDB.GetSessionBindingAttempt(ctx, goal.BindingKey{
 			WorkspaceID: workspaceID,
@@ -698,8 +667,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		const (
 			workspaceID = "ws-run-agent-failure"
 			loopRunID   = "run-agent-failure"
-			taskID      = "task-run-agent-failure"
-			taskRunID   = "taskrun-run-agent-failure"
+			executionID = "exec-run-agent-failure"
 			handle      = "action:run-agent-failure"
 			sessionID   = "session-run-agent-failure"
 		)
@@ -713,11 +681,10 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 			t.Fatalf("CreateLoopRunForStart() error = %v", err)
 		}
 
-		seedRunAgentCellForTest(t, globalDB, runAgentCellFixture{
+		worker := seedRunAgentCellForTest(t, globalDB, runAgentCellFixture{
 			WorkspaceID:  workspaceID,
 			LoopRunID:    loopRunID,
-			TaskID:       taskID,
-			TaskRunID:    taskRunID,
+			ExecutionID:  executionID,
 			Handle:       handle,
 			Generation:   1,
 			Attempt:      1,
@@ -731,27 +698,13 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		}
 		seedActiveGoalBindingForTest(t, globalDB, loopRunID, workspaceID, handle, 5, sessionID, now)
 
-		leaseOwner := taskpkg.ActorIdentity{Kind: taskpkg.ActorKindDaemon, Ref: "loop-action-runtime"}
-		claim, err := globalDB.ClaimNextRun(ctx, taskpkg.ClaimCriteria{
-			RunID: taskRunID, Scope: taskpkg.ScopeWorkspace, WorkspaceID: workspaceID,
-			RunKind: taskpkg.RunKindWorker, ClaimedBy: &leaseOwner,
-			LeaseDuration: time.Minute, Now: now.Add(time.Second),
-		})
-		if err != nil {
-			t.Fatalf("ClaimNextRun() error = %v", err)
-		}
-		actor := taskpkg.ActorContext{
-			Actor:     leaseOwner,
-			Origin:    taskpkg.Origin{Kind: taskpkg.OriginKindDaemon, Ref: "daemon.loop-action"},
-			Authority: taskpkg.Authority{Read: true, Write: true},
-		}
+		execSvc, fence, actorCtx := claimRunAgentExecutionForTest(ctx, t, globalDB, &worker, now.Add(time.Second))
 		failedAt := now.Add(2 * time.Second)
-		if _, err := globalDB.FailRunLease(ctx, taskpkg.LeaseFailure{
-			Actor: actor, RunID: claim.Run.ID, ClaimToken: claim.ClaimToken,
-			Failure: taskpkg.RunFailure{Error: "provider transport failed"},
-			Now:     failedAt,
-		}); err != nil {
-			t.Fatalf("FailRunLease() error = %v", err)
+		if _, err := execSvc.Fail(ctx, fence, execution.Failure{
+			Error: "provider transport failed",
+			At:    failedAt,
+		}, actorCtx); err != nil {
+			t.Fatalf("Fail() error = %v", err)
 		}
 
 		binding, err := globalDB.GetSessionBindingAttempt(ctx, bindingKey, 5)
@@ -765,26 +718,26 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		nextAttemptAt := now.Add(time.Minute)
 		expectedEpoch := int64(4)
 		failureClass := looppkg.FailureTransport
-		coordinatorClaim := claimCoordinatorRunForTest(
+		coordinatorClaim, _ := claimCoordinatorExecutionForTest(
 			ctx,
 			t,
 			globalDB,
 			created.ID,
-			"run-agent-retry",
 			now.Add(3*time.Second),
 		)
-		if _, err := globalDB.CompleteCoordinatorAndEnqueueNext(
+		if _, err := globalDB.ApplyLoopCoordinatorPlan(
 			ctx,
-			taskpkg.CoordinatorCompletion{
-				RunID: coordinatorClaim.Run.ID, ClaimToken: coordinatorClaim.ClaimToken,
-				Actor: coordinatorActorContextForTest(), Now: now.Add(4 * time.Second),
-				Plan: taskpkg.CoordinatorCompletionPlan{
+			&looppkg.CoordinatorPlanMutation{
+				Fence: claimFenceForTest(coordinatorClaim),
+				Actor: coordinatorActorContextForTest(),
+				At:    now.Add(4 * time.Second),
+				Plan: looppkg.CoordinatorCompletionPlan{
 					Yield: true,
-					Snapshot: taskpkg.GenerationSnapshot{
+					Snapshot: looppkg.GenerationSnapshot{
 						LoopRunID: loopRunID, Generation: 1,
 						Payload: looppkg.GenerationSnapshotPayload{
 							Outputs: []looppkg.GenerationOutput{{
-								Generation: 1, NodeID: "execute", Status: "retrying", TaskRunID: taskRunID,
+								Generation: 1, NodeID: "execute", Status: "retrying", ExecutionID: executionID,
 								Attempt: 1, NextAttemptAt: &nextAttemptAt, Epoch: 5, ExpectedEpoch: &expectedEpoch,
 							}},
 							Attempts: []looppkg.NodeAttempt{{
@@ -799,7 +752,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 			},
 			looppkg.NewStoreFinalizer(),
 		); err != nil {
-			t.Fatalf("CompleteCoordinatorAndEnqueueNext(retry) error = %v", err)
+			t.Fatalf("ApplyLoopCoordinatorPlan(retry) error = %v", err)
 		}
 		binding, err = globalDB.GetSessionBindingAttempt(ctx, bindingKey, 5)
 		if err != nil {
@@ -816,12 +769,12 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 			t.Fatalf("run-agent retry cleanups = %#v, want none", cleanups)
 		}
 
-		finalSnapshot := taskpkg.GenerationSnapshot{
+		finalSnapshot := looppkg.GenerationSnapshot{
 			LoopRunID:  loopRunID,
 			Generation: 1,
 			Payload: looppkg.GenerationSnapshotPayload{
 				Outputs: []looppkg.GenerationOutput{{
-					Generation: 1, NodeID: "execute", Status: "failed", TaskRunID: taskRunID,
+					Generation: 1, NodeID: "execute", Status: "failed", ExecutionID: executionID,
 					Attempt: 1, Epoch: 5,
 				}},
 				Attempts: []looppkg.NodeAttempt{{
@@ -836,31 +789,29 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 			ctx,
 			string(created.ID),
 			"run-agent-final-failure",
-			taskpkg.Origin{Kind: taskpkg.OriginKindDaemon, Ref: "loop"},
+			actor.Origin{Kind: actor.OriginKindDaemon, Ref: "loop"},
 			now.Add(5*time.Second),
 		)
 		if err != nil || !added {
 			t.Fatalf("EnqueueLoopCoordinatorWake(final failure) added = %t, error = %v", added, err)
 		}
-		finalCoordinatorClaim := claimExactLoopTaskRunForTest(
+		finalCoordinatorClaim, _ := claimExactLoopExecutionForTest(
 			ctx,
 			t,
 			globalDB,
 			created,
 			wake.ID,
-			taskpkg.RunKindCoordinator,
 			now.Add(5*time.Second),
 		)
-		if _, err := globalDB.CompleteCoordinatorAndEnqueueNext(
+		if _, err := globalDB.ApplyLoopCoordinatorPlan(
 			ctx,
-			taskpkg.CoordinatorCompletion{
-				RunID:      finalCoordinatorClaim.Run.ID,
-				ClaimToken: finalCoordinatorClaim.ClaimToken,
-				Actor:      coordinatorActorContextForTest(),
-				Now:        now.Add(6 * time.Second),
-				Plan: taskpkg.CoordinatorCompletionPlan{
+			&looppkg.CoordinatorPlanMutation{
+				Fence: claimFenceForTest(finalCoordinatorClaim),
+				Actor: coordinatorActorContextForTest(),
+				At:    now.Add(6 * time.Second),
+				Plan: looppkg.CoordinatorCompletionPlan{
 					Snapshot: finalSnapshot,
-					Terminal: &taskpkg.CoordinatorTerminal{
+					Terminal: &looppkg.CoordinatorTerminal{
 						Status: string(looppkg.StatusFailed),
 						Cause:  "provider transport failed",
 					},
@@ -868,7 +819,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 			},
 			looppkg.NewStoreFinalizer(),
 		); err != nil {
-			t.Fatalf("CompleteCoordinatorAndEnqueueNext(final failure) error = %v", err)
+			t.Fatalf("ApplyLoopCoordinatorPlan(final failure) error = %v", err)
 		}
 		binding, err = globalDB.GetSessionBindingAttempt(ctx, bindingKey, 5)
 		if err != nil {
@@ -891,16 +842,14 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		t.Parallel()
 
 		const (
-			workspaceID      = "ws-run-agent-generation"
-			loopRunID        = "run-agent-generation"
-			staleTaskID      = "task-run-agent-generation-stale"
-			staleTaskRunID   = "taskrun-run-agent-generation-stale"
-			staleHandle      = "action:run-agent-generation-stale"
-			staleSessionID   = "session-run-agent-generation-stale"
-			currentTaskID    = "task-run-agent-generation-current"
-			currentTaskRunID = "taskrun-run-agent-generation-current"
-			currentHandle    = "action:run-agent-generation-current"
-			currentSessionID = "session-run-agent-generation-current"
+			workspaceID        = "ws-run-agent-generation"
+			loopRunID          = "run-agent-generation"
+			staleExecutionID   = "exec-run-agent-generation-stale"
+			staleHandle        = "action:run-agent-generation-stale"
+			staleSessionID     = "session-run-agent-generation-stale"
+			currentExecutionID = "exec-run-agent-generation-current"
+			currentHandle      = "action:run-agent-generation-current"
+			currentSessionID   = "session-run-agent-generation-current"
 		)
 		globalDB := openLoopTestGlobalDB(t, workspaceID)
 		ctx := testutil.Context(t)
@@ -914,8 +863,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		seedRunAgentCellForTest(t, globalDB, runAgentCellFixture{
 			WorkspaceID: workspaceID,
 			LoopRunID:   loopRunID,
-			TaskID:      staleTaskID,
-			TaskRunID:   staleTaskRunID,
+			ExecutionID: staleExecutionID,
 			Handle:      staleHandle,
 			Generation:  2,
 			Attempt:     1,
@@ -924,8 +872,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		seedRunAgentCellForTest(t, globalDB, runAgentCellFixture{
 			WorkspaceID:  workspaceID,
 			LoopRunID:    loopRunID,
-			TaskID:       currentTaskID,
-			TaskRunID:    currentTaskRunID,
+			ExecutionID:  currentExecutionID,
 			Handle:       currentHandle,
 			Generation:   1,
 			Attempt:      1,
@@ -940,34 +887,32 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		)
 
 		endedAt := now.Add(time.Second)
-		coordinatorClaim := claimCoordinatorRunForTest(
+		coordinatorClaim, _ := claimCoordinatorExecutionForTest(
 			ctx,
 			t,
 			globalDB,
 			created.ID,
-			"run-agent-generation",
 			now.Add(2*time.Second),
 		)
-		if _, err := globalDB.CompleteCoordinatorAndEnqueueNext(
+		if _, err := globalDB.ApplyLoopCoordinatorPlan(
 			ctx,
-			taskpkg.CoordinatorCompletion{
-				RunID:      coordinatorClaim.Run.ID,
-				ClaimToken: coordinatorClaim.ClaimToken,
-				Actor:      coordinatorActorContextForTest(),
-				Now:        now.Add(3 * time.Second),
-				Plan: taskpkg.CoordinatorCompletionPlan{
+			&looppkg.CoordinatorPlanMutation{
+				Fence: claimFenceForTest(coordinatorClaim),
+				Actor: coordinatorActorContextForTest(),
+				At:    now.Add(3 * time.Second),
+				Plan: looppkg.CoordinatorCompletionPlan{
 					Yield: true,
-					Snapshot: taskpkg.GenerationSnapshot{
+					Snapshot: looppkg.GenerationSnapshot{
 						LoopRunID:  loopRunID,
 						Generation: 1,
 						Payload: looppkg.GenerationSnapshotPayload{
 							Outputs: []looppkg.GenerationOutput{
 								{
 									Generation: 2, NodeID: "execute", Status: "failed",
-									TaskRunID: staleTaskRunID, Attempt: 1, Epoch: 4,
+									ExecutionID: staleExecutionID, Attempt: 1, Epoch: 4,
 								},
 								{
-									NodeID: "execute", Status: "failed", TaskRunID: currentTaskRunID,
+									NodeID: "execute", Status: "failed", ExecutionID: currentExecutionID,
 									Attempt: 1, Epoch: 4,
 								},
 							},
@@ -983,7 +928,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 			},
 			looppkg.NewStoreFinalizer(),
 		); err != nil {
-			t.Fatalf("CompleteCoordinatorAndEnqueueNext() error = %v", err)
+			t.Fatalf("ApplyLoopCoordinatorPlan() error = %v", err)
 		}
 
 		staleBinding, err := globalDB.GetSessionBindingAttempt(ctx, goal.BindingKey{
@@ -1023,8 +968,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		const (
 			workspaceID = "ws-run-agent-loop-terminal"
 			loopRunID   = "run-agent-loop-terminal"
-			taskID      = "task-run-agent-loop-terminal"
-			taskRunID   = "taskrun-run-agent-loop-terminal"
+			executionID = "exec-run-agent-loop-terminal"
 			handle      = "action:run-agent-loop-terminal"
 			sessionID   = "session-run-agent-loop-terminal"
 		)
@@ -1041,8 +985,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		seedRunAgentCellForTest(t, globalDB, runAgentCellFixture{
 			WorkspaceID: workspaceID,
 			LoopRunID:   loopRunID,
-			TaskID:      taskID,
-			TaskRunID:   taskRunID,
+			ExecutionID: executionID,
 			Handle:      handle,
 			Generation:  1,
 			Attempt:     1,
@@ -1050,29 +993,29 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		})
 		seedActiveGoalBindingForTest(t, globalDB, loopRunID, workspaceID, handle, 5, sessionID, now)
 
-		coordinatorClaim := claimCoordinatorRunForTest(
+		coordinatorClaim, _ := claimCoordinatorExecutionForTest(
 			ctx,
 			t,
 			globalDB,
 			created.ID,
-			"run-agent-loop-terminal",
 			now.Add(time.Second),
 		)
-		if _, err := globalDB.CompleteCoordinatorAndEnqueueNext(
+		if _, err := globalDB.ApplyLoopCoordinatorPlan(
 			ctx,
-			taskpkg.CoordinatorCompletion{
-				RunID: coordinatorClaim.Run.ID, ClaimToken: coordinatorClaim.ClaimToken,
-				Actor: coordinatorActorContextForTest(), Now: now.Add(2 * time.Second),
-				Plan: taskpkg.CoordinatorCompletionPlan{
-					Snapshot: taskpkg.GenerationSnapshot{LoopRunID: loopRunID, Generation: 1},
-					Terminal: &taskpkg.CoordinatorTerminal{
+			&looppkg.CoordinatorPlanMutation{
+				Fence: claimFenceForTest(coordinatorClaim),
+				Actor: coordinatorActorContextForTest(),
+				At:    now.Add(2 * time.Second),
+				Plan: looppkg.CoordinatorCompletionPlan{
+					Snapshot: looppkg.GenerationSnapshot{LoopRunID: loopRunID, Generation: 1},
+					Terminal: &looppkg.CoordinatorTerminal{
 						Status: string(looppkg.StatusFailed), Cause: "terminal worker failure",
 					},
 				},
 			},
 			looppkg.NewStoreFinalizer(),
 		); err != nil {
-			t.Fatalf("CompleteCoordinatorAndEnqueueNext(terminal) error = %v", err)
+			t.Fatalf("ApplyLoopCoordinatorPlan(terminal) error = %v", err)
 		}
 
 		binding, err := globalDB.GetSessionBindingAttempt(ctx, goal.BindingKey{
@@ -1102,8 +1045,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		const (
 			workspaceID = "ws-run-agent-cancel-failed-binding"
 			loopRunID   = "run-agent-cancel-failed-binding"
-			taskID      = "task-run-agent-cancel-failed-binding"
-			taskRunID   = "taskrun-run-agent-cancel-failed-binding"
+			executionID = "exec-run-agent-cancel-failed-binding"
 			handle      = "action:run-agent-cancel-failed-binding"
 			sessionID   = "session-run-agent-cancel-failed-binding"
 		)
@@ -1115,8 +1057,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		seedRunAgentCellForTest(t, globalDB, runAgentCellFixture{
 			WorkspaceID: workspaceID,
 			LoopRunID:   loopRunID,
-			TaskID:      taskID,
-			TaskRunID:   taskRunID,
+			ExecutionID: executionID,
 			Handle:      handle,
 			Generation:  1,
 			Attempt:     1,
@@ -1148,12 +1089,12 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		if !result.Terminal || result.Run.Status != looppkg.StatusCanceled {
 			t.Fatalf("RequestRunCancellation() = %#v, want terminal canceled run", result)
 		}
-		storedRun, err := globalDB.GetTaskRun(ctx, taskRunID)
+		storedRun, err := globalDB.GetExecution(ctx, executionID)
 		if err != nil {
-			t.Fatalf("GetTaskRun() error = %v", err)
+			t.Fatalf("GetExecution() error = %v", err)
 		}
-		if storedRun.Status != taskpkg.TaskRunStatusCanceled {
-			t.Fatalf("task run status = %q, want %q", storedRun.Status, taskpkg.TaskRunStatusCanceled)
+		if storedRun.Status != execution.StatusCanceled {
+			t.Fatalf("execution status = %q, want %q", storedRun.Status, execution.StatusCanceled)
 		}
 		binding, err := globalDB.GetSessionBindingAttempt(ctx, key, 1)
 		if err != nil {
@@ -1171,8 +1112,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		const (
 			workspaceID = "ws-run-agent-lane-cancel"
 			loopRunID   = "run-agent-lane-cancel"
-			taskID      = "task-run-agent-lane-cancel"
-			taskRunID   = "taskrun-run-agent-lane-cancel"
+			executionID = "exec-run-agent-lane-cancel"
 			handle      = "action:run-agent-lane-cancel"
 			sessionID   = "session-run-agent-lane-cancel"
 		)
@@ -1200,8 +1140,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		seedRunAgentCellForTest(t, globalDB, runAgentCellFixture{
 			WorkspaceID:  workspaceID,
 			LoopRunID:    loopRunID,
-			TaskID:       taskID,
-			TaskRunID:    taskRunID,
+			ExecutionID:  executionID,
 			Handle:       handle,
 			Generation:   1,
 			Attempt:      1,
@@ -1273,8 +1212,8 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 			if _, err := globalDB.db.ExecContext(
 				ctx,
 				`INSERT INTO loop_generation_outputs (
-				loop_run_id, generation, node_id, item_index, status, task_run_id, epoch
-			 ) VALUES (?, 1, 'execute', 0, 'enqueued', 'taskrun-action-live', 4)`,
+				loop_run_id, generation, node_id, item_index, status, execution_id, epoch
+			 ) VALUES (?, 1, 'execute', 0, 'enqueued', 'exec-action-live', 4)`,
 				"run-action-binding",
 			); err != nil {
 				t.Fatalf("insert action cell error = %v", err)
@@ -1318,7 +1257,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 			liveKey := prepare("main", "session-action-live")
 			live, stopped, err := globalDB.FinalizeSessionBindingCreation(ctx, goal.ActivateBindingRequest{
 				Key: liveKey, CellFence: &goal.BindingCellFence{
-					Key: cellKey, Epoch: 4, TaskRunID: "taskrun-action-live",
+					Key: cellKey, Epoch: 4, ExecutionID: "exec-action-live",
 				},
 				ExpectedBindingEpoch: 1,
 				ActivatedAt:          now.Add(time.Second),
@@ -1330,7 +1269,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 			staleKey := prepare("stale", "session-action-stale")
 			_, _, err = globalDB.FinalizeSessionBindingCreation(ctx, goal.ActivateBindingRequest{
 				Key: staleKey, CellFence: &goal.BindingCellFence{
-					Key: cellKey, Epoch: 3, TaskRunID: "taskrun-action-live",
+					Key: cellKey, Epoch: 3, ExecutionID: "exec-action-live",
 				},
 				ExpectedBindingEpoch: 1,
 				ActivatedAt:          now.Add(2 * time.Second),
@@ -1361,8 +1300,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		const (
 			workspaceID = "ws-run-agent-reviewed"
 			loopRunID   = "run-agent-reviewed"
-			taskID      = "task-run-agent-reviewed"
-			taskRunID   = "taskrun-run-agent-reviewed"
+			executionID = "exec-run-agent-reviewed"
 			handle      = "action:run-agent-reviewed"
 		)
 		globalDB := openLoopTestGlobalDB(t, workspaceID)
@@ -1379,15 +1317,15 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 			t.Fatalf("insert run-agent generation error = %v", err)
 		}
 		// Opening a review (epoch 1) and admitting its approval (epoch 2) precede the first dispatch.
-		seedRunAgentCellForTest(t, globalDB, runAgentCellFixture{
-			WorkspaceID: workspaceID, LoopRunID: loopRunID, TaskID: taskID, TaskRunID: taskRunID,
+		worker := seedRunAgentCellForTest(t, globalDB, runAgentCellFixture{
+			WorkspaceID: workspaceID, LoopRunID: loopRunID, ExecutionID: executionID,
 			Handle: handle, Generation: 1, Attempt: 1, Epoch: 2, InsertOutput: true,
 		})
 		cellKey := goal.TurnKey{WorkspaceID: workspaceID, LoopRunID: loopRunID, Generation: 1, NodeID: "execute"}
 		request := goal.AllocateBindingAttemptRequest{
 			Key:                goal.BindingKey{WorkspaceID: workspaceID, LoopRunID: loopRunID, Handle: handle},
 			CheckpointKey:      cellKey,
-			CellFence:          &goal.BindingCellFence{Key: cellKey, Epoch: 2, TaskRunID: taskRunID},
+			CellFence:          &goal.BindingCellFence{Key: cellKey, Epoch: 2, ExecutionID: executionID},
 			TargetBindingEpoch: 3,
 			IdentityHandle:     "default",
 			CreationProfile: store.SessionCreationProfile{
@@ -1404,7 +1342,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 			t.Fatalf("AllocateSessionBindingAttempt(epoch detached from cell) error = %v, want validation", err)
 		}
 		stale := request
-		stale.CellFence = &goal.BindingCellFence{Key: cellKey, Epoch: 1, TaskRunID: taskRunID}
+		stale.CellFence = &goal.BindingCellFence{Key: cellKey, Epoch: 1, ExecutionID: executionID}
 		stale.TargetBindingEpoch = 2
 		_, err := globalDB.AllocateSessionBindingAttempt(ctx, &stale)
 		requireGoalReasonCode(t, err, looppkg.ReasonCodeGoalControlStale)
@@ -1440,26 +1378,12 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 			t.Fatalf("FinalizeSessionBindingCreation(reviewed cell) = %#v/%t, %v", activated, stopped, err)
 		}
 
-		leaseOwner := taskpkg.ActorIdentity{Kind: taskpkg.ActorKindDaemon, Ref: "loop-action-runtime"}
-		claim, err := globalDB.ClaimNextRun(ctx, taskpkg.ClaimCriteria{
-			RunID: taskRunID, Scope: taskpkg.ScopeWorkspace, WorkspaceID: workspaceID,
-			RunKind: taskpkg.RunKindWorker, ClaimedBy: &leaseOwner,
-			LeaseDuration: time.Minute, Now: now.Add(4 * time.Second),
-		})
-		if err != nil {
-			t.Fatalf("ClaimNextRun() error = %v", err)
-		}
-		if _, err := globalDB.CompleteRunLease(ctx, taskpkg.LeaseCompletion{
-			Actor: taskpkg.ActorContext{
-				Actor:     leaseOwner,
-				Origin:    taskpkg.Origin{Kind: taskpkg.OriginKindDaemon, Ref: "daemon.loop-action"},
-				Authority: taskpkg.Authority{Read: true, Write: true},
-			},
-			RunID: claim.Run.ID, ClaimToken: claim.ClaimToken,
-			Result: taskpkg.RunResult{Value: json.RawMessage(`{"summary":"done"}`)},
-			Now:    now.Add(5 * time.Second),
-		}); err != nil {
-			t.Fatalf("CompleteRunLease() error = %v", err)
+		execSvc, fence, actorCtx := claimRunAgentExecutionForTest(ctx, t, globalDB, &worker, now.Add(4*time.Second))
+		if _, err := execSvc.Complete(ctx, fence, execution.Completion{
+			Result: json.RawMessage(`{"summary":"done"}`),
+			At:     now.Add(5 * time.Second),
+		}, actorCtx); err != nil {
+			t.Fatalf("Complete() error = %v", err)
 		}
 		closed, err := globalDB.GetSessionBindingAttempt(ctx, request.Key, 3)
 		if err != nil {
@@ -1480,15 +1404,15 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 		// A retry after a pause re-dispatches the cell several epochs later.
 		if _, err := globalDB.db.ExecContext(
 			ctx,
-			`UPDATE loop_generation_outputs SET status = 'enqueued', epoch = 5, task_run_id = ?
+			`UPDATE loop_generation_outputs SET status = 'enqueued', epoch = 5, execution_id = ?
 			 WHERE loop_run_id = ? AND node_id = 'execute'`,
-			taskRunID+"-retry",
+			executionID+"-retry",
 			loopRunID,
 		); err != nil {
 			t.Fatalf("advance reviewed run-agent cell error = %v", err)
 		}
 		retry := request
-		retry.CellFence = &goal.BindingCellFence{Key: cellKey, Epoch: 5, TaskRunID: taskRunID + "-retry"}
+		retry.CellFence = &goal.BindingCellFence{Key: cellKey, Epoch: 5, ExecutionID: executionID + "-retry"}
 		retry.TargetBindingEpoch = 6
 		retry.CreatedAt = now.Add(6 * time.Second)
 		successor, err := globalDB.AllocateSessionBindingAttempt(ctx, &retry)
@@ -1748,7 +1672,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 			}
 			if _, err := globalDB.CreateCheckpoint(ctx, goal.CreateCheckpointRequest{Checkpoint: goal.Checkpoint{
 				Key: checkpointKey, ControlEpoch: 1, Phase: "idle", Status: "active", TurnLimit: 3,
-				TaskRunID: "task-goal-binding-retry", ContextState: "unknown",
+				ExecutionID: "exec-goal-binding-retry", ContextState: "unknown",
 				ContextNudgeRatio: 0.8, UpdatedAt: now,
 			}}); err != nil {
 				t.Fatalf("CreateCheckpoint() error = %v", err)
@@ -1783,7 +1707,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 			}
 			request := goal.AdvanceBindingCreationFailureRequest{
 				Key: key, CheckpointKey: checkpointKey, ExpectedControlEpoch: 1,
-				ExpectedCheckpointPhase: "idle", ExpectedTaskRunID: "task-goal-binding-retry",
+				ExpectedCheckpointPhase: "idle", ExpectedExecutionID: "exec-goal-binding-retry",
 				ExpectedCheckpointBindingEpoch: 1,
 				ExpectedCheckpointSessionID:    prepared.SessionID,
 				ExpectedCheckpointHandle:       key.Handle,
@@ -1825,7 +1749,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 				t.Fatal("AdvanceBindingCreationFailure(conflicting successor) error = nil")
 			}
 			staleOwner := request
-			staleOwner.ExpectedTaskRunID = "task-goal-binding-stale"
+			staleOwner.ExpectedExecutionID = "exec-goal-binding-stale"
 			if err := globalDB.AdvanceBindingCreationFailure(ctx, staleOwner); err == nil {
 				t.Fatal("AdvanceBindingCreationFailure(stale checkpoint owner) error = nil")
 			}
@@ -2180,7 +2104,7 @@ func TestGoalSessionBindingLifecycleIntegration(t *testing.T) {
 			Status:                     "active",
 			TurnsUsed:                  1,
 			TurnLimit:                  3,
-			TaskRunID:                  "goal-reseed-segment-2",
+			ExecutionID:                "goal-reseed-segment-2",
 			SessionID:                  originSessionID,
 			BindingHandle:              bindingKey.Handle,
 			BindingEpoch:               1,
@@ -2392,16 +2316,16 @@ func seedOriginBindingOwnerForTest(
 		Generation:  generation,
 		NodeID:      "origin-adoption",
 	}
-	taskRunID := "task-origin-adoption-" + string(key.LoopRunID) + "-" + strconv.Itoa(generation)
+	executionID := "exec-origin-adoption-" + string(key.LoopRunID) + "-" + strconv.Itoa(generation)
 	if _, err := globalDB.CreateCheckpoint(ctx, goal.CreateCheckpointRequest{Checkpoint: goal.Checkpoint{
 		Key: checkpointKey, ControlEpoch: 1, Phase: "idle", Status: "active", TurnLimit: 3,
-		TaskRunID: taskRunID, ContextState: "unknown", ContextNudgeRatio: 0.8, UpdatedAt: at,
+		ExecutionID: executionID, ContextState: "unknown", ContextNudgeRatio: 0.8, UpdatedAt: at,
 	}}); err != nil {
 		t.Fatalf("CreateCheckpoint(origin adoption) error = %v", err)
 	}
 	return goal.GetOrCreateBindingRequest{
 		Key: key, CheckpointKey: checkpointKey, ExpectedControlEpoch: 1,
-		ExpectedCheckpointPhase: "idle", ExpectedTaskRunID: taskRunID,
+		ExpectedCheckpointPhase: "idle", ExpectedExecutionID: executionID,
 		BindingAttemptID: attemptID, SessionID: sessionID,
 		CreationProfileRef: identity.CreationProfileRef,
 		PolicySpecDigest:   identity.PolicySpecDigest, CreationDigest: identity.CreationDigest,
@@ -2425,8 +2349,7 @@ func goalSessionInfoForTest(id string, workspaceID string, now time.Time) store.
 type runAgentCellFixture struct {
 	WorkspaceID  string
 	LoopRunID    string
-	TaskID       string
-	TaskRunID    string
+	ExecutionID  string
 	Handle       string
 	Generation   int
 	Attempt      int
@@ -2438,15 +2361,10 @@ func seedRunAgentCellForTest(
 	t *testing.T,
 	globalDB *GlobalDB,
 	fixture runAgentCellFixture,
-) taskpkg.Run {
+) execution.Execution {
 	t.Helper()
 
 	ctx := testutil.Context(t)
-	taskRecord := workspaceTaskRecordForTest(fixture.TaskID, fixture.WorkspaceID)
-	taskRecord.Status = taskpkg.TaskStatusReady
-	if err := globalDB.CreateTask(ctx, taskRecord); err != nil {
-		t.Fatalf("CreateTask() error = %v", err)
-	}
 	metadata, err := json.Marshal(map[string]any{
 		"generation":     fixture.Generation,
 		"node_id":        "execute",
@@ -2459,30 +2377,76 @@ func seedRunAgentCellForTest(
 	if err != nil {
 		t.Fatalf("json.Marshal(run-agent metadata) error = %v", err)
 	}
-	run := taskRunForTest(fixture.TaskRunID, fixture.TaskID)
-	run.RunKind = taskpkg.RunKindWorker
-	run.LoopRunID = fixture.LoopRunID
-	run.Metadata = metadata
-	if err := globalDB.CreateTaskRun(ctx, run); err != nil {
-		t.Fatalf("CreateTaskRun() error = %v", err)
+	gen := int64(fixture.Generation)
+	itemIdx := int64(0)
+	nodeID := "execute"
+	seedLoopExecutionForTest(ctx, t, globalDB, &execution.Execution{
+		ID:          fixture.ExecutionID,
+		ProfileID:   store.DefaultProfileID,
+		WorkspaceID: fixture.WorkspaceID,
+		LoopRunID:   fixture.LoopRunID,
+		Kind:        execution.KindWorker,
+		Generation:  &gen,
+		NodeID:      &nodeID,
+		ItemIndex:   &itemIdx,
+		Attempt:     int64(fixture.Attempt),
+		CellEpoch:   fixture.Epoch,
+		Status:      execution.StatusQueued,
+		Metadata:    metadata,
+	})
+	exec, err := globalDB.GetExecution(ctx, fixture.ExecutionID)
+	if err != nil {
+		t.Fatalf("GetExecution(%s) error = %v", fixture.ExecutionID, err)
 	}
 	if !fixture.InsertOutput {
-		return run
+		return exec
 	}
 	if _, err := globalDB.db.ExecContext(
 		ctx,
 		`INSERT INTO loop_generation_outputs (
-			loop_run_id, generation, node_id, item_index, status, task_run_id, attempt, epoch
+			loop_run_id, generation, node_id, item_index, status, execution_id, attempt, epoch
 		 ) VALUES (?, ?, 'execute', 0, 'enqueued', ?, ?, ?)`,
 		fixture.LoopRunID,
 		fixture.Generation,
-		fixture.TaskRunID,
+		fixture.ExecutionID,
 		fixture.Attempt,
 		fixture.Epoch,
 	); err != nil {
 		t.Fatalf("insert run-agent cell error = %v", err)
 	}
-	return run
+	return exec
+}
+
+func claimRunAgentExecutionForTest(
+	ctx context.Context,
+	t *testing.T,
+	globalDB *GlobalDB,
+	worker *execution.Execution,
+	now time.Time,
+) (*execution.Service, execution.Fence, actor.Context) {
+	t.Helper()
+
+	actorCtx := actor.Context{
+		Actor:     actor.Identity{Kind: actor.KindDaemon, Ref: "loop-action-runtime"},
+		Origin:    actor.Origin{Kind: actor.OriginKindDaemon, Ref: "daemon.loop-action"},
+		Authority: actor.Authority{Read: true, Write: true},
+	}
+	execSvc := newExecutionServiceForTest(t, globalDB, func() time.Time { return now })
+	claim, err := execSvc.Claim(ctx, execution.ClaimRequest{
+		Key:           worker.Key(),
+		CellEpoch:     worker.CellEpoch,
+		LeaseDuration: time.Minute,
+		At:            now,
+	}, actorCtx)
+	if err != nil {
+		t.Fatalf("Claim(%s) error = %v", worker.ID, err)
+	}
+	fence := execution.Fence{
+		Key:        claim.Lease.Key,
+		ClaimToken: claim.ClaimToken,
+		CellEpoch:  claim.Lease.CellEpoch,
+	}
+	return execSvc, fence, actorCtx
 }
 
 func seedActiveGoalBindingForTest(

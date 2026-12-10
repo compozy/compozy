@@ -16,8 +16,6 @@ var _ looppkg.NodePauseStore = (*LoopRepo)(nil)
 
 const (
 	loopNextAttemptAtColumn = "next_attempt_at"
-	loopPendingSQLLiteral   = "'pending'"
-	sqlNullLiteral          = "NULL"
 )
 
 // PauseNode parks one authored node and fences every schedule it supersedes.
@@ -32,7 +30,7 @@ func (g *LoopRepo) PauseNode(
 		return looppkg.NodePauseResult{}, err
 	}
 	var result looppkg.NodePauseResult
-	err := g.withTaskImmediateTransaction(ctx, "pause Loop node", func(exec taskSQLExecutor) error {
+	err := g.withImmediateTransaction(ctx, "pause Loop node", func(exec globalSQLExecutor) error {
 		return g.pauseNodeWithExecutor(ctx, exec, mutation, &result)
 	})
 	if err != nil {
@@ -43,7 +41,7 @@ func (g *LoopRepo) PauseNode(
 
 func (g *LoopRepo) pauseNodeWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.NodePauseMutation,
 	result *looppkg.NodePauseResult,
 ) error {
@@ -106,7 +104,7 @@ func (g *LoopRepo) pauseNodeWithExecutor(
 
 func (g *LoopRepo) collectPauseCancellationSessions(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.NodePauseMutation,
 	result *looppkg.NodePauseResult,
 ) error {
@@ -138,67 +136,8 @@ func (g *LoopRepo) ResumeNode(
 		return looppkg.NodeResumeResult{}, err
 	}
 	var result looppkg.NodeResumeResult
-	err := g.withTaskImmediateTransaction(ctx, "resume Loop node", func(exec taskSQLExecutor) error {
-		run, err := nodePauseRun(ctx, exec, mutation.WorkspaceID, mutation.RunID)
-		if err != nil {
-			return err
-		}
-		if mutation.ItemIndex != nil {
-			return g.resumeNodeLane(ctx, exec, run, mutation, &result)
-		}
-		control, found, err := loadNodePauseControl(
-			ctx, exec, mutation.WorkspaceID, mutation.RunID, mutation.NodeID,
-		)
-		if err != nil {
-			return err
-		}
-		if mutation.ExpectedRevision != nil && (!found || control.Revision != *mutation.ExpectedRevision) {
-			actualState := nodeLifecycleActualState(control, found)
-			return loopLifecycleReasonError(
-				looppkg.ReasonCodeAlreadyDecided,
-				fmt.Errorf("%w: node %q revision changed", looppkg.ErrTransitionConflict, mutation.NodeID),
-				actualState,
-				nodeLifecycleAllowedTransitions(actualState),
-				nodeLifecycleWinner(control),
-			)
-		}
-		if !found || !control.Paused {
-			actualState := nodeLifecycleActualState(control, found)
-			return loopLifecycleReasonError(
-				looppkg.ReasonCodeNodeNotPaused,
-				fmt.Errorf("%w: node %q is not paused", looppkg.ErrInvalidTransition, mutation.NodeID),
-				actualState,
-				nodeLifecycleAllowedTransitions(actualState),
-				nodeLifecycleWinner(control),
-			)
-		}
-		if err := releaseNodePause(ctx, exec, mutation, control); err != nil {
-			return err
-		}
-		if err := restorePausedNodeCells(ctx, exec, mutation, control); err != nil {
-			return err
-		}
-		parkedFor := nodePauseDuration(control, mutation.RequestedAt)
-		if err := shiftLoopWallClockIfUnparked(ctx, exec, mutation.RunID, parkedFor); err != nil {
-			return err
-		}
-		nextRevision := control.Revision + 1
-		if err := appendLoopRunEventWithExecutor(ctx, exec, run.ID, run.WorkspaceID, loopRunEventNodeResumed,
-			nodeResumeEventPayload(mutation, nextRevision), mutation.RequestedAt); err != nil {
-			return err
-		}
-		coordinator, _, err := g.reserveLoopCoordinatorRunWithExecutor(
-			ctx, exec, run, mutation.Actor.Origin, mutation.RequestedAt, "",
-			fmt.Sprintf("loop.node.resume.%s.%s.%d", mutation.RunID, mutation.NodeID, nextRevision),
-		)
-		if err != nil {
-			return err
-		}
-		control.Paused = false
-		control.Revision = nextRevision
-		control.UpdatedAt = mutation.RequestedAt.UTC()
-		result = looppkg.NodeResumeResult{Control: control, Coordinator: &coordinator, Applied: true}
-		return nil
+	err := g.withImmediateTransaction(ctx, "resume Loop node", func(exec globalSQLExecutor) error {
+		return g.resumeNodeWithExecutor(ctx, exec, mutation, &result)
 	})
 	if err != nil {
 		return looppkg.NodeResumeResult{}, err
@@ -206,9 +145,98 @@ func (g *LoopRepo) ResumeNode(
 	return result, nil
 }
 
+func (g *LoopRepo) resumeNodeWithExecutor(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	mutation looppkg.NodeResumeMutation,
+	result *looppkg.NodeResumeResult,
+) error {
+	run, err := nodePauseRun(ctx, exec, mutation.WorkspaceID, mutation.RunID)
+	if err != nil {
+		return err
+	}
+	if mutation.ItemIndex != nil {
+		return g.resumeNodeLane(ctx, exec, run, mutation, result)
+	}
+	control, found, err := loadNodePauseControl(
+		ctx, exec, mutation.WorkspaceID, mutation.RunID, mutation.NodeID,
+	)
+	if err != nil {
+		return err
+	}
+	if err := validateNodeResumeControl(control, found, mutation); err != nil {
+		return err
+	}
+	if err := releaseNodePause(ctx, exec, mutation, control); err != nil {
+		return err
+	}
+	if err := restorePausedNodeCells(ctx, exec, run, mutation, control); err != nil {
+		return err
+	}
+	if err := shiftLoopWallClockIfUnparked(
+		ctx, exec, mutation.RunID, nodePauseDuration(control, mutation.RequestedAt),
+	); err != nil {
+		return err
+	}
+	nextRevision := control.Revision + 1
+	if err := appendLoopRunEventWithExecutor(ctx, exec, run.ID, run.WorkspaceID, loopRunEventNodeResumed,
+		nodeResumeEventPayload(mutation, nextRevision), mutation.RequestedAt); err != nil {
+		return err
+	}
+	coordinator, err := g.reserveOrReuseOpenLoopCoordinatorExecutionWithExecutor(
+		ctx, exec, run, mutation.Actor.Origin, mutation.RequestedAt,
+		fmt.Sprintf("loop.node.resume.%s.%s.%d", mutation.RunID, mutation.NodeID, nextRevision),
+	)
+	if err != nil {
+		return err
+	}
+	workers, err := listResumedNodeWorkerExecutions(ctx, exec, run.ID, mutation.NodeID, nil, nil)
+	if err != nil {
+		return err
+	}
+	control.Paused = false
+	control.Revision = nextRevision
+	control.UpdatedAt = mutation.RequestedAt.UTC()
+	*result = looppkg.NodeResumeResult{
+		Control:     control,
+		Coordinator: &coordinator,
+		Workers:     workers,
+		Applied:     true,
+	}
+	return nil
+}
+
+func validateNodeResumeControl(
+	control looppkg.NodeControl,
+	found bool,
+	mutation looppkg.NodeResumeMutation,
+) error {
+	if mutation.ExpectedRevision != nil && (!found || control.Revision != *mutation.ExpectedRevision) {
+		actualState := nodeLifecycleActualState(control, found)
+		return loopLifecycleReasonError(
+			looppkg.ReasonCodeAlreadyDecided,
+			fmt.Errorf("%w: node %q revision changed", looppkg.ErrTransitionConflict, mutation.NodeID),
+			actualState,
+			nodeLifecycleAllowedTransitions(actualState),
+			nodeLifecycleWinner(control),
+		)
+	}
+	if !found || !control.Paused {
+		actualState := nodeLifecycleActualState(control, found)
+		return loopLifecycleReasonError(
+			looppkg.ReasonCodeNodeNotPaused,
+			fmt.Errorf("%w: node %q is not paused", looppkg.ErrInvalidTransition, mutation.NodeID),
+			actualState,
+			nodeLifecycleAllowedTransitions(actualState),
+			nodeLifecycleWinner(control),
+		)
+	}
+	return nil
+}
+
 func nodePauseRun(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	workspaceID looppkg.WorkspaceID,
 	runID looppkg.RunID,
 ) (looppkg.Run, error) {
@@ -233,7 +261,7 @@ func nodePauseRun(
 
 func loadNodePauseControl(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	workspaceID looppkg.WorkspaceID,
 	runID looppkg.RunID,
 	nodeID looppkg.NodeID,
@@ -257,7 +285,7 @@ func loadNodePauseControl(
 
 func writeNodePauseControl(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.NodePauseMutation,
 	found bool,
 	currentRevision int64,
@@ -287,7 +315,7 @@ func writeNodePauseControl(
 	return requireSinglePauseMutation(result, mutation.NodeID)
 }
 
-func parkNodeSchedules(ctx context.Context, exec taskSQLExecutor, mutation looppkg.NodePauseMutation) error {
+func parkNodeSchedules(ctx context.Context, exec globalSQLExecutor, mutation looppkg.NodePauseMutation) error {
 	statuses := "'pending','enqueued','retrying'"
 	if mutation.Mode == looppkg.NodePauseCancel {
 		statuses += ",'running','control_pending','awaiting_goal'"
@@ -303,7 +331,7 @@ func parkNodeSchedules(ctx context.Context, exec taskSQLExecutor, mutation loopp
 
 func releaseNodePause(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	mutation looppkg.NodeResumeMutation,
 	control looppkg.NodeControl,
 ) error {
@@ -318,7 +346,8 @@ func releaseNodePause(
 
 func restorePausedNodeCells(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
+	run looppkg.Run,
 	mutation looppkg.NodeResumeMutation,
 	control looppkg.NodeControl,
 ) error {
@@ -328,33 +357,7 @@ func restorePausedNodeCells(
 	); err != nil {
 		return err
 	}
-	statusExpression := "CASE WHEN next_attempt_at IS NOT NULL AND next_attempt_at > ? THEN 'retrying' ELSE 'pending' END"
-	attemptExpression := watchEventsPayloadAttemptKey
-	nextAttemptExpression := loopNextAttemptAtColumn
-	if mutation.Mode == looppkg.NodeResumeImmediate {
-		statusExpression = loopPendingSQLLiteral
-		nextAttemptExpression = sqlNullLiteral
-	}
-	if mutation.Mode == looppkg.NodeResumeResetAttempts {
-		statusExpression = loopPendingSQLLiteral
-		attemptExpression = "1"
-		nextAttemptExpression = sqlNullLiteral
-	}
-	args := make([]any, 0, 5)
-	if mutation.Mode == looppkg.NodeResumePlain {
-		args = append(args, mutation.RequestedAt.UTC(), mutation.RequestedAt.UTC())
-	}
-	args = append(args, mutation.RunID, mutation.RunID, mutation.NodeID)
-	_, err := exec.ExecContext(ctx, `UPDATE loop_generation_outputs SET status = `+statusExpression+`,
-		attempt = `+attemptExpression+`, next_attempt_at = `+nextAttemptExpression+`, task_run_id = NULL,
-		output_ref = CASE WHEN `+statusExpression+` = 'pending' THEN NULL ELSE output_ref END,
-		epoch = epoch + 1 WHERE loop_run_id = ?
-		AND generation = (SELECT generation FROM loop_runs WHERE id = ?)
-		AND node_id = ? AND status = 'paused'`, args...)
-	if err != nil {
-		return fmt.Errorf("store: restore paused Loop node cells: %w", err)
-	}
-	return nil
+	return restorePausedNodeCellRows(ctx, exec, mutation.RunID, run.Generation, mutation, nil)
 }
 
 func nodePauseDuration(control looppkg.NodeControl, resumedAt time.Time) time.Duration {
@@ -368,6 +371,8 @@ func nodePauseDuration(control looppkg.NodeControl, resumedAt time.Time) time.Du
 	return duration
 }
 
+const loopRunEventPayloadKeyRevision = "revision"
+
 func nodePauseEventPayload(m looppkg.NodePauseMutation, revision int64) map[string]any {
 	payload := map[string]any{
 		loopRunEventPayloadKeyNodeID:    m.NodeID,
@@ -376,7 +381,7 @@ func nodePauseEventPayload(m looppkg.NodePauseMutation, revision int64) map[stri
 		loopRunEventPayloadKeyReason:    diagnostics.RedactAndBound(m.Reason, 1024),
 		loopRunEventPayloadKeyMode:      m.Mode,
 		"rule_id":                       strings.TrimSpace(m.RuleID),
-		"revision":                      revision,
+		loopRunEventPayloadKeyRevision:  revision,
 	}
 	if m.ItemIndex != nil {
 		payload[loopRunEventPayloadKeyItemIndex] = *m.ItemIndex
@@ -386,8 +391,11 @@ func nodePauseEventPayload(m looppkg.NodePauseMutation, revision int64) map[stri
 
 func nodeResumeEventPayload(m looppkg.NodeResumeMutation, revision int64) map[string]any {
 	payload := map[string]any{
-		loopRunEventPayloadKeyNodeID: m.NodeID, loopRunEventPayloadKeyActorKind: m.Actor.Actor.Kind,
-		loopRunEventPayloadKeyActorID: m.Actor.Actor.Ref, loopRunEventPayloadKeyMode: m.Mode, "revision": revision,
+		loopRunEventPayloadKeyNodeID:    m.NodeID,
+		loopRunEventPayloadKeyActorKind: m.Actor.Actor.Kind,
+		loopRunEventPayloadKeyActorID:   m.Actor.Actor.Ref,
+		loopRunEventPayloadKeyMode:      m.Mode,
+		loopRunEventPayloadKeyRevision:  revision,
 	}
 	if m.ItemIndex != nil {
 		payload[loopRunEventPayloadKeyItemIndex] = *m.ItemIndex

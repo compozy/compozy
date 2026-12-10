@@ -7,14 +7,13 @@ import (
 
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/gate"
-	"github.com/compozy/compozy/internal/task"
 )
 
 // definitionOfDoneGateID is reserved by the linter for the synthetic contract gate.
 const definitionOfDoneGateID = "contract"
 
 type definitionOfDoneEvaluation struct {
-	terminal *task.CoordinatorTerminal
+	terminal *CoordinatorTerminal
 	gate     *definitionOfDoneGateEvaluation
 }
 
@@ -40,7 +39,7 @@ func evaluateDefinitionOfDone(
 	history GenerationHistory,
 	clock func() time.Time,
 ) (definitionOfDoneEvaluation, error) {
-	terminal := &task.CoordinatorTerminal{
+	terminal := &CoordinatorTerminal{
 		Status: string(StatusDone),
 		Cause:  string(TransitionCauseContract),
 	}
@@ -142,8 +141,8 @@ func runtimeDefinitionOfDoneGate(
 }
 
 func approvedDefinitionOfDoneTerminal(
-	terminal *task.CoordinatorTerminal,
-) (*task.CoordinatorTerminal, error) {
+	terminal *CoordinatorTerminal,
+) (*CoordinatorTerminal, error) {
 	ref, err := gateApprovedOutputRef()
 	if err != nil {
 		return nil, err
@@ -153,9 +152,9 @@ func approvedDefinitionOfDoneTerminal(
 }
 
 func terminalFromDefinitionOfDoneVerdict(
-	terminal *task.CoordinatorTerminal,
+	terminal *CoordinatorTerminal,
 	verdict gate.Verdict,
-) (*task.CoordinatorTerminal, error) {
+) (*CoordinatorTerminal, error) {
 	ref, err := gateVerdictOutputRef(verdict)
 	if err != nil {
 		return nil, err

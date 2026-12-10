@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 var _ session.GoalSessionStopHandler = (*daemonLoopAPIService)(nil)
@@ -38,9 +38,9 @@ func (s *daemonLoopAPIService) controlStoppedSessionGoals(ctx context.Context, i
 	if err != nil {
 		return err
 	}
-	actor := taskpkg.ActorContext{
-		Actor:  taskpkg.ActorIdentity{Kind: taskpkg.ActorKindDaemon, Ref: "session-goal-lifecycle"},
-		Origin: taskpkg.Origin{Kind: taskpkg.OriginKindDaemon, Ref: "session-goal-lifecycle"},
+	actor, err := actorpkg.DeriveDaemonContext("session-goal-lifecycle", "session-goal-lifecycle")
+	if err != nil {
+		return err
 	}
 	var errs []error
 	for _, row := range rows {

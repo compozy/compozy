@@ -82,8 +82,15 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/paths/~1api~1settings~1automation", []string{"inherited_timezone", "timezone_inherited"}},
 	{"#/components/schemas/SettingsAutomationRuntimePayload", []string{"inherited_timezone"}},
 	{"#/components/schemas/SettingsAutomationConfigPayload", []string{"timezone_inherited"}},
+	// #2192: source replacement and profile provider detail are optional additions.
+	{"#/components/schemas/ContinueSessionRequest", []string{"replace_source"}},
+	{"#/components/schemas/SessionDerivationPayload", []string{"replace_source"}},
+	{"#/components/schemas/SessionPayload", []string{"replaced_by_session_id", "supports_source_replacement"}},
+	{"#/components/schemas/WorkspaceDetailPayload", []string{"profile_providers", "profile_providers_unavailable"}},
 	// Session catalog stream notifications carry the permission request they announce.
 	{"#/paths/~1api~1sessions~1catalog-stream", []string{"action", "kind", "resource"}},
+	// #2141: the attention bell can carry the repair target of an ended MCP OAuth grant.
+	{"#/components/schemas/AttentionNotificationPayload", []string{"mcp_auth"}},
 }
 
 // addAlwaysOnHardeningSchemas copies exactly the approved fields from the current document into
@@ -118,8 +125,27 @@ func addAlwaysOnHardeningSchemas(t *testing.T, baseline map[string]any) {
 		components:    components,
 		seen:          map[string]bool{},
 	}
+	addMCPAuthGrantRejectedStreamSchema(t, baseline, walker)
 	walker.copy(baseline["paths"], current["paths"], "#/paths")
 	walker.copy(baseline["components"].(map[string]any)["schemas"], components, "#/components/schemas")
+}
+
+// Add the #2141 event before the walker pairs the stream alternatives by index.
+func addMCPAuthGrantRejectedStreamSchema(t *testing.T, baseline map[string]any, walker approvedAdditionWalker) {
+	t.Helper()
+	const name = "MCPAuthGrantRejectedEventPayload"
+	if walker.components[name] == nil {
+		t.Fatal("approved MCP OAuth grant rejection: current component is missing")
+	}
+	ref := map[string]any{"$ref": "#/components/schemas/" + name}
+	walker.carryComponents(ref)
+	schema := baseline
+	for _, key := range []string{
+		"paths", "/api/sessions/catalog-stream", "get", "responses", "200", "content", specContentTypeEventStream, "schema",
+	} {
+		schema = schema[key].(map[string]any)
+	}
+	schema["oneOf"] = append(schema["oneOf"].([]any), ref)
 }
 
 func approvedAdditionKeys(pointer string) map[string]bool {

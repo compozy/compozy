@@ -8,8 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
-	taskpkg "github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 // ListDueLoopRetries returns one stable page of live, unparked retry schedules.
@@ -114,48 +115,48 @@ func scanDueLoopRetryRows(rows *sql.Rows, limit int) ([]looppkg.RetryDueCell, er
 // EnqueueDueLoopRetryWakesPage reserves coordinator wakes for one due-time page.
 func (g *LoopRepo) EnqueueDueLoopRetryWakesPage(
 	ctx context.Context,
-	origin taskpkg.Origin,
+	origin actor.Origin,
 	now time.Time,
 	cursor looppkg.RetryDueCursor,
 	limit int,
-) ([]taskpkg.Run, looppkg.RetryDueCursor, error) {
+) ([]execution.Execution, looppkg.RetryDueCursor, error) {
 	cells, next, err := g.ListDueLoopRetries(ctx, now, cursor, limit)
 	if err != nil {
 		return nil, looppkg.RetryDueCursor{}, err
 	}
-	runs := make([]taskpkg.Run, 0, len(cells))
+	execs := make([]execution.Execution, 0, len(cells))
 	for _, cell := range cells {
-		run, added, _, enqueueErr := g.EnqueueLoopRetryWakeIfCurrent(ctx, origin, cell, now)
+		created, added, _, enqueueErr := g.EnqueueLoopRetryWakeIfCurrent(ctx, origin, cell, now)
 		if enqueueErr != nil {
-			return runs, next, enqueueErr
+			return execs, next, enqueueErr
 		}
 		if added {
-			runs = append(runs, run)
+			execs = append(execs, created)
 		}
 	}
-	return runs, next, nil
+	return execs, next, nil
 }
 
 // EnqueueLoopRetryWakeIfCurrent fences a timer or due-scan fire against the
 // exact retry cell and reserves its coordinator wake in the same transaction.
 func (g *LoopRepo) EnqueueLoopRetryWakeIfCurrent(
 	ctx context.Context,
-	origin taskpkg.Origin,
+	origin actor.Origin,
 	cell looppkg.RetryDueCell,
 	firedAt time.Time,
-) (returnRun taskpkg.Run, returnAdded bool, returnCurrent bool, returnErr error) {
+) (returnExec execution.Execution, returnAdded bool, returnCurrent bool, returnErr error) {
 	if err := g.checkReady(ctx, "enqueue loop retry wake"); err != nil {
-		return taskpkg.Run{}, false, false, err
+		return execution.Execution{}, false, false, err
 	}
 	if err := validateRetryDueCell(cell); err != nil {
-		return taskpkg.Run{}, false, false, err
+		return execution.Execution{}, false, false, err
 	}
 	normalizedOrigin, err := normalizeLoopCoordinatorReconcileOrigin(origin)
 	if err != nil {
-		return taskpkg.Run{}, false, false, err
+		return execution.Execution{}, false, false, err
 	}
 	firedAt = g.normalizeLoopCoordinatorReconcileTime(firedAt)
-	err = g.withTaskImmediateTransaction(ctx, "enqueue loop retry wake", func(exec taskSQLExecutor) error {
+	err = g.withImmediateTransaction(ctx, "enqueue loop retry wake", func(exec globalSQLExecutor) error {
 		state, stateErr := readLoopRetryScheduleState(ctx, exec, cell)
 		if stateErr != nil {
 			return stateErr
@@ -178,24 +179,24 @@ func (g *LoopRepo) EnqueueLoopRetryWakeIfCurrent(
 		if err != nil {
 			return err
 		}
-		taskID, err := lastCoordinatorTaskIDForLoopRun(ctx, exec, string(cell.LoopRunID))
-		if errors.Is(err, sql.ErrNoRows) {
-			taskID, err = g.ensureLoopCoordinatorTaskWithExecutor(ctx, exec, current, firedAt)
-		}
+		openID, err := findOpenCoordinatorExecutionIDWithExecutor(ctx, exec, string(cell.LoopRunID))
 		if err != nil {
 			return err
 		}
-		returnRun, returnAdded, err = g.reserveCoordinatorRun(
+		if openID != "" {
+			returnCurrent = true
+			return nil
+		}
+		returnExec, returnAdded, err = g.reserveLoopCoordinatorExecutionWithExecutor(
 			ctx,
 			exec,
-			taskID,
-			string(cell.LoopRunID),
-			"",
-			looppkg.RetryWakeIdempotencyKey(cell),
+			current,
 			normalizedOrigin,
 			firedAt,
+			"",
+			looppkg.RetryWakeIdempotencyKey(cell),
 		)
-		if errors.Is(err, taskpkg.ErrInvalidStatusTransition) {
+		if errors.Is(err, execution.ErrConflict) {
 			returnCurrent = true
 			return nil
 		}
@@ -204,7 +205,7 @@ func (g *LoopRepo) EnqueueLoopRetryWakeIfCurrent(
 		}
 		return err
 	})
-	return returnRun, returnAdded, returnCurrent, err
+	return returnExec, returnAdded, returnCurrent, err
 }
 
 type loopRetryScheduleState struct {
@@ -221,7 +222,7 @@ type loopRetryScheduleState struct {
 
 func readLoopRetryScheduleState(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	cell looppkg.RetryDueCell,
 ) (loopRetryScheduleState, error) {
 	var state loopRetryScheduleState

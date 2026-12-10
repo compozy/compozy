@@ -35,6 +35,13 @@ export const SIDE_CHAT_COPY = {
   unsupported: "Side chats are available on your own sessions.",
 } as const;
 
+/** The head toggle of the side chats panel, as `SessionPanelToggle` props. */
+export const SIDE_CHAT_PANEL_TOGGLE = {
+  icon: "messages-square",
+  name: SIDE_CHAT_COPY.toggle,
+  testId: "session-side-toggle",
+} as const;
+
 /** A side chat is a session whose lineage kind is `side`. */
 export function isSideChatSession(session: Pick<SessionPayload, "lineage">): boolean {
   return session.lineage?.kind === "side";

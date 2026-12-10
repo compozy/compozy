@@ -19,14 +19,6 @@ type sessionFinalizationObserver interface {
 	OnSessionFinalizing(context.Context, *session.Session)
 }
 
-type taskRunEnqueuedObserver interface {
-	OnTaskRunEnqueued(context.Context, hookspkg.TaskRunEnqueuedPayload)
-}
-
-type taskRunTerminalObserver interface {
-	OnTaskRunTerminal(context.Context, hookspkg.TaskRunLeasePayload) error
-}
-
 type sessionMessagePersistedObserver interface {
 	HandleSessionMessagePersisted(context.Context, hookspkg.SessionMessagePersistedPayload) error
 }
@@ -136,27 +128,4 @@ func (f *hookTelemetryFanout) snapshot() []hookspkg.TelemetrySink {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	return append([]hookspkg.TelemetrySink(nil), f.sinks...)
-}
-
-func (n *hooksNotifier) notifyTaskRunTerminalObservers(
-	ctx context.Context,
-	payload hookspkg.TaskRunLeasePayload,
-) {
-	for _, observer := range n.taskRunTerminalObservers() {
-		notifyObserver(
-			ctx,
-			n,
-			observer,
-			payload,
-			"task-run terminal",
-			[]any{
-				daemonTaskIDKey, payload.TaskID,
-				daemonLogRunIDKey, payload.RunID,
-				daemonLoopRunIDKey, payload.LoopRunID,
-			},
-			func(ctx context.Context, observer taskRunTerminalObserver, payload hookspkg.TaskRunLeasePayload) error {
-				return observer.OnTaskRunTerminal(ctx, payload)
-			},
-		)
-	}
 }

@@ -32,7 +32,7 @@ func (d *Daemon) bootLoopEffectRelay(
 	done := make(chan struct{})
 	relay := &loopEffectRelay{store: store, tools: tools, logger: state.logger, now: d.now}
 	if state.notifier != nil {
-		state.notifier.AddTaskRunTerminalObserver(relay)
+		state.notifier.AddLoopExecutionTerminalObserver(relay)
 		state.notifier.AddLoopTerminalObserver(relay)
 	}
 	signaler, hasSignaler := state.registry.(loopEffectCommitSignaler)

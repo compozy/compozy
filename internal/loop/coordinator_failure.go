@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 )
 
 const (
@@ -15,11 +15,11 @@ const (
 
 type coordinatorFailureError struct {
 	cause   error
-	failure task.RunFailure
+	failure execution.Failure
 }
 
 func newWatchPollFailureError(cause error) error {
-	failure, err := task.NewCoordinatorRunFailure(
+	failure, err := execution.NewCoordinatorFailure(
 		coordinatorFailureCodeWatchPoll,
 		coordinatorFailureWatchCause,
 		coordinatorFailureWatchRecovery,
@@ -38,8 +38,8 @@ func (e *coordinatorFailureError) Unwrap() error {
 	return e.cause
 }
 
-func (e *coordinatorFailureError) SafeRunFailure() task.RunFailure {
-	return task.RunFailure{
+func (e *coordinatorFailureError) SafeExecutionFailure() execution.Failure {
+	return execution.Failure{
 		Error:    e.failure.Error,
 		Metadata: cloneRawMessage(e.failure.Metadata),
 	}

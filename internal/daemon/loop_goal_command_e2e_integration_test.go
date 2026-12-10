@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	looppkg "github.com/compozy/compozy/internal/loop"
@@ -28,7 +29,6 @@ import (
 	goalpkg "github.com/compozy/compozy/internal/loop/goal"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
@@ -1233,7 +1233,7 @@ func TestGoalCompactionRestart(t *testing.T) {
 		// The managed fixture begins after generation 1 dispatch; persist its live
 		// Goal output so boot sees the same active worker as the checkpoint.
 		_, err = connection.DB().ExecContext(ctx, `INSERT INTO loop_generation_outputs
-		 (loop_run_id, generation, node_id, item_index, status, task_run_id)
+		 (loop_run_id, generation, node_id, item_index, status, execution_id)
 		 VALUES (?, 1, 'converge', 0, 'running', ?)`, string(fixture.run.ID), fixture.taskRunID)
 		if err != nil {
 			t.Fatal(err)
@@ -1273,8 +1273,8 @@ func TestGoalCompactionRestart(t *testing.T) {
 				Environment:           &loopdsl.EnvironmentSpec{Mode: loopdsl.EnvironmentRoot},
 				GoalSegmentEpoch:      1,
 				GoalContextNudgeRatio: new(0.8),
-				Actor: &taskpkg.ActorContext{
-					Actor: taskpkg.ActorIdentity{Kind: taskpkg.ActorKindDaemon, Ref: "goal-managed-test"},
+				Actor: &actorpkg.Context{
+					Actor: actorpkg.Identity{Kind: actorpkg.KindDaemon, Ref: "goal-managed-test"},
 				},
 			})
 			finished <- executionErr

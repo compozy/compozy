@@ -94,7 +94,7 @@ export function useAutomationDetailPage(
     workspaces: toWorkspaceCommandSelectOptions(workspaces),
   });
   const openEdit = (section?: AutomationEditorSection) => {
-    if (entity) editor.openEdit(entity, { section });
+    if (entity && view?.canEdit) editor.openEdit(entity, { section });
   };
   useAutomationEditIntent({ kind, id, search, ready: view?.canEdit === true, openEdit });
 
@@ -131,7 +131,7 @@ export function useAutomationDetailPage(
         isDeleting: mutations.remove.isPending,
         isTogglePending: mutations.update.isPending,
         isRunNowPending: mutations.runNow.isPending,
-        isRunNowDisabled: runtimeUnavailable !== null,
+        isRunNowDisabled: runtimeUnavailable !== null || view?.canRunNow === false,
       },
       onBack: () => void navigate({ to: "/automations", search: automationListingSearch(search) }),
       onDelete: actions.deleteEntity,

@@ -54,16 +54,26 @@ func (m *Manager) resume(ctx context.Context, id string, mode resumeMode) (resum
 	if err != nil {
 		return nil, err
 	}
+	admissionCtx := ctx
+	ctx, releaseMove, err := m.guardMove(ctx, target, resumeMoveOperation(ctx, target, mode))
+	if err != nil {
+		return nil, err
+	}
 	ctx, unlockConversation, err := m.lockConversationOperation(ctx, target)
 	if err != nil {
+		releaseMove()
 		return nil, err
 	}
 	defer func() {
 		unlockConversation()
+		releaseMove()
 		if err == nil && resumed != nil && mode == resumeAndDispatch {
-			m.afterSessionResumed(ctx, target)
+			m.afterSessionResumed(admissionCtx, target)
 		}
 	}()
+	if err := m.refuseReplacedSession(ctx, target, false); err != nil {
+		return nil, err
+	}
 	if m.hasPendingStopSettlement(target) {
 		// Settlement retains the original cause; it must not initiate a new parent-stop cascade.
 		if err := m.StopWithCause(ctx, target, CauseProcessExited, ""); err != nil {
@@ -88,6 +98,9 @@ func (m *Manager) resume(ctx context.Context, id string, mode resumeMode) (resum
 	if err != nil {
 		return nil, err
 	}
+	if err := checkPromptStopActor(ctx, State(meta.State), meta.StopActor, meta.PendingStopActor); err != nil {
+		return nil, err
+	}
 	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, target); err != nil {
 		return nil, err
 	}
@@ -98,6 +111,16 @@ func (m *Manager) resume(ctx context.Context, id string, mode resumeMode) (resum
 		return nil, err
 	}
 	return m.resumeSession(ctx, target, mode)
+}
+
+func resumeMoveOperation(ctx context.Context, target string, mode resumeMode) moveOperation {
+	if mode != resumeAndDispatch {
+		return moveRestart
+	}
+	if ctx.Value(moveHumanPromptContextKey{}) == target {
+		return moveHumanPrompt
+	}
+	return moveWrite
 }
 
 func (m *Manager) afterSessionResumed(ctx context.Context, id string) {
@@ -119,6 +142,9 @@ func (m *Manager) resumeSession(ctx context.Context, target string, mode resumeM
 
 	meta, err := m.reconcileInactiveSession(ctx, target)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkPromptStopActor(ctx, State(meta.State), meta.StopActor, meta.PendingStopActor); err != nil {
 		return nil, err
 	}
 	if mode == resumeUnboundAfterShutdown {

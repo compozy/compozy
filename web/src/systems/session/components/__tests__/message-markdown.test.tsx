@@ -23,7 +23,7 @@ import type { CompozyShellBridge, OpenInEditorResult } from "@/systems/os/lib/de
 import { statusKeys } from "@/systems/status";
 import { workspaceKeys } from "@/systems/workspace/lib/query-keys";
 
-import { sessionReviewPanelStore } from "../../hooks/use-session-review-panel-state";
+import { sessionRightRegion } from "@/systems/session-panels/right-region";
 import { sessionKeys } from "../../lib/query-keys";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import type { SessionPayload } from "../../types";
@@ -350,7 +350,7 @@ describe("MessageMarkdown file paths", () => {
       instanceKey: WS,
       route: { pathname: `/files/${WS}`, search: {} },
     });
-    expect(sessionReviewPanelStore.getSnapshot().context.bySession[SID]?.open).not.toBe(true);
+    expect(sessionRightRegion(SID).kind).not.toBe("review");
     expect(openInEditor).not.toHaveBeenCalled();
 
     delete window.compozyShell;

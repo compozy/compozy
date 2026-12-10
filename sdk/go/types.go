@@ -36,7 +36,7 @@ const CapabilityProvideWatchSource = "loop.watch_source"
 // CapabilityProvideForgeProvider is the public forge integration surface.
 const CapabilityProvideForgeProvider = "forge.provider"
 
-// CapabilityProvideViewProvider is reserved for TypeScript programmable command-palette views.
+// CapabilityProvideViewProvider provides programmable palette views or session panels.
 const CapabilityProvideViewProvider = "view.provider"
 
 // ExtensionServiceMethodProvideTools is the runtime descriptor service method.
@@ -272,6 +272,7 @@ type ToolOptions struct {
 	FriendlyVerb         string
 	Preview              string
 	InputSchema          any
+	ResultComponent      string
 	OutputSchema         any
 	ReadOnly             bool
 	Risk                 RiskClass
@@ -293,6 +294,7 @@ type ExtensionToolRuntimeDescriptor struct {
 	FriendlyVerb        string                `json:"friendly_verb,omitempty"`
 	Preview             string                `json:"preview,omitempty"`
 	InputSchema         json.RawMessage       `json:"input_schema,omitempty"`
+	ResultComponent     string                `json:"result_component,omitempty"`
 	OutputSchema        json.RawMessage       `json:"output_schema,omitempty"`
 	InputSchemaDigest   string                `json:"input_schema_digest"`
 	OutputSchemaDigest  string                `json:"output_schema_digest,omitempty"`
@@ -317,9 +319,14 @@ type ExtensionToolCallRequest struct {
 	Handler          string                       `json:"handler"`
 	SessionID        string                       `json:"session_id,omitempty"`
 	InvocationID     string                       `json:"invocation_id,omitempty"`
+	Caller           ToolCaller                   `json:"caller,omitzero"`
+	SubjectSessionID string                       `json:"subject_session_id,omitempty"`
 	TrustedWorkspace *ExtensionToolWorkspaceScope `json:"trusted_workspace,omitzero"`
 	Input            json.RawMessage              `json:"input"`
 }
+
+// ToolCaller is the daemon-stamped actor that invoked the tool.
+type ToolCaller = contracts.ToolCaller
 
 // ExtensionToolWorkspaceScope is daemon-authenticated invocation context.
 type ExtensionToolWorkspaceScope = contracts.ExtensionToolWorkspaceScope

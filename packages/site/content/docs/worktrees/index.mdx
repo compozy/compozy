@@ -1,6 +1,6 @@
 ---
 title: Worktrees
-description: Run sessions, tasks, and Loops in isolated Git checkouts while sharing the parent workspace's runtime context.
+description: Run sessions and Loops in isolated Git checkouts while sharing the parent workspace's runtime context.
 ---
 
 A Worktree is a linked Git checkout inside one CompozyOS workspace. It has its own branch and files,
@@ -8,7 +8,7 @@ but keeps the parent workspace's identity, agents, skills, configuration, and pe
 Use one when parallel agents need independent working directories in the same repository.
 
 The workspace remains the ownership and data-isolation boundary. A Worktree is a nested execution
-context, not another workspace: its sessions, task runs, events, status cache, and API reads all carry
+context, not another workspace: its sessions, Loop executions, events, status cache, and API reads all carry
 the parent `workspace_id` plus a `worktree_id`.
 
 <OperatorNote>
@@ -39,8 +39,6 @@ A failed `setup_command` is different from lifecycle `failed`: the checkout stay
 
 - A session chooses the workspace root, an existing ready Worktree, or a new Worktree before its
   first prompt. Changing the environment later creates a new session; it never moves a live one.
-- A Task policy resolves to the workspace root, one named Worktree, or a fresh Worktree per run.
-  The resolved choice is saved on the run and does not change after enqueue.
 - A Loop agent or extension-tool action resolves `root`, `worktree`, `per_run`, or `directory`. A
   node value wins over the Loop default; `run-loop` forwards the parent environment unless the child
   resolves its own. A named Worktree scopes both the agent's current directory and
@@ -57,10 +55,10 @@ A failed `setup_command` is different from lifecycle `failed`: the checkout stay
     meta="Lifecycle"
   />
   <RouteRow
-    href="/docs/worktrees/task-isolation"
-    label="Tasks"
-    title="Isolate task runs"
-    description="Bind future runs to one Worktree or create one per run and fan-out designation."
+    href="/docs/worktrees/loop-environments"
+    label="Loops"
+    title="Isolate Loop executions"
+    description="Bind Loop runs and actions to a workspace root, named Worktree, or fresh per-run checkout."
     meta="Execution"
   />
   <RouteRow
@@ -82,8 +80,7 @@ A failed `setup_command` is different from lifecycle `failed`: the checkout stay
 ## Start here
 
 1. [Create or adopt](/docs/worktrees/create-and-adopt) a checkout.
-2. [Select it for a session](/docs/worktrees/navigation), a
-   [Task](/docs/worktrees/task-isolation), or a [Loop](/docs/worktrees/loop-environments).
+2. [Select it for a session](/docs/worktrees/navigation) or a [Loop](/docs/worktrees/loop-environments).
 3. Use the [assisted exit](/docs/worktrees/assisted-exit) to commit and publish work.
 4. [Remove or recover](/docs/worktrees/removal-and-recovery) the checkout without losing history.
 

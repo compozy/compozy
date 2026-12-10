@@ -1,30 +1,17 @@
-import { createStoreLogic } from "@xstate/store";
-import { persist, rehydrateStore } from "@xstate/store/persist";
+import { createStore } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
+
+import {
+  EMPTY_RIGHT_REGION,
+  RIGHT_REGION_DEFAULT_SIZE,
+  sessionRightRegionStore,
+  type RightRegionDiffMode,
+  type RightRegionReviewPatch,
+} from "@/systems/session-panels/right-region";
 
 import type { SessionChangesScope } from "../adapters/session-changes-api";
 
-import { sessionInspectorStore } from "./use-session-inspector-state";
-
-export type SessionDiffMode = "split" | "unified";
-
-/**
- * One session's Review panel (Changes only). A stored `tab` from before Files moved to the Files
- * window is ignored on read.
- */
-export interface SessionReviewPanelPreference {
-  open: boolean;
-  /** Panel width as a percentage of the session window ("45%"). */
-  size?: string;
-  /** Changes: split or unified diffs (US-007.AC-5). */
-  diffMode?: SessionDiffMode;
-  /** Changes: the operator's scope; absent means the daemon default (US-008.AC-3). */
-  scope?: SessionChangesScope;
-  /** Changes: the operator's base ref; absent means the daemon default. */
-  base?: string;
-  /** Changes: the changed-files tree beside the diffs; shown unless hidden. */
-  changesTree?: boolean;
-}
+export type SessionDiffMode = RightRegionDiffMode;
 
 /** Transient: a changed file a click asked Changes to focus. `nonce` re-focuses the same path. */
 export interface SessionChangeFocus {
@@ -32,67 +19,7 @@ export interface SessionChangeFocus {
   nonce: number;
 }
 
-interface SessionReviewPanelContext {
-  bySession: Record<string, SessionReviewPanelPreference>;
-  /** Transient: the changed file a click asked Changes to show, per session. */
-  focusedChanges: Record<string, SessionChangeFocus>;
-  /** Transient: bumps when the session's checkout changes, remounting root-bound panel state. */
-  rootGenerations: Record<string, number>;
-}
-
-export const SESSION_REVIEW_PANEL_STORAGE_KEY = "compozy:session:review-panel:v1";
-export const SESSION_REVIEW_PANEL_DEFAULT_SIZE = "45%";
-
-const CLOSED: SessionReviewPanelPreference = { open: false };
-
-function normalizedPreference(value: unknown): SessionReviewPanelPreference | null {
-  if (typeof value !== "object" || value === null) return null;
-  const record = value as Record<string, unknown>;
-  if (typeof record.open !== "boolean") return null;
-  const size =
-    typeof record.size === "string" && /^\d+(\.\d+)?%$/.test(record.size) ? record.size : undefined;
-  const diffMode =
-    record.diffMode === "split" || record.diffMode === "unified" ? record.diffMode : undefined;
-  const scope =
-    record.scope === "branch" || record.scope === "uncommitted" ? record.scope : undefined;
-  const base = typeof record.base === "string" && record.base !== "" ? record.base : undefined;
-  return {
-    open: record.open,
-    ...(size ? { size } : {}),
-    ...(diffMode ? { diffMode } : {}),
-    ...(scope ? { scope } : {}),
-    ...(base ? { base } : {}),
-    ...(record.changesTree === false ? { changesTree: false } : {}),
-  };
-}
-
-function mergeReviewPanelPreferences(
-  persisted: Partial<SessionReviewPanelContext>,
-  current: SessionReviewPanelContext
-): SessionReviewPanelContext {
-  const bySession: Record<string, SessionReviewPanelPreference> = { ...current.bySession };
-  const stored = persisted.bySession;
-  if (typeof stored === "object" && stored !== null && !Array.isArray(stored)) {
-    for (const [sessionId, value] of Object.entries(stored)) {
-      const preference = normalizedPreference(value);
-      if (preference) bySession[sessionId] = preference;
-    }
-  }
-  return {
-    bySession,
-    focusedChanges: current.focusedChanges,
-    rootGenerations: current.rootGenerations,
-  };
-}
-
-function withPreference(
-  context: SessionReviewPanelContext,
-  sessionId: string,
-  patch: Partial<SessionReviewPanelPreference>
-): SessionReviewPanelContext {
-  const current = context.bySession[sessionId] ?? CLOSED;
-  return { ...context, bySession: { ...context.bySession, [sessionId]: { ...current, ...patch } } };
-}
+export const SESSION_REVIEW_PANEL_DEFAULT_SIZE = RIGHT_REGION_DEFAULT_SIZE;
 
 let focusNonce = 0;
 function nextFocusNonce(): number {
@@ -100,104 +27,48 @@ function nextFocusNonce(): number {
   return focusNonce;
 }
 
-export const sessionReviewPanelLogic = createStoreLogic({
-  context: (): SessionReviewPanelContext => ({
-    bySession: {},
-    focusedChanges: {},
-    rootGenerations: {},
-  }),
+/**
+ * Transient, never persisted. The open state, the width and the Changes options live in the
+ * session's right region (ADR-011); this store keeps only what a click or a checkout change asks
+ * of the Review panel now.
+ */
+export const sessionReviewFocusStore = createStore({
+  context: {
+    /** The changed file a click asked Changes to show, per session. */
+    focusedChanges: {} as Record<string, SessionChangeFocus>,
+    /** Bumps when the session's checkout changes, remounting root-bound panel state. */
+    rootGenerations: {} as Record<string, number>,
+  },
   on: {
-    visibilityChanged: (context, event: { sessionId: string; open: boolean }) =>
-      event.sessionId ? withPreference(context, event.sessionId, { open: event.open }) : context,
-    resized: (context, event: { sessionId: string; size: string }) =>
-      event.sessionId ? withPreference(context, event.sessionId, { size: event.size }) : context,
-    changesPreferenceChanged: (
-      context,
-      event: {
-        sessionId: string;
-        patch: Pick<SessionReviewPanelPreference, "diffMode" | "scope" | "base" | "changesTree">;
-      }
-    ) => (event.sessionId ? withPreference(context, event.sessionId, event.patch) : context),
-    /**
-     * The session now runs in another checkout: nothing chosen in the old one (a focused change,
-     * the Changes base) carries over, and root-bound panel state remounts.
-     */
+    changeFocused: (context, event: { sessionId: string; path: string }) => ({
+      ...context,
+      focusedChanges: {
+        ...context.focusedChanges,
+        [event.sessionId]: { path: event.path, nonce: nextFocusNonce() },
+      },
+    }),
     rootChanged: (context, event: { sessionId: string }) => {
-      if (!event.sessionId) return context;
       const { [event.sessionId]: _focus, ...focusedChanges } = context.focusedChanges;
-      const current = context.bySession[event.sessionId];
-      let bySession = context.bySession;
-      if (current) {
-        const { base: _base, ...kept } = current;
-        bySession = { ...context.bySession, [event.sessionId]: kept };
-      }
       const generation = (context.rootGenerations[event.sessionId] ?? 0) + 1;
       return {
-        bySession,
         focusedChanges,
         rootGenerations: { ...context.rootGenerations, [event.sessionId]: generation },
       };
     },
-    changesRequested: (
-      context,
-      event: { sessionId: string; path?: string; scope?: SessionChangesScope }
-    ) => {
-      if (!event.sessionId) return context;
-      const next = withPreference(context, event.sessionId, {
-        open: true,
-        ...(event.scope ? { scope: event.scope } : {}),
-      });
-      if (!event.path) return next;
-      const focus = { path: event.path, nonce: nextFocusNonce() };
-      return { ...next, focusedChanges: { ...next.focusedChanges, [event.sessionId]: focus } };
-    },
   },
 });
 
-export const sessionReviewPanelStore = sessionReviewPanelLogic.createStore().with(
-  persist({
-    name: SESSION_REVIEW_PANEL_STORAGE_KEY,
-    merge: mergeReviewPanelPreferences,
-    pick: context => ({ bySession: context.bySession }),
-  })
-);
-
 /**
- * The Review panel and the Inspector share the session window's right side (Business Rule 9):
- * opening either one closes the other, whichever surface opened it.
+ * The session now runs in another checkout: nothing chosen in the old one (a focused change, the
+ * Changes base) carries over, and root-bound panel state remounts.
  */
-function closeInspector(sessionId: string) {
-  if (sessionInspectorStore.getSnapshot().context.bySession[sessionId]) {
-    sessionInspectorStore.trigger.inspectorClosed({ sessionId });
-  }
-}
-
-let inspectorOpen: Record<string, boolean> = {
-  ...sessionInspectorStore.getSnapshot().context.bySession,
-};
-sessionInspectorStore.subscribe(snapshot => {
-  const next = snapshot.context.bySession;
-  for (const [sessionId, open] of Object.entries(next)) {
-    if (open && !inspectorOpen[sessionId]) {
-      if (sessionReviewPanelStore.getSnapshot().context.bySession[sessionId]?.open) {
-        sessionReviewPanelStore.trigger.visibilityChanged({ sessionId, open: false });
-      }
-    }
-  }
-  inspectorOpen = { ...next };
-});
-
-if (typeof window !== "undefined") {
-  window.addEventListener("storage", event => {
-    if (event.key === SESSION_REVIEW_PANEL_STORAGE_KEY) {
-      void rehydrateStore(sessionReviewPanelStore);
-    }
-  });
-}
-
-/** The session's checkout changed; see the `rootChanged` transition. */
 export function resetSessionReviewRoot(sessionId: string): void {
-  if (sessionId) sessionReviewPanelStore.trigger.rootChanged({ sessionId });
+  if (!sessionId) return;
+  sessionReviewFocusStore.trigger.rootChanged({ sessionId });
+  sessionRightRegionStore.trigger.reviewPreferenceChanged({
+    sessionId,
+    patch: { base: undefined },
+  });
 }
 
 /**
@@ -210,9 +81,21 @@ export function requestSessionReviewChanges(
   request: { path?: string; scope?: SessionChangesScope } = {}
 ): void {
   if (!sessionId) return;
-  closeInspector(sessionId);
-  sessionReviewPanelStore.trigger.changesRequested({ sessionId, ...request });
+  if (request.scope) {
+    sessionRightRegionStore.trigger.reviewPreferenceChanged({
+      sessionId,
+      patch: { scope: request.scope },
+    });
+  }
+  sessionRightRegionStore.trigger.opened({ sessionId, kind: "review" });
+  if (request.path)
+    sessionReviewFocusStore.trigger.changeFocused({ sessionId, path: request.path });
 }
+
+export type SessionReviewPreferencePatch = Pick<
+  RightRegionReviewPatch,
+  "diffMode" | "scope" | "base" | "changesTree"
+>;
 
 export interface UseSessionReviewPanelStateResult {
   open: boolean;
@@ -224,46 +107,39 @@ export interface UseSessionReviewPanelStateResult {
   focusedChange: SessionChangeFocus | null;
   /** Changes when the session's checkout changes; keys the panel's root-bound state. */
   rootKey: number;
-  setChangesPreference: (
-    patch: Pick<SessionReviewPanelPreference, "diffMode" | "scope" | "base" | "changesTree">
-  ) => void;
+  setChangesPreference: (patch: SessionReviewPreferencePatch) => void;
   toggle: () => void;
   close: () => void;
   setSize: (size: string) => void;
 }
 
-/** Per-session Review panel preference (open, width, Changes options) plus a focused change. */
+/** The session's Review panel: its part of the right region plus a focused change. */
 export function useSessionReviewPanelState(sessionId: string): UseSessionReviewPanelStateResult {
-  const preference = useSelector(
-    sessionReviewPanelStore,
-    snapshot => snapshot.context.bySession[sessionId] ?? CLOSED
+  const region = useSelector(
+    sessionRightRegionStore,
+    snapshot => snapshot.context.bySession[sessionId] ?? EMPTY_RIGHT_REGION
   );
   const focusedChange = useSelector(
-    sessionReviewPanelStore,
+    sessionReviewFocusStore,
     snapshot => snapshot.context.focusedChanges[sessionId] ?? null
   );
   const rootKey = useSelector(
-    sessionReviewPanelStore,
+    sessionReviewFocusStore,
     snapshot => snapshot.context.rootGenerations[sessionId] ?? 0
   );
-  const setOpen = (open: boolean) => {
-    if (!sessionId) return;
-    if (open) closeInspector(sessionId);
-    sessionReviewPanelStore.trigger.visibilityChanged({ sessionId, open });
-  };
+  const trigger = sessionRightRegionStore.trigger;
   return {
-    open: sessionId ? preference.open : false,
-    size: preference.size ?? SESSION_REVIEW_PANEL_DEFAULT_SIZE,
-    diffMode: preference.diffMode ?? "unified",
-    scope: preference.scope,
-    base: preference.base,
-    changesTree: preference.changesTree ?? true,
+    open: sessionId ? region.kind === "review" : false,
+    size: region.sizes.review ?? SESSION_REVIEW_PANEL_DEFAULT_SIZE,
+    diffMode: region.review.diffMode ?? "unified",
+    scope: region.review.scope,
+    base: region.review.base,
+    changesTree: region.review.changesTree ?? true,
     focusedChange,
     rootKey,
-    setChangesPreference: patch =>
-      sessionReviewPanelStore.trigger.changesPreferenceChanged({ sessionId, patch }),
-    toggle: () => setOpen(!preference.open),
-    close: () => setOpen(false),
-    setSize: size => sessionReviewPanelStore.trigger.resized({ sessionId, size }),
+    setChangesPreference: patch => trigger.reviewPreferenceChanged({ sessionId, patch }),
+    toggle: () => trigger.toggled({ sessionId, kind: "review" }),
+    close: () => trigger.closed({ sessionId, kind: "review" }),
+    setSize: size => trigger.resized({ sessionId, size }),
   };
 }

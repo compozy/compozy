@@ -32,6 +32,9 @@ func (g *SessionRepo) deleteSession(ctx context.Context, sessionID, workspace, s
 	deletedAt := g.now()
 	return g.withImmediateTransaction(ctx, "delete session", func(exec globalSQLExecutor) error {
 		queries := sqlcgen.New(exec)
+		if err := guardSessionReplacement(ctx, queries, target, true); err != nil {
+			return err
+		}
 		main, err := queries.IsInstanceMainSession(ctx, sql.NullString{String: target, Valid: true})
 		if err != nil {
 			return err

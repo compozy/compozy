@@ -1,5 +1,6 @@
 import { isOpenWait, type LoopNodeLifecycle } from "./loop-node-lifecycle";
 import { isTerminalLoopStatus } from "./loop-formatters";
+import { quarantineEntryNeedsWatchAmend } from "./loop-quarantine-entry";
 
 /**
  * Node + run verb gating (DESIGN-LESSONS L12, SD-007): a control renders only for
@@ -51,7 +52,7 @@ export function loopNodeWaitResumeItemIndex(node: LoopNodeLifecycle): number | u
  * Verbs offerable for one node, in menu order.
  *
  * - `running` — pause / cancel. No resume (nothing is parked) and no
- *   requeue (nothing was set aside).
+ *   requeue (nothing needs a decision).
  * - `retrying` — same set: pausing a backoff parks the pending retry, and
  *   skipping the backoff is the two-step Pause → Resume now (`immediate`).
  * - `paused` — the three resume modes plus cancel; requeue stays absent
@@ -72,7 +73,11 @@ export function loopNodeVerbs(
   const timeTravelVerbs = loopNodeTimetravelVerbs(node, runStatus, timetravel);
   if (isTerminalLoopStatus(runStatus)) return timeTravelVerbs;
   if (node.cancelState !== "") return [];
-  if (node.quarantined) return ["open-quarantine", "requeue", "cancel"];
+  if (node.quarantined) {
+    return quarantineEntryNeedsWatchAmend(node.quarantineEntry)
+      ? ["open-quarantine", "cancel"]
+      : ["open-quarantine", "requeue", "cancel"];
+  }
   if (node.paused) {
     return ["resume", "resume-reset-attempts", "resume-immediate", ...timeTravelVerbs, "cancel"];
   }
@@ -220,10 +225,17 @@ export function loopControlAnswer(input: LoopControlAnswerInput): LoopControlAns
       return {
         ...base,
         tone: "info",
-        title: "Already out of quarantine",
-        detail: `${input.subject} left quarantine and is ${
-          input.actualState || "no longer set aside"
-        } — nothing left to requeue.`,
+        title: "Already handled",
+        detail: `${input.subject} is ${
+          input.actualState || "no longer waiting for a decision"
+        } — nothing left to retry.`,
+      };
+    case "node_amend_required":
+      return {
+        ...base,
+        tone: "warning",
+        title: "Change what this step waits for first",
+        detail: `${input.subject} still uses a retired event or filter field. Change what it waits for before retrying it.`,
       };
     case "run_terminal":
       return {

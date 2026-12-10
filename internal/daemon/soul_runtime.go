@@ -5,12 +5,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 type soulRunStore interface {
-	ListTaskRuns(ctx context.Context, query taskpkg.RunQuery) ([]taskpkg.Run, error)
+	ListExecutionsBySession(ctx context.Context, sessionID string) ([]execution.Execution, error)
 }
 
 type soulRunActivityChecker struct {
@@ -46,24 +46,25 @@ func (c soulRunActivityChecker) HasActiveRunForSession(
 	sessionID string,
 	now time.Time,
 ) (bool, error) {
-	if c.store == nil || strings.TrimSpace(sessionID) == "" {
+	trimmedSessionID := strings.TrimSpace(sessionID)
+	if c.store == nil || trimmedSessionID == "" {
 		return false, nil
 	}
-	runs, err := c.store.ListTaskRuns(ctx, taskpkg.RunQuery{SessionID: strings.TrimSpace(sessionID)})
+	executions, err := c.store.ListExecutionsBySession(ctx, trimmedSessionID)
 	if err != nil {
 		return false, err
 	}
 	now = now.UTC()
-	for _, run := range runs {
-		if strings.TrimSpace(run.SessionID) != strings.TrimSpace(sessionID) {
+	for idx := range executions {
+		exec := &executions[idx]
+		if strings.TrimSpace(exec.SessionID) != trimmedSessionID {
 			continue
 		}
-		switch run.Status.Normalize() {
-		case taskpkg.TaskRunStatusClaimed, taskpkg.TaskRunStatusStarting, taskpkg.TaskRunStatusRunning:
-			if run.LeaseUntil.IsZero() || run.LeaseUntil.After(now) {
+		switch exec.Status.Normalize() {
+		case execution.StatusClaimed, execution.StatusStarting, execution.StatusRunning:
+			if exec.LeaseUntil.IsZero() || exec.LeaseUntil.After(now) {
 				return true, nil
 			}
-		default:
 		}
 	}
 	return false, nil

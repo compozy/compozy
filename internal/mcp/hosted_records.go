@@ -54,6 +54,7 @@ func (s *HostedService) bindLaunch(
 		profileID:       launch.profileID,
 		workspaceID:     launch.workspaceID,
 		agentName:       launch.agentName,
+		automation:      launch.automation,
 		expectedBin:     launch.expectedBin,
 		peer:            peer,
 		createdAt:       now,
@@ -267,6 +268,7 @@ func (r *hostedBindRecord) scope() tools.Scope {
 		SessionID:   r.sessionID,
 		WorkspaceID: r.workspaceID,
 		AgentName:   r.agentName,
+		Automation:  r.automation,
 		RunID:       r.runID,
 		Generation:  r.generation,
 	}

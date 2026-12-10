@@ -685,7 +685,7 @@ describe("terminal window close lifecycle", () => {
 
   it("Should close other apps without touching the terminal API", async () => {
     const { guard } = setup();
-    await expect(guard([{ ...terminalWindow, app: "tasks" }], () => true)).resolves.toBe(true);
+    await expect(guard([{ ...terminalWindow, app: "loops" }], () => true)).resolves.toBe(true);
     expect(fetchTerminals).not.toHaveBeenCalled();
   });
 });

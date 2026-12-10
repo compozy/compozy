@@ -123,27 +123,29 @@ func (s *SessionDB) enqueueWritePersisted(
 	ctx context.Context,
 	req sessionWriteRequest,
 ) (store.SessionEvent, bool, error) {
+	result, err := s.enqueueSessionWrite(ctx, req)
+	return result.event, result.inserted, err
+}
+
+func (s *SessionDB) enqueueSessionWrite(ctx context.Context, req sessionWriteRequest) (sessionWriteResult, error) {
 	s.acceptMu.RLock()
 	defer s.acceptMu.RUnlock()
 
 	if s.state.Load() != sessionStateOpen {
-		return store.SessionEvent{}, false, store.ErrClosed
+		return sessionWriteResult{}, store.ErrClosed
 	}
 
 	select {
 	case s.writeCh <- req:
 	case <-ctx.Done():
-		return store.SessionEvent{}, false, fmt.Errorf("store: enqueue session write: %w", ctx.Err())
+		return sessionWriteResult{}, fmt.Errorf("store: enqueue session write: %w", ctx.Err())
 	}
 
 	select {
 	case result := <-req.result:
-		if result.err != nil {
-			return store.SessionEvent{}, false, result.err
-		}
-		return result.event, result.inserted, nil
+		return result, result.err
 	case <-ctx.Done():
-		return store.SessionEvent{}, false, fmt.Errorf("store: wait for session write completion: %w", ctx.Err())
+		return sessionWriteResult{}, fmt.Errorf("store: wait for session write completion: %w", ctx.Err())
 	}
 }
 

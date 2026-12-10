@@ -26,7 +26,7 @@ CREATE TABLE worktrees (
 		run_id TEXT NOT NULL DEFAULT '',
 		created_at TEXT NOT NULL,
 		updated_at TEXT NOT NULL,
-		-- removal_mode is what an in-flight removal may discard ('' or 'keep_branch');
+		-- removal_mode records the policy for an in-flight removal, including a guarded landing session.
 		-- boot recovery of a removing row finishes it in the same mode. keep_branch never
 		-- reclaims the branch. No CHECK: SQLite adds the column in place, without a rebuild.
 		removal_mode TEXT NOT NULL DEFAULT '',
@@ -84,3 +84,6 @@ CREATE TABLE worktree_exit_ops (
 CREATE UNIQUE INDEX idx_worktree_exit_ops_active
 		ON worktree_exit_ops(worktree_id)
 		WHERE state = 'running';
+
+-- Child checkouts record their owner before logical session acceptance.
+ALTER TABLE worktrees ADD COLUMN extension_owner TEXT NOT NULL DEFAULT '';

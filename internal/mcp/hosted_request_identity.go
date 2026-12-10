@@ -45,7 +45,7 @@ func (c hostedIdentityConnection) Read(ctx context.Context) (jsonrpc.Message, er
 	if c.trackLists && request.Method == mcpToolsListMethod {
 		return hostedListRequestIdentity(request)
 	}
-	if request.Method != "tools/call" {
+	if request.Method != mcpToolsCallMethod {
 		return message, nil
 	}
 	var params map[string]jsontext.Value

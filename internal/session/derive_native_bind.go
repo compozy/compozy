@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/compozy/compozy/internal/workspaceaccess"
+
 	acpsdk "github.com/coder/acp-go-sdk"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -137,6 +139,7 @@ func (m *Manager) remintHostedMCPForReplay(
 		// minted hosted launch rather than reusing the launch entry that process consumed.
 		hosted, err := m.hostedMCP.Launch(ctx, HostedMCPLaunchRequest{
 			EagerTools:  true,
+			Automation:  plan.spec.initiatorKind == string(workspaceaccess.ActorAutomation),
 			SessionID:   plan.spec.sessionID,
 			ProfileID:   plan.spec.profileID,
 			WorkspaceID: plan.spec.workspace.ID,

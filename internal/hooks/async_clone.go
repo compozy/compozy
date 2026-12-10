@@ -114,24 +114,6 @@ func (payload CoordinatorLifecyclePayload) cloneForAsync() CoordinatorLifecycleP
 	return payload
 }
 
-func (payload TaskRunEnqueuedPayload) cloneForAsync() TaskRunEnqueuedPayload {
-	return cloneTaskRunEnqueuedPayload(payload)
-}
-
-func (payload TaskRunPreClaimPayload) cloneForAsync() TaskRunPreClaimPayload {
-	return cloneTaskRunPreClaimPayload(payload)
-}
-
-func (payload TaskRunPostClaimPayload) cloneForAsync() TaskRunPostClaimPayload {
-	payload.TaskRunContext = cloneTaskRunContext(payload.TaskRunContext)
-	return payload
-}
-
-func (payload TaskRunLeasePayload) cloneForAsync() TaskRunLeasePayload {
-	payload.TaskRunContext = cloneTaskRunContext(payload.TaskRunContext)
-	return payload
-}
-
 func (payload LoopLifecyclePayload) cloneForAsync() LoopLifecyclePayload {
 	payload.Details = cloneRawJSON(payload.Details)
 	return payload

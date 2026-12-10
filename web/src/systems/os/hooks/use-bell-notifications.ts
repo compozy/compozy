@@ -10,13 +10,18 @@ import {
   type AttentionNotification,
 } from "@/systems/notifications";
 import { useProfileReadScope } from "@/systems/profiles";
+import { mcpAuthNoticeFailure } from "@/systems/settings";
 import {
   getSessionDisplayTitle,
   toSessionBadge,
   useSessionAgentLabelOf,
   type SessionAgentLabelOf,
 } from "@/systems/session";
-import type { OsAttentionRow, OsAttentionSections } from "../lib/attention-model";
+import {
+  hasBulkClearableNotifications,
+  type OsAttentionRow,
+  type OsAttentionSections,
+} from "../lib/attention-model";
 
 const BELL_REFETCH_INTERVAL_MS = 5_000;
 const BELL_HIDDEN_OR_ERROR_REFETCH_INTERVAL_MS = 30_000;
@@ -54,13 +59,16 @@ export function useBellNotifications(mutedWorkspaceIds: ReadonlySet<string>) {
   const stale = query.isError || query.data === undefined;
   for (const item of query.data?.items ?? []) {
     const row = notificationRow(item, mutedWorkspaceIds, stale, agentLabelOf);
+    if (row === null) continue;
     // The daemon marks what asks nothing of the operator finished; only those kinds go there.
     if (item.finished && (row.kind === "session" || row.kind === "layout-upgrade")) {
       sections.finished.push(row);
     } else sections.needsYou.push(row);
   }
+  const clearable = hasBulkClearableNotifications(sections);
   return {
     sections,
+    clearable,
     count: stale ? 0 : (query.data?.needs_you ?? 0),
     total: query.data?.total ?? 0,
     snapshot: query.data?.snapshot,
@@ -71,6 +79,7 @@ export function useBellNotifications(mutedWorkspaceIds: ReadonlySet<string>) {
     acknowledge: (row?: OsAttentionRow) => {
       const snapshot = query.data?.snapshot;
       if (!snapshot || stale || mutation.isPending || (row && !row.notificationId)) return;
+      if (!row && !clearable) return;
       mutation.mutate({ snapshot, id: row?.notificationId, profile: destination });
     },
   };
@@ -81,7 +90,7 @@ function notificationRow(
   muted: ReadonlySet<string>,
   stale: boolean,
   agentLabelOf: SessionAgentLabelOf
-): OsAttentionRow {
+): OsAttentionRow | null {
   const common = {
     id: item.source_id,
     notificationId: item.id,
@@ -147,12 +156,29 @@ function notificationRow(
         requestKind: item.request_kind === "review" ? "review" : "ask",
         stale,
       };
-    case "loop-node":
+    case "loop-node": {
+      const state =
+        item.detail === "waiting"
+          ? "waiting"
+          : item.detail === "quarantined"
+            ? "quarantined"
+            : "attention";
       return {
         ...common,
         kind: "loop-node",
         runId: item.run_id,
-        state: item.detail === "waiting" ? "waiting" : "attention",
+        state,
+        ...(state === "quarantined" ? { reason: "Needs a decision" } : {}),
+        changedAt: item.occurred_at,
+      };
+    }
+    case "retired-hook":
+      return {
+        ...common,
+        kind: "retired-hook",
+        reason: item.detail ?? "",
+        occurredAt: item.occurred_at,
+        stale,
       };
     case "terminal-input":
       return {
@@ -173,7 +199,18 @@ function notificationRow(
         occurredAt: item.occurred_at,
         stale,
       };
-    default:
-      return { ...common, kind: "task", reason: item.detail };
+    case "mcp-auth-grant-rejected":
+      if (!item.mcp_auth) break;
+      return {
+        ...common,
+        kind: "mcp-auth",
+        id: item.id,
+        reason: `Sign in again · ${mcpAuthNoticeFailure(item.mcp_auth)}`,
+        occurredAt: item.occurred_at,
+        stale,
+        target: item.mcp_auth.target,
+      };
   }
+  // Retired Task notification kinds and unknown kinds are ignored without clearing seen state.
+  return null;
 }

@@ -49,7 +49,6 @@ type loopEffectRelay struct {
 }
 
 var _ looppkg.EffectDispatcher = (*loopEffectRelay)(nil)
-var _ taskRunTerminalObserver = (*loopEffectRelay)(nil)
 var _ loopTerminalObserver = (*loopEffectRelay)(nil)
 
 type persistedEffectEntry struct {
@@ -275,11 +274,6 @@ func (r *loopEffectRelay) Nudge() {
 	case r.nudgeChannel() <- struct{}{}:
 	default:
 	}
-}
-
-func (r *loopEffectRelay) OnTaskRunTerminal(context.Context, hookspkg.TaskRunLeasePayload) error {
-	r.Nudge()
-	return nil
 }
 
 func (r *loopEffectRelay) OnLoopTerminal(context.Context, hookspkg.LoopTerminalPayload) error {

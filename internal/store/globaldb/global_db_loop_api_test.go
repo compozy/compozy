@@ -74,6 +74,7 @@ func TestGlobalDBLoopCatalogRunsShouldReturnTruthfulBatchSummaries(t *testing.T)
 
 		query := looppkg.CatalogRunQuery{
 			WorkspaceID:    "ws-a",
+			ProfileID:      store.DefaultProfileID,
 			LoopNames:      []string{"old-only", "bulk", "never"},
 			AggregateAfter: now.Add(-30 * 24 * time.Hour),
 		}
@@ -132,8 +133,14 @@ func TestGlobalDBLoopCatalogRunsShouldReturnTruthfulBatchSummaries(t *testing.T)
 		globalDB := openLoopTestGlobalDB(t, "ws-a")
 		queries := []looppkg.CatalogRunQuery{
 			{LoopNames: []string{"alpha"}, AggregateAfter: time.Now().UTC()},
-			{WorkspaceID: "ws-a", LoopNames: []string{"Not Valid"}, AggregateAfter: time.Now().UTC()},
-			{WorkspaceID: "ws-a", LoopNames: []string{"alpha"}},
+			{WorkspaceID: "ws-a", LoopNames: []string{"alpha"}, AggregateAfter: time.Now().UTC()},
+			{
+				WorkspaceID:    "ws-a",
+				ProfileID:      store.DefaultProfileID,
+				LoopNames:      []string{"Not Valid"},
+				AggregateAfter: time.Now().UTC(),
+			},
+			{WorkspaceID: "ws-a", ProfileID: store.DefaultProfileID, LoopNames: []string{"alpha"}},
 		}
 		for _, query := range queries {
 			if _, err := globalDB.ListLoopCatalogRunSummaries(testutil.Context(t), query); err == nil {
@@ -159,6 +166,7 @@ func TestGlobalDBLoopCatalogRunsShouldUseCatalogIndex(t *testing.T) {
 			"EXPLAIN QUERY PLAN "+loopCatalogLatestRunsSQL,
 			string(names),
 			"ws-a",
+			store.DefaultProfileID,
 		)
 		if err != nil {
 			t.Fatalf("EXPLAIN QUERY PLAN loop catalog latest error = %v", err)
@@ -184,8 +192,8 @@ func TestGlobalDBLoopCatalogRunsShouldUseCatalogIndex(t *testing.T) {
 			t.Fatalf("iterate loop catalog query plan error = %v", err)
 		}
 		plan := strings.Join(details, "\n")
-		if !strings.Contains(plan, "idx_loop_runs_catalog") {
-			t.Fatalf("loop catalog query plan = %q, want idx_loop_runs_catalog", plan)
+		if !strings.Contains(plan, "idx_loop_runs_profile_catalog") {
+			t.Fatalf("loop catalog query plan = %q, want idx_loop_runs_profile_catalog", plan)
 		}
 		if strings.Contains(plan, "USE TEMP B-TREE FOR ORDER BY") {
 			t.Fatalf("loop catalog query plan = %q, want indexed newest seek", plan)
@@ -884,9 +892,9 @@ func TestGlobalDBLoopBriefingShouldDeriveArtifactAvailabilityFromRetainedBlobs(t
 				}
 			}
 			_, err := globalDB.db.ExecContext(ctx, `INSERT INTO loop_generation_outputs
-			(loop_run_id, generation, node_id, item_index, status, output_ref, task_run_id, attempt)
+			(loop_run_id, generation, node_id, item_index, status, output_ref, execution_id, attempt)
 			VALUES (?, 1, 'finish', ?, ?, ?, ?, 1)`,
-				created.ID, output.itemIndex, output.status, output.ref, fmt.Sprintf("task-%d", output.itemIndex))
+				created.ID, output.itemIndex, output.status, output.ref, fmt.Sprintf("exec-%d", output.itemIndex))
 			if err != nil {
 				t.Fatalf("insert generation output %d error = %v", output.itemIndex, err)
 			}
@@ -1247,18 +1255,22 @@ func TestGlobalDBLoopAPIAnnotationsShouldRemainWorkspaceScoped(t *testing.T) {
 		globalDB := openLoopTestGlobalDB(t, "ws-a", "ws-b")
 		ctx := testutil.Context(t)
 
-		if err := globalDB.ReplaceLoopUIAnnotations(ctx, "ws-a", "", "delivery", []looppkg.UIAnnotation{
-			{NodeID: "draft", X: 10, Y: 20},
-		}); err != nil {
+		if err := globalDB.ReplaceLoopUIAnnotations(
+			ctx, "ws-a", store.DefaultProfileID, "delivery", []looppkg.UIAnnotation{
+				{NodeID: "draft", X: 10, Y: 20},
+			},
+		); err != nil {
 			t.Fatalf("ReplaceLoopUIAnnotations(ws-a) error = %v", err)
 		}
-		if err := globalDB.ReplaceLoopUIAnnotations(ctx, "ws-b", "", "delivery", []looppkg.UIAnnotation{
-			{NodeID: "draft", X: 30, Y: 40},
-		}); err != nil {
+		if err := globalDB.ReplaceLoopUIAnnotations(
+			ctx, "ws-b", store.DefaultProfileID, "delivery", []looppkg.UIAnnotation{
+				{NodeID: "draft", X: 30, Y: 40},
+			},
+		); err != nil {
 			t.Fatalf("ReplaceLoopUIAnnotations(ws-b) error = %v", err)
 		}
 
-		alpha, err := globalDB.ListLoopUIAnnotations(ctx, "ws-a", "", "delivery")
+		alpha, err := globalDB.ListLoopUIAnnotations(ctx, "ws-a", store.DefaultProfileID, "delivery")
 		if err != nil {
 			t.Fatalf("ListLoopUIAnnotations(ws-a) error = %v", err)
 		}
@@ -1269,7 +1281,7 @@ func TestGlobalDBLoopAPIAnnotationsShouldRemainWorkspaceScoped(t *testing.T) {
 			t.Fatalf("alpha annotation = %#v", alpha[0])
 		}
 
-		beta, err := globalDB.ListLoopUIAnnotations(ctx, "ws-b", "", "delivery")
+		beta, err := globalDB.ListLoopUIAnnotations(ctx, "ws-b", store.DefaultProfileID, "delivery")
 		if err != nil {
 			t.Fatalf("ListLoopUIAnnotations(ws-b) error = %v", err)
 		}
@@ -1280,12 +1292,14 @@ func TestGlobalDBLoopAPIAnnotationsShouldRemainWorkspaceScoped(t *testing.T) {
 			t.Fatalf("beta annotation = %#v", beta[0])
 		}
 
-		if err := globalDB.ReplaceLoopUIAnnotations(ctx, "ws-a", "", "delivery", []looppkg.UIAnnotation{
-			{NodeID: "review", X: 50, Y: 60},
-		}); err != nil {
+		if err := globalDB.ReplaceLoopUIAnnotations(
+			ctx, "ws-a", store.DefaultProfileID, "delivery", []looppkg.UIAnnotation{
+				{NodeID: "review", X: 50, Y: 60},
+			},
+		); err != nil {
 			t.Fatalf("ReplaceLoopUIAnnotations(ws-a replace) error = %v", err)
 		}
-		alpha, err = globalDB.ListLoopUIAnnotations(ctx, "ws-a", "", "delivery")
+		alpha, err = globalDB.ListLoopUIAnnotations(ctx, "ws-a", store.DefaultProfileID, "delivery")
 		if err != nil {
 			t.Fatalf("ListLoopUIAnnotations(ws-a replace) error = %v", err)
 		}
@@ -1296,7 +1310,7 @@ func TestGlobalDBLoopAPIAnnotationsShouldRemainWorkspaceScoped(t *testing.T) {
 			t.Fatalf("alpha replaced annotation = %#v", alpha[0])
 		}
 
-		beta, err = globalDB.ListLoopUIAnnotations(ctx, "ws-b", "", "delivery")
+		beta, err = globalDB.ListLoopUIAnnotations(ctx, "ws-b", store.DefaultProfileID, "delivery")
 		if err != nil {
 			t.Fatalf("ListLoopUIAnnotations(ws-b after replace) error = %v", err)
 		}
@@ -1311,37 +1325,45 @@ func TestGlobalDBLoopAPIAnnotationsShouldRemainWorkspaceScoped(t *testing.T) {
 		globalDB := openLoopTestGlobalDB(t, "ws-a", "ws-b")
 		ctx := testutil.Context(t)
 		for _, workspaceID := range []looppkg.WorkspaceID{"ws-a", "ws-b"} {
-			if err := globalDB.UpsertLoopConfig(ctx, workspaceID, "", "delivery", looppkg.LoopConfig{
-				IterationCap: new(7),
-			}); err != nil {
+			if err := globalDB.UpsertLoopConfig(
+				ctx, workspaceID, store.DefaultProfileID, "delivery", looppkg.LoopConfig{
+					IterationCap: new(7),
+				},
+			); err != nil {
 				t.Fatalf("UpsertLoopConfig(%s) error = %v", workspaceID, err)
 			}
-			if err := globalDB.ReplaceLoopUIAnnotations(ctx, workspaceID, "", "delivery", []looppkg.UIAnnotation{{
-				NodeID: "draft",
-				X:      10,
-				Y:      20,
-			}}); err != nil {
+			if err := globalDB.ReplaceLoopUIAnnotations(
+				ctx, workspaceID, store.DefaultProfileID, "delivery", []looppkg.UIAnnotation{{
+					NodeID: "draft",
+					X:      10,
+					Y:      20,
+				}},
+			); err != nil {
 				t.Fatalf("ReplaceLoopUIAnnotations(%s) error = %v", workspaceID, err)
 			}
 		}
 
-		if _, err := globalDB.DeleteLoopDefinitionState(ctx, "ws-a", "", "delivery"); err != nil {
+		if _, err := globalDB.DeleteLoopDefinitionState(
+			ctx, "ws-a", store.DefaultProfileID, "delivery",
+		); err != nil {
 			t.Fatalf("DeleteLoopDefinitionState(ws-a) error = %v", err)
 		}
-		if _, err := globalDB.GetLoopConfig(ctx, "ws-a", "", "delivery"); !errors.Is(err, looppkg.ErrConfigNotFound) {
+		if _, err := globalDB.GetLoopConfig(
+			ctx, "ws-a", store.DefaultProfileID, "delivery",
+		); !errors.Is(err, looppkg.ErrConfigNotFound) {
 			t.Fatalf("GetLoopConfig(ws-a after delete) error = %v, want ErrConfigNotFound", err)
 		}
-		alpha, err := globalDB.ListLoopUIAnnotations(ctx, "ws-a", "", "delivery")
+		alpha, err := globalDB.ListLoopUIAnnotations(ctx, "ws-a", store.DefaultProfileID, "delivery")
 		if err != nil {
 			t.Fatalf("ListLoopUIAnnotations(ws-a after delete) error = %v", err)
 		}
 		if len(alpha) != 0 {
 			t.Fatalf("ws-a annotations after delete = %#v, want empty", alpha)
 		}
-		if _, err := globalDB.GetLoopConfig(ctx, "ws-b", "", "delivery"); err != nil {
+		if _, err := globalDB.GetLoopConfig(ctx, "ws-b", store.DefaultProfileID, "delivery"); err != nil {
 			t.Fatalf("GetLoopConfig(ws-b after ws-a delete) error = %v", err)
 		}
-		beta, err := globalDB.ListLoopUIAnnotations(ctx, "ws-b", "", "delivery")
+		beta, err := globalDB.ListLoopUIAnnotations(ctx, "ws-b", store.DefaultProfileID, "delivery")
 		if err != nil {
 			t.Fatalf("ListLoopUIAnnotations(ws-b after ws-a delete) error = %v", err)
 		}
@@ -1355,16 +1377,20 @@ func TestGlobalDBLoopAPIAnnotationsShouldRemainWorkspaceScoped(t *testing.T) {
 
 		globalDB := openLoopTestGlobalDB(t, "ws-a")
 		ctx := testutil.Context(t)
-		if err := globalDB.UpsertLoopConfig(ctx, "ws-a", "", "delivery", looppkg.LoopConfig{
-			IterationCap: new(7),
-		}); err != nil {
+		if err := globalDB.UpsertLoopConfig(
+			ctx, "ws-a", store.DefaultProfileID, "delivery", looppkg.LoopConfig{
+				IterationCap: new(7),
+			},
+		); err != nil {
 			t.Fatalf("UpsertLoopConfig() error = %v", err)
 		}
-		if err := globalDB.ReplaceLoopUIAnnotations(ctx, "ws-a", "", "delivery", []looppkg.UIAnnotation{{
-			NodeID: "draft",
-			X:      10,
-			Y:      20,
-		}}); err != nil {
+		if err := globalDB.ReplaceLoopUIAnnotations(
+			ctx, "ws-a", store.DefaultProfileID, "delivery", []looppkg.UIAnnotation{{
+				NodeID: "draft",
+				X:      10,
+				Y:      20,
+			}},
+		); err != nil {
 			t.Fatalf("ReplaceLoopUIAnnotations() error = %v", err)
 		}
 		if _, err := globalDB.db.ExecContext(ctx, `
@@ -1377,14 +1403,14 @@ func TestGlobalDBLoopAPIAnnotationsShouldRemainWorkspaceScoped(t *testing.T) {
 			t.Fatalf("create delete failure trigger: %v", err)
 		}
 
-		_, err := globalDB.DeleteLoopDefinitionState(ctx, "ws-a", "", "delivery")
+		_, err := globalDB.DeleteLoopDefinitionState(ctx, "ws-a", store.DefaultProfileID, "delivery")
 		if err == nil || !strings.Contains(err.Error(), "injected loop config delete failure") {
 			t.Fatalf("DeleteLoopDefinitionState() error = %v, want injected failure", err)
 		}
-		if _, err := globalDB.GetLoopConfig(ctx, "ws-a", "", "delivery"); err != nil {
+		if _, err := globalDB.GetLoopConfig(ctx, "ws-a", store.DefaultProfileID, "delivery"); err != nil {
 			t.Fatalf("GetLoopConfig(after rollback) error = %v", err)
 		}
-		annotations, err := globalDB.ListLoopUIAnnotations(ctx, "ws-a", "", "delivery")
+		annotations, err := globalDB.ListLoopUIAnnotations(ctx, "ws-a", store.DefaultProfileID, "delivery")
 		if err != nil {
 			t.Fatalf("ListLoopUIAnnotations(after rollback) error = %v", err)
 		}

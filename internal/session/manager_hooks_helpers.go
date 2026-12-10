@@ -91,15 +91,17 @@ func (m *Manager) ToolHookContext(ctx context.Context, sessionID string) context
 }
 
 // ObserveSessionLifecycle orders native callbacks against the actual session's terminal transition.
-func ObserveSessionLifecycle(ctx context.Context, created bool, observe func()) {
+// observe receives that session, or nil outside a session dispatch. The hook payload does not
+// carry the stop cause or reason, so a native stop observer reads them from this session.
+func ObserveSessionLifecycle(ctx context.Context, created bool, observe func(*Session)) {
 	session, ok := ctx.Value(lifecycleSessionContextKey{}).(*Session)
 	if !ok || session == nil {
-		observe()
+		observe(nil)
 		return
 	}
 	session.lifecycleNotifyMu.Lock()
 	defer session.lifecycleNotifyMu.Unlock()
 	if !created || session.Info().State == StateActive {
-		observe()
+		observe(session)
 	}
 }

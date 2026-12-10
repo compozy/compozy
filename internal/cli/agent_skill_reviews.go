@@ -96,7 +96,7 @@ func newAgentSkillReviewAction(deps commandDeps, action string) *cobra.Command {
 				cliKindKey:        {kind},
 				"decided_via":     {decidedVia},
 				"cursor":          {cursor},
-				"limit":           {strconv.Itoa(limit)},
+				listLimitField:    {strconv.Itoa(limit)},
 			}
 			result, err := client.ListAgentSkillReviews(cmd.Context(), query)
 			if err != nil {

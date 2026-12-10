@@ -11,6 +11,10 @@
             "name": "SessionSummary",
             "value": "[]SessionSummary{}"
         },
+        "alternate_result": {
+            "name": "SessionsAnnotatedListResult",
+            "value": "SessionsAnnotatedListResult{}"
+        },
         "optional_params": true
     },
     {
@@ -27,6 +31,32 @@
         }
     },
     {
+        "constant": "HostAPIMethodSessionsChildCreate",
+        "wire": "sessions/children/create",
+        "family": "core",
+        "params": {
+            "name": "SessionsChildCreateParams",
+            "value": "SessionsChildCreateParams{}"
+        },
+        "result": {
+            "name": "SessionsChildCreateResult",
+            "value": "SessionsChildCreateResult{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodSessionsAnnotate",
+        "wire": "sessions/annotate",
+        "family": "core",
+        "params": {
+            "name": "SessionsAnnotateParams",
+            "value": "SessionsAnnotateParams{}"
+        },
+        "result": {
+            "name": "SessionsAnnotateResult",
+            "value": "SessionsAnnotateResult{}"
+        }
+    },
+    {
         "constant": "HostAPIMethodSessionsPrompt",
         "wire": "sessions/prompt",
         "family": "core",
@@ -37,6 +67,45 @@
         "result": {
             "name": "SessionPromptResult",
             "value": "SessionPromptResult{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodSessionsPromptStatus",
+        "wire": "sessions/prompt/status",
+        "family": "core",
+        "params": {
+            "name": "SessionPromptStatusParams",
+            "value": "SessionPromptStatusParams{}"
+        },
+        "result": {
+            "name": "SessionPromptStatusResult",
+            "value": "SessionPromptStatusResult{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodWorktreesGet",
+        "wire": "worktrees/get",
+        "family": "core",
+        "params": {
+            "name": "WorktreesGetParams",
+            "value": "WorktreesGetParams{}"
+        },
+        "result": {
+            "name": "WorktreesGetResult",
+            "value": "WorktreesGetResult{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodWorktreesRemove",
+        "wire": "worktrees/remove",
+        "family": "core",
+        "params": {
+            "name": "WorktreesRemoveParams",
+            "value": "WorktreesRemoveParams{}"
+        },
+        "result": {
+            "name": "WorktreesRemoveResult",
+            "value": "WorktreesRemoveResult{}"
         }
     },
     {
@@ -258,6 +327,19 @@
         "result": {
             "name": "SessionUsage",
             "value": "SessionUsage{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodSessionsUsageSummary",
+        "wire": "sessions/usage/summary",
+        "family": "core",
+        "params": {
+            "name": "SessionsUsageSummaryParams",
+            "value": "SessionsUsageSummaryParams{}"
+        },
+        "result": {
+            "name": "SessionsUsageSummaryResult",
+            "value": "SessionsUsageSummaryResult{}"
         }
     },
     {
@@ -540,6 +622,32 @@
         }
     },
     {
+        "constant": "HostAPIMethodAssetsRegister",
+        "wire": "assets/register",
+        "family": "core",
+        "params": {
+            "name": "AssetsRegisterParams",
+            "value": "AssetsRegisterParams{}"
+        },
+        "result": {
+            "name": "AssetsRegisterResult",
+            "value": "AssetsRegisterResult{}"
+        }
+    },
+    {
+        "constant": "HostAPIMethodPanelsBadge",
+        "wire": "panels/badge",
+        "family": "core",
+        "params": {
+            "name": "PanelsBadgeParams",
+            "value": "PanelsBadgeParams{}"
+        },
+        "result": {
+            "name": "EmptyResult",
+            "value": "EmptyResult{}"
+        }
+    },
+    {
         "constant": "HostAPIMethodViewPatch",
         "wire": "view/patch",
         "family": "core",
@@ -751,240 +859,42 @@
         "optional_params": true
     },
     {
-        "constant": "HostAPIMethodTasks",
-        "wire": "tasks",
-        "family": "tasks",
+        "constant": "HostAPIMethodLoopExecutionsList",
+        "wire": "loops/executions/list",
+        "family": "loops",
         "params": {
-            "name": "TasksParams",
-            "value": "TasksParams{}"
+            "name": "LoopExecutionsParams",
+            "value": "LoopExecutionsParams{}"
         },
         "result": {
-            "name": "TasksResponse",
-            "value": "apicontract.TasksResponse{}"
-        },
-        "optional_params": true
-    },
-    {
-        "constant": "HostAPIMethodTasksGet",
-        "wire": "tasks/get",
-        "family": "tasks",
-        "params": {
-            "name": "TaskTargetParams",
-            "value": "TaskTargetParams{}"
-        },
-        "result": {
-            "name": "TaskDetail",
-            "value": "apicontract.TaskDetailPayload{}"
+            "name": "LoopExecutionsResponse",
+            "value": "apicontract.LoopExecutionsResponse{}"
         }
     },
     {
-        "constant": "HostAPIMethodTasksTimeline",
-        "wire": "tasks/timeline",
-        "family": "tasks",
+        "constant": "HostAPIMethodLoopExecutionsGet",
+        "wire": "loops/executions/get",
+        "family": "loops",
         "params": {
-            "name": "TaskTimelineParams",
-            "value": "TaskTimelineParams{}"
+            "name": "LoopExecutionParams",
+            "value": "LoopExecutionParams{}"
         },
         "result": {
-            "name": "TaskTimelineItem",
-            "value": "[]apicontract.TaskTimelineItemPayload{}"
+            "name": "LoopExecutionResponse",
+            "value": "apicontract.LoopExecutionResponse{}"
         }
     },
     {
-        "constant": "HostAPIMethodTasksTree",
-        "wire": "tasks/tree",
-        "family": "tasks",
+        "constant": "HostAPIMethodLoopExecutionsResult",
+        "wire": "loops/executions/result",
+        "family": "loops",
         "params": {
-            "name": "TaskTreeParams",
-            "value": "TaskTreeParams{}"
+            "name": "LoopExecutionResultParams",
+            "value": "LoopExecutionResultParams{}"
         },
         "result": {
-            "name": "TaskTree",
-            "value": "apicontract.TaskTreePayload{}"
-        }
-    },
-    {
-        "constant": "HostAPIMethodTasksDashboard",
-        "wire": "tasks/dashboard",
-        "family": "tasks",
-        "params": {
-            "name": "TaskDashboardParams",
-            "value": "TaskDashboardParams{}"
-        },
-        "result": {
-            "name": "TaskDashboard",
-            "value": "apicontract.TaskDashboardPayload{}"
-        },
-        "optional_params": true
-    },
-    {
-        "constant": "HostAPIMethodTasksInbox",
-        "wire": "tasks/inbox",
-        "family": "tasks",
-        "params": {
-            "name": "TaskInboxParams",
-            "value": "TaskInboxParams{}"
-        },
-        "result": {
-            "name": "TaskInbox",
-            "value": "apicontract.TaskInboxPayload{}"
-        },
-        "optional_params": true
-    },
-    {
-        "constant": "HostAPIMethodTasksCreate",
-        "wire": "tasks/create",
-        "family": "tasks",
-        "params": {
-            "name": "TaskCreateParams",
-            "value": "TaskCreateParams{}"
-        },
-        "result": {
-            "name": "Task",
-            "value": "apicontract.TaskPayload{}"
-        }
-    },
-    {
-        "constant": "HostAPIMethodTasksUpdate",
-        "wire": "tasks/update",
-        "family": "tasks",
-        "params": {
-            "name": "TaskUpdateParams",
-            "value": "TaskUpdateParams{}"
-        },
-        "result": {
-            "name": "Task",
-            "value": "apicontract.TaskPayload{}"
-        }
-    },
-    {
-        "constant": "HostAPIMethodTasksCancel",
-        "wire": "tasks/cancel",
-        "family": "tasks",
-        "params": {
-            "name": "TaskCancelParams",
-            "value": "TaskCancelParams{}"
-        },
-        "result": {
-            "name": "Task",
-            "value": "apicontract.TaskPayload{}"
-        }
-    },
-    {
-        "constant": "HostAPIMethodTasksRuns",
-        "wire": "tasks/runs",
-        "family": "tasks",
-        "params": {
-            "name": "TaskRunsParams",
-            "value": "TaskRunsParams{}"
-        },
-        "result": {
-            "name": "TaskRun",
-            "value": "[]apicontract.TaskRunPayload{}"
-        }
-    },
-    {
-        "constant": "HostAPIMethodTasksRunsGet",
-        "wire": "tasks/runs/get",
-        "family": "tasks",
-        "params": {
-            "name": "TaskRunGetParams",
-            "value": "TaskRunGetParams{}"
-        },
-        "result": {
-            "name": "TaskRunDetail",
-            "value": "apicontract.TaskRunDetailPayload{}"
-        }
-    },
-    {
-        "constant": "HostAPIMethodTasksRunsResult",
-        "wire": "tasks/runs/result",
-        "family": "tasks",
-        "params": {
-            "name": "TaskRunResultParams",
-            "value": "TaskRunResultParams{}"
-        },
-        "result": {
-            "name": "TaskRunResultPage",
-            "value": "apicontract.TaskRunResultPageResponse{}"
-        }
-    },
-    {
-        "constant": "HostAPIMethodTasksRunsEnqueue",
-        "wire": "tasks/runs/enqueue",
-        "family": "tasks",
-        "params": {
-            "name": "TaskRunEnqueueParams",
-            "value": "TaskRunEnqueueParams{}"
-        },
-        "result": {
-            "name": "TaskRun",
-            "value": "apicontract.TaskRunPayload{}"
-        }
-    },
-    {
-        "constant": "HostAPIMethodTasksRunsStart",
-        "wire": "tasks/runs/start",
-        "family": "tasks",
-        "params": {
-            "name": "TaskRunStartParams",
-            "value": "TaskRunStartParams{}"
-        },
-        "result": {
-            "name": "TaskRun",
-            "value": "apicontract.TaskRunPayload{}"
-        }
-    },
-    {
-        "constant": "HostAPIMethodTasksRunsAttachSession",
-        "wire": "tasks/runs/attach_session",
-        "family": "tasks",
-        "params": {
-            "name": "TaskRunAttachSessionParams",
-            "value": "TaskRunAttachSessionParams{}"
-        },
-        "result": {
-            "name": "TaskRun",
-            "value": "apicontract.TaskRunPayload{}"
-        }
-    },
-    {
-        "constant": "HostAPIMethodTasksRunsComplete",
-        "wire": "tasks/runs/complete",
-        "family": "tasks",
-        "params": {
-            "name": "TaskRunCompleteParams",
-            "value": "TaskRunCompleteParams{}"
-        },
-        "result": {
-            "name": "TaskRun",
-            "value": "apicontract.TaskRunPayload{}"
-        }
-    },
-    {
-        "constant": "HostAPIMethodTasksRunsFail",
-        "wire": "tasks/runs/fail",
-        "family": "tasks",
-        "params": {
-            "name": "TaskRunFailParams",
-            "value": "TaskRunFailParams{}"
-        },
-        "result": {
-            "name": "TaskRun",
-            "value": "apicontract.TaskRunPayload{}"
-        }
-    },
-    {
-        "constant": "HostAPIMethodTasksRunsCancel",
-        "wire": "tasks/runs/cancel",
-        "family": "tasks",
-        "params": {
-            "name": "TaskRunCancelParams",
-            "value": "TaskRunCancelParams{}"
-        },
-        "result": {
-            "name": "TaskRun",
-            "value": "apicontract.TaskRunPayload{}"
+            "name": "LoopExecutionResultResponse",
+            "value": "apicontract.LoopExecutionResultResponse{}"
         }
     },
     {

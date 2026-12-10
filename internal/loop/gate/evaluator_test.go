@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -2027,10 +2027,10 @@ func validContract() dsl.Contract {
 	}
 }
 
-func validHumanActor(t *testing.T) task.ActorContext {
+func validHumanActor(t *testing.T) actorpkg.Context {
 	t.Helper()
 
-	actor, err := task.DeriveHumanActorContext("user-1", task.OriginKindCLI, "cli")
+	actor, err := actorpkg.DeriveHumanContext("user-1", actorpkg.OriginKindCLI, "cli")
 	if err != nil {
 		t.Fatalf("DeriveHumanActorContext() error = %v", err)
 	}

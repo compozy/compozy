@@ -200,6 +200,9 @@ func TestEnsureHomeLayoutCreatesRequiredDirectories(t *testing.T) {
 		"DesktopProvenanceFile": filepath.Join(paths.HomeDir, BinDirName, DesktopProvenanceFileName),
 		"ProfilesDir":           filepath.Join(paths.HomeDir, ProfilesDirName),
 		"DefaultProfileDir":     filepath.Join(paths.HomeDir, ProfilesDirName, DefaultProfileDirName),
+		"UpgradeDir":            filepath.Join(paths.HomeDir, UpgradeDirName),
+		"BackupsDir":            filepath.Join(paths.HomeDir, BackupsDirName),
+		"UpgradeStatusFile":     filepath.Join(paths.HomeDir, UpgradeDirName, UpgradeStatusFileName),
 	}
 	for label, want := range pathContracts {
 		var got string
@@ -220,6 +223,12 @@ func TestEnsureHomeLayoutCreatesRequiredDirectories(t *testing.T) {
 			got = paths.ProfilesDir
 		case "DefaultProfileDir":
 			got = paths.DefaultProfileDir
+		case "UpgradeDir":
+			got = paths.UpgradeDir
+		case "BackupsDir":
+			got = paths.BackupsDir
+		case "UpgradeStatusFile":
+			got = paths.UpgradeStatusFile
 		}
 		if got != want {
 			t.Fatalf("ResolveHomePathsFrom() %s = %q, want %q", label, got, want)

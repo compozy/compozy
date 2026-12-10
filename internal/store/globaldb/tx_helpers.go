@@ -99,6 +99,7 @@ func (r *repoBase) withImmediateTransaction(
 		supersededReplyWatches = transaction.supersededReplyWatches
 		return nil
 	}); err != nil {
+		err = mapTerminalCommandGuardError(err)
 		return fmt.Errorf("store: %s transaction: %w", action, err)
 	}
 	r.outboxSignals.fire(committedSignals)
@@ -108,13 +109,23 @@ func (r *repoBase) withImmediateTransaction(
 	return nil
 }
 
-func (r *repoBase) withTaskImmediateTransaction(
-	ctx context.Context,
-	action string,
-	run func(exec taskSQLExecutor) error,
-) error {
-	if r == nil || r.tasks == nil {
-		return errors.New("store: task repository is required")
+func joinRowsCloseError(rows *sql.Rows, base error, context string) error {
+	closeErr := rows.Close()
+	switch {
+	case base != nil && closeErr != nil:
+		return errors.Join(base, fmt.Errorf("store: close %s rows: %w", context, closeErr))
+	case base != nil:
+		return base
+	case closeErr != nil:
+		return fmt.Errorf("store: close %s rows: %w", context, closeErr)
+	default:
+		return nil
 	}
-	return r.tasks.withTaskImmediateTransaction(ctx, action, run)
+}
+
+func boolInt64(value bool) int64 {
+	if value {
+		return 1
+	}
+	return 0
 }

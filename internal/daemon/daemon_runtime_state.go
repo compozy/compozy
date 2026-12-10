@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/compozy/compozy/internal/components"
 	"github.com/compozy/compozy/internal/session"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -40,10 +41,8 @@ type daemonRuntimeState struct {
 	sessionWakeBridge *sessionWakeBridge
 	sessionMonitors   *monitorpkg.Service
 	sessionProcesses  *sessionprocess.Service
-	tasks             *taskRuntime
-	coordinator       *coordinatorRuntime
+	loops             *loopRuntime
 	spawnReaper       *spawnReaper
-	scheduler         *schedulerRuntime
 	toolRegistry      toolspkg.Registry
 	clarify           *clarifyBridge
 	hooks             hookRuntime
@@ -65,6 +64,7 @@ type daemonRuntimeState struct {
 	workspaceRuntimeState
 	worktrees *worktree.Service
 	windowManagerRuntime
+
 	skillsRegistry    *skills.Registry
 	modelCatalog      *modelCatalogRuntime
 	mcpStdioPool      *mcppkg.StdioSessionPool
@@ -81,6 +81,8 @@ type daemonRuntimeState struct {
 	viewPatches       *extensionCmdPaletteProvider
 	startedAt         time.Time
 	info              Info
+
+	transcriptComponents *components.Service
 }
 
 type workspaceUnregisterFinalizer interface {

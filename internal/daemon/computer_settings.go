@@ -10,6 +10,10 @@ import (
 	"github.com/compozy/compozy/internal/config"
 )
 
+const (
+	computersField = "computers"
+)
+
 func (d *Daemon) computerSettings() config.ComputersConfig {
 	if settings := d.localComputers.Load(); settings != nil {
 		return *settings
@@ -47,7 +51,7 @@ func (d *Daemon) patchLocalComputers(
 			switch val := field.val.(type) {
 			case *bool:
 				if val != nil {
-					if err := editor.SetValue([]string{"computers", field.key}, *val); err != nil {
+					if err := editor.SetValue([]string{computersField, field.key}, *val); err != nil {
 						return err
 					}
 				}

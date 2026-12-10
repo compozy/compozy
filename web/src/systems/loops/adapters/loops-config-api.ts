@@ -5,6 +5,7 @@ import {
   requireResponseData,
 } from "@/lib/api-client";
 
+import type { ProfileMutationScopeParams } from "@/systems/profiles";
 import { LoopsApiError } from "./loops-api-errors";
 import type {
   LoopAnnotation,
@@ -16,12 +17,13 @@ import type {
 export async function getLoopConfig(
   workspaceId: string,
   name: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  scope: ProfileMutationScopeParams = { profile: "default" }
 ): Promise<LoopConfigSnapshot> {
   const { data, error, response } = await apiClient.GET(
     "/api/workspaces/{workspace_id}/loops/{name}/config",
     {
-      params: { path: { workspace_id: workspaceId, name } },
+      params: { path: { workspace_id: workspaceId, name }, query: scope },
       signal,
     }
   );
@@ -44,12 +46,13 @@ export async function putLoopConfig(
   workspaceId: string,
   name: string,
   body: LoopConfigUpdateRequest,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  scope: ProfileMutationScopeParams = { profile: "default" }
 ): Promise<LoopConfigSnapshot> {
   const { data, error, response } = await apiClient.PUT(
     "/api/workspaces/{workspace_id}/loops/{name}/config",
     {
-      params: { path: { workspace_id: workspaceId, name } },
+      params: { path: { workspace_id: workspaceId, name }, query: scope },
       body,
       signal,
     }
@@ -70,12 +73,13 @@ export async function putLoopConfig(
 export async function getLoopAnnotations(
   workspaceId: string,
   name: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  scope: ProfileMutationScopeParams = { profile: "default" }
 ): Promise<LoopAnnotation[]> {
   const { data, error, response } = await apiClient.GET(
     "/api/workspaces/{workspace_id}/loops/{name}/annotations",
     {
-      params: { path: { workspace_id: workspaceId, name } },
+      params: { path: { workspace_id: workspaceId, name }, query: scope },
       signal,
     }
   );
@@ -96,12 +100,13 @@ export async function putLoopAnnotations(
   workspaceId: string,
   name: string,
   body: LoopAnnotationsUpdateRequest,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  scope: ProfileMutationScopeParams = { profile: "default" }
 ): Promise<LoopAnnotation[]> {
   const { data, error, response } = await apiClient.PUT(
     "/api/workspaces/{workspace_id}/loops/{name}/annotations",
     {
-      params: { path: { workspace_id: workspaceId, name } },
+      params: { path: { workspace_id: workspaceId, name }, query: scope },
       body,
       signal,
     }

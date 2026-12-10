@@ -1,7 +1,8 @@
-import { registerViewProvider, type Extension, type ViewOpenRequest } from "@compozy/extension-sdk";
+import type { Extension, ViewOpenRequest } from "@compozy/extension-sdk";
 import { createElement } from "react";
 import type { ComponentType } from "react";
 
+import { mountReactViewSurface } from "./view-provider-host.js";
 import { ViewRenderer } from "./view-renderer.js";
 import type { ViewRendererOptions } from "./view-renderer.js";
 
@@ -15,65 +16,34 @@ export interface RegisterReactViewsOptions {
   starvationBudgetMS?: number;
 }
 
-interface ReactViewSession {
-  renderer: ViewRenderer;
-  controller: AbortController;
-}
-
 export function registerReactViews(
   extension: Extension,
   views: ReactViewMap,
   options: RegisterReactViewsOptions = {}
 ): Extension {
-  const sessions = new Map<string, ReactViewSession>();
-  return registerViewProvider(extension, {
-    open: (context, request) => {
-      const component = resolveView(views, request);
-      const controller = new AbortController();
-      const renderer = new ViewRenderer({
-        viewSession: request.view_session,
-        viewID: request.view,
-        signal: controller.signal,
-        publish: async frame => {
-          await context.host.request("view/patch", frame);
-        },
-        ...(options.diagnostics ? { diagnostics: options.diagnostics } : {}),
-        ...(options.now ? { now: options.now } : {}),
-        ...(options.scheduleFrame ? { scheduleFrame: options.scheduleFrame } : {}),
-        ...(options.starvationBudgetMS === undefined
-          ? {}
-          : { starvationBudgetMS: options.starvationBudgetMS }),
-      });
-      sessions.set(request.view_session, { renderer, controller });
-      try {
-        return renderer.open(createElement(component, request.args ?? {}));
-      } catch (error) {
-        sessions.delete(request.view_session);
-        controller.abort(error);
-        renderer.close();
-        throw error;
-      }
-    },
-    event: async (context, request) => {
-      const session = sessions.get(request.view_session);
-      if (!session) {
-        throw new Error(`view session is not open: ${request.view_session}`);
-      }
-      return await session.renderer.event(
-        request.handler,
-        request.args ?? [],
-        request.seq,
-        request.generation,
-        context.signal
-      );
-    },
-    close: (_context, request) => {
-      const session = sessions.get(request.view_session);
-      sessions.delete(request.view_session);
-      session?.controller.abort(new DOMException("View session closed", "AbortError"));
-      session?.renderer.close();
-    },
-  });
+  return mountReactViewSurface(extension, "cmd_palette", (request, context) => ({
+    element: createElement(resolveView(views, request), request.args ?? {}),
+    renderer: new ViewRenderer({
+      viewSession: request.view_session,
+      viewID: request.view,
+      ...context,
+      ...rendererOptions(options),
+    }),
+  }));
+}
+
+/** The renderer options shared by palette views and live transcript components. */
+export function rendererOptions(
+  options: RegisterReactViewsOptions
+): Pick<ViewRendererOptions, "diagnostics" | "now" | "scheduleFrame" | "starvationBudgetMS"> {
+  return {
+    ...(options.diagnostics ? { diagnostics: options.diagnostics } : {}),
+    ...(options.now ? { now: options.now } : {}),
+    ...(options.scheduleFrame ? { scheduleFrame: options.scheduleFrame } : {}),
+    ...(options.starvationBudgetMS === undefined
+      ? {}
+      : { starvationBudgetMS: options.starvationBudgetMS }),
+  };
 }
 
 function resolveView(views: ReactViewMap, request: ViewOpenRequest): ReactViewComponent {

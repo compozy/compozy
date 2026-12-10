@@ -47,6 +47,10 @@ func (s *Session) markStartFailed(now time.Time) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.State != StateStopped {
+		s.recordStopLocked(s.pendingStopActor)
+		s.pendingStopActor = ""
+	}
 	s.State = StateStopped
 	if !now.IsZero() {
 		s.UpdatedAt = now
@@ -90,6 +94,8 @@ func (s *Session) transition(next State, now time.Time) error {
 
 	s.State = next
 	if next == StateStopped {
+		s.recordStopLocked(s.pendingStopActor)
+		s.pendingStopActor = ""
 		s.stopVerificationFailed = false
 	}
 	if !now.IsZero() {
@@ -184,7 +190,7 @@ func (s *Session) setPendingStopState(pending bool, failed bool) {
 	defer s.mu.Unlock()
 	s.stopStatePending = pending
 	if failed {
-		// The process has exited, but the terminal state has not committed.
+		// The process exited, but stop settlement still needs a retry.
 		s.State = StateStopping
 	}
 }

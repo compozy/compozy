@@ -5,7 +5,14 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+
+	"github.com/compozy/compozy/internal/retired"
 )
+
+// RetiredTaskApp reports whether app is a retired Task/Scheduler surface mapped to session.
+func RetiredTaskApp(app string) (string, bool) {
+	return retired.Lookup(retired.App, app)
+}
 
 // RetiredApp remains part of the lossless stored-snapshot migration.
 func RetiredApp(app string) (string, bool) {
@@ -13,13 +20,20 @@ func RetiredApp(app string) (string, bool) {
 	case "jobs", "triggers":
 		return "automations", true
 	default:
+		if replacement, ok := RetiredTaskApp(app); ok {
+			return replacement, true
+		}
 		return app, false
 	}
 }
 
 func RewriteRetiredAppRoute(app string, route RouteIntent) RouteIntent {
-	if _, retired := RetiredApp(app); !retired {
+	replacement, isRetired := RetiredApp(app)
+	if !isRetired {
 		return route
+	}
+	if replacement == "session" {
+		return rewriteRetiredSessionAppRoute(app, route)
 	}
 	prefix := "/" + app
 	if route.Pathname == prefix || route.Pathname == prefix+"/" {
@@ -44,6 +58,15 @@ func RewriteRetiredAppRoute(app string, route RouteIntent) RouteIntent {
 		if id != "" && !strings.Contains(id, "/") {
 			route.Pathname = "/automations" + prefix + "/" + id
 		}
+	}
+	return route
+}
+
+func rewriteRetiredSessionAppRoute(app string, route RouteIntent) RouteIntent {
+	prefix := "/" + strings.TrimSpace(app)
+	if route.Pathname == prefix || strings.HasPrefix(route.Pathname, prefix+"/") {
+		route.Pathname = "/sessions"
+		route.Search = RouteSearch{}
 	}
 	return route
 }

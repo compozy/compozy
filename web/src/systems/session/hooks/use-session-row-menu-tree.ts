@@ -10,13 +10,18 @@ import { SessionForkContext } from "../contexts/session-fork-context-value";
 import { SessionMenuOpenContext } from "../contexts/session-menu-open-context-value";
 import type { SessionMenuSourceData } from "../contexts/session-menu-source-context-value";
 import { SessionSameSetupContext } from "../contexts/session-same-setup-context-value";
+import { SessionMoveToComputerContext } from "../contexts/session-move-to-computer-context-value";
 import { SessionProfileMoveContext } from "../contexts/session-profile-move-context-value";
 import { isSessionUnavailable } from "../adapters/session-api-errors";
 import { sessionDetailOptions } from "../lib/query-options";
 import { copySessionText } from "../lib/session-copy";
 import { isSubagentSession } from "../lib/session-hierarchy";
 import type { SessionMenuLinkedWork } from "../lib/session-menu-linked-work";
-import { sessionMenuTree, type SessionRowLayoutMenu } from "../lib/session-menu-tree";
+import {
+  sessionMenuTree,
+  type SessionMenuInput,
+  type SessionRowLayoutMenu,
+} from "../lib/session-menu-tree";
 import { sessionComputerOf } from "../lib/session-row-ref";
 import type { SessionListTarget, SessionPayload } from "../types";
 import type { SessionLifecycleActionHandlers } from "./session-lifecycle-types";
@@ -108,6 +113,33 @@ function linkedWorkMenu(
   };
 }
 
+function openParentPicker(source: SessionPayload) {
+  requestSessionParentPicker(source.id);
+}
+
+function useLocalRowMenuActions(
+  sessionId: string,
+  actions: SessionLifecycleActionHandlers,
+  remote: boolean
+): Pick<
+  SessionMenuInput,
+  "onFork" | "onSameSetup" | "profileTargets" | "onMoveToProfile" | "clear" | "onMoveUnder"
+> {
+  const requestFork = use(SessionForkContext);
+  const requestSameSetup = use(SessionSameSetupContext);
+  const clear = use(SessionClearContext);
+  const profileMove = use(SessionProfileMoveContext);
+  if (remote) return { clear: null };
+  return {
+    onFork: requestFork ?? undefined,
+    onSameSetup: requestSameSetup ?? undefined,
+    profileTargets: profileMove?.targets,
+    onMoveToProfile: profileMove?.request,
+    clear: clear?.sessionId === sessionId ? clear : null,
+    onMoveUnder: actions.onAdopt ? openParentPicker : undefined,
+  };
+}
+
 /**
  * One session's menu tree for its row or card, `…` or right-click: the session's verbs, plus the
  * Continue, Fork, New session with same setup, Move to profile and Clear conversation entries the surrounding host provides,
@@ -119,38 +151,27 @@ export function useSessionRowMenuTree(
   options: SessionRowMenuOptions
 ): MenuTreeNode[] {
   const requestContinue = use(SessionDeriveContext);
-  const requestFork = use(SessionForkContext);
-  const requestSameSetup = use(SessionSameSetupContext);
-  const clear = use(SessionClearContext);
   const parentArchived = useParentArchived(session, options.parentArchived);
-  const profileMove = use(SessionProfileMoveContext);
+  const moveToComputer = use(SessionMoveToComputerContext);
   const openSession = use(SessionMenuOpenContext);
   const computerId = sessionComputerOf(session);
   const remote = isRemoteComputerId(computerId);
+  const localActions = useLocalRowMenuActions(session.id, actions, remote);
   const agentLabelOf = useSessionAgentLabelOf({
-    workspace: session.workspace_id,
+    workspace: remote ? (session.workspace_id ?? null) : session.workspace_id,
     profile: session.profile_name,
+    ...(remote ? { computerId } : {}),
   });
   return sessionMenuTree({
     session,
     agentLabelOf,
     actions,
     testIdPrefix: options.testIdPrefix,
-    ...(!remote && requestContinue
-      ? { onContinue: (source: SessionPayload) => requestContinue(source) }
-      : {}),
-    ...(!remote && requestFork ? { onFork: (source: SessionPayload) => requestFork(source) } : {}),
-    ...(!remote && requestSameSetup ? { onSameSetup: requestSameSetup } : {}),
-    ...(!remote && profileMove
-      ? { profileTargets: profileMove.targets, onMoveToProfile: profileMove.request }
-      : {}),
-    clear: !remote && clear?.sessionId === session.id ? clear : null,
-    // One picker, hosted by the shell, serves local rows, cards and the palette.
-    ...(!remote && actions.onAdopt
-      ? { onMoveUnder: (source: SessionPayload) => requestSessionParentPicker(source.id) }
-      : {}),
-    ...(options.layout ? { layout: options.layout } : {}),
-    ...(parentArchived ? { parentArchived: true } : {}),
+    ...localActions,
+    ...(moveToComputer ? { onMoveToComputer: moveToComputer } : {}),
+    onContinue: requestContinue ?? undefined,
+    layout: options.layout,
+    parentArchived,
     linkedWork: linkedWorkMenu(session, options, openSession, computerId),
     onCopy: (text, kind) => void copySessionText(text, kind),
   });

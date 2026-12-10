@@ -4,24 +4,24 @@ import (
 	"context"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/loop/gate"
-	"github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/tools"
 )
 
 func (r *CoordinatorRunner) finishSucceededGenerationPlan(
 	ctx context.Context,
-	taskRun task.Run,
+	taskRun *execution.Execution,
 	run Run,
 	generation int,
 	resolved *ResolvedDefinition,
 	effective EffectiveConfig,
 	topology controlTopology,
 	gateEvaluator gate.GateEvaluator,
-	plan task.CoordinatorCompletionPlan,
+	plan CoordinatorCompletionPlan,
 	advancedOutputs []GenerationOutput,
 	history GenerationHistory,
-) (task.CoordinatorCompletionPlan, error) {
+) (CoordinatorCompletionPlan, error) {
 	conditionRun, conditionHistory, err := pendingBestConditionContext(
 		run,
 		history,
@@ -29,18 +29,18 @@ func (r *CoordinatorRunner) finishSucceededGenerationPlan(
 		plan.Snapshot,
 	)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	stopWhen, err := evaluateContractStopWhen(
 		ctx, conditionRun, generation, resolved, topology, advancedOutputs, conditionHistory,
 	)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	predicateEvaluations := &gateEvaluationCollector{}
 	predicateEvaluations.recordPredicate(stopWhen.diagnostics...)
 	if err := applyGateEvaluationIntents(&plan, run, generation, predicateEvaluations); err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	if stopWhen.terminal != nil {
 		plan.Terminal = stopWhen.terminal
@@ -57,7 +57,7 @@ func (r *CoordinatorRunner) finishSucceededGenerationPlan(
 		r.store, r.controls, r.runtimeCatalog, advancedOutputs, conditionHistory, r.now,
 	)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	if doneEvaluation.gate != nil {
 		evaluations := &gateEvaluationCollector{}
@@ -69,7 +69,7 @@ func (r *CoordinatorRunner) finishSucceededGenerationPlan(
 			doneEvaluation.gate.at,
 		)
 		if err := applyGateEvaluationIntents(&plan, run, generation, evaluations); err != nil {
-			return task.CoordinatorCompletionPlan{}, err
+			return CoordinatorCompletionPlan{}, err
 		}
 		if doneEvaluation.gate.verdict.Route.Action == gate.RouteNextGeneration {
 			return r.buildGateSuccessionPlan(
@@ -86,7 +86,7 @@ func pendingBestConditionContext(
 	run Run,
 	history GenerationHistory,
 	outputs []GenerationOutput,
-	snapshot task.GenerationSnapshot,
+	snapshot GenerationSnapshot,
 ) (Run, GenerationHistory, error) {
 	payload, err := GenerationSnapshotPayloadFrom(snapshot.Payload)
 	if err != nil {
@@ -110,14 +110,14 @@ func pendingBestConditionContext(
 
 func (r *CoordinatorRunner) buildStopWhenNextGenerationPlan(
 	ctx context.Context,
-	taskRun task.Run,
+	taskRun *execution.Execution,
 	run Run,
 	generation int,
 	graph dsl.Graph,
 	gatesEnabled bool,
-	plan task.CoordinatorCompletionPlan,
+	plan CoordinatorCompletionPlan,
 	advancedOutputs []GenerationOutput,
-) (task.CoordinatorCompletionPlan, error) {
+) (CoordinatorCompletionPlan, error) {
 	nextGeneration := generation + 1
 	if terminal := iterationCapTerminal(run, nextGeneration); terminal != nil {
 		plan.Terminal = terminal
@@ -137,11 +137,11 @@ func (r *CoordinatorRunner) buildStopWhenNextGenerationPlan(
 		advancedOutputs, plan.RunStops,
 	)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	nextPlan.Snapshot = plan.Snapshot
 	if err := applyGenerationIntent(&nextPlan, intent); err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	r.dispatchGenerationPost(ctx, taskRun, run, intent)
 	return nextPlan, nil
@@ -149,18 +149,18 @@ func (r *CoordinatorRunner) buildStopWhenNextGenerationPlan(
 
 func (r *CoordinatorRunner) buildFailedGenerationPlan(
 	ctx context.Context,
-	taskRun task.Run,
+	taskRun *execution.Execution,
 	run Run,
 	generation int,
 	def dsl.Definition,
 	effective EffectiveConfig,
-	plan task.CoordinatorCompletionPlan,
+	plan CoordinatorCompletionPlan,
 	normalized []GenerationOutput,
 	failed GenerationOutput,
 	live bool,
-	loopStops []task.CoordinatorStopSpec,
+	loopStops []CoordinatorStopSpec,
 	evaluations *gateEvaluationCollector,
-) (task.CoordinatorCompletionPlan, error) {
+) (CoordinatorCompletionPlan, error) {
 	if deferTargetUnavailableFailure(&plan, failed, live) {
 		return plan, nil
 	}
@@ -168,13 +168,13 @@ func (r *CoordinatorRunner) buildFailedGenerationPlan(
 		ctx, run, generation, effective.NoProgressWindow, def.Graph, normalized, failed,
 	)
 	if terminalErr != nil {
-		return task.CoordinatorCompletionPlan{}, terminalErr
+		return CoordinatorCompletionPlan{}, terminalErr
 	}
 	if !live && terminal.Status != string(StatusStalled) {
 		if evaluations == nil || len(evaluations.routeCauses()) == 0 {
 			loaded, err := r.loadPersistedRouteCauses(ctx, run, generation, def.Graph, normalized)
 			if err != nil {
-				return task.CoordinatorCompletionPlan{}, err
+				return CoordinatorCompletionPlan{}, err
 			}
 			evaluations = loaded
 		}
@@ -191,14 +191,14 @@ func (r *CoordinatorRunner) buildFailedGenerationPlan(
 	}
 	repeatedNodes, err := r.repeatedFailureNodes(ctx, run, generation, normalized)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	if len(repeatedNodes) > 0 {
 		plan, normalized, err = r.applyQuarantineToPlan(
 			ctx, run, generation, def.Graph, plan, normalized, repeatedNodes,
 		)
 		if err != nil {
-			return task.CoordinatorCompletionPlan{}, err
+			return CoordinatorCompletionPlan{}, err
 		}
 	}
 	nextGeneration := generation + 1
@@ -219,23 +219,23 @@ func (r *CoordinatorRunner) buildFailedGenerationPlan(
 		taskRun, run, generation, nextGeneration, def.Graph, normalized, loopStops,
 	)
 	if err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	reattemptPlan.Snapshot = plan.Snapshot
 	if err := applyGenerationIntent(&reattemptPlan, intent); err != nil {
-		return task.CoordinatorCompletionPlan{}, err
+		return CoordinatorCompletionPlan{}, err
 	}
 	r.dispatchGenerationPost(ctx, taskRun, run, intent)
 	return reattemptPlan, nil
 }
 
 func exactTargetUnavailableFailure(output GenerationOutput) bool {
-	failure := classifyGenerationOutputFailure(output, task.Run{})
+	failure := classifyGenerationOutputFailure(output, nil)
 	return failure.Class == FailureTargetUnavailable && failure.Code == targetUnavailableReasonCode
 }
 
 func deferTargetUnavailableFailure(
-	plan *task.CoordinatorCompletionPlan,
+	plan *CoordinatorCompletionPlan,
 	failed GenerationOutput,
 	live bool,
 ) bool {
@@ -250,6 +250,6 @@ func deferTargetUnavailableFailure(
 func shouldTerminalizeFailedGeneration(run Run, failed GenerationOutput, status string, live bool) bool {
 	return live || status != string(StatusFailed) ||
 		normalizeReattemptStrategy(run.ReattemptStrategy) == ReattemptHalt ||
-		classifyGenerationOutputFailure(failed, task.Run{}).Code == string(tools.ErrorCodeInvalidInput) ||
-		classifyGenerationOutputFailure(failed, task.Run{}).Code == string(ReasonCodeUnknownActionKind)
+		classifyGenerationOutputFailure(failed, nil).Code == string(tools.ErrorCodeInvalidInput) ||
+		classifyGenerationOutputFailure(failed, nil).Code == string(ReasonCodeUnknownActionKind)
 }

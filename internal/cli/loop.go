@@ -69,6 +69,8 @@ func newLoopCommand(deps commandDeps) *cobra.Command {
 	cmd.AddCommand(newLoopRunCommand(deps))
 	cmd.AddCommand(newLoopStatusCommand(deps))
 	cmd.AddCommand(newLoopRunsCommand(deps))
+	cmd.AddCommand(newLoopExecutionsCommand(deps))
+	cmd.AddCommand(newLoopExecutionCommand(deps))
 	cmd.AddCommand(newLoopTurnsCommand(deps))
 	cmd.AddCommand(newLoopRunActionCommand(deps, loopCancelKey, "Cancel one Loop run"))
 	cmd.AddCommand(newLoopRunActionCommand(deps, loopPauseKey, "Pause one Loop run"))

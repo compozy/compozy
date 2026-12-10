@@ -33,7 +33,7 @@ type BeginJudgeAttemptRequest struct {
 	Key                  TurnKey
 	ExpectedControlEpoch int64
 	ExpectedBindingEpoch int64
-	TaskRunID            string
+	ExecutionID          string
 	PromptID             string
 	Turn                 int
 	JudgeDigest          string
@@ -47,7 +47,7 @@ type CompleteJudgeAttemptRequest struct {
 	Key                  TurnKey
 	ExpectedControlEpoch int64
 	ExpectedBindingEpoch int64
-	TaskRunID            string
+	ExecutionID          string
 	PromptID             string
 	Verdict              gate.Verdict
 	TokensUsed           int64
@@ -60,7 +60,7 @@ type MarkJudgeAmbiguousRequest struct {
 	Key                  TurnKey
 	ExpectedControlEpoch int64
 	ExpectedBindingEpoch int64
-	TaskRunID            string
+	ExecutionID          string
 	PromptID             string
 	Cause                string
 }

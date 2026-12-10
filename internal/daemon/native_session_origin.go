@@ -86,7 +86,7 @@ func nativeSessionMessageError(toolID toolspkg.ToolID, err error) error {
 
 func nativeSessionPromptCaller(scope toolspkg.Scope, toolID toolspkg.ToolID) session.PromptCaller {
 	kind, id := "agent", firstNonEmpty(scope.AgentName, scope.SessionID)
-	if scope.Operator {
+	if nativeHumanOperator(scope) {
 		kind, id = "human", "operator"
 	}
 	return session.PromptCaller{Kind: kind, ID: id, Source: toolID.String()}

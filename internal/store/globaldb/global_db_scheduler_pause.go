@@ -6,44 +6,44 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
-// GetSchedulerPauseState returns the singleton scheduler pause state for inspect diagnostics.
-func (g *TaskRepo) GetSchedulerPauseState(ctx context.Context) (taskpkg.InspectSchedulerState, error) {
-	state, err := g.GetSchedulerPause(ctx)
-	if err != nil {
-		return taskpkg.InspectSchedulerState{}, err
-	}
-	return taskpkg.InspectSchedulerState(state), nil
+// SchedulerPauseState captures the singleton scheduler pause row persisted in scheduler_pause.
+type SchedulerPauseState struct {
+	Paused    bool
+	PausedBy  string
+	PausedAt  time.Time
+	Reason    string
+	UpdatedAt time.Time
 }
 
 // GetSchedulerPause returns the singleton scheduler pause state.
-func (g *TaskRepo) GetSchedulerPause(ctx context.Context) (taskpkg.SchedulerPauseState, error) {
+func (g *SchedulerRepo) GetSchedulerPause(ctx context.Context) (SchedulerPauseState, error) {
 	if err := g.checkReady(ctx, "get scheduler pause state"); err != nil {
-		return taskpkg.SchedulerPauseState{}, err
+		return SchedulerPauseState{}, err
 	}
 	row, err := g.readQueries.GetSchedulerPause(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
-		return taskpkg.SchedulerPauseState{}, nil
+		return SchedulerPauseState{}, nil
 	}
 	if err != nil {
-		return taskpkg.SchedulerPauseState{}, fmt.Errorf("store: get scheduler pause state: %w", err)
+		return SchedulerPauseState{}, fmt.Errorf("store: get scheduler pause state: %w", err)
 	}
 	return schedulerPauseStateFromSQLC(row), nil
 }
 
 // SetSchedulerPaused marks the scheduler-wide pause singleton as paused.
-func (g *TaskRepo) SetSchedulerPaused(
+func (g *SchedulerRepo) SetSchedulerPaused(
 	ctx context.Context,
 	actor string,
 	reason string,
-) (taskpkg.SchedulerPauseState, error) {
+) (SchedulerPauseState, error) {
 	if err := g.checkReady(ctx, "pause scheduler"); err != nil {
-		return taskpkg.SchedulerPauseState{}, err
+		return SchedulerPauseState{}, err
 	}
 	now := g.now().UTC()
 	if err := g.executeWriteQuery(
@@ -58,15 +58,15 @@ func (g *TaskRepo) SetSchedulerPaused(
 			})
 		},
 	); err != nil {
-		return taskpkg.SchedulerPauseState{}, fmt.Errorf("store: pause scheduler: %w", err)
+		return SchedulerPauseState{}, fmt.Errorf("store: pause scheduler: %w", err)
 	}
 	return g.GetSchedulerPause(ctx)
 }
 
 // SetSchedulerResumed clears the scheduler-wide pause singleton.
-func (g *TaskRepo) SetSchedulerResumed(ctx context.Context) (taskpkg.SchedulerPauseState, error) {
+func (g *SchedulerRepo) SetSchedulerResumed(ctx context.Context) (SchedulerPauseState, error) {
 	if err := g.checkReady(ctx, "resume scheduler"); err != nil {
-		return taskpkg.SchedulerPauseState{}, err
+		return SchedulerPauseState{}, err
 	}
 	now := g.now().UTC()
 	if err := g.executeWriteQuery(
@@ -76,13 +76,13 @@ func (g *TaskRepo) SetSchedulerResumed(ctx context.Context) (taskpkg.SchedulerPa
 			return queries.SetSchedulerResumed(ctx, store.FormatTimestamp(now))
 		},
 	); err != nil {
-		return taskpkg.SchedulerPauseState{}, fmt.Errorf("store: resume scheduler: %w", err)
+		return SchedulerPauseState{}, fmt.Errorf("store: resume scheduler: %w", err)
 	}
 	return g.GetSchedulerPause(ctx)
 }
 
-func schedulerPauseStateFromSQLC(row sqlcgen.GetSchedulerPauseRow) taskpkg.SchedulerPauseState {
-	state := taskpkg.SchedulerPauseState{
+func schedulerPauseStateFromSQLC(row sqlcgen.GetSchedulerPauseRow) SchedulerPauseState {
+	state := SchedulerPauseState{
 		Paused:   row.Paused != 0,
 		PausedBy: strings.TrimSpace(row.PausedBy),
 		Reason:   strings.TrimSpace(row.Reason),
@@ -91,7 +91,8 @@ func schedulerPauseStateFromSQLC(row sqlcgen.GetSchedulerPauseRow) taskpkg.Sched
 	// signal. A non-canonical timestamp (e.g. a SQLite CURRENT_TIMESTAMP default) must
 	// never disable the scheduler control plane, so both are parsed best-effort.
 	if row.PausedAt.Valid {
-		if pausedAt, parseErr := store.ParseNullableTimestamp(row.PausedAt.String); parseErr == nil && pausedAt != nil {
+		if pausedAt, parseErr := store.ParseNullableTimestamp(row.PausedAt.String); parseErr == nil &&
+			pausedAt != nil {
 			state.PausedAt = *pausedAt
 		}
 	}

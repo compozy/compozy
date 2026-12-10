@@ -16,6 +16,7 @@ import (
 )
 
 type sessionStartSpec struct {
+	resumeMeta                *store.SessionMeta
 	checkInToolsStatus        string
 	initiatorKind             string
 	initiatorID               string
@@ -77,12 +78,15 @@ type sessionStartSpec struct {
 	creationIdentityPinned   bool
 	creationIdentityEnabled  bool
 	deferRuntimeValidation   bool
+	annotation               *store.SessionAnnotation
+	annotationIntent         string
+	childToolGrant           *store.ChildToolGrant
 	discardStartFailure      bool
 	discardStartFailureWhen  func(error) bool
 	advertisedCommands       []store.SessionAdvertisedCommand
 	postEvent                hookspkg.HookEvent
 	startAction              string
-	cleanupSessionDir        bool
+	createSessionDir         bool
 	includePromptUpdatedAt   bool
 	preserveStopReason       bool
 	resumeReplay             bool
@@ -92,6 +96,8 @@ type sessionStartSpec struct {
 	clearEventStoreOnOpen    bool
 	createdAt                time.Time
 	acpSessionID             string
+	stopActor                string
+	stopSeq                  int64
 	stopReason               store.StopReason
 	stopDetail               string
 	failure                  *store.SessionFailure

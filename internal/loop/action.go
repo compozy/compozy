@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -132,7 +132,7 @@ func NewActionRegistry(runtime tools.Registry, opts ...ActionRegistryOption) (*A
 	}
 	cfg := &actionRegistryConfig{
 		runtime:        runtime,
-		maxResultBytes: task.MaxActionResultBytes,
+		maxResultBytes: execution.MaxActionResultBytes,
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -142,15 +142,15 @@ func NewActionRegistry(runtime tools.Registry, opts ...ActionRegistryOption) (*A
 	if cfg.transform == nil {
 		cfg.transform = TransformActionExecutor{}
 	}
-	if cfg.maxResultBytes < 0 || cfg.maxResultBytes > task.MaxActionResultBytes {
+	if cfg.maxResultBytes < 0 || cfg.maxResultBytes > execution.MaxActionResultBytes {
 		return nil, fmt.Errorf(
 			"%w: action result limit must be between 0 and %d bytes",
 			ErrValidation,
-			task.MaxActionResultBytes,
+			execution.MaxActionResultBytes,
 		)
 	}
 	if cfg.maxResultBytes == 0 {
-		cfg.maxResultBytes = task.MaxActionResultBytes
+		cfg.maxResultBytes = execution.MaxActionResultBytes
 	}
 	if cfg.runLoop == nil {
 		cfg.runLoop = &RunLoopActionExecutor{starter: cfg.loopStarter}

@@ -8,6 +8,7 @@ import (
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/dsl/refs"
+	"github.com/compozy/compozy/internal/retired"
 )
 
 const (
@@ -18,7 +19,7 @@ const (
 	watchEventsFieldStream      = "stream"
 	watchEventsFieldAt          = "at"
 	watchEventsFieldWorkspaceID = "workspace_id"
-	watchEventsFieldTaskID      = "task_id"
+	watchEventsFieldExecutionID = "execution_id"
 	watchEventsFieldRunID       = "run_id"
 	watchEventsFieldLoopRunID   = "loop_run_id"
 	watchEventsFieldLoopName    = "loop_name"
@@ -61,6 +62,15 @@ func (c *lintContext) lintWatchEventsNode(node dsl.Node) {
 	supported := SupportedWatchEvents()
 	for idx, subscription := range node.Events {
 		kind := hooks.HookEvent(strings.TrimSpace(subscription.Kind))
+		if entry, ok := retired.Lookup(retired.WatchEvent, string(kind)); ok {
+			c.add(
+				node.ID,
+				CodeWatchEventRetired,
+				"%s",
+				retiredWatchEventLintMessage(fmt.Sprintf("watch-events events[%d].kind", idx), string(kind), entry),
+			)
+			continue
+		}
 		if strings.TrimSpace(string(kind)) == "" || kind.Validate() != nil {
 			c.add(
 				node.ID,
@@ -135,6 +145,19 @@ func (c *lintContext) lintWatchEventsFilterReferences(node dsl.Node, namespace r
 			c.lintWatchEventsRequiredVars(node, idx, subscription, contract)
 			continue
 		}
+		if hits, err := FindRetiredWatchFields(subscription.Filter); err == nil && len(hits) > 0 {
+			for _, hit := range hits {
+				c.add(
+					node.ID,
+					CodeWatchFieldRetired,
+					"watch-events events[%d].filter references retired field %q; use %q instead",
+					idx,
+					hit.Field,
+					hit.Replacement,
+				)
+			}
+			continue
+		}
 		condition, err := c.compileCondition(subscription.Filter, eventNamespace)
 		if err != nil {
 			c.add(
@@ -158,6 +181,18 @@ func (c *lintContext) lintWaitEventFilterReferences(node dsl.Node, namespace ref
 	var params dsl.WaitParams
 	if err := node.Params.Decode(&params); err != nil || params.Event == nil ||
 		strings.TrimSpace(params.Event.Filter) == "" {
+		return
+	}
+	if hits, err := FindRetiredWatchFields(params.Event.Filter); err == nil && len(hits) > 0 {
+		for _, hit := range hits {
+			c.add(
+				node.ID,
+				CodeWatchFieldRetired,
+				"wait params.event.filter references retired field %q; use %q instead",
+				hit.Field,
+				hit.Replacement,
+			)
+		}
 		return
 	}
 	eventNamespace := namespaceWithEvent(namespace)
@@ -206,7 +241,7 @@ func watchEventsOutputSchema() refs.Schema {
 			watchEventsFieldStream:      jsonSchemaStringType,
 			watchEventsFieldAt:          jsonSchemaStringType,
 			watchEventsFieldWorkspaceID: jsonSchemaStringType,
-			watchEventsFieldTaskID:      jsonSchemaStringType,
+			watchEventsFieldExecutionID: jsonSchemaStringType,
 			watchEventsFieldRunID:       jsonSchemaStringType,
 			watchEventsFieldLoopRunID:   jsonSchemaStringType,
 			watchEventsFieldLoopName:    jsonSchemaStringType,

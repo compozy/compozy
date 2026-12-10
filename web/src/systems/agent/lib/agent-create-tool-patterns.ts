@@ -5,7 +5,7 @@ export function validateToolPatternList(values: readonly string[], label: string
     if (!isValidToolPattern(trimmed)) {
       return (
         label +
-        " entries must use canonical IDs such as compozy__skill_view or namespace wildcards such as compozy__task_*."
+        " entries must use canonical IDs such as compozy__skill_view or namespace wildcards such as compozy__loop_*."
       );
     }
   }

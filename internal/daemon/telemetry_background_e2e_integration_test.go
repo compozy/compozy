@@ -20,6 +20,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
+const automationTaskFixtureAgentName = "mock-automation-runner"
+
 func TestDaemonE2EOTelTracesBackgroundWork(t *testing.T) {
 	acpmock.RequireDriver(t)
 	t.Parallel()

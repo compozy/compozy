@@ -35,7 +35,7 @@ func appendSessionCatalogSearch(
 			return nil, nil, err
 		}
 		linked += own
-		if query.SearchFields == "title_agent" {
+		if query.SearchTitleAgent {
 			search = store.LowerSessionCatalogSearchText(strings.TrimSpace(query.Search))
 			where = append(
 				where,

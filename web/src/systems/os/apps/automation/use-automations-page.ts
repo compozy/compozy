@@ -66,7 +66,6 @@ export function useAutomationsPage(search: AutomationsRouteSearch = {}) {
     enabled: page.listsEnabled,
     filters: page.listFilters,
     start: page.start,
-    targetFilter: page.targetFilter,
   });
   const { jobsQuery, triggersQuery, showJobs, showTriggers, loadedTriggers } = lists;
 

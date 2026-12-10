@@ -8,6 +8,30 @@ import (
 	"database/sql"
 )
 
+type ComponentBlock struct {
+	BlockID          string `json:"block_id"`
+	DedupeKey        string `json:"dedupe_key"`
+	Origin           string `json:"origin"`
+	ComponentID      string `json:"component_id"`
+	Title            string `json:"title"`
+	Extension        string `json:"extension"`
+	ExtensionVersion string `json:"extension_version"`
+	ToolCallID       string `json:"tool_call_id"`
+	HostedCallID     string `json:"hosted_call_id"`
+	TurnID           string `json:"turn_id"`
+	OpenuiName       string `json:"openui_name"`
+	FenceIndex       int64  `json:"fence_index"`
+	NodePath         string `json:"node_path"`
+	EntryKey         string `json:"entry_key"`
+	Status           string `json:"status"`
+	ClaimOwner       string `json:"claim_owner"`
+	ErrorCode        string `json:"error_code"`
+	Live             int64  `json:"live"`
+	PropsJson        string `json:"props_json"`
+	BlockJson        string `json:"block_json"`
+	CreatedAt        string `json:"created_at"`
+}
+
 type ConversationRewindReceipt struct {
 	IdempotencyKey       string `json:"idempotency_key"`
 	RequestHash          string `json:"request_hash"`

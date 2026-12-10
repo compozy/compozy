@@ -23,6 +23,9 @@ func (s *service) prepareForkRun(ctx context.Context, input ForkInput) (forkPrep
 	if err != nil {
 		return forkPreparation{}, err
 	}
+	if err := authorizeRunMutationProfile(source, input.Actor); err != nil {
+		return forkPreparation{}, err
+	}
 	if err := s.rejectExecutingTimeTravelSelfOperation(ctx, source, input.Actor); err != nil {
 		return forkPreparation{}, err
 	}

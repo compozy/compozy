@@ -29,7 +29,7 @@ func goalCheckpointInsertParams(checkpoint goal.Checkpoint) sqlcgen.InsertGoalCh
 		TurnLimit:                  int64(checkpoint.TurnLimit),
 		BrokenStreak:               int64(checkpoint.BrokenStreak),
 		RecoveryStreak:             int64(checkpoint.RecoveryStreak),
-		TaskRunID:                  goalNullableString(checkpoint.TaskRunID),
+		ExecutionID:                goalNullableString(checkpoint.ExecutionID),
 		QueueEntryID:               goalNullableString(checkpoint.QueueEntryID),
 		PromptID:                   goalNullableString(checkpoint.PromptID),
 		PromptKind:                 goalNullableString(checkpoint.PromptKind),

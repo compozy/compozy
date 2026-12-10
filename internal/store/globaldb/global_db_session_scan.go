@@ -12,6 +12,8 @@ import (
 )
 
 type sessionInfoRow struct {
+	annotation             sessionAnnotationColumns
+	annotationIntent       sql.NullString
 	session                store.SessionInfo
 	name                   sql.NullString
 	worktreeID             sql.NullString
@@ -38,6 +40,7 @@ type sessionInfoRow struct {
 	originAgentName        string
 	archivedAt             sql.NullString
 	acpSessionID           sql.NullString
+	stopActor              sql.NullString
 	stopReason             sql.NullString
 	stopDetail             sql.NullString
 	failureKind            sql.NullString
@@ -81,6 +84,9 @@ func scanSessionInfo(scanner rowScanner) (store.SessionInfo, error) {
 	}
 
 	session := row.session
+	session.StopActor = row.stopActor.String
+	session.Annotation = row.annotation.value()
+	session.AnnotationIntent = row.annotationIntent.String
 	if row.name.Valid {
 		session.Name = row.name.String
 	}
@@ -290,6 +296,8 @@ func scanSessionInfoRow(scanner rowScanner) (sessionInfoRow, error) {
 		&row.session.State,
 		&row.archivedAt,
 		&row.acpSessionID,
+		&row.stopActor,
+		&row.session.StopSeq,
 		&row.stopReason,
 		&row.session.StopEscalated, &row.session.StopVerificationFailed,
 		&row.stopDetail,
@@ -317,6 +325,8 @@ func scanSessionInfoRow(scanner rowScanner) (sessionInfoRow, error) {
 		&row.parentSoulDigest,
 		&row.parkedAt, &row.parkReason, &row.parkUntil, &row.laterReturnedAt, &row.laterPendingMessages,
 		&row.failureSeenAt, &row.pinnedAt,
+		&row.annotation.namespace, &row.annotation.key, &row.annotation.kind,
+		&row.annotation.name, &row.annotation.fold, &row.annotationIntent,
 		&row.createdAtRaw, &row.updatedAtRaw, &row.session.VerdictOnly,
 	); err != nil {
 		return sessionInfoRow{}, fmt.Errorf("store: scan session info: %w", err)

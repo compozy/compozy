@@ -21,6 +21,11 @@ func (m *Manager) ClearPendingInputs(
 	if err := caller.Validate(); err != nil {
 		return ClearPendingInputsResult{}, err
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, id, moveWrite)
+	if err != nil {
+		return ClearPendingInputsResult{}, err
+	}
+	defer releaseMove()
 	session, err := m.lookupPromptSession(ctx, id)
 	if err != nil {
 		return ClearPendingInputsResult{}, err

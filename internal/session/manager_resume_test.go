@@ -1636,6 +1636,53 @@ func TestResumeFailureRestoresStoppedMetadata(t *testing.T) {
 	if got := metaAfter.StopDetail; got != metaBefore.StopDetail {
 		t.Fatalf("meta stop detail after failed resume = %q, want %q", got, metaBefore.StopDetail)
 	}
+
+	// Invariant: a failed recorder open leaves a logical session durably stopped and resumable.
+	// Owner: accepted resume settlement. Suite: TestResumeFailureRestoresStoppedMetadata.
+	t.Run("Should restore a logical resume's catalog row when its recorder cannot open", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		failure := errors.New("recorder unavailable")
+		var fail atomic.Bool
+		h := newDeriveHarness(t, func(_ *globaldb.GlobalDB) Option {
+			return WithStore(func(ctx context.Context, owner store.SessionDBOwner, path string) (EventRecorder, error) {
+				if fail.Load() {
+					return nil, failure
+				}
+				return sessiondb.OpenSessionDB(ctx, owner, path)
+			})
+		}, func(_ *globaldb.GlobalDB) Option {
+			return WithQueryStore(
+				func(ctx context.Context, owner store.SessionDBOwner, path string) (EventReadCloser, error) {
+					return sessiondb.OpenSessionDBReadOnly(ctx, owner, path)
+				},
+			)
+		})
+		created, err := h.manager.CreateAccepted(ctx, new(CreateAcceptedOpts{Session: CreateOpts{
+			AgentName: "coder", Workspace: h.workspaceID,
+		}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.Stop(ctx, created.ID); err != nil {
+			t.Fatal(err)
+		}
+		fail.Store(true)
+		_, err = h.manager.Resume(ctx, created.ID)
+		fail.Store(false)
+		if !errors.Is(err, failure) {
+			t.Fatalf("Resume() error = %v, want recorder failure", err)
+		}
+		rows, err := h.db.ListSessions(ctx, store.SessionListQuery{
+			ID: created.ID, ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+		})
+		if err != nil || len(rows) != 1 || rows[0].State != string(StateStopped) {
+			t.Fatalf("catalog after failed resume = %+v, %v, want stopped row", rows, err)
+		}
+		if _, err := h.manager.Resume(ctx, created.ID); err != nil {
+			t.Fatalf("Resume() after recorder recovery = %v", err)
+		}
+	})
 }
 
 func TestResumeRejectsMissingWorktreeWithoutMutatingMetadata(t *testing.T) {
@@ -2597,18 +2644,11 @@ func lastStartCall(h *harness) acp.StartOpts {
 // primary route (IT-005, UT-026, UT-027, UT-029).
 func TestResumeAcceptedRouteAffinity(t *testing.T) {
 	t.Parallel()
-	t.Run("Should resume the unchanged coordinator role environment after persisted stop", func(t *testing.T) {
+	t.Run("Should refuse resuming a historical coordinator session after persisted stop", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		installFallbackAgent(t, h)
-		workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
-		if err != nil {
-			t.Fatal(err)
-		}
 		route := claudeSeatOneRoute(h)
-		route.SessionEnv = compozyconfig.SessionEnv{"ROLE_PATH": {Ref: "env:PATH", Required: true}}
-		workspace.Config.Roles.Coordinator.FallbackChain = []compozyconfig.RoleFallback{route}
-		h.resolver.upsert(&workspace)
 		created, err := h.manager.Create(t.Context(), new(CreateOpts{
 			AgentName: "reviewer",
 			Workspace: h.workspaceID,
@@ -2620,28 +2660,17 @@ func TestResumeAcceptedRouteAffinity(t *testing.T) {
 			Provider:   route.Provider,
 			Model:      route.Model,
 			Command:    route.Command,
-			SessionEnv: route.SessionEnv,
 			ChainOwner: ChainOwnerCaller,
 		}))
 		if err != nil {
 			t.Fatal(err)
 		}
-		meta := readMeta(t, created.MetaPath())
 		if err := h.manager.Stop(t.Context(), created.ID); err != nil {
 			t.Fatal(err)
 		}
 		resumed, err := h.manager.Resume(t.Context(), created.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { reportSessionStop(t, h, resumed.ID) })
-		call := lastStartCall(h)
-		if call.ResumeSessionID != derefString(meta.ACPSessionID) || envValue(call.Env, "ROLE_PATH") == "" {
-			t.Fatalf(
-				"coordinator route lost on resume: native=%q environment-present=%t",
-				call.ResumeSessionID,
-				envValue(call.Env, "ROLE_PATH") != "",
-			)
+		if resumed != nil || !errors.Is(err, ErrCoordinatorSessionRetired) {
+			t.Fatalf("Resume(coordinator) = (%#v, %v), want nil and ErrCoordinatorSessionRetired", resumed, err)
 		}
 	})
 

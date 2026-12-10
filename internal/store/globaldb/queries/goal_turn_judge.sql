@@ -14,7 +14,7 @@ SET judge_attempt_id = sqlc.narg(judge_attempt_id), updated_at = CAST(sqlc.arg(u
 WHERE loop_run_id = sqlc.arg(loop_run_id) AND generation = sqlc.arg(generation)
   AND node_id = sqlc.arg(node_id) AND item_index = sqlc.arg(item_index)
   AND control_epoch = sqlc.arg(control_epoch) AND binding_epoch = sqlc.arg(binding_epoch)
-  AND phase = 'judging' AND task_run_id = sqlc.arg(task_run_id) AND prompt_id = sqlc.arg(prompt_id)
+  AND phase = 'judging' AND execution_id = sqlc.arg(execution_id) AND prompt_id = sqlc.arg(prompt_id)
   AND (judge_attempt_id IS NULL OR judge_attempt_id = sqlc.narg(judge_attempt_id));
 
 -- name: CompleteGoalJudgeAttempt :execrows
@@ -108,7 +108,7 @@ SET pending_compaction = sqlc.arg(pending_compaction),
 WHERE loop_run_id = sqlc.arg(loop_run_id) AND generation = sqlc.arg(generation)
   AND node_id = sqlc.arg(node_id) AND item_index = sqlc.arg(item_index)
   AND control_epoch = sqlc.arg(control_epoch) AND binding_epoch = sqlc.arg(binding_epoch)
-  AND task_run_id = sqlc.arg(task_run_id) AND queue_entry_id = sqlc.arg(queue_entry_id)
+  AND execution_id = sqlc.arg(execution_id) AND queue_entry_id = sqlc.arg(queue_entry_id)
   AND prompt_id = sqlc.arg(prompt_id) AND phase IN ('prompting','judging','persisting');
 
 -- name: GetGoalTurnByPromptID :one

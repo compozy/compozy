@@ -40,6 +40,8 @@ func (g *SessionRepo) updateSessionWorktreeBinding(
 		recoverAccepted := int64(0)
 		if recovery {
 			recoverAccepted = 1
+		} else if err := guardSessionReplacement(ctx, q, update.SessionID, false); err != nil {
+			return err
 		}
 		affected, err := q.UpdateSessionWorktreeBinding(ctx, sqlcgen.UpdateSessionWorktreeBindingParams{
 			ID: update.SessionID, WorkspaceID: update.WorkspaceID, ProfileID: update.ProfileID,

@@ -27,6 +27,11 @@ func (m *Service) OpenPipe(ctx context.Context, request PipeRequest) (Handle, er
 	if ctx == nil {
 		return nil, errors.New("terminal: open pipe context is required")
 	}
+	ctx, releaseMove, err := m.guardSessionWrite(ctx, request.Actor.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
 	if len(request.Argv) == 0 || strings.TrimSpace(request.Argv[0]) == "" {
 		return nil, errors.New("terminal: pipe command is required")
 	}

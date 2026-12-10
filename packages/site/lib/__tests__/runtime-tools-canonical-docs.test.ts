@@ -46,28 +46,18 @@ describe("tool-first canonical surface docs", () => {
     ]);
   });
 
-  it("documents tool-callable autonomy without raw claim tokens", () => {
-    const leases = readDoc("autonomy/task-runs-and-leases.mdx");
-    const autonomyIndex = readDoc("autonomy/index.mdx");
+  it("documents tool-callable Loop executions without raw claim tokens", () => {
+    const executions = readDoc("loops/executions.mdx");
 
-    expectIncludesAll(leases, [
-      "compozy__task_run_claim_next",
-      "compozy__task_run_heartbeat",
-      "compozy__task_run_complete",
-      "compozy__task_run_fail",
-      "compozy__task_run_release",
-      "AUTONOMY_SESSION_REQUIRED",
-      "AUTONOMY_NO_ACTIVE_LEASE",
-      "AUTONOMY_FOREIGN_RUN",
-      "AUTONOMY_LEASE_EXPIRED",
-      "AUTONOMY_LEASE_ALREADY_HELD",
+    expectIncludesAll(executions, [
+      "compozy__loop_executions",
+      "compozy__loop_execution_result",
+      "compozy__loop_nodes_requeue",
+      "compozy__loop_nodes_cancel",
+      "compozy__loop_nodes_amend",
+      "`compozy__loops`",
     ]);
-    expectExcludesAll(leases, ["--claim-token", '"claim_token":']);
-    expectIncludesAll(autonomyIndex, [
-      "`compozy__autonomy`",
-      "compozy__task_run_claim_next",
-      "compozy__task_run_heartbeat",
-    ]);
+    expectExcludesAll(executions, ["--claim-token", '"claim_token":']);
   });
 
   it("documents tool-callable hooks, automation, and extension lifecycle", () => {
@@ -139,13 +129,11 @@ describe("tool-first canonical surface docs", () => {
     ]);
   });
 
-  it("does not advertise raw claim_token CLI flags in autonomy CLI pages", () => {
+  it("does not advertise raw claim_token CLI flags in Loop execution CLI pages", () => {
     const cliPages = [
-      "cli/task/heartbeat.mdx",
-      "cli/task/complete.mdx",
-      "cli/task/fail.mdx",
-      "cli/task/release.mdx",
-      "cli/task/next.mdx",
+      "cli/loop/executions.mdx",
+      "cli/loop/execution/show.mdx",
+      "cli/loop/execution/result.mdx",
     ];
     for (const page of cliPages) {
       const content = readDoc(page);

@@ -185,6 +185,8 @@ func sessionInfoFromMeta(meta *store.SessionMeta) *Info {
 		Lineage:                store.NormalizeSessionLineage(meta.ID, meta.Lineage),
 		Derivation:             store.CloneSessionDerivation(meta.Derivation),
 		State:                  State(meta.State),
+		StopActor:              meta.StopActor,
+		StopSeq:                meta.StopSeq,
 		StopReason:             sessionMetaStopReason(meta),
 		StopEscalated:          meta.StopEscalated,
 		StopVerificationFailed: meta.StopVerificationFailed,

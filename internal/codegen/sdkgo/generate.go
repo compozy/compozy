@@ -50,6 +50,11 @@ func Generate() (Result, error) {
 		if err := generator.addNamed(spec.Result); err != nil {
 			return Result{}, err
 		}
+		if spec.AlternateResult.Name != "" {
+			if err := generator.addNamed(spec.AlternateResult); err != nil {
+				return Result{}, err
+			}
+		}
 	}
 	for _, spec := range hookSpecs {
 		if err := generator.addNamed(spec.Payload); err != nil {

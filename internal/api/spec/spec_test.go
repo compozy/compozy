@@ -18,6 +18,7 @@ import (
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
+	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	collisionfixture "github.com/compozy/compozy/internal/api/spec/testdata/componentnames/collision/session"
@@ -28,7 +29,7 @@ import (
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/loop/dsl"
-	taskpkg "github.com/compozy/compozy/internal/task"
+	"github.com/compozy/compozy/internal/loop/execution"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/tools"
 	"github.com/getkin/kin-openapi/openapi3"
@@ -509,8 +510,6 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					{path: specSessionsPath, method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/clear", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt", method: http.MethodPost},
-					{path: "/api/tasks/{id}/runs", method: http.MethodPost},
-					{path: specAgentTaskClaimNextPath, method: http.MethodPost},
 				}
 				for _, target := range admissionOperations {
 					operation := operationFor(t, doc, target.path, target.method)
@@ -564,6 +563,7 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				}
 				workspace := operationFor(t, doc, "/api/workspaces/{id}", http.MethodGet)
 				assertParameter(t, workspace, "registration_only", openapi3.ParameterInQuery, false)
+				assertParameter(t, workspace, "include_profile_providers", openapi3.ParameterInQuery, false)
 				missing := jsonResponseSchema(t, workspace, http.StatusNotFound)
 				if len(missing.OneOf) != 2 {
 					t.Fatalf("workspace 404 variants = %d, want workspace and profile errors", len(missing.OneOf))
@@ -846,6 +846,7 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					"agent_crashed",
 					"hook_stopped",
 					"shutdown",
+					"session_move",
 				)
 			},
 		},
@@ -953,8 +954,8 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 
 				operation := operationFor(t, doc, "/api/sessions/catalog-stream", "GET")
 				stream := responseSchema(t, operation, 200, specContentTypeEventStream)
-				if len(stream.OneOf) != 4 {
-					t.Fatalf("session catalog SSE response oneOf = %#v, want four named payloads", stream.OneOf)
+				if len(stream.OneOf) != 5 {
+					t.Fatalf("session catalog SSE has %d named payloads, want 5", len(stream.OneOf))
 				}
 				assertRequired(
 					t,
@@ -983,6 +984,12 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					"body",
 					"at",
 				)
+				mcpAuth := stream.OneOf[4].Value
+				assertRequired(t, mcpAuth, "occurrence_id", "workspace_id", "title", "body", "at", "mcp_auth")
+				assertPropertyAbsent(t, mcpAuth, "session_id")
+				notice := propertySchema(t, mcpAuth, "mcp_auth")
+				assertRequired(t, notice, "target", "http_status", "oauth_error")
+				assertRequired(t, propertySchema(t, notice, "target"), "owner", "server_name", "scope")
 			},
 		},
 		{
@@ -1866,7 +1873,7 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 		},
 
 		{
-			name: "ShouldRegisterExpandedTaskAndObserveOperations",
+			name: "ShouldRegisterLoopExecutionAndObserveOperations",
 			check: func(t *testing.T, doc *openapi3.T) {
 				t.Helper()
 
@@ -1874,48 +1881,22 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					path   string
 					method string
 				}{
-					{path: "/api/tasks", method: "GET"},
-					{path: "/api/tasks", method: "POST"},
-					{path: "/api/tasks/{id}", method: "GET"},
-					{path: "/api/tasks/{id}", method: "PATCH"},
-					{path: "/api/tasks/{id}/blocks", method: "POST"},
-					{path: "/api/tasks/{id}/blocks", method: "GET"},
-					{path: "/api/tasks/{id}/blocks/{block_id}/clear", method: "POST"},
-					{path: "/api/tasks/{id}/recover", method: "POST"},
-					{path: "/api/tasks/{id}/execution-profile", method: "GET"},
-					{path: "/api/tasks/{id}/execution-profile", method: "PUT"},
-					{path: "/api/tasks/{id}/execution-profile/worktree", method: "PATCH"},
-					{path: "/api/tasks/{id}/execution-profile", method: "DELETE"},
-
-					{path: "/api/tasks/{id}/reviews", method: "GET"},
-					{path: "/api/tasks/{id}/publish", method: "POST"},
-					{path: "/api/tasks/{id}/start", method: "POST"},
-					{path: "/api/tasks/{id}/cancel", method: "POST"},
-					{path: "/api/tasks/{id}/children", method: "POST"},
-					{path: "/api/tasks/{id}/dependencies", method: "POST"},
-					{path: "/api/tasks/{id}/dependencies/{depends_on_id}", method: "DELETE"},
-					{path: "/api/tasks/{id}/runs", method: "GET"},
-					{path: "/api/tasks/{id}/runs", method: "POST"},
-					{path: "/api/task-runs/{id}", method: "GET"},
-					{path: "/api/task-runs/{id}/start", method: "POST"},
-					{path: "/api/task-runs/{id}/attach-session", method: "POST"},
-					{path: "/api/task-runs/{id}/complete", method: "POST"},
-					{path: "/api/task-runs/{id}/fail", method: "POST"},
-					{path: "/api/task-runs/{id}/cancel", method: "POST"},
-					{path: "/api/task-runs/{id}/reviews", method: "GET"},
-					{path: "/api/task-runs/{id}/reviews", method: "POST"},
-					{path: "/api/task-reviews/{id}", method: "GET"},
-					{path: "/api/task-reviews/{id}/verdict", method: "POST"},
-					{path: "/api/tasks/{id}/timeline", method: "GET"},
-					{path: "/api/tasks/{id}/stream", method: "GET"},
-					{path: "/api/tasks/{id}/tree", method: "GET"},
-					{path: "/api/tasks/{id}/approve", method: "POST"},
-					{path: "/api/tasks/{id}/reject", method: "POST"},
-					{path: "/api/tasks/{id}/triage/read", method: "POST"},
-					{path: "/api/tasks/{id}/triage/archive", method: "POST"},
-					{path: "/api/tasks/{id}/triage/dismiss", method: "POST"},
-					{path: "/api/observe/tasks/dashboard", method: "GET"},
-					{path: "/api/observe/tasks/inbox", method: "GET"},
+					{path: "/api/loop-executions", method: "GET"},
+					{path: "/api/loop-executions/summary", method: "GET"},
+					{path: "/api/loop-nodes", method: "GET"},
+					{path: "/api/sessions/finished-summary", method: "GET"},
+					{path: "/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions", method: "GET"},
+					{
+						path:   "/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}",
+						method: "GET",
+					},
+					{
+						path:   "/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}/result",
+						method: "GET",
+					},
+					{path: "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/requeue", method: "POST"},
+					{path: "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/cancel", method: "POST"},
+					{path: "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/amend", method: "POST"},
 				}
 
 				for _, operation := range operations {
@@ -1925,27 +1906,18 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					})
 				}
 
-				setProfile := operationFor(t, doc, "/api/tasks/{id}/execution-profile", "PUT")
-				setProfileSchema := jsonRequestSchema(t, setProfile)
-				runtimeSchema := propertySchema(t, setProfileSchema, "runtime")
-				assertRequired(t, runtimeSchema, "mode")
-				assertEnumValues(
-					t,
-					propertySchema(t, runtimeSchema, "mode"),
-					string(taskpkg.RuntimeModeDefault),
-					string(taskpkg.RuntimeModeEvidence),
-				)
-				worktreePatch := operationFor(t, doc, "/api/tasks/{id}/execution-profile/worktree", "PATCH")
-				worktreeSchema := jsonRequestSchema(t, worktreePatch)
-				assertRequired(t, worktreeSchema, "mode")
-				assertEnumValues(
-					t,
-					propertySchema(t, worktreeSchema, "mode"),
-					string(taskpkg.WorktreeModeInherit),
-					string(taskpkg.WorktreeModeNone),
-					string(taskpkg.WorktreeModeRef),
-					string(taskpkg.WorktreeModePerRun),
-				)
+				for _, retiredPath := range []string{
+					"/api/tasks",
+					"/api/task-runs/{id}",
+					"/api/observe/tasks/dashboard",
+					"/api/observe/tasks/inbox",
+					"/api/scheduler/backlog",
+					"/api/agent/coordinator/config",
+				} {
+					if doc.Paths.Value(retiredPath) != nil {
+						t.Fatalf("retired path %q must not be present in OpenAPI spec", retiredPath)
+					}
+				}
 			},
 		},
 		{
@@ -1959,15 +1931,8 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				}{
 					{path: "/api/agent/me", method: "GET"},
 					{path: "/api/agent/context", method: "GET"},
-
-					{path: "/api/agent/tasks/claim-next", method: "POST"},
-					{path: "/api/agent/tasks/{run_id}/start", method: "POST"},
-					{path: "/api/agent/tasks/{run_id}/heartbeat", method: "POST"},
-					{path: "/api/agent/tasks/{run_id}/complete", method: "POST"},
-					{path: "/api/agent/tasks/{run_id}/fail", method: "POST"},
-					{path: "/api/agent/tasks/{run_id}/release", method: "POST"},
 					{path: "/api/agent/spawn", method: "POST"},
-					{path: "/api/agent/coordinator/config", method: "GET"},
+					{path: "/api/agent/notify", method: "POST"},
 				}
 				for _, operation := range operations {
 					t.Run(operation.method+" "+operation.path, func(t *testing.T) {
@@ -2007,49 +1972,12 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					"self",
 					"workspace",
 					"session",
-					"task",
+					"loop_execution",
 					"capabilities",
 					"limits",
 					"provenance",
 				)
-
-				claimOperation := operationFor(t, doc, "/api/agent/tasks/claim-next", "POST")
-				assertTagsContain(t, claimOperation, "tasks")
-				claimRequest := jsonRequestSchema(t, claimOperation)
-				assertNotRequired(
-					t,
-					claimRequest,
-					"workspace_id",
-					"required_capabilities",
-					"priority_min",
-					"lease_seconds",
-					"wait",
-				)
-				claimResponse := jsonResponseSchema(t, claimOperation, 200)
-				claimPayload := propertySchema(t, claimResponse, "claim")
-				assertRequired(t, claimPayload, "task", "run", "lease")
-				if _, exists := claimPayload.Properties["claim_token"]; exists {
-					t.Fatalf("agent claim payload schema exposes raw claim_token")
-				}
-				leaseSchema := propertySchema(t, claimPayload, "lease")
-				assertRequired(t, leaseSchema, "task_id", "run_id", "status")
-				assertNotRequired(t, leaseSchema, "claim_token_hash")
-
-				startOperation := operationFor(t, doc, "/api/agent/tasks/{run_id}/start", "POST")
-				assertParameter(t, startOperation, "run_id", openapi3.ParameterInPath, true)
-				startSchema := jsonRequestSchema(t, startOperation)
-				assertNotRequired(t, startSchema, "idempotency_key")
-				if _, exists := startSchema.Properties["claim_token"]; exists {
-					t.Fatalf("agent start schema exposes raw claim_token")
-				}
-
-				heartbeatOperation := operationFor(t, doc, "/api/agent/tasks/{run_id}/heartbeat", "POST")
-				assertParameter(t, heartbeatOperation, "run_id", openapi3.ParameterInPath, true)
-				heartbeatSchema := jsonRequestSchema(t, heartbeatOperation)
-				assertNotRequired(t, heartbeatSchema, "lease_seconds")
-				if _, exists := heartbeatSchema.Properties["claim_token"]; exists {
-					t.Fatalf("agent heartbeat schema exposes raw claim_token")
-				}
+				assertPropertyAbsent(t, contextPayload, "task")
 
 				spawnOperation := operationFor(t, doc, "/api/agent/spawn", "POST")
 				spawnSchema := jsonRequestSchema(t, spawnOperation)
@@ -2073,364 +2001,6 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					"spawn_budget",
 					"permission_policy",
 				)
-
-				configOperation := operationFor(t, doc, "/api/agent/coordinator/config", "GET")
-				configResponse := jsonResponseSchema(t, configOperation, 200)
-				configSchema := propertySchema(t, configResponse, "coordinator")
-				assertRequired(
-					t,
-					configSchema,
-					"enabled",
-					"agent_name",
-					"default_ttl_seconds",
-					"max_children",
-					"max_active_sessions_per_workspace",
-					"source",
-				)
-				assertEnumValues(t, propertySchema(t, configSchema, "source"), "workspace", "global", "default")
-			},
-		},
-		{
-			name: "Should describe Task schemas and enums",
-			check: func(t *testing.T, doc *openapi3.T) {
-				t.Helper()
-
-				createTask := operationFor(t, doc, "/api/tasks", "POST")
-				createTaskSchema := jsonRequestSchema(t, createTask)
-				assertRequired(t, createTaskSchema, "scope", "title")
-				assertNotRequired(
-					t,
-					createTaskSchema,
-					"id",
-					"identifier",
-					"workspace",
-					"description",
-					"priority",
-					"max_attempts",
-					"draft",
-					"approval_policy",
-					"owner",
-					"wake_creator",
-					"metadata",
-				)
-				assertEnumValues(
-					t,
-					propertySchema(t, createTaskSchema, "scope"),
-					"global",
-					"workspace",
-					"user",
-					workspaceaccess.UserSelector,
-				)
-				assertEnumValues(t, propertySchema(t, createTaskSchema, "priority"), "low", "medium", "high", "urgent")
-				assertEnumValues(t, propertySchema(t, createTaskSchema, "approval_policy"), "none", "manual")
-
-				createTaskResponse := jsonResponseSchema(t, createTask, 201)
-				assertRequired(t, createTaskResponse, "task")
-				taskSchema := propertySchema(t, createTaskResponse, "task")
-				assertEnumValues(t, propertySchema(t, taskSchema, "scope"), "global", "workspace")
-				assertEnumValues(t, propertySchema(t, taskSchema, "priority"), "low", "medium", "high", "urgent")
-				assertEnumValues(t, propertySchema(t, taskSchema, "status"),
-					string(taskpkg.TaskStatusDraft),
-					string(taskpkg.TaskStatusPending),
-					string(taskpkg.TaskStatusBlocked),
-					string(taskpkg.TaskStatusNeedsAttention),
-					string(taskpkg.TaskStatusReady),
-					string(taskpkg.TaskStatusInProgress),
-					string(taskpkg.TaskStatusCompleted),
-					string(taskpkg.TaskStatusFailed),
-					string(taskpkg.TaskStatusCanceled),
-				)
-				assertEnumValues(t, propertySchema(t, taskSchema, "approval_policy"), "none", "manual")
-				assertEnumValues(
-					t,
-					propertySchema(t, taskSchema, "approval_state"),
-					"not_required",
-					"pending",
-					"approved",
-					"rejected",
-				)
-				assertEnumValues(t, propertySchema(t, propertySchema(t, taskSchema, "owner"), "kind"),
-					string(taskpkg.OwnerKindHuman),
-					string(taskpkg.OwnerKindAgentSession),
-					string(taskpkg.OwnerKindAutomation),
-					string(taskpkg.OwnerKindExtension),
-					string(taskpkg.OwnerKindPool),
-				)
-				assertEnumValues(t, propertySchema(t, propertySchema(t, taskSchema, "created_by"), "kind"),
-					string(taskpkg.ActorKindHuman),
-					string(taskpkg.ActorKindAgentSession),
-					string(taskpkg.ActorKindAutomation),
-					string(taskpkg.ActorKindExtension),
-					string(taskpkg.ActorKindDaemon),
-				)
-				assertEnumValues(t, propertySchema(t, propertySchema(t, taskSchema, "origin"), "kind"),
-					string(taskpkg.OriginKindCLI),
-					string(taskpkg.OriginKindWeb),
-					string(taskpkg.OriginKindUDS),
-					string(taskpkg.OriginKindHTTP),
-					string(taskpkg.OriginKindAutomation),
-					string(taskpkg.OriginKindExtension),
-					string(taskpkg.OriginKindAgentSession),
-					string(taskpkg.OriginKindDaemon),
-				)
-				assertRequired(t, taskSchema, "wake_creator")
-				propertySchema(t, taskSchema, "needs_attention")
-				propertySchema(t, taskSchema, "needs_attention_reason")
-				propertySchema(t, taskSchema, "needs_attention_at")
-				propertySchema(t, taskSchema, "needs_attention_by")
-				blockedReasonsSchema := propertySchema(t, taskSchema, "blocked_reasons")
-				blockedReasonSchema := blockedReasonsSchema.Items.Value
-				assertEnumValues(t, propertySchema(t, blockedReasonSchema, "source"),
-					string(taskpkg.BlockedSourceDependency),
-					string(taskpkg.BlockedSourceApproval),
-					string(taskpkg.BlockedSourcePaused),
-					string(taskpkg.BlockedSourceBlock),
-				)
-				assertEnumValues(t, propertySchema(t, blockedReasonSchema, "kind"),
-					string(taskpkg.BlockKindNeedsInput),
-					string(taskpkg.BlockKindCapability),
-					string(taskpkg.BlockKindTransient),
-				)
-
-				listTasks := operationFor(t, doc, "/api/tasks", "GET")
-				assertParameter(t, listTasks, "priority", openapi3.ParameterInQuery, false)
-				assertParameter(t, listTasks, "include_drafts", openapi3.ParameterInQuery, false)
-				assertParameter(t, listTasks, "include_loop", openapi3.ParameterInQuery, false)
-				assertParameter(t, listTasks, "loop_run_id", openapi3.ParameterInQuery, false)
-				assertParameter(t, listTasks, "approval_state", openapi3.ParameterInQuery, false)
-				assertParameter(t, listTasks, "worktree", openapi3.ParameterInQuery, false)
-				assertParameter(t, listTasks, "query", openapi3.ParameterInQuery, false)
-				assertParameter(t, listTasks, "sort", openapi3.ParameterInQuery, false)
-				assertParameter(t, listTasks, "cursor", openapi3.ParameterInQuery, false)
-				assertEnumValues(
-					t,
-					parameterSchema(t, listTasks, "scope", openapi3.ParameterInQuery),
-					"all", "global", "workspace", "user", workspaceaccess.UserSelector,
-				)
-				listTasksSchema := jsonResponseSchema(t, listTasks, 200)
-				assertRequired(t, listTasksSchema, "tasks", "page", "facets")
-				taskQueryErrorSchema := jsonResponseSchema(t, listTasks, 400)
-				assertRequired(t, taskQueryErrorSchema, "error", "field")
-				listItemsSchema := propertySchema(t, listTasksSchema, "tasks")
-				if listItemsSchema.Items == nil || listItemsSchema.Items.Value == nil {
-					t.Fatal("expected task catalog to define an items schema")
-				}
-				listItemSchema := listItemsSchema.Items.Value
-				for _, field := range []string{
-					"paused",
-					"paused_by",
-					"paused_at",
-					"paused_reason",
-					"effective_paused",
-					"paused_by_task_id",
-					"blocked_reasons",
-					"dependencies",
-				} {
-					assertPropertyAbsent(t, listItemSchema, field)
-				}
-				listRunSchema := propertySchema(t, listItemSchema, "active_run")
-				for _, field := range []string{
-					"claim_token_hash",
-					"designation_group_id",
-					"designation",
-				} {
-					assertPropertyAbsent(t, listRunSchema, field)
-				}
-
-				blockTask := operationFor(t, doc, "/api/tasks/{id}/blocks", "POST")
-				assertParameter(t, blockTask, "id", openapi3.ParameterInPath, true)
-				blockTaskSchema := jsonRequestSchema(t, blockTask)
-				assertRequired(t, blockTaskSchema, "kind", "reason")
-				assertNotRequired(t, blockTaskSchema, "details", "expires_at", "run_id")
-				assertEnumValues(t, propertySchema(t, blockTaskSchema, "kind"),
-					string(taskpkg.BlockKindNeedsInput),
-					string(taskpkg.BlockKindCapability),
-					string(taskpkg.BlockKindTransient),
-				)
-				blockTaskResponse := jsonResponseSchema(t, blockTask, 201)
-				assertRequired(t, blockTaskResponse, "block")
-				blockSchema := propertySchema(t, blockTaskResponse, "block")
-				assertRequired(t, blockSchema, "id", "task_id", "kind", "reason", "created_by", "created_at")
-
-				listTaskBlocks := operationFor(t, doc, "/api/tasks/{id}/blocks", "GET")
-				assertParameter(t, listTaskBlocks, "id", openapi3.ParameterInPath, true)
-				assertParameter(t, listTaskBlocks, "include_cleared", openapi3.ParameterInQuery, false)
-				assertResponseStatus(t, listTaskBlocks, 400)
-				listTaskBlocksResponse := jsonResponseSchema(t, listTaskBlocks, 200)
-				assertRequired(t, listTaskBlocksResponse, "blocks")
-
-				clearTaskBlock := operationFor(t, doc, "/api/tasks/{id}/blocks/{block_id}/clear", "POST")
-				assertParameter(t, clearTaskBlock, "id", openapi3.ParameterInPath, true)
-				assertParameter(t, clearTaskBlock, "block_id", openapi3.ParameterInPath, true)
-				clearTaskBlockSchema := jsonRequestSchema(t, clearTaskBlock)
-				assertNotRequired(t, clearTaskBlockSchema, "note")
-				clearTaskBlockResponse := jsonResponseSchema(t, clearTaskBlock, 200)
-				assertRequired(t, clearTaskBlockResponse, "block")
-
-				recoverTask := operationFor(t, doc, "/api/tasks/{id}/recover", "POST")
-				assertParameter(t, recoverTask, "id", openapi3.ParameterInPath, true)
-				recoverTaskSchema := jsonRequestSchema(t, recoverTask)
-				assertNotRequired(t, recoverTaskSchema, "note")
-				recoverTaskResponse := jsonResponseSchema(t, recoverTask, 200)
-				assertRequired(t, recoverTaskResponse, "task")
-
-				getTask := operationFor(t, doc, "/api/tasks/{id}", "GET")
-				getTaskSchema := jsonResponseSchema(t, getTask, 200)
-				assertRequired(t, getTaskSchema, "task")
-				detailSchema := propertySchema(t, getTaskSchema, "task")
-				assertRequired(t, detailSchema, "summary", "task")
-				assertNotRequired(
-					t,
-					detailSchema,
-					"children",
-					"dependencies",
-					"dependency_references",
-					"runs",
-					"events",
-				)
-
-				summarySchema := propertySchema(t, detailSchema, "summary")
-				assertRequired(
-					t,
-					summarySchema,
-					"id",
-					"scope",
-					"title",
-					"status",
-					"created_by",
-					"origin",
-					"created_at",
-					"updated_at",
-					"wake_creator",
-				)
-				assertNotRequired(
-					t,
-					summarySchema,
-					"priority",
-					"max_attempts",
-					"approval_policy",
-					"approval_state",
-					"draft",
-					"dependencies",
-					"active_run",
-					"last_activity_at",
-				)
-
-				for _, path := range []string{
-					"/api/task-runs/{id}", "/api/runs/{id}/inspect", "/api/task-runs/{id}/result",
-					"/api/tasks/{id}/runs", "/api/tasks/{id}/timeline", "/api/tasks/{id}/stream",
-					"/api/tasks/{id}/tree", "/api/task-runs/{id}/reviews",
-				} {
-					read := operationFor(t, doc, path, http.MethodGet)
-					assertParameter(t, read, "profile", openapi3.ParameterInQuery, false)
-					assertParameter(t, read, "all_profiles", openapi3.ParameterInQuery, false)
-				}
-				cancelRun := operationFor(t, doc, "/api/task-runs/{id}/cancel", http.MethodPost)
-				assertParameter(t, cancelRun, "profile", openapi3.ParameterInQuery, false)
-				assertParameterAbsent(t, cancelRun, "all_profiles", openapi3.ParameterInQuery)
-				scheduler := operationFor(t, doc, "/api/scheduler", http.MethodGet)
-				assertParameterAbsent(t, scheduler, "profile", openapi3.ParameterInQuery)
-				assertParameterAbsent(t, scheduler, "all_profiles", openapi3.ParameterInQuery)
-
-				listTaskRuns := operationFor(t, doc, "/api/tasks/{id}/runs", "GET")
-				assertParameter(t, listTaskRuns, "status", openapi3.ParameterInQuery, false)
-				assertParameter(t, listTaskRuns, "session_id", openapi3.ParameterInQuery, false)
-
-				completeTaskRun := operationFor(t, doc, "/api/task-runs/{id}/complete", "POST")
-				completeTaskRunSchema := jsonRequestSchema(t, completeTaskRun)
-				propertySchema(t, completeTaskRunSchema, "created_task_ids")
-
-				completeAgentTaskRun := operationFor(t, doc, "/api/agent/tasks/{run_id}/complete", "POST")
-				completeAgentTaskRunSchema := jsonRequestSchema(t, completeAgentTaskRun)
-				propertySchema(t, completeAgentTaskRunSchema, "created_task_ids")
-
-				getRun := operationFor(t, doc, "/api/task-runs/{id}", "GET")
-				getRunSchema := jsonResponseSchema(t, getRun, 200)
-				assertRequired(t, getRunSchema, "run")
-				runDetailSchema := propertySchema(t, getRunSchema, "run")
-				assertRequired(t, runDetailSchema, "run", "summary")
-				assertNotRequired(t, runDetailSchema, "task", "session")
-
-				runSchema := propertySchema(t, runDetailSchema, "run")
-				assertEnumValues(t, propertySchema(t, runSchema, "status"),
-					taskpkg.TaskRunStatusQueued.String(),
-					taskpkg.TaskRunStatusClaimed.String(),
-					taskpkg.TaskRunStatusStarting.String(),
-					taskpkg.TaskRunStatusRunning.String(),
-					taskpkg.TaskRunStatusCompleted.String(),
-					taskpkg.TaskRunStatusFailed.String(),
-					taskpkg.TaskRunStatusCanceled.String(),
-					taskpkg.TaskRunStatusNeedsAttention.String(),
-				)
-				assertEnumValues(t, propertySchema(t, propertySchema(t, runSchema, "origin"), "kind"),
-					string(taskpkg.OriginKindCLI),
-					string(taskpkg.OriginKindWeb),
-					string(taskpkg.OriginKindUDS),
-					string(taskpkg.OriginKindHTTP),
-					string(taskpkg.OriginKindAutomation),
-					string(taskpkg.OriginKindExtension),
-					string(taskpkg.OriginKindAgentSession),
-					string(taskpkg.OriginKindDaemon),
-				)
-
-				addDependency := operationFor(t, doc, "/api/tasks/{id}/dependencies", "POST")
-				addDependencySchema := jsonRequestSchema(t, addDependency)
-				assertRequired(t, addDependencySchema, "depends_on_task_id")
-				assertNotRequired(t, addDependencySchema, "kind")
-				assertEnumValues(
-					t,
-					propertySchema(t, addDependencySchema, "kind"),
-					string(taskpkg.DependencyKindBlocks),
-				)
-
-				attachRun := operationFor(t, doc, "/api/task-runs/{id}/attach-session", "POST")
-				attachRunSchema := jsonRequestSchema(t, attachRun)
-				assertRequired(t, attachRunSchema, "session_id")
-
-				publishTask := operationFor(t, doc, "/api/tasks/{id}/publish", "POST")
-				assertParameter(t, publishTask, "id", openapi3.ParameterInPath, true)
-				publishTaskSchema := jsonRequestSchema(t, publishTask)
-				assertNotRequired(t, publishTaskSchema, "idempotency_key", "metadata")
-				publishTaskResponse := jsonResponseSchema(t, publishTask, 200)
-				assertRequired(t, publishTaskResponse, "task", "run")
-				assertResponseStatus(t, publishTask, 409)
-				assertResponseStatus(t, publishTask, 422)
-
-				startTask := operationFor(t, doc, "/api/tasks/{id}/start", "POST")
-				assertParameter(t, startTask, "id", openapi3.ParameterInPath, true)
-				startTaskSchema := jsonRequestSchema(t, startTask)
-				assertNotRequired(t, startTaskSchema, "idempotency_key", "metadata")
-				startTaskResponse := jsonResponseSchema(t, startTask, 201)
-				assertRequired(t, startTaskResponse, "task", "run")
-				assertResponseStatus(t, startTask, 409)
-				assertResponseStatus(t, startTask, 422)
-
-				pauseTask := operationFor(t, doc, "/api/tasks/{id}/pause", "POST")
-				assertParameter(t, pauseTask, "id", openapi3.ParameterInPath, true)
-				pauseTaskSchema := jsonRequestSchema(t, pauseTask)
-				assertRequired(t, pauseTaskSchema, "reason")
-				assertNotRequired(t, pauseTaskSchema, "metadata")
-				pauseTaskResponse := jsonResponseSchema(t, pauseTask, 200)
-				assertRequired(t, pauseTaskResponse, "task")
-				assertResponseStatus(t, pauseTask, 403)
-				assertResponseStatus(t, pauseTask, 409)
-				assertResponseStatus(t, pauseTask, 429)
-
-				resumeTask := operationFor(t, doc, "/api/tasks/{id}/resume", "POST")
-				assertParameter(t, resumeTask, "id", openapi3.ParameterInPath, true)
-				if resumeTask.RequestBody == nil || resumeTask.RequestBody.Value == nil {
-					t.Fatal("resume task missing optional request body schema")
-				}
-				if resumeTask.RequestBody.Value.Required {
-					t.Fatal("resume task request body is required, want optional")
-				}
-				resumeTaskSchema := jsonRequestSchema(t, resumeTask)
-				assertNotRequired(t, resumeTaskSchema, "metadata")
-				resumeTaskResponse := jsonResponseSchema(t, resumeTask, 200)
-				assertRequired(t, resumeTaskResponse, "task")
-				assertResponseStatus(t, resumeTask, 403)
-				assertResponseStatus(t, resumeTask, 409)
-				assertResponseStatus(t, resumeTask, 429)
 			},
 		},
 		{
@@ -2439,7 +2009,9 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				t.Helper()
 
 				status := operationFor(t, doc, "/api/scheduler", "GET")
-				assertTagsContain(t, status, "tasks")
+				assertTagsContain(t, status, "scheduler")
+				assertParameterAbsent(t, status, "profile", openapi3.ParameterInQuery)
+				assertParameterAbsent(t, status, "all_profiles", openapi3.ParameterInQuery)
 				statusResponse := jsonResponseSchema(t, status, 200)
 				assertRequired(t, statusResponse, "scheduler")
 				schedulerSchema := propertySchema(t, statusResponse, "scheduler")
@@ -2449,10 +2021,12 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					"paused",
 					"active_claim_count",
 					"queued_run_count",
-					"paused_task_count",
+					"needs_attention_run_count",
 					"as_of",
 				)
 				assertNotRequired(t, schedulerSchema, "paused_by", "paused_at", "paused_reason")
+				assertPropertyAbsent(t, schedulerSchema, "paused_task_count")
+				assertPropertyAbsent(t, schedulerSchema, "starved_run_count")
 
 				pauseScheduler := operationFor(t, doc, "/api/scheduler/pause", "POST")
 				if pauseScheduler.RequestBody == nil || pauseScheduler.RequestBody.Value == nil {
@@ -2517,162 +2091,6 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				assertResponseStatus(t, drainScheduler, 403)
 				assertResponseStatus(t, drainScheduler, 400)
 				assertResponseStatus(t, drainScheduler, 422)
-
-				backlog := operationFor(t, doc, "/api/scheduler/backlog", "GET")
-				assertParameter(t, backlog, "limit", openapi3.ParameterInQuery, false)
-				assertParameter(t, backlog, "scope", openapi3.ParameterInQuery, false)
-				assertParameter(t, backlog, "workspace", openapi3.ParameterInQuery, false)
-				assertParameter(t, backlog, "include_paused", openapi3.ParameterInQuery, false)
-				backlogResponse := jsonResponseSchema(t, backlog, 200)
-				assertRequired(t, backlogResponse, "backlog")
-				backlogSchema := propertySchema(t, backlogResponse, "backlog")
-				assertRequired(t, backlogSchema, "runs", "total")
-				runsSchema := propertySchema(t, backlogSchema, "runs")
-				if runsSchema.Items == nil || runsSchema.Items.Value == nil {
-					t.Fatal("expected backlog runs to define an items schema")
-				}
-				backlogRunSchema := runsSchema.Items.Value
-				assertRequired(t, backlogRunSchema, "task", "run")
-				backlogTaskSchema := propertySchema(t, backlogRunSchema, "task")
-				propertySchema(t, backlogTaskSchema, "paused")
-				propertySchema(t, backlogTaskSchema, "effective_paused")
-				propertySchema(t, backlogTaskSchema, "paused_by_task_id")
-			},
-		},
-		{
-			name: "ShouldDescribeTaskLiveAndObserveSchemas",
-			check: func(t *testing.T, doc *openapi3.T) {
-				t.Helper()
-
-				timeline := operationFor(t, doc, "/api/tasks/{id}/timeline", "GET")
-				assertParameter(t, timeline, "id", openapi3.ParameterInPath, true)
-				assertParameter(t, timeline, "after_sequence", openapi3.ParameterInQuery, false)
-				assertParameter(t, timeline, "limit", openapi3.ParameterInQuery, false)
-				timelineSchema := jsonResponseSchema(t, timeline, 200)
-				assertRequired(t, timelineSchema, "timeline")
-
-				timelineItems := propertySchema(t, timelineSchema, "timeline")
-				if timelineItems.Items == nil || timelineItems.Items.Value == nil {
-					t.Fatal("expected timeline to define an items schema")
-				}
-				timelineItemSchema := timelineItems.Items.Value
-				assertRequired(
-					t,
-					timelineItemSchema,
-					"sequence",
-					"event_id",
-					"task",
-					"event_type",
-					"actor",
-					"origin",
-					"timestamp",
-				)
-				assertNotRequired(t, timelineItemSchema, "run", "payload")
-
-				stream := operationFor(t, doc, "/api/tasks/{id}/stream", "GET")
-				assertParameter(t, stream, "id", openapi3.ParameterInPath, true)
-				assertParameter(t, stream, "after_sequence", openapi3.ParameterInQuery, false)
-				streamSchema := responseSchema(t, stream, 200, "text/event-stream")
-				assertRequired(t, streamSchema, "sequence", "type", "timeline")
-				assertResponseStatus(t, stream, 422)
-
-				tree := operationFor(t, doc, "/api/tasks/{id}/tree", "GET")
-				treeSchema := jsonResponseSchema(t, tree, 200)
-				assertRequired(t, treeSchema, "tree")
-				treePayload := propertySchema(t, treeSchema, "tree")
-				assertRequired(t, treePayload, "root")
-				assertNotRequired(t, treePayload, "descendants")
-
-				approve := operationFor(t, doc, "/api/tasks/{id}/approve", "POST")
-				if approve.RequestBody == nil || approve.RequestBody.Value == nil {
-					t.Fatal("approve task missing optional request body schema")
-				}
-				if approve.RequestBody.Value.Required {
-					t.Fatal("approve task request body is required, want optional")
-				}
-				approveSchema := jsonRequestSchema(t, approve)
-				assertNotRequired(t, approveSchema, "idempotency_key", "metadata")
-				approveResponse := jsonResponseSchema(t, approve, 201)
-				assertRequired(t, approveResponse, "task", "run")
-				assertResponseStatus(t, approve, 409)
-				assertResponseStatus(t, approve, 422)
-
-				dashboard := operationFor(t, doc, "/api/observe/tasks/dashboard", "GET")
-				assertTagsContain(t, dashboard, "observe", "tasks")
-				assertParameter(t, dashboard, "scope", openapi3.ParameterInQuery, false)
-				assertParameter(t, dashboard, "workspace", openapi3.ParameterInQuery, false)
-				assertParameter(t, dashboard, "worktree", openapi3.ParameterInQuery, false)
-				assertParameter(t, dashboard, "owner_kind", openapi3.ParameterInQuery, false)
-				assertParameter(t, dashboard, "owner_ref", openapi3.ParameterInQuery, false)
-				assertParameter(t, dashboard, "origin_kind", openapi3.ParameterInQuery, false)
-				dashboardSchema := jsonResponseSchema(t, dashboard, 200)
-				assertRequired(t, dashboardSchema, "dashboard")
-				assertObjectPropertyKeys(
-					t,
-					propertySchema(t, dashboardSchema, "dashboard"),
-					"totals",
-					"cards",
-					"queue",
-					"health",
-					"active_runs",
-					"freshness",
-				)
-
-				inbox := operationFor(t, doc, "/api/observe/tasks/inbox", "GET")
-				assertTagsContain(t, inbox, "observe", "tasks")
-				assertParameter(t, inbox, "worktree", openapi3.ParameterInQuery, false)
-				assertParameter(t, inbox, "lane", openapi3.ParameterInQuery, false)
-				assertParameter(t, inbox, "unread", openapi3.ParameterInQuery, false)
-				assertParameter(t, inbox, "query", openapi3.ParameterInQuery, false)
-				assertParameter(t, inbox, "status", openapi3.ParameterInQuery, false)
-				assertParameter(t, inbox, "priority", openapi3.ParameterInQuery, false)
-				assertParameter(t, inbox, "cursor", openapi3.ParameterInQuery, false)
-				inboxSchema := jsonResponseSchema(t, inbox, 200)
-				assertRequired(t, inboxSchema, "inbox")
-
-				inboxPayload := propertySchema(t, inboxSchema, "inbox")
-				assertRequired(t, inboxPayload, "page", "facets", "unread_total", "archived_total", "groups")
-				assertRequired(t, propertySchema(t, inboxPayload, "page"), "total", "limit", "has_more")
-				groupsSchema := propertySchema(t, inboxPayload, "groups")
-				if groupsSchema.Items == nil || groupsSchema.Items.Value == nil {
-					t.Fatal("expected groups to define an items schema")
-				}
-				groupSchema := groupsSchema.Items.Value
-				assertRequired(t, groupSchema, "lane", "count", "unread_count")
-				assertNotRequired(t, groupSchema, "items")
-				groupItemsSchema := propertySchema(t, groupSchema, "items")
-				if groupItemsSchema.Items == nil || groupItemsSchema.Items.Value == nil {
-					t.Fatal("expected task inbox group items to define an items schema")
-				}
-				inboxItemSchema := groupItemsSchema.Items.Value
-				inboxTaskSchema := propertySchema(t, inboxItemSchema, "task")
-				for _, field := range []string{"paused", "effective_paused", "paused_by_task_id"} {
-					assertPropertyAbsent(t, inboxTaskSchema, field)
-				}
-				inboxRunSchema := propertySchema(t, inboxItemSchema, "run")
-				for _, field := range []string{
-					"claim_token_hash",
-					"designation_group_id",
-					"designation",
-				} {
-					assertPropertyAbsent(t, inboxRunSchema, field)
-				}
-				assertEnumValues(
-					t,
-					propertySchema(t, groupSchema, "lane"),
-					"my_work",
-					"approvals",
-					"failed_runs",
-					"blocked",
-					"archived",
-				)
-
-				triage := operationFor(t, doc, "/api/tasks/{id}/triage/archive", "POST")
-				triageSchema := jsonResponseSchema(t, triage, 200)
-				assertRequired(t, triageSchema, "triage")
-				triagePayload := propertySchema(t, triageSchema, "triage")
-				assertRequired(t, triagePayload, "task_id", "actor", "read", "archived", "dismissed", "updated_at")
-				assertNotRequired(t, triagePayload, "last_seen_activity_at")
 			},
 		},
 	}
@@ -2723,25 +2141,12 @@ func TestSchemaCustomizerCoversAdditionalEnums(t *testing.T) {
 		name string
 		typ  any
 	}{
-		{name: "TaskScope", typ: taskpkg.ScopeGlobal},
-		{name: "TaskStatus", typ: taskpkg.TaskStatusReady},
-		{name: "TaskPriority", typ: taskpkg.PriorityHigh},
-		{name: "TaskApprovalPolicy", typ: taskpkg.ApprovalPolicyManual},
-		{name: "TaskApprovalState", typ: taskpkg.ApprovalStateApproved},
-		{name: "TaskRunStatus", typ: taskpkg.TaskRunStatusQueued},
-		{name: "TaskActorKind", typ: taskpkg.ActorKindHuman},
-		{name: "TaskOwnerKind", typ: taskpkg.OwnerKindPool},
-		{name: "TaskOriginKind", typ: taskpkg.OriginKindHTTP},
-		{name: "TaskDependencyKind", typ: taskpkg.DependencyKindBlocks},
-		{name: "TaskBlockKind", typ: taskpkg.BlockKindNeedsInput},
-		{name: "TaskBlockedSource", typ: taskpkg.BlockedSourceBlock},
-		{name: "TaskWorktreeMode", typ: taskpkg.WorktreeModePerRun},
-		{name: "ResolvedWorktreeMode", typ: contract.ResolvedWorktreeModePerRun},
-		{name: "TaskRuntimeMode", typ: taskpkg.RuntimeModeDefault},
+		{name: "ActorKind", typ: actor.KindHuman},
+		{name: "ActorOriginKind", typ: actor.OriginKindHTTP},
+		{name: "LoopExecutionKind", typ: execution.KindWorker},
+		{name: "LoopExecutionStatus", typ: execution.StatusQueued},
 		{name: "LoopEnvironmentMode", typ: contract.LoopEnvironmentModePerRun},
 		{name: "AutomationSchedulerCatchUpPolicy", typ: automationpkg.SchedulerCatchUpPolicySkipMissed},
-		{name: "TaskInboxLane", typ: contract.TaskInboxLaneApprovals},
-		{name: "Should cover LoopProvenanceRole", typ: contract.LoopProvenanceRoleCoordinator},
 		{name: "IssueSeverity", typ: contract.IssueSeverityError},
 		{name: "HookSkillSource", typ: hooks.HookSkillSourceBundled},
 		{name: "HookExecutorKind", typ: hooks.HookExecutorNative},
@@ -2842,77 +2247,13 @@ func TestEnumHelpersReturnStableValues(t *testing.T) {
 			want: []string{"builtin", "mcp", "extension", "dynamic"},
 		},
 		{
-			name: "task scope values",
-			got:  taskScopeValues(),
-			want: []string{"global", "workspace"},
-		},
-		{
-			name: "task status values",
-			got:  taskStatusValues(),
-			want: []string{
-				string(taskpkg.TaskStatusDraft),
-				string(taskpkg.TaskStatusPending),
-				string(taskpkg.TaskStatusBlocked),
-				string(taskpkg.TaskStatusNeedsAttention),
-				string(taskpkg.TaskStatusReady),
-				string(taskpkg.TaskStatusInProgress),
-				string(taskpkg.TaskStatusCompleted),
-				string(taskpkg.TaskStatusFailed),
-				string(taskpkg.TaskStatusCanceled),
-			},
-		},
-		{
-			name: "task priority values",
-			got:  taskPriorityValues(),
-			want: []string{"low", "medium", "high", "urgent"},
-		},
-		{
-			name: "task approval policy values",
-			got:  taskApprovalPolicyValues(),
-			want: []string{"none", "manual"},
-		},
-		{
-			name: "task approval state values",
-			got:  taskApprovalStateValues(),
-			want: []string{"not_required", "pending", "approved", "rejected"},
-		},
-		{
-			name: "task block kind values",
-			got:  taskBlockKindValues(),
-			want: []string{"needs_input", "capability", "transient"},
-		},
-		{
-			name: "task blocked source values",
-			got:  taskBlockedSourceValues(),
-			want: []string{"dependency", "approval", "paused", "block"},
-		},
-		{
-			name: "task run status values",
-			got:  taskRunStatusValues(),
-			want: []string{
-				taskpkg.TaskRunStatusQueued.String(),
-				taskpkg.TaskRunStatusClaimed.String(),
-				taskpkg.TaskRunStatusStarting.String(),
-				taskpkg.TaskRunStatusRunning.String(),
-				taskpkg.TaskRunStatusCompleted.String(),
-				taskpkg.TaskRunStatusFailed.String(),
-				taskpkg.TaskRunStatusCanceled.String(),
-				taskpkg.TaskRunStatusNeedsAttention.String(),
-			},
-		},
-		{
-			name: "task actor kind values",
-			got:  taskActorKindValues(),
+			name: "actor kind values",
+			got:  actorKindValues(),
 			want: []string{"human", "agent_session", "automation", "extension", "daemon"},
 		},
 		{
-			name: "task owner kind values",
-			got:  taskOwnerKindValues(),
-			want: []string{"human", "agent_session", "automation", "extension", "pool"},
-		},
-		{
-			name: "task origin kind values",
-			got:  taskOriginKindValues(),
+			name: "actor origin kind values",
+			got:  actorOriginKindValues(),
 			want: []string{
 				"cli",
 				"web",
@@ -2923,16 +2264,6 @@ func TestEnumHelpersReturnStableValues(t *testing.T) {
 				"agent_session",
 				"daemon",
 			},
-		},
-		{
-			name: "task dependency kind values",
-			got:  taskDependencyKindValues(),
-			want: []string{"blocks"},
-		},
-		{
-			name: "task inbox lane values",
-			got:  taskInboxLaneValues(),
-			want: []string{"my_work", "approvals", "failed_runs", "blocked", "archived"},
 		},
 		{
 			name: "automation scheduler catch-up policy values",
@@ -2975,7 +2306,7 @@ func TestEnumHelpersReturnStableValues(t *testing.T) {
 		if !slices.IsSorted(got) {
 			t.Fatalf("values are not sorted: %v", got)
 		}
-		for _, want := range []string{"tasks/runs/complete", "sessions/health/get", "agents/soul/get"} {
+		for _, want := range []string{"loops/executions/list", "sessions/health/get", "agents/soul/get"} {
 			if !contains(got, want) {
 				t.Fatalf("expected %q in host api method values %v", want, got)
 			}
@@ -3204,16 +2535,6 @@ func assertAdditionalPropertiesSchemaIncludesType(t *testing.T, schema *openapi3
 	assertSchemaIncludesType(t, additional.Value, want)
 }
 
-func assertObjectPropertyKeys(t *testing.T, schema *openapi3.Schema, names ...string) {
-	t.Helper()
-
-	for _, name := range names {
-		if _, ok := schema.Properties[name]; !ok {
-			t.Fatalf("expected property %q in schema, got %v", name, schema.Properties)
-		}
-	}
-}
-
 func contains(values []string, target string) bool {
 	return slices.Contains(values, target)
 }
@@ -3336,6 +2657,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		baseline := readSchemaBaseline(t)
 		correctLegacySessionStreamSchemas(t, baseline)
 		applyApprovedAdditiveSchemaChanges(t, baseline)
+		addExtensionTranscriptComponentSchemas(t, baseline)
 		// #1867: side is appended to the existing lineage/derivation vocabulary.
 		if addSideChatLineageKind(baseline) == 0 {
 			t.Fatal("approved side lineage addition: no historical lineage schemas found")
@@ -3446,6 +2768,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		}
 		oldComponents := baseline["components"].(map[string]any)["schemas"].(map[string]any)
 		newComponents := current["components"].(map[string]any)["schemas"].(map[string]any)
+		addTranscriptViewBlockField(t, baseline, newComponents)
 		removeRetiredGatewaySchemas(t, baseline)
 		addMCPHotActivationSchemas(t, baseline, current)
 		addMarketplacePluginCatalogSchemas(baseline)
@@ -3529,7 +2852,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		browseSchema["required"] = append([]any{"categories"}, browseSchema["required"].([]any)...)
 
 		addCheckInToolSchemaFields(baseline)
-		addSessionCatalogExcludeRootParameter(baseline, current)
+		addSessionCatalogExcludeRootParameter(t, baseline)
 		addSessionCatalogFolderParameter(t, baseline)
 		addSessionCatalogAncestorsSchema(t, baseline)
 		// #1926: the session list page counts its running sessions beside its total.
@@ -3571,6 +2894,13 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		// #2154 & #2135: daemon status/identity add optional os; settings endpoints and error payloads
 		// add optional revision, expected_revision, and current_revision.
 		addDaemonOSAndSettingsRevisionSchemas(t, baseline, newComponents)
+		addSwarmSessionSchemaFields(t, baseline, oldComponents)
+		addSwarmViewTransportSchemas(t, baseline, oldComponents, newComponents)
+		assertExtensionAssetDocument(t, doc)
+		// Loop execution substrate adds the 9 loop.execution.* lifecycle hook events and cuts over Task surfaces.
+		addLoopExecutionHookEvents(t, baseline)
+		applyLoopSubstrateSpecCutover(t, baseline, current)
+		addSessionComputerMoveSchemas(t, baseline, newComponents)
 		assertAlwaysOnHardeningFields(t, current)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
@@ -4137,9 +3467,10 @@ func addNativeReadPagingSchemas(t *testing.T, baseline map[string]any) {
 	worktrees := paths["/api/workspaces/{workspace_id}/worktrees"].(map[string]any)["get"].(map[string]any)
 	worktrees["parameters"] = append(worktrees["parameters"].([]any), parameter("include_removed", "boolean"))
 	workspace := paths["/api/workspaces/{id}"].(map[string]any)["get"].(map[string]any)
-	// GH-2142 adds a registration-only read before the profile selectors.
+	// GH-2142 and GH-2192 add optional detail controls before the profile selectors.
 	workspace["parameters"] = append(workspace["parameters"].([]any),
 		parameter("registration_only", "boolean"),
+		parameter("include_profile_providers", "boolean"),
 		parameter("profile", "string"), parameter("all_profiles", "boolean"))
 	workspace404 := workspace["responses"].(map[string]any)["404"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)
 	profile404 := paths["/api/profiles/{name}"].(map[string]any)["get"].(map[string]any)["responses"].(map[string]any)["404"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)
@@ -4168,6 +3499,9 @@ func addNativeReadPagingSchemas(t *testing.T, baseline map[string]any) {
 
 func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	t.Helper()
+	if addComponentPromptOriginSchema(baseline) == 0 {
+		t.Fatal("approved component origin variant: no historical prompt origin schemas found")
+	}
 	addRuntimeRestartSchemas(baseline)
 	artifactRead := baseline["paths"].(map[string]any)["/api/workspaces/{workspace_id}/tool-artifacts/{artifact_id}"].(map[string]any)["get"].(map[string]any)
 	parameters := artifactRead["parameters"].([]any)
@@ -6613,34 +5947,22 @@ func addDaemonReadinessSchema(t *testing.T, baseline, current map[string]any) {
 	}
 }
 
-// addSessionCatalogExcludeRootParameter admits the additive exclude_root query
-// parameter on every session catalog route that gained it, at its current index.
-func addSessionCatalogExcludeRootParameter(baseline, current map[string]any) {
-	oldPaths := baseline["paths"].(map[string]any)
-	for path, item := range current["paths"].(map[string]any) {
-		oldItem, ok := oldPaths[path].(map[string]any)
-		if !ok {
-			continue
+// Session catalog routes gained the optional exclude_root query parameter after root.
+func addSessionCatalogExcludeRootParameter(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	paths := baseline["paths"].(map[string]any)
+	for _, path := range []string{specSessionsPath, "/api/workspaces/{workspace_id}/sessions", "/api/sessions/facets"} {
+		get := paths[path].(map[string]any)["get"].(map[string]any)
+		parameters := get["parameters"].([]any)
+		root := slices.IndexFunc(parameters, func(parameter any) bool {
+			return parameter.(map[string]any)["name"] == "root"
+		})
+		if root < 0 {
+			t.Fatalf("%s: historical catalog parameters are missing root", path)
 		}
-		newGet, ok := item.(map[string]any)["get"].(map[string]any)
-		if !ok {
-			continue
-		}
-		oldGet, ok := oldItem["get"].(map[string]any)
-		if !ok {
-			continue
-		}
-		newParameters, _ := newGet["parameters"].([]any)
-		for index, parameter := range newParameters {
-			if parameter.(map[string]any)["name"] != "exclude_root" {
-				continue
-			}
-			oldParameters, _ := oldGet["parameters"].([]any)
-			if index > len(oldParameters) {
-				index = len(oldParameters)
-			}
-			oldGet["parameters"] = slices.Insert(oldParameters, index, parameter)
-		}
+		get["parameters"] = slices.Insert(parameters, root+1, any(map[string]any{
+			"in": "query", "name": "exclude_root", "schema": map[string]any{"type": "string"},
+		}))
 	}
 }
 
@@ -7578,6 +6900,45 @@ func addWindowManagerTabHookSchemas(t *testing.T, baseline map[string]any) {
 	}
 }
 
+// loop-substrate adds nine loop.execution.* lifecycle events after agent.instance.proposal.picked.
+func addLoopExecutionHookEvents(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	events := []any{
+		string(hooks.HookLoopExecutionEnqueued),
+		string(hooks.HookLoopExecutionPreClaim),
+		string(hooks.HookLoopExecutionClaimed),
+		string(hooks.HookLoopExecutionLeaseExtended),
+		string(hooks.HookLoopExecutionLeaseExpired),
+		string(hooks.HookLoopExecutionLeaseRecovered),
+		string(hooks.HookLoopExecutionReleased),
+		string(hooks.HookLoopExecutionCompleted),
+		string(hooks.HookLoopExecutionFailed),
+	}
+	changes := 0
+	var walk func(any)
+	walk = func(value any) {
+		switch node := value.(type) {
+		case map[string]any:
+			if values, ok := node["enum"].([]any); ok &&
+				slices.Contains(values, any(string(hooks.HookAgentInstanceProposalPicked))) {
+				node["enum"] = append(values, events...)
+				changes++
+			}
+			for _, child := range node {
+				walk(child)
+			}
+		case []any:
+			for _, child := range node {
+				walk(child)
+			}
+		}
+	}
+	walk(baseline)
+	if changes != 5 {
+		t.Fatalf("approved loop.execution hook events: updated %d historical enums, want 5", changes)
+	}
+}
+
 // Extension operation errors gain the optional input_ids and invalid string lists.
 func addExtensionInputErrorFields(value any) int {
 	count := 0
@@ -7814,6 +7175,93 @@ func addDaemonOSAndSettingsRevisionSchemas(t *testing.T, baseline, components ma
 			},
 		},
 	}
+}
+
+func addSessionComputerMoveSchemas(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	targets := []struct {
+		component string
+		signature []string
+		fields    []string
+		size      int
+	}{
+		{"RuntimeIdentityPayload", []string{"daemon", "schema_version"}, []string{"capabilities"}, 2},
+		{
+			"SessionPayload",
+			[]string{"agent_name", "attachable", "runtime", "state"},
+			[]string{"computer_move", "computer_move_request"},
+			0,
+		},
+		{
+			"SessionDerivationPayload",
+			[]string{"kind", "source_session_id", "seed", "first_prompt", "inherited_message_count"},
+			[]string{"copy_omitted_count", "forked_from_moved"},
+			0,
+		},
+		{
+			"SessionDerivePreviewResponse",
+			[]string{"cut", "message_count", "native_fork_possible", "source_message_count"},
+			[]string{"branch", "code_source", "forked_from_moved", "move_note", "uncommitted_unavailable"},
+			0,
+		},
+		{
+			"SessionDerivedPayload",
+			[]string{"child_session_id", "first_prompt", "replayed", "source_session_id"},
+			[]string{"branch", "code_source", "forked_from_moved", "uncommitted_unavailable"},
+			0,
+		},
+	}
+	for _, target := range targets {
+		source := components[target.component].(map[string]any)["properties"].(map[string]any)
+		if addSchemaPropertiesBySignature(
+			baseline,
+			target.signature,
+			target.size,
+			target.fields,
+			source,
+			components,
+		) == 0 {
+			t.Fatalf("approved %s %v: no historical schemas found", target.component, target.fields)
+		}
+	}
+	stops := []any{
+		"completed", "owner_released", "user_canceled", "max_iterations", "loop_detected", "timeout",
+		"budget_exceeded", "error", "agent_crashed", "hook_stopped", "shutdown",
+	}
+	lineage := []any{"", "provenance", "spawn", "continue", "fork", "recovery", "side"}
+	for _, change := range []struct {
+		field  string
+		values []any
+		add    string
+	}{
+		{"stop_reason", stops, "session_move"},
+		{"kind", lineage, "move"},
+	} {
+		if addSessionMoveEnumMember(baseline, change.field, change.values, change.add) == 0 {
+			t.Fatalf("approved %s enum addition: no historical schemas found", change.add)
+		}
+	}
+}
+
+func addSessionMoveEnumMember(value any, field string, values []any, member string) int {
+	count := 0
+	switch node := value.(type) {
+	case []any:
+		for _, child := range node {
+			count += addSessionMoveEnumMember(child, field, values, member)
+		}
+	case map[string]any:
+		for _, child := range node {
+			count += addSessionMoveEnumMember(child, field, values, member)
+		}
+		properties, _ := node["properties"].(map[string]any)
+		property, _ := properties[field].(map[string]any)
+		if reflect.DeepEqual(property["enum"], values) {
+			property["enum"] = append(slices.Clone(values), member)
+			count++
+		}
+	}
+	return count
 }
 
 func addSchemaPropertiesBySignature(

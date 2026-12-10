@@ -28,7 +28,6 @@ import (
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	"github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/remotetest"
 	"github.com/compozy/compozy/internal/workspace"
@@ -169,10 +168,6 @@ func (l *remoteHostLab) sessionServices(t *testing.T) (*session.Manager, *worksp
 func (l *remoteHostLab) startUDS(t *testing.T) {
 	t.Helper()
 	manager, workspaces := l.sessionServices(t)
-	tasks, err := task.NewManager(task.WithStore(l.db))
-	if err != nil {
-		t.Fatal(err)
-	}
 	observer, err := observe.New(t.Context(), observe.WithHomePaths(l.paths), observe.WithRegistry(l.db))
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +175,6 @@ func (l *remoteHostLab) startUDS(t *testing.T) {
 	server, err := udsapi.New(
 		udsapi.WithHomePaths(l.paths),
 		udsapi.WithSessionManager(manager),
-		udsapi.WithTaskService(tasks),
 		udsapi.WithObserver(observer),
 		udsapi.WithWorkspaceResolver(workspaces),
 		udsapi.WithRemoteHost(l.host),

@@ -341,8 +341,8 @@ A view provider owns the behavior behind a programmable command-palette view. St
 `registerReactViews`. The helper implements `view/open`, `view/event`, and `view/close` and adds
 `view.provider` to the generated manifest.
 
-Programmable views are TypeScript-only in this release. Building one with the Go SDK fails with
-`views[<index>].program: view programs require a TypeScript extension this release`.
+Go and TypeScript both support programmable session panels through the same view transport. See
+[Session Panels](/docs/extensions/session-panels) for the SDK builders and registration.
 
 Each attached client gets an isolated session. CompozyOS cancels superseded work through the
 handler's `AbortSignal`, closes the session when the palette, client, extension, or workspace goes
@@ -443,29 +443,76 @@ CompozyOS derives the operator-facing consent areas from that list and enforces 
 closed catalog, the derived areas, and the ceiling applied per install source are in
 [Extension Permissions](/docs/extensions/permissions).
 
+### Create and track child sessions
+
+Declare `sessions/children/create` to accept a child during an active extension tool invocation.
+Pass the daemon-issued `invocation_id`, the child's `agent`, and an `annotation` with your
+extension name as its namespace. Optional fields include `name` and a `runtime` selection. The
+host validates explicit runtime selections before preparing a checkout. The child is a user
+session linked to the invocation's session by provenance.
+
+Omit `worktree` to share the parent's checkout. To create a separate checkout, supply
+`worktree: { id, name, branch, base }` with an ID you can reuse on retry. Set `base` to
+`"caller_head"` to start at the parent's current commit, including a detached HEAD, or pass
+a Git ref. The response contains the worktree ID, path, branch, base commit, and the count of
+uncommitted files in the caller's checkout. Child creation skips the worktree bootstrap copy list
+and leaves the caller's changes in place.
+A failed session acceptance rolls back a clean checkout created by that call. If Git cannot
+verify or remove the checkout safely, the host reports its path for recovery. A retry can
+adopt a checkout left by the same extension when its ID, name, branch, and base match.
+
+Retry with the same annotation namespace, key, and name and the same parent, agent, worktree ID,
+and worktree name. The host returns the original receipt with `created: false`. A different
+intent for the same tuple returns `annotation_conflict`. The host returns `invocation_not_found`
+for an unknown, finished, or foreign invocation, `parent_required` for a sessionless invocation,
+and `parent_policy_restricted` if the parent has an enforced session policy, spawn budget, or
+instance ceiling. An invalid explicit runtime returns `runtime_unavailable`.
+
+Declare `sessions/annotate` to update the invocation's own session. Supply `expect_key: null` for
+an unannotated session, or pass the current key from your namespace. Send `annotation` to set the
+value, or `clear: true` to remove it. A key or ownership mismatch returns `annotation_conflict`.
+
+For repair without a live invocation, a bound extension instance can pass `workspace_id`
+and `session_id` for a session it created. It can also re-key or clear an existing annotation
+in its namespace by supplying the current key. Other repair targets return `capability_denied`.
+
+Set `require_child_eligible: true` to apply the child-session eligibility checks before changing the annotation.
+
+Call `sessions/list` with `annotation: { namespace, key? }` to page through your extension's
+annotations within a workspace and profile. Pass `workspace` unless the host binds your
+extension instance to one. Use `archive: "include"` to include archived sessions. Continue with
+`next_cursor` and the same filters until the result reports `complete: true`. Calls without
+`annotation` return the session array.
+
+The Go SDK exposes `CreateChildSession`, `AnnotateSession`, and `ListAnnotatedSessions` on
+`HostAPI`. The TypeScript equivalents are `host.sessions.createChild`,
+`host.sessions.annotate`, and `host.sessions.listAnnotated`.
+
 ### Paged collection results
 
 These methods return bounded envelopes, not bare arrays. Continue with the cursor from the envelope
 while keeping the same workspace and filters, and read the collection field together with its page
 metadata.
 
-| Host API method       | Result envelope                                                 |
-| --------------------- | --------------------------------------------------------------- |
-| `tasks`               | `TasksResponse` with `tasks`, `page`, and `facets`              |
-| `automation/jobs`     | `AutomationJobsResult` with `jobs` and `page`                   |
-| `automation/triggers` | `AutomationTriggersResult` with redacted `triggers` and `page`  |
-| `tasks/inbox`         | `TaskInbox` with `groups`, `page`, facets, and aggregate totals |
+| Host API method         | Result envelope                                                |
+| ----------------------- | -------------------------------------------------------------- |
+| `loops/executions/list` | `LoopExecutionsResponse` with `executions` and `page`          |
+| `automation/jobs`       | `AutomationJobsResult` with `jobs` and `page`                  |
+| `automation/triggers`   | `AutomationTriggersResult` with redacted `triggers` and `page` |
 
 The generated SDK contracts bind these result types, so code that expects an array fails at compile
 time instead of silently dropping pagination metadata.
 
-### Paged task-run results
+### Paged Loop execution results
 
-Declare `tasks/runs/result` when an extension needs the exact bytes behind a task-run `result_ref`.
-It belongs to `task:read` and accepts the workspace, run ID, byte offset, and page limit. The
-`TaskRunResultPage` response carries base64 bytes, exact byte counts, optional `next_offset`, and
-`eof`. Keep the same workspace and run while paging, and decode after joining bytes when the result
-is UTF-8 text.
+Declare `loops/executions/list`, `loops/executions/get`, and `loops/executions/result` when an
+extension inspects Loop execution attempts or reads the exact bytes behind an execution's
+`result_ref`. All three belong to `loop:read` and bind strictly to the extension instance's owning
+profile and workspace (explicit scope overrides are rejected). `loops/executions/result` accepts
+`workspace_id`, `run_id`, `execution_id`, byte `offset`, and `limit` (up to `65536`), returning
+`LoopExecutionResultResponse` with `data_base64`, `offset`, `next_offset`, `eof`, and
+`total_bytes`. Decode after joining bytes when the result is UTF-8 text. Calling retired `tasks/*`
+methods returns `host_api_retired`.
 
 ### Read one session's conversation
 
@@ -482,6 +529,85 @@ transcript order. `has_older` indicates that older messages fall outside the win
 The host redacts secrets before limiting the title to 256 UTF-8 bytes and each excerpt to
 1,024 UTF-8 bytes. Shortened text ends with `...[truncated]`. The result contains only
 top-level conversation text. Select the session IDs and assemble any digest in the extension.
+
+### Submit a prompt and read its status
+
+Declare `sessions/prompt` to submit a prompt. Send `workspace_id`, `session_id`, `message`,
+`message_id`, and `idempotency_key`. The optional fields control admission and attribution.
+
+| Field           | Behavior                                                                                                                                                                                                                                                              |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invocation_id` | The ID of an active tool call in this extension instance. The daemon adds a sender header and applies its session-message hop and pair limits for a session sender. A session-less invocation carries operator origin. Omit the field for an extension-origin prompt. |
+| `wait`          | Use `admission` to return after acceptance or queueing with the existing prompt result. The default `turn` waits for a turn started by the request.                                                                                                                   |
+| `when_busy`     | Use `queue` to deliver after the active turn. An idle, stopped, or released session can start a turn. Send either `when_busy` or `mode`.                                                                                                                              |
+
+Pass `refuse_if_stopped_by: ["human"]` to keep a stopped session stopped when the operator
+last stopped it. The host checks the recorded actor during admission and returns
+`session_stopped` without starting a turn. The list accepts `human`, `agent_session`,
+`extension:<name>`, `automation`, and `daemon`.
+
+Declare `sessions/prompt/status` to look up a prompt by its `workspace_id`, `session_id`, and
+`idempotency_key`. The host verifies workspace and profile ownership. The result includes `state`
+(`queued`, `running`, `completed`, `failed`, `canceled`, or `unknown`) and includes `turn_id`
+and `queue_entry_id` when available. `unknown` means the key has no accepted prompt. After a
+transport failure, read the receipt before attempting delivery again.
+
+Prompt refusals carry a stable `error.data.code`: `invocation_not_found` for an expired or
+foreign invocation, `message_hop_limit` for excessive forwarding, or `message_rate_limited` for
+an exhausted sender-to-target budget. An invalid `wait` or `when_busy`, or `mode` combined with
+`when_busy`, returns JSON-RPC invalid params (`-32602`).
+
+### Subscribe to session changes
+
+Declare `session.subscriber` in `capabilities.provides` to receive the JSON-RPC
+notification `sessions/changed`. The host sends notices for sessions annotated with the
+extension’s namespace in the provider’s scope. Each snapshot includes the activity,
+latest turn ID and state when available, runtime, pending question and approval counts,
+archive and deletion flags, and a revision for ordering. Use `SessionSubscriber` in Go or
+`registerSessionSubscriber` in TypeScript to register the handler.
+
+The host coalesces pending notices to the latest change per session. Delivery is at most once.
+Re-read `sessions/list` with your annotation namespace and `archive: "include"` to reconcile
+after startup or a missed notice. Use `stop_seq` with `stopped_by` to detect a stop that
+occurred before a session resumed. Existing sessions begin with a sequence of zero.
+
+### Read usage for an annotation group
+
+Declare `sessions/usage/summary` with `session.read`. Pass `workspace_id` and
+`annotation: { namespace, key }` with your extension name as the namespace and the
+exact group key. The host returns one `{ session_id, usage }` row per match in the
+acting profile, including archived sessions. Each row uses the same usage fields
+as `sessions/usage`. A row without reported total tokens leaves `total_tokens`
+absent and sets the summary's `complete` flag to false. A reported zero is complete.
+
+Use `SessionUsageSummary` in Go or `host.sessions.usageSummary` in TypeScript.
+
+### Manage an extension-owned worktree
+
+Declare `worktrees/get` with `session.read` to read the path, branch, base commit, ahead
+count, changed file count, and remote containment of a checkout the extension created.
+Both worktree methods take `workspace_id` and `worktree_id`.
+
+Declare `worktrees/remove` with `session.write` to remove the checkout. Pass
+`landed_in: { "session_id": "sess-…" }` to require the checkout’s HEAD to be an ancestor
+of the target session checkout’s HEAD. Unlanded changes return `worktree_unmerged`.
+Active or unarchived bound sessions, dirty files, and unpushed commits can also refuse removal.
+The host records ownership when it creates a child checkout. If session acceptance never
+finishes, the owning extension can request the same guarded removal by the checkout ID.
+Use `GetWorktree` and `RemoveWorktree` in Go or `host.worktrees.get` and
+`host.worktrees.remove` in TypeScript.
+
+### Identify the tool caller
+
+A `tools/call` request carries a daemon-stamped `caller.kind`: `agent_session`, `human`,
+`automation`, `extension`, or `daemon`. For an agent session, `caller.session_id` identifies
+the invoking session. For a human acting on a session, `subject_session_id` identifies the
+target, including the session selected by `compozy tool invoke --session`. Use `caller.kind`
+to recognize an operator. The existing top-level `session_id` keeps its previous meaning.
+
+The Go SDK exposes `ToolRequest.Caller` and `ToolRequest.SubjectSessionID`. TypeScript exposes
+`caller` and `subjectSessionId` on the tool handler context. These fields may be absent when
+the extension runs against an older daemon.
 
 ### Loop run usage
 

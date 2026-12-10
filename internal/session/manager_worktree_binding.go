@@ -22,6 +22,11 @@ func (m *Manager) ChangeWorktreeBinding(ctx context.Context, id, ref string, exp
 	if ctx == nil {
 		return nil, fmt.Errorf("%w: worktree binding context is required", ErrValidation)
 	}
+	ctx, releaseMove, err := m.guardMove(ctx, id, moveWrite)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseMove()
 	if err := m.validateWorktreeBindingAdmission(ctx, id); err != nil {
 		return nil, err
 	}
@@ -39,6 +44,9 @@ func (m *Manager) ChangeWorktreeBinding(ctx context.Context, id, ref string, exp
 		return nil, err
 	}
 	defer unlock()
+	if err := m.refuseReplacedSession(ctx, id, false); err != nil {
+		return nil, err
+	}
 	target, active := m.Get(id)
 	if !active {
 		info, previousID, didChange, err := m.changeStoppedWorktreeBinding(ctx, id, ref, expected)
@@ -59,13 +67,7 @@ func (m *Manager) ChangeWorktreeBinding(ctx context.Context, id, ref string, exp
 	if err := m.recoverActiveWorktreeBinding(ctx, target, &meta); err != nil {
 		return nil, err
 	}
-	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, id); err != nil {
-		return nil, err
-	}
-	if expected != nil && *expected != meta.WorktreeIDValue() {
-		return nil, store.ErrSessionWorktreeConflict
-	}
-	if err := m.requireWorktreeBindingIdle(ctx, id); err != nil {
+	if err := m.validateWorktreeBindingChange(ctx, id, &meta, expected); err != nil {
 		return nil, err
 	}
 	cwd, worktreeID, release, err := m.prepareWorktreeBindingDestination(ctx, &meta, ref)
@@ -88,6 +90,18 @@ func (m *Manager) ChangeWorktreeBinding(ctx context.Context, id, ref string, exp
 		changed, previous = info, meta.WorktreeIDValue()
 	}
 	return info, err
+}
+
+func (m *Manager) validateWorktreeBindingChange(
+	ctx context.Context, id string, meta *store.SessionMeta, expected *string,
+) error {
+	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, id); err != nil {
+		return err
+	}
+	if expected != nil && *expected != meta.WorktreeIDValue() {
+		return store.ErrSessionWorktreeConflict
+	}
+	return m.requireWorktreeBindingIdle(ctx, id)
 }
 
 func (m *Manager) reserveWorktreeBindingCheckouts(workspaceID string, ids ...string) (func(), error) {

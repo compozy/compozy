@@ -1,0 +1,53 @@
+---
+title: "compozy session move-to-computer cancel"
+description: "Cancel a move before it is committed"
+---
+
+## compozy session move-to-computer cancel
+
+Cancel a move before it is committed
+
+### Synopsis
+
+Cancel a move before the source commits it. The session stays on its source computer and becomes writable again. Processes that the move stopped do not restart. After the commit, cancel returns move_committed and the move completes on the target.
+
+```
+compozy session move-to-computer cancel <move-id> [flags]
+```
+
+### Examples
+
+```
+  compozy session move-to-computer cancel mv_01JF8Q2Z7K4T
+```
+
+### Options
+
+```
+  -h, --help   help for cancel
+```
+
+### Options inherited from parent commands
+
+```
+      --computer string   Target a computer by name or ID
+      --json              Emit JSON output
+  -o, --output string     Output format: human, json, jsonl, or toon (default "human")
+```
+
+## Output Formats
+
+The root `-o, --output` flag accepts these values. A renderer is supported only when this command writes that result; `jsonl` is for commands that emit one JSON record per line.
+
+| Format  | Command result                          |
+| ------- | --------------------------------------- |
+| `human` | Interactive terminal rendering          |
+| `json`  | Machine-readable JSON rendering         |
+| `jsonl` | One JSON record per line when supported |
+| `toon`  | Compact agent-readable rendering        |
+
+Example:
+
+```bash
+compozy session move-to-computer cancel <move-id> -o json
+```

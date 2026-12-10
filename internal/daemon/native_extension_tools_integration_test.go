@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -33,7 +34,6 @@ import (
 	"github.com/compozy/compozy/internal/runtimemcp"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	builtintools "github.com/compozy/compozy/internal/tools/builtin"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -108,7 +108,7 @@ func TestNativeExtensionToolsIntegrationLifecycleParity(t *testing.T) {
 			SessionID:   "native-agent-session",
 			ProfileID:   store.DefaultProfileID,
 			WorkspaceID: "workspace-native-agent",
-			ActorKind:   string(taskpkg.ActorKindAgentSession),
+			ActorKind:   string(actorpkg.KindAgentSession),
 		}
 
 		if _, err := registry.Call(t.Context(), agentScope, toolspkg.CallRequest{
@@ -387,7 +387,7 @@ func TestNativeExtensionToolsIntegrationLifecycleParity(t *testing.T) {
 			SessionID:   "session-a",
 			WorkspaceID: "workspace-native-extension",
 			ProfileID:   store.DefaultProfileID,
-			ActorKind:   string(taskpkg.ActorKindAgentSession),
+			ActorKind:   string(actorpkg.KindAgentSession),
 		}, toolspkg.CallRequest{
 			ToolID: toolspkg.ToolIDExtensionsLogs,
 			Input:  json.RawMessage(`{"name":"global-native"}`),
@@ -945,13 +945,13 @@ func testExtensionHTTPBatchPartialUpdate(t *testing.T) {
 					registrygithub.WithHTTPClient(artifactServer.Client()), registrygithub.WithToken(""))}, nil
 			}),
 	)
-	actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindHTTP, "batch update")
+	actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindHTTP, "batch update")
 	if err != nil {
 		t.Fatal(err)
 	}
 	handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
 		Extensions: service, Logger: discardLogger(), TransportName: "http",
-		TaskActorContextResolver: func(*gin.Context, string) (taskpkg.ActorContext, error) { return actor, nil },
+		ActorContextResolver: func(*gin.Context, string) (actorpkg.Context, error) { return actor, nil },
 	})
 	engine := gin.New()
 	engine.POST("/api/extensions/update", handlers.UpdateExtensions)

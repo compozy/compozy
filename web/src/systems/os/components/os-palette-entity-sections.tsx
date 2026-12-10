@@ -4,6 +4,7 @@ import {
   FolderGit2,
   Link2,
   MessageSquarePlus,
+  MonitorUp,
 } from "@compozy/ui/icons";
 
 import { CommandGroup, CommandItem, MonoId } from "@compozy/ui";
@@ -37,6 +38,8 @@ export interface OsPaletteEntitySectionsProps {
   onLinkSession?: (sessionId: string) => void;
   onMoveSession?: (sessionId: string) => void;
   onNewSessionSameSetup?: (sessionId: string) => void;
+  /** Opens the Continue on another computer dialog for the focused session. */
+  onMoveToComputer?: (sessionId: string) => void;
 }
 
 interface ThisSessionCommand {
@@ -47,15 +50,16 @@ interface ThisSessionCommand {
   run: (sessionId: string) => void;
 }
 
-/** The focused session's commands the query reached: link, Move under… and same setup. */
+/** The focused session's commands the query reached: link, Move under…, same setup and move. */
 function ThisSessionCommands({
   entities,
   onLinkSession,
   onMoveSession,
   onNewSessionSameSetup,
+  onMoveToComputer,
 }: Pick<
   OsPaletteEntitySectionsProps,
-  "entities" | "onLinkSession" | "onMoveSession" | "onNewSessionSameSetup"
+  "entities" | "onLinkSession" | "onMoveSession" | "onNewSessionSameSetup" | "onMoveToComputer"
 >) {
   const candidates: (Omit<ThisSessionCommand, "sessionId" | "run"> & {
     sessionId: string | null | undefined;
@@ -81,6 +85,13 @@ function ThisSessionCommands({
       icon: MessageSquarePlus,
       sessionId: entities.sameSetupSessionId,
       run: onNewSessionSameSetup,
+    },
+    {
+      row: "session-move-to-computer",
+      label: "Continue on another computer…",
+      icon: MonitorUp,
+      sessionId: entities.moveToComputerSessionId,
+      run: onMoveToComputer,
     },
   ];
   const commands = candidates.filter((command): command is ThisSessionCommand =>
@@ -128,6 +139,7 @@ export function OsPaletteEntitySections({
   onLinkSession,
   onMoveSession,
   onNewSessionSameSetup,
+  onMoveToComputer,
 }: OsPaletteEntitySectionsProps) {
   return (
     <>
@@ -135,6 +147,7 @@ export function OsPaletteEntitySections({
         entities={entities}
         onLinkSession={onLinkSession}
         onMoveSession={onMoveSession}
+        onMoveToComputer={onMoveToComputer}
         onNewSessionSameSetup={onNewSessionSameSetup}
       />
       {entities.sessions.length > 0 ? (

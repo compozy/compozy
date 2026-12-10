@@ -18,8 +18,12 @@ var (
 
 // A stopGuard checks lifecycle ownership and can require an idle session at the stop transition.
 type stopGuard struct {
-	check    func(context.Context, *Info) error
-	idleOnly bool
+	check                    func(context.Context, *Info) error
+	guardHookPatch           bool
+	idleOnly                 bool
+	settleUnbound            bool
+	sourceOnly               bool
+	tryRecoveredConversation bool
 }
 
 // ParentStopOutcome reports what StopIfParentStopped did.
@@ -54,7 +58,7 @@ func (m *Manager) StopIfParentStopped(
 	}
 	committed := false
 	_, err := m.guardedStopWithCauseReceipt(
-		ctx, id, CauseUserRequested, detail, &stopGuard{check: m.parentStopGuard}, func() {
+		WithDaemonStopActor(ctx), id, CauseUserRequested, detail, &stopGuard{check: m.parentStopGuard}, func() {
 			committed = true
 			if onCommitted != nil {
 				onCommitted()
@@ -90,7 +94,7 @@ func (m *Manager) commitStopIntent(
 	run *sessionStopRun,
 ) (bool, <-chan struct{}, error) {
 	if run == nil || run.guard == nil {
-		return session.prepareStop(m.now(), cause, detail)
+		return session.prepareStopWithIdleGuard(m.now(), cause, detail, false, m.stopActorForRequest(ctx, cause))
 	}
 	m.lifecycleMu.Lock()
 	defer m.lifecycleMu.Unlock()
@@ -110,7 +114,13 @@ func (m *Manager) commitStopIntent(
 	if info.State == StateStopping {
 		run.onCommitted = nil
 	}
-	writeMeta, promptSetupDone, err := session.prepareStopWithIdleGuard(m.now(), cause, detail, run.guard.idleOnly)
+	writeMeta, promptSetupDone, err := session.prepareStopWithIdleGuard(
+		m.now(),
+		cause,
+		detail,
+		run.guard.idleOnly,
+		m.stopActorForRequest(ctx, cause),
+	)
 	run.stopCommitted = err == nil
 	return writeMeta, promptSetupDone, err
 }

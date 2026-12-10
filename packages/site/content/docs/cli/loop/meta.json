@@ -10,6 +10,7 @@
         "diff",
         "edit",
         "events",
+        "executions",
         "fork",
         "inspect",
         "list",
@@ -26,6 +27,7 @@
         "turns",
         "validate",
         "why",
+        "execution",
         "node"
     ]
 }

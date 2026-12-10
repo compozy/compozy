@@ -10,6 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
 	"github.com/compozy/compozy/internal/acp"
+	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -45,7 +46,8 @@ func (s CatalogScope) Validate() error {
 }
 
 func (s CatalogScope) matches(event CatalogEvent) bool {
-	if s.ExcludeOperatorNotifications && event.Name == CatalogEventNameOperatorNotification {
+	if s.ExcludeOperatorNotifications &&
+		(event.Name == CatalogEventNameOperatorNotification || event.Name == CatalogEventNameMCPAuthGrantRejected) {
 		return false
 	}
 	if event.Kind == CatalogEventWorkspaceLayout {
@@ -70,6 +72,7 @@ const (
 	CatalogEventNameChanged              CatalogEventName = "session_catalog_changed"
 	CatalogEventNameAttention            CatalogEventName = "session_attention_changed"
 	CatalogEventNameOperatorNotification CatalogEventName = "operator_notification"
+	CatalogEventNameMCPAuthGrantRejected CatalogEventName = "mcp_auth_grant_rejected"
 )
 
 // CatalogEventKind identifies a durable session-catalog mutation.
@@ -95,6 +98,7 @@ const (
 
 // CatalogEvent identifies the workspace-scoped catalog snapshot to reconcile.
 type CatalogEvent struct {
+	DeletedSession           *Info
 	InstanceID               string
 	NameChanged              bool
 	ExecutionLocationChanged bool
@@ -108,6 +112,7 @@ type CatalogEvent struct {
 	SideSessionID            string
 	Attention                *AttentionEvent
 	OperatorNotification     *OperatorNotification
+	MCPAuthGrantRejection    *mcpauth.GrantRejection
 }
 
 type sessionCatalogBroadcaster struct {
@@ -166,6 +171,7 @@ func (b *sessionCatalogBroadcaster) publish(event CatalogEvent) int {
 		return 0
 	}
 	if event.InstanceID == "" && strings.TrimSpace(event.SessionID) == "" &&
+		event.Name != CatalogEventNameMCPAuthGrantRejected &&
 		event.Kind != CatalogEventWorkspaceLayout && event.Kind != CatalogEventHistoryCleanup &&
 		(event.Kind != CatalogEventLayout || strings.TrimSpace(event.WorkspaceID) == "") {
 		return 0
@@ -174,9 +180,12 @@ func (b *sessionCatalogBroadcaster) publish(event CatalogEvent) int {
 	defer b.mu.Unlock()
 	b.nextSequence++
 	event.Sequence = b.nextSequence
-	b.replay = append(b.replay, event)
-	if len(b.replay) > sessionCatalogReplayLimit {
-		b.replay = append([]CatalogEvent(nil), b.replay[len(b.replay)-sessionCatalogReplayLimit:]...)
+	// The committed grant rejection feeds the durable bell. The desktop signal is live-only.
+	if event.Name != CatalogEventNameMCPAuthGrantRejected {
+		b.replay = append(b.replay, event)
+		if len(b.replay) > sessionCatalogReplayLimit {
+			b.replay = append([]CatalogEvent(nil), b.replay[len(b.replay)-sessionCatalogReplayLimit:]...)
+		}
 	}
 	delivered := 0
 	for subscriber := range b.subscribers {
@@ -229,11 +238,18 @@ func (m *Manager) publishSessionCatalogEventCount(event CatalogEvent) int {
 	}
 	m.catalogEventsMu.Lock()
 	broadcaster := m.catalogEvents
+	observe := m.extensionCatalogObserver
 	m.catalogEventsMu.Unlock()
+	published := 0
 	if broadcaster != nil {
-		return broadcaster.publish(event)
+		catalogEvent := event
+		catalogEvent.DeletedSession = nil
+		published = broadcaster.publish(catalogEvent)
 	}
-	return 0
+	if observe != nil && event.Name == CatalogEventNameChanged && event.SessionID != "" {
+		observe(event)
+	}
+	return published
 }
 
 func (m *Manager) publishSessionCatalogWakeForEvent(session *Session, event acp.AgentEvent) {
@@ -288,8 +304,15 @@ func sessionCatalogEventFromInfo(kind CatalogEventKind, info *Info) CatalogEvent
 
 func catalogWakeEventType(eventType string) bool {
 	switch eventType {
-	case acp.EventTypePermission, acp.EventTypeClarify, acp.EventTypeDone, acp.EventTypeError,
-		acp.EventTypeToolCall, acp.EventTypeToolResult, acp.EventTypeRuntimeProgress, acp.EventTypeUserMessage:
+	case acp.EventTypePermission,
+		acp.EventTypeClarify,
+		acp.EventTypeDone,
+		acp.EventTypeError,
+		acp.EventTypeSyntheticReentry,
+		acp.EventTypeToolCall,
+		acp.EventTypeToolResult,
+		acp.EventTypeRuntimeProgress,
+		acp.EventTypeUserMessage:
 		return true
 	default:
 		return false
@@ -316,4 +339,12 @@ func (m *Manager) PublishInstanceCatalogChanged(profileID, workspaceID, instance
 			Name:        "agent_instance.updated",
 		},
 	)
+}
+
+// PublishMCPAuthGrantRejected delivers a live notice to catalog subscribers without a session.
+func (m *Manager) PublishMCPAuthGrantRejected(rejection mcpauth.GrantRejection) {
+	m.publishSessionCatalogEvent(CatalogEvent{
+		Name: CatalogEventNameMCPAuthGrantRejected, ProfileID: rejection.ProfileID,
+		WorkspaceID: rejection.WorkspaceID, MCPAuthGrantRejection: &rejection,
+	})
 }

@@ -7,9 +7,9 @@ import (
 	"time"
 
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 const (
@@ -76,8 +76,8 @@ const (
 	loopRunEventPayloadKeyStopReason    = "stop_reason"
 	loopRunEventPayloadKeySummary       = "summary"
 	loopRunEventPayloadKeyStatus        = "status"
-	loopRunEventPayloadKeyTaskID        = "task_id"
-	loopRunEventPayloadKeyTaskRunID     = "task_run_id"
+	loopRunEventPayloadKeyExecutionID   = "execution_id"
+	loopRunEventPayloadKeyRunStatus     = "run_status"
 	loopRunEventPayloadKeyTarget        = "target"
 	loopRunEventPayloadKeyTerminal      = "terminal"
 	loopRunEventPayloadKeyText          = "text"
@@ -108,7 +108,7 @@ const (
 
 func appendLoopRunStatusEvent(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	ws looppkg.WorkspaceID,
 	from looppkg.Status,
@@ -121,13 +121,13 @@ func appendLoopRunStatusEvent(
 
 func appendLoopRunStatusEventWithFailure(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	ws looppkg.WorkspaceID,
 	from looppkg.Status,
 	to looppkg.Status,
 	cause looppkg.TransitionCause,
-	failure *taskpkg.CoordinatorFailure,
+	failure *execution.CoordinatorFailure,
 	at time.Time,
 ) error {
 	return appendLoopRunStatusEventWithFailureAndEffects(
@@ -137,14 +137,14 @@ func appendLoopRunStatusEventWithFailure(
 
 func appendLoopRunStatusEventWithFailureAndEffects(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	ws looppkg.WorkspaceID,
 	from looppkg.Status,
 	to looppkg.Status,
 	cause looppkg.TransitionCause,
-	failure *taskpkg.CoordinatorFailure,
-	terminal *taskpkg.CoordinatorTerminal,
+	failure *execution.CoordinatorFailure,
+	terminal *looppkg.CoordinatorTerminal,
 	effects []looppkg.RenderedEffectIntent,
 	at time.Time,
 ) error {
@@ -183,7 +183,7 @@ func appendLoopRunStatusEventWithFailureAndEffects(
 }
 
 // addLoopTerminalDiagnosticPayload records why the coordinator chose a terminal status.
-func addLoopTerminalDiagnosticPayload(payload map[string]any, terminal *taskpkg.CoordinatorTerminal) {
+func addLoopTerminalDiagnosticPayload(payload map[string]any, terminal *looppkg.CoordinatorTerminal) {
 	if terminal == nil {
 		return
 	}
@@ -201,7 +201,7 @@ func addLoopTerminalDiagnosticPayload(payload map[string]any, terminal *taskpkg.
 
 func appendLoopRunEventWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	ws looppkg.WorkspaceID,
 	kind string,
@@ -214,7 +214,7 @@ func appendLoopRunEventWithExecutor(
 
 func appendLoopRunEventWithSequence(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	ws looppkg.WorkspaceID,
 	kind string,
@@ -227,7 +227,7 @@ func appendLoopRunEventWithSequence(
 
 func appendLoopRunEventWithIdentity(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 	ws looppkg.WorkspaceID,
 	kind string,
@@ -270,7 +270,7 @@ func appendLoopRunEventWithIdentity(
 
 func nextLoopRunEventSequence(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	runID looppkg.RunID,
 ) (int64, error) {
 	next, err := sqlcgen.New(exec).NextLoopRunEventSequence(ctx, string(runID))
@@ -318,7 +318,9 @@ func loopRunEventKindValid(kind string) bool {
 		loopRunEventRequestCanceled,
 		loopRunEventNodeAmended,
 		loopRunEventBranchPruned,
-		loopRunEventRunForked:
+		loopRunEventRunForked,
+		loopRunEventExecutionCompleted,
+		loopRunEventExecutionFailed:
 		return true
 	default:
 		return false

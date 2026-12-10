@@ -2,7 +2,6 @@ package core
 
 import (
 	"cmp"
-	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -18,22 +17,23 @@ import (
 type attentionNotificationObserver interface {
 	attention.Store
 	attention.AutomationFailureReader
-	TaskAttentionItems(context.Context, observe.OverviewQuery) ([]observe.OverviewAttentionItem, error)
 }
 
-const attentionNotificationItemCap = 100
-const attentionBellPopulation = "bell"
+const (
+	attentionNotificationItemCap = 100
+	attentionBellPopulation      = "bell"
+)
 
 // AttentionNotifications lists unread occurrences across all workspaces and source profiles.
 func (h *BaseHandlers) AttentionNotifications(c *gin.Context) {
 	if !h.requireOperatorSurface(c, "notification inbox") {
 		return
 	}
-	observer, scope, overviewQuery, ok := h.attentionNotificationScope(c, attentionBellPopulation)
+	observer, scope, ok := h.attentionNotificationScope(c, attentionBellPopulation)
 	if !ok {
 		return
 	}
-	items, err := h.bellNotificationItems(c, observer, scope, overviewQuery.Actor)
+	items, safetyItems, err := h.bellNotificationItems(c, observer, scope)
 	if err != nil {
 		h.respondError(c, http.StatusServiceUnavailable, err)
 		return
@@ -59,6 +59,8 @@ func (h *BaseHandlers) AttentionNotifications(c *gin.Context) {
 		return !visible[item.ID]
 	})
 	h.repairLayoutUpgradeSources(c.Request.Context(), receipted)
+	// Safety-hook retirement notices stay outside snapshot receipts so Clear all skips them.
+	items = append(items, safetyItems...)
 	slices.SortFunc(items, func(a, b contract.AttentionNotificationPayload) int {
 		if order := b.OccurredAt.Compare(a.OccurredAt); order != 0 {
 			return order
@@ -91,7 +93,7 @@ func (h *BaseHandlers) AcknowledgeAttentionNotifications(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, errors.New("api: notification surface must be bell or home"))
 		return
 	}
-	observer, scope, _, ok := h.attentionNotificationScope(c, population)
+	observer, scope, ok := h.attentionNotificationScope(c, population)
 	if !ok {
 		return
 	}
@@ -100,12 +102,18 @@ func (h *BaseHandlers) AcknowledgeAttentionNotifications(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, errors.New("api: valid notification snapshot is required"))
 		return
 	}
-	// The receipts are the commit point: every member of the frozen population is acknowledged in
-	// one statement or none is. Conversion sources live in the window-manager store, outside that
-	// transaction, so they follow the receipts and are idempotent: a failed source leaves this bell
-	// fully read, and the next bell read (or a retry with the same snapshot) finishes it. Writing
-	// sources first let a partial failure clear some conversions for every bell while the rest
-	// stayed unread.
+	if population == attentionBellPopulation && request.ID != "" {
+		if handled, err := h.acknowledgeSafetyHookNotification(
+			c.Request.Context(), observer, scope, request.Snapshot, request.ID,
+		); handled {
+			if err != nil {
+				h.respondAttentionAckError(c, err)
+				return
+			}
+			c.Status(http.StatusNoContent)
+			return
+		}
+	}
 	var ids []string
 	var err error
 	if population == attentionBellPopulation {
@@ -118,39 +126,43 @@ func (h *BaseHandlers) AcknowledgeAttentionNotifications(c *gin.Context) {
 		err = h.acknowledgeMigrationNotifications(c.Request.Context(), ids)
 	}
 	if err != nil {
-		status := http.StatusInternalServerError
-		if errors.Is(err, attention.ErrSnapshotUnavailable) {
-			status = http.StatusConflict
-		}
-		h.respondError(c, status, err)
+		h.respondAttentionAckError(c, err)
 		return
 	}
 	c.Status(http.StatusNoContent)
 }
 
+func (h *BaseHandlers) respondAttentionAckError(c *gin.Context, err error) {
+	status := http.StatusInternalServerError
+	if errors.Is(err, attention.ErrSnapshotUnavailable) {
+		status = http.StatusConflict
+	}
+	h.respondError(c, status, err)
+}
+
 func (h *BaseHandlers) attentionNotificationScope(
 	c *gin.Context, population string,
-) (attentionNotificationObserver, attention.Scope, observe.OverviewQuery, bool) {
+) (attentionNotificationObserver, attention.Scope, bool) {
 	observer, ok := h.Observer.(attentionNotificationObserver)
 	if !ok {
 		h.respondError(c, http.StatusServiceUnavailable, errors.New("api: notification inbox is unavailable"))
-		return nil, attention.Scope{}, observe.OverviewQuery{}, false
+		return nil, attention.Scope{}, false
 	}
 	query, ok := h.attentionOverviewQuery(c)
 	if !ok {
-		return nil, attention.Scope{}, observe.OverviewQuery{}, false
+		return nil, attention.Scope{}, false
 	}
 	scope := observe.OverviewAttentionScope(query)
 	if population == attentionBellPopulation {
 		scope.Population = attentionBellPopulation
 	}
-	return observer, scope, query, true
+	return observer, scope, true
 }
 
 func (h *BaseHandlers) attentionOverviewQuery(c *gin.Context) (observe.OverviewQuery, bool) {
-	actor, err := h.taskActorContext(c, taskActionOverview)
+	actor, err := h.actorContext(c, actionOverview)
 	if err != nil {
-		h.respondError(c, StatusForTaskError(err), err)
+		h.respondError(c, StatusForActorError(err), err)
 		return observe.OverviewQuery{}, false
 	}
 	readScope, err := h.resolveProfileReadScope(c)

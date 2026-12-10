@@ -56,6 +56,7 @@ func (r *staticPolicyInputResolver) Resolve(_ context.Context, _ Scope) (PolicyI
 
 func clonePolicyInputs(src PolicyInputs) PolicyInputs {
 	cloned := src
+	cloned.SessionToolGrants = append([]SessionToolGrant(nil), src.SessionToolGrants...)
 	cloned.MCPReadOnlyTools = maps.Clone(src.MCPReadOnlyTools)
 	if src.CheckIn != nil {
 		policy := *src.CheckIn

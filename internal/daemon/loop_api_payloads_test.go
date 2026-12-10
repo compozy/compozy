@@ -16,7 +16,7 @@ func TestLoopRunPayloadShouldPropagateMapCloneErrors(t *testing.T) {
 	t.Run("Should reject non-serializable loop run inputs", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := loopRunPayload(looppkg.Run{
+		_, err := loopRunPayload(&looppkg.Run{
 			ID:     "run-1",
 			Inputs: map[string]any{"bad": func() {}},
 		})

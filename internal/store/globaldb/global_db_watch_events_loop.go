@@ -51,6 +51,7 @@ func (g *WatchEventsRepo) readLoopWatchEvents(
 			lre.kind,
 			lre.loop_run_id,
 			lre.workspace_id,
+			COALESCE(lr.profile_id, ''),
 			lre.payload_json,
 			lre.at,
 			COALESCE(lr.loop_name, '')
@@ -132,6 +133,7 @@ func scanLoopWatchEvent(row rowScanner) (looppkg.WatchEvent, error) {
 		&event.Kind,
 		&event.LoopRunID,
 		&event.WorkspaceID,
+		&event.ProfileID,
 		&payloadRaw,
 		&atRaw,
 		&event.LoopName,
@@ -150,11 +152,12 @@ func scanLoopWatchEvent(row rowScanner) (looppkg.WatchEvent, error) {
 	event.LedgerKind = event.Kind
 	event.Payload = payload
 	event.At = formatWatchEventAt(at)
-	if taskID, ok := payload["task_id"].(string); ok {
-		event.TaskID = strings.TrimSpace(taskID)
+	if executionID, ok := payload[loopRunEventPayloadKeyExecutionID].(string); ok {
+		event.ExecutionID = strings.TrimSpace(executionID)
+		event.RunID = event.ExecutionID
 	}
-	if taskRunID, ok := payload["task_run_id"].(string); ok {
-		event.RunID = strings.TrimSpace(taskRunID)
+	if sessionID, ok := payload[watchEventsPayloadSessionIDKey].(string); ok {
+		event.SessionID = strings.TrimSpace(sessionID)
 	}
 	return event, nil
 }

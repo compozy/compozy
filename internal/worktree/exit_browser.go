@@ -87,7 +87,7 @@ func parseRemoteWebURL(raw string) (*url.URL, bool) {
 	if err != nil || parsed.Host == "" {
 		return nil, false
 	}
-	if parsed.Scheme == "ssh" || parsed.Scheme == "git" {
+	if parsed.Scheme == sshTransport || parsed.Scheme == "git" {
 		parsed.Scheme = "https"
 	}
 	if parsed.Scheme != httpsScheme && parsed.Scheme != httpScheme {

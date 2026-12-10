@@ -529,7 +529,7 @@ func TestRunHostedProxyProviderProtocolCompatibility(t *testing.T) {
 	t.Run("Should expose the claim tool to the managed provider protocol", func(t *testing.T) {
 		t.Parallel()
 
-		claim := hostedToolView(tools.ToolIDTaskRunClaimNext)
+		claim := hostedToolView(tools.ToolIDLoopRun)
 		proxyClient := newHostedProxyClientStub(HostedBindResponse{
 			BindID: "bind-provider",
 			Scope: tools.Scope{
@@ -644,7 +644,7 @@ func TestRunHostedProxyProviderProtocolCompatibility(t *testing.T) {
 		}
 		if got, want := listed.Result.Tools, []struct {
 			Name string `json:"name"`
-		}{{Name: tools.ToolIDTaskRunClaimNext.String()}}; !reflect.DeepEqual(got, want) {
+		}{{Name: tools.ToolIDLoopRun.String()}}; !reflect.DeepEqual(got, want) {
 			t.Fatalf("tools/list tools = %#v, want %#v", got, want)
 		}
 
@@ -2094,6 +2094,64 @@ func TestHostedProxyServedCatalogReceipt(t *testing.T) {
 			{BindID: "bind-ordered", Digest: secondDigest},
 		}; !slices.Equal(client.served, want) {
 			t.Fatalf("receipts = %+v, want %+v", client.served, want)
+		}
+	})
+}
+
+// Invariant: a call for a tool that the daemon projects after the last applied snapshot reaches the daemon.
+// Owner: bind-scoped hosted proxy; canonical suite: hosted proxy tests.
+func TestHostedProxyCallRefreshesUnservedTool(t *testing.T) {
+	t.Parallel()
+	start := func(t *testing.T) (*hostedProxyClientStub, *sdkmcp.ClientSession) {
+		t.Helper()
+		client := newHostedProxyClientStub(HostedBindResponse{
+			BindID: "bind-grant",
+			Tools:  []tools.ToolView{hostedToolView("compozy__hosted_echo")},
+			Digest: "initial",
+		})
+		client.callResult = HostedCallResponse{
+			Result: tools.ToolResult{Content: []tools.ToolContent{{Type: "text", Text: "called"}}},
+		}
+		server := newHostedProxyTestServer()
+		catalog := newHostedProxyCatalog(HostedProxyOptions{})
+		server.AddReceivingMiddleware(catalog.callMiddleware(server, client, "bind-grant"))
+		catalog.apply(server, client, "bind-grant", HostedProjectionResponse{
+			Tools: client.bind.Tools, Digest: client.bind.Digest,
+		})
+		return client, connectHostedProxyClient(t, server)
+	}
+	// CallTool writes request metadata into its params, so each parallel subtest builds its own.
+	params := func() *sdkmcp.CallToolParams {
+		return &sdkmcp.CallToolParams{Name: "ext__swarm__start", Arguments: map[string]any{"message": "start"}}
+	}
+
+	t.Run("Should serve a tool granted after the applied projection", func(t *testing.T) {
+		t.Parallel()
+		client, session := start(t)
+		client.mu.Lock()
+		client.bind.Tools = append(client.bind.Tools, hostedToolView("ext__swarm__start"))
+		client.bind.Digest = "granted"
+		client.mu.Unlock()
+		result, err := session.CallTool(t.Context(), params())
+		if err != nil || result == nil || result.IsError {
+			t.Fatalf("CallTool() = %#v, %v; want the granted tool served", result, err)
+		}
+		if call := client.lastCall(t); call.BindID != "bind-grant" || call.ToolName != "ext__swarm__start" {
+			t.Fatalf("hosted call = %#v, want the granted tool on the bind", call)
+		}
+	})
+
+	t.Run("Should refuse a tool that the daemon does not project", func(t *testing.T) {
+		t.Parallel()
+		client, session := start(t)
+		_, err := session.CallTool(t.Context(), params())
+		if err == nil || !strings.Contains(err.Error(), `unknown tool "ext__swarm__start"`) {
+			t.Fatalf("CallTool() error = %v, want unknown tool", err)
+		}
+		client.mu.Lock()
+		defer client.mu.Unlock()
+		if len(client.calls) != 0 {
+			t.Fatalf("hosted calls = %#v, want none", client.calls)
 		}
 	})
 }

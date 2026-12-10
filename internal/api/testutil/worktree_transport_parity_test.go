@@ -175,7 +175,7 @@ func newWorktreeParityHTTPRouter(t *testing.T, service core.WorktreeService) htt
 		httpapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
 		httpapi.WithStartedAt(parityWorktreeTime()), httpapi.WithNow(parityWorktreeTime),
 		httpapi.WithSessionManager(&testutil.StubSessionManager{}),
-		httpapi.WithTaskService(&testutil.StubTaskManager{}), httpapi.WithObserver(testutil.StubObserver{}),
+		httpapi.WithObserver(testutil.StubObserver{}),
 		httpapi.WithWorkspaceResolver(parityWorkspaceService()), httpapi.WithWorktreeService(service),
 	); err != nil {
 		t.Fatalf("httpapi.New(worktree parity) error = %v", err)
@@ -194,7 +194,7 @@ func newWorktreeParityUDSRouter(t *testing.T, service core.WorktreeService) http
 		udsapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
 		udsapi.WithStartedAt(parityWorktreeTime()), udsapi.WithNow(parityWorktreeTime),
 		udsapi.WithSessionManager(&testutil.StubSessionManager{}),
-		udsapi.WithTaskService(&testutil.StubTaskManager{}), udsapi.WithObserver(testutil.StubObserver{}),
+		udsapi.WithObserver(testutil.StubObserver{}),
 		udsapi.WithWorkspaceResolver(parityWorkspaceService()), udsapi.WithWorktreeService(service),
 	); err != nil {
 		t.Fatalf("udsapi.New(worktree parity) error = %v", err)

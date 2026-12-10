@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -45,15 +46,21 @@ func (h *BaseHandlers) UploadSessionAttachment(c *gin.Context) {
 		h.respondError(c, statusForSessionAttachmentError(err), fmt.Errorf("read session attachment upload: %w", err))
 		return
 	}
-	ref, err := store.Put(
-		c.Request.Context(),
-		attachmentspkg.PutRequest{
+	manager, ok := h.sessionAttachmentWriter(c)
+	if !ok {
+		return
+	}
+	var ref attachmentspkg.AttachmentRef
+	err = manager.MutateSessionAttachment(c.Request.Context(), sessionID, func(ctx context.Context) error {
+		var putErr error
+		ref, putErr = store.Put(ctx, attachmentspkg.PutRequest{
 			WorkspaceID: scope.SessionWorkspaceID(),
 			SessionID:   sessionID,
 			Name:        name,
 			Data:        data,
-		},
-	)
+		})
+		return putErr
+	})
 	if err != nil {
 		err = sessionAttachmentUploadError(err, maxFileBytes)
 		h.respondError(c, statusForSessionAttachmentError(err), fmt.Errorf("store session attachment: %w", err))
@@ -123,13 +130,29 @@ func (h *BaseHandlers) DeleteSessionAttachment(c *gin.Context) {
 		h.respondError(c, statusForSessionAttachmentError(err), err)
 		return
 	}
-	if err := store.Delete(
-		c.Request.Context(), scope.SessionWorkspaceID(), sessionID, id,
-	); err != nil {
+	manager, ok := h.sessionAttachmentWriter(c)
+	if !ok {
+		return
+	}
+	if err := manager.MutateSessionAttachment(c.Request.Context(), sessionID, func(ctx context.Context) error {
+		return store.Delete(ctx, scope.SessionWorkspaceID(), sessionID, id)
+	}); err != nil {
 		h.respondError(c, statusForSessionAttachmentError(err), fmt.Errorf("delete session attachment: %w", err))
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+type sessionAttachmentWriter interface {
+	MutateSessionAttachment(context.Context, string, func(context.Context) error) error
+}
+
+func (h *BaseHandlers) sessionAttachmentWriter(c *gin.Context) (sessionAttachmentWriter, bool) {
+	manager, ok := h.Sessions.(sessionAttachmentWriter)
+	if !ok {
+		h.respondError(c, http.StatusServiceUnavailable, errors.New("session attachment mutation is unavailable"))
+	}
+	return manager, ok
 }
 
 func (h *BaseHandlers) authorizedSessionAttachmentRoute(c *gin.Context) (workspaceScope, string, bool) {

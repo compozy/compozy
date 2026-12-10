@@ -74,7 +74,7 @@ func newSessionSideOpenCommand(deps commandDeps) *cobra.Command {
 
 func newSessionSideListCommand(deps commandDeps) *cobra.Command {
 	var archived bool
-	cmd := &cobra.Command{Use: "list <session-id>", Short: "List a session's side chats", Args: exactOneNonBlankArg(),
+	cmd := &cobra.Command{Use: sessionIDListUsage, Short: "List a session's side chats", Args: exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {

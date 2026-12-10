@@ -9,7 +9,6 @@ import (
 
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/dsl/refs"
-	"github.com/compozy/compozy/internal/task"
 )
 
 const fanOutMaterializationKind = "fan_out"
@@ -37,7 +36,7 @@ func buildFanOutMaterialization(
 	node dsl.Node,
 	candidates []fanOutCandidate,
 	defaultMaxParallel int,
-) (fanOutMaterialization, *task.CoordinatorTerminal) {
+) (fanOutMaterialization, *CoordinatorTerminal) {
 	batchSize := node.BatchSize
 	if batchSize <= 0 {
 		batchSize = 1

@@ -7,10 +7,11 @@ import (
 	"strings"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 const (
@@ -25,42 +26,41 @@ type loopActionSessionStatus interface {
 }
 
 type loopActionSilenceWindowRunner interface {
-	ActionRunSilenceWindow(context.Context, taskpkg.Run) (time.Duration, error)
+	ActionRunSilenceWindow(context.Context, *execution.Execution) (time.Duration, error)
 }
 
 func (r *loopActionRuntime) executeClaimedRun(
 	ctx context.Context,
-	claim *taskpkg.ClaimResult,
-	actor taskpkg.ActorContext,
+	claimed *claimedLoopAction,
+	actor actorpkg.Context,
 	leaseDuration time.Duration,
 	actionTimeout time.Duration,
 	timeoutReason string,
 	workspaceID looppkg.WorkspaceID,
 	silenceWindow time.Duration,
 	deathStreakLimit int,
-) (taskpkg.RunResult, bool, error) {
+) (execution.ActionResult, bool, error) {
 	runCtx, cancelRun := loopActionExecutionContext(ctx, actionTimeout)
 	usage := newLoopActionUsageState(r.now, func(sessionID string) bool {
-		return r.persistBoundActionSession(ctx, claim, actor, sessionID)
+		return r.persistBoundActionSession(ctx, claimed, sessionID)
 	})
 	runCtx = looppkg.ContextWithActionUsageReporter(runCtx, usage)
 	heartbeatErrC := r.startHeartbeat(
 		runCtx,
 		cancelRun,
-		claim,
-		actor,
+		claimed,
 		leaseDuration,
 		usage,
 		workspaceID,
 		silenceWindow,
 	)
-	result, runErr := r.runner.ExecuteActionRun(runCtx, claim.Run, actor)
+	result, runErr := r.runner.ExecuteActionRun(runCtx, &claimed.exec, actor)
 	deadlineExceeded := errors.Is(runCtx.Err(), context.DeadlineExceeded)
 	cancelRun()
 	heartbeatErr := <-heartbeatErrC
 	usage.retryPendingSessionBinding()
 	if ctx.Err() != nil && runErr != nil {
-		return taskpkg.RunResult{}, false, ctx.Err()
+		return execution.ActionResult{}, false, ctx.Err()
 	}
 	if tokensUsed := usage.TokensUsed(); tokensUsed > result.TokensUsed {
 		result.TokensUsed = tokensUsed
@@ -73,7 +73,7 @@ func (r *loopActionRuntime) executeClaimedRun(
 	}
 	if runErr != nil {
 		handled, resumeErr := r.resumeConfirmedDeadAction(
-			ctx, claim.Run, actor, workspaceID, usage.snapshot().sessionID, deathStreakLimit,
+			ctx, &claimed.exec, actor, workspaceID, usage.snapshot().sessionID, deathStreakLimit,
 		)
 		if handled {
 			return result, true, errors.Join(heartbeatErr, resumeErr)
@@ -93,8 +93,7 @@ func loopActionExecutionContext(ctx context.Context, timeout time.Duration) (con
 func (r *loopActionRuntime) startHeartbeat(
 	ctx context.Context,
 	cancelRun context.CancelFunc,
-	claim *taskpkg.ClaimResult,
-	actor taskpkg.ActorContext,
+	claimed *claimedLoopAction,
 	leaseDuration time.Duration,
 	usage *loopActionUsageState,
 	workspaceID looppkg.WorkspaceID,
@@ -104,8 +103,7 @@ func (r *loopActionRuntime) startHeartbeat(
 	go func() {
 		err := r.heartbeatClaim(
 			ctx,
-			claim,
-			actor,
+			claimed,
 			leaseDuration,
 			usage,
 			workspaceID,
@@ -121,8 +119,7 @@ func (r *loopActionRuntime) startHeartbeat(
 
 func (r *loopActionRuntime) heartbeatClaim(
 	ctx context.Context,
-	claim *taskpkg.ClaimResult,
-	actor taskpkg.ActorContext,
+	claimed *claimedLoopAction,
 	leaseDuration time.Duration,
 	usage *loopActionUsageState,
 	workspaceID looppkg.WorkspaceID,
@@ -143,7 +140,7 @@ func (r *loopActionRuntime) heartbeatClaim(
 				r.logger.Warn("daemon: read loop action session activity", "error", err)
 			} else if err == nil {
 				if recordErr := r.recordActionLiveness(
-					ctx, claim.Run, workspaceID, evidence, silenceWindow,
+					ctx, &claimed.exec, workspaceID, evidence, silenceWindow,
 				); recordErr != nil && !errors.Is(recordErr, context.Canceled) {
 					r.logger.Warn("daemon: persist loop action liveness", "error", recordErr)
 				}
@@ -154,7 +151,7 @@ func (r *loopActionRuntime) heartbeatClaim(
 			}
 			usage.retryPendingSessionBinding()
 			snapshot = usage.snapshot()
-			if err := r.extendActionLease(ctx, claim, actor, leaseDuration, snapshot.tokensUsed); err != nil {
+			if err := r.extendActionLease(ctx, claimed, leaseDuration, snapshot.tokensUsed); err != nil {
 				return err
 			}
 			nextHeartbeat = time.Now().Add(heartbeatInterval)
@@ -199,19 +196,19 @@ func (r *loopActionRuntime) refreshActionProgress(
 
 func (r *loopActionRuntime) recordActionLiveness(
 	ctx context.Context,
-	run taskpkg.Run,
+	exec *execution.Execution,
 	workspaceID looppkg.WorkspaceID,
 	evidence bool,
 	silenceWindow time.Duration,
 ) error {
 	recorder, ok := r.store.(looppkg.NodeLivenessRecorder)
-	if !ok {
+	if !ok || exec == nil {
 		return nil
 	}
 	return recorder.RecordNodeLiveness(ctx, looppkg.NodeLivenessObservation{
 		WorkspaceID:  workspaceID,
-		LoopRunID:    looppkg.RunID(strings.TrimSpace(run.LoopRunID)),
-		TaskRunID:    strings.TrimSpace(run.ID),
+		LoopRunID:    looppkg.RunID(strings.TrimSpace(exec.LoopRunID)),
+		ExecutionID:  strings.TrimSpace(exec.ID),
 		ObservedAt:   r.now().UTC(),
 		Evidence:     evidence,
 		SilenceAfter: silenceWindow,
@@ -220,16 +217,15 @@ func (r *loopActionRuntime) recordActionLiveness(
 
 func (r *loopActionRuntime) extendActionLease(
 	ctx context.Context,
-	claim *taskpkg.ClaimResult,
-	actor taskpkg.ActorContext,
+	claimed *claimedLoopAction,
 	leaseDuration time.Duration,
 	tokensUsed int64,
 ) error {
 	err := retrySQLitePersistence(ctx, r.persistenceAttemptTimeout, func(heartbeatCtx context.Context) error {
-		_, err := r.manager.HeartbeatRunLease(heartbeatCtx, taskpkg.LeaseHeartbeat{
-			RunID: claim.Run.ID, ClaimToken: claim.ClaimToken, LeaseDuration: leaseDuration,
-			Now: r.now().UTC(), TokensUsed: tokensUsed,
-		}, actor)
+		_, err := r.executions.Heartbeat(heartbeatCtx, claimed.fence, execution.Usage{
+			TokensUsed:    tokensUsed,
+			LeaseDuration: leaseDuration,
+		})
 		return err
 	})
 	if err != nil && ctx.Err() != nil {
@@ -238,22 +234,11 @@ func (r *loopActionRuntime) extendActionLease(
 	return err
 }
 
-func (r *loopActionRuntime) actionTimeoutForRun(
-	ctx context.Context,
-	run taskpkg.Run,
-) (time.Duration, error) {
-	timeout, authored, err := r.actionTimeoutSpecForRun(ctx, run)
-	if err != nil || authored {
-		return timeout, err
-	}
-	return 0, nil
-}
-
 func (r *loopActionRuntime) actionTimeoutSpecForRun(
 	ctx context.Context,
-	run taskpkg.Run,
+	exec *execution.Execution,
 ) (time.Duration, bool, error) {
-	timeout, authored, err := r.runner.ActionRunTimeout(ctx, run)
+	timeout, authored, err := r.runner.ActionRunTimeout(ctx, exec)
 	if err != nil {
 		return 0, false, err
 	}
@@ -262,45 +247,45 @@ func (r *loopActionRuntime) actionTimeoutSpecForRun(
 
 func (r *loopActionRuntime) actionSilenceWindowForRun(
 	ctx context.Context,
-	run taskpkg.Run,
+	exec *execution.Execution,
 ) (time.Duration, error) {
 	provider, ok := r.runner.(loopActionSilenceWindowRunner)
 	if !ok {
 		defaults := looppkg.DefaultLifecycleConfig()
 		return *defaults.LivenessSilenceWindow, nil
 	}
-	return provider.ActionRunSilenceWindow(ctx, run)
+	return provider.ActionRunSilenceWindow(ctx, exec)
 }
 
 type loopActionDeathStreakRunner interface {
-	ActionRunDeathStreakLimit(context.Context, taskpkg.Run) (int, error)
+	ActionRunDeathStreakLimit(context.Context, *execution.Execution) (int, error)
 }
 
 func (r *loopActionRuntime) actionDeathStreakLimitForRun(
 	ctx context.Context,
-	run taskpkg.Run,
+	exec *execution.Execution,
 ) (int, error) {
 	provider, ok := r.runner.(loopActionDeathStreakRunner)
 	if !ok {
 		defaults := looppkg.DefaultLifecycleConfig()
 		return *defaults.ResumeDeathStreakLimit, nil
 	}
-	return provider.ActionRunDeathStreakLimit(ctx, run)
+	return provider.ActionRunDeathStreakLimit(ctx, exec)
 }
 
 type loopActionTimeoutReasonRunner interface {
-	ActionRunTimeoutReason(context.Context, taskpkg.Run) (string, error)
+	ActionRunTimeoutReason(context.Context, *execution.Execution) (string, error)
 }
 
 func (r *loopActionRuntime) actionTimeoutReasonForRun(
 	ctx context.Context,
-	run taskpkg.Run,
+	exec *execution.Execution,
 ) (string, error) {
 	reasonRunner, ok := r.runner.(loopActionTimeoutReasonRunner)
 	if !ok {
 		return loopActionReasonNodeTimeout, nil
 	}
-	reason, err := reasonRunner.ActionRunTimeoutReason(ctx, run)
+	reason, err := reasonRunner.ActionRunTimeoutReason(ctx, exec)
 	if err != nil {
 		return "", err
 	}
@@ -313,10 +298,10 @@ func (r *loopActionRuntime) actionTimeoutReasonForRun(
 
 func leaseDurationForActionTimeout(timeout time.Duration) time.Duration {
 	if timeout <= 0 {
-		return taskpkg.DefaultRunLeaseDuration
+		return execution.DefaultLeaseDuration
 	}
-	leaseDuration := max(taskpkg.DefaultRunLeaseDuration, timeout)
-	return min(leaseDuration, taskpkg.MaxRunLeaseDuration)
+	leaseDuration := max(execution.DefaultLeaseDuration, timeout)
+	return min(leaseDuration, execution.MaxLeaseDuration)
 }
 
 func loopActionHeartbeatInterval(leaseDuration time.Duration) time.Duration {

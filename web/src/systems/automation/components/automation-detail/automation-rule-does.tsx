@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
-import { Repeat2, SquareCheck } from "@compozy/ui/icons";
+import { Archive, Repeat2 } from "@compozy/ui/icons";
 import { Link } from "@tanstack/react-router";
 
 import { cn } from "@compozy/ui";
@@ -10,7 +10,6 @@ import { formatAutomationInputValue, projectAutomationTarget } from "../../lib/a
 import type { LoopTargetProjection } from "../../lib/automation-target";
 import { tokenizeTemplate } from "../../lib/trigger-template";
 import type { AutomationView } from "../../lib/automation-view";
-import type { AutomationJob } from "../../types";
 import { useClampOverflow } from "../../hooks/use-clamp-overflow";
 import { AutomationValueBadge } from "./automation-value-badge";
 import {
@@ -117,43 +116,55 @@ function LoopInputs({ target }: { target: LoopTargetProjection }) {
   );
 }
 
-const OWNER_KIND_WORDS = {
+const OWNER_KIND_WORDS: Readonly<Record<string, string>> = {
   human: "Person",
   agent_session: "Agent session",
   automation: "Automation",
   extension: "Extension",
   pool: "Agent pool",
-} as const;
+};
 
-function TaskDoes({ job }: { job: AutomationJob }) {
-  const owner = job.task?.owner;
+function RetiredTargetDoes({
+  entity,
+  retiredNote,
+}: {
+  entity: AutomationEntity;
+  retiredNote?: string;
+}) {
+  const task = isAutomationTrigger(entity) ? null : entity.task;
+  const owner = task?.owner;
+  const ownerLabel = owner?.kind ? (OWNER_KIND_WORDS[owner.kind] ?? owner.kind) : null;
   return (
     <>
       <span className="flex min-w-0 items-center gap-2">
         <TargetChip>
-          <SquareCheck className="size-3" />
+          <Archive className="size-3" />
         </TargetChip>
-        <b className="text-form-input font-medium text-fg-strong">Create a task</b>
+        <b className="text-form-input font-medium text-fg-strong">Retired task target</b>
       </span>
-      <dl
-        className="mt-2 grid grid-cols-[56px_minmax(0,1fr)] gap-x-3 gap-y-1 text-small-body"
-        data-testid="automation-task-details"
-      >
-        <dt className="text-subtle">Title</dt>
-        <dd className="min-w-0 text-fg">{job.task?.title?.trim() || job.name}</dd>
-        <dt className="text-subtle">For</dt>
-        <dd className="min-w-0 text-fg">
-          {owner ? (
-            <>
-              {OWNER_KIND_WORDS[owner.kind]}{" "}
-              <span className="font-mono text-mono-id text-muted-foreground">{owner.ref}</span>
-            </>
-          ) : (
-            "Unassigned"
-          )}
-        </dd>
-      </dl>
-      <RuleSub>Each run creates a new task. The task handles its own retries.</RuleSub>
+      {task ? (
+        <dl
+          className="mt-2 grid grid-cols-[56px_minmax(0,1fr)] gap-x-3 gap-y-1 text-small-body"
+          data-testid="automation-task-details"
+        >
+          <dt className="text-subtle">Title</dt>
+          <dd className="min-w-0 text-fg">{task.title?.trim() || entity.name}</dd>
+          <dt className="text-subtle">For</dt>
+          <dd className="min-w-0 text-fg">
+            {owner ? (
+              <>
+                {ownerLabel ? `${ownerLabel} ` : ""}
+                <span className="font-mono text-mono-id text-muted-foreground">{owner.ref}</span>
+              </>
+            ) : (
+              "Unassigned"
+            )}
+          </dd>
+        </dl>
+      ) : null}
+      <RuleSub>
+        {retiredNote ?? "Retired task target — no longer runs. Switch to an agent or Loop target."}
+      </RuleSub>
     </>
   );
 }
@@ -211,8 +222,8 @@ interface AutomationRuleDoesProps {
 
 /**
  * Does splits on the immutable target kind: an agent receives a message, a
- * Loop receives labeled inputs and owns the run from there, a task owns its
- * own work.
+ * Loop receives labeled inputs and owns the run from there, and a preserved
+ * retired task target stays readable without offering edits or runs.
  */
 export function AutomationRuleDoes({
   entity,
@@ -220,7 +231,9 @@ export function AutomationRuleDoes({
   loopWorkspaceName,
   loopMissing,
 }: AutomationRuleDoesProps) {
-  if (view.does === "task" && !isAutomationTrigger(entity)) return <TaskDoes job={entity} />;
+  if (view.does === "retired") {
+    return <RetiredTargetDoes entity={entity} retiredNote={view.retiredNote} />;
+  }
   const target = projectAutomationTarget(entity);
 
   if (target.kind === "loop") {

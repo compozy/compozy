@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { subscribeSessionSideToggle } from "@/systems/session";
+import { subscribeSessionPanelToggle } from "@/systems/session-panels/right-region";
 
 import { paletteClientOp } from "../cmd-palette-client-ops";
 import { opContext, tabBarFixture } from "./cmd-palette-dispatch-fixtures";
@@ -224,6 +225,23 @@ describe("cmd-palette client-op table — navigation v2", () => {
       stopOther();
     }
   });
+
+  it("Should toggle the session panel in the focused session window only", () => {
+    const focused = vi.fn();
+    const other = vi.fn();
+    const stopFocused = subscribeSessionPanelToggle("w-2", focused);
+    const stopOther = subscribeSessionPanelToggle("w-3", other);
+    try {
+      void run("session.panel.toggle", opContext(tabBarFixture(), "w-2"));
+      void run("session.panel.toggle", opContext(null, null));
+
+      expect(focused).toHaveBeenCalledOnce();
+      expect(other).not.toHaveBeenCalled();
+    } finally {
+      stopFocused();
+      stopOther();
+    }
+  });
 });
 
 describe("cmd-palette client-op table — absorbed palette rows", () => {
@@ -296,7 +314,7 @@ describe("cmd-palette client-op table — daemon view/navigate/url", () => {
     expect(() => run("view.open", context, { action: { kind: "view" } })).toThrow(
       "malformed view.open payload"
     );
-    expect(() => run("navigate", context, { action: { kind: "tool", app: "tasks" } })).toThrow(
+    expect(() => run("navigate", context, { action: { kind: "tool", app: "loops" } })).toThrow(
       "malformed navigate payload"
     );
     expect(() => run("url.open", context, null)).toThrow("malformed url.open payload");

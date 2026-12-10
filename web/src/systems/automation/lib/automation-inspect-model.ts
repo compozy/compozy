@@ -11,7 +11,7 @@ import { getEventDef, type TriggerEnvelope } from "./trigger-catalog";
 import { parseEventSelection } from "./trigger-event-id";
 import { triggerFilterEntries } from "./trigger-filter";
 import { projectAutomationTarget } from "./automation-target";
-import { automationDoesOf } from "./automation-sentence";
+import { isRetiredAutomationTarget } from "./automation-sentence";
 import { isAutomationTrigger, type AutomationEntity } from "./automation-entity";
 import type { AutomationJob, AutomationRetry, AutomationTrigger } from "../types";
 
@@ -24,8 +24,11 @@ export interface AutomationDiagnosticTile {
 }
 
 function targetTile(entity: AutomationEntity): string {
-  if (!isAutomationTrigger(entity) && automationDoesOf(entity) === "task") {
-    return `task · ${entity.task?.title?.trim() || entity.name}`;
+  if (isRetiredAutomationTarget(entity)) {
+    const label = !isAutomationTrigger(entity)
+      ? entity.task?.title?.trim() || entity.name
+      : entity.name;
+    return `retired_target · ${label}`;
   }
   const target = projectAutomationTarget(entity);
   return target.kind === "loop" ? `loop · ${target.loopName}` : `agent · ${target.agentName}`;

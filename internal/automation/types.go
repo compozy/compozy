@@ -39,7 +39,18 @@ const (
 	// TargetKindLoop starts a declared Loop through loop.Service.Start.
 	TargetKindLoop          = modelpkg.TargetKindLoop
 	TargetKindAgentInstance = modelpkg.TargetKindAgentInstance
+	// TargetKindRetired marks a preserved, inert retired automation target.
+	TargetKindRetired = modelpkg.TargetKindRetired
 )
+
+// ErrCodeAutomationTargetRetired identifies rejected writes to retired automation targets.
+const ErrCodeAutomationTargetRetired = modelpkg.ErrCodeAutomationTargetRetired
+
+// ErrAutomationTargetRetired is the sentinel returned for retired automation targets.
+var ErrAutomationTargetRetired = modelpkg.ErrAutomationTargetRetired
+
+// RetiredAutomationTargetError reports a rejected write or dispatch for a retired target.
+type RetiredAutomationTargetError = modelpkg.RetiredAutomationTargetError
 
 // ScheduleMode identifies how a scheduled job determines its next fire time.
 type ScheduleMode = modelpkg.ScheduleMode
@@ -118,6 +129,9 @@ const (
 	// ActivationSourceExtension identifies extension-provided ingress.
 	ActivationSourceExtension = modelpkg.ActivationSourceExtension
 )
+
+// JobTaskOwnership preserves historical job.task owner metadata on decode.
+type JobTaskOwnership = modelpkg.JobTaskOwnership
 
 // JobTaskConfig configures direct automation-to-task materialization for one job.
 type JobTaskConfig = modelpkg.JobTaskConfig

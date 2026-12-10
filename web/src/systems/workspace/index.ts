@@ -176,7 +176,6 @@ export {
   breadthQuery,
   loopBreadthTarget,
   sessionCatalogBreadthParams,
-  taskBreadthParams,
   USER_SCOPE,
 } from "./lib/breadth-query";
 export type { BreadthQuery, LoopBreadthTarget, ProjectFilterValue } from "./lib/breadth-query";

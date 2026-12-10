@@ -12,22 +12,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/compozy/compozy/internal/extensionmcp"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/extensioninput"
+	"github.com/compozy/compozy/internal/extensionmcp"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/vault"
 	"github.com/compozy/compozy/internal/windowmanager"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestExtensionInventoryAndEnablePreview(t *testing.T) {
@@ -210,7 +209,7 @@ func TestExtensionInventoryAndEnablePreview(t *testing.T) {
 		if err != nil || !slices.Equal(preview.MissingInputs, []string{"workspace"}) {
 			t.Fatalf("preview missing inputs = %v, error = %v", preview.MissingInputs, err)
 		}
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "input readiness")
+		actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "input readiness")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -424,7 +423,7 @@ func TestExtensionInventoryAndEnablePreview(t *testing.T) {
 			resourceCodecs: codecs,
 			logger:         discardLogger(),
 		}
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "cli")
+		actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "cli")
 		if err != nil {
 			t.Fatalf("DeriveHumanActorContext() error = %v", err)
 		}
@@ -469,7 +468,7 @@ func TestExtensionInventoryAndEnablePreview(t *testing.T) {
 		if !ok {
 			t.Fatal("newDaemonExtensionService() did not return daemonExtensionService")
 		}
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "cli")
+		actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "cli")
 		if err != nil {
 			t.Fatalf("DeriveHumanActorContext() error = %v", err)
 		}
@@ -595,7 +594,7 @@ func TestExtensionInventoryAndEnablePreview(t *testing.T) {
 		if !ok {
 			t.Fatal("newDaemonExtensionService() did not return daemonExtensionService")
 		}
-		actor, err := taskpkg.DeriveHumanActorContext("operator", taskpkg.OriginKindCLI, "cli")
+		actor, err := actorpkg.DeriveHumanContext("operator", actorpkg.OriginKindCLI, "cli")
 		if err != nil {
 			t.Fatalf("DeriveHumanActorContext() error = %v", err)
 		}

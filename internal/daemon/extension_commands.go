@@ -5,9 +5,9 @@ import (
 	"errors"
 	"strings"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 type extensionCommandRuntime interface {
@@ -30,7 +30,7 @@ func (s *daemonExtensionService) Commands(
 func (s *daemonExtensionService) CommandsScoped(
 	ctx context.Context,
 	extensionFilter string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 ) (contract.ExtensionCommandsResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return contract.ExtensionCommandsResponse{}, err
@@ -39,7 +39,7 @@ func (s *daemonExtensionService) CommandsScoped(
 		return contract.ExtensionCommandsResponse{}, err
 	}
 	if !actor.Authority.Read {
-		return contract.ExtensionCommandsResponse{}, taskpkg.ErrPermissionDenied
+		return contract.ExtensionCommandsResponse{}, actorpkg.ErrPermissionDenied
 	}
 	if err := s.checkReady(); err != nil {
 		return contract.ExtensionCommandsResponse{}, err

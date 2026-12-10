@@ -432,7 +432,7 @@ describe("LoopRunNeedsYouCard", () => {
     // The daemon rejects requeue on a terminal run; the row keeps the reason
     // and the entry, and no longer asks for a verb nobody can take.
     const detail = screen.getByTestId("loop-run-needs-quarantine-detail-orchestrate-g2");
-    expect(detail).toHaveTextContent("Set aside after 2 tries. This run has ended.");
+    expect(detail).toHaveTextContent("Needs a decision after 2 tries. This run has ended.");
     expect(detail).not.toHaveTextContent(/requeue/i);
     fireEvent.click(screen.getByTestId("loop-run-needs-open-quarantine-orchestrate-g2"));
     expect(onOpenQuarantine).toHaveBeenCalledWith("orchestrate");
@@ -1974,7 +1974,7 @@ describe("LoopRunRegisters pruned session", () => {
       },
     ],
     session_id: PRUNED_SESSION_ID,
-    cell_task_id: "loop.looprun-1.g1.node.revisor-estilo.0",
+    latest_execution_id: "exec_revisor_1",
     started_at: "2026-08-19T18:41:07Z",
     ended_at: "2026-08-19T18:43:38Z",
   });
@@ -2216,15 +2216,17 @@ describe("LoopRunRegisters roster and generation lanes", () => {
           cursors: { loop_run_events: 17 },
           last_wake_at: "2026-08-19T18:44:00Z",
           subscriptions: [
-            { kind: "task.status_changed", filter: "event.payload.to_status == 'blocked'" },
+            { kind: "loop.execution.completed", filter: "event.execution_id == 'exec_1'" },
           ],
         }}
       />
     );
 
-    expect(screen.getByTestId("loop-run-inspect-watch")).toHaveTextContent("task.status_changed");
     expect(screen.getByTestId("loop-run-inspect-watch")).toHaveTextContent(
-      "event.payload.to_status == 'blocked'"
+      "loop.execution.completed"
+    );
+    expect(screen.getByTestId("loop-run-inspect-watch")).toHaveTextContent(
+      "event.execution_id == 'exec_1'"
     );
     expect(screen.getByTestId("loop-run-inspect-cursors")).toHaveTextContent("loop_run_events17");
   });

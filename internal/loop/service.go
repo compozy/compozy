@@ -182,12 +182,21 @@ func (s *service) Configure(
 	return s.store.UpsertLoopConfig(ctx, ws, profileID, loopName, clamped)
 }
 
-func (s *service) GetConfig(ctx context.Context, ws WorkspaceID, name string) (*LoopConfig, error) {
+func (s *service) GetConfig(
+	ctx context.Context,
+	ws WorkspaceID,
+	profileID string,
+	name string,
+) (*LoopConfig, error) {
 	loopName, err := normalizeLoopName(name)
 	if err != nil {
 		return nil, err
 	}
-	return s.store.GetLoopConfig(ctx, ws, "", loopName)
+	profileID = strings.TrimSpace(profileID)
+	if profileID == "" {
+		return nil, fmt.Errorf("%w: profile id is required", ErrValidation)
+	}
+	return s.store.GetLoopConfig(ctx, ws, profileID, loopName)
 }
 
 func (s *service) GetConfigSnapshot(

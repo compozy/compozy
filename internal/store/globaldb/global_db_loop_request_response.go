@@ -22,7 +22,7 @@ type requestResponseState struct {
 
 func (g *LoopRepo) respondRequestWithExecutor(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	input looppkg.RespondInput,
 	result *looppkg.RespondResult,
 ) error {
@@ -102,7 +102,7 @@ func validateRequestDecision(
 
 func (g *LoopRepo) commitRequestResponse(
 	ctx context.Context,
-	exec taskSQLExecutor,
+	exec globalSQLExecutor,
 	input looppkg.RespondInput,
 	state *requestResponseState,
 	result *looppkg.RespondResult,
@@ -136,7 +136,7 @@ func (g *LoopRepo) commitRequestResponse(
 	if err := appendRequestResponseEvents(ctx, exec, state); err != nil {
 		return err
 	}
-	coordinator, err := g.reserveOrReuseOpenLoopCoordinatorRunWithExecutor(
+	coordinator, err := g.reserveOrReuseOpenLoopCoordinatorExecutionWithExecutor(
 		ctx, exec, state.run, waitResumeOrigin(state.mutation), state.mutation.RequestedAt,
 		waitResumeIdempotencyKey(state.mutation, state.wait.IssuedEpoch),
 	)
@@ -152,7 +152,7 @@ func (g *LoopRepo) commitRequestResponse(
 	return nil
 }
 
-func appendRequestResponseEvents(ctx context.Context, exec taskSQLExecutor, state *requestResponseState) error {
+func appendRequestResponseEvents(ctx context.Context, exec globalSQLExecutor, state *requestResponseState) error {
 	if err := appendLoopRunEventWithExecutor(ctx, exec, state.run.ID, state.run.WorkspaceID,
 		loopRunEventRequestAnswered,
 		requestResolutionEventPayload(&state.stored, state.decision, state.actorKind, state.actorID),

@@ -140,7 +140,7 @@ func renderObserveOverviewHuman(overview *contract.ObserveOverviewPayload) strin
 		renderHumanSection("Today", []keyValue{
 			{Label: "runs completed", Value: fmt.Sprintf("%d", overview.Today.RunsCompleted)},
 			{Label: "runs failed", Value: fmt.Sprintf("%d", overview.Today.RunsFailed)},
-			{Label: "tasks closed", Value: fmt.Sprintf("%d", overview.Today.TasksClosed)},
+			{Label: "sessions finished", Value: fmt.Sprintf("%d", overview.Today.SessionsFinished)},
 		}),
 		renderHumanSection(
 			fmt.Sprintf("Outcomes · last %d days", overview.Outcomes.WindowDays),

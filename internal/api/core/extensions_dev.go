@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/gin-gonic/gin"
 )
 
@@ -28,27 +28,27 @@ type ExtensionDevService interface {
 	Dev(
 		context.Context,
 		contract.DevLinkExtensionRequest,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.ExtensionPayload, error)
 	ReloadDev(
 		context.Context,
 		string,
 		contract.ReloadExtensionRequest,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.ExtensionPayload, error)
 	ExtensionLogs(
 		context.Context,
 		string,
 		int64,
 		string,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.ExtensionLogsResponse, error)
 }
 
 // ExtensionScopedReadService exposes caller-filtered read projections.
 type ExtensionScopedReadService interface {
-	ListScoped(context.Context, taskpkg.ActorContext) ([]contract.ExtensionPayload, error)
-	StatusScoped(context.Context, string, taskpkg.ActorContext) (contract.ExtensionPayload, error)
+	ListScoped(context.Context, actorpkg.Context) ([]contract.ExtensionPayload, error)
+	StatusScoped(context.Context, string, actorpkg.Context) (contract.ExtensionPayload, error)
 }
 
 // ExtensionScopedRemoveService removes a workspace overlay without mutating the published row.
@@ -56,7 +56,7 @@ type ExtensionScopedRemoveService interface {
 	RemoveScoped(
 		context.Context,
 		string,
-		taskpkg.ActorContext,
+		actorpkg.Context,
 	) (contract.ManagedExtensionRemovePayload, error)
 }
 
@@ -170,7 +170,7 @@ func (h *BaseHandlers) streamExtensionLogs(
 	c *gin.Context,
 	service ExtensionDevService,
 	name string,
-	actor taskpkg.ActorContext,
+	actor actorpkg.Context,
 	after int64,
 	requestedEpoch string,
 	initial contract.ExtensionLogsResponse,
@@ -289,17 +289,29 @@ func (h *BaseHandlers) extensionScopedActorContext(
 	c *gin.Context,
 	action string,
 	requireWorkspace bool,
-) (taskpkg.ActorContext, bool) {
+) (actorpkg.Context, bool) {
+	return h.extensionScopedActorContextWithWorkspace(c, action, c.Query("workspace"), requireWorkspace, false)
+}
+
+func (h *BaseHandlers) extensionScopedActorContextWithWorkspace(
+	c *gin.Context,
+	action string,
+	workspaceRef string,
+	requireWorkspace, enforceWorkspace bool,
+) (actorpkg.Context, bool) {
 	action = "extensions." + strings.TrimSpace(action)
-	if h.TaskActorContextResolver != nil {
-		actor, err := h.TaskActorContextResolver(c, action)
+	if h.ActorContextResolver != nil {
+		actor, err := h.ActorContextResolver(c, action)
 		if err != nil {
-			h.respondExtensionError(c, StatusForTaskError(err), err)
-			return taskpkg.ActorContext{}, false
+			h.respondExtensionError(c, StatusForActorError(err), err)
+			return actorpkg.Context{}, false
 		}
 		if requireWorkspace && strings.TrimSpace(actor.Scope.WorkspaceID) == "" {
 			h.respondExtensionError(c, http.StatusBadRequest, errors.New("workspace_id is required"))
-			return taskpkg.ActorContext{}, false
+			return actorpkg.Context{}, false
+		}
+		if enforceWorkspace && !h.extensionActorMatchesWorkspace(c, actor, workspaceRef) {
+			return actorpkg.Context{}, false
 		}
 		return h.extensionActorProfileScope(c, actor)
 	}
@@ -307,45 +319,48 @@ func (h *BaseHandlers) extensionScopedActorContext(
 	if hasAgentCallerIdentityCredentials(credentials) {
 		caller, err := h.resolveAgentCallerForWorkspace(c.Request.Context(), credentials, action, "")
 		if err != nil {
-			h.respondExtensionError(c, StatusForTaskError(err), err)
-			return taskpkg.ActorContext{}, false
+			h.respondExtensionError(c, StatusForActorError(err), err)
+			return actorpkg.Context{}, false
 		}
 		if requireWorkspace && strings.TrimSpace(caller.Actor.Scope.WorkspaceID) == "" {
 			h.respondExtensionError(c, http.StatusBadRequest, errors.New("workspace_id is required"))
-			return taskpkg.ActorContext{}, false
+			return actorpkg.Context{}, false
+		}
+		if enforceWorkspace && !h.extensionActorMatchesWorkspace(c, caller.Actor, workspaceRef) {
+			return actorpkg.Context{}, false
 		}
 		return h.extensionActorProfileScope(c, caller.Actor)
 	}
-	workspaceID, err := h.resolveExpectedWorkspaceID(c.Request.Context(), c.Query("workspace"))
+	workspaceID, err := h.resolveExpectedWorkspaceID(c.Request.Context(), workspaceRef)
 	if err != nil {
 		h.respondExtensionError(c, http.StatusBadRequest, err)
-		return taskpkg.ActorContext{}, false
+		return actorpkg.Context{}, false
 	}
 	if requireWorkspace && workspaceID == "" {
 		h.respondExtensionError(c, http.StatusBadRequest, errors.New("workspace query is required"))
-		return taskpkg.ActorContext{}, false
+		return actorpkg.Context{}, false
 	}
-	actor, err := taskpkg.DeriveHumanActorContextForWorkspace(
-		defaultTaskActorRef,
+	actor, err := actorpkg.DeriveHumanContextForWorkspace(
+		defaultActorRef,
 		workspaceID,
-		taskOriginKindForTransport(h.transportName()),
+		originKindForTransport(h.transportName()),
 		action,
 	)
 	if err != nil {
-		h.respondExtensionError(c, StatusForTaskError(err), err)
-		return taskpkg.ActorContext{}, false
+		h.respondExtensionError(c, StatusForActorError(err), err)
+		return actorpkg.Context{}, false
 	}
 	return h.extensionActorProfileScope(c, actor)
 }
 
 func (h *BaseHandlers) extensionActorProfileScope(
 	c *gin.Context,
-	actor taskpkg.ActorContext,
-) (taskpkg.ActorContext, bool) {
+	actor actorpkg.Context,
+) (actorpkg.Context, bool) {
 	scope, err := h.resolveProfileMutationScope(c)
 	if err != nil {
 		h.respondProfileReadScopeError(c, err)
-		return taskpkg.ActorContext{}, false
+		return actorpkg.Context{}, false
 	}
 	actor.ReadScope = store.ReadScope{ProfileID: scope.ProfileID}
 	return actor, true

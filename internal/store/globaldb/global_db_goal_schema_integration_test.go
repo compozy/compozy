@@ -286,7 +286,7 @@ func assertGoalDurableStateSchema(t *testing.T, globalDB *GlobalDB) {
 		"wait_started_at", "wait_deferrals", "pending_compaction",
 		"loop_run_id", "generation", "node_id", "item_index", "control_epoch",
 		"control_actor_kind", "control_actor_id", "control_requested_at", "phase", "goal_status",
-		"turns_used", "turn_limit", "broken_streak", "recovery_streak", "task_run_id",
+		"turns_used", "turn_limit", "broken_streak", "recovery_streak", "execution_id",
 		"queue_entry_id", "prompt_id", "prompt_kind", "prompt_attempt", "context_state",
 		"usage_sequence", "usage_pending_after_sequence", "session_id", "binding_handle",
 		"binding_epoch", "context_nudge_ratio", "control_grant_id", "control_grant_kind",

@@ -149,7 +149,7 @@ type compactLoopOutput struct {
 	ItemIndex      int        `json:"item_index,omitzero"`
 	Status         string     `json:"status"`
 	OutputRef      string     `json:"output_ref,omitempty"`
-	TaskRunID      string     `json:"task_run_id,omitempty"`
+	ExecutionID    string     `json:"execution_id,omitempty"`
 	SessionID      string     `json:"session_id,omitempty"`
 	ChildLoopRunID string     `json:"child_loop_run_id,omitempty"`
 	Attempt        int        `json:"attempt,omitzero"`
@@ -168,7 +168,7 @@ func projectCompactLoopOutput(p *contract.LoopGenerationOutput) *compactLoopOutp
 		ItemIndex:      p.ItemIndex,
 		Status:         p.Status,
 		OutputRef:      p.OutputRef,
-		TaskRunID:      p.TaskRunID,
+		ExecutionID:    p.ExecutionID,
 		SessionID:      p.SessionID,
 		ChildLoopRunID: p.ChildLoopRunID,
 		Attempt:        p.Attempt,

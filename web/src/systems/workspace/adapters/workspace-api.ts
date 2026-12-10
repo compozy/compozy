@@ -48,10 +48,18 @@ export async function fetchWorkspaces(
 export async function fetchWorkspace(
   workspaceID: string,
   signal?: AbortSignal,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  profile?: string,
+  includeProfileProviders = false
 ): Promise<WorkspaceDetailPayload> {
   const { data, error, response } = await apiClientFor(computerId).GET("/api/workspaces/{id}", {
-    params: { path: { id: workspaceID } },
+    params: {
+      path: { id: workspaceID },
+      query: {
+        ...(profile ? { profile } : {}),
+        ...(includeProfileProviders ? { include_profile_providers: true } : {}),
+      },
+    },
     signal,
   });
   if (apiRequestFailed(response, error)) {

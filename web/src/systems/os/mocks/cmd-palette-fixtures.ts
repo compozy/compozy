@@ -215,11 +215,11 @@ export const cmdPaletteStoryCommands: CmdPaletteCommand[] = [
     action: { kind: "navigate", app: "agents" },
   }),
   baseCommand({
-    id: "app.open.tasks",
-    title: "Open Tasks",
+    id: "app.open.loops",
+    title: "Open Loops",
     section: "Apps",
-    icon: "list-checks",
-    action: { kind: "navigate", app: "tasks" },
+    icon: "repeat-2",
+    action: { kind: "navigate", app: "loops" },
   }),
   baseCommand({
     id: "app.open.terminal",

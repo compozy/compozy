@@ -53,6 +53,8 @@ type HostedProjectionGeneration func(context.Context, tools.Scope) (generation s
 
 // HostedConfig configures hosted MCP launch and bind validation.
 type HostedConfig struct {
+	ComponentRenderer    ComponentRenderer
+	ActiveTurnID         func(context.Context, string, string, int64) string
 	Enabled              bool
 	BindNonceTTL         time.Duration
 	ExpectedBinary       string
@@ -74,7 +76,9 @@ type HostedConfig struct {
 
 // HostedService owns session-scoped hosted MCP launch and bind lifecycle.
 type HostedService struct {
-	mu sync.Mutex
+	componentRenderer ComponentRenderer
+	activeTurnID      func(context.Context, string, string, int64) string
+	mu                sync.Mutex
 
 	enabled              bool
 	bindNonceTTL         time.Duration
@@ -101,6 +105,7 @@ type HostedService struct {
 // HostedLaunchRequest describes one session-bound MCP launch.
 type HostedLaunchRequest struct {
 	EagerTools  bool
+	Automation  bool
 	SessionID   string
 	ProfileID   string
 	WorkspaceID string
@@ -142,6 +147,8 @@ type HostedCallRequest struct {
 
 // HostedCallResponse carries the canonical registry result envelope.
 type HostedCallResponse struct {
+	afterResponse func()
+
 	Result            tools.ToolResult `json:"result"`
 	DiscoveredToolIDs []tools.ToolID   `json:"discovered_tool_ids,omitempty"`
 }
@@ -160,6 +167,7 @@ type hostedLaunchRecord struct {
 	profileID        string
 	workspaceID      string
 	agentName        string
+	automation       bool
 	nonceHash        string
 	expiresAt        time.Time
 	armed            bool
@@ -188,6 +196,7 @@ type hostedBindRecord struct {
 	profileID         string
 	workspaceID       string
 	agentName         string
+	automation        bool
 	expectedBin       string
 	peer              PeerInfo
 	createdAt         time.Time
@@ -224,6 +233,8 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 		return nil, fmt.Errorf("mcp: normalize hosted MCP binary: %w", err)
 	}
 	return &HostedService{
+		componentRenderer:    cfg.ComponentRenderer,
+		activeTurnID:         cfg.ActiveTurnID,
 		enabled:              cfg.Enabled,
 		bindNonceTTL:         ttl,
 		expectedBinary:       expected,
@@ -269,6 +280,7 @@ func (s *HostedService) Launch(ctx context.Context, req HostedLaunchRequest) (co
 		profileID:     strings.TrimSpace(req.ProfileID),
 		workspaceID:   strings.TrimSpace(req.WorkspaceID),
 		agentName:     strings.TrimSpace(req.AgentName),
+		automation:    req.Automation,
 		nonceHash:     tokenHash(nonce),
 		expectedBin:   s.expectedBinary,
 		createdAt:     now,

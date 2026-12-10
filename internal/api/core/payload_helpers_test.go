@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/loop/execution"
 	observepkg "github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 )
 
 func TestCoreConversionHelpers(t *testing.T) {
@@ -242,26 +242,25 @@ func TestObserveHealthPayloadConversions(t *testing.T) {
 		}
 	})
 
-	t.Run("Should encode task run statuses with their public names", func(t *testing.T) {
+	t.Run("Should encode loop execution statuses with their public names", func(t *testing.T) {
 		t.Parallel()
 
-		payload := TaskHealthPayloadFromObserve(observepkg.TaskHealth{
-			StuckRuns: []observepkg.StuckTaskRun{{
-				TaskID: "task-1",
-				RunID:  "run-1",
-				Status: taskpkg.TaskRunStatusRunning,
+		payload := LoopExecutionHealthPayloadFromObserve(observepkg.LoopExecutionHealth{
+			StuckExecutions: []observepkg.StuckLoopExecution{{
+				ExecutionID: "exec-1",
+				LoopRunID:   "run-1",
+				Status:      execution.StatusRunning,
 			}},
-			RunTotals: []observepkg.TaskRunTotal{{
-				Status: taskpkg.TaskRunStatusNeedsAttention,
-				Count:  1,
-			}},
+			ByStatus: map[execution.Status]int{
+				execution.StatusNeedsAttention: 1,
+			},
 		})
 
-		if got, want := payload.StuckRuns[0].Status, taskpkg.TaskRunStatusRunning.String(); got != want {
-			t.Fatalf("StuckRuns[0].Status = %q, want %q", got, want)
+		if got, want := payload.StuckExecutions[0].Status, string(execution.StatusRunning); got != want {
+			t.Fatalf("StuckExecutions[0].Status = %q, want %q", got, want)
 		}
-		if got, want := payload.RunTotals[0].Status, taskpkg.TaskRunStatusNeedsAttention.String(); got != want {
-			t.Fatalf("RunTotals[0].Status = %q, want %q", got, want)
+		if got, want := payload.ByStatus[string(execution.StatusNeedsAttention)], 1; got != want {
+			t.Fatalf("ByStatus[needs_attention] = %d, want %d", got, want)
 		}
 	})
 }

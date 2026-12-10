@@ -14,12 +14,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/spec"
 	"github.com/compozy/compozy/internal/codegen/sdkgo"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -811,9 +813,12 @@ func TestAppSDKArtifacts(t *testing.T) {
 			"getSessionChangePatches": {`"path": ["path"]`, `Path: []string{"path"}`},
 			"listOpenAIModels":        {`client.New(ctx, client.WithBaseURL("http://127.0.0.1:2123"))`},
 			"listProviders":           {"client.New(ctx)"},
-			"listTasks":               {"compozy.tasks.listTasks({ query", "c.ListTasks(ctx"},
+			"listLoopExecutionsAggregate": {
+				"compozy.loops.listLoopExecutionsAggregate({ query",
+				"c.ListLoopExecutionsAggregate(ctx",
+			},
 			"sendSessionPrompt":       {"compozy.prompt(", "c.Prompt("},
-			"streamTask":              {"compozy.events(\"streamTask\"", "Next()"},
+			"streamSession":           {"compozy.events(\"streamSession\"", "Next()"},
 			"createSession":           {"client.CreateSessionRequest{ /* request fields */ }"},
 			"resolveWorkspace":        {"client.ResolveWorkspaceRequest{ /* request fields */ }"},
 			"uploadSessionAttachment": {"&client.UploadFile{ /* name, content type, reader */ }"},
@@ -826,8 +831,8 @@ func TestAppSDKArtifacts(t *testing.T) {
 			}
 		}
 		for id, resource := range map[string]string{
-			"listTasks": "tasks", "createAppToken": "appTokens", "sendSessionPrompt": "sessions",
-			"streamTask": "tasks", "streamWindowManager": "workspaces",
+			"listLoopExecutionsAggregate": "loops", "createAppToken": "appTokens", "sendSessionPrompt": "sessions",
+			"streamSession": "sessions", "streamWindowManager": "workspaces",
 		} {
 			if got := manifest.Operations[id].Resource; got != resource {
 				t.Fatalf("sample %s resource = %q, want %q", id, got, resource)
@@ -1022,8 +1027,17 @@ func (c *Client) Upload(body *UploadFile) {}
 			}
 			if operation.ID == "streamSessionCatalog" {
 				foundUnion = true
-				if operation.Kind != sdkgo.ClientOperationSSE || len(operation.ResponseVariants) != 4 {
-					t.Fatalf("catalog variants = %#v", operation)
+				// Preserve the existing catalog decoders while adding the session-independent notice.
+				wantVariants := []any{
+					contract.SessionCatalogEventPayload{},
+					contract.SessionAttentionEventPayload{},
+					contract.OperatorNotificationEventPayload{},
+					contract.AgentInstancePayload{},
+					contract.MCPAuthGrantRejectedEventPayload{},
+				}
+				if operation.Kind != sdkgo.ClientOperationSSE ||
+					!reflect.DeepEqual(operation.ResponseVariants, wantVariants) {
+					t.Fatalf("catalog variants = %#v, want %#v", operation.ResponseVariants, wantVariants)
 				}
 			}
 			if operation.ID == "invokeTool" {

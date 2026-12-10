@@ -5,6 +5,7 @@ import {
   requireResponseData,
 } from "@/lib/api-client";
 
+import type { ProfileMutationScopeParams } from "@/systems/profiles";
 import { LoopsApiError, LoopValidationError, normalizeOptionalText } from "./loops-api-errors";
 import type {
   CreateLoopRequest,
@@ -56,12 +57,13 @@ export async function listLoops(
 export async function getLoop(
   workspaceId: string,
   name: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  scope: ProfileMutationScopeParams = { profile: "default" }
 ): Promise<LoopDetail> {
   const { data, error, response } = await apiClient.GET(
     "/api/workspaces/{workspace_id}/loops/{name}",
     {
-      params: { path: { workspace_id: workspaceId, name } },
+      params: { path: { workspace_id: workspaceId, name }, query: scope },
       signal,
     }
   );
@@ -80,10 +82,11 @@ export async function getLoop(
 export async function createLoop(
   workspaceId: string,
   body: CreateLoopRequest,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  scope: ProfileMutationScopeParams = { profile: "default" }
 ): Promise<LoopDetail> {
   const { data, error, response } = await apiClient.POST("/api/workspaces/{workspace_id}/loops", {
-    params: { path: { workspace_id: workspaceId } },
+    params: { path: { workspace_id: workspaceId }, query: scope },
     body,
     signal,
   });
@@ -109,12 +112,13 @@ export async function patchLoop(
   workspaceId: string,
   name: string,
   body: PatchLoopRequest,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  scope: ProfileMutationScopeParams = { profile: "default" }
 ): Promise<LoopDetail> {
   const { data, error, response } = await apiClient.PATCH(
     "/api/workspaces/{workspace_id}/loops/{name}",
     {
-      params: { path: { workspace_id: workspaceId, name } },
+      params: { path: { workspace_id: workspaceId, name }, query: scope },
       body,
       signal,
     }
@@ -147,12 +151,13 @@ export async function patchLoop(
 export async function deleteLoop(
   workspaceId: string,
   name: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  scope: ProfileMutationScopeParams = { profile: "default" }
 ): Promise<void> {
   const { error, response } = await apiClient.DELETE(
     "/api/workspaces/{workspace_id}/loops/{name}",
     {
-      params: { path: { workspace_id: workspaceId, name } },
+      params: { path: { workspace_id: workspaceId, name }, query: scope },
       signal,
     }
   );
@@ -170,12 +175,13 @@ export async function validateLoop(
   workspaceId: string,
   name: string,
   body: ValidateLoopRequest,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  scope: ProfileMutationScopeParams = { profile: "default" }
 ): Promise<ValidateLoopResult> {
   const { data, error, response } = await apiClient.POST(
     "/api/workspaces/{workspace_id}/loops/{name}/validate",
     {
-      params: { path: { workspace_id: workspaceId, name } },
+      params: { path: { workspace_id: workspaceId, name }, query: scope },
       body,
       signal,
     }

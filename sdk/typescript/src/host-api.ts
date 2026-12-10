@@ -35,6 +35,8 @@ import type {
   SessionHealthGetParams,
   SessionHealthResponse,
   SessionPromptResult,
+  SessionPromptStatusParams,
+  SessionPromptStatusResult,
   SessionReadParams,
   SessionReadResult,
   SessionSoulRefreshParams,
@@ -42,11 +44,22 @@ import type {
   SessionStatusGetParams,
   SessionStatusResponse,
   SessionSummary,
+  WorktreesGetParams,
+  WorktreesGetResult,
+  WorktreesRemoveParams,
+  WorktreesRemoveResult,
   SkillSummary,
   SkillsListParams,
+  SessionsAnnotatedListResult,
+  SessionsAnnotateParams,
+  SessionsAnnotateResult,
+  SessionsChildCreateParams,
+  SessionsChildCreateResult,
   SessionsCreateParams,
   SessionsListParams,
   SessionsPromptParams,
+  SessionsUsageSummaryParams,
+  SessionsUsageSummaryResult,
   SessionTargetParams,
   SessionEventsParams,
 } from "./types.js";
@@ -77,10 +90,24 @@ async function callHostMethod<TMethod extends HostAPIMethod>(
 export class HostAPI {
   private readonly isReady: () => boolean;
 
+  public readonly worktrees: {
+    get: (params: WorktreesGetParams) => Promise<WorktreesGetResult>;
+    remove: (params: WorktreesRemoveParams) => Promise<WorktreesRemoveResult>;
+  };
+
   public readonly sessions: {
-    list: (params?: SessionsListParams) => Promise<SessionSummary[]>;
+    list: (
+      params?: Omit<SessionsListParams, "annotation" | "cursor" | "limit">
+    ) => Promise<SessionSummary[]>;
+    listAnnotated: (
+      params: SessionsListParams & Required<Pick<SessionsListParams, "annotation">>
+    ) => Promise<SessionsAnnotatedListResult>;
+    createChild: (params: SessionsChildCreateParams) => Promise<SessionsChildCreateResult>;
+    annotate: (params: SessionsAnnotateParams) => Promise<SessionsAnnotateResult>;
     create: (params: SessionsCreateParams) => Promise<SessionCreateResult>;
     prompt: (params: SessionsPromptParams) => Promise<SessionPromptResult>;
+    promptStatus: (params: SessionPromptStatusParams) => Promise<SessionPromptStatusResult>;
+    usageSummary: (params: SessionsUsageSummaryParams) => Promise<SessionsUsageSummaryResult>;
     stop: (params: SessionTargetParams) => Promise<Record<string, never>>;
     archive: (params: SessionTargetParams) => Promise<SessionStatus>;
     unarchive: (params: SessionTargetParams) => Promise<SessionStatus>;
@@ -136,10 +163,30 @@ export class HostAPI {
   ) {
     this.isReady = options.isReady ?? (() => true);
 
+    this.worktrees = {
+      get: async params => await this.request("worktrees/get", params),
+      remove: async params => await this.request("worktrees/remove", params),
+    };
     this.sessions = {
-      list: async params => await this.request("sessions/list", params),
+      list: async params => {
+        const result = await this.request("sessions/list", params);
+        if (!Array.isArray(result)) {
+          throw new InvalidParamsError("Expected an unfiltered session list");
+        }
+        return result;
+      },
+      listAnnotated: async params => {
+        const result = await this.request("sessions/list", params);
+        if (Array.isArray(result)) {
+          throw new InvalidParamsError("Expected an annotated session page");
+        }
+        return result;
+      },
+      createChild: async params => await this.request("sessions/children/create", params),
+      annotate: async params => await this.request("sessions/annotate", params),
       create: async params => await this.request("sessions/create", params),
       prompt: async params => await this.request("sessions/prompt", params),
+      promptStatus: async params => await this.request("sessions/prompt/status", params),
       stop: async params => await this.request("sessions/stop", params),
       archive: async params => await this.request("sessions/archive", params),
       unarchive: async params => await this.request("sessions/unarchive", params),
@@ -149,6 +196,7 @@ export class HostAPI {
       refreshSoul: async params => await this.request("sessions/soul/refresh", params),
       health: async params => await this.request("sessions/health/get", params),
       authoredStatus: async params => await this.request("sessions/status/get", params),
+      usageSummary: async params => await this.request("sessions/usage/summary", params),
     };
 
     this.soul = {

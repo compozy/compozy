@@ -18,11 +18,11 @@ import (
 	eventspkg "github.com/compozy/compozy/internal/events"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/dsl"
+	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/loop/gate"
 	goalpkg "github.com/compozy/compozy/internal/loop/goal"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	taskpkg "github.com/compozy/compozy/internal/task"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
@@ -847,7 +847,7 @@ type managedLifecycleClaimStore struct {
 	entryErr       error
 	entryErrAfter  int
 	entryCalls     int
-	taskRun        taskpkg.Run
+	exec           execution.Execution
 	run            looppkg.Run
 	checkpoint     goalpkg.Checkpoint
 	claimed        goalpkg.ClaimedPrompt
@@ -877,7 +877,7 @@ func newManagedLifecycleClaimStore() (*managedLifecycleClaimStore, session.Manag
 			RunGeneration: &runGeneration, OwnerEpoch: &controlEpoch, BindingEpoch: &bindingEpoch,
 			PromptID: owner.PromptID, PromptKind: owner.PromptKind, PromptAttempt: owner.PromptAttempt,
 		},
-		taskRun: taskpkg.Run{
+		exec: execution.Execution{
 			ID: owner.TaskRunID, LoopRunID: owner.LoopRunID,
 			Metadata: json.RawMessage(
 				`{"generation":1,"node_id":"converge","item_index":0,"attempt":1,"epoch":0,"goal_segment_epoch":2}`,
@@ -886,7 +886,7 @@ func newManagedLifecycleClaimStore() (*managedLifecycleClaimStore, session.Manag
 		run: looppkg.Run{ID: key.LoopRunID, WorkspaceID: key.WorkspaceID},
 		checkpoint: goalpkg.Checkpoint{
 			Key: key, ControlEpoch: controlEpoch, BindingEpoch: bindingEpoch,
-			TaskRunID: owner.TaskRunID, QueueEntryID: owner.QueueEntryID,
+			ExecutionID: owner.TaskRunID, QueueEntryID: owner.QueueEntryID,
 			PromptID: owner.PromptID, PromptKind: owner.PromptKind, PromptAttempt: owner.PromptAttempt,
 			SessionID: owner.SessionID, BindingHandle: "goal:claim", Phase: "queued", Status: "active",
 			TurnLimit: 3, ContextState: loopManagedContextStateUnknown, ContextNudgeRatio: 0.8,
@@ -905,8 +905,8 @@ func (s *managedLifecycleClaimStore) GetSessionInputQueueEntryByID(
 	return s.entry, nil
 }
 
-func (s *managedLifecycleClaimStore) GetTaskRun(context.Context, string) (taskpkg.Run, error) {
-	return s.taskRun, nil
+func (s *managedLifecycleClaimStore) GetExecution(context.Context, string) (execution.Execution, error) {
+	return s.exec, nil
 }
 
 func (s *managedLifecycleClaimStore) GetLoopRunByID(context.Context, looppkg.RunID) (looppkg.Run, error) {

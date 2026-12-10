@@ -42,6 +42,7 @@ func (s *Session) infoLocked() *Info {
 	}
 
 	return &Info{
+		ActiveTurnID:  s.currentTurnID,
 		Prompting:     s.isPromptingLocked(),
 		InstanceID:    s.InstanceID,
 		InitiatorKind: s.InitiatorKind, InitiatorID: s.InitiatorID,
@@ -81,6 +82,8 @@ func (s *Session) infoLocked() *Info {
 		Derivation:               store.CloneSessionDerivation(s.derivation),
 		State:                    s.State,
 		PendingPermission:        pendingPermission,
+		StopActor:                s.stopActor,
+		StopSeq:                  s.stopSeq,
 		StopReason:               s.stopReason,
 		StopCause:                s.stopCause,
 		StopDetail:               s.stopDetail,

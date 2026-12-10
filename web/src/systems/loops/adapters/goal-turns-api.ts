@@ -5,6 +5,7 @@ import {
   requireResponseData,
 } from "@/lib/api-client";
 
+import type { ProfileScopeParams } from "@/systems/profiles";
 import type { GoalTurnFilter, GoalTurnPage } from "../types";
 import { LoopsApiError } from "./loops-api-errors";
 
@@ -13,14 +14,15 @@ export async function listGoalTurns(
   workspaceId: string,
   runId: string,
   filters: GoalTurnFilter = {},
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  scope: ProfileScopeParams = { profile: "default" }
 ): Promise<GoalTurnPage> {
   const { data, error, response } = await apiClient.GET(
     "/api/workspaces/{workspace_id}/loop-runs/{run_id}/turns",
     {
       params: {
         path: { workspace_id: workspaceId, run_id: runId },
-        query: filters,
+        query: { ...filters, ...scope },
       },
       signal,
     }

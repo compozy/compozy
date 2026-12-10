@@ -34,6 +34,27 @@ describe("thinking state", () => {
     expect(assistantMessageHasRenderableContent(content)).toBe(true);
   });
 
+  it("Should render a standalone move marker as the move divider without treating it as the reply", () => {
+    // The daemon writes the move marker with its facts in `raw`, not `marker`.
+    const content = [
+      {
+        type: "data-compozy-event",
+        data: {
+          type: "transcript_marker.created",
+          title: "transcript_marker.session_moved",
+          text: "Session moved · MacBook → devbox",
+          raw: {
+            kind: "transcript_marker.session_moved",
+            summary: "Session moved · MacBook → devbox",
+            occurred_at: "2026-12-10T02:26:07Z",
+          },
+        },
+      },
+    ];
+    expect(assistantMessageHasContent(content)).toBe(false);
+    expect(assistantMessageHasRenderableContent(content)).toBe(true);
+  });
+
   it("Should mount a report without counting it as the agent's reply", () => {
     const content = [{ type: "data-compozy-report", data: { report_id: "arpt-1" } }];
     expect(assistantMessageHasContent(content)).toBe(false);

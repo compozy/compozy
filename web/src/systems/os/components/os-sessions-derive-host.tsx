@@ -1,6 +1,11 @@
 import type { ReactNode } from "react";
 
-import { SessionDeriveHost, useSessionDeriveHost } from "@/systems/session";
+import { isRemoteComputerId } from "@/lib/computer-scope";
+import {
+  SessionDeriveHost,
+  sessionDeriveWorkspaceId,
+  useSessionDeriveHost,
+} from "@/systems/session";
 
 import { useAttentionJump } from "../hooks/use-attention-jump";
 
@@ -15,8 +20,8 @@ export interface OsSessionsDeriveHostProps {
 
 /**
  * Continue and Fork for session lists that live outside any session window (the
- * sessions modal, agent detail). There is no "this" session window here, so
- * the child always opens in its own window through the attention jump.
+ * sessions modal, agent detail). Continue replaces an open source window.
+ * Fork opens in its own window.
  */
 export function OsSessionsDeriveHost({
   workspaceId,
@@ -28,12 +33,24 @@ export function OsSessionsDeriveHost({
   return (
     <SessionDeriveHost
       host={host}
-      openInNewWindow={child => {
+      openReplacement={(child, source) => {
         onLanded?.();
         jump({
           sessionId: child.id,
           agentName: child.agent_name,
-          workspaceId: child.workspace_id?.trim() || host.workspaceId,
+          workspaceId: sessionDeriveWorkspaceId(child, host.workspaceId),
+          computerId: child.computerId,
+          replaceSessionId: source.id,
+        });
+      }}
+      openInNewWindow={child => {
+        onLanded?.();
+        const remote = isRemoteComputerId(child.computerId);
+        jump({
+          sessionId: child.id,
+          agentName: child.agent_name,
+          workspaceId: sessionDeriveWorkspaceId(child, host.workspaceId),
+          ...(remote ? { computerId: child.computerId } : {}),
           placement: "split",
         });
       }}

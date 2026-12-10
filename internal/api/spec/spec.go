@@ -66,34 +66,11 @@ const (
 	specAPISettingsObservabilityPath = "/api/settings/observability"
 	specAPISettingsProvidersNamePath = "/api/settings/providers/{name}"
 
-	specAPISettingsSkillsPath                  = "/api/settings/skills"
-	specAPIRunsBulkFailPath                    = "/api/runs/bulk/fail"
-	specAPIRunsBulkReleasePath                 = "/api/runs/bulk/release"
-	specAPIRunsIDFailPath                      = "/api/runs/{id}/fail"
-	specAPIRunsIDInspectPath                   = "/api/runs/{id}/inspect"
-	specAPIRunsIDReleasePath                   = "/api/runs/{id}/release"
-	specAPIRunsIDRetryPath                     = "/api/runs/{id}/retry"
-	specAPIRunsIDRecoverPath                   = "/api/runs/{id}/recover"
-	specAPISchedulerPath                       = "/api/scheduler"
-	specAPISchedulerBacklogPath                = "/api/scheduler/backlog"
-	specAPISchedulerDrainPath                  = "/api/scheduler/drain"
-	specAPISchedulerPausePath                  = "/api/scheduler/pause"
-	specAPISchedulerResumePath                 = "/api/scheduler/resume"
-	specAPITaskRunsIDReviewsPath               = "/api/task-runs/{id}/reviews"
-	specAPITaskRunsIDResultPath                = "/api/task-runs/{id}/result"
-	specAPITasksPath                           = "/api/tasks"
-	specAPITasksIDPath                         = "/api/tasks/{id}"
-	specAPITasksIDBlocksPath                   = specAPITasksIDPath + "/blocks"
-	specAPITasksIDBlocksBlockIDClearPath       = specAPITasksIDBlocksPath + "/{block_id}/clear"
-	specAPITasksIDExecutionProfilePath         = "/api/tasks/{id}/execution-profile"
-	specAPITasksIDExecutionProfileWorktreePath = specAPITasksIDExecutionProfilePath + "/worktree"
-	specAPITasksIDInspectPath                  = "/api/tasks/{id}/inspect"
-
-	specAPITasksIDPausePath                         = "/api/tasks/{id}/pause"
-	specAPITasksIDRecoverPath                       = specAPITasksIDPath + "/recover"
-	specAPITasksIDResumePath                        = "/api/tasks/{id}/resume"
-	specAPITasksIDRunsPath                          = "/api/tasks/{id}/runs"
-	specAPITasksIDRunsFanOutPath                    = specAPITasksIDRunsPath + "/fan-out"
+	specAPISettingsSkillsPath                       = "/api/settings/skills"
+	specAPISchedulerPath                            = "/api/scheduler"
+	specAPISchedulerDrainPath                       = "/api/scheduler/drain"
+	specAPISchedulerPausePath                       = "/api/scheduler/pause"
+	specAPISchedulerResumePath                      = "/api/scheduler/resume"
 	specAPIVaultEntriesPath                         = "/api/vault/secrets"
 	specAPIWorkspacesIDPath                         = "/api/workspaces/{id}"
 	specAcceptedDescription                         = "Accepted"
@@ -124,11 +101,9 @@ const (
 	specInvalidAgentLocalLayerDescription                 = "Invalid agent-local layer"
 	specInvalidAutomationRunFilterDescription             = "Invalid automation run filter"
 
-	specInvalidFilterDescription            = "Invalid filter"
-	specInvalidSettingsPayloadDescription   = "Invalid settings payload"
-	specInvalidSkillLookupDescription       = "Invalid skill lookup"
-	specInvalidTaskIDDescription            = "Invalid task id"
-	specInvalidTaskTriageRequestDescription = "Invalid task triage request"
+	specInvalidFilterDescription          = "Invalid filter"
+	specInvalidSettingsPayloadDescription = "Invalid settings payload"
+	specInvalidSkillLookupDescription     = "Invalid skill lookup"
 
 	specNoContentDescription                                 = "No Content"
 	specPayloadTooLargeDescription                           = "Payload too large"
@@ -138,21 +113,16 @@ const (
 	specSessionNotFoundDescription                           = "Session not found"
 	specSkillOrScopeNotFoundDescription                      = "Skill or scope not found"
 	specSkillsRegistryIsNotConfiguredDescription             = "Skills registry is not configured"
-	specTaskNotFoundDescription                              = "Task not found"
-	specTaskAdmissionUnavailableDescription                  = "Task service is unavailable or daemon is draining"
-
-	specTaskRunNotFoundDescription                    = "Task run not found"
-	specTaskServiceIsNotConfiguredDescription         = "Task service is not configured"
-	specToolNotFoundDescription                       = "Tool not found"
-	specToolRegistryUnavailableDescription            = "Tool registry unavailable"
-	specVaultServiceUnavailableDescription            = "Vault service unavailable"
-	specWorkspaceNotFoundDescription                  = "Workspace not found"
-	specWorkspaceRootMissingDescription               = "Workspace root missing"
-	specAgentDefinitionServicesUnavailableDescription = "Workspace resolver or definition sync unavailable"
-	specAPIAgentsNamePath                             = "/api/agents/{name}"
-	specAgentKey                                      = "agent"
-	specAgentsKey                                     = "agents"
-	specAutomationKey                                 = "automation"
+	specToolNotFoundDescription                              = "Tool not found"
+	specToolRegistryUnavailableDescription                   = "Tool registry unavailable"
+	specVaultServiceUnavailableDescription                   = "Vault service unavailable"
+	specWorkspaceNotFoundDescription                         = "Workspace not found"
+	specWorkspaceRootMissingDescription                      = "Workspace root missing"
+	specAgentDefinitionServicesUnavailableDescription        = "Workspace resolver or definition sync unavailable"
+	specAPIAgentsNamePath                                    = "/api/agents/{name}"
+	specAgentKey                                             = "agent"
+	specAgentsKey                                            = "agents"
+	specAutomationKey                                        = "automation"
 
 	specDiagnosticsKey = "diagnostics"
 	specOnboardingKey  = "onboarding"
@@ -176,7 +146,6 @@ const (
 	specSettingsKey                = "settings"
 	specSkillsKey                  = "skills"
 	specSupportKey                 = "support"
-	specTasksKey                   = "tasks"
 	specToolsKey                   = "tools"
 	specCmdPaletteKey              = "cmd-palette"
 	specToolsetsKey                = "toolsets"
@@ -267,13 +236,15 @@ type OperationSpec struct {
 	// RequestBodyOptional keeps a request body schema documented while allowing empty requests.
 	RequestBodyOptional bool
 	// RequestContentType overrides the request media type; an empty value uses application/json when RequestBody is set.
-	// RequestUploadForm is the only non-JSON value accepted today.
+	// Use RequestUploadForm for file fields or requestMultipartStream for an opaque stream.
 	RequestContentType string
 	Responses          []ResponseSpec
 }
 
 // RequestUploadForm documents a multipart upload carrying one required binary "file" field.
 const RequestUploadForm = "multipart/form-data"
+
+const requestMultipartStream = "multipart/mixed"
 
 // Document builds the canonical OpenAPI specification document.
 func Document() (*openapi3.T, error) {
@@ -313,7 +284,7 @@ func Document() (*openapi3.T, error) {
 			{Name: specSettingsKey},
 			{Name: specSupportKey},
 			{Name: specSkillsKey},
-			{Name: specTasksKey},
+			{Name: specSchedulerKey},
 			{Name: specToolsKey},
 			{Name: specCmdPaletteKey},
 			{Name: specToolsetsKey},
@@ -327,6 +298,10 @@ func Document() (*openapi3.T, error) {
 	}
 	if err := registerWindowManagerComponentSchemas(doc.Components.Schemas); err != nil {
 		return nil, fmt.Errorf("register window-manager component schemas: %w", err)
+	}
+
+	if err := registerSessionPanelSchemas(doc.Components.Schemas); err != nil {
+		return nil, fmt.Errorf("register session panel schemas: %w", err)
 	}
 
 	operations := Operations()

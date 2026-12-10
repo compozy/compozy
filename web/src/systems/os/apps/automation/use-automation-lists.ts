@@ -5,40 +5,35 @@ type ListFilters = Parameters<typeof useAutomationJobs>[0];
 /**
  * Both automation lists for the listing. They load in every Start view so the
  * view counts and the window total stay honest on a cold load; a Start view only
- * decides which kind renders. Task targets exist only on jobs, so `target=task`
- * never asks for triggers.
+ * decides which kind renders.
  */
 export function useAutomationLists({
   enabled = true,
   filters,
   start,
-  targetFilter,
 }: {
   /** False while the window's data scope is unsettled: nothing loads. */
   enabled?: boolean;
   filters: ListFilters;
   start: "schedule" | "event" | null;
-  targetFilter: string | null | undefined;
 }) {
-  const fetchTriggers = targetFilter !== "task";
   const showJobs = start !== "event";
-  const showTriggers = start !== "schedule" && fetchTriggers;
+  const showTriggers = start !== "schedule";
   const jobsQuery = useAutomationJobs(filters, { enabled });
-  const triggersQuery = useAutomationTriggers(filters, { enabled: enabled && fetchTriggers });
+  const triggersQuery = useAutomationTriggers(filters, { enabled });
   // While an edited search loads, the previous rows stay on screen; their cursor is not the new
   // search's, so there is no next page to offer yet.
   const jobsMore = Boolean(jobsQuery.hasNextPage) && !jobsQuery.isPlaceholderData;
-  const triggersMore =
-    fetchTriggers && Boolean(triggersQuery.hasNextPage) && !triggersQuery.isPlaceholderData;
+  const triggersMore = Boolean(triggersQuery.hasNextPage) && !triggersQuery.isPlaceholderData;
 
   return {
-    fetchTriggers,
+    fetchTriggers: true,
     showJobs,
     showTriggers,
     jobsQuery,
     triggersQuery,
-    loadedTriggers: fetchTriggers ? triggersQuery.triggers : [],
-    triggersError: fetchTriggers ? triggersQuery.error : null,
+    loadedTriggers: triggersQuery.triggers,
+    triggersError: triggersQuery.error,
     /** Some list still has pages the loaded rows don't cover. */
     hasMorePages: jobsMore || triggersMore,
     canLoadMore: (showJobs && jobsMore) || (showTriggers && triggersMore),
@@ -50,7 +45,7 @@ export function useAutomationLists({
     },
     retry: () => {
       void jobsQuery.refetch();
-      if (fetchTriggers) void triggersQuery.refetch();
+      void triggersQuery.refetch();
     },
   };
 }

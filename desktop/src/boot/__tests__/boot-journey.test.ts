@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ShellSnapshot } from "../../state/app-state";
 import { bootstrapSnapshot } from "../bootstrap-state";
-import { detailFor, statusWordFor } from "../page/copy";
+import { detailFor, formatUpgradeStep, statusWordFor, titleFor } from "../page/copy";
 import { BootJourney, LONG_AFTER_MS, STALL_AFTER_MS, formatDuration } from "../page/journey";
 
 const UP = { from_version: "0.5.4", to_version: "0.6.0" } as const;
@@ -76,6 +76,61 @@ describe("boot journey", () => {
     });
     expect(stalled.work?.minutesLeft).toBeNull();
     expect(journey.observe(migrate(901), LONG_AFTER_MS + STALL_AFTER_MS + 1).stalled).toBe(false);
+  });
+
+  it("Should keep an indeterminate upgrade calm past STALL_AFTER_MS without warning tone", () => {
+    const journey = new BootJourney(0);
+    journey.observe({ state: "provisioning", stage: "migrate" }, 0);
+    expect(journey.view(LONG_AFTER_MS - 1)).toMatchObject({
+      stalled: false,
+      notice: null,
+      work: null,
+    });
+    const pastStall = journey.view(STALL_AFTER_MS + 600_000);
+    expect(pastStall).toMatchObject({
+      layout: "journey",
+      stalled: false,
+      work: null,
+      notice: {
+        tone: "info",
+        title: "This is a large upgrade",
+        diagnostics: false,
+      },
+    });
+    expect(pastStall.elapsed).toBeGreaterThan(0);
+  });
+
+  it("Should pick per-error titles, calm indeterminate upgrade copy, and step labels", () => {
+    const journey = new BootJourney(0);
+    const migrating: ShellSnapshot = { state: "provisioning", stage: "migrate" };
+    const migView = journey.observe(migrating, 0);
+    expect(titleFor(migrating, migView)).toBe("Updating CompozyOS");
+    expect(detailFor(migrating, migView)).toBe(
+      "Getting your data ready for this version. Large databases can take several minutes."
+    );
+    const cases = [
+      ["database_upgrade_disk_space", "Not enough disk space"],
+      ["database_in_use", "CompozyOS is open somewhere else"],
+      ["database_upgrade_failed", "The update could not finish"],
+    ] as const;
+    for (const [code, expectedTitle] of cases) {
+      const snap: ShellSnapshot = {
+        state: "error",
+        error: { code, safe_message: "Your data is safe and unchanged.", log_path: "log" },
+      };
+      const view = journey.observe(snap, 1000);
+      expect(titleFor(snap, view)).toBe(expectedTitle);
+    }
+    const retrying: ShellSnapshot = {
+      state: "starting",
+      stage: "start",
+      attempt: 2,
+      boot: { retry_reason: "database_in_use" },
+    };
+    expect(detailFor(retrying, journey.observe(retrying, 2000))).toBe(
+      "Another CompozyOS process is using your data. Trying again."
+    );
+    expect(formatUpgradeStep("step_4_convert")).toBe("Step 4");
   });
 
   it("Should warn about an uncounted step that runs too long", () => {

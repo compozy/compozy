@@ -37,11 +37,15 @@ func (s *Service) rollbackCreate(
 			return err
 		}
 	}
+	return s.rollbackCreatedBranch(ctx, workspace.Root, item)
+}
+
+func (s *Service) rollbackCreatedBranch(ctx context.Context, root string, item Worktree) error {
 	if !item.CreatedBranch || item.CreatedHead == "" {
 		return nil
 	}
 	ref := "refs/heads/" + item.Branch
-	if _, stderr, err := s.runner.Run(ctx, workspace.Root, "update-ref", "-d", ref, item.CreatedHead); err != nil {
+	if _, stderr, err := s.runner.Run(ctx, root, "update-ref", "-d", ref, item.CreatedHead); err != nil {
 		return fmt.Errorf(
 			"worktree: roll back branch: %s: %w",
 			diagnostics.RedactAndBound(string(stderr), 2048), err,

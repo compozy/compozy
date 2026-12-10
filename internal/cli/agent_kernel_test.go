@@ -148,9 +148,9 @@ func TestMeContextCommandJSONKeepsStableSectionOrder(t *testing.T) {
 					CreatedAt: fixedTestNow,
 					UpdatedAt: fixedTestNow,
 				},
-				Task:         contract.AgentTaskContextPayload{Available: true},
-				Capabilities: contract.AgentCapabilitySectionPayload{},
-				Limits:       contract.AgentLimitsPayload{ContextSectionLimit: 20},
+				LoopExecution: contract.AgentLoopExecutionContextPayload{Available: true},
+				Capabilities:  contract.AgentCapabilitySectionPayload{},
+				Limits:        contract.AgentLimitsPayload{ContextSectionLimit: 20},
 				Provenance: contract.AgentContextProvenancePayload{
 					GeneratedAt: fixedTestNow,
 					Source:      "test",
@@ -167,7 +167,7 @@ func TestMeContextCommandJSONKeepsStableSectionOrder(t *testing.T) {
 			"self",
 			"workspace",
 			"session",
-			"task",
+			"loop_execution",
 			"capabilities",
 			"limits",
 			"provenance",
@@ -404,18 +404,10 @@ func TestAgentCommandsRejectMissingIdentityBeforeAgentCalls(t *testing.T) {
 	}{
 		{name: "Should reject me without identity", args: []string{"me", "-o", "json"}},
 		{name: "Should reject me context without identity", args: []string{"me", "context", "-o", "json"}},
-		{name: "Should reject task next without identity", args: []string{"task", "next", "-o", "json"}},
+		{name: "Should reject notify without identity", args: []string{"notify", "hi", "-o", "json"}},
 		{
-			name: "Should reject task next with a workspace before resolving it",
-			args: []string{"task", "next", "--workspace", "ws-foreign", "-o", "json"},
-		},
-		{
-			name: "Should reject task heartbeat without identity",
-			args: []string{"task", "heartbeat", "run-1", "-o", "json"},
-		},
-		{
-			name: "Should reject task complete without identity",
-			args: []string{"task", "complete", "run-1", "-o", "json"},
+			name: "Should reject spawn without identity",
+			args: []string{"spawn", "--agent", "coder", "--ttl-seconds", "120", "-o", "json"},
 		},
 	}
 	for _, tt := range tests {

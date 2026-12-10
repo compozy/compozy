@@ -736,16 +736,16 @@ func TestDispatchInputPreSubmitAppliesMatchingHooksInOrder(t *testing.T) {
 					ExecutorKind:  HookExecutorNative,
 				},
 				{
-					Name:          "default-coordinator",
+					Name:          "default-execution",
 					HookPlacement: &HookPlacement{ProfileID: "profile-default"},
-					Event:         HookCoordinatorPreSpawn,
+					Event:         HookLoopExecutionPreClaim,
 					Mode:          HookModeSync,
 					ExecutorKind:  HookExecutorNative,
 				},
 				{
-					Name:          "marketing-coordinator",
+					Name:          "marketing-execution",
 					HookPlacement: &HookPlacement{ProfileID: "profile-marketing"},
-					Event:         HookCoordinatorPreSpawn,
+					Event:         HookLoopExecutionPreClaim,
 					Mode:          HookModeSync,
 					ExecutorKind:  HookExecutorNative,
 				},
@@ -763,16 +763,16 @@ func TestDispatchInputPreSubmitAppliesMatchingHooksInOrder(t *testing.T) {
 						return InputPreSubmitPatch{}, nil
 					},
 				),
-				"default-coordinator": NewTypedNativeExecutor(
-					func(context.Context, RegisteredHook, CoordinatorPreSpawnPayload) (CoordinatorSpawnPatch, error) {
-						executed = append(executed, "default-coordinator")
-						return CoordinatorSpawnPatch{}, nil
+				"default-execution": NewTypedNativeExecutor(
+					func(context.Context, RegisteredHook, LoopExecutionPreClaimPayload) (LoopExecutionPreClaimPatch, error) {
+						executed = append(executed, "default-execution")
+						return LoopExecutionPreClaimPatch{}, nil
 					},
 				),
-				"marketing-coordinator": NewTypedNativeExecutor(
-					func(context.Context, RegisteredHook, CoordinatorPreSpawnPayload) (CoordinatorSpawnPatch, error) {
-						executed = append(executed, "marketing-coordinator")
-						return CoordinatorSpawnPatch{}, nil
+				"marketing-execution": NewTypedNativeExecutor(
+					func(context.Context, RegisteredHook, LoopExecutionPreClaimPayload) (LoopExecutionPreClaimPatch, error) {
+						executed = append(executed, "marketing-execution")
+						return LoopExecutionPreClaimPatch{}, nil
 					},
 				),
 			})),
@@ -789,14 +789,15 @@ func TestDispatchInputPreSubmitAppliesMatchingHooksInOrder(t *testing.T) {
 		if !reflect.DeepEqual(executed, []string{"marketing"}) {
 			t.Fatalf("executed hooks = %#v, want only marketing", executed)
 		}
-		if _, err := profileHooks.DispatchCoordinatorPreSpawn(t.Context(), CoordinatorPreSpawnPayload{
-			Event:     HookCoordinatorPreSpawn,
-			ProfileID: "profile-marketing", WorkspaceID: "ws-marketing",
+		if _, err := profileHooks.DispatchLoopExecutionPreClaim(t.Context(), LoopExecutionPreClaimPayload{
+			Event:       HookLoopExecutionPreClaim,
+			ProfileID:   "profile-marketing",
+			WorkspaceID: "ws-marketing",
 		}); err != nil {
-			t.Fatalf("DispatchCoordinatorPreSpawn() error = %v", err)
+			t.Fatalf("DispatchLoopExecutionPreClaim() error = %v", err)
 		}
-		if !reflect.DeepEqual(executed, []string{"marketing", "marketing-coordinator"}) {
-			t.Fatalf("executed hooks = %#v, want marketing input and coordinator hooks", executed)
+		if !reflect.DeepEqual(executed, []string{"marketing", "marketing-execution"}) {
+			t.Fatalf("executed hooks = %#v, want marketing input and execution hooks", executed)
 		}
 	})
 }
