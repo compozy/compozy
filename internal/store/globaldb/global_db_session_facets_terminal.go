@@ -2,6 +2,7 @@ package globaldb
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,19 +12,21 @@ import (
 
 // Pending interactions remain durable authority for live and historical rows.
 // Active badge overlay exclusions therefore do not apply to these counters.
-func (g *SessionRepo) addTerminalApprovalFacets(
+func addTerminalApprovalFacets(
 	ctx context.Context,
+	tx *sql.Tx,
 	query store.SessionCatalogPageQuery,
+	now string,
 	result *store.SessionCatalogFacetResult,
 ) (err error) {
-	where, args, err := sessionCatalogPageFilters(query, store.FormatTimestamp(g.now()))
+	where, args, err := sessionCatalogPageFilters(query, now)
 	if err != nil {
 		return err
 	}
 	statement := sessionTerminalApprovalFacetStatement(where)
 
 	// dynamic-sql: eligible sessions share the owning catalog scope and visibility filters.
-	rows, err := g.readDB.QueryContext(ctx, statement, args...)
+	rows, err := tx.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return fmt.Errorf("store: query terminal approval facets: %w", err)
 	}

@@ -10,13 +10,15 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+const sessionCatalogFacetsOperation = "session catalog facets"
+
 // SessionCatalogFacets counts eligible durable badge and approval metadata.
 // It never scans rich rows, per-session databases, or health/transcript payloads.
 func (g *SessionRepo) SessionCatalogFacets(
 	ctx context.Context,
 	query store.SessionCatalogPageQuery,
 ) (result store.SessionCatalogFacetResult, err error) {
-	if err := g.checkReady(ctx, "session catalog facets"); err != nil {
+	if err := g.checkReady(ctx, sessionCatalogFacetsOperation); err != nil {
 		return result, err
 	}
 	if err := query.Validate(); err != nil {
@@ -26,25 +28,56 @@ func (g *SessionRepo) SessionCatalogFacets(
 	query.Columns = nil
 	query.AttentionOnly = false
 	query.Search = ""
+	tx, err := g.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return result, fmt.Errorf("store: begin session catalog facets transaction: %w", err)
+	}
+	defer func() {
+		joinCleanupError(&err, rollbackTx(tx, sessionCatalogFacetsOperation))
+	}()
+
 	approvalQuery := query
 	if len(query.FacetOverlayIDs) > 0 {
 		query.ExcludeIDs = append(slices.Clone(query.ExcludeIDs), query.FacetOverlayIDs...)
 		if query.Facets != nil && len(query.Facets.Kinds) > 0 {
-			result.OverlayMains, err = readCatalogOverlayMains(ctx, g.readDB, query.FacetOverlayIDs)
+			result.OverlayMains, err = readCatalogOverlayMains(ctx, tx, query.FacetOverlayIDs)
 			if err != nil {
 				return result, err
 			}
 		}
 	}
-	where, args, err := sessionCatalogPageFilters(query, store.FormatTimestamp(g.now()))
-	if err != nil {
+	now := store.FormatTimestamp(g.now())
+	if err := readSessionBadgeFacets(ctx, tx, query, now, &result); err != nil {
 		return result, err
+	}
+	if err := addTerminalApprovalFacets(ctx, tx, approvalQuery, now, &result); err != nil {
+		return result, err
+	}
+	if result.Later, err = sessionCatalogLaterCount(ctx, tx, query, now); err != nil {
+		return result, err
+	}
+	if err := tx.Commit(); err != nil {
+		return result, fmt.Errorf("store: commit session catalog facets transaction: %w", err)
+	}
+	return result, nil
+}
+
+func readSessionBadgeFacets(
+	ctx context.Context,
+	tx *sql.Tx,
+	query store.SessionCatalogPageQuery,
+	now string,
+	result *store.SessionCatalogFacetResult,
+) (err error) {
+	where, args, err := sessionCatalogPageFilters(query, now)
+	if err != nil {
+		return err
 	}
 	// dynamic-sql: catalog scope and exclusion slices share the owning page filters.
 	var statement strings.Builder
 	source, sourceArgs, err := sessionCatalogBoardSource(query.RepositoryKeys, query.DefaultBranches)
 	if err != nil {
-		return result, err
+		return err
 	}
 	selection := "SELECT workspace_id, profile_id, " + sessionCatalogBadgeExpression + ", " +
 		sessionCatalogBoardColumnExpression + ", COUNT(1) FROM " + source
@@ -52,25 +85,14 @@ func (g *SessionRepo) SessionCatalogFacets(
 	statement.WriteString(" GROUP BY workspace_id, profile_id, 3, 4 ORDER BY workspace_id")
 	args = append(sourceArgs, args...)
 
-	rows, err := g.readDB.QueryContext(ctx, statement.String(), args...)
+	rows, err := tx.QueryContext(ctx, statement.String(), args...)
 	if err != nil {
-		return result, fmt.Errorf("store: query session catalog facets: %w", err)
+		return fmt.Errorf("store: query session catalog facets: %w", err)
 	}
 	defer func() {
-		if closeErr := rows.Close(); closeErr != nil {
-			joinCleanupError(&err, fmt.Errorf("store: close session catalog facets: %w", closeErr))
-		}
+		err = joinRowsCloseError(rows, err, sessionCatalogFacetsOperation)
 	}()
-	if err := scanSessionBadgeFacets(rows, &result); err != nil {
-		return result, err
-	}
-	if err := g.addTerminalApprovalFacets(ctx, approvalQuery, &result); err != nil {
-		return result, err
-	}
-	if result.Later, err = g.sessionCatalogLaterCount(ctx, query); err != nil {
-		return result, err
-	}
-	return result, nil
+	return scanSessionBadgeFacets(rows, result)
 }
 
 func scanSessionBadgeFacets(rows *sql.Rows, result *store.SessionCatalogFacetResult) error {
@@ -107,21 +129,23 @@ func scanSessionBadgeFacets(rows *sql.Rows, result *store.SessionCatalogFacetRes
 
 // sessionCatalogLaterCount counts the scope's parked sessions with every other
 // filter of the read, so the Later toggle needs no second facets request.
-func (g *SessionRepo) sessionCatalogLaterCount(ctx context.Context, query store.SessionCatalogPageQuery) (int, error) {
+func sessionCatalogLaterCount(
+	ctx context.Context, tx *sql.Tx, query store.SessionCatalogPageQuery, now string,
+) (int, error) {
 	query.Later = store.SessionLaterOnly
 	// The Later count covers the whole scope, pinned sessions included.
 	query.Pinned = ""
 	// The Later shelf is an explicit view, so it counts what the shelf read returns.
 	query.ExcludeFinishedAutomation = false
 	query.ExcludeAutomation = false
-	where, args, err := sessionCatalogPageFilters(query, store.FormatTimestamp(g.now()))
+	where, args, err := sessionCatalogPageFilters(query, now)
 	if err != nil {
 		return 0, err
 	}
 	// dynamic-sql: catalog scope and exclusion slices share the owning page filters.
 	statement := store.AppendWhere("SELECT COUNT(1) FROM sessions", where)
 	var count int
-	if err := g.readDB.QueryRowContext(ctx, statement, args...).Scan(&count); err != nil {
+	if err := tx.QueryRowContext(ctx, statement, args...).Scan(&count); err != nil {
 		return 0, fmt.Errorf("store: count session catalog later: %w", err)
 	}
 	return count, nil

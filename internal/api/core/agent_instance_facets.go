@@ -51,7 +51,7 @@ func (h *BaseHandlers) instanceFacets(
 				if query.ExcludeInstanceMain && row.MainSessionID != "" {
 					result.mainIDs = append(result.mainIDs, row.MainSessionID)
 				}
-				if !includeAttention || (query.AgentName != "" && row.AgentName != query.AgentName) {
+				if !includeAttention || !query.MatchesAgentFacet(row.AgentName) {
 					continue
 				}
 				if err := h.AgentInstances.Authority.Authorize(c.Request.Context(), actor, row, "list"); err != nil {

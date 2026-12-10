@@ -214,7 +214,9 @@ func (h *BaseHandlers) applySessionListFacets(c *gin.Context, query *session.Lis
 	if query.Facets != nil && query.Facets.WorkspaceMatch == store.SessionFacetIsNot {
 		var err error
 		query.Facets.WorkspaceScopeIDs, err = defaultActiveWorkspaceIDs(c.Request.Context(), h.Workspaces, nil)
-		return err
+		if err != nil {
+			return fmt.Errorf("%w: %w", errSessionListWorkspaceResolution, err)
+		}
 	}
 	return nil
 }

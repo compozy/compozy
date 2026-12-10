@@ -212,6 +212,56 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 		}
 	})
 
+	t.Run("Should resolve live main ownership and durable kind counts in one snapshot", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		workspace, oldMain := registerHeartbeatWorkspaceAndSession(t, db, "rotation", "old-main")
+		at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+		replacement := sessionInfoForWorkspaceStateIndexTest("new-main", workspace, globalDBSessionStateStopped, at)
+		if err := db.RegisterSession(ctx, &replacement); err != nil {
+			t.Fatal(err)
+		}
+		instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{
+			ProfileID: store.DefaultProfileID, AgentName: "coder", WorkspaceID: workspace,
+			PermissionCeiling: "{}", CreatedByKind: "human",
+		}, oldMain, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// The facet clock is read between the overlay ownership and durable count queries.
+		// Rotate the committed main at that boundary without modifying the shared database clock.
+		rotated := false
+		repo := &SessionRepo{repoBase: newRepoBase(db.db, db.readDB, func() time.Time {
+			if !rotated {
+				rotated = true
+				if _, err := db.db.ExecContext(
+					ctx, "UPDATE agent_instances SET main_session_id=? WHERE id=?", replacement.ID, instance.ID,
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return at
+		}, &db.closed)}
+		query := store.SessionCatalogPageQuery{
+			ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: workspace,
+			Limit:       10,
+			FacetOverlayIDs: []string{
+				oldMain,
+			},
+			Facets: &store.SessionListFacets{Kinds: []string{store.SessionKindAlwaysOn}},
+		}
+		first, err := repo.SessionCatalogFacets(ctx, query)
+		if err != nil || first.Facets.All != 0 || first.OverlayMains[oldMain].WorkspaceID != workspace {
+			t.Fatalf("facets during rotation = %+v, %v, want only the previous live main", first, err)
+		}
+		next, err := repo.SessionCatalogFacets(ctx, query)
+		if err != nil || next.Facets.All != 1 || len(next.OverlayMains) != 0 {
+			t.Fatalf("facets after rotation = %+v, %v, want only the new durable main", next, err)
+		}
+	})
+
 	t.Run("Should hide settled automation families from pages and every count", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

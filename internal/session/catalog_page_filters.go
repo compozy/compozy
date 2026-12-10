@@ -245,7 +245,7 @@ func sessionMatchesIdentityFilters(info *Info, query ListQuery) bool {
 		(query.WorktreeID == "" || strings.TrimSpace(info.WorktreeID) == query.WorktreeID) &&
 		(query.State == "" || strings.TrimSpace(string(info.State)) == query.State) &&
 		(query.SessionType == "" || normalizeSessionType(info.Type) == query.SessionType) &&
-		(query.AgentName == "" || strings.TrimSpace(info.AgentName) == query.AgentName)
+		query.MatchesAgentFacet(info.AgentName)
 }
 
 func isPublicSessionCatalogInfo(info *Info) bool {

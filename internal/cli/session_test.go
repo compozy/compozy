@@ -1016,6 +1016,21 @@ func TestSessionListPassesServerOwnedPageFilters(t *testing.T) {
 			t.Fatalf("output = %s, want one ranked session and separate ancestor", out)
 		}
 	})
+	t.Run("Should reject the aggregate workspace match flag for a scoped session list", func(t *testing.T) {
+		t.Parallel()
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			listSessionPageFn: func(context.Context, SessionListQuery) (SessionListPage, error) {
+				t.Fatal("scoped request reached the catalog with an aggregate filter")
+				return SessionListPage{}, nil
+			},
+		})
+		_, _, err := executeRootCommand(
+			t, deps, "session", "list", "--workspace", "ws-a", "--workspace-ids", "ws-b", "--workspace-match", "is_not",
+		)
+		if err == nil || !strings.Contains(err.Error(), "--workspace-ids requires --all-workspaces") {
+			t.Fatalf("scoped workspace match error = %v", err)
+		}
+	})
 	t.Run("Should pass every server-owned session page filter", func(t *testing.T) {
 		t.Parallel()
 

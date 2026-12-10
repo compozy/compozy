@@ -36,7 +36,12 @@ func (f *sessionListFacetFlags) registerFacets(cmd *cobra.Command) {
 		nil,
 		"Filter by project ID or @user with --all-workspaces, repeatable",
 	)
-	flags.StringVar(&f.workspaceMatch, "workspace-match", "", "Project match mode (is|is_not)")
+	flags.StringVar(
+		&f.workspaceMatch,
+		"workspace-match",
+		"",
+		"Project match mode (is|is_not); requires --all-workspaces and --workspace-ids",
+	)
 	flags.BoolVar(&f.includeAncestors, "include-ancestors", false, "Include thread ancestors outside the page")
 	flags.StringVar(
 		&f.ancestorScope,

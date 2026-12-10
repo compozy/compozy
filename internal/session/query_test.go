@@ -281,9 +281,9 @@ func newWorkspaceSessionReadFixture(t testing.TB, count, workspaceCount int) *Ma
 	return manager
 }
 
-func execSessionListFixture(t *testing.T, db *globaldb.GlobalDB, statement string, args ...any) {
+func execSessionListFixture(ctx context.Context, t *testing.T, db *globaldb.GlobalDB, statement string, args ...any) {
 	t.Helper()
-	if _, err := db.DB().ExecContext(t.Context(), statement, args...); err != nil {
+	if _, err := db.DB().ExecContext(ctx, statement, args...); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -455,7 +455,7 @@ func TestManagerListPageOverlaysActiveAndBindsCursor(t *testing.T) {
 		t.Parallel()
 		manager := newWorkspaceSessionReadFixture(t, 0, 2)
 		db := manager.sessionCatalog.(*globaldb.GlobalDB)
-		execSessionListFixture(t, db, `
+		execSessionListFixture(t.Context(), t, db, `
 INSERT INTO sessions (id, profile_id, name, agent_name, workspace_id, provider, model, selected_provider,
  selected_model, state, lineage_kind, parent_session_id, spawn_role, created_at, updated_at)
 VALUES
@@ -472,19 +472,19 @@ VALUES
   'provenance', 'root-codex', NULL, ?, ?)
 `, sessionListFixtureOwners(7)...)
 		stamp := store.FormatTimestamp(benchmarkSessionTime)
-		execSessionListFixture(t, db, `
+		execSessionListFixture(t.Context(), t, db, `
 UPDATE sessions SET root_session_id = 'root-codex', spawn_depth = 1
 WHERE id IN ('child-claude', 'subagent-claude', 'off-search')
 `)
-		execSessionListFixture(t, db, `
+		execSessionListFixture(t.Context(), t, db, `
 UPDATE sessions SET root_session_id = 'main-codex', spawn_depth = 1, origin_agent_name = 'operator'
 WHERE id = 'root-routed'
 `)
-		execSessionListFixture(t, db, `
+		execSessionListFixture(t.Context(), t, db, `
 INSERT INTO sessions (id, profile_id, name, agent_name, workspace_id, scope, state, created_at, updated_at)
 VALUES ('user-root', ?, 'facet user', 'observer', '', 'global', 'stopped', ?, ?)
 `, store.DefaultProfileID, stamp, stamp)
-		execSessionListFixture(t, db, `
+		execSessionListFixture(t.Context(), t, db, `
 INSERT INTO agent_instances (id, profile_id, agent_name, workspace_id, state,
  created_by_kind, created_by_id, created_at, updated_at, main_session_id)
 VALUES ('instance', ?, 'operator', 'ws-read-01', 'active', 'human', 'operator', ?, ?, 'main-codex')
@@ -635,7 +635,7 @@ VALUES ('instance', ?, 'operator', 'ws-read-01', 'active', 'human', 'operator', 
 		manager := newWorkspaceSessionReadFixture(t, 0, 2)
 		db := manager.sessionCatalog.(*globaldb.GlobalDB)
 		stamp := store.FormatTimestamp(benchmarkSessionTime)
-		execSessionListFixture(t, db, `
+		execSessionListFixture(t.Context(), t, db, `
 INSERT INTO sessions (id, profile_id, agent_name, workspace_id, state, lineage_kind, parent_session_id,
  archived_at, parked_at, park_reason, pinned_at, created_at, updated_at)
 VALUES
@@ -648,18 +648,18 @@ VALUES
   '2026-01-02T12:00:00Z', NULL, '', NULL, ?, ?)
 `, sessionListFixtureOwners(4)...)
 		const foreignProfile = "01AAAAAAAAAAAAAAAAAAAAAAAA"
-		execSessionListFixture(t, db, `
+		execSessionListFixture(t.Context(), t, db, `
 INSERT INTO profiles (id, name, color, icon, created_at) VALUES (?, 'Foreign profile', 'blue', 'user', ?)
 `, foreignProfile, stamp)
-		execSessionListFixture(t, db, `
+		execSessionListFixture(t.Context(), t, db, `
 INSERT INTO sessions (id, profile_id, agent_name, workspace_id, state, created_at, updated_at)
 VALUES ('foreign-profile-root', ?, 'parent', 'ws-read-00', 'stopped', ?, ?)
 `, foreignProfile, stamp, stamp)
-		execSessionListFixture(t, db,
+		execSessionListFixture(t.Context(), t, db,
 			`UPDATE sessions SET parent_session_id='foreign-profile-root', root_session_id='foreign-profile-root',
  spawn_depth=1, lineage_kind='provenance' WHERE id='foreign-root'`,
 		)
-		execSessionListFixture(t, db, `
+		execSessionListFixture(t.Context(), t, db, `
 UPDATE sessions SET root_session_id='foreign-profile-root',
  spawn_depth=CASE WHEN id='parent' THEN 2 ELSE 3 END
 WHERE id IN ('parent', 'child-z', 'child-a')
@@ -699,14 +699,14 @@ WHERE id IN ('parent', 'child-z', 'child-a')
 			t.Fatalf("thread with excluded parent project = %+v, %v", negated, err)
 		}
 
-		execSessionListFixture(t, db, `
+		execSessionListFixture(t.Context(), t, db, `
 UPDATE sessions SET root_session_id='parent', spawn_depth=1 WHERE parent_session_id='parent'
 `)
-		execSessionListFixture(t, db, `
+		execSessionListFixture(t.Context(), t, db, `
 UPDATE sessions SET parent_session_id=NULL, root_session_id='parent', spawn_depth=0, lineage_kind='',
  parked_at=NULL, park_reason='', pinned_at=NULL WHERE id='parent'
 `)
-		execSessionListFixture(t, db, `
+		execSessionListFixture(t.Context(), t, db, `
 INSERT INTO agent_instances (id, profile_id, agent_name, workspace_id, state,
  created_by_kind, created_by_id, created_at, updated_at, main_session_id)
 VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'operator', ?, ?, 'parent')

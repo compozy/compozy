@@ -372,7 +372,6 @@ func (c *Client) ListWindowManagerLayoutProfiles(ctx context.Context, params Lis
 type ListWorkspaceSessionsParams struct {
 	WorkspaceID               string    `url:"workspace_id"`
 	WorkspaceIds              *[]string `url:"workspace_ids"`
-	WorkspaceMatch            *string   `url:"workspace_match"`
 	IncludeHealth             *bool     `url:"include_health"`
 	IncludeAncestors          *bool     `url:"include_ancestors"`
 	AncestorScope             *string   `url:"ancestor_scope"`

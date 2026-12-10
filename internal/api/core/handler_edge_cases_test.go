@@ -1161,6 +1161,35 @@ func TestBaseHandlersListSessionsPageContract(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should mask a registry failure while resolving excluded projects", func(t *testing.T) {
+		t.Parallel()
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{
+				ListFn: func(context.Context) ([]workspacepkg.Workspace, error) {
+					return nil, errors.New("workspace registry is unavailable")
+				},
+			},
+		)
+		fixture.Handlers.MaskInternalErrors = true
+		fixture.Engine.GET("/sessions/facets", fixture.Handlers.ListSessionFacets)
+		for _, route := range []string{"/sessions", "/sessions/facets"} {
+			response := performRequest(
+				t,
+				fixture.Engine,
+				http.MethodGet,
+				route+"?all_workspaces=true&workspace_ids=ws-a&workspace_match=is_not",
+				nil,
+			)
+			var payload contract.ErrorPayload
+			testutil.DecodeJSONResponse(t, response, &payload)
+			if response.Code != http.StatusInternalServerError || payload.Error != "internal server error" {
+				t.Fatalf("%s: status=%d body=%s", route, response.Code, response.Body.String())
+			}
+		}
+	})
 	t.Run("Should forward repeatable facets and keep the active project scope for negation", func(t *testing.T) {
 		t.Parallel()
 		manager := &testutil.StubSessionManager{

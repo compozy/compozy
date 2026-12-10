@@ -20,9 +20,6 @@ func (c *Client) ListWorkspaceSessions(ctx context.Context, params ListWorkspace
 			query.Add("workspace_ids", value)
 		}
 	}
-	if params.WorkspaceMatch != nil {
-		query.Set("workspace_match", *params.WorkspaceMatch)
-	}
 	if params.IncludeHealth != nil {
 		query.Set("include_health", strconv.FormatBool(*params.IncludeHealth))
 	}

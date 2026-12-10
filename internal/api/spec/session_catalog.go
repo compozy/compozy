@@ -4,6 +4,7 @@ import "github.com/compozy/compozy/internal/api/contract"
 
 const (
 	sessionCatalogKindParam                = "kind"
+	sessionCatalogWorkspaceMatchParam      = "workspace_match"
 	agentIdentityDeniedDescription         = "Agent identity is denied"
 	sessionAttentionUnavailableDescription = "Session attention is unavailable"
 	finishedAutomationParamDescription     = "Exclude settled automation-run sessions; " +
@@ -98,7 +99,7 @@ func sessionCatalogListParameters() []ParameterSpec {
 		queryParam("workspace_id", "Workspace id or path", false),
 		boolQueryParam("all_workspaces", "Use the explicit all-workspaces aggregate"),
 		workspaceIDsQueryParam("Project IDs or @user; repeatable, requires all_workspaces"),
-		sessionMatchQueryParam("workspace_match", "Project match mode; requires workspace_ids"),
+		sessionMatchQueryParam(sessionCatalogWorkspaceMatchParam, "Project match mode; requires workspace_ids"),
 		boolQueryParam("include_health", "Include metadata-only health for returned sessions"),
 		boolQueryParam(
 			"include_ancestors",
@@ -367,7 +368,7 @@ func sessionCatalogFacetsOperation() OperationSpec {
 			queryParam("workspace_id", "Workspace id or path", false),
 			boolQueryParam("all_workspaces", "Use the explicit all-workspaces aggregate"),
 			workspaceIDsQueryParam("Project IDs or @user; repeatable, requires all_workspaces"),
-			sessionMatchQueryParam("workspace_match", "Project match mode; requires workspace_ids"),
+			sessionMatchQueryParam(sessionCatalogWorkspaceMatchParam, "Project match mode; requires workspace_ids"),
 			queryParam("worktree", "Filter by bound worktree id", false),
 			queryParam("agent", "Filter by exact agent definition name; cannot be combined with agents", false),
 			queryParam("annotation_namespace", "Filter by exact session annotation namespace", false),

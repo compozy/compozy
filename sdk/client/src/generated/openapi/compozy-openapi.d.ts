@@ -60685,8 +60685,6 @@ export interface operations {
       query?: {
         /** @description Project IDs or @user; repeatable, requires all_workspaces */
         workspace_ids?: string[];
-        /** @description Project match mode; requires workspace_ids */
-        workspace_match?: "is" | "is_not";
         /** @description Include metadata-only health for returned sessions */
         include_health?: boolean;
         /** @description Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope. */

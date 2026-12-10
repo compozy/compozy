@@ -273,6 +273,7 @@ func sessionInputPromoteDescriptor() toolspkg.Descriptor {
 
 const sessionListInputSchema = `{
  "type":"object",
+ "not":{"required":["agent","agents"]},
  "properties":{
  "board_column":{"type":"array","items":{"type":"string","enum":["needs_you","working","waiting","in_review","done"]}},
  "children":{"type":"string","enum":["include","exclude"]},
@@ -289,7 +290,8 @@ const sessionListInputSchema = `{
 		},
 		"agents_match":{"type":"string","enum":["is","is_not"]},
 		"model":{
-			"type":"array","items":{"type":"string","minLength":1},
+			"type":"array",
+			"items":{"type":"string","pattern":"^[^/*]*[^/*\\s][^/*]*/(\\*|[^/*][^*]*[^*\\s]|[^/*\\s])\\s*$"},
 			"description":"Effective provider/model selectors; provider/* matches any model of that provider."
 		},
 		"model_match":{"type":"string","enum":["is","is_not"]},

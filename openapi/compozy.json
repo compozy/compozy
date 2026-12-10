@@ -106582,19 +106582,6 @@
             "style": "form"
           },
           {
-            "description": "Project match mode; requires workspace_ids",
-            "in": "query",
-            "name": "workspace_match",
-            "schema": {
-              "default": "is",
-              "enum": [
-                "is",
-                "is_not"
-              ],
-              "type": "string"
-            }
-          },
-          {
             "description": "Include metadata-only health for returned sessions",
             "in": "query",
             "name": "include_health",

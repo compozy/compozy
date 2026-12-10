@@ -135,7 +135,7 @@ WHERE archived_at IS NULL AND main_session_id IN (SELECT value FROM json_each(?)
 		return nil, fmt.Errorf("store: read active catalog main sessions: %w", err)
 	}
 	defer func() {
-		joinCleanupError(&err, rows.Close())
+		err = joinRowsCloseError(rows, err, "active catalog main sessions")
 	}()
 	result = make(map[string]store.SessionCatalogMainOwner)
 	for rows.Next() {

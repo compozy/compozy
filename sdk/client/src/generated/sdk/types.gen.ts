@@ -41236,10 +41236,6 @@ export type ListWorkspaceSessionsData = {
      */
     workspace_ids?: Array<string>;
     /**
-     * Project match mode; requires workspace_ids
-     */
-    workspace_match?: "is" | "is_not";
-    /**
      * Include metadata-only health for returned sessions
      */
     include_health?: boolean;

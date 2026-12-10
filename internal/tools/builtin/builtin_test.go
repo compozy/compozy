@@ -145,6 +145,34 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		}
 	})
 
+	t.Run("Should enforce the session list facet input contract", func(t *testing.T) {
+		t.Parallel()
+		descriptor := descriptors[toolspkg.ToolIDSessionList]
+		schema := compileNativeSchema(t, descriptor, descriptor.InputSchema, "input")
+		for _, tc := range []struct {
+			name, input string
+			valid       bool
+		}{
+			{"accept the legacy agent selector", `{"agent":"reviewer"}`, true},
+			{"accept repeatable agents", `{"agents":["reviewer","coder"]}`, true},
+			{"reject both agent selectors", `{"agent":"","agents":["reviewer"]}`, false},
+			{"accept exact and provider-wide models", `{"model":["codex/*","claude/opus","openrouter/vendor/model"]}`, true},
+			{"reject a bare provider", `{"model":["codex"]}`, false},
+			{"reject a partial model wildcard", `{"model":["codex/gpt-*"]}`, false},
+			{"reject the aggregate project match parameter", `{"workspace":"ws-a","workspace_match":"is_not"}`, false},
+		} {
+			t.Run("Should "+tc.name, func(t *testing.T) {
+				var input any
+				if err := json.Unmarshal([]byte(tc.input), &input); err != nil {
+					t.Fatal(err)
+				}
+				if err := schema.Validate(input); (err == nil) != tc.valid {
+					t.Fatalf("Validate(%s) = %v, valid = %t", tc.input, err, tc.valid)
+				}
+			})
+		}
+	})
+
 	t.Run("Should expose exactly the MVP native tool scope", func(t *testing.T) {
 		t.Parallel()
 

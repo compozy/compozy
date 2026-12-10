@@ -126,13 +126,21 @@ func (query *ListQuery) MatchesWorkspaceFacet(id string) bool {
 	return sessionMatchesWorkspaceIDs(id, query.WorkspaceIDs)
 }
 
+// MatchesAgentFacet applies either the legacy agent selector or the repeatable agent facet.
+func (query *ListQuery) MatchesAgentFacet(name string) bool {
+	if query.AgentName != "" && strings.TrimSpace(name) != query.AgentName {
+		return false
+	}
+	facets := query.Facets
+	return facets == nil || sessionFacetMatches(facets.Agents, facets.AgentsMatch, name)
+}
+
 func (query *ListQuery) matchesSessionFacets(info *Info) bool {
 	facets := query.Facets
 	if facets == nil {
 		return true
 	}
 	return query.matchesSessionKindFacet(info) &&
-		sessionFacetMatches(facets.Agents, facets.AgentsMatch, info.AgentName) &&
 		sessionModelFacetMatches(facets, info.Provider, info.Model)
 }
 
