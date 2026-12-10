@@ -2,8 +2,6 @@ package acp
 
 import (
 	"context"
-	"encoding/json"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -90,11 +88,14 @@ type externalTurnBoundary struct {
 	// instead of leaving an untracked goroutine that may still emit.
 	runDone chan struct{}
 
-	lastActivityNano atomic.Int64
-	// attachedAtNano is the single attachment time used only for the unarmed
-	// startup deadline. Ignored/stale updates renew lastActivityNano for the
-	// armed quiet window but must not push out the "never started" timeout.
-	attachedAtNano atomic.Int64
+	// lastActivity is the latest admitted-event time. Storing the original
+	// time.Time (rather than UnixNano) preserves Go's monotonic reading so a wall
+	// clock jump cannot skew the quiet/settle windows (#2220 review).
+	lastActivity atomic.Pointer[time.Time]
+	// attachedAt is the single attachment time used only for the unarmed
+	// startup deadline. Ignored/stale updates renew lastActivity for the armed
+	// quiet window but must not push out the "never started" timeout.
+	attachedAt atomic.Pointer[time.Time]
 	// startupClockStarted gates the unarmed startup deadline. It stays false
 	// until the host finishes the pre-Accept turn.start hook and calls
 	// startStartupClock, so a slow synchronous hook cannot consume the startup
@@ -105,6 +106,19 @@ type externalTurnBoundary struct {
 	finished            atomic.Bool
 }
 
+func storeBoundaryTime(p *atomic.Pointer[time.Time], t time.Time) {
+	// Copy so the pointer never aliases a caller-mutated value.
+	tt := t
+	p.Store(&tt)
+}
+
+func loadBoundaryTime(p *atomic.Pointer[time.Time]) time.Time {
+	if t := p.Load(); t != nil {
+		return *t
+	}
+	return time.Time{}
+}
+
 func newExternalTurnBoundary(
 	proc *AgentProcess,
 	active *activePromptState,
@@ -112,8 +126,9 @@ func newExternalTurnBoundary(
 ) *externalTurnBoundary {
 	cfg = cfg.normalized()
 	b := &externalTurnBoundary{proc: proc, active: active, cfg: cfg, runDone: make(chan struct{})}
-	b.lastActivityNano.Store(cfg.now().UnixNano())
-	b.attachedAtNano.Store(cfg.now().UnixNano())
+	now := cfg.now()
+	storeBoundaryTime(&b.lastActivity, now)
+	storeBoundaryTime(&b.attachedAt, now)
 	return b
 }
 
@@ -125,7 +140,7 @@ func (b *externalTurnBoundary) startStartupClock() {
 	if b == nil {
 		return
 	}
-	b.attachedAtNano.Store(b.cfg.now().UnixNano())
+	storeBoundaryTime(&b.attachedAt, b.cfg.now())
 	b.startupClockStarted.Store(true)
 }
 
@@ -143,7 +158,7 @@ func (b *externalTurnBoundary) noteEvent(event AgentEvent) {
 	if b == nil {
 		return
 	}
-	b.lastActivityNano.Store(b.cfg.now().UnixNano())
+	storeBoundaryTime(&b.lastActivity, b.cfg.now())
 	if status := codexThreadStatusType(event.Raw); status != "" {
 		switch status {
 		case "idle":
@@ -194,7 +209,7 @@ func (b *externalTurnBoundary) signalIdle() {
 		return
 	}
 	b.idleSeen.Store(true)
-	b.lastActivityNano.Store(b.cfg.now().UnixNano())
+	storeBoundaryTime(&b.lastActivity, b.cfg.now())
 }
 
 func (b *externalTurnBoundary) run(ctx context.Context) {
@@ -310,13 +325,13 @@ func (b *externalTurnBoundary) evaluate(now time.Time) bool {
 // open-tool count. openTools must be read under active.sendMu when the caller
 // is about to commit, so the decision and the tool projection cannot diverge.
 func (b *externalTurnBoundary) settleReason(now time.Time, openTools int) externalSettleReason {
-	last := time.Unix(0, b.lastActivityNano.Load())
+	last := loadBoundaryTime(&b.lastActivity)
 	quiet := now.Sub(last)
 	if b.idleSeen.Load() && b.armed.Load() && quiet >= b.cfg.settle {
 		return settleIdle
 	}
 	if b.startupClockStarted.Load() && !b.armed.Load() &&
-		now.Sub(time.Unix(0, b.attachedAtNano.Load())) >= b.cfg.startup {
+		now.Sub(loadBoundaryTime(&b.attachedAt)) >= b.cfg.startup {
 		// Nothing ever started (steer failed or was dropped): release the slot
 		// instead of pinning it until session teardown. The deadline is anchored
 		// at attachment, not the last ignored update, so stale idle/metadata
@@ -446,42 +461,4 @@ func (a *activePromptState) openToolCallCountLocked() int {
 		}
 	}
 	return open
-}
-
-// codexThreadStatusType extracts the codex app-server thread status type
-// ("idle", "active", "systemError", ...) from a session_info_update update
-// payload. The shape is produced by codex-acp's
-// createCodexSessionInfoUpdate({ threadStatus }) on every protocol version.
-func codexThreadStatusType(rawUpdate json.RawMessage) string {
-	var envelope struct {
-		Meta *struct {
-			Codex *struct {
-				ThreadStatus *struct {
-					Type string `json:"type"`
-				} `json:"threadStatus"`
-			} `json:"codex"`
-		} `json:"_meta"`
-	}
-	if err := json.Unmarshal(rawUpdate, &envelope); err != nil || envelope.Meta == nil ||
-		envelope.Meta.Codex == nil || envelope.Meta.Codex.ThreadStatus == nil {
-		return ""
-	}
-	return strings.TrimSpace(envelope.Meta.Codex.ThreadStatus.Type)
-}
-
-// observeCodexThreadStatus feeds a codex thread status update to the active
-// external-turn boundary, if any. Ordinary prompt turns have no boundary and
-// ignore it; their termination already comes from the prompt RPC response.
-func (p *AgentProcess) observeCodexThreadStatus(rawUpdate json.RawMessage) {
-	if codexThreadStatusType(rawUpdate) != "idle" {
-		return
-	}
-	p.promptMu.RLock()
-	active := p.activePrompt
-	p.promptMu.RUnlock()
-	if active != nil {
-		if boundary := active.externalBoundary.Load(); boundary != nil {
-			boundary.signalIdle()
-		}
-	}
 }

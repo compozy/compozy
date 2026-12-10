@@ -426,6 +426,69 @@ func TestExternalTurnBoundaryStaleIdleDoesNotCloseEmptyResume(t *testing.T) {
 	if done, ok := drainExternalTurnUntilDone(t, source, 200*time.Millisecond); ok {
 		t.Fatalf("stale idle synthesized premature Done %+v", done)
 	}
+
+	// The negative drain above also returns false if the stream was closed.
+	// Prove the sink survived: real progress arms the turn and a fresh idle then
+	// settles a Done on the SAME source (#2220 review).
+	if !proc.emitPromptEvent(AgentEvent{
+		Type: EventTypeAgentMessage, SessionID: proc.SessionID, TurnID: "resume-stale",
+	}) {
+		t.Fatal("progress event after stale idle not routed")
+	}
+	if err := proc.handleSessionUpdate(codexThreadIdleUpdate(t, "idle")); err != nil {
+		t.Fatalf("handleSessionUpdate(fresh idle) error = %v", err)
+	}
+	done, ok := drainExternalTurnUntilDone(t, source, 2*time.Second)
+	if !ok {
+		t.Fatal("sink closed or no Done after valid progress + fresh idle")
+	}
+	if done.TurnID != "resume-stale" || done.Type != EventTypeDone {
+		t.Fatalf("terminal event = %+v, want Done for resume-stale", done)
+	}
+}
+
+// TestExternalTurnInvalidSessionInfoDoesNotRecordIdle locks the review fix:
+// a session_info_update carrying valid codex idle metadata but an invalid
+// typed field (numeric title) is rejected by decoding, so the boundary must not
+// record idle and settle a turn the SDK would reject (#2220 review).
+func TestExternalTurnInvalidSessionInfoDoesNotRecordIdle(t *testing.T) {
+	t.Parallel()
+
+	proc := newElicitationTestProcess(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	_, finish, err := proc.beginExternalTurn(
+		ctx, "resume-bad-title", "run-bad-title", 1,
+		externalBoundaryConfig{
+			settle:   time.Hour,
+			fallback: time.Hour,
+			tick:     5 * time.Millisecond,
+			now:      time.Now,
+		},
+	)
+	if err != nil {
+		t.Fatalf("beginExternalTurn() error = %v", err)
+	}
+	defer finish()
+
+	boundary := proc.currentPrompt().externalBoundary.Load()
+	boundary.noteEvent(AgentEvent{Type: EventTypeAgentMessage}) // arm so a valid idle would stick
+
+	raw := []byte(`{
+		"sessionId":"sess-boundary",
+		"update":{
+			"sessionUpdate":"session_info_update",
+			"title":123,
+			"_meta":{"codex":{"threadStatus":{"type":"idle"}}}
+		}
+	}`)
+	if err := proc.handleSessionUpdate(raw); err == nil {
+		t.Fatal("numeric title update expected a typed decode error, got nil")
+	}
+	if boundary.idleSeen.Load() {
+		t.Fatal("boundary recorded idle for an update the typed decode rejected")
+	}
 }
 
 // newManualBoundary builds a fully wired process sink and boundary without
@@ -505,8 +568,20 @@ func TestExternalTurnCompleteFencesTerminalEventToOwnSink(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
+	// Freeze A's boundary clock during setup so the autonomous loop cannot emit
+	// a valid Done in the gap between signalIdle and finishA; otherwise the
+	// A-stream assertion could mistake that pre-detach Done for a late one.
+	base := time.Unix(1_700_000_000, 0)
+	clock := base
+	cfgA := externalBoundaryConfig{
+		settle:   40 * time.Millisecond,
+		fallback: time.Hour,
+		startup:  time.Minute,
+		tick:     5 * time.Millisecond,
+		now:      func() time.Time { return clock },
+	}
 	sourceA, finishA, err := proc.beginExternalTurn(
-		ctx, "turn-A", "run-A", 1, fastBoundaryConfig(time.Now),
+		ctx, "turn-A", "run-A", 1, cfgA,
 	)
 	if err != nil {
 		t.Fatalf("beginExternalTurn(A) error = %v", err)
@@ -514,7 +589,7 @@ func TestExternalTurnCompleteFencesTerminalEventToOwnSink(t *testing.T) {
 	activeA := proc.currentPrompt()
 	boundaryA := activeA.externalBoundary.Load()
 
-	// Make A's boundary ready to commit.
+	// Make A's boundary ready to commit (clock still frozen at base).
 	boundaryA.noteEvent(AgentEvent{Type: EventTypeAgentMessage})
 	boundaryA.signalIdle()
 
@@ -529,7 +604,9 @@ func TestExternalTurnCompleteFencesTerminalEventToOwnSink(t *testing.T) {
 	}
 	defer finishB()
 
-	// A's stale ticker commits now.
+	// Advance A's clock and run its stale commit now. A is already closed by
+	// finishA, so the fenced commit must not emit anywhere.
+	clock = base.Add(100 * time.Millisecond)
 	boundaryA.complete()
 
 	// B must not receive A's terminal event.

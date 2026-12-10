@@ -40,6 +40,22 @@ func (p *AgentProcess) BeginExternalTurn(
 	return p.beginExternalTurn(ctx, turnID, runID, generation, defaultExternalBoundaryConfig())
 }
 
+// ActivePromptTurnID reports the turn id of the process's currently published
+// prompt sink, or "" when no prompt/external turn is active. The session layer
+// uses it to distinguish an async answer that joins a live turn via turn/steer
+// from one that starts a new turn after the session went idle.
+func (p *AgentProcess) ActivePromptTurnID() string {
+	if p == nil {
+		return ""
+	}
+	p.promptMu.RLock()
+	defer p.promptMu.RUnlock()
+	if p.activePrompt == nil {
+		return ""
+	}
+	return p.activePrompt.turnID
+}
+
 // StartExternalTurnStartupClock anchors the unarmed startup deadline for the
 // active external sink of turnID. The session calls it once the pre-Accept
 // turn.start hook has completed, so the hook's duration does not consume the
@@ -97,8 +113,8 @@ func (p *AgentProcess) beginExternalTurn(
 		finishOnce.Do(func() {
 			// The pump has exited by the time finish runs, so its consumer is
 			// gone; release a forwarder blocked on a full channel before joining
-			// the boundary. This must not be tied to endPrompt's early detached
-			// signal, which fires while the pump is still draining.
+			// it. This must not be tied to endPrompt's early detached signal,
+			// which fires while the pump is still draining.
 			active.abandonForwarder()
 			p.endPrompt(active)
 			cancel()
@@ -106,6 +122,12 @@ func (p *AgentProcess) beginExternalTurn(
 			// may still emit a terminal event (#2220). endPrompt/cancel release
 			// its select, so this cannot block.
 			<-boundary.runDone
+			// Join the forwarder too: abandon releases a blocked send, and its
+			// defer closes events before forwardDone, so after this the returned
+			// stream is fully closed (#2220 review).
+			if active.forwardDone != nil {
+				<-active.forwardDone
+			}
 		})
 	}
 	return active.events, finish, nil

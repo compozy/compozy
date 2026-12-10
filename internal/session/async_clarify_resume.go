@@ -15,6 +15,72 @@ import (
 // session owns the slot without a completion channel.
 const asyncResumeSlotPoll = 20 * time.Millisecond
 
+// asyncResumeAdmissionAttempts bounds how long attachment retries the exclusive
+// setup claim when another admission (a queued prompt) wins the released slot.
+const (
+	asyncResumeAdmissionAttempts = 5
+	asyncResumeAdmissionRetry    = 20 * time.Millisecond
+)
+
+// activeTurnProbe is implemented by the concrete ACP process to report its
+// currently published sink. Test fakes may implement it to simulate a live turn.
+type activeTurnProbe interface {
+	ActivePromptTurnID() string
+}
+
+// asyncActiveTurnID returns the starter's live prompt turn id, or "" when the
+// starter exposes no probe or no active sink.
+func asyncActiveTurnID(starter externalTurnStarter) string {
+	if probe, ok := starter.(activeTurnProbe); ok {
+		return strings.TrimSpace(probe.ActivePromptTurnID())
+	}
+	return ""
+}
+
+// errAsyncResumeLiveTurn signals that the accepted answer joins a turn that is
+// already live (via turn/steer), so no external resume sink is attached.
+var errAsyncResumeLiveTurn = errors.New("session: async clarify answer joins a live turn")
+
+// prepareAsyncResumeAdmission resolves whether the answer needs a new external
+// turn and claims the exclusive setup slot. It returns errAsyncResumeLiveTurn
+// when a live sink already owns the answer's delivery. Otherwise it waits for
+// the idle turn's teardown and retries the claim if a queued prompt wins the
+// slot first (#2220 review Majors).
+func (m *Manager) prepareAsyncResumeAdmission(
+	ctx context.Context,
+	sess *Session,
+	starter externalTurnStarter,
+	answerText string,
+) (*promptTurnDispatchState, context.Context, context.CancelFunc, func(), error) {
+	if asyncActiveTurnID(starter) != "" {
+		return nil, nil, nil, func() {}, errAsyncResumeLiveTurn
+	}
+	if err := waitForAsyncResumeSlot(ctx, sess); err != nil {
+		return nil, nil, nil, func() {}, fmt.Errorf("session: wait for async resume slot: %w", err)
+	}
+	for attempt := range asyncResumeAdmissionAttempts {
+		if asyncActiveTurnID(starter) != "" {
+			return nil, nil, nil, func() {}, errAsyncResumeLiveTurn
+		}
+		turnState, lifeCtx, cancelExecution, finishSetup, prepErr := m.prepareAsyncResumeTurn(sess, answerText)
+		if prepErr == nil {
+			return turnState, lifeCtx, cancelExecution, finishSetup, nil
+		}
+		if !errors.Is(prepErr, ErrPromptInProgress) {
+			return nil, nil, nil, func() {}, fmt.Errorf("session: prepare async resume turn: %w", prepErr)
+		}
+		if attempt == asyncResumeAdmissionAttempts-1 {
+			return nil, nil, nil, func() {}, fmt.Errorf("session: prepare async resume turn: %w", prepErr)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, nil, nil, func() {}, ctx.Err()
+		case <-time.After(asyncResumeAdmissionRetry):
+		}
+	}
+	return nil, nil, nil, func() {}, errors.New("session: async resume turn preparation did not complete")
+}
+
 // externalTurnStarter is the ACP process capability needed to open the
 // adapter-owned resume turn's event sink without sending a session/prompt.
 // *acp.AgentProcess implements it via BeginExternalTurn; tests supply a fake.
@@ -66,32 +132,31 @@ func (m *Manager) handleAsyncClarifyResume(
 	if err != nil {
 		return fmt.Errorf("session: lookup async clarify session: %w", err)
 	}
-	if err := waitForAsyncResumeSlot(ctx, sess); err != nil {
-		return fmt.Errorf("session: wait for async resume slot: %w", err)
-	}
 
-	turnState, lifeCtx, cancelExecution, finishSetup, err := m.prepareAsyncResumeTurn(sess, answerText)
+	turnState, lifeCtx, cancelExecution, finishSetup, err := m.prepareAsyncResumeAdmission(
+		ctx, sess, starter, answerText,
+	)
+	if errors.Is(err, errAsyncResumeLiveTurn) {
+		return nil
+	}
 	if err != nil {
-		return fmt.Errorf("session: prepare async resume turn: %w", err)
+		return err
 	}
 
 	rollbackRun := m.asyncResumeRollback(sess, turnState, cancelExecution)
-	rolledBack := false
 	rollback := func(releaseBound bool) {
-		rolledBack = true
 		rollbackRun(releaseBound)
 	}
 	// Balance the setup critical-section counter. The turn itself stays owned
-	// via currentTurnID until the pump finalizer calls clearPromptState. On a
-	// rollback no pump finalizer runs, so after the setup counter is released we
-	// must kick the input queue ourselves: an enqueue that raced the synthetic
-	// setup slot saw IsPrompting and did not schedule a retry, which would leave
-	// its row queued until an unrelated event (#2220 Major).
+	// via currentTurnID until the pump finalizer calls clearPromptState. Always
+	// kick the input queue after releasing setup: the pump finalizer can reach
+	// its own kick before this deferred release on an early source close and see
+	// IsPrompting busy; the extra kick while a turn is in flight is a no-op. On
+	// a rollback no pump finalizer runs, so this is the only wake for a row
+	// that raced the synthetic setup (#2220 Major).
 	defer func() {
 		finishSetup()
-		if rolledBack {
-			m.startNextQueuedInputPrompt(sess.ID)
-		}
+		m.startNextQueuedInputPrompt(sess.ID)
 	}()
 
 	// Fence the sink to the process that currently owns the session. The

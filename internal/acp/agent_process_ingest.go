@@ -19,8 +19,11 @@ func (a *activePromptState) failIngest(cause error) {
 }
 
 func (p *AgentProcess) forwardIngestEvents(ctx context.Context, active *activePromptState) {
-	defer close(active.events)
+	// Close the stream first and only then signal completion, so a waiter on
+	// forwardDone can rely on the returned channel already being closed and all
+	// buffered events still readable (#2220 review).
 	defer func() {
+		close(active.events)
 		if active.forwardDone != nil {
 			close(active.forwardDone)
 		}

@@ -58,13 +58,22 @@ var _ HostedMCPLauncher = (*resumeFakeHostedMCP)(nil)
 // resumeFakeStarter records the external-turn sink request and returns an
 // open event channel that the resume pump consumes until session shutdown.
 type resumeFakeStarter struct {
-	mu        sync.Mutex
-	begun     []resumeBeginCall
-	err       error
-	events    chan acp.AgentEvent
-	closeOnce sync.Once
-	onFinish  func()
-	finishCnt int
+	mu           sync.Mutex
+	begun        []resumeBeginCall
+	err          error
+	events       chan acp.AgentEvent
+	closeOnce    sync.Once
+	onFinish     func()
+	finishCnt    int
+	activeTurnID string
+}
+
+// ActivePromptTurnID implements activeTurnProbe so a test can simulate a live
+// ACP sink that will receive the answer via turn/steer.
+func (f *resumeFakeStarter) ActivePromptTurnID() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.activeTurnID
 }
 
 type resumeBeginCall struct {
@@ -240,6 +249,39 @@ func TestHandleAsyncClarifyResumeBusySlotCanceledAborts(t *testing.T) {
 	}
 }
 
+// TestHandleAsyncClarifyResumeSkipsLiveTurnSteer locks the codex-acp async
+// answer contract: when the session is still running, an accepted answer joins
+// the current turn through turn/steer and the existing sink routes its events.
+// Attachment must return immediately (so Accept is not withheld) and must not
+// bind or open a competing external sink (#2220 review Major).
+func TestHandleAsyncClarifyResumeSkipsLiveTurnSteer(t *testing.T) {
+	t.Parallel()
+
+	hosted := &resumeFakeHostedMCP{}
+	starter := &resumeFakeStarter{activeTurnID: "live-steer-turn"}
+	h := newHarness(t, WithHostedMCPLauncher(hosted))
+	sess := resumeTestSession(t, h)
+	t.Cleanup(func() {
+		starter.closeEvents()
+		drainCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = h.manager.WaitForPromptDrains(drainCtx)
+	})
+
+	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "answer"); err != nil {
+		t.Fatalf("handleAsyncClarifyResume() with a live turn error = %v, want nil", err)
+	}
+	if starter.beginCount() != 0 {
+		t.Fatalf("BeginExternalTurn calls = %d, want 0 for a live turn", starter.beginCount())
+	}
+	hosted.mu.Lock()
+	bindCount := len(hosted.binds)
+	hosted.mu.Unlock()
+	if bindCount != 0 {
+		t.Fatalf("BindRun calls = %d, want 0 for a live turn", bindCount)
+	}
+}
+
 // TestHandleAsyncClarifyResumeWaitsForSlowSlotTeardown locks the Major review
 // finding: a synchronous turn.end hook can hold CurrentTurnID past the old
 // one-second wait. Attachment must wait for clearPromptState (which closes
@@ -263,7 +305,8 @@ func TestHandleAsyncClarifyResumeWaitsForSlowSlotTeardown(t *testing.T) {
 	sess.finishPromptSetup()
 	t.Cleanup(func() { clearPromptState(sess, "occupy-turn") })
 
-	// Release the parked pump after the fake slot teardown completes.
+	// Release the parked pump after the fake slot teardown completes. This runs
+	// AFTER the worker-join cleanup below (cleanups are LIFO).
 	t.Cleanup(func() {
 		starter.closeEvents()
 		drainCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -273,9 +316,23 @@ func TestHandleAsyncClarifyResumeWaitsForSlowSlotTeardown(t *testing.T) {
 		}
 	})
 
+	attachCtx, cancelAttach := context.WithCancel(t.Context())
+	workerDone := make(chan struct{})
+	// Join the attachment worker on every exit path (including a t.Fatal while
+	// waiting on errCh) before closing the source and draining the pump.
+	t.Cleanup(func() {
+		cancelAttach()
+		select {
+		case <-workerDone:
+		case <-time.After(2 * time.Second):
+			t.Error("attachment worker did not exit after cancellation")
+		}
+	})
+
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "Sync now")
+		defer close(workerDone)
+		errCh <- h.manager.handleAsyncClarifyResume(attachCtx, sess.ID, starter, "Sync now")
 	}()
 
 	// Hold the slot longer than the removed one-second deadline to prove the
