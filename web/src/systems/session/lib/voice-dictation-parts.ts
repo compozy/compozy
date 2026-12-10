@@ -109,6 +109,21 @@ export function finalText(parts: readonly PartText[]): string {
   return joined;
 }
 
+/** Final text of each part in recording order; "" for a part with no text yet. */
+export function partTexts(parts: readonly PartText[]): string[] {
+  return parts.map(part => part.final ?? "");
+}
+
+/**
+ * Text of the parts that `shown` did not have yet, in recording order. A part that failed and
+ * was recovered later can sit before parts already in the draft, so a prefix check is not enough.
+ */
+export function unshownText(parts: readonly string[], shown: readonly string[]): string {
+  return finalText(
+    parts.map((text, index) => ({ final: (shown[index] ?? "") === "" ? text : "" }))
+  );
+}
+
 /** A fresh part on `recorder`, starting at `startedAtMs` of recorded time. */
 export function newPart(
   recorder: MediaRecorder,

@@ -11,9 +11,10 @@ export interface VoiceDictationOptions {
   /** Turns one recorded part into text: the configured endpoint or the on-device model. */
   transcribe: (recording: Blob, signal: AbortSignal) => Promise<string>;
   maxBytes: number;
-  onText: (text: string) => void;
+  /** `parts` is each part's final text in recording order ("" for a part without text). */
+  onText: (text: string, parts: readonly string[]) => void;
   /** Final text of the parts transcribed so far, reported while recording continues. */
-  onProgress?: (text: string) => void;
+  onProgress?: (text: string, parts: readonly string[]) => void;
   onError: (message: string) => void;
   /** Non-error state changes worth telling the operator about. */
   onNotice?: (message: string) => void;

@@ -367,7 +367,8 @@ export function SessionVoiceButton({ disabled = false }: { disabled?: boolean })
   if (voice.phase === "idle" && (!voice.enabled || disabled)) return null;
   const { step, model, error, accept, close } = voice.engine;
   return (
-    <>
+    // `contents` keeps the layout; the anchor tells this composer's shortcuts from another's.
+    <span ref={voice.anchorRef} className="contents">
       <SessionVoiceButtonView
         phase={voice.phase}
         elapsedMs={voice.elapsedMs}
@@ -390,6 +391,6 @@ export function SessionVoiceButton({ disabled = false }: { disabled?: boolean })
         }}
       />
       <VoiceModelDialog step={step} model={model} error={error} accept={accept} close={close} />
-    </>
+    </span>
   );
 }

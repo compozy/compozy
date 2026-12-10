@@ -119,10 +119,10 @@ export function useVoiceDictation({
   const partQueue = useCallback(() => {
     queueRef.current ??= new VoicePartQueue({
       transcribe: (recording, signal) => optionsRef.current.transcribe(recording, signal),
-      onProgress: shown => {
+      onProgress: (shown, parts) => {
         // Text only reaches the draft while the operator is still recording this dictation.
         const capturing = phaseRef.current === "recording" || phaseRef.current === "paused";
-        if (capturing && shown !== "") callbacksRef.current.onProgress?.(shown);
+        if (capturing && shown !== "") callbacksRef.current.onProgress?.(shown, parts);
       },
       onDone: result => finishRef.current(result),
     });
@@ -136,7 +136,7 @@ export function useVoiceDictation({
         held.result = result;
         return;
       }
-      const { text, error, failed } = result;
+      const { text, parts, error, failed } = result;
       if (failed > 0) {
         // Nothing is finished while audio is still untranscribed: the operator decides.
         setFailedParts(failed);
@@ -146,7 +146,7 @@ export function useVoiceDictation({
       }
       enterPhase("idle");
       resetDictationClock();
-      if (text !== "") callbacksRef.current.onText(text);
+      if (text !== "") callbacksRef.current.onText(text, parts);
       else callbacksRef.current.onError("No speech was recognized.");
     };
   });
@@ -455,10 +455,11 @@ export function useVoiceDictation({
   const keepTranscribed = useCallback(() => {
     if (phaseRef.current !== "failed") return;
     const text = partQueue().text();
+    const parts = partQueue().parts();
     partQueue().reset();
     enterPhase("idle");
     resetDictationClock();
-    if (text !== "") callbacksRef.current.onText(text);
+    if (text !== "") callbacksRef.current.onText(text, parts);
   }, [enterPhase, partQueue, resetDictationClock]);
 
   // Leaving the session mid-recording must free the microphone and drop the request.

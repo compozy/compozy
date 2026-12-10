@@ -59,6 +59,13 @@ export function useVoiceEngine(
 
   /** A dialog closed while loading means the operator moved on: dictation must not start by itself. */
   const waitingRef = useRef(false);
+  // Leaving the composer while the model loads must not start a recording nobody can see.
+  useEffect(
+    () => () => {
+      waitingRef.current = false;
+    },
+    []
+  );
   const loadEngine = useCallback(() => {
     waitingRef.current = true;
     prepareLocalEngine().then(

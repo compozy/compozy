@@ -1,8 +1,9 @@
 import { useAui } from "@assistant-ui/react";
-import { useCallback, useEffect, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useRef } from "react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { notifyUser } from "@/lib/user-feedback";
+import { unshownText } from "../lib/voice-dictation-parts";
 import { prepareLocalEngine } from "../lib/voice-local-engine";
 import { microphoneName } from "../lib/voice-microphone";
 import { useAudioLevel } from "./use-audio-level";
@@ -27,6 +28,8 @@ export interface SessionVoiceButtonState extends VoiceDictation {
   microphones: Microphones;
   /** How speech becomes text, and the setup dialog of the on-device model. */
   engine: VoiceEngine;
+  /** Attach to an element inside this composer, so its shortcuts ignore other composers. */
+  anchorRef: RefObject<HTMLElement | null>;
 }
 
 /** Typing targets keep plain letters; shortcuts without a modifier only apply outside them. */
@@ -35,10 +38,16 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName);
 }
 
-/** Dictation keys belong to the composer and the page, not to another field, dialog or menu. */
-function ownsShortcut(target: EventTarget | null): boolean {
+const COMPOSER_SELECTOR = '[data-slot="session-composer"]';
+
+/**
+ * Dictation keys belong to this composer and the page, not to another session's composer, nor to
+ * another field, dialog or menu. `anchor` sits inside the composer that owns the dictation.
+ */
+function ownsShortcut(target: EventTarget | null, anchor: HTMLElement | null): boolean {
   if (!(target instanceof HTMLElement)) return true;
-  if (target.closest('[data-slot="session-composer"]') !== null) return true;
+  const composer = target.closest(COMPOSER_SELECTOR);
+  if (composer !== null) return composer === anchor?.closest(COMPOSER_SELECTOR);
   if (target.closest('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null) return false;
   return !isTypingTarget(target);
 }
@@ -48,8 +57,8 @@ interface DictationDraft {
   base: string;
   /** What this dictation last wrote, or null before its first finished part. */
   written: string | null;
-  /** The dictated text already in the draft, so an edited draft does not get it twice. */
-  shown: string;
+  /** Each part's text as last shown in the draft, so an edited draft does not get it twice. */
+  shownParts: readonly string[];
 }
 
 /**
@@ -80,14 +89,14 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
   const dictation = useVoiceDictation({
     transcribe: engine.transcribe,
     maxBytes: engine.maxBytes,
-    onProgress: text => {
+    onProgress: (text, parts) => {
       const draft = draftRef.current;
       if (draft === null || !ownsDraft()) return;
       draft.written = appendToDraft(draft.base, text);
-      draft.shown = text;
+      draft.shownParts = parts;
       aui.composer.setText(draft.written);
     },
-    onText: text => {
+    onText: (text, parts) => {
       const draft = draftRef.current;
       const owned = ownsDraft();
       draftRef.current = null;
@@ -95,8 +104,8 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
         aui.composer.setText(appendToDraft(draft.base, text));
         return;
       }
-      const shown = draft?.shown ?? "";
-      const rest = shown !== "" && text.startsWith(shown) ? text.slice(shown.length).trim() : text;
+      // The operator edited the draft: add only the parts it does not show yet.
+      const rest = unshownText(parts, draft?.shownParts ?? []);
       if (rest !== "") aui.composer.setText(appendToDraft(readDraft(), rest));
     },
     onError: message => {
@@ -131,12 +140,19 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
     }
     // Loading starts with the recording, so the first part rarely waits for it.
     if (engineKind === "local") void prepareLocalEngine().catch(() => undefined);
-    draftRef.current = { base: readDraft(), written: null, shown: "" };
+    draftRef.current = { base: readDraft(), written: null, shownParts: [] };
     startDictation();
   }, [engineKind, engineReady, offerModel, readDraft, startDictation]);
   useEffect(() => {
     startRef.current = start;
   }, [start]);
+  // A model that finishes loading after the composer is gone must not open the microphone.
+  useEffect(
+    () => () => {
+      startRef.current = () => undefined;
+    },
+    []
+  );
 
   const cancel = useCallback(() => {
     const draft = draftRef.current;
@@ -155,31 +171,39 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
       action: {
         label: "Undo",
         onClick: () => {
-          if (!undoCancel()) return;
-          draftRef.current = draft;
+          // The draft comes back before the dictation does: a transcript that finished during the
+          // discard window is delivered by `undoCancel` and must see the draft it belongs to.
           // Put the dictated text back only if nobody touched the draft since the discard.
-          if (owned && readDraft() === draft.base) aui.composer.setText(shown);
+          const restoreText = owned && readDraft() === draft.base;
+          if (restoreText) aui.composer.setText(shown);
+          draftRef.current = draft;
+          if (undoCancel()) return;
+          draftRef.current = null;
+          if (restoreText) aui.composer.setText(draft.base);
         },
       },
     });
   }, [aui, cancelDictation, ownsDraft, phase, readDraft, undoCancel]);
 
+  const anchorRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (phase === "idle") return;
     const capturing = phase === "recording" || phase === "paused";
+    // Capture listeners on window: stopping immediate propagation also keeps a second open
+    // dictation from acting on the same page-wide key.
     const onKeyDown = (event: KeyboardEvent) => {
       const plain = !event.altKey && !event.ctrlKey && !event.metaKey;
-      if (!ownsShortcut(event.target)) return;
+      if (!ownsShortcut(event.target, anchorRef.current)) return;
       if (event.key === "Escape") {
         event.preventDefault();
-        event.stopPropagation();
+        event.stopImmediatePropagation();
         cancel();
         return;
       }
       if (!plain || event.isComposing) return;
       if (phase === "failed" && event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
-        event.stopPropagation();
+        event.stopImmediatePropagation();
         retry();
         return;
       }
@@ -187,13 +211,13 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
       if (event.key === "Enter" && !event.shiftKey) {
         // Enter finishes the dictation; sending stays a separate, deliberate Enter afterwards.
         event.preventDefault();
-        event.stopPropagation();
+        event.stopImmediatePropagation();
         stop();
         return;
       }
       if ((event.key === "p" || event.key === "P") && !isTypingTarget(event.target)) {
         event.preventDefault();
-        event.stopPropagation();
+        event.stopImmediatePropagation();
         if (phase === "recording") pause();
         else resume();
       }
@@ -212,5 +236,6 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
     microphone: microphoneName(dictation.stream),
     microphones,
     engine,
+    anchorRef,
   };
 }

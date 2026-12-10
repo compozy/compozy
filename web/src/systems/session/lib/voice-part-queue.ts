@@ -1,4 +1,4 @@
-import { finalText, type PartText, partWorthSending } from "./voice-dictation-parts";
+import { finalText, type PartText, partTexts, partWorthSending } from "./voice-dictation-parts";
 import type { Part } from "./voice-dictation-types";
 
 interface PartJob {
@@ -10,6 +10,8 @@ interface PartJob {
 export interface VoicePartQueueResult {
   /** Final text of the parts transcribed so far, in recording order. */
   text: string;
+  /** Each part's final text in recording order; "" for a part without text. */
+  parts: string[];
   /** The last failure of a part that is still untranscribed; null when every part was. */
   error: unknown;
   /** Parts whose audio is kept because transcription failed; `retry` sends them again. */
@@ -19,7 +21,7 @@ export interface VoicePartQueueResult {
 export interface VoicePartQueueHooks {
   transcribe: (recording: Blob, signal: AbortSignal) => Promise<string>;
   /** A part's final text arrived; `shown` is every final text so far, for the draft. */
-  onProgress: (shown: string) => void;
+  onProgress: (shown: string, parts: string[]) => void;
   onDone: (result: VoicePartQueueResult) => void;
 }
 
@@ -83,6 +85,11 @@ export class VoicePartQueue {
     return finalText(this.texts);
   }
 
+  /** Each part's final text so far, in recording order. */
+  parts(): string[] {
+    return partTexts(this.texts);
+  }
+
   /** Reports through `onDone` once every part was tried; failed parts get one more attempt. */
   finish(): void {
     this.finishing = true;
@@ -130,6 +137,7 @@ export class VoicePartQueue {
     const failed = this.failed.length;
     const result = {
       text: finalText(this.texts),
+      parts: partTexts(this.texts),
       error: failed > 0 ? this.lastError : null,
       failed,
     };
@@ -163,7 +171,7 @@ export class VoicePartQueue {
       } finally {
         if (this.abort === abort) this.abort = null;
       }
-      this.hooks.onProgress(finalText(this.texts));
+      this.hooks.onProgress(finalText(this.texts), partTexts(this.texts));
     }
     this.running = false;
     this.completeIfSettled();

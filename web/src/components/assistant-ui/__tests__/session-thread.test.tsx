@@ -361,6 +361,8 @@ function createFetchMock(options?: {
   voiceTranscripts?: string[];
   /** While it returns true, the speech-to-text endpoint answers 502. */
   voiceDown?: () => boolean;
+  /** Awaited before each transcription answer, so a test can hold one in flight. */
+  voiceGate?: () => Promise<void>;
 }) {
   let voiceRequests = 0;
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -379,6 +381,7 @@ function createFetchMock(options?: {
       if (options?.voiceDown?.() === true) {
         return jsonResponse({ error: "endpoint unavailable" }, { status: 502 });
       }
+      await options?.voiceGate?.();
       const sequence = options?.voiceTranscripts;
       if (sequence !== undefined) {
         const text = sequence[Math.min(voiceRequests, sequence.length - 1)] ?? "";
@@ -8682,6 +8685,29 @@ describe("SessionThread composer dictation", () => {
     expect(screen.queryByTestId("composer-voice-button")).not.toBeInTheDocument();
   });
 
+  it("Should leave Enter and Escape in another session's composer to that composer", async () => {
+    stubMicrophone();
+    vi.stubGlobal("fetch", createFetchMock({ voiceTranscript: "never inserted" }));
+    const user = userEvent.setup();
+    renderComposer({});
+    await screen.findByTestId("composer-input");
+    await user.click(await screen.findByTestId("composer-voice-button"));
+    await screen.findByTestId("composer-voice-recording");
+
+    // Another session window or side chat with its own composer, open next to this one.
+    const other = document.createElement("div");
+    other.setAttribute("data-slot", "session-composer");
+    const field = document.createElement("textarea");
+    other.append(field);
+    document.body.append(other);
+    field.focus();
+    await user.keyboard("{Enter}");
+    await user.keyboard("{Escape}");
+    other.remove();
+
+    expect(screen.getByTestId("composer-voice-recording")).toBeInTheDocument();
+  });
+
   it("Should leave Escape to an open dialog while recording", async () => {
     stubMicrophone();
     vi.stubGlobal("fetch", createFetchMock({ voiceTranscript: "never inserted" }));
@@ -8965,6 +8991,85 @@ describe("SessionThread composer dictation in parts", () => {
       expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um parte dois")
     );
     expect(transcriptionCalls(fetchMock)).toBe(2);
+  });
+
+  it("Should not repeat dictated text when Undo brings back a transcript that finished meanwhile", async () => {
+    const info = vi.spyOn(toast, "info").mockReturnValue("toast");
+    let gate: Promise<void> = Promise.resolve();
+    let open = () => {};
+    const fetchMock = createFetchMock({
+      voiceTranscripts: ["parte um", "parte dois"],
+      voiceGate: () => gate,
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    renderComposer({});
+    await screen.findByTestId("composer-input");
+    act(() => requireComposerAui().composer.setText("Por favor,"));
+    await user.click(await screen.findByTestId("composer-voice-button"));
+    await screen.findByTestId("composer-voice-recording");
+    speakFor(29_000);
+    await waitFor(() =>
+      expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um")
+    );
+    act(() => requireComposerAui().composer.setText("Por favor, parte um editada"));
+
+    // The last part is in flight when the operator discards, and lands during the Undo window.
+    gate = new Promise(resolve => {
+      open = () => resolve();
+    });
+    speakFor(3_000);
+    await user.click(screen.getByTestId("composer-voice-done"));
+    await user.keyboard("{Escape}");
+    expect(await screen.findByTestId("composer-voice-button")).toBeInTheDocument();
+    await act(async () => {
+      open();
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um editada");
+
+    const [, options] = info.mock.calls.at(-1) ?? [];
+    act(() => (options as { action: { onClick: () => void } }).action.onClick());
+    await waitFor(() =>
+      expect(requireComposerAui().composer.getState().text).toBe(
+        "Por favor, parte um editada parte dois"
+      )
+    );
+  });
+
+  it("Should add a recovered earlier part without repeating a later one already shown", async () => {
+    // Requests 1, 2 and 4 fail: part one fails twice, part two succeeds, part one's retry after
+    // it fails again, and part one only comes back when the dictation is finished.
+    let requests = 0;
+    const fetchMock = createFetchMock({
+      voiceTranscripts: ["parte dois", "parte um"],
+      voiceDown: () => {
+        requests += 1;
+        return requests === 1 || requests === 2 || requests === 4;
+      },
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    renderComposer({});
+    await screen.findByTestId("composer-input");
+    act(() => requireComposerAui().composer.setText("Por favor,"));
+    await user.click(await screen.findByTestId("composer-voice-button"));
+    await screen.findByTestId("composer-voice-recording");
+
+    speakFor(29_000);
+    await waitFor(() => expect(transcriptionCalls(fetchMock)).toBe(2));
+    speakFor(29_000);
+    await waitFor(() => expect(transcriptionCalls(fetchMock)).toBe(4));
+    expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte dois");
+    act(() => requireComposerAui().composer.setText("Por favor, parte dois editada"));
+
+    speakFor(500);
+    await user.click(screen.getByTestId("composer-voice-done"));
+    await waitFor(() =>
+      expect(requireComposerAui().composer.getState().text).toBe(
+        "Por favor, parte dois editada parte um"
+      )
+    );
   });
 
   it("Should keep an edit made mid-recording and append the rest after it", async () => {

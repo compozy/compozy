@@ -155,4 +155,22 @@ describe("useVoiceEngine", () => {
     await act(async () => finishLoading());
     expect(onLoaded).not.toHaveBeenCalled();
   });
+
+  it("Should not start dictation when the composer unmounted while the model loaded", async () => {
+    let finishLoading = () => {};
+    engine.prepare.mockReturnValue(
+      new Promise<undefined>(resolve => {
+        finishLoading = () => resolve(undefined);
+      })
+    );
+    stubDaemon({ endpoint: false, model: { ...absent, state: "ready" }, downloads: 0 });
+    const { result, onLoaded, unmount } = renderEngine();
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    act(() => result.current.offer());
+    act(() => result.current.accept());
+    expect(result.current.step).toBe("loading");
+    unmount();
+    await act(async () => finishLoading());
+    expect(onLoaded).not.toHaveBeenCalled();
+  });
 });

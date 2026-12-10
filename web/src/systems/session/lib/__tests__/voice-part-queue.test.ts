@@ -15,6 +15,7 @@ import {
   newPart,
   partWorthSending,
   shouldCutPart,
+  unshownText,
 } from "../voice-dictation-parts";
 import { VoicePartQueue, type VoicePartQueueResult } from "../voice-part-queue";
 
@@ -56,6 +57,13 @@ describe("voice dictation parts", () => {
   it("Should join only the final transcripts that arrived, in recording order", () => {
     const parts = [{ final: "primeira parte." }, { final: "" }, { final: null }, { final: "fim" }];
     expect(finalText(parts)).toBe("primeira parte. fim");
+  });
+
+  it("Should add a recovered earlier part without repeating a later one already in the draft", () => {
+    // Part one failed, part two reached the draft, then part one recovered at finish.
+    expect(unshownText(["primeira", "segunda"], ["", "segunda"])).toBe("primeira");
+    expect(unshownText(["primeira", "segunda", "terceira"], ["primeira"])).toBe("segunda terceira");
+    expect(unshownText(["primeira"], ["primeira"])).toBe("");
   });
 });
 
@@ -112,14 +120,19 @@ describe("VoicePartQueue", () => {
     expect(done).not.toHaveBeenCalled();
     pending[1]!.resolve("dois");
     await flush();
-    expect(done).toHaveBeenCalledWith({ text: "um dois", error: null, failed: 0 });
+    expect(done).toHaveBeenCalledWith({
+      text: "um dois",
+      parts: ["um", "dois"],
+      error: null,
+      failed: 0,
+    });
   });
 
   it("Should finish at once when nothing is left to transcribe", () => {
     const { queue, done } = queueWith(async () => "never");
     queue.skip(queue.open());
     queue.finish();
-    expect(done).toHaveBeenCalledWith({ text: "", error: null, failed: 0 });
+    expect(done).toHaveBeenCalledWith({ text: "", parts: [""], error: null, failed: 0 });
   });
 
   it("Should keep a part that failed twice and transcribe it on retry", async () => {
@@ -141,7 +154,7 @@ describe("VoicePartQueue", () => {
     queue.add(queue.open(), new Blob(["bad"]));
     queue.add(queue.open(), new Blob(["good"]));
     queue.finish();
-    expect(await finished).toEqual({ text: "boa", error: failure, failed: 1 });
+    expect(await finished).toEqual({ text: "boa", parts: ["", "boa"], error: failure, failed: 1 });
     expect(calls).toBe(3);
     expect(queue.text()).toBe("boa");
   });
@@ -177,7 +190,12 @@ describe("VoicePartQueue", () => {
     });
     queue.retry();
     await wait;
-    expect(results[1]).toEqual({ text: "first second", error: null, failed: 0 });
+    expect(results[1]).toEqual({
+      text: "first second",
+      parts: ["first", "second"],
+      error: null,
+      failed: 0,
+    });
   });
 
   it("Should try a kept part again once the endpoint answers another part", async () => {
@@ -217,7 +235,7 @@ describe("VoicePartQueue", () => {
     await flush();
     queue.finish();
     expect(progress).toEqual([]);
-    expect(done).toHaveBeenCalledWith({ text: "", error: null, failed: 0 });
+    expect(done).toHaveBeenCalledWith({ text: "", parts: [], error: null, failed: 0 });
   });
 
   it("Should wait for a part still being cut before reporting the finished dictation", async () => {
@@ -232,7 +250,12 @@ describe("VoicePartQueue", () => {
     queue.add(second, new Blob(["dois"]));
     await flush();
     await flush();
-    expect(done).toHaveBeenCalledWith({ text: "um dois", error: null, failed: 0 });
+    expect(done).toHaveBeenCalledWith({
+      text: "um dois",
+      parts: ["um", "dois"],
+      error: null,
+      failed: 0,
+    });
   });
 
   it("Should ignore a part that arrives from a dictation that was reset", async () => {
