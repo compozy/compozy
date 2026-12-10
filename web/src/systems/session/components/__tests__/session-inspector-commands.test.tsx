@@ -199,6 +199,7 @@ describe("SessionInspector commands", () => {
         expected_catalog_revision: "rev-0123456789abcdef",
         allow_unadvertised: true,
       },
+      callIndex: 1,
       method: "POST",
       path: `/api/workspaces/ws_alpha/sessions/${session.id}/commands/deploy/invoke`,
     });
