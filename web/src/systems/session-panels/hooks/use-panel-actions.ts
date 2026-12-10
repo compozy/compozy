@@ -3,9 +3,9 @@ import { useState } from "react";
 import { invokeSessionPanelAction, type PanelScope } from "../adapters/session-panels-api";
 import {
   actionIsRunning,
-  newIdempotencyKey,
+  nextPanelActionRequest,
   panelActionFailure,
-  panelActionRequest,
+  panelActionOutcomeUnknown,
 } from "../lib/panel-actions";
 import { createPanelActionStore, type PanelActionStore } from "../stores/panel-action-store";
 import type { PanelAction, PanelActionRequest, PanelActionResponse } from "../types";
@@ -43,23 +43,22 @@ export async function runPanelAction(
     store.trigger.confirmRequested({ action, fields: options.fields, revision });
     return false;
   }
+  const request = nextPanelActionRequest(store.getSnapshot().context.unknownOutcome[action.id], {
+    revision,
+    actionId: action.id,
+    fields: options.fields,
+    confirmed: Boolean(options.confirmed),
+  });
   store.trigger.started({ actionId: action.id });
   try {
-    const response = await deps.invoke(
-      panelActionRequest({
-        revision,
-        actionId: action.id,
-        fields: options.fields,
-        confirmed: Boolean(options.confirmed),
-        idempotencyKey: newIdempotencyKey(),
-      })
-    );
+    const response = await deps.invoke(request);
     store.trigger.succeeded({ actionId: action.id });
     options.onResult?.(response.result);
     return true;
   } catch (error) {
     const failure = panelActionFailure(error);
-    store.trigger.failed({ actionId: action.id, failure });
+    const unknownOutcome = panelActionOutcomeUnknown(error) ? request : undefined;
+    store.trigger.failed({ actionId: action.id, failure, unknownOutcome });
     if (failure.kind === "stale") deps.onStale();
     return false;
   }

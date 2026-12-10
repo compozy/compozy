@@ -17,7 +17,10 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
+import { useSessionWindowPanels } from "@/systems/os/apps/session/hooks/use-session-window-panels";
+import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 
 import {
   extensionAssetUrl,
@@ -447,7 +450,36 @@ function HostProbe() {
   );
 }
 
+function WindowPanelsProbe() {
+  const host = useSessionWindowPanels({
+    session: { ...primarySessionFixture, id: "sess-work", profile_name: "work" },
+    workspaceId: "ws-alpha",
+    computerId: LOCAL_COMPUTER_ID,
+  });
+  return <span data-testid="panel-count">{host.panels.length}</span>;
+}
+
 describe("panel list [UT-044]", () => {
+  it("Should scope a session window's panels and assets to the session's profile", async () => {
+    const list = vi.mocked(listSessionPanels);
+    list.mockResolvedValueOnce({ panels: [FIXTURE_PANEL] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <UIProvider>
+        <QueryClientProvider client={client}>
+          <WindowPanelsProbe />
+        </QueryClientProvider>
+      </UIProvider>
+    );
+
+    expect(await screen.findByTestId("panel-count")).toHaveTextContent("1");
+    const scope = list.mock.calls.at(-1)?.[0];
+    expect(scope).toEqual({ workspaceId: "ws-alpha", sessionId: "sess-work", profile: "work" });
+    expect(extensionAssetUrl(scope!, "release-checks", "cap-2.png")).toBe(
+      "/api/workspaces/ws-alpha/extensions/release-checks/assets/cap-2.png?profile=work"
+    );
+  });
+
   it("Should remove the toggle and close the panel when its extension is disabled", async () => {
     const list = vi.mocked(listSessionPanels);
     list.mockResolvedValueOnce({ panels: [FIXTURE_PANEL] });

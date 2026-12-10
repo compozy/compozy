@@ -52,7 +52,8 @@ func (s *Service) acceptBoundPanelFrameLocked(session *viewSession, frame ViewFr
 		return nil
 	}
 	now := s.now()
-	if now.Sub(session.lastPanelFrame) < time.Second/10 && !session.lastPanelFrame.IsZero() {
+	if !resyncRecoveryFrame(session, frame) && !session.lastPanelFrame.IsZero() &&
+		now.Sub(session.lastPanelFrame) < time.Second/10 {
 		return viewValidationError("frame", "panel exceeds 10 frames per second")
 	}
 	if frame.Patch != nil && frame.Patch.To != frame.Revision {
@@ -69,6 +70,15 @@ func (s *Service) acceptBoundPanelFrameLocked(session *viewSession, frame ViewFr
 	session.panelPreviousRevision, session.panelRevision = session.panelRevision, revision
 	session.lastPanelFrame = now
 	return nil
+}
+
+// resyncRecoveryFrame reports the full tree that answers a pending resync. The client asked for
+// it, so the frame rate limit does not apply: a rejected recovery frame leaves the client on a
+// stale tree, and the session then refuses every later patch until a full tree arrives.
+// acceptViewFrameLocked clears the pending resync, so one resync admits one such frame.
+func resyncRecoveryFrame(session *viewSession, frame ViewFrame) bool {
+	return session.resyncGeneration != 0 && frame.Payload != nil &&
+		frame.Generation >= session.resyncGeneration
 }
 
 func panelViewPayload(frame ViewFrame) error {

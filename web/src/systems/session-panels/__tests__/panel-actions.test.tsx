@@ -1,7 +1,8 @@
 // Suite: panel actions (ADR-007, US-030, UT-048)
 // Invariant: an action request names the binding by the drawn revision and action id and never
 // carries the bound input; a confirmed action runs only after the host dialog; one action runs
-// at most once at a time; a denial, a stale binding and a tool error each show at the action.
+// at most once at a time; a denial, a stale binding and a tool error each show at the action; a
+// retry after an unknown outcome resends the first request and key, and a new try gets a new key.
 // Boundary IN: runPanelAction, action store, PanelActionButton; the daemon call is a fake at the
 // adapter boundary.
 // Boundary OUT: transport (panel session suite), the action tool itself (daemon suites).
@@ -140,6 +141,42 @@ describe("panel actions [UT-048]", () => {
       PANEL_ACTION_STALE_MESSAGE
     );
     expect(PANEL_ACTION_STALE_MESSAGE).toBe("This changed. Try again.");
+  });
+
+  it("Should resend the first request and key after an unknown outcome", async () => {
+    const invoke = vi
+      .fn<Invoke>()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValue(RESULT);
+    const actionDeps = deps(invoke);
+
+    await runPanelAction(actionDeps, RERUN_ACTION, { fields: { note: "again" } });
+    actionDeps.revision = () => "r8";
+    await runPanelAction(actionDeps, RERUN_ACTION, { fields: { note: "again" } });
+    await runPanelAction(actionDeps, RERUN_ACTION, { fields: { note: "again" } });
+
+    const [lost, retry, next] = invoke.mock.calls.map(call => call[0]);
+    expect(retry).toEqual(lost);
+    expect(lost).toMatchObject({ revision: "r7" });
+    expect(next).toMatchObject({ revision: "r8" });
+    expect(next?.idempotency_key).not.toBe(lost?.idempotency_key);
+  });
+
+  it("Should use a new key for a new try after a daemon error or with other fields", async () => {
+    const invoke = vi
+      .fn<Invoke>()
+      .mockRejectedValueOnce(new SessionPanelApiError("Refused.", 502, "tool_failed"))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValue(RESULT);
+    const actionDeps = deps(invoke);
+
+    await runPanelAction(actionDeps, RERUN_ACTION, { fields: { note: "one" } });
+    await runPanelAction(actionDeps, RERUN_ACTION, { fields: { note: "one" } });
+    await runPanelAction(actionDeps, RERUN_ACTION, { fields: { note: "two" } });
+
+    const keys = invoke.mock.calls.map(call => call[0].idempotency_key);
+    expect(new Set(keys).size).toBe(3);
+    expect(invoke.mock.calls[2]?.[0]).toMatchObject({ fields: { note: "two" } });
   });
 
   it("Should show a tool error at the action and allow another try", async () => {

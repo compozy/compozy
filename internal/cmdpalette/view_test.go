@@ -10,6 +10,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 )
 
 func TestViewPayloadValidation(t *testing.T) {
@@ -482,6 +484,10 @@ func TestViewProgramSessions(t *testing.T) {
 		t.Parallel()
 		testViewSessionVisibility(t)
 	})
+	t.Run("Should deliver the full tree that answers a panel resync inside the frame limit", func(t *testing.T) {
+		t.Parallel()
+		testPanelViewResyncFrameLimit(t)
+	})
 
 	t.Run("Should emit the correlated programmable-view lifecycle [IT-033]", func(t *testing.T) {
 		t.Parallel()
@@ -932,6 +938,65 @@ func testViewSessionResync(t *testing.T) {
 	}
 }
 
+func testPanelViewResyncFrameLimit(t *testing.T) {
+	t.Helper()
+	now := time.Unix(1000, 0)
+	program := &panelViewProgramStub{viewProgramProviderStub: newViewProgramProviderStub()}
+	service := testProgramViewService(
+		t, testProgramViewClients("client-a"), program, WithClock(func() time.Time { return now }),
+	)
+	opened, err := service.OpenSession(t.Context(), ViewSessionOpenRequest{
+		ProfileLens: testProfileLens, Workspace: "workspace-a", Client: "client-a", AttachmentToken: "token-a",
+		View: "swarm", Capabilities: []string{ViewCapabilityResync},
+		Panel: &BoundPanelView{
+			Extension: "notes",
+			Session:   extensionprotocol.PanelSessionContext{ID: "sess-panel"},
+			Accept: func(previous *extensionprotocol.Panel, frame ViewFrame) (*extensionprotocol.Panel, error) {
+				if frame.Payload != nil {
+					return frame.Payload.Panel, nil
+				}
+				return previous, nil
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := SessionToken{ViewSession: opened.Token.ViewSession, AttachmentToken: "token-a"}
+	t.Cleanup(func() {
+		if err := service.CloseSession(context.WithoutCancel(t.Context()), client, "test_complete"); err != nil {
+			t.Errorf("close view session: %v", err)
+		}
+	})
+	_, frames, cancel, err := service.SubscribeSessionFrames(t.Context(), opened.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cancel()
+	extension := SessionToken{ViewSession: client.ViewSession, Extension: "notes"}
+
+	// The clock stands still, so every frame after the open frame is inside the 100 ms window.
+	unsolicited := testPanelViewFrame(client.ViewSession, "vr_2", 0, 0)
+	requireViewValidationPath(t, service.PublishFrame(t.Context(), extension, unsolicited), "frame")
+
+	event := ViewEvent{Handler: ViewEventResync, Revision: opened.FirstFrame.Revision, Seq: 1}
+	if err := service.AdmitEvent(t.Context(), client, event); err != nil {
+		t.Fatalf("admit resync: %v", err)
+	}
+	call := <-program.events
+	recovery := testPanelViewFrame(client.ViewSession, "vr_3", call.event.Generation, call.event.Seq)
+	if err := service.PublishFrame(t.Context(), extension, recovery); err != nil {
+		t.Fatalf("publish resync recovery frame inside the frame limit: %v", err)
+	}
+	if frame := readTransportTestFrame(t, frames); frame.Payload == nil || frame.Payload.Panel == nil {
+		t.Fatalf("subscriber received %+v, want the full recovery tree", frame)
+	}
+
+	// One resync admits one recovery frame; the limit applies again after it.
+	next := testPanelViewFrame(client.ViewSession, "vr_4", call.event.Generation, call.event.Seq)
+	requireViewValidationPath(t, service.PublishFrame(t.Context(), extension, next), "frame")
+}
+
 func testViewSessionCollection(t *testing.T) {
 	t.Helper()
 	program := newViewProgramProviderStub()
@@ -1234,6 +1299,29 @@ func (s *viewProgramProviderStub) closeCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.closes)
+}
+
+// panelViewProgramStub opens a program panel with a full panel tree.
+type panelViewProgramStub struct {
+	*viewProgramProviderStub
+}
+
+func (s *panelViewProgramStub) OpenProgram(
+	_ context.Context,
+	_ string,
+	request ViewOpenRequest,
+) (ViewFrame, uint64, error) {
+	return testPanelViewFrame(request.ViewSession, "vr_1", 0, 0), s.generation, nil
+}
+
+func testPanelViewFrame(sessionID, revision string, generation uint64, reply int64) ViewFrame {
+	tree := &extensionprotocol.Panel{
+		Blocks: []extensionprotocol.PanelBlock{{Type: "header", ID: "header", Title: "Swarm"}},
+	}
+	return ViewFrame{
+		ViewSession: sessionID, Revision: revision, Generation: generation, InReplyTo: reply,
+		Payload: &ViewPayload{View: ViewContractVersion, Panel: tree},
+	}
 }
 
 func viewProgramFrame(sessionID, revision string, generation uint64, reply int64) ViewFrame {
