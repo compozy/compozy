@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -598,7 +599,8 @@ func TestSessionMoveNotice(t *testing.T) {
 	t.Run("Should describe the new environment and monitor outcomes", func(t *testing.T) {
 		t.Parallel()
 		var recreated atomic.Int64
-		service := &MoveService{env: MoveEnvironment{
+		// Every MoveService has a manager. Its logger records why a monitor was not recreated.
+		service := &MoveService{manager: &Manager{logger: slog.New(slog.DiscardHandler)}, env: MoveEnvironment{
 			RecreatePRMonitor: func(_ context.Context, session, move string, watch MoveMonitor) error {
 				if session != "target-session" || move != moveTestID || watch.Repository != "acme/project" ||
 					watch.Number != 123 {
