@@ -73,10 +73,12 @@ type scenarioManifest struct {
 }
 
 type computerTarget struct {
-	ID        remoteproto.ComputerID `json:"id,omitempty"`
-	Name      string                 `json:"name"`
-	Socket    string                 `json:"socket"`
-	Container string                 `json:"container,omitempty"`
+	ID          remoteproto.ComputerID `json:"id,omitempty"`
+	Name        string                 `json:"name"`
+	Socket      string                 `json:"socket"`
+	Container   string                 `json:"container,omitempty"`
+	WorkspaceID string                 `json:"workspace_id,omitempty"`
+	Project     string                 `json:"project,omitempty"`
 }
 
 func prepareScenario(f *fixture, repo, name string) scenarioManifest {
@@ -84,7 +86,7 @@ func prepareScenario(f *fixture, repo, name string) scenarioManifest {
 	if name != sshAdd && name != accountAdd && name != revokeDevice && name != remoteSession &&
 		name != browserPurchase && name != hostedPurchase && name != hostedBrowser && name != freeUpgrade &&
 		name != signInFirstRun && name != signInSignOut && name != remoteLinkSignedOut && name != accountDeletePro && name != gatewayUpgrade &&
-		name != sessionMove {
+		name != sessionMove && name != remoteDemo {
 		f.Fatalf("unknown remotetest scenario %q", name)
 	}
 	const pgEnv = "COMPOZY_CLOUD_TEST_POSTGRES"
@@ -127,6 +129,9 @@ func prepareScenario(f *fixture, repo, name string) scenarioManifest {
 	}
 	if name == accountDeletePro {
 		return prepareAccountDeletePro(f, db)
+	}
+	if name == remoteDemo {
+		return prepareRemoteDemo(f, db)
 	}
 	if name == sessionMove {
 		return prepareSessionMove(f, db)
@@ -344,16 +349,21 @@ func prepareAccountHost(f *fixture, db *remotetest.Database, cloudURL, mock stri
 
 func configureLocalAgent(f *fixture, host daemonInstance, mock string) {
 	f.Helper()
+	configureLabAgents(f, host, mock, remotetest.SSHAgent)
+}
+
+func configureLabAgents(f *fixture, host daemonInstance, mock string, agents ...string) {
+	f.Helper()
 	paths, err := config.ResolveHomePathsFrom(host.Home)
 	if err != nil {
 		f.Fatal(err)
 	}
-	registered, err := acpmock.Register(
-		paths,
-		acpmock.RegisterOptions{FixturePath: mock, FixtureAgent: remotetest.SSHAgent},
-	)
-	if err != nil {
-		f.Fatal(err)
+	var registered acpmock.Registration
+	for _, name := range agents {
+		registered, err = acpmock.Register(paths, acpmock.RegisterOptions{FixturePath: mock, FixtureAgent: name})
+		if err != nil {
+			f.Fatal(err)
+		}
 	}
 	provider := acpmock.ProviderConfig(registered.DriverPath)
 	path := filepath.Join(host.Home, "config.toml")

@@ -51,3 +51,7 @@ overlaps: RT-sessions-by-computer-states; ET-web-sessions-by-computer-list; ET-w
 Walk the Sessions view with E2E-003. Walk the terminal and provider views with E2E-004.
 The controller's protocol 1 floor includes the session catalog filters and the five board counts.
 Walk incompatible protocol ranges in `RT-sessions-by-computer-states`.
+
+For a repeatable three-computer walkthrough, use the [Remote Computers seed](../../../scripts/demo-seed/README.md#record-remote-computers).
+Verify that Build Station and QA Station have separate session lists under one controller.
+Move the canary session with its uncommitted policy change. Confirm that the destination retains the change and conversation.

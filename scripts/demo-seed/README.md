@@ -81,3 +81,42 @@ For a new run, create a Checkout Engineer session in `checkout-web` while live m
 ```
 
 Both outcomes record a decision in the demo workspace. The fixture uses synthetic payment evidence and has no connection to a payment processor.
+
+## Record Remote Computers
+
+Start the lab from a macOS or Linux checkout with Go and Docker.
+
+```sh
+./scripts/demo-seed/remote-computers.sh
+```
+
+The launcher creates a private Docker network with Postgres, a local Cloud service and three independent Linux daemons.
+The account, Pro subscription, workload and agent replies are demo data.
+The computers use direct connections on the private network. Each computer has its own workspace, account credentials and session history.
+The launcher exposes only the controller Web UI on a random localhost port.
+
+The Status panel shows the harness version, `0.8.0`. The Web UI uses the assets pinned for this checkout.
+
+The runner prints a JSON manifest when the fleet is ready. Keep the launcher running during the recording.
+
+1. Open `controller.web_url` from the manifest. Select **Settings → Computers**.
+2. Inspect **Build Station** and **QA Station**. Open **Routes** to see each direct connection.
+3. Open **Sessions**. Select **Together**. The build session monitors a package receipt, and QA requests approval to record a mobile recovery receipt.
+4. Open **Storefront 2.14 · canary handoff** on **Northstar Studio**. Inspect the release conversation and the change to `canary-policy.json`.
+5. Select **Move → Continue on another computer…**. Choose **Build Station** and continue after the preflight.
+6. Open the destination copy. Compare the conversation and the 5% traffic setting with the source.
+7. Inspect the source copy and its link to the destination. Use the destination for subsequent prompts.
+8. Press Ctrl-C in the launcher to stop the fleet and remove its temporary data.
+
+The QA approval expires after five minutes. To request it again, open the QA replay session and send this prompt.
+
+```text
+Record the mobile recovery replay receipt in the release matrix.
+```
+
+The manifest includes the destination project, source worktree, session ID, peer workspace IDs and sockets.
+Use `runtime_container` and `controller.home` from the manifest for direct CLI access.
+
+```sh
+docker exec -e COMPOZY_HOME="<controller.home>" "<runtime_container>" /demo/bin/compozy computer list
+```

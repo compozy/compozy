@@ -212,11 +212,19 @@ func awaitComputerConnected(f *fixture, d daemonInstance, id remoteproto.Compute
 // daemons accept this origin only with the integration-only loopback option.
 func startMoveOrigin(f *fixture) string {
 	f.Helper()
+	return startMoveOriginWithFiles(f, nil)
+}
+
+func startMoveOriginWithFiles(f *fixture, files map[string]string) string {
+	f.Helper()
 	root := f.TempDir()
 	seed := filepath.Join(root, "seed")
 	runMoveFixtureGit(f, root, "init", "-q", "-b", "main", seed)
 	writeFile(f, filepath.Join(seed, "README.md"), "# Storefront\n")
 	writeFile(f, filepath.Join(seed, ".gitignore"), ".env\n")
+	for name, body := range files {
+		writeFile(f, filepath.Join(seed, name), body)
+	}
 	runMoveFixtureGit(f, seed, "add", ".")
 	runMoveFixtureGit(f, seed, "commit", "-q", "-m", "Seed storefront")
 	origin := filepath.Join(root, "fixtures", "origin.git")
