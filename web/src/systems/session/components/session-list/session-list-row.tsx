@@ -1,4 +1,5 @@
 import { useSessionEntryPreload } from "../../hooks/use-session-entry-preload";
+import { useSessionRowModelView } from "../../hooks/use-session-row-model-view";
 import { useSessionRowRuntimeLabel } from "../../hooks/use-session-row-runtime-label";
 import { use } from "react";
 
@@ -31,6 +32,7 @@ export function SessionListRow(props: SessionListRowProps) {
   const look = use(SessionListLookContext);
   const session = withSessionComputer(row, computerId ?? sessionComputerOf(row));
   const runtime = useSessionRowRuntimeLabel(session);
+  const modelView = useSessionRowModelView(session, runtime, props.descendantsEscalation);
   const preloadHandlers = useSessionEntryPreload(session, !current && !selection?.mode);
   const rowKey = sessionRowKey({
     computerId: computerId ?? sessionComputerOf(session),
@@ -45,6 +47,7 @@ export function SessionListRow(props: SessionListRowProps) {
       archiveShelf={props.archiveShelf ?? look.archive}
       contextRow={props.contextRow ?? isSessionListContextRow(row, look)}
       session={session}
+      modelView={modelView}
       preloadHandlers={preloadHandlers}
       rowActions={
         <span className="flex items-center">

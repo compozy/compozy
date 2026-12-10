@@ -29,11 +29,79 @@ export { Timeline, type TimelineProps } from "../components/custom/timeline";
 export { TimelineEvent, type TimelineEventProps } from "../components/custom/timeline-event";
 export {
   LaneChart,
+  type LaneChartArc,
+  type LaneChartArcKind,
   type LaneChartLane,
   type LaneChartLegendItem,
   type LaneChartMark,
   type LaneChartMarkTone,
+  type LaneChartMilestone,
   type LaneChartProps,
   type LaneChartSpan,
   type LaneChartSpanTone,
 } from "../components/custom/lane-chart";
+export { NumberTicker, type NumberTickerProps } from "../components/custom/number-ticker";
+export {
+  TickMeter,
+  type TickMeterProps,
+  type TickMeterSegment,
+  type TickMeterTone,
+} from "../components/custom/tick-meter";
+export {
+  StageTrack,
+  type StageTrackLoop,
+  type StageTrackProps,
+  type StageTrackStage,
+  type StageTrackStatus,
+} from "../components/custom/stage-track";
+export {
+  CriticalPath,
+  type CriticalPathLane,
+  type CriticalPathProps,
+  type CriticalPathSpan,
+  type CriticalPathSpanStatus,
+} from "../components/custom/critical-path";
+export {
+  DagNodeCard,
+  type DagNodeCardProps,
+  type DagNodeStatus,
+} from "../components/custom/dag-node-card";
+export {
+  BranchGraph,
+  type BranchCommitStatus,
+  type BranchGraphCommit,
+  type BranchGraphProps,
+} from "../components/custom/branch-graph";
+export {
+  ConflictMatrix,
+  type ConflictMatrixColumn,
+  type ConflictMatrixEdit,
+  type ConflictMatrixFile,
+  type ConflictMatrixProps,
+} from "../components/custom/conflict-matrix";
+export {
+  FindingsPanel,
+  type FindingDisposition,
+  type FindingRecord,
+  type FindingsActor,
+  type FindingsPanelProps,
+  type FindingSeverity,
+} from "../components/custom/findings-panel";
+export {
+  RunTransit,
+  type RunTransitEnd,
+  type RunTransitProps,
+  type RunTransitStatus,
+} from "../components/custom/run-transit";
+export {
+  ActivityLog,
+  type ActivityLogEntry,
+  type ActivityLogProps,
+  type ActivityLogStatus,
+} from "../components/custom/activity-log";
+export {
+  ChecksTrack,
+  type ChecksTrackProps,
+  type CheckTrackItem,
+  type CheckTrackStatus,
+} from "../components/custom/checks-track";

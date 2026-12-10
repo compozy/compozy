@@ -13,6 +13,12 @@ import {
   type LaneAxisTick,
 } from "./lane-chart-axis";
 import {
+  LaneChartArcsOverlay,
+  type LaneChartArc,
+  type LaneChartArcKind,
+  type LaneChartMilestone,
+} from "./lane-chart-arcs";
+import {
   LaneChartLaneRow,
   type LaneChartInspection,
   type LaneChartLane,
@@ -21,6 +27,7 @@ import {
   type LaneChartSpanTone,
 } from "./lane-chart-lane";
 
+export type { LaneChartArc, LaneChartArcKind, LaneChartMilestone } from "./lane-chart-arcs";
 export type {
   LaneChartLane,
   LaneChartMark,
@@ -38,6 +45,10 @@ export interface LaneChartProps {
   lanes: readonly LaneChartLane[];
   spans: readonly LaneChartSpan[];
   marks?: readonly LaneChartMark[];
+  /** Optional cross-lane handoff and send-back connector arcs. */
+  arcs?: readonly LaneChartArc[];
+  /** Optional diamond milestone markers (for example squash commits). */
+  milestones?: readonly LaneChartMilestone[];
   /** ISO 8601 bounds of the axis. */
   range: { from: string; to: string };
   /** Playhead position as a fraction of the range (0 to 1). Spans and marks after it are hidden. */
@@ -52,18 +63,20 @@ export interface LaneChartProps {
   scrubberTrailing?: ReactNode;
   /** Left cell of the axis row, such as a count. */
   axisCaption?: ReactNode;
+  /** Optional initial inspected span ID (opens its detail strip on mount). */
+  defaultInspectedSpanId?: string | null;
   /** Tone swatches under the lanes. */
   legend?: readonly LaneChartLegendItem[];
   className?: string;
 }
 
 const LEGEND_SWATCH_CLASS: Record<LaneChartSpanTone, string> = {
-  done: "border-line bg-surface-2",
-  running: "border-line-strong bg-viz-bar",
+  done: "border-line-strong bg-surface-2",
+  running: "border-fg-2 bg-viz-bar",
   waiting:
     "border-dashed border-line-strong bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0_3px,transparent_3px_6px)]",
-  attention: "border-attn bg-attn-tint",
-  failed: "border-destructive bg-destructive-tint",
+  attention: "border-fg-2 bg-surface-2",
+  failed: "border-destructive bg-surface-2",
 };
 
 function AxisRow({
@@ -151,6 +164,8 @@ export function LaneChart({
   lanes,
   spans,
   marks = [],
+  arcs = [],
+  milestones = [],
   range,
   cursor = 1,
   onCursorChange,
@@ -158,10 +173,22 @@ export function LaneChart({
   scrubberLeading,
   scrubberTrailing,
   axisCaption,
+  defaultInspectedSpanId = null,
   legend,
   className,
 }: LaneChartProps) {
-  const [inspected, setInspected] = useState<LaneChartInspection | null>(null);
+  const [inspected, setInspected] = useState<LaneChartInspection | null>(() => {
+    if (!defaultInspectedSpanId) return null;
+    const span = spans.find(item => item.id === defaultInspectedSpanId);
+    if (!span) return null;
+    const lane = lanes.find(item => item.id === span.lane);
+    return {
+      id: span.id,
+      laneTitle: lane?.title ?? span.lane,
+      label: span.label,
+      detail: span.note ?? span.label,
+    };
+  });
   const fromMs = Date.parse(range.from);
   const toMs = Date.parse(range.to);
   const ratio = Math.max(0, Math.min(1, cursor));
@@ -173,6 +200,16 @@ export function LaneChart({
     cursorMs
   );
   const ticks = buildLaneAxisTicks(fromMs, toMs, breaks, 5);
+  const mergedMarks: LaneChartMark[] = [
+    ...marks,
+    ...milestones.map(m => ({
+      id: m.id,
+      lane: m.lane,
+      at: m.at,
+      label: m.code ? `${m.label} (${m.code})` : m.label,
+      tone: "neutral" as const,
+    })),
+  ];
 
   return (
     <div
@@ -203,22 +240,36 @@ export function LaneChart({
 
       <AxisRow breakCount={breaks.length} caption={axisCaption} ticks={ticks} />
 
-      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-        {lanes.map(lane => (
-          <LaneChartLaneRow
+      <div className="relative">
+        <ul className="m-0 flex list-none flex-col divide-y divide-line-soft border-y border-line-soft p-0">
+          {lanes.map(lane => (
+            <LaneChartLaneRow
+              breaks={breaks}
+              cursorMs={cursorMs}
+              fromMs={fromMs}
+              inspectedId={inspected?.id ?? null}
+              key={lane.id}
+              lane={lane}
+              marks={mergedMarks.filter(mark => mark.lane === lane.id)}
+              onInspect={item => setInspected(prev => (prev?.id === item.id ? null : item))}
+              spans={spans.filter(span => span.lane === lane.id)}
+              toMs={toMs}
+            />
+          ))}
+        </ul>
+        {arcs.length > 0 ? (
+          <LaneChartArcsOverlay
+            arcs={arcs}
             breaks={breaks}
             cursorMs={cursorMs}
             fromMs={fromMs}
             inspectedId={inspected?.id ?? null}
-            key={lane.id}
-            lane={lane}
-            marks={marks.filter(mark => mark.lane === lane.id)}
+            lanes={lanes}
             onInspect={item => setInspected(prev => (prev?.id === item.id ? null : item))}
-            spans={spans.filter(span => span.lane === lane.id)}
             toMs={toMs}
           />
-        ))}
-      </ul>
+        ) : null}
+      </div>
 
       {inspected ? <InspectionDetail item={inspected} onClose={() => setInspected(null)} /> : null}
       {legend && legend.length > 0 ? <Legend items={legend} /> : null}

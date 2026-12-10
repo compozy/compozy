@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
+import { StateGlyph } from "./state-glyph";
 import {
   LANE_AXIS_BREAK_PX,
   formatLaneClock,
@@ -56,12 +57,12 @@ export interface LaneChartInspection {
 }
 
 const LANE_SPAN_CLASS: Record<LaneChartSpanTone, string> = {
-  done: "bg-surface-2 border border-line text-muted-foreground",
-  running: "bg-viz-bar border border-line-strong text-fg-strong",
+  done: "bg-surface-2 border border-line-strong text-fg-2",
+  running: "bg-viz-bar border border-fg-2 border-r-2 border-r-fg-strong text-fg-strong",
   waiting:
     "border border-dashed border-line-strong text-muted-foreground bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0_4px,transparent_4px_8px)]",
-  attention: "bg-attn-tint border border-attn text-attn",
-  failed: "bg-destructive-tint border border-destructive text-destructive",
+  attention: "bg-surface-2 border border-fg-2 text-fg-strong",
+  failed: "bg-surface-2 border border-destructive text-fg-strong",
 };
 
 const MARK_DOT_CLASS: Record<LaneChartMarkTone, string> = {
@@ -140,13 +141,13 @@ export function LaneChartLaneRow({
 
   return (
     <li
-      className="grid min-h-10 grid-cols-[40px_minmax(0,1fr)] items-center gap-2.5 py-0.5 @min-[22rem]/lane-chart:grid-cols-[118px_minmax(0,1fr)]"
+      className="grid h-[46px] grid-cols-[40px_minmax(0,1fr)] items-center gap-2.5 @min-[22rem]/lane-chart:grid-cols-[118px_minmax(0,1fr)]"
       data-lane-id={lane.id}
       data-slot="lane-chart-lane"
     >
       <LaneLabel lane={lane} />
 
-      <div className="relative h-8 rounded-sm bg-canvas-soft">
+      <div className="relative h-8">
         <span className="sr-only">
           {lane.title}: {spans.length} spans, {marks.length} marks
         </span>
@@ -188,7 +189,7 @@ export function LaneChartLaneRow({
                     className={cn(
                       "absolute top-1 bottom-2.5 flex items-center overflow-hidden rounded-xs px-1.5 text-micro font-medium outline-none focus-visible:shadow-focus-ring",
                       LANE_SPAN_CLASS[span.tone],
-                      inspectedId === span.id && "ring-1 ring-line-focus"
+                      inspectedId === span.id && "border-fg-strong shadow-focus-ring"
                     )}
                     data-slot="lane-chart-span"
                     data-tone={span.tone}
@@ -208,8 +209,17 @@ export function LaneChartLaneRow({
                   />
                 }
               >
+                {span.tone === "running" || span.tone === "attention" || span.tone === "failed" ? (
+                  <StateGlyph
+                    aria-hidden="true"
+                    className="mr-1 shrink-0"
+                    size="sm"
+                    state={span.tone}
+                    still={span.tone !== "running"}
+                  />
+                ) : null}
                 {labelFits(span.label, a, b) ? (
-                  <span className="whitespace-nowrap">{span.label}</span>
+                  <span className="truncate whitespace-nowrap">{span.label}</span>
                 ) : null}
               </TooltipTrigger>
               <TooltipContent>
