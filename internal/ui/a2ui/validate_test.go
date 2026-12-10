@@ -122,6 +122,7 @@ func TestApplyBatchRejectsDuplicateCreate(t *testing.T) {
 func TestApplyBatchRecreateAfterDeleteResumesRevision(t *testing.T) {
 	t.Parallel()
 	validator := mustValidator(t)
+	original := wireCreateSurface(t)
 	recreated := wireCreateSurface(t)
 	deleteMessage := json.RawMessage(`{"version":"1.0","deleteSurface":{"surfaceId":"booking"}}`)
 	applied, _, err := validator.ApplyBatch(nil, []json.RawMessage{
