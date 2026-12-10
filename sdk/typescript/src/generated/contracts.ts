@@ -3544,6 +3544,9 @@ export interface PanelSegment {
   value: number;
   tone: string;
   label: string;
+  id?: string;
+  formatted?: string;
+  secondary?: string;
 }
 
 export interface PanelRowSession {
@@ -3593,6 +3596,14 @@ export interface PanelSpan {
   from?: number;
   to?: number;
   tone?: string;
+  label?: string;
+  short_label?: string;
+  status?: string;
+  duration_ms?: number;
+  deps?: string[];
+  owner?: string;
+  detail?: string;
+  rounds?: number;
 }
 
 export interface PanelMedia {
@@ -3615,6 +3626,14 @@ export interface PanelItem {
   text?: string;
   since?: string;
   actions?: PanelAction[];
+  label?: string;
+  status?: string;
+  start_ms?: number;
+  duration_ms?: number;
+  duration?: string;
+  detail?: string;
+  repair_note?: string;
+  excerpt?: string;
 }
 
 export interface PanelFilter {
@@ -3622,16 +3641,33 @@ export interface PanelFilter {
   label: string;
 }
 
+export interface PanelLink {
+  label: string;
+  url: string;
+}
+
 export interface PanelNode {
   id: string;
   title: string;
   session_id?: string;
+  subtitle?: string;
+  group?: string;
+  status?: string;
+  owner?: string;
+  badge?: number;
+  critical?: boolean;
+  meta?: string;
+  detail?: string;
+  link?: PanelLink;
 }
 
 export interface PanelMark {
   lane: string;
   at: number;
   ref: string;
+  id?: string;
+  label?: string;
+  tone?: string;
 }
 
 export interface PanelRange {
@@ -3643,6 +3679,7 @@ export interface PanelEdge {
   from: string;
   to: string;
   weight: number;
+  critical?: boolean;
 }
 
 export interface PanelMediaSeries {
@@ -3677,6 +3714,125 @@ export interface PanelAttentionItem {
 export interface PanelAttention {
   pending?: PanelAttentionItem[];
   unavailable_sessions?: number;
+}
+
+export interface PanelStage {
+  id: string;
+  label: string;
+  status: string;
+  meta?: string;
+  detail?: string;
+  duration?: string;
+  progress?: number;
+}
+
+export interface PanelLoop {
+  id: string;
+  from: string;
+  to: string;
+  count: number;
+  label?: string;
+  reasons?: string[];
+  failed?: boolean;
+}
+
+export interface PanelLogEntry {
+  id: string;
+  action: string;
+  actor?: string;
+  subject?: string;
+  after?: string;
+  quote?: string;
+  at?: number;
+  time_label?: string;
+  status?: string;
+  group?: string;
+  thread?: string;
+  merges?: string[];
+  detail?: string;
+}
+
+export interface PanelLaneArc {
+  id: string;
+  from_lane: string;
+  to_lane: string;
+  at: number;
+  kind: string;
+  label?: string;
+  detail?: string;
+}
+
+export interface PanelMilestone {
+  id: string;
+  lane: string;
+  at: number;
+  label: string;
+  code?: string;
+}
+
+export interface PanelCommit {
+  id: string;
+  title: string;
+  author: string;
+  status: string;
+  sha?: string;
+  source_sha?: string;
+  source_branch?: string;
+  base_commit_id?: string;
+  conflicts_with_id?: string;
+  tag?: string;
+  trailer?: string;
+  at?: number;
+  time_label?: string;
+  files?: number;
+  added?: number;
+  removed?: number;
+  conflict_count?: number;
+  conflict_summary?: string;
+  body?: string;
+}
+
+export interface PanelFileEdit {
+  column_id: string;
+  lines: PanelRange;
+  summary?: string;
+}
+
+export interface PanelFileEdits {
+  path: string;
+  edits: PanelFileEdit[];
+  resolved_by?: string;
+}
+
+export interface PanelActor {
+  id: string;
+  name: string;
+  status: string;
+  done: number;
+  total: number;
+  role?: string;
+  step?: string;
+  session_id?: string;
+}
+
+export interface PanelFinding {
+  id: string;
+  actor_id: string;
+  severity: string;
+  disposition: string;
+  title: string;
+  summary?: string;
+  repair_status?: string;
+  location?: string;
+  overlap_key?: string;
+  evidence?: string;
+  ref?: string;
+  time_label?: string;
+}
+
+export interface PanelStop {
+  code: string;
+  label?: string;
 }
 
 export interface PanelBlock {
@@ -3730,6 +3886,36 @@ export interface PanelBlock {
   mentions?: string[];
   sessions?: string[];
   attention?: PanelAttention;
+  stages?: PanelStage[];
+  loops?: PanelLoop[];
+  summary?: string;
+  critical_only?: boolean;
+  unit?: string;
+  limit?: number;
+  complete?: boolean;
+  missing_sources?: string[];
+  live?: boolean;
+  formatted_total?: string;
+  formatted_limit?: string;
+  table_fallback?: boolean;
+  entries?: PanelLogEntry[];
+  arcs?: PanelLaneArc[];
+  milestones?: PanelMilestone[];
+  branch?: string;
+  head?: string;
+  commits?: PanelCommit[];
+  columns?: PanelNode[];
+  files?: PanelFileEdits[];
+  actors?: PanelActor[];
+  findings?: PanelFinding[];
+  total_duration_ms?: number;
+  from?: PanelStop;
+  to?: PanelStop;
+  progress?: number;
+  status?: string;
+  badge?: string;
+  meta?: string;
+  link?: PanelLink;
 }
 
 export interface PanelFocus {

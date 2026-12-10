@@ -156,7 +156,7 @@ func renderText(tree *extensionprotocol.Panel) string {
 			text.WriteString(value + "\n")
 		}
 	}
-	walkPanel(tree, func(block *extensionprotocol.PanelBlock) bool {
+	walker := panelWalker{skipVisualizationFallbacks: true, visit: func(block *extensionprotocol.PanelBlock) bool {
 		line(block.Title)
 		line(block.Subtitle)
 		if block.State != nil {
@@ -180,22 +180,28 @@ func renderText(tree *extensionprotocol.Panel) string {
 				}
 			})
 		}
-		for _, item := range block.Items {
-			line(item.Text)
-			line(strings.TrimSpace(item.Author + " " + renderSpans(item.Spans)))
-			for _, media := range item.Media {
-				line(media.Caption)
+		if block.Type != checksBlockType {
+			for _, item := range block.Items {
+				line(item.Text)
+				line(strings.TrimSpace(item.Author + " " + renderSpans(item.Spans)))
+				for _, media := range item.Media {
+					line(media.Caption)
+				}
 			}
 		}
 		renderUnavailableAttention(block.Attention, line)
 		return true
-	})
+	}}
+	walker.walk(tree)
 	return strings.TrimSpace(text.String())
 }
 
 func renderBlockLabels(block *extensionprotocol.PanelBlock, line func(string)) {
 	line(block.Hint)
 	line(block.Label)
+	if renderVisualization(block, line) {
+		return
+	}
 	line(renderSpans(block.Spans))
 	for _, metric := range block.Metrics {
 		var value string

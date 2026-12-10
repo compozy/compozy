@@ -74,56 +74,86 @@ type PanelFocus struct {
 }
 
 type PanelBlock struct {
-	Type        string                     `json:"type,omitempty"`
-	ID          string                     `json:"id,omitempty"`
-	Fallback    *PanelBlock                `json:"fallback,omitempty"`
-	Title       string                     `json:"title,omitempty"`
-	Subtitle    string                     `json:"subtitle,omitempty"`
-	State       *PanelState                `json:"state,omitempty"`
-	Actions     []PanelAction              `json:"actions,omitempty"`
-	Menu        []PanelAction              `json:"menu,omitempty"`
-	Tool        string                     `json:"tool,omitempty"`
-	Input       map[string]json.RawMessage `json:"input,omitempty"`
-	Confirm     *PanelConfirmation         `json:"confirm,omitempty"`
-	Action      *PanelAction               `json:"action,omitempty"`
-	Tabs        []PanelTab                 `json:"tabs,omitempty"`
-	Blocks      []PanelBlock               `json:"blocks,omitempty"`
-	Collapsed   bool                       `json:"collapsed,omitzero"`
-	Tone        string                     `json:"tone,omitempty"`
-	Text        string                     `json:"text,omitempty"`
-	Hint        string                     `json:"hint,omitempty"`
-	Primary     []PanelBlock               `json:"primary,omitempty"`
-	Secondary   []PanelBlock               `json:"secondary,omitempty"`
-	Metrics     []PanelMetric              `json:"metrics,omitempty"`
-	Segments    []PanelSegment             `json:"segments,omitempty"`
-	Total       float64                    `json:"total,omitzero"`
-	Label       string                     `json:"label,omitempty"`
-	Groups      []PanelRowGroup            `json:"groups,omitempty"`
-	Roster      bool                       `json:"roster,omitzero"`
-	Window      *PanelWindow               `json:"window,omitempty"`
-	Items       []PanelItem                `json:"items,omitempty"`
-	UnreadFrom  *int64                     `json:"unread_from,omitempty"`
-	Filters     []PanelFilter              `json:"filters,omitempty"`
-	Search      bool                       `json:"search,omitzero"`
-	Rail        bool                       `json:"rail,omitzero"`
-	Lanes       []PanelNode                `json:"lanes,omitempty"`
-	Spans       []PanelSpan                `json:"spans,omitempty"`
-	Marks       []PanelMark                `json:"marks,omitempty"`
-	Range       *PanelRange                `json:"range,omitempty"`
-	Replay      bool                       `json:"replay,omitzero"`
-	Playhead    *int64                     `json:"playhead,omitempty"`
-	Nodes       []PanelNode                `json:"nodes,omitempty"`
-	Edges       []PanelEdge                `json:"edges,omitempty"`
-	TableLabel  string                     `json:"table_label,omitempty"`
-	Series      []PanelMediaSeries         `json:"series,omitempty"`
-	Before      *PanelMedia                `json:"before,omitempty"`
-	After       *PanelMedia                `json:"after,omitempty"`
-	Fields      []PanelField               `json:"fields,omitempty"`
-	Submit      *PanelSubmit               `json:"submit,omitempty"`
-	Placeholder string                     `json:"placeholder,omitempty"`
-	Mentions    []string                   `json:"mentions,omitempty"`
-	Sessions    []string                   `json:"sessions,omitempty"`
-	Attention   *PanelAttention            `json:"attention,omitempty"`
+	Type            string                     `json:"type,omitempty"`
+	ID              string                     `json:"id,omitempty"`
+	Fallback        *PanelBlock                `json:"fallback,omitempty"`
+	Title           string                     `json:"title,omitempty"`
+	Subtitle        string                     `json:"subtitle,omitempty"`
+	State           *PanelState                `json:"state,omitempty"`
+	Actions         []PanelAction              `json:"actions,omitempty"`
+	Menu            []PanelAction              `json:"menu,omitempty"`
+	Tool            string                     `json:"tool,omitempty"`
+	Input           map[string]json.RawMessage `json:"input,omitempty"`
+	Confirm         *PanelConfirmation         `json:"confirm,omitempty"`
+	Action          *PanelAction               `json:"action,omitempty"`
+	Tabs            []PanelTab                 `json:"tabs,omitempty"`
+	Blocks          []PanelBlock               `json:"blocks,omitempty"`
+	Collapsed       bool                       `json:"collapsed,omitzero"`
+	Tone            string                     `json:"tone,omitempty"`
+	Text            string                     `json:"text,omitempty"`
+	Hint            string                     `json:"hint,omitempty"`
+	Primary         []PanelBlock               `json:"primary,omitempty"`
+	Secondary       []PanelBlock               `json:"secondary,omitempty"`
+	Metrics         []PanelMetric              `json:"metrics,omitempty"`
+	Segments        []PanelSegment             `json:"segments,omitempty"`
+	Total           float64                    `json:"total,omitzero"`
+	Label           string                     `json:"label,omitempty"`
+	Groups          []PanelRowGroup            `json:"groups,omitempty"`
+	Roster          bool                       `json:"roster,omitzero"`
+	Window          *PanelWindow               `json:"window,omitempty"`
+	Items           []PanelItem                `json:"items,omitempty"`
+	UnreadFrom      *int64                     `json:"unread_from,omitempty"`
+	Filters         []PanelFilter              `json:"filters,omitempty"`
+	Search          bool                       `json:"search,omitzero"`
+	Rail            bool                       `json:"rail,omitzero"`
+	Lanes           []PanelNode                `json:"lanes,omitempty"`
+	Spans           []PanelSpan                `json:"spans,omitempty"`
+	Marks           []PanelMark                `json:"marks,omitempty"`
+	Range           *PanelRange                `json:"range,omitempty"`
+	Replay          bool                       `json:"replay,omitzero"`
+	Playhead        *int64                     `json:"playhead,omitempty"`
+	Nodes           []PanelNode                `json:"nodes,omitempty"`
+	Edges           []PanelEdge                `json:"edges,omitempty"`
+	TableLabel      string                     `json:"table_label,omitempty"`
+	Series          []PanelMediaSeries         `json:"series,omitempty"`
+	Before          *PanelMedia                `json:"before,omitempty"`
+	After           *PanelMedia                `json:"after,omitempty"`
+	Fields          []PanelField               `json:"fields,omitempty"`
+	Submit          *PanelSubmit               `json:"submit,omitempty"`
+	Placeholder     string                     `json:"placeholder,omitempty"`
+	Mentions        []string                   `json:"mentions,omitempty"`
+	Sessions        []string                   `json:"sessions,omitempty"`
+	Attention       *PanelAttention            `json:"attention,omitempty"`
+	Stages          []PanelStage               `json:"stages,omitempty"`
+	Loops           []PanelLoop                `json:"loops,omitempty"`
+	Summary         string                     `json:"summary,omitempty"`
+	CriticalOnly    bool                       `json:"critical_only,omitzero"`
+	Unit            string                     `json:"unit,omitempty"`
+	Limit           *float64                   `json:"limit,omitempty"`
+	Complete        *bool                      `json:"complete,omitempty"`
+	MissingSources  []string                   `json:"missing_sources,omitempty"`
+	Live            bool                       `json:"live,omitzero"`
+	FormattedTotal  string                     `json:"formatted_total,omitempty"`
+	FormattedLimit  string                     `json:"formatted_limit,omitempty"`
+	TableFallback   bool                       `json:"table_fallback,omitzero"`
+	Entries         []PanelLogEntry            `json:"entries,omitempty"`
+	Arcs            []PanelLaneArc             `json:"arcs,omitempty"`
+	Milestones      []PanelMilestone           `json:"milestones,omitempty"`
+	Branch          string                     `json:"branch,omitempty"`
+	Head            string                     `json:"head,omitempty"`
+	Commits         []PanelCommit              `json:"commits,omitempty"`
+	Columns         []PanelNode                `json:"columns,omitempty"`
+	Files           []PanelFileEdits           `json:"files,omitempty"`
+	Actors          []PanelActor               `json:"actors,omitempty"`
+	Findings        []PanelFinding             `json:"findings,omitempty"`
+	TotalDurationMS *int64                     `json:"total_duration_ms,omitempty"`
+	From            *PanelStop                 `json:"from,omitempty"`
+	To              *PanelStop                 `json:"to,omitempty"`
+	Progress        *float64                   `json:"progress,omitempty"`
+	Status          string                     `json:"status,omitempty"`
+	Badge           string                     `json:"badge,omitempty"`
+	Meta            string                     `json:"meta,omitempty"`
+	Link            *PanelLink                 `json:"link,omitempty"`
 }
 
 // PanelAttention is filled by the daemon on headless reads.
@@ -159,9 +189,12 @@ type PanelMetric struct {
 }
 
 type PanelSegment struct {
-	Value float64 `json:"value"`
-	Tone  string  `json:"tone"`
-	Label string  `json:"label"`
+	Value     float64 `json:"value"`
+	Tone      string  `json:"tone"`
+	Label     string  `json:"label"`
+	ID        string  `json:"id,omitempty"`
+	Formatted string  `json:"formatted,omitempty"`
+	Secondary string  `json:"secondary,omitempty"`
 }
 
 type PanelRowGroup struct {
@@ -202,17 +235,25 @@ type PanelWindow struct {
 }
 
 type PanelItem struct {
-	Key     string        `json:"key,omitempty"`
-	Number  *int64        `json:"number,omitempty"`
-	Author  string        `json:"author,omitempty"`
-	Kind    string        `json:"kind,omitempty"`
-	Time    string        `json:"time,omitempty"`
-	Spans   []PanelSpan   `json:"spans,omitempty"`
-	Media   []PanelMedia  `json:"media,omitempty"`
-	ID      string        `json:"id,omitempty"`
-	Text    string        `json:"text,omitempty"`
-	Since   string        `json:"since,omitempty"`
-	Actions []PanelAction `json:"actions,omitempty"`
+	Key        string        `json:"key,omitempty"`
+	Number     *int64        `json:"number,omitempty"`
+	Author     string        `json:"author,omitempty"`
+	Kind       string        `json:"kind,omitempty"`
+	Time       string        `json:"time,omitempty"`
+	Spans      []PanelSpan   `json:"spans,omitempty"`
+	Media      []PanelMedia  `json:"media,omitempty"`
+	ID         string        `json:"id,omitempty"`
+	Text       string        `json:"text,omitempty"`
+	Since      string        `json:"since,omitempty"`
+	Actions    []PanelAction `json:"actions,omitempty"`
+	Label      string        `json:"label,omitempty"`
+	Status     string        `json:"status,omitempty"`
+	StartMS    *int64        `json:"start_ms,omitempty"`
+	DurationMS *int64        `json:"duration_ms,omitempty"`
+	Duration   string        `json:"duration,omitempty"`
+	Detail     string        `json:"detail,omitempty"`
+	RepairNote string        `json:"repair_note,omitempty"`
+	Excerpt    string        `json:"excerpt,omitempty"`
 }
 
 type PanelFilter struct {
@@ -221,28 +262,48 @@ type PanelFilter struct {
 }
 
 type PanelNode struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	SessionID string `json:"session_id,omitempty"`
+	ID        string     `json:"id"`
+	Title     string     `json:"title"`
+	SessionID string     `json:"session_id,omitempty"`
+	Subtitle  string     `json:"subtitle,omitempty"`
+	Group     string     `json:"group,omitempty"`
+	Status    string     `json:"status,omitempty"`
+	Owner     string     `json:"owner,omitempty"`
+	Badge     *int       `json:"badge,omitempty"`
+	Critical  bool       `json:"critical,omitzero"`
+	Meta      string     `json:"meta,omitempty"`
+	Detail    string     `json:"detail,omitempty"`
+	Link      *PanelLink `json:"link,omitempty"`
 }
 
 type PanelSpan struct {
-	Type string `json:"type,omitempty"`
-	Text string `json:"text,omitempty"`
-	Name string `json:"name,omitempty"`
-	Ref  string `json:"ref,omitempty"`
-	ID   string `json:"id,omitempty"`
-	URL  string `json:"url,omitempty"`
-	Lane string `json:"lane,omitempty"`
-	From int64  `json:"from,omitzero"`
-	To   int64  `json:"to,omitzero"`
-	Tone string `json:"tone,omitempty"`
+	Type       string   `json:"type,omitempty"`
+	Text       string   `json:"text,omitempty"`
+	Name       string   `json:"name,omitempty"`
+	Ref        string   `json:"ref,omitempty"`
+	ID         string   `json:"id,omitempty"`
+	URL        string   `json:"url,omitempty"`
+	Lane       string   `json:"lane,omitempty"`
+	From       int64    `json:"from,omitzero"`
+	To         int64    `json:"to,omitzero"`
+	Tone       string   `json:"tone,omitempty"`
+	Label      string   `json:"label,omitempty"`
+	ShortLabel string   `json:"short_label,omitempty"`
+	Status     string   `json:"status,omitempty"`
+	DurationMS *int64   `json:"duration_ms,omitempty"`
+	Deps       []string `json:"deps,omitempty"`
+	Owner      string   `json:"owner,omitempty"`
+	Detail     string   `json:"detail,omitempty"`
+	Rounds     *int     `json:"rounds,omitempty"`
 }
 
 type PanelMark struct {
-	Lane string `json:"lane"`
-	At   int64  `json:"at"`
-	Ref  string `json:"ref"`
+	Lane  string `json:"lane"`
+	At    int64  `json:"at"`
+	Ref   string `json:"ref"`
+	ID    string `json:"id,omitempty"`
+	Label string `json:"label,omitempty"`
+	Tone  string `json:"tone,omitempty"`
 }
 
 type PanelRange struct {
@@ -251,9 +312,10 @@ type PanelRange struct {
 }
 
 type PanelEdge struct {
-	From   string  `json:"from"`
-	To     string  `json:"to"`
-	Weight float64 `json:"weight"`
+	From     string  `json:"from"`
+	To       string  `json:"to"`
+	Weight   float64 `json:"weight"`
+	Critical bool    `json:"critical,omitzero"`
 }
 
 type PanelMediaSeries struct {

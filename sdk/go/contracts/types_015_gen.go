@@ -2,10 +2,105 @@
 
 package contracts
 
-import (
-	"encoding/json"
-	"time"
-)
+import "encoding/json"
+
+type PanelFinding struct {
+	ID           string `json:"id"`
+	ActorID      string `json:"actor_id"`
+	Severity     string `json:"severity"`
+	Disposition  string `json:"disposition"`
+	Title        string `json:"title"`
+	Summary      string `json:"summary,omitempty"`
+	RepairStatus string `json:"repair_status,omitempty"`
+	Location     string `json:"location,omitempty"`
+	OverlapKey   string `json:"overlap_key,omitempty"`
+	Evidence     string `json:"evidence,omitempty"`
+	Ref          string `json:"ref,omitempty"`
+	TimeLabel    string `json:"time_label,omitempty"`
+}
+
+type PanelFocus struct {
+	Tab string `json:"tab"`
+	Ref int64  `json:"ref"`
+}
+
+type PanelHostCapabilities struct {
+	ProtocolVersion int      `json:"protocol_version"`
+	Blocks          []string `json:"blocks"`
+	Capabilities    []string `json:"capabilities"`
+}
+
+type PanelItem struct {
+	Key        string        `json:"key,omitempty"`
+	Number     *int64        `json:"number,omitempty"`
+	Author     string        `json:"author,omitempty"`
+	Kind       string        `json:"kind,omitempty"`
+	Time       string        `json:"time,omitempty"`
+	Spans      []PanelSpan   `json:"spans,omitempty"`
+	Media      []PanelMedia  `json:"media,omitempty"`
+	ID         string        `json:"id,omitempty"`
+	Text       string        `json:"text,omitempty"`
+	Since      string        `json:"since,omitempty"`
+	Actions    []PanelAction `json:"actions,omitempty"`
+	Label      string        `json:"label,omitempty"`
+	Status     string        `json:"status,omitempty"`
+	StartMS    *int64        `json:"start_ms,omitempty"`
+	DurationMS *int64        `json:"duration_ms,omitempty"`
+	Duration   string        `json:"duration,omitempty"`
+	Detail     string        `json:"detail,omitempty"`
+	RepairNote string        `json:"repair_note,omitempty"`
+	Excerpt    string        `json:"excerpt,omitempty"`
+}
+
+type PanelLaneArc struct {
+	ID       string `json:"id"`
+	FromLane string `json:"from_lane"`
+	ToLane   string `json:"to_lane"`
+	At       int64  `json:"at"`
+	Kind     string `json:"kind"`
+	Label    string `json:"label,omitempty"`
+	Detail   string `json:"detail,omitempty"`
+}
+
+type PanelLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
+type PanelLogEntry struct {
+	ID        string   `json:"id"`
+	Action    string   `json:"action"`
+	Actor     string   `json:"actor,omitempty"`
+	Subject   string   `json:"subject,omitempty"`
+	After     string   `json:"after,omitempty"`
+	Quote     string   `json:"quote,omitempty"`
+	At        *int64   `json:"at,omitempty"`
+	TimeLabel string   `json:"time_label,omitempty"`
+	Status    string   `json:"status,omitempty"`
+	Group     string   `json:"group,omitempty"`
+	Thread    string   `json:"thread,omitempty"`
+	Merges    []string `json:"merges,omitempty"`
+	Detail    string   `json:"detail,omitempty"`
+}
+
+type PanelLoop struct {
+	ID      string   `json:"id"`
+	From    string   `json:"from"`
+	To      string   `json:"to"`
+	Count   int      `json:"count"`
+	Label   string   `json:"label,omitempty"`
+	Reasons []string `json:"reasons,omitempty"`
+	Failed  bool     `json:"failed,omitzero"`
+}
+
+type PanelMark struct {
+	Lane  string `json:"lane"`
+	At    int64  `json:"at"`
+	Ref   string `json:"ref"`
+	ID    string `json:"id,omitempty"`
+	Label string `json:"label,omitempty"`
+	Tone  string `json:"tone,omitempty"`
+}
 
 type PanelMedia struct {
 	Asset   string `json:"asset"`
@@ -28,10 +123,27 @@ type PanelMetric struct {
 	Hint  string          `json:"hint,omitempty"`
 }
 
+type PanelMilestone struct {
+	ID    string `json:"id"`
+	Lane  string `json:"lane"`
+	At    int64  `json:"at"`
+	Label string `json:"label"`
+	Code  string `json:"code,omitempty"`
+}
+
 type PanelNode struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	SessionID string `json:"session_id,omitempty"`
+	ID        string     `json:"id"`
+	Title     string     `json:"title"`
+	SessionID string     `json:"session_id,omitempty"`
+	Subtitle  string     `json:"subtitle,omitempty"`
+	Group     string     `json:"group,omitempty"`
+	Status    string     `json:"status,omitempty"`
+	Owner     string     `json:"owner,omitempty"`
+	Badge     *int       `json:"badge,omitempty"`
+	Critical  bool       `json:"critical,omitzero"`
+	Meta      string     `json:"meta,omitempty"`
+	Detail    string     `json:"detail,omitempty"`
+	Link      *PanelLink `json:"link,omitempty"`
 }
 
 type PanelRange struct {
@@ -69,9 +181,12 @@ type PanelRowSession struct {
 }
 
 type PanelSegment struct {
-	Value float64 `json:"value"`
-	Tone  string  `json:"tone"`
-	Label string  `json:"label"`
+	Value     float64 `json:"value"`
+	Tone      string  `json:"tone"`
+	Label     string  `json:"label"`
+	ID        string  `json:"id,omitempty"`
+	Formatted string  `json:"formatted,omitempty"`
+	Secondary string  `json:"secondary,omitempty"`
 }
 
 type PanelSessionContext struct {
@@ -91,113 +206,32 @@ type PanelSourceResult struct {
 }
 
 type PanelSpan struct {
-	Type string `json:"type,omitempty"`
-	Text string `json:"text,omitempty"`
-	Name string `json:"name,omitempty"`
-	Ref  string `json:"ref,omitempty"`
-	ID   string `json:"id,omitempty"`
-	URL  string `json:"url,omitempty"`
-	Lane string `json:"lane,omitempty"`
-	From int64  `json:"from,omitzero"`
-	To   int64  `json:"to,omitzero"`
-	Tone string `json:"tone,omitempty"`
+	Type       string   `json:"type,omitempty"`
+	Text       string   `json:"text,omitempty"`
+	Name       string   `json:"name,omitempty"`
+	Ref        string   `json:"ref,omitempty"`
+	ID         string   `json:"id,omitempty"`
+	URL        string   `json:"url,omitempty"`
+	Lane       string   `json:"lane,omitempty"`
+	From       int64    `json:"from,omitzero"`
+	To         int64    `json:"to,omitzero"`
+	Tone       string   `json:"tone,omitempty"`
+	Label      string   `json:"label,omitempty"`
+	ShortLabel string   `json:"short_label,omitempty"`
+	Status     string   `json:"status,omitempty"`
+	DurationMS *int64   `json:"duration_ms,omitempty"`
+	Deps       []string `json:"deps,omitempty"`
+	Owner      string   `json:"owner,omitempty"`
+	Detail     string   `json:"detail,omitempty"`
+	Rounds     *int     `json:"rounds,omitempty"`
 }
 
-type PanelState struct {
-	Word string `json:"word"`
-	Tone string `json:"tone"`
-}
-
-type PanelSubmit struct {
-	Action PanelAction `json:"action"`
-	Field  string      `json:"field,omitempty"`
-}
-
-type PanelTab struct {
-	ID     string       `json:"id"`
-	Title  string       `json:"title"`
-	Badge  *int         `json:"badge,omitempty"`
-	Blocks []PanelBlock `json:"blocks"`
-}
-
-type PanelWindow struct {
-	First      int64 `json:"first"`
-	Last       int64 `json:"last"`
-	Total      int64 `json:"total"`
-	HasEarlier bool  `json:"has_earlier"`
-}
-
-type PanelsBadgeParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	SessionID   string `json:"session_id"`
-	Panel       string `json:"panel"`
-	Count       int    `json:"count"`
-	Tone        string `json:"tone"`
-	OpenOnce    bool   `json:"open_once,omitzero"`
-}
-
-type PatchOp struct {
-	Op    string          `json:"op"`
-	Path  string          `json:"path"`
-	Value json.RawMessage `json:"value,omitempty"`
-}
-
-type PayloadBase struct {
-	Event     HookEvent `json:"event"`
-	Timestamp time.Time `json:"timestamp"`
-}
-
-type PendingInteractionPayload struct {
-	ExpiresAt         *time.Time `json:"expires_at,omitempty"`
-	SessionID         string     `json:"session_id"`
-	InteractionID     string     `json:"interaction_id"`
-	Kind              string     `json:"kind"`
-	ProviderRequestID string     `json:"provider_request_id"`
-	TurnID            string     `json:"turn_id,omitempty"`
-	Title             string     `json:"title,omitempty"`
-	Choices           []string   `json:"choices,omitempty"`
-	Decisions         []string   `json:"decisions,omitempty"`
-	ToolID            string     `json:"tool_id,omitempty"`
-	Status            string     `json:"status"`
-	CreatedAt         time.Time  `json:"created_at"`
-	ResolvedAt        *time.Time `json:"resolved_at,omitempty"`
-	Resolution        string     `json:"resolution,omitempty"`
-	ResolvedBy        string     `json:"resolved_by,omitempty"`
-}
-
-type PermissionDeniedPatch struct{}
-
-type PermissionDeniedPayload struct {
-	Event           HookEvent          `json:"event"`
-	Timestamp       time.Time          `json:"timestamp"`
-	LineageKind     string             `json:"lineage_kind,omitempty"`
-	ParentSessionID string             `json:"parent_session_id,omitempty"`
-	ProfileID       string             `json:"profile_id,omitempty"`
-	SessionID       string             `json:"session_id,omitempty"`
-	SessionName     string             `json:"session_name,omitempty"`
-	SessionType     string             `json:"session_type,omitempty"`
-	AgentName       string             `json:"agent_name,omitempty"`
-	WorkspaceID     string             `json:"workspace_id,omitempty"`
-	Workspace       string             `json:"workspace,omitempty"`
-	WorktreeID      string             `json:"worktree_id,omitempty"`
-	ACPSessionID    string             `json:"acp_session_id,omitempty"`
-	State           string             `json:"state,omitempty"`
-	SoulSnapshotID  string             `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string             `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time          `json:"created_at"`
-	UpdatedAt       time.Time          `json:"updated_at"`
-	TurnID          string             `json:"turn_id,omitempty"`
-	RequestID       string             `json:"request_id,omitempty"`
-	Action          string             `json:"action,omitempty"`
-	Resource        string             `json:"resource,omitempty"`
-	Decision        string             `json:"decision,omitempty"`
-	DecisionClass   string             `json:"decision_class,omitempty"`
-	ToolCall        PermissionToolCall `json:"tool_call"`
-}
-
-type PermissionOption struct {
-	Decision string `json:"decision,omitempty"`
-	OptionID string `json:"option_id,omitempty"`
-	Kind     string `json:"kind,omitempty"`
-	Label    string `json:"label,omitempty"`
+type PanelStage struct {
+	ID       string   `json:"id"`
+	Label    string   `json:"label"`
+	Status   string   `json:"status"`
+	Meta     string   `json:"meta,omitempty"`
+	Detail   string   `json:"detail,omitempty"`
+	Duration string   `json:"duration,omitempty"`
+	Progress *float64 `json:"progress,omitempty"`
 }
