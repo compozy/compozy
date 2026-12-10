@@ -951,6 +951,7 @@ func (l *activationHostedLauncher) ActivationCatalog(context.Context, string) (t
 		Digest:        l.catalog.Digest,
 		Servers:       maps.Clone(l.catalog.Servers),
 		ServerDigests: maps.Clone(l.catalog.ServerDigests),
+		NativeDigest:  l.catalog.NativeDigest,
 	}, l.served, nil
 }
 func (l *activationHostedLauncher) BoundActivationCatalog(string) (tools.AdvertisedCatalog, bool) {
@@ -987,6 +988,37 @@ func newActivationHarness(t *testing.T) (*harness, *activationHostedLauncher) {
 	launcher.setCatalog()
 	h.manager.hostedMCP = launcher
 	return h, launcher
+}
+
+// The cached provider must rebind when a Goal report becomes callable after claim,
+// and must not rebind again while that native projection stays the same.
+func TestGoalClaimShouldReloadCachedProvider(t *testing.T) {
+	t.Parallel()
+	h, launcher := newActivationHarness(t)
+	active := createSession(t, h)
+	t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+	active.mu.Lock()
+	active.hostedMCPRequiresReload = true
+	active.mu.Unlock()
+	launcher.mu.Lock()
+	launcher.catalog = tools.NewAdvertisedCatalog([]tools.ToolView{{Descriptor: tools.Descriptor{ID: tools.ToolIDGoalReport, Source: tools.SourceRef{Kind: tools.SourceBuiltin}}}})
+	launcher.mu.Unlock()
+	if changed, reason := h.manager.needsActivationReload(t.Context(), active); !changed || reason != "native_fingerprint" {
+		t.Fatalf("claim made goal_report callable but reload decision = %v, %q", changed, reason)
+	}
+	// After the provider is rebound to that projection, later turns keep the same native set.
+	launcher.mu.Lock()
+	catalogDigest, native := launcher.catalog.Digest, launcher.catalog.NativeDigest
+	launcher.mu.Unlock()
+	active.mu.Lock()
+	active.activation.boundDigest = activationFingerprint(
+		catalogDigest, active.activation.runtimeMCP, active.activation.runtimeDigest,
+	)
+	active.activation.boundNativeDigest = native
+	active.mu.Unlock()
+	if changed, reason := h.manager.needsActivationReload(t.Context(), active); changed {
+		t.Fatalf("stable native projection reloaded every turn: %q", reason)
+	}
 }
 
 // The budget follows the effective provider command and applies only to the daemon-issued proxy.
