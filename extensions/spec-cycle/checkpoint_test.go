@@ -140,8 +140,10 @@ Location: internal/export.go:38-42
 `, "reviewer-b")
 		all = append(all, other...)
 		markAgreement(all)
-		if truncated || otherTruncated || len(all) != 3 || all[0].value.Disposition != "verified" || all[0].value.Evidence == "" ||
-			all[0].value.OverlapKey == "" || all[0].value.OverlapKey != all[2].value.OverlapKey ||
+		if truncated || otherTruncated || len(all) != 3 || all[0].value.Disposition != "verified" ||
+			all[0].value.Evidence == "" ||
+			all[0].value.OverlapKey == "" ||
+			all[0].value.OverlapKey != all[2].value.OverlapKey ||
 			all[1].value.OverlapKey != "" ||
 			all[1].value.Severity != "nit" {
 			t.Fatalf("findings = %+v", all)
