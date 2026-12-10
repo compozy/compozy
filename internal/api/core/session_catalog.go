@@ -35,10 +35,6 @@ func (h *BaseHandlers) ListSessions(c *gin.Context) {
 		h.respondError(c, status, err)
 		return
 	}
-	if err := h.applySessionListFacets(c, &query); err != nil {
-		h.respondError(c, http.StatusBadRequest, err)
-		return
-	}
 	pager, ok := h.Sessions.(SessionPageManager)
 	if !ok {
 		h.respondError(c, http.StatusServiceUnavailable, errors.New("api: paged session catalog is required"))
@@ -190,6 +186,9 @@ func (h *BaseHandlers) parseSessionListQuery(c *gin.Context) (session.ListQuery,
 		AnnotationFilter: &store.SessionAnnotationFilter{
 			Namespace: c.Query("annotation_namespace"), Key: c.Query("annotation_key"),
 		},
+	}
+	if err := h.applySessionListFacets(c, &query); err != nil {
+		return session.ListQuery{}, false, err
 	}
 	return query, flags.includeHealth, nil
 }

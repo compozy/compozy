@@ -30757,11 +30757,15 @@ export type ListSessionFacetsData = {
      */
     workspace_ids?: Array<string>;
     /**
+     * Project match mode; requires workspace_ids
+     */
+    workspace_match?: "is" | "is_not";
+    /**
      * Filter by bound worktree id
      */
     worktree?: string;
     /**
-     * Filter by exact agent name
+     * Filter by exact agent definition name; cannot be combined with agents
      */
     agent?: string;
     /**
@@ -30816,6 +30820,30 @@ export type ListSessionFacetsData = {
      * Visibility of pinned sessions and the subtrees their pins carry; included by default
      */
     pinned?: "exclude" | "only" | "include";
+    /**
+     * Repeatable session kinds; any selected value matches
+     */
+    kind?: Array<"root" | "child" | "subagent" | "always_on">;
+    /**
+     * Session kind match mode
+     */
+    kind_match?: "is" | "is_not";
+    /**
+     * Repeatable exact agent definition names; cannot be combined with agent
+     */
+    agents?: Array<string>;
+    /**
+     * Agent match mode
+     */
+    agents_match?: "is" | "is_not";
+    /**
+     * Repeatable effective provider/model selectors; provider* matches any model of that provider
+     */
+    model?: Array<string>;
+    /**
+     * Model match mode
+     */
+    model_match?: "is" | "is_not";
     /**
      * Read one profile's rows by name
      */

@@ -55,7 +55,7 @@ var (
 // ListQuery describes one public session catalog page.
 type ListQuery struct {
 	AnnotationFilter *store.SessionAnnotationFilter
-	Facets *store.SessionListFacets
+	Facets           *store.SessionListFacets
 	// ExcludeInstanceMain hides InstanceMainIDs from pages and facets.
 	ExcludeInstanceMain bool
 	InstanceMainIDs     []string

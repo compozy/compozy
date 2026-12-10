@@ -8,6 +8,7 @@ import (
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
 )
 
@@ -49,14 +50,14 @@ func (h *BaseHandlers) instanceFacets(
 				return instanceFacetData{}, err
 			}
 			for _, row := range rows {
-				if !instanceMatchesSessionQuery(&row, query) {
+				if !instanceMatchesSessionWorkspace(&row, &query) {
 					continue
 				}
 				// Main IDs narrow the authorized session population. Instance attention requires list authority.
 				if query.ExcludeInstanceMain && row.MainSessionID != "" {
 					result.mainIDs = append(result.mainIDs, row.MainSessionID)
 				}
-				if !includeAttention {
+				if !includeAttention || (query.AgentName != "" && row.AgentName != query.AgentName) {
 					continue
 				}
 				if err := h.AgentInstances.Authority.Authorize(c.Request.Context(), actor, row, "list"); err != nil {
@@ -123,7 +124,7 @@ func addInstanceFacets(response *contract.SessionCatalogFacetsResponse, rows []c
 	)
 }
 
-func instanceMatchesSessionQuery(row *agentinstance.Instance, query session.ListQuery) bool {
+func instanceMatchesSessionWorkspace(row *agentinstance.Instance, query *session.ListQuery) bool {
 	workspace := query.WorkspaceID
 	if workspace == userScopeWorkspaceRef {
 		workspace = ""
@@ -131,14 +132,9 @@ func instanceMatchesSessionQuery(row *agentinstance.Instance, query session.List
 	if !query.AllWorkspaces && row.WorkspaceID != workspace {
 		return false
 	}
-	instanceWorkspace := row.WorkspaceID
 	// Apply the catalog's User selector to main exclusions while preserving unflagged instance facets.
-	if query.ExcludeInstanceMain {
-		return query.MatchesWorkspaceFacet(instanceWorkspace) &&
-			(query.AgentName == "" || row.AgentName == query.AgentName)
+	if query.ExcludeInstanceMain || (query.Facets != nil && query.Facets.WorkspaceMatch == store.SessionFacetIsNot) {
+		return query.MatchesWorkspaceFacet(row.WorkspaceID)
 	}
-	if len(query.WorkspaceIDs) > 0 && !slices.Contains(query.WorkspaceIDs, instanceWorkspace) {
-		return false
-	}
-	return query.AgentName == "" || row.AgentName == query.AgentName
+	return len(query.WorkspaceIDs) == 0 || slices.Contains(query.WorkspaceIDs, row.WorkspaceID)
 }

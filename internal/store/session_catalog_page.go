@@ -65,7 +65,7 @@ func (p SessionCatalogPosition) Validate() error {
 // active-session overlay belong to the session manager.
 type SessionCatalogPageQuery struct {
 	AnnotationFilter *SessionAnnotationFilter
-	Facets *SessionListFacets
+	Facets           *SessionListFacets
 	// FacetOverlayIDs removes durable copies of live sessions while retaining their pending approvals.
 	FacetOverlayIDs    []string
 	DefaultBranches    map[string][]string

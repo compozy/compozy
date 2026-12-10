@@ -130,9 +130,15 @@ func (query *ListQuery) matchesSessionFacets(info *Info) bool {
 	if facets == nil {
 		return true
 	}
-	return sessionFacetMatches(facets.Kinds, facets.KindMatch, query.sessionKind(info)) &&
+	return query.matchesSessionKindFacet(info) &&
 		sessionFacetMatches(facets.Agents, facets.AgentsMatch, info.AgentName) &&
 		sessionModelFacetMatches(facets, info.Provider, info.Model)
+}
+
+func (query *ListQuery) matchesSessionKindFacet(info *Info) bool {
+	facets := query.Facets
+	return facets == nil || len(facets.Kinds) == 0 ||
+		sessionFacetMatches(facets.Kinds, facets.KindMatch, query.sessionKind(info))
 }
 
 func (query *ListQuery) sessionKind(info *Info) string {

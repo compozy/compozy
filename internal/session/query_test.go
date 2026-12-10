@@ -513,6 +513,41 @@ VALUES ('instance', ?, 'operator', 'ws-read-01', 'active', 'human', 'operator', 
 			name       string
 			facets     store.SessionListFacets
 			workspaces []string
+			workspace  string
+			want       []string
+		}{
+			{
+				name: "Should count the same durable and live children under negative kind and project filters",
+				facets: store.SessionListFacets{
+					Kinds: []string{"root"}, KindMatch: store.SessionFacetIsNot, WorkspaceMatch: store.SessionFacetIsNot,
+				},
+				workspaces: []string{"ws-read-01"}, workspace: "ws-read-00",
+				want: []string{"child-claude", "live-child", "off-search"},
+			},
+			{
+				name:   "Should count the live always-on main as a main",
+				facets: store.SessionListFacets{Kinds: []string{"always_on"}}, workspace: "ws-read-01",
+				want: []string{"main-codex"},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				query := base
+				query.Facets, query.WorkspaceIDs = &tc.facets, tc.workspaces
+				page, pageErr := manager.ListPage(t.Context(), query)
+				counts, countErr := manager.CatalogFacets(t.Context(), query)
+				ids := sessionListFixtureIDs(page.Sessions)
+				if pageErr != nil || countErr != nil || !slices.Equal(ids, tc.want) || page.Total != len(tc.want) ||
+					counts.Facets.All != page.Total || len(counts.ByWorkspace) != 1 ||
+					counts.ByWorkspace[0].WorkspaceID != tc.workspace || counts.ByWorkspace[0].Facets.All != page.Total {
+					t.Fatalf("page ids=%v total=%d err=%v; facets=%+v err=%v", ids, page.Total, pageErr, counts, countErr)
+				}
+			})
+		}
+		for _, tc := range []struct {
+			name       string
+			facets     store.SessionListFacets
+			workspaces []string
 			want       []string
 		}{
 			{"Should classify roots, subagents, and live always-on mains",
@@ -633,6 +668,46 @@ WHERE id IN ('parent', 'child-z', 'child-a')
 		aggregate, err := manager.ListPage(t.Context(), query)
 		if err != nil || !slices.Equal(sessionListFixtureIDs(aggregate.Ancestors), []string{"foreign-root", "parent"}) {
 			t.Fatalf("thread in All projects = %+v, %v", aggregate, err)
+		}
+		query.WorkspaceIDs = []string{"@user", "ws-read-00"}
+		narrowed, err := manager.ListPage(t.Context(), query)
+		if err != nil || !slices.Equal(sessionListFixtureIDs(narrowed.Ancestors), []string{"parent"}) {
+			t.Fatalf("thread in selected project scope = %+v, %v", narrowed, err)
+		}
+		query.WorkspaceIDs = []string{"ws-read-01"}
+		query.Facets = &store.SessionListFacets{
+			Agents: []string{"child"}, WorkspaceMatch: store.SessionFacetIsNot,
+			WorkspaceScopeIDs: []string{"@user", "ws-read-00", "ws-read-01"},
+		}
+		negated, err := manager.ListPage(t.Context(), query)
+		if err != nil || !slices.Equal(sessionListFixtureIDs(negated.Ancestors), []string{"parent"}) {
+			t.Fatalf("thread with excluded parent project = %+v, %v", negated, err)
+		}
+
+		execSessionListFixture(t, db, `
+UPDATE sessions SET root_session_id='parent', spawn_depth=1 WHERE parent_session_id='parent'
+`)
+		execSessionListFixture(t, db, `
+UPDATE sessions SET parent_session_id=NULL, root_session_id='parent', spawn_depth=0, lineage_kind='',
+ parked_at=NULL, park_reason='', pinned_at=NULL WHERE id='parent'
+`)
+		execSessionListFixture(t, db, `
+INSERT INTO agent_instances (id, profile_id, agent_name, workspace_id, state,
+ created_by_kind, created_by_id, created_at, updated_at, main_session_id)
+VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'operator', ?, ?, 'parent')
+`, store.DefaultProfileID, stamp, stamp)
+		query.ExcludeInstanceMain, query.InstanceMainIDs = true, []string{"parent"}
+		durableMain, err := manager.ListPage(t.Context(), query)
+		if err != nil || durableMain.Total != 2 || len(durableMain.Ancestors) != 0 {
+			t.Fatalf("thread with a hidden durable main = %+v, %v", durableMain, err)
+		}
+		manager.sessions["parent"] = &Session{
+			ID: "parent", AgentName: "parent", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-read-00",
+			State: StateActive, CreatedAt: benchmarkSessionTime, UpdatedAt: benchmarkSessionTime,
+		}
+		liveMain, err := manager.ListPage(t.Context(), query)
+		if err != nil || liveMain.Total != 2 || len(liveMain.Ancestors) != 0 {
+			t.Fatalf("thread with a hidden live main = %+v, %v", liveMain, err)
 		}
 	})
 

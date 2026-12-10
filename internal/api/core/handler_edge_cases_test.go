@@ -1250,7 +1250,11 @@ func TestBaseHandlersListSessionsPageContract(t *testing.T) {
 		t.Parallel()
 		manager := &testutil.StubSessionManager{
 			CatalogFacetsFn: func(_ context.Context, query session.ListQuery) (store.SessionCatalogFacetResult, error) {
-				if !query.AllWorkspaces || query.Archive != store.SessionArchiveOnly {
+				if !query.AllWorkspaces || query.Archive != store.SessionArchiveOnly ||
+					query.Facets == nil || query.Facets.KindMatch != store.SessionFacetIsNot ||
+					!slices.Equal(query.Facets.Kinds, []string{"root"}) ||
+					query.Facets.WorkspaceMatch != store.SessionFacetIsNot ||
+					!slices.Equal(query.WorkspaceIDs, []string{"ws_excluded"}) {
 					t.Fatalf("facet query=%#v", query)
 				}
 				return store.SessionCatalogFacetResult{
@@ -1274,7 +1278,8 @@ func TestBaseHandlersListSessionsPageContract(t *testing.T) {
 			t,
 			fixture.Engine,
 			http.MethodGet,
-			"/sessions/facets?all_workspaces=true&archive=only",
+			"/sessions/facets?all_workspaces=true&archive=only&kind=root&kind_match=is_not"+
+				"&workspace_ids=ws_excluded&workspace_match=is_not",
 			nil,
 		)
 		if resp.Code != http.StatusOK {

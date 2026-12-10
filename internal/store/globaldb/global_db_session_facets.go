@@ -2,6 +2,7 @@ package globaldb
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"slices"
 	"strings"
@@ -28,6 +29,12 @@ func (g *SessionRepo) SessionCatalogFacets(
 	approvalQuery := query
 	if len(query.FacetOverlayIDs) > 0 {
 		query.ExcludeIDs = append(slices.Clone(query.ExcludeIDs), query.FacetOverlayIDs...)
+		if query.Facets != nil && len(query.Facets.Kinds) > 0 {
+			result.OverlayMains, err = readCatalogOverlayMains(ctx, g.readDB, query.FacetOverlayIDs)
+			if err != nil {
+				return result, err
+			}
+		}
 	}
 	where, args, err := sessionCatalogPageFilters(query, store.FormatTimestamp(g.now()))
 	if err != nil {
@@ -54,13 +61,26 @@ func (g *SessionRepo) SessionCatalogFacets(
 			joinCleanupError(&err, fmt.Errorf("store: close session catalog facets: %w", closeErr))
 		}
 	}()
+	if err := scanSessionBadgeFacets(rows, &result); err != nil {
+		return result, err
+	}
+	if err := g.addTerminalApprovalFacets(ctx, approvalQuery, &result); err != nil {
+		return result, err
+	}
+	if result.Later, err = g.sessionCatalogLaterCount(ctx, query); err != nil {
+		return result, err
+	}
+	return result, nil
+}
+
+func scanSessionBadgeFacets(rows *sql.Rows, result *store.SessionCatalogFacetResult) error {
 	result.ByWorkspace = make([]store.WorkspaceSessionCatalogFacets, 0)
 	profiles := map[string]store.SessionCatalogFacets{}
 	for rows.Next() {
 		var workspaceID, profileID, badge, column string
 		var count int
 		if err := rows.Scan(&workspaceID, &profileID, &badge, &column, &count); err != nil {
-			return result, fmt.Errorf("store: scan session catalog facets: %w", err)
+			return fmt.Errorf("store: scan session catalog facets: %w", err)
 		}
 		if len(result.ByWorkspace) == 0 || result.ByWorkspace[len(result.ByWorkspace)-1].WorkspaceID != workspaceID {
 			result.ByWorkspace = append(
@@ -79,16 +99,10 @@ func (g *SessionRepo) SessionCatalogFacets(
 		profiles[profileID] = facets
 	}
 	if err := rows.Err(); err != nil {
-		return result, fmt.Errorf("store: iterate session catalog facets: %w", err)
+		return fmt.Errorf("store: iterate session catalog facets: %w", err)
 	}
 	result.ByProfile = sortedProfileCatalogFacets(profiles)
-	if err := g.addTerminalApprovalFacets(ctx, approvalQuery, &result); err != nil {
-		return result, err
-	}
-	if result.Later, err = g.sessionCatalogLaterCount(ctx, query); err != nil {
-		return result, err
-	}
-	return result, nil
+	return nil
 }
 
 // sessionCatalogLaterCount counts the scope's parked sessions with every other

@@ -2,7 +2,6 @@ package globaldb
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json/v2"
 	"fmt"
 	"strings"
@@ -122,13 +121,13 @@ func needsCatalogOverlayMains(query *store.SessionCatalogPageQuery) bool {
 }
 
 func readCatalogOverlayMains(
-	ctx context.Context, tx *sql.Tx, ids []string,
+	ctx context.Context, reader sessionCatalogRowQuerier, ids []string,
 ) (result map[string]store.SessionCatalogMainOwner, err error) {
 	encoded, err := subagentIDsJSON(ids)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, `
+	rows, err := reader.QueryContext(ctx, `
 SELECT main_session_id, profile_id, workspace_id FROM agent_instances
 WHERE archived_at IS NULL AND main_session_id IN (SELECT value FROM json_each(?))
 `, encoded)

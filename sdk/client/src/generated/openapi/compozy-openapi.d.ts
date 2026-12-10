@@ -47134,9 +47134,11 @@ export interface operations {
         all_workspaces?: boolean;
         /** @description Project IDs or @user; repeatable, requires all_workspaces */
         workspace_ids?: string[];
+        /** @description Project match mode; requires workspace_ids */
+        workspace_match?: "is" | "is_not";
         /** @description Filter by bound worktree id */
         worktree?: string;
-        /** @description Filter by exact agent name */
+        /** @description Filter by exact agent definition name; cannot be combined with agents */
         agent?: string;
         /** @description Filter by exact session annotation namespace */
         annotation_namespace?: string;
@@ -47164,6 +47166,18 @@ export interface operations {
         later?: "exclude" | "only" | "include";
         /** @description Visibility of pinned sessions and the subtrees their pins carry; included by default */
         pinned?: "exclude" | "only" | "include";
+        /** @description Repeatable session kinds; any selected value matches */
+        kind?: ("root" | "child" | "subagent" | "always_on")[];
+        /** @description Session kind match mode */
+        kind_match?: "is" | "is_not";
+        /** @description Repeatable exact agent definition names; cannot be combined with agent */
+        agents?: string[];
+        /** @description Agent match mode */
+        agents_match?: "is" | "is_not";
+        /** @description Repeatable effective provider/model selectors; provider/* matches any model of that provider */
+        model?: string[];
+        /** @description Model match mode */
+        model_match?: "is" | "is_not";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */

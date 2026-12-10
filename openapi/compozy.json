@@ -86130,6 +86130,19 @@
             "style": "form"
           },
           {
+            "description": "Project match mode; requires workspace_ids",
+            "in": "query",
+            "name": "workspace_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Filter by bound worktree id",
             "in": "query",
             "name": "worktree",
@@ -86138,7 +86151,7 @@
             }
           },
           {
-            "description": "Filter by exact agent name",
+            "description": "Filter by exact agent definition name; cannot be combined with agents",
             "in": "query",
             "name": "agent",
             "schema": {
@@ -86281,6 +86294,90 @@
                 "exclude",
                 "only",
                 "include"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable session kinds; any selected value matches",
+            "explode": true,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "items": {
+                "enum": [
+                  "root",
+                  "child",
+                  "subagent",
+                  "always_on"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Session kind match mode",
+            "in": "query",
+            "name": "kind_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable exact agent definition names; cannot be combined with agent",
+            "explode": true,
+            "in": "query",
+            "name": "agents",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Agent match mode",
+            "in": "query",
+            "name": "agents_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable effective provider/model selectors; provider/* matches any model of that provider",
+            "explode": true,
+            "in": "query",
+            "name": "model",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Model match mode",
+            "in": "query",
+            "name": "model_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
               ],
               "type": "string"
             }

@@ -2855,7 +2855,6 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionCatalogExcludeRootParameter(t, baseline)
 		addSessionCatalogFolderParameter(t, baseline)
 		addSessionCatalogAncestorsSchema(t, baseline)
-		addSessionCatalogListFacetParameters(baseline, current)
 		// #1926: the session list page counts its running sessions beside its total.
 		addSessionCatalogPageWorkingSchema(t, baseline)
 		addDaemonReadinessSchema(t, baseline, current)
@@ -2903,6 +2902,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		applyLoopSubstrateSpecCutover(t, baseline, current)
 		addSessionComputerMoveSchemas(t, baseline, newComponents)
 		assertAlwaysOnHardeningFields(t, current)
+		addSessionCatalogListFacetParameters(baseline, current)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -5366,7 +5366,7 @@ func addSessionCatalogPinnedParameter(t *testing.T, baseline map[string]any) {
 func addSessionCatalogListFacetParameters(baseline, current map[string]any) {
 	oldPaths := baseline["paths"].(map[string]any)
 	newPaths := current["paths"].(map[string]any)
-	for _, path := range []string{"/api/sessions", "/api/workspaces/{workspace_id}/sessions"} {
+	for _, path := range []string{"/api/sessions", "/api/workspaces/{workspace_id}/sessions", "/api/sessions/facets"} {
 		oldOperation := oldPaths[path].(map[string]any)["get"].(map[string]any)
 		newOperation := newPaths[path].(map[string]any)["get"].(map[string]any)
 		parameters := oldOperation["parameters"].([]any)
