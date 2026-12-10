@@ -169,7 +169,15 @@ const LIVE_LANES: readonly LaneChartLane[] = [
 ];
 
 const LIVE_SPANS: readonly LaneChartSpan[] = [
-  { id: "l1", lane: "lead", from: at(0), to: at(60), tone: "running", open: true, label: "Orchestrating" },
+  {
+    id: "l1",
+    lane: "lead",
+    from: at(0),
+    to: at(60),
+    tone: "running",
+    open: true,
+    label: "Orchestrating",
+  },
   { id: "l2", lane: "s1", from: at(1), to: at(20), tone: "done" },
   { id: "l3", lane: "s2", from: at(2), to: at(26), tone: "done" },
   { id: "l4", lane: "s3", from: at(3), to: at(30), tone: "attention" },

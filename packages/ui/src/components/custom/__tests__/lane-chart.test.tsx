@@ -160,9 +160,9 @@ describe("LaneChart", () => {
       />
     );
 
-    expect(screen.getByRole("button", { name: "Queue, Async export queue runner" })).toHaveTextContent(
-      "Queue"
-    );
+    expect(
+      screen.getByRole("button", { name: "Queue, Async export queue runner" })
+    ).toHaveTextContent("Queue");
   });
 
   it("Should draw an open span to the playhead with the working glyph even without an end", () => {
@@ -240,9 +240,9 @@ describe("LaneChart", () => {
       name: /^Dispatched: Lead to Alpha, Beta, Gamma at /,
     });
     expect(burst).toHaveAttribute("data-arc-count", "3");
-    expect(screen.getByRole("button", { name: /^Dispatched: Lead to Gamma at / })).not.toHaveAttribute(
-      "data-arc-count"
-    );
+    expect(
+      screen.getByRole("button", { name: /^Dispatched: Lead to Gamma at / })
+    ).not.toHaveAttribute("data-arc-count");
     expect(container.querySelectorAll('[data-slot="lane-chart-arcs"] path')).toHaveLength(2);
   });
 
