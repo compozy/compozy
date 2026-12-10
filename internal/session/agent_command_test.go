@@ -41,7 +41,7 @@ func TestResolveAgentCommandScope(t *testing.T) {
 	t.Run("Should accept an advertised agent command", func(t *testing.T) {
 		t.Parallel()
 		descriptor, visible := catalog.Lookup("compact")
-		advertised, err := resolveAgentCommandScope(descriptor, visible, "compact", info)
+		advertised, err := resolveAgentCommandScope(catalog, descriptor, visible, "compact", info)
 		if err != nil || !advertised {
 			t.Fatalf("scope = (%t, %v), want advertised", advertised, err)
 		}
@@ -51,7 +51,7 @@ func TestResolveAgentCommandScope(t *testing.T) {
 		t.Parallel()
 		for _, name := range []string{"goal", "review"} {
 			descriptor, visible := catalog.Lookup(name)
-			if _, err := resolveAgentCommandScope(descriptor, visible, name, info); !errors.Is(
+			if _, err := resolveAgentCommandScope(catalog, descriptor, visible, name, info); !errors.Is(
 				err,
 				ErrCommandNotAgentScoped,
 			) {
@@ -66,7 +66,7 @@ func TestResolveAgentCommandScope(t *testing.T) {
 		if visible {
 			t.Fatal("run must stay outside the visible catalog")
 		}
-		_, err := resolveAgentCommandScope(descriptor, visible, "run", info)
+		_, err := resolveAgentCommandScope(catalog, descriptor, visible, "run", info)
 		var unavailable *CommandUnavailableError
 		if !errors.As(err, &unavailable) || unavailable.Name != "run" {
 			t.Fatalf("scope error = %v, want command_unavailable", err)
@@ -87,7 +87,7 @@ func TestResolveAgentCommandScope(t *testing.T) {
 			t.Fatalf("BuildCatalog() error = %v", err)
 		}
 		descriptor, visible := hiddenCatalog.Lookup("stale")
-		if _, err := resolveAgentCommandScope(descriptor, visible, "stale", info); !errors.Is(
+		if _, err := resolveAgentCommandScope(hiddenCatalog, descriptor, visible, "stale", info); !errors.Is(
 			err,
 			ErrCommandNotAgentScoped,
 		) {
@@ -98,7 +98,7 @@ func TestResolveAgentCommandScope(t *testing.T) {
 	t.Run("Should treat an unlisted name as not advertised", func(t *testing.T) {
 		t.Parallel()
 		descriptor, visible := catalog.Lookup("unknown")
-		advertised, err := resolveAgentCommandScope(descriptor, visible, "unknown", info)
+		advertised, err := resolveAgentCommandScope(catalog, descriptor, visible, "unknown", info)
 		if err != nil || advertised {
 			t.Fatalf("scope = (%t, %v), want not advertised", advertised, err)
 		}
@@ -107,7 +107,7 @@ func TestResolveAgentCommandScope(t *testing.T) {
 	t.Run("Should refuse an agent command the agent did not announce", func(t *testing.T) {
 		t.Parallel()
 		descriptor, visible := catalog.Lookup("deploy")
-		advertised, err := resolveAgentCommandScope(descriptor, visible, "deploy", info)
+		advertised, err := resolveAgentCommandScope(catalog, descriptor, visible, "deploy", info)
 		if err != nil || advertised {
 			t.Fatalf("scope = (%t, %v), want not advertised", advertised, err)
 		}
@@ -122,7 +122,7 @@ func TestResolveAgentCommandScope(t *testing.T) {
 			Available:         false,
 			UnavailableReason: "Wait for the current turn to finish.",
 		}
-		_, err := resolveAgentCommandScope(descriptor, true, "deploy", info)
+		_, err := resolveAgentCommandScope(catalog, descriptor, true, "deploy", info)
 		var unavailable *CommandUnavailableError
 		if !errors.As(err, &unavailable) ||
 			unavailable.Reason != "Wait for the current turn to finish." {

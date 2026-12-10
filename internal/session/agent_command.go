@@ -164,7 +164,7 @@ func (m *Manager) dispatchAgentCommand(
 		)
 	}
 	descriptor, visible := catalog.Lookup(name)
-	advertised, err := resolveAgentCommandScope(descriptor, visible, name, session.Info())
+	advertised, err := resolveAgentCommandScope(catalog, descriptor, visible, name, session.Info())
 	if err != nil {
 		return AgentCommandResult{}, err
 	}
@@ -184,6 +184,7 @@ func (m *Manager) dispatchAgentCommand(
 // resolveAgentCommandScope applies the catalog lane, availability, and
 // advertisement rules in the spec's resolution order.
 func resolveAgentCommandScope(
+	catalog commandpkg.Catalog,
 	descriptor commandpkg.Descriptor,
 	visible bool,
 	name string,
@@ -216,6 +217,16 @@ func resolveAgentCommandScope(
 			}
 		}
 		return false, fmt.Errorf("%w: /%s (builtin)", ErrCommandNotAgentScoped, name)
+	}
+	if catalog.IsWithheld(name) {
+		// A withheld skill is still a skill: refusing it as merely "not
+		// advertised" would invite an allow_unadvertised retry that can never work.
+		return false, fmt.Errorf("%w: /%s (withheld)", ErrCommandNotAgentScoped, name)
+	}
+	// An unlisted name may be an unavailable skill the catalog withheld. It is
+	// never an agent command, so the explicit opt-in cannot send it either.
+	if catalog.IsWithheld(name) {
+		return false, fmt.Errorf("%w: /%s (skill)", ErrCommandNotAgentScoped, name)
 	}
 	// An unlisted name is simply not advertised: the explicit opt-in may send
 	// it as literal text, exactly like an unannounced agent command.
