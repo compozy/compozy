@@ -4,6 +4,7 @@
 //            Together + None honors the window sort (O1, O2) and selects the newest-tail
 //            connected computer for Load more (S10).
 // Owning layer: unit (systems/session/lib)
+import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
@@ -14,6 +15,8 @@ import {
 
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import type { SessionPayload } from "../../types";
+import { sessionKeys } from "../query-keys";
+import { readCachedOfflineThreadsForComputer } from "../session-offline-catalog";
 import { sessionRowKey } from "../session-row-ref";
 import {
   buildTogetherComputerMap,
@@ -280,5 +283,40 @@ describe("Together layout helpers (T-F6)", () => {
     expect(
       mergeTogetherFlatRows(parentOnRemotePage, "last_activity").map(row => row.session)
     ).toEqual([parent, child, entries[0]!.sessions[0]]);
+  });
+
+  // Invariant: an offline computer's search match keeps the cached parent that holds it in its
+  // thread, as a context row. No detail read can reach the offline computer.
+  it("Should keep a cached parent as context for an offline computer's search match", () => {
+    const offline = makeSource({ key: "cmp_off", name: "Workstation", read: "offline" });
+    const parent = makeSession({ id: "parent", name: "Ship checkout", computerId: offline.key });
+    const match = makeSession({
+      id: "match",
+      name: "Audit the needle",
+      computerId: offline.key,
+      lineage: { kind: "subagent", parent_session_id: parent.id } as SessionPayload["lineage"],
+    });
+    const client = new QueryClient();
+    client.setQueryData(
+      sessionKeys.forComputer(offline.key).catalogPage({ all_workspaces: true }),
+      {
+        sessions: [parent, match],
+        page: { has_more: false, next_cursor: "", limit: 50, total: 2 },
+      }
+    );
+
+    const read = readCachedOfflineThreadsForComputer(client, offline.key, {
+      all_workspaces: true,
+      q: "needle",
+    });
+    expect(read.sessions.map(session => session.id)).toEqual(["match"]);
+    const rows = mergeTogetherFlatRows(
+      [{ source: offline, ...read, hasMore: false, nextCursor: null }],
+      "last_activity"
+    ).map(row => [row.session.id, row.session.listContext]);
+    expect(rows).toEqual([
+      ["parent", true],
+      ["match", undefined],
+    ]);
   });
 });

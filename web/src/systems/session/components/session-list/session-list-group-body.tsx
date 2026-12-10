@@ -1,6 +1,7 @@
 import { QueryClientContext } from "@tanstack/react-query";
 import { scopedCatalogFilters } from "../../hooks/use-session-catalog";
-import { readCachedOfflineRowsForComputer } from "../../lib/session-offline-catalog";
+import { withCatalogAncestors } from "../../lib/session-catalog-ancestors";
+import { readCachedOfflineThreadsForComputer } from "../../lib/session-offline-catalog";
 import { sessionListGroupFilters } from "../../lib/session-list-groups";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import { use } from "react";
@@ -111,7 +112,7 @@ function SessionListOfflineGroupBody({
   const rows =
     !computerId || !scoped || scoped.emptyRemoteMatch
       ? NO_ROWS
-      : readCachedOfflineRowsForComputer(queryClient, computerId, scoped.scoped);
+      : offlineThreadRows(queryClient, computerId, scoped.scoped);
   const { threads } = useSessionListContextThreads(rows, {
     search: view.search ?? "",
     shelf: view.shelf,
@@ -466,4 +467,12 @@ function selectionDragForPair(
 ) {
   if (!drag) return undefined;
   return drag.pairKey === null || drag.pairKey === sessionListPairKey(pair) ? drag : undefined;
+}
+
+/** An offline computer's cached matches, each under the cached ancestors that hold it. */
+function offlineThreadRows(
+  ...args: Parameters<typeof readCachedOfflineThreadsForComputer>
+): readonly SessionPayload[] {
+  const { sessions, ancestors } = readCachedOfflineThreadsForComputer(...args);
+  return withCatalogAncestors(sessions, ancestors, row => row);
 }

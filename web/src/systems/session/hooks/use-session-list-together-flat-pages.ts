@@ -8,7 +8,7 @@ import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
 import { computerReadFilters } from "../lib/session-list-filter";
 import { sessionListSortParam } from "../lib/session-list-preferences";
-import { readCachedOfflineRowsForComputer } from "../lib/session-offline-catalog";
+import { readCachedOfflineThreadsForComputer } from "../lib/session-offline-catalog";
 import {
   selectNextTogetherComputer,
   type TogetherFlatPageEntry,
@@ -136,12 +136,13 @@ function togetherFlatPages(
 
   const entries: TogetherFlatPageEntry[] = buckets.map(bucket => {
     if (bucket.source.read === "offline" && !bucket.skip && scope !== null) {
-      const offlineRows = readCachedOfflineRowsForComputer(
+      // Cached ancestors hold a search match in its thread: no detail read reaches the computer.
+      const offline = readCachedOfflineThreadsForComputer(
         queryClient,
         bucket.source.key,
         bucket.filters
       );
-      return { source: bucket.source, sessions: offlineRows, hasMore: false, nextCursor: null };
+      return { source: bucket.source, ...offline, hasMore: false, nextCursor: null };
     }
     return {
       source: bucket.source,
