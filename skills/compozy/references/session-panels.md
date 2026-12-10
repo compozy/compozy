@@ -101,3 +101,73 @@ Declare `view/patch` when the program sends live frames. An ordinary publication
 can wait for the next slot under the ten-frames-per-second limit. Reply to
 `resync` with the full tree using the event's update handle. See the site extension
 guide, **Session Panels**, for a complete activity panel.
+
+## Visualization blocks
+
+Protocol version 1 has 11 visualization blocks: `stage_track`, `critical_path`,
+`budget_meter`, `dag`, `activity_log`, `lanes`, `branch_graph`, `conflict_matrix`,
+`findings`, `checks` and `run_transit`. Each one must have a `fallback` to one of
+the 20 base blocks. The daemon rejects a visualization block without that
+fallback. A host that cannot draw the block draws the fallback. Headless reads
+render the visualization block as text and skip its fallback. The text starts
+with the block `summary`.
+
+| Block             | Required fields                                                             | Suggested fallback         |
+| ----------------- | --------------------------------------------------------------------------- | -------------------------- |
+| `stage_track`     | `stages` (`id`, `label`, `status`). Optional `loops`.                       | `progress`                 |
+| `critical_path`   | `lanes`, `spans` (`id`, `label`, `lane`, `status`)                          | `list`                     |
+| `budget_meter`    | `unit`, `complete`, `total`, `segments`                                     | `metric_grid` or `section` |
+| `dag`             | `nodes` (`id`, `title`, `status`), `edges`                                  | `graph`                    |
+| `activity_log`    | `entries` (`id`, `action`)                                                  | `list` or `timeline`       |
+| `lanes`           | `lanes`, `range`. Optional `spans`, `arcs`, `milestones`                    | `timeline`                 |
+| `branch_graph`    | `branch`, `commits` (`id`, `title`, `author`, `status`)                     | `list` or `timeline`       |
+| `conflict_matrix` | `columns`, `files` (`path`, `edits`)                                        | `list`                     |
+| `findings`        | `actors`, `findings` (`id`, `actor_id`, `severity`, `disposition`, `title`) | `list`                     |
+| `checks`          | `items` (`id`, `label`, `status`)                                           | `list`                     |
+| `run_transit`     | `from`, `to`, `progress`, `status`                                          | `progress`                 |
+
+Rules that the daemon applies:
+
+- Each list has at most 200 entries. Each entry ID is unique and not empty.
+- A reference to a stage, lane, span, node, column or actor names an entry that exists.
+- `critical_path` dependencies and `dag` edges must not make a cycle.
+- Times are Unix milliseconds. Durations are not negative. `progress` is a fraction from 0 to 1.
+- `dag` nodes and `run_transit` accept a `link` with a `label` and a same-origin path or an HTTPS URL. A link never invokes a tool.
+- Status values: `stage_track` uses `queued|running|attention|done|failed`. `critical_path` and `dag` add `waiting`. `activity_log` uses `done|running|attention|failed`. `branch_graph` uses `landed|integrating|conflict|failed`. `findings` actors use `running|done|failed`. Severity is `blocker|nit|deferred`. Disposition is `open|sent_back|fixed|verified`. `checks` uses `pending|running|passed|failed|skipped`. `run_transit` uses `waiting|running|done|failed`. `lanes` arcs use the kind `handoff|return`.
+
+Build them with the Go `sdk/go/panel` builders, which take the block and its
+fallback (`panel.StageTrack(block, fallback)`), or with the TypeScript
+`panelBlocks` builders, which require a `fallback` field. The site extension
+guide, **Session Panels**, has one example for each block.
+
+## Spec Cycle panel
+
+The bundled `spec-cycle` extension contributes the experimental panel
+`ext.spec-cycle.spec-cycle`, titled **Spec Cycle**. It activates on a session
+with the annotation namespace `spec-cycle` and kind `conductor`.
+
+- `ext__spec_cycle__attach` takes `{"spec_dir":"<absolute spec directory>"}`. The spec directory must exist inside the workspace root. A `spec_conductor`, `code_implementer` or `reviewer` session calls it for its own session only. The tool annotates the caller with the kind `conductor`, `implementer` or `reviewer`. It stores the spec directory for a conductor. A repeat call with the same directory is safe. A different directory or a different role fails.
+- `ext__spec_cycle__panel_read` is the read-only panel source. It takes `session_id`, optional `tab`, `after` and `limit` (0 to 200). The session must be an attached conductor. `tab` is `overview`, `parts`, `activity`, `integration`, `review` or `delivery`. `after` and `limit` page the Activity log: the default is 60 entries and the maximum is 120. `more: true` means more entries exist.
+- Prefer `compozy__session_panel_read` with the panel ID. It calls the source tool and adds the text rendering.
+
+The panel is read-only. It has links only. The operator answers the conductor
+in chat. The panel takes its facts from these sources only. It never uses chat text.
+
+- `_spec.md`, `_slices.md`, `_run.md` and the reviewer findings files that `_run.md` names.
+- `git log --grep "Spec-Slice: <spec>/"` on the integration branch.
+- The status, events and usage of the run's sessions.
+- `gh pr view` for the PR in `_run.md`.
+
+"Needs your input" shows only for three stops. The toggle badge then shows the
+count with the attention tone:
+
+1. Plan acceptance: `_run.md` has `- Plan: proposed`.
+2. A blocked part: a slice line has the state `blocked <reason>`.
+3. Merge: `- Delivery: ready | head <SHA>` with an open, non-draft PR at that head. Every check and journey passed or was skipped, and no review is pending. Without a PR, `- Delivery: local-ready | head <SHA>` at the integration head.
+
+Overlaps, failed checks and open blocker findings show as "Handled by
+conductor". When `gh` cannot read the PR, Delivery has no checks and can show
+"Forge unavailable". When a source is missing or malformed, the panel keeps
+the facts it can read. Technical details then lists the gaps, for example
+`Unavailable · Build plan, Run checkpoint`. The conductor's `AGENT.md` owns the
+`_run.md` line formats.

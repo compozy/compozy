@@ -226,6 +226,300 @@ same revision and declared fields as any other form action.
 A text span of type `time` displays the ISO timestamp in its `text` field in the viewer's time
 zone. A span of type `tab` uses its `id` to link to a root tab when that tab is available.
 
+## Visualization blocks
+
+Eleven visualization blocks draw progress, plans, history and delivery in a richer form. They are
+generic: a block names a shape, not a product. The [Spec Cycle panel](/docs/examples/deliver-a-spec#watch-the-spec-cycle-panel)
+uses all of them.
+
+| Block             | Use                                                          | Suggested fallback         |
+| ----------------- | ------------------------------------------------------------ | -------------------------- |
+| `stage_track`     | Ordered stages with counted return loops.                    | `progress`                 |
+| `critical_path`   | Dependent spans across lanes, with the longest chain marked. | `list`                     |
+| `budget_meter`    | Usage by segment against an optional limit.                  | `metric_grid` or `section` |
+| `dag`             | A directed acyclic graph of work items.                      | `graph`                    |
+| `activity_log`    | A chronological log of actions by actors.                    | `list` or `timeline`       |
+| `lanes`           | Timed spans by lane, with arcs between lanes and milestones. | `timeline`                 |
+| `branch_graph`    | Commits that land on one branch, in order.                   | `list` or `timeline`       |
+| `conflict_matrix` | Files that several columns edit, with their line ranges.     | `list`                     |
+| `findings`        | Review findings by severity and disposition, with actors.    | `list`                     |
+| `checks`          | Check results on a shared time axis.                         | `list`                     |
+| `run_transit`     | Progress between two stops, such as a branch and a merge.    | `progress`                 |
+
+Each visualization block must have a `fallback` to one of the 20 blocks in the catalog above. The
+daemon rejects a visualization block without a fallback, or with a visualization block as its
+fallback. A host that cannot draw the block draws the fallback. Headless reads render the
+visualization block itself as text and skip its fallback.
+
+Every visualization block also accepts `id`, `title`, `subtitle` and `summary`. The text rendering
+starts with `summary`. The daemon applies these rules to every list in a visualization block:
+
+- A list has at most 200 entries.
+- Each entry ID is unique and not empty.
+- A reference to another entry, such as a dependency, a lane or an actor, names an entry that
+  exists.
+- Times are Unix milliseconds. Durations are milliseconds and are not negative.
+- A `progress` value is a fraction from 0 to 1.
+- A `link` has a `label` and a same-origin path or an HTTPS URL. A link is navigation only. It
+  never invokes a tool.
+
+The Go builders take the block and its fallback: `panel.StageTrack(block, fallback)`. The
+TypeScript builders take one object with a required `fallback`: `panelBlocks.stageTrack({...})`.
+
+### stage_track
+
+Shows ordered stages and how often work went back to an earlier stage.
+
+- `stages` (required, at least one): `id`, `label`, `status`, and optional `meta`, `detail`,
+  `duration` and `progress`. The status is `queued`, `running`, `attention`, `done` or `failed`.
+- `loops`: `id`, `from` and `to` stage IDs, `count` of 1 or more, and optional `label`, `reasons`
+  and `failed`.
+
+```go
+panel.StageTrack(contracts.PanelBlock{
+    Title: "Progress",
+    Stages: []contracts.PanelStage{
+        {ID: "build", Label: "Build", Status: "done"},
+        {ID: "review", Label: "Review", Status: "running", Progress: new(0.4)},
+    },
+    Loops: []contracts.PanelLoop{{ID: "fixes", From: "review", To: "build", Count: 2, Label: "Fixes"}},
+}, panel.Progress(contracts.PanelBlock{Title: "Progress", Total: 2,
+    Segments: []contracts.PanelSegment{{Label: "Build", Value: 1, Tone: "success"}}}))
+```
+
+### critical_path
+
+Shows spans that depend on each other, grouped by lane.
+
+- `lanes` (required): `id` and `title`.
+- `spans` (required): `id`, `label`, `lane`, `status`, and optional `duration_ms`, `deps`, `owner`,
+  `detail` and `rounds`. The status is `queued`, `waiting`, `running`, `attention`, `done` or
+  `failed`. `deps` names other span IDs. The dependencies must not make a cycle.
+- `critical_only`: asks the host to start with only the longest chain in view.
+
+```ts
+panelBlocks.criticalPath({
+  title: "Path to finish",
+  lanes: [{ id: "backend", title: "Backend" }],
+  spans: [
+    { id: "api", label: "Export API", lane: "backend", status: "done", duration_ms: 540_000 },
+    { id: "queue", label: "Export queue", lane: "backend", status: "running", deps: ["api"] },
+  ],
+  fallback: panelBlocks.list({ groups: [{ title: "Path", count: 2, rows: [] }] }),
+});
+```
+
+### budget_meter
+
+Shows usage split into segments, with an optional limit.
+
+- `unit` and `complete` (required). Set `complete: false` when a source did not report usage.
+- `total` (not negative), optional `limit` (greater than 0), `formatted_total` and
+  `formatted_limit`.
+- `segments`: `id`, `label`, `value` (not negative), `tone`, and optional `formatted`.
+- `missing_sources`: the labels of sources without data. `live`: the value still changes.
+
+```go
+complete := true
+panel.BudgetMeter(contracts.PanelBlock{
+    Title: "Usage", Unit: "tokens", Total: 182000, Complete: &complete,
+    Segments: []contracts.PanelSegment{
+        {ID: "build", Label: "Building", Value: 150000, Tone: "neutral"},
+        {ID: "review", Label: "Reviewing", Value: 32000, Tone: "info"},
+    },
+}, panel.MetricGrid(contracts.PanelBlock{Metrics: []contracts.PanelMetric{
+    {Label: "Total tokens", Value: json.RawMessage(`182000`)},
+}}))
+```
+
+### dag
+
+Shows work items and the order between them.
+
+- `nodes` (required): `id`, `title`, `status`, and optional `group`, `owner`, `badge`, `critical`,
+  `meta`, `detail`, `session_id` and `link`. The status uses the `critical_path` values.
+- `edges`: `from` and `to` node IDs, `weight`, and optional `critical`. The edges must not make a
+  cycle.
+- `table_fallback` lets the host offer a table view. `table_label` names that table.
+  `critical_only` asks the host to start with only the critical chain in view.
+
+```ts
+const nodes = [
+  { id: "S1", title: "Export contract", group: "backend", status: "done" },
+  { id: "S2", title: "Export dialog", group: "frontend", status: "running" },
+];
+const edges = [{ from: "S1", to: "S2", weight: 1, critical: true }];
+panelBlocks.dag({
+  title: "Parts",
+  nodes,
+  edges,
+  table_fallback: true,
+  fallback: panelBlocks.graph({ nodes, edges }),
+});
+```
+
+### activity_log
+
+Shows a log of actions by actors.
+
+- `entries` (required): `id`, `action`, and optional `actor`, `subject`, `after`, `quote`, `at`,
+  `time_label`, `status`, `group`, `thread`, `merges` and `detail`. The status is `done`,
+  `running`, `attention` or `failed`.
+
+```go
+panel.ActivityLog(contracts.PanelBlock{
+    Title: "Activity log",
+    Entries: []contracts.PanelLogEntry{
+        {ID: "e1", Actor: "Conductor", Action: "dispatched", Subject: "Export dialog", Status: "done"},
+    },
+}, panel.List(contracts.PanelBlock{Groups: []contracts.PanelRowGroup{{Count: 1,
+    Rows: []contracts.PanelRow{{ID: "e1", Title: "Conductor dispatched", Subtitle: "Export dialog"}}}}}))
+```
+
+### lanes
+
+Extends `timeline` with arcs between lanes and named milestones. It uses the same `range`, `replay`
+and `playhead` rules as `timeline`.
+
+- `lanes` (required): `id` and `title`.
+- `range` (required): `from` lower than `to`, in Unix milliseconds.
+- `spans` and `marks`: the `timeline` fields. Each names a known lane. A mark has a `label` or a
+  `ref`.
+- `arcs`: `id`, `from_lane`, `to_lane`, `at`, `kind`, and optional `label` and `detail`. The kind is
+  `handoff` or `return`.
+- `milestones`: `id`, `lane`, `at`, `label`, and optional `code`.
+
+```go
+base := contracts.PanelBlock{
+    Title: "Session activity", Replay: true,
+    Range: &contracts.PanelRange{From: start, To: end},
+    Lanes: []contracts.PanelNode{{ID: "lead", Title: "Conductor"}, {ID: "s1", Title: "Export API"}},
+}
+rich := base
+rich.Arcs = []contracts.PanelLaneArc{{ID: "a1", FromLane: "lead", ToLane: "s1", At: start, Kind: "handoff"}}
+panel.Lanes(rich, panel.Timeline(base))
+```
+
+### branch_graph
+
+Shows the commits on one branch and the source of each commit.
+
+- `branch` (required) and optional `head`.
+- `commits`: `id`, `title`, `author`, `status`, and optional `sha`, `source_sha`, `source_branch`,
+  `base_commit_id`, `conflicts_with_id`, `tag`, `trailer`, `at`, `time_label`, `files`, `added`,
+  `removed`, `conflict_count`, `conflict_summary` and `body`. The status is `landed`,
+  `integrating`, `conflict` or `failed`.
+
+```ts
+panelBlocks.branchGraph({
+  title: "Integration history",
+  branch: "feat/billing-export",
+  commits: [{ id: "91ab3f2", title: "Export contract", author: "Conductor", status: "landed" }],
+  fallback: panelBlocks.list({
+    groups: [{ title: "Commits", count: 1, rows: [{ id: "91ab3f2", title: "Export contract" }] }],
+  }),
+});
+```
+
+### conflict_matrix
+
+Shows which columns edited the same files and which line ranges they touched.
+
+- `columns` (required): `id`, `title`, and optional `status`.
+- `files`: a unique `path`, at least one entry in `edits`, and optional `resolved_by`.
+- Each edit has a known `column_id`, `lines` with `from` of 1 or more and `to` not lower than
+  `from`, and an optional `summary`. `resolved_by` names a column that edited the file.
+
+```go
+panel.ConflictMatrix(contracts.PanelBlock{
+    Title:   "Overlapping changes",
+    Columns: []contracts.PanelNode{{ID: "S2", Title: "Export dialog"}, {ID: "S3", Title: "Export history"}},
+    Files: []contracts.PanelFileEdits{{Path: "web/src/export.tsx", Edits: []contracts.PanelFileEdit{
+        {ColumnID: "S2", Lines: contracts.PanelRange{From: 10, To: 24}},
+        {ColumnID: "S3", Lines: contracts.PanelRange{From: 18, To: 30}},
+    }}},
+}, panel.List(contracts.PanelBlock{Groups: []contracts.PanelRowGroup{{Count: 1,
+    Rows: []contracts.PanelRow{{ID: "web/src/export.tsx", Title: "export.tsx"}}}}}))
+```
+
+### findings
+
+Shows review findings and the progress of each actor that produced them.
+
+- `actors`: `id`, `name`, `status`, `done` and `total`, and optional `role`, `step` and
+  `session_id`. The status is `running`, `done` or `failed`. `done` is not negative and `total` is
+  not lower than `done`.
+- `findings`: `id`, a known `actor_id`, `severity`, `disposition` and `title`, and optional
+  `summary`, `repair_status`, `location`, `overlap_key`, `evidence`, `ref` and `time_label`. The
+  severity is `blocker`, `nit` or `deferred`. The disposition is `open`, `sent_back`, `fixed` or
+  `verified`.
+- Give two findings the same `overlap_key` to show that two actors agree.
+
+```ts
+panelBlocks.findings({
+  title: "Findings",
+  actors: [{ id: "r1", name: "Reviewer", status: "done", done: 3, total: 3 }],
+  findings: [
+    {
+      id: "r1/F1",
+      actor_id: "r1",
+      severity: "blocker",
+      disposition: "open",
+      title: "Missing auth check",
+    },
+  ],
+  fallback: panelBlocks.list({
+    groups: [{ title: "Findings", count: 1, rows: [{ id: "r1/F1", title: "Missing auth check" }] }],
+  }),
+});
+```
+
+### checks
+
+Shows check results and their timings.
+
+- `items`: `id`, `label`, `status`, and optional `start_ms`, `duration_ms`, `duration`, `detail`,
+  `repair_note` and `excerpt`. The status is `pending`, `running`, `passed`, `failed` or `skipped`.
+  `start_ms` is the start offset on the time axis.
+- `total_duration_ms`: the length of the time axis.
+
+```go
+panel.Checks(contracts.PanelBlock{
+    Title: "Checks",
+    Items: []contracts.PanelItem{
+        {ID: "lint", Label: "Lint", Status: "passed", StartMS: new(int64(0)), DurationMS: new(int64(42000))},
+        {ID: "web", Label: "Web type check", Status: "failed", Excerpt: "TS2322 in export.tsx"},
+    },
+}, panel.List(contracts.PanelBlock{Groups: []contracts.PanelRowGroup{{Count: 2, Rows: []contracts.PanelRow{
+    {ID: "lint", Title: "Lint", Subtitle: "Passed"}, {ID: "web", Title: "Web type check", Subtitle: "Failed"},
+}}}}))
+```
+
+### run_transit
+
+Shows how far work moved from one stop to the next.
+
+- `from` and `to` (required): a `code` and an optional `label`.
+- `progress` (required): a fraction from 0 to 1.
+- `status` (required): `waiting`, `running`, `done` or `failed`.
+- Optional `badge`, `meta` and `link`.
+
+```ts
+panelBlocks.runTransit({
+  title: "Delivery",
+  from: { code: "Combined", label: "Integration" },
+  to: { code: "#418", label: "Pull request" },
+  progress: 0.9,
+  status: "waiting",
+  badge: "Ready to merge",
+  link: { label: "Open pull request", url: "https://github.com/acme/app/pull/418" },
+  fallback: panelBlocks.progress({
+    total: 1,
+    segments: [{ label: "Ready", value: 0.9, tone: "neutral" }],
+  }),
+});
+```
+
 ## In the session window
 
 The session head shows one toggle for each panel, after **Side chats**. Toggles are in order of
