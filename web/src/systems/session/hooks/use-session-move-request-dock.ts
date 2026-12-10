@@ -7,19 +7,11 @@ import type { ComputerId } from "@/lib/computer-scope";
 import { dismissSessionMoveRequest } from "../adapters/session-move-api";
 import { SessionMoveFollowContext } from "../contexts/session-move-to-computer-context-value";
 import { sessionKeys } from "../lib/query-keys";
+import { sessionMoveRequestFeedback } from "../lib/session-move-preflight-view";
 import { sessionMoveRequestStatus } from "../lib/session-move-state";
-import type { SessionMoveRequestStatus } from "../lib/session-move-view";
 import type { ComputerMoveRequestPayload, SessionPayload } from "../types";
 import { useSessionMoveAccess } from "./use-session-move-access";
 import { useSessionMoveDialog } from "./use-session-move-dialog";
-
-const ACCESS_ACTION = {
-  upgrade: { error: "Moving sessions needs Compozy Pro.", label: "Upgrade" },
-  link: {
-    error: "Link this computer to your account to move sessions.",
-    label: "Link this computer",
-  },
-} as const;
 
 /**
  * The agent's move proposal docked above the composer (`_uiux.md` S6, ADR-007): it reads the same
@@ -64,30 +56,18 @@ export function useSessionMoveRequestDock(input: {
       toast.error(error instanceof Error ? error.message : "Couldn't dismiss the move request."),
   });
 
-  const live = sessionMoveRequestStatus(request, session.computer_move);
-  const reason = dialog.accessReason;
-  let status: SessionMoveRequestStatus = live;
-  if (reason || dialog.sessionRefusal || (live === "proposed" && dialog.preflightError)) {
-    status = "refused";
-  } else if (live === "proposed" && confirming) status = "confirming";
-  const refusal = reason ? ACCESS_ACTION[reason] : null;
-  return {
-    status,
+  const feedback = sessionMoveRequestFeedback(
+    sessionMoveRequestStatus(request, session.computer_move),
+    confirming,
     dialog,
-    error:
-      dialog.preflightError ?? refusal?.error ?? dialog.sessionRefusal?.message ?? dialog.error,
-    errorTone: refusal ? ("brand" as const) : ("destructive" as const),
-    errorAction: refusal
-      ? {
-          label: refusal.label,
-          onAction: reason === "upgrade" ? access.upgrade : access.openComputers,
-        }
-      : dialog.retryPreflight
-        ? { label: "Try again", onAction: dialog.retryPreflight }
-        : null,
+    { upgrade: access.upgrade, link: access.openComputers }
+  );
+  return {
+    ...feedback,
+    dialog,
     onConfirm: () => {
-      if (status === "writers-changed") dialog.confirmWriters();
-      else if (status === "confirming") dialog.submit();
+      if (feedback.status === "writers-changed") dialog.confirmWriters();
+      else if (feedback.status === "confirming") dialog.submit();
       else setConfirming(true);
     },
     onBack: () => setConfirming(false),
