@@ -41,8 +41,9 @@ describe("session list Filter", () => {
     ).toEqual({
       kind: ["child"],
       kind_match: "is_not",
-      // A Type facet decides which kinds show, so the list's subagent default steps aside.
+      // A Type facet decides which kinds show, so the list's population defaults step aside.
       subagents: "include",
+      exclude_instance_main: false,
       agents: ["reviewer"],
       model: ["codex/*", "claude/claude-opus-5-5"],
       model_match: "is_not",
@@ -50,14 +51,20 @@ describe("session list Filter", () => {
     });
   });
 
-  it("Should read always-on main sessions only when the Type facet asks for them", () => {
-    const asked = sessionListFacetParams(filters({ type: { match: "is", values: ["always_on"] } }));
-    const excluded = sessionListFacetParams(
-      filters({ type: { match: "is_not", values: ["always_on"] } })
+  // While Type applies, `kind` alone decides the population: "is not Child session" and the
+  // three other kinds named one by one read the same sessions, Always-on included.
+  it("Should let the Type facet alone decide the population for every match", () => {
+    const positive = sessionListFacetParams(
+      filters({ type: { match: "is", values: ["root", "subagent", "always_on"] } })
     );
+    const negative = sessionListFacetParams(
+      filters({ type: { match: "is_not", values: ["child"] } })
+    );
+    const population = { subagents: "include", exclude_instance_main: false };
 
-    expect(asked).toMatchObject({ kind: ["always_on"], exclude_instance_main: false });
-    expect(excluded).not.toHaveProperty("exclude_instance_main");
+    expect(positive).toEqual({ kind: ["root", "subagent", "always_on"], ...population });
+    expect(negative).toEqual({ kind: ["child"], kind_match: "is_not", ...population });
+    expect(sessionListFacetParams(DEFAULT_SESSION_LIST_FILTERS)).toEqual({});
   });
 
   it("Should filter nothing while a chip waits on its first value", () => {

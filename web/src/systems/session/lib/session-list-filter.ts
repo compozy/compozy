@@ -124,8 +124,9 @@ export function sessionListFilterCount(filters: SessionListFilterState): number 
 }
 
 /**
- * The query parameters of the value facets (wire contract of `listSessions`). A Type facet reads
- * subagents and always-on main sessions too, which the list leaves out by default.
+ * The query parameters of the value facets (wire contract of `listSessions`). While a Type facet
+ * applies, its `kind` predicate alone decides the population: the list's defaults that leave out
+ * subagents and always-on main sessions step aside, whatever the match.
  */
 export function sessionListFacetParams(filters: SessionListFilterState): SessionListFilters {
   const params: SessionListFilters = {};
@@ -134,9 +135,7 @@ export function sessionListFacetParams(filters: SessionListFilterState): Session
     params.kind = type.values as SessionListKind[];
     if (type.match === "is_not") params.kind_match = "is_not";
     params.subagents = "include";
-    if (type.match === "is" && type.values.includes("always_on")) {
-      params.exclude_instance_main = false;
-    }
+    params.exclude_instance_main = false;
   }
   if (isActiveFacet(agent)) {
     params.agents = agent.values;
