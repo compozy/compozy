@@ -15,20 +15,26 @@ type compactSessionListRecord struct {
 
 var sessionListViews = resultViews[contract.SessionCatalogResponse]{
 	Compact: func(p contract.SessionCatalogResponse) any {
-		rows := make([]compactSessionListRecord, 0, len(p.Sessions))
-		for _, item := range p.Sessions {
-			rows = append(rows, compactSessionListRecord{
-				compactSessionRecord: compactSession(&item), FolderID: item.FolderID, Health: item.Health,
-			})
-		}
 		return struct {
-			Sessions []compactSessionListRecord         `json:"sessions"`
-			Page     contract.SessionCatalogPagePayload `json:"page"`
-		}{Sessions: rows, Page: p.Page}
+			Sessions  []compactSessionListRecord         `json:"sessions"`
+			Ancestors []compactSessionListRecord         `json:"ancestors,omitempty"`
+			Page      contract.SessionCatalogPagePayload `json:"page"`
+		}{Sessions: compactSessionListRows(p.Sessions), Ancestors: compactSessionListRows(p.Ancestors), Page: p.Page}
 	},
 	Preview: func(p contract.SessionCatalogResponse) string {
 		return fmt.Sprintf("%d of %d sessions", len(p.Sessions), *p.Page.Total)
 	},
+}
+
+func compactSessionListRows(items []contract.SessionPayload) []compactSessionListRecord {
+	rows := make([]compactSessionListRecord, 0, len(items))
+	for index := range items {
+		item := &items[index]
+		rows = append(rows, compactSessionListRecord{
+			compactSessionRecord: compactSession(item), FolderID: item.FolderID, Health: item.Health,
+		})
+	}
+	return rows
 }
 
 type sessionDescribeResult struct {

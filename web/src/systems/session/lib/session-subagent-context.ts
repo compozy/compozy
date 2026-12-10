@@ -18,8 +18,13 @@ import { sessionComputerOf, sessionRowKey, sessionRowKeyFor } from "./session-ro
  *   ancestor that is on the page or is not itself a subagent (that ancestor
  *   leads its thread).
  * - Archived shelf: an archived subagent session nests like a search match, so
- *   an active parent leads its thread as a context row. One whose parent is on
- *   the page stays out: that parent's subagent list already shows it.
+ *   an active parent leads its thread as a context row. One whose archived parent
+ *   is on the page stays out: that parent's subagent list already shows it. A
+ *   context parent the catalog read as an ancestor is active, and its subagent
+ *   list hides archived rows, so the child stays a row.
+ * - Filter: a subagent the catalog matched nests like a search match, and it
+ *   always stays a row. Its parent's subagent list reads every subagent without
+ *   the facets, so that list can never stand in for the match.
  * - Deleted ancestor: when a hop's detail read answers not found, the rows
  *   below it stay visible; the outermost one leads its thread and the sidebar
  *   labels it `Subagent of a deleted session` (COPY.md), the one case where a
@@ -35,6 +40,8 @@ export interface SubagentContextInput {
   searching: boolean;
   /** The Archived shelf lists archived subagent sessions; they nest like search matches. */
   archiveShelf?: boolean;
+  /** Facets narrow the page: its subagent rows are matches, and they nest like search matches. */
+  filtering?: boolean;
 }
 
 type AncestorWalk =
@@ -57,7 +64,7 @@ function parentIdOf(session: SessionPayload): string {
 function walkAncestors(
   start: SessionPayload,
   onPage: ReadonlySet<string>,
-  { loaded, deleted, searching, archiveShelf }: SubagentContextInput
+  { loaded, deleted, ...input }: SubagentContextInput
 ): AncestorWalk {
   const chain: SessionPayload[] = [];
   const computerId = sessionComputerOf(start);
@@ -74,15 +81,21 @@ function walkAncestors(
     visited.add(key);
     chain.push(parent);
     if (!isSubagentSession(parent)) {
-      return searching || archiveShelf ? { kind: "context-root", chain } : { kind: "none" };
+      return matchesSubagents(input) ? { kind: "context-root", chain } : { kind: "none" };
     }
     current = parent;
   }
 }
 
-function subagentTargets({ sessions, revealed, searching, archiveShelf }: SubagentContextInput) {
+/** The page's subagent rows are matches that must nest: a search, the archive or a Filter. */
+function matchesSubagents(input: Omit<SubagentContextInput, "sessions" | "loaded">): boolean {
+  return input.searching || input.archiveShelf === true || input.filtering === true;
+}
+
+function subagentTargets(input: SubagentContextInput) {
+  const { sessions, revealed } = input;
   const onPage = new Set(sessions.map(session => sessionRowKeyFor(session)));
-  const matches = searching || archiveShelf ? sessions.filter(isSubagentSession) : [];
+  const matches = matchesSubagents(input) ? sessions.filter(isSubagentSession) : [];
   const viewed =
     revealed && isSubagentSession(revealed) && !onPage.has(sessionRowKeyFor(revealed))
       ? [revealed]
@@ -131,6 +144,10 @@ export function withSubagentContext(input: SubagentContextInput): readonly Sessi
   // A viewed subagent whose ancestry is gone has no anchor: it leads the list.
   const orphans: SessionPayload[] = [];
   const walks = targets.map(target => [target, walkAncestors(target, onPage, input)] as const);
+  // Ancestors the catalog sent only to hold the page's rows: their subagent lists hide archived rows.
+  const contextRows = new Set(
+    input.sessions.flatMap(session => (session.listContext ? [sessionRowKeyFor(session)] : []))
+  );
   // On-page rows that anchor another target's chain, directly or through off-page ancestors:
   // their branch is the only one that shows those deeper rows, so they stay session rows.
   const anchors = new Set(
@@ -145,8 +162,10 @@ export function withSubagentContext(input: SubagentContextInput): readonly Sessi
       walk.chain.length === 0 &&
       input.archiveShelf &&
       !input.searching &&
+      !input.filtering &&
       onPage.has(targetKey) &&
-      !anchors.has(targetKey)
+      !anchors.has(targetKey) &&
+      !contextRows.has(walk.anchorId)
     ) {
       // Its parent is on the shelf, and that parent's subagent list shows it.
       dropped.add(targetKey);

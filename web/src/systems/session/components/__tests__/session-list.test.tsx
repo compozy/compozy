@@ -74,7 +74,10 @@ import { sessionRowKey } from "../../lib/session-row-ref";
 import { subagentViewFromPayload } from "../../lib/subagent-payload";
 import { SessionListSubagentBranch } from "../session-list/session-list-subagent-branch";
 import { SessionListSubagentActionsHost } from "../session-list/session-list-subagent-actions";
+import { listMatchCount } from "../session-list/session-list-computer-counts";
+import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import { formatLaterReturn } from "../../lib/session-later";
+import { DEFAULT_SESSION_LIST_FILTERS } from "../../lib/session-list-filter";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import { SessionSidebar } from "../session-sidebar";
 import { SessionViewOptionsMenu } from "../session-view-options-menu";
@@ -1338,6 +1341,26 @@ describe("SessionList subagents", () => {
     expect(screen.getByTestId("session-sidebar-session-viewed-sub")).toBeVisible();
   });
 
+  // Invariant: a subagent the thread shows as a session row outside its fold is not listed again
+  // in its parent's open subagent roster.
+  it("Should leave a subagent shown as a session row out of its parent's roster", async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(subagentPage(1, 3));
+    const viewed = row("child-1", { lineage: lineage("parent", "subagent") });
+    renderList({
+      sessions: [row("parent", summary(2, 2))],
+      revealedSession: viewed,
+      subagentThreadIds: ["parent"],
+    });
+
+    expect(
+      await screen.findByRole("button", { name: "Open Subagent 2 · claude · Coder" })
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Open Subagent 1 · claude · Coder" })
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-session-child-1")).toBeVisible();
+  });
+
   it("Should not report first-page loading when the branch query is disabled", () => {
     const queryClient = new QueryClient();
     queryClient.setQueryDefaults(agentKeys.lists(), { initialData: [], staleTime: Infinity });
@@ -2456,6 +2479,30 @@ describe("SessionList subagents", () => {
     `/api/workspaces/${primarySessionFixture.workspace_id}/subagents/${rest}`;
   const openSubagent = (index: number) =>
     screen.findByRole("button", { name: `Open Subagent ${index} · claude · Coder` });
+
+  // Invariant: Select all reaches only the rows on screen. A subagent the thread shows as a session
+  // row outside its fold is left out of the parent's roster, and out of the selection's rows too.
+  it("Should leave a roster row hidden behind its session row out of Select all", async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(
+      rosterServer([wireSubagent(1, "running"), wireSubagent(2, "running")])
+    );
+    const viewed = row("child-1", { lineage: lineage("parent", "subagent") });
+    renderList({
+      sessions: [row("parent", summary(2, 2))],
+      revealedSession: viewed,
+      subagentThreadIds: ["parent"],
+    });
+
+    await openSubagent(2);
+    expect(
+      screen.queryByRole("button", { name: "Open Subagent 1 · claude · Coder" })
+    ).not.toBeInTheDocument();
+    const parent = screen.getByTestId("session-sidebar-session-parent");
+    fireEvent.click(parent, { metaKey: true });
+    fireEvent.keyDown(parent, { key: "a", metaKey: true });
+    // The parent, the viewed subagent's session row and Subagent 2: never the hidden roster row.
+    expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("3 selected");
+  });
 
   // Invariant: mixed selection counts. Delegated subagent rows join the rail's selection beside
   // session rows under one count, and every count names the members it acts on; a
@@ -4225,6 +4272,33 @@ describe("SessionList folders and manual order", () => {
     expect(within(beta).queryByRole("img")).not.toBeInTheDocument();
   });
 
+  // Invariant: "no match" comes from server totals, never loaded rows. A match in a collapsed
+  // folder (its partition reads a count only) keeps the folder that reveals it.
+  it("Should keep a collapsed folder that holds the only match out of the Filter empty state", () => {
+    const page = (total: number, countOnly: boolean) => ({
+      ...sessionListCatalogFixture({ total }),
+      countOnly,
+      showNavigation: false,
+    });
+    renderList({
+      sessions: [],
+      view: {
+        ...view,
+        filtering: true,
+        sort: "manual",
+        layout: fakeLayout(),
+        partitions: new Map([
+          ["@root", page(0, false)],
+          ["fa", page(1, true)],
+        ]),
+        folderOf: new Map(),
+      },
+    });
+
+    expect(screen.queryByTestId("session-sidebar-filter-empty")).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-folder-fa-toggle")).toBeInTheDocument();
+  });
+
   // Invariant (#1926): a collapsed folder's leading column follows the rows' precedence,
   // needs you over running, named for both, as project folders and groups do.
   it("Should lead a collapsed folder with needs-you over running, named for both", async () => {
@@ -5322,26 +5396,131 @@ describe("SessionList breadth and Group by", () => {
     expect(screen.queryByRole("menuitemcheckbox", { name: "Hide child sessions" })).toBeNull();
   });
 
-  // #1355: automation runs stay out of the list until the window shows them; showing them marks
-  // the trigger because hiding them is the default.
+  // #1355: automation runs stay out of the list until the Filter shows them. The toggle left View
+  // options for the Filter, whose trigger and chips say it applies.
+  it("Should offer Automation runs in the Filter, not in View options", async () => {
+    const user = userEvent.setup();
+    const setListFilters = vi.fn();
+    const listFilters = { ...DEFAULT_SESSION_LIST_FILTERS, automation: true };
+    renderList({ view: { ...view, listFilters, setListFilters } });
+
+    const trigger = screen.getByRole("button", { name: "Filter, 1 applied" });
+    expect(trigger.classList.contains("text-brand-strong")).toBe(true);
+    const chips = screen.getByTestId("session-sidebar-filter-chips");
+    expect(chips).toHaveTextContent("Automation runs");
+
+    await user.click(within(chips).getByRole("button", { name: "Clear" }));
+    expect(setListFilters).toHaveBeenCalledWith(DEFAULT_SESSION_LIST_FILTERS);
+
+    await user.click(screen.getByRole("button", { name: "View options" }));
+    expect(await screen.findByRole("menuitemradio", { name: "Created" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitemcheckbox", { name: /automation runs/i })).toBeNull();
+  });
+
+  it("Should show no chips and a quiet Filter trigger while no filter applies", () => {
+    renderList({ view });
+    expect(screen.getByRole("button", { name: "Filter" })).not.toHaveClass("text-brand-strong");
+    expect(screen.queryByTestId("session-sidebar-filter-chips")).not.toBeInTheDocument();
+  });
+
+  it("Should offer Clear filters when the applied filters match no session", async () => {
+    const user = userEvent.setup();
+    const setListFilters = vi.fn();
+    const listFilters = {
+      ...DEFAULT_SESSION_LIST_FILTERS,
+      type: { match: "is" as const, values: ["subagent"] },
+    };
+    renderList({
+      sessions: [],
+      view: {
+        ...view,
+        listFilters,
+        setListFilters,
+        filtering: true,
+        catalog: sessionListCatalogFixture({ total: 0 }),
+      },
+    });
+
+    const empty = await screen.findByTestId("session-sidebar-filter-empty");
+    expect(empty).toHaveTextContent("No sessions match these filters");
+    await user.click(within(empty).getByRole("button", { name: "Clear filters" }));
+    expect(setListFilters).toHaveBeenCalledWith(DEFAULT_SESSION_LIST_FILTERS);
+  });
+
+  // Invariant: a list over remote computers claims "no match" only once every computer in view
+  // answered zero; a computer still connecting or failed never reads as zero.
+  it("Should count every computer in view before the Filter claims no match", () => {
+    const source = (read: string, all?: number) =>
+      ({
+        read,
+        facets: all === undefined ? undefined : { facets: { all } },
+      }) as unknown as ComputerSessionsSource;
+    const multi = (sources: ComputerSessionsSource[]) =>
+      ({ multiComputerVisible: true, computerSources: { sources } }) as unknown as Parameters<
+        typeof listMatchCount
+      >[2];
+
+    expect(listMatchCount(view, undefined, multi([source("ok", 0), source("ok", 0)]), null)).toBe(
+      0
+    );
+    expect(listMatchCount(view, undefined, multi([source("ok", 0), source("ok", 2)]), null)).toBe(
+      2
+    );
+    expect(
+      listMatchCount(view, undefined, multi([source("ok", 0), source("connecting")]), null)
+    ).toBeUndefined();
+    expect(listMatchCount(view, undefined, null, source("ok", 0))).toBe(0);
+    expect(listMatchCount(view, undefined, null, source("failed", 0))).toBeUndefined();
+  });
+
+  // Invariant: the local list claims "no match" only from reads that answered the current
+  // filters. A previous search's rows and a pin read still loading or failed never read as zero.
+  it("Should wait for the current reads before the local Filter claims no match", () => {
+    const pins = (patch: Partial<NonNullable<SessionListViewModel["pinned"]>> = {}) => ({
+      sessions: [],
+      loading: false,
+      failed: false,
+      more: false,
+      retry: () => undefined,
+      ...patch,
+    });
+    const local = (catalog: Partial<NonNullable<SessionListViewModel["catalog"]>>) => ({
+      ...view,
+      groupBy: "none" as const,
+      partitions: undefined,
+      catalog: sessionListCatalogFixture({ total: 0, ...catalog }),
+    });
+
+    expect(listMatchCount(local({}), pins(), null, null)).toBe(0);
+    expect(listMatchCount(local({ placeholder: true }), pins(), null, null)).toBeUndefined();
+    expect(listMatchCount(local({}), pins({ loading: true }), null, null)).toBeUndefined();
+    expect(listMatchCount(local({}), pins({ failed: true }), null, null)).toBeUndefined();
+  });
+
+  // The archive reads whole threads: a parent that is not archived holds its archived children as
+  // a quiet context row, and the thread starts folded. A Filter opens the threads it matched into.
   it.each([
-    { showAutomation: false, marked: false, next: true },
-    { showAutomation: true, marked: true, next: false },
-  ])(
-    "Should offer Show automation runs in the List's View options (checked: $showAutomation)",
-    async ({ showAutomation, marked, next }) => {
-      const user = userEvent.setup();
-      const setShowAutomation = vi.fn();
-      renderList({ view: { ...view, showAutomation, setShowAutomation } });
-      const trigger = screen.getByRole("button", { name: "View options" });
-      expect(trigger.classList.contains("text-brand-strong")).toBe(marked);
-      await user.click(trigger);
-      const toggle = await screen.findByRole("menuitemcheckbox", { name: "Show automation runs" });
-      expect(toggle).toHaveAttribute("aria-checked", String(showAutomation));
-      await user.click(toggle);
-      expect(setShowAutomation).toHaveBeenCalledWith(next);
-    }
-  );
+    { case: "the archive", patch: { shelf: "archive" }, open: false, note: "Not archived" },
+    { case: "a filtered list", patch: { filtering: true }, open: true, note: null },
+  ] as const)("Should show a context parent in $case", ({ patch, open, note }) => {
+    const parent = { ...row("parent", "ws-alpha"), listContext: true as const };
+    const child = row("child", "ws-alpha", {
+      lineage: lineage("parent"),
+      archived_at: "2026-12-01T00:00:00Z",
+      state: "stopped",
+    });
+    renderList({ sessions: [parent, child], view: { ...view, ...patch } });
+
+    const parentRow = screen.getByTestId("session-sidebar-session-parent");
+    expect(parentRow.closest("[data-slot=session-list-row]")).toHaveClass("opacity-70");
+    if (note) expect(parentRow).toHaveTextContent(note);
+    expect(screen.getByTestId("session-sidebar-thread-toggle-parent")).toHaveAttribute(
+      "aria-expanded",
+      String(open)
+    );
+    if (open) expect(screen.getByTestId("session-sidebar-session-child")).toBeVisible();
+    else expect(screen.queryByTestId("session-sidebar-session-child")).not.toBeInTheDocument();
+  });
 
   // #1085: "Show empty projects" belongs to project grouping and reports the operator's choice.
   it.each([

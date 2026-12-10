@@ -281,6 +281,31 @@ func newWorkspaceSessionReadFixture(t testing.TB, count, workspaceCount int) *Ma
 	return manager
 }
 
+func execSessionListFixture(ctx context.Context, t *testing.T, db *globaldb.GlobalDB, statement string, args ...any) {
+	t.Helper()
+	if _, err := db.DB().ExecContext(ctx, statement, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func sessionListFixtureOwners(count int) []any {
+	args := make([]any, 0, count*3)
+	stamp := store.FormatTimestamp(benchmarkSessionTime)
+	for range count {
+		args = append(args, store.DefaultProfileID, stamp, stamp)
+	}
+	return args
+}
+
+func sessionListFixtureIDs(rows []*Info) []string {
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	slices.Sort(ids)
+	return ids
+}
+
 func TestManagerListAllRequiresContext(t *testing.T) {
 	t.Parallel()
 
@@ -425,6 +450,281 @@ func TestManagerListAllMergesActiveAndStoppedSessions(t *testing.T) {
 
 func TestManagerListPageOverlaysActiveAndBindsCursor(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should apply list facets before counting and paging durable and live sessions", func(t *testing.T) {
+		t.Parallel()
+		manager := newWorkspaceSessionReadFixture(t, 0, 2)
+		db := manager.sessionCatalog.(*globaldb.GlobalDB)
+		execSessionListFixture(t.Context(), t, db, `
+INSERT INTO sessions (id, profile_id, name, agent_name, workspace_id, provider, model, selected_provider,
+ selected_model, state, lineage_kind, parent_session_id, spawn_role, created_at, updated_at)
+VALUES
+ ('root-codex', ?, 'facet root', 'writer', 'ws-read-00', 'codex', 'gpt', '', '', 'stopped', '', NULL, NULL, ?, ?),
+ ('child-claude', ?, 'facet child', 'reviewer', 'ws-read-00', 'claude', 'opus', 'codex', 'gpt', 'stopped',
+  'provenance', 'root-codex', NULL, ?, ?),
+ ('subagent-claude', ?, 'facet subagent', 'reviewer', 'ws-read-01', 'claude', 'sonnet', '', '', 'stopped',
+  'spawn', 'root-codex', 'subagent', ?, ?),
+ ('main-codex', ?, 'facet main', 'operator', 'ws-read-01', 'codex', 'gpt', '', '', 'stopped', '', NULL, NULL, ?, ?),
+ ('root-routed', ?, 'facet routed', 'reviewer', 'ws-read-01', 'openrouter', 'vendor/model', '', '', 'stopped',
+  'fork', 'main-codex', NULL, ?, ?),
+ ('live-child', ?, 'stale child', 'writer', 'ws-read-00', 'codex', 'gpt', '', '', 'stopped', '', NULL, NULL, ?, ?),
+ ('off-search', ?, 'other title', 'reviewer', 'ws-read-00', 'claude', 'opus', '', '', 'stopped',
+  'provenance', 'root-codex', NULL, ?, ?)
+`, sessionListFixtureOwners(7)...)
+		stamp := store.FormatTimestamp(benchmarkSessionTime)
+		execSessionListFixture(t.Context(), t, db, `
+UPDATE sessions SET root_session_id = 'root-codex', spawn_depth = 1
+WHERE id IN ('child-claude', 'subagent-claude', 'off-search')
+`)
+		execSessionListFixture(t.Context(), t, db, `
+UPDATE sessions SET root_session_id = 'main-codex', spawn_depth = 1, origin_agent_name = 'operator'
+WHERE id = 'root-routed'
+`)
+		execSessionListFixture(t.Context(), t, db, `
+INSERT INTO sessions (id, profile_id, name, agent_name, workspace_id, scope, state, created_at, updated_at)
+VALUES ('user-root', ?, 'facet user', 'observer', '', 'global', 'stopped', ?, ?)
+`, store.DefaultProfileID, stamp, stamp)
+		execSessionListFixture(t.Context(), t, db, `
+INSERT INTO agent_instances (id, profile_id, agent_name, workspace_id, state,
+ created_by_kind, created_by_id, created_at, updated_at, main_session_id)
+VALUES ('instance', ?, 'operator', 'ws-read-01', 'active', 'human', 'operator', ?, ?, 'main-codex')
+`, store.DefaultProfileID, stamp, stamp)
+		base := ListQuery{
+			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, AllWorkspaces: true, SkipDecorations: true,
+		}
+		durableMain := base
+		durableMain.Facets = &store.SessionListFacets{Kinds: []string{"always_on"}}
+		mainPage, err := manager.ListPage(t.Context(), durableMain)
+		if err != nil || mainPage.Total != 1 ||
+			!slices.Equal(sessionListFixtureIDs(mainPage.Sessions), []string{"main-codex"}) {
+			t.Fatalf("durable always-on mains = %+v, %v", mainPage, err)
+		}
+		manager.sessions["live-child"] = &Session{
+			ID: "live-child", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-read-00", Name: "facet live",
+			AgentName: "reviewer", Provider: "claude", Model: "sonnet", State: StateActive,
+			CreatedAt: benchmarkSessionTime, UpdatedAt: benchmarkSessionTime,
+			Lineage: &store.SessionLineage{ParentSessionID: "root-codex", Kind: store.LineageKindProvenance},
+		}
+		manager.sessions["main-codex"] = &Session{
+			ID: "main-codex", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-read-01", Name: "facet main",
+			AgentName: "operator", Provider: "codex", Model: "gpt", State: StateActive,
+			CreatedAt: benchmarkSessionTime, UpdatedAt: benchmarkSessionTime,
+		}
+		for _, tc := range []struct {
+			name       string
+			facets     store.SessionListFacets
+			workspaces []string
+			workspace  string
+			want       []string
+		}{
+			{
+				name: "Should count the same durable and live children under negative kind and project filters",
+				facets: store.SessionListFacets{
+					Kinds: []string{"root"}, KindMatch: store.SessionFacetIsNot, WorkspaceMatch: store.SessionFacetIsNot,
+				},
+				workspaces: []string{"ws-read-01"}, workspace: "ws-read-00",
+				want: []string{"child-claude", "live-child", "off-search"},
+			},
+			{
+				name:   "Should count the live always-on main as a main",
+				facets: store.SessionListFacets{Kinds: []string{"always_on"}}, workspace: "ws-read-01",
+				want: []string{"main-codex"},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				query := base
+				query.Facets, query.WorkspaceIDs = &tc.facets, tc.workspaces
+				page, pageErr := manager.ListPage(t.Context(), query)
+				counts, countErr := manager.CatalogFacets(t.Context(), query)
+				ids := sessionListFixtureIDs(page.Sessions)
+				if pageErr != nil || countErr != nil || !slices.Equal(ids, tc.want) || page.Total != len(tc.want) ||
+					counts.Facets.All != page.Total || len(counts.ByWorkspace) != 1 ||
+					counts.ByWorkspace[0].WorkspaceID != tc.workspace || counts.ByWorkspace[0].Facets.All != page.Total {
+					t.Fatalf(
+						"page ids=%v total=%d err=%v; facets=%+v err=%v",
+						ids,
+						page.Total,
+						pageErr,
+						counts,
+						countErr,
+					)
+				}
+			})
+		}
+		for _, tc := range []struct {
+			name       string
+			facets     store.SessionListFacets
+			workspaces []string
+			want       []string
+		}{
+			{"Should classify roots, subagents, and live always-on mains",
+				store.SessionListFacets{Kinds: []string{"root", "subagent", "always_on"}}, nil,
+				[]string{"main-codex", "root-codex", "root-routed", "subagent-claude", "user-root"}},
+			{"Should classify forks as roots and exclude current mains from roots",
+				store.SessionListFacets{Kinds: []string{"root"}}, nil, []string{"root-codex", "root-routed", "user-root"}},
+			{"Should classify subagents by their spawn role",
+				store.SessionListFacets{Kinds: []string{"subagent"}}, nil, []string{"subagent-claude"}},
+			{"Should negate the selected session kinds",
+				store.SessionListFacets{Kinds: []string{"root", "subagent", "always_on"}, KindMatch: store.SessionFacetIsNot},
+				nil, []string{"child-claude", "live-child", "off-search"}},
+			{"Should match any of the exact agent names",
+				store.SessionListFacets{Agents: []string{"reviewer", "observer"}}, nil,
+				[]string{"child-claude", "live-child", "off-search", "root-routed", "subagent-claude", "user-root"}},
+			{"Should negate multiple exact agent names",
+				store.SessionListFacets{Agents: []string{"reviewer", "observer"}, AgentsMatch: store.SessionFacetIsNot},
+				nil, []string{"main-codex", "root-codex"}},
+			{"Should combine a provider wildcard and an exact model with a slash",
+				store.SessionListFacets{Models: []string{"claude/*", "openrouter/vendor/model"}}, nil,
+				[]string{"child-claude", "live-child", "off-search", "root-routed", "subagent-claude"}},
+			{"Should negate both kinds of model selector",
+				store.SessionListFacets{Models: []string{"claude/*", "openrouter/vendor/model"}, ModelMatch: store.SessionFacetIsNot},
+				nil, []string{"main-codex", "root-codex", "user-root"}},
+			{"Should match only the effective model and not the selected model",
+				store.SessionListFacets{Models: []string{"codex/gpt"}}, nil, []string{"main-codex", "root-codex"}},
+			{"Should match User and projects in the same facet",
+				store.SessionListFacets{}, []string{"@user", "ws-read-01"},
+				[]string{"main-codex", "root-routed", "subagent-claude", "user-root"}},
+			{"Should negate User and projects in the same facet",
+				store.SessionListFacets{WorkspaceMatch: store.SessionFacetIsNot}, []string{"@user", "ws-read-01"},
+				[]string{"child-claude", "live-child", "off-search", "root-codex"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				query := base
+				query.Facets, query.WorkspaceIDs = &tc.facets, tc.workspaces
+				page, err := manager.ListPage(t.Context(), query)
+				if err != nil || page.Total != len(tc.want) ||
+					!slices.Equal(sessionListFixtureIDs(page.Sessions), tc.want) {
+					t.Fatalf(
+						"ids=%v total=%d err=%v, want %v",
+						sessionListFixtureIDs(page.Sessions),
+						page.Total,
+						err,
+						tc.want,
+					)
+				}
+			})
+		}
+		query := base
+		query.Search, query.Limit = "facet", 1
+		query.WorkspaceIDs = []string{"ws-read-01"}
+		query.Facets = &store.SessionListFacets{
+			Kinds: []string{"child", "subagent"}, Agents: []string{"reviewer"}, Models: []string{"claude/*"},
+			WorkspaceMatch: store.SessionFacetIsNot,
+		}
+		page, err := manager.ListPage(t.Context(), query)
+		if err != nil || page.Total != 2 || !page.HasMore || page.NextCursor == "" || len(page.Sessions) != 1 {
+			t.Fatalf("first filtered page = %+v, %v", page, err)
+		}
+		query.Cursor = page.NextCursor
+		next, err := manager.ListPage(t.Context(), query)
+		all := sessionListFixtureIDs(slices.Concat(page.Sessions, next.Sessions))
+		if err != nil || next.Total != 2 || next.HasMore || next.NextCursor != "" ||
+			!slices.Equal(all, []string{"child-claude", "live-child"}) {
+			t.Fatalf("filtered continuation = %v, %+v, %v", all, next, err)
+		}
+		query.Facets = &store.SessionListFacets{Models: []string{"claude/opus"}}
+		if _, err := manager.ListPage(t.Context(), query); !errors.Is(err, ErrListCursorInvalid) {
+			t.Fatalf("cross-facet cursor error = %v, want %v", err, ErrListCursorInvalid)
+		}
+	})
+
+	t.Run("Should add archived threads' authorized context without changing the page", func(t *testing.T) {
+		t.Parallel()
+		manager := newWorkspaceSessionReadFixture(t, 0, 2)
+		db := manager.sessionCatalog.(*globaldb.GlobalDB)
+		stamp := store.FormatTimestamp(benchmarkSessionTime)
+		execSessionListFixture(t.Context(), t, db, `
+INSERT INTO sessions (id, profile_id, agent_name, workspace_id, state, lineage_kind, parent_session_id,
+ archived_at, parked_at, park_reason, pinned_at, created_at, updated_at)
+VALUES
+ ('foreign-root', ?, 'parent', 'ws-read-01', 'stopped', '', NULL, NULL, NULL, '', NULL, ?, ?),
+ ('parent', ?, 'parent', 'ws-read-00', 'stopped', 'provenance', 'foreign-root',
+  NULL, '2026-01-01T12:00:00Z', 'manual', '2026-01-01T12:00:00Z', ?, ?),
+ ('child-z', ?, 'child', 'ws-read-00', 'stopped', 'provenance', 'parent',
+  '2026-01-02T12:00:00Z', NULL, '', NULL, ?, ?),
+ ('child-a', ?, 'child', 'ws-read-00', 'stopped', 'provenance', 'parent',
+  '2026-01-02T12:00:00Z', NULL, '', NULL, ?, ?)
+`, sessionListFixtureOwners(4)...)
+		const foreignProfile = "01AAAAAAAAAAAAAAAAAAAAAAAA"
+		execSessionListFixture(t.Context(), t, db, `
+INSERT INTO profiles (id, name, color, icon, created_at) VALUES (?, 'Foreign profile', 'blue', 'user', ?)
+`, foreignProfile, stamp)
+		execSessionListFixture(t.Context(), t, db, `
+INSERT INTO sessions (id, profile_id, agent_name, workspace_id, state, created_at, updated_at)
+VALUES ('foreign-profile-root', ?, 'parent', 'ws-read-00', 'stopped', ?, ?)
+`, foreignProfile, stamp, stamp)
+		execSessionListFixture(t.Context(), t, db,
+			`UPDATE sessions SET parent_session_id='foreign-profile-root', root_session_id='foreign-profile-root',
+ spawn_depth=1, lineage_kind='provenance' WHERE id='foreign-root'`,
+		)
+		execSessionListFixture(t.Context(), t, db, `
+UPDATE sessions SET root_session_id='foreign-profile-root',
+ spawn_depth=CASE WHEN id='parent' THEN 2 ELSE 3 END
+WHERE id IN ('parent', 'child-z', 'child-a')
+`)
+		query := ListQuery{
+			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, WorkspaceID: "ws-read-00",
+			Archive: ArchiveOnly, Later: LaterExclude, Pinned: PinnedExclude, IncludeAncestors: true, Limit: 1,
+			Facets: &store.SessionListFacets{Agents: []string{"child"}},
+		}
+		matching, err := manager.ListPage(t.Context(), query)
+		if err != nil || matching.Total != 2 || matching.NextCursor == "" || len(matching.Ancestors) != 0 {
+			t.Fatalf("matching page = %+v, %v", matching, err)
+		}
+		query.AncestorScope = AncestorScopeThread
+		thread, err := manager.ListPage(t.Context(), query)
+		if err != nil || thread.Total != matching.Total || thread.NextCursor != matching.NextCursor ||
+			len(thread.Ancestors) != 1 || thread.Ancestors[0].ID != "parent" || thread.Ancestors[0].ArchivedAt != nil {
+			t.Fatalf("thread page = %+v, %v", thread, err)
+		}
+		query.WorkspaceID, query.AllWorkspaces = "", true
+		aggregate, err := manager.ListPage(t.Context(), query)
+		if err != nil || !slices.Equal(sessionListFixtureIDs(aggregate.Ancestors), []string{"foreign-root", "parent"}) {
+			t.Fatalf("thread in All projects = %+v, %v", aggregate, err)
+		}
+		query.WorkspaceIDs = []string{"@user", "ws-read-00"}
+		narrowed, err := manager.ListPage(t.Context(), query)
+		if err != nil || !slices.Equal(sessionListFixtureIDs(narrowed.Ancestors), []string{"parent"}) {
+			t.Fatalf("thread in selected project scope = %+v, %v", narrowed, err)
+		}
+		query.WorkspaceIDs = []string{"ws-read-01"}
+		query.Facets = &store.SessionListFacets{
+			Agents: []string{"child"}, WorkspaceMatch: store.SessionFacetIsNot,
+			WorkspaceScopeIDs: []string{"@user", "ws-read-00", "ws-read-01"},
+		}
+		negated, err := manager.ListPage(t.Context(), query)
+		if err != nil || !slices.Equal(sessionListFixtureIDs(negated.Ancestors), []string{"parent"}) {
+			t.Fatalf("thread with excluded parent project = %+v, %v", negated, err)
+		}
+
+		execSessionListFixture(t.Context(), t, db, `
+UPDATE sessions SET root_session_id='parent', spawn_depth=1 WHERE parent_session_id='parent'
+`)
+		execSessionListFixture(t.Context(), t, db, `
+UPDATE sessions SET parent_session_id=NULL, root_session_id='parent', spawn_depth=0, lineage_kind='',
+ parked_at=NULL, park_reason='', pinned_at=NULL WHERE id='parent'
+`)
+		execSessionListFixture(t.Context(), t, db, `
+INSERT INTO agent_instances (id, profile_id, agent_name, workspace_id, state,
+ created_by_kind, created_by_id, created_at, updated_at, main_session_id)
+VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'operator', ?, ?, 'parent')
+`, store.DefaultProfileID, stamp, stamp)
+		query.ExcludeInstanceMain, query.InstanceMainIDs = true, []string{"parent"}
+		durableMain, err := manager.ListPage(t.Context(), query)
+		if err != nil || durableMain.Total != 2 || len(durableMain.Ancestors) != 0 {
+			t.Fatalf("thread with a hidden durable main = %+v, %v", durableMain, err)
+		}
+		manager.sessions["parent"] = &Session{
+			ID: "parent", AgentName: "parent", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-read-00",
+			State: StateActive, CreatedAt: benchmarkSessionTime, UpdatedAt: benchmarkSessionTime,
+		}
+		liveMain, err := manager.ListPage(t.Context(), query)
+		if err != nil || liveMain.Total != 2 || len(liveMain.Ancestors) != 0 {
+			t.Fatalf("thread with a hidden live main = %+v, %v", liveMain, err)
+		}
+	})
 
 	for _, tc := range []struct {
 		name      string

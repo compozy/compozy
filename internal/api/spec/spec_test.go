@@ -2902,6 +2902,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		applyLoopSubstrateSpecCutover(t, baseline, current)
 		addSessionComputerMoveSchemas(t, baseline, newComponents)
 		assertAlwaysOnHardeningFields(t, current)
+		addSessionCatalogListFacetParameters(t, baseline, current)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -5360,6 +5361,70 @@ func addSessionCatalogPinnedParameter(t *testing.T, baseline map[string]any) {
 			schema["enum"] = append(schema["enum"].([]any), "pinned")
 		}
 	}
+}
+
+func addSessionCatalogListFacetParameters(t *testing.T, baseline, current map[string]any) {
+	t.Helper()
+	oldPaths := baseline["paths"].(map[string]any)
+	newPaths := current["paths"].(map[string]any)
+	for _, path := range []string{"/api/sessions", "/api/workspaces/{workspace_id}/sessions", "/api/sessions/facets"} {
+		oldOperation := oldPaths[path].(map[string]any)["get"].(map[string]any)
+		newOperation := newPaths[path].(map[string]any)["get"].(map[string]any)
+		expected := expectedSessionCatalogListFacetParameters(path)
+		parameters := oldOperation["parameters"].([]any)
+		for index, parameter := range newOperation["parameters"].([]any) {
+			actual := parameter.(map[string]any)
+			name := actual["name"].(string)
+			if path == "/api/workspaces/{workspace_id}/sessions" && name == "workspace_match" {
+				t.Fatalf("%s advertises the aggregate workspace_match parameter", path)
+			}
+			want, ok := expected[name]
+			if !ok {
+				continue
+			}
+			actual = maps.Clone(actual)
+			delete(actual, "description")
+			if actual["required"] == false {
+				delete(actual, "required")
+			}
+			if !reflect.DeepEqual(actual, want) {
+				t.Fatalf("%s parameter %s = %#v, want %#v", path, name, actual, want)
+			}
+			parameters = slices.Insert(parameters, index, any(want))
+			delete(expected, name)
+		}
+		if len(expected) != 0 {
+			t.Fatalf("%s is missing facet parameters: %v", path, slices.Sorted(maps.Keys(expected)))
+		}
+		oldOperation["parameters"] = parameters
+	}
+}
+
+func expectedSessionCatalogListFacetParameters(path string) map[string]map[string]any {
+	match := map[string]any{"type": "string", "enum": []any{"is", "is_not"}, "default": "is"}
+	parameters := map[string]map[string]any{}
+	for _, name := range []string{"kind_match", "agents_match", "model_match", "workspace_match"} {
+		if name != "workspace_match" || path != "/api/workspaces/{workspace_id}/sessions" {
+			parameters[name] = map[string]any{"name": name, "in": "query", "schema": match}
+		}
+	}
+	for _, name := range []string{"kind", "agents", "model"} {
+		items := map[string]any{"type": "string"}
+		if name == "kind" {
+			items["enum"] = []any{"root", "child", "subagent", "always_on"}
+		}
+		parameters[name] = map[string]any{
+			"name": name, "in": "query", "style": "form", "explode": true,
+			"schema": map[string]any{"type": "array", "items": items},
+		}
+	}
+	if path != "/api/sessions/facets" {
+		parameters["ancestor_scope"] = map[string]any{
+			"name": "ancestor_scope", "in": "query",
+			"schema": map[string]any{"type": "string", "enum": []any{"matching", "thread"}, "default": "matching"},
+		}
+	}
+	return parameters
 }
 
 func addSessionCatalogAncestorsSchema(t *testing.T, baseline map[string]any) {

@@ -108,9 +108,21 @@ operator-created sessions ordered by their latest runtime activity. The response
 `sessions` and reports exact `total`, applied `limit`, `has_more`, and `next_cursor` values under
 `page`.
 
+Use `--kind`, `--agents`, and `--model` to find sessions by type, agent, and model. A model selector
+uses `provider/model`. For example, `--model 'codex/*'` includes every model from Codex. Repeat a
+flag to match any of its values. A session must match every filter you set. Use the corresponding
+`--kind-match`, `--agents-match`, or `--model-match` flag with `is_not` to exclude selected values.
+In All projects, `--workspace-ids` and `--workspace-match` work the same way. Use either `--agent`
+or `--agents` for agent filtering. See the [session list reference](/docs/cli/session/list).
+
 Archived sessions are omitted by default. Use `--archived` to return only archived sessions, or
 `--include-archived` to return archived and unarchived sessions together. Archiving changes catalog
 visibility, not the runtime state, and preserves the complete session record.
+
+To see an archived session with its parents, run
+`compozy session list --archived --include-ancestors --ancestor-scope thread -o json`. Parents in
+your selected project and profile scope appear in `ancestors`, even when the archive or other
+filters hide them from `sessions`. The page count and cursor refer to `sessions`.
 
 Sessions in Later are omitted by default too. Use `--later` to return only sessions in Later, or
 `--include-later` to include them.

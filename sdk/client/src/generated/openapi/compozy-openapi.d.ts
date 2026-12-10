@@ -46711,10 +46711,14 @@ export interface operations {
         all_workspaces?: boolean;
         /** @description Project IDs or @user; repeatable, requires all_workspaces */
         workspace_ids?: string[];
+        /** @description Project match mode; requires workspace_ids */
+        workspace_match?: "is" | "is_not";
         /** @description Include metadata-only health for returned sessions */
         include_health?: boolean;
-        /** @description Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option. */
+        /** @description Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope. */
         include_ancestors?: boolean;
+        /** @description With include_ancestors, matching applies the list filters; thread includes all authorized ancestors */
+        ancestor_scope?: "matching" | "thread";
         /** @description Omit the exact catalog count for a bounded cursor read */
         skip_total?: boolean;
         /** @description Exclude always-on main sessions from the page and its total */
@@ -46727,12 +46731,24 @@ export interface operations {
         state?: "starting" | "active" | "stopping" | "stopped";
         /** @description Filter by exact session type */
         type?: "user" | "system" | "coordinator" | "spawned";
-        /** @description Filter by exact agent definition name */
+        /** @description Filter by exact agent definition name; cannot be combined with agents */
         agent?: string;
         /** @description Filter by exact session annotation namespace */
         annotation_namespace?: string;
         /** @description Filter by exact session annotation group key */
         annotation_key?: string;
+        /** @description Repeatable session kinds; any selected value matches */
+        kind?: ("root" | "child" | "subagent" | "always_on")[];
+        /** @description Session kind match mode */
+        kind_match?: "is" | "is_not";
+        /** @description Repeatable exact agent definition names; cannot be combined with agent */
+        agents?: string[];
+        /** @description Agent match mode */
+        agents_match?: "is" | "is_not";
+        /** @description Repeatable effective provider/model selectors; provider/* matches any model of that provider */
+        model?: string[];
+        /** @description Model match mode */
+        model_match?: "is" | "is_not";
         /** @description Subagent session visibility (default include) */
         subagents?: "include" | "exclude" | "only";
         /** @description Managed child visibility */
@@ -47118,9 +47134,11 @@ export interface operations {
         all_workspaces?: boolean;
         /** @description Project IDs or @user; repeatable, requires all_workspaces */
         workspace_ids?: string[];
+        /** @description Project match mode; requires workspace_ids */
+        workspace_match?: "is" | "is_not";
         /** @description Filter by bound worktree id */
         worktree?: string;
-        /** @description Filter by exact agent name */
+        /** @description Filter by exact agent definition name; cannot be combined with agents */
         agent?: string;
         /** @description Filter by exact session annotation namespace */
         annotation_namespace?: string;
@@ -47148,6 +47166,18 @@ export interface operations {
         later?: "exclude" | "only" | "include";
         /** @description Visibility of pinned sessions and the subtrees their pins carry; included by default */
         pinned?: "exclude" | "only" | "include";
+        /** @description Repeatable session kinds; any selected value matches */
+        kind?: ("root" | "child" | "subagent" | "always_on")[];
+        /** @description Session kind match mode */
+        kind_match?: "is" | "is_not";
+        /** @description Repeatable exact agent definition names; cannot be combined with agent */
+        agents?: string[];
+        /** @description Agent match mode */
+        agents_match?: "is" | "is_not";
+        /** @description Repeatable effective provider/model selectors; provider/* matches any model of that provider */
+        model?: string[];
+        /** @description Model match mode */
+        model_match?: "is" | "is_not";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -60657,8 +60687,10 @@ export interface operations {
         workspace_ids?: string[];
         /** @description Include metadata-only health for returned sessions */
         include_health?: boolean;
-        /** @description Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option. */
+        /** @description Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope. */
         include_ancestors?: boolean;
+        /** @description With include_ancestors, matching applies the list filters; thread includes all authorized ancestors */
+        ancestor_scope?: "matching" | "thread";
         /** @description Omit the exact catalog count for a bounded cursor read */
         skip_total?: boolean;
         /** @description Exclude always-on main sessions from the page and its total */
@@ -60671,12 +60703,24 @@ export interface operations {
         state?: "starting" | "active" | "stopping" | "stopped";
         /** @description Filter by exact session type */
         type?: "user" | "system" | "coordinator" | "spawned";
-        /** @description Filter by exact agent definition name */
+        /** @description Filter by exact agent definition name; cannot be combined with agents */
         agent?: string;
         /** @description Filter by exact session annotation namespace */
         annotation_namespace?: string;
         /** @description Filter by exact session annotation group key */
         annotation_key?: string;
+        /** @description Repeatable session kinds; any selected value matches */
+        kind?: ("root" | "child" | "subagent" | "always_on")[];
+        /** @description Session kind match mode */
+        kind_match?: "is" | "is_not";
+        /** @description Repeatable exact agent definition names; cannot be combined with agent */
+        agents?: string[];
+        /** @description Agent match mode */
+        agents_match?: "is" | "is_not";
+        /** @description Repeatable effective provider/model selectors; provider/* matches any model of that provider */
+        model?: string[];
+        /** @description Model match mode */
+        model_match?: "is" | "is_not";
         /** @description Subagent session visibility (default include) */
         subagents?: "include" | "exclude" | "only";
         /** @description Managed child visibility */

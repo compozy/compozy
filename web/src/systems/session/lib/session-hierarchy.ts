@@ -19,6 +19,18 @@ export function isSubagentSession(session: SessionPayload): boolean {
 }
 
 /**
+ * A subagent session whose parent was deleted: it names a parent, and the catalog found no title
+ * for it. A parent that only sits outside the page still has its title.
+ */
+export function isOrphanedSubagentSession(session: SessionPayload): boolean {
+  return (
+    isSubagentSession(session) &&
+    (session.lineage?.parent_session_id?.trim() ?? "") !== "" &&
+    (session.parent_title ?? "") === ""
+  );
+}
+
+/**
  * A subagent session archives on its own only once settled: no turn runs in it and it is not
  * still starting. The daemon stops an idle child first, and refuses a working or starting one
  * (`subagent_archive_requires_settled`).

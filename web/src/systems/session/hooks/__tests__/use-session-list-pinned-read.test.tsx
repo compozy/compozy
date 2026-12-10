@@ -30,6 +30,7 @@ import type { ComputerSessionsSource } from "../use-computer-sessions-sources";
 import { useComputerSectionSearch } from "../use-computer-section-search";
 import { useSessionListPinnedRead } from "../use-session-list-pinned-read";
 import { useSessionListTogetherFlatPages } from "../use-session-list-together-flat-pages";
+import { DEFAULT_SESSION_LIST_FILTERS } from "../../lib/session-list-filter";
 
 const WORKSPACE = "ws_launch_hq";
 
@@ -69,7 +70,12 @@ describe("useSessionListPinnedRead", () => {
         useSessionListPinnedRead({
           scope: { kind: "project", workspaceId: WORKSPACE },
           pair: null,
-          groupFilters: sessionListGroupFiltersFor("", undefined, shelf, false),
+          groupFilters: sessionListGroupFiltersFor(
+            "",
+            undefined,
+            shelf,
+            DEFAULT_SESSION_LIST_FILTERS
+          ),
           enabled: true,
           shelf,
           pending: false,
@@ -179,7 +185,12 @@ describe("Per-computer list reads on the Pinned shelf", () => {
           view: {
             sort: "last_activity",
             shelf,
-            groupFilters: sessionListGroupFiltersFor("", undefined, shelf, false),
+            groupFilters: sessionListGroupFiltersFor(
+              "",
+              undefined,
+              shelf,
+              DEFAULT_SESSION_LIST_FILTERS
+            ),
           },
         }),
       { wrapper: wrap(client) }
