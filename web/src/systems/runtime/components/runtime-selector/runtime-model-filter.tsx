@@ -114,6 +114,7 @@ export function RuntimeModelFilter(props: RuntimeModelFilterProps) {
         highlightIndex={highlight}
         listId={listId}
         listModel={list}
+        multiselectable
         onCustomCommit={noop}
         onHover={picker.setHighlight}
         onSelect={picker.toggleModel}

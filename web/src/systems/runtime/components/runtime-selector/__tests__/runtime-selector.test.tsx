@@ -3117,7 +3117,7 @@ describe("RuntimeModelFilter multi-select", () => {
     model("claude-a", { provider: "claude", name: "Claude A" }),
   ];
 
-  function renderFilter(initial: string[]) {
+  function renderFilter(initial: string[], listed: RuntimeModelOption[] = models) {
     const onChange = vi.fn<(next: string[]) => void>();
     function Harness() {
       const [values, setValues] = useState<string[]>(initial);
@@ -3125,7 +3125,7 @@ describe("RuntimeModelFilter multi-select", () => {
         <UIProvider reducedMotion="never" skipAnimations>
           <TooltipProvider delay={0}>
             <RuntimeModelFilter
-              models={models}
+              models={listed}
               onChange={next => {
                 onChange(next);
                 setValues(next);
@@ -3162,6 +3162,68 @@ describe("RuntimeModelFilter multi-select", () => {
     expect(onChange).toHaveBeenLastCalledWith(["codex/*", "claude/*"]);
     await user.click(within(filter).getByRole("button", { name: "Clear" }));
     expect(onChange).toHaveBeenLastCalledWith([]);
+  });
+
+  // The filter reads history: a model the computer cannot run now still names past sessions, so
+  // a pointer picks it as Enter does. Several rows can be chosen, and the listbox says so.
+  it("Should keep a model the computer cannot run selectable in a multi-select listbox", async () => {
+    const user = userEvent.setup();
+    const locked = model("codex-locked", {
+      name: "Codex locked",
+      disabled: true,
+      disabled_reason: "Sign in",
+    });
+    const { onChange } = renderFilter([], [...models, locked]);
+
+    expect(screen.getByRole("listbox", { name: "Models" })).toHaveAttribute(
+      "aria-multiselectable",
+      "true"
+    );
+    await user.click(rowFor("codex", "codex-locked"));
+    expect(onChange).toHaveBeenLastCalledWith(["codex/codex-locked"]);
+  });
+
+  // A pick pins its row on top and shifts every index: the highlight follows the model, so a
+  // second Enter removes the same model instead of picking its neighbor.
+  it("Should keep the highlighted model when a pick pins it", async () => {
+    const keyed = [
+      model("alpha", { name: "Alpha" }),
+      model("beta", { name: "Beta" }),
+      model("gamma", { name: "Gamma" }),
+    ];
+    const { onChange } = renderFilter([], keyed);
+    const search = screen.getByTestId("runtime-selector-search");
+
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    await waitFor(() =>
+      expect(rowFor("codex", "beta")).toHaveAttribute("data-highlighted", "true")
+    );
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(onChange).toHaveBeenLastCalledWith(["codex/beta"]);
+    await waitFor(() =>
+      expect(rowFor("codex", "beta")).toHaveAttribute("data-highlighted", "true")
+    );
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(onChange).toHaveBeenLastCalledWith([]);
+  });
+
+  // From no highlight, ArrowUp reaches the last row, as ArrowDown reaches the first.
+  it("Should highlight the last model on the first ArrowUp", async () => {
+    const keyed = [
+      model("alpha", { name: "Alpha" }),
+      model("beta", { name: "Beta" }),
+      model("gamma", { name: "Gamma" }),
+    ];
+    const { onChange } = renderFilter([], keyed);
+    const search = screen.getByTestId("runtime-selector-search");
+
+    fireEvent.keyDown(search, { key: "ArrowUp" });
+    await waitFor(() =>
+      expect(rowFor("codex", "gamma")).toHaveAttribute("data-highlighted", "true")
+    );
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(onChange).toHaveBeenLastCalledWith(["codex/gamma"]);
   });
 
   it("Should label every value, a stored one the catalog no longer lists included", () => {

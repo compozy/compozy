@@ -85,7 +85,11 @@ export function runtimeModelFilterList(input: {
   favorites: ReadonlySet<string>;
   selected: ReadonlySet<string>;
 }): RuntimeListModel {
-  const { providers, models, query, rail, favorites, selected } = input;
+  const { providers, query, rail, favorites, selected } = input;
+  // The filter reads history: a model this computer cannot run now still names past sessions.
+  const models = input.models.map(model =>
+    model.disabled ? { ...model, disabled: false } : model
+  );
   const valueOf = (model: RuntimeModelOption) => runtimeModelFilterValue(model.provider, model.id);
   const isFavorite = (model: RuntimeModelOption) =>
     favorites.has(runtimeModelKey(model.provider, model.id));

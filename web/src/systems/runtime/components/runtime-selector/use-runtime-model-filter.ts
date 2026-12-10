@@ -28,6 +28,12 @@ export interface RuntimeModelFilterArgs {
 const valueOfModel = (model: RuntimeModelOption) =>
   runtimeModelFilterValue(model.provider, model.id);
 
+/** The row an arrow key reaches: the first or last row from none, else the next one around. */
+function steppedRow(current: number, step: 1 | -1, count: number): number {
+  if (current < 0) return step === 1 ? 0 : count - 1;
+  return (current + step + count) % count;
+}
+
 export function useRuntimeModelFilter({
   providers,
   models,
@@ -37,7 +43,8 @@ export function useRuntimeModelFilter({
 }: RuntimeModelFilterArgs) {
   const [query, setQuery] = useState("");
   const [rail, setRail] = useState<RailFilter>(initialRail);
-  const [highlight, setHighlight] = useState(-1);
+  // The highlighted model, by value: a toggle pins or unpins rows and shifts every index.
+  const [highlightValue, setHighlightValue] = useState<string | null>(null);
   const baseId = useId();
   const favorites = useRuntimeFavorites(
     new Set(models.map(model => runtimeModelKey(model.provider, model.id)))
@@ -52,6 +59,14 @@ export function useRuntimeModelFilter({
     selected,
   });
   const providerRail = rail !== "all" && rail !== "fav" && !list.searching ? rail : null;
+  const highlight =
+    highlightValue === null
+      ? -1
+      : list.flatRows.findIndex(row => valueOfModel(row.model) === highlightValue);
+  const setHighlight = (index: number) => {
+    const row = list.flatRows[index];
+    setHighlightValue(row ? valueOfModel(row.model) : null);
+  };
   const toggle = (value: string) => onChange(toggledRuntimeModelFilterValue(values, value));
 
   return {
@@ -68,11 +83,11 @@ export function useRuntimeModelFilter({
     toggleModel: (provider: string, id: string) => toggle(runtimeModelFilterValue(provider, id)),
     changeQuery: (next: string) => {
       setQuery(next);
-      setHighlight(-1);
+      setHighlightValue(null);
     },
     changeRail: (next: RailFilter) => {
       setRail(next);
-      setHighlight(-1);
+      setHighlightValue(null);
     },
     setHighlight,
     toggleFavorite: (row: RuntimeGroupModel) =>
@@ -83,8 +98,7 @@ export function useRuntimeModelFilter({
       if (count === 0) return;
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
-        const step = event.key === "ArrowDown" ? 1 : -1;
-        setHighlight(current => (current + step + count) % count);
+        setHighlight(steppedRow(highlight, event.key === "ArrowDown" ? 1 : -1, count));
       } else if (event.key === "Enter" && highlight >= 0) {
         event.preventDefault();
         const row = list.flatRows[highlight];
