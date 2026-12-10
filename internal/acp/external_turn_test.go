@@ -2,6 +2,7 @@ package acp
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -96,6 +97,34 @@ func TestAgentProcessBeginExternalTurnRoutesEvents(t *testing.T) {
 		// finish must be idempotent.
 		finishOnce()
 	})
+}
+
+// TestAgentProcessBeginExternalTurnRejectsCanceledContext ensures a context
+// already canceled before the call does not publish a sink that immediately
+// detaches and returns an empty closed stream (#2220 review).
+func TestAgentProcessBeginExternalTurnRejectsCanceledContext(t *testing.T) {
+	t.Parallel()
+
+	proc := newElicitationTestProcess(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	source, finish, err := proc.BeginExternalTurn(ctx, "turn-canceled", "run-canceled", 1)
+	if err == nil {
+		if finish != nil {
+			finish()
+		}
+		t.Fatalf("BeginExternalTurn() error = nil, source=%v; want a context-canceled error", source != nil)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("BeginExternalTurn() error = %v, want context.Canceled", err)
+	}
+	if source != nil {
+		t.Fatalf("source = %v, want nil on canceled context", source)
+	}
+	if proc.currentPrompt() != nil {
+		t.Fatal("a canceled-context begin must not publish an active sink")
+	}
 }
 
 // TestAgentProcessBeginExternalTurnRejectsIncompleteIdentity ensures the

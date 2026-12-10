@@ -91,6 +91,12 @@ func (p *AgentProcess) beginExternalTurn(
 	if ctx == nil {
 		return nil, nil, errors.New("acp: context is required")
 	}
+	if err := ctx.Err(); err != nil {
+		// Do not publish a sink for a context that is already canceled: the
+		// boundary would only detach it immediately and the caller would see a
+		// successful open followed by an empty closed stream (#2220 review).
+		return nil, nil, fmt.Errorf("acp: begin external turn: %w", err)
+	}
 	promptCtx, cancel := context.WithCancel(ctx)
 	active, err := p.beginPromptForRun(
 		promptCtx,

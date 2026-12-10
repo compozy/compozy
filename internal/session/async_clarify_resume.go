@@ -15,11 +15,12 @@ import (
 // session owns the slot without a completion channel.
 const asyncResumeSlotPoll = 20 * time.Millisecond
 
-// asyncResumeAdmissionAttempts bounds how long attachment retries the exclusive
-// setup claim when another admission (a queued prompt) wins the released slot.
+// asyncResumeAdmissionRetry is the short yield used when no setup counter is
+// held but the slot is briefly busy; asyncResumeAdmissionSafety bounds a single
+// event wait so state is re-evaluated periodically without giving up.
 const (
-	asyncResumeAdmissionAttempts = 5
-	asyncResumeAdmissionRetry    = 20 * time.Millisecond
+	asyncResumeAdmissionRetry  = 20 * time.Millisecond
+	asyncResumeAdmissionSafety = time.Second
 )
 
 // activeTurnProbe is implemented by the concrete ACP process to report its
@@ -55,10 +56,13 @@ func (m *Manager) prepareAsyncResumeAdmission(
 	if asyncActiveTurnID(starter) != "" {
 		return nil, nil, nil, func() {}, errAsyncResumeLiveTurn
 	}
+	if m.asyncResumeWaitEntered != nil {
+		m.asyncResumeWaitEntered()
+	}
 	if err := waitForAsyncResumeSlot(ctx, sess); err != nil {
 		return nil, nil, nil, func() {}, fmt.Errorf("session: wait for async resume slot: %w", err)
 	}
-	for attempt := range asyncResumeAdmissionAttempts {
+	for {
 		if asyncActiveTurnID(starter) != "" {
 			return nil, nil, nil, func() {}, errAsyncResumeLiveTurn
 		}
@@ -69,16 +73,42 @@ func (m *Manager) prepareAsyncResumeAdmission(
 		if !errors.Is(prepErr, ErrPromptInProgress) {
 			return nil, nil, nil, func() {}, fmt.Errorf("session: prepare async resume turn: %w", prepErr)
 		}
-		if attempt == asyncResumeAdmissionAttempts-1 {
-			return nil, nil, nil, func() {}, fmt.Errorf("session: prepare async resume turn: %w", prepErr)
-		}
-		select {
-		case <-ctx.Done():
-			return nil, nil, nil, func() {}, ctx.Err()
-		case <-time.After(asyncResumeAdmissionRetry):
+		// Another admission (usually a queued prompt B) owns setup or the turn.
+		// Wait for its setup counter to drain instead of giving up after a fixed
+		// window; once it publishes a sink the top-of-loop probe reuses it, and
+		// if it rolls back the next claim succeeds. Caller cancellation bounds
+		// the wait (#2220 review Major).
+		if err := waitForCompetingAdmission(ctx, sess); err != nil {
+			return nil, nil, nil, func() {}, err
 		}
 	}
-	return nil, nil, nil, func() {}, errors.New("session: async resume turn preparation did not complete")
+}
+
+// waitForCompetingAdmission blocks until the session's exclusive setup counter
+// reaches zero (the competing claim finished setup and either published its sink
+// or rolled back). When no setup is held it yields briefly so the competing
+// claim can publish; a safety tick re-evaluates state without giving up.
+func waitForCompetingAdmission(ctx context.Context, sess *Session) error {
+	sess.mu.RLock()
+	count := sess.promptSetupCount
+	done := sess.promptSetupDone
+	sess.mu.RUnlock()
+	if count == 0 || done == nil {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(asyncResumeAdmissionRetry):
+			return nil
+		}
+	}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(asyncResumeAdmissionSafety):
+		return nil
+	}
 }
 
 // externalTurnStarter is the ACP process capability needed to open the

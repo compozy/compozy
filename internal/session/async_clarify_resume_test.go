@@ -265,7 +265,9 @@ func TestHandleAsyncClarifyResumeSkipsLiveTurnSteer(t *testing.T) {
 		starter.closeEvents()
 		drainCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		_ = h.manager.WaitForPromptDrains(drainCtx)
+		if err := h.manager.WaitForPromptDrains(drainCtx); err != nil {
+			t.Errorf("async resume pump did not drain after source close: %v", err)
+		}
 	})
 
 	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "answer"); err != nil {
@@ -318,6 +320,11 @@ func TestHandleAsyncClarifyResumeWaitsForSlowSlotTeardown(t *testing.T) {
 
 	attachCtx, cancelAttach := context.WithCancel(t.Context())
 	workerDone := make(chan struct{})
+	waitEntered := make(chan struct{})
+	var enterOnce sync.Once
+	h.manager.asyncResumeWaitEntered = func() {
+		enterOnce.Do(func() { close(waitEntered) })
+	}
 	// Join the attachment worker on every exit path (including a t.Fatal while
 	// waiting on errCh) before closing the source and draining the pump.
 	t.Cleanup(func() {
@@ -335,9 +342,13 @@ func TestHandleAsyncClarifyResumeWaitsForSlowSlotTeardown(t *testing.T) {
 		errCh <- h.manager.handleAsyncClarifyResume(attachCtx, sess.ID, starter, "Sync now")
 	}()
 
-	// Hold the slot longer than the removed one-second deadline to prove the
-	// handler keeps waiting instead of skipping.
-	time.Sleep(1100 * time.Millisecond)
+	// Synchronize on the worker actually entering the teardown wait instead of
+	// a fixed sleep, then assert it stays blocked until teardown releases.
+	select {
+	case <-waitEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("attachment worker did not enter the slot wait")
+	}
 	select {
 	case err := <-errCh:
 		t.Fatalf("attachment returned before teardown released the slot: %v", err)

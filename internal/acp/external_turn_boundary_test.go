@@ -3,11 +3,14 @@ package acp
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
 
+	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -475,16 +478,29 @@ func TestExternalTurnInvalidSessionInfoDoesNotRecordIdle(t *testing.T) {
 	boundary := proc.currentPrompt().externalBoundary.Load()
 	boundary.noteEvent(AgentEvent{Type: EventTypeAgentMessage}) // arm so a valid idle would stick
 
+	updateRaw := []byte(`{
+		"sessionUpdate":"session_info_update",
+		"title":123,
+		"_meta":{"codex":{"threadStatus":{"type":"idle"}}}
+	}`)
+	// The concrete typed update rejects the numeric title with a field-level
+	// UnmarshalTypeError (the SDK variant wrapper only reports a generic
+	// "invalid variant payload", so assert the cause at the typed boundary).
+	var info acpsdk.SessionInfoUpdate
+	if err := json.Unmarshal(updateRaw, &info); err == nil {
+		t.Fatal("typed SessionInfoUpdate decode of numeric title expected error, got nil")
+	} else if typeErr, matched := errors.AsType[*json.UnmarshalTypeError](err); !matched {
+		t.Fatalf("typed decode error = %T %v, want *json.UnmarshalTypeError", err, err)
+	} else if !strings.Contains(strings.ToLower(typeErr.Field), "title") {
+		t.Fatalf("UnmarshalTypeError field = %q, want a title field", typeErr.Field)
+	}
+
 	raw := []byte(`{
 		"sessionId":"sess-boundary",
-		"update":{
-			"sessionUpdate":"session_info_update",
-			"title":123,
-			"_meta":{"codex":{"threadStatus":{"type":"idle"}}}
-		}
+		"update":` + string(updateRaw) + `
 	}`)
 	if err := proc.handleSessionUpdate(raw); err == nil {
-		t.Fatal("numeric title update expected a typed decode error, got nil")
+		t.Fatal("numeric title update expected the handler decode to reject it, got nil")
 	}
 	if boundary.idleSeen.Load() {
 		t.Fatal("boundary recorded idle for an update the typed decode rejected")
@@ -756,8 +772,12 @@ func TestExternalTurnStartupClockWaitsForExplicitStart(t *testing.T) {
 		t.Fatal("evaluate() = true before the startup clock starts, want false")
 	}
 
-	// Starting anchors the deadline at the current clock.
+	// Starting anchors the deadline at the current clock: an immediate evaluate
+	// must be false even though the pre-start timestamp was an hour old.
 	b.startStartupClock()
+	if b.evaluate(clock) {
+		t.Fatal("evaluate() = true immediately after startStartupClock, want false (deadline must reset)")
+	}
 	clock = base.Add(time.Hour + 150*time.Millisecond)
 	if !b.evaluate(clock) {
 		t.Fatal("evaluate() = false after the started startup deadline, want true")

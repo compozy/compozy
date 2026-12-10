@@ -203,21 +203,25 @@ type Manager struct {
 	// async-resume publication while session.mu RLock is held, between the
 	// generation check and the active-run insertion. Production leaves it nil.
 	asyncResumePublishBarrier func()
-	pendingPromptAdmissions   map[string]int
-	spawnMu                   lifecycleMutex
-	managedInputMu            sync.Mutex
-	managedInputLeases        map[string]managedInputLease
-	goalCommandMu             sync.RWMutex
-	supervisedRecoveryMu      sync.RWMutex
-	supervisedWorkRecovery    SupervisedWorkRecovery
-	promptAdmissionMu         sync.Mutex
-	promptAdmissionLocks      map[string]*promptAdmissionLock
-	resumeReplayMu            sync.Mutex
-	resumeReplays             map[string]string
-	startLifecycle            sessionStartLifecycle
-	deriveFirstPrompts        map[string]*deriveFirstPromptRun
-	resumeLifecycle           sessionResumeLifecycle
-	processWatchLifecycle     sessionProcessWatchLifecycle
+	// asyncResumeWaitEntered is a test-only seam invoked immediately before the
+	// async-resume admission blocks on the originating turn's teardown. Production
+	// leaves it nil; tests use it to synchronize without fixed sleeps.
+	asyncResumeWaitEntered  func()
+	pendingPromptAdmissions map[string]int
+	spawnMu                 lifecycleMutex
+	managedInputMu          sync.Mutex
+	managedInputLeases      map[string]managedInputLease
+	goalCommandMu           sync.RWMutex
+	supervisedRecoveryMu    sync.RWMutex
+	supervisedWorkRecovery  SupervisedWorkRecovery
+	promptAdmissionMu       sync.Mutex
+	promptAdmissionLocks    map[string]*promptAdmissionLock
+	resumeReplayMu          sync.Mutex
+	resumeReplays           map[string]string
+	startLifecycle          sessionStartLifecycle
+	deriveFirstPrompts      map[string]*deriveFirstPromptRun
+	resumeLifecycle         sessionResumeLifecycle
+	processWatchLifecycle   sessionProcessWatchLifecycle
 
 	soulLocksMu           sync.Mutex
 	soulLocks             map[string]chan struct{}
