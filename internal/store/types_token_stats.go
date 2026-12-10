@@ -11,7 +11,6 @@ import (
 // TokenStats is the aggregated usage record for a session in the global database.
 type TokenStats struct {
 	ReceiptCoverageComplete bool
-	ReceiptTurnIDs          []string
 	ID                      string
 	SessionID               string
 	AgentName               string
@@ -26,6 +25,13 @@ type TokenStats struct {
 	CostSource              string
 	TurnCount               int64
 	UpdatedAt               time.Time
+}
+
+// TokenUsageReceipt contains the token evidence recorded for a canonical turn.
+type TokenUsageReceipt struct {
+	TurnID            string
+	TotalTokens       int64
+	HasTokenTelemetry bool
 }
 
 // TokenStatsUpdate adds one or more turns of usage into a session aggregate.
@@ -106,7 +112,7 @@ func validTokenStatsMoney(amount *float64, currency *string) bool {
 
 // TokenStatsQuery filters token aggregation lookups.
 type TokenStatsQuery struct {
-	// ProfileID and the half-open window select per-turn usage receipts.
+	// The Observer uses the profile and half-open window to select durable completed turns.
 	ProfileID   string
 	WorkspaceID string
 	From        time.Time

@@ -66,8 +66,8 @@ func (r *Registry) SetEnabledForProfile(name string, profileID string, enabled b
 	if err != nil {
 		return err
 	}
-	rotateDefaultLifecycle := enabled && profileID == store.DefaultProfileID
-	rotateProfileLifecycle := enabled && profileID != store.DefaultProfileID
+	rotateDefaultLifecycle := enabled && !usesProfileLifecycleToken(profileID)
+	rotateProfileLifecycle := enabled && usesProfileLifecycleToken(profileID)
 	nextLifecycleToken := ""
 	if rotateDefaultLifecycle || rotateProfileLifecycle {
 		nextLifecycleToken, err = store.NewID("extstate")
@@ -207,6 +207,10 @@ func (r *Registry) disableIfLifecycleToken(ctx context.Context, name, expectedTo
 // profile-specific enablement has never been changed.
 const profileLifecycleExpression = `COALESCE(NULLIF(e.installation_token, ''), e.installed_at) || ':' || COALESCE(l.lifecycle_token, '')`
 
+func usesProfileLifecycleToken(profileID string) bool {
+	return profileID != "" && profileID != store.DefaultProfileID
+}
+
 func (r *Registry) profileLifecycleToken(ctx context.Context, name, profileID string) (string, error) {
 	var token string
 	err := r.readDB.QueryRowContext(ctx, `SELECT `+profileLifecycleExpression+`
@@ -226,7 +230,7 @@ func (r *Registry) DisableProfileIfLifecycleToken(
 	ctx context.Context,
 	name, profileID, expectedToken string,
 ) (bool, error) {
-	if profileID == "" || profileID == store.DefaultProfileID {
+	if !usesProfileLifecycleToken(strings.TrimSpace(profileID)) {
 		return r.disableIfLifecycleToken(ctx, name, expectedToken)
 	}
 	if err := r.checkReady("conditionally disable extension profile"); err != nil {

@@ -92,6 +92,7 @@ type usage struct {
 	MissingMembers []string `json:"missing_members,omitempty"`
 	cost           float64
 	costCurrency   string
+	costEstimate   bool
 }
 
 type keptWorktree struct {

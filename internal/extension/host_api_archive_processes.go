@@ -112,7 +112,7 @@ func (h *HostAPIHandler) archiveAndTerminateProcesses(
 	if err != nil {
 		return nil, fmt.Errorf("terminate captured processes for %s: %w", info.ID, err)
 	}
-	if err := requireCompletedProcessCleanup(results); err != nil {
+	if err := requireCompletedProcessCleanup(cleanup, results); err != nil {
 		return nil, err
 	}
 	return archived, nil
@@ -147,12 +147,15 @@ func (h *HostAPIHandler) authorizeArchiveProcessCleanup(ctx context.Context, inf
 	return nil
 }
 
-func requireCompletedProcessCleanup(results []sessionprocess.Result) error {
+func requireCompletedProcessCleanup(ctx context.Context, results []sessionprocess.Result) error {
 	for _, result := range results {
 		switch result.Outcome {
 		case "terminated", "already_exited":
 			continue
 		case "unproven":
+			if err := ctx.Err(); err != nil {
+				return fmt.Errorf("inspect remaining process %d: %w", result.PID, err)
+			}
 			current, err := procutil.InspectProcess(result.PID)
 			if errors.Is(err, procutil.ErrProcessIdentityGone) ||
 				(err == nil && (current.Zombie || !current.StartedAt.Equal(result.StartedAt))) {

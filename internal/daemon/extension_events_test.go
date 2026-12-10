@@ -14,6 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/cmdpalette"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/retry"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -239,6 +240,41 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 			profileLens: profile, workspace: "ws-a", extension: "notes",
 		}}) {
 			t.Fatalf("view invalidations = %#v, want notes in ws-a", views.invalidations)
+		}
+	})
+
+	t.Run("Should invalidate by ID before retrying failed crash profile name resolution", func(t *testing.T) {
+		t.Parallel()
+		lens := cmdpalette.ScopedProfileLens("01ARZ3NDEKTSV4RRFFQ69G5FAV", "work")
+		catalog := &recordingExtensionPaletteCatalog{}
+		views := &recordingExtensionViewSessions{}
+		attempts := 0
+		sink := extensionPaletteLifecycleEventSink{notifier: &extensionPaletteNotifier{
+			profileRetry: retry.Policy{MaxAttempts: 2, Delay: func(retry.DelayInput) time.Duration { return 0 }},
+			profileName: func(context.Context, string) (string, error) {
+				attempts++
+				if attempts == 1 {
+					return "", errors.New("temporary profile lookup failure")
+				}
+				if len(views.invalidations) != 1 || len(catalog.workspaces) != 0 {
+					t.Fatalf("retry ran before invalidating the view: %v, %v", views.invalidations, catalog.workspaces)
+				}
+				return lens.Name, nil
+			},
+			catalog: func() cmdpalette.Registry { return catalog },
+			views:   func() cmdpalette.ViewSessionService { return views },
+		}}
+		err := sink.RecordExtensionLifecycleEvent(t.Context(), extensionpkg.LifecycleEvent{
+			Type: eventspkg.ExtensionCrashLoopBackoff, ExtensionName: "notes", WorkspaceID: "ws-a",
+			ProfileID: string(lens.ID),
+		})
+		if err != nil || attempts != 2 {
+			t.Fatalf("crash notification = %v after %d profile lookups", err, attempts)
+		}
+		if !reflect.DeepEqual(views.invalidations, []viewSessionInvalidation{{
+			profileLens: cmdpalette.ScopedProfileLens(lens.ID, ""), workspace: "ws-a", extension: "notes",
+		}}) || !reflect.DeepEqual(catalog.profileLenses, []cmdpalette.ProfileLens{lens}) {
+			t.Fatalf("invalidation or named catalog update = %v, %v", views.invalidations, catalog.profileLenses)
 		}
 	})
 }

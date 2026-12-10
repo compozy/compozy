@@ -29,6 +29,24 @@ func (q *Queries) AdvanceDailyBudgetRecoveryCursor(ctx context.Context, arg Adva
 	return err
 }
 
+const confirmZeroTokenUsageReceipts = `-- name: ConfirmZeroTokenUsageReceipts :exec
+UPDATE token_usage_receipts SET has_token_telemetry = TRUE
+WHERE session_id = ?1 AND profile_id = ?2
+    AND turn_id IN (SELECT value FROM json_each(?3))
+    AND total_tokens = 0 AND has_token_telemetry = FALSE
+`
+
+type ConfirmZeroTokenUsageReceiptsParams struct {
+	SessionID string `json:"session_id"`
+	ProfileID string `json:"profile_id"`
+	TurnIds   any    `json:"turn_ids"`
+}
+
+func (q *Queries) ConfirmZeroTokenUsageReceipts(ctx context.Context, arg ConfirmZeroTokenUsageReceiptsParams) error {
+	_, err := q.db.ExecContext(ctx, confirmZeroTokenUsageReceipts, arg.SessionID, arg.ProfileID, arg.TurnIds)
+	return err
+}
+
 const countDailyBudgetSessionCatalogEntry = `-- name: CountDailyBudgetSessionCatalogEntry :one
 SELECT count(*) FROM sessions WHERE id = ?1
 `
@@ -289,51 +307,35 @@ func (q *Queries) ListDailyBudgetReconcileSessions(ctx context.Context, targetIn
 	return items, nil
 }
 
-const listSessionUsageWindowReceipts = `-- name: ListSessionUsageWindowReceipts :many
-SELECT turn_id, total_tokens, has_token_telemetry,
-    CAST(created_at >= ?1 AND created_at < ?2 AS BOOLEAN) AS in_window,
-    CAST((SELECT COALESCE(SUM(turn_count), 0) FROM token_stats
-        WHERE token_stats.session_id = ?3) AS INTEGER) AS lifetime_turns
-FROM token_usage_receipts
-WHERE session_id = ?3 AND profile_id = ?4
+const listSessionUsageReceiptsByTurn = `-- name: ListSessionUsageReceiptsByTurn :many
+SELECT r.turn_id, r.total_tokens, r.has_token_telemetry
+FROM json_each(?1) AS wanted
+CROSS JOIN token_usage_receipts r
+WHERE r.session_id = ?2 AND r.turn_id = wanted.value AND r.profile_id = ?3
 `
 
-type ListSessionUsageWindowReceiptsParams struct {
-	WindowStart string `json:"window_start"`
-	WindowEnd   string `json:"window_end"`
-	SessionID   string `json:"session_id"`
-	ProfileID   string `json:"profile_id"`
+type ListSessionUsageReceiptsByTurnParams struct {
+	TurnIds   any    `json:"turn_ids"`
+	SessionID string `json:"session_id"`
+	ProfileID string `json:"profile_id"`
 }
 
-type ListSessionUsageWindowReceiptsRow struct {
+type ListSessionUsageReceiptsByTurnRow struct {
 	TurnID            string `json:"turn_id"`
 	TotalTokens       int64  `json:"total_tokens"`
 	HasTokenTelemetry bool   `json:"has_token_telemetry"`
-	InWindow          bool   `json:"in_window"`
-	LifetimeTurns     int64  `json:"lifetime_turns"`
 }
 
-func (q *Queries) ListSessionUsageWindowReceipts(ctx context.Context, arg ListSessionUsageWindowReceiptsParams) ([]ListSessionUsageWindowReceiptsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSessionUsageWindowReceipts,
-		arg.WindowStart,
-		arg.WindowEnd,
-		arg.SessionID,
-		arg.ProfileID,
-	)
+func (q *Queries) ListSessionUsageReceiptsByTurn(ctx context.Context, arg ListSessionUsageReceiptsByTurnParams) ([]ListSessionUsageReceiptsByTurnRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionUsageReceiptsByTurn, arg.TurnIds, arg.SessionID, arg.ProfileID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListSessionUsageWindowReceiptsRow{}
+	items := []ListSessionUsageReceiptsByTurnRow{}
 	for rows.Next() {
-		var i ListSessionUsageWindowReceiptsRow
-		if err := rows.Scan(
-			&i.TurnID,
-			&i.TotalTokens,
-			&i.HasTokenTelemetry,
-			&i.InWindow,
-			&i.LifetimeTurns,
-		); err != nil {
+		var i ListSessionUsageReceiptsByTurnRow
+		if err := rows.Scan(&i.TurnID, &i.TotalTokens, &i.HasTokenTelemetry); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

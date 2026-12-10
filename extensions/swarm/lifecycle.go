@@ -439,6 +439,7 @@ func finishSwarm(ctx context.Context, c call, id, summary string) (finishResult,
 	usage, sampleErr := readSwarmUsage(ctx, c, id)
 	// Keep the latest provisional amount visible. Only the bounded history
 	// check can finalize it after completeFinish records the end time.
+	usage.costEstimate = usage.complete && usage.costCurrency != ""
 	usage.complete = false
 	if err := storeUsageSample(ctx, c.db, id, usage, sampleErr, false); err != nil {
 		return finishResult{}, err

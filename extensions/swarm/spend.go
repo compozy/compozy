@@ -74,6 +74,7 @@ type usageCheck struct {
 	reported     map[string]contracts.SessionUsage
 	cost         float64
 	costCurrency string
+	costEstimate bool
 }
 
 type storedUsage struct {
@@ -82,6 +83,7 @@ type storedUsage struct {
 	Reported     []string                          `json:"reported"`
 	Cost         float64                           `json:"cost"`
 	CostCurrency string                            `json:"cost_currency"`
+	CostEstimate bool                              `json:"cost_estimate,omitempty"`
 	MemberUsage  map[string]contracts.SessionUsage `json:"member_usage,omitempty"`
 }
 
@@ -107,7 +109,8 @@ func loadStoredUsage(ctx context.Context, q rowQuery, r *statusResult, readOnly 
 			return err
 		}
 		summary = usageCheck{totalTokens: snapshot.TotalTokens, complete: snapshot.Complete,
-			cost: snapshot.Cost, costCurrency: snapshot.CostCurrency, reported: make(map[string]contracts.SessionUsage)}
+			cost: snapshot.Cost, costCurrency: snapshot.CostCurrency, costEstimate: snapshot.CostEstimate,
+			reported: make(map[string]contracts.SessionUsage)}
 		for _, id := range snapshot.Reported {
 			summary.reported[id] = contracts.SessionUsage{}
 		}
@@ -181,8 +184,9 @@ func usageForStatus(summary usageCheck, members []memberSummary) usage {
 			result.MissingMembers = append(result.MissingMembers, member.Name)
 		}
 	}
-	if result.Complete {
+	if result.Complete || summary.costEstimate {
 		result.cost, result.costCurrency = summary.cost, summary.costCurrency
+		result.costEstimate = summary.costEstimate
 	}
 	return result
 }

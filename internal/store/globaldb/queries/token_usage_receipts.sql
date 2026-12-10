@@ -74,13 +74,17 @@ INSERT INTO token_usage_receipts (
     sqlc.arg(has_token_telemetry)
 ) ON CONFLICT(session_id, turn_id) DO NOTHING;
 
--- name: ListSessionUsageWindowReceipts :many
-SELECT turn_id, total_tokens, has_token_telemetry,
-    CAST(created_at >= sqlc.arg(window_start) AND created_at < sqlc.arg(window_end) AS BOOLEAN) AS in_window,
-    CAST((SELECT COALESCE(SUM(turn_count), 0) FROM token_stats
-        WHERE token_stats.session_id = sqlc.arg(session_id)) AS INTEGER) AS lifetime_turns
-FROM token_usage_receipts
-WHERE session_id = sqlc.arg(session_id) AND profile_id = sqlc.arg(profile_id);
+-- name: ListSessionUsageReceiptsByTurn :many
+SELECT r.turn_id, r.total_tokens, r.has_token_telemetry
+FROM json_each(sqlc.arg(turn_ids)) AS wanted
+CROSS JOIN token_usage_receipts r
+WHERE r.session_id = sqlc.arg(session_id) AND r.turn_id = wanted.value AND r.profile_id = sqlc.arg(profile_id);
+
+-- name: ConfirmZeroTokenUsageReceipts :exec
+UPDATE token_usage_receipts SET has_token_telemetry = TRUE
+WHERE session_id = sqlc.arg(session_id) AND profile_id = sqlc.arg(profile_id)
+    AND turn_id IN (SELECT value FROM json_each(sqlc.arg(turn_ids)))
+    AND total_tokens = 0 AND has_token_telemetry = FALSE;
 
 -- name: CountDailyBudgetSessionCatalogEntry :one
 SELECT count(*) FROM sessions WHERE id = sqlc.arg(session_id);

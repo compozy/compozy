@@ -46,7 +46,8 @@ func storeUsageSample(
 		return nil
 	}
 	snapshot := storedUsage{TotalTokens: summary.totalTokens, Complete: summary.complete,
-		Cost: summary.cost, CostCurrency: summary.costCurrency, MemberUsage: summary.reported}
+		Cost: summary.cost, CostCurrency: summary.costCurrency, CostEstimate: summary.costEstimate,
+		MemberUsage: summary.reported}
 	for sessionID := range summary.reported {
 		snapshot.Reported = append(snapshot.Reported, sessionID)
 	}
@@ -55,10 +56,16 @@ func storeUsageSample(
 	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, `UPDATE swarms SET usage_snapshot = ?, usage_finalized = ?,
-		usage_sampled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), usage_sample_started_at = ?
-		WHERE id = ? AND usage_finalized = 0 AND (usage_sample_started_at IS NULL OR usage_sample_started_at <= ?)`,
-		string(wire), final && summary.complete, started, id, started)
+	// Historical token receipts do not establish cost for the same window.
+	// Keep a separately labeled estimate from the live finish sample.
+	_, err = db.ExecContext(ctx, `UPDATE swarms SET usage_snapshot = CASE
+		WHEN ?2 AND COALESCE(json_extract(usage_snapshot, '$.cost_currency'), '') <> ''
+		THEN json_set(?1, '$.cost', json_extract(usage_snapshot, '$.cost'),
+			'$.cost_currency', json_extract(usage_snapshot, '$.cost_currency'), '$.cost_estimate', json('true'))
+		ELSE ?1 END,
+		usage_finalized = ?3, usage_sampled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), usage_sample_started_at = ?4
+		WHERE id = ?5 AND usage_finalized = 0 AND (usage_sample_started_at IS NULL OR usage_sample_started_at <= ?4)`,
+		string(wire), final && summary.costCurrency == "", final && summary.complete, started, id)
 	if err != nil {
 		return fmt.Errorf("persist Swarm usage sample: %w", err)
 	}

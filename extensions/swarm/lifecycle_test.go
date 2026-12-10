@@ -493,7 +493,8 @@ func testRetireUnsupportedProcesses(t *testing.T) {
 		}
 		return false, nil
 	}
-	in := retireInput{memberInput: {Name: "api"}}
+	member := memberInput{Name: "api"}
+	in := retireInput{memberInput: member}
 	for range 2 {
 		got, err := retire(t.Context(), c, in)
 		if err != nil || got.State != stateRetired || got.Worktree.Removed ||

@@ -67,7 +67,7 @@ func testReconcileEpoch(t *testing.T) {
 func testFinishedUsageRecovery(t *testing.T) {
 	t.Parallel()
 	_, c, id, h := reconciliationFixture(t)
-	sample := usageCheck{totalTokens: 30, complete: true,
+	sample := usageCheck{totalTokens: 30, complete: true, cost: 0.01, costCurrency: "USD", costEstimate: true,
 		reported: map[string]contracts.SessionUsage{"sess-lead": {}}}
 	if err := storeUsageSample(t.Context(), c.db, id, sample, nil, false); err != nil {
 		t.Fatal(err)
@@ -95,6 +95,9 @@ func testFinishedUsageRecovery(t *testing.T) {
 	if err != nil || got.Usage.Complete || got.Usage.TotalTokens != 30 ||
 		number(t, c.db, "SELECT usage_finalized FROM swarms") != 0 {
 		t.Fatalf("failed final sample = %+v, %v", got.Usage, err)
+	}
+	if !strings.Contains(panelUsage(got).Text, "USD 0.01 estimated") {
+		t.Fatalf("partial sample hid its available cost: %v", panelUsage(got).Text)
 	}
 	h.onRequest = func(method sdk.HostAPIMethod, in, _ any) (bool, error) {
 		if method != sdk.HostAPIMethodSessionsUsageSummary {
@@ -131,6 +134,9 @@ func testFinishedUsageRecovery(t *testing.T) {
 	if err != nil || !got.Usage.Complete || got.Usage.TotalTokens != 40 ||
 		number(t, c.db, "SELECT usage_finalized FROM swarms") != 1 {
 		t.Fatalf("recovered final usage = %+v, %v", got.Usage, err)
+	}
+	if !strings.Contains(panelUsage(got).Text, "USD 0.01 estimated") {
+		t.Fatalf("bounded usage erased its estimated cost: %v", panelUsage(got).Text)
 	}
 	source, err := newPanelRefresh().loadSource(t.Context(), c, id)
 	if usage := source.usage["sess-lead"]; err != nil || source.status.Usage.TotalTokens != 40 ||
@@ -245,10 +251,11 @@ func testMissingLead(t *testing.T) {
 	}
 	operator := c
 	operator.caller = sdk.ToolCaller{Kind: callerHuman}
+	control := controlInput{SwarmID: id}
 	if _, err := finish(
 		t.Context(),
 		operator,
-		finishInput{controlInput: {SwarmID: id}, Summary: "Lead deleted."},
+		finishInput{controlInput: control, Summary: "Lead deleted."},
 	); err != nil {
 		t.Fatal(err)
 	}

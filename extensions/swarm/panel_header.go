@@ -94,6 +94,9 @@ func panelUsage(r statusResult) contracts.PanelBlock {
 	}
 	if r.Usage.costCurrency != "" {
 		label += fmt.Sprintf(" · %s %.2f", r.Usage.costCurrency, r.Usage.cost)
+		if r.Usage.costEstimate {
+			label += " estimated"
+		}
 	}
 	if !r.Usage.Complete {
 		label += " · Partial"

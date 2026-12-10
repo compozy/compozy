@@ -3,6 +3,7 @@ package swarm
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -91,6 +92,8 @@ func (r *panelRefresh) loadSource(ctx context.Context, c call, id string) (panel
 			historical, err := readFinishedUsage(ctx, c, id)
 			if err == nil {
 				status.memberUsage = historical.reported
+			} else {
+				slog.WarnContext(ctx, "Could not recover finished Swarm member usage", "swarm_id", id, "error", err)
 			}
 		}
 		return panelRefreshSource{status: status, usage: status.memberUsage}, nil

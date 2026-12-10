@@ -35,16 +35,10 @@ func (o *Observer) EventSequenceHead(ctx context.Context) (int64, error) {
 
 // QueryTokenStats returns aggregated per-session token usage rows.
 func (o *Observer) QueryTokenStats(ctx context.Context, query store.TokenStatsQuery) ([]store.TokenStats, error) {
-	stats, err := o.registry.ListTokenStats(ctx, query)
-	if err != nil || query.From.IsZero() || len(stats) == 0 || !stats[0].ReceiptCoverageComplete {
-		return stats, err
+	if !query.From.IsZero() || !query.To.IsZero() {
+		return o.queryTokenUsageWindow(ctx, query)
 	}
-	covered, err := o.usageWindowCoversCompletedTurns(ctx, query, stats[0].ReceiptTurnIDs)
-	if err != nil {
-		return nil, err
-	}
-	stats[0].ReceiptCoverageComplete = covered
-	return stats, nil
+	return o.registry.ListTokenStats(ctx, query)
 }
 
 // QueryPermissionLog returns permission audit rows.

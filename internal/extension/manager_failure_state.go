@@ -197,7 +197,7 @@ func (m *Manager) disableOwnedInstance(identity managedInstanceIdentity, reason 
 	ext := identity.owner
 	capabilityGrantID := ext.capabilityGrantID
 	lifecycleToken := identity.lifecycleToken
-	if identity.key.IsProfileScoped() {
+	if usesProfileLifecycleToken(identity.key.ProfileID) {
 		lifecycleToken = ext.profileLifecycleToken
 	}
 	m.mu.RUnlock()

@@ -8,8 +8,6 @@ import (
 	"maps"
 	"slices"
 	"sync"
-
-	"github.com/compozy/compozy/internal/store"
 )
 
 // Start loads every enabled extension through the six-phase pipeline.
@@ -107,12 +105,10 @@ func (m *Manager) startProfileRuntimesOnBoot(ctx context.Context, targets []stri
 		result = nil
 	}
 	for key, failure := range failures {
-		owner := cmp.Or(key.ProfileID, store.DefaultProfileID)
-		enabled, err := m.registry.IsEnabledForProfileContext(ctx, key.Name, owner)
-		if errors.Is(err, ErrExtensionNotFound) || err == nil && !enabled {
+		failure = m.effectiveProfileDiscoveryFailure(ctx, key, failure)
+		if failure == nil {
 			continue
 		}
-		failure = errors.Join(failure, err)
 		if profileRuntimeSelected(targets, profileID, key.Name, cmp.Or(key.ProfileID, profileID)) {
 			result = errors.Join(
 				result,
@@ -139,6 +135,19 @@ func (m *Manager) startProfileRuntimesOnBoot(ctx context.Context, targets []stri
 		}
 	}
 	return result
+}
+
+func (m *Manager) effectiveProfileDiscoveryFailure(ctx context.Context, key InstanceKey, failure error) error {
+	if !key.IsProfileScoped() {
+		// Empty profile identifies a failure to enumerate the store, even
+		// when the default runtime is disabled.
+		return failure
+	}
+	enabled, err := m.registry.IsEnabledForProfileContext(ctx, key.Name, key.ProfileID)
+	if errors.Is(err, ErrExtensionNotFound) || err == nil && !enabled {
+		return nil
+	}
+	return errors.Join(failure, err)
 }
 
 func profileRuntimeSelected(targets []string, selectedProfile, extensionName, runtimeProfile string) bool {

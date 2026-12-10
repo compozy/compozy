@@ -99,7 +99,7 @@ func (m *Manager) launchStartupRuntime(
 
 func (m *Manager) loadProfileRuntimeLifecycleToken(ctx context.Context, ext *managedExtension) error {
 	key := ext.instanceKey()
-	if !key.IsGlobal() || !key.IsProfileScoped() || m.registry == nil {
+	if !key.IsGlobal() || !usesProfileLifecycleToken(key.ProfileID) || m.registry == nil {
 		return nil
 	}
 	m.mu.RLock()

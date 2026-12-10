@@ -80,7 +80,7 @@ func TestRecordTokenUsageReceiptsAreIdempotentAcrossReplays(t *testing.T) {
 			t.Fatal("replay in another profile was accepted")
 		}
 	})
-	t.Run("Should aggregate only receipts inside a session and profile time window", func(t *testing.T) {
+	t.Run("Should read scoped receipts by turn and confirm zero without crediting usage again", func(t *testing.T) {
 		t.Parallel()
 		db := openTestGlobalDB(t)
 		ctx := testutil.Context(t)
@@ -108,12 +108,6 @@ func TestRecordTokenUsageReceiptsAreIdempotentAcrossReplays(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		q := store.TokenStatsQuery{SessionID: id, ProfileID: store.DefaultProfileID, From: from, To: to}
-		got, err := db.ListTokenStats(ctx, q)
-		if err != nil || len(got) != 1 || got[0].TurnCount != 3 || !got[0].ReceiptCoverageComplete ||
-			got[0].TotalTokens == nil || *got[0].TotalTokens != 21 {
-			t.Fatalf("bounded usage = %+v, %v", got, err)
-		}
 		if _, err := db.RecordTokenUsageOnce(ctx, store.TokenStatsUpdate{
 			SessionID: id,
 			TurnID:    "cost-only",
@@ -139,17 +133,50 @@ func TestRecordTokenUsageReceiptsAreIdempotentAcrossReplays(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		incomplete := q
-		incomplete.To = to.Add(time.Minute)
-		got, err = db.ListTokenStats(ctx, incomplete)
-		if err != nil || len(got) != 1 || got[0].ReceiptCoverageComplete ||
-			got[0].TotalTokens == nil || *got[0].TotalTokens != 41 {
-			t.Fatalf("cost-only usage must preserve the known partial total: %+v, %v", got, err)
+		selected := []string{"history-1", "history-2", "cost-only"}
+		read := func(profileID string) map[string]store.TokenUsageReceipt {
+			t.Helper()
+			receipts, err := db.ListSessionUsageReceipts(ctx, id, profileID, selected)
+			if err != nil {
+				t.Fatal(err)
+			}
+			byID := make(map[string]store.TokenUsageReceipt, len(receipts))
+			for _, row := range receipts {
+				byID[row.TurnID] = row
+			}
+			return byID
 		}
-		q.ProfileID = "other-profile"
-		got, err = db.ListTokenStats(ctx, q)
-		if err != nil || len(got) != 0 {
-			t.Fatalf("another profile saw session usage: %+v, %v", got, err)
+		if got := read(store.DefaultProfileID); len(got) != 3 || got["history-1"].TotalTokens != 10 ||
+			got["history-2"].TotalTokens != 0 || !got["history-2"].HasTokenTelemetry || got["cost-only"].HasTokenTelemetry {
+			t.Fatalf("scoped turn receipts = %+v", got)
+		}
+		if got := read("other-profile"); len(got) != 0 {
+			t.Fatalf("another profile saw session receipts: %+v", got)
+		}
+		if _, err := db.db.ExecContext(ctx, `UPDATE token_usage_receipts SET has_token_telemetry = FALSE
+			WHERE session_id = ? AND turn_id = 'history-2'`, id); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := db.ConfirmZeroTokenUsageReceipts(
+				ctx,
+				id,
+				store.DefaultProfileID,
+				[]string{"history-2"},
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := read(
+			store.DefaultProfileID,
+		); !got["history-2"].HasTokenTelemetry ||
+			got["cost-only"].HasTokenTelemetry {
+			t.Fatalf("confirmed receipt presence = %+v", got)
+		}
+		stats, err := db.ListTokenStats(ctx, store.TokenStatsQuery{SessionID: id})
+		if err != nil || len(stats) != 1 || stats[0].TurnCount != 6 ||
+			stats[0].TotalTokens == nil || *stats[0].TotalTokens != 46 {
+			t.Fatalf("zero confirmation changed credited usage: %+v, %v", stats, err)
 		}
 	})
 }

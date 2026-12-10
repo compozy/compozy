@@ -4118,11 +4118,11 @@ func assertExtensionTableColumns(t *testing.T, globalDB *GlobalDB) {
 		"permissions_json",
 		"checksum",
 		"lifecycle_token",
+		"installation_token",
 		"registry_slug",
 		"registry_name",
 		"remote_version",
 		globalDBExtensionProvenanceJSONKey,
-		"installation_token",
 	})
 	assertTableColumns(t, globalDB.db, "extension_profile_enablement", []string{
 		"extension_name",

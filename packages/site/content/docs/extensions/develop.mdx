@@ -599,11 +599,12 @@ as `sessions/usage`. A row without reported total tokens leaves `total_tokens`
 absent and sets the summary's `complete` flag to false. A reported zero is complete.
 
 To read historical usage, include `windows: [{ session_id, from, to }]`. The
-timestamps are RFC 3339. The host reads completed turn receipts from `from`
-inclusive to `to` exclusive for matching sessions in the acting workspace and
-profile. The bounded response reports tokens and turns. It sets `complete: false`
-when a completed turn has no receipt, a receipt lacks token counts, or the session
-event history is unavailable. An explicitly reported zero still counts as known.
+timestamps are RFC 3339. The host uses each durable `Done` event's timestamp to
+select turns from `from` inclusive to `to` exclusive. It looks up their receipts
+by turn ID in the acting workspace and profile. The bounded response reports tokens
+and turns. It sets `complete: false` when a completed turn has no receipt, a receipt
+lacks token counts, or the session event history is unavailable. An explicitly
+reported zero still counts as known.
 Omitting `windows` keeps the lifetime summary.
 
 Use `SessionUsageSummary` in Go or `host.sessions.usageSummary` in TypeScript.

@@ -121,6 +121,7 @@ type EventQuery struct {
 	AgentName      string
 	TurnID         string
 	Since          time.Time
+	Until          time.Time // An exclusive upper timestamp bound.
 	Limit          int
 	AfterSequence  int64
 	BeforeSequence int64

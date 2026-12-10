@@ -2,46 +2,62 @@ package globaldb
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
-	"math"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-// Read receipt coverage and the historical slice from the same SQLite snapshot.
-func (g *ObserveRepo) listTokenReceiptStats(
-	ctx context.Context,
-	q store.TokenStatsQuery,
-) ([]store.TokenStats, error) {
-	receipts, err := g.readQueries.ListSessionUsageWindowReceipts(ctx, sqlcgen.ListSessionUsageWindowReceiptsParams{
-		SessionID: q.SessionID, ProfileID: q.ProfileID,
-		WindowStart: store.FormatTimestamp(q.From), WindowEnd: store.FormatTimestamp(q.To),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("store: query session usage receipts: %w", err)
-	}
-	if len(receipts) == 0 {
+// ListSessionUsageReceipts reads only receipts for the requested turns in the owning profile.
+func (g *ObserveRepo) ListSessionUsageReceipts(
+	ctx context.Context, sessionID, profileID string, turnIDs []string,
+) ([]store.TokenUsageReceipt, error) {
+	if len(turnIDs) == 0 {
 		return nil, nil
 	}
-	stat := store.TokenStats{SessionID: q.SessionID,
-		ReceiptCoverageComplete: int64(len(receipts)) == receipts[0].LifetimeTurns}
-	var tokens int64
-	for _, receipt := range receipts {
-		if !receipt.InWindow {
-			continue
-		}
-		stat.TurnCount++
-		// Historic positive totals prove presence. Historic zero values are ambiguous.
-		if !receipt.HasTokenTelemetry && receipt.TotalTokens == 0 {
-			stat.ReceiptCoverageComplete = false
-			continue
-		}
-		stat.ReceiptTurnIDs = append(stat.ReceiptTurnIDs, receipt.TurnID)
-		tokens += min(receipt.TotalTokens, math.MaxInt64-tokens)
+	ids, err := json.Marshal(turnIDs)
+	if err != nil {
+		return nil, fmt.Errorf("store: encode usage receipt turn IDs: %w", err)
 	}
-	if len(stat.ReceiptTurnIDs) > 0 || stat.ReceiptCoverageComplete {
-		stat.TotalTokens = &tokens
+	rows, err := g.readQueries.ListSessionUsageReceiptsByTurn(ctx, sqlcgen.ListSessionUsageReceiptsByTurnParams{
+		SessionID: sessionID, ProfileID: profileID, TurnIds: string(ids),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: read usage receipts for session %q: %w", sessionID, err)
 	}
-	return []store.TokenStats{stat}, nil
+	receipts := make([]store.TokenUsageReceipt, 0, len(rows))
+	for _, row := range rows {
+		receipts = append(receipts, store.TokenUsageReceipt{
+			TurnID: row.TurnID, TotalTokens: row.TotalTokens,
+			HasTokenTelemetry: row.HasTokenTelemetry || row.TotalTokens > 0,
+		})
+	}
+	return receipts, nil
+}
+
+// ConfirmZeroTokenUsageReceipts records token presence proven by a retained Done event.
+// It updates existing zero receipts without altering counters or issuing additional credit.
+func (g *ObserveRepo) ConfirmZeroTokenUsageReceipts(
+	ctx context.Context, sessionID, profileID string, turnIDs []string,
+) error {
+	if len(turnIDs) == 0 {
+		return nil
+	}
+	ids, err := json.Marshal(turnIDs)
+	if err != nil {
+		return fmt.Errorf("store: encode confirmed zero usage turn IDs: %w", err)
+	}
+	return g.writeBackground(
+		ctx,
+		"confirm zero token usage receipts",
+		func(ctx context.Context, tx *store.WriteTx) error {
+			if err := sqlcgen.New(tx).ConfirmZeroTokenUsageReceipts(ctx, sqlcgen.ConfirmZeroTokenUsageReceiptsParams{
+				SessionID: sessionID, ProfileID: profileID, TurnIds: string(ids),
+			}); err != nil {
+				return fmt.Errorf("store: confirm zero token receipts for session %q: %w", sessionID, err)
+			}
+			return nil
+		},
+	)
 }

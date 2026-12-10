@@ -375,37 +375,96 @@ func TestObserverCanonicalUsageDoesNotRecountReplayedDoneEvent(t *testing.T) {
 				t.Error(err)
 			}
 		})
+		from, to := h.now.Add(time.Minute), h.now.Add(5*time.Minute)
+		const waitingTurn = "waiting-turn"
+		const legacyZero = "legacy-zero-turn"
 		var waiting acp.AgentEvent
-		for _, turn := range []string{"receipted-turn", "waiting-turn"} {
-			event := acp.AgentEvent{Type: acp.EventTypeDone, TurnID: turn, Timestamp: h.now,
-				Usage: &acp.TokenUsage{TurnID: turn, TotalTokens: new(int64(5)), Timestamp: h.now}}
+		for _, row := range []struct {
+			turn   string
+			done   time.Time
+			sample time.Time
+			tokens int64
+		}{
+			{"receipted-turn", from, h.now, 5},
+			{waitingTurn, from.Add(time.Minute), from.Add(time.Minute), 5},
+			{legacyZero, from.Add(2 * time.Minute), from.Add(time.Minute), 0},
+			{"after-finish", to, to.Add(-time.Minute), 25},
+		} {
+			event := acp.AgentEvent{Type: acp.EventTypeDone, TurnID: row.turn, Timestamp: row.done,
+				Usage: &acp.TokenUsage{TurnID: row.turn, TotalTokens: new(row.tokens), Timestamp: row.sample}}
 			content, err := transcript.MarshalAgentEvent(event)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if _, _, err := ledger.AppendEventIfAbsent(ctx, store.SessionEvent{
-				ID: turn + "-event", SessionID: sess.ID, TurnID: turn, Type: event.Type,
-				AgentName: sess.AgentName, Content: content, Timestamp: h.now,
+				ID: row.turn + "-event", SessionID: sess.ID, TurnID: row.turn, Type: event.Type,
+				AgentName: sess.AgentName, Content: content, Timestamp: row.done,
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if turn == "receipted-turn" {
-				h.observer.OnAgentEvent(ctx, sess.ID, event)
-			} else {
+			if row.turn == waitingTurn {
 				waiting = event
+			} else {
+				h.observer.OnAgentEvent(ctx, sess.ID, event)
 			}
 		}
+		cancelled := acp.AgentEvent{
+			Type: acp.EventTypeDone, TurnID: "local-cancel", Timestamp: from,
+			StopReason: string(acp.PromptStopReasonCancelled), PromptStopReason: acp.PromptStopReasonCancelled,
+		}
+		content, err := transcript.MarshalAgentEvent(cancelled)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := ledger.AppendEventIfAbsent(ctx, store.SessionEvent{
+			ID: "local-cancel-event", SessionID: sess.ID, TurnID: cancelled.TurnID, Type: cancelled.Type,
+			AgentName: sess.AgentName, Content: content, Timestamp: cancelled.Timestamp,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		// Simulate the old ambiguous receipt produced before the presence column.
+		if _, err := h.registry.DB().ExecContext(ctx, `UPDATE token_usage_receipts SET has_token_telemetry = FALSE
+			WHERE session_id = ? AND turn_id = ?`, sess.ID, legacyZero); err != nil {
+			t.Fatal(err)
+		}
 		q := store.TokenStatsQuery{SessionID: sess.ID, ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
-			From: h.now.Add(-time.Minute), To: h.now.Add(time.Minute)}
+			From: from, To: to}
 		got, err := h.observer.QueryTokenStats(ctx, q)
-		if err != nil || len(got) != 1 || got[0].ReceiptCoverageComplete {
+		if err != nil || len(got) != 1 || got[0].ReceiptCoverageComplete || got[0].TurnCount != 3 ||
+			got[0].TotalTokens == nil || *got[0].TotalTokens != 5 {
 			t.Fatalf("usage window before receipt replay = %+v, %v", got, err)
 		}
 		h.observer.OnAgentEvent(ctx, sess.ID, waiting)
 		got, err = h.observer.QueryTokenStats(ctx, q)
 		if err != nil || len(got) != 1 || !got[0].ReceiptCoverageComplete ||
-			got[0].TotalTokens == nil || *got[0].TotalTokens != 10 {
+			got[0].TurnCount != 3 || got[0].TotalTokens == nil || *got[0].TotalTokens != 10 {
 			t.Fatalf("usage window after receipt replay = %+v, %v", got, err)
+		}
+		var confirmed bool
+		err = h.registry.DB().QueryRowContext(ctx, `SELECT has_token_telemetry FROM token_usage_receipts
+			WHERE session_id = ? AND turn_id = ?`, sess.ID, legacyZero).Scan(&confirmed)
+		if err != nil || !confirmed {
+			t.Fatalf("explicit zero was not recovered from its Done event: %t, %v", confirmed, err)
+		}
+		missing := acp.AgentEvent{
+			Type: acp.EventTypeDone, TurnID: "provider-cancel", Timestamp: from,
+			StopReason: string(acp.PromptStopReasonCancelled), PromptStopReason: acp.PromptStopReasonCancelled,
+		}.WithDailyBudgetUsageEvidence(false, true)
+		content, err = transcript.MarshalAgentEvent(missing)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := ledger.AppendEventIfAbsent(ctx, store.SessionEvent{
+			ID: "provider-cancel-event", SessionID: sess.ID, TurnID: missing.TurnID, Type: missing.Type,
+			AgentName: sess.AgentName, Content: content, Timestamp: missing.Timestamp,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		h.observer.OnAgentEvent(ctx, sess.ID, missing)
+		got, err = h.observer.QueryTokenStats(ctx, q)
+		if err != nil || len(got) != 1 || got[0].ReceiptCoverageComplete || got[0].TurnCount != 4 ||
+			got[0].TotalTokens == nil || *got[0].TotalTokens != 10 {
+			t.Fatalf("unknown provider usage was misclassified: %+v, %v", got, err)
 		}
 	})
 

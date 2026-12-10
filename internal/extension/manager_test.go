@@ -1273,9 +1273,10 @@ func TestManagerSelectedReloadStopFailures(t *testing.T) {
 		profileID := insertActiveRegistryProfile(t, env, "unreadable")
 		key := ProfileInstanceKey(manifest.Name, profileID, "")
 		discoveryErr := errors.New("swarm store unreadable")
+		failures := map[InstanceKey]error{key: discoveryErr}
 		m := NewManager(env.registry, WithStartupProfileRuntimes(
 			func(context.Context) ([]InstanceKey, map[InstanceKey]error, error) {
-				return nil, map[InstanceKey]error{key: discoveryErr}, nil
+				return nil, failures, nil
 			},
 		))
 		if err := m.startProfileRuntimesOnBoot(
@@ -1293,6 +1294,15 @@ func TestManagerSelectedReloadStopFailures(t *testing.T) {
 		}
 		if err := m.startProfileRuntimesOnBoot(t.Context(), []string{manifest.Name}, profileID); err != nil {
 			t.Fatalf("disabled profile should skip discovery: %v", err)
+		}
+		if err := env.registry.Disable(manifest.Name); err != nil {
+			t.Fatal(err)
+		}
+		storeErr := errors.New("unable to enumerate swarm stores")
+		failures[GlobalInstanceKey(manifest.Name)] = storeErr
+		if err := m.startProfileRuntimesOnBoot(t.Context(), []string{manifest.Name}, ""); !errors.Is(err, storeErr) ||
+			errors.Is(err, discoveryErr) {
+			t.Fatalf("a disabled default runtime masked the store-wide failure: %v", err)
 		}
 	})
 }

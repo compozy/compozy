@@ -28,14 +28,21 @@ type extensionPaletteNotifier struct {
 	profileRetry retry.Policy
 }
 
-func newExtensionPaletteNotifier(state *bootState) *extensionPaletteNotifier {
+func newExtensionPaletteNotifier(state *bootState, policies ...retry.Policy) *extensionPaletteNotifier {
 	if state == nil {
 		return nil
 	}
-	return &extensionPaletteNotifier{
-		profileRetry: retry.Policy{MaxAttempts: 3, Delay: func(retry.DelayInput) time.Duration {
+	policy := retry.Policy{
+		MaxAttempts: 3,
+		Delay: func(retry.DelayInput) time.Duration {
 			return 50 * time.Millisecond
-		}},
+		},
+	}
+	if len(policies) > 0 {
+		policy = policies[0]
+	}
+	return &extensionPaletteNotifier{
+		profileRetry: policy,
 		profileName: func(ctx context.Context, id string) (string, error) {
 			if state.profiles == nil {
 				return "", errors.New("daemon: extension palette profile resolver is unavailable")
@@ -232,16 +239,29 @@ func (n *extensionPaletteNotifier) notifyExtensionCrash(
 	if strings.TrimSpace(event.WorkspaceID) == "" {
 		viewWorkspaces = append(viewWorkspaces, "")
 	}
-	invalidateErr := n.invalidateViewSessions(ctx, lens, viewWorkspaces, event.ExtensionName)
+	var invalidateErr error
+	invalidated := false
+	invalidate := func() {
+		invalidateErr = n.invalidateViewSessions(ctx, lens, viewWorkspaces, event.ExtensionName)
+		invalidated = true
+	}
 	if lens.Name == "" && n.profileName != nil {
 		lens.Name, err = retry.DoValue(ctx, n.profileRetry, func(err error) bool {
 			return !errors.Is(err, profile.ErrNotFound) && !errors.Is(err, profile.ErrArchived)
 		}, func(ctx context.Context) (string, error) {
-			return n.profileName(ctx, string(profileID))
+			name, err := n.profileName(ctx, string(profileID))
+			if err != nil && !invalidated {
+				// The profile ID can close its views even when name resolution fails.
+				invalidate()
+			}
+			return name, err
 		})
-		if err != nil {
-			return errors.Join(invalidateErr, fmt.Errorf("resolve profile for extension crash catalog: %w", err))
-		}
+	}
+	if !invalidated {
+		invalidate()
+	}
+	if err != nil {
+		return errors.Join(invalidateErr, fmt.Errorf("resolve profile for extension crash catalog: %w", err))
 	}
 	return errors.Join(invalidateErr, n.notifyCatalogs(ctx, lens, workspaces))
 }

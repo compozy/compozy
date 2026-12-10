@@ -45,12 +45,11 @@ jobs:
 
   boundary-steer-race:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     env:
       CGO_ENABLED: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-go
       - name: Repeat boundary steering with original drain deadlines
-        # Preserve the stress count and per-test deadlines on slower hosted runners.
-        run: go test -race ./internal/session -run '^TestManagerBoundarySteer$' -count=20 -parallel=4 -timeout=20m -v
+        run: go test -race ./internal/session -run '^TestManagerBoundarySteer$' -count=20 -parallel=4 -timeout=15m -v
