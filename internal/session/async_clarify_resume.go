@@ -52,7 +52,10 @@ func (m *Manager) prepareAsyncResumeAdmission(
 	if asyncLiveTurnID(starter) != "" {
 		return nil, nil, nil, func() {}, errAsyncResumeLiveTurn
 	}
-	if err := waitForAsyncResumeSlot(ctx, sess, m.asyncResumeWaitEntered); err != nil {
+	if err := waitForAsyncResumeSlot(ctx, sess, m.asyncResumeWaitEntered, starter); err != nil {
+		if errors.Is(err, errAsyncResumeLiveTurn) {
+			return nil, nil, nil, func() {}, errAsyncResumeLiveTurn
+		}
 		return nil, nil, nil, func() {}, fmt.Errorf("session: wait for async resume slot: %w", err)
 	}
 	for {
@@ -202,13 +205,18 @@ func (m *Manager) handleAsyncClarifyResume(
 		proc.StartExternalTurnStartupClock(turnState.turnID)
 	}
 
+	// Capture cancellation before starting the pump: pump finalization can
+	// itself cancel lifeCtx when the source closes early, so reading the error
+	// after start could misreport a normal early drain as an operator stop
+	// (#2220 round-9 review).
+	attachmentCanceled := lifeCtx.Err()
 	m.startAsyncResumePump(lifeCtx, sess, turnState, source, finishSink, cancelExecution)
-	// A stop that landed while the blocking turn.start hook ran cancels the
-	// execution context. The pump still drains and pairs cleanup, but report the
-	// cancellation so the elicitation hook logs it instead of returning pure
-	// success for an attachment the operator already stopped (#2220 review).
-	if err := lifeCtx.Err(); err != nil {
-		return fmt.Errorf("session: async resume attachment canceled before accept: %w", err)
+	// A stop that canceled execution while the blocking turn.start hook was in
+	// flight is reported after the pump is armed; the pump still drains and
+	// pairs cleanup, and the elicitation hook only logs this error while the
+	// Accept is still returned fail-open.
+	if attachmentCanceled != nil {
+		return fmt.Errorf("session: async resume attachment canceled before accept: %w", attachmentCanceled)
 	}
 	return nil
 }

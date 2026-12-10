@@ -56,7 +56,13 @@ func waitForCompetingAdmission(ctx context.Context, sess *Session) error {
 // turn.end hook is still finalizing; the elicitation handler would still send
 // Accept, so the adapter's steered turn would then have no sink and its events
 // would be dropped (#2220 review). Caller cancellation is the escape hatch.
-func waitForAsyncResumeSlot(ctx context.Context, sess *Session, onWait func()) error {
+//
+// starter is re-probed after the atomic slot snapshot: a queued turn B can claim
+// the slot and publish a live steerable sink in the gap between the caller's
+// top-level probe and this snapshot. Waiting on B's channel would withhold
+// Accept for B's whole turn, so such a sink yields errAsyncResumeLiveTurn back
+// to the admission probe instead (#2220 round-9 Major).
+func waitForAsyncResumeSlot(ctx context.Context, sess *Session, onWait func(), starter externalTurnStarter) error {
 	if sess == nil {
 		return errors.New("session: session is required")
 	}
@@ -70,6 +76,11 @@ func waitForAsyncResumeSlot(ctx context.Context, sess *Session, onWait func()) e
 	turnID, done := sess.currentTurnSlotSnapshot()
 	if turnID == "" {
 		return nil
+	}
+	// B may have claimed the slot and published a live sink before the snapshot.
+	// It is a valid steer target; do not block on its completion channel.
+	if asyncLiveTurnID(starter) != "" {
+		return errAsyncResumeLiveTurn
 	}
 	if done != nil {
 		if onWait != nil {

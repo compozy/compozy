@@ -67,6 +67,11 @@ type resumeFakeStarter struct {
 	finishCnt       int
 	activeTurnID    string
 	activeAdmission bool
+	// emptyFirstProbes makes the first N ActivePromptState calls report no live
+	// sink, then report activeTurnID. It simulates B publishing in the gap
+	// between the admission top probe and the slot snapshot.
+	emptyFirstProbes int
+	probeCalls       int
 }
 
 // ActivePromptState implements activeTurnProbe so a test can simulate a live
@@ -74,6 +79,11 @@ type resumeFakeStarter struct {
 func (f *resumeFakeStarter) ActivePromptState() (string, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.probeCalls < f.emptyFirstProbes {
+		f.probeCalls++
+		return "", false
+	}
+	f.probeCalls++
 	return f.activeTurnID, f.activeAdmission
 }
 
@@ -439,7 +449,7 @@ func TestWaitForAsyncResumeSlotDoesNotWaitForReplacementTurn(t *testing.T) {
 		// Interleave the A->B reclaim exactly while the wait is arming.
 		clearPromptState(sess, "turn-A")
 		sess.setCurrentTurnID("turn-B")
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("waitForAsyncResumeSlot() error = %v, want nil after A released", err)
 	}
@@ -470,12 +480,60 @@ func TestWaitForAsyncResumeSlotPollFollowsCapturedTurn(t *testing.T) {
 	err := waitForAsyncResumeSlot(attachCtx, sess, func() {
 		clearPromptState(sess, "turn-A")
 		sess.setCurrentTurnID("turn-B")
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("waitForAsyncResumeSlot() fallback error = %v, want nil", err)
 	}
 	if got := sess.CurrentTurnID(); got != "turn-B" {
 		t.Fatalf("current turn = %q, want turn-B after replacement", got)
+	}
+}
+
+// TestWaitForAsyncResumeSlotYieldsToLiveReplacement pins the round-9 Major:
+// when queued turn B has already claimed the slot and published a live sink
+// before the snapshot, the wait must yield errAsyncResumeLiveTurn immediately
+// instead of blocking on B's still-open completion channel.
+func TestWaitForAsyncResumeSlotYieldsToLiveReplacement(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	sess := resumeTestSession(t, h)
+	// B owns the slot with an open completion channel and a live ACP sink.
+	sess.setCurrentTurnID("turn-B")
+	starter := &resumeFakeStarter{activeTurnID: "turn-B"}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	start := time.Now()
+	err := waitForAsyncResumeSlot(ctx, sess, nil, starter)
+	if !errors.Is(err, errAsyncResumeLiveTurn) {
+		t.Fatalf("waitForAsyncResumeSlot() error = %v, want errAsyncResumeLiveTurn", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("wait blocked on live B for %v; want immediate yield", elapsed)
+	}
+}
+
+// TestHandleAsyncClarifyResumeBFlipsLiveBetweenProbeAndSnapshot proves the
+// full gap: the top admission probe sees no live sink, but B publishes before
+// the slot snapshot; the handler must skip attachment (zero Begin calls) and
+// return nil so the answer steers into B.
+func TestHandleAsyncClarifyResumeBFlipsLiveBetweenProbeAndSnapshot(t *testing.T) {
+	t.Parallel()
+
+	starter := &resumeFakeStarter{
+		activeTurnID:     "turn-B",
+		emptyFirstProbes: 1,
+	}
+	h := newHarness(t)
+	sess := resumeTestSession(t, h)
+	sess.setCurrentTurnID("turn-B")
+
+	if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "answer"); err != nil {
+		t.Fatalf("handleAsyncClarifyResume() error = %v, want nil (steer into live B)", err)
+	}
+	if starter.beginCount() != 0 {
+		t.Fatalf("BeginExternalTurn calls = %d, want 0 when B is live at snapshot", starter.beginCount())
 	}
 }
 
