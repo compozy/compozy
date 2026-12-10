@@ -173,7 +173,8 @@ func testRetireShared(t *testing.T) {
 		worktree_path = '/lead' WHERE name = 'api'`)
 	for range 2 {
 		result, err := retire(t.Context(), c, retireInput{Name: "api"})
-		if err != nil || result.State != stateRetired || result.Worktree != (retirementWorktree{}) || result.Next != "" {
+		if err != nil || result.State != stateRetired || result.Worktree != (retirementWorktree{}) ||
+			result.Next != "" {
 			t.Fatalf("shared retirement = %#v, %v", result, err)
 		}
 	}
