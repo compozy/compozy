@@ -16,11 +16,9 @@ export function InertSpecSessionToolbar({ testIdPrefix }: { testIdPrefix: string
       onNewFolder={NOOP}
       onNewSession={NOOP}
       onShelfChange={NOOP}
-      onShowAutomationChange={NOOP}
       onShowEmptyProjectsChange={NOOP}
       onSortChange={NOOP}
       shelf="active"
-      showAutomation={false}
       showEmptyProjects={false}
       sort="created"
       testIdPrefix={testIdPrefix}
