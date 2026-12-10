@@ -20,7 +20,7 @@ const meta: Meta<typeof DagNodeCard> = {
     docs: {
       description: {
         component:
-          "Fixed-width node for a dependency graph canvas. It shows status, group and a plain title. Ids, owners and meta stay optional so the default card is calm. The host canvas owns layout, edges and selection.",
+          "Node for a dependency graph canvas. It shows status, group and a plain title that ends with an ellipsis when it does not fit. A short title can carry its full name, which shows in the tooltip. Ids, owners and meta stay optional so the default card is calm. The host canvas owns layout, width, edges and selection.",
       },
     },
   },
@@ -80,4 +80,18 @@ export const Compact: Story = {
 
 export const LongTitle: Story = {
   args: { title: "Background export queue with bounded retry backoff", returns: 12 },
+};
+
+export const ShortTitleWithFullName: Story = {
+  render: args => (
+    <div className="flex gap-3">
+      <DagNodeCard
+        {...args}
+        fullTitle="Async export queue runner and retry policy"
+        title="Async export queue"
+        width={160}
+      />
+      <DagNodeCard {...args} status="done" title="Export job schema and SQLite migration" />
+    </div>
+  ),
 };

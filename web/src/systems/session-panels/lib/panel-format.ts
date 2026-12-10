@@ -93,6 +93,17 @@ export function panelRefLabel(ref: string): string {
   return /^\d+$/.test(ref) ? `#${ref}` : ref;
 }
 
+/** A node or lane as the wire sends it: `title` is the full name, `short_label` the face name. */
+export interface PanelNamedItem {
+  title: string;
+  short_label?: string | null;
+}
+
+/** The name a node or lane shows on its face: `short_label` when present, else the full title. */
+export function panelShortName(item: PanelNamedItem): string {
+  return item.short_label?.trim() || item.title;
+}
+
 /** A graph weight as a short count: integers plain, fractions to one decimal. */
 export function formatGraphWeight(weight: number): string {
   return Number.isInteger(weight) ? String(weight) : weight.toFixed(1);

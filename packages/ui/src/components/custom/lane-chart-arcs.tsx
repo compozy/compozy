@@ -2,37 +2,15 @@
 
 import { cn } from "../../lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
+import { formatLaneClock, laneAxisCssAt, type LaneAxisBreak } from "./lane-chart-axis";
+import { groupLaneArcs, type LaneArcGroup, type LaneChartArc } from "./lane-chart-arc-groups";
 import {
-  formatLaneClock,
-  laneAxisCssAt,
-  placeOnLaneAxis,
-  type LaneAxisBreak,
-} from "./lane-chart-axis";
-import type { LaneChartInspection, LaneChartLane } from "./lane-chart-lane";
+  laneChartShortTitle,
+  type LaneChartInspection,
+  type LaneChartLane,
+} from "./lane-chart-lane";
 
-export type LaneChartArcKind = "handoff" | "return";
-
-export interface LaneChartArc {
-  id: string;
-  fromLane: string;
-  toLane: string;
-  /** ISO 8601 timestamp when the handoff or return occurred. */
-  at: string;
-  /** Short name of the connector. Defaults to a plain word for its `kind`. */
-  label?: string;
-  /** `handoff` (default) passes work forward. `return` sends work back. */
-  kind?: LaneChartArcKind;
-  detail?: string;
-}
-
-const ARC_KIND_LABEL: Record<LaneChartArcKind, string> = {
-  handoff: "Handoff",
-  return: "Sent back",
-};
-
-function arcLabel(arc: LaneChartArc): string {
-  return arc.label ?? ARC_KIND_LABEL[arc.kind ?? "handoff"];
-}
+export type { LaneChartArc, LaneChartArcKind } from "./lane-chart-arc-groups";
 
 export interface LaneChartMilestone {
   id: string;
@@ -59,10 +37,126 @@ export interface LaneChartArcsOverlayProps {
   onInspect: (item: LaneChartInspection) => void;
 }
 
+function laneMidY(index: number): number {
+  return index * LANE_STRIDE_PX + LANE_MID_Y_PX;
+}
+
+/** A single arc bends like the prototype; a group draws one straight trunk to its farthest lane. */
+function groupPath(group: LaneArcGroup): string {
+  const x = group.point.frac * ARC_VIEW_W;
+  const y1 = laneMidY(group.fromIdx);
+  const y2 = laneMidY(group.farIdx);
+  if (group.members.length > 1) return `M ${x} ${y1} L ${x} ${y2}`;
+  const bend = group.kind === "return" ? -28 : 24;
+  const cx = Math.max(8, Math.min(ARC_VIEW_W - 8, x + bend));
+  return `M ${x} ${y1} Q ${cx} ${(y1 + y2) / 2} ${x} ${y2}`;
+}
+
+interface GroupNames {
+  /** Short names for the handle and tooltip. */
+  from: string;
+  to: string;
+  /** Full names for the detail line. */
+  fullFrom: string;
+  fullTo: string;
+  /** Each target with its time, for a group's detail. */
+  members: string;
+}
+
+function groupNames(
+  group: LaneArcGroup,
+  shortName: ReadonlyMap<string, string>,
+  fullName: ReadonlyMap<string, string>
+): GroupNames {
+  const short = (id: string) => shortName.get(id) ?? id;
+  const full = (id: string) => fullName.get(id) ?? id;
+  const targets = group.members.map(member => member.arc.toLane);
+  return {
+    from: short(group.fromLane),
+    to: targets.map(short).join(", "),
+    fullFrom: full(group.fromLane),
+    fullTo: targets.map(full).join(", "),
+    members: group.members
+      .map(member => `${short(member.arc.toLane)} ${formatLaneClock(member.atMs)}`)
+      .join(", "),
+  };
+}
+
+function inspection(group: LaneArcGroup, names: GroupNames): LaneChartInspection {
+  const single = group.members.length === 1 ? group.members[0] : undefined;
+  return {
+    id: group.id,
+    laneTitle: `${names.fullFrom} to ${names.fullTo}`,
+    label: group.label,
+    detail: single
+      ? `${single.arc.detail ?? group.label} · ${formatLaneClock(single.atMs)}`
+      : names.members,
+  };
+}
+
+function ArcHandle({
+  group,
+  names,
+  totalBreaks,
+  selected,
+  onInspect,
+}: {
+  group: LaneArcGroup;
+  names: GroupNames;
+  totalBreaks: number;
+  selected: boolean;
+  onInspect: (item: LaneChartInspection) => void;
+}) {
+  const isReturn = group.kind === "return";
+  const count = group.members.length;
+  const midY = (laneMidY(group.fromIdx) + laneMidY(group.nearIdx)) / 2;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            aria-label={`${group.label}: ${names.from} to ${names.to} at ${formatLaneClock(group.atMs)}`}
+            aria-pressed={selected}
+            className={cn(
+              "pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 rounded-pill border px-1.5 py-0.5 text-micro leading-none whitespace-nowrap tabular-nums outline-none",
+              "transition-colors duration-fast focus-visible:shadow-focus-ring",
+              selected
+                ? "border-line-focus bg-selected font-medium text-fg-strong"
+                : isReturn
+                  ? "border-line-strong bg-canvas font-medium text-fg hover:bg-surface-2"
+                  : "border-line bg-canvas text-muted-foreground hover:bg-surface-2 hover:text-fg"
+            )}
+            data-arc-count={count > 1 ? count : undefined}
+            data-arc-kind={group.kind}
+            data-slot="lane-chart-arc-handle"
+            onClick={() => onInspect(inspection(group, names))}
+            style={{ left: laneAxisCssAt(group.point, totalBreaks), top: midY }}
+            type="button"
+          />
+        }
+      >
+        {isReturn ? "↩" : "→"}
+        {count > 1 ? ` ${count}` : null}
+      </TooltipTrigger>
+      <TooltipContent className="max-w-64 whitespace-normal">
+        <div className="flex flex-col gap-0.5">
+          <span className="font-medium text-fg-strong">{group.label}</span>
+          <span className="text-micro text-muted-foreground">
+            {count > 1
+              ? `${names.from} to ${names.members}`
+              : `${names.from} to ${names.to} · ${formatLaneClock(group.atMs)}`}
+          </span>
+        </div>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 /**
  * Cross-lane handoff and send-back connector overlay for `LaneChart`, ported from AffectUI
- * `agent-lanes-clean.tsx` and `handoff-swimlanes-clean.tsx`. All arcs stay neutral so
- * return paths stay legible without adding red/amber noise.
+ * `agent-lanes-clean.tsx` and `handoff-swimlanes-clean.tsx`. Arcs that leave one lane at nearly
+ * the same time join one connector with a count, so bursts do not stack vertical lines. All arcs
+ * stay neutral so return paths stay legible without adding red/amber noise.
  */
 export function LaneChartArcsOverlay({
   lanes,
@@ -75,22 +169,12 @@ export function LaneChartArcsOverlay({
   onInspect,
 }: LaneChartArcsOverlayProps) {
   const laneIndex = new Map(lanes.map((lane, idx) => [lane.id, idx]));
-  const laneTitle = new Map(lanes.map(lane => [lane.id, lane.title]));
+  const shortName = new Map(lanes.map(lane => [lane.id, laneChartShortTitle(lane)]));
+  const fullName = new Map(lanes.map(lane => [lane.id, lane.title]));
   const totalHeight = Math.max(LANE_STRIDE_PX, lanes.length * LANE_STRIDE_PX);
+  const groups = groupLaneArcs(arcs, laneIndex, { fromMs, toMs, cursorMs, breaks });
 
-  const visible = arcs
-    .map(arc => {
-      const atMs = Date.parse(arc.at);
-      const fromIdx = laneIndex.get(arc.fromLane);
-      const toIdx = laneIndex.get(arc.toLane);
-      if (!Number.isFinite(atMs) || atMs > cursorMs) return null;
-      if (fromIdx === undefined || toIdx === undefined || fromIdx === toIdx) return null;
-      const pt = placeOnLaneAxis(atMs, fromMs, toMs, breaks);
-      return { arc, atMs, fromIdx, toIdx, pt };
-    })
-    .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
-
-  if (visible.length === 0) return null;
+  if (groups.length === 0) return null;
 
   return (
     <div
@@ -103,23 +187,18 @@ export function LaneChartArcsOverlay({
         preserveAspectRatio="none"
         viewBox={`0 0 ${ARC_VIEW_W} ${totalHeight}`}
       >
-        {visible.map(({ arc, fromIdx, toIdx, pt }) => {
-          const x = pt.frac * ARC_VIEW_W;
-          const y1 = fromIdx * LANE_STRIDE_PX + LANE_MID_Y_PX;
-          const y2 = toIdx * LANE_STRIDE_PX + LANE_MID_Y_PX;
-          const isReturn = arc.kind === "return";
-          const bend = isReturn ? -28 : 24;
-          const cx = Math.max(8, Math.min(ARC_VIEW_W - 8, x + bend));
-          const path = `M ${x} ${y1} Q ${cx} ${(y1 + y2) / 2} ${x} ${y2}`;
-          const selected = inspectedId === arc.id;
+        {groups.map(group => {
+          const isReturn = group.kind === "return";
+          const selected = inspectedId === group.id;
           return (
             <path
               className={cn(
                 "fill-none transition-colors duration-fast",
                 selected ? "stroke-fg-strong" : isReturn ? "stroke-fg-2" : "stroke-line-strong"
               )}
-              d={path}
-              key={arc.id}
+              d={groupPath(group)}
+              data-arc-group={group.id}
+              key={group.id}
               strokeDasharray={isReturn ? "4 3" : undefined}
               strokeWidth={selected ? 2 : 1.35}
               vectorEffect="non-scaling-stroke"
@@ -128,57 +207,33 @@ export function LaneChartArcsOverlay({
         })}
       </svg>
 
-      {visible.map(({ arc, atMs, fromIdx, toIdx, pt }) => {
-        const midY = ((fromIdx + toIdx) / 2) * LANE_STRIDE_PX + LANE_MID_Y_PX;
-        const selected = inspectedId === arc.id;
-        const fromName = laneTitle.get(arc.fromLane) ?? arc.fromLane;
-        const toName = laneTitle.get(arc.toLane) ?? arc.toLane;
-        const isReturn = arc.kind === "return";
-        const label = arcLabel(arc);
-        return (
-          <Tooltip key={`dot-${arc.id}`}>
-            <TooltipTrigger
-              render={
-                <button
-                  aria-label={`${label}: ${fromName} to ${toName} at ${formatLaneClock(atMs)}`}
-                  aria-pressed={selected}
-                  className={cn(
-                    "pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 rounded-pill border px-1.5 py-0.5 text-micro leading-none outline-none",
-                    "transition-colors duration-fast focus-visible:shadow-focus-ring",
-                    selected
-                      ? "border-line-focus bg-selected font-medium text-fg-strong"
-                      : isReturn
-                        ? "border-line-strong bg-canvas font-medium text-fg hover:bg-surface-2"
-                        : "border-line bg-canvas text-muted-foreground hover:bg-surface-2 hover:text-fg"
-                  )}
-                  data-arc-kind={arc.kind ?? "handoff"}
-                  data-slot="lane-chart-arc-handle"
-                  onClick={() =>
-                    onInspect({
-                      id: arc.id,
-                      laneTitle: `${fromName} to ${toName}`,
-                      label,
-                      detail: `${arc.detail ?? label} · ${formatLaneClock(atMs)}`,
-                    })
-                  }
-                  style={{ left: laneAxisCssAt(pt, breaks.length), top: midY }}
-                  type="button"
-                />
-              }
-            >
-              {isReturn ? "↩" : "→"}
-            </TooltipTrigger>
-            <TooltipContent className="max-w-64 whitespace-normal">
-              <div className="flex flex-col gap-0.5">
-                <span className="font-medium text-fg-strong">{label}</span>
-                <span className="text-micro text-muted-foreground">
-                  {fromName} to {toName} · {formatLaneClock(atMs)}
-                </span>
-              </div>
-            </TooltipContent>
-          </Tooltip>
-        );
-      })}
+      {groups.map(group =>
+        group.members.length > 1
+          ? group.members.map(member => (
+              <span
+                aria-hidden="true"
+                className="absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-pill bg-fg-2 ring-2 ring-canvas-soft"
+                data-slot="lane-chart-arc-target"
+                key={`target-${member.arc.id}`}
+                style={{
+                  left: laneAxisCssAt(group.point, breaks.length),
+                  top: laneMidY(member.toIdx),
+                }}
+              />
+            ))
+          : null
+      )}
+
+      {groups.map(group => (
+        <ArcHandle
+          group={group}
+          key={`handle-${group.id}`}
+          names={groupNames(group, shortName, fullName)}
+          onInspect={onInspect}
+          selected={inspectedId === group.id}
+          totalBreaks={breaks.length}
+        />
+      ))}
     </div>
   );
 }

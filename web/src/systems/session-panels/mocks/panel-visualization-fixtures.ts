@@ -185,6 +185,22 @@ export const DAG_BLOCK: PanelBlock = {
   },
 };
 
+/**
+ * The parts map as the spec-cycle tree sends it: the full scope in `title` and the face name in
+ * `short_label`. The host shows the short name and keeps the full one for the tooltip and detail.
+ */
+export const DAG_SHORT_LABEL_BLOCK: PanelBlock = {
+  ...DAG_BLOCK,
+  id: "parts-short",
+  nodes: PARTS.map(([id, short, label, lane, , status]) => ({
+    id,
+    title: label,
+    short_label: short,
+    group: GROUP[lane],
+    status,
+  })),
+};
+
 /** The pull request checks: [id, label, start s, duration s]; one failed. */
 const CHECK_ROWS: readonly (readonly [string, string, number, number])[] = [
   ["go-test", "Backend tests", 0, 102],

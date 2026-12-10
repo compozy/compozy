@@ -4,7 +4,9 @@
 // wire fields to component props and drops data the wire contract cannot place (unknown lanes,
 // stages or unsafe links). A kind the host does not know walks its fallback chain. The DAG keeps
 // a keyboard-reachable List view, pressed rows and an Open session action on the selected node,
-// with the producer's technical detail folded under Technical details.
+// with the producer's technical detail folded under Technical details. Nodes and lanes show their
+// `short_label` and keep the full name for the tooltip and detail; running lane work draws to the
+// live edge.
 // Boundary IN: registry, block view, renderers and adapters with the shared wire fixtures, the
 // graph canvas library mocked at its render boundary.
 // Boundary OUT: transport and frames (panel session suite), component internals (packages/ui).
@@ -16,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
-import { panelDagModel } from "../lib/panel-dag-layout";
+import { panelDagModel, panelDagNodeWidth } from "../lib/panel-dag-layout";
 import {
   branchGraphModel,
   criticalPathModel,
@@ -30,9 +32,12 @@ import {
   ACTIVITY_LOG_BLOCK,
   CRITICAL_PATH_BLOCK,
   DAG_BLOCK,
+  DAG_SHORT_LABEL_BLOCK,
+  LANES_BLOCK,
   RUN_TRANSIT_BLOCK,
   STAGE_TRACK_BLOCK,
   VISUALIZATION_FIXTURES,
+  VIZ_FIXTURE_NOW,
 } from "../mocks/panel-fixtures";
 import { createPanelActionStore } from "../stores/panel-action-store";
 import type { PanelBlock } from "../types";
@@ -179,6 +184,17 @@ describe("visualization block adapters", () => {
     expect(findingSeverity("style")).toBe("nit");
   });
 
+  it("Should size a node card from its shown name within a cap", () => {
+    const queue = (DAG_SHORT_LABEL_BLOCK.nodes ?? []).find(node => node.id === "S5");
+    if (!queue) throw new Error("the fixture lost S5");
+    const fullName = { id: queue.id, title: queue.title, group: queue.group };
+
+    expect(panelDagNodeWidth(queue)).toBeLessThan(panelDagNodeWidth(fullName));
+    expect(panelDagNodeWidth({ id: "a", title: "a".repeat(200) })).toBe(
+      panelDagNodeWidth({ id: "b", title: "b".repeat(400) })
+    );
+  });
+
   it("Should derive the key path as the longest dependency chain when the wire marks none", () => {
     expect([...panelDagModel(DAG_BLOCK).critical].sort()).toEqual(
       ["S1", "S2", "S4", "S6", "S7", "S9"].sort()
@@ -321,6 +337,61 @@ describe("visualization block renderers", () => {
     expect(keyPath).toHaveAttribute("aria-pressed", "true");
     const rows = within(screen.getByRole("list", { name: "Parts" })).getAllByRole("button");
     expect(rows).toHaveLength(6);
+  });
+
+  it("Should show each part's short name and keep its full name for the tooltip and detail", async () => {
+    renderBlocks([{ ...DAG_SHORT_LABEL_BLOCK, table_fallback: true }]);
+    const list = await screen.findByRole("list", { name: "Parts" });
+    const queue = within(list).getByRole("button", { name: /^Queue/ });
+    expect(within(queue).getByText("Queue")).toHaveAttribute(
+      "title",
+      "Async export queue runner and retry policy"
+    );
+
+    fireEvent.click(queue);
+    const detail = screen.getByRole("region", { name: "Queue details" });
+    expect(
+      within(detail).getByRole("heading", { name: "Async export queue runner and retry policy" })
+    ).toBeVisible();
+    expect(within(detail).getByRole("button", { name: "Writer" })).toHaveAttribute(
+      "title",
+      "Streaming CSV and Parquet writer"
+    );
+  });
+
+  it("Should show short lane names and draw running work to the live edge", () => {
+    const lane = {
+      id: "s5",
+      title: "Async export queue runner and retry policy",
+      short_label: "Queue",
+    };
+    const startedAt = VIZ_FIXTURE_NOW - 60_000;
+    const { container } = renderBlocks([
+      {
+        ...LANES_BLOCK,
+        lanes: [lane],
+        // An open span: the producer sends no end yet, so `to` equals `from`.
+        spans: [{ id: "s5-live", lane: "s5", from: startedAt, to: startedAt, tone: "running" }],
+        marks: [],
+        arcs: [],
+        milestones: [],
+      },
+    ]);
+    const slot = kindSlot(container, "lanes");
+
+    expect(
+      within(slot).getByRole("button", {
+        name: "Queue, Async export queue runner and retry policy",
+      })
+    ).toBeInTheDocument();
+    expect(
+      within(slot).getByRole("button", {
+        name: "Async export queue runner and retry policy: running",
+      })
+    ).toHaveAttribute("data-open", "true");
+    for (const label of ["Active", "Done", "Needs you"]) {
+      expect(within(slot).getByText(label)).toBeInTheDocument();
+    }
   });
 
   it("Should fold earlier activity behind a disclosure", async () => {

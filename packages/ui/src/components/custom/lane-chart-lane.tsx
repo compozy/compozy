@@ -4,40 +4,29 @@ import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
-import { StateGlyph } from "./state-glyph";
 import {
   LANE_AXIS_BREAK_PX,
   formatLaneClock,
   formatLaneIdle,
   laneAxisCssAt,
-  laneAxisCssBetween,
   placeOnLaneAxis,
   type LaneAxisBreak,
-  type LaneAxisPoint,
 } from "./lane-chart-axis";
+import { LaneChartSpanBar, type LaneChartInspection, type LaneChartSpan } from "./lane-chart-span";
 
-export type LaneChartSpanTone = "done" | "running" | "waiting" | "attention" | "failed";
+export type { LaneChartInspection, LaneChartSpan, LaneChartSpanTone } from "./lane-chart-span";
+
 export type LaneChartMarkTone = "neutral" | "attention" | "failed";
 
 export interface LaneChartLane {
   id: string;
+  /** Full lane name. It shows in the tooltip, the detail line and to screen readers. */
   title: string;
+  /** Short face name shown in the label column. Defaults to `title`. */
+  shortTitle?: string;
   subtitle?: string;
   /** Compact identity, such as an avatar. It is the only label below 22rem of chart width. */
   leading?: ReactNode;
-}
-
-export interface LaneChartSpan {
-  id: string;
-  lane: string;
-  /** ISO 8601 start. */
-  from: string;
-  /** ISO 8601 end. */
-  to: string;
-  tone: LaneChartSpanTone;
-  /** Shown inside the bar when it fits, and in the tooltip and detail always. */
-  label?: string;
-  note?: string;
 }
 
 export interface LaneChartMark {
@@ -49,38 +38,11 @@ export interface LaneChartMark {
   tone?: LaneChartMarkTone;
 }
 
-export interface LaneChartInspection {
-  id: string;
-  laneTitle: string;
-  label: string;
-  detail: string;
-}
-
-const LANE_SPAN_CLASS: Record<LaneChartSpanTone, string> = {
-  done: "bg-surface-2 border border-line-strong text-fg-2",
-  running: "bg-viz-bar border border-fg-2 border-r-2 border-r-fg-strong text-fg-strong",
-  waiting:
-    "border border-dashed border-line-strong text-muted-foreground bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0_4px,transparent_4px_8px)]",
-  attention: "bg-surface-2 border border-fg-2 text-fg-strong",
-  failed: "bg-surface-2 border border-destructive text-fg-strong",
-};
-
 const MARK_DOT_CLASS: Record<LaneChartMarkTone, string> = {
   neutral: "bg-subtle",
   attention: "bg-attn",
   failed: "bg-destructive",
 };
-
-const LABEL_TRACK_PX = 225;
-const LABEL_CHAR_PX = 7.2;
-const LABEL_PAD_PX = 16;
-
-/** A conservative fit test: the label shows in the bar only when it cannot clip. */
-function labelFits(label: string | undefined, a: LaneAxisPoint, b: LaneAxisPoint): boolean {
-  if (!label) return false;
-  const barPx = Math.max(0, b.frac - a.frac) * LABEL_TRACK_PX;
-  return barPx >= label.length * LABEL_CHAR_PX + LABEL_PAD_PX;
-}
 
 export interface LaneChartLaneRowProps {
   lane: LaneChartLane;
@@ -94,33 +56,45 @@ export interface LaneChartLaneRowProps {
   onInspect: (item: LaneChartInspection) => void;
 }
 
+/** The lane's face name: `shortTitle` when present, else the full title. */
+export function laneChartShortTitle(lane: LaneChartLane): string {
+  return lane.shortTitle?.trim() || lane.title;
+}
+
+/**
+ * Identity and short name of a lane in one focusable trigger. The tooltip shows the full name;
+ * below 22rem of chart width only the identity shows.
+ */
 function LaneLabel({ lane }: { lane: LaneChartLane }) {
+  const shown = laneChartShortTitle(lane);
+  const full = lane.subtitle ? `${lane.title} · ${lane.subtitle}` : lane.title;
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      {lane.leading ? (
-        <Tooltip>
-          <TooltipTrigger render={<button className="shrink-0 cursor-default" type="button" />}>
-            {lane.leading}
-          </TooltipTrigger>
-          <TooltipContent>
-            {lane.subtitle ? `${lane.title} · ${lane.subtitle}` : lane.title}
-          </TooltipContent>
-        </Tooltip>
-      ) : null}
-      <div
-        className={cn(
-          "min-w-0 flex-1 flex-col",
-          lane.leading ? "hidden @min-[22rem]/lane-chart:flex" : "flex"
-        )}
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            aria-label={shown === lane.title ? full : `${shown}, ${full}`}
+            className="flex min-w-0 cursor-default items-center gap-2 rounded-xs text-left outline-none focus-visible:shadow-focus-ring"
+            data-slot="lane-chart-lane-label"
+            type="button"
+          />
+        }
       >
-        <span className="truncate text-meta font-medium text-fg" title={lane.title}>
-          {lane.title}
+        {lane.leading ? <span className="shrink-0">{lane.leading}</span> : null}
+        <span
+          className={cn(
+            "min-w-0 flex-1 flex-col",
+            lane.leading ? "hidden @min-[22rem]/lane-chart:flex" : "flex"
+          )}
+        >
+          <span className="truncate text-meta font-medium text-fg">{shown}</span>
+          {lane.subtitle ? (
+            <span className="truncate text-micro text-subtle">{lane.subtitle}</span>
+          ) : null}
         </span>
-        {lane.subtitle ? (
-          <span className="truncate text-micro text-subtle">{lane.subtitle}</span>
-        ) : null}
-      </div>
-    </div>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-64 whitespace-normal">{full}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -172,60 +146,23 @@ export function LaneChartLaneRow({
 
         {spans.map(span => {
           const fromSpan = Date.parse(span.from);
-          const toSpan = Math.min(Date.parse(span.to), cursorMs);
-          if (fromSpan > cursorMs || toSpan <= fromSpan) return null;
-          const a = place(fromSpan);
-          const b = place(toSpan);
-          const title = span.label ?? span.tone;
-          const timeRange = `${formatLaneClock(fromSpan)} to ${formatLaneClock(toSpan)}`;
-          const detail = span.note ?? `${title} (${timeRange})`;
+          if (fromSpan > cursorMs) return null;
+          const open = span.open === true;
+          const toSpan = open ? cursorMs : Math.min(Date.parse(span.to), cursorMs);
+          if (!open && toSpan <= fromSpan) return null;
           return (
-            <Tooltip key={span.id}>
-              <TooltipTrigger
-                render={
-                  <button
-                    aria-label={`${lane.title}: ${title}`}
-                    aria-pressed={inspectedId === span.id}
-                    className={cn(
-                      "absolute top-1 bottom-2.5 flex items-center overflow-hidden rounded-xs px-1.5 text-micro font-medium outline-none focus-visible:shadow-focus-ring",
-                      LANE_SPAN_CLASS[span.tone],
-                      inspectedId === span.id && "border-fg-strong shadow-focus-ring"
-                    )}
-                    data-slot="lane-chart-span"
-                    data-tone={span.tone}
-                    onClick={() =>
-                      onInspect({
-                        id: span.id,
-                        laneTitle: lane.title,
-                        label: title,
-                        detail: `${detail} · ${timeRange}`,
-                      })
-                    }
-                    style={{
-                      left: laneAxisCssAt(a, breaks.length),
-                      width: laneAxisCssBetween(a, b, breaks.length),
-                    }}
-                    type="button"
-                  />
-                }
-              >
-                {span.tone === "running" || span.tone === "attention" || span.tone === "failed" ? (
-                  <StateGlyph
-                    aria-hidden="true"
-                    className="mr-1 shrink-0"
-                    size="sm"
-                    state={span.tone}
-                    still={span.tone !== "running"}
-                  />
-                ) : null}
-                {labelFits(span.label, a, b) ? (
-                  <span className="truncate whitespace-nowrap">{span.label}</span>
-                ) : null}
-              </TooltipTrigger>
-              <TooltipContent>
-                {title}: {detail}
-              </TooltipContent>
-            </Tooltip>
+            <LaneChartSpanBar
+              a={place(fromSpan)}
+              b={place(Math.max(fromSpan, toSpan))}
+              fromMs={fromSpan}
+              inspected={inspectedId === span.id}
+              key={span.id}
+              laneTitle={lane.title}
+              onInspect={onInspect}
+              span={span}
+              toMs={toSpan}
+              totalBreaks={breaks.length}
+            />
           );
         })}
 

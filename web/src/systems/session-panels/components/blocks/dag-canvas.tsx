@@ -18,6 +18,8 @@ import type { CSSProperties } from "react";
 
 import { useThemePreference } from "@/systems/theme";
 
+import { panelShortName } from "../../lib/panel-format";
+
 import type {
   PanelDagEdgeData,
   PanelDagLayout,
@@ -36,9 +38,12 @@ const HANDLE_CLASS = "!size-1.5 !border-line !bg-indicator";
 /** Below this zoom node titles stop reading at 13 px, so the map pans instead of shrinking. */
 const MIN_READABLE_ZOOM = 0.8;
 
-/** One node: a calm card with status, group and title; ids live in the detail card. */
+/**
+ * One node: a calm card with status, group and its short name; the full name shows in the
+ * tooltip and the detail card, and ids live in the detail card.
+ */
 function PanelDagNodeView({ data }: NodeProps) {
-  const { node, status, critical, selected, dimmed, compact } = data as PanelDagNodeData;
+  const { node, status, critical, selected, dimmed, compact, width } = data as PanelDagNodeData;
   return (
     <div data-dag-node={node.id}>
       <Handle
@@ -51,12 +56,14 @@ function PanelDagNodeView({ data }: NodeProps) {
         compact={compact}
         critical={critical}
         dimmed={dimmed}
+        fullTitle={node.title}
         group={node.group}
         meta={node.meta}
         returns={node.badge ?? undefined}
         selected={selected}
         status={status}
-        title={node.title}
+        title={panelShortName(node)}
+        width={width}
       />
       <Handle
         className={HANDLE_CLASS}

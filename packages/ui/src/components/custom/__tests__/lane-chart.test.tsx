@@ -151,6 +151,101 @@ describe("LaneChart", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Review to Build · Sent back");
   });
 
+  it("Should show a lane's short name with its full name in the label's accessible name", () => {
+    render(
+      <LaneChart
+        lanes={[{ id: "queue", title: "Async export queue runner", shortTitle: "Queue" }]}
+        range={RANGE}
+        spans={[]}
+      />
+    );
+
+    expect(screen.getByRole("button", { name: "Queue, Async export queue runner" })).toHaveTextContent(
+      "Queue"
+    );
+  });
+
+  it("Should draw an open span to the playhead with the working glyph even without an end", () => {
+    render(
+      <LaneChart
+        lanes={LANES}
+        range={RANGE}
+        spans={[
+          ...SPANS,
+          {
+            id: "live",
+            lane: "review",
+            from: at(40),
+            to: at(40),
+            tone: "running",
+            open: true,
+            label: "Live",
+          },
+          { id: "point", lane: "build", from: at(41), to: at(41), tone: "done", label: "Point" },
+        ]}
+      />
+    );
+
+    const live = screen.getByRole("button", { name: "Review: Live" });
+    expect(live).toHaveAttribute("data-open", "true");
+    expect(live.querySelector("svg")).toBeInTheDocument();
+    // A closed span with no length still draws nothing.
+    expect(screen.queryByRole("button", { name: "Build: Point" })).not.toBeInTheDocument();
+  });
+
+  it("Should give Active, Done and Needs you distinct legend swatches", () => {
+    const { container } = render(
+      <LaneChart
+        lanes={LANES}
+        legend={[
+          { tone: "running", label: "Active" },
+          { tone: "done", label: "Done" },
+          { tone: "attention", label: "Needs you" },
+        ]}
+        range={RANGE}
+        spans={SPANS}
+      />
+    );
+
+    const swatches = [
+      ...container.querySelectorAll<HTMLElement>('[data-slot="lane-chart-legend-swatch"]'),
+    ];
+    expect(swatches.map(swatch => swatch.dataset.tone)).toEqual(["running", "done", "attention"]);
+    expect(new Set(swatches.map(swatch => swatch.className)).size).toBe(3);
+  });
+
+  it("Should join close handoffs from one lane into one connector with a count", () => {
+    const lanes: LaneChartLane[] = [
+      { id: "lead", title: "Lead" },
+      { id: "a", title: "Alpha" },
+      { id: "b", title: "Beta" },
+      { id: "c", title: "Gamma" },
+    ];
+    const { container } = render(
+      <LaneChart
+        arcs={[
+          { id: "d1", fromLane: "lead", toLane: "a", at: at(1), label: "Dispatched" },
+          { id: "d2", fromLane: "lead", toLane: "b", at: at(2), label: "Dispatched" },
+          { id: "d3", fromLane: "lead", toLane: "c", at: at(3), label: "Dispatched" },
+          { id: "d4", fromLane: "lead", toLane: "c", at: at(40), label: "Dispatched" },
+        ]}
+        lanes={lanes}
+        range={RANGE}
+        // One span over the whole range, so no idle gap collapses and the axis stays linear.
+        spans={[{ id: "w", lane: "lead", from: at(0), to: at(60), tone: "done" }]}
+      />
+    );
+
+    const burst = screen.getByRole("button", {
+      name: /^Dispatched: Lead to Alpha, Beta, Gamma at /,
+    });
+    expect(burst).toHaveAttribute("data-arc-count", "3");
+    expect(screen.getByRole("button", { name: /^Dispatched: Lead to Gamma at / })).not.toHaveAttribute(
+      "data-arc-count"
+    );
+    expect(container.querySelectorAll('[data-slot="lane-chart-arcs"] path')).toHaveLength(2);
+  });
+
   it("Should show milestones as marks with their short code", () => {
     render(
       <LaneChart

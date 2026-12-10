@@ -111,11 +111,14 @@ export function CriticalSpanBar({
         }
       >
         <StateGlyph
+          className="shrink-0"
           size="sm"
           state={STATUS_TO_GLYPH[span.status]}
           still={span.status !== "running"}
         />
-        <span className="whitespace-nowrap">{faceLabel}</span>
+        <span className="min-w-0 truncate whitespace-nowrap" data-slot="critical-path-bar-label">
+          {faceLabel}
+        </span>
       </TooltipTrigger>
       <TooltipContent className="max-w-64 whitespace-normal">
         <div className="flex flex-col gap-0.5">

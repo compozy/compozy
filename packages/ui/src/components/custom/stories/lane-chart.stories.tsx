@@ -160,6 +160,62 @@ export const HandoffsAndReturns: Story = {
   },
 };
 
+const LIVE_LANES: readonly LaneChartLane[] = [
+  { id: "lead", title: "Conductor" },
+  { id: "s1", title: "Export job schema and SQLite migration", shortTitle: "Export job schema" },
+  { id: "s2", title: "Streaming CSV and Parquet writer", shortTitle: "Streaming CSV" },
+  { id: "s3", title: "Audit ledger event emitter", shortTitle: "Audit ledger event" },
+  { id: "s4", title: "Async export queue runner", shortTitle: "Async export queue" },
+];
+
+const LIVE_SPANS: readonly LaneChartSpan[] = [
+  { id: "l1", lane: "lead", from: at(0), to: at(60), tone: "running", open: true, label: "Orchestrating" },
+  { id: "l2", lane: "s1", from: at(1), to: at(20), tone: "done" },
+  { id: "l3", lane: "s2", from: at(2), to: at(26), tone: "done" },
+  { id: "l4", lane: "s3", from: at(3), to: at(30), tone: "attention" },
+  { id: "l5", lane: "s4", from: at(40), to: at(40), tone: "running", open: true },
+];
+
+const LIVE_ARCS: readonly LaneChartArc[] = [
+  { id: "d1", fromLane: "lead", toLane: "s1", at: at(1), label: "Dispatched" },
+  { id: "d2", fromLane: "lead", toLane: "s2", at: at(2), label: "Dispatched" },
+  { id: "d3", fromLane: "lead", toLane: "s3", at: at(3), label: "Dispatched" },
+  { id: "d4", fromLane: "lead", toLane: "s4", at: at(40), label: "Dispatched" },
+  { id: "b1", fromLane: "lead", toLane: "s4", at: at(50), kind: "return" },
+];
+
+export const LiveWorkAndShortNames: Story = {
+  tags: ["play-fn"],
+  args: {
+    lanes: LIVE_LANES,
+    spans: LIVE_SPANS,
+    marks: [],
+    arcs: LIVE_ARCS,
+    legend: [
+      { tone: "running", label: "Active" },
+      { tone: "done", label: "Done" },
+      { tone: "attention", label: "Needs you" },
+    ],
+  },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Open spans run to the playhead with the working glyph. Lanes show their short name, and the full name shows in the tooltip. Close dispatches from one lane join one connector with a count.",
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("button", { name: "Async export queue, Async export queue runner" })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: /^Dispatched: Conductor to Export job schema, / })
+    ).toHaveTextContent("3");
+  },
+};
+
 export const Empty: Story = {
   args: { lanes: [], spans: [], marks: [], axisCaption: "No lanes yet" },
 };

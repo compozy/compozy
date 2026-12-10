@@ -12,27 +12,24 @@ import { ChartBar, Pause, Play, RotateCcw } from "@compozy/ui/icons";
 
 import type { PanelReplayPreset, usePanelReplay } from "../../hooks/use-panel-replay";
 import { panelTimelineAt, usePanelTimeline } from "../../hooks/use-panel-timeline";
-import { laneSpanTone, panelRefLabel } from "../../lib/panel-format";
+import { laneSpanTone, panelRefLabel, panelShortName } from "../../lib/panel-format";
 import { laneArcsModel, laneMilestonesModel, panelIsoAt } from "../../lib/panel-viz-adapters";
 import type { PanelBlock, PanelMark, PanelSpan } from "../../types";
 import { PanelMemberAvatar } from "./panel-member-avatar";
 import { PanelVizHelp } from "./panel-viz-parts";
 
 const LEGEND_LABELS: Record<LaneChartSpanTone, string> = {
-  running: "Working",
-  waiting: "Waiting",
-  attention: "Needs you",
-  failed: "Failed",
+  running: "Active",
   done: "Done",
+  attention: "Needs you",
+  waiting: "Waiting",
+  failed: "Failed",
 };
 
-const LEGEND_ORDER: readonly LaneChartSpanTone[] = [
-  "running",
-  "waiting",
-  "attention",
-  "failed",
-  "done",
-];
+/** The prototype key: these three always show, so the swatches read the same in every state. */
+const LEGEND_CORE: readonly LaneChartSpanTone[] = ["running", "done", "attention"];
+/** Extra tones show only when a span uses them. */
+const LEGEND_EXTRA: readonly LaneChartSpanTone[] = ["waiting", "failed"];
 
 // "" is no preset: the cursor sits between them and no segment reads as active.
 const POSITION_ITEMS: { value: PanelReplayPreset | ""; label: string }[] = [
@@ -47,12 +44,15 @@ function chartSpans(spans: readonly PanelSpan[]): LaneChartSpan[] {
     const from = panelIsoAt(span.from);
     const to = panelIsoAt(span.to ?? span.from);
     if (!span.lane || !from || !to) return;
+    const tone = laneSpanTone(span.tone);
     out.push({
       id: span.id ?? `${span.lane}-${index}`,
       lane: span.lane,
       from,
       to,
-      tone: laneSpanTone(span.tone),
+      tone,
+      // Running work is still going, so its bar runs to the live edge whatever its `to` says.
+      open: tone === "running",
       label: span.label ?? span.text,
       note: span.detail,
     });
@@ -85,10 +85,8 @@ function chartMarks(marks: readonly PanelMark[]): LaneChartMark[] {
 
 function legendFor(spans: readonly LaneChartSpan[]): LaneChartLegendItem[] {
   const present = new Set(spans.map(span => span.tone));
-  return LEGEND_ORDER.filter(tone => present.has(tone)).map(tone => ({
-    tone,
-    label: LEGEND_LABELS[tone],
-  }));
+  const tones = [...LEGEND_CORE, ...LEGEND_EXTRA.filter(tone => present.has(tone))];
+  return tones.map(tone => ({ tone, label: LEGEND_LABELS[tone] }));
 }
 
 function formatCursor(ms: number): string {
@@ -196,6 +194,7 @@ function PanelLaneChart({ block }: { block: PanelBlock }) {
       lanes={lanes.map(lane => ({
         id: lane.id,
         title: lane.title,
+        shortTitle: panelShortName(lane),
         subtitle: lane.subtitle,
         leading: <PanelMemberAvatar name={lane.title} size={22} />,
       }))}

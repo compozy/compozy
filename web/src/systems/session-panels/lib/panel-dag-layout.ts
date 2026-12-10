@@ -3,6 +3,7 @@ import type { DagNodeStatus } from "@compozy/ui";
 import type { Edge, Node } from "@xyflow/react";
 
 import type { PanelBlock, PanelEdge, PanelNode } from "../types";
+import { panelShortName } from "./panel-format";
 import { spanStatus } from "./panel-viz-status";
 
 export interface PanelDagNodeData extends Record<string, unknown> {
@@ -12,6 +13,8 @@ export interface PanelDagNodeData extends Record<string, unknown> {
   selected: boolean;
   dimmed: boolean;
   compact: boolean;
+  /** Card width in pixels, sized from the shown name. */
+  width: number;
 }
 
 export interface PanelDagEdgeData extends Record<string, unknown> {
@@ -36,7 +39,15 @@ export interface PanelDagModel {
   groups: string[];
 }
 
-const NODE_W = 124;
+const NODE_MIN_W = 96;
+const NODE_MAX_W = 176;
+/** Card padding and border, plus a little air after the text. */
+const NODE_CHROME_PX = 26;
+const TITLE_CHAR_PX = 7.2;
+const GROUP_CHAR_PX = 6.4;
+/** The status glyph and its gap before the group word. */
+const GROUP_LEAD_PX = 18;
+const RETURNS_BADGE_PX = 30;
 const NODE_SEP = 12;
 const EDGE_SEP = 12;
 const MARGIN_X = 16;
@@ -141,7 +152,19 @@ function cone(links: PanelDagModel["links"], focusId: string | null): Set<string
 }
 
 /**
- * A top-to-bottom Dagre layout of the visible nodes with 124 px readable cards. Parallel work
+ * The card width for one node, from its shown name and group: short names keep a small card,
+ * long ones grow up to a cap and end with an ellipsis.
+ */
+export function panelDagNodeWidth(node: PanelNode): number {
+  const titlePx =
+    panelShortName(node).length * TITLE_CHAR_PX + ((node.badge ?? 0) > 0 ? RETURNS_BADGE_PX : 0);
+  const groupPx = node.group ? GROUP_LEAD_PX + node.group.length * GROUP_CHAR_PX : 0;
+  const width = NODE_CHROME_PX + Math.max(titlePx, groupPx);
+  return Math.round(Math.min(NODE_MAX_W, Math.max(NODE_MIN_W, width)));
+}
+
+/**
+ * A top-to-bottom Dagre layout of the visible nodes, each card sized to its name. Parallel work
  * stays side by side; a hovered or selected node lights its cone and dims the rest.
  */
 export function layoutPanelDag(
@@ -166,7 +189,10 @@ export function layoutPanelDag(
     marginx: MARGIN_X,
     marginy: MARGIN_Y,
   });
-  for (const node of visible) graph.setNode(node.id, { width: NODE_W, height: nodeH });
+  const widths = new Map(visible.map(node => [node.id, panelDagNodeWidth(node)]));
+  for (const node of visible) {
+    graph.setNode(node.id, { width: widths.get(node.id) ?? NODE_MIN_W, height: nodeH });
+  }
   for (const link of links) graph.setEdge(link.from, link.to);
   if (visible.length > 0) dagre.layout(graph);
 
@@ -174,9 +200,10 @@ export function layoutPanelDag(
   let bottom = MARGIN_Y * 2;
   const nodes = visible.map((node): Node<PanelDagNodeData> => {
     const point = graph.node(node.id) as { x: number; y: number } | undefined;
-    const x = point ? Math.round(point.x - NODE_W / 2) : MARGIN_X;
+    const width = widths.get(node.id) ?? NODE_MIN_W;
+    const x = point ? Math.round(point.x - width / 2) : MARGIN_X;
     const y = point ? Math.round(point.y - nodeH / 2) : MARGIN_Y;
-    right = Math.max(right, x + NODE_W + MARGIN_X);
+    right = Math.max(right, x + width + MARGIN_X);
     bottom = Math.max(bottom, y + nodeH + MARGIN_Y);
     return {
       id: node.id,
@@ -191,6 +218,7 @@ export function layoutPanelDag(
         selected: selectedId === node.id,
         dimmed: connected !== null && !connected.has(node.id),
         compact,
+        width,
       },
     };
   });

@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { RotateCcw } from "../../icons";
 import { cn } from "../../lib/utils";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
 import { StateGlyph, type StateGlyphState } from "./state-glyph";
 
 export type DagNodeStatus = "done" | "running" | "waiting" | "attention" | "failed" | "queued";
@@ -13,6 +14,13 @@ export interface DagNodeCardProps {
   code?: string;
   /** Concise readable title at native product type scale (`text-small-body`). */
   title: string;
+  /**
+   * Full name behind a short `title`. It shows in the tooltip and to screen readers. A long
+   * title without it ends with an ellipsis and shows whole in the tooltip.
+   */
+  fullTitle?: string;
+  /** Card width in pixels, sized by the host layout from the shown title. Default 124. */
+  width?: number;
   /** Optional grouping label (for example `"Backend"`, `"Interface"`, `"Guide"`). */
   group?: string;
   status: DagNodeStatus;
@@ -107,13 +115,41 @@ function DagNodeFooter({ avatar, meta }: { avatar?: ReactNode; meta?: string }) 
   );
 }
 
+/** The shown title: one line that ends with an ellipsis, plus the full name for screen readers. */
+function DagNodeTitle({
+  title,
+  fullTitle,
+  muted,
+}: {
+  title: string;
+  fullTitle?: string;
+  muted: boolean;
+}) {
+  const hasFull = Boolean(fullTitle) && fullTitle !== title;
+  return (
+    <span
+      className={cn(
+        "min-w-0 flex-1 truncate text-small-body leading-snug font-medium",
+        muted ? "text-muted-foreground" : "text-fg-strong"
+      )}
+      data-slot="dag-node-card-title"
+    >
+      <span aria-hidden={hasFull ? "true" : undefined}>{title}</span>
+      {hasFull ? <span className="sr-only">{fullTitle}</span> : null}
+    </span>
+  );
+}
+
 /**
- * Calm fixed-width dependency DAG node card. Shows status, group, and a readable 13 px
- * plain title by default; technical IDs, commits, and session owners open in the detail card.
+ * Calm dependency DAG node card. Shows status, group, and a readable 13 px plain title that
+ * ends with an ellipsis when it does not fit; the full name shows in a tooltip. Technical IDs,
+ * commits, and session owners open in the detail card.
  */
 export function DagNodeCard({
   code,
   title,
+  fullTitle,
+  width,
   group,
   status,
   critical = false,
@@ -125,52 +161,61 @@ export function DagNodeCard({
   returns = 0,
   className,
 }: DagNodeCardProps) {
-  const glyph = STATUS_TO_GLYPH[status];
   const showFooter = !compact && Boolean(avatar || meta);
-  const mutedTitle = status === "queued" && !selected;
+  const name = fullTitle || title;
 
   return (
-    <div
-      className={cn(dagNodeCardClass({ status, selected, dimmed, compact }), className)}
-      data-critical={dataFlag(critical)}
-      data-selected={dataFlag(selected)}
-      data-slot="dag-node-card"
-      data-status={status}
-      title={code ? `${code}: ${title}` : title}
-    >
-      {critical ? (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-0 w-0.5 bg-fg-2"
-        />
-      ) : null}
-
-      <div className="flex min-w-0 items-center gap-1.5">
-        <StateGlyph
-          label={STATUS_WORD[status]}
-          size="sm"
-          state={glyph}
-          still={status !== "running"}
-        />
-        {code ? (
-          <span className="shrink-0 font-mono text-mono-id font-medium text-fg-strong">{code}</span>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <div
+            className={cn(dagNodeCardClass({ status, selected, dimmed, compact }), className)}
+            data-critical={dataFlag(critical)}
+            data-selected={dataFlag(selected)}
+            data-slot="dag-node-card"
+            data-status={status}
+            style={width ? { width } : undefined}
+          />
+        }
+      >
+        {critical ? (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 w-0.5 bg-fg-2"
+          />
         ) : null}
-        {group ? <span className="whitespace-nowrap text-xs text-subtle">{group}</span> : null}
-      </div>
 
-      <div className="flex min-w-0 items-center justify-between gap-1.5">
-        <span
-          className={cn(
-            "min-w-0 flex-1 truncate text-small-body leading-snug font-medium",
-            mutedTitle ? "text-muted-foreground" : "text-fg-strong"
-          )}
-        >
-          {title}
-        </span>
-        {returns > 0 ? <DagNodeReturnsBadge returns={returns} /> : null}
-      </div>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <StateGlyph
+            label={STATUS_WORD[status]}
+            size="sm"
+            state={STATUS_TO_GLYPH[status]}
+            still={status !== "running"}
+          />
+          {code ? (
+            <span className="shrink-0 font-mono text-mono-id font-medium text-fg-strong">
+              {code}
+            </span>
+          ) : null}
+          {group ? (
+            <span className="min-w-0 truncate whitespace-nowrap text-xs text-subtle">{group}</span>
+          ) : null}
+        </div>
 
-      {showFooter ? <DagNodeFooter avatar={avatar} meta={meta} /> : null}
-    </div>
+        <div className="flex min-w-0 items-center justify-between gap-1.5">
+          <DagNodeTitle
+            fullTitle={fullTitle}
+            muted={status === "queued" && !selected}
+            title={title}
+          />
+          {returns > 0 ? <DagNodeReturnsBadge returns={returns} /> : null}
+        </div>
+
+        {showFooter ? <DagNodeFooter avatar={avatar} meta={meta} /> : null}
+      </TooltipTrigger>
+      <TooltipContent className="max-w-64 whitespace-normal">
+        {code ? `${code}: ${name}` : name}
+      </TooltipContent>
+    </Tooltip>
   );
 }

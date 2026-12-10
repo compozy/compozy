@@ -3,6 +3,7 @@ import { ArrowRight, RotateCcw, X } from "@compozy/ui/icons";
 
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import type { PanelDagModel } from "../../lib/panel-dag-layout";
+import { panelShortName } from "../../lib/panel-format";
 import { panelVizLink } from "../../lib/panel-viz-adapters";
 import { DAG_STATUS_WORD, dagGlyphState, spanStatus } from "../../lib/panel-viz-status";
 import type { PanelNode } from "../../types";
@@ -26,8 +27,14 @@ function NeighborChips({
     <span className="inline-flex flex-wrap items-center gap-1.5">
       <span>{label}</span>
       {nodes.map(node => (
-        <button className={CHIP} key={node.id} onClick={() => onSelect(node.id)} type="button">
-          {node.title}
+        <button
+          className={CHIP}
+          key={node.id}
+          onClick={() => onSelect(node.id)}
+          title={node.title}
+          type="button"
+        >
+          {panelShortName(node)}
         </button>
       ))}
     </span>
@@ -140,8 +147,9 @@ function DagDetailTechnical({ node }: { node: PanelNode }) {
 }
 
 /**
- * The selected node: plain status, group, summary (`subtitle`) and neighbors on the surface; the
- * id, owner, meta and detail fold under Technical details (`_uiux.md` S1 progressive disclosure).
+ * The selected node: plain status, group, full name, summary (`subtitle`) and neighbors on the
+ * surface; the id, owner, meta and detail fold under Technical details (`_uiux.md` S1 progressive
+ * disclosure).
  */
 export function PanelDagDetail({
   node,
@@ -155,9 +163,10 @@ export function PanelDagDetail({
   onClose: () => void;
 }) {
   const { waitsOn, unblocks } = dagNeighbors(node, model);
+  const name = panelShortName(node);
   return (
     <section
-      aria-label={`${node.title} details`}
+      aria-label={`${name} details`}
       className="flex flex-col gap-3.5 rounded-lg border border-line bg-canvas-soft p-4"
       data-slot="panel-dag-detail"
     >
@@ -169,7 +178,7 @@ export function PanelDagDetail({
           </h3>
         </div>
         <Button
-          aria-label={`Close ${node.title} details`}
+          aria-label={`Close ${name} details`}
           onClick={onClose}
           size="icon-xs"
           type="button"

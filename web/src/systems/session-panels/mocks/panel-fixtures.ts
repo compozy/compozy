@@ -208,6 +208,7 @@ export {
   CHECKS_BLOCK,
   CRITICAL_PATH_BLOCK,
   DAG_BLOCK,
+  DAG_SHORT_LABEL_BLOCK,
   RUN_TRANSIT_BLOCK,
   STAGE_TRACK_BLOCK,
 } from "./panel-visualization-fixtures";

@@ -38,6 +38,25 @@ describe("DagNodeCard", () => {
     expect(screen.queryByText("Ada")).not.toBeInTheDocument();
   });
 
+  it("Should show a short title and keep the full name for the tooltip and screen readers", () => {
+    const { container } = render(
+      <DagNodeCard
+        fullTitle="Async export queue runner and retry policy"
+        status="running"
+        title="Async export queue"
+        width={152}
+      />
+    );
+    const card = container.querySelector<HTMLElement>('[data-slot="dag-node-card"]');
+    const title = container.querySelector('[data-slot="dag-node-card-title"]');
+
+    expect(screen.getByText("Async export queue")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("Async export queue runner and retry policy")).toHaveClass("sr-only");
+    // A long name ends with an ellipsis inside the card instead of a hard cut.
+    expect(title).toHaveClass("truncate");
+    expect(card?.style.width).toBe("152px");
+  });
+
   it("Should expose selection, critical and status state for the host canvas", () => {
     const { container } = render(
       <DagNodeCard critical selected status="attention" title="Schema" />

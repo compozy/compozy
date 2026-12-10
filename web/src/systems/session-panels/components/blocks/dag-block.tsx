@@ -6,6 +6,7 @@ import {
   usePanelDagBlock,
   type PanelDagView,
 } from "../../hooks/use-panel-dag-block";
+import { panelShortName } from "../../lib/panel-format";
 import { DAG_STATUS_WORD, dagGlyphState, spanStatus } from "../../lib/panel-viz-status";
 import type { PanelBlock, PanelNode } from "../../types";
 import { PanelDagCanvas } from "./dag-canvas";
@@ -58,8 +59,11 @@ function PanelDagList({
             >
               <StateGlyph size="sm" state={dagGlyphState(status)} still={status !== "running"} />
               <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                <span className="min-w-0 truncate text-small-body font-medium text-fg-strong">
-                  {node.title}
+                <span
+                  className="min-w-0 truncate text-small-body font-medium text-fg-strong"
+                  title={node.title}
+                >
+                  {panelShortName(node)}
                 </span>
                 {critical.has(node.id) ? (
                   <span className="shrink-0 rounded-xs bg-surface-2 px-1.5 py-0.5 text-xs whitespace-nowrap text-muted-foreground">

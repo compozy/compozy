@@ -22,9 +22,8 @@ import {
   type LaneChartInspection,
   type LaneChartLane,
   type LaneChartMark,
-  type LaneChartSpan,
-  type LaneChartSpanTone,
 } from "./lane-chart-lane";
+import { LANE_SPAN_SURFACE, type LaneChartSpan, type LaneChartSpanTone } from "./lane-chart-span";
 
 export type { LaneChartArc, LaneChartArcKind, LaneChartMilestone } from "./lane-chart-arcs";
 export type {
@@ -72,15 +71,6 @@ export interface LaneChartProps {
 const NO_MARKS: readonly LaneChartMark[] = [];
 const NO_ARCS: readonly LaneChartArc[] = [];
 const NO_MILESTONES: readonly LaneChartMilestone[] = [];
-
-const LEGEND_SWATCH_CLASS: Record<LaneChartSpanTone, string> = {
-  done: "border-line-strong bg-surface-2",
-  running: "border-fg-2 bg-viz-bar",
-  waiting:
-    "border-dashed border-line-strong bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0_3px,transparent_3px_6px)]",
-  attention: "border-fg-2 bg-surface-2",
-  failed: "border-destructive bg-surface-2",
-};
 
 function AxisRow({
   caption,
@@ -149,7 +139,9 @@ function Legend({ items }: { items: readonly LaneChartLegendItem[] }) {
         <span className="inline-flex items-center gap-1.5" key={item.tone}>
           <span
             aria-hidden="true"
-            className={cn("h-2.5 w-3.5 rounded-xxs border", LEGEND_SWATCH_CLASS[item.tone])}
+            className={cn("h-2.5 w-3.5 rounded-xxs border", LANE_SPAN_SURFACE[item.tone])}
+            data-slot="lane-chart-legend-swatch"
+            data-tone={item.tone}
           />
           {item.label}
         </span>
@@ -159,9 +151,10 @@ function Legend({ items }: { items: readonly LaneChartLegendItem[] }) {
 }
 
 /**
- * Horizontal lanes over one time axis: spans with a tone, point marks and a playhead. Long idle
- * stretches collapse into fixed gaps. Spans and marks open a detail line on click. With
- * `onCursorChange`, a scrubber moves the playhead; spans and marks past it are hidden.
+ * Horizontal lanes over one time axis: spans with a tone, point marks and a playhead. Open spans
+ * run to the playhead with a working glyph. Long idle stretches collapse into fixed gaps. Spans
+ * and marks open a detail line on click. With `onCursorChange`, a scrubber moves the playhead;
+ * spans and marks past it are hidden.
  */
 export function LaneChart({
   lanes,
@@ -197,8 +190,12 @@ export function LaneChart({
   const toMs = Date.parse(range.to);
   const ratio = Math.max(0, Math.min(1, cursor));
   const cursorMs = Math.round(fromMs + (toMs - fromMs) * ratio);
+  // An open span covers time up to the range end, so no gap collapses inside live work.
   const breaks = computeLaneAxisBreaks(
-    spans.map(span => ({ from: Date.parse(span.from), to: Date.parse(span.to) })),
+    spans.map(span => ({
+      from: Date.parse(span.from),
+      to: span.open ? toMs : Date.parse(span.to),
+    })),
     fromMs,
     toMs,
     cursorMs
