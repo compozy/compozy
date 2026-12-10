@@ -20,7 +20,8 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
    omits the Swarm tools. Send `/swarm Migrate the billing pages to the new
    table`. Verify that the first lead turn can call start, plan and add.
 2. Add `invoices` and `receipts` with separate working copies. Record the
-   session IDs, branch names and brief numbers. Have `invoices` commit one
+   session IDs, branch names and brief numbers. Verify that each member's
+   first prompt contains its assignment brief. Have `invoices` commit one
    file. Have both members post progress and call done.
 3. Have `receipts` post a `blocked` message with `@invoices` before it reports
    done. Inspect `blocked_on` with the status tool and check that there is no

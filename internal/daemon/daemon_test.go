@@ -2968,6 +2968,87 @@ func TestNewHostAPISessionManagerAdapter(t *testing.T) {
 			)
 		}
 	})
+
+	t.Run("Should forward prompt origins and admission status", func(t *testing.T) {
+		t.Parallel()
+
+		source := newFakePromptAdmissionSessionManager()
+		assertHostAPIPromptAdmissionForwarding(t, newHostAPISessionManagerAdapter(source), source)
+	})
+
+	t.Run("Should forward prompt origins and admission status with durable acceptance", func(t *testing.T) {
+		t.Parallel()
+
+		source := newFakePromptAdmissionSessionManager()
+		accepting := struct {
+			*fakePromptAdmissionSessionManager
+			core.SessionAcceptanceManager
+		}{
+			fakePromptAdmissionSessionManager: source,
+			SessionAcceptanceManager: &fakeAcceptingSessionManager{
+				fakeSessionManager: source.fakeSessionManager,
+			},
+		}
+		adapter := newHostAPISessionManagerAdapter(accepting)
+		if _, ok := adapter.(core.SessionAcceptanceManager); !ok {
+			t.Fatalf("newHostAPISessionManagerAdapter() = %T, want durable acceptance", adapter)
+		}
+		assertHostAPIPromptAdmissionForwarding(t, adapter, source)
+	})
+
+	t.Run("Should report unsupported prompt origins and admission status", func(t *testing.T) {
+		t.Parallel()
+
+		adapter := newHostAPISessionManagerAdapter(&fakeSessionManager{})
+		origins := adapter.(extensionpkg.HostAPIPromptOriginManager)
+		const unsupportedOrigins = "does not support prompt origins"
+		if _, err := origins.SessionMessageOrigin(t.Context(), session.MessageOriginRequest{}); err == nil ||
+			!strings.Contains(err.Error(), unsupportedOrigins) {
+			t.Fatalf("SessionMessageOrigin() error = %v, want unsupported prompt origins", err)
+		}
+		_, _, err := origins.PromptAdmissionReplayOrigin(t.Context(), "ws", "target", "message", "key")
+		if err == nil || !strings.Contains(err.Error(), unsupportedOrigins) {
+			t.Fatalf("PromptAdmissionReplayOrigin() error = %v, want unsupported prompt origins", err)
+		}
+		status := adapter.(extensionpkg.HostAPIPromptAdmissionStatusManager)
+		_, err = status.PromptAdmissionStatus(t.Context(), "ws", "target", "key")
+		if !errors.Is(err, extensionpkg.ErrPromptAdmissionStatusUnsupported) {
+			t.Fatalf("PromptAdmissionStatus() error = %v, want unsupported prompt status", err)
+		}
+	})
+}
+
+func assertHostAPIPromptAdmissionForwarding(
+	t *testing.T,
+	adapter SessionManager,
+	source *fakePromptAdmissionSessionManager,
+) {
+	t.Helper()
+
+	origins, ok := adapter.(extensionpkg.HostAPIPromptOriginManager)
+	if !ok {
+		t.Fatalf("newHostAPISessionManagerAdapter() = %T, want prompt origins", adapter)
+	}
+	status, ok := adapter.(extensionpkg.HostAPIPromptAdmissionStatusManager)
+	if !ok {
+		t.Fatalf("newHostAPISessionManagerAdapter() = %T, want prompt admission status", adapter)
+	}
+
+	req := session.MessageOriginRequest{SenderSessionID: "sender", AgentName: "lead", TargetSessionID: "target"}
+	ctx := t.Context()
+	origin, err := origins.SessionMessageOrigin(ctx, req)
+	if err != nil || origin != source.origin || source.originRequest != req {
+		t.Fatalf("SessionMessageOrigin(%+v) = (%+v, %v), forwarded %+v", req, origin, err, source.originRequest)
+	}
+	found, replay, err := origins.PromptAdmissionReplayOrigin(ctx, "ws", "target", "message", "key")
+	if err != nil || !found || replay != source.replayOrigin ||
+		source.replayArgs != [4]string{"ws", "target", "message", "key"} {
+		t.Fatalf("PromptAdmissionReplayOrigin() = (%t, %+v, %v), forwarded %q", found, replay, err, source.replayArgs)
+	}
+	result, err := status.PromptAdmissionStatus(ctx, "ws", "target", "key")
+	if err != nil || result != source.status || source.statusArgs != [3]string{"ws", "target", "key"} {
+		t.Fatalf("PromptAdmissionStatus() = (%+v, %v), forwarded %q", result, err, source.statusArgs)
+	}
 }
 
 func TestBootExtensionsBuildsManagerDepsAndRebuildsHooks(t *testing.T) {
@@ -8877,6 +8958,52 @@ func (f *fakePromptOptionsSessionManager) PromptWithOpts(
 type fakeAcceptingSessionManager struct {
 	*fakeSessionManager
 	acceptedCall session.CreateAcceptedOpts
+}
+
+type fakePromptAdmissionSessionManager struct {
+	*fakeSessionManager
+	origin        *acp.PromptOriginMeta
+	replayOrigin  *acp.PromptOriginMeta
+	status        session.PromptAdmissionStatus
+	originRequest session.MessageOriginRequest
+	replayArgs    [4]string
+	statusArgs    [3]string
+}
+
+func newFakePromptAdmissionSessionManager() *fakePromptAdmissionSessionManager {
+	return &fakePromptAdmissionSessionManager{
+		fakeSessionManager: &fakeSessionManager{},
+		origin:             &acp.PromptOriginMeta{Kind: acp.PromptOriginKindSession, SessionID: "sender", Hop: 2},
+		replayOrigin:       &acp.PromptOriginMeta{Kind: acp.PromptOriginKindSession, SessionID: "sender", Hop: 1},
+		status: session.PromptAdmissionStatus{
+			State:        session.PromptAdmissionQueued,
+			QueueEntryID: "queue-entry",
+		},
+	}
+}
+
+func (f *fakePromptAdmissionSessionManager) SessionMessageOrigin(
+	_ context.Context,
+	req session.MessageOriginRequest,
+) (*acp.PromptOriginMeta, error) {
+	f.originRequest = req
+	return f.origin, nil
+}
+
+func (f *fakePromptAdmissionSessionManager) PromptAdmissionReplayOrigin(
+	_ context.Context,
+	workspaceID, sessionID, messageID, idempotencyKey string,
+) (bool, *acp.PromptOriginMeta, error) {
+	f.replayArgs = [4]string{workspaceID, sessionID, messageID, idempotencyKey}
+	return true, f.replayOrigin, nil
+}
+
+func (f *fakePromptAdmissionSessionManager) PromptAdmissionStatus(
+	_ context.Context,
+	workspaceID, sessionID, idempotencyKey string,
+) (session.PromptAdmissionStatus, error) {
+	f.statusArgs = [3]string{workspaceID, sessionID, idempotencyKey}
+	return f.status, nil
 }
 
 type fakeSessionArchiveCall struct {

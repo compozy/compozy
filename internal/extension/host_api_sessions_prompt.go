@@ -85,10 +85,24 @@ func validateHostAPIPrompt(params hostAPISessionPromptParams) error {
 
 var errHostAPIInvocationNotFound = errors.New("extension: active tool invocation not found")
 
-type hostAPIPromptOriginManager interface {
+// ErrPromptAdmissionStatusUnsupported indicates that the session manager cannot read prompt receipts.
+var ErrPromptAdmissionStatusUnsupported = errors.New("extension: session manager does not support prompt status")
+
+// HostAPIPromptOriginManager builds or recovers the origin of an invocation's prompt.
+type HostAPIPromptOriginManager interface {
 	SessionMessageOrigin(context.Context, session.MessageOriginRequest) (*acp.PromptOriginMeta, error)
 	PromptAdmissionReplayOrigin(context.Context, string, string, string, string) (bool, *acp.PromptOriginMeta, error)
 }
+
+// HostAPIPromptAdmissionStatusManager reads a prompt's durable admission status.
+type HostAPIPromptAdmissionStatusManager interface {
+	PromptAdmissionStatus(context.Context, string, string, string) (session.PromptAdmissionStatus, error)
+}
+
+var (
+	_ HostAPIPromptOriginManager          = (*session.Manager)(nil)
+	_ HostAPIPromptAdmissionStatusManager = (*session.Manager)(nil)
+)
 
 func (h *HostAPIHandler) hostAPIPromptOrigin(
 	ctx context.Context, target *session.Info, params hostAPISessionPromptParams,
@@ -106,7 +120,7 @@ func (h *HostAPIHandler) hostAPIPromptOrigin(
 	if invocation.sessionID == "" {
 		return &acp.PromptOriginMeta{Kind: acp.PromptOriginKindOperator}, nil
 	}
-	manager, ok := h.sessions.(hostAPIPromptOriginManager)
+	manager, ok := h.sessions.(HostAPIPromptOriginManager)
 	if !ok {
 		return nil, errors.New("extension: session manager does not support prompt origins")
 	}
@@ -165,13 +179,14 @@ func (h *HostAPIHandler) handleSessionsPromptStatus(ctx context.Context, raw jso
 	if err := requireHostAPIPromptProfile(ctx, info); err != nil {
 		return nil, err
 	}
-	manager, ok := h.sessions.(interface {
-		PromptAdmissionStatus(context.Context, string, string, string) (session.PromptAdmissionStatus, error)
-	})
+	manager, ok := h.sessions.(HostAPIPromptAdmissionStatusManager)
 	if !ok {
-		return nil, unavailableRPCError(errors.New("extension: session manager does not support prompt status"))
+		return nil, unavailableRPCError(ErrPromptAdmissionStatusUnsupported)
 	}
 	result, err := manager.PromptAdmissionStatus(ctx, info.WorkspaceID, info.ID, key)
+	if errors.Is(err, ErrPromptAdmissionStatusUnsupported) {
+		return nil, unavailableRPCError(err)
+	}
 	if err != nil {
 		return nil, err
 	}
