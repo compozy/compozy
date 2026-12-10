@@ -87,6 +87,9 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SessionDerivationPayload", []string{"replace_source"}},
 	{"#/components/schemas/SessionPayload", []string{"replaced_by_session_id", "supports_source_replacement"}},
 	{"#/components/schemas/WorkspaceDetailPayload", []string{"profile_providers", "profile_providers_unavailable"}},
+	// General settings gain the optional session voice dictation block; omitted keeps the current value.
+	{"#/paths/~1api~1settings~1general", []string{"voice"}},
+	{"#/components/schemas/SettingsGeneralConfigPayload", []string{"voice"}},
 	// Session catalog stream notifications carry the permission request they announce.
 	{"#/paths/~1api~1sessions~1catalog-stream", []string{"action", "kind", "resource"}},
 	// #2141: the attention bell can carry the repair target of an ended MCP OAuth grant.

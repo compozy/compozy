@@ -107,6 +107,16 @@ const envelope = {
     permissions: { mode: "approve-all" as const },
     redact: { enabled: true },
     desktop: { editor_command: "" } as { editor_command: string } | undefined,
+    voice: undefined as
+      | {
+          endpoint: string;
+          model: string;
+          language: string;
+          timeout: string;
+          max_bytes: number;
+          live?: boolean;
+        }
+      | undefined,
     session_timeout: "0s",
     idle_release_after: "30m0s" as string | undefined,
     timezone: "" as string | undefined,
@@ -655,6 +665,43 @@ describe("GeneralSettingsPage", () => {
     expect(screen.getByTestId("settings-page-general-editor-command")).not.toHaveTextContent(
       "http.port must be positive"
     );
+  });
+
+  // Invariant: the Voice dictation group edits `voice` in the page draft, starting from the
+  // [session.voice] defaults when the daemon omits the block, and keeps auto-detect as the default
+  // language so multilingual operators are not forced into one.
+  it("Should edit the dictation endpoint and language from the defaults", () => {
+    let nextDraft: Envelope["config"] = envelope.config;
+    pageState.setDraft.mockImplementation((update: SetStateAction<Envelope["config"] | null>) => {
+      const updated = typeof update === "function" ? update(nextDraft) : update;
+      if (updated !== null) nextDraft = updated;
+    });
+    render(<GeneralSettingsPage />);
+
+    const endpoint = screen.getByTestId("settings-page-general-voice-endpoint-input");
+    expect(endpoint).toHaveValue("");
+    const language = screen.getByRole("combobox", { name: "Dictation language" });
+    expect(language).toHaveValue("");
+    expect(
+      within(language).getByRole("option", { name: "Detect automatically" })
+    ).toBeInTheDocument();
+
+    fireEvent.change(endpoint, {
+      target: { value: "http://127.0.0.1:8178/v1/audio/transcriptions" },
+    });
+    fireEvent.change(language, { target: { value: "pt" } });
+    expect(nextDraft.voice).toEqual({
+      endpoint: "http://127.0.0.1:8178/v1/audio/transcriptions",
+      model: "whisper-1",
+      language: "pt",
+      timeout: "2m0s",
+      max_bytes: 26_214_400,
+      live: true,
+    });
+    expect(nextDraft.permissions).toEqual(envelope.config.permissions);
+
+    fireEvent.click(screen.getByRole("switch", { name: "Show text while you speak" }));
+    expect(nextDraft.voice?.live).toBe(false);
   });
 
   it("renders the queue follow-up value and locks the control while saving", () => {

@@ -5557,6 +5557,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/voice": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Report whether composer dictation is configured */
+    get: operations["getVoiceStatus"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/voice/transcriptions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Transcribe one recording through the configured speech-to-text endpoint */
+    post: operations["transcribeVoice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/webhooks/global/{endpoint}": {
     parameters: {
       query?: never;
@@ -19905,6 +19939,7 @@ export interface components {
       session_timeout: string;
       terminal: components["schemas"]["SettingsTerminalPayload"];
       timezone?: string | null;
+      voice?: components["schemas"]["SettingsVoicePayload"] | null;
     };
     SettingsGeneralResponse: {
       actions: components["schemas"]["SettingsGeneralActionsPayload"];
@@ -21142,6 +21177,15 @@ export interface components {
         | "unsupported"
         | "failed"
         | "canceled";
+    };
+    SettingsVoicePayload: {
+      endpoint: string;
+      language: string;
+      live?: boolean | null;
+      /** Format: int64 */
+      max_bytes: number;
+      model: string;
+      timeout: string;
     };
     /**
      * @deprecated
@@ -23423,6 +23467,15 @@ export interface components {
       panel?: components["schemas"]["Panel"];
       sections?: components["schemas"]["Section"][];
       view: string;
+    };
+    VoiceStatusResponse: {
+      enabled: boolean;
+      live: boolean;
+      /** Format: int64 */
+      max_bytes: number;
+    };
+    VoiceTranscriptionResponse: {
+      text: string;
     };
     WebhookDeliveryPayload: {
       matched: number;
@@ -54680,6 +54733,108 @@ export interface operations {
       };
       /** @description Vault service unavailable */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getVoiceStatus: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Dictation availability */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VoiceStatusResponse"];
+        };
+      };
+    };
+  };
+  transcribeVoice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Multipart upload with one required binary file field */
+    requestBody: {
+      content: {
+        "multipart/form-data": {
+          /** Format: binary */
+          file: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Recognized text */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VoiceTranscriptionResponse"];
+        };
+      };
+      /** @description Invalid or empty recording upload */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Recording exceeds session.voice.max_bytes */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Speech-to-text endpoint failed */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Dictation is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Speech-to-text endpoint timed out */
+      504: {
         headers: {
           [name: string]: unknown;
         };

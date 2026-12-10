@@ -833,6 +833,8 @@ import type {
   GetVaultSecretMetadataData,
   GetVaultSecretMetadataErrors,
   GetVaultSecretMetadataResponses,
+  GetVoiceStatusData,
+  GetVoiceStatusResponses,
   GetWindowManagerMigrationData,
   GetWindowManagerMigrationErrors,
   GetWindowManagerMigrationResponses,
@@ -1718,6 +1720,9 @@ import type {
   TerminateSessionProcessesData,
   TerminateSessionProcessesErrors,
   TerminateSessionProcessesResponses,
+  TranscribeVoiceData,
+  TranscribeVoiceErrors,
+  TranscribeVoiceResponses,
   TriggerAutomationJobData,
   TriggerAutomationJobErrors,
   TriggerAutomationJobResponses,
@@ -10384,6 +10389,47 @@ export class sessions extends HeyApiClient {
       responseStyle: "data",
       url: "/api/sessions/{session_id}/transcript/search",
       ...options,
+    });
+  }
+
+  /**
+   * Report whether composer dictation is configured
+   */
+  public getVoiceStatus<ThrowOnError extends boolean = true>(
+    options?: Options<GetVoiceStatusData, ThrowOnError>
+  ): RequestResult<GetVoiceStatusResponses, unknown, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetVoiceStatusResponses,
+      unknown,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/voice",
+      ...options,
+    });
+  }
+
+  /**
+   * Transcribe one recording through the configured speech-to-text endpoint
+   */
+  public transcribeVoice<ThrowOnError extends boolean = true>(
+    options: Options<TranscribeVoiceData, ThrowOnError>
+  ): RequestResult<TranscribeVoiceResponses, TranscribeVoiceErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      TranscribeVoiceResponses,
+      TranscribeVoiceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      ...formDataBodySerializer,
+      responseStyle: "data",
+      url: "/api/voice/transcriptions",
+      ...options,
+      headers: {
+        "Content-Type": null,
+        ...options.headers,
+      },
     });
   }
 

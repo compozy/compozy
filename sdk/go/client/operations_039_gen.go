@@ -360,6 +360,16 @@ func (c *Client) TerminateSessionProcesses(ctx context.Context, params Terminate
 	return &out, nil
 }
 
+// TranscribeVoice Transcribe one recording through the configured speech-to-text endpoint
+func (c *Client) TranscribeVoice(ctx context.Context, body *UploadFile) (*VoiceTranscriptionResponse, error) {
+	path := "/api/voice/transcriptions"
+	var out VoiceTranscriptionResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "multipart/form-data", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // TriggerAutomationJobParams carries the path, query, and header parameters.
 type TriggerAutomationJobParams struct {
 	ID      string  `url:"id"`
@@ -423,23 +433,4 @@ type UnarchiveSessionParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	SessionID   string  `url:"session_id"`
 	Profile     *string `url:"profile"`
-}
-
-// UnarchiveSession Restore an archived session
-func (c *Client) UnarchiveSession(ctx context.Context, params UnarchiveSessionParams) (*SessionResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/unarchive"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

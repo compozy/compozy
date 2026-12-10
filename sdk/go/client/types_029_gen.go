@@ -57,6 +57,16 @@ type SettingsUpdateWaitingState string
 // SettingsUserScopeKind is a daemon API value.
 type SettingsUserScopeKind string
 
+// SettingsVoicePayload is a daemon API value.
+type SettingsVoicePayload struct {
+	Endpoint string `json:"endpoint"`
+	Model    string `json:"model"`
+	Language string `json:"language"`
+	Timeout  string `json:"timeout"`
+	MaxBytes int64  `json:"max_bytes"`
+	Live     *bool  `json:"live,omitempty"`
+}
+
 // SettingsWindowBindingAction is a daemon API value.
 type SettingsWindowBindingAction string
 
@@ -437,13 +447,4 @@ type SpawnPermissionRequestPayload struct {
 	Skills         []string `json:"skills,omitzero"`
 	MCPServers     []string `json:"mcp_servers,omitzero"`
 	WorkspacePaths []string `json:"workspace_paths,omitzero"`
-}
-
-// SpawnPromptPayload is a daemon API value.
-type SpawnPromptPayload struct {
-	MessageID       string `json:"message_id"`
-	Status          string `json:"status"`
-	ReplyWatchID    string `json:"reply_watch_id,omitempty"`
-	ReplyWatchState string `json:"reply_watch_state,omitempty"`
-	Error           string `json:"error,omitempty"`
 }

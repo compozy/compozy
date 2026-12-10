@@ -24,6 +24,7 @@ import (
 	"github.com/jonboulle/clockwork"
 
 	"github.com/compozy/compozy/internal/agentidentity"
+	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
@@ -231,4 +232,66 @@ func serveProbeTunnel(
 	}
 	t.Cleanup(server.Close)
 	return server
+}
+
+func TestTunnelPatientTransport(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should outwait the longest transcription the remote daemon accepts", func(t *testing.T) {
+		t.Parallel()
+		if patientHeaderTimeout <= config.MaxSessionVoiceTimeout {
+			t.Fatalf(
+				"patientHeaderTimeout = %s, want more than %s",
+				patientHeaderTimeout,
+				config.MaxSessionVoiceTimeout,
+			)
+		}
+	})
+
+	t.Run("Should wait longer only for routes that answer after slow work", func(t *testing.T) {
+		t.Parallel()
+		released := make(chan struct{})
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			// The reply waits like a transcription: no headers until the work is done.
+			select {
+			case <-released:
+			case <-time.After(300 * time.Millisecond):
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		t.Cleanup(func() {
+			close(released)
+			server.Close()
+		})
+		dialer := &net.Dialer{}
+		dial := func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, network, server.Listener.Addr().String())
+		}
+		transport, patient := tunnelTransports(dial, 50*time.Millisecond, 5*time.Second)
+		link := &tunnel{transport: transport, patient: patient}
+		t.Cleanup(func() {
+			transport.CloseIdleConnections()
+			patient.CloseIdleConnections()
+		})
+
+		roundTrip := func(method, path string) (*http.Response, error) {
+			request, err := http.NewRequestWithContext(t.Context(), method, server.URL+path, http.NoBody)
+			if err != nil {
+				t.Fatalf("NewRequest() error = %v", err)
+			}
+			return link.transportFor(request).RoundTrip(request)
+		}
+		response, err := roundTrip(http.MethodPost, voiceTranscriptionPath)
+		if err != nil {
+			t.Fatalf("transcription round trip error = %v, want the patient transport to wait", err)
+		}
+		if err := response.Body.Close(); err != nil {
+			t.Fatalf("close transcription response: %v", err)
+		}
+		if response, err := roundTrip(http.MethodGet, "/api/voice"); err == nil {
+			// Closing only frees the unexpected response; the failure is already reported.
+			_ = response.Body.Close()
+			t.Fatal("status round trip succeeded, want the usual header timeout to apply")
+		}
+	})
 }

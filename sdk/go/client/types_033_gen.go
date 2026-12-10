@@ -7,6 +7,40 @@ import (
 	"time"
 )
 
+// UpdateSettingsMarketplaceRequest is a daemon API value.
+type UpdateSettingsMarketplaceRequest struct {
+	Config           SettingsMarketplaceCatalogPayload `json:"config"`
+	ExpectedRevision string                            `json:"expected_revision,omitempty"`
+}
+
+// UpdateSettingsObservabilityRequest is a daemon API value.
+type UpdateSettingsObservabilityRequest struct {
+	Config           SettingsObservabilityConfigPayload `json:"config"`
+	ExpectedRevision string                             `json:"expected_revision,omitempty"`
+}
+
+// UpdateSettingsPersonaRequest is a daemon API value.
+type UpdateSettingsPersonaRequest struct {
+	Config           SettingsDefaultsPayload `json:"config"`
+	ExpectedRevision string                  `json:"expected_revision,omitempty"`
+}
+
+// UpdateSettingsRolesRequest is a daemon API value.
+type UpdateSettingsRolesRequest struct {
+	Config           SettingsRolesConfigPayload `json:"config"`
+	ExpectedRevision string                     `json:"expected_revision,omitempty"`
+}
+
+// UpdateSettingsShellRequest is a daemon API value.
+type UpdateSettingsShellRequest struct {
+	Config           SettingsShellPayload `json:"config"`
+	ExpectedRevision string               `json:"expected_revision,omitempty"`
+}
+
+// UpdateSettingsSkillsRequest is a daemon API value.
+// UpdateSettingsSkillsRequest preserves its custom JSON wire representation.
+type UpdateSettingsSkillsRequest = json.RawMessage
+
 // UpdateSettingsWindowManagerRequest is a daemon API value.
 type UpdateSettingsWindowManagerRequest struct {
 	PreserveShortcuts bool                                `json:"preserve_shortcuts,omitzero"`
@@ -160,6 +194,18 @@ type ViewPayload struct {
 
 // Visibility is a daemon API value.
 type Visibility string
+
+// VoiceStatusResponse is a daemon API value.
+type VoiceStatusResponse struct {
+	Enabled  bool  `json:"enabled"`
+	MaxBytes int64 `json:"max_bytes"`
+	Live     bool  `json:"live"`
+}
+
+// VoiceTranscriptionResponse is a daemon API value.
+type VoiceTranscriptionResponse struct {
+	Text string `json:"text"`
+}
 
 // WaitExpiry is a daemon API value.
 type WaitExpiry struct {
@@ -398,50 +444,4 @@ type WindowManagerSnapshot struct {
 	ClosedEntryCount int                            `json:"closed_entry_count"`
 	Overrides        WorkspaceConfig                `json:"overrides"`
 	UpdatedAt        time.Time                      `json:"updated_at"`
-}
-
-// WindowManagerTab is a daemon API value.
-type WindowManagerTab struct {
-	ID     TabID                   `json:"id"`
-	Pinned bool                    `json:"pinned"`
-	Root   WindowManagerLayoutNode `json:"root"`
-}
-
-// WindowManagerWindow is a daemon API value.
-type WindowManagerWindow struct {
-	ID          WindowID      `json:"id"`
-	App         string        `json:"app"`
-	InstanceKey *string       `json:"instance_key,omitzero"`
-	Route       RouteIntent   `json:"route"`
-	NavStack    []RouteIntent `json:"nav_stack"`
-	DesktopID   DesktopID     `json:"desktop_id"`
-	TabID       TabID         `json:"tab_id"`
-}
-
-// WindowmanagerClientID is a daemon API value.
-type WindowmanagerClientID string
-
-// WindowmanagerNodeID is a daemon API value.
-type WindowmanagerNodeID string
-
-// WindowmanagerWorkspaceID is a daemon API value.
-type WindowmanagerWorkspaceID string
-
-// WorkCandidate is a daemon API value.
-type WorkCandidate struct {
-	Repository     string `json:"repository"`
-	HeadRepository string `json:"head_repository,omitempty"`
-	Branch         string `json:"branch"`
-	PRNumber       int    `json:"pr_number,omitempty"`
-	Title          string `json:"title,omitempty"`
-	URL            string `json:"url,omitempty"`
-	State          string `json:"state,omitempty"`
-}
-
-// WorkCandidates is a daemon API value.
-type WorkCandidates struct {
-	Items               []WorkCandidate `json:"items"`
-	HasMore             bool            `json:"has_more"`
-	SupportsPRDiscovery bool            `json:"supports_pr_discovery"`
-	Repository          string          `json:"repository,omitempty"`
 }

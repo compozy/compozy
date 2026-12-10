@@ -133,6 +133,10 @@ func generalSettingsFromPayload(
 	if err != nil {
 		return settingspkg.GeneralSettings{}, err
 	}
+	value.Voice, err = voiceSettingsFromPayload(payload.Voice)
+	if err != nil {
+		return settingspkg.GeneralSettings{}, err
+	}
 	if payload.Timezone != nil {
 		timezone := strings.TrimSpace(*payload.Timezone)
 		if err := compozyconfig.ValidateTimezone("defaults.timezone", timezone); err != nil {

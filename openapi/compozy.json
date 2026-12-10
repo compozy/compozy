@@ -39564,6 +39564,19 @@
           "timezone": {
             "nullable": true,
             "type": "string"
+          },
+          "voice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettingsVoicePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           }
         },
         "required": [
@@ -43479,6 +43492,38 @@
           "release_url",
           "restored_version",
           "status"
+        ],
+        "type": "object"
+      },
+      "SettingsVoicePayload": {
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "live": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "max_bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "timeout": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint",
+          "language",
+          "max_bytes",
+          "model",
+          "timeout"
         ],
         "type": "object"
       },
@@ -50388,6 +50433,37 @@
         },
         "required": [
           "view"
+        ],
+        "type": "object"
+      },
+      "VoiceStatusResponse": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "max_bytes": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "live",
+          "max_bytes"
+        ],
+        "type": "object"
+      },
+      "VoiceTranscriptionResponse": {
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
         ],
         "type": "object"
       },
@@ -97976,6 +98052,137 @@
         "x-compozy-transports": [
           "http",
           "uds"
+        ]
+      }
+    },
+    "/api/voice": {
+      "get": {
+        "operationId": "getVoiceStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceStatusResponse"
+                }
+              }
+            },
+            "description": "Dictation availability"
+          }
+        },
+        "summary": "Report whether composer dictation is configured",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http"
+        ]
+      }
+    },
+    "/api/voice/transcriptions": {
+      "post": {
+        "operationId": "transcribeVoice",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "Multipart upload with one required binary file field",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceTranscriptionResponse"
+                }
+              }
+            },
+            "description": "Recognized text"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid or empty recording upload"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Recording exceeds session.voice.max_bytes"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Speech-to-text endpoint failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Dictation is not configured"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Speech-to-text endpoint timed out"
+          }
+        },
+        "summary": "Transcribe one recording through the configured speech-to-text endpoint",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http"
         ]
       }
     },

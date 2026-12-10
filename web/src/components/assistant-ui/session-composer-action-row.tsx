@@ -14,6 +14,7 @@ import {
 
 import { SessionAttachButton } from "./session-attach-button";
 import { SessionComposerSendButton } from "./session-composer-send-button";
+import { SessionVoiceButton } from "./session-voice-button";
 import type { SessionComposerEnterHint } from "./hooks/use-session-composer-controller";
 
 interface SessionComposerActionRowProps {
@@ -162,6 +163,8 @@ export function SessionComposerActionRow({
   const canPrompt = actionState.prompt === "enabled";
   const busyControls = actionState.controls.kind === "busy" ? actionState.controls : null;
   const attachControl = canPrompt && attachments ? <SessionAttachButton /> : null;
+  // Dictation writes into the draft, so it follows the same gate as typing.
+  const voiceControl = canPrompt ? <SessionVoiceButton /> : null;
 
   // Every control is 28 px tall (`tool-icon` squares, `tool` pills, the send disc).
   // Controls inside a group sit 4 px apart; the tool and action groups 8 px apart.
@@ -174,7 +177,8 @@ export function SessionComposerActionRow({
       subagentControl ||
       monitorControl ||
       processControl ||
-      attachControl ? (
+      attachControl ||
+      voiceControl ? (
         <div className="flex min-w-0 flex-wrap items-center gap-1">
           {runtimeControl}
           {environmentControl}
@@ -183,6 +187,7 @@ export function SessionComposerActionRow({
           {monitorControl}
           {processControl}
           {attachControl}
+          {voiceControl}
           {mcpControl}
         </div>
       ) : null}

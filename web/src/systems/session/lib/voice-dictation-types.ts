@@ -1,0 +1,84 @@
+import type { ComputerId } from "@/lib/computer-scope";
+
+export type VoiceDictationPhase =
+  | "idle"
+  | "requesting"
+  | "recording"
+  | "paused"
+  | "transcribing"
+  /** Recording ended but some parts could not be transcribed; their audio is kept. */
+  | "failed";
+
+export interface VoiceDictationOptions {
+  computerId?: ComputerId;
+  maxBytes: number;
+  /** Report the text so far through `onPartial` while recording. */
+  live?: boolean;
+  onText: (text: string) => void;
+  onPartial?: (text: string) => void;
+  onError: (message: string) => void;
+  /** Non-error state changes worth telling the operator about. */
+  onNotice?: (message: string) => void;
+  /** Some parts failed; their audio is kept and the dictation waits in the `failed` phase. */
+  onUntranscribed?: (message: string) => void;
+}
+
+export interface VoiceDictation {
+  phase: VoiceDictationPhase;
+  /** Milliseconds recorded before the current segment; pauses do not count. */
+  recordedMs: number;
+  /** `Date.now()` when the current recording segment began; null unless recording. */
+  segmentStartedAt: number | null;
+  /**
+   * True once the recording reached `MAX_RECORDING_MS`. Everything recorded is transcribed and the
+   * dictation waits, paused, to be finished or discarded; it is never finished on its own.
+   */
+  atLimit: boolean;
+  /** Parts still untranscribed in the `failed` phase. */
+  failedParts: number;
+  /** The live microphone stream while recording, for the level meter; null otherwise. */
+  stream: MediaStream | null;
+  start: () => void;
+  stop: () => void;
+  pause: () => void;
+  resume: () => void;
+  /** Discards the recording; it stays recoverable through `undoCancel` for `DISCARD_UNDO_MS`. */
+  cancel: () => void;
+  /** Brings back the last discarded recording; false once it is gone. */
+  undoCancel: () => boolean;
+  /** In the `failed` phase, sends the untranscribed parts again. */
+  retry: () => void;
+  /** In the `failed` phase, keeps the text transcribed so far and drops the failed parts. */
+  keepTranscribed: () => void;
+}
+
+/** One standalone recording inside the dictation; see `voice-dictation-parts`. */
+export interface Part {
+  recorder: MediaRecorder;
+  chunks: Blob[];
+  bytes: number;
+  /** Recorded time when the part began. */
+  startedAtMs: number;
+  /** Position of this part's text in the dictation. */
+  index: number;
+  /** The level showed speech during this part. */
+  voiced: boolean;
+  /** The level probe returned anything but flat silence; a dead probe must not drop parts. */
+  heard: boolean;
+  /** Set when the part is close to the upload ceiling; the next level check cuts it. */
+  cutNow: boolean;
+  /** True once a newer part took over while the operator kept recording. */
+  replaced: boolean;
+  /** Recorded time when a newer part took over. */
+  endedAtMs: number;
+}
+
+export interface PendingDiscard {
+  /** The recorder kept paused for Undo; null when the discard came after recording ended. */
+  recorder: MediaRecorder | null;
+  timer: number;
+  /** Returns the recording to the operator; false when there is nothing left to restore. */
+  restore: () => boolean;
+  /** Drops the recording for good. */
+  finalize: () => void;
+}

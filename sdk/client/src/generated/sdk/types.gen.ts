@@ -10782,6 +10782,7 @@ export type SettingsGeneralConfigPayload = {
   session_timeout: string;
   terminal: SettingsTerminalPayload;
   timezone?: string | null;
+  voice?: SettingsVoicePayload | null;
 };
 
 export type SettingsGeneralResponse = {
@@ -12005,6 +12006,15 @@ export type SettingsUpdateRuntimePayload = {
     | "unsupported"
     | "failed"
     | "canceled";
+};
+
+export type SettingsVoicePayload = {
+  endpoint: string;
+  language: string;
+  live?: boolean | null;
+  max_bytes: number;
+  model: string;
+  timeout: string;
 };
 
 /**
@@ -14295,6 +14305,16 @@ export type ViewPayload = {
   panel?: Panel;
   sections?: Array<Section>;
   view: string;
+};
+
+export type VoiceStatusResponse = {
+  enabled: boolean;
+  live: boolean;
+  max_bytes: number;
+};
+
+export type VoiceTranscriptionResponse = {
+  text: string;
 };
 
 export type WebhookDeliveryPayload = {
@@ -36613,6 +36633,72 @@ export type GetVaultSecretMetadataResponses = {
 
 export type GetVaultSecretMetadataResponse =
   GetVaultSecretMetadataResponses[keyof GetVaultSecretMetadataResponses];
+
+export type GetVoiceStatusData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/voice";
+};
+
+export type GetVoiceStatusResponses = {
+  /**
+   * Dictation availability
+   */
+  200: VoiceStatusResponse;
+};
+
+export type GetVoiceStatusResponse = GetVoiceStatusResponses[keyof GetVoiceStatusResponses];
+
+export type TranscribeVoiceData = {
+  /**
+   * Multipart upload with one required binary file field
+   */
+  body: {
+    file: Blob | File;
+  };
+  path?: never;
+  query?: never;
+  url: "/api/voice/transcriptions";
+};
+
+export type TranscribeVoiceErrors = {
+  /**
+   * Invalid or empty recording upload
+   */
+  400: ErrorPayload;
+  /**
+   * Recording exceeds session.voice.max_bytes
+   */
+  413: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Speech-to-text endpoint failed
+   */
+  502: ErrorPayload;
+  /**
+   * Dictation is not configured
+   */
+  503: ErrorPayload;
+  /**
+   * Speech-to-text endpoint timed out
+   */
+  504: ErrorPayload;
+};
+
+export type TranscribeVoiceError = TranscribeVoiceErrors[keyof TranscribeVoiceErrors];
+
+export type TranscribeVoiceResponses = {
+  /**
+   * Recognized text
+   */
+  200: VoiceTranscriptionResponse;
+};
+
+export type TranscribeVoiceResponse = TranscribeVoiceResponses[keyof TranscribeVoiceResponses];
 
 export type DeliverGlobalWebhookData = {
   /**

@@ -16,16 +16,21 @@ export interface UserFeedback {
    * operation is worse than no button at all.
    */
   action?: UserFeedbackAction;
+  /** How long the toast stays, for a recovery that expires (Undo); the toaster default otherwise. */
+  durationMs?: number;
 }
 
 /** Delivers operation feedback independently of the component that started it. */
-export function notifyUser({ message, tone, action }: UserFeedback): void {
+export function notifyUser({ message, tone, action, durationMs }: UserFeedback): void {
   // A toast without a recovery is called exactly as it always was — handing
   // sonner an explicit `undefined` would be a second, noisier way to say the
   // same thing.
-  if (action === undefined) {
+  if (action === undefined && durationMs === undefined) {
     toast[tone](message);
     return;
   }
-  toast[tone](message, { action });
+  toast[tone](message, {
+    ...(action === undefined ? {} : { action }),
+    ...(durationMs === undefined ? {} : { duration: durationMs }),
+  });
 }

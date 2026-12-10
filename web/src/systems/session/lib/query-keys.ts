@@ -62,6 +62,8 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
       [...all, "catalog-stream-status", streamUrl] as const,
     /** Processes left running by stopped, archived, or unknown sessions — operator scope. */
     processesLeftRunning: () => [...all, "processes-left-running"] as const,
+    /** Whether composer dictation is configured on this computer's daemon. */
+    voiceStatus: () => [...all, "voice-status"] as const,
     /** Archived-history cleanup (#1717): one profile's run, and the dry runs the dialog previews. */
     historyCleanup,
     historyCleanupRun: (profile: string) => [...historyCleanup(), "run", profile.trim()] as const,

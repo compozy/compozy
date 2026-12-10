@@ -163,7 +163,8 @@ var (
 		toolSurfaceToolsArtifactsMaxCountPath:                      ConfigValueInt,
 		toolSurfaceToolsClarifyTimeoutPath:                         ConfigValueDuration,
 	}, roleMutableConfigKinds, automationToolPathKinds(), loopAndGoalToolPathKinds(),
-		worktreeToolSurfaceMutableConfigKinds(), sessionAttachmentsToolPathKinds())
+		worktreeToolSurfaceMutableConfigKinds(), sessionAttachmentsToolPathKinds(),
+		sessionVoiceToolPathKinds())
 )
 
 // RedactedConfigMap converts config to the same redacted map shape used by operator-facing CLI output.

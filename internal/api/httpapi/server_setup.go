@@ -9,7 +9,6 @@ import (
 
 	"time"
 
-	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/ginutil"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 
@@ -106,9 +105,9 @@ func (s *Server) ensureEngine() {
 	s.engine.Use(requestLoggingMiddleware(s.logger))
 	s.engine.Use(s.appTokenAuthMiddleware())
 	s.engine.Use(corsMiddleware(s.host))
-	s.engine.Use(requestBodyLimitMiddlewareWithUploadLimit(
+	s.engine.Use(requestBodyLimitMiddlewareWithUploadLimits(
 		maxAPIRequestBodyBytes,
-		core.SessionAttachmentRequestBodyLimit(s.config.Session.Attachments.MaxFileBytes),
+		uploadRouteBodyLimits(s.config.Session),
 	))
 	s.engine.Use(errorMiddleware())
 }

@@ -60,6 +60,7 @@ func diffGeneralSettings(cfg *compozyconfig.Config, desired GeneralSettings) []s
 	if desired.Timezone != nil && cfg.Defaults.Timezone != *desired.Timezone {
 		changed = append(changed, sectionsDefaultsKey+"."+sectionsTimezoneKey)
 	}
+	changed = append(changed, diffVoiceSettings(cfg.Session.Voice, desired.Voice)...)
 	return changed
 }
 
@@ -123,6 +124,11 @@ func applyGeneralSettings(editor *compozyconfig.OverlayEditor, settings GeneralS
 	if settings.Timezone != nil {
 		timezonePath := []string{sectionsDefaultsKey, sectionsTimezoneKey}
 		if err := setOrDeleteValue(editor, timezonePath, *settings.Timezone); err != nil {
+			return err
+		}
+	}
+	if settings.Voice != nil {
+		if err := applyVoiceSettings(editor, *settings.Voice); err != nil {
 			return err
 		}
 	}
