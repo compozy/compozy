@@ -186,7 +186,7 @@ export function FindingsPanel({
 
           {visible.length > primaryCount ? (
             <Disclosure
-              label={`Show ${visible.length - primaryCount} more findings`}
+              label={`Show ${visible.length - primaryCount} more ${visible.length - primaryCount === 1 ? "finding" : "findings"}`}
               size="sm"
               variant="inline"
             >
