@@ -198,7 +198,7 @@ export function useDesktopChrome(
   );
 
   useEffect(() => {
-    if (activeWorkspaceId === null) {
+    if (activeWorkspaceId === null || client.clientId === "") {
       manager.unbind();
       return undefined;
     }

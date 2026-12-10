@@ -20,12 +20,13 @@ const (
 const panelHistoryFilter = "history"
 
 type swarmPanelView struct {
-	mu      sync.Mutex
-	scope   call
-	input   panelReadInput
-	tree    contracts.Panel
-	updates sdk.PanelSession
-	hidden  bool
+	mu         sync.Mutex
+	scope      call
+	input      panelReadInput
+	tree       contracts.Panel
+	updates    sdk.PanelSession
+	hidden     bool
+	needsReset bool
 }
 
 func (p *provider) panelHandlers() sdk.PanelHandlers {
@@ -83,7 +84,8 @@ func (p *provider) panelEvent(ctx context.Context, event sdk.PanelEvent) error {
 	case panelEventRange, "search", panelEventFocus:
 		return view.feedEvent(ctx, event)
 	case "resync":
-		return event.Updates.Reset(view.tree)
+		view.needsReset = true
+		return view.update(ctx, view.input, event.Updates)
 	case "visibility":
 		if len(event.Args) == 1 {
 			visible, ok := event.Args[0].(bool)
@@ -94,9 +96,13 @@ func (p *provider) panelEvent(ctx context.Context, event sdk.PanelEvent) error {
 			if tab, ok := event.Args[0].(string); ok {
 				input := view.input
 				input.Tab = tab
-				if tab == messagesTab && tab != view.input.Tab {
-					input.messages = panelMessageQuery{}
-					return view.updateInput(ctx, input, event.Updates)
+				if tab != view.input.Tab {
+					if tab == messagesTab {
+						input.messages = panelMessageQuery{}
+					}
+					if tab == messagesTab || panelTabWasReduced(view.tree, tab) {
+						return view.updateInput(ctx, input, event.Updates)
+					}
 				}
 				view.input = input
 			}
@@ -142,18 +148,40 @@ func (v *swarmPanelView) update(ctx context.Context, input panelReadInput, updat
 }
 
 func (v *swarmPanelView) patchTree(next contracts.Panel, updates sdk.PanelSession) error {
+	if v.needsReset {
+		return v.resetTree(next, updates)
+	}
 	ops, err := panel.Diff(v.tree, next)
 	if err != nil || len(ops) == 0 {
 		return err
 	}
+	fits, err := panelFitsBudget(ops, panelFrameBudget)
+	if err != nil {
+		return err
+	}
+	if !fits {
+		return v.resetTree(next, updates)
+	}
 	if err := updates.Patch(ops...); err != nil {
+		v.needsReset = true
 		return err
 	}
 	v.tree = next
 	return nil
 }
 
+func (v *swarmPanelView) resetTree(next contracts.Panel, updates sdk.PanelSession) error {
+	if err := updates.Reset(next); err != nil {
+		v.needsReset = true
+		return err
+	}
+	v.tree = next
+	v.needsReset = false
+	return nil
+}
+
 func (p *provider) refreshPanelViews(ctx context.Context, workspace string) {
+	refresh := newPanelRefresh()
 	p.panelViews.Range(func(_, value any) bool {
 		view, ok := value.(*swarmPanelView)
 		if !ok {
@@ -166,8 +194,12 @@ func (p *provider) refreshPanelViews(ctx context.Context, workspace string) {
 		view.mu.Lock()
 		defer view.mu.Unlock()
 		if !view.hidden && ctx.Err() == nil {
-			if err := view.update(ctx, view.input, view.updates); err != nil {
-				slog.DebugContext(ctx, "Could not update Swarm panel", "session_id", view.input.SessionID, "error", err)
+			next, _, err := refresh.render(ctx, view.scope, view.input, panelLiveTreeBudget)
+			if err == nil {
+				err = view.patchTree(next, view.updates)
+			}
+			if err != nil {
+				slog.WarnContext(ctx, "Could not update Swarm panel", "session_id", view.input.SessionID, "error", err)
 			}
 		}
 		return ctx.Err() == nil

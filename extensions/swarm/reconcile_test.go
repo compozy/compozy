@@ -17,6 +17,7 @@ import (
 func TestReconcileSwarm(t *testing.T) {
 	t.Parallel()
 	t.Run("Should latch an operator stop across a resumed turn and finish after lead archive", testReconcileLead)
+	t.Run("Should preserve members when the lead leaves the catalog and finish on confirmed deletion", testMissingLead)
 	t.Run("Should ignore an extension stop and retire externally archived members", testReconcileMember)
 	t.Run("Should recover or expire journal entries and repair orphan annotations", testReconcileJournal)
 	t.Run("Should adopt a matching child with a durable first prompt", testReconcileAdopt)
@@ -92,6 +93,31 @@ func testReconcileLead(t *testing.T) {
 	if !slices.Contains(host.retired, sdk.HostAPIMethodSessionsArchive) {
 		t.Fatalf("member archive request missing: %v", host.retired)
 	}
+}
+
+func testMissingLead(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	setReconcileCatalog(t, host)
+	now := time.Now()
+	requireReconciliation(t, p, c, now)
+	requireReconciliation(t, p, c, now.Add(time.Minute))
+	got, err := readStatus(t.Context(), c.db, id)
+	if err != nil || got.State != statePaused || got.PauseCause != "lead_unavailable" || len(host.retired) != 0 {
+		t.Fatalf("missing lead reconciliation = %+v, %v; lifecycle calls = %v", got, err, host.retired)
+	}
+	if number(t, c.db, "SELECT COUNT(*) FROM members WHERE state = 'live'") < 1 {
+		t.Fatal("the missing lead retired the roster")
+	}
+	frame := sdk.SessionChangedNotification{
+		WorkspaceID: c.workspace, SessionID: "sess-lead", Deleted: true,
+		Annotation: snapshot(id, "sess-lead", roleLead, roleLead, "idle").Annotation,
+	}
+	if err := p.reconcileWorkspace(t.Context(), c.workspace, host, now, &frame); err != nil {
+		t.Fatal(err)
+	}
+	assertReconcileState(t, c.db, id, stateFinished)
 }
 
 func testReconcileMember(t *testing.T) {

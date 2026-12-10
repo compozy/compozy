@@ -1,11 +1,11 @@
 // Suite: window-manager client identity
-// Invariant: one browser tab keeps one client id across reloads and storage
-// failures without sharing the identity through origin-wide local storage.
+// Invariant: two live documents cannot claim the same persisted desktop client ID.
 // Owning layer: unit — the identity helper.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  stableWindowManagerClientId,
+  claimWindowManagerClientId,
+  windowManagerDocumentId,
   WINDOW_MANAGER_CLIENT_ID_MEMORY_KEY,
   WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY,
 } from "../window-manager-client-identity";
@@ -22,16 +22,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("stableWindowManagerClientId", () => {
-  it("Should reuse the tab-scoped id without generating entropy", () => {
-    const randomUUID = vi.fn(() => "generated");
-    vi.stubGlobal("crypto", { randomUUID });
+describe("window manager document identity", () => {
+  it("Should use one fresh ID per document when it cannot claim a stored ID", async () => {
+    vi.stubGlobal("navigator", {});
+    vi.stubGlobal("crypto", { randomUUID: () => "generated" });
     window.localStorage.setItem(WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY, "client:other-tab");
     window.sessionStorage.setItem(WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY, "client:persisted");
 
-    expect(stableWindowManagerClientId()).toBe("client:persisted");
-    expect(stableWindowManagerClientId()).toBe("client:persisted");
-    expect(randomUUID).not.toHaveBeenCalled();
+    expect(await claimWindowManagerClientId()).toBe("web-generated");
+    expect(windowManagerDocumentId()).toBe("web-generated");
+    expect(window.sessionStorage.getItem(WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY)).toBe(
+      "web-generated"
+    );
   });
 
   it("Should keep one fallback id when storage throws", () => {
@@ -42,9 +44,24 @@ describe("stableWindowManagerClientId", () => {
       throw new Error("storage disabled");
     });
 
-    const first = stableWindowManagerClientId();
-    const second = stableWindowManagerClientId();
+    const first = windowManagerDocumentId();
+    const second = windowManagerDocumentId();
     expect(first).toMatch(/^web-/);
     expect(second).toBe(first);
+  });
+
+  it("Should replace a copied ID that another document already holds", async () => {
+    const request = vi.fn().mockImplementation(async (name, _options, callback) => {
+      return callback(name.endsWith(":client:copied") ? null : { name });
+    });
+    vi.stubGlobal("navigator", { locks: { request } });
+    vi.stubGlobal("crypto", { randomUUID: () => "different" });
+    window.sessionStorage.setItem(WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY, "client:copied");
+
+    const identity = await claimWindowManagerClientId();
+    expect(identity).toBe("web-different");
+    expect(window.sessionStorage.getItem(WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY)).toBe(identity);
+    expect(request).toHaveBeenCalledTimes(2);
+    window.dispatchEvent(new Event("pagehide"));
   });
 });

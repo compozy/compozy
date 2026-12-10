@@ -23,6 +23,7 @@ import { useSessionWindowPanels } from "@/systems/os/apps/session/hooks/use-sess
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 
 import {
+  closePanelViewSession,
   extensionAssetUrl,
   listSessionPanels,
   openSessionPanel,
@@ -31,6 +32,7 @@ import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-bl
 import { SUPPORTED_PANEL_BLOCKS } from "../components/blocks/panel-block-registry";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { SessionPanelHost } from "../components/session-panel-host";
+import type { PanelAttachmentSource } from "../hooks/use-panel-connection";
 import { useSessionPanelsHost } from "../hooks/use-session-panels-host";
 import {
   feedItems,
@@ -555,7 +557,11 @@ function quietEventSource(): StreamEventSource {
   };
 }
 
-function renderHost(tree: PanelTree, activeTab: string) {
+function renderHost(
+  tree: PanelTree,
+  activeTab: string,
+  attachment: PanelAttachmentSource = { current: { token: "attach", workspace: "global" } }
+) {
   vi.mocked(openSessionPanel).mockResolvedValue({
     view_session: FIXTURE_VIEW_SESSION,
     stream_token: "stream",
@@ -564,12 +570,12 @@ function renderHost(tree: PanelTree, activeTab: string) {
     first_frame: fullFrame("r1", tree),
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const element = (proof: PanelAttachmentSource) => (
     <UIProvider>
       <QueryClientProvider client={client}>
         <SessionPanelHost
           activeTab={activeTab}
-          attachment={{ current: { token: "attach", workspace: "global" } }}
+          attachment={proof}
           descriptor={FIXTURE_PANEL}
           eventSourceFactory={quietEventSource}
           onClose={() => undefined}
@@ -579,9 +585,38 @@ function renderHost(tree: PanelTree, activeTab: string) {
       </QueryClientProvider>
     </UIProvider>
   );
+  const host = render(element(attachment));
+  return {
+    ...host,
+    replaceAttachment: (proof: PanelAttachmentSource) => host.rerender(element(proof)),
+  };
 }
 
 describe("panel presentation hints [UT-044]", () => {
+  it("Should close with a rotated proof before reopening under the same desktop partition", async () => {
+    const close = vi.mocked(closePanelViewSession);
+    close.mockClear();
+    const open = vi.mocked(openSessionPanel);
+    open.mockClear();
+    let current = { token: "old-proof", workspace: "global" };
+    const readCurrent = () => current;
+    const host = renderHost(hintedTree(false), "people", { current, readCurrent });
+    expect(await screen.findByTestId("panel-list-row-alpha")).toBeInTheDocument();
+
+    current = { token: "new-proof", workspace: "global" };
+    host.replaceAttachment({ current, readCurrent });
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+    expect(close).toHaveBeenCalledWith(FIXTURE_VIEW_SESSION, "new-proof", expect.any(AbortSignal));
+    expect(close.mock.invocationCallOrder[0]).toBeLessThan(open.mock.invocationCallOrder[1]!);
+    expect(open).toHaveBeenLastCalledWith(
+      expect.objectContaining({ workspaceId: "ws-1" }),
+      FIXTURE_PANEL.id,
+      expect.objectContaining({ attachment_token: "new-proof" }),
+      "global",
+      expect.any(AbortSignal)
+    );
+  });
+
   it("Should draw the roster and the position rail for another extension from the hints", async () => {
     const roster = renderHost(hintedTree(true), "people");
     expect(await screen.findByLabelText("Member view")).toBeInTheDocument();

@@ -47,8 +47,8 @@ func panelRead(ctx context.Context, c call, input panelReadInput) (contracts.Pan
 	if input.Tab == messagesTab && input.After < math.MaxInt64 {
 		input.messages = panelMessageQuery{first: input.After + 1, limit: cmp.Or(input.Limit, 50)}
 	}
-	tree, page, err := renderSwarmPanel(ctx, c, input)
-	return contracts.PanelSourceResult{Tree: &tree, More: page.more}, err
+	tree, page, err := newPanelRefresh().render(ctx, c, input, panelReadTreeBudget)
+	return contracts.PanelSourceResult{Tree: &tree, More: page.more && messagesBlock(tree) != nil}, err
 }
 
 func authorizePanelRead(ctx context.Context, c call, in *panelReadInput) error {
@@ -79,31 +79,18 @@ func authorizePanelRead(ctx context.Context, c call, in *panelReadInput) error {
 }
 
 func renderSwarmPanel(ctx context.Context, c call, in panelReadInput) (contracts.Panel, panelMessagePage, error) {
-	id, err := selectPanelSwarm(ctx, c.db, in.SessionID, in.SwarmID)
+	return newPanelRefresh().render(ctx, c, in, panelLiveTreeBudget)
+}
+
+func (refresh *panelRefresh) render(
+	ctx context.Context, c call, in panelReadInput, byteBudget int,
+) (contracts.Panel, panelMessagePage, error) {
+	source, history, err := refresh.base(ctx, c, in.SessionID, in.SwarmID)
 	if err != nil {
 		return contracts.Panel{}, panelMessagePage{}, err
 	}
-	r, err := readStatus(ctx, c.db, id)
-	if err != nil {
-		return contracts.Panel{}, panelMessagePage{}, err
-	}
-	var catalog map[string]contracts.AnnotatedSessionSummary
-	if r.State != stateFinished {
-		catalog, err = annotatedSessions(ctx, c, id)
-		if err != nil {
-			return contracts.Panel{}, panelMessagePage{}, err
-		}
-		r.applySessionActivity(catalog)
-	}
-	summary, err := readSwarmUsage(ctx, c, id)
-	if err != nil && ctx.Err() != nil {
-		return contracts.Panel{}, panelMessagePage{}, ctx.Err()
-	}
-	r.Usage = usageForStatus(summary, r.Members)
-	history, err := panelHistory(ctx, c.db, in.SessionID)
-	if err != nil {
-		return contracts.Panel{}, panelMessagePage{}, err
-	}
+	r := source.status
+	id := r.SwarmID
 	attention := operatorAttention(r)
 	selection := in.selection
 	if selection.swarmID != id {
@@ -116,7 +103,7 @@ func renderSwarmPanel(ctx context.Context, c call, in panelReadInput) (contracts
 	if err != nil {
 		return contracts.Panel{}, page, err
 	}
-	roster := &panelRoster{statusResult: r, catalog: catalog, usage: summary.reported, selected: in.member}
+	roster := &panelRoster{statusResult: r, catalog: source.catalog, usage: source.usage, selected: in.member}
 	if in.member != "" {
 		roster.recent, err = readRosterMessages(ctx, c.db, id, in.member)
 		if err != nil {
@@ -134,7 +121,8 @@ func renderSwarmPanel(ctx context.Context, c call, in panelReadInput) (contracts
 	}) {
 		tree.Focus = &contracts.PanelFocus{Tab: messagesTab, Ref: selection.ref}
 	}
-	return tree, page, nil
+	tree, err = limitSwarmPanel(tree, byteBudget, cmp.Or(in.Tab, overviewTab))
+	return tree, page, err
 }
 
 func swarmPanelTabs(

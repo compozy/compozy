@@ -382,6 +382,20 @@ func TestNativeExtensionToolsIntegrationLifecycleParity(t *testing.T) {
 			t.Fatalf("Registry.Call(global extensions_logs as operator) error = %v", err)
 		}
 		requireNativeStructuredContains(t, globalLogs, []byte(`"stream_epoch":"`))
+		scopedOperatorLogs, err := registry.Call(t.Context(), toolspkg.Scope{
+			Operator: true, WorkspaceID: workspaceRegistrationID, ProfileID: store.DefaultProfileID,
+		}, toolspkg.CallRequest{ToolID: toolspkg.ToolIDExtensionsLogs, Input: json.RawMessage(`{"name":"global-native"}`)})
+		if err != nil {
+			t.Fatalf("Registry.Call(global extensions_logs as workspace operator) error = %v", err)
+		}
+		var globalSnapshot, scopedSnapshot contract.ExtensionLogsResponse
+		if err := errors.Join(json.Unmarshal(globalLogs.Structured, &globalSnapshot),
+			json.Unmarshal(scopedOperatorLogs.Structured, &scopedSnapshot)); err != nil {
+			t.Fatalf("decode global log snapshots: %v", err)
+		}
+		if scopedSnapshot.StreamEpoch == "" || scopedSnapshot.StreamEpoch != globalSnapshot.StreamEpoch {
+			t.Fatalf("scope changed the profile log stream: %#v and %#v", globalSnapshot, scopedSnapshot)
+		}
 
 		_, err = registry.Call(t.Context(), toolspkg.Scope{
 			SessionID:   "session-a",

@@ -100,6 +100,16 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     fail session acceptance. Verify the checkout and change remain and the
     host reports the path. After clearing the change, verify that the owner
     can remove the abandoned checkout by ID and a different extension cannot.
+15. Open two panels for the same swarm and change a member's state. Verify
+    both update and that each keeps its own selection. With enough data to
+    exceed the panel budget, verify the panel and CLI read return a smaller
+    tree with a size notice. Open a reduced tab and verify it receives
+    priority for the available space. Drop a patch response and verify the
+    next successful update sends a full tree.
+16. Move a lead out of the original workspace or profile and verify the
+    swarm pauses with its roster intact. Verify the message explains the
+    absent lead. Confirm a genuine archive or deletion still finishes the
+    swarm.
 
 S26 owns the integrated walk and evidence. E2E-002 in
 `web/e2e/__tests__/session-panels.spec.ts` automates step 8 and the Pause,

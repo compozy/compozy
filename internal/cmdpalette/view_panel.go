@@ -8,6 +8,7 @@ import (
 	"time"
 
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
+	"github.com/compozy/compozy/internal/windowmanager"
 )
 
 // BoundPanelView supplies daemon-resolved context and validation to the shared transport.
@@ -265,6 +266,9 @@ func (session *viewSession) clientRevision() string {
 func (session *viewSession) providerWorkspace() WorkspaceID {
 	if session.panel != nil {
 		return WorkspaceID(session.panel.Session.Workspace)
+	}
+	if !session.isTranscript() && windowmanager.IsReservedDesktopPartition(windowmanager.WorkspaceID(session.workspace)) {
+		return ""
 	}
 	return session.workspace
 }

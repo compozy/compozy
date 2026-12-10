@@ -45,7 +45,7 @@ func (p *provider) reconcileWorkspace(
 	observePushedStop(catalog, frame)
 	var result error
 	for _, s := range swarms {
-		result = errors.Join(result, p.reconcileSwarm(ctx, c, s, catalog, now))
+		result = errors.Join(result, p.reconcileSwarm(ctx, c, s, catalog, now, frame))
 		if ctx.Err() != nil {
 			return errors.Join(result, ctx.Err())
 		}
@@ -66,6 +66,7 @@ func observePushedStop(catalog map[string]contracts.AnnotatedSessionSummary, fra
 
 func (p *provider) reconcileSwarm(
 	ctx context.Context, c call, s swarmCheck, catalog map[string]contracts.AnnotatedSessionSummary, now time.Time,
+	frame *sdk.SessionChangedNotification,
 ) error {
 	if s.state == stateStarting {
 		return p.recoverStart(ctx, c, s, catalog[s.lead], now)
@@ -82,21 +83,37 @@ func (p *provider) reconcileSwarm(
 	if s.state == stateFinished {
 		return nil
 	}
-	if err := reconcileLead(ctx, c, &s, catalog[s.lead]); err != nil || s.state == stateFinished {
+	lead := catalog[s.lead]
+	if err := reconcileLead(ctx, c, &s, lead, frame); err != nil || s.state == stateFinished ||
+		!isSwarmLead(s.id, lead.Annotation) {
 		return err
 	}
 	spendErr := checkSpendLimit(ctx, c, s.id, nil)
 	return errors.Join(spendErr, p.reconcileOpenRoster(ctx, c, s, catalog, now))
 }
 
-func reconcileLead(ctx context.Context, c call, s *swarmCheck, lead contracts.AnnotatedSessionSummary) error {
-	if s.summary != nil || lead.Annotation.Key != s.id || lead.Annotation.Kind != roleLead || lead.Archived {
+func isSwarmLead(id string, annotation contracts.SessionAnnotationPayload) bool {
+	return annotation.Namespace == Name && annotation.Key == id && annotation.Kind == roleLead
+}
+
+func reconcileLead(
+	ctx context.Context, c call, s *swarmCheck, lead contracts.AnnotatedSessionSummary,
+	frame *sdk.SessionChangedNotification,
+) error {
+	removed := frame != nil && frame.WorkspaceID == c.workspace && frame.SessionID == s.lead &&
+		isSwarmLead(s.id, frame.Annotation) && (frame.Deleted || frame.Archived)
+	if s.summary != nil || lead.Archived || removed {
 		summary := "The lead session was archived or deleted."
 		if _, err := finishSwarm(ctx, c, s.id, summary); err != nil {
 			return err
 		}
 		s.state = stateFinished
 		return nil
+	}
+	// A scoped catalog cannot distinguish a moved lead from a missing one. Preserve the
+	// roster until the operator can recover the lead or deliberately finish the swarm.
+	if !isSwarmLead(s.id, lead.Annotation) && s.state == stateOpen {
+		return pauseSwarm(ctx, c, s.id, "lead_unavailable", nil)
 	}
 	if s.state == stateOpen && lead.StoppedBy == stopActorHuman && lead.StopSeq > leadStopSequence(*s) {
 		if err := pauseSwarm(ctx, c, s.id, "operator_stopped", nil); err != nil {

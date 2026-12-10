@@ -127,6 +127,11 @@ func (v *swarmPanelView) messageRange(
 		// A filtered window can span sparse message numbers. Query backward from its edge.
 		query.first = 0
 	}
+	if v.needsReset {
+		input := v.input
+		input.messages = query
+		return v.updateInput(ctx, input, updates)
+	}
 	page, err := readPanelMessages(ctx, v.scope.db, v.tree.Header.ID, selection.messageQuery(query))
 	if err != nil {
 		return err
@@ -165,9 +170,11 @@ func (v *swarmPanelView) publishMessageRange(
 	}
 	if window.HasEarlier != block.Window.HasEarlier || window.Total != block.Window.Total || label != block.Label {
 		if err := v.patchMessageRange(updates, collection, window, label); err != nil {
+			v.needsReset = true
 			return err
 		}
 	} else if err := updates.Collection(collection); err != nil {
+		v.needsReset = true
 		return err
 	}
 	block.Items, block.Window, block.Label = items, &window, label
@@ -243,7 +250,7 @@ func canPrependMessages(block *contracts.PanelBlock, p panelMessagePage) (bool, 
 
 func messagesBlock(tree contracts.Panel) *contracts.PanelBlock {
 	for _, tab := range tree.Tabs {
-		if tab.ID == messagesTab && len(tab.Blocks) > 0 {
+		if tab.ID == messagesTab && len(tab.Blocks) > 0 && tab.Blocks[0].ID == messagesFeed {
 			return &tab.Blocks[0]
 		}
 	}

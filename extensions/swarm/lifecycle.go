@@ -109,6 +109,8 @@ func recordPause(ctx context.Context, tx *sql.Tx, id, cause string, update sql.R
 		message = "Swarm paused."
 	case "operator_stopped":
 		message = "Swarm paused because the lead session stopped."
+	case "lead_unavailable":
+		message = "Swarm paused because the lead session is unavailable in this workspace."
 	case "stop":
 		message = "Swarm paused and is stopping its running member turns."
 	default:

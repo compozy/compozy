@@ -271,3 +271,8 @@ reconnect re-enables both without a remount of the desk.
 qa-impact: 2026-11-13 window-tabs-split S10. The empty-desktop card and composer were removed: a fresh workspace's desktop shows one tab with a New tab window. Earlier walks above that mention the card or the composer are history. Walk the boot step on a fresh home and confirm the New tab window instead of a card; the rest of the expectation is unchanged.
 
 qa-impact: 2026-11-17 #1799. A fresh workspace's desktop has no tabs and shows the empty-desktop prompt instead of a New tab window; walk the boot step once.
+
+Duplicate a browser tab while a project desktop is open. Verify the copy
+registers a different window-manager client, and that panels and terminal
+controls in the original tab keep working. Reload the original and verify
+its client ID is retained.

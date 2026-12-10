@@ -2,6 +2,7 @@ package swarm
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
+	"github.com/compozy/compozy/sdk/go/panel"
 )
 
 // The Swarm provider owns projections from its SQLite roster and the Host API catalog.
@@ -24,6 +26,80 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should project capture series in time order [UT-055]", testPanelProgress)
 	t.Run("Should navigate history beyond the panel wire cap [UT-055]", testPanelHistoryWindows)
 	t.Run("Should replay lanes and graph across a member's retirement [UT-055]", testPanelReplayRetirement)
+	t.Run("Should keep selected and overview details within the overall byte budget", testPanelBudget)
+	t.Run("Should share source reads across views during one workspace refresh", testPanelSharedRefresh)
+	t.Run("Should send a full tree after an uncertain patch", testPanelPatchRecovery)
+}
+
+func testPanelBudget(t *testing.T) {
+	t.Parallel()
+	large := panel.Text(contracts.PanelBlock{Text: strings.Repeat("x", 80*1024)})
+	overview := panel.Text(contracts.PanelBlock{Text: "Current status"})
+	tree := panel.New(panel.Header(contracts.PanelBlock{ID: "swarm", Title: "Swarm"}), panel.Tabs(
+		panel.Tab(overviewTab, "Overview", overview),
+		panel.Tab(progressTab, "Progress", large),
+		panel.Tab(activityTab, "Activity", large),
+		panel.Tab(membersTab, "Members", large),
+		panel.Tab(messagesTab, "Messages", large),
+	))
+	for _, limit := range []int{panelLiveTreeBudget, panelReadTreeBudget} {
+		bounded, err := limitSwarmPanel(tree, limit, progressTab)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fits, err := panelFitsBudget(bounded, limit); !fits || err != nil {
+			t.Fatalf("reduced tree exceeds %d bytes: %v", limit, err)
+		}
+		if panelTabWasReduced(bounded, progressTab) || panelTabWasReduced(bounded, overviewTab) ||
+			!panelTabWasReduced(bounded, activityTab) {
+			t.Fatal("the reduced tree must prioritize the selected tab and keep the overview")
+		}
+	}
+}
+
+func testPanelSharedRefresh(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+	updates := []*panelTestUpdates{{}, {}}
+	for index, sink := range updates {
+		_, err := p.openScopedPanel(t.Context(), c, sdk.PanelOpenRequest{
+			ViewSession: string(rune('a' + index)), Session: sdk.PanelSessionContext{ID: lead.ID}, Updates: sink,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	requirePost(t, c, postInput{Text: "Shared refresh update", RequestID: "shared-refresh"})
+	reads := 0
+	host.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+		reads++
+		return contracts.SessionsAnnotatedListResult{Sessions: []contracts.AnnotatedSessionSummary{lead}, Complete: true}, nil
+	}
+	p.refreshPanelViews(t.Context(), c.workspace)
+	if reads != 1 || updates[0].patchCalls != 1 || updates[1].patchCalls != 1 {
+		t.Fatalf("refresh catalog reads = %d, views updated = %d and %d", reads, updates[0].patchCalls, updates[1].patchCalls)
+	}
+}
+
+func testPanelPatchRecovery(t *testing.T) {
+	t.Parallel()
+	initial := panel.New(panel.Text(contracts.PanelBlock{Text: "initial"}))
+	next := panel.New(panel.Text(contracts.PanelBlock{Text: "updated"}))
+	view := swarmPanelView{tree: initial}
+	updates := &panelTestUpdates{patchErr: errInterrupted}
+	if err := view.patchTree(next, updates); !errors.Is(err, errInterrupted) {
+		t.Fatalf("ambiguous patch error = %v", err)
+	}
+	if !reflect.DeepEqual(view.tree, initial) {
+		t.Fatal("the failed patch committed the new local tree")
+	}
+	if err := view.patchTree(next, updates); err != nil {
+		t.Fatal(err)
+	}
+	if updates.patchCalls != 1 || !reflect.DeepEqual(updates.reset, next) || !reflect.DeepEqual(view.tree, next) {
+		t.Fatalf("patch recovery sent %d incremental patches and reset %+v", updates.patchCalls, updates.reset)
+	}
 }
 
 func testPanelAttention(t *testing.T) {
@@ -367,6 +443,8 @@ type panelTestUpdates struct {
 	collection contracts.ViewCollection
 	patch      []contracts.PatchOp
 	patchCalls int
+	patchErr   error
+	reset      contracts.Panel
 }
 
 func (u *panelTestUpdates) Collection(update contracts.ViewCollection) error {
@@ -374,8 +452,13 @@ func (u *panelTestUpdates) Collection(update contracts.ViewCollection) error {
 	return nil
 }
 
+func (u *panelTestUpdates) Reset(tree contracts.Panel) error {
+	u.reset = tree
+	return nil
+}
+
 func (u *panelTestUpdates) Patch(ops ...contracts.PatchOp) error {
 	u.patchCalls++
 	u.patch = append(u.patch, ops...)
-	return nil
+	return u.patchErr
 }

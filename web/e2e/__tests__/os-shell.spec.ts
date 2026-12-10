@@ -934,6 +934,50 @@ test("E2E-010 and E2E-018: peers converge topology while the active tab stays cl
   }
 });
 
+test("a copied tab claims its own window-manager identity without rotating the original proof", async ({
+  appPage: page,
+  runtime,
+}) => {
+  const workspace = await prepareShell(page, runtime);
+  await switchWorkspace(page, workspace.id, workspace.name);
+  const initial = await browserClientId(page);
+  const registered = (client: string) =>
+    windowManagerClient(runtime, workspace.id, client).then(
+      () => true,
+      () => false
+    );
+  await expect.poll(() => registered(initial)).toBe(true);
+  const duplicate = await page.context().newPage();
+  const claims: string[] = [];
+  duplicate.on("request", request => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname.endsWith("/window-manager/clients")
+    ) {
+      claims.push(request.postDataJSON().client_id);
+    }
+  });
+  try {
+    await duplicate.addInitScript(({ key, client }) => window.sessionStorage.setItem(key, client), {
+      key: windowManagerClientStorageKey,
+      client: initial,
+    });
+    await duplicate.goto(runtime.url("/"), { waitUntil: "domcontentloaded" });
+    await completeOnboardingIfPrompted(duplicate);
+    await switchWorkspace(duplicate, workspace.id, workspace.name);
+    await expect.poll(() => browserClientId(duplicate)).not.toBe(initial);
+    const copied = await browserClientId(duplicate);
+    await expect.poll(() => registered(copied)).toBe(true);
+    expect(claims).toContain(copied);
+    expect(claims).not.toContain(initial);
+    expect(await browserClientId(page)).toBe(initial);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect.poll(() => browserClientId(page)).toBe(initial);
+  } finally {
+    await duplicate.close();
+  }
+});
+
 test("E2E-012: blocked window-manager stream degrades without blocking work and recovers", async ({
   appPage,
   runtime,

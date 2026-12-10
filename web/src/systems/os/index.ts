@@ -44,7 +44,7 @@ export type {
   OpenInEditorParams,
   OpenInEditorResult,
 } from "./lib/desktop-shell-bridge";
-export { stableWindowManagerClientId } from "./lib/window-manager-client-identity";
+export { useWindowManagerDocumentClientId } from "./hooks/use-window-manager-document-client-id";
 
 // Bindings and aliases: one daemon-owned settings section, mutated through one
 // path. The daemon decides conflicts and echoes the section it produced, so no

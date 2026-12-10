@@ -1,6 +1,8 @@
 export const WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY = "compozy.window-manager.client-id";
 export const WINDOW_MANAGER_CLIENT_ID_MEMORY_KEY = "compozy.window-manager.client-id.memory";
 
+let clientIdClaim: Promise<string> | undefined;
+
 function randomClientId(): string {
   const cryptoApi = globalThis.crypto;
   if (typeof cryptoApi?.randomUUID === "function") {
@@ -23,17 +25,62 @@ function rememberClientId(clientId: string): string {
   return clientId;
 }
 
-export function stableWindowManagerClientId(): string {
+function persistClientId(clientId: string): string {
+  try {
+    window.sessionStorage.setItem(WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY, clientId);
+  } catch {
+    // The in-memory identity still works for the lifetime of the page.
+  }
+  return rememberClientId(clientId);
+}
+
+function storedWindowManagerClientId(): string {
   if (typeof window === "undefined") return "web-server-render";
   const cached = rememberedClientId();
   if (cached) return cached;
   try {
     const existing = window.sessionStorage.getItem(WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY)?.trim();
     if (existing) return rememberClientId(existing);
-    const created = randomClientId();
-    window.sessionStorage.setItem(WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY, created);
-    return rememberClientId(created);
+    return persistClientId(randomClientId());
   } catch {
     return rememberClientId(randomClientId());
   }
+}
+
+export function canClaimWindowManagerClientId(): boolean {
+  return typeof navigator !== "undefined" && navigator.locks !== undefined;
+}
+
+/** Without cross-tab locking, a fresh document cannot safely keep a stored ID. */
+export function windowManagerDocumentId(): string {
+  if (typeof window === "undefined") return "web-server-render";
+  return rememberedClientId() ?? persistClientId(randomClientId());
+}
+
+/** A copied sessionStorage ID must not let two live pages rotate the same daemon token. */
+export function claimWindowManagerClientId(): Promise<string> {
+  if (!canClaimWindowManagerClientId()) return Promise.resolve(windowManagerDocumentId());
+  const initial = storedWindowManagerClientId();
+  return (clientIdClaim ??= new Promise(resolve => {
+    const claim = (clientId: string): Promise<void> =>
+      navigator.locks.request(
+        `${WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY}:${clientId}`,
+        { ifAvailable: true },
+        lock => {
+          if (!lock) return claim(randomClientId());
+          resolve(persistClientId(clientId));
+          // The browser releases locks when a document is destroyed. Release on a real page
+          // exit too so a reload can retain this tab's ID.
+          return new Promise<void>(release => {
+            const pageHidden = (event: PageTransitionEvent) => {
+              if (event.persisted) return;
+              window.removeEventListener("pagehide", pageHidden);
+              release();
+            };
+            window.addEventListener("pagehide", pageHidden);
+          });
+        }
+      );
+    void claim(initial).catch(() => resolve(persistClientId(randomClientId())));
+  }));
 }

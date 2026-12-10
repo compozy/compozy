@@ -66,6 +66,14 @@ func TestDaemonE2EExtensionViewProgramFixture(t *testing.T) {
 		clientB := registerViewProgramClient(t, ctx, harness, "view-client-b")
 		openedA := openViewProgram(t, ctx, harness, clientA.AttachmentToken, nil)
 		openedB := openViewProgram(t, ctx, harness, clientB.AttachmentToken, nil)
+		reserved := make([]compozycontract.CmdPaletteViewSessionOpenResponse, 0, 2)
+		for _, partition := range []windowmanager.WorkspaceID{
+			windowmanager.GlobalDesktopWorkspaceID, windowmanager.UserDesktopWorkspaceID,
+		} {
+			workspace := string(partition)
+			client := registerViewProgramClientInWorkspace(t, ctx, harness, workspace, "view-client-"+workspace)
+			reserved = append(reserved, openViewProgramInWorkspace(t, ctx, harness, workspace, client.AttachmentToken, nil))
+		}
 		if openedA.ViewSession == openedB.ViewSession || openedA.StreamToken == openedB.StreamToken {
 			t.Fatalf("two client sessions share identity: A=%#v B=%#v", openedA, openedB)
 		}
@@ -133,6 +141,9 @@ func TestDaemonE2EExtensionViewProgramFixture(t *testing.T) {
 			"extension", "disable", viewProgramFixtureExtensionName, "-o", "json",
 		)
 		assertViewProgramSessionGone(t, ctx, harness, openedB)
+		for _, opened := range reserved {
+			assertViewProgramSessionGone(t, ctx, harness, opened)
+		}
 		runExtensionAuthoringCLI(
 			t, ctx, harness, &enabled,
 			"extension", "enable", viewProgramFixtureExtensionName, "-o", "json",
@@ -202,11 +213,18 @@ func openViewProgram(
 	args map[string]any,
 ) compozycontract.CmdPaletteViewSessionOpenResponse {
 	t.Helper()
+	return openViewProgramInWorkspace(t, ctx, harness, harness.WorkspaceID, token, args)
+}
+
+func openViewProgramInWorkspace(
+	t *testing.T, ctx context.Context, harness *e2etest.RuntimeHarness, workspace, token string, args map[string]any,
+) compozycontract.CmdPaletteViewSessionOpenResponse {
+	t.Helper()
 	var opened compozycontract.CmdPaletteViewSessionOpenResponse
 	doViewProgramJSON(
 		t, ctx, harness, http.MethodPost,
 		"/api/cmd-palette/views/ext.notes-ts.browser/open",
-		compozycontract.CmdPaletteViewSessionOpenRequest{Workspace: harness.WorkspaceID, Args: args},
+		compozycontract.CmdPaletteViewSessionOpenRequest{Workspace: workspace, Args: args},
 		token, http.StatusOK, &opened,
 	)
 	if opened.ViewSession == "" || opened.StreamToken == "" || opened.FirstFrame.Revision == "" {
