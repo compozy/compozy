@@ -244,7 +244,7 @@ func (o *Observer) activeSnapshot(ctx context.Context) (int, int, []SessionActiv
 		agents := make(map[string]struct{})
 		activities := make([]SessionActivityHealth, 0)
 		for _, info := range o.sessionSource.List() {
-			if info == nil || info.State == session.StateStopped || info.State == session.StateOrphaned {
+			if info == nil || session.IsTerminalState(info.State) {
 				continue
 			}
 			count++

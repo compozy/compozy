@@ -90,5 +90,5 @@ func (m *Manager) runSessionLive(ctx context.Context, run Run) (bool, error) {
 	if info == nil {
 		return false, errors.New("automation: session lookup returned no status")
 	}
-	return info.State != session.StateStopped && info.State != session.StateOrphaned, nil
+	return session.IsLiveState(info.State), nil
 }

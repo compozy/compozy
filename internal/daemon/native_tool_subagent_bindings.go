@@ -49,8 +49,7 @@ func (n *daemonNativeTools) subagentCaller(
 		}
 		return session.SubagentCaller{}, err
 	}
-	if parent.State == session.StateStopping || parent.State == session.StateStopped ||
-		parent.State == session.StateOrphaned {
+	if parent.State == session.StateStopping || session.IsTerminalState(parent.State) {
 		return session.SubagentCaller{}, session.ErrSubagentParentNotActive
 	}
 	active, err := n.deps.Sessions.ActivePromptRun(ctx, id)

@@ -57,7 +57,7 @@ func (g daemonManagedDeliverySessions) StopDeliverySession(ctx context.Context, 
 	if err != nil {
 		return err
 	}
-	if info.State == session.StateStopped {
+	if session.IsTerminalState(info.State) {
 		return nil
 	}
 	if err := g.sessions.Stop(ctx, id); err != nil {
@@ -67,7 +67,7 @@ func (g daemonManagedDeliverySessions) StopDeliverySession(ctx context.Context, 
 	if err != nil {
 		return err
 	}
-	if info.State != session.StateStopped {
+	if !session.IsTerminalState(info.State) {
 		return worktree.ErrSessionActive
 	}
 	return nil

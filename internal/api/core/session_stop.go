@@ -28,13 +28,14 @@ func (h *BaseHandlers) stopSessionWithResult(
 	if len(policies) > 0 {
 		policy = policies[0]
 	}
-	if info.State == session.StateStopped {
+	if session.IsTerminalState(info.State) {
 		if !h.finishProcessPolicy(c, info, policy) {
 			return
 		}
 		c.JSON(http.StatusOK, contract.SessionStopPayload{
 			SessionID: info.ID, Status: "already-stopped", State: info.State,
-			Verified: true, Escalated: info.StopEscalated, StopCause: sessionStopCause(info),
+			Verified:  info.State == session.StateStopped,
+			Escalated: info.StopEscalated, StopCause: sessionStopCause(info),
 		})
 		return
 	}

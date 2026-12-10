@@ -109,6 +109,9 @@ func settledBadgeState(state string) bool {
 // stopped, such as pending authentication, but a stopped session cannot make progress on its own.
 // A session the daemon stopped and did not resume is reported apart, because its work did not end.
 func monitorTargetState(info *session.Info) string {
+	if info.State == session.StateOrphaned {
+		return monitorpkg.TargetStateGone
+	}
 	badge := session.BadgeForInfo(info)
 	if info.State != session.StateStopped || badge == session.BadgeFailed {
 		return string(badge)
