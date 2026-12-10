@@ -6,7 +6,7 @@
  * in for `DesktopMenubar`'s owned menus.
  */
 import { Settings } from "@compozy/ui/icons";
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 
 import { Icon, Kbd, Pill, ThemeToggle, useTopbarSlot, type TopbarSlotValue } from "@compozy/ui";
 
@@ -16,9 +16,31 @@ import { OsDock, OsRailButton } from "@/systems/os/components/os-dock";
 import { OsMenuBar, type OsMenuBarProps } from "@/systems/os/components/os-menubar";
 import { OsWindowSurface } from "@/systems/os/components/os-window-surface";
 import type { OsDockItemData } from "@/systems/os/lib/os-dock-model";
+import { OS_COMPACT_BREAKPOINT } from "@/systems/os/lib/os-types";
 import { applyTheme } from "@/systems/theme/lib/apply-theme";
 
 import { useCanvasTheme } from "./use-canvas-theme";
+
+/** Mirrors `useMenubarActions` in production `DesktopMenubar`: collapses app menus below 960 px. */
+const COMPACT_QUERY = `(max-width: ${OS_COMPACT_BREAKPOINT - 0.02}px)`;
+
+function subscribeCompact(callback: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return () => undefined;
+  }
+  const mql = window.matchMedia(COMPACT_QUERY);
+  if (typeof mql.addEventListener === "function") {
+    mql.addEventListener("change", callback);
+    return () => mql.removeEventListener("change", callback);
+  }
+  mql.addListener(callback);
+  return () => mql.removeListener(callback);
+}
+
+function getCompact(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia(COMPACT_QUERY).matches;
+}
 
 export type DraftApp = "sessions" | "agents" | "dashboard";
 
@@ -149,6 +171,7 @@ export function DraftShell({
   wrapBellTrigger,
   className,
 }: DraftShellProps) {
+  const compactMenubar = useSyncExternalStore(subscribeCompact, getCompact, () => false);
   return (
     <div
       className={cn(
@@ -159,14 +182,18 @@ export function DraftShell({
       <OsMenuBar
         className="col-span-full"
         commandShortcutLabel="⌘K"
-        menus={MENUS.map(menu => (
-          <span
-            className="flex h-8.5 items-center rounded-md px-2.5 text-body text-muted-foreground"
-            key={menu}
-          >
-            {menu}
-          </span>
-        ))}
+        menus={
+          compactMenubar
+            ? null
+            : MENUS.map(menu => (
+                <span
+                  className="flex h-8.5 items-center rounded-md px-2.5 text-body text-muted-foreground"
+                  key={menu}
+                >
+                  {menu}
+                </span>
+              ))
+        }
         notifications={notifications}
         pager={
           <DesktopIndicators

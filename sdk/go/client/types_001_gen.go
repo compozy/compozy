@@ -232,13 +232,13 @@ type AcknowledgeAttentionRequest struct {
 
 // Action is a daemon API value.
 type Action struct {
-	Kind ActionKind     `json:"kind"`
-	Op   string         `json:"op,omitempty"`
-	Tool string         `json:"tool,omitempty"`
-	View string         `json:"view,omitempty"`
-	App  string         `json:"app,omitempty"`
-	URL  string         `json:"url,omitempty"`
-	Args map[string]any `json:"args,omitempty"`
+	Kind CmdpaletteActionKind `json:"kind"`
+	Op   string               `json:"op,omitempty"`
+	Tool string               `json:"tool,omitempty"`
+	View string               `json:"view,omitempty"`
+	App  string               `json:"app,omitempty"`
+	URL  string               `json:"url,omitempty"`
+	Args map[string]any       `json:"args,omitempty"`
 }
 
 // ActionDecl is a daemon API value.
@@ -251,6 +251,15 @@ type ActionDecl struct {
 
 // ActionKind is a daemon API value.
 type ActionKind string
+
+const (
+	ActionKindTool          ActionKind = "tool"
+	ActionKindUrl           ActionKind = "url"
+	ActionKindCopy          ActionKind = "copy"
+	ActionKindNavigate      ActionKind = "navigate"
+	ActionKindPromptSession ActionKind = "prompt_session"
+	ActionKindHandler       ActionKind = "handler"
+)
 
 // ActivityCost is a daemon API value.
 type ActivityCost struct {
@@ -430,21 +439,4 @@ type AgentDraftRuntime struct {
 	Provider        string `json:"provider"`
 	Model           string `json:"model,omitempty"`
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
-}
-
-// AgentEffectiveRuntimePayload is a daemon API value.
-type AgentEffectiveRuntimePayload struct {
-	SessionEnvStatus         []SettingsProviderCredentialStatusPayload `json:"session_env_status,omitempty"`
-	SessionEnv               map[string]SessionEnvBindingPayload       `json:"session_env,omitempty"`
-	AutoCompactWindow        *int                                      `json:"auto_compact_window,omitempty"`
-	LeanEnvironment          *bool                                     `json:"lean_environment,omitempty"`
-	Provider                 string                                    `json:"provider"`
-	Model                    string                                    `json:"model,omitempty"`
-	ReasoningEffort          Effort                                    `json:"reasoning_effort,omitempty"`
-	Speed                    Speed                                     `json:"speed,omitempty"`
-	ACPOptions               []AgentACPOptionSelection                 `json:"acp_options,omitempty"`
-	PolicyExcludedACPOptions []AgentACPOptionSelection                 `json:"policy_excluded_acp_options,omitempty"`
-	Permissions              string                                    `json:"permissions,omitempty"`
-	FallbackChain            []RoleFallbackStatus                      `json:"fallback_chain,omitempty"`
-	Sources                  AgentEffectiveRuntimeSources              `json:"sources"`
 }

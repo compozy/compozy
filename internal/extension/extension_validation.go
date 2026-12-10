@@ -90,13 +90,18 @@ func ValidateBundleReportWithAgentPluginDataDir(dir, dataDir string, pluginName 
 		report.ConsentAreas = []ConsentArea{}
 		return report, nil
 	}
+	components, err := DescribeTranscriptComponents(manifest, "")
+	if err != nil {
+		return nil, err
+	}
 	report.Manifest = &apicontract.ExtensionManifestSummary{
-		Name:              manifest.Name,
-		Version:           manifest.Version,
-		Description:       manifest.Description,
-		MinCompozyVersion: manifest.MinCompozyVersion,
-		Provides:          append([]string{}, manifest.Capabilities.Provides...),
-		Permissions:       append([]string{}, manifest.Permissions.Requires...),
+		TranscriptComponents: components,
+		Name:                 manifest.Name,
+		Version:              manifest.Version,
+		Description:          manifest.Description,
+		MinCompozyVersion:    manifest.MinCompozyVersion,
+		Provides:             append([]string{}, manifest.Capabilities.Provides...),
+		Permissions:          append([]string{}, manifest.Permissions.Requires...),
 	}
 	consent, err := DeriveConsentAreas(manifest.Permissions.Requires)
 	if err != nil {

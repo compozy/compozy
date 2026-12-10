@@ -22,11 +22,20 @@ import {
   ShutdownInProgressError,
   ToolExecutionError,
 } from "../errors.js";
+import { TRANSCRIPT_COMPONENTS_FLOOR } from "../generated/contracts.js";
+import { card, text } from "../transcript/index.js";
 import { canonicalJSON, schemaDigest } from "../schema-digest.js";
 import { TestHarness } from "../testing/harness.js";
 import { createMockTransportPair } from "../testing/mock-transport.js";
-import type { DescribePayload, InitializeRequest, JSONValue, ViewFrame } from "../types.js";
+import type {
+  DescribePayload,
+  InitializeRequest,
+  JSONValue,
+  ViewFrame,
+  ViewOpenRequest,
+} from "../types.js";
 import {
+  TRANSCRIPT_VIEW_SURFACE,
   VIEW_CLOSE_METHOD,
   VIEW_EVENT_METHOD,
   VIEW_OPEN_METHOD,
@@ -799,6 +808,58 @@ describe("Extension", () => {
     expect(registry.size).toBe(0);
   });
 
+  it("opens a live transcript component without a palette client or workspace", async () => {
+    const harness = new TestHarness();
+    const extension = new Extension({ name: "live-card", version: "0.1.0" });
+    const opened: ViewOpenRequest[] = [];
+    registerViewProvider(extension, {
+      open: (_context, request) => {
+        opened.push(request);
+        return {
+          view_session: request.view_session,
+          revision: "vr_1",
+          generation: 0,
+          block: { block: "v1", root: { type: "text", props: { content: "Run 1" } } },
+          handlers: [],
+        };
+      },
+      event: () => undefined,
+      close: () => undefined,
+    });
+    await harness.loadExtension(extension);
+    const transcriptOpen = {
+      view_session: "vs_live",
+      view: "ci_run",
+      profile_lens: DEFAULT_PROFILE_LENS,
+      workspace: "",
+      client: "",
+      surface: TRANSCRIPT_VIEW_SURFACE,
+      component: "ci_run",
+      props: { run_id: "42" },
+      block_id: "cb_1",
+      session_id: "sess_1",
+    };
+
+    await expect(harness.call(VIEW_OPEN_METHOD, transcriptOpen)).resolves.toMatchObject({
+      block: { block: "v1" },
+    });
+    expect(opened[0]).toMatchObject({
+      workspace: "",
+      client: "",
+      surface: "transcript",
+      component: "ci_run",
+      props: { run_id: "42" },
+      block_id: "cb_1",
+      session_id: "sess_1",
+    });
+    await expect(
+      harness.call(VIEW_OPEN_METHOD, { ...transcriptOpen, view_session: "vs_2", block_id: "" })
+    ).rejects.toBeInstanceOf(InvalidParamsError);
+    await expect(
+      harness.call(VIEW_OPEN_METHOD, { ...transcriptOpen, view_session: "vs_3", surface: "" })
+    ).rejects.toBeInstanceOf(InvalidParamsError);
+  });
+
   it("keeps forge provider registration atomic across collisions", () => {
     const extension = new Extension({ name: "forge-collision", version: "0.1.0" });
     extension.handle(FORGE_STATUS_METHOD, () => ({ provider: "existing" }));
@@ -939,3 +1000,86 @@ function viewFrame(viewSession: string, revision: string, generation: number): V
     handlers: ["search"],
   };
 }
+
+describe("Transcript components", () => {
+  const schema = {
+    type: "object",
+    required: ["id"],
+    properties: {
+      assignee: { type: "string" },
+      title: { type: "string" },
+      id: { type: "string" },
+      status: { type: "string" },
+    },
+  };
+  const component = {
+    id: "issue_card",
+    name: "IssueCard",
+    title: "Issue",
+    props_schema: schema,
+    args: ["id", "title", "status", "assignee"],
+  };
+  const base = {
+    name: "linear",
+    version: "0.1.0",
+    subprocess: { command: "node" },
+  };
+
+  it("raises the transcript floor and preserves a higher author floor [UT-048]", () => {
+    const resources = { transcript: { components: [component] } };
+    expect(new Extension({ ...base, resources }).describe().sdk.min_compozy_version).toBe(
+      TRANSCRIPT_COMPONENTS_FLOOR
+    );
+    expect(
+      new Extension({ ...base, resources, min_compozy_version: "2.1.0" }).describe().sdk
+        .min_compozy_version
+    ).toBe("2.1.0");
+    expect(new Extension(base).describe().sdk.min_compozy_version).toBe(SDK_MIN_COMPOZY_VERSION);
+  });
+
+  it("keeps explicit argument order and renders through component/render [UT-046]", async () => {
+    const pair = createMockTransportPair();
+    const extension = new Extension(
+      { ...base, resources: { transcript: { components: [component] } } },
+      { transport: pair.extension }
+    );
+    extension.component<{ id: string }>("issue_card", (props, context) =>
+      card({ title: props.id }, [text(context.origin)])
+    );
+    expect(extension.describe().resources.transcript).toEqual({ components: [component] });
+    const starting = extension.start();
+    await expect(pair.host.call("initialize", initializeFor(extension))).resolves.toMatchObject({
+      accepted_capabilities: { provides: ["transcript.component_provider"] },
+      implemented_methods: expect.arrayContaining(["component/render"]),
+    });
+    await starting;
+    await expect(
+      pair.host.call("component/render", {
+        component: "issue_card",
+        props: { id: "ENG-142" },
+        context: { workspace: "", origin: "preview" },
+      })
+    ).resolves.toEqual({
+      block: { block: "v1", root: card({ title: "ENG-142" }, [text("preview")]) },
+    });
+  });
+
+  it("rejects integer-index arguments and permits a tool-only schema [UT-045]", () => {
+    const numbered = {
+      ...component,
+      props_schema: { type: "object", required: ["1"], properties: { "1": {}, "2": {} } },
+      args: ["2", "1"],
+    };
+    const extension = new Extension({
+      ...base,
+      resources: { transcript: { components: [numbered] } },
+    });
+    expect(() => extension.describe()).toThrow('args: "2" is not a valid argument name');
+    expect(
+      new Extension({
+        ...base,
+        resources: { transcript: { components: [{ ...numbered, args: [] }] } },
+      }).describe().resources.transcript?.components?.[0]?.args
+    ).toEqual([]);
+  });
+});

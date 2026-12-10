@@ -10,6 +10,7 @@ export { OsRouteNotFound } from "./components/os-route-not-found";
 export { OsShellContext, type OsShellHandle } from "./contexts/os-shell-context";
 export { useOsShell } from "./hooks/use-os-shell";
 export { useOpenFilesApp, useOpenProjectFiles } from "./hooks/use-open-files-app";
+export { useOpenOsApp } from "./hooks/use-open-os-app";
 export { useShellFocusedSessionId } from "./hooks/use-focused-session-id";
 export { useDesktop } from "./hooks/use-desktop";
 // Pass `{ reduced }` to `runViewTransition` from any system's in-window transition.

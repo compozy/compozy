@@ -4,6 +4,44 @@ package contracts
 
 import "time"
 
+type ForgePRCandidate struct {
+	HeadRepository string `json:"head_repository,omitempty"`
+	Number         int    `json:"number"`
+	Title          string `json:"title,omitempty"`
+	URL            string `json:"url"`
+	Branch         string `json:"branch"`
+	State          string `json:"state"`
+}
+
+type ForgePRCreateRequest struct {
+	RemoteURLs []string `json:"remote_urls"`
+	Head       string   `json:"head"`
+	HeadSHA    string   `json:"head_sha,omitempty"`
+	Base       string   `json:"base"`
+	Title      string   `json:"title"`
+	Body       string   `json:"body,omitempty"`
+	Draft      bool     `json:"draft,omitempty"`
+}
+
+type ForgePRCreateResponse struct {
+	Status string `json:"status"`
+	Number int    `json:"number,omitempty"`
+	URL    string `json:"url,omitempty"`
+	Cause  string `json:"cause,omitempty"`
+}
+
+type ForgePRReadRequest struct {
+	RemoteURLs []string `json:"remote_urls"`
+	Number     int      `json:"number"`
+}
+
+type ForgePRSearchRequest struct {
+	RemoteURLs []string `json:"remote_urls"`
+	Query      string   `json:"query,omitempty"`
+	Page       int      `json:"page,omitempty"`
+	Limit      int      `json:"limit,omitempty"`
+}
+
 type ForgePRSearchResponse struct {
 	Items   []ForgePRCandidate `json:"items"`
 	HasMore bool               `json:"has_more"`
@@ -157,52 +195,4 @@ type HeartbeatFrontmatterPayload struct {
 	Summary     string                                 `json:"summary,omitempty"`
 	Preferences HeartbeatFrontmatterPreferencesPayload `json:"preferences"`
 	Context     HeartbeatContextProjectionPayload      `json:"context"`
-}
-
-type HeartbeatFrontmatterPreferencesPayload struct {
-	MinInterval  string                       `json:"min_interval,omitempty"`
-	ActiveHours  []HeartbeatTimeWindowPayload `json:"active_hours,omitempty"`
-	QuietWindows []HeartbeatTimeWindowPayload `json:"quiet_windows,omitempty"`
-}
-
-type HeartbeatHistoryRequest struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	AgentName   string `json:"agent_name"`
-	Limit       int    `json:"limit,omitempty"`
-	Cursor      string `json:"cursor,omitempty"`
-}
-
-type HeartbeatHistoryResponse struct {
-	Revisions  []HeartbeatRevisionPayload `json:"revisions"`
-	NextCursor string                     `json:"next_cursor,omitempty"`
-}
-
-type HeartbeatMutationResponse struct {
-	Heartbeat HeartbeatPolicyPayload   `json:"heartbeat"`
-	Revision  HeartbeatRevisionPayload `json:"revision"`
-}
-
-type HeartbeatPolicyPayload struct {
-	Actions          []ActionDecl                       `json:"actions"`
-	Authority        HeartbeatAuthorityPayload          `json:"authority"`
-	AgentName        string                             `json:"agent_name,omitempty"`
-	Enabled          bool                               `json:"enabled"`
-	Present          bool                               `json:"present"`
-	Active           bool                               `json:"active"`
-	Valid            bool                               `json:"valid"`
-	ValidationStatus AuthoredValidationStatus           `json:"validation_status"`
-	SourcePath       string                             `json:"source_path,omitempty"`
-	Digest           string                             `json:"digest,omitempty"`
-	ConfigDigest     string                             `json:"config_digest,omitempty"`
-	SnapshotID       string                             `json:"snapshot_id,omitempty"`
-	SchemaVersion    int                                `json:"schema_version"`
-	Summary          string                             `json:"summary,omitempty"`
-	GuidanceMarkdown string                             `json:"guidance_markdown,omitempty"`
-	Frontmatter      HeartbeatFrontmatterPayload        `json:"frontmatter"`
-	Preferences      HeartbeatPreferencesPayload        `json:"preferences"`
-	ConfigProvenance HeartbeatConfigProvenancePayload   `json:"config_provenance"`
-	Prompt           HeartbeatPromptContributionPayload `json:"prompt"`
-	Diagnostics      []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
-	Limits           AuthoredContextLimitsPayload       `json:"limits"`
-	CreatedAt        *time.Time                         `json:"created_at,omitempty"`
 }

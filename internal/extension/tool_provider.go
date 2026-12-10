@@ -244,10 +244,17 @@ func (h *extensionToolHandle) Call(ctx context.Context, req toolspkg.CallRequest
 			Root: root,
 		}
 	}
+	var result toolspkg.ToolResult
+	var err error
 	if scoped, ok := runtime.(extensionScopedToolRuntime); ok {
-		return scoped.CallToolForInstance(ctx, h.manifest.key, callRequest)
+		result, err = scoped.CallToolForInstance(ctx, h.manifest.key, callRequest)
+	} else {
+		result, err = runtime.CallTool(ctx, h.extensionID(), callRequest)
 	}
-	return runtime.CallTool(ctx, h.extensionID(), callRequest)
+	if err == nil && h.manifest.descriptor.resultComponent != nil {
+		result.Component = new(*h.manifest.descriptor.resultComponent)
+	}
+	return result, err
 }
 
 func (h *extensionToolHandle) runtimeState() (ExtensionToolRuntimeState, ExtensionToolRuntime) {

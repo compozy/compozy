@@ -27,9 +27,11 @@ var extensionNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 type ScaffoldTemplate string
 
 const (
-	ScaffoldTemplateToolProviderTS ScaffoldTemplate = "tool-provider-ts"
-	ScaffoldTemplateToolProviderGo ScaffoldTemplate = "tool-provider-go"
-	ScaffoldTemplateViewProviderTS ScaffoldTemplate = "view-provider-ts"
+	ScaffoldTemplateToolProviderTS        ScaffoldTemplate = "tool-provider-ts"
+	ScaffoldTemplateToolProviderGo        ScaffoldTemplate = "tool-provider-go"
+	ScaffoldTemplateViewProviderTS        ScaffoldTemplate = "view-provider-ts"
+	ScaffoldTemplateTranscriptComponentGo ScaffoldTemplate = "transcript-component-go"
+	ScaffoldTemplateTranscriptComponentTS ScaffoldTemplate = "transcript-component-ts"
 	// #nosec G101 -- this public scaffold identifier is not a credential.
 	ScaffoldTemplateHeartbeatSourceGo ScaffoldTemplate = "heartbeat-source-go"
 	// #nosec G101 -- this public scaffold identifier is not a credential.
@@ -41,6 +43,8 @@ var scaffoldTemplates = []ScaffoldTemplate{
 	ScaffoldTemplateLoopWatchSourceGo,
 	ScaffoldTemplateToolProviderGo,
 	ScaffoldTemplateToolProviderTS,
+	ScaffoldTemplateTranscriptComponentGo,
+	ScaffoldTemplateTranscriptComponentTS,
 	ScaffoldTemplateViewProviderTS,
 }
 

@@ -142,7 +142,7 @@ func (r SessionPromptAdmissionRequest) Normalize() SessionPromptAdmissionRequest
 	normalized.FingerprintVersion = strings.TrimSpace(normalized.FingerprintVersion)
 	normalized.RequestFingerprint = strings.TrimSpace(normalized.RequestFingerprint)
 	normalized.Mode = strings.TrimSpace(normalized.Mode)
-	normalized.AuthoredText = strings.TrimSpace(normalized.AuthoredText)
+	normalized.AuthoredText = NormalizeSessionInputText(normalized.AuthoredText, normalized.Origin)
 	normalized.Runtime = normalized.Runtime.Normalize()
 	normalized.SkillInvocations = append([]commandpkg.Invocation(nil), normalized.SkillInvocations...)
 	normalized.MentionsJSON = NormalizeMentionsJSON(normalized.MentionsJSON)

@@ -9,6 +9,45 @@ import (
 	"strings"
 )
 
+// CreateLoopParams carries the path, query, and header parameters.
+type CreateLoopParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
+// CreateLoop Create or fork a Loop definition
+func (c *Client) CreateLoop(ctx context.Context, params CreateLoopParams, body CreateLoopRequest) (*LoopResponse, error) {
+	path := "/api/workspaces/{workspace_id}/loops"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoopResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CreateProfile Create a profile
+func (c *Client) CreateProfile(ctx context.Context, body CreateProfileRequest) (*Profile, error) {
+	path := "/api/profiles"
+	var out Profile
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CreateSessionParams carries the path, query, and header parameters.
+type CreateSessionParams struct {
+	Profile *string `url:"profile"`
+}
+
 // CreateSession Create a session
 func (c *Client) CreateSession(ctx context.Context, params CreateSessionParams, body CreateSessionRequest) (*SessionResponse, error) {
 	path := "/api/sessions"
@@ -403,40 +442,4 @@ func (c *Client) DeleteLoopInputDefault(ctx context.Context, params DeleteLoopIn
 		return nil, err
 	}
 	return &out, nil
-}
-
-// DeleteProfileParams carries the path, query, and header parameters.
-type DeleteProfileParams struct {
-	Name         string `url:"name"`
-	PlanRevision string `url:"plan_revision"`
-}
-
-// DeleteProfile Delete a profile
-func (c *Client) DeleteProfile(ctx context.Context, params DeleteProfileParams) (*DeleteProfileResponse, error) {
-	path := "/api/profiles/{name}"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	query.Set("plan_revision", params.PlanRevision)
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out DeleteProfileResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DeleteResourceParams carries the path, query, and header parameters.
-type DeleteResourceParams struct {
-	Kind string `url:"kind"`
-	ID   string `url:"id"`
-}
-
-// DeleteResource Delete one desired-state resource on the local operator control plane
-func (c *Client) DeleteResource(ctx context.Context, params DeleteResourceParams, body DeleteResourceRequest) error {
-	path := "/api/resources/{kind}/{id}"
-	path = strings.ReplaceAll(path, "{kind}", url.PathEscape(params.Kind))
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	return c.doContent(ctx, "DELETE", path, nil, body, nil, "", "")
 }

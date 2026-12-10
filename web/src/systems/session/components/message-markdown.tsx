@@ -2,6 +2,7 @@ import { memo, type ImgHTMLAttributes, type ReactNode } from "react";
 
 import {
   StreamMarkdown,
+  type OpenUIFenceHost,
   type StreamMarkdownInlineCodeDecorator,
   type StreamMarkdownProps,
   type StreamMarkdownSlots,
@@ -92,6 +93,8 @@ export interface MessageMarkdownProps {
    * leave it off.
    */
   openPaths?: boolean;
+  /** Assistant prose: `openui` fences render as component blocks through this host. */
+  openUI?: OpenUIFenceHost;
 }
 
 // The reveal is presentation only: reduced motion and the client-local
@@ -100,8 +103,10 @@ function RevealedMarkdown({
   content,
   streaming,
   compact,
+  openUI,
   markdownProps,
 }: Required<Pick<MessageMarkdownProps, "content" | "streaming" | "compact">> & {
+  openUI?: OpenUIFenceHost;
   markdownProps: FilePathMarkdownProps;
 }) {
   const reducedMotion = usePrefersReducedMotion();
@@ -115,6 +120,7 @@ function RevealedMarkdown({
       streaming={streaming}
       {...markdownProps}
       compact={compact}
+      openUI={openUI}
       data-reveal={animate ? "smooth" : "direct"}
       data-testid="message-markdown"
     >
@@ -132,6 +138,7 @@ export const MessageMarkdown = memo(
     slots,
     authored = false,
     openPaths = false,
+    openUI,
   }: MessageMarkdownProps) {
     const render = (markdownProps: FilePathMarkdownProps) =>
       reveal ? (
@@ -139,6 +146,7 @@ export const MessageMarkdown = memo(
           content={content}
           streaming={streaming}
           compact={compact}
+          openUI={openUI}
           markdownProps={markdownProps}
         />
       ) : (
@@ -147,6 +155,7 @@ export const MessageMarkdown = memo(
           compact={compact}
           slots={slots}
           authored={authored}
+          openUI={openUI}
           {...markdownProps}
         >
           {content}
@@ -168,5 +177,6 @@ export const MessageMarkdown = memo(
     prev.compact === next.compact &&
     prev.slots === next.slots &&
     prev.authored === next.authored &&
-    prev.openPaths === next.openPaths
+    prev.openPaths === next.openPaths &&
+    prev.openUI === next.openUI
 );

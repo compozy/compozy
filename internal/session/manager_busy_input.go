@@ -179,14 +179,16 @@ func (m *Manager) prepareSendPrompt(
 		if err := req.meta.Origin.Validate(); err != nil {
 			return sendPromptPreparation{}, nil, err
 		}
-		req.supersede = opts.Supersede
-		mode = agentBusyInputMode(mode)
+		if req.meta.Origin.IsSessionMessage() {
+			req.supersede = opts.Supersede
+			mode = agentBusyInputMode(mode)
+		}
 	}
 	req.messageID = strings.TrimSpace(opts.MessageID)
 	req.idempotencyKey = strings.TrimSpace(opts.IdempotencyKey)
 	req.expectedTurnID = strings.TrimSpace(opts.ExpectedTurnID)
 	req.runtime = cloneRuntimeSelection(opts.Runtime)
-	req.resumeStopped = strings.TrimSpace(string(opts.Mode)) == ""
+	req.resumeStopped = strings.TrimSpace(string(opts.Mode)) == "" || req.meta.Origin.IsComponent()
 	if opts.AllowCommands {
 		if err := m.preparePromptSkillInvocations(ctx, &req); err != nil {
 			return sendPromptPreparation{}, nil, err

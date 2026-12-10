@@ -222,6 +222,7 @@ func (s *HostedService) callRecord(
 	record *hostedBindRecord,
 	req HostedCallRequest,
 ) (HostedCallResponse, error) {
+	hostedCallID := newHostedCallID()
 	toolID := tools.ToolID(strings.TrimSpace(req.ToolName))
 	if err := toolID.Validate(); err != nil {
 		return HostedCallResponse{}, err
@@ -248,6 +249,10 @@ func (s *HostedService) callRecord(
 		CorrelationID: strings.TrimSpace(req.CorrelationID),
 		Input:         input,
 	}
+	var turnID string
+	if s.componentRenderer != nil && s.activeTurnID != nil && strings.HasPrefix(toolID.String(), "ext__") {
+		turnID = s.activeTurnID(ctx, record.sessionID, record.runID, record.generation)
+	}
 	var (
 		result        tools.ToolResult
 		err           error
@@ -264,7 +269,10 @@ func (s *HostedService) callRecord(
 	if err != nil {
 		return HostedCallResponse{}, err
 	}
-	response := HostedCallResponse{Result: result}
+	response := HostedCallResponse{
+		Result:        result,
+		afterResponse: s.componentAfterResponse(ctx, record.scope(), call, result, hostedCallID, turnID),
+	}
 	if readDiscovery != nil {
 		response.DiscoveredToolIDs = readDiscovery()
 	}

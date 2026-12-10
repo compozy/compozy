@@ -7,6 +7,29 @@ import (
 	"time"
 )
 
+// ChangeBaseRefPayload is a daemon API value.
+type ChangeBaseRefPayload struct {
+	Ref       string `json:"ref"`
+	Kind      string `json:"kind"`
+	IsDefault bool   `json:"is_default,omitzero"`
+	Source    string `json:"source,omitempty"`
+}
+
+// ChangeHeadPayload is a daemon API value.
+type ChangeHeadPayload struct {
+	Branch string `json:"branch"`
+	SHA    string `json:"sha"`
+}
+
+// ChangePatchPayload is a daemon API value.
+type ChangePatchPayload struct {
+	Path        string `json:"path"`
+	Patch       string `json:"patch,omitempty"`
+	TooLarge    bool   `json:"too_large,omitzero"`
+	Sensitive   bool   `json:"sensitive,omitzero"`
+	Fingerprint string `json:"fingerprint"`
+}
+
 // ChangeSet is a daemon API value.
 type ChangeSet struct {
 	TabIDs         []TabID                 `json:"tab_ids,omitempty"`
@@ -119,6 +142,11 @@ type ClientID string
 
 // ClientKind is a daemon API value.
 type ClientKind string
+
+// CloseSessionComponentLiveResponse is a daemon API value.
+type CloseSessionComponentLiveResponse struct {
+	Closed bool `json:"closed"`
+}
 
 // CmdPaletteCatalogChangedEvent is a daemon API value.
 type CmdPaletteCatalogChangedEvent struct {
@@ -274,6 +302,9 @@ type CmdPaletteViewSessionOpenResponse struct {
 	FirstFrame  ViewFrame   `json:"first_frame"`
 }
 
+// CmdpaletteActionKind is a daemon API value.
+type CmdpaletteActionKind string
+
 // CommandFlag is a daemon API value.
 type CommandFlag struct {
 	Name       string          `json:"name"`
@@ -414,35 +445,3 @@ type ComputerSetupCanceled struct {
 	SetupID string `json:"setup_id"`
 	State   string `json:"state"`
 }
-
-// ComputerSetupPrompt is a daemon API value.
-type ComputerSetupPrompt struct {
-	Kind        string `json:"kind"`
-	Host        string `json:"host,omitempty"`
-	Fingerprint string `json:"fingerprint,omitempty"`
-}
-
-// ComputerSetupStarted is a daemon API value.
-type ComputerSetupStarted struct {
-	SetupID    string      `json:"setup_id"`
-	ComputerID *ComputerID `json:"computer_id"`
-}
-
-// ComputerSetupStatus is a daemon API value.
-type ComputerSetupStatus struct {
-	SetupID    string               `json:"setup_id"`
-	Step       string               `json:"step"`
-	State      string               `json:"state"`
-	Prompt     *ComputerSetupPrompt `json:"prompt"`
-	PromptKind string               `json:"prompt_kind,omitempty"`
-	Error      *ErrorPayload        `json:"error"`
-	ComputerID *ComputerID          `json:"computer_id"`
-}
-
-// ComputerUpdateStarted is a daemon API value.
-type ComputerUpdateStarted struct {
-	SetupID string `json:"setup_id"`
-}
-
-// ConcurrencyPolicy is a daemon API value.
-type ConcurrencyPolicy string

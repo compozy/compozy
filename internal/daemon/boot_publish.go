@@ -27,6 +27,7 @@ func (d *Daemon) publishBootState(state *bootState) {
 		loops:                 state.loops,
 		spawnReaper:           state.spawnReaper,
 		toolRegistry:          state.toolRegistry,
+		transcriptComponents:  state.transcriptComponents,
 		clarify:               state.clarify,
 		hooks:                 state.hooks,
 		extensions:            state.currentExtensionRuntime(),

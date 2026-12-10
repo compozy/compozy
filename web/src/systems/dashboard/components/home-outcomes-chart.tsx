@@ -1,6 +1,6 @@
 import { AlertTriangle } from "@compozy/ui/icons";
 
-import { DayStackedBars, Empty, Panel, Section, SkeletonRegion } from "@compozy/ui";
+import { Chart, Empty, Panel, Section, SkeletonRegion } from "@compozy/ui";
 
 import type { HomeOutcomesModel, HomeSurfaceStatus } from "../types";
 import { HOME_OUTCOMES_HEADLINE_CLASS, HOME_OUTCOMES_LEGEND_CLASS } from "./home-zone-shape";
@@ -13,10 +13,18 @@ export interface HomeOutcomesChartProps {
 }
 
 const OUTCOME_SERIES = [
-  { key: "finished", fill: "var(--color-success)", label: "finished" },
-  { key: "canceled", fill: "var(--color-viz-other)", label: "canceled" },
-  { key: "failed", fill: "var(--color-destructive)", label: "failed" },
+  { key: "finished", fill: "var(--color-success)", label: "Finished" },
+  { key: "canceled", fill: "var(--color-viz-other)", label: "Canceled" },
+  { key: "failed", fill: "var(--color-destructive)", label: "Failed" },
 ] as const;
+
+function outcomeSeries(days: HomeOutcomesModel["days"]) {
+  return OUTCOME_SERIES.map(entry => ({
+    label: entry.label,
+    color: entry.fill,
+    values: days.map(day => day[entry.key]),
+  }));
+}
 
 /**
  * Zone 4a — daily Loop step outcomes for the last 14 days from
@@ -66,11 +74,14 @@ export function HomeOutcomesChart({
                 finished — {outcomes.finished} of {total} Loop steps
               </span>
             </div>
-            <DayStackedBars
+            <Chart
               ariaLabel={`Stacked daily bars of Loop step outcomes for the last ${outcomes.windowDays} days: ${outcomes.finished} finished, ${outcomes.failed} failed, ${outcomes.canceled} canceled`}
               className="min-h-[120px] flex-1"
-              data={outcomes.days}
-              series={OUTCOME_SERIES}
+              height="fill"
+              kind="stacked"
+              labels={outcomes.days.map(day => day.date)}
+              legend={false}
+              series={outcomeSeries(outcomes.days)}
             />
             <div className={HOME_OUTCOMES_LEGEND_CLASS}>
               <LegendEntry

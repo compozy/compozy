@@ -11,6 +11,40 @@ import (
 	"strings"
 )
 
+// GetLoopRunTimeline Read the durable Loop run timeline
+func (c *Client) GetLoopRunTimeline(ctx context.Context, params GetLoopRunTimelineParams) (*TimelinePage, error) {
+	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/timeline"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
+	query := url.Values{}
+	if params.View != nil {
+		query.Set("view", *params.View)
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.AfterSequence != nil {
+		query.Set("after_sequence", strconv.FormatInt(*params.AfterSequence, 10))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out TimelinePage
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetMarketplaceCatalogEntryParams carries the path, query, and header parameters.
 type GetMarketplaceCatalogEntryParams struct {
 	Source        *string `url:"source"`
@@ -402,40 +436,4 @@ func (c *Client) GetRemoteStatus(ctx context.Context) (*RemoteStatusResponse, er
 type GetResourceParams struct {
 	Kind string `url:"kind"`
 	ID   string `url:"id"`
-}
-
-// GetResource Read one desired-state resource on the local operator control plane
-func (c *Client) GetResource(ctx context.Context, params GetResourceParams) (*ResourceResponse, error) {
-	path := "/api/resources/{kind}/{id}"
-	path = strings.ReplaceAll(path, "{kind}", url.PathEscape(params.Kind))
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	var out ResourceResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetRoleParams carries the path, query, and header parameters.
-type GetRoleParams struct {
-	Role      string  `url:"role"`
-	Workspace *string `url:"workspace"`
-}
-
-// GetRole Get effective background role configuration
-func (c *Client) GetRole(ctx context.Context, params GetRoleParams) (*RoleStatusResponse, error) {
-	path := "/api/roles/{role}"
-	path = strings.ReplaceAll(path, "{role}", url.PathEscape(params.Role))
-	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out RoleStatusResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

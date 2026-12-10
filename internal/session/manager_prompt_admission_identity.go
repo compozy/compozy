@@ -182,7 +182,10 @@ func promptAdmissionFingerprintVersion(
 	}
 	if version == sessionPromptFingerprintVersion {
 		canonical.Actor = "operator"
-		if req.meta.Origin != nil {
+		if req.meta.Origin.IsComponent() {
+			canonical.Actor = req.meta.Origin.Provenance
+			canonical.AuthoredText = req.authoredMessage
+		} else if req.meta.Origin.IsSessionMessage() {
 			canonical.Actor = req.meta.Origin.Kind + ":" + req.meta.Origin.SessionID
 		}
 		canonical.NotifyOnComplete = new(req.notifyOnComplete)

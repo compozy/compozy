@@ -7,6 +7,56 @@ import (
 	"time"
 )
 
+type SubagentPullRequestPayload struct {
+	URL    string `json:"url"`
+	Number int    `json:"number"`
+	State  string `json:"state"`
+}
+
+type SubagentRuntimePayload struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
+type SubagentSettledPayload struct {
+	Event           HookEvent                `json:"event"`
+	Timestamp       time.Time                `json:"timestamp"`
+	Isolation       string                   `json:"isolation"`
+	Worktree        *SubagentWorktreePayload `json:"worktree,omitempty"`
+	ProfileID       string                   `json:"profile_id,omitempty"`
+	WorkspaceID     string                   `json:"workspace_id"`
+	SubagentID      string                   `json:"subagent_id"`
+	ParentSessionID string                   `json:"parent_session_id"`
+	ChildSessionID  *string                  `json:"child_session_id"`
+	Origin          string                   `json:"origin"`
+	Status          string                   `json:"status"`
+	Runtime         SubagentRuntimePayload   `json:"runtime"`
+	DurationMS      int64                    `json:"duration_ms"`
+}
+
+type SubagentSpawnPayload struct {
+	Isolation  string `json:"isolation"`
+	WorktreeID string `json:"worktree_id,omitempty"`
+	Title      string `json:"title"`
+	Role       string `json:"role"`
+	TaskChars  int    `json:"task_chars"`
+}
+
+type SubagentWorktreePayload struct {
+	ID                string                      `json:"id"`
+	Name              string                      `json:"name"`
+	Branch            string                      `json:"branch"`
+	BaseRef           string                      `json:"base_ref"`
+	BaseSHA           string                      `json:"base_sha,omitempty"`
+	Path              string                      `json:"path"`
+	HeadSHA           string                      `json:"head_sha,omitempty"`
+	CommitsAhead      *int                        `json:"commits_ahead,omitempty"`
+	DirtyFiles        *int                        `json:"dirty_files,omitempty"`
+	ObservedAt        *time.Time                  `json:"observed_at,omitempty"`
+	PullRequestStatus string                      `json:"pull_request_status,omitempty"`
+	PullRequest       *SubagentPullRequestPayload `json:"pull_request,omitempty"`
+}
+
 type TargetKind string
 
 type TaskBlockedPayload struct {
@@ -309,72 +359,4 @@ type TerminalRecordingStoppedPayload struct {
 	Bytes       int64     `json:"bytes"`
 	Reason      string    `json:"reason"`
 	Truncated   bool      `json:"truncated"`
-}
-
-type TerminalSubscriberEvictedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	WorkspaceID string    `json:"workspace_id"`
-	ProfileID   string    `json:"profile_id"`
-	TerminalID  string    `json:"terminal_id,omitempty"`
-	ActorKind   string    `json:"actor_kind"`
-	ActorID     string    `json:"actor_id"`
-	SessionID   string    `json:"session_id,omitempty"`
-	RunID       string    `json:"run_id,omitempty"`
-	Generation  int64     `json:"generation,omitempty"`
-	At          time.Time `json:"at"`
-	Flow        string    `json:"flow"`
-	Reason      string    `json:"reason"`
-}
-
-type ToastEffect struct {
-	Tone    string `json:"tone"`
-	Message string `json:"message"`
-}
-
-type Tool struct {
-	ID                         ToolID           `json:"id"`
-	Backend                    BackendRef       `json:"backend"`
-	DisplayTitle               string           `json:"display_title,omitempty"`
-	FriendlyVerb               string           `json:"friendly_verb,omitempty"`
-	Preview                    string           `json:"preview,omitempty"`
-	OutputViews                *ResultViews     `json:"output_views,omitempty"`
-	ReservedWorkspacePartition bool             `json:"reserved_workspace_partition,omitempty"`
-	MaxResultBytes             int64            `json:"max_result_bytes,omitempty"`
-	Idempotent                 bool             `json:"idempotent,omitempty"`
-	InputErrorCode             ErrorCode        `json:"input_error_code,omitempty"`
-	RemoteScope                RemoteprotoScope `json:"remote_scope,omitempty"`
-	Description                string           `json:"description"`
-	InputSchema                json.RawMessage  `json:"input_schema"`
-	OutputSchema               json.RawMessage  `json:"output_schema,omitempty"`
-	InputSchemaDigest          string           `json:"input_schema_digest"`
-	OutputSchemaDigest         string           `json:"output_schema_digest,omitempty"`
-	Source                     SourceRef        `json:"source"`
-	Visibility                 Visibility       `json:"visibility"`
-	Risk                       RiskClass        `json:"risk"`
-	ReadOnly                   bool             `json:"read_only"`
-	Destructive                bool             `json:"destructive"`
-	OpenWorld                  bool             `json:"open_world"`
-	RequiresInteraction        bool             `json:"requires_interaction"`
-	ConcurrencySafe            bool             `json:"concurrency_safe"`
-	Toolsets                   []ToolsetID      `json:"toolsets,omitempty"`
-	Tags                       []string         `json:"tags,omitempty"`
-	SearchHints                []string         `json:"search_hints,omitempty"`
-}
-
-type ToolCallPatch struct {
-	Deny       bool            `json:"deny,omitempty"`
-	DenyReason string          `json:"deny_reason,omitempty"`
-	ToolID     *string         `json:"tool_id,omitempty"`
-	ReadOnly   *bool           `json:"read_only,omitempty"`
-	ToolInput  json.RawMessage `json:"tool_input,omitempty"`
-}
-
-type ToolCallRef struct {
-	ComputerID       string `json:"computer_id,omitempty"`
-	ToolCallID       string `json:"tool_call_id,omitempty"`
-	ToolID           string `json:"tool_id,omitempty"`
-	ReadOnly         bool   `json:"read_only,omitempty"`
-	HasResultViews   bool   `json:"has_result_views,omitempty"`
-	PinnedResultView string `json:"pinned_result_view,omitempty"`
 }

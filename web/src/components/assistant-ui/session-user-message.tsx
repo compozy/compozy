@@ -20,6 +20,7 @@ import {
 } from "@/systems/session/lib/attachment-kinds";
 
 import { useSteerProvenance } from "@/systems/session/hooks/use-steer-provenance";
+import { ComponentMessageVia, componentMessageOrigin } from "@/systems/session";
 
 import {
   agentMentionDirectives,
@@ -148,6 +149,7 @@ export function UserMessage() {
   // identity — never by position, text, or the rendered (possibly uniquified) id.
   const steer = useSteerProvenance().forMessage(message);
   const superseded = steer?.kind === "superseded";
+  const component = componentMessageOrigin(message.metadata);
   return (
     <MessagePrimitive.Root
       className="group/message flex w-full min-w-0 justify-end pt-1 pb-transcript-turn-gap"
@@ -160,6 +162,7 @@ export function UserMessage() {
             <UserMessageParts />
           </UserMessageBubble>
         ) : null}
+        {component ? <ComponentMessageVia origin={component} /> : null}
         {steer ? (
           <SessionUserSteerMeta
             kind={steer.kind}

@@ -10,6 +10,37 @@ import (
 	"strings"
 )
 
+// DevExtension Link an immutable extension generation to the resolved workspace
+func (c *Client) DevExtension(ctx context.Context, params DevExtensionParams, body DevLinkExtensionRequest) (*ExtensionResponse, error) {
+	path := "/api/extensions/dev"
+	query := url.Values{}
+	if params.Workspace != nil {
+		query.Set("workspace", *params.Workspace)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ExtensionResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DiffLoopRunParams carries the path, query, and header parameters.
+type DiffLoopRunParams struct {
+	WorkspaceID       string  `url:"workspace_id"`
+	RunID             string  `url:"run_id"`
+	Generation        *int    `url:"generation"`
+	AgainstGeneration *int    `url:"against_generation"`
+	AgainstRun        *string `url:"against_run"`
+	Profile           *string `url:"profile"`
+	AllProfiles       *bool   `url:"all_profiles"`
+}
+
 // DiffLoopRun Compare Loop generations or runs
 func (c *Client) DiffLoopRun(ctx context.Context, params DiffLoopRunParams) (*LoopDiffResponse, error) {
 	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/diff"
@@ -414,30 +445,6 @@ func (c *Client) ExecTerminal(ctx context.Context, params ExecTerminalParams, bo
 
 // ExecuteWindowManagerCommandParams carries the path, query, and header parameters.
 type ExecuteWindowManagerCommandParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
-}
-
-// ExecuteWindowManagerCommand Execute one semantic window-manager command
-func (c *Client) ExecuteWindowManagerCommand(ctx context.Context, params ExecuteWindowManagerCommandParams, body WindowManagerCommandRequest) (*WindowManagerResult, error) {
-	path := "/api/workspaces/{workspace_id}/window-manager/commands"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out WindowManagerResult
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ExportWindowManagerLayoutParams carries the path, query, and header parameters.
-type ExportWindowManagerLayoutParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	Profile     *string `url:"profile"`
 }

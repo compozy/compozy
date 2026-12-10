@@ -12,7 +12,7 @@ import {
 import { Fragment, type ReactNode } from "react";
 
 import {
-  DayStackedBars,
+  Chart,
   Empty,
   Metric,
   MetricGrid,
@@ -132,11 +132,18 @@ function Outcomes({ model }: { model: ActivityModel }) {
       right={<span className="text-eyebrow text-muted-foreground">By day</span>}
     >
       <Panel bodyClassName="flex flex-col gap-3">
-        <DayStackedBars
+        <Chart
           ariaLabel="Actions per day by outcome over the last 14 days"
           className="min-h-44"
-          data={model.days}
-          series={SERIES}
+          height="fill"
+          kind="stacked"
+          labels={model.days.map(day => day.date)}
+          legend={false}
+          series={SERIES.map(item => ({
+            label: item.label,
+            color: item.fill,
+            values: model.days.map(day => day[item.key]),
+          }))}
         />
         <div className={HOME_OUTCOMES_LEGEND_CLASS}>
           {SERIES.map(item => (

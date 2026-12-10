@@ -90,6 +90,12 @@ export type ApprovalResult = {
   result: string;
 };
 
+export type Block = {
+  block: string;
+  footer?: string;
+  root: TranscriptblockNode;
+};
+
 export type Change = {
   approval?: ApprovalResult | null;
   approval_id?: string;
@@ -605,17 +611,23 @@ export type ProfileLens = {
   profile_name: string;
 };
 
-export type PromptOriginMeta = {
-  agent_name?: string;
-  hop: number;
-  in_reply_to?: string;
-  kind: string;
-  notify_on_complete?: boolean;
-  reply_watch_id?: string;
-  session_id: string;
-  title_at_send?: string;
-  workspace_id: string;
-};
+export type PromptOriginMeta =
+  | {
+      agent_name?: string;
+      hop: number;
+      in_reply_to?: string;
+      kind: string;
+      notify_on_complete?: boolean;
+      reply_watch_id?: string;
+      session_id: string;
+      title_at_send?: string;
+      workspace_id: string;
+    }
+  | {
+      kind: "component";
+      provenance: string;
+      title_at_send?: string;
+    };
 
 export type ProtocolRange = {
   max: number;
@@ -725,6 +737,22 @@ export type SessionCatalogEventPayload = {
 export type SessionCommandsChangedPayload = {
   revision: string;
   session_id: string;
+};
+
+export type SessionComponentLiveClosedEvent = {
+  reason: string;
+};
+
+export type SessionComponentLiveFrame = {
+  available_action_ids: Array<string>;
+  block?: Block | null;
+  effects?: Array<Effect>;
+  generation: number;
+  handlers: Array<string>;
+  in_reply_to?: number;
+  patch?: ViewPatch | null;
+  revision: string;
+  view_session: string;
 };
 
 export type SessionConsumerDegradedPayload = {
@@ -969,6 +997,13 @@ export type TranscriptSnapshotPayload = {
   workspace_path?: string;
 };
 
+export type TranscriptblockNode = {
+  children?: Array<TranscriptblockNode>;
+  id?: string;
+  props: unknown;
+  type: string;
+};
+
 export type UIMessage = {
   id: string;
   metadata?: unknown;
@@ -1019,6 +1054,7 @@ export type ViewChrome = {
 };
 
 export type ViewFrame = {
+  block?: Block | null;
   effects?: Array<Effect>;
   generation: number;
   handlers: Array<string>;
@@ -1601,6 +1637,63 @@ export type StreamSessionCatalogResponses = {
 
 export type StreamSessionCatalogResponse =
   StreamSessionCatalogResponses[keyof StreamSessionCatalogResponses];
+
+export type StreamSessionComponentLiveData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Component block id
+     */
+    block_id: string;
+    /**
+     * Opaque view session id
+     */
+    view_session: string;
+  };
+  query: {
+    /**
+     * Profile owning the session
+     */
+    profile?: string;
+    /**
+     * Opaque stream token
+     */
+    token: string;
+  };
+  url: "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/stream";
+};
+
+export type StreamSessionComponentLiveErrors = {
+  /**
+   * Invalid stream token
+   */
+  403: ErrorPayload;
+  /**
+   * Live session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Live session has closed
+   */
+  410: ErrorPayload;
+};
+
+export type StreamSessionComponentLiveError =
+  StreamSessionComponentLiveErrors[keyof StreamSessionComponentLiveErrors];
+
+export type StreamSessionComponentLiveResponses = {
+  /**
+   * component.live.frame and component.live.closed events
+   */
+  200: SessionComponentLiveFrame | SessionComponentLiveClosedEvent;
+};
+
+export type StreamSessionComponentLiveResponse =
+  StreamSessionComponentLiveResponses[keyof StreamSessionComponentLiveResponses];
 
 export type StreamGlobalSessionData = {
   body?: never;

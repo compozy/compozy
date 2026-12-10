@@ -3,27 +3,35 @@ package cmdpalette
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
 func validateViewFrame(kind ViewKind, frame ViewFrame) (ViewFrame, error) {
+	if frame.Block != nil || (frame.Payload == nil) == (frame.Patch == nil) {
+		return ViewFrame{}, errors.New("cmd palette view: frame requires exactly one of payload or patch")
+	}
+	if frame.Payload != nil {
+		payload, err := ValidateViewPayload(kind, *frame.Payload, nil, nil)
+		if err != nil {
+			return ViewFrame{}, err
+		}
+		frame.Payload = &payload
+	}
+	if len(frame.Handlers) == 0 {
+		frame.Handlers = nil
+	}
+	return validateFrameEnvelope(&frame)
+}
+
+func validateFrameEnvelope(frame *ViewFrame) (ViewFrame, error) {
 	if strings.TrimSpace(frame.ViewSession) == "" {
 		return ViewFrame{}, errors.New("cmd palette view: frame view_session is required")
 	}
 	if strings.TrimSpace(frame.Revision) == "" {
 		return ViewFrame{}, errors.New("cmd palette view: frame revision is required")
 	}
-	if (frame.Payload == nil) == (frame.Patch == nil) {
-		return ViewFrame{}, errors.New("cmd palette view: frame requires exactly one of payload or patch")
-	}
-	validated := cloneViewFrame(frame)
-	if frame.Payload != nil {
-		payload, err := ValidateViewPayload(kind, *frame.Payload, nil, nil)
-		if err != nil {
-			return ViewFrame{}, err
-		}
-		validated.Payload = &payload
-	}
+	validated := cloneViewFrame(*frame)
 	if frame.Patch != nil {
 		if err := ValidateViewPatch(*frame.Patch); err != nil {
 			return ViewFrame{}, err
@@ -85,7 +93,9 @@ func validateViewEffect(effect Effect) error {
 
 func cloneViewFrame(frame ViewFrame) ViewFrame {
 	cloned := frame
-	cloned.Handlers = append([]string(nil), frame.Handlers...)
+	cloned.Handlers = slices.Clone(frame.Handlers)
+
+	cloned.Block = cloneTranscriptBlock(frame.Block)
 	cloned.Effects = cloneViewEffects(frame.Effects)
 	if frame.Payload != nil {
 		payload := cloneViewPayload(*frame.Payload)

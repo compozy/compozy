@@ -119,7 +119,7 @@ func ProjectAssignedEntry(events []store.SessionEvent, identity EntryIdentity) (
 			EventType:     decoded.parsed.Type,
 			Marker:        &marker,
 		}, nil
-	case EntryKindAssistant:
+	case EntryKindAssistant, EntryKindComponent:
 		fold, err := NewEntryFold(identity)
 		if err != nil {
 			return nil, err
@@ -139,7 +139,7 @@ func projectAssignedDecodedOrRaw(
 	}
 	if len(decoded) == len(events) {
 		switch identity.Kind {
-		case EntryKindAssistant:
+		case EntryKindAssistant, EntryKindComponent:
 			fold, err := NewEntryFold(identity)
 			if err != nil {
 				return nil, err

@@ -65,6 +65,7 @@ func manifestFromDescribe(input *extensioncontract.DescribePayload) (*Manifest, 
 			Automation: manifestResourcePathsFromDescribe(payload.Resources.Automation),
 			Layouts:    manifestResourcePathsFromDescribe(payload.Resources.Layouts),
 			CmdPalette: payload.Resources.CmdPalette,
+			Transcript: payload.Resources.Transcript,
 		},
 		Capabilities: CapabilitiesConfig{
 			Provides: payload.Provides,
@@ -135,6 +136,7 @@ func normalizeDescribeResources(resources extensioncontract.DescribeResources) e
 		Automation: normalizeDescribeResourcePaths(resources.Automation),
 		Layouts:    normalizeDescribeResourcePaths(resources.Layouts),
 		CmdPalette: normalizeCmdPaletteConfig(resources.CmdPalette),
+		Transcript: cloneTranscriptConfig(resources.Transcript),
 	}
 }
 
@@ -270,6 +272,7 @@ func manifestToolsFromDescribe(
 			},
 			InputSchema:          cloneRawMessage(descriptor.InputSchema),
 			OutputSchema:         cloneRawMessage(descriptor.OutputSchema),
+			ResultComponent:      strings.TrimSpace(descriptor.ResultComponent),
 			Risk:                 string(descriptor.Risk),
 			ReadOnly:             descriptor.ReadOnly,
 			RequiresInteraction:  descriptor.RequiresInteraction,

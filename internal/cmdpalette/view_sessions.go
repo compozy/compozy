@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/compozy/compozy/internal/transcriptblock"
 )
 
 const viewSessionFrameBuffer = 16
@@ -22,6 +25,16 @@ type viewSession struct {
 	kind               ViewKind
 	cancel             context.CancelFunc
 	ctx                context.Context
+	owner              ViewSessionOwner
+	liveTokenHash      [32]byte
+	footer             string
+	providerBlock      *transcriptblock.Block
+	blockRedacted      bool
+	liveRevisions      map[string]struct{}
+	idleTimer          *time.Timer
+	idleDeadline       time.Time
+	idleTimerVersion   uint64
+	closeReason        string
 
 	lastFrame           ViewFrame
 	currentRevision     string
@@ -52,24 +65,48 @@ func (s *Service) SubscribeSessionFrames(
 	ctx context.Context,
 	token SessionToken,
 ) (ViewFrame, <-chan ViewFrame, func(), error) {
+	replay, frames, cancel, _, err := s.subscribeSessionFrames(ctx, &token)
+	return replay, frames, cancel, err
+}
+
+func (s *Service) SubscribeTranscriptFrames(
+	ctx context.Context, token SessionToken,
+) (ViewFrame, <-chan ViewFrame, func(), func() string, error) {
+	return s.subscribeSessionFrames(ctx, &token)
+}
+
+func (s *Service) subscribeSessionFrames(
+	ctx context.Context, token *SessionToken,
+) (ViewFrame, <-chan ViewFrame, func(), func() string, error) {
 	if ctx == nil {
-		return ViewFrame{}, nil, nil, errors.New("cmd palette view: context is required")
+		return ViewFrame{}, nil, nil, nil, errors.New("cmd palette view: context is required")
+	}
+	if token.Owner.Kind == ViewOwnerTranscriptBlock {
+		s.expireLiveView(strings.TrimSpace(token.ViewSession))
 	}
 	s.viewSessionMu.Lock()
-	session := s.viewSessions[strings.TrimSpace(token.ViewSession)]
-	if session == nil {
+	session, err := s.lookupViewOwnerLocked(token, true)
+	if err != nil {
 		s.viewSessionMu.Unlock()
-		return ViewFrame{}, nil, nil, ErrViewSessionGone
+		return ViewFrame{}, nil, nil, nil, err
 	}
-	if token.StreamToken == "" || token.StreamToken != session.streamToken {
+	if !session.isTranscript() && (token.StreamToken == "" || token.StreamToken != session.streamToken) {
 		s.viewSessionMu.Unlock()
-		return ViewFrame{}, nil, nil, ErrViewSessionForbidden
+		return ViewFrame{}, nil, nil, nil, ErrViewSessionForbidden
+	}
+	if session.idleTimer != nil {
+		session.idleTimer.Stop()
+		session.idleTimer = nil
 	}
 	session.nextSubscriber++
 	id := session.nextSubscriber
 	frames := make(chan ViewFrame, viewSessionFrameBuffer)
 	session.subscribers[id] = frames
 	replay := cloneViewFrame(session.lastFrame)
+	if session.isTranscript() && replay.Patch != nil {
+		replay.Patch = nil
+		replay.Block = cloneTranscriptBlock(replay.patchedBlock)
+	}
 	s.viewSessionMu.Unlock()
 
 	cancel := sync.OnceFunc(func() {
@@ -79,11 +116,17 @@ func (s *Service) SubscribeSessionFrames(
 			if subscriber, exists := session.subscribers[id]; exists {
 				delete(session.subscribers, id)
 				close(subscriber)
+				s.armLiveIdleLocked(session)
 			}
 		}
 		s.viewSessionMu.Unlock()
 	})
-	return replay, frames, cancel, nil
+	reason := func() string {
+		s.viewSessionMu.Lock()
+		defer s.viewSessionMu.Unlock()
+		return session.closeReason
+	}
+	return replay, frames, cancel, reason, nil
 }
 
 // CloseSession tears down one session. A repeated close is successful.
@@ -91,14 +134,19 @@ func (s *Service) CloseSession(ctx context.Context, token SessionToken, reason s
 	if ctx == nil {
 		return errors.New("cmd palette view: context is required")
 	}
-	session, err := s.authorizeViewSession(ctx, token, false)
+	session, err := s.authorizeViewSession(ctx, &token, false)
 	if err != nil {
 		if errors.Is(err, ErrViewSessionGone) {
 			return nil
 		}
 		return err
 	}
-	return s.removeViewSession(session.id, session, reason)
+	err = s.removeViewSession(session.id, session, reason)
+	if err != nil && session.isTranscript() {
+		s.logger.Warn("close transcript view provider", "view_session", session.id, "error", err)
+		return nil
+	}
+	return err
 }
 
 // CloseClientSessions tears down every programmable view owned by a detached client.
@@ -116,9 +164,9 @@ func (s *Service) CloseClientSessions(
 	}
 	s.viewSessionMu.Lock()
 	closed := s.detachViewSessionsLocked(func(session *viewSession) bool {
-		return (profileLens.IsAggregate() || session.profileLens.ID == profileLens.ID) &&
+		return !session.isTranscript() && (profileLens.IsAggregate() || session.profileLens.ID == profileLens.ID) &&
 			session.workspace == workspace && session.client == client
-	})
+	}, "client_disconnected")
 	s.viewSessionMu.Unlock()
 
 	var closeErr error
@@ -162,7 +210,7 @@ func (s *Service) InvalidateInstance(
 			return false
 		}
 		return generation == 0 || session.instanceGeneration != generation
-	})
+	}, "extension_reloaded")
 	s.viewSessionMu.Unlock()
 	for _, session := range invalidated {
 		s.emitViewSessionEvent(ctx, EventViewSessionClosed, session)
@@ -177,15 +225,21 @@ func (s *Service) InvalidateInstance(
 
 func (s *Service) authorizeViewSession(
 	ctx context.Context,
-	token SessionToken,
+	token *SessionToken,
 	extensionOnly bool,
 ) (*viewSession, error) {
 	id := strings.TrimSpace(token.ViewSession)
+	if token.Owner.Kind == ViewOwnerTranscriptBlock {
+		s.expireLiveView(id)
+	}
 	s.viewSessionMu.Lock()
-	session := s.viewSessions[id]
+	session, err := s.lookupViewOwnerLocked(token, false)
 	s.viewSessionMu.Unlock()
-	if session == nil {
-		return nil, ErrViewSessionGone
+	if err != nil {
+		return nil, err
+	}
+	if !extensionOnly && session.isTranscript() && token.Owner.Kind == ViewOwnerTranscriptBlock {
+		return session, nil
 	}
 	if token.Extension != "" {
 		if token.Extension != session.extension {
@@ -221,16 +275,19 @@ func (s *Service) removeViewSession(id string, session *viewSession, reason stri
 		s.viewSessionMu.Unlock()
 		return nil
 	}
-	delete(s.viewSessions, id)
-	cancelViewSessionLocked(session)
+	s.detachViewSessionLocked(session, reason)
 	s.viewSessionMu.Unlock()
+	return s.finishViewSessionClose(session, reason)
+}
+
+func (s *Service) finishViewSessionClose(session *viewSession, reason string) error {
 	s.emitViewSessionEvent(session.ctx, EventViewSessionClosed, session)
 	if s.viewPrograms == nil {
 		return nil
 	}
 	if err := s.closeViewProgram(
 		session.ctx, session.profileLens, session.workspace, session.extension, ViewCloseRequest{
-			ViewSession: id,
+			ViewSession: session.id,
 			ProfileLens: session.profileLens,
 			Reason:      strings.TrimSpace(reason),
 		},
@@ -240,20 +297,26 @@ func (s *Service) removeViewSession(id string, session *viewSession, reason stri
 	return nil
 }
 
-func (s *Service) detachViewSessionsLocked(match func(*viewSession) bool) []*viewSession {
+func (s *Service) detachViewSessionsLocked(match func(*viewSession) bool, reason string) []*viewSession {
 	detached := make([]*viewSession, 0)
-	for id, session := range s.viewSessions {
+	for _, session := range s.viewSessions {
 		if !match(session) {
 			continue
 		}
-		delete(s.viewSessions, id)
-		cancelViewSessionLocked(session)
+		s.detachViewSessionLocked(session, reason)
 		detached = append(detached, session)
 	}
 	return detached
 }
 
-func cancelViewSessionLocked(session *viewSession) {
+func (s *Service) detachViewSessionLocked(session *viewSession, reason string) {
+	delete(s.viewSessions, session.id)
+	s.rememberLiveCloseLocked(session)
+	session.closeReason = reason
+	if session.idleTimer != nil {
+		session.idleTimer.Stop()
+		session.idleTimer = nil
+	}
 	session.cancel()
 	if session.coalescible != nil {
 		session.coalescible.cancel()

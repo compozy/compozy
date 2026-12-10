@@ -13,5 +13,6 @@ func redactPromptOrigin(meta *acp.PromptOriginMeta) *acp.PromptOriginMeta {
 	m.TitleAtSend = redactDisplayString(m.TitleAtSend)
 	m.ReplyWatchID = redactStructuralString(m.ReplyWatchID)
 	m.InReplyTo = redactStructuralString(m.InReplyTo)
+	m.Provenance = redactStructuralString(m.Provenance)
 	return m
 }

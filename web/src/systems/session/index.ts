@@ -292,7 +292,6 @@ export {
 } from "./lib/session-query-invalidation";
 // Busy-input surface — default mode, steer delivery, refusals, send outcome (./busy-input).
 export * from "./busy-input";
-
 export type {
   SessionGoalFeedback,
   SessionStoreContext,
@@ -497,3 +496,4 @@ export * from "./always-on";
 export { useRemoteSessionsFanout } from "./hooks/use-remote-sessions-fanout";
 export { markSessionDraftSent, setSessionDraftComputer } from "./lib/session-create-draft";
 export { RemoteOfflineComposerBanner } from "./components/remote-offline-composer-banner";
+export * from "./transcript-components";

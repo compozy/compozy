@@ -2180,3 +2180,161 @@ describe("allowed permission receipts", () => {
     expect(estimateMessageSize(content(receipt))).toBeGreaterThan(estimateMessageSize(content()));
   });
 });
+
+describe("transcript component cards", () => {
+  function card(
+    blockId: string,
+    toolCallId: string,
+    overrides: Record<string, unknown> = {},
+    turnId = "turn-1"
+  ): SessionTimelineDataPart {
+    return {
+      kind: "data",
+      id: `part-${blockId}`,
+      name: "data-compozy-component",
+      data: {
+        block_id: blockId,
+        origin: "tool",
+        component_id: "ext.linear.issue_card",
+        title: "Linear issue",
+        extension: "linear",
+        tool_call_id: toolCallId,
+        status: "ok",
+        live: false,
+        block: {
+          block: "v1",
+          root: { type: "card", props: { title: blockId } },
+          footer: "From Linear",
+        },
+        ...overrides,
+      },
+      turnId,
+      timestamp: "2026-07-07T12:00:05Z",
+      state: "done",
+    };
+  }
+
+  const bound = (index: number) => tool(index, { toolName: "ext__linear__get_issue", args: {} });
+  const kinds = (rows: readonly SessionRow[]) => rows.map(row => row.kind);
+  const componentNames = (rows: readonly SessionRow[]) =>
+    rows.flatMap(row => (row.kind === "component" ? [row.toolName ?? null] : []));
+
+  it("Should draw a card under its own tool row, not at the part position", () => {
+    // Invariant: a tool-origin card travels with its call (US-001.AC-1).
+    // Owner: transcript-to-timeline boundary; canonical suite: this file.
+    const issue = card("cb_1", "tool-call-1");
+    const rows = deriveSessionRows([bound(1), text("note", "Looking", "turn-1"), issue]);
+
+    expect(kinds(rows)).toEqual(["work", "text"]);
+    const [work] = rows;
+    if (work?.kind !== "work") throw new Error("expected a work row");
+    expect(work.summary).toBeNull();
+    expect(work.components?.get("tool-call-1")).toEqual([issue]);
+  });
+
+  it.each([
+    ["without a tool call id", card("cb_1", "")],
+    ["with no matching tool", card("cb_1", "tool-call-9")],
+    ["from another turn", card("cb_1", "tool-call-1", {}, "turn-0")],
+  ])("Should draw a card %s as its own row", (_, standalone) => {
+    // Invariant: a card with no tool row in the flow is a standalone row (US-001.EC-1).
+    const rows = deriveSessionRows([bound(1), standalone]);
+
+    expect(kinds(rows)).toEqual(["work", "component"]);
+    expect(rows[1]).toMatchObject({ id: "component:cb_1", part: standalone });
+    expect(componentNames(rows)).toEqual([null]);
+  });
+
+  it("Should keep every card of a summarized run visible below the summary in call order", () => {
+    // Invariant: a collapse never hides a card; each names its call (US-001.EC-3, D1).
+    const rows = deriveSessionRows([
+      bound(1),
+      bound(2),
+      card("cb_2", "tool-call-2"),
+      card("cb_1", "tool-call-1"),
+      bound(3),
+      card("cb_3", "tool-call-3"),
+    ]);
+
+    expect(kinds(rows)).toEqual(["work", "component", "component", "component"]);
+    expect(rows.slice(1).map(row => row.id)).toEqual([
+      "component:cb_1",
+      "component:cb_2",
+      "component:cb_3",
+    ]);
+    expect(componentNames(rows)).toEqual([
+      "ext__linear__get_issue",
+      "ext__linear__get_issue",
+      "ext__linear__get_issue",
+    ]);
+    const [work] = rows;
+    expect(work?.kind === "work" && work.components).toBeFalsy();
+  });
+
+  it("Should keep a folded call's card below the turn fold", () => {
+    // Invariant: cards stay outside the agent turn fold (D1); the fold body never repeats them.
+    const rows = deriveSessionRows(
+      [bound(1), card("cb_1", "tool-call-1"), text("answer", "Done", "turn-1")],
+      { foldSettledTurns: true }
+    );
+
+    expect(kinds(rows)).toEqual(["turn-fold", "component", "text"]);
+    expect(componentNames(rows)).toEqual(["ext__linear__get_issue"]);
+    const [fold] = rows;
+    if (fold?.kind !== "turn-fold") throw new Error("expected a fold");
+    expect(fold.rows.some(row => row.kind === "work" && row.components)).toBe(false);
+  });
+
+  it("Should keep a failure notice under its tool row like a card", () => {
+    // Invariant: a failed render stays visible with its call (US-003.AC-1).
+    const failed = card("cb_1", "tool-call-1", {
+      status: "error",
+      error_code: "component_render_timeout",
+      block: undefined,
+    });
+    const [work] = deriveSessionRows([bound(1), failed]);
+
+    expect(work?.kind === "work" && work.components?.get("tool-call-1")).toEqual([failed]);
+  });
+
+  it("Should leave fence parts to their message and join the prose around them", () => {
+    // Invariant: agent-origin parts belong to their `openui` fence and draw no row.
+    const rows = deriveSessionRows([
+      text("before", "Before ", "turn-1"),
+      card("cb_1", "", { origin: "agent" }),
+      text("after", "after", "turn-1"),
+    ]);
+
+    expect(kinds(rows)).toEqual(["text"]);
+  });
+
+  it("Should treat a card arriving under a tool row as a row update", () => {
+    const [bare] = deriveSessionRows([bound(1)]);
+    const [carrying] = deriveSessionRows([bound(1), card("cb_1", "tool-call-1")]);
+    if (!bare || !carrying) throw new Error("expected work rows");
+
+    expect(sessionRowEqual(bare, carrying)).toBe(false);
+    expect(sessionRowEqual(carrying, carrying)).toBe(true);
+  });
+
+  it("Should reserve height for a card the row shows", () => {
+    const content = (...extra: unknown[]) => ({
+      id: "turn-1",
+      role: "assistant",
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: "call-1",
+          toolName: "ext__linear__get_issue",
+          result: "done",
+        },
+        ...extra,
+      ],
+    });
+    const part = card("cb_1", "call-1");
+
+    expect(estimateMessageSize(content({ type: part.name, data: part.data }))).toBeGreaterThan(
+      estimateMessageSize(content())
+    );
+  });
+});

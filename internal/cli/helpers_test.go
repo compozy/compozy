@@ -577,6 +577,18 @@ func (s *stubClient) SearchExtensions(
 	return ExtensionSearchRecord{}, errors.New("unexpected SearchExtensions call")
 }
 
+func (*stubClient) ListExtensionComponents(
+	context.Context, string, string,
+) (contract.ExtensionComponentsResponse, error) {
+	return contract.ExtensionComponentsResponse{}, errors.New("unexpected ListExtensionComponents call")
+}
+
+func (*stubClient) RenderExtensionComponent(
+	context.Context, contract.RenderExtensionComponentRequest,
+) (contract.RenderExtensionComponentResponse, error) {
+	return contract.RenderExtensionComponentResponse{}, errors.New("unexpected RenderExtensionComponent call")
+}
+
 func (s *stubClient) ListExtensionCommands(
 	ctx context.Context,
 	extension string,
