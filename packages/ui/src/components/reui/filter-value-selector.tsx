@@ -201,6 +201,7 @@ interface SelectOptionsPopoverProps<T = unknown> {
   field: FilterFieldConfig<T>;
   values: T[];
   onChange: (values: T[]) => void;
+  operator: string;
   onClose?: () => void;
   inline?: boolean;
 }
@@ -209,11 +210,14 @@ function SelectOptionsPopover<T = unknown>({
   field,
   values,
   onChange,
+  operator,
   onClose,
   inline = false,
 }: SelectOptionsPopoverProps<T>) {
   const state = useSelectOptionsPopover({ field, values, onChange, onClose });
-  const menuContent = (
+  const menuContent = field.optionsRenderer ? (
+    field.optionsRenderer({ field, values, onChange, operator })
+  ) : (
     <SelectOptionsMenuContent
       field={field}
       context={state.context}
@@ -270,7 +274,7 @@ function SelectOptionsPopover<T = unknown>({
       />
       <DropdownMenuContent
         align="start"
-        className={cn("w-filters-menu-default px-0", field.className)}
+        className={cn("w-filters-menu-default px-0", field.className, field.menuPopupClassName)}
       >
         {menuContent}
       </DropdownMenuContent>
@@ -321,7 +325,9 @@ function FilterValueSelector<T = unknown>({
     );
   }
 
-  return <SelectOptionsPopover field={field} values={values} onChange={onChange} />;
+  return (
+    <SelectOptionsPopover field={field} values={values} onChange={onChange} operator={operator} />
+  );
 }
 
 export { FilterValueSelector };

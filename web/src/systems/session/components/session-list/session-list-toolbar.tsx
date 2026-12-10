@@ -56,8 +56,6 @@ export interface SessionListToolbarProps {
    * View options keeps only order, grouping and computers.
    */
   filter?: ReactNode;
-  /** View options' trigger icon; defaults to the sliders. */
-  viewOptionsIcon?: SessionViewOptionsMenuProps["triggerIcon"];
   testIdPrefix: string;
 }
 
@@ -96,7 +94,6 @@ export function SessionListToolbar({
   computerLayout,
   archiveStopped,
   filter,
-  viewOptionsIcon,
   testIdPrefix,
 }: SessionListToolbarProps) {
   // A toggle that turns off because another shelf turned on stays quiet: only the destination speaks.
@@ -140,7 +137,6 @@ export function SessionListToolbar({
         onShowEmptyProjectsChange={onShowEmptyProjectsChange}
         onSortChange={onSortChange}
         showAutomation={filter ? false : showAutomation}
-        triggerIcon={viewOptionsIcon}
         showEmptyProjects={showEmptyProjects}
         sort={sort}
         testId={testIdPrefix}

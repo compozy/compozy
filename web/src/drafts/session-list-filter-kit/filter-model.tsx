@@ -2,11 +2,11 @@
  * The session list's Filter: one facet per question a person asks of a long list, each a
  * multi-select with search where the options run long. Facets AND together; values inside a
  * facet OR. "Automation runs" is the former "Show automation runs" checkbox: a toggle facet.
+ * Model uses the runtime selector's picker, and its provider chips cover the Provider question.
  */
 import {
   Blocks,
   Bot,
-  Boxes,
   FolderGit2,
   ListTree,
   MessageSquare,
@@ -20,14 +20,21 @@ import { Icon, type Filter, type FilterFieldConfig } from "@compozy/ui";
 
 import type { SessionPayload } from "@/systems/session/types";
 
-import { AGENTS, MODELS, PROJECTS, PROVIDERS, kindOf, modelOf, providerOf } from "./fixtures";
-import { AgentOptionMark, ProviderMark } from "./filter-marks";
+import { AGENTS, PROJECTS, kindOf } from "./fixtures";
+import { AgentOptionMark, ChipValues, ProviderMark } from "./filter-marks";
+import { ModelFilterPanel } from "./model-filter";
+import { MODEL_FILTER_OPTIONS, matchesModel } from "./model-values";
 
-export type FacetKey = "type" | "agent" | "model" | "provider" | "project" | "automation";
+export type FacetKey = "type" | "agent" | "model" | "project" | "automation";
 
 const IS = { value: "is_any_of", label: "is" };
 const IS_NOT = { value: "is_not_any_of", label: "is not" };
 const OPERATORS = [IS, IS_NOT];
+
+/** Chips name their values; the default reads "2 selected". */
+const chipValues: FilterFieldConfig<string>["customValueRenderer"] = (values, options) => (
+  <ChipValues options={options} values={values} />
+);
 
 export const TYPE_OPTIONS = [
   { value: "root", label: "Started by you", icon: MessageSquare },
@@ -46,6 +53,7 @@ export function sessionFilterFields(options: { projects: boolean }): FilterField
       type: "multiselect",
       operators: OPERATORS,
       defaultOperator: IS.value,
+      customValueRenderer: chipValues,
       options: TYPE_OPTIONS.map(option => ({
         value: option.value,
         label: option.label,
@@ -60,6 +68,7 @@ export function sessionFilterFields(options: { projects: boolean }): FilterField
       searchable: true,
       operators: OPERATORS,
       defaultOperator: IS.value,
+      customValueRenderer: chipValues,
       options: AGENTS.map(agent => ({
         value: agent.name,
         label: agent.label,
@@ -71,27 +80,18 @@ export function sessionFilterFields(options: { projects: boolean }): FilterField
       label: "Model",
       icon: <Icon as={Sparkles} size="sm" />,
       type: "multiselect",
-      searchable: true,
       operators: OPERATORS,
       defaultOperator: IS.value,
-      options: MODELS.map(model => ({
-        value: model.id,
-        label: model.label,
-        icon: <ProviderMark provider={model.provider} />,
+      customValueRenderer: chipValues,
+      menuPopupClassName: "w-[min(320px,94vw)] overflow-hidden p-0",
+      options: MODEL_FILTER_OPTIONS.map(option => ({
+        value: option.value,
+        label: option.label,
+        icon: <ProviderMark provider={option.provider} />,
       })),
-    },
-    {
-      key: "provider",
-      label: "Provider",
-      icon: <Icon as={Boxes} size="sm" />,
-      type: "multiselect",
-      operators: OPERATORS,
-      defaultOperator: IS.value,
-      options: PROVIDERS.map(provider => ({
-        value: provider.id,
-        label: provider.label,
-        icon: <ProviderMark provider={provider.id} />,
-      })),
+      optionsRenderer: ({ values, onChange }) => (
+        <ModelFilterPanel onChange={onChange} values={values} />
+      ),
     },
     ...(options.projects
       ? [
@@ -103,6 +103,7 @@ export function sessionFilterFields(options: { projects: boolean }): FilterField
             searchable: true,
             operators: OPERATORS,
             defaultOperator: IS.value,
+            customValueRenderer: chipValues,
             options: Object.entries(PROJECTS).map(([id, name]) => ({ value: id, label: name })),
           },
         ]
@@ -122,10 +123,6 @@ function valueOf(session: SessionPayload, field: string): string {
       return kindOf(session);
     case "agent":
       return session.agent_name;
-    case "model":
-      return modelOf(session)?.id ?? "";
-    case "provider":
-      return providerOf(session);
     case "project":
       return session.workspace_id ?? "";
     default:
@@ -139,7 +136,10 @@ export function matchesFilters(session: SessionPayload, filters: readonly Filter
   if (kindOf(session) === "automation" && !showsAutomation) return false;
   return filters.every(filter => {
     if (filter.field === "automation" || filter.values.length === 0) return true;
-    const hit = filter.values.includes(valueOf(session, filter.field));
+    const hit =
+      filter.field === "model"
+        ? matchesModel(session, filter.values)
+        : filter.values.includes(valueOf(session, filter.field));
     return filter.operator === IS_NOT.value ? !hit : hit;
   });
 }

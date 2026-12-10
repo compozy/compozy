@@ -5,23 +5,16 @@
  *   nests under it, drawn quieter and marked "Not archived". Only a parent that was deleted
  *   leaves a row on its own, labelled.
  * - Toolbar: Archived · Later · Pinned, then the fold menu, Filter, and View options (Sort by,
- *   Group by, Computers). Filter facets: Type, Agent, Model, Provider, Project, Automation runs.
+ *   Group by, Computers) under a Settings2 icon. Filter facets: Type, Agent, Model, Project,
+ *   Automation runs. Model reuses the runtime selector's picker: search, provider chips, rows.
  */
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
-import {
-  ArrowDownUp,
-  ListOrdered,
-  Settings2,
-  SlidersHorizontal,
-  type LucideIcon,
-} from "@compozy/ui/icons";
 
-import { Eyebrow, type Filter } from "@compozy/ui";
+import type { Filter } from "@compozy/ui";
 
 import { AgentIdentityCatalogContext } from "@/systems/agent/lib/agent-identity-context";
 import { agentCatalog } from "@/systems/session/mocks/session-list-declutter-fixtures";
 import type { SessionListShelf } from "@/systems/session/lib/session-list-shelf";
-import { SESSION_SIDEBAR_DEFAULT_WIDTH } from "@/systems/session/lib/session-sidebar-width";
 
 import {
   ACTIVE,
@@ -49,15 +42,15 @@ export const meta = definePrototype({
     { id: "archive-today", label: "Today, for comparison: every archived row flat" },
     { id: "toolbar", label: "Active list: Filter has its own button after the fold" },
     { id: "view-options", label: "View options: Sort by, Group by, Computers" },
-    { id: "filter-menu", label: "Filter menu: Type, Agent, Model, Provider, Project" },
-    { id: "filter-model", label: "Model: search every provider's models" },
+    { id: "filter-menu", label: "Filter menu: Type, Agent, Model, Project, Automation runs" },
+    { id: "filter-model", label: "Model: the runtime selector's picker, multi-select" },
+    { id: "filter-model-provider", label: "Model: a provider chip offers any model of it" },
     { id: "filter-type", label: "Type: started by you, child session, subagent, always-on" },
     { id: "filter-applied", label: "Two filters: chips under the search, count on the button" },
     { id: "filter-context", label: "Only children match: their parent stays as context" },
     { id: "filter-archive", label: "Filters in the archive: a model across threads" },
     { id: "filter-empty", label: "Nothing matches: clear the filters" },
     { id: "filter-volume", label: "120 sessions, filtered to one agent" },
-    { id: "icon-options", label: "View options icon: three candidates" },
   ],
 });
 
@@ -90,19 +83,31 @@ const PRESETS: Record<string, Preset> = {
     shelf: "active",
     open: [{ selector: FILTER_TRIGGER }, { selector: MENU_OPTION, text: "Model" }],
   },
+  "filter-model-provider": {
+    shelf: "active",
+    filters: [chip("model", ["claude/claude-opus-5-5"])],
+    open: [
+      { selector: FILTER_TRIGGER },
+      { selector: MENU_OPTION, text: "Model" },
+      { selector: '[data-rail="codex"]', click: true },
+    ],
+  },
   "filter-type": {
     shelf: "active",
     open: [{ selector: FILTER_TRIGGER }, { selector: MENU_OPTION, text: "Type" }],
   },
   "filter-applied": {
     shelf: "active",
-    filters: [chip("model", ["claude-opus-5-5", "gpt-6.2-sol"]), chip("type", ["root"])],
+    filters: [
+      chip("model", ["claude/claude-opus-5-5", "codex/gpt-6.2-sol"]),
+      chip("type", ["root"]),
+    ],
   },
   "filter-context": { shelf: "active", filters: [chip("agent", ["code_implementer"])] },
-  "filter-archive": { shelf: "archive", filters: [chip("model", ["claude-haiku-5-5"])] },
+  "filter-archive": { shelf: "archive", filters: [chip("model", ["claude/claude-haiku-5-5"])] },
   "filter-empty": {
     shelf: "active",
-    filters: [chip("agent", ["reviewer"]), chip("provider", ["agy"])],
+    filters: [chip("agent", ["reviewer"]), chip("model", ["agy/*"])],
   },
   "filter-volume": {
     shelf: "active",
@@ -110,44 +115,6 @@ const PRESETS: Record<string, Preset> = {
     data: { ...DATA, active: [...ACTIVE, ...VOLUME] },
   },
 };
-
-const ICONS: { key: string; icon: LucideIcon; name: string; note: string }[] = [
-  { key: "A", icon: ArrowDownUp, name: "Arrows", note: "Reads as order, the first section." },
-  { key: "B", icon: Settings2, name: "Settings", note: "Reads as view settings in general." },
-  { key: "C", icon: ListOrdered, name: "Ordered list", note: "Reads as the list's arrangement." },
-  {
-    key: "Today",
-    icon: SlidersHorizontal,
-    name: "Sliders",
-    note: "Reads as filters: the reason it moves.",
-  },
-];
-
-function IconOptions() {
-  return (
-    <div
-      className="flex shrink-0 flex-col gap-4 bg-sunken py-3"
-      style={{ width: SESSION_SIDEBAR_DEFAULT_WIDTH }}
-    >
-      {ICONS.map(option => (
-        <section className="flex flex-col gap-1.5" key={option.key}>
-          <div className="flex items-baseline gap-2 px-3">
-            <Eyebrow>{option.key}</Eyebrow>
-            <span className="text-small-body text-fg">{option.name}</span>
-            <span className="truncate text-eyebrow text-subtle">{option.note}</span>
-          </div>
-          <FilterRail
-            compact
-            data={DATA}
-            initialFilters={[]}
-            initialShelf="active"
-            viewOptionsIcon={option.icon}
-          />
-        </section>
-      ))}
-    </div>
-  );
-}
 
 function Screen({ preset }: { preset: Preset }) {
   useOpenOnMount(preset.open);
@@ -168,11 +135,7 @@ export default function SessionListFilterDraft({ state }: PrototypeProps) {
   return (
     <AgentIdentityCatalogContext value={() => catalog}>
       <FilterWindow>
-        {state === "icon-options" ? (
-          <IconOptions />
-        ) : (
-          <Screen key={state} preset={PRESETS[state] ?? PRESETS["archive-threads"]!} />
-        )}
+        <Screen key={state} preset={PRESETS[state] ?? PRESETS["archive-threads"]!} />
       </FilterWindow>
     </AgentIdentityCatalogContext>
   );

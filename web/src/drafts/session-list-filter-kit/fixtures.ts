@@ -3,6 +3,10 @@
  * The active list mixes roots, child sessions, subagents and always-on mains; the archive holds
  * finished threads, archived children whose parent still runs, and one whose parent was deleted.
  */
+import type {
+  RuntimeModelOption,
+  RuntimeProviderOption,
+} from "@/systems/runtime/components/runtime-selector/types";
 import type { SessionRuntimeLabel } from "@/systems/session/hooks/use-session-runtime-label";
 import { primarySessionFixture, sessionFixtures } from "@/systems/session/mocks/fixtures";
 import type { SessionPayload } from "@/systems/session/types";
@@ -49,6 +53,24 @@ export const MODELS: readonly ModelFixture[] = [
   { id: "kimi-k3", label: "Kimi K3", provider: "opencode" },
   { id: "pi-agent-1", label: "Pi Agent 1", provider: "pi" },
 ];
+
+/** The same providers and models, in the shapes the model picker reads from the catalogs. */
+export const RUNTIME_PROVIDERS: readonly RuntimeProviderOption[] = PROVIDERS.map(provider => ({
+  id: provider.id,
+  name: provider.label,
+}));
+
+export const RUNTIME_MODELS: readonly RuntimeModelOption[] = MODELS.map(model => ({
+  id: model.id,
+  provider: model.provider,
+  name: model.label,
+  efforts: model.provider === "pi" ? [] : ["low", "medium", "high"],
+  availability: "live",
+  curated: true,
+}));
+
+/** The operator's starred models in the picker. */
+export const FAVORITE_MODELS: readonly string[] = ["claude/claude-opus-5-5", "codex/gpt-6.2-sol"];
 
 const MODEL_BY_ID = new Map(MODELS.map(model => [model.id, model]));
 const PROVIDER_BY_ID = new Map(PROVIDERS.map(provider => [provider.id, provider]));

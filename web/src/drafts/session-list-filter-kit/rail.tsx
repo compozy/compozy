@@ -2,7 +2,7 @@
  * The Sessions rail with the new toolbar: Archived · Later · Pinned, then the fold menu, the
  * Filter button and View options. Active filters sit as chips under the search field.
  */
-import { Monitor, type LucideIcon } from "@compozy/ui/icons";
+import { Monitor } from "@compozy/ui/icons";
 import { useState, type ReactNode } from "react";
 
 import { Button, Icon, SearchInput, type Filter } from "@compozy/ui";
@@ -38,12 +38,9 @@ export interface FilterRailProps {
   expanded?: readonly string[];
   /** Today's archive, for comparison: flat rows, today's toolbar. */
   today?: boolean;
-  viewOptionsIcon?: LucideIcon;
   currentRow?: string | null;
   /** Under the toolbar, above the rows: an annotation for the review state. */
   note?: ReactNode;
-  /** Only the toolbar, for side-by-side comparisons. */
-  compact?: boolean;
 }
 
 function countRows(threads: readonly Thread[]) {
@@ -60,10 +57,8 @@ export function FilterRail({
   initialFilters,
   expanded = [],
   today = false,
-  viewOptionsIcon,
   currentRow = null,
   note,
-  compact = false,
 }: FilterRailProps) {
   const [shelf, setShelf] = useState<SessionListShelf>(initialShelf);
   const [filters, setFilters] = useState<Filter<string>[]>(initialFilters);
@@ -97,16 +92,8 @@ export function FilterRail({
       showEmptyProjects={false}
       sort="created"
       testIdPrefix="draft-rail"
-      viewOptionsIcon={viewOptionsIcon}
     />
   );
-  if (compact) {
-    return (
-      <div className="bg-sunken py-1.5" style={{ width: SESSION_SIDEBAR_DEFAULT_WIDTH }}>
-        {toolbar}
-      </div>
-    );
-  }
   return (
     <aside
       aria-label="Sessions"
@@ -123,7 +110,7 @@ export function FilterRail({
           value=""
         />
       </div>
-      <SessionFilterChips filters={filters} matched={matched} onChange={setFilters} projects />
+      <SessionFilterChips filters={filters} onChange={setFilters} projects />
       {note}
       <TreeLookContext
         value={{ archive, currentRow, expanded: expandedSet, filtering: filters.length > 0 }}

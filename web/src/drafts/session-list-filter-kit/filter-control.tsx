@@ -21,6 +21,7 @@ export function SessionFilterButton({ filters, onChange, projects }: SessionFilt
   const count = activeCount(filters);
   return (
     <FiltersWithSearch<string>
+      allowMultiple={false}
       fields={sessionFilterFields({ projects })}
       filters={filters}
       menuPopupClassName="w-60"
@@ -47,39 +48,36 @@ export function SessionFilterButton({ filters, onChange, projects }: SessionFilt
   );
 }
 
-/** The applied filters under the search field; empty renders nothing. */
-export function SessionFilterChips({
-  filters,
-  onChange,
-  projects,
-  matched,
-}: SessionFilterProps & { matched: number }) {
+/**
+ * The applied filters under the search field, as small pills (the PillGroup sm geometry), so they
+ * read as part of the search, not as a second toolbar. Clear ends the row; the group head
+ * already counts what matches. Empty renders nothing.
+ */
+export function SessionFilterChips({ filters, onChange, projects }: SessionFilterProps) {
   if (activeCount(filters) === 0) return null;
   return (
-    <div className="flex flex-col gap-1.5 px-3 pb-2" data-testid="draft-rail-filter-chips">
+    <div
+      className="flex flex-wrap items-center gap-1 px-3 pb-2"
+      data-testid="draft-rail-filter-chips"
+    >
       <Filters<string>
-        className="flex-wrap gap-1.5"
+        className="contents"
         fields={sessionFilterFields({ projects })}
         filters={filters}
         onChange={onChange}
         showMenu={false}
-        size="sm"
+        size="xs"
       />
-      <div className="flex items-center justify-between text-micro text-subtle">
-        <span className="tabular-nums">
-          {matched === 1 ? "1 session matches" : `${matched} sessions match`}
-        </span>
-        <Button
-          className="h-5 px-1 text-micro"
-          data-testid="draft-rail-filter-clear"
-          onClick={() => onChange([])}
-          size="xs"
-          type="button"
-          variant="quiet"
-        >
-          Clear filters
-        </Button>
-      </div>
+      <Button
+        className="h-(--height-pill-group-segment-sm) px-1.5 text-micro text-subtle"
+        data-testid="draft-rail-filter-clear"
+        onClick={() => onChange([])}
+        size="xs"
+        type="button"
+        variant="quiet"
+      >
+        Clear
+      </Button>
     </div>
   );
 }

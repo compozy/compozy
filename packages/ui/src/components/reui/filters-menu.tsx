@@ -15,6 +15,7 @@ import { ScrollArea } from "../scroll-area";
 import type { Filter, FilterFieldConfig } from "./filter-types";
 import { createFilter } from "./hooks/filter-helpers";
 import type { FilterI18nConfig } from "./hooks/use-filter-context";
+import { useFilterContext } from "./hooks/use-filter-context";
 import { useFilterSubmenuContent } from "./hooks/use-filter-submenu-content";
 import type { FiltersMenuAction } from "./hooks/use-filters";
 
@@ -182,6 +183,7 @@ function FiltersMenuFieldList<T = unknown>({
   sessionFilterIds,
   setMenuState,
 }: FiltersMenuFieldListProps<T>) {
+  const { allowMultiple } = useFilterContext();
   if (filteredFields.length === 0) {
     return (
       <div className="py-2 text-center text-small-body text-muted-foreground">
@@ -200,10 +202,44 @@ function FiltersMenuFieldList<T = unknown>({
       const isMultiSelect = field.type === "multiselect";
       const fieldKey = field.key as string;
       const sessionFilterId = sessionFilterIds[fieldKey];
+      // One chip per field: without multiple chips, the menu edits the field's chip in place.
       const sessionFilter = sessionFilterId
         ? filters.find(candidate => candidate.id === sessionFilterId)
-        : null;
+        : isMultiSelect && !allowMultiple
+          ? filters.find(candidate => candidate.field === fieldKey)
+          : null;
       const currentValues = sessionFilter?.values || [];
+      const operator = sessionFilter?.operator ?? field.defaultOperator ?? "is_any_of";
+
+      // A multi-select field edits one filter while the menu stays open: the first value
+      // creates it, later values update it, and the last removed value deletes it.
+      const applyValues = (nextValues: T[]) => {
+        if (sessionFilter) {
+          if (nextValues.length === 0) {
+            onChange(filters.filter(item => item.id !== sessionFilter.id));
+            setMenuState(state => ({
+              sessionFilterIds: { ...state.sessionFilterIds, [fieldKey]: "" },
+            }));
+          } else {
+            onChange(
+              filters.map(item =>
+                item.id === sessionFilter.id ? { ...item, values: nextValues } : item
+              )
+            );
+          }
+          return;
+        }
+        if (nextValues.length === 0) return;
+        const newFilter = createFilter<T>(
+          fieldKey,
+          field.defaultOperator || "is_any_of",
+          nextValues
+        );
+        onChange([...filters, newFilter]);
+        setMenuState(state => ({
+          sessionFilterIds: { ...state.sessionFilterIds, [fieldKey]: newFilter.id },
+        }));
+      };
 
       return (
         <DropdownMenuSub
@@ -230,62 +266,48 @@ function FiltersMenuFieldList<T = unknown>({
             {field.icon}
             <span>{field.label}</span>
           </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="w-filters-menu-default" side="right">
-            <FilterSubmenuContent
-              field={field}
-              currentValues={currentValues}
-              isMultiSelect={isMultiSelect}
-              i18n={i18n}
-              isActive={activeMenu === fieldKey}
-              onActive={() => {
-                if (field.searchable !== false) setMenuState({ activeMenu: fieldKey });
-              }}
-              onBack={() => setMenuState({ openSubMenu: null, activeMenu: "root" })}
-              onClose={() => setMenuState({ addFilterOpen: false })}
-              onToggle={(value, isSelected) => {
-                if (isMultiSelect) {
-                  const nextValues = isSelected
-                    ? (currentValues.filter(item => item !== value) as T[])
-                    : ([...currentValues, value] as T[]);
-
-                  if (sessionFilter) {
-                    if (nextValues.length === 0) {
-                      onChange(filters.filter(item => item.id !== sessionFilter.id));
-                      setMenuState(state => ({
-                        sessionFilterIds: { ...state.sessionFilterIds, [fieldKey]: "" },
-                      }));
-                    } else {
-                      onChange(
-                        filters.map(item =>
-                          item.id === sessionFilter.id ? { ...item, values: nextValues } : item
-                        )
-                      );
-                    }
-                  } else {
-                    const newFilter = createFilter<T>(
-                      fieldKey,
-                      field.defaultOperator || "is_any_of",
-                      nextValues
+          <DropdownMenuSubContent
+            className={cn("w-filters-menu-default", field.menuPopupClassName)}
+            side="right"
+          >
+            {field.optionsRenderer ? (
+              field.optionsRenderer({
+                field,
+                values: currentValues,
+                onChange: applyValues,
+                operator,
+              })
+            ) : (
+              <FilterSubmenuContent
+                field={field}
+                currentValues={currentValues}
+                isMultiSelect={isMultiSelect}
+                i18n={i18n}
+                isActive={activeMenu === fieldKey}
+                onActive={() => {
+                  if (field.searchable !== false) setMenuState({ activeMenu: fieldKey });
+                }}
+                onBack={() => setMenuState({ openSubMenu: null, activeMenu: "root" })}
+                onClose={() => setMenuState({ addFilterOpen: false })}
+                onToggle={(value, isSelected) => {
+                  if (isMultiSelect) {
+                    applyValues(
+                      isSelected
+                        ? currentValues.filter(item => item !== value)
+                        : [...currentValues, value]
                     );
-                    onChange([...filters, newFilter]);
-                    setMenuState(state => ({
-                      sessionFilterIds: {
-                        ...state.sessionFilterIds,
-                        [fieldKey]: newFilter.id,
-                      },
-                    }));
+                    return;
                   }
-                  return;
-                }
 
-                const newFilter = createFilter<T>(fieldKey, field.defaultOperator || "is", [
-                  value,
-                ] as T[]);
-                markLastAddedFilter(newFilter.id);
-                onChange([...filters, newFilter]);
-                setMenuState({ addFilterOpen: false });
-              }}
-            />
+                  const newFilter = createFilter<T>(fieldKey, field.defaultOperator || "is", [
+                    value,
+                  ] as T[]);
+                  markLastAddedFilter(newFilter.id);
+                  onChange([...filters, newFilter]);
+                  setMenuState({ addFilterOpen: false });
+                }}
+              />
+            )}
           </DropdownMenuSubContent>
         </DropdownMenuSub>
       );

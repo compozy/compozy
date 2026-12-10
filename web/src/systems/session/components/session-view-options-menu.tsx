@@ -11,7 +11,7 @@ import {
   ListTree,
   Monitor,
   Rows3,
-  SlidersHorizontal,
+  Settings2,
   UserRound,
   Zap,
   type LucideIcon,
@@ -144,8 +144,6 @@ export interface SessionViewOptionsMenuProps {
   /** Prefix of every item's test id. */
   testId: string;
   className?: string;
-  /** The trigger's icon; defaults to the sliders. */
-  triggerIcon?: LucideIcon;
 }
 
 /**
@@ -170,7 +168,6 @@ export function SessionViewOptionsMenu({
   archiveStopped,
   testId,
   className,
-  triggerIcon = SlidersHorizontal,
 }: SessionViewOptionsMenuProps) {
   // The filter starts on, so showing child sessions is the choice worth marking.
   const showsChildren = onHideChildrenChange !== undefined && !hideChildren;
@@ -206,7 +203,7 @@ export function SessionViewOptionsMenu({
           />
         }
       >
-        <Icon as={triggerIcon} size="sm" />
+        <Icon as={Settings2} size="sm" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
         <ChoiceSection

@@ -4,6 +4,8 @@ import { useEffect } from "react";
 export interface OpenStep {
   selector: string;
   text?: string;
+  /** Click it, as a person picks a chip, instead of hovering it open. */
+  click?: boolean;
 }
 
 function find(step: OpenStep): HTMLElement | null {
@@ -14,7 +16,9 @@ function find(step: OpenStep): HTMLElement | null {
 
 /** Presses controls in order, for the review states that show a menu or submenu open. */
 export function useOpenOnMount(steps: readonly OpenStep[] | undefined) {
-  const key = steps?.map(step => `${step.selector}~${step.text ?? ""}`).join("|");
+  const key = steps
+    ?.map(step => `${step.selector}~${step.text ?? ""}~${step.click ? "click" : ""}`)
+    .join("|");
   useEffect(() => {
     if (!steps || steps.length === 0) return;
     const timers = steps.map((step, index) =>
@@ -22,7 +26,7 @@ export function useOpenOnMount(steps: readonly OpenStep[] | undefined) {
         () => {
           const target = find(step);
           if (!target) return;
-          if (index === 0) {
+          if (index === 0 || step.click) {
             target.click();
             return;
           }

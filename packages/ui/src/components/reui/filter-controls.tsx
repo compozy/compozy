@@ -53,6 +53,7 @@ function FilterInput<T = unknown>({
     <InputGroup
       className={cn(
         "w-36",
+        context.size === "xs" && "h-(--height-pill-group-segment-sm)!",
         context.size === "sm" && "h-button-sm!",
         context.size === "default" && "h-(--height-pill-group-segment-md)!",
         context.size === "lg" && "h-button-lg!",
@@ -73,6 +74,7 @@ function FilterInput<T = unknown>({
         onBlur={validateFilterInputOnBlur}
         onKeyDown={handleKeyDown}
         className={cn(
+          context.size === "xs" && "h-(--height-pill-group-segment-sm)! text-micro",
           context.size === "sm" && "h-button-sm! text-form-label",
           context.size === "default" && "h-(--height-pill-group-segment-md)!",
           context.size === "lg" && "h-button-lg!"
@@ -100,6 +102,13 @@ function FilterInput<T = unknown>({
   );
 }
 
+const REMOVE_BUTTON_SIZE = {
+  xs: "icon-xs",
+  sm: "icon-sm",
+  default: "icon",
+  lg: "icon-lg",
+} as const;
+
 interface FilterRemoveButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   icon?: React.ReactNode;
 }
@@ -110,7 +119,7 @@ function FilterRemoveButton({ className, icon = <XIcon />, ...props }: FilterRem
   return (
     <Button
       variant="neutral"
-      size={context.size === "sm" ? "icon-sm" : context.size === "lg" ? "icon-lg" : "icon"}
+      size={REMOVE_BUTTON_SIZE[context.size]}
       className={cn(FILTER_CHIP_ICON_CLASS[context.size], className)}
       {...props}
     >

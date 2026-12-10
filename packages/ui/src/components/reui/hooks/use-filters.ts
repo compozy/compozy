@@ -47,7 +47,8 @@ function getSelectableFields<T>(
 ): FilterFieldConfig<T>[] {
   return flattenFields(fields).filter((field: FilterFieldConfig<T>) => {
     if (!field.key || field.type === "separator") return false;
-    if (allowMultiple) return true;
+    // A multi-select field stays listed: the menu edits its one chip in place.
+    if (allowMultiple || field.type === "multiselect") return true;
     return !filters.some(filter => filter.field === field.key);
   });
 }
