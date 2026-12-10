@@ -220,6 +220,43 @@ func TestMonitorWaitRunnerShouldReconcileCapsCancelAndBoot(t *testing.T) {
 			t.Fatalf("Shutdown() error = %v", err)
 		}
 	})
+
+	t.Run("Should forward the persisted creation time to a re-armed watcher", func(t *testing.T) {
+		t.Parallel()
+		spec, err := json.Marshal(dsl.MonitorWait{Kind: dsl.MonitorKindTimer, Delay: "1h"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		createdAt := time.Now().Add(-29 * time.Minute)
+		store := newFakeMonitorWaitStore(looppkg.ParkedMonitorWait{
+			WorkspaceID: "ws-1", LoopRunID: "run-1", Generation: 1, NodeID: "soak",
+			IssuedEpoch: 1, Spec: spec, CreatedAt: createdAt,
+		})
+		observed := make(chan monitorWaitTarget, 1)
+		runner := newFakeMonitorWaitRunner(t, store, map[string]MonitorWaiter{
+			dsl.MonitorKindTimer: fakeMonitorWaiter{
+				target: func(target monitorWaitTarget) { observed <- target },
+				outcome: monitorWaitOutcome{
+					Kind: dsl.MonitorKindTimer, Status: monitorWaitStatusSettled,
+					Reason: monitorWaitReasonTimerElapsed,
+				},
+			},
+		})
+		if err := runner.Reconcile(t.Context()); err != nil {
+			t.Fatalf("Reconcile() error = %v", err)
+		}
+		select {
+		case target := <-observed:
+			if !target.CreatedAt.Equal(createdAt) {
+				t.Fatalf("re-armed target created_at = %s, want %s", target.CreatedAt, createdAt)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("re-armed watcher never observed the parked wait")
+		}
+		store.awaitResume(t)
+		store.setParked()
+		_ = runner.Reconcile(t.Context())
+	})
 }
 
 func TestMonitorWaitWatchersShouldSettleAndFailClosed(t *testing.T) {
@@ -512,9 +549,13 @@ type fakeMonitorWaiter struct {
 	outcome monitorWaitOutcome
 	err     error
 	wait    func(context.Context) (monitorWaitOutcome, error)
+	target  func(monitorWaitTarget)
 }
 
-func (w fakeMonitorWaiter) Wait(ctx context.Context, _ monitorWaitTarget) (monitorWaitOutcome, error) {
+func (w fakeMonitorWaiter) Wait(ctx context.Context, target monitorWaitTarget) (monitorWaitOutcome, error) {
+	if w.target != nil {
+		w.target(target)
+	}
 	if w.wait != nil {
 		return w.wait(ctx)
 	}
