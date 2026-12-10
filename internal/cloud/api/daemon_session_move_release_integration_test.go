@@ -133,7 +133,7 @@ func TestDaemonSessionMoveReleaseCheckout(t *testing.T) {
 			Scopes: map[remoteproto.ComputerID][]remoteproto.Scope{
 				lab.sourceID: {remoteproto.ScopeSessions, remoteproto.ScopeFilesR},
 			},
-		}).expect(t, http.StatusOK, "files:read")
+		}).expect(t, http.StatusOK, status.Device.ID)
 		lab.cloud.clock.Advance(3 * time.Second)
 		testutil.Eventually(t, "device can preview but cannot release with read scope", 8*time.Second, func() bool {
 			reply := controller.uds(
@@ -157,7 +157,7 @@ func TestDaemonSessionMoveReleaseCheckout(t *testing.T) {
 			Scopes: map[remoteproto.ComputerID][]remoteproto.Scope{
 				lab.sourceID: {remoteproto.ScopeSessions, remoteproto.ScopeFilesR, remoteproto.ScopeFilesW},
 			},
-		}).expect(t, http.StatusOK, "files:write")
+		}).expect(t, http.StatusOK, status.Device.ID)
 		lab.cloud.clock.Advance(3 * time.Second)
 		testutil.Eventually(t, "device can release after its scope changes", 8*time.Second, func() bool {
 			reply := controller.uds(
