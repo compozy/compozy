@@ -81,3 +81,50 @@ For a new run, create a Checkout Engineer session in `checkout-web` while live m
 ```
 
 Both outcomes record a decision in the demo workspace. The fixture uses synthetic payment evidence and has no connection to a payment processor.
+
+## Record Remote Computers
+
+Start the lab from a macOS or Linux checkout with Go and Docker. Keep this terminal open during the walkthrough.
+
+```sh
+./scripts/demo-seed/remote-computers.sh > /tmp/sidecar-demo.json
+```
+
+The launcher creates a private Docker network with Postgres, a local Cloud service and two independent Linux daemons.
+**Laptop** and **Cloud VM** use separate homes and direct connections. Each has a clone of the Sidecar search app.
+Only **Cloud VM** has the **docs-indexer** project. Its indexer reads Markdown and writes a search catalog.
+The agent replies and Pro account are fixtures. The agents execute Node commands in the selected workspace.
+The launcher exposes the Laptop Web UI on a random loopback port. The Status panel reports the harness version, `0.8.0`.
+The Web UI uses the assets pinned in this checkout.
+
+### Run a project on Cloud VM
+
+1. Open the manifest's `controller.web_url`. In **Settings → Computers**, inspect **Cloud VM** and its direct route.
+2. Open **docs-indexer** on **Cloud VM**. Open **Rebuild the docs search index** and inspect the first three indexed guides.
+3. Send `Rebuild the docs index.` The agent starts a terminal on Cloud VM and waits for the incoming guide.
+4. Switch to **sidecar** on **Laptop**. In another terminal, publish the new guide on the VM.
+
+```sh
+manifest=/tmp/sidecar-demo.json
+container=$(jq -r .runtime_container "$manifest")
+indexer=$(jq -r .remote_project "$manifest")
+docker exec "$container" sh -c 'cd "$1" && cp incoming/terminal-sessions.md guides/.incoming && mv guides/.incoming guides/terminal-sessions.md' sh "$indexer"
+```
+
+5. Return to the remote session. Open `reports/index-summary.md` in **Files**. It lists four guides, including **Terminal sessions**.
+
+### Continue work from Laptop
+
+1. Open **Add prefix search to Sidecar** on **Laptop**. Inspect the `search.js` change in the session worktree. The daemon generates its name.
+2. Read the conversation. The command `node search.js term` returns **Terminal sessions**.
+3. Select **Move → Continue on another computer…**. Choose **Cloud VM** and continue after the preflight.
+4. Open the destination copy. The agent reruns the search and reports the result in the conversation.
+5. Inspect the source copy and its link to the destination.
+6. Press Ctrl-C in the launcher to remove the containers, network and temporary data.
+
+The manifest identifies the source session and worktree, destination project, remote indexer workspace and remote indexer session.
+The following command queries the Laptop CLI in the running container.
+
+```sh
+docker exec -e COMPOZY_HOME="$(jq -r .controller.home "$manifest")" "$container" /demo/bin/compozy computer list
+```

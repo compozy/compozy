@@ -1,0 +1,116 @@
+{
+    "version": 2,
+    "agents": [
+        {
+            "name": "developer",
+            "provider": "acpmock",
+            "permissions": "approve-all",
+            "turns": [
+                {
+                    "name": "arrival",
+                    "match": {
+                        "raw_user_text_contains": "<compozy-environment-change>"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "I have the prefix-search change and the original conversation. I’ll run the search examples here on Cloud VM."
+                        },
+                        {
+                            "kind": "command_exec",
+                            "tool_call_id": "run-search.js",
+                            "title": "Check prefix search on Cloud VM",
+                            "command": "node",
+                            "args": ["search.js", "term"],
+                            "expect_exit_code": 0,
+                            "expect_output_contains": "Terminal sessions"
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "I ran `node search.js term` here. It returned **Terminal sessions** with the same change in `search.js`."
+                        }
+                    ]
+                },
+                {
+                    "name": "prefix",
+                    "match": {
+                        "user_text": "Make term find Terminal sessions without matching the middle of a word."
+                    },
+                    "steps": [
+                        {
+                            "kind": "command_exec",
+                            "tool_call_id": "run-search.js",
+                            "title": "Try the prefix term",
+                            "command": "node",
+                            "args": ["search.js", "term"],
+                            "expect_exit_code": 0,
+                            "expect_output_contains": "Terminal sessions"
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "I changed `search.js` to match the start of each word. I tried `term` and got **Terminal sessions**. I left the change uncommitted."
+                        }
+                    ]
+                },
+                {
+                    "name": "baseline",
+                    "match": {
+                        "user_text": "Build the first search index from the guides on this VM."
+                    },
+                    "steps": [
+                        {
+                            "kind": "command_exec",
+                            "tool_call_id": "run-index.mjs",
+                            "title": "Index the existing Markdown guides",
+                            "command": "node",
+                            "args": ["index.mjs"],
+                            "expect_exit_code": 0,
+                            "expect_output_contains": "Indexed 3 guides"
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "I indexed the three guides on this VM. I saved the list in `reports/index-summary.md`. The terminal guide is still waiting in `incoming/`."
+                        }
+                    ]
+                },
+                {
+                    "name": "rebuild",
+                    "match": {
+                        "user_text": "Rebuild the docs index."
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "I’ll watch the guides directory for the next change, then rebuild the index here."
+                        },
+                        {
+                            "kind": "command_exec",
+                            "tool_call_id": "run-index.mjs",
+                            "title": "Watch for the terminal guide and rebuild the index",
+                            "command": "node",
+                            "args": ["index.mjs", "--next"],
+                            "expect_exit_code": 0,
+                            "expect_output_contains": "Indexed 4 guides"
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "I indexed four guides. **Terminal sessions** now points to `/guides/terminal-sessions`. I saved the full list in `reports/index-summary.md`."
+                        }
+                    ]
+                },
+                {
+                    "name": "followup",
+                    "match": {
+                        "turn_source": "user"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "I can check the prefix against the guide titles. Try `node search.js term` in the Sidecar checkout."
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

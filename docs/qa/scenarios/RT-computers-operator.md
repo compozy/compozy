@@ -51,3 +51,7 @@ overlaps: RT-sessions-by-computer-states; ET-web-sessions-by-computer-list; ET-w
 Walk the Sessions view with E2E-003. Walk the terminal and provider views with E2E-004.
 The controller's protocol 1 floor includes the session catalog filters and the five board counts.
 Walk incompatible protocol ranges in `RT-sessions-by-computer-states`.
+
+For a reproducible laptop and VM walkthrough, use the [Remote Computers seed](../../../scripts/demo-seed/README.md#record-remote-computers).
+Start the indexer on Cloud VM. Publish a guide while viewing Laptop, then inspect the updated report on the VM.
+Move the Sidecar session with its uncommitted prefix-search change. Confirm the command returns the same guide on the destination.
