@@ -32,8 +32,11 @@ export const LEVEL_SAMPLE_MS = 100;
 /** Below this level the microphone counts as quiet (about -40 dBFS). */
 const QUIET_LEVEL = 0.04;
 
-/** A part that never reaches this level is not sent: Whisper invents text for silence. */
-const SPEECH_LEVEL = 0.08;
+/**
+ * A part that never rises above this level (about -46 dBFS, under a quiet room) is not sent,
+ * since Whisper invents text for silence. It is low on purpose: a quiet microphone must not drop speech.
+ */
+const SOUND_LEVEL = 0.02;
 
 /** Root-mean-square of a time-domain frame, scaled so normal speech fills most of the bar. */
 export function frameLevel(frame: Uint8Array): number {
@@ -80,8 +83,8 @@ export function isQuiet(level: number): boolean {
   return level < QUIET_LEVEL;
 }
 
-export function isSpeech(level: number): boolean {
-  return level >= SPEECH_LEVEL;
+export function isSound(level: number): boolean {
+  return level >= SOUND_LEVEL;
 }
 
 /** Whether a part recorded for `partMs` should be cut now. */
@@ -117,9 +120,15 @@ export function finalText(parts: readonly PartText[]): string {
 }
 
 /** A fresh part on `recorder`, starting at `startedAtMs` of recorded time. */
-export function newPart(recorder: MediaRecorder, startedAtMs: number, index: number): Part {
+export function newPart(
+  recorder: MediaRecorder,
+  startedAtMs: number,
+  index: number,
+  token: number
+): Part {
   return {
     recorder,
+    token,
     chunks: [],
     bytes: 0,
     startedAtMs,
@@ -133,9 +142,9 @@ export function newPart(recorder: MediaRecorder, startedAtMs: number, index: num
   };
 }
 
-/** A part is skipped when it is empty, silent, or a sliver after a cut (the first never is). */
+/** A part is skipped only when it is empty or never rose above silence; speech is always sent. */
 export function partWorthSending(part: Part, size: number, endedAtMs: number): boolean {
-  const tooShort = endedAtMs - part.startedAtMs < MIN_RECORDING_MS && part.index > 0;
   const silent = part.heard && !part.voiced;
-  return size > 0 && !tooShort && !silent;
+  const sliver = endedAtMs - part.startedAtMs < MIN_RECORDING_MS && part.index > 0;
+  return size > 0 && !silent && !(sliver && !part.voiced);
 }

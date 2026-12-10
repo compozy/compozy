@@ -1343,8 +1343,9 @@ the composer shows no microphone, until `endpoint` is set.
 
 The endpoint must speak the OpenAI audio transcription contract: `POST` multipart with a `file` field
 plus `model`, optional `language`, and `response_format=json`, answering `{"text": "..."}`. A local
-[whisper.cpp](https://github.com/ggml-org/whisper.cpp) server, a faster-whisper server, or a hosted API
-all fit. A local server runs on your CPU or GPU and costs no provider tokens.
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) server or a faster-whisper server fits. The daemon
+sends no API key, so a hosted API needs a local proxy that adds it. A local server runs on your CPU or
+GPU and costs no provider tokens.
 
 ```toml
 [session.voice]
@@ -1361,7 +1362,7 @@ live = true
 | `model`     | string   | `whisper-1` | Sent as the `model` field. Local servers usually ignore it.                           |
 | `language`  | string   | empty       | ISO-639-1 code such as `pt` or `en`. Empty detects the spoken language per recording. |
 | `timeout`   | duration | `2m`        | Deadline for one transcription request (one part of a recording). At most `5m`.       |
-| `max_bytes` | integer  | `26214400`  | Largest upload accepted, 256 KiB to 1 GiB. The composer cuts a part before it.        |
+| `max_bytes` | integer  | `26214400`  | Largest upload accepted, 256 KiB to 100 MiB. The composer cuts a part before it.      |
 | `live`      | boolean  | `true`      | Show text while recording by re-sending the current part every few seconds.           |
 
 All `session.voice.*` paths are `restart-required`. `endpoint` is an operator-only trust root, since it

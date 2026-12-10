@@ -8662,6 +8662,48 @@ describe("SessionThread composer dictation", () => {
     ).toHaveLength(3);
   });
 
+  it("Should keep recording when the session stops accepting prompts mid-dictation", async () => {
+    stubMicrophone();
+    const fetchMock = createFetchMock({ voiceTranscript: "nada se perde" });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    const view = renderComposerRerenderable({});
+    await screen.findByTestId("composer-input");
+
+    await user.click(await screen.findByTestId("composer-voice-button"));
+    await screen.findByTestId("composer-voice-recording");
+    view.rerender({ canPrompt: false });
+    expect(screen.getByTestId("composer-voice-recording")).toBeInTheDocument();
+
+    vi.setSystemTime(Date.now() + 2_000);
+    await user.click(screen.getByTestId("composer-voice-done"));
+    await waitFor(() =>
+      expect(requireComposerAui().composer.getState().text).toBe("nada se perde")
+    );
+    expect(screen.queryByTestId("composer-voice-button")).not.toBeInTheDocument();
+  });
+
+  it("Should leave Escape to an open dialog while recording", async () => {
+    stubMicrophone();
+    vi.stubGlobal("fetch", createFetchMock({ voiceTranscript: "never inserted" }));
+    const user = userEvent.setup();
+    renderComposer({});
+    await screen.findByTestId("composer-input");
+    await user.click(await screen.findByTestId("composer-voice-button"));
+    await screen.findByTestId("composer-voice-recording");
+
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    const field = document.createElement("input");
+    dialog.append(field);
+    document.body.append(dialog);
+    field.focus();
+    await user.keyboard("{Escape}");
+    dialog.remove();
+
+    expect(screen.getByTestId("composer-voice-recording")).toBeInTheDocument();
+  });
+
   it("Should bring a failed dictation back with Undo after discarding it", async () => {
     const info = vi.spyOn(toast, "info").mockReturnValue("toast");
     const state = { down: true };

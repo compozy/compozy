@@ -96,12 +96,10 @@ func (c *connection) bridgeRequest(ctx context.Context, req *http.Request, r *Re
 	return out, nil
 }
 
-// voiceTranscriptionPath mirrors contract.VoiceTranscriptionPath: this package may not import
-// the API layer, so a test in internal/api/core keeps the two equal.
+// voiceTranscriptionPath mirrors contract.VoiceTranscriptionPath, which this package may not import.
 const voiceTranscriptionPath = "/api/voice/transcriptions"
 
-// WaitsForWork reports whether a bridged route answers only after slow work on the remote
-// computer. Every other route answers within the bridge's usual header timeout.
+// WaitsForWork reports whether a bridged route answers only after slow work on the remote computer.
 func WaitsForWork(method, path string) bool {
 	return method == http.MethodPost && path == voiceTranscriptionPath
 }

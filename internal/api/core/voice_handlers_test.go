@@ -199,9 +199,10 @@ func TestVoiceHandlers(t *testing.T) {
 			field: "file",
 			data:  []byte("opus"),
 			stt: func(_ http.ResponseWriter, r *http.Request) {
-				// Draining the body lets the server notice the client hanging up at its deadline. A
-				// drain error means the client already hung up, which is the case under test.
-				_, _ = io.Copy(io.Discard, r.Body)
+				// Draining lets the server see the client hang up; that hang-up is the expected drain error.
+				if _, err := io.Copy(io.Discard, r.Body); err != nil {
+					t.Logf("drain request body: %v", err)
+				}
 				<-r.Context().Done()
 			},
 			timeout:    50 * time.Millisecond,
@@ -244,15 +245,20 @@ func (r stallingReader) Read([]byte) (int, error) {
 	return 0, io.EOF
 }
 
-// Invariant: the remote computer bridge gives the transcription route its long header timeout.
-// The bridge may not import this package, so it names the route itself; this keeps both equal.
+// Invariant: the bridge names the transcription route itself and must match this package.
 func TestVoiceTranscriptionRouteWaitsAcrossTheBridge(t *testing.T) {
 	t.Parallel()
-	if !computers.WaitsForWork(http.MethodPost, contract.VoiceTranscriptionPath) {
-		t.Fatalf("computers.WaitsForWork(POST, %q) = false, want the bridge to wait for transcriptions",
-			contract.VoiceTranscriptionPath)
-	}
-	if computers.WaitsForWork(http.MethodGet, contract.VoiceStatusPath) {
-		t.Fatal("computers.WaitsForWork(GET, voice status) = true, want the usual bridge timeout")
-	}
+	t.Run("Should give the transcription route the bridge's long header wait", func(t *testing.T) {
+		t.Parallel()
+		if !computers.WaitsForWork(http.MethodPost, contract.VoiceTranscriptionPath) {
+			t.Fatalf("computers.WaitsForWork(POST, %q) = false, want the bridge to wait for transcriptions",
+				contract.VoiceTranscriptionPath)
+		}
+	})
+	t.Run("Should keep the usual bridge timeout for the voice status route", func(t *testing.T) {
+		t.Parallel()
+		if computers.WaitsForWork(http.MethodGet, contract.VoiceStatusPath) {
+			t.Fatal("computers.WaitsForWork(GET, voice status) = true, want the usual bridge timeout")
+		}
+	})
 }

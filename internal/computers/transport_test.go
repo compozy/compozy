@@ -289,8 +289,11 @@ func TestTunnelPatientTransport(t *testing.T) {
 			t.Fatalf("close transcription response: %v", err)
 		}
 		if response, err := roundTrip(http.MethodGet, "/api/voice"); err == nil {
-			// Closing only frees the unexpected response; the failure is already reported.
-			_ = response.Body.Close()
+			t.Cleanup(func() {
+				if err := response.Body.Close(); err != nil {
+					t.Errorf("close status response: %v", err)
+				}
+			})
 			t.Fatal("status round trip succeeded, want the usual header timeout to apply")
 		}
 	})

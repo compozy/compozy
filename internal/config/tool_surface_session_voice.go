@@ -8,8 +8,7 @@ const (
 	sessionVoiceLivePath     = "session.voice.live"
 )
 
-// sessionVoiceToolPathKinds lists the agent-mutable [session.voice] keys. The endpoint is left out on
-// purpose: it receives microphone audio, so configPathIsTrustRoot keeps it operator-only.
+// sessionVoiceToolPathKinds lists agent-mutable [session.voice] keys; the endpoint stays operator-only.
 func sessionVoiceToolPathKinds() map[string]ValueKind {
 	return map[string]ValueKind{
 		sessionVoiceModelPath:    ConfigValueString,

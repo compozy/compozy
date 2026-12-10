@@ -5,7 +5,7 @@ import { interimRequester } from "../lib/voice-interim";
 import {
   isQuiet,
   partBytesMargin,
-  isSpeech,
+  isSound,
   LEVEL_SAMPLE_MS,
   newPart,
   type LevelProbe,
@@ -76,8 +76,7 @@ export function useVoiceDictation({
   const levelTimerRef = useRef<number | null>(null);
   const quietSinceRef = useRef<number | null>(null);
   const cancelledRef = useRef(false);
-  // Each start gets a number; a microphone request that settles after a discard or a newer start
-  // sees a different one and only releases what it opened.
+  // Each start gets a number, so a late microphone answer only releases what it opened.
   const attemptRef = useRef(0);
   const phaseRef = useRef<VoiceDictationPhase>("idle");
   const forcePartialRef = useRef(false);
@@ -194,7 +193,7 @@ export function useVoiceDictation({
         ...(mimeType ? { mimeType } : {}),
         audioBitsPerSecond: RECORDING_BITS_PER_SECOND,
       });
-      const part = newPart(recorder, elapsedNow(), partQueue().open());
+      const part = newPart(recorder, elapsedNow(), partQueue().open(), partQueue().token());
       const type = recorder.mimeType || mimeType || "audio/webm";
       const requestPartial = interimRequester({
         part,
@@ -290,22 +289,23 @@ export function useVoiceDictation({
     const level = probeRef.current?.read();
     if (level !== undefined) {
       if (level > 0) part.heard = true;
-      if (isSpeech(level)) part.voiced = true;
+      // A hidden tab samples too rarely to call a part silent, so its parts are always sent.
+      if (isSound(level) || document.hidden) part.voiced = true;
       if (!isQuiet(level)) quietSinceRef.current = null;
       else quietSinceRef.current ??= now;
     }
     const quietMs = quietSinceRef.current === null ? 0 : now - quietSinceRef.current;
     const atMax = elapsedNow() >= MAX_RECORDING_MS;
     if (!atMax && !part.cutNow && !shouldCutPart(elapsedNow() - part.startedAtMs, quietMs)) return;
-    // The new part starts before the old one stops, so the cut loses no audio.
+    // The new part starts before the old one stops (and the old one keeps going if it cannot).
     quietSinceRef.current = null;
-    part.replaced = true;
-    part.endedAtMs = elapsedNow();
+    const endedAtMs = elapsedNow();
     beginPart(media);
+    part.replaced = true;
+    part.endedAtMs = endedAtMs;
     part.recorder.stop();
     if (!atMax) return;
-    // At the limit everything said so far goes to transcription now, and the dictation waits,
-    // paused on an empty part, for the operator to finish or discard it.
+    // At the limit what was said is transcribed now; the dictation waits paused, never finished.
     recorderRef.current?.pause();
     setSegment(false);
     setAtLimit(true);
@@ -344,8 +344,7 @@ export function useVoiceDictation({
         streamRef.current = media;
         probeRef.current = openLevelProbe(media);
         beginPart(media);
-        // A device unplugged or a revoked permission ends the track; the recorder then stops
-        // by itself and what was already captured is transcribed instead of lost.
+        // An unplugged device ends the track; what was captured is still transcribed, not lost.
         for (const track of media.getTracks()) {
           track.onended = () => {
             microphoneLostRef.current = true;
@@ -353,7 +352,7 @@ export function useVoiceDictation({
             if (recorder && recorder.state !== "inactive") recorder.stop();
           };
         }
-        levelTimerRef.current = window.setInterval(watchLevel, LEVEL_SAMPLE_MS);
+        levelTimerRef.current = window.setInterval(() => checkCutRef.current(), LEVEL_SAMPLE_MS);
         setStream(media);
         setSegment(true);
         enterPhase("recording");
@@ -374,7 +373,6 @@ export function useVoiceDictation({
     resetDictationClock,
     setSegment,
     settlePendingDiscard,
-    watchLevel,
   ]);
 
   const stop = useCallback(() => {

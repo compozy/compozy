@@ -1,8 +1,4 @@
-// Package voice forwards composer recordings to an operator-run speech-to-text endpoint.
-//
-// The daemon does not transcribe audio itself and does not keep the recording: it streams
-// one request to an OpenAI-compatible `/v1/audio/transcriptions` endpoint (whisper.cpp
-// server, faster-whisper servers, or a hosted API the operator chose) and returns the text.
+// Package voice forwards a composer recording to an operator-run OpenAI-compatible speech-to-text endpoint.
 package voice
 
 import (
@@ -13,14 +9,19 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/textproto"
 	"strings"
 	"time"
 )
 
-// DefaultMaxResponseBytes bounds the endpoint reply; transcripts are text and far smaller.
-const DefaultMaxResponseBytes int64 = 4 << 20
+const (
+	// DefaultMaxResponseBytes bounds the endpoint reply; transcripts are text and far smaller.
+	DefaultMaxResponseBytes int64 = 4 << 20
+	// DefaultTimeout bounds one request when no timeout option is given.
+	DefaultTimeout = 2 * time.Minute
+)
 
 var (
 	// ErrNotConfigured reports that no transcription endpoint is configured.
@@ -33,15 +34,44 @@ var (
 	ErrEndpointFailed = errors.New("voice transcription endpoint failed")
 )
 
-// Options configures a Transcriber.
-type Options struct {
-	Endpoint string
-	Model    string
-	Language string
-	Timeout  time.Duration
-	// MaxResponseBytes bounds the endpoint reply; zero or less uses DefaultMaxResponseBytes.
-	MaxResponseBytes int64
-	Client           *http.Client
+// Option configures a Transcriber.
+type Option func(*Transcriber)
+
+// WithModel sets the model field sent to the endpoint.
+func WithModel(model string) Option {
+	return func(t *Transcriber) { t.model = strings.TrimSpace(model) }
+}
+
+// WithLanguage sets the language hint sent to the endpoint.
+func WithLanguage(language string) Option {
+	return func(t *Transcriber) { t.language = strings.TrimSpace(language) }
+}
+
+// WithTimeout bounds one request, body included; zero or less keeps DefaultTimeout.
+func WithTimeout(timeout time.Duration) Option {
+	return func(t *Transcriber) {
+		if timeout > 0 {
+			t.timeout = timeout
+		}
+	}
+}
+
+// WithMaxResponseBytes bounds the endpoint reply; zero or less keeps DefaultMaxResponseBytes.
+func WithMaxResponseBytes(limit int64) Option {
+	return func(t *Transcriber) {
+		if limit > 0 {
+			t.maxReply = limit
+		}
+	}
+}
+
+// WithHTTPClient replaces the default client, which refuses redirects and carries the timeout.
+func WithHTTPClient(client *http.Client) Option {
+	return func(t *Transcriber) {
+		if client != nil {
+			t.client = client
+		}
+	}
 }
 
 // Audio is one recording to transcribe.
@@ -62,31 +92,27 @@ type Transcriber struct {
 }
 
 // NewTranscriber returns a Transcriber, or ErrNotConfigured when no endpoint is set.
-func NewTranscriber(opts Options) (*Transcriber, error) {
-	endpoint := strings.TrimSpace(opts.Endpoint)
+func NewTranscriber(endpoint string, opts ...Option) (*Transcriber, error) {
+	endpoint = strings.TrimSpace(endpoint)
 	if endpoint == "" {
 		return nil, ErrNotConfigured
 	}
-	client := opts.Client
-	if client == nil {
-		client = &http.Client{}
+	t := &Transcriber{endpoint: endpoint, timeout: DefaultTimeout, maxReply: DefaultMaxResponseBytes}
+	for _, opt := range opts {
+		opt(t)
 	}
-	maxReply := opts.MaxResponseBytes
-	if maxReply <= 0 {
-		maxReply = DefaultMaxResponseBytes
+	if t.client == nil {
+		t.client = &http.Client{
+			Timeout: t.timeout,
+			// A redirect would resend the recording to a host the operator never configured.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
 	}
-	return &Transcriber{
-		endpoint: endpoint,
-		model:    strings.TrimSpace(opts.Model),
-		language: strings.TrimSpace(opts.Language),
-		timeout:  opts.Timeout,
-		maxReply: maxReply,
-		client:   client,
-	}, nil
+	return t, nil
 }
 
 // Transcribe returns the text the endpoint recognized in audio.
-func (t *Transcriber) Transcribe(ctx context.Context, audio Audio) (string, error) {
+func (t *Transcriber) Transcribe(ctx context.Context, audio Audio) (text string, err error) {
 	if len(audio.Data) == 0 {
 		return "", ErrEmptyAudio
 	}
@@ -94,11 +120,8 @@ func (t *Transcriber) Transcribe(ctx context.Context, audio Audio) (string, erro
 	if err != nil {
 		return "", err
 	}
-	if t.timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, t.timeout)
-		defer cancel()
-	}
+	ctx, cancel := context.WithTimeout(ctx, t.timeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.endpoint, body)
 	if err != nil {
 		return "", fmt.Errorf("%w: build request: %w", ErrEndpointFailed, err)
@@ -107,14 +130,17 @@ func (t *Transcriber) Transcribe(ctx context.Context, audio Audio) (string, erro
 	req.Header.Set("Accept", "application/json")
 	resp, err := t.client.Do(req)
 	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
+		if isTimeout(err) {
 			return "", fmt.Errorf("%w after %s", ErrEndpointTimeout, t.timeout)
 		}
 		return "", fmt.Errorf("%w: %w", ErrEndpointFailed, err)
 	}
 	defer func() {
-		// The reply is already read or abandoned; a close error changes nothing for the caller.
-		_ = resp.Body.Close()
+		_, drainErr := io.Copy(io.Discard, io.LimitReader(resp.Body, t.maxReply))
+		// A transcript already read is kept: losing dictated text to a close error helps nobody.
+		if closeErr := errors.Join(drainErr, resp.Body.Close()); closeErr != nil && err != nil {
+			err = errors.Join(err, closeErr)
+		}
 	}()
 	return t.decodeResponse(resp)
 }
@@ -150,9 +176,8 @@ func (t *Transcriber) requestBody(audio Audio) (io.Reader, string, error) {
 func (t *Transcriber) decodeResponse(resp *http.Response) (string, error) {
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, t.maxReply))
 	if err != nil {
-		// The deadline also covers the body: an endpoint that sends headers and then stalls is a
-		// timeout, not a malformed reply.
-		if errors.Is(err, context.DeadlineExceeded) {
+		// Headers followed by a stalled body is a timeout, not a malformed reply.
+		if isTimeout(err) {
 			return "", fmt.Errorf("%w after %s", ErrEndpointTimeout, t.timeout)
 		}
 		return "", fmt.Errorf("%w: read response: %w", ErrEndpointFailed, err)
@@ -169,9 +194,16 @@ func (t *Transcriber) decodeResponse(resp *http.Response) (string, error) {
 	if payload.Text == nil {
 		return "", fmt.Errorf("%w: response has no text field", ErrEndpointFailed)
 	}
-	// Whisper servers put each recognized segment on its own line; dictation is one paragraph of
-	// prose, so line breaks and repeated spaces become single spaces.
+	// Whisper puts each segment on its own line; dictation is one paragraph, so whitespace collapses.
 	return strings.Join(strings.Fields(*payload.Text), " "), nil
+}
+
+func isTimeout(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	netErr, ok := errors.AsType[net.Error](err)
+	return ok && netErr.Timeout()
 }
 
 // endpointMessage keeps a short, single-line excerpt of an error reply for diagnostics.

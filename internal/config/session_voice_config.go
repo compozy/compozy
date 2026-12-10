@@ -12,29 +12,24 @@ const (
 	DefaultSessionVoiceModel = "whisper-1"
 	// DefaultSessionVoiceTimeout bounds one transcription request to the configured endpoint.
 	DefaultSessionVoiceTimeout = 2 * time.Minute
-	// MaxSessionVoiceTimeout caps one transcription request. The remote computer bridge waits this
-	// long for a transcription reply, so a larger value would only fail at the bridge instead.
+	// MaxSessionVoiceTimeout matches how long the remote computer bridge waits for a transcription.
 	MaxSessionVoiceTimeout = 5 * time.Minute
 	// DefaultSessionVoiceMaxBytes is the largest recording the daemon forwards for transcription.
 	DefaultSessionVoiceMaxBytes int64 = 25 << 20
-	// MinSessionVoiceMaxBytes leaves the composer room to cut a part with a safety margin; at
-	// 32 kbit/s it holds about a minute of audio.
+	// MinSessionVoiceMaxBytes holds about a minute of 32 kbit/s audio, room for a part and its margin.
 	MinSessionVoiceMaxBytes int64 = 256 << 10
-	// MaxSessionVoiceMaxBytes keeps the upload ceiling far from integer overflow and from holding
-	// a whole recording of that size in daemon memory.
-	MaxSessionVoiceMaxBytes int64 = 1 << 30
+	// MaxSessionVoiceMaxBytes bounds the recording the daemon holds in memory per request.
+	MaxSessionVoiceMaxBytes int64 = 100 << 20
 )
 
-// SessionVoiceConfig controls composer dictation through an operator-run speech-to-text endpoint.
-// An empty Endpoint keeps dictation off; the daemon never transcribes on its own.
+// SessionVoiceConfig sets the operator-run speech-to-text endpoint; empty keeps dictation off.
 type SessionVoiceConfig struct {
 	Endpoint string        `toml:"endpoint"`
 	Model    string        `toml:"model"`
 	Language string        `toml:"language"`
 	Timeout  time.Duration `toml:"timeout"`
 	MaxBytes int64         `toml:"max_bytes"`
-	// Live re-sends the part being recorded so the composer shows interim text. Each re-send is a
-	// full transcription request, which a metered endpoint bills.
+	// Live re-sends the current part for interim text; each re-send is a billable request.
 	Live bool `toml:"live"`
 }
 

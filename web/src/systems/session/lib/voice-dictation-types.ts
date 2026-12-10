@@ -61,7 +61,9 @@ export interface Part {
   startedAtMs: number;
   /** Position of this part's text in the dictation. */
   index: number;
-  /** The level showed speech during this part. */
+  /** Queue generation the part belongs to; a part from a reset dictation is ignored. */
+  token: number;
+  /** The level rose above silence during this part, or could not be measured reliably. */
   voiced: boolean;
   /** The level probe returned anything but flat silence; a dead probe must not drop parts. */
   heard: boolean;

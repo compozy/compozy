@@ -33,6 +33,9 @@ export class VoicePartQueue {
   private texts: PartText[] = [];
   private jobs: PartJob[] = [];
   private failed: PartJob[] = [];
+  // Parts opened but not yet added or skipped; finishing waits for them, since a part that was
+  // just cut can still be on its way while the operator finishes.
+  private unsettled = new Set<number>();
   private running = false;
   private finishing = false;
   private lastError: unknown = null;
@@ -49,7 +52,9 @@ export class VoicePartQueue {
 
   /** Opens a slot for a new part and returns its index. */
   open(): number {
-    return this.texts.push({ final: null, interim: "" }) - 1;
+    const index = this.texts.push({ final: null, interim: "" }) - 1;
+    this.unsettled.add(index);
+    return index;
   }
 
   /** A token that `setInterim` checks, so interim text from a dropped dictation is ignored. */
@@ -68,15 +73,19 @@ export class VoicePartQueue {
   skip(index: number): void {
     const part = this.texts[index];
     if (part !== undefined) part.final = "";
+    this.settle(index);
   }
 
   /** Queues a finished part, or skips it when it is empty, silent or a sliver after a cut. */
   addPart(part: Part, recording: Blob, endedAtMs: number): void {
+    // A part from a dictation that was reset must not land in the next one.
+    if (part.token !== this.generation) return;
     if (partWorthSending(part, recording.size, endedAtMs)) this.add(part.index, recording);
     else this.skip(part.index);
   }
 
   add(index: number, recording: Blob): void {
+    this.unsettled.delete(index);
     this.jobs.push({ index, recording, attempts: 0 });
     void this.drain();
   }
@@ -90,8 +99,8 @@ export class VoicePartQueue {
   finish(): void {
     this.finishing = true;
     this.requeueFailed();
-    if (!this.running && this.jobs.length === 0) this.complete();
-    else void this.drain();
+    if (this.jobs.length > 0) void this.drain();
+    else this.completeIfSettled();
   }
 
   /** Sends the failed parts again and reports through `onDone` when they are done. */
@@ -107,6 +116,7 @@ export class VoicePartQueue {
     this.texts = [];
     this.jobs = [];
     this.failed = [];
+    this.unsettled = new Set();
     this.running = false;
     this.finishing = false;
     this.lastError = null;
@@ -115,6 +125,17 @@ export class VoicePartQueue {
   private requeueFailed(): void {
     for (const job of this.failed) this.jobs.push({ ...job, attempts: 1 });
     this.failed = [];
+  }
+
+  private settle(index: number): void {
+    this.unsettled.delete(index);
+    this.completeIfSettled();
+  }
+
+  private completeIfSettled(): void {
+    if (this.finishing && !this.running && this.jobs.length === 0 && this.unsettled.size === 0) {
+      this.complete();
+    }
   }
 
   private complete(): void {
@@ -156,6 +177,6 @@ export class VoicePartQueue {
       this.hooks.onProgress(shownText(this.texts));
     }
     this.running = false;
-    if (this.finishing) this.complete();
+    this.completeIfSettled();
   }
 }

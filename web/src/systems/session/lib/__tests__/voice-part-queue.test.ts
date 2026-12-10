@@ -11,6 +11,9 @@ import {
   PART_TARGET_MS,
   PAUSE_CUT_MS,
   finalText,
+  isSound,
+  newPart,
+  partWorthSending,
   shouldCutPart,
   shownText,
 } from "../voice-dictation-parts";
@@ -59,6 +62,31 @@ describe("voice dictation parts", () => {
     ];
     expect(shownText(parts)).toBe("primeira parte. segunda em curso");
     expect(finalText(parts)).toBe("primeira parte.");
+  });
+});
+
+describe("voice dictation part filter", () => {
+  const recorder = {} as MediaRecorder;
+  const partAt = (index: number, heard: boolean, voiced: boolean) => ({
+    ...newPart(recorder, 10_000, index, 0),
+    heard,
+    voiced,
+  });
+
+  it("Should send a short last part when it holds speech", () => {
+    expect(partWorthSending(partAt(1, true, true), 10, 10_500)).toBe(true);
+    expect(partWorthSending(partAt(1, true, false), 10, 10_500)).toBe(false);
+  });
+
+  it("Should skip only parts that never rose above silence", () => {
+    expect(partWorthSending(partAt(0, true, false), 10, 20_000)).toBe(false);
+    expect(partWorthSending(partAt(0, false, false), 10, 20_000)).toBe(true);
+    expect(partWorthSending(partAt(0, true, true), 0, 20_000)).toBe(false);
+  });
+
+  it("Should count quiet speech as sound", () => {
+    expect(isSound(0.03)).toBe(true);
+    expect(isSound(0.01)).toBe(false);
   });
 });
 
@@ -195,5 +223,32 @@ describe("VoicePartQueue", () => {
     queue.finish();
     expect(progress).toEqual([]);
     expect(done).toHaveBeenCalledWith({ text: "", error: null, failed: 0 });
+  });
+
+  it("Should wait for a part still being cut before reporting the finished dictation", async () => {
+    const { queue, done } = queueWith(async recording => recording.text());
+    const first = queue.open();
+    queue.add(first, new Blob(["um"]));
+    const second = queue.open();
+    await flush();
+    queue.finish();
+    expect(done).not.toHaveBeenCalled();
+
+    queue.add(second, new Blob(["dois"]));
+    await flush();
+    await flush();
+    expect(done).toHaveBeenCalledWith({ text: "um dois", error: null, failed: 0 });
+  });
+
+  it("Should ignore a part that arrives from a dictation that was reset", async () => {
+    const transcribe = vi.fn(async (recording: Blob) => recording.text());
+    const { queue, done } = queueWith(transcribe);
+    const stale = newPart({} as MediaRecorder, 0, queue.open(), queue.token());
+    queue.reset();
+    queue.open();
+    queue.addPart(stale, new Blob(["velho"]), 20_000);
+    await flush();
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(done).not.toHaveBeenCalled();
   });
 });

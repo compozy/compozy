@@ -20,9 +20,7 @@ func settingsVoicePayload(value compozyconfig.SessionVoiceConfig) *contract.Sett
 	}
 }
 
-// voiceSettingsFromPayload returns nil for an omitted block so the current value is kept.
-// Blank model, timeout or max_bytes fall back to the defaults so the form can send only what
-// the operator edited.
+// voiceSettingsFromPayload returns nil for an omitted block; blank fields fall back to defaults.
 func voiceSettingsFromPayload(payload *contract.SettingsVoicePayload) (*compozyconfig.SessionVoiceConfig, error) {
 	if payload == nil {
 		return nil, nil

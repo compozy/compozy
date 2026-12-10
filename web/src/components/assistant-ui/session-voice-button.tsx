@@ -288,12 +288,12 @@ export function SessionVoiceButtonView({
 }
 
 /**
- * Composer dictation. Renders nothing until the daemon reports a configured
- * `session.voice.endpoint`, so operators without a speech-to-text service see no dead button.
+ * Composer dictation. Idle, it renders nothing until the daemon reports a configured
+ * `session.voice.endpoint` and the session accepts prompts; a dictation in progress always stays.
  */
 export function SessionVoiceButton({ disabled = false }: { disabled?: boolean }) {
   const voice = useSessionVoiceButton();
-  if (!voice.enabled) return null;
+  if (voice.phase === "idle" && (!voice.enabled || disabled)) return null;
   return (
     <SessionVoiceButtonView
       phase={voice.phase}

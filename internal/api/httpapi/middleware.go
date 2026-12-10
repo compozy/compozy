@@ -190,8 +190,7 @@ func requestBodyLimitMiddleware(maxBytes int64) gin.HandlerFunc {
 	return requestBodyLimitMiddlewareWithUploadLimits(maxBytes, nil)
 }
 
-// uploadRouteBodyLimits maps each POST upload route to its own body ceiling, above the
-// default API limit, from the configured per-file bounds.
+// uploadRouteBodyLimits maps each POST upload route to its own body ceiling above the default.
 func uploadRouteBodyLimits(session config.SessionConfig) map[string]int64 {
 	return map[string]int64{
 		sessionAttachmentUploadRoutePath: core.SessionAttachmentRequestBodyLimit(session.Attachments.MaxFileBytes),

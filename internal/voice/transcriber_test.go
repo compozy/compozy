@@ -69,12 +69,12 @@ func TestTranscriberTranscribe(t *testing.T) {
 		}))
 		t.Cleanup(server.Close)
 
-		transcriber, err := NewTranscriber(Options{
-			Endpoint: server.URL + "/v1/audio/transcriptions",
-			Model:    "large-v3-turbo",
-			Language: "pt",
-			Timeout:  time.Second,
-		})
+		transcriber, err := NewTranscriber(
+			server.URL+"/v1/audio/transcriptions",
+			WithModel("large-v3-turbo"),
+			WithLanguage("pt"),
+			WithTimeout(time.Second),
+		)
 		if err != nil {
 			t.Fatalf("NewTranscriber() error = %v", err)
 		}
@@ -114,7 +114,7 @@ func TestTranscriberTranscribe(t *testing.T) {
 		}))
 		t.Cleanup(server.Close)
 
-		transcriber, err := NewTranscriber(Options{Endpoint: server.URL, Model: "whisper-1"})
+		transcriber, err := NewTranscriber(server.URL, WithModel("whisper-1"))
 		if err != nil {
 			t.Fatalf("NewTranscriber() error = %v", err)
 		}
@@ -141,7 +141,7 @@ func TestTranscriberTranscribe(t *testing.T) {
 		}))
 		t.Cleanup(server.Close)
 
-		transcriber, err := NewTranscriber(Options{Endpoint: server.URL, Model: "whisper-1"})
+		transcriber, err := NewTranscriber(server.URL, WithModel("whisper-1"))
 		if err != nil {
 			t.Fatalf("NewTranscriber() error = %v", err)
 		}
@@ -158,7 +158,7 @@ func TestTranscriberTranscribe(t *testing.T) {
 		}))
 		t.Cleanup(server.Close)
 
-		transcriber, err := NewTranscriber(Options{Endpoint: server.URL, Model: "whisper-1"})
+		transcriber, err := NewTranscriber(server.URL, WithModel("whisper-1"))
 		if err != nil {
 			t.Fatalf("NewTranscriber() error = %v", err)
 		}
@@ -179,7 +179,7 @@ func TestTranscriberTranscribe(t *testing.T) {
 		}))
 		t.Cleanup(server.Close)
 
-		transcriber, err := NewTranscriber(Options{Endpoint: server.URL, Model: "whisper-1"})
+		transcriber, err := NewTranscriber(server.URL, WithModel("whisper-1"))
 		if err != nil {
 			t.Fatalf("NewTranscriber() error = %v", err)
 		}
@@ -199,7 +199,7 @@ func TestTranscriberTranscribe(t *testing.T) {
 		}))
 		t.Cleanup(server.Close)
 
-		transcriber, err := NewTranscriber(Options{Endpoint: server.URL, Model: "whisper-1", MaxResponseBytes: 16})
+		transcriber, err := NewTranscriber(server.URL, WithModel("whisper-1"), WithMaxResponseBytes(16))
 		if err != nil {
 			t.Fatalf("NewTranscriber() error = %v", err)
 		}
@@ -215,7 +215,7 @@ func TestTranscriberTranscribe(t *testing.T) {
 		}))
 		t.Cleanup(server.Close)
 
-		transcriber, err := NewTranscriber(Options{Endpoint: server.URL, Model: "whisper-1"})
+		transcriber, err := NewTranscriber(server.URL, WithModel("whisper-1"))
 		if err != nil {
 			t.Fatalf("NewTranscriber() error = %v", err)
 		}
@@ -238,9 +238,7 @@ func TestTranscriberTranscribe(t *testing.T) {
 			server.Close()
 		})
 
-		transcriber, err := NewTranscriber(
-			Options{Endpoint: server.URL, Model: "whisper-1", Timeout: 50 * time.Millisecond},
-		)
+		transcriber, err := NewTranscriber(server.URL, WithModel("whisper-1"), WithTimeout(50*time.Millisecond))
 		if err != nil {
 			t.Fatalf("NewTranscriber() error = %v", err)
 		}
@@ -275,9 +273,7 @@ func TestTranscriberTranscribe(t *testing.T) {
 			server.Close()
 		})
 
-		transcriber, err := NewTranscriber(
-			Options{Endpoint: server.URL, Model: "whisper-1", Timeout: 50 * time.Millisecond},
-		)
+		transcriber, err := NewTranscriber(server.URL, WithModel("whisper-1"), WithTimeout(50*time.Millisecond))
 		if err != nil {
 			t.Fatalf("NewTranscriber() error = %v", err)
 		}
@@ -287,9 +283,30 @@ func TestTranscriberTranscribe(t *testing.T) {
 		}
 	})
 
+	t.Run("Should not follow a redirect away from the configured endpoint", func(t *testing.T) {
+		t.Parallel()
+		elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			writeReply(t, w, `{"text":"leaked"}`)
+		}))
+		t.Cleanup(elsewhere.Close)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, elsewhere.URL, http.StatusTemporaryRedirect)
+		}))
+		t.Cleanup(server.Close)
+
+		transcriber, err := NewTranscriber(server.URL, WithModel("whisper-1"))
+		if err != nil {
+			t.Fatalf("NewTranscriber() error = %v", err)
+		}
+		_, err = transcriber.Transcribe(t.Context(), Audio{Data: []byte("x")})
+		if !errors.Is(err, ErrEndpointFailed) || !strings.Contains(err.Error(), "status 307") {
+			t.Fatalf("Transcribe() error = %v, want the redirect refused as a failure", err)
+		}
+	})
+
 	t.Run("Should reject an empty recording without calling the endpoint", func(t *testing.T) {
 		t.Parallel()
-		transcriber, err := NewTranscriber(Options{Endpoint: "http://127.0.0.1:1/never", Model: "whisper-1"})
+		transcriber, err := NewTranscriber("http://127.0.0.1:1/never", WithModel("whisper-1"))
 		if err != nil {
 			t.Fatalf("NewTranscriber() error = %v", err)
 		}
@@ -300,7 +317,7 @@ func TestTranscriberTranscribe(t *testing.T) {
 
 	t.Run("Should refuse to build without an endpoint", func(t *testing.T) {
 		t.Parallel()
-		if _, err := NewTranscriber(Options{Endpoint: "  "}); !errors.Is(err, ErrNotConfigured) {
+		if _, err := NewTranscriber("  "); !errors.Is(err, ErrNotConfigured) {
 			t.Fatalf("NewTranscriber() error = %v, want ErrNotConfigured", err)
 		}
 	})

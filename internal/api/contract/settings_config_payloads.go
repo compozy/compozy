@@ -32,8 +32,7 @@ type SettingsGeneralConfigPayload struct {
 	// automation.timezone, then the detected host zone, then UTC, and schedules resolve to an
 	// explicit automation.timezone, then UTC.
 	Timezone *string `json:"timezone,omitempty"`
-	// Voice mirrors [session.voice], composer dictation through an operator-run speech-to-text
-	// endpoint. Omitted on update to keep the current value; an empty endpoint turns it off.
+	// Voice mirrors [session.voice]; omitted on update keeps the current value.
 	Voice *SettingsVoicePayload `json:"voice,omitzero"`
 }
 

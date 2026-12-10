@@ -34,8 +34,7 @@ func diffVoiceSettings(current compozyconfig.SessionVoiceConfig, desired *compoz
 	return changed
 }
 
-// applyVoiceSettings writes [session.voice]. An empty endpoint or language removes the key, so
-// clearing the endpoint turns dictation off and clearing the language returns to auto-detect.
+// applyVoiceSettings writes [session.voice]; an empty endpoint or language removes the key.
 func applyVoiceSettings(editor *compozyconfig.OverlayEditor, voice compozyconfig.SessionVoiceConfig) error {
 	path := func(key string) []string { return []string{sectionsSessionKey, sectionsVoiceKey, key} }
 	if err := setOrDeleteValue(editor, path("endpoint"), voice.Endpoint); err != nil {

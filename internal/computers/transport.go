@@ -34,8 +34,7 @@ const (
 	tunnelProofOrigin = "https://" + remoteproto.TunnelHost
 	healthInterval    = 2 * time.Second
 	headerTimeout     = 6 * time.Second
-	// patientHeaderTimeout covers the longest transcription the remote daemon accepts, plus time
-	// to read the upload and forward the reply.
+	// patientHeaderTimeout covers the longest accepted transcription plus upload and reply time.
 	patientHeaderTimeout = config.MaxSessionVoiceTimeout + 15*time.Second
 	tunnelTimeout        = 2500 * time.Millisecond
 	tunnelIOTimeout      = 3 * time.Second
@@ -187,8 +186,7 @@ func multiplexTunnel(inner net.Conn, socket *websocket.Conn) (*tunnel, error) {
 	}, nil
 }
 
-// tunnelTransports returns the bridge transport and its patient twin. Both open streams on the
-// same multiplexer; the twin only waits longer for response headers.
+// tunnelTransports returns the bridge transport and a twin that waits longer for response headers.
 func tunnelTransports(
 	dial func(ctx context.Context, network, address string) (net.Conn, error), wait, patientWait time.Duration,
 ) (*http.Transport, *http.Transport) {
@@ -202,9 +200,7 @@ func tunnelTransports(
 	return transport, patient
 }
 
-// transportFor picks the transport whose header wait fits the request: move peers under a
-// controller deadline wait without a bound, slow work such as transcription waits longer, and
-// everything else keeps the short bound.
+// transportFor picks the transport whose response-header wait fits the request.
 func (t *tunnel) transportFor(req *http.Request) *http.Transport {
 	if _, bounded := req.Context().Deadline(); bounded && movePeerCanWaitForHeaders(req) {
 		return t.moveTransport

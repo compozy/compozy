@@ -28,6 +28,14 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName);
 }
 
+/** Dictation keys belong to the composer and the page, not to another field, dialog or menu. */
+function ownsShortcut(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return true;
+  if (target.closest('[data-slot="session-composer"]') !== null) return true;
+  if (target.closest('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null) return false;
+  return !isTypingTarget(target);
+}
+
 interface DictationDraft {
   /** The draft when recording started; dictated text is appended after it. */
   base: string;
@@ -129,6 +137,7 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
     const capturing = phase === "recording" || phase === "paused";
     const onKeyDown = (event: KeyboardEvent) => {
       const plain = !event.altKey && !event.ctrlKey && !event.metaKey;
+      if (!ownsShortcut(event.target)) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();

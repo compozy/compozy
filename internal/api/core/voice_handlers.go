@@ -45,8 +45,7 @@ func (h *BaseHandlers) GetVoiceStatus(c *gin.Context) {
 	})
 }
 
-// TranscribeVoice forwards one recording to the configured endpoint and returns its text.
-// The recording is held in memory for the request only and is never persisted.
+// TranscribeVoice forwards one recording, held in memory and never persisted, and returns its text.
 func (h *BaseHandlers) TranscribeVoice(c *gin.Context) {
 	cfg := h.Config.Session.Voice
 	if !cfg.Enabled() {
@@ -58,12 +57,12 @@ func (h *BaseHandlers) TranscribeVoice(c *gin.Context) {
 		h.respondError(c, statusForVoiceError(err), fmt.Errorf("read voice recording: %w", err))
 		return
 	}
-	transcriber, err := voice.NewTranscriber(voice.Options{
-		Endpoint: cfg.Endpoint,
-		Model:    cfg.Model,
-		Language: cfg.Language,
-		Timeout:  cfg.Timeout,
-	})
+	transcriber, err := voice.NewTranscriber(
+		cfg.Endpoint,
+		voice.WithModel(cfg.Model),
+		voice.WithLanguage(cfg.Language),
+		voice.WithTimeout(cfg.Timeout),
+	)
 	if err != nil {
 		h.respondError(c, statusForVoiceError(err), err)
 		return
@@ -100,8 +99,7 @@ func readVoiceUpload(c *gin.Context, maxBytes int64) (voice.Audio, error) {
 		if err != nil {
 			return voice.Audio{}, voiceReadError(err)
 		}
-		// Checked before Close, which drains the rest of the part: an oversized upload that then
-		// stalls must be refused now, not after the client sends everything.
+		// Checked before Close drains the rest, so an oversized upload that stalls is refused now.
 		if int64(len(data)) > maxBytes {
 			return voice.Audio{}, errVoiceTooLarge
 		}
