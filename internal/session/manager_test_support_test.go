@@ -535,7 +535,12 @@ func (n *fakeNotifier) OnAgentEvent(_ context.Context, sessionID string, event a
 	}
 	n.events[sessionID] = append(n.events[sessionID], agentEvent)
 	n.mu.Unlock()
-	n.eventSignal <- notifiedAgentEvent{sessionID: sessionID, eventType: agentEvent.Type}
+	// A real notifier never blocks the publisher. Most tests never read this signal, so a full
+	// buffer drops the signal and keeps the event in n.events.
+	select {
+	case n.eventSignal <- notifiedAgentEvent{sessionID: sessionID, eventType: agentEvent.Type}:
+	default:
+	}
 }
 
 type notifiedAgentEvent struct {
