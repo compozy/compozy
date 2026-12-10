@@ -29,7 +29,7 @@ const COPY: Record<
   },
   link: {
     description: "Link this computer to move sessions between computers.",
-    note: "Linking adds this computer to your account, next to the computers you already use.",
+    note: "Linking adds this computer to your account and turns on remote access.",
     confirmLabel: "Link this computer",
   },
 };

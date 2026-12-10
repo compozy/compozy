@@ -55,6 +55,7 @@ const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }));
 vi.mock("@tanstack/react-router", async importOriginal => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   useNavigate: () => navigate,
+  useRouter: () => ({ state: { location: { href: "/sessions", pathname: "/sessions" } } }),
 }));
 
 vi.mock("../../adapters/session-move-api", async importOriginal => ({
@@ -250,6 +251,155 @@ describe("Link this computer from the move dialog", () => {
       expect(navigate).not.toHaveBeenCalled();
     }
   );
+
+  it("retries a failed follow-up preflight without linking again", async () => {
+    const postLink = vi.fn(() => Response.json({ computer_id: "cmp_controller", enabled: true }));
+    stubRemoteLink(postLink);
+    answerPreflight(() => unlinked);
+    vi.mocked(previewSessionMove)
+      .mockResolvedValueOnce(unlinked)
+      .mockRejectedValueOnce(new SessionMoveApiError("Fixture could not read preflight", 503, null))
+      .mockResolvedValueOnce(preflight([devbox(PERSONAL)]));
+
+    const user = userEvent.setup();
+    render(
+      <SessionMoveToComputerHost>
+        <MoveHostLauncher />
+      </SessionMoveToComputerHost>,
+      {
+        wrapper: providers(newQueryClient()),
+      }
+    );
+    await user.click(screen.getByRole("button", { name: "Open move" }));
+    await user.click(await screen.findByTestId("session-move-access-confirm"));
+
+    expect(await screen.findByText("Fixture could not read preflight")).toBeVisible();
+    expect(screen.queryByTestId("session-move-access-confirm")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("session-move-refusal")).not.toBeInTheDocument()
+    );
+    expect(previewSessionMove).toHaveBeenCalledTimes(3);
+    expect(postLink).toHaveBeenCalledOnce();
+    expect(startSessionMove).not.toHaveBeenCalled();
+  });
+
+  it.each(["open", "expired"])(
+    "recovers an already enabled link after a missed sign-in event (%s)",
+    async event => {
+      const stream = new EventTarget();
+      vi.stubGlobal(
+        "EventSource",
+        class {
+          addEventListener = stream.addEventListener.bind(stream);
+          removeEventListener = stream.removeEventListener.bind(stream);
+          close = vi.fn();
+        }
+      );
+      let linked = false;
+      const postLink = vi.fn(() =>
+        Response.json({
+          attempt_id: "att_fixture",
+          verification_uri: "https://example.test/activate",
+          user_code: "TEST-CODE",
+          expires_at: new Date(Date.now() + 60_000).toISOString(),
+        })
+      );
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (request: Request) => {
+          switch (new URL(request.url).pathname) {
+            case "/api/account":
+              return Response.json({ signed_in: linked, plan: "pro" });
+            case "/api/remote":
+              return Response.json(linked ? DEFAULT_REMOTE_STATUS : { enabled: false });
+            case "/api/remote/link":
+              return postLink();
+            default:
+              throw new Error("offline in this suite");
+          }
+        })
+      );
+      answerPreflight(() => (linked ? preflight([devbox(PERSONAL)]) : unlinked));
+      const user = userEvent.setup();
+      render(
+        <SessionMoveToComputerHost>
+          <MoveHostLauncher />
+        </SessionMoveToComputerHost>,
+        {
+          wrapper: providers(newQueryClient()),
+        }
+      );
+      await user.click(screen.getByRole("button", { name: "Open move" }));
+      await user.click(await screen.findByTestId("session-move-access-confirm"));
+      expect(await screen.findByTestId("remote-link-activation")).toBeVisible();
+
+      await act(async () => {
+        linked = true;
+        stream.dispatchEvent(
+          event === "open"
+            ? new Event("open")
+            : new MessageEvent("sign_in.progress", {
+                data: JSON.stringify({ attempt_id: "att_fixture", state: "expired" }),
+              })
+        );
+      });
+      expect(await screen.findByTestId("session-move-dialog")).toBeVisible();
+      expect(postLink).toHaveBeenCalledOnce();
+    }
+  );
+
+  it("keeps a verification attempt visible when the daemon refuses cancellation", async () => {
+    const cancel = vi
+      .fn()
+      .mockImplementationOnce(() =>
+        Response.json({ error: "Fixture cancel failed" }, { status: 503 })
+      )
+      .mockImplementationOnce(() => new Response(null, { status: 204 }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) => {
+        const path = new URL(request.url).pathname;
+        if (path === "/api/account/login" && request.method === "DELETE")
+          return cancel(request.url);
+        if (path === "/api/remote/link")
+          return Response.json({
+            attempt_id: "att_fixture",
+            verification_uri: "https://example.test/activate",
+            user_code: "TEST-CODE",
+            expires_at: new Date(Date.now() + 60_000).toISOString(),
+          });
+        throw new Error("offline in this suite");
+      })
+    );
+    answerPreflight(() => unlinked);
+    const user = userEvent.setup();
+    render(
+      <SessionMoveToComputerHost>
+        <MoveHostLauncher />
+      </SessionMoveToComputerHost>,
+      {
+        wrapper: providers(newQueryClient()),
+      }
+    );
+    await user.click(screen.getByRole("button", { name: "Open move" }));
+    await user.click(await screen.findByTestId("session-move-access-confirm"));
+    expect(await screen.findByTestId("remote-link-activation")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Not now" }));
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.getByTestId("remote-link-activation")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Not now" }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("session-move-access-dialog")).not.toBeInTheDocument()
+    );
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(
+      cancel.mock.calls.every(
+        ([url]) => new URL(url).searchParams.get("attempt_id") === "att_fixture"
+      )
+    ).toBe(true);
+  });
 
   it("shows the link error and offers Computers settings", async () => {
     stubRemoteLink(() =>

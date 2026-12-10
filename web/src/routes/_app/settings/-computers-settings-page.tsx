@@ -19,6 +19,7 @@ import {
   GatewayUpgradeNotice,
   LoadBalancingSection,
   RemoveComputerDialog,
+  RemoteLinkActivation,
   useComputersSettingsPage,
 } from "@/systems/computers";
 import { OsShellContext } from "@/systems/os";
@@ -159,7 +160,6 @@ export function ComputersSettingsPage() {
           hasRemoteComputers={view.computers.length > 0}
           local={view.local}
           onApprovePending={approvalId => view.handleApproveLocalPending(approvalId)}
-          onCancelRemoteLink={view.cancelRemoteLink}
           onDenyPending={approvalId => view.handleDenyLocalPending(approvalId)}
           onRequestRename={() => view.localRename.setOpen(true)}
           onRequestRevokeDevice={view.setRevokeTarget}
@@ -170,7 +170,15 @@ export function ComputersSettingsPage() {
           onToggleRequireApproval={view.handleToggleRequireApproval}
           onUpgrade={view.handleOpenUpgrade}
           pendingApprovals={view.localPendingApprovals}
-          remoteLinkActivation={view.remoteLinkActivation}
+          remoteLinkActivation={
+            view.remoteLinkActivation ? (
+              <RemoteLinkActivation
+                activation={view.remoteLinkActivation}
+                inSettings
+                onCancel={view.cancelRemoteLink}
+              />
+            ) : null
+          }
           remoteToggleDisabled={view.remoteToggleDisabled}
         />
 

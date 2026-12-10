@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/cloudclient"
+	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
@@ -76,8 +77,20 @@ func (h *Host) revalidateLink(ctx context.Context, identity Identity) error {
 	if err != nil {
 		return err
 	}
-	installation := h.account.Status()
-	err = h.cloud.RevalidateComputer(ctx, identity.ComputerID, keys.signing, installation.InstallationID)
+	err = h.checkLink(ctx, identity, keys)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed || h.identity.ComputerID != identity.ComputerID || (h.run != nil && h.run.unlinked.Load()) {
+		return nil
+	}
+	return h.reconcileLinkLocked(ctx, identity, err)
+}
+
+func (h *Host) checkLink(ctx context.Context, identity Identity, keys hostKeys) error {
+	return h.cloud.RevalidateComputer(ctx, identity.ComputerID, keys.signing, h.account.Status().InstallationID)
+}
+
+func (h *Host) reconcileLinkLocked(ctx context.Context, identity Identity, err error) error {
 	if err == nil {
 		return h.account.ObserveHostLink(ctx, identity.AccountID, "")
 	}
@@ -93,10 +106,29 @@ func (h *Host) revalidateLink(ctx context.Context, identity Identity) error {
 	case "account_suspended":
 		return h.account.ObserveHostLink(ctx, identity.AccountID, reason)
 	case reasonComputerUnlinked, "account_deleted":
-		h.mu.Lock()
-		defer h.mu.Unlock()
 		return h.clearLinkedComputer(ctx, identity, reason)
 	default:
 		return err
 	}
+}
+
+func (h *Host) startLinkedHostLocked(ctx context.Context, cfg config.RemoteConfig) error {
+	err := h.start(ctx, cfg, true)
+	switch cloudclient.FailureCode(err) {
+	case "computer_not_owned", "computer_not_found", "unauthorized", reasonComputerUnlinked:
+	default:
+		return err
+	}
+	identity := h.identity
+	keys, keyErr := loadHostKeys(h.account, identity, h.opts.Now())
+	if keyErr != nil {
+		return keyErr
+	}
+	if checkErr := h.reconcileLinkLocked(ctx, identity, h.checkLink(ctx, identity, keys)); checkErr != nil {
+		return checkErr
+	}
+	if h.identity.ComputerID == "" {
+		return ErrNotLinked
+	}
+	return err
 }

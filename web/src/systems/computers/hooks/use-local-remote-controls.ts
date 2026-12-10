@@ -136,6 +136,8 @@ export function useLocalRemoteControls({
   const remoteLink = useRemoteLink({
     onError: err => reportRemoteError(err, "Could not link this computer."),
   });
+  const isUnlinked = (error: unknown) =>
+    error instanceof RemoteHostApiError && error.code === "remote_not_linked";
   const remotePatchMutation = useMutation({
     mutationFn: (body: Parameters<typeof patchRemoteStatus>[0]) => patchRemoteStatus(body),
     onSuccess: () => {
@@ -144,14 +146,7 @@ export function useLocalRemoteControls({
       void queryClient.invalidateQueries({ queryKey: accountKeys.status() });
     },
     onError: (err, body) => {
-      if (
-        body.enabled === true &&
-        err instanceof RemoteHostApiError &&
-        err.code === "remote_not_linked"
-      ) {
-        remoteLink.start();
-        return;
-      }
+      if (body.enabled === true && isUnlinked(err)) return;
       reportRemoteError(err, "Failed to update remote access.");
     },
   });
@@ -284,7 +279,8 @@ export function useLocalRemoteControls({
     refetchRemoteStatus: remoteStatusQuery.refetch,
     remoteLinkActivation: remoteLink.activation,
     cancelRemoteLink: remoteLink.cancel,
-    remoteToggleDisabled: remoteLink.pending || remotePatchMutation.isPending,
+    remoteToggleDisabled:
+      !remoteStatusQuery.data || remoteLink.pending || remotePatchMutation.isPending,
     localDevices,
     localPendingApprovals,
     revokeTarget,
@@ -296,8 +292,19 @@ export function useLocalRemoteControls({
       setRevokeApprovalFailure(null);
     },
     handleToggleRemoteEnabled: (next: boolean) => {
-      if (next && remoteStatusQuery.data && !remoteStatusQuery.data.computer_id) remoteLink.start();
-      else remotePatchMutation.mutate({ enabled: next });
+      if (!remoteStatusQuery.data) return;
+      if (next && !remoteStatusQuery.data.computer_id) {
+        remoteLink.start();
+        return;
+      }
+      remotePatchMutation.mutate(
+        { enabled: next },
+        {
+          onError: error => {
+            if (next && isUnlinked(error)) remoteLink.start();
+          },
+        }
+      );
     },
     handleToggleHostedRoute: (next: boolean) => remotePatchMutation.mutate({ cloud_route: next }),
     handleToggleRequireApproval: (next: boolean) =>

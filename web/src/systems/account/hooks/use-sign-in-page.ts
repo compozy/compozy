@@ -22,6 +22,7 @@ import {
 import { openBillingBrowserWindow, reopenBillingUrl } from "../lib/billing-window";
 import { accountKeys } from "../lib/query-keys";
 import { accountStatusOptions } from "../lib/query-options";
+import { resumeAfterSignIn } from "../lib/sign-in-continuation";
 import {
   isAccountGraceActive,
   noticeFromSignInError,
@@ -82,6 +83,12 @@ export function useSignInPage(options: UseSignInPageOptions = {}) {
     // Cancel and remove all prior account- and computer-scoped caches and stores before
     // seeding only the newly confirmed status (Rule 23, AST-010).
     evictAccountScopedState(queryClient, latest ? { seedStatus: latest } : {});
+    const email = latest?.signed_in && latest.source === "session" ? latest.email : undefined;
+    try {
+      await resumeAfterSignIn(queryClient, redirectTarget, email);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not resume the action.");
+    }
     void router.navigate({ href: redirectTarget, replace: true });
   }, [queryClient, redirectTarget, router]);
 

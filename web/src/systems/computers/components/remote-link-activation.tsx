@@ -4,12 +4,21 @@ import { ExternalLink } from "@compozy/ui/icons";
 export function RemoteLinkActivation({
   activation,
   onCancel,
+  inSettings = false,
 }: {
   activation: { url: string; code: string };
   onCancel?: () => void;
+  inSettings?: boolean;
 }) {
   return (
-    <div className="flex flex-col gap-2" data-testid="remote-link-activation">
+    <div
+      className={
+        inSettings
+          ? "flex flex-col gap-2 border-t border-line-soft px-4 py-3"
+          : "flex flex-col gap-2"
+      }
+      data-testid="remote-link-activation"
+    >
       <p className="text-small-body">
         Sign in with this code to link this computer and turn on remote access.
       </p>

@@ -162,6 +162,7 @@ export {
   accountStatusOptions,
   accountTokensOptions,
 } from "./lib/query-options";
+export { continueAfterSignIn } from "./lib/sign-in-continuation";
 export {
   formatRateLimitedMessage,
   isAccountGateBlocked,

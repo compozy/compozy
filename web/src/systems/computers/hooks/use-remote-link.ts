@@ -1,15 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 
+import { toast } from "@compozy/ui";
 import {
   accountKeys,
   cancelAccountLogin,
+  continueAfterSignIn,
+  fetchAccountStatus,
   noticeFromSignInError,
   openAccountSignInStream,
+  sanitizeSignInRedirect,
+  type AccountStatusPayload,
 } from "@/systems/account";
 
-import { linkRemoteHost } from "../adapters/remote-host-api";
+import { fetchRemoteStatus, linkRemoteHost, RemoteHostApiError } from "../adapters/remote-host-api";
 import { computerRegistryKeys } from "../lib/query-keys";
+import type { RemoteLinkResponse } from "../types";
 
 interface RemoteLinkActivationDetails {
   attemptId: string;
@@ -18,34 +25,117 @@ interface RemoteLinkActivationDetails {
   expiresAt: number;
 }
 
-function waitForLinkSignIn(activation: RemoteLinkActivationDetails, signal: AbortSignal) {
+interface RemoteLinkOperation {
+  controller: AbortController;
+  attemptId?: string;
+  cancelling?: Promise<void>;
+}
+
+function cancelLinkSignIn(operation: RemoteLinkOperation) {
+  if (!operation.attemptId) return Promise.resolve();
+  operation.cancelling ??= cancelAccountLogin(operation.attemptId)
+    .then(() => {
+      operation.attemptId = undefined;
+      operation.controller.abort();
+    })
+    .finally(() => {
+      operation.cancelling = undefined;
+    });
+  return operation.cancelling;
+}
+
+function linkActivation(
+  result: RemoteLinkResponse,
+  attemptId: string
+): RemoteLinkActivationDetails {
+  const url = result.verification_uri_complete || result.verification_uri;
+  const expiresAt = Date.parse(result.expires_at ?? "");
+  if (!url || !result.user_code || !Number.isFinite(expiresAt)) {
+    throw new Error("Compozy Cloud returned incomplete verification details.");
+  }
+  return { attemptId, url, code: result.user_code, expiresAt };
+}
+
+function waitForLinkSignIn(
+  activation: RemoteLinkActivationDetails,
+  operation: RemoteLinkOperation
+) {
+  const { signal } = operation.controller;
   signal.throwIfAborted();
-  return new Promise<void>((resolve, reject) => {
-    const finish = (error?: Error) => {
+  return new Promise<"signed_in" | "linked">((resolve, reject) => {
+    let settled = false;
+    const finish = (result: "signed_in" | "linked" | null, error?: unknown) => {
+      if (settled) return;
+      settled = true;
       close();
       clearTimeout(timer);
       signal.removeEventListener("abort", abort);
-      if (error) reject(error);
-      else resolve();
+      if (result === null) reject(error);
+      else resolve(result);
     };
-    const abort = () => finish(signal.reason);
-    const timer = setTimeout(
-      () => finish(new Error("Sign-in timed out. Try again.")),
-      activation.expiresAt - Date.now()
-    );
+    const abort = () => finish(null, signal.reason);
+    const reconcile = async () => {
+      try {
+        const [account, remote] = await Promise.all([
+          fetchAccountStatus(signal),
+          fetchRemoteStatus(signal),
+        ]);
+        if (account.signed_in && remote.computer_id && remote.enabled) finish("linked");
+      } catch {
+        // A later stream event or the final read can confirm the link.
+      }
+    };
+    const expire = () => {
+      void reconcile().then(() => finish(null, new Error("Sign-in timed out. Try again.")));
+    };
     const close = openAccountSignInStream({
+      onOpen: () => void reconcile(),
       onProgress: ({ attempt_id, state, code }) => {
         if (attempt_id !== activation.attemptId) return;
-        if (state === "signed_in") finish();
-        if (state === "failed" || state === "expired" || state === "cancelled") {
-          const notice = noticeFromSignInError({
-            code: state === "expired" ? "account_login_expired" : code || state,
-          });
-          finish(new Error(notice.message));
+        if (state === "signed_in") finish("signed_in");
+        if (state === "cancelled" && operation.cancelling) return;
+        if (state === "expired") expire();
+        if (state === "failed" || state === "cancelled") {
+          const notice = noticeFromSignInError({ code: code || state });
+          finish(null, new Error(notice.message));
         }
       },
     });
+    const timer = setTimeout(expire, activation.expiresAt - Date.now());
     signal.addEventListener("abort", abort, { once: true });
+  });
+}
+
+function requireEnabledLink(result: RemoteLinkResponse) {
+  if (!result.computer_id || !result.enabled) {
+    throw new Error("Could not turn on remote access.");
+  }
+}
+
+function preserveLinkOnGateRefusal(
+  queryClient: QueryClient,
+  account: AccountStatusPayload | undefined,
+  redirect: string | undefined,
+  error: unknown
+) {
+  if (
+    !(error instanceof RemoteHostApiError) ||
+    error.status !== 401 ||
+    (error.code !== "sign_in_required" && error.code !== "reauth_required") ||
+    account?.gate !== "enforced" ||
+    !account.email ||
+    !redirect
+  ) {
+    return;
+  }
+
+  continueAfterSignIn(queryClient, {
+    redirect,
+    email: account.email.toLowerCase(),
+    run: async () => {
+      requireEnabledLink(await linkRemoteHost());
+      toast.success("Linked this computer and turned on remote access.");
+    },
   });
 }
 
@@ -53,53 +143,74 @@ export function useRemoteLink(
   options: { onLinked?: () => void; onError?: (error: Error) => void } = {}
 ) {
   const queryClient = useQueryClient();
-  const active = useRef<AbortController | null>(null);
+  const router = useRouter({ warn: false });
+  const active = useRef<RemoteLinkOperation | null>(null);
   const [activation, setActivation] = useState<RemoteLinkActivationDetails | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
-  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => () => active.current?.controller.abort(), []);
 
   const link = useMutation({
-    mutationFn: async ({ signal }: AbortController) => {
-      let result = await linkRemoteHost({}, signal);
-      if (result.attempt_id) {
-        const url = result.verification_uri_complete || result.verification_uri;
-        const expiresAt = Date.parse(result.expires_at ?? "");
-        if (!url || !result.user_code || !Number.isFinite(expiresAt)) {
-          throw new Error("Compozy Cloud returned incomplete verification details.");
+    mutationFn: async (operation: RemoteLinkOperation) => {
+      const { signal } = operation.controller;
+      const account = queryClient.getQueryData<AccountStatusPayload>(accountKeys.status());
+      const redirect = sanitizeSignInRedirect(router?.state?.location?.href);
+      try {
+        signal.throwIfAborted();
+        // Keep the response so an attempt that arrives after dismissal can still be cancelled.
+        let result = await linkRemoteHost();
+        operation.attemptId = result.attempt_id;
+        signal.throwIfAborted();
+        if (operation.attemptId) {
+          const details = linkActivation(result, operation.attemptId);
+          const signedIn = waitForLinkSignIn(details, operation);
+          setActivation(details);
+          const completion = await signedIn;
+          operation.attemptId = undefined;
+          setActivation(null);
+          if (completion === "linked") return;
+          result = await linkRemoteHost({}, signal);
+          operation.attemptId = result.attempt_id;
         }
-        const details = { attemptId: result.attempt_id, url, code: result.user_code, expiresAt };
-        const signedIn = waitForLinkSignIn(details, signal);
-        setActivation(details);
-        await signedIn;
-        setActivation(null);
-        // The CLI also calls Link again to get the result of the daemon's serialized link.
-        result = await linkRemoteHost({}, signal);
-      }
-      if (!result.computer_id || !result.enabled) {
-        throw new Error("Could not turn on remote access.");
+        requireEnabledLink(result);
+      } catch (error) {
+        if (!signal.aborted || router?.state?.location?.pathname === "/sign-in") {
+          preserveLinkOnGateRefusal(queryClient, account, redirect, error);
+        }
+        throw error;
+      } finally {
+        if (operation.attemptId) {
+          try {
+            await cancelLinkSignIn(operation);
+          } catch {
+            toast.error("Could not cancel sign-in. The verification code can still be used.");
+          }
+        }
       }
     },
-    onSettled: async (_data, _error, controller) => {
+    onSettled: async (_data, _error, operation) => {
       setActivation(null);
       void queryClient.invalidateQueries({ queryKey: accountKeys.status() });
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.list() });
       void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.available() });
       await queryClient.invalidateQueries({ queryKey: computerRegistryKeys.remoteStatus() });
-      if (active.current === controller) active.current = null;
+      if (active.current === operation) active.current = null;
     },
   });
 
   return {
     activation,
-    error: link.error?.name === "AbortError" ? null : (link.error?.message ?? null),
+    error:
+      cancelError ?? (link.error?.name === "AbortError" ? null : (link.error?.message ?? null)),
     pending: link.isPending,
     start: () => {
       if (active.current) return;
-      const controller = new AbortController();
-      active.current = controller;
-      link.mutate(controller, {
+      setCancelError(null);
+      const operation = { controller: new AbortController() };
+      active.current = operation;
+      link.mutate(operation, {
         onSuccess: () => {
-          if (!controller.signal.aborted) options.onLinked?.();
+          if (!operation.controller.signal.aborted) options.onLinked?.();
         },
         onError: error => {
           if (error.name !== "AbortError") options.onError?.(error);
@@ -107,12 +218,18 @@ export function useRemoteLink(
       });
     },
     cancel: async () => {
-      active.current?.abort();
-      if (!activation) return;
+      const operation = active.current;
+      if (!operation) return true;
+      if (!operation.attemptId) return false;
       try {
-        await cancelAccountLogin(activation.attemptId);
-      } catch (error) {
-        options.onError?.(error instanceof Error ? error : new Error("Could not cancel sign-in."));
+        await cancelLinkSignIn(operation);
+        setCancelError(null);
+        return true;
+      } catch {
+        const message = "Could not cancel sign-in. Try again.";
+        setCancelError(message);
+        options.onError?.(new Error(message));
+        return false;
       }
     },
   };

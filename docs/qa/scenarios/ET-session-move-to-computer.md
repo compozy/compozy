@@ -42,7 +42,10 @@ Walk:
    Verify that the dialog displays the error and offers **Open Computers**.
    Check that **Open Computers** opens Settings → Computers.
    Restore Cloud access. Reopen the move and select **Link this computer**.
-   Confirm the app links the laptop, repeats preflight, and shows the destination picker.
+   Confirm the dialog states that linking turns on remote access before you select **Link this computer**.
+   Return one 503 for the preflight after the link completes.
+   Confirm the dialog shows the preflight error. Select **Try again**.
+   Confirm the app repeats preflight for the same session and shows the destination picker.
    The dialog lists devbox with its status
    and project path, **Profile on devbox**, **What moves**, **Stops before copy** with the dev
    server, and the ignored-files warning that counts `.env` but not `node_modules`. An offline

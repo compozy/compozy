@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Check, ShieldCheck, Sparkles, TriangleAlert, X } from "@compozy/ui/icons";
 
 import {
@@ -25,7 +25,6 @@ import {
 } from "../mocks/remote-computers-types";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 import { KeyFingerprint } from "./key-fingerprint";
-import { RemoteLinkActivation } from "./remote-link-activation";
 import { ThisComputerNameRow } from "./this-computer-name-row";
 
 export interface ComputersThisComputerSectionProps {
@@ -35,9 +34,8 @@ export interface ComputersThisComputerSectionProps {
   devices: readonly AccountDeviceFixture[];
   pendingApprovals: readonly PendingApprovalFixture[];
   defaultDevicesOpen?: boolean;
-  remoteLinkActivation?: { url: string; code: string } | null;
+  remoteLinkActivation?: ReactNode;
   remoteToggleDisabled?: boolean;
-  onCancelRemoteLink?: () => void;
   onRequestToggleRunAgents: (next: boolean) => void;
   onToggleRemoteEnabled: (next: boolean) => void;
   onToggleHostedRoute?: (next: boolean) => void;
@@ -293,7 +291,6 @@ export function ComputersThisComputerSection({
   defaultDevicesOpen = false,
   remoteLinkActivation,
   remoteToggleDisabled,
-  onCancelRemoteLink,
   onRequestToggleRunAgents,
   onToggleRemoteEnabled,
   onToggleHostedRoute,
@@ -359,11 +356,7 @@ export function ComputersThisComputerSection({
         label="Remote access"
       />
 
-      {remoteLinkActivation && (
-        <div className="border-t border-line-soft px-4 py-3">
-          <RemoteLinkActivation activation={remoteLinkActivation} onCancel={onCancelRemoteLink} />
-        </div>
-      )}
+      {remoteLinkActivation}
 
       {local.remoteEnabled ? (
         <>

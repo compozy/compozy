@@ -31,11 +31,11 @@ export function SessionMoveAccessDialog({
           access.upgrade();
         }
       }}
-      onOpenChange={next => {
-        if (!next) void link.cancel();
-        onOpenChange(next);
+      onOpenChange={async next => {
+        if (next || (await link.cancel())) onOpenChange(next);
       }}
-      onOpenComputers={() => {
+      onOpenComputers={async () => {
+        if (!(await link.cancel())) return;
         onOpenChange(false);
         access.openComputers();
       }}

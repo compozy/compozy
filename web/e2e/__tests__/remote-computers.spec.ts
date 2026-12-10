@@ -730,6 +730,49 @@ test.describe("Signed-in account and sign out", () => {
     expect(await restored.json()).toMatchObject({ computer_id: computerId, enabled: true });
   });
 
+  test("Remote access resumes after the release sign-in gate blocks the link", async ({
+    page,
+    context,
+  }) => {
+    await installPurchaseTurnstile(context);
+    const settings = await openSettings(page, "computers");
+    const toggle = settings.getByRole("switch", { name: "Remote access", exact: true });
+    await expect(toggle).toBeEnabled();
+
+    // Change the real daemon's account state before it receives the first link request.
+    await page.route(
+      "**/api/remote/link",
+      async route => {
+        const logout = await context.request.post("/api/account/logout", { data: {} });
+        expect(logout.ok()).toBe(true);
+        await route.continue();
+      },
+      { times: 1 }
+    );
+    const refusal = page.waitForResponse(
+      response =>
+        new URL(response.url()).pathname === "/api/remote/link" && response.status() === 401
+    );
+    await toggle.click();
+    expect(await (await refusal).json()).toMatchObject({ code: "sign_in_required" });
+    await expect(page).toHaveURL(/\/sign-in/);
+
+    const popup = context.waitForEvent("page");
+    await page.getByRole("button", { name: "Continue with Google" }).click();
+    const verification = await popup;
+    await verification.getByRole("button", { name: "Continue with Google" }).click();
+    await expect(verification.getByRole("heading")).toHaveText(
+      "You're signed in. Return to CompozyOS."
+    );
+    await verification.close();
+
+    await expect(page).toHaveURL(/\/settings\/computers/, { timeout: 20_000 });
+    await expect(toggle).toBeChecked();
+    const linked = await page.request.get("/api/remote");
+    expect(linked.ok()).toBe(true);
+    expect(await linked.json()).toMatchObject({ computer_id: expect.any(String), enabled: true });
+  });
+
   test("E2E-001 Settings → Account shows identity and Free tier, and signing out returns to U0", async ({
     page,
   }) => {
@@ -761,15 +804,40 @@ test.describe("Remote access before sign-in", () => {
     await toggle.click();
 
     const activation = settings.getByTestId("remote-link-activation");
+    const verify = activation.getByRole("link", { name: "Open verification page" });
+    const expectCancelledCode = async (url: string | null) => {
+      if (!url) throw new Error("The activation link is missing.");
+      await expect
+        .poll(async () => {
+          const response = await context.request.get(url);
+          return (
+            response.status() === 400 &&
+            (await response.text()).includes('data-error-code="access_denied"')
+          );
+        })
+        .toBe(true);
+    };
+
     await expect(activation.getByRole("code")).not.toBeEmpty();
     await expect(toggle).not.toBeChecked();
+    const cancelledURL = await verify.getAttribute("href");
     await activation.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(activation).toHaveCount(0);
+    await expectCancelledCode(cancelledURL);
+    await expect(toggle).not.toBeChecked();
+
+    await toggle.click();
+    await expect(verify).toBeVisible();
+    const dismissedURL = await verify.getAttribute("href");
+    await settings.getByRole("button", { name: "Close window" }).click();
+    await expect(settings).toHaveCount(0);
+    await expectCancelledCode(dismissedURL);
+    await openSettings(page, "computers");
     await expect(toggle).not.toBeChecked();
     await toggle.click();
 
-    const popup = page.waitForEvent("popup");
-    await activation.getByRole("link", { name: "Open verification page" }).click();
+    const popup = context.waitForEvent("page");
+    await verify.click();
     const verification = await popup;
     await verification.getByRole("button", { name: "Continue with Google" }).click();
     await expect(verification.getByRole("heading")).toHaveText(

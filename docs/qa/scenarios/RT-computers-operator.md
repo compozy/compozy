@@ -30,10 +30,21 @@ overlaps: RT-sessions-by-computer-states; ET-web-sessions-by-computer-list; ET-w
 14. In a signed-out fixture with the sign-in gate off, turn on **Remote access**.
     Verify that Settings displays a code and a verification link.
     Complete verification in the browser. Confirm **Remote access** turns on in Settings.
-    Repeat with a new unlinked fixture and cancel the attempt. Confirm remote access stays off.
+    Repeat with a new unlinked fixture and select **Cancel**.
+    Before you request another code, confirm that Cloud rejects the cancelled code.
+    Repeat by closing Settings. Confirm that Cloud rejects that code, too.
+    Drop and restore the sign-in event stream during browser verification.
+    Confirm that Settings reads the completed link and shows **Remote access** as on.
 15. Return one 503 for the Cloud computer list. Verify the next read succeeds and the banner stays hidden.
     Return 503 for both the read and retry. Verify the banner appears.
     Restore Cloud access and select **Try again**. Verify the banner clears and offers no **Status** link.
+
+16. In a release-gated fixture, expire the account session before the remote link request reaches the daemon.
+    Confirm that the app opens sign-in. Sign in to the same account.
+    Confirm that the app returns to Settings → Computers with **Remote access** on.
+17. With remote access off, unlink this computer from another device.
+    Before scheduled revalidation, turn on **Remote access**.
+    Confirm the daemon clears the old link and Settings links the computer again.
 
 Walk the Sessions view with E2E-003. Walk the terminal and provider views with E2E-004.
 The controller's protocol 1 floor includes the session catalog filters and the five board counts.

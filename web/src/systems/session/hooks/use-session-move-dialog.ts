@@ -331,11 +331,12 @@ function moveDialogFeedback(
   profileError: string | null,
   run: ReturnType<typeof useSessionMoveRun>
 ) {
-  const { accessReason, progress } = view;
+  const { progress } = view;
+  const accessReason = preflightError ? null : view.accessReason;
   const startError = startErrorView(run.start.error);
   return {
     accessReason,
-    sessionRefusal: accessReason ? null : (response?.refusal ?? null),
+    sessionRefusal: preflightError || accessReason ? null : (response?.refusal ?? null),
     preflightError: preflightError instanceof Error ? preflightError.message : profileError,
     releaseStale: startError.releaseStale,
     progress,
@@ -404,6 +405,7 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
     loading: preflight.isPending,
     refreshPreflight: preflight.refetch,
     isPreflightFetching: preflight.isFetching,
+    sessionPreflightFailed: preflight.isError,
     ...moveDialogFeedback(view, response, status, preflight.error, profile.error, run),
     source: computers.computer(sourceComputer, response?.source_name),
     targets: view.rows,
