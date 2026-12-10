@@ -541,7 +541,10 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 		if move.Setup == nil || move.Setup.State != "ok" {
 			t.Fatalf("target setup status = %+v", move.Setup)
 		}
-		watches := readMoveMonitors(t, lab.target, lab.targetWorkspace, move.Target.SessionID)
+		// The target recreates the monitor in its arrival task, which runs after the move reads "moved".
+		watches := awaitMoveMonitors(t, lab.target, lab.targetWorkspace, move.Target.SessionID,
+			"the target recreates the pull request monitor", 30*time.Second,
+			func(items []contract.SessionMonitorPayload) bool { return len(items) > 0 })
 		if len(watches) != 1 || watches[0].Kind != "pull_request" || watches[0].Branch != branch ||
 			watches[0].Description != "Watch the move fixture PR" || watches[0].Status != "active" {
 			t.Fatalf("target monitors = %+v", watches)
@@ -633,10 +636,11 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 		if err := os.WriteFile(releaseWake, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		testutil.Eventually(t, "monitor wake is deferred while the source is frozen", 15*time.Second, func() bool {
-			items := readMoveMonitors(t, lab.source, lab.sourceWorkspace, id)
-			return len(items) == 1 && items[0].Status == "delivering"
-		})
+		awaitMoveMonitors(t, lab.source, lab.sourceWorkspace, id,
+			"monitor wake is deferred while the source is frozen", 15*time.Second,
+			func(items []contract.SessionMonitorPayload) bool {
+				return len(items) == 1 && items[0].Status == "delivering"
+			})
 		target := readMovePeer(t, lab.source, lab.targetID, move.MoveID)
 		if target.Row.Phase != "prepared" || target.Row.TargetSessionID == "" {
 			t.Fatalf("target before cancel = %+v", target.Row)
@@ -810,6 +814,28 @@ func readMoveMonitors(
 	reply := host.uds(t, http.MethodGet, "/api/workspaces/"+workspace+"/sessions/"+owner+"/monitors", nil)
 	reply.expect(t, http.StatusOK, "")
 	return authJSON[contract.SessionMonitorsResponse](t, reply).Monitors
+}
+
+// awaitMoveMonitors waits until the owner's monitors are ready and logs the last read on a timeout.
+func awaitMoveMonitors(
+	t *testing.T,
+	host daemonAccountFixture,
+	workspace, owner, label string,
+	budget time.Duration,
+	ready func([]contract.SessionMonitorPayload) bool,
+) []contract.SessionMonitorPayload {
+	t.Helper()
+	var last []contract.SessionMonitorPayload
+	defer func() {
+		if t.Failed() {
+			t.Logf("last monitors of %s = %+v", owner, last)
+		}
+	}()
+	testutil.Eventually(t, label, budget, func() bool {
+		last = readMoveMonitors(t, host, workspace, owner)
+		return ready(last)
+	})
+	return last
 }
 
 func readMoveBundle(t *testing.T, lab moveDaemonLab, owner, moveID string, attempt int64) []byte {

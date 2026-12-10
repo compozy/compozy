@@ -96,19 +96,19 @@ func (e *Extension) bindPanelMethods() error {
 }
 
 func typedPanelHandler[Request any, Response any](
-	handler func(context.Context, ExtensionContext, Request) (Response, error),
+	handler func(context.Context, *ExtensionContext, Request) (Response, error),
 ) ExtensionHandler {
 	return func(ctx context.Context, extension ExtensionContext, raw json.RawMessage) (any, error) {
 		var req *Request
 		if err := json.Unmarshal(raw, &req); err != nil || req == nil {
 			return nil, NewInvalidParamsError("invalid session panel request", nil)
 		}
-		return handler(ctx, extension, *req)
+		return handler(ctx, &extension, *req)
 	}
 }
 
 func (e *Extension) openPanel(
-	ctx context.Context, extension ExtensionContext, req contracts.ViewOpenRequest,
+	ctx context.Context, extension *ExtensionContext, req contracts.ViewOpenRequest,
 ) (contracts.ViewFrame, error) {
 	if req.ViewSession == "" || req.Session == nil || req.Host == nil {
 		return contracts.ViewFrame{}, NewInvalidParamsError("view/open requires panel session and host context", nil)
@@ -141,7 +141,7 @@ func (e *Extension) openPanel(
 }
 
 func (e *Extension) eventPanel(
-	ctx context.Context, _ ExtensionContext, event contracts.ViewEvent,
+	ctx context.Context, _ *ExtensionContext, event contracts.ViewEvent,
 ) (contracts.EmptyResult, error) {
 	e.mu.RLock()
 	state := e.panelSessions[event.ViewSession]
@@ -165,7 +165,7 @@ func (e *Extension) eventPanel(
 }
 
 func (e *Extension) closePanel(
-	ctx context.Context, _ ExtensionContext, req contracts.ViewCloseRequest,
+	ctx context.Context, _ *ExtensionContext, req contracts.ViewCloseRequest,
 ) (contracts.EmptyResult, error) {
 	state := e.removePanelSession(req.ViewSession)
 	if state != nil && state.handlers.Close != nil {

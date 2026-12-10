@@ -13,9 +13,11 @@ import {
   isSessionErrorEvent,
   isQueueRemovalMarker,
   isFileMutationUnverifiedEvent,
+  markerFromEvent,
 } from "@/systems/session/lib/runtime-activity-notice";
 import { CLARIFY_EVENT_TYPE } from "./clarify-event";
 import { messageHasComponentPart } from "./component-part";
+import { isSessionMoveMarker } from "./session-move-arrival";
 import { PROMPT_STEERED_MARKER, PROMPT_SUPERSEDED_MARKER } from "./steer-marker";
 
 /** A first token that lands within this window never shows a thinking frame. */
@@ -112,10 +114,13 @@ export function assistantMessageHasRenderableContent(content: unknown): boolean 
     content.some(part => {
       if (!isRecord(part) || !isCompozyEventPart(part) || !isAgentEventPayload(part.data))
         return false;
+      // A move marker draws the move divider (`_uiux.md` S4), so it is a row of its own.
+      const marker = markerFromEvent(part.data);
       return (
         part.data.marker?.kind === "transcript_marker.queue_cleared" ||
         isQueueRemovalMarker(part.data.marker) ||
-        isFileMutationUnverifiedEvent(part.data)
+        isFileMutationUnverifiedEvent(part.data) ||
+        isSessionMoveMarker(marker?.kind, marker?.summary)
       );
     })
   );

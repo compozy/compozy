@@ -175,6 +175,11 @@ func TestOpenUICatalog(t *testing.T) {
 		if _, present := schema.Defs["Ext_Linear_ToolOnly"]; present {
 			t.Fatal("tool-only component leaked into the parser schema")
 		}
+		// HTTP and UDS must return the same bytes, so built-in property keys need one order.
+		const progress = `{"value":{"default":null,"type":["number","null"]},"label":{"type":"string"},`
+		if got := string(schema.Defs[openUIProgress].Properties); !strings.HasPrefix(got, progress) {
+			t.Fatalf("built-in Progress properties = %s, want prefix %s", got, progress)
+		}
 	})
 
 	t.Run("Should preserve the built-in prompt and omit whole signatures at the budget [UT-020]", func(t *testing.T) {

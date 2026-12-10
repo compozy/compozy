@@ -353,6 +353,8 @@ test.describe("Continue on another computer", () => {
 
   test("E2E-004 remove the kept worktree, then fork the moved copy", async ({ page, lab }) => {
     const target = moveTarget(lab);
+    // The lab session starts empty. One turn gives the fork an earlier conversation to inherit.
+    await cliSessionPrompt(lab, lab.session_id ?? "", "echo", { timeout: TURN_TIMEOUT });
     // A change after the capture makes the source keep its worktree (changed_after_move).
     await cliMoveSessionWithLateEdit(lab, lab.session_id ?? "", target.id, () =>
       appendFile(`${lab.source_worktree}/README.md`, "Edited after the move.\n")
@@ -380,7 +382,9 @@ test.describe("Continue on another computer", () => {
       .getByRole("dialog", { name: "Fork session" })
       .getByRole("button", { name: "Fork session" })
       .click();
-    await expect(session.getByTestId("session-inherited-conversation")).toBeVisible({
+    // The fork opens in this window, so the window now shows the child under its own key.
+    const child = appWindow(page, "session");
+    await expect(child.getByTestId("session-inherited-conversation")).toBeVisible({
       timeout: MOVE_TIMEOUT,
     });
   });

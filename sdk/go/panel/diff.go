@@ -37,9 +37,9 @@ func diffValue(ops []contracts.PatchOp, path string, before, after json.RawMessa
 		return append(ops, contracts.PatchOp{Op: "remove", Path: path})
 	case before[0] == '{' && after[0] == '{':
 		var previous, next map[string]json.RawMessage
-		// Both operands are objects already encoded by json.Marshal.
-		_ = json.Unmarshal(before, &previous)
-		_ = json.Unmarshal(after, &next)
+		if json.Unmarshal(before, &previous) != nil || json.Unmarshal(after, &next) != nil {
+			return append(ops, contracts.PatchOp{Op: "replace", Path: path, Value: after})
+		}
 		return diffObject(ops, path, previous, next)
 	default:
 		return append(ops, contracts.PatchOp{Op: "replace", Path: path, Value: after})
